@@ -2,7 +2,6 @@ module Api.Audit exposing
     ( Row
     , decoder
     , listParams
-    , tenantListPath
     )
 
 {-| The audit log (`GET /api/audit`, `GET /api/tenants/{id}/audit`): the row of a list, and the
@@ -10,6 +9,7 @@ filter bar's fields as the server's parameters. A detail answers the same shape 
 (the changed fields) filled in.
 -}
 
+import Api.Deliveries as Deliveries
 import Api.Json as Json
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
@@ -103,11 +103,6 @@ valueText =
         ]
 
 
-tenantListPath : Int -> String
-tenantListPath id =
-    "tenants/" ++ String.fromInt id ++ "/audit"
-
-
 {-| The filter bar's `entity`, `actor` and `behalf` fields as the server's `entity`,
 `actorKind` and `impersonated` parameters. The two "all from..." links of the detail
 drawer set the search text, which the server matches on the name and the address.
@@ -126,3 +121,4 @@ listParams fields request =
         , one "actor" |> Maybe.map (\value -> ( "actorKind", value ))
         , one "behalf" |> Maybe.map (\_ -> ( "impersonated", "true" ))
         ]
+        ++ Deliveries.dateParams "date" fields request.rule

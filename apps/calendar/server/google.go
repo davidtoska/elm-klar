@@ -79,16 +79,15 @@ func (a *application) unseal(email, raw string) (googleCredentials, error) {
 	return c, err
 }
 func (a *application) googleEmail(r *http.Request) (string, string, error) {
-	c, err := r.Cookie("calendar_session")
+	c, err := r.Cookie(sessionCookie)
 	if err != nil {
 		return "", "", apiError(401, "authError", "Sign in first.")
 	}
-	var email string
-	err = a.store.db.QueryRow("SELECT email FROM sessions WHERE token=?", c.Value).Scan(&email)
-	if err != nil {
+	email, err := sessionUser(a.store.db, c.Value, a.sessionSince())
+	if err != nil || email == "" {
 		return "", "", apiError(401, "authError", "Sign in first.")
 	}
-	return email, c.Value, nil
+	return email, sessionKey(c.Value), nil
 }
 func jsonReply(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -97,8 +96,12 @@ func jsonReply(w http.ResponseWriter, v any) {
 }
 func (a *application) serveGoogle(w http.ResponseWriter, q *request) {
 	email, session, err := a.googleEmail(q.r)
+	if err != nil && len(q.parts) == 4 && q.parts[3] == "callback" && q.r.Method == "GET" && q.r.URL.Query().Get("again") == "" {
+		comeBack(w, q.r)
+		return
+	}
 	if err != nil {
-		sendError(w, err)
+		sendError(w, q.r, err)
 		return
 	}
 	p, m := q.parts, q.r.Method
@@ -108,21 +111,21 @@ func (a *application) serveGoogle(w http.ResponseWriter, q *request) {
 	}
 	if action == "authorize" && m == "GET" {
 		if !a.googleConfigured() {
-			sendError(w, apiError(503, "configuration", "Configure the Google OAuth client, redirect URI and encryption key first."))
+			sendError(w, q.r, apiError(503, "configuration", "Configure the Google OAuth client, redirect URI and encryption key first."))
 			return
 		}
 		if _, err = a.credentialCipher(); err != nil {
-			sendError(w, err)
+			sendError(w, q.r, err)
 			return
 		}
 		state := newID() + newID()
 		if _, err = a.store.db.Exec("DELETE FROM google_oauth WHERE expires<=?", unixNow()); err != nil {
-			sendError(w, err)
+			sendError(w, q.r, err)
 			return
 		}
 		_, err = a.store.db.Exec("INSERT INTO google_oauth VALUES(?,?,?,?)", state, email, session, unixNow()+600)
 		if err != nil {
-			sendError(w, err)
+			sendError(w, q.r, err)
 			return
 		}
 		v := url.Values{"client_id": {a.googleClientID}, "redirect_uri": {a.googleRedirect}, "response_type": {"code"}, "scope": {"https://www.googleapis.com/auth/calendar.readonly"}, "access_type": {"offline"}, "prompt": {"consent"}, "state": {state}}
@@ -131,18 +134,18 @@ func (a *application) serveGoogle(w http.ResponseWriter, q *request) {
 	}
 	if action == "callback" && m == "GET" {
 		if !a.googleConfigured() {
-			sendError(w, apiError(503, "configuration", "Real Google access requires a configured private server."))
+			sendError(w, q.r, apiError(503, "configuration", "Real Google access requires a configured private server."))
 			return
 		}
 		state := q.r.URL.Query().Get("state")
 		res, e := a.store.db.Exec("DELETE FROM google_oauth WHERE state=? AND email=? AND session=? AND expires>?", state, email, session, unixNow())
 		if e != nil {
-			sendError(w, e)
+			sendError(w, q.r, e)
 			return
 		}
 		n, _ := res.RowsAffected()
 		if n != 1 {
-			sendError(w, apiError(400, "invalid", "Expired or invalid OAuth state. Start the connection again."))
+			sendError(w, q.r, apiError(400, "invalid", "Expired or invalid OAuth state. Start the connection again."))
 			return
 		}
 		if q.r.URL.Query().Get("error") != "" {
@@ -153,11 +156,11 @@ func (a *application) serveGoogle(w http.ResponseWriter, q *request) {
 		defer cancel()
 		c, e := a.exchangeGoogle(ctx, url.Values{"code": {q.r.URL.Query().Get("code")}, "grant_type": {"authorization_code"}})
 		if e != nil {
-			sendError(w, e)
+			sendError(w, q.r, e)
 			return
 		}
 		if c.Refresh == "" {
-			sendError(w, apiError(400, "invalid", "Google did not return offline access. Reconnect with consent."))
+			sendError(w, q.r, apiError(400, "invalid", "Google did not return offline access. Reconnect with consent."))
 			return
 		}
 		sealed, e := a.seal(email, c)
@@ -165,7 +168,7 @@ func (a *application) serveGoogle(w http.ResponseWriter, q *request) {
 			e = a.saveGoogleGrant(email, sealed)
 		}
 		if e != nil {
-			sendError(w, e)
+			sendError(w, q.r, e)
 			return
 		}
 		http.Redirect(w, q.r, a.prefix+"/#/import", http.StatusFound)
@@ -175,7 +178,7 @@ func (a *application) serveGoogle(w http.ResponseWriter, q *request) {
 	defer cancel()
 	result, err := a.googleAction(ctx, email, action, m, q.body)
 	if err != nil {
-		sendError(w, err)
+		sendError(w, q.r, err)
 		return
 	}
 	jsonReply(w, result)
@@ -213,7 +216,7 @@ func (a *application) googleAction(ctx context.Context, email, action, method st
 			if err = rows.Scan(&remote, &local, &name, &last, &next, &failures, &msg); err != nil {
 				return nil, err
 			}
-			streams = append(streams, object{"id": remote, "localId": local, "name": name, "lastSync": last, "nextSync": next, "failures": failures, "error": msg})
+			streams = append(streams, object{"id": remote, "localId": local, "name": name, "lastSync": last, "nextSync": next, "failures": failures, "error": legacyText(langIn(ctx), msg)})
 		}
 		return object{"mode": mode, "configured": a.googleConfigured(), "demo": a.demo, "streams": streams}, rows.Err()
 	}

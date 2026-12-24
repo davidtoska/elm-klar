@@ -1,6 +1,8 @@
 package main
 
 import (
+	"database/sql"
+	"errors"
 	"net/url"
 	"sort"
 	"strconv"
@@ -12,7 +14,7 @@ import (
 // document and across other open orders. The database part reads one grouped query per table;
 // `allocate` is the pure rule and is what the tests pin down.
 
-// supplyEvent is quantity that arrives on a date: an open purchase line.
+// supplyEvent is quantity that arrives on a date: an open purchase line or a transfer on its way.
 type supplyEvent struct {
 	Product, Warehouse, Date, Purchase string
 	Quantity                           int64
@@ -151,7 +153,8 @@ func availabilityOf(db DB, org, document string, own []demandLine, today time.Ti
 	rows.Close()
 	var events []supplyEvent
 	rows, e = db.Query(`SELECT pl.product, COALESCE(p.warehouse,''), pl.due, pl.purchase_id, pl.quantity-pl.received FROM purchase_lines pl JOIN records p ON p.id=pl.purchase_id
-		WHERE pl.org=? AND pl.product IN (`+in+`) AND pl.quantity>pl.received AND p.status IN ('approved','placed','acknowledged','delayed','partially received')`, append([]any{org}, args...)...)
+		WHERE pl.org=? AND pl.product IN (`+in+`) AND pl.quantity>pl.received AND p.status IN ('approved','placed','acknowledged','delayed','partially received')
+		UNION ALL SELECT product, warehouse, date, id, json_extract(data,'$.quantity') FROM records WHERE org=? AND kind='transfers' AND status='in transit' AND product IN (`+in+`)`, append(append([]any{org}, args...), append([]any{org}, args...)...)...)
 	if e != nil {
 		return nil, e
 	}
@@ -203,7 +206,7 @@ func availabilityOf(db DB, org, document string, own []demandLine, today time.Ti
 		}
 		for w, q := range byProduct[l.Product] {
 			days, ok := transit[[2]string{w, l.Warehouse}]
-			if w == l.Warehouse || q < a.Short || !ok || today.AddDate(0, 0, days).Format("2006-01-02") > l.Due {
+			if w == l.Warehouse || q < a.Short || !ok || workday(today, days).Format("2006-01-02") > l.Due {
 				continue
 			}
 			if a.Transfer == "" || w < a.Transfer {
@@ -250,7 +253,7 @@ type orderLineView struct {
 func orderView(db DB, org string, r Record, today time.Time) (Object, error) {
 	warehouse := str(r.Data, "warehouse")
 	rows, e := db.Query(`SELECT ol.line, ol.position, ol.product, COALESCE(p.title,ol.product), ol.site, ol.quantity, ol.reserved, ol.delivered, ol.net, ol.vat_bp, ol.cost,
-		COALESCE(json_extract(p.data,'$.cost'),ol.cost), ol.due FROM order_lines ol LEFT JOIN records p ON p.id=ol.product WHERE ol.org=? AND ol.order_id=? ORDER BY ol.position`, org, r.ID)
+		COALESCE(json_extract(p.data,'$.cost'),ol.cost), ol.due FROM order_lines ol LEFT JOIN records p ON p.id=ol.product WHERE +ol.org=? AND ol.order_id=? ORDER BY ol.position`, org, r.ID)
 	if e != nil {
 		return nil, e
 	}
@@ -321,6 +324,21 @@ func orderView(db DB, org string, r Record, today time.Time) (Object, error) {
 	}, nil
 }
 
+// shortageWarehouse is where the goods an order is short of are to arrive: the order's own warehouse,
+// else the one that holds the most for it, else the home warehouse. Without one the purchase never
+// reaches a receiving desk.
+func (o Operation) shortageWarehouse(order Record) (string, error) {
+	if w := str(order.Data, "warehouse"); w != "" {
+		return w, nil
+	}
+	var id string
+	e := o.db.QueryRow(`SELECT b.warehouse FROM reservations r JOIN records b ON b.id=r.batch WHERE r.org=? AND r.order_id=? AND b.warehouse!='' GROUP BY b.warehouse ORDER BY sum(r.quantity) DESC, b.warehouse LIMIT 1`, order.Org, order.ID).Scan(&id)
+	if errors.Is(e, sql.ErrNoRows) {
+		return o.homeWarehouse(order, nil)
+	}
+	return id, e
+}
+
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {
 		if v != "" {
@@ -364,13 +382,13 @@ func orderRows(db DB, page any) (any, error) {
 func availabilityRoute(db DB, v url.Values, org string) (any, error) {
 	quantity, e := strconv.ParseInt(v.Get("quantity"), 10, 64)
 	if e != nil || quantity <= 0 {
-		return nil, invalid("quantity", "Use a whole number above zero.")
+		return nil, invalid("quantity", say("Use a whole number above zero.", "Bruk et helt tall over null."))
 	}
 	if v.Get("product") == "" || v.Get("warehouse") == "" {
-		return nil, invalid("product", "Name a product and a warehouse.")
+		return nil, invalid("product", say("Name a product and a warehouse.", "Oppgi et produkt og et lager."))
 	}
 	if _, e = time.Parse("2006-01-02", v.Get("date")); e != nil {
-		return nil, invalid("date", "Use a date as YYYY-MM-DD.")
+		return nil, invalid("date", say("Use a date as YYYY-MM-DD.", "Bruk en dato på formen ÅÅÅÅ-MM-DD."))
 	}
 	line := demandLine{ID: "new", Product: v.Get("product"), Warehouse: v.Get("warehouse"), Due: v.Get("date"), Quantity: quantity, Own: true}
 	out, e := availabilityOf(db, org, v.Get("document"), []demandLine{line}, clock())

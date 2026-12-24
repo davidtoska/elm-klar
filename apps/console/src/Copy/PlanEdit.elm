@@ -44,6 +44,7 @@ module Copy.PlanEdit exposing
     , versionWord
     )
 
+import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -141,7 +142,7 @@ moveMessage locale =
 
 moved : Locale -> Int -> String
 moved locale n =
-    pick locale (String.fromInt n ++ " abonnement flyttet.") (String.fromInt n ++ " subscriptions moved.")
+    pick locale (counted locale n "abonnement flyttet" "abonnement flyttet" ++ ".") (counted locale n "subscription moved" "subscriptions moved" ++ ".")
 
 
 versionTitle : Locale -> String

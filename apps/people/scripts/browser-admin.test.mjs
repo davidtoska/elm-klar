@@ -74,6 +74,8 @@ test('J7 Restricted pay: the manager sees Restricted, the preview changes before
   await page.wait(`(${previewCell('Salary', 'Manager')}).includes('Restricted')`, 'Restricted in the manager column').catch(async error => {
     throw Error(error.message + '\n' + (await page.evaluate(`document.querySelector('table[aria-label*="Access by role"]')?.innerText`)));
   });
+  // Each column is its own request, so HR's can arrive after the manager's.
+  await page.wait(`(${previewCell('Salary', 'HR')}) !== null`, 'the HR column');
   assert.ok((await page.evaluate(previewCell('Salary', 'HR'))).includes('NOK') || /\d/.test(await page.evaluate(previewCell('Salary', 'HR'))), 'HR sees an amount');
 
   // Tick the cell: the manager column changes before Save.

@@ -2,6 +2,7 @@ module CustomerFormTest exposing (suite)
 
 import Expect
 import Klar.Form.Check as Check
+import Klar.Locale as Locale
 import Klar.Money as Money
 import Page.CustomerForm as CustomerForm
 import Test exposing (Test, describe, test)
@@ -29,7 +30,7 @@ suite : Test
 suite =
     describe "the customer form (H10)"
         [ test "a customer survives the form" <|
-            \_ -> Check.roundTrip CustomerForm.form CustomerForm.fill sample |> Expect.equal (Ok sample)
+            \_ -> Check.roundTrip (CustomerForm.form Locale.nb) CustomerForm.fill sample |> Expect.equal (Ok sample)
         , test "every field that can be hidden can be empty" <|
-            \_ -> Check.failingWhenHidden CustomerForm.form |> Expect.equal []
+            \_ -> Check.failingWhenHidden (CustomerForm.form Locale.en) |> Expect.equal []
         ]

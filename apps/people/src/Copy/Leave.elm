@@ -109,7 +109,7 @@ statusLabel locale status =
             p "Avslått" "Rejected" locale
 
         "cancelled" ->
-            p "Kansellert" "Cancelled" locale
+            p "Avlyst" "Cancelled" locale
 
         other ->
             other
@@ -213,7 +213,7 @@ trailAction locale action =
             p "Endret" "Changed" locale
 
         "cancel" ->
-            p "Kansellert" "Cancelled" locale
+            p "Avlyst" "Cancelled" locale
 
         "return" ->
             p "Tilbake på jobb" "Back at work" locale

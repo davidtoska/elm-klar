@@ -29,12 +29,18 @@ module Route exposing
     #/harbor/audit                 Audit        (needs audit.read, H25)
     #/harbor/orders                Kind "orders"
     #/harbor/orders/harbor-O1      Item "orders" "harbor-O1"
+    #/harbor/orders/o-1/recovery   Recovery "o-1"  (the recovery plan, H41)
     #/harbor/customers/new         Item "customers" "new"     (the customer form, H10)
     #/harbor/customers/c-1/edit    Edit "customers" "c-1"     (the customer form, H10)
     #/harbor/products/new          Item "products" "new"      (the product form, H28)
     #/harbor/products/p-1/edit     Edit "products" "p-1"      (the product form, H28)
+    #/harbor/counts/count-1        Item "counts" "count-1"  (a cycle count, H38)
+    #/harbor/price-lists/harbor-pricelist-standard  Item "price-lists" ...  (a price list, H37)
+    #/harbor/price-changes/pc-1    Item "price-changes" "pc-1"  (a price change, H37)
+    #/harbor/imports/prices        Item "imports" "prices"   (the price import in five steps, H42)
     #/harbor/suppliers/new         Item "suppliers" "new"     (the supplier form, H30; edit as above)
     #/harbor/rfqs/new?product=p-1  Item "rfqs" "new"          (the request for offers, H30)
+    #/harbor/returns/new?order=o-1 Item "returns" "new"       (a return in three steps, H31)
     #/harbor/stock                 Kind "stock"  (stock levels, H16)
     #/harbor/stock/harbor-b1       Item "stock" "harbor-b1"  (a batch; `#/harbor/stock/batches/harbor-b1` reads the same)
     #/harbor/movements             Kind "movements"  (the stock ledger; `#/harbor/stock/movements` too)
@@ -62,6 +68,7 @@ type Page
     | Print String String
     | PortalOffer String
     | PortalOrder String
+    | Recovery String
     | Kind String
     | Item String String
     | Edit String String
@@ -77,7 +84,7 @@ and record pages. Any other first segment is not found.
 -}
 kinds : List String
 kinds =
-    [ "attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "replenishment", "receiving", "receipts", "stock", "movements", "warehouses", "transfers", "projects", "work-items", "bookings", "schedule", "shipments", "delivery-board", "returns", "incidents", "invoices", "matching", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox", "policies" ]
+    [ "attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "replenishment", "receiving", "receipts", "stock", "movements", "warehouses", "transfers", "projects", "work-items", "bookings", "schedule", "shipments", "delivery-board", "returns", "incidents", "invoices", "matching", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox", "policies", "price-lists", "price-changes", "counts" ]
 
 
 home : String -> Route
@@ -256,6 +263,9 @@ pageOf segments =
             else
                 NotFound (name ++ "/" ++ id)
 
+        [ "orders", id, "recovery" ] ->
+            Recovery id
+
         [ "customers", id, "edit" ] ->
             Edit "customers" id
 
@@ -303,6 +313,9 @@ href route =
 
                 PortalOrder id ->
                     "/portal/orders/" ++ id
+
+                Recovery id ->
+                    "/orders/" ++ id ++ "/recovery"
 
                 Kind name ->
                     "/" ++ name
@@ -371,6 +384,9 @@ kind route =
         PortalOrder _ ->
             "orders"
 
+        Recovery _ ->
+            "orders"
+
         Kind name ->
             name
 
@@ -419,6 +435,9 @@ record route =
         PortalOrder id ->
             id
 
+        Recovery id ->
+            id
+
         Print _ id ->
             id
 
@@ -452,6 +471,12 @@ title locale route =
         Portal ->
             Copy.kind locale "portal"
 
+        Print "invoice" _ ->
+            Copy.kind locale "invoices"
+
+        Print "credit-note" _ ->
+            Copy.kind locale "credits"
+
         Print "quotation" _ ->
             Copy.kind locale "quotations"
 
@@ -466,6 +491,9 @@ title locale route =
 
         PortalOrder _ ->
             Copy.kind locale "portal"
+
+        Recovery _ ->
+            Copy.kind locale "orders"
 
         Kind name ->
             Copy.kind locale name
@@ -492,6 +520,12 @@ permission route =
         Audit ->
             Just "audit.read"
 
+        Print "invoice" _ ->
+            Just "finance.read"
+
+        Print "credit-note" _ ->
+            Just "finance.read"
+
         Print "quotation" _ ->
             Just "sales.read"
 
@@ -509,6 +543,12 @@ permission route =
 
         Item "rfqs" "new" ->
             Just "rfqs.create"
+
+        Item "returns" "new" ->
+            Just "returns.create"
+
+        Item "imports" "prices" ->
+            Just "imports.create"
 
         Edit "suppliers" _ ->
             Just "suppliers.edit"
@@ -531,7 +571,7 @@ areaPermission name =
     else if List.member name [ "suppliers", "purchases", "replenishment", "rfqs", "offers" ] then
         Just "supply.read"
 
-    else if List.member name [ "stock", "movements", "warehouses", "receipts", "receiving", "transfers" ] then
+    else if List.member name [ "stock", "movements", "warehouses", "receipts", "receiving", "transfers", "counts" ] then
         Just "stock.read"
 
     else if List.member name [ "shipments", "delivery-board", "work-items", "projects", "bookings", "schedule" ] then
@@ -549,10 +589,13 @@ areaPermission name =
     else if name == "memberships" then
         Just "admin.people"
 
+    else if List.member name [ "price-lists", "price-changes", "imports" ] then
+        Just "margin.read"
+
     else if name == "policies" then
         Just "audit.read"
 
-    else if List.member name [ "connectors", "outbox", "imports", "bulk-jobs" ] then
+    else if List.member name [ "connectors", "outbox", "bulk-jobs" ] then
         Just "admin.integrations"
 
     else

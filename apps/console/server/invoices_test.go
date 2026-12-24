@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -289,4 +290,24 @@ func (ts *testServer) oneText(query string, args ...any) string {
 		ts.t.Fatalf("%s: %v", query, err)
 	}
 	return s
+}
+
+// The search finds an invoice by its number and by the organisation's name, and the totals follow it.
+func TestInvoiceSearch(t *testing.T) {
+	ts := newTestServer(t)
+	in := ts.as("jonas@fjordbase.example")
+	for _, q := range []string{"nordlys", "INV-", "CN-", "%", "_", "no-such-text"} {
+		want := ts.one(`SELECT COUNT(*) FROM invoices i JOIN tenants t ON t.id=i.tenant_id WHERE instr(lower(i.number),lower(?1))>0 OR instr(lower(t.name),lower(?1))>0`, q)
+		got := in.get("/api/invoices?pageSize=5&sort=tenant&dir=asc&q=" + url.QueryEscape(q)).obj(t)
+		if got["total"] != float64(want) {
+			t.Errorf("q=%q: %v rows, want %d", q, got["total"], want)
+		}
+		if empty := len(got["totals"].([]any)) == 0; empty != (want == 0) {
+			t.Errorf("q=%q: totals %v with %d rows", q, got["totals"], want)
+		}
+	}
+	first := in.get("/api/invoices?pageSize=1&q=nordlys").items(t)[0]
+	if first["tenantName"] != "Nordlys Energi AS" || first["tenantSlug"] != "nordlys" {
+		t.Errorf("the row lost its organisation: %v", first)
+	}
 }

@@ -15,7 +15,9 @@ import Api.Sales as Sales
 import Command
 import Context exposing (Context)
 import Copy
+import Copy.Record
 import Copy.Sales as T
+import Copy.Status as Status
 import Html exposing (Html)
 import Klar.AuditLog as AuditLog
 import Klar.Badge as Badge
@@ -137,9 +139,9 @@ body ctx config model detail =
             Sales.customerOf detail
     in
     [ Layout.row [ Layout.gap 3, Layout.wrap ]
-        [ Badge.status (Ui.statusTone detail.record.status) detail.record.status
+        [ Badge.status (Ui.statusTone detail.record.status) (Status.name locale detail.record.status)
         , Text.mono customer.orgNumber
-        , Text.caption ("Revision " ++ String.fromInt detail.record.revision)
+        , Text.caption (Copy.Record.revisionOf locale detail.record.revision)
         ]
     , Tabs.view (TabsMsg >> config.toMsg)
         [ Tabs.ariaLabel (T.customerTabs locale)

@@ -216,5 +216,4 @@ view ctx model =
 
             Nothing ->
                 Html.text ""
-        , Text.caption (Locale.name (Ui.lang ctx))
         ]

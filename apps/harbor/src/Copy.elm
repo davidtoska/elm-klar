@@ -141,6 +141,15 @@ kind locale name =
         "returns" ->
             pick locale "Returns" "Returer"
 
+        "counts" ->
+            pick locale "Cycle counts" "Varetellinger"
+
+        "price-lists" ->
+            pick locale "Price lists" "Prislister"
+
+        "price-changes" ->
+            pick locale "Price changes" "Prisendringer"
+
         "incidents" ->
             pick locale "Incidents" "Avvik"
 

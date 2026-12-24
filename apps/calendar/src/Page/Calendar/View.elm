@@ -1,4 +1,4 @@
-module Page.Calendar.View exposing (periodTitle, view, viewSidebar)
+module Page.Calendar.View exposing (inSidebar, listsDrawer, periodTitle, view, viewSidebar)
 
 {-| What the calendar page draws: the page itself (the header with its view switch, the
 grid or the agenda) and the parts of the sidebar that belong to it (the create button,
@@ -9,7 +9,9 @@ import Agenda
 import Api
 import Api.Occurrences as Served
 import Context exposing (Context)
+import Copy.Calendar as Copy
 import Copy.Search
+import Copy.Views
 import Dict
 import Gcal exposing (AccessRole(..), CalendarEntry)
 import Html exposing (Html)
@@ -20,13 +22,16 @@ import Klar.Calendar as Calendar
 import Klar.Checkbox as Checkbox
 import Klar.ContextMenu as ContextMenu
 import Klar.Date as Date exposing (Date)
+import Klar.Drawer as Drawer
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
-import Klar.Locale as Locale
+import Klar.Locale exposing (Locale)
+import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote(..))
+import Klar.RemoteView as RemoteView
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Text as Text
 import Klar.Theme as Theme
@@ -34,8 +39,12 @@ import Klar.TimeGrid as TimeGrid
 import Occurrence exposing (Occurrence)
 import Page.Calendar as Page exposing (Model, Msg(..))
 import Page.Calendar.Choices as Choices
+import Page.Calendar.Colleague as Colleague
 import Page.Calendar.Menu as RowMenu
+import Page.Calendar.Narrow as Narrow
 import Page.Calendar.Range as Range
+import Page.Calendar.State as State
+import Page.Calendar.WorkingHours as WorkingHours
 import Route exposing (Mode(..), modeKey)
 import Time
 import Ui exposing (domId)
@@ -49,15 +58,17 @@ import Ui exposing (domId)
 below the side navigation.
 -}
 viewSidebar :
-    { toMsg : Msg -> msg, onNewCalendar : msg, onSettings : CalendarEntry -> msg, mayCreate : Bool }
-    -> Date
-    -> Time.Zone
+    Context
+    -> { toMsg : Msg -> msg, onNewCalendar : msg, onSettings : CalendarEntry -> msg, mayCreate : Bool }
     -> Model
     -> List (Html msg)
-viewSidebar config today zone model =
+viewSidebar ctx config model =
     let
+        l =
+            Context.locale ctx
+
         calendars =
-            Page.entries model
+            State.entries model
 
         mine =
             List.filter (\c -> c.accessRole == Owner) calendars
@@ -66,108 +77,130 @@ viewSidebar config today zone model =
             List.filter (\c -> c.accessRole /= Owner) calendars
     in
     [ if config.mayCreate then
-        Button.view [ Button.primary, Button.block, Button.icon Icon.plus, Button.onClick (config.toMsg OpenNew), Button.id "create-event-side" ] "Create event"
+        Button.view [ Button.settings ctx.settings, Button.primary, Button.block, Button.icon Icon.plus, Button.onClick (config.toMsg OpenNew), Button.id "create-event-side" ] (Copy.createEvent l)
 
       else
         Html.text ""
     , Calendar.view (config.toMsg << MiniMsg)
-        [ Calendar.ariaLabel "Go to date"
+        [ Calendar.settings ctx.settings
+        , Calendar.ariaLabel (Copy.goToDate l)
         , Calendar.size Theme.Small
         , Calendar.weekNumbers
-        , Calendar.markers (dayMarkers model)
+        , Calendar.markers (dayMarkers l model)
         ]
-        (Calendar.setToday today model.mini)
+        (Calendar.setToday ctx.today model.mini)
     , if model.mode == MonthMode then
-        dayList config zone model
+        dayList ctx config model
 
       else
         Html.text ""
-    , calendarSection config
-        "My calendars"
-        (Just (Button.iconOnly [ Button.ghost, Button.small, Button.onClick config.onNewCalendar, Button.id "new-calendar" ] Icon.plus "New calendar"))
+    , calendarSection ctx
+        config
+        (Copy.myCalendars l)
+        (Just (Button.iconOnly [ Button.ghost, Button.small, Button.onClick config.onNewCalendar, Button.id "new-calendar" ] Icon.plus (Copy.newCalendar l)))
         mine
     , if List.isEmpty others then
         Html.text ""
 
       else
-        calendarSection config "Other calendars" Nothing others
+        calendarSection ctx config (Copy.otherCalendars l) Nothing others
+    , Html.map (ColleagueMsg >> config.toMsg) (Colleague.view ctx model.colleague)
     ]
+
+
+{-| Whether the sidebar draws them; a small window has them in a drawer of the calendar page.
+-}
+inSidebar : Model -> Bool
+inSidebar model =
+    not (Narrow.isNarrow model.narrow)
+
+
+{-| The mini month and the lists of calendars beside a calendar on a small window.
+-}
+listsDrawer :
+    Context
+    -> { toMsg : Msg -> msg, onNewCalendar : msg, onSettings : CalendarEntry -> msg, mayCreate : Bool }
+    -> Model
+    -> Overlay.Overlay msg
+listsDrawer ctx config model =
+    let
+        { drawer, toMsg } =
+            Narrow.state model.narrow
+    in
+    Drawer.view (toMsg >> NarrowMsg >> config.toMsg)
+        [ Drawer.left, Drawer.small, Drawer.settings ctx.settings ]
+        drawer
+        (Copy.Views.calendarsAndDates (Context.locale ctx))
+        [ Layout.stack [ Layout.gap 4 ] (viewSidebar ctx { config | mayCreate = False } model) ]
 
 
 {-| The number of occurrences of each day the server counted, as marks on the mini month.
 -}
-dayMarkers : Model -> List Calendar.Marker
-dayMarkers model =
+dayMarkers : Locale -> Model -> List Calendar.Marker
+dayMarkers l model =
     Dict.toList model.days
         |> List.filterMap
             (\( iso, n ) ->
                 Date.fromIso iso
-                    |> Maybe.map (\day -> Calendar.dot day Theme.Info (String.fromInt n ++ " events"))
+                    |> Maybe.map (\day -> Calendar.dot day Theme.Info (Copy.eventCount l n))
             )
-
-
-shortDate : Date -> String
-shortDate date =
-    String.fromInt (Date.day date) ++ " " ++ String.left 3 (Occurrence.monthName (Date.month date))
 
 
 {-| In the month span the grid is read-only: the day chosen in the mini month lists its
 events here, with a button that makes a new one on that day.
 -}
-dayList : { a | toMsg : Msg -> msg } -> Time.Zone -> Model -> Html msg
-dayList config zone model =
+dayList : Context -> { a | toMsg : Msg -> msg } -> Model -> Html msg
+dayList ctx config model =
     let
+        l =
+            Context.locale ctx
+
         start =
             Date.toEpochDay model.focus * 1440
 
         ofDay =
-            Page.occurrences zone model
+            State.occurrences ctx.zone model
                 |> List.filter (Occurrence.covers start (start + 1440))
                 |> List.sortBy (\o -> ( o.start, o.event.summary ))
 
         row o =
             ListItem.view
-                [ ListItem.meta (Occurrence.timeRange o)
+                [ ListItem.meta (Occurrence.timeRange l o)
                 , ListItem.onClick (config.toMsg (OpenOccurrence o))
                 , ListItem.id ("day-" ++ Agenda.openerId o)
                 ]
-                (Occurrence.title o)
+                (Occurrence.title l o)
     in
-    Html.section [ Attr.attribute "aria-label" ("Events on " ++ shortDate model.focus), Attr.id "day-events" ]
+    Html.section [ Attr.attribute "aria-label" (Copy.eventsOn l (Format.dateShort l model.focus)), Attr.id "day-events" ]
         [ Layout.stack [ Layout.gap 2 ]
-            [ Text.overline (shortDate model.focus)
+            [ Text.overline (Format.dateShort l model.focus)
             , if List.isEmpty ofDay then
-                Text.muted "Nothing planned"
+                Text.muted (Copy.agendaEmpty l)
 
               else
-                ListItem.list [ ListItem.bordered, ListItem.ariaLabel ("Events on " ++ shortDate model.focus) ] (List.map row ofDay)
-            , Button.view [ Button.onClick (config.toMsg OpenNew), Button.block, Button.icon Icon.plus, Button.id "create-on-day" ] ("New event on " ++ shortDate model.focus)
+                ListItem.list [ ListItem.bordered, ListItem.ariaLabel (Copy.eventsOn l (Format.dateShort l model.focus)) ] (List.map row ofDay)
+            , Button.view [ Button.settings ctx.settings, Button.onClick (config.toMsg OpenNew), Button.block, Button.icon Icon.plus, Button.id "create-on-day" ] (Copy.newEventOn l (Format.dateShort l model.focus))
             ]
         ]
 
 
-calendarSection : { a | toMsg : Msg -> msg, onSettings : CalendarEntry -> msg } -> String -> Maybe (Html msg) -> List CalendarEntry -> Html msg
-calendarSection config title action list =
+calendarSection : Context -> { a | toMsg : Msg -> msg, onSettings : CalendarEntry -> msg } -> String -> Maybe (Html msg) -> List CalendarEntry -> Html msg
+calendarSection ctx config title action list =
     Html.section [ Attr.attribute "aria-label" title ]
         [ Layout.row [ Layout.alignCenter, Layout.justifyBetween ]
             [ Text.overline title, Maybe.withDefault (Html.text "") action ]
-        , Layout.stack [ Layout.gap 1 ] (List.map (calendarRow config) list)
+        , Layout.stack [ Layout.gap 1 ] (List.map (calendarRow ctx config) list)
         ]
 
 
-calendarRow : { a | toMsg : Msg -> msg, onSettings : CalendarEntry -> msg } -> CalendarEntry -> Html msg
-calendarRow config entry =
-    -- KLAR GAP: a checkbox has no color of its own, so a swatch stands beside it
+calendarRow : Context -> { a | toMsg : Msg -> msg, onSettings : CalendarEntry -> msg } -> CalendarEntry -> Html msg
+calendarRow ctx config entry =
+    let
+        l =
+            Context.locale ctx
+    in
     Layout.row [ Layout.alignCenter, Layout.gap 2 ]
-        [ Html.span
-            [ Attr.style "flex" "none"
-            , Attr.style "width" "12px"
-            , Attr.style "height" "12px"
-            , Attr.style "border-radius" "3px"
-            , Attr.style "background" entry.backgroundColor
-            , Attr.attribute "aria-hidden" "true"
-            ]
-            []
+        [ Ui.swatch entry.backgroundColor
         , Html.div [ Attr.style "flex" "1", Attr.style "min-width" "0" ]
             [ Checkbox.view
                 [ Checkbox.checked entry.selected
@@ -183,7 +216,7 @@ calendarRow config entry =
             , Button.id ("calendar-settings-" ++ domId entry.id)
             ]
             Icon.settings
-            ("Settings and sharing for " ++ entry.summary)
+            (Copy.settingsFor l entry.summary)
         ]
 
 
@@ -219,24 +252,29 @@ button that asks the server to try again now, while the rest of the grid is draw
 -}
 staleAlert : Context -> Served.Stale -> Html Msg
 staleAlert ctx stale =
+    let
+        l =
+            Context.locale ctx
+    in
     Alert.view
-        [ Alert.tone Theme.Warning
+        [ Alert.settings ctx.settings
+        , Alert.tone Theme.Warning
         , Alert.title
             (stale.summary
                 ++ (if stale.lastSyncMs > 0 then
-                        ": last synchronised " ++ clockIn ctx.zone (Time.millisToPosix stale.lastSyncMs)
+                        Copy.lastSynchronised l ++ clockIn ctx.zone (Time.millisToPosix stale.lastSyncMs)
 
                     else
-                        ": not synchronised yet"
+                        Copy.notSynchronised l
                    )
             )
-        , Alert.actions [ Button.view [ Button.small, Button.onClick SyncNow, Button.id ("sync-now-" ++ domId stale.calendarId) ] "Sync now" ]
+        , Alert.actions [ Button.view [ Button.settings ctx.settings, Button.small, Button.onClick SyncNow, Button.id ("sync-now-" ++ domId stale.calendarId) ] (Copy.syncNow l) ]
         ]
         stale.failure
 
 
-periodTitle : Model -> String
-periodTitle model =
+periodTitle : Locale -> Model -> String
+periodTitle l model =
     let
         ( from, to ) =
             Range.visibleRange model
@@ -245,117 +283,200 @@ periodTitle model =
             Date.addDays -1 to
 
         monthYear d =
-            Occurrence.monthName (Date.month d) ++ " " ++ String.fromInt (Date.year d)
+            monthName l d ++ " " ++ String.fromInt (Date.year d)
+
+        dayTitle day =
+            Format.dateLong l day ++ weekText l day
     in
     case model.mode of
         DayMode ->
-            Format.dateLong Locale.en model.focus ++ weekText model.focus
+            dayTitle model.focus
 
         MonthMode ->
             monthYear model.focus
 
         _ ->
-            (if Date.month from == Date.month last then
-                String.fromInt (Date.day from) ++ " – " ++ String.fromInt (Date.day last) ++ " " ++ monthYear last
+            if from == last then
+                dayTitle from
 
-             else if Date.year from == Date.year last then
-                String.fromInt (Date.day from) ++ " " ++ Occurrence.monthName (Date.month from) ++ " – " ++ String.fromInt (Date.day last) ++ " " ++ monthYear last
+            else
+                (if Date.month from == Date.month last then
+                    Copy.dayOf l (Date.day from) ++ " – " ++ Copy.dayOf l (Date.day last) ++ " " ++ monthYear last
 
-             else
-                String.fromInt (Date.day from) ++ " " ++ monthYear from ++ " – " ++ String.fromInt (Date.day last) ++ " " ++ monthYear last
-            )
-                ++ weekText from
+                 else if Date.year from == Date.year last then
+                    Copy.dayOf l (Date.day from) ++ " " ++ monthName l from ++ " – " ++ Copy.dayOf l (Date.day last) ++ " " ++ monthYear last
+
+                 else
+                    Copy.dayOf l (Date.day from) ++ " " ++ monthYear from ++ " – " ++ Copy.dayOf l (Date.day last) ++ " " ++ monthYear last
+                )
+                    ++ weekText l (Date.addDays 3 from)
 
 
-weekText : Date -> String
-weekText date =
-    " · Week " ++ String.fromInt (Date.isoWeek date)
+weekText : Locale -> Date -> String
+weekText l date =
+    " · " ++ Copy.Views.week l ++ " " ++ String.fromInt (Date.isoWeek date)
+
+
+{-| The whole name of the month a date is in, as `Klar.Format` writes it in a long date.
+-}
+monthName : Locale -> Date -> String
+monthName l date =
+    Copy.monthName l (Date.month date)
 
 
 {-| The events of the grid: the occurrences of the period, with the move being
 saved drawn as a draft in place of its occurrence.
 -}
-gridEvents : Time.Zone -> Model -> List Occurrence -> List (TimeGrid.Event String)
-gridEvents zone model occurrences =
+gridEvents : Locale -> Time.Zone -> Model -> List Occurrence -> List (TimeGrid.Event String)
+gridEvents l zone model occurrences =
     case model.moving of
         Just m ->
-            TimeGrid.event m.occurrence.key { title = Occurrence.title m.occurrence, when = m.when } [ TimeGrid.pending, TimeGrid.locked ]
+            TimeGrid.event m.occurrence.key { title = Occurrence.title l m.occurrence, when = m.when } [ TimeGrid.pending, TimeGrid.locked ]
                 :: List.filterMap
                     (\o ->
                         if o.key == m.occurrence.key then
                             Nothing
 
                         else
-                            Just (Occurrence.toGridEvent zone o)
+                            Just (Occurrence.toGridEvent l zone o)
                     )
                     occurrences
 
         Nothing ->
-            List.map (Occurrence.toGridEvent zone) occurrences
+            List.map (Occurrence.toGridEvent l zone) occurrences
 
 
 view : Context -> Model -> Html Msg
 view ctx model =
     let
+        l =
+            Context.locale ctx
+
         ( from, to ) =
             Range.visibleRange model
 
         occurrences =
-            Page.occurrences ctx.zone model
+            State.occurrences ctx.zone model
 
         -- The events of every shown calendar. A calendar whose events failed is said in the
         -- alert above the grid (with Try again); the others are drawn.
         loaded =
-            case Remote.toMaybe model.calendars of
-                Just _ ->
-                    Loaded (gridEvents ctx.zone model occurrences)
+            if answered then
+                Loaded (gridEvents l ctx.zone model occurrences ++ Colleague.events l model.colleague)
 
-                Nothing ->
-                    Loading
+            else
+                Loading
+
+        -- Until the first answer nobody knows whether the period is empty, so the page does not say so.
+        -- An agenda needs its own 30 days; the grid compares the dates itself.
+        answered =
+            Remote.toMaybe model.calendars
+                /= Nothing
+                && (model.eventsProblem
+                        /= Nothing
+                        || (if model.mode == AgendaMode then
+                                model.held == Just (Range.fetchRange model)
+
+                            else
+                                model.held /= Nothing
+                           )
+                   )
 
         previousLabel =
             case model.mode of
                 DayMode ->
-                    "Previous day"
+                    Copy.Views.previousDay l
 
                 WorkWeekMode ->
-                    "Previous week"
+                    previousWeek
 
                 WeekMode ->
-                    "Previous week"
+                    previousWeek
 
                 MonthMode ->
-                    "Previous month"
+                    Copy.Views.previousMonth l
 
                 AgendaMode ->
-                    "Previous 30 days"
+                    Copy.Views.previousDays l
 
         nextLabel =
-            String.replace "Previous" "Next" previousLabel
+            case model.mode of
+                DayMode ->
+                    Copy.Views.nextDay l
+
+                MonthMode ->
+                    Copy.Views.nextMonth l
+
+                AgendaMode ->
+                    Copy.Views.nextDays l
+
+                _ ->
+                    case columns of
+                        1 ->
+                            Copy.Views.nextDay l
+
+                        3 ->
+                            Copy.Views.nextThree l
+
+                        _ ->
+                            Copy.Views.nextWeek l
+
+        columns =
+            Narrow.columns model.narrow
+
+        previousWeek =
+            case columns of
+                1 ->
+                    Copy.Views.previousDay l
+
+                3 ->
+                    Copy.Views.previousThree l
+
+                _ ->
+                    Copy.Views.previousWeek l
+
+        -- The spans this window has room for. A week that shows one day is that day.
+        ( weeks, shown ) =
+            case ( columns, List.member model.mode [ WeekMode, WorkWeekMode ] ) of
+                ( 1, True ) ->
+                    ( [], "day" )
+
+                ( 1, False ) ->
+                    ( [], modeKey model.mode )
+
+                ( 3, True ) ->
+                    ( [ SegmentedControl.option "week" (Copy.Views.threeDays l) ], "week" )
+
+                ( 3, False ) ->
+                    ( [ SegmentedControl.option "week" (Copy.Views.threeDays l) ], modeKey model.mode )
+
+                _ ->
+                    ( [ SegmentedControl.option "workweek" (Copy.Views.workWeek l), SegmentedControl.option "week" (Copy.Views.week l) ], modeKey model.mode )
     in
     Layout.stack [ Layout.gap 3 ]
         [ PageHeader.view
-            [ PageHeader.title (periodTitle model)
+            [ PageHeader.title (periodTitle l model)
             , PageHeader.actions
-                [ Button.view [ Button.onClick GoToday ] "Today"
+                [ if inSidebar model then
+                    Html.text ""
+
+                  else
+                    Button.iconOnly [ Button.settings ctx.settings, Button.onClick OpenLists, Button.id Narrow.opener ] Icon.calendar (Copy.Views.calendarsAndDates l)
+                , Button.view [ Button.settings ctx.settings, Button.onClick GoToday ] (Copy.Views.today l)
                 , Button.iconOnly [ Button.ghost, Button.onClick GoPrevious ] Icon.chevronLeft previousLabel
                 , Button.iconOnly [ Button.ghost, Button.onClick GoNext ] Icon.chevronRight nextLabel
                 , SegmentedControl.view
-                    [ SegmentedControl.options
-                        [ SegmentedControl.option "day" "Day"
-                        , SegmentedControl.option "workweek" "Work week"
-                        , SegmentedControl.option "week" "Week"
-                        , SegmentedControl.option "month" "Month"
-                        , SegmentedControl.option "agenda" "Agenda"
-                        ]
-                    , SegmentedControl.selected (modeKey model.mode)
+                    [ SegmentedControl.settings ctx.settings
+                    , SegmentedControl.options
+                        (SegmentedControl.option "day" (Copy.Views.day l) :: weeks ++ [ SegmentedControl.option "month" (Copy.Views.month l), SegmentedControl.option "agenda" (Copy.Views.agenda l) ])
+                    , SegmentedControl.selected shown
                     , SegmentedControl.onChange SetMode
-                    , SegmentedControl.label "View"
+                    , SegmentedControl.label (Copy.Views.view l)
                     , SegmentedControl.labelHidden
                     ]
                 , Choices.view ctx model.choices |> Html.map ChoicesMsg
                 , if List.member "calendar.write" ctx.permissions then
-                    Button.view [ Button.primary, Button.icon Icon.plus, Button.onClick OpenNew, Button.id "create-event" ] "Create"
+                    Button.view [ Button.settings ctx.settings, Button.primary, Button.icon Icon.plus, Button.onClick OpenNew, Button.id "create-event" ] (Copy.create l)
 
                   else
                     Html.text ""
@@ -367,20 +488,21 @@ view ctx model =
         , case model.eventsProblem of
             Just problem ->
                 Alert.view
-                    [ Alert.tone Theme.Danger
-                    , Alert.title "Some events could not be loaded"
-                    , Alert.actions [ Button.view [ Button.small, Button.onClick Retry ] "Try again" ]
+                    [ Alert.settings ctx.settings
+                    , Alert.tone Theme.Danger
+                    , Alert.title (Copy.someFailed l)
+                    , Alert.actions [ Button.view [ Button.settings ctx.settings, Button.small, Button.onClick Retry ] (Copy.tryAgain l) ]
                     ]
-                    (Api.message problem)
+                    (Api.message l problem)
 
             Nothing ->
                 Html.text ""
         , ContextMenu.view ContextMsg
-            [ ContextMenu.ariaLabel "Event actions", ContextMenu.settings ctx.settings ]
+            [ ContextMenu.ariaLabel (Copy.actions l), ContextMenu.settings ctx.settings ]
             (\key ->
                 case List.filter (\o -> o.key == key) occurrences of
                     occ :: _ ->
-                        RowMenu.items { open = OpenOccurrence, openPage = OpenPage, reply = Reply, delete = DeleteOccurrence } occ
+                        RowMenu.items l { open = OpenOccurrence, openPage = OpenPage, reply = Reply, delete = DeleteOccurrence } occ
 
                     [] ->
                         []
@@ -388,31 +510,35 @@ view ctx model =
             model.context
         , case model.calendars of
             Failed problem ->
-                Alert.view [ Alert.tone Theme.Danger, Alert.title "Your calendars could not be loaded", Alert.actions [ Button.view [ Button.small, Button.onClick Retry ] "Try again" ] ] (Api.message problem)
+                Alert.view [ Alert.settings ctx.settings, Alert.tone Theme.Danger, Alert.title (Copy.calendarsFailed l), Alert.actions [ Button.view [ Button.settings ctx.settings, Button.small, Button.onClick Retry ] (Copy.tryAgain l) ] ] (Api.message l problem)
 
             _ ->
                 case model.mode of
                     AgendaMode ->
-                        Agenda.view { today = ctx.today, onOpen = OpenOccurrence, onMore = LoadMore, toContext = ContextMsg, context = model.context } from (30 * (1 + model.more)) occurrences
+                        Layout.stack []
+                            (RemoteView.view [ RemoteView.settings ctx.settings ]
+                                loaded
+                                (\_ -> [ Agenda.view ctx { onOpen = OpenOccurrence, onMore = LoadMore, toContext = ContextMsg, context = model.context } from (30 * (1 + model.more)) occurrences ])
+                            )
 
                     _ ->
                         let
                             ( fetchFrom, fetchTo ) =
-                                Range.fetchRange model
+                                Maybe.withDefault (Range.fetchRange model) model.held
                         in
                         TimeGrid.view GridMsg
-                            ([ TimeGrid.ariaLabel ("Calendar, " ++ periodTitle model)
+                            ([ TimeGrid.ariaLabel (Copy.calendar l ++ ", " ++ periodTitle l model)
                              , TimeGrid.settings ctx.settings
                              , TimeGrid.remote Occurrence.ids { from = fetchFrom, to = Date.addDays -1 fetchTo } loaded
                              , TimeGrid.slotMinutes model.choices.value.slotMinutes
                              , TimeGrid.maxHeight 640
-                             , TimeGrid.workingHours [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = Choices.workFrom * 60, to = Choices.workTo * 60 } ]
+                             , TimeGrid.workingHours (WorkingHours.shades model.hours)
                              , TimeGrid.onOpen OpenGridEvent
                              , TimeGrid.onOpenDay GoDay
                              , TimeGrid.onRetry Retry
                              ]
                                 ++ (if model.choices.value.workingHoursOnly then
-                                        [ TimeGrid.hours { from = Choices.workFrom, to = Choices.workTo } ]
+                                        [ TimeGrid.hours (WorkingHours.bounds model.hours) ]
 
                                     else
                                         []
@@ -431,6 +557,9 @@ outsideHoursLine ctx model occurrences =
         range =
             TimeGrid.visibleRange model.grid
 
+        work =
+            WorkingHours.bounds model.hours
+
         minuteOf wall =
             modBy 1440 wall
 
@@ -439,7 +568,7 @@ outsideHoursLine ctx model occurrences =
                 && (occ.end - occ.start < 1440)
                 && (Date.compare occ.date range.from /= LT)
                 && (Date.compare occ.date range.to /= GT)
-                && (minuteOf occ.start >= Choices.workTo * 60 || (occ.start // 1440 == occ.end // 1440 && minuteOf occ.end <= Choices.workFrom * 60))
+                && (minuteOf occ.start >= work.to * 60 || (occ.start // 1440 == occ.end // 1440 && minuteOf occ.end <= work.from * 60))
 
         hidden =
             List.length (List.filter outside occurrences)

@@ -28,6 +28,7 @@ const (
 	requestLimit   = 30        // waiting room requests
 	absenceLimit   = 40        // days away the ticker has set ahead
 	maintainEvery  = time.Hour // horizon and old idempotency rows
+	visitLimit     = 12        // bookings ahead on a page before no more visitors come
 	awayNote       = "Back soon."
 	untouchedRows  = "json_extract(e.record,'$.extendedProperties.private.seedTag') IS NULL AND NOT EXISTS (SELECT 1 FROM audit_log l WHERE l.at>? AND l.user_id<>'system' AND (l.entity_id=e.id OR (l.entity='calendar' AND l.user_id=e.calendar_id)))"
 	simulatedZone  = "Europe/Oslo"
@@ -58,6 +59,9 @@ func (a *application) runTicker(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if _, err := a.watchDoors(a.clock()); err != nil && ctx.Err() == nil {
+				log.Print("doors: ", err)
+			}
 			if _, err := a.simulateStep(ctx, a.clock(), rng); err != nil && ctx.Err() == nil {
 				log.Print("ticker: ", err)
 			}
@@ -96,8 +100,10 @@ func (s *simulated) pick() (string, func() error) {
 		return "move", s.move
 	case n < 85:
 		return "book", s.book
-	case n < 95:
+	case n < 93:
 		return "request", s.request
+	case n < 96:
+		return "visit", s.visit
 	default:
 		return "away", s.away
 	}
@@ -113,7 +119,7 @@ func (s *simulated) as(who principal, permission string, params map[string]strin
 	if err != nil {
 		return err
 	}
-	c := &Ctx{a: s.a, tx: s.tx, user: &who, actor: &principal{Email: systemActor, Name: "System"}, params: params, lang: "en", body: raw,
+	c := &Ctx{a: s.a, tx: s.tx, user: &who, actor: &principal{Email: systemActor, Name: "System"}, params: params, lang: "en", body: raw, key: newID(),
 		r: &http.Request{Method: http.MethodPost, URL: &url.URL{Path: "/"}, Header: http.Header{}}}
 	_, err = h(c)
 	return err
@@ -325,12 +331,44 @@ WHERE a.email=? AND e.organizer<>a.email AND o.start_utc>? AND o.start_utc<?`, s
 	return s.as(who, "calendar.write", nil, object{"from": from.Format("2006-01-02"), "to": to.Format("2006-01-02"), "note": awayNote}, setAwayRoute)
 }
 
+// visit: somebody from outside books a time on an open page, through the public route.
+func (s *simulated) visit() error {
+	var slug string
+	if err := s.one(`SELECT p.slug FROM booking_pages p JOIN work_employees w ON w.email=p.owner_email WHERE p.active=1 AND w.active=1
+ AND (SELECT COUNT(*) FROM bookings b JOIN events e ON e.calendar_id=b.calendar_id AND e.id=b.event_id WHERE b.page_id=p.id AND e.status<>'cancelled' AND e.start_utc>?)<? ORDER BY p.id`,
+		[]any{s.now.Unix(), visitLimit}, &slug); err != nil {
+		return err
+	}
+	page, err := publicPage(&Ctx{a: s.a, tx: s.tx, lang: "en", params: map[string]string{"slug": slug}})
+	if err != nil {
+		return err
+	}
+	from := s.now.AddDate(0, 0, fartherDays) // clear of the demo week, as the other steps
+	free, err := pageSlots(s.tx, page, s.now, from.Unix(), from.AddDate(0, 0, fartherDays).Unix(), nil)
+	if err != nil {
+		return err
+	}
+	if len(free) == 0 {
+		return errNothing
+	}
+	guest := seedGuests[s.rng.IntN(len(seedGuests))]
+	return s.as(principal{Email: systemActor, Name: "System", Role: rAdmin}, "booking.manage", map[string]string{"slug": slug},
+		object{"startMs": free[s.rng.IntN(len(free))] * 1000, "name": guest.name, "email": guest.email, "zone": guest.zone}, bookRoute)
+}
+
 // maintain keeps a server that runs for months sound: the horizon follows the clock and answers
 // kept for a repeated write go after a day.
 func (a *application) maintain() error {
 	if _, err := a.store.extendHorizon(a.clock()); err != nil {
 		return err
 	}
-	_, err := a.store.db.Exec("DELETE FROM api_idempotency WHERE at<?", a.clock().Add(-idempotencyAge).UnixMilli())
+	if _, err := a.store.db.Exec("DELETE FROM sessions WHERE created_utc<=?", a.sessionSince()); err != nil {
+		return err
+	}
+	old := a.clock().Add(-idempotencyAge).UnixMilli()
+	if _, err := a.store.db.Exec("DELETE FROM booking_replay WHERE at<?", old); err != nil {
+		return err
+	}
+	_, err := a.store.db.Exec("DELETE FROM api_idempotency WHERE at<?", old)
 	return err
 }

@@ -172,6 +172,23 @@ CREATE TABLE saved_views(org TEXT NOT NULL, actor TEXT NOT NULL, list TEXT NOT N
 CREATE TABLE comments(id INTEGER PRIMARY KEY, org TEXT NOT NULL, record TEXT NOT NULL, visibility TEXT NOT NULL CHECK(visibility IN ('internal','shared')),
   parent INTEGER NOT NULL DEFAULT 0, author TEXT NOT NULL, author_name TEXT NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);
 CREATE INDEX comments_record ON comments(org,record,id);`},
+	// The new prices of a price change (pricing.go); published, they are copied into `prices`.
+	{9, "price changes", `
+CREATE TABLE price_change_lines(org TEXT NOT NULL, change TEXT NOT NULL, product TEXT NOT NULL, price INTEGER NOT NULL, old INTEGER NOT NULL, PRIMARY KEY(org,change,product)) WITHOUT ROWID;`},
+	// The lines of a cycle count (counts.go). `seen` is the last movement known when the line was
+	// counted (at first the snapshot), `unit` the cost of one unit in NOK, `over` a difference over the limit.
+	{10, "count lines", `
+CREATE TABLE count_lines(org TEXT NOT NULL, count TEXT NOT NULL, batch TEXT NOT NULL, product TEXT NOT NULL, bin TEXT NOT NULL, expected INTEGER NOT NULL, counted INTEGER, seen INTEGER NOT NULL, counted_by TEXT NOT NULL DEFAULT '', variance INTEGER, over INTEGER NOT NULL DEFAULT 0, unit INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(org,count,batch)) WITHOUT ROWID;
+CREATE INDEX count_lines_batch ON count_lines(org,batch);`},
+	// Measured at the full seed (budget_test.go): the transfers toward a pair, for every pair a
+	// command touches (levels.go); the sums of the ledger, for all of it and for one batch, are read
+	// from the index alone.
+	{11, "speed indexes", `
+CREATE INDEX records_transfers ON records(org,product,warehouse) WHERE kind='transfers';
+DROP INDEX movements_pair;
+CREATE INDEX movements_pair ON movements(org,product,warehouse,quantity);
+DROP INDEX movements_batch;
+CREATE INDEX movements_batch ON movements(org,batch,id,quantity);`},
 }
 
 // errLearningDatabase is returned for a file of the learning build. Nothing is changed in it.

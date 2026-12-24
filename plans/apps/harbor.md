@@ -1776,7 +1776,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   in place; the grid shows 09:00 for a 09:00 Oslo booking on both sides of the March clock change.
   Fallback if a gesture cannot be driven in the browser test: assert through the keyboard path
   only and record it in FINDINGS. Run: `-run 'TestRebook|TestBooking|TestSuperseded|TestBacklog'`.
-- [x] **H30 HASH30 Suppliers and requests for offers.** (One request record with an `invited` list, not one per supplier; the request the order command `rfq` makes is still read.) Goal: the rest of signature B. Needs: H17. Server:
+- [x] **H30 b09a67eb Suppliers and requests for offers.** (One request record with an `invited` list, not one per supplier; the request the order command `rfq` makes is still read.) Goal: the rest of signature B. Needs: H17. Server:
   supplier `create`, `edit`, the supplier `view` (on-time by month, lead time), rfqs `create`,
   `invite`, `award`, landed cost, `P/products/{id}/offers`, the bulk plan `place-purchases`.
   Client: `Page/Suppliers.elm`, `Page/Supplier.elm`, `Page/SupplierForm.elm`, `Page/Rfqs.elm`,
@@ -1784,7 +1784,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   four H30 tests, `Form.Check.roundTrip`; browser J20. Done when: those pass; the cheapest late
   offer cannot be awarded and says why; awarding adds lines to that supplier's draft purchase.
   Run: `-run 'TestOffer|TestAward|TestLateOffer|TestSupplierOnTime'`.
-- [ ] **H31 Returns, credit notes, incidents.** Needs: H20. Server: return `set-dispositions`
+- [x] **H31 941510d5 Returns, credit notes, incidents.** Needs: H20. Server: return `set-dispositions`
   (restock posts a `return` movement into a `pending inspection` batch, scrap posts none and
   closes the quantity, replace adds an order line, credit prepares the credit note), credits
   `create` from an invoice with the credit policy step, incidents `create`, `resolve` with the
@@ -1808,18 +1808,21 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
 
 ### Closing
 
-- [ ] **H33 Norwegian everywhere.** Needs: the core. Server: both languages for the 88 old
+- [x] **H33 6099192a Norwegian everywhere.** Needs: the core. Server: both languages for the 88 old
   catalogue entries and every message. Client: read every `Copy` module for word-for-word English
   and fix it. Browser: C9, and J1's first half in Norwegian and dark. Done when:
   `TestNorwegianMessages` and `TestCatalogueHasBothLanguages` pass; C9 passes; `grep` finds no
   string literal with a space inside `Page/` views outside `Copy` (the lane reports the grep it
   used). Run: `-run 'TestNorwegian|TestCatalogue'`.
-- [ ] **H34 Dark, density, keyboard, accessibility.** Needs: H33. Work: C10 on ten routes, C11
+  Built with one string that carries both languages through the domain code (`server/language.go`) and is
+  resolved in the answer. What the grep still finds in `Page/` are state codes, CSS lengths and field ids.
+- [x] **H34 77c558ee Dark, density, keyboard, accessibility.** Needs: H33. Work: C10 on ten routes, C11
   extended to the grid, receiving and the board; `checkPage` clean on all built routes in dark
   and compact; 200 % zoom and 390 px sweep; focus after every route change and after every dialog;
   fix what the sweep finds. Done when: C3 passes in four combinations (light/dark x
   normal/compact); the lane lists every fix and every Klar finding in FINDINGS.md.
-- [ ] **H35 Performance and hardening.** Needs: H34. Work: `scripts/perf.mjs` (COMMON 2.6 plus the
+  The sweep is `scripts/browser-quality.test.mjs`; the fixes and findings are under "H34 notes" in FINDINGS.md.
+- [x] **H35 e020ac93 Performance and hardening.** Needs: H34. Work: `scripts/perf.mjs` (COMMON 2.6 plus the
   budgets of section 6), `TestDefaultListsUseIndexes`, `TestListBudgets`,
   `TestCommandBudgetOnFullSeed`, `TestEveryRouteIsHitByATest`, embedded static files (COMMON 1.16),
   body limits. The lane writes the three full-seed tests and reports them "not run"; the
@@ -1827,7 +1830,8 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   a line under "Discovered". Done when: `TestEveryRouteIsHitByATest` passes; `go vet` is clean;
   `go build` output runs from another directory with only the database beside it (one manual run,
   in the report); the README has the table ready for the measured numbers.
-- [ ] **H36 Measure against the bar and close gaps (opus).** Needs: H35. Work: fill section 11's
+  Run on a machine with other builds, not idle: the three full-seed tests and perf.mjs passed there; the numbers are in the README.
+- [x] **H36 c0bf6bea Measure against the bar and close gaps (opus).** Needs: H35. Work: fill section 11's
   table with measured numbers; every "partial" in SPEC "0 Build status" is finished or removed
   from the navigation; "Start the tour again" (section 7); README guided tour (the demo of section
   1, only the steps whose slice is built, with exact names and numbers from the seed), demo users,
@@ -1835,26 +1839,34 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   `ACCOUNTING.json` regenerated (`node scripts/accounting.mjs`); the distinct Klar module count;
   browser J0. Done when: J0 passes; section 11 holds or each miss is listed with its reason at the
   top of the README.
+  Done: J0 in `browser-tour`; misses at the top of the README (main.js, the short tests never timed idle, H42).
 
 ### Tail (optional, in this order, only before the closing rule applies; H42 only when H37-H41 are done)
 
-- [ ] **H37 Price lists.** Signature H. Needs: H28. Server: `price_versions`, `set-prices`,
+- [x] **H37 b3184578 Price lists.** Signature H. Needs: H28. Server: `price_versions`, `set-prices`,
   `adjust`, `request-approval`, `approve`, publish at start and in the ticker,
   `P/price-lists/{id}/prices`. Client: `Page/PriceList.elm`. Tests: the four H37 tests; browser
   J23 (edit two cells and adjust +4 % on a category, request approval, Noor approves, an old
   quotation keeps its price). Done when: those pass.
-- [ ] **H38 Cycle counts.** Signature I. Needs: H16. Server: the `counts` kind and its six actions.
+  Built as a record kind `price-changes` with `price_change_lines` in place of `price_versions`, so
+  number, history, approval and My work come as for every other record; published at start and every
+  minute. Pages: `#/price-lists/{id}` and `#/price-changes/{id}`.
+- [x] **H38 6ae1ae1d Cycle counts.** Signature I. Needs: H16. Server: the `counts` kind and its six actions.
   Client: `Page/Counts.elm`, `Page/Count.elm`. Tests: the five H38 tests; browser J24. Done when:
   those pass; Sam never sees an expected quantity on an open count (asserted on the page text and
   on the API answer).
-- [ ] **H39 Transfers and allocation.** Needs: H18, H28. Server: reservations `move` and `release`
+  Built with the lines in `count_lines`, not on the record, so no generic answer can show them; the
+  ledger is read up to the moment a line was counted. Blind until posted, also in a recount.
+- [x] **H39 503f4175 Transfers and allocation.** Needs: H18, H28. Server: reservations `move` and `release`
   (reason required, one transaction, both orders' flags recomputed, an audit row on both), the
   automatic allocation order (promise date, then order date) stated in the product `view`. Client:
   a typed "Transfer" form on a stock-level row and the product Stock tab (from, to, quantity,
   transit days and arrival date from `lanes`); "Release" and "Move reservation to..." on the
   product's Demand and supply tab. Tests: the two H39 tests; browser J25. Done when: those pass;
   `checkInvariants` is empty after a move.
-- [ ] **H40 Supplier portal.** Needs: H30, H15. Server: `P/portal` for the supplier role,
+  Built as `products.transfer`, `orders.release-reservation` and `orders.move-reservation` (the last
+  two planner and manager), with one dialog "Release or move" on the product.
+- [x] **H40 14e2e1c1 Supplier portal.** Needs: H30, H15. Server: `P/portal` for the supplier role,
   `report-delay` with a new date (raises the order exception `supplier delay` and a work item for
   the buyer). Client: the supplier's portal home, answer a request for offers (money and date
   form), acknowledge a purchase, report a delay. Tests: the two H40 tests; browser J26. Done when:
@@ -1862,16 +1874,21 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   or `notes` (`TestSupplierPortalScope` walks every portal route as the supplier user); a
   reported delay shows on the order as the exception `supplier delay` and as a work item for
   the buyer (asserted through the API).
-- [ ] **H41 Recovery plan.** Needs: H30, H27. Server: `P/orders/{id}/recovery`, the two seeded
+  Built on the addresses staff use (`/rfqs/{id}`, `/purchases/{id}`): a supplier gets its own page there.
+  `delay` stays for the buyer and the simulator, `report-delay` is the supplier's.
+- [x] **H41 95923b27 Recovery plan.** Needs: H30, H27. Server: `P/orders/{id}/recovery`, the two seeded
   wrong proposals. Client: `Page/Recovery.elm`. Tests: the two H41 tests and the existing AI
   tests; browser J27. Done when: those pass; the banner "no model is called" is on the screen.
-- [ ] **H42 Price import.** Last of the plan: Fleet F30 is the main CSV import among the ten apps,
+  Built with one plan per order line; the suggestions are worked out on reading, and a rejection is kept as
+  a `proposals` record. Options that cannot be done are listed under the comparison with the reason.
+- [x] **H42 816e44b1 Price import.** Last of the plan: Fleet F30 is the main CSV import among the ten apps,
   so this one adds least. Needs: H37, and H38-H41 `[x]`. Server: mapping, number format, `exclude-rows`, a
   20 000-row test. Client: `Page/ImportPrices.elm` (five `Form` steps). Tests:
   `TestImportMappingAndAmbiguousNumbers`; browser J28. Done when: those pass; the 20 000-row
   test is skipped with `-short` and reported "not run"; an excluded row is not in the API
   after the import; an ambiguous number (`1.234`) is refused on its row until the number
   format is chosen.
+  Done: J28 in `browser-import`; `TestImportMappingAndAmbiguousNumbers`; the 20 000-row test ran green (2 s to check, 8 s to commit) and is skipped with `-short`. The approval policies of a price change hold for an import too.
 
 ### Discovered
 
@@ -1896,6 +1913,7 @@ Measured at three points: the end of the core (H1-H25 and the closing slices), w
 | Languages | both, server too | both; action catalogue in both (H33) | | |
 | Speed | COMMON 2.6 | plus the Harbor budgets of section 6 | | |
 | Lint and limits | klar-lint 0/0, 800/600 lines, `main.js` 3.5 MB | the same (if `main.js` passes 3.5 MB, report it; do not drop screens for it) | | |
+| Measured 24 Dec 2026, H1-H42 | | screens 55; Elm 51 590, Go 23 478, Go tests 9 754 lines; 220 Go tests, 83 % after H36; seed 198 000 rows, `movements` 63 079, 6.6 s; elm-test 74; browser 116 cases in 30 files; 102 Klar modules | | misses: `main.js` 8.0 MB; `go test -short` 26-51 s under load, never timed idle |
 | Documents | README, SPEC, FINDINGS | README with demo users, guided tour, "Against the bar", deploy, the two owner notes; SPEC "0 Build status"; FINDINGS; COVERAGE against this plan; ACCOUNTING regenerated | | |
 
 The multi-step form of the bar (COMMON 2.3 item 5) arrives with H31; if the extension stops before

@@ -10,19 +10,14 @@ module Copy.Dashboard exposing
     , checklistTitle
     , homeAttention
     , homeAttentionEmpty
-    , homeIntro
     , homeRow
     , homeTitle
-    , invoiceAmount
     , kindName
-    , meterTitle
     , nextInvoice
     , nextInvoiceNone
-    , noOverdue
     , outcomeName
     , seriesChurn
     , seriesSignups
-    , staleTitle
     , tileMrr
     , tileMrrCaption
     , tileOverdue
@@ -37,6 +32,7 @@ module Copy.Dashboard exposing
 -}
 
 import Copy.Billing as Billing
+import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -52,7 +48,7 @@ tileMrr locale =
 
 tileMrrCaption : Locale -> Int -> String
 tileMrrCaption locale paying =
-    pick locale (String.fromInt paying ++ " betalende kunder") (String.fromInt paying ++ " paying tenants")
+    pick locale (counted locale paying "betalende kunde" "betalende kunder") (counted locale paying "paying tenant" "paying tenants")
 
 
 tileOverdue : Locale -> String
@@ -62,7 +58,7 @@ tileOverdue locale =
 
 tileOverdueCaption : Locale -> Int -> String
 tileOverdueCaption locale count =
-    pick locale (String.fromInt count ++ " forfalte fakturaer") (String.fromInt count ++ " overdue invoices")
+    pick locale (counted locale count "forfalt faktura" "forfalte fakturaer") (counted locale count "overdue invoice" "overdue invoices")
 
 
 tileWebhooks : Locale -> String
@@ -128,16 +124,6 @@ outcomeName locale outcome =
             pick locale "Venter" "Waiting"
 
 
-noOverdue : Locale -> String
-noOverdue locale =
-    pick locale "Ingen forfalte fakturaer." "No overdue invoices."
-
-
-staleTitle : Locale -> String
-staleTitle locale =
-    pick locale "Noen tall er gamle" "Some figures are old"
-
-
 attentionTitle : Locale -> String
 attentionTitle locale =
     pick locale "Trenger oppmerksomhet" "Needs attention"
@@ -186,13 +172,13 @@ attentionRow locale item =
             who ++ pick locale ("faktura " ++ item.subject ++ " er på purretrinn " ++ String.fromInt item.n) ("invoice " ++ item.subject ++ " is at dunning step " ++ String.fromInt item.n)
 
         "trialEnding" ->
-            who ++ pick locale ("prøveperioden slutter om " ++ String.fromInt item.n ++ " dager") ("the trial ends in " ++ String.fromInt item.n ++ " days")
+            who ++ pick locale ("prøveperioden slutter om " ++ counted locale item.n "dag" "dager") ("the trial ends in " ++ counted locale item.n "day" "days")
 
         "quotaReached" ->
             who ++ pick locale ("kvoten for " ++ Billing.metricName locale item.subject ++ " er nådd") ("the quota for " ++ Billing.metricName locale item.subject ++ " is reached")
 
         "keyExpiring" ->
-            who ++ pick locale ("nøkkelen " ++ item.subject ++ " utløper om " ++ String.fromInt item.n ++ " dager") ("key " ++ item.subject ++ " expires in " ++ String.fromInt item.n ++ " days")
+            who ++ pick locale ("nøkkelen " ++ item.subject ++ " utløper om " ++ counted locale item.n "dag" "dager") ("key " ++ item.subject ++ " expires in " ++ counted locale item.n "day" "days")
 
         _ ->
             who ++ pick locale ("MVA-nummer mangler (" ++ item.subject ++ ")") ("VAT id missing (" ++ item.subject ++ ")")
@@ -207,16 +193,6 @@ homeTitle locale =
     pick locale "Hjem" "Home"
 
 
-homeIntro : Locale -> String -> String
-homeIntro locale name =
-    pick locale ("Slik ligger " ++ name ++ " an.") ("How " ++ name ++ " is doing.")
-
-
-meterTitle : Locale -> String
-meterTitle locale =
-    pick locale "Bruk denne måneden" "Usage this month"
-
-
 nextInvoice : Locale -> String
 nextInvoice locale =
     pick locale "Neste faktura" "Next invoice"
@@ -225,11 +201,6 @@ nextInvoice locale =
 nextInvoiceNone : Locale -> String
 nextInvoiceNone locale =
     pick locale "Ingen kommende faktura." "No upcoming invoice."
-
-
-invoiceAmount : Locale -> String -> String -> String
-invoiceAmount locale amount day =
-    pick locale (amount ++ " den " ++ day) (amount ++ " on " ++ day)
 
 
 homeAttention : Locale -> String
@@ -249,13 +220,13 @@ homeRow locale item =
             pick locale ("Faktura " ++ item.subject ++ " er forfalt") ("Invoice " ++ item.subject ++ " is overdue")
 
         "keyExpiring" ->
-            pick locale ("Nøkkelen " ++ item.subject ++ " utløper om " ++ String.fromInt item.n ++ " dager") ("Key " ++ item.subject ++ " expires in " ++ String.fromInt item.n ++ " days")
+            pick locale ("Nøkkelen " ++ item.subject ++ " utløper om " ++ counted locale item.n "dag" "dager") ("Key " ++ item.subject ++ " expires in " ++ counted locale item.n "day" "days")
 
         "endpointDisabled" ->
             pick locale ("Endepunktet " ++ item.subject ++ " er slått av") ("Endpoint " ++ item.subject ++ " is disabled")
 
         _ ->
-            pick locale ("Invitasjonen til " ++ item.subject ++ " har ventet i " ++ String.fromInt item.n ++ " dager") ("The invitation to " ++ item.subject ++ " has waited " ++ String.fromInt item.n ++ " days")
+            pick locale ("Invitasjonen til " ++ item.subject ++ " har ventet i " ++ counted locale item.n "dag" "dager") ("The invitation to " ++ item.subject ++ " has waited " ++ counted locale item.n "day" "days")
 
 
 checklistTitle : Locale -> String

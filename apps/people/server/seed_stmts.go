@@ -6,11 +6,11 @@ import "database/sql"
 // The seed runs the same few statements tens of thousands of times; parsing them
 // each time was most of its run time.
 type stmtCache struct {
-	tx    *sql.Tx
+	tx    *seedTx
 	stmts map[string]*sql.Stmt
 }
 
-func newStmtCache(tx *sql.Tx) *stmtCache {
+func newStmtCache(tx *seedTx) *stmtCache {
 	return &stmtCache{tx: tx, stmts: map[string]*sql.Stmt{}}
 }
 

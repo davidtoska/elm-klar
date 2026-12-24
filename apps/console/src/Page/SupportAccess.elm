@@ -93,15 +93,6 @@ enter context tenantId model =
     ( { base | access = Remote.refresh base.access }, fetch context tenantId, [] )
 
 
-failed : Api.Failure -> List Out
-failed failure =
-    if failure.status == 401 then
-        [ SessionEnded ]
-
-    else
-        [ Notify Theme.Danger failure.message ]
-
-
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update context msg model =
     let

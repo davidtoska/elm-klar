@@ -134,8 +134,8 @@ func previewChange(c *Ctx, st *subState, in changeIn) (*changePreview, error) {
 		lang := invoiceLang(st.Country)
 		span := lineText(lang, "span", remaining, days)
 		p.Lines = append(p.Lines,
-			invLine{Kind: "credit", Desc: lineText(lang, "credit", st.PlanKey, span), Quantity: 1, UnitMicro: -credit * 10000, Amount: -credit, From: dayOf(now), To: st.End},
-			invLine{Kind: "proration", Desc: lineText(lang, "proration", in.PlanKey, in.Seats, span), Quantity: 1, UnitMicro: charge * 10000, Amount: charge, From: dayOf(now), To: st.End})
+			invLine{Kind: "credit", Desc: lineText(lang, "credit", st.PlanName, span), Quantity: 1, UnitMicro: -credit * 10000, Amount: -credit, From: dayOf(now), To: st.End},
+			invLine{Kind: "proration", Desc: lineText(lang, "proration", planName, in.Seats, span), Quantity: 1, UnitMicro: charge * 10000, Amount: charge, From: dayOf(now), To: st.End})
 		p.Net = net
 	default:
 		p.Effect, p.EffectiveOn = "scheduled", st.End

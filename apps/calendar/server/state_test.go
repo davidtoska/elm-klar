@@ -144,25 +144,25 @@ func TestSessionLookupBySql(t *testing.T) {
 	h := host(t, filepath.Join(t.TempDir(), "sessions.sqlite"), "", false, "")
 	cookie := h.register("Finn Session", "finn.session@example.org")
 	token := strings.TrimPrefix(cookie, "calendar_session=")
-	check(t, h.count("SELECT COUNT(*) FROM sessions WHERE token=? AND email='finn.session@example.org' AND created_utc > 0", token) == 1, "a sign-in is one sessions row with its time")
+	check(t, h.count("SELECT COUNT(*) FROM sessions WHERE token=? AND email='finn.session@example.org' AND created_utc > 0", sessionKey(token)) == 1, "a sign-in is one sessions row with its time")
 	tx, err := h.app.store.db.Begin()
 	if err != nil {
 		t.Fatal(err)
 	}
-	email, err := sessionUser(tx, token)
+	email, err := sessionUser(tx, token, 0)
 	check(t, err == nil && email == "finn.session@example.org", "sessionUser finds the token")
-	email, err = sessionUser(tx, "no-such-token")
+	email, err = sessionUser(tx, "no-such-token", 0)
 	check(t, err == nil && email == "", "an unknown token is no user")
 	tx.Rollback()
 	// a session written by SQL alone (as an older process would) signs in
-	if _, err = h.app.store.db.Exec("INSERT INTO sessions(token,email) VALUES('written-by-sql','finn.session@example.org')"); err != nil {
+	if _, err = h.app.store.db.Exec("INSERT INTO sessions(token,email,created_utc) VALUES(?,'finn.session@example.org',?)", sessionKey("written-by-sql"), h.app.clock().Unix()); err != nil {
 		t.Fatal(err)
 	}
 	me, _ := h.call("GET", "/auth/me", "calendar_session=written-by-sql", nil, 200)
 	check(t, str(me["email"]) == "finn.session@example.org", "a session row is all a sign-in needs")
 	h.call("POST", "/auth/logout", cookie, nil, 200)
-	check(t, h.count("SELECT COUNT(*) FROM sessions WHERE token=?", token) == 0, "sign-out deletes the row")
-	check(t, h.count("SELECT COUNT(*) FROM sessions WHERE token='written-by-sql'") == 1, "and only that row")
+	check(t, h.count("SELECT COUNT(*) FROM sessions WHERE token=?", sessionKey(token)) == 0, "sign-out deletes the row")
+	check(t, h.count("SELECT COUNT(*) FROM sessions WHERE token=?", sessionKey("written-by-sql")) == 1, "and only that row")
 	h.call("GET", "/auth/me", cookie, nil, 401)
 	check(t, h.count("SELECT COUNT(*) FROM users") == 1, "the user stays")
 }

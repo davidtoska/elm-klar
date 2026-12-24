@@ -93,14 +93,21 @@ type movementRow struct {
 	Reason         string `json:"reason"`
 	Actor          string `json:"actor"`
 	WarehouseTitle string `json:"warehouseTitle"`
+	BatchNumber    string `json:"batchNumber"`
 }
 
 func movementsList(a Actor) *List {
 	l := &List{
-		Columns: `m.id,m.at,m.batch,m.product,coalesce(p.number,''),coalesce(p.title,''),m.warehouse,m.record,m.kind,m.quantity,m.unit_cost,m.reason,m.actor,coalesce(w.title,m.warehouse)`,
-		From:    `movements m LEFT JOIN records p ON p.id=m.product LEFT JOIN records w ON w.id=m.warehouse`,
-		Sorts:   map[string]string{"at": "m.at", "quantity": "m.quantity", "kind": "m.kind", "title": "p.title", "warehouse": "m.warehouse", "id": "m.id"},
-		Sort:    "at", Desc: true, Key: "m.id", Dates: "substr(m.at,1,10)",
+		Columns: `m.id,m.at,m.batch,m.product,coalesce(p.number,''),coalesce(p.title,''),m.warehouse,m.record,m.kind,m.quantity,m.unit_cost,m.reason,m.actor,coalesce(w.title,m.warehouse),coalesce(nullif(b.number,''),m.batch)`,
+		From:    `movements m LEFT JOIN records b ON b.id=m.batch LEFT JOIN records p ON p.id=m.product LEFT JOIN records w ON w.id=m.warehouse`,
+		Counted: `movements m`,
+		Find: func(l *List, pattern string) {
+			// The products first, so the ledger is read without its joins.
+			l.Counted = `movements m NOT INDEXED` // every row is read: in order, not one by one through an index
+			l.Where(`(m.product IN (SELECT f.id FROM records f WHERE f.org=? AND f.kind='products' AND (f.title LIKE ? ESCAPE '\' OR f.number LIKE ? ESCAPE '\')) OR m.reason LIKE ? ESCAPE '\' OR m.record LIKE ? ESCAPE '\' OR m.batch LIKE ? ESCAPE '\')`, a.Org, pattern, pattern, pattern, pattern, pattern)
+		},
+		Sorts: map[string]string{"at": "m.at", "quantity": "m.quantity", "kind": "m.kind", "title": "p.title", "warehouse": "m.warehouse", "id": "m.id"},
+		Sort:  "at", Desc: true, Key: "m.id", Dates: "substr(m.at,1,10)",
 		Filters: map[string]func(*List, []string) error{
 			"product": equalsFilter("m.product"), "warehouse": equalsFilter("m.warehouse"), "kind": equalsFilter("m.kind"),
 			"batch": equalsFilter("m.batch"), "record": equalsFilter("m.record"),
@@ -111,7 +118,8 @@ func movementsList(a Actor) *List {
 
 func scanMovement(rows *sql.Rows) (any, error) {
 	var r movementRow
-	e := rows.Scan(&r.ID, &r.At, &r.Batch, &r.Product, &r.Number, &r.Title, &r.Warehouse, &r.Record, &r.Kind, &r.Quantity, &r.UnitCost, &r.Reason, &r.Actor, &r.WarehouseTitle)
+	e := rows.Scan(&r.ID, &r.At, &r.Batch, &r.Product, &r.Number, &r.Title, &r.Warehouse, &r.Record, &r.Kind, &r.Quantity, &r.UnitCost, &r.Reason, &r.Actor, &r.WarehouseTitle, &r.BatchNumber)
+	r.Reason = movementText(r.Reason)
 	return r, e
 }
 
@@ -221,22 +229,26 @@ type LookupOption struct {
 }
 
 // lookup answers `P/lookup/{kind}?q=&ids=`: up to 25 options, or the labels of the ids named.
+// `delivered=true` keeps the orders with something delivered, the only ones goods can come back from.
 func (s *Server) lookup(r *http.Request, a Actor, kind string) (any, error) {
 	v := r.URL.Query()
 	for name := range v {
-		if name != "q" && name != "ids" {
-			return nil, invalid(name, "Unsupported query parameter.")
+		if name != "q" && name != "ids" && !(name == "delivered" && kind == "orders" && v.Get(name) == "true") {
+			return nil, invalid(name, say("Unsupported query parameter.", "Parameteren i adressen støttes ikke."))
 		}
 	}
 	l := &List{Columns: `id,number,title,status`, From: "records", Sorts: map[string]string{"title": "title"}, Sort: "title", Key: "id"}
 	where, args := scopeSQL(a)
 	l.Where(where, args...)
 	l.Where("kind=?", kind)
+	if v.Has("delivered") {
+		l.Where("(status='fulfilled' OR EXISTS (SELECT 1 FROM records AS s WHERE s.org=records.org AND s.kind='shipments' AND s.parent=records.id AND s.status='delivered'))")
+	}
 	limit := 25
 	if raw := v.Get("ids"); raw != "" {
 		ids := splitValues(raw)
 		if len(ids) > 200 {
-			return nil, invalid("ids", "At most 200 ids.")
+			return nil, invalid("ids", say("At most 200 ids.", "Høyst 200 id-er."))
 		}
 		l.In("id", ids)
 		limit = 200

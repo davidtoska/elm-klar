@@ -63,8 +63,10 @@ func readRange(c *Ctx, fields map[string]string) (from, to int64, zone string, l
 		fields["to"] = c.say("dateRequired")
 	case to <= from:
 		fields["to"] = c.say("rangeOrder")
-	case to-from > maxRange:
+	case to-from > maxRange && !oneColleague(c):
 		fields["to"] = c.say("rangeTooLarge", 14)
+	case to-from > 3*maxRange:
+		fields["to"] = c.say("rangeTooLarge", 42)
 	}
 	return from, to, zone, loc
 }
@@ -100,6 +102,11 @@ FROM work_employees e LEFT JOIN sites s ON s.id=e.site_id WHERE e.email=? AND e.
 	p.Zone = first(p.Zone, siteZone, "UTC")
 	p.Loc = location(p.Zone)
 	_ = json.Unmarshal([]byte(hours), &p.Hours)
+	if len(p.Hours) == 0 {
+		if p.Hours, err = c.companyWeek(); err != nil {
+			return p, err
+		}
+	}
 	return p, nil
 }
 

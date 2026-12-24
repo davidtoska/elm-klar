@@ -27,7 +27,7 @@ module Copy.Invitations exposing
     , inviteIntro
     , inviteSend
     , invitedOk
-    , linksIntro
+    , linkLabel
     , listIntro
     , nameLabel
     , passwordHint
@@ -58,6 +58,7 @@ module Copy.Invitations exposing
 languages (COMMON 1.13).
 -}
 
+import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -152,6 +153,11 @@ copyLink locale =
     Locale.pick locale { nb = "Kopier lenke", en = "Copy link" }
 
 
+linkLabel : Locale -> String
+linkLabel locale =
+    Locale.pick locale { nb = "Invitasjonslenke", en = "Invitation link" }
+
+
 copyLinkTitle : Locale -> String -> String
 copyLinkTitle locale email =
     Locale.pick locale { nb = "Invitasjonslenke til " ++ email, en = "Invitation link for " ++ email }
@@ -241,24 +247,24 @@ inviteSend locale =
 seatsLeft : Locale -> Int -> String -> String
 seatsLeft locale n price =
     Locale.pick locale
-        { nb = String.fromInt n ++ " ledige plasser i planen. En ekstra plass koster " ++ price ++ "."
-        , en = String.fromInt n ++ " seats left on the plan. An extra seat costs " ++ price ++ "."
+        { nb = counted locale n "ledig plass i planen" "ledige plasser i planen" ++ ". En ekstra plass koster " ++ price ++ "."
+        , en = counted locale n "seat left on the plan" "seats left on the plan" ++ ". An extra seat costs " ++ price ++ "."
         }
 
 
 seatsOver : Locale -> Int -> String -> String
 seatsOver locale n price =
     Locale.pick locale
-        { nb = "Planen mangler " ++ String.fromInt (abs n) ++ " plasser. En ekstra plass koster " ++ price ++ "."
-        , en = "The plan is " ++ String.fromInt (abs n) ++ " seats short. An extra seat costs " ++ price ++ "."
+        { nb = "Planen mangler " ++ counted locale (abs n) "plass" "plasser" ++ ". En ekstra plass koster " ++ price ++ "."
+        , en = "The plan is " ++ counted locale (abs n) "seat short" "seats short" ++ ". An extra seat costs " ++ price ++ "."
         }
 
 
 invitedOk : Locale -> Int -> String
 invitedOk locale n =
     Locale.pick locale
-        { nb = String.fromInt n ++ " invitasjoner er opprettet."
-        , en = String.fromInt n ++ " invitations were created."
+        { nb = counted locale n "invitasjon er opprettet" "invitasjoner er opprettet" ++ "."
+        , en = counted locale n "invitation was created" "invitations were created" ++ "."
         }
 
 
@@ -270,11 +276,6 @@ createdTitle locale =
 createdIntro : Locale -> String
 createdIntro locale =
     Locale.pick locale { nb = "Hver person har en lenke. Kopier dem før du forlater siden.", en = "Each person has a link. Copy them before you leave the page." }
-
-
-linksIntro : Locale -> String
-linksIntro locale =
-    Locale.pick locale { nb = "Lenkene", en = "The links" }
 
 
 acceptTitle : Locale -> String

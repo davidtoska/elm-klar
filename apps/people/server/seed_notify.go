@@ -1,13 +1,11 @@
 package main
 
-import "database/sql"
-
 // seedNotifications gives the bell something to show (plan 3.2: 3 000 rows in the full
 // seed, 30 in the small): the answers to the newest decided requests, to their
 // requesters, and the newest pending requests, to the manager who has to decide. One in
 // three of the answers is still unread. They are made from the requests, so a title
 // that names a request always has one.
-func seedNotifications(tx *sql.Tx, employees int) error {
+func seedNotifications(tx *seedTx, employees int) error {
 	target := 30
 	if employees > 60 {
 		target = 3000

@@ -1,4 +1,4 @@
-module Ui.Leave exposing (approval, card, facts, questionNote, statusBadge)
+module Ui.Leave exposing (approval, card, dayOfYear, facts, questionNote, statusBadge)
 
 {-| What the leave screens share: the card of one leave type's balance (My time off and
 the Time off tab of a record) and the badge of a request's status, and the request itself as the Inbox and the request page
@@ -17,12 +17,12 @@ import Klar.Badge as Badge
 import Klar.Card as Card
 import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
+import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.Progress as Progress
 import Klar.Stat as Stat
 import Klar.Text as Text
 import Klar.Theme as Theme
-import Time
 import Ui
 
 
@@ -78,7 +78,7 @@ card ctx types c =
                             else
                                 []
                            )
-                        ++ [ DescriptionList.text (Ui.pick ctx "I hovedboken" "In the ledger") (days c.balanceC) ]
+                        ++ [ DescriptionList.text (Ui.pick ctx "Ført" "In the ledger") (days c.balanceC) ]
                     )
                 ]
             ]
@@ -86,7 +86,7 @@ card ctx types c =
          else
             [ Layout.stack [ Layout.gap 2 ]
                 [ Stat.view [ Stat.label (Ui.pick ctx "Siste 12 måneder" "Last 12 months"), Stat.value (days c.daysC), Stat.settings ctx.settings ]
-                , Text.muted (String.fromInt c.spells ++ " " ++ Ui.pick ctx "perioder" "spells")
+                , Text.muted (Ui.count ctx c.spells ( "periode", "perioder" ) ( "spell", "spells" ))
                 ]
             ]
         )
@@ -110,10 +110,19 @@ progressOf c =
         clamp 0 1 (toFloat used / toFloat total)
 
 
+{-| A day of every year as the policies write it ("03-31"): 31. mars.
+-}
+dayOfYear : Context -> String -> String
+dayOfYear ctx monthDay =
+    Date.fromIso ("2024-" ++ monthDay)
+        |> Maybe.map (Format.dateLong (Ui.lang ctx) >> String.split " " >> List.take 2 >> String.join " ")
+        |> Maybe.withDefault monthDay
+
+
 expiry : Context -> Card -> String
 expiry ctx c =
     if c.carriedC > 0 && c.carryExpiry /= "" then
-        " (" ++ Ui.pick ctx "utløper " "expires " ++ c.carryExpiry ++ ")"
+        " (" ++ Ui.pick ctx "utløper " "expires " ++ dayOfYear ctx c.carryExpiry ++ ")"
 
     else
         ""
@@ -243,7 +252,7 @@ stepOf ctx s =
     in
     case List.map (\a -> ApprovalFlow.approver a.employeeId (decision a)) named of
         first :: rest ->
-            ApprovalFlow.step (C.stepLabel (Ui.lang ctx) s.label)
+            ApprovalFlow.step (C.stepLabel (Ui.lang ctx) s.label ++ dueNote ctx s.due)
                 (if s.quorum == "all" then
                     ApprovalFlow.all
 
@@ -252,7 +261,6 @@ stepOf ctx s =
                 )
                 first
                 rest
-                |> withDue s.due
                 |> settle
                 |> Just
 
@@ -260,18 +268,16 @@ stepOf ctx s =
             Nothing
 
 
+{-| The due day beside the step's name.
+-- KLAR GAP: a step's due time (ApprovalFlow.withDue) is a moment; a due day would show as "2026-06-17 00:00 UTC".
+-}
+dueNote : Context -> String -> String
+dueNote ctx due =
+    if due == "" then
+        ""
 
--- KLAR GAP: a step's due time is a moment; a due day shows as "2026-06-17 00:00 UTC".
-
-
-withDue : String -> ApprovalFlow.Step Int -> ApprovalFlow.Step Int
-withDue due step =
-    case Date.fromIso due of
-        Just day ->
-            ApprovalFlow.withDue (Date.toPosix Time.utc day) step
-
-        Nothing ->
-            step
+    else
+        Ui.pick ctx " · frist " " · due " ++ C.date (Ui.lang ctx) due
 
 
 decision : Approver -> ApprovalFlow.Decision

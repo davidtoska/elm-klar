@@ -8,6 +8,7 @@ save has a key that is kept until the server answers.
 -}
 
 import Api
+import Copy.Search as Copy
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Locale as Locale
@@ -160,9 +161,9 @@ menuEntries on settings =
         density =
             Settings.density settings
     in
-    Menu.heading "Language"
-        :: List.map (\( value, name ) -> Menu.radioItem name (locale == value) (on.locale value)) [ ( Locale.en, "English" ), ( Locale.nb, "Norsk bokmål" ) ]
-        ++ [ Menu.separator, Menu.heading "Mode" ]
-        ++ List.map (\( value, name ) -> Menu.radioItem name (mode == value) (on.mode value)) [ ( Theme.Light, "Light" ), ( Theme.Dark, "Dark" ), ( Theme.System, "System" ) ]
-        ++ [ Menu.separator, Menu.heading "Density" ]
-        ++ List.map (\( value, name ) -> Menu.radioItem name (density == value) (on.density value)) [ ( Theme.Compact, "Compact" ), ( Theme.Normal, "Normal" ), ( Theme.Comfortable, "Comfortable" ) ]
+    Menu.heading (Copy.language locale)
+        :: List.map (\( value, name ) -> Menu.radioItem name (locale == value) (on.locale value)) [ ( Locale.en, Copy.english ), ( Locale.nb, Copy.norwegian ) ]
+        ++ [ Menu.separator, Menu.heading (Copy.mode locale) ]
+        ++ List.map (\( value, name ) -> Menu.radioItem name (mode == value) (on.mode value)) [ ( Theme.Light, Copy.light locale ), ( Theme.Dark, Copy.dark locale ), ( Theme.System, Copy.system locale ) ]
+        ++ [ Menu.separator, Menu.heading (Copy.density locale) ]
+        ++ List.map (\( value, name ) -> Menu.radioItem name (density == value) (on.density value)) [ ( Theme.Compact, Copy.compact locale ), ( Theme.Normal, Copy.normal locale ), ( Theme.Comfortable, Copy.comfortable locale ) ]

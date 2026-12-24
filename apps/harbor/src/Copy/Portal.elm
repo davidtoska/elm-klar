@@ -12,7 +12,9 @@ module Copy.Portal exposing
     , due
     , emptyHint
     , emptyTitle
+    , event
     , gross
+    , happened
     , homeIntro
     , net
     , noChanges
@@ -311,3 +313,23 @@ owner locale =
 changeRequestedBy : Locale -> String -> String
 changeRequestedBy locale name =
     pick locale (name ++ " asked for a change") (name ++ " ba om en endring")
+
+
+happened : Locale -> String
+happened locale =
+    pick locale "What has happened" "Dette har skjedd"
+
+
+{-| One line of the order's history: what, which shipment and how many units.
+-}
+event : Locale -> String -> String -> Int -> String
+event locale code number units =
+    case code of
+        "dispatched" ->
+            pick locale "Sent: " "Sendt: " ++ number ++ ", " ++ String.fromInt units ++ pick locale " units" " enheter"
+
+        "delivered" ->
+            pick locale "Delivered: " "Levert: " ++ number ++ ", " ++ String.fromInt units ++ pick locale " units" " enheter"
+
+        _ ->
+            pick locale "Order placed" "Ordren er lagt inn"

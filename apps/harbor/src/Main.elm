@@ -6,6 +6,7 @@ import App exposing (Model, Msg(..), authenticationFailure, commandEnv, currentA
 import Browser
 import Browser.Navigation as Nav
 import Command
+import Copy.Failure
 import Dict
 import File.Select
 import Json.Decode as D
@@ -339,7 +340,7 @@ update msg model =
                         ( model, Cmd.none )
 
                     else
-                        ( { model | session = Remote.Loading, generation = model.generation + 1, signIn = SignIn.hidePassword signIn }, SignIn.request credentials (SessionReply (model.generation + 1)) )
+                        ( { model | session = Remote.Loading, generation = model.generation + 1, signIn = SignIn.hidePassword signIn }, SignIn.request (Settings.locale model.settings) credentials (SessionReply (model.generation + 1)) )
 
                 ( signIn, cmd, Nothing ) ->
                     ( { model | signIn = signIn }, Cmd.map SignInMsg cmd )
@@ -352,12 +353,12 @@ update msg model =
             ( { model | userMenu = menu }, Cmd.map UserMenuMsg cmd )
 
         SwitchDemoUser user ->
-            ( model, Api.post "demo-session" (E.object [ ( "email", E.string user.email ) ]) Api.userDecoder DemoSwitched )
+            ( model, Api.post (Settings.locale model.settings) "demo-session" (E.object [ ( "email", E.string user.email ) ]) Api.userDecoder DemoSwitched )
 
         DemoSwitched result ->
             case result of
                 Err failure ->
-                    ( authenticationFailure failure { model | notice = Just ( Theme.Warning, failure.message ) }, Cmd.none )
+                    ( authenticationFailure failure { model | notice = Just ( Theme.Warning, Api.message (Settings.locale model.settings) failure ) }, Cmd.none )
 
                 Ok user ->
                     let
@@ -389,7 +390,7 @@ update msg model =
         LoggedOut result ->
             case result of
                 Err failure ->
-                    ( { model | notice = Just ( Theme.Danger, failure.message ) }, Cmd.none )
+                    ( { model | notice = Just ( Theme.Danger, Api.message (Settings.locale model.settings) failure ) }, Cmd.none )
 
                 Ok _ ->
                     ( { model | session = Remote.NotAsked, previousActor = currentActor model, workspace = Remote.NotAsked, page = Remote.NotAsked, detail = Remote.NotAsked, command = Command.discard model.command, notice = Nothing, generation = model.generation + 1 }, Cmd.none )
@@ -403,7 +404,7 @@ update msg model =
                                 result
 
                             else
-                                Err { status = 403, code = "sessionChanged", message = "Your workspace permissions changed. Sign in again to use your current access.", fields = Dict.empty }
+                                Err { status = 403, code = "sessionChanged", message = Copy.Failure.accessChanged (Settings.locale model.settings), fields = Dict.empty }
 
                         Err _ ->
                             result
@@ -520,7 +521,7 @@ update msg model =
                         ( { model | uploading = False, notice = Just ( Theme.Info, outcome.message ) }, Nav.pushUrl model.key (Route.href (Route.forRecord model.route.org outcome.kind outcome.record)) )
 
                     Err failure ->
-                        ( authenticationFailure failure { model | uploading = False, notice = Just ( Theme.Warning, failure.message ) }, Cmd.none )
+                        ( authenticationFailure failure { model | uploading = False, notice = Just ( Theme.Warning, Api.message (Settings.locale model.settings) failure ) }, Cmd.none )
 
         CustomersMsg inner ->
             Customers.update (scoped model) inner model.customers |> customersDid model
@@ -584,6 +585,9 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
+        FocusOn id ->
+            ( model, Klar.focus id NoOp )
+
         NoOp ->
             ( model, Cmd.none )
 
@@ -626,7 +630,10 @@ paletteDid out model =
                     else
                         name
             in
-            if List.member kind [ "customers", "products", "suppliers", "rfqs" ] then
+            if kind == "imports" then
+                ( model, Nav.pushUrl model.key (Route.href (Route.forRecord model.route.org kind "prices")) )
+
+            else if List.member kind [ "customers", "products", "suppliers", "rfqs", "returns" ] then
                 ( model, Nav.pushUrl model.key (Route.href (Route.forRecord model.route.org kind "new")) )
 
             else
@@ -761,15 +768,12 @@ applyOut out ( model, cmds ) =
                 (currentUser model |> Maybe.map (\user -> screenOf user model.route) |> Maybe.withDefault ShowHome)
                 (Nav.pushUrl model.key (Route.href (App.recordRoute model kind record)))
                 model
-                |> Tuple.mapSecond (\cmd -> cmd :: cmds)
+                |> Tuple.mapSecond (\cmd -> Klar.focus "harbor-content" NoOp :: cmd :: cmds)
 
         Command.Close ->
-            case LeaveGuard.request model.route model.guard of
-                LeaveGuard.Proceed _ ->
-                    ( { model | command = Command.closeEditor model.command }, Klar.focus "record-actions" NoOp :: cmds )
-
-                LeaveGuard.Hold guard cmd ->
-                    ( { model | guard = guard }, Cmd.map GuardMsg cmd :: cmds )
+            -- The page first, then the button that opened the form, where the page has it.
+            -- "Cancel editing" is the answer itself: nothing is unsaved after it, and the refusal it was about is gone.
+            ( { model | command = Command.closeEditor model.command, guard = LeaveGuard.setDirty "editor" False model.guard, notice = Nothing }, Klar.focus "harbor-content" (FocusOn (Command.openedBy model.command)) :: cmds )
 
 
 {-| The person's choices go to the browser (the port) and, signed in, to the server.

@@ -26,24 +26,24 @@ func approverRoles(target string) []string {
 }
 
 func policyCreateAction() Action {
-	return entry("create", text("New policy", "Ny regel"), text("Add an approval step for the documents a rule matches.", "Legg til et godkjenningssteg for dokumentene en regel treffer."), "admin", "", append([]Field{field("target", "Applies to", "quotation, purchase, credit or price change.").is("choice")}, policyFields()...)...)
+	return entry("create", text("New policy", "Ny regel"), text("Add an approval step for the documents a rule matches.", "Legg til et godkjenningssteg for dokumentene en regel treffer."), "admin", "", append([]Field{field("target", say("Applies to", "Gjelder"), say("quotation, purchase, credit or price change.", "quotation, purchase, credit eller price change.")).is("choice")}, policyFields()...)...)
 }
 
 func policyFields() []Field {
 	return []Field{
-		field("title", "Name", "Shown as the name of the step.").is("text"),
-		field("role", "Role", "The people of this role decide the step.").is("choice"),
-		field("quorum", "Decided by", "any: one of them; all: each of them.").is("choice"),
-		field("rule", "Rule (JSON)", "Rule.encode over Rule.settled.").is("json"),
+		field("title", say("Name", "Navn"), say("Shown as the name of the step.", "Vises som navnet på trinnet.")).is("text"),
+		field("role", say("Role", "Rolle"), say("The people of this role decide the step.", "Personer med denne rollen avgjør trinnet.")).is("choice"),
+		field("quorum", say("Decided by", "Avgjøres av"), say("any: one of them; all: each of them.", "any: én av dem; all: alle sammen.")).is("choice"),
+		field("rule", say("Rule (JSON)", "Regel (JSON)"), say("Rule.encode over Rule.settled.", "Rule.encode av Rule.settled.")).is("json"),
 	}
 }
 
 func policyActions() []Action {
 	return []Action{
-		entry("edit", text("Edit policy", "Rediger regel"), text("New documents follow the changed rule; those in review keep their steps.", "Nye dokumenter følger den endrede regelen; de som er til godkjenning, beholder stegene sine."), "admin", "active|disabled", append(policyFields(), optional("reason", "Reason", "").is("text"))...),
+		entry("edit", text("Edit policy", "Rediger regel"), text("New documents follow the changed rule; those in review keep their steps.", "Nye dokumenter følger den endrede regelen; de som er til godkjenning, beholder stegene sine."), "admin", "active|disabled", append(policyFields(), optional("reason", say("Reason", "Begrunnelse"), "").is("text"))...),
 		entry("enable", text("Turn on", "Slå på"), text("The policy adds its step again.", "Regelen legger til steget sitt igjen."), "admin", "disabled"),
 		entry("disable", text("Turn off", "Slå av"), text("The policy adds no step until it is turned on.", "Regelen legger ikke til noe steg før den slås på."), "admin", "active"),
-		entry("reorder", text("Move policy", "Flytt regel"), text("Give the policy another place in the order of the steps.", "Gi regelen en annen plass i rekkefølgen av steg."), "admin", "active|disabled", field("position", "Place", "1 is the first step.").is("integer")),
+		entry("reorder", text("Move policy", "Flytt regel"), text("Give the policy another place in the order of the steps.", "Gi regelen en annen plass i rekkefølgen av steg."), "admin", "active|disabled", field("position", say("Place", "Plass"), say("1 is the first step.", "1 er det første trinnet.")).is("integer")),
 	}
 }
 
@@ -52,23 +52,23 @@ func policyInput(db DB, org, target string, f map[string]string) (string, Object
 	title := strings.TrimSpace(f["title"])
 	problems := map[string]string{}
 	if title == "" || len(title) > 200 {
-		problems["title"] = "Give the policy a name of at most 200 characters."
+		problems["title"] = say("Give the policy a name of at most 200 characters.", "Gi regelen et navn på høyst 200 tegn.")
 	}
 	if !contains(policyTargets, target) {
-		problems["target"] = "Choose quotation, purchase, credit or price change."
+		problems["target"] = say("Choose quotation, purchase, credit or price change.", "Velg quotation, purchase, credit eller price change.")
 	}
 	if !contains(approverRoles(target), f["role"]) {
-		problems["role"] = "Choose a role that may approve this: " + strings.Join(approverRoles(target), ", ") + "."
+		problems["role"] = say("Choose a role that may approve this: ", "Velg en rolle som kan godkjenne dette: ") + strings.Join(approverRoles(target), ", ") + "."
 	}
 	if f["quorum"] != "any" && f["quorum"] != "all" {
-		problems["quorum"] = "Choose any or all."
+		problems["quorum"] = say("Choose any or all.", "Velg any eller all.")
 	}
 	rule, e := parseRule(f["rule"], target)
 	if e != nil {
 		problems["rule"] = e.(*Problem).Message
 	}
 	if len(problems) > 0 {
-		message := "Some fields need attention."
+		message := say("Some fields need attention.", "Noen felter må rettes.")
 		for _, m := range problems {
 			if len(problems) == 1 {
 				message = m
@@ -84,7 +84,7 @@ func policyInput(db DB, org, target string, f map[string]string) (string, Object
 func parseRule(text, target string) (Object, error) {
 	var rule Object
 	if len(text) > 16*1024 || json.Unmarshal([]byte(text), &rule) != nil {
-		return nil, invalid("rule", "The rule is not readable.")
+		return nil, invalid("rule", say("The rule is not readable.", "Regelen kan ikke leses."))
 	}
 	if e := validateRule(rule, target); e != nil {
 		return nil, e
@@ -190,7 +190,7 @@ func (o Operation) stepForAll(target string) error {
 			return nil
 		}
 	}
-	return invalid("rule", "Keep one enabled policy without conditions for each "+target+": a document without a step could not be approved by anyone.")
+	return invalid("rule", say("Keep one enabled policy without conditions for each ", "Behold én aktiv regel uten betingelser for hver ")+target+say(": a document without a step could not be approved by anyone.", ": et dokument uten noe trinn kunne ikke blitt godkjent av noen."))
 }
 
 func (o Operation) reorderPolicy(r Record) (Record, error) {
@@ -200,7 +200,7 @@ func (o Operation) reorderPolicy(r Record) (Record, error) {
 	}
 	place, e := strconv.Atoi(o.command.Fields["position"])
 	if e != nil || place < 1 || place > len(list) {
-		return r, invalid("position", "Choose a place from 1 to "+strconv.Itoa(len(list))+".")
+		return r, invalid("position", say("Choose a place from 1 to ", "Velg en plass fra 1 til ")+strconv.Itoa(len(list))+".")
 	}
 	order := []Record{}
 	for _, p := range list {
@@ -257,14 +257,14 @@ func (c *Ctx) policyCount() (any, error) {
 	q := c.r.URL.Query()
 	target := q.Get("target")
 	if !contains(policyTargets, target) {
-		return nil, invalid("target", "Choose quotation, purchase, credit or price change.")
+		return nil, invalid("target", say("Choose quotation, purchase, credit or price change.", "Velg quotation, purchase, credit eller price change."))
 	}
 	rule, e := parseRule(q.Get("rule"), target)
 	if e != nil {
 		return nil, e
 	}
 	matched, total := 0, 0
-	if kind := map[string]string{"quotation": "quotations", "purchase": "purchases", "credit": "credits"}[target]; kind != "" {
+	if kind := map[string]string{"quotation": "quotations", "purchase": "purchases", "credit": "credits", "price change": "price-changes"}[target]; kind != "" {
 		today := clock()
 		documents, e := recordsWhere(c.db, `org=? AND kind=? AND created>=? AND status<>'cancelled'`, c.a.Org, kind, today.AddDate(-1, 0, 0).UTC().Format("2006-01-02"))
 		if e != nil {
@@ -277,8 +277,10 @@ func (c *Ctx) policyCount() (any, error) {
 				facts, e = quotationFacts(c.db, r)
 			case "purchase":
 				facts = purchaseFacts(c.db, r)
+			case "price change":
+				facts = priceFacts(c.db, r)
 			default:
-				facts = map[string]any{"total": majorNOK(c.db, r.Org, firstNonEmpty(str(r.Data, "currency"), "NOK"), num(r.Data, "total"))}
+				facts = map[string]any{"total": majorNOK(c.db, r.Org, firstNonEmpty(str(r.Data, "currency"), "NOK"), num(r.Data, "amount"))}
 			}
 			if e != nil {
 				return nil, e
@@ -314,7 +316,7 @@ func toleranceAnswer(db DB, org string) toleranceForm {
 
 func (c *Ctx) matchingSettings() (any, error) {
 	if !can(c.a, "finance.read") && !can(c.a, "admin.policies") || external(c.a) {
-		return nil, fail(403, "forbidden", "The matching settings are for finance and the administrator.")
+		return nil, fail(403, "forbidden", say("The matching settings are for finance and the administrator.", "Toleransene er for økonomi og administratoren."))
 	}
 	return toleranceAnswer(c.db, c.a.Org), nil
 }
@@ -332,11 +334,11 @@ func (c *Ctx) putMatchingSettings() (any, error) {
 			problems[key] = message
 		}
 	}
-	check("pricePercentBp", input.PricePercentBp, toleranceLimits.PricePercentBp, "Choose from 0 to 10 %.")
-	check("amountMinor", input.AmountMinor, toleranceLimits.AmountMinor, "Choose from 0 to NOK 10 000.")
-	check("freightMinor", input.FreightMinor, toleranceLimits.FreightMinor, "Choose from 0 to NOK 50 000.")
+	check("pricePercentBp", input.PricePercentBp, toleranceLimits.PricePercentBp, say("Choose from 0 to 10 %.", "Velg fra 0 til 10 %."))
+	check("amountMinor", input.AmountMinor, toleranceLimits.AmountMinor, say("Choose from 0 to NOK 10 000.", "Velg fra 0 til 10 000 kr."))
+	check("freightMinor", input.FreightMinor, toleranceLimits.FreightMinor, say("Choose from 0 to NOK 50 000.", "Velg fra 0 til 50 000 kr."))
 	if len(problems) > 0 {
-		return nil, &Problem{Status: 422, Code: "validation", Message: "Some limits are outside what is allowed.", Fields: problems}
+		return nil, &Problem{Status: 422, Code: "validation", Message: say("Some limits are outside what is allowed.", "Noen grenser er utenfor det som er tillatt."), Fields: problems}
 	}
 	id := c.a.Org + "-settings-matching"
 	data := Object{"pricePercentBp": input.PricePercentBp, "amountMinor": input.AmountMinor, "freightMinor": input.FreightMinor}
@@ -344,14 +346,14 @@ func (c *Ctx) putMatchingSettings() (any, error) {
 	r, e := getRecord(c.db, c.a.Org, id)
 	if e != nil {
 		if input.Revision != 0 {
-			return nil, fail(409, "conflict", "The settings changed. Review them before saving.")
+			return nil, fail(409, "conflict", say("The settings changed. Review them before saving.", "Innstillingene er endret. Se over dem før du lagrer."))
 		}
 		created := Record{ID: id, Org: c.a.Org, Kind: "settings", Title: "Matching tolerances", Status: "active", CreatedBy: c.a.ID, Data: data}
 		if e = insertRecord(c.db, &created); e == nil {
 			e = appendAuditDetail(c.db, c.a, o.command.ID, o.command.Action, created, "Matching tolerances", changesOf(objectFrom(defaultTolerances), data))
 		}
 	} else if r.Revision != input.Revision {
-		return nil, fail(409, "conflict", "The settings changed. Review them before saving.")
+		return nil, fail(409, "conflict", say("The settings changed. Review them before saving.", "Innstillingene er endret. Se over dem før du lagrer."))
 	} else {
 		r.Data = data
 		e = o.save(&r)

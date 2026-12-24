@@ -1,15 +1,19 @@
-module Page.Product exposing (Config, Model, Msg, init, update, view)
+module Page.Product exposing (Config, Env, Model, Msg, Out(..), init, isDirty, overlays, reset, update, view)
 
 {-| Screen 41, Product (H28): what is known about one product in five tabs: the facts with its
 substitutes, the stock per warehouse, its prices with their history, the open demand and supply
 with the movements of twelve months, and the history. A warehouse member reads the stock of their
-own warehouses only, and the cost comes for the roles that may see margins (the server).
+own warehouses only, and the cost comes for the roles that may see margins (the server). The stock tab
+sends goods to another warehouse, the demand tab releases or moves what is reserved (H39).
 -}
 
+import Api exposing (Failure)
+import Api.Allocation exposing (Claim)
 import Api.Catalog exposing (Flow, Price, Product, StockRow)
 import Api.Records exposing (Action)
 import Command
 import Context exposing (Context)
+import Copy.Allocation as A
 import Copy.Catalog as T
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -27,6 +31,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale
 import Klar.Money as Money
+import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -35,33 +40,110 @@ import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.Customer
+import Page.ReservationForm as ReservationForm
+import Page.TransferForm as TransferForm
 import Route
 
 
 {-| The open tab. The small tables show every row and keep no state.
 -}
 type alias Model =
-    { tabs : Tabs.State String }
+    { tabs : Tabs.State String, transfer : TransferForm.Model, reservation : ReservationForm.Model }
 
 
 type Msg
     = TabsMsg (Tabs.Msg String)
     | TableMsg
+    | OpenTransfer String { product : String, title : String, from : Maybe String }
+    | TransferMsg TransferForm.Msg
+    | OpenReservation String String (List Claim) Claim
+    | ReservationMsg ReservationForm.Msg
+
+
+type Out
+    = Stay
+    | Reload
+    | SignedOut Failure
+
+
+type alias Env =
+    { scope : String -> String, locale : Locale.Locale, seed : String }
 
 
 init : Model
 init =
-    { tabs = Tabs.init "product-tabs" "overview" }
+    { tabs = Tabs.init "product-tabs" "overview", transfer = TransferForm.init "product-transfer", reservation = ReservationForm.init }
 
 
-update : Msg -> Model -> ( Model, Cmd Msg )
-update msg model =
+{-| For a visit to another product, or a new visit to the same one.
+-}
+reset : Model -> Model
+reset model =
+    { init | transfer = TransferForm.reset model.transfer, reservation = ReservationForm.reset model.reservation }
+
+
+isDirty : Model -> Bool
+isDirty model =
+    TransferForm.isDirty model.transfer || ReservationForm.isDirty model.reservation
+
+
+update : Env -> Msg -> Model -> ( Model, Cmd Msg, Out )
+update env msg model =
     case msg of
         TabsMsg inner ->
-            Tabs.update inner model.tabs |> Tuple.mapBoth (\tabs -> { model | tabs = tabs }) (Cmd.map TabsMsg)
+            Tabs.update inner model.tabs |> (\( tabs, cmd ) -> ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, Stay ))
 
         TableMsg ->
-            ( model, Cmd.none )
+            ( model, Cmd.none, Stay )
+
+        OpenTransfer opener about ->
+            TransferForm.open env opener about model.transfer |> (\( transfer, cmd ) -> ( { model | transfer = transfer }, Cmd.map TransferMsg cmd, Stay ))
+
+        TransferMsg inner ->
+            let
+                ( transfer, cmd, out ) =
+                    TransferForm.update env inner model.transfer
+            in
+            ( { model | transfer = transfer }
+            , Cmd.map TransferMsg cmd
+            , case out of
+                TransferForm.Stay ->
+                    Stay
+
+                TransferForm.Sent ->
+                    Reload
+
+                TransferForm.SignedOut failure ->
+                    SignedOut failure
+            )
+
+        OpenReservation opener product claims claim ->
+            ReservationForm.open opener product claims claim model.reservation |> (\( reservation, cmd ) -> ( { model | reservation = reservation }, Cmd.map ReservationMsg cmd, Stay ))
+
+        ReservationMsg inner ->
+            let
+                ( reservation, cmd, out ) =
+                    ReservationForm.update env inner model.reservation
+            in
+            ( { model | reservation = reservation }
+            , Cmd.map ReservationMsg cmd
+            , case out of
+                ReservationForm.Stay ->
+                    Stay
+
+                ReservationForm.Changed ->
+                    Reload
+
+                ReservationForm.SignedOut failure ->
+                    SignedOut failure
+            )
+
+
+overlays : Context -> Model -> List (Overlay.Overlay Msg)
+overlays ctx model =
+    [ TransferForm.overlay ctx model.transfer |> Overlay.map TransferMsg
+    , ReservationForm.overlay ctx model.reservation |> Overlay.map ReservationMsg
+    ]
 
 
 type alias Config msg =
@@ -137,7 +219,7 @@ body ctx config model product =
         , Tabs.settings ctx.settings
         , Tabs.tabs
             [ Tabs.tab "overview" (T.overview locale) |> Tabs.withPanel (\_ -> overview ctx product)
-            , Tabs.tab "stock" (T.stock locale) |> Tabs.withPanel (\_ -> stockTable ctx toMsg product)
+            , Tabs.tab "stock" (T.stock locale) |> Tabs.withPanel (\_ -> stockPanel ctx toMsg model product)
             , Tabs.tab "prices" (T.prices locale) |> Tabs.withPanel (\_ -> pricesTable ctx toMsg product.prices)
             , Tabs.tab "flow" (T.flow locale) |> Tabs.withPanel (\_ -> flowPanel ctx toMsg product)
             , Tabs.tab "history" (T.history locale) |> Tabs.withCount (List.length product.history) |> Tabs.withPanel (\_ -> Page.Customer.historyPanel ctx (T.history locale) product.history)
@@ -216,6 +298,28 @@ overview ctx product =
                         product.substitutes
                     )
             ]
+        ]
+
+
+stockPanel : Context -> (Msg -> msg) -> Model -> Product -> Html msg
+stockPanel ctx toMsg model product =
+    Layout.stack [ Layout.gap 4 ]
+        [ TransferForm.notice ctx model.transfer |> Html.map (TransferMsg >> toMsg)
+        , if List.any (\a -> a.id == "transfer") product.actions then
+            Layout.row []
+                [ Button.view
+                    [ Button.secondary
+                    , Button.id "product-transfer-open"
+                    , Button.disabled (List.all (\row -> row.available <= 0) product.stock)
+                    , Button.onClick (toMsg (OpenTransfer "product-transfer-open" { product = product.id, title = product.title, from = Nothing }))
+                    , Button.settings ctx.settings
+                    ]
+                    (A.transfer ctx.locale)
+                ]
+
+          else
+            Html.text ""
+        , stockTable ctx toMsg product
         ]
 
 
@@ -310,12 +414,72 @@ flowPanel ctx toMsg product =
                 , Chart.series (T.shipped locale) (List.map (.shipped >> toFloat) product.months)
                 ]
             ]
+        , claimsCard ctx toMsg product
         , Card.view [ Card.title (T.demand locale), Card.id "product-demand" ] [ flowTable ctx toMsg "orders" "product-demand-table" (T.demand locale) (T.customer locale) (T.noDemand locale) product.demand ]
         , if ctx.can "supply.read" then
             Card.view [ Card.title (T.supply locale), Card.id "product-supply" ] [ flowTable ctx toMsg "purchases" "product-supply-table" (T.supply locale) (T.supplier locale) (T.noSupply locale) product.supply ]
 
           else
             Html.text ""
+        ]
+
+
+{-| Every open order that wants the product, in the order the free stock is handed out.
+-}
+claimsCard : Context -> (Msg -> msg) -> Product -> Html msg
+claimsCard ctx toMsg product =
+    let
+        locale =
+            ctx.locale
+
+        units key label read =
+            Table.int (Table.columnId key) label read [ Table.alignRight, Table.width 110, Table.footerSum ]
+
+        change claim =
+            let
+                opener =
+                    "claim-" ++ claim.id
+            in
+            if claim.movable > 0 && claim.status /= "on hold" then
+                [ Button.view
+                    [ Button.secondary
+                    , Button.size Theme.Small
+                    , Button.id opener
+                    , Button.ariaLabel (A.changeOf locale claim.number)
+                    , Button.onClick (toMsg (OpenReservation opener product.id product.claims claim))
+                    , Button.settings ctx.settings
+                    ]
+                    (A.change locale)
+                ]
+
+            else
+                []
+    in
+    Card.view [ Card.title (A.claims locale), Card.id "product-claims" ]
+        [ Layout.stack [ Layout.gap 4 ]
+            [ Text.paragraph (A.claimsRule locale product.free)
+            , small ctx
+                toMsg
+                "product-claims-table"
+                (A.claims locale)
+                (A.noClaims locale)
+                .id
+                ([ Table.link (Table.columnId "number") (A.order locale) { text = .number, target = \c -> Link.internal (Route.href (Route.forRecord ctx.user.actor.org "orders" c.id)) } [ Table.width 130, Table.footer (\_ -> T.total locale) ]
+                 , Table.text (Table.columnId "party") (A.customer locale) .party [ Table.minWidth 150 ]
+                 , Table.text (Table.columnId "due") (A.promised locale) (.due >> date ctx) [ Table.unsortable, Table.width 130 ]
+                 , units "reserved" (A.reserved locale) .reserved
+                 , units "missing" (A.missing locale) .missing
+                 , units "next" (A.next locale) .next
+                 ]
+                    ++ (if ctx.can "orders.move-reservation" then
+                            [ Table.actions (Table.columnId "change") (A.change locale) change [ Table.width 150, Table.pinnedEnd ] ]
+
+                        else
+                            []
+                       )
+                )
+                product.claims
+            ]
         ]
 
 

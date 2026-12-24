@@ -62,6 +62,12 @@ why locale code =
         "return" ->
             pick locale "Open return" "Åpen retur"
 
+        "count" ->
+            pick locale "To count" "Skal telles"
+
+        "post-count" ->
+            pick locale "Count to approve" "Telling til godkjenning"
+
         "incident" ->
             pick locale "Open incident" "Åpent avvik"
 

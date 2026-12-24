@@ -1,0 +1,470 @@
+module Page.Admin.Organization exposing (Model, Msg, enter, init, isDirty, overlays, update, view)
+
+{-| The organisation (screen 25, N19b), for an administrator: the time zone and the holiday country
+of each site, and the defaults that apply to everybody.
+-}
+
+import Api exposing (Failure)
+import Api.EventEdit
+import Api.Organization as Organization exposing (Organization, Site)
+import Api.Write as Write
+import Context exposing (Context, Out(..))
+import Copy.Settings as Copy
+import Html exposing (Html)
+import Json.Decode as Decode
+import Klar.Alert as Alert
+import Klar.Button as Button
+import Klar.Card as Card
+import Klar.Form as Form
+import Klar.Form.Layout as FormLayout
+import Klar.Form.Spec as Spec
+import Klar.Form.Submission as Submission
+import Klar.Icon as Icon
+import Klar.Ids as Ids
+import Klar.Layout as Layout
+import Klar.ListItem as ListItem
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Modal as Modal
+import Klar.Overlay exposing (Overlay)
+import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote exposing (Remote)
+import Klar.RemoteView as RemoteView
+import Klar.Select as Select
+import Klar.Switch as Switch
+import Klar.Text as Text
+import Klar.Theme as Theme
+import Page.People.HourRows as HourRows
+import Page.People.Hours as Hours
+import WriteKey
+
+
+
+-- THE TWO FORMS
+
+
+type alias Fields =
+    { speedy : Form.Field Bool, hours : Form.Field (Form.Rows HourRows.Fields) }
+
+
+type alias Values =
+    { speedy : Bool, hours : List HourRows.Values }
+
+
+form : Form.Form () Fields Values
+form =
+    Spec.define "organization" Fields Values
+        |> Spec.with (Spec.toggle "Speedy meetings" |> Spec.label Copy.speedy |> Spec.serverKey "speedyMeetings")
+        |> Spec.with (HourRows.spec "workingHours" |> Spec.atLeast 1)
+        |> Spec.build
+
+
+fill : Organization -> Form.State () -> Form.State ()
+fill org state =
+    let
+        f =
+            Form.fields form
+    in
+    state
+        |> Form.set f.speedy org.speedy
+        |> Form.fillRows f.hours HourRows.put org.hours
+        |> Form.markClean
+
+
+type alias SiteFields =
+    { zone : Form.Field (Maybe String), country : Form.Field (Maybe String) }
+
+
+type alias SiteValues =
+    { zone : String, country : String }
+
+
+siteForm : Form.Form () SiteFields SiteValues
+siteForm =
+    Spec.define "site" SiteFields SiteValues
+        |> Spec.with (Spec.choice Ids.string "Time zone" |> Spec.label Copy.zone |> Spec.required |> Spec.serverKey "zone")
+        |> Spec.with (Spec.choice Ids.string "Holiday country" |> Spec.label Copy.country |> Spec.required |> Spec.serverKey "country")
+        |> Spec.build
+
+
+siteFields : SiteFields
+siteFields =
+    Form.fields siteForm
+
+
+fillSite : Site -> Form.State ()
+fillSite site =
+    Form.init siteForm
+        |> Form.set siteFields.zone (Just site.zone)
+        |> Form.set siteFields.country (Just site.country)
+        |> Form.markClean
+
+
+
+-- MODEL
+
+
+type alias Model =
+    { org : Remote Organization
+    , form : Form.State ()
+    , elsewhere : Maybe Organization
+    , siteSaved : Maybe String
+    , sites : Remote (List Site)
+    , zones : Remote (List String)
+    , modal : Modal.State
+    , editing : Maybe Site
+    , siteForm : Form.State ()
+    , siteElsewhere : Bool
+    , keys : WriteKey.State
+    , siteKeys : WriteKey.State
+    }
+
+
+type Msg
+    = GotOrg (Result Failure Organization)
+    | GotSites (Result Failure (List Site))
+    | GotZones (Result Failure (List String))
+    | FormMsg Form.Msg
+    | Save
+    | Saved Submission.Ticket (Result Failure Organization)
+    | ShowSaved Organization
+    | Edit Site
+    | ModalMsg Modal.Msg
+    | SiteFormMsg Form.Msg
+    | SaveSite
+    | SavedSite Submission.Ticket (Result Failure Site)
+    | ShowSavedSite Site
+    | SiteSavedSeen
+    | Retry
+
+
+init : Model
+init =
+    { org = Remote.NotAsked
+    , form = Form.init form
+    , elsewhere = Nothing
+    , siteSaved = Nothing
+    , sites = Remote.NotAsked
+    , zones = Remote.NotAsked
+    , modal = Modal.init "site-dialog"
+    , editing = Nothing
+    , siteForm = Form.init siteForm
+    , siteElsewhere = False
+    , keys = WriteKey.init "organization"
+    , siteKeys = WriteKey.init "site"
+    }
+
+
+isDirty : Model -> Bool
+isDirty model =
+    Form.isDirty model.form
+
+
+enter : Model -> ( Model, Cmd Msg )
+enter model =
+    ( { model | org = Remote.refresh model.org, sites = Remote.refresh model.sites, zones = Remote.refresh model.zones }
+    , Cmd.batch [ Organization.fetch GotOrg, Organization.sites GotSites, Api.EventEdit.zones GotZones ]
+    )
+
+
+settled : Result Failure a -> Remote a -> Remote a
+settled result remote =
+    Remote.settle remote (Result.mapError Api.toProblem result)
+
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+update ctx msg model =
+    let
+        l =
+            Context.locale ctx
+    in
+    case msg of
+        GotOrg result ->
+            let
+                next =
+                    { model | org = settled result model.org }
+            in
+            case result of
+                Ok org ->
+                    ( if isDirty model then
+                        next
+
+                      else
+                        { next | form = fill org model.form, elsewhere = Nothing }
+                    , Cmd.none
+                    , []
+                    )
+
+                Err failure ->
+                    ( next, Cmd.none, lost failure )
+
+        GotSites result ->
+            ( { model | sites = settled result model.sites }, Cmd.none, [] )
+
+        GotZones result ->
+            ( { model | zones = settled result model.zones }, Cmd.none, [] )
+
+        FormMsg inner ->
+            Form.update form inner model.form |> (\( state, cmd ) -> ( { model | form = state }, Cmd.map FormMsg cmd, [] ))
+
+        Save ->
+            let
+                attempt =
+                    Form.submit l form model.form
+            in
+            case ( attempt.request, Remote.toMaybe model.org ) of
+                ( Just request, Just org ) ->
+                    let
+                        ( keys, cmd ) =
+                            Write.send ctx.now
+                                (Saved request.ticket)
+                                (Organization.save { hours = List.map HourRows.hourOf request.values.hours, speedy = request.values.speedy, version = org.version })
+                                model.keys
+                    in
+                    ( { model | form = attempt.state, keys = keys }, Cmd.batch [ Cmd.map FormMsg attempt.cmd, cmd ], [] )
+
+                _ ->
+                    ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
+
+        Saved ticket result ->
+            let
+                ( state, cmd ) =
+                    Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError (Hours.refused l)) form model.form
+
+                next =
+                    { model | form = state }
+            in
+            case result of
+                Ok org ->
+                    ( { next | org = Remote.Loaded org, elsewhere = Nothing, keys = WriteKey.confirm model.keys }, Cmd.map FormMsg cmd, [ SettingsChanged ] )
+
+                Err failure ->
+                    case ( failure.status, Decode.decodeString Organization.decoder failure.current ) of
+                        ( 409, Ok org ) ->
+                            ( { next | org = Remote.Loaded org, elsewhere = Just org }, Cmd.map FormMsg cmd, [] )
+
+                        _ ->
+                            ( next, Cmd.map FormMsg cmd, lost failure )
+
+        ShowSaved org ->
+            ( { model | form = fill org (Form.init form), elsewhere = Nothing }, Cmd.none, [] )
+
+        Edit site ->
+            let
+                ( modal, cmd ) =
+                    Modal.open (editId site) model.modal
+            in
+            ( { model | modal = modal, editing = Just site, siteForm = fillSite site, siteElsewhere = False, siteSaved = Nothing }, Cmd.map ModalMsg cmd, [] )
+
+        ModalMsg inner ->
+            Modal.update inner model.modal |> (\( modal, cmd ) -> ( { model | modal = modal }, Cmd.map ModalMsg cmd, [] ))
+
+        SiteFormMsg inner ->
+            Form.update siteForm inner model.siteForm |> (\( state, cmd ) -> ( { model | siteForm = state }, Cmd.map SiteFormMsg cmd, [] ))
+
+        SaveSite ->
+            let
+                attempt =
+                    Form.submit l siteForm model.siteForm
+            in
+            case ( attempt.request, model.editing ) of
+                ( Just request, Just site ) ->
+                    let
+                        ( keys, cmd ) =
+                            Write.send ctx.now
+                                (SavedSite request.ticket)
+                                (Organization.saveSite { site | zone = request.values.zone, country = request.values.country })
+                                model.siteKeys
+                    in
+                    ( { model | siteForm = attempt.state, siteKeys = keys }, Cmd.batch [ Cmd.map SiteFormMsg attempt.cmd, cmd ], [] )
+
+                _ ->
+                    ( { model | siteForm = attempt.state }, Cmd.map SiteFormMsg attempt.cmd, [] )
+
+        SavedSite ticket result ->
+            let
+                ( state, cmd ) =
+                    Form.finish ticket (Result.map (\site -> Copy.siteSaved l site.name) result |> Result.mapError (Hours.refused l)) siteForm model.siteForm
+
+                next =
+                    { model | siteForm = state }
+            in
+            case result of
+                Ok site ->
+                    let
+                        ( modal, closing ) =
+                            Modal.close model.modal
+                    in
+                    ( { next | modal = modal, siteSaved = Just site.name, siteKeys = WriteKey.confirm model.siteKeys } |> replace site
+                    , Cmd.batch [ Cmd.map SiteFormMsg cmd, Cmd.map ModalMsg closing ]
+                    , []
+                    )
+
+                Err failure ->
+                    case ( failure.status, Decode.decodeString Organization.siteDecoder failure.current ) of
+                        ( 409, Ok site ) ->
+                            ( { next | editing = Just site, siteElsewhere = True } |> replace site, Cmd.map SiteFormMsg cmd, [] )
+
+                        _ ->
+                            ( next, Cmd.map SiteFormMsg cmd, lost failure )
+
+        ShowSavedSite site ->
+            ( { model | siteForm = fillSite site, siteElsewhere = False }, Cmd.none, [] )
+
+        SiteSavedSeen ->
+            ( { model | siteSaved = Nothing }, Cmd.none, [] )
+
+        Retry ->
+            enter model |> (\( next, cmd ) -> ( next, cmd, [] ))
+
+
+replace : Site -> Model -> Model
+replace site model =
+    { model
+        | sites =
+            Remote.map
+                (List.map
+                    (\s ->
+                        if s.id == site.id then
+                            site
+
+                        else
+                            s
+                    )
+                )
+                model.sites
+    }
+
+
+lost : Failure -> List Out
+lost failure =
+    if failure.status == 401 then
+        [ SessionLost ]
+
+    else
+        []
+
+
+editId : Site -> String
+editId site =
+    "site-edit-" ++ site.id
+
+
+
+-- VIEW
+
+
+view : Context -> Model -> Html Msg
+view ctx model =
+    let
+        l =
+            Context.locale ctx
+
+        remote id =
+            [ RemoteView.onRetry Retry, RemoteView.settings ctx.settings, RemoteView.id id ]
+    in
+    Layout.stack [ Layout.gap 5 ]
+        [ PageHeader.view [ PageHeader.title (Copy.organization l), PageHeader.subtitle (Copy.organizationSubtitle l) ]
+        , Card.view [ Card.title (Copy.sites l), Card.subtitle (Copy.siteHelp l), Card.headingLevel 2 ]
+            (RemoteView.view (remote "organization-sites") model.sites (\sites -> [ siteNotice ctx l model, ListItem.list [ ListItem.ariaLabel (Copy.sites l), ListItem.settings ctx.settings ] (List.map (siteRow ctx l) sites) ]))
+        , Card.view [ Card.title (Copy.defaults l), Card.subtitle (Copy.defaultsHelp l), Card.headingLevel 2 ]
+            (RemoteView.view (remote "organization-defaults") model.org (\_ -> [ defaults ctx l model ]))
+        ]
+
+
+{-| On the page and not as a toast: a toast in the corner covers the Save button of the defaults.
+-}
+siteNotice : Context -> Locale -> Model -> Html Msg
+siteNotice ctx l model =
+    case model.siteSaved of
+        Just name ->
+            Alert.view [ Alert.tone Theme.Success, Alert.compact, Alert.polite, Alert.id "site-saved", Alert.onDismiss SiteSavedSeen, Alert.settings ctx.settings ] (Copy.siteSaved l name)
+
+        Nothing ->
+            Html.text ""
+
+
+siteRow : Context -> Locale -> Site -> Html Msg
+siteRow ctx l site =
+    ListItem.view
+        [ ListItem.icon Icon.building
+        , ListItem.secondary (Copy.countryLabel l site.country ++ " · " ++ site.zone ++ " · " ++ site.address)
+        , ListItem.trailing [ Button.iconOnly [ Button.ghost, Button.id (editId site), Button.onClick (Edit site), Button.settings ctx.settings ] Icon.edit (Copy.editSite l site.name) ]
+        ]
+        site.name
+
+
+defaults : Context -> Locale -> Model -> Html Msg
+defaults ctx l model =
+    let
+        f =
+            Form.fields form
+
+        v =
+            Form.bind l FormMsg form model.form
+    in
+    FormLayout.view [ FormLayout.id "organization-form", FormLayout.onSubmit Save, FormLayout.settings ctx.settings ]
+        ([ case model.elsewhere of
+            Just org ->
+                Alert.view
+                    [ Alert.tone Theme.Warning
+                    , Alert.id "organization-elsewhere"
+                    , Alert.settings ctx.settings
+                    , Alert.actions [ Button.view [ Button.id "organization-show-saved", Button.onClick (ShowSaved org), Button.settings ctx.settings ] (Copy.showSaved l) ]
+                    ]
+                    (Copy.changedElsewhere l)
+
+            Nothing ->
+                Html.text ""
+         , Form.summary v
+         , Form.switch v f.speedy [ Switch.hint (Copy.speedyHelp l) ]
+         , Text.heading (Copy.companyHours l)
+         ]
+            ++ HourRows.view ctx v f.hours model.form
+            ++ [ FormLayout.actions
+                    [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
+                    , Button.view [ Button.primary, Button.submit, Button.id "organization-save", Button.settings ctx.settings ] (Copy.save l)
+                    ]
+               ]
+        )
+
+
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
+    case model.editing of
+        Nothing ->
+            []
+
+        Just site ->
+            let
+                l =
+                    Context.locale ctx
+
+                v =
+                    Form.bind l SiteFormMsg siteForm model.siteForm
+            in
+            [ Modal.view ModalMsg
+                [ Modal.settings ctx.settings ]
+                model.modal
+                (Copy.editSite l site.name)
+                [ FormLayout.view [ FormLayout.id "site-form", FormLayout.onSubmit SaveSite, FormLayout.settings ctx.settings ]
+                    [ if model.siteElsewhere then
+                        Alert.view
+                            [ Alert.tone Theme.Warning
+                            , Alert.id "site-elsewhere"
+                            , Alert.settings ctx.settings
+                            , Alert.actions [ Button.view [ Button.id "site-show-saved", Button.onClick (ShowSavedSite site), Button.settings ctx.settings ] (Copy.showSaved l) ]
+                            ]
+                            (Copy.changedElsewhere l)
+
+                      else
+                        Html.text ""
+                    , Form.summary v
+                    , Form.select v siteFields.zone (Remote.map (List.map (\name -> Select.option name name)) model.zones) []
+                    , Form.select v siteFields.country (Remote.Loaded (List.map (\code -> Select.option code (Copy.countryLabel l code)) [ "NO", "SE", "GB", "US" ])) [ Select.hint (Copy.siteHelp l) ]
+                    , FormLayout.actions
+                        [ Submission.view [ FormLayout.onRetry SaveSite, FormLayout.settings ctx.settings ] (Form.submission model.siteForm)
+                        , Button.view [ Button.primary, Button.submit, Button.id "site-save", Button.settings ctx.settings ] (Copy.save l)
+                        ]
+                    ]
+                ]
+            ]

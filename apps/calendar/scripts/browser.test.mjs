@@ -161,6 +161,16 @@ async function showGridWith(title) {
   await open(`${app.url}/`);
   await page.wait(signedInSelector, 'the calendar');
   await page.wait(`!!(${gridEvent(title)})`, `the event ${title} on the grid`);
+  // The grid scrolls itself to the morning when the answer comes, and later answers may still move the
+  // events: a drag that is measured before that starts beside the event or ends at another time.
+  let last = '';
+  for (let same = 0, i = 0; same < 6; i++) {
+    assert.ok(i < 200, `${title} never stood still`);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const now = await page.evaluate(`(e => { if (!e) return ''; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x, r.y, r.width].join(); })(${gridEvent(title)})`);
+    same = now && now === last ? same + 1 : 0;
+    last = now;
+  }
 }
 
 test('J2 drag an event an hour later: it is saved through PATCH and drawn there', { timeout: 180000 }, async () => {
@@ -272,8 +282,8 @@ test('the holiday bar of 1 January 2027 and the text "Week 53"', { timeout: 1200
   await open(`${app.url}/?h#/week/2026-12-28`);
   await page.wait(signedInSelector, 'the calendar');
   await page.wait('/Week 53/.test(document.body.innerText)', 'the text Week 53');
-  await page.wait(`!!([...document.querySelectorAll('#calendar-grid .klar-time-grid__event')].find(e => /^New year/.test(e.getAttribute('aria-label') || '')))`, 'the holiday bar');
-  const label = (await gridLabels()).find(l => /^New year/.test(l));
+  await page.wait(`!!([...document.querySelectorAll('#calendar-grid .klar-time-grid__event')].find(e => /^New Year/.test(e.getAttribute('aria-label') || '')))`, 'the holiday bar');
+  const label = (await gridLabels()).find(l => /^New Year/.test(l));
   assert.match(label, /1 January/, 'on 1 January');
   const api = await page.evaluate(`fetch('api/occurrences?from=2027-01-01&to=2027-01-01&zone=Europe/Oslo&holidays=1').then(r => r.json())`);
   assert.ok(api.items.some(i => i.calendarId.startsWith('holidays-')), 'the API holds the holiday');
@@ -350,7 +360,7 @@ test('a day header of the week opens that day', { timeout: 120000 }, async () =>
   assert.deepEqual(problems(/./), []);
 });
 
-const agendaRow = title => `[...document.querySelectorAll('[id^="agenda-row-"]')].find(e => e.textContent.includes(${JSON.stringify(title)}))`;
+const agendaRow = title => `[...document.querySelectorAll('main [id^="occurrence-"]')].find(e => e.textContent.includes(${JSON.stringify(title)}))`;
 // Right-clicks the element and waits for the context menu. Under load the row can be redrawn (a poll
 // answer, the end of a scroll) between measuring it and the press, so the press lands beside it and
 // no menu opens: look again at where the row is now and press again, until the menu is there.
@@ -502,13 +512,13 @@ test('J7 series, delete one: "Only" that date goes, the other occurrences stay',
   assert.equal(made.status, 201);
   await open(`${app.url}/?j7#/agenda/2026-12-14`);
   await page.wait(signedInSelector + ' && !!(' + agendaRow('J7 Weekly') + ')', 'the series in the agenda');
-  const rows = () => page.evaluate(`[...document.querySelectorAll('[id^="agenda-row-"]')].filter(e => e.textContent.includes('J7 Weekly')).length`);
+  const rows = () => page.evaluate(`[...document.querySelectorAll('main [id^="occurrence-"]')].filter(e => e.textContent.includes('J7 Weekly')).length`);
   assert.equal(await rows(), 3, 'three occurrences listed');
   await rightClick(agendaRow('J7 Weekly'));
   await page.click('[role=menu] [role=menuitem]', 'Delete');
   await page.wait('!!document.querySelector("[role=alertdialog]") && document.querySelector("[role=alertdialog]").textContent.includes("Only")', 'the question which events');
   await page.click('[role=alertdialog] button', 'Delete');
-  await page.wait(`[...document.querySelectorAll('[id^="agenda-row-"]')].filter(e => e.textContent.includes('J7 Weekly')).length === 2`, 'one occurrence gone');
+  await page.wait(`[...document.querySelectorAll('main [id^="occurrence-"]')].filter(e => e.textContent.includes('J7 Weekly')).length === 2`, 'one occurrence gone');
   const left = await page.evaluate(`fetch('api/occurrences?from=2026-12-14&to=2027-01-03&zone=Europe/Oslo').then(r => r.json()).then(j => j.items.filter(i => i.title === 'J7 Weekly').map(i => i.startMs))`);
   assert.deepEqual(left, [Date.parse('2026-12-22T17:00:00+01:00'), Date.parse('2026-12-29T17:00:00+01:00')], 'the others stay');
   assert.deepEqual(problems(/./), []);
@@ -671,21 +681,21 @@ test('C4 events list: search, sort, filter, page 2, reload; the count equals the
   await page.click('#events-sort-title');
   await page.wait(`location.hash.includes('sort=title')`, 'the sort in the address');
   const sorted = (await eventsApi('q=N8b&sort=title')).items.map(i => i.title);
-  await page.wait(`document.querySelector('${eventRows} td:nth-child(3)')?.textContent.trim() === ${JSON.stringify(sorted[0])}`, 'the first row by title');
+  await page.wait(`document.querySelector('${eventRows} td:nth-child(4)')?.textContent.trim() === ${JSON.stringify(sorted[0])}`, 'the first row by title');
   await page.text('#events-search', '');
   await page.wait(`!location.hash.includes('search=')`, 'the search cleared');
 
-  await page.wait(`document.querySelectorAll('${eventRows}').length === 25 && (document.querySelector('${eventRows} td')?.textContent.trim() || '') !== ''`, 'a full page again');
+  await page.wait(`document.querySelectorAll('${eventRows}').length === 25 && (document.querySelector('${eventRows} td:nth-child(2)')?.textContent.trim() || '') !== ''`, 'a full page again');
   // page 2 and a reload keep the page, the sort and the rows
   // A toast of an earlier case may cover the pager: press the button without a pointer.
   await page.evaluate('document.querySelector(\'button[aria-label="Next page"]\').click()');
   await page.wait(`location.hash.includes('page=2')`, 'page 2 in the address');
   await page.wait(`document.querySelectorAll('${eventRows}').length > 0`, 'rows on page 2');
   const second = (await eventsApi('sort=title&page=2')).items.map(i => i.title);
-  await page.wait(`document.querySelector('${eventRows} td:nth-child(3)')?.textContent.trim() === ${JSON.stringify(second[0])}`, 'the first row of page 2');
+  await page.wait(`document.querySelector('${eventRows} td:nth-child(4)')?.textContent.trim() === ${JSON.stringify(second[0])}`, 'the first row of page 2');
   const before = await firstCells();
   await page.evaluate('location.reload()');
-  await page.wait(`(document.querySelector('${eventRows} td')?.textContent.trim() || '') !== ''`, 'rows after the reload');
+  await page.wait(`(document.querySelector('${eventRows} td:nth-child(2)')?.textContent.trim() || '') !== ''`, 'rows after the reload');
   assert.equal(await firstCells(), before, 'the same rows after a reload');
 
   // a saved view: "Conflicts this week" shows what the server counts
@@ -1058,14 +1068,14 @@ test('N9 a weekly all-day event with a suggested location and an outside guest i
 // First parts of C9 and C10: the language and the mode chosen in the user menu are kept on
 // the server and in localStorage, so a reload and a new sign-in have them.
 async function chooseFromUserMenu(name) {
-  await page.click('button[aria-label="Account menu"]');
+  await page.click('#user-menu-trigger');
   await page.wait('!!document.querySelector("[role=menuitemradio]")', 'the user menu');
   await page.click('[role=menuitemradio]', name);
   await page.wait('!document.querySelector("[role=menuitemradio]")', 'the menu closes');
 }
 
 async function checkedInUserMenu() {
-  await page.click('button[aria-label="Account menu"]');
+  await page.click('#user-menu-trigger');
   await page.wait('!!document.querySelector("[role=menuitemradio]")', 'the user menu');
   const checked = await page.evaluate(`[...document.querySelectorAll('[role=menuitemradio][aria-checked="true"]')].map(e => e.textContent.trim())`);
   await page.key('Escape');
@@ -1079,7 +1089,7 @@ test('C9 and C10 first parts: Norwegian and dark survive a reload and a new sign
   await page.wait(signedInSelector, 'the calendar');
   await chooseFromUserMenu('Norsk bokmål');
   await page.wait('(localStorage.getItem("northstar.preferences") || "").includes("nb")', 'the language kept');
-  await chooseFromUserMenu('Dark');
+  await chooseFromUserMenu('Mørkt');
   await page.wait('(localStorage.getItem("northstar.preferences") || "").includes("dark")', 'the mode kept');
   const kept = await page.evaluate('JSON.parse(localStorage.getItem("northstar.preferences"))');
   assert.equal(kept.locale, 'nb');
@@ -1097,11 +1107,11 @@ test('C9 and C10 first parts: Norwegian and dark survive a reload and a new sign
 
   // A new sign-in on a browser that kept nothing locally: the server's choices apply.
   await page.evaluate('localStorage.removeItem("northstar.preferences")');
-  await page.click('button', 'Sign out');
+  await page.click('button', 'Logg ut');
   await page.wait('!!document.querySelector("#auth-email")', 'the sign-in form');
   await page.click('button', 'Ada Lovelace (ada@example.com)');
   await page.wait(signedInSelector, 'the calendar after a new sign-in');
-  await page.wait(`document.querySelector('button[aria-label="Account menu"]') !== null`);
+  await page.wait(`document.querySelector('#user-menu-trigger') !== null`);
   await expectChoices();
   // Signing out while the page still loads leaves requests in flight whose 401 is not an error of the page; any other error fails.
   assert.deepEqual(problems(/./), []);
@@ -1113,8 +1123,8 @@ async function expectChoices() {
   let seen = [];
   for (let attempt = 0; attempt < 10; attempt++) {
     seen = (await checkedInUserMenu()).filter(t => t !== 'Normal');
-    if (seen.join() === 'Norsk bokmål,Dark') return;
+    if (seen.join() === 'Norsk bokmål,Mørkt') return;
     await new Promise(resolve => setTimeout(resolve, 500));
   }
-  assert.deepEqual(seen, ['Norsk bokmål', 'Dark']);
+  assert.deepEqual(seen, ['Norsk bokmål', 'Mørkt']);
 }

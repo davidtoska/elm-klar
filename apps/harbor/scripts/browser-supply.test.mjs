@@ -149,7 +149,7 @@ test('A draft purchase: its lines are edited in the page and saved; the Receipts
     await clickTab(page, tab);
     await page.wait(`!!document.querySelector('[role=tabpanel]')`, `the ${tab} panel`);
   }
-  await see(page, 'revision');
+  await see(page, 'Revision');
   assert.deepEqual(problems(page, /status of 401|status of 422/), []);
 }));
 

@@ -24,12 +24,12 @@ const noLimit = "none"
 var emailShape = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 
 func membershipActions() []Action {
-	role := field("role", "Role", "What the person may see and do.").is("choice")
-	scope := optional("scope", "Customer or supplier", "Only for an external contact.").is("text")
+	role := field("role", say("Role", "Rolle"), say("What the person may see and do.", "Hva personen kan se og gjøre.")).is("choice")
+	scope := optional("scope", say("Customer or supplier", "Kunde eller leverandør"), say("Only for an external contact.", "Bare for en ekstern kontakt.")).is("text")
 	return []Action{
 		entry("change-role", text("Change role", "Endre rolle"), text("Applies to the person's next request. An approving role starts without the right to approve: set its limit afterwards.", "Gjelder fra personens neste forespørsel. En godkjennende rolle starter uten rett til å godkjenne: sett grensen etterpå."), "admin", "active", role, scope, reasonField),
-		entry("set-limit", text("Set approval limit", "Sett godkjenningsgrense"), text("The largest total in NOK the person may approve.", "Den største summen i NOK personen kan godkjenne."), "admin", "active", field("limit", "Limit", "Whole minor units, 0 for no approvals, or none for no limit.").is("text"), reasonField),
-		entry("set-warehouses", text("Set warehouses", "Velg lagre"), text("Where a warehouse worker may post stock. An empty list is every warehouse.", "Hvor en lagermedarbeider kan føre lager. En tom liste er alle lagre."), "admin", "active", optional("warehouses", "Warehouses", "Warehouse ids with commas between.").is("text"), reasonField),
+		entry("set-limit", text("Set approval limit", "Sett godkjenningsgrense"), text("The largest total in NOK the person may approve.", "Den største summen i NOK personen kan godkjenne."), "admin", "active", field("limit", say("Limit", "Grense"), say("Whole minor units, 0 for no approvals, or none for no limit.", "Hele øre, 0 for ingen godkjenninger, eller none for ingen grense.")).is("text"), reasonField),
+		entry("set-warehouses", text("Set warehouses", "Velg lagre"), text("Where a warehouse worker may post stock. An empty list is every warehouse.", "Hvor en lagermedarbeider kan føre lager. En tom liste er alle lagre."), "admin", "active", optional("warehouses", say("Warehouses", "Lagre"), say("Warehouse ids with commas between.", "Lager-id-er med komma mellom.")).is("text"), reasonField),
 		entry("revoke", text("Deactivate", "Deaktiver"), text("Ends all the person's sessions in this organisation and refuses pending writes.", "Avslutter alle øktene personen har i denne organisasjonen og avviser ventende endringer."), "admin", "active", reasonField),
 		entry("restore", text("Reactivate", "Aktiver igjen"), text("Gives back the recorded role and scope. The person must sign in again.", "Gir tilbake den registrerte rollen og tilknytningen. Personen må logge inn på nytt."), "admin", "revoked", reasonField),
 	}
@@ -39,26 +39,26 @@ func membershipActions() []Action {
 // the first password.
 func inviteAction() Action {
 	return entry("create", text("Add person", "Legg til person"), text("The person can sign in at once with the first password.", "Personen kan logge inn med en gang med det første passordet."), "admin", "",
-		field("name", "Name", "").is("text"), field("email", "Email", "The sign-in address; unique in the organisation.").is("text"), field("password", "First password", "At least 12 characters.").is("text"),
-		field("role", "Role", "").is("choice"), optional("scope", "Customer or supplier", "").is("text"), optional("limit", "Approval limit", "").is("text"), optional("warehouses", "Warehouses", "").is("text"))
+		field("name", say("Name", "Navn"), "").is("text"), field("email", say("Email", "E-post"), say("The sign-in address; unique in the organisation.", "Adressen personen logger inn med; unik i organisasjonen.")).is("text"), field("password", say("First password", "Første passord"), say("At least 12 characters.", "Minst 12 tegn.")).is("text"),
+		field("role", say("Role", "Rolle"), "").is("choice"), optional("scope", say("Customer or supplier", "Kunde eller leverandør"), "").is("text"), optional("limit", say("Approval limit", "Godkjenningsgrense"), "").is("text"), optional("warehouses", say("Warehouses", "Lagre"), "").is("text"))
 }
 
 // checkRole gives the scope the role is stored with: an external contact must name a customer or
 // supplier of the organisation, and anyone else has none.
 func (o Operation) checkRole(role, scope string) (string, error) {
 	if !contains(memberRoles, role) {
-		return "", invalid("role", "Choose a supported role.")
+		return "", invalid("role", say("Choose a supported role.", "Velg en rolle som finnes."))
 	}
 	kind := map[string]string{"customer": "customers", "supplier": "suppliers"}[role]
 	if kind == "" {
 		return "", nil
 	}
 	if strings.TrimSpace(scope) == "" {
-		return "", invalid("scope", "Choose who the person works for.")
+		return "", invalid("scope", say("Choose who the person works for.", "Velg hvem personen arbeider for."))
 	}
 	r, e := getRecord(o.db, o.actor.Org, scope)
 	if e != nil || r.Kind != kind {
-		return "", invalid("scope", "Choose a "+role+" of this organisation.")
+		return "", invalid("scope", map[string]string{"customers": say("Choose a customer of this organisation.", "Velg en av organisasjonens kunder."), "suppliers": say("Choose a supplier of this organisation.", "Velg en av organisasjonens leverandører.")}[kind])
 	}
 	return r.ID, nil
 }
@@ -68,7 +68,7 @@ func checkLimit(role, raw string) (sql.NullInt64, error) {
 	raw = strings.TrimSpace(raw)
 	if !contains(approvingRoles, role) {
 		if raw != "" {
-			return sql.NullInt64{}, invalid("limit", "Only a role that approves has a limit.")
+			return sql.NullInt64{}, invalid("limit", say("Only a role that approves has a limit.", "Bare en rolle som godkjenner, har en grense."))
 		}
 		return sql.NullInt64{}, nil
 	}
@@ -80,7 +80,7 @@ func checkLimit(role, raw string) (sql.NullInt64, error) {
 	}
 	n, e := strconv.ParseInt(raw, 10, 64)
 	if e != nil || n < 0 || n > 1_000_000_000_000 {
-		return sql.NullInt64{}, invalid("limit", "Enter an amount from 0 to 10 000 000 000 kroner, or choose no limit.")
+		return sql.NullInt64{}, invalid("limit", say("Enter an amount from 0 to 10 000 000 000 kroner, or choose no limit.", "Skriv et beløp fra 0 til 10 000 000 000 kroner, eller velg ingen grense."))
 	}
 	return sql.NullInt64{Int64: n, Valid: true}, nil
 }
@@ -91,14 +91,14 @@ func (o Operation) checkWarehouses(role, raw string) ([]string, error) {
 	for _, id := range splitValues(raw) {
 		r, e := getRecord(o.db, o.actor.Org, id)
 		if e != nil || r.Kind != "warehouses" {
-			return nil, invalid("warehouses", "Choose warehouses of this organisation.")
+			return nil, invalid("warehouses", say("Choose warehouses of this organisation.", "Velg blant organisasjonens lagre."))
 		}
 		if !contains(ids, id) {
 			ids = append(ids, id)
 		}
 	}
 	if len(ids) > 0 && role != "warehouse" {
-		return nil, invalid("warehouses", "Only a warehouse worker has a list of warehouses.")
+		return nil, invalid("warehouses", say("Only a warehouse worker has a list of warehouses.", "Bare en lagermedarbeider har en liste over lagre."))
 	}
 	return ids, nil
 }
@@ -157,21 +157,21 @@ func (o Operation) invite() (Record, error) {
 		}
 	}
 	if len(name) > 80 {
-		problems["name"] = "Use at most 80 characters."
+		problems["name"] = say("Use at most 80 characters.", "Bruk høyst 80 tegn.")
 	}
 	if !emailShape.MatchString(email) || len(email) > 200 {
-		problems["email"] = "Enter an email address."
+		problems["email"] = say("Enter an email address.", "Skriv en e-postadresse.")
 	} else {
 		var taken int
 		if e := o.db.QueryRow(`SELECT count(*) FROM memberships WHERE org=? AND email=?`, o.actor.Org, email).Scan(&taken); e != nil {
 			return Record{}, e
 		}
 		if taken > 0 {
-			problems["email"] = "A person in this organisation already has this address."
+			problems["email"] = say("A person in this organisation already has this address.", "En person i organisasjonen har alt denne adressen.")
 		}
 	}
 	if n := len([]rune(f["password"])); n < 12 || n > 200 {
-		problems["password"] = "Use 12 to 200 characters."
+		problems["password"] = say("Use 12 to 200 characters.", "Bruk 12 til 200 tegn.")
 	}
 	scope, e := o.checkRole(f["role"], f["scope"])
 	note(e)
@@ -180,7 +180,7 @@ func (o Operation) invite() (Record, error) {
 	warehouses, e := o.checkWarehouses(f["role"], f["warehouses"])
 	note(e)
 	if len(problems) > 0 {
-		return Record{}, &Problem{Status: 422, Code: "validation", Message: "Correct the fields marked below.", Fields: problems}
+		return Record{}, &Problem{Status: 422, Code: "validation", Message: say("Correct the fields marked below.", "Rett feltene som er merket nedenfor."), Fields: problems}
 	}
 	id, e := newActorID(o.db, o.actor.Org, name)
 	if e != nil {
@@ -197,7 +197,7 @@ func (o Operation) membership(r Record) (Record, error) {
 	id := str(r.Data, "actor")
 	f := o.command.Fields
 	if id == o.actor.ID {
-		return r, invalid("actor", "Use a second administrator to change your own authority.")
+		return r, invalid("actor", say("Use a second administrator to change your own authority.", "En annen administrator må endre dine egne rettigheter."))
 	}
 	var name, email, role, scope, list string
 	var limit sql.NullInt64
@@ -219,7 +219,7 @@ func (o Operation) membership(r Record) (Record, error) {
 		}
 	case "set-limit":
 		if !contains(approvingRoles, role) {
-			return r, invalid("limit", "Only a role that approves has a limit.")
+			return r, invalid("limit", say("Only a role that approves has a limit.", "Bare en rolle som godkjenner, har en grense."))
 		}
 		var e error
 		if limit, e = checkLimit(role, f["limit"]); e != nil {
@@ -227,7 +227,7 @@ func (o Operation) membership(r Record) (Record, error) {
 		}
 	case "set-warehouses":
 		if role != "warehouse" {
-			return r, invalid("warehouses", "Only a warehouse worker has a list of warehouses.")
+			return r, invalid("warehouses", say("Only a warehouse worker has a list of warehouses.", "Bare en lagermedarbeider har en liste over lagre."))
 		}
 		var e error
 		if warehouses, e = o.checkWarehouses(role, f["warehouses"]); e != nil {

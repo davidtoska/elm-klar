@@ -251,7 +251,7 @@ func (s *Server) addGoalUpdate(q *req, db DB) (any, error) {
 	in.Note = strings.TrimSpace(in.Note)
 	fe := map[string]string{}
 	if in.Progress < 0 || in.Progress > 100 {
-		fe["progress"] = q.say("The progress is 0 to 100.", "Framdriften er 0 til 100.")
+		fe["progress"] = q.say("The progress is 0 to 100.", "Fremdriften er 0 til 100.")
 	}
 	if !oneOf(in.Status, goalStatuses) {
 		fe["status"] = q.say("Choose a status.", "Velg en status.")

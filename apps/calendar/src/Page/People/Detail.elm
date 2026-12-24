@@ -221,7 +221,7 @@ update ctx msg model =
                 Hours.Changed detail ->
                     -- The form says that it is saved; a toast would lie on top of its button.
                     askWeek ctx { next | detail = Remote.Loaded detail }
-                        |> (\( done, more ) -> ( done, Cmd.batch [ wrapped, more ], [] ))
+                        |> (\( done, more ) -> ( done, Cmd.batch [ wrapped, more ], [ SettingsChanged ] ))
 
                 Hours.Lost ->
                     ( next, wrapped, [ SessionLost ] )
@@ -325,7 +325,7 @@ facts ctx { person } =
             , DescriptionList.view [ DescriptionList.settings ctx.settings ]
                 (List.concat
                     [ [ DescriptionList.html (Copy.localTime l) (Layout.stack [ Layout.gap 0, Layout.id "person-time" ] [ Text.strong (Format.time (Time.customZone person.offset []) ctx.now), Text.muted (person.zone ++ ". " ++ difference ctx person) ])
-                      , DescriptionList.html (Copy.email l) (Link.external ("mailto:" ++ person.email) |> Maybe.map (\target -> Link.view [] target person.email) |> Maybe.withDefault (Html.text person.email))
+                      , DescriptionList.html (Copy.email l) (Link.external ("mailto:" ++ person.email) |> Maybe.map (\target -> Link.view [ Link.settings ctx.settings ] target person.email) |> Maybe.withDefault (Html.text person.email))
                       ]
                     , text (Copy.team l) person.team
                     , text (Copy.role l) (Copy.roleName l person.role)
@@ -333,7 +333,7 @@ facts ctx { person } =
                         []
 
                       else
-                        [ DescriptionList.html (Copy.manager l) (Link.view [] (Link.internal (Links.person person.managerEmail)) person.manager) ]
+                        [ DescriptionList.html (Copy.manager l) (Link.view [ Link.settings ctx.settings ] (Link.internal (Links.person person.managerEmail)) person.manager) ]
                     , [ DescriptionList.text (Copy.account l) (Copy.yesNo l person.hasAccount) ]
                     ]
                 )
@@ -450,7 +450,7 @@ weekCard ctx detail model =
             ]
 
          else
-            [ EmptyState.view [ EmptyState.icon Icon.calendar, EmptyState.title (Copy.noCalendar l) ] ]
+            [ EmptyState.view [ EmptyState.settings ctx.settings, EmptyState.icon Icon.calendar, EmptyState.title (Copy.noCalendar l) ] ]
         )
 
 

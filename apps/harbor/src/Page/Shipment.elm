@@ -220,7 +220,7 @@ update ctx scope msg model =
                 ( model, Cmd.none, SignedOut failure )
 
             else
-                ( { model | busy = False, problem = Just failure.message }, Cmd.none, Stay )
+                ( { model | busy = False, problem = Just (Api.message ctx.locale failure) }, Cmd.none, Stay )
 
         NoOp ->
             ( model, Cmd.none, Stay )

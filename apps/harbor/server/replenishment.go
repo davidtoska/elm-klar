@@ -52,14 +52,15 @@ func suggestionQuantity(reorder, point, projected, minimum int64) int64 {
 // product, warehouse and supplier narrow the list; a warehouse member sees only their warehouses.
 func suggestions(db DB, a Actor, product, warehouse, supplier string) ([]Suggestion, error) {
 	today := clock().UTC()
-	// Open demand not reserved yet, by pair and date.
+	// Open demand not reserved yet, by pair and date. CROSS JOIN: the few open orders first, then
+	// their lines (SQLite would read every line of the organisation).
 	type demandRow struct {
 		due string
 		q   int64
 	}
 	demand := map[pair][]demandRow{}
-	rows, e := db.Query(`SELECT ol.product, o.warehouse, ol.due, sum(ol.quantity-ol.delivered-ol.reserved) FROM order_lines ol JOIN records o ON o.id=ol.order_id
-WHERE ol.org=? AND o.status IN ('confirmed','fulfilling') AND ol.quantity-ol.delivered-ol.reserved>0 GROUP BY ol.product, o.warehouse, ol.due`, a.Org)
+	rows, e := db.Query(`SELECT ol.product, o.warehouse, ol.due, sum(ol.quantity-ol.delivered-ol.reserved) FROM records o CROSS JOIN order_lines ol ON ol.order_id=o.id
+WHERE o.org=? AND o.kind='orders' AND o.status IN ('confirmed','fulfilling') AND ol.quantity-ol.delivered-ol.reserved>0 GROUP BY ol.product, o.warehouse, ol.due`, a.Org)
 	if e != nil {
 		return nil, e
 	}
@@ -94,6 +95,7 @@ WHERE o.org=? AND p.status!='discontinued'`
 	}
 	defer rows.Close()
 	own := memberWarehouses(db, a)
+	month, rates := today.Format("2006-01"), map[string]int64{}
 	out := []Suggestion{}
 	for rows.Next() {
 		var s Suggestion
@@ -118,7 +120,10 @@ WHERE o.org=? AND p.status!='discontinued'`
 		s.Due = today.AddDate(0, 0, int(s.LeadDays)).Format("2006-01-02")
 		s.ID = s.Product + "|" + s.Warehouse
 		s.Amount = s.Quantity * s.Cost
-		s.AmountNOK = toNOK(db, a.Org, s.Currency, today.Format("2006-01"), s.Amount)
+		if _, known := rates[s.Currency]; !known {
+			rates[s.Currency] = toNOK(db, a.Org, s.Currency, month, 1_000_000)
+		}
+		s.AmountNOK = convertPPM(s.Amount, rates[s.Currency])
 		out = append(out, s)
 	}
 	if e = rows.Err(); e != nil {
@@ -158,13 +163,13 @@ func (o Operation) createPurchases() (Outcome, error) {
 	}
 	var input []replenishInput
 	if e := json.Unmarshal([]byte(o.command.Fields["lines"]), &input); e != nil {
-		return Outcome{}, invalid("lines", "Send the lines as a JSON list.")
+		return Outcome{}, invalid("lines", say("Send the lines as a JSON list.", "Send linjene som en JSON-liste."))
 	}
 	if len(input) == 0 {
-		return Outcome{}, invalid("lines", "Select at least one suggestion.")
+		return Outcome{}, invalid("lines", say("Select at least one suggestion.", "Velg minst ett forslag."))
 	}
 	if len(input) > maxSuggestions {
-		return Outcome{}, invalid("lines", "Too many suggestions in one command.")
+		return Outcome{}, invalid("lines", say("Too many suggestions in one command.", "For mange forslag i én kommando."))
 	}
 	type group struct {
 		supplier  Record
@@ -180,10 +185,10 @@ func (o Operation) createPurchases() (Outcome, error) {
 	for i, in := range input {
 		n := i + 1
 		if in.Quantity < 1 || in.Quantity > 1_000_000 {
-			problems[lineKey(n, "quantity")] = "Enter a whole number from 1 to 1000000."
+			problems[lineKey(n, "quantity")] = say("Enter a whole number from 1 to 1000000.", "Skriv et helt tall fra 1 til 1000000.")
 		}
 		if seen[in.Product+"|"+in.Warehouse] {
-			problems[lineKey(n, "product")] = "This product is already on a line for this warehouse."
+			problems[lineKey(n, "product")] = say("This product is already on a line for this warehouse.", "Produktet står alt på en linje for dette lageret.")
 			continue
 		}
 		seen[in.Product+"|"+in.Warehouse] = true
@@ -193,7 +198,7 @@ func (o Operation) createPurchases() (Outcome, error) {
 		e := o.db.QueryRow(`SELECT o.supplier, coalesce(json_extract(p.data,'$.cost'),0), coalesce(json_extract(sp.data,'$.currency'),'NOK'), coalesce(json_extract(sp.data,'$.leadDays'),0)
 FROM reorder o JOIN records p ON p.id=o.product LEFT JOIN records sp ON sp.id=o.supplier WHERE o.org=? AND o.product=? AND o.warehouse=?`, o.actor.Org, in.Product, in.Warehouse).Scan(&supplier, &cost, &currency, &lead)
 		if e != nil || supplier == "" {
-			problems[lineKey(n, "product")] = "This product has no reorder rule with a supplier in this warehouse."
+			problems[lineKey(n, "product")] = say("This product has no reorder rule with a supplier in this warehouse.", "Produktet har ingen bestillingsregel med leverandør på dette lageret.")
 			continue
 		}
 		key := supplier + "|" + in.Warehouse + "|" + currency
@@ -210,7 +215,7 @@ FROM reorder o JOIN records p ON p.id=o.product LEFT JOIN records sp ON sp.id=o.
 		g.lines = append(g.lines, Object{"id": fmt.Sprintf("line-%d", len(g.lines)+1), "product": in.Product, "quantity": in.Quantity, "received": 0, "invoiced": 0, "cost": cost, "due": today.AddDate(0, 0, int(lead)).Format("2006-01-02")})
 	}
 	if len(problems) > 0 {
-		return Outcome{}, &Problem{Status: 422, Code: "validation", Message: "Correct the marked lines; nothing was created.", Fields: problems}
+		return Outcome{}, &Problem{Status: 422, Code: "validation", Message: say("Correct the marked lines; nothing was created.", "Rett linjene som er merket; ingenting er opprettet."), Fields: problems}
 	}
 	ids := []string{}
 	for _, key := range order {
@@ -224,7 +229,7 @@ FROM reorder o JOIN records p ON p.id=o.product LEFT JOIN records sp ON sp.id=o.
 		}
 		ids = append(ids, r.ID)
 	}
-	return Outcome{Record: ids[0], Kind: "purchases", Revision: 1, Records: &ids, Message: fmt.Sprintf("Created %d draft purchases.", len(ids)), Command: o.command.ID}, nil
+	return Outcome{Record: ids[0], Kind: "purchases", Revision: 1, Records: &ids, Message: sayf("Created %d draft purchases.", "Opprettet %d innkjøpsutkast.", len(ids)), Command: o.command.ID}, nil
 }
 
 // purchaseData is the data of a draft purchase with these lines: totals, the latest line date and,
@@ -270,7 +275,7 @@ func (s *Store) replenishmentCommand(c *klar.Ctx[*Member]) (any, error) {
 		return nil, e
 	}
 	if cmd.ID != c.R.Header.Get("Idempotency-Key") {
-		return nil, invalid("command", "The command id must be the request's Idempotency-Key.")
+		return nil, invalid("command", say("The command id must be the request's Idempotency-Key.", "Kommandoens id må være lik forespørselens Idempotency-Key."))
 	}
 	if e := c.Require("purchases.create"); e != nil {
 		return nil, e

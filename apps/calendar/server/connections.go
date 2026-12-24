@@ -31,18 +31,18 @@ func (a *application) serveConnections(w http.ResponseWriter, q *request) {
 	}
 	tx, err := a.store.db.Begin()
 	if err != nil {
-		sendError(w, err)
+		sendError(w, q.r, err)
 		return
 	}
 	defer tx.Rollback()
-	cookie, e := q.r.Cookie("calendar_session")
+	cookie, e := q.r.Cookie(sessionCookie)
 	var email string
 	if e != nil {
-		sendError(w, apiError(401, "authError", "Sign in first."))
+		sendError(w, q.r, apiError(401, "authError", "Sign in first."))
 		return
 	}
-	if err = tx.QueryRow("SELECT email FROM sessions WHERE token=?", cookie.Value).Scan(&email); err != nil {
-		sendError(w, apiError(401, "authError", "Sign in first."))
+	if email, err = sessionUser(tx, cookie.Value, a.sessionSince()); err != nil || email == "" {
+		sendError(w, q.r, apiError(401, "authError", "Sign in first."))
 		return
 	}
 	// A write (POST) sent again with its Idempotency-Key gets the first answer.
@@ -55,7 +55,7 @@ func (a *application) serveConnections(w http.ResponseWriter, q *request) {
 	if scope != "" {
 		rp, e := findReplay(tx, key, scope)
 		if e != nil {
-			sendError(w, e)
+			sendError(w, q.r, e)
 			return
 		}
 		if rp != nil {
@@ -74,7 +74,7 @@ func (a *application) serveConnections(w http.ResponseWriter, q *request) {
 		err = tx.Commit()
 	}
 	if err != nil {
-		sendError(w, err)
+		sendError(w, q.r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -85,18 +85,20 @@ func (a *application) collaboration(tx *sql.Tx, email string, q *request) (any, 
 	p, m, b := q.parts, q.r.Method, q.body
 	if len(p) == 2 && m == "GET" {
 		items := []object{}
-		rows, err := tx.Query("SELECT id,kind,message,share_id,seen,created FROM notifications WHERE recipient=? ORDER BY created DESC,id DESC LIMIT 100", email)
+		rows, err := tx.Query("SELECT id,kind,message,share_id,seen,created,code,data FROM notifications WHERE recipient=? ORDER BY created DESC,id DESC LIMIT 100", email)
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
-			var id, kind, message, share, at string
+			var id, kind, message, share, at, code, data string
 			var seen bool
-			if err = rows.Scan(&id, &kind, &message, &share, &seen, &at); err != nil {
+			if err = rows.Scan(&id, &kind, &message, &share, &seen, &at, &code, &data); err != nil {
 				rows.Close()
 				return nil, err
 			}
-			items = append(items, object{"id": id, "kind": kind, "message": message, "shareId": share, "seen": seen, "at": at})
+			details := object{}
+			_ = json.Unmarshal([]byte(data), &details)
+			items = append(items, object{"code": code, "data": details, "id": id, "kind": kind, "message": legacyText(langOf(q.r), message), "shareId": share, "seen": seen, "at": at})
 		}
 		err = rows.Err()
 		rows.Close()
@@ -114,7 +116,7 @@ func (a *application) collaboration(tx *sql.Tx, email string, q *request) (any, 
 				rows.Close()
 				return nil, err
 			}
-			shares = append(shares, object{"id": id, "calendarId": cal, "sender": sender, "recipient": recipient, "role": role, "status": status, "name": name})
+			shares = append(shares, object{"id": id, "calendarId": cal, "sender": sender, "recipient": recipient, "role": role, "status": status, "name": legacyText(langOf(q.r), name)})
 		}
 		err = rows.Err()
 		rows.Close()

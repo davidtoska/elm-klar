@@ -10,6 +10,7 @@ import Api.Search exposing (Group, Hit)
 import Context exposing (Context)
 import Copy
 import Copy.Find as T
+import Copy.Status as Status
 import Html exposing (Html)
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -235,7 +236,7 @@ row ctx href text hit =
         ([ ListItem.icon (Ui.kindIcon hit.kind)
          , ListItem.href (href hit.kind hit.id)
          , ListItem.highlight text
-         , ListItem.trailing [ Badge.view [ Badge.tone (Ui.statusTone hit.status), Badge.settings ctx.settings ] hit.status ]
+         , ListItem.trailing [ Badge.view [ Badge.tone (Ui.statusTone hit.status), Badge.settings ctx.settings ] (Status.name ctx.locale hit.status) ]
          ]
             ++ (if hit.number == "" then
                     []

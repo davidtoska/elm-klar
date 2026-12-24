@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -33,7 +32,7 @@ func (e *apiProblem) Error() string { return e.message }
 func apiError(code int, reason, message string) error {
 	return &apiProblem{code: code, reason: reason, message: message}
 }
-func sendError(w http.ResponseWriter, err error) {
+func sendError(w http.ResponseWriter, r *http.Request, err error) {
 	p := &apiProblem{code: 500, reason: "backendError", message: "Internal error"}
 	if rb, ok := asRoomBusy(err); ok {
 		err = legacyRoomError(rb)
@@ -47,7 +46,8 @@ func sendError(w http.ResponseWriter, err error) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(p.code)
-	json.NewEncoder(w).Encode(object{"error": object{"code": p.code, "message": p.message, "errors": []object{{"domain": "global", "reason": p.reason, "message": p.message}}}})
+	message := legacyText(langOf(r), p.message)
+	json.NewEncoder(w).Encode(object{"error": object{"code": p.code, "message": message, "errors": []object{{"domain": "global", "reason": p.reason, "message": message}}}})
 }
 
 type application struct {
@@ -59,6 +59,7 @@ type application struct {
 	now                                     func() time.Time // set by --clock; nil means the real clock
 	extra                                   []route          // routes added by tests (routes.go)
 	signIn                                  signInThrottle
+	visitors                                visitorThrottle
 }
 
 type request struct {
@@ -84,7 +85,7 @@ func securityHeaders(w http.ResponseWriter) {
 	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 }
 
-// staticFiles is the explicit list served from the assets directory.
+// staticFiles is the explicit list served from the binary or the --assets directory (serveFile).
 var staticFiles = map[string]string{"/": "index.html", "/index.html": "index.html", "/main.js": "main.js", "/boot.js": "boot.js", "/print.css": "print.css"}
 
 func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +97,7 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !strings.HasPrefix(path, a.prefix+"/") {
-			sendError(w, apiError(404, "notFound", "Not Found"))
+			sendError(w, r, apiError(404, "notFound", "Not Found"))
 			return
 		}
 		path = strings.TrimPrefix(path, a.prefix)
@@ -106,10 +107,10 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if file, ok := staticFiles[path]; ok && r.Method == "GET" {
-		w.Header().Set("Cache-Control", "no-cache")
-		http.ServeFile(w, r, filepath.Join(a.assets, file))
+		a.serveFile(w, r, file)
 		return
 	}
+	r = a.withLanguage(r)
 	if a.serveAPI(w, r, path) {
 		return
 	}
@@ -117,7 +118,7 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for i, p := range parts {
 		decoded, err := url.PathUnescape(p)
 		if err != nil {
-			sendError(w, apiError(400, "invalid", "Invalid path."))
+			sendError(w, r, apiError(400, "invalid", "Invalid path."))
 			return
 		}
 		parts[i] = decoded
@@ -128,15 +129,15 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if readErr != nil {
 			var tooLarge *http.MaxBytesError
 			if errors.As(readErr, &tooLarge) {
-				sendError(w, apiError(413, "tooLarge", "The request is too large."))
+				sendError(w, r, apiError(413, "tooLarge", "The request is too large."))
 			} else {
-				sendError(w, readErr)
+				sendError(w, r, readErr)
 			}
 			return
 		}
 		if len(raw) > 0 {
 			if err := json.Unmarshal(raw, &q.body); err != nil || q.body == nil {
-				sendError(w, apiError(400, "parseError", "Parse Error"))
+				sendError(w, r, apiError(400, "parseError", "Parse Error"))
 				return
 			}
 		}
@@ -151,20 +152,20 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	tx, err := a.store.db.Begin()
 	if err != nil {
-		sendError(w, err)
+		sendError(w, r, err)
 		return
 	}
 	defer tx.Rollback()
 	d, err := a.store.cachedState(tx)
 	if err != nil {
-		sendError(w, err)
+		sendError(w, r, err)
 		return
 	}
 	q.d, q.tx = d, tx
-	if cookie, err := r.Cookie("calendar_session"); err == nil {
-		email, err := sessionUser(tx, cookie.Value)
+	if cookie, err := r.Cookie(sessionCookie); err == nil {
+		email, err := sessionUser(tx, cookie.Value, a.sessionSince())
 		if err != nil {
-			sendError(w, err)
+			sendError(w, r, err)
 			return
 		}
 		if email != "" {
@@ -173,7 +174,7 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	public := path == "/config.json" || path == "/healthz" || path == "/auth/login" || path == "/auth/register" || path == "/auth/demo" || path == "/auth/logout"
 	if !public && q.u == nil {
-		sendError(w, apiError(401, "authError", "Sign in first."))
+		sendError(w, r, apiError(401, "authError", "Sign in first."))
 		return
 	}
 	scope := idempotencyScope(q)
@@ -181,7 +182,7 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if scope != "" {
 		rp, e := findReplay(tx, key, scope)
 		if e != nil {
-			sendError(w, e)
+			sendError(w, r, e)
 			return
 		}
 		if rp != nil {
@@ -207,7 +208,7 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		err = tx.Commit()
 	}
 	if err != nil {
-		sendError(w, err)
+		sendError(w, r, err)
 		return
 	}
 	if q.cookie != nil {
@@ -223,12 +224,16 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *application) session(q *request, u *user) error {
+	var active int
+	if err := q.tx.QueryRow("SELECT active FROM work_employees WHERE email=?", u.Email).Scan(&active); err == nil && active == 0 {
+		return apiError(403, "accountInactive", (&Ctx{lang: langOf(q.r)}).say("accountInactive"))
+	}
 	token := newID() + newID()
 	if err := insertSession(q.tx, token, u.Email, a.clock().Unix()); err != nil {
 		return err
 	}
 	q.changed = true
-	q.cookie = &http.Cookie{Name: "calendar_session", Value: token, Path: a.prefix + "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 2592000}
+	q.cookie = a.cookieOf(token, int(sessionAge.Seconds()))
 	return nil
 }
 func requireRole(c *calendar, u *user, minimum string) (string, error) {

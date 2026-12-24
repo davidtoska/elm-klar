@@ -14,9 +14,12 @@ import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
+import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
+import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -47,6 +50,7 @@ type alias Model =
     , notice : Maybe String
     , lastDecided : Maybe Item
     , selectNext : Maybe String
+    , refocus : Bool
     , writes : Api.Writes
     }
 
@@ -67,6 +71,7 @@ type Msg
     | ToastMsg Toast.Msg
     | Reload
     | DismissNotice
+    | Focused
 
 
 type Kind
@@ -90,6 +95,7 @@ init ctx =
       , notice = Nothing
       , lastDecided = Nothing
       , selectNext = Nothing
+      , refocus = False
       , writes = Api.noWrites
       }
     , load ctx
@@ -138,9 +144,21 @@ update ctx msg model =
                                 [] ->
                                     List.head items |> Maybe.map .key
                     in
-                    ( { loaded | selectNext = Nothing, queue = WorkQueue.setSelected Ids.string target model.queue }
-                    , Cmd.none
-                    , [ InboxChanged total ]
+                    ( { loaded | selectNext = Nothing, refocus = False, queue = WorkQueue.setSelected Ids.string target model.queue }
+                    , if model.refocus && not (List.isEmpty items) then
+                        -- KLAR GAP: the decided line had the focus and is gone, and WorkQueue cannot focus
+                        -- its selected line; the region of the queue is the nearest thing with an id.
+                        Klar.focus "inbox-queue" Focused
+
+                      else
+                        Cmd.none
+                    , InboxChanged total
+                        :: (if model.refocus && List.isEmpty items then
+                                [ FocusContent ]
+
+                            else
+                                []
+                           )
                     )
 
                 Err failure ->
@@ -241,7 +259,7 @@ update ctx msg model =
                         ( toasts, toastCmd ) =
                             toast ctx kind item model.toasts
                     in
-                    ( { model | writes = writes, rejectDialog = dialog, toasts = toasts, lastDecided = lastOf kind item, notice = Nothing, note = "" }
+                    ( { model | writes = writes, rejectDialog = dialog, toasts = toasts, lastDecided = lastOf kind item, notice = Nothing, note = "", refocus = True }
                     , Cmd.batch [ Cmd.map RejectDialogMsg dialogCmd, Cmd.map ToastMsg toastCmd, load ctx ]
                     , []
                     )
@@ -283,6 +301,9 @@ update ctx msg model =
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, [] )
+
+        Focused ->
+            ( model, Cmd.none, [] )
 
 
 endOf : Result Failure a -> List Out
@@ -399,6 +420,25 @@ view ctx model =
 
 queueView : Context -> Model -> Html Msg
 queueView ctx model =
+    case model.items of
+        -- KLAR GAP: WorkQueue has no text for an empty queue, so the page draws its own.
+        Remote.Loaded [] ->
+            Card.view []
+                [ EmptyState.view
+                    [ EmptyState.settings ctx.settings
+                    , EmptyState.icon Icon.check
+                    , EmptyState.title (Ui.pick ctx "Ingenting venter på deg" "Nothing is waiting for you")
+                    , EmptyState.description (Ui.pick ctx "Søknader, forslag og oppfølginger du skal ta stilling til, kommer hit. Mens du er borte, kan en stedfortreder ta dem." "Requests, proposals and follow-ups that need you arrive here. While you are away, a deputy can take them.")
+                    , EmptyState.actions [ Button.view [ Button.secondary, Button.href (Link.internal (Route.href Route.Settings)), Button.settings ctx.settings ] (Ui.pick ctx "Velg stedfortreder" "Choose a deputy") ]
+                    ]
+                ]
+
+        _ ->
+            queueList ctx model
+
+
+queueList : Context -> Model -> Html Msg
+queueList ctx model =
     WorkQueue.view QueueMsg
         [ WorkQueue.settings ctx.settings
         , WorkQueue.onRetry Reload

@@ -73,7 +73,7 @@ reminderWhen l when =
 {-| What happened, for a code the server may send. `message` is the server's own English sentence, for a
 code this page does not know (the sharing of a calendar).
 -}
-sentence : Locale -> { code : String, by : String, response : String, note : String, room : String, message : String } -> String
+sentence : Locale -> { code : String, by : String, response : String, note : String, room : String, title : String, message : String } -> String
 sentence l n =
     let
         noted text =
@@ -100,6 +100,15 @@ sentence l n =
         "event.cancelled" ->
             noted (n.by ++ t l " cancelled the meeting" " avlyste møtet")
 
+        "event.transferred" ->
+            noted (n.by ++ t l " organises this meeting now" " arrangerer dette møtet nå")
+
+        "delegate.added" ->
+            n.by ++ t l " made you their delegate: you keep their calendar and answer their invitations." " gjorde deg til sin stedfortreder: du passer på kalenderen og svarer på invitasjonene."
+
+        "meetings.received" ->
+            noted (n.by ++ t l " gave you the meetings of " " ga deg møtene til " ++ n.title)
+
         "event.replied" ->
             noted
                 (n.by
@@ -115,6 +124,15 @@ sentence l n =
                        )
                 )
 
+        "booking.created" ->
+            n.by ++ t l " booked a time with you." " bestilte en tid hos deg."
+
+        "booking.moved" ->
+            n.by ++ t l " moved the time they booked." " flyttet tiden de bestilte."
+
+        "booking.cancelled" ->
+            n.by ++ t l " cancelled the time they booked." " avlyste tiden de bestilte."
+
         "event.reminder" ->
             t l "Starts soon." "Starter snart."
 
@@ -123,6 +141,9 @@ sentence l n =
 
         "room.declined" ->
             noted (n.by ++ t l " declined " " avslo " ++ room)
+
+        "room.released" ->
+            t l "Nobody checked in, so the room was given back: " "Ingen sjekket inn, så rommet ble frigitt: " ++ room ++ "."
 
         "room.lost" ->
             t l "The booking of the room was lost; choose another room." "Rombookingen falt bort; velg et annet rom."

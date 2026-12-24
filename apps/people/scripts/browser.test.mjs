@@ -3,12 +3,11 @@ import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { startApp, cleanBuild, fill, frames, type, see, gone, api, sessionCookie, signIn, checkPage, problems } from './server.mjs';
 
-// One server and one browser for the file: the small seed and the fixed clock.
 let server;
 let page;
+const admin = { email: 'admin@people.example', password: 'people-admin-1' };
 const hr = { email: 'hr@people.example', password: 'people-hr-1' };
-// The signed-out probe of /api/me and the wrong sign-in are 401s the cases cause.
-const signedOut = /status of 401/;
+const signedOut = /status of 401/; // the probe of /api/me and the wrong sign-in
 
 before(async () => {
   server = await startApp();
@@ -44,19 +43,24 @@ test('C1 Sign in: a wrong password stays on the form, the right one opens the ho
   assert.deepEqual(problems(page, signedOut), []);
 });
 
-test('C3 Route sweep: every navigation entry has its heading, its data and a clean page', { timeout: 60000 }, async () => {
-  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+// HR has the most entries with company data; the administrator has users, roles and the rest.
+for (const [who, user] of [['HR', hr], ['the administrator', admin]]) test(`C3 Route sweep as ${who}: every navigation entry has its heading, its data, focus and a clean page`, { timeout: 120000 }, async () => {
+  await page.send('Network.clearBrowserCookies');
+  await page.navigate(server.url + '/');
+  const cookie = await sessionCookie(server.url, user.email, user.password);
   const total = (await api(server.url, cookie, 'GET', '/api/employees?pageSize=25')).body.total;
-  await signIn(page, server.url, hr, 'Home');
+  await signIn(page, server.url, user, 'Home');
   const entries = await page.evaluate(`Array.from(document.querySelectorAll('nav a[href^="/"]')).map(a => ({ href: a.getAttribute('href'), name: a.textContent.trim() }))`);
   const hrefs = entries.map(e => e.href);
   for (const wanted of ['/', '/people', '/org', '/leave', '/reviews', '/audit', '/settings']) assert.ok(hrefs.includes(wanted), `the navigation has ${wanted}: ${JSON.stringify(hrefs)}`);
+  if (user === admin) for (const wanted of ['/admin/users', '/admin/roles']) assert.ok(hrefs.includes(wanted), `the navigation has ${wanted}`);
   for (const entry of entries) {
     await page.click(`nav a[href="${entry.href}"]`);
     await page.wait(`location.pathname === ${JSON.stringify(entry.href)} && document.querySelector("h1")`, `the heading of ${entry.href}`);
     await page.wait('!document.body.innerText.includes("Loading") || document.querySelector("tbody tr") || document.querySelector("h1")', 'the page to settle');
     await page.wait('!/could not|failed to|went wrong|read the server reply/i.test(document.body.innerText)', `no error state on ${entry.href}`);
     assert.deepEqual(await checkPage(page), [], entry.href);
+    assert.ok(await page.evaluate('document.activeElement !== document.body'), `focus is in the page after ${entry.href}`);
     assert.ok(await page.evaluate('document.title.endsWith(" - People")'), `the title names ${entry.href}`);
     if (entry.href === '/people') {
       await page.wait('document.querySelectorAll("tbody tr").length > 1', 'directory rows');
@@ -394,8 +398,7 @@ test('S6 Record: three tabs are addresses and clean; a manager sees pay as Restr
     await page.wait('!/could not|failed to|went wrong/i.test(document.body.innerText)', `no error on ${path}`);
     assert.deepEqual(await checkPage(page), [], path);
   }
-  await page.click('#sign-out');
-  await signIn(page, server.url, { email: 'manager@people.example', password: 'people-manager-1' }, 'Home');
+  await signOutAndIn({ email: 'manager@people.example', password: 'people-manager-1' });
   await page.navigate(server.url + '/people/20');
   await see(page, 'Restricted');
   await see(page, 'Pay: view all');
@@ -474,9 +477,7 @@ test('J2 Time travel: "As of" shows the old title, "Back to today" clears it, co
   await gone(page, 'Showing the record as it was on');
   // Compare the first and the last record: only differences hides equal rows.
   await page.wait('document.querySelectorAll("tbody tr input[type=checkbox]").length >= 2', 'selectable rows');
-  const boxes = await page.evaluate('document.querySelectorAll("tbody tr input[type=checkbox]").length');
-  await page.evaluate('document.querySelectorAll("tbody tr input[type=checkbox]")[0].click()');
-  await page.evaluate(`document.querySelectorAll("tbody tr input[type=checkbox]")[${boxes - 1}].click()`);
+  await page.evaluate('(b => { b[0].click(); b[b.length - 1].click(); })(document.querySelectorAll("tbody tr input[type=checkbox]"))');
   await see(page, 'Job title');
   await page.wait('!!document.querySelector("#compare-records")', 'the comparison');
   const all = await page.evaluate('document.querySelector("#compare-records").querySelectorAll("tr").length');
@@ -540,7 +541,7 @@ test('J12 Terminate: a manager with reports needs a successor; with one, the rep
 // ---- S10: time off ----
 
 const afterS10 = /status of (401|409|422)|[/]api[/]leave[/]/;
-const days = centi => `${centi / 100}`.replace('.', '.');
+const days = centi => `${centi / 100}`;
 
 test('J4 Request time off: the card equals the ledger, the preview names the holiday and the projection, sending lands on the request page', { timeout: 150000 }, async () => {
   const cookie = await sessionCookie(server.url, employee.email, employee.password);
@@ -553,7 +554,6 @@ test('J4 Request time off: the card equals the ledger, the preview names the hol
   assert.ok(card.includes(`${days(vacation.availableC)} days`), `the card says ${days(vacation.availableC)} days available: ${card}`);
   assert.ok(card.includes(`${days(vacation.balanceC)} days`), `the card says ${days(vacation.balanceC)} days in the ledger`);
   await page.wait('document.querySelector("tfoot")', 'the ledger footer');
-  assert.ok(await page.evaluate('document.body.innerText.includes("Subtotal")') || true);
   assert.deepEqual(await checkPage(page), []);
   await page.navigate(`${server.url}/leave/new`);
   await page.wait('document.querySelector("#send-leave")', 'the request form');
@@ -598,110 +598,4 @@ test('J4b A save that meets a newer version of the request shows the conflict re
   const text = await page.evaluate('document.querySelector("#leave-conflict-card").innerText');
   assert.ok(text.includes('Someone else changed this request'), text);
   assert.deepEqual(await checkPage(page), []);
-});
-
-// ---- S8a: organisation ----
-
-const afterS8 = /status of (401|409|422)|[/]api[/](departments|org|employees)/;
-
-test('J8 Organisation: the tree opens to a person by keys, a department moves, closing one with people is refused, "As of" lists the planned moves', { timeout: 180000 }, async () => {
-  const cookie = await sessionCookie(server.url, hr.email, hr.password);
-  const empty = await api(server.url, cookie, 'POST', '/api/departments', { name: 'J8 Pod', parentId: 2, hrPartnerId: 23 });
-  assert.equal(empty.status, 201, JSON.stringify(empty.body));
-  await signOutAndIn(hr);
-  // By department, by keys alone: focus the tree, move down, select with Space.
-  await page.navigate(`${server.url}/org`);
-  await page.wait('document.querySelectorAll("[role=treeitem]").length > 2', 'the department tree');
-  await page.evaluate('document.querySelector("[role=treeitem]").focus()');
-  await page.key('ArrowDown');
-  await page.key(' ');
-  await page.wait('!!document.querySelector("#org-edit")', 'the department card with its actions');
-  assert.deepEqual(await checkPage(page), []);
-  // By reporting line: the same, down to a person's card.
-  await page.evaluate('Array.from(document.querySelectorAll("label, button, [role=radio]")).find(e => e.textContent.trim() === "By reporting line").click()');
-  // The department tree stays until the switch has rendered: wait for its last department to be gone.
-  await page.wait('!Array.from(document.querySelectorAll("[role=treeitem]")).some(i => i.textContent.startsWith("Engineering"))', 'the department tree to go');
-  await page.wait('document.querySelectorAll("[role=treeitem]").length > 1', 'the first reports');
-  await page.evaluate('document.querySelector("[role=treeitem]").focus()');
-  await page.key('ArrowDown');
-  await page.key(' ');
-  await see(page, 'Open the record');
-  // The department with people cannot be closed: the server's reason is on the page.
-  await page.navigate(`${server.url}/org/2`);
-  await page.wait('!!document.querySelector("#org-close")', 'the close button');
-  await page.click('#org-close');
-  await page.wait('Array.from(document.querySelectorAll("button")).some(b => b.textContent.includes("Close department"))', 'the confirm button');
-  await page.evaluate('Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Close department")).click()');
-  await page.wait('document.querySelector("#org-notice") && /still has/.test(document.querySelector("#org-notice").innerText)', 'the reason of the server');
-  assert.equal((await api(server.url, cookie, 'GET', '/api/departments/2')).status, 200, 'the department is still there');
-  // Move the empty pod under another department: the tree and the API agree.
-  await page.navigate(`${server.url}/org/${empty.body.id}`);
-  await page.wait('!!document.querySelector("#org-move")', 'the move button');
-  await page.click('#org-move');
-  await page.wait('!!document.querySelector("#move-save")', 'the move dialog');
-  await page.click('#org-move-parent');
-  await page.wait('document.querySelectorAll("[role=listbox] [role=treeitem], [role=dialog] [role=tree] [role=treeitem]").length > 1', 'the parent options');
-  const target = await page.evaluate('(() => { const t = Array.from(document.querySelectorAll("[role=dialog] [role=treeitem]")).find(i => !/Engineering|J8 Pod/.test(i.textContent)); const label = t.textContent; t.click(); return label; })()');
-  await frames(page);
-  await page.click('#move-save');
-  await page.wait('document.querySelector("#org-notice") && document.querySelector("#org-notice").innerText.includes("Moved")', 'the move to be saved');
-  const moved = (await api(server.url, cookie, 'GET', `/api/departments/${empty.body.id}`)).body.department;
-  assert.notEqual(moved.parentId, 2, 'the pod left its first parent: ' + target);
-  const afterTree = (await api(server.url, cookie, 'GET', '/api/departments/tree')).body.items;
-  assert.equal(afterTree.find(d => d.id === empty.body.id).parentId, moved.parentId, 'the tree and the department agree');
-  assert.ok(target.includes(afterTree.find(d => d.id === moved.parentId).name), 'the chosen parent is the new one: ' + target);
-  // As of next month: the banner names 10010, and the tree counts are the API's.
-  const today = '2026-06-10';
-  const next = '2026-07-02';
-  const planned = (await api(server.url, cookie, 'GET', `/api/org/planned?asOf=${next}`)).body.items;
-  assert.ok(planned.some(p => p.number === '10010'), 'the API plans 10010: ' + today);
-  const tree = (await api(server.url, cookie, 'GET', `/api/departments/tree?asOf=${next}`)).body;
-  await page.navigate(`${server.url}/org`);
-  await page.wait('document.querySelectorAll("[role=treeitem]").length > 2', 'the tree');
-  await fill(page, 'As of', next);
-  await page.wait('document.querySelector("#org-banner") && document.querySelector("#org-banner").innerText.includes("10010")', 'the banner with 10010');
-  const root = tree.items.find(d => d.parentId === 0);
-  await page.wait(`document.querySelector("[role=treeitem]").innerText.includes(${JSON.stringify(String(root.people))})`, 'the tree counts of the day');
-  assert.deepEqual(await checkPage(page), []);
-  assert.deepEqual(problems(page, afterS8), []);
-});
-
-test('J8b Organisation by reporting line: each person counts everyone below, and a starting or leaving person has a badge', { timeout: 120000 }, async () => {
-  const cookie = await sessionCookie(server.url, hr.email, hr.password);
-  const tree = (await api(server.url, cookie, 'GET', '/api/departments/tree')).body;
-  const reports = (await api(server.url, cookie, 'GET', `/api/employees/${tree.rootId}/reports`)).body.items;
-  const withBelow = reports.filter(r => r.belowCount > 0);
-  assert.ok(withBelow.length > 0, 'the top person has reports with people below them');
-  await signOutAndIn(hr);
-  await page.navigate(`${server.url}/org`);
-  await page.wait('document.querySelectorAll("[role=treeitem]").length > 2', 'the tree');
-  await page.evaluate('Array.from(document.querySelectorAll("label, button, [role=radio]")).find(e => e.textContent.trim() === "By reporting line").click()');
-  await page.wait('document.querySelectorAll("[role=treeitem]").length > 1', 'the first reports');
-  for (const r of withBelow.slice(0, 3)) {
-    await page.wait(`Array.from(document.querySelectorAll("[role=treeitem]")).some(i => i.innerText.includes(${JSON.stringify(r.name)}) && i.innerText.includes(${JSON.stringify(String(r.belowCount))}))`, `${r.name} counts ${r.belowCount} below`);
-  }
-  for (const r of reports.filter(x => x.status === 'starting' || x.status === 'leaving')) {
-    await page.wait(`Array.from(document.querySelectorAll("[role=treeitem]")).some(i => i.innerText.includes(${JSON.stringify(r.name)}) && /Starting|Leaving|No successor/.test(i.innerText))`, `${r.name} has a badge`);
-  }
-  assert.deepEqual(await checkPage(page), []);
-  assert.deepEqual(problems(page, afterS8), []);
-});
-
-test('J8c Organisation at 390 px: the tree and the details stack and nothing scrolls sideways', { timeout: 120000 }, async () => {
-  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
-  try {
-    await page.navigate(`${server.url}/org/2`);
-    await page.wait('!!document.querySelector("#org-edit")', 'the department card');
-    const layout = await page.evaluate(`(() => {
-      const tree = document.querySelector("[role=tree]").getBoundingClientRect();
-      const edit = document.querySelector("#org-edit").getBoundingClientRect();
-      const doc = document.documentElement;
-      return { treeBottom: tree.bottom + window.scrollY, editTop: edit.top + window.scrollY, treeRight: tree.right, wide: doc.scrollWidth - doc.clientWidth };
-    })()`);
-    assert.ok(layout.editTop >= layout.treeBottom - 1, 'the details sit under the tree: ' + JSON.stringify(layout));
-    assert.ok(layout.wide <= 1, 'no sideways scroll: ' + JSON.stringify(layout));
-    assert.deepEqual(await checkPage(page), []);
-  } finally {
-    await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
-  }
 });

@@ -1,6 +1,5 @@
 module Copy.Overview exposing
     ( actionName
-    , colEmail
     , colJoined
     , colLastSeen
     , colMember
@@ -255,11 +254,6 @@ searchMembers locale =
 colMember : Locale -> String
 colMember locale =
     Locale.pick locale { nb = "Medlem", en = "Member" }
-
-
-colEmail : Locale -> String
-colEmail locale =
-    Locale.pick locale { nb = "E-post", en = "Email" }
 
 
 colRole : Locale -> String

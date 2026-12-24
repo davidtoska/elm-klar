@@ -104,7 +104,7 @@ test('the days are removed again, in Norwegian on a phone; an auditor has no suc
   await as('frida@example.com', 'week/2026-12-14');
   await language('nb');
   await as('frida@example.com', 'week/2026-12-14');
-  await openAway('Fravær…', 'Account menu');
+  await openAway('Fravær…', 'Kontomeny');
   await page.wait(`${dialog}.includes('Moving house')`, 'her days');
   assert.match(await page.evaluate(dialog), /Dagene du er borte/);
   await checkPage(page);

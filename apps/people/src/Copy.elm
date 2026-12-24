@@ -175,7 +175,7 @@ sectionCompensation locale =
 
 sectionEmergency : Locale -> String
 sectionEmergency locale =
-    pick locale "Nødkontakt" "Emergency contact"
+    pick locale "Nærmeste pårørende" "Emergency contact"
 
 
 sectionHistory : Locale -> String

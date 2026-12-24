@@ -11,7 +11,9 @@ import Api.Delivery exposing (Released)
 import Api.Records
 import Context exposing (Context)
 import Copy
+import Copy.Status as Status
 import Copy.Supply as T
+import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Alert as Alert
@@ -331,9 +333,9 @@ view ctx config model =
                 [ Table.text (Table.columnId "number") (T.number locale) .number [ Table.width 110 ]
                 , Table.link (Table.columnId "title") (T.supplier locale) { text = .title, target = \r -> Link.internal (Route.href (Route.forRecord org "purchases" r.id)) } [ Table.minWidth 240 ]
                 , Table.text (Table.columnId "lines") (T.lines locale) (.lines >> String.fromInt) [ Table.unsortable, Table.alignRight, Table.width 80 ]
-                , Table.text (Table.columnId "date") (T.expected locale) .date [ Table.width 120 ]
+                , Table.text (Table.columnId "date") (T.expected locale) (.date >> Date.Text.short locale) [ Table.width 120 ]
                 , Table.money (Table.columnId "amount") (T.total locale) .amount []
-                , Table.status (Table.columnId "status") (T.statusLabel locale) (\r -> ( Ui.statusTone r.status, r.status )) [ Table.width 160 ]
+                , Table.status (Table.columnId "status") (T.statusLabel locale) (\r -> ( Ui.statusTone r.status, Status.name locale r.status )) [ Table.width 160 ]
                 , Table.text (Table.columnId "late")
                     (T.lateLabel locale)
                     (\r ->

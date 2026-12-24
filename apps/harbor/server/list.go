@@ -26,8 +26,10 @@ type List struct {
 	Columns  string
 	From     string
 	FromArgs []any
-	Sorts    map[string]string // sort key -> SQL expression, written by the programmer
-	Sort     string            // the key used when the request names none
+	Counted  string                        // From without the joins that change no count, for a scrolling list
+	Find     func(l *List, pattern string) // the search of a list whose columns stand in joined tables; nil: LIKE on each column
+	Sorts    map[string]string             // sort key -> SQL expression, written by the programmer
+	Sort     string                        // the key used when the request names none
 	Desc     bool
 	Key      string // the primary key; every order ends with it
 	// Filters names the filter parameters this list takes; each adds its conditions to the list.
@@ -42,9 +44,15 @@ type List struct {
 // Page is one answer of a paged list.
 type Page = klar.Page
 
+// listSeen is set by TestDefaultListsUseIndexes only: it explains each list a route runs.
+var listSeen func(*List)
+
 // toKlar is the list as klar-go runs it (Ctx.Page, Ctx.All): Harbor's filters, dates and search
 // are already conditions of the list (apply, Search).
 func (l *List) toKlar() *klar.List {
+	if listSeen != nil {
+		listSeen(l)
+	}
 	k := &klar.List{Columns: l.Columns, From: l.From, FromArgs: l.FromArgs, Sorts: l.Sorts, Sort: l.Sort, Desc: l.Desc, Key: l.Key, PageSize: 50, MaxPageSize: 100}
 	if len(l.where) > 0 {
 		k.Where(strings.Join(l.where, " AND "), l.args...)
@@ -112,6 +120,10 @@ func (l *List) Search(text string, columns ...string) {
 		return
 	}
 	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text) + "%"
+	if l.Find != nil {
+		l.Find(l, pattern)
+		return
+	}
 	parts := make([]string, len(columns))
 	args := make([]any, len(columns))
 	for i, col := range columns {
@@ -163,7 +175,7 @@ func flagFilter(column string) func(*List, []string) error {
 func switchFilter(condition func() (string, []any)) func(*List, []string) error {
 	return func(l *List, values []string) error {
 		if len(values) != 1 || (values[0] != "true" && values[0] != "false") {
-			return fail(422, "validation", "Use true or false.")
+			return fail(422, "validation", say("Use true or false.", "Bruk true eller false."))
 		}
 		if values[0] == "true" {
 			c, args := condition()
@@ -185,23 +197,23 @@ func (l *List) apply(v url.Values, q string) error {
 		}
 		f, ok := l.Filters[name]
 		if !ok {
-			return invalid(name, "Unsupported query parameter.")
+			return invalid(name, say("Unsupported query parameter.", "Parameteren i adressen støttes ikke."))
 		}
 		var list []string
 		for _, one := range values {
 			list = append(list, splitValues(one)...)
 		}
 		if e := f(l, list); e != nil {
-			return invalid(name, "Unsupported filter value.")
+			return invalid(name, say("Unsupported filter value.", "Filterverdien støttes ikke."))
 		}
 	}
 	for _, name := range []string{"from", "to"} {
 		if raw := v.Get(name); raw != "" {
 			if _, e := time.Parse("2006-01-02", raw); e != nil {
-				return invalid(name, "Use a date as YYYY-MM-DD.")
+				return invalid(name, say("Use a date as YYYY-MM-DD.", "Bruk en dato på formen ÅÅÅÅ-MM-DD."))
 			}
 			if l.Dates == "" {
-				return invalid(name, "This list has no date to filter on.")
+				return invalid(name, say("This list has no date to filter on.", "Denne listen har ingen dato å filtrere på."))
 			}
 			op := ">="
 			if name == "to" {
@@ -220,7 +232,7 @@ func (l *List) orderBy(v url.Values) (string, error) {
 	}
 	expression, ok := l.Sorts[key]
 	if !ok {
-		return "", invalid("sort", "Unsupported sort field.")
+		return "", invalid("sort", say("Unsupported sort field.", "Sorteringsfeltet støttes ikke."))
 	}
 	switch v.Get("dir") {
 	case "":
@@ -232,7 +244,7 @@ func (l *List) orderBy(v url.Values) (string, error) {
 	case "desc":
 		desc = true
 	default:
-		return "", invalid("dir", "Use asc or desc.")
+		return "", invalid("dir", say("Use asc or desc.", "Bruk asc eller desc."))
 	}
 	direction := " ASC"
 	if desc {
@@ -282,7 +294,7 @@ func intParam(v url.Values, name string, def, min, max int) (int, error) {
 	}
 	n, e := strconv.Atoi(raw)
 	if e != nil || n < min || n > max {
-		return 0, invalid(name, "Use a whole number from "+strconv.Itoa(min)+" to "+strconv.Itoa(max)+".")
+		return 0, invalid(name, say("Use a whole number from ", "Bruk et helt tall fra ")+strconv.Itoa(min)+say(" to ", " til ")+strconv.Itoa(max)+".")
 	}
 	return n, nil
 }
@@ -293,7 +305,7 @@ func (s *Server) paged(kc *klar.Ctx[*Member], l *List, search []string, scan fun
 	v := kc.R.URL.Query()
 	for _, name := range []string{"offset", "limit"} {
 		if v.Get(name) != "" {
-			return nil, invalid(name, "This list pages with page and pageSize.")
+			return nil, invalid(name, say("This list pages with page and pageSize.", "Denne listen blar med page og pageSize."))
 		}
 	}
 	if e := l.apply(v, v.Get("q")); e != nil {
@@ -310,7 +322,7 @@ func (s *Server) scrolled(kc *klar.Ctx[*Member], l *List, search []string, sumOf
 	v := kc.R.URL.Query()
 	for _, name := range []string{"page", "pageSize"} {
 		if v.Get(name) != "" {
-			return nil, invalid(name, "This list scrolls with "+scrollParams.Offset+" and "+scrollParams.Limit+".")
+			return nil, invalid(name, say("This list scrolls with ", "Denne listen ruller med ")+scrollParams.Offset+say(" and ", " og ")+scrollParams.Limit+".")
 		}
 	}
 	offset, e := intParam(v, scrollParams.Offset, 0, 0, 100000000)
@@ -344,7 +356,11 @@ func (s *Server) scrolled(kc *klar.Ctx[*Member], l *List, search []string, sumOf
 	defer tx.Rollback()
 	var total int
 	var sum sql.NullInt64
-	if e = tx.QueryRow(`SELECT count(*), sum(`+sumOf+`) FROM `+l.From+cond, args...).Scan(&total, &sum); e != nil {
+	counted := l.From
+	if l.Counted != "" {
+		counted = l.Counted
+	}
+	if e = tx.QueryRow(`SELECT count(*), sum(`+sumOf+`) FROM `+counted+cond, args...).Scan(&total, &sum); e != nil {
 		return nil, e
 	}
 	rows, e := tx.Query(`SELECT `+l.Columns+` FROM `+l.From+cond+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, limit, offset)...)
@@ -466,6 +482,9 @@ func recordList(a Actor, kind string) *List {
 	if kind == "memberships" {
 		l.Filters["role"] = equalsFilter("json_extract(data,'$.role')")
 	}
+	if kind == "incidents" {
+		l.Filters["severity"] = equalsFilter("coalesce(json_extract(data,'$.severity'),'medium')")
+	}
 	if kind == "returns" {
 		l.Filters["cause"] = equalsFilter("coalesce(json_extract(data,'$.cause'),'other')")
 	}
@@ -489,7 +508,13 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 	if kind == "memberships" {
 		search = append([]string{"json_extract(data,'$.email')"}, search...)
 	}
-	page, e := s.paged(kc, recordList(a, kind), search, scanRow(a))
+	l := recordList(a, kind)
+	if kind == "counts" {
+		if e := s.scopeWarehouses(l, a, "warehouse"); e != nil {
+			return nil, e
+		}
+	}
+	page, e := s.paged(kc, l, search, scanRow(a))
 	if e != nil {
 		return nil, e
 	}
@@ -525,6 +550,26 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 	}
 	if kind == "suppliers" && a.Role != "supplier" {
 		if page.Items, e = supplierRows(s.store.db, a, page.Items); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "returns" {
+		if page.Items, e = returnRows(s.store.db, a, page.Items); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "shipments" {
+		if page.Items, e = shipmentRows(s.store.db, a, page.Items); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "counts" {
+		if page.Items, e = countRows(s.store.db, a, page.Items); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "incidents" {
+		if page.Items, e = incidentRows(s.store.db, a, page.Items); e != nil {
 			return nil, e
 		}
 	}

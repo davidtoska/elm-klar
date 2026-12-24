@@ -1,15 +1,17 @@
-module Api exposing (Actor, DemoUser, Failure, User, actorDecoder, change, command, demoUsersDecoder, failureProblem, get, listUrl, post, request, scoped, scrollUrl, toSubmission, upload, userDecoder)
+module Api exposing (Actor, DemoUser, Failure, User, actorDecoder, change, command, demoUsersDecoder, failureProblem, get, listUrl, message, post, request, scoped, scrollUrl, toSubmission, upload, userDecoder)
 
 {-| Transport: the scoped paths, the Idempotency-Key of a change, `Failure` and its problem. The record,
 action and detail types live in `Api.Records`.
 -}
 
+import Copy.Failure
 import Dict exposing (Dict)
 import File exposing (File)
 import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Form.Submission as Submission
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.Table as Table
 import Url.Builder
@@ -49,13 +51,13 @@ userDecoder =
 {-| A refused write as the form's submission error: a 422 with fields lands on the fields,
 everything else (a 409 included) is a problem of the whole form.
 -}
-toSubmission : Failure -> Submission.Error
-toSubmission failure =
+toSubmission : Locale -> Failure -> Submission.Error
+toSubmission locale failure =
     if Dict.isEmpty failure.fields then
-        Submission.Failed (failureProblem failure)
+        Submission.Failed (failureProblem { failure | message = message locale failure })
 
     else
-        Submission.Rejected (Dict.toList failure.fields |> List.map (\( field, message ) -> { field = field, message = message }))
+        Submission.Rejected (Dict.toList failure.fields |> List.map (\( field, problem ) -> { field = field, message = problem }))
 
 
 {-| The request address of a kind's list for the table's query: q, sort, dir, page
@@ -144,9 +146,12 @@ get path decoder toMsg =
     request "GET" path Nothing decoder toMsg
 
 
-post : String -> E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-post path body decoder toMsg =
-    request "POST" path (Just body) decoder toMsg
+{-| Sign-in and the switch of the demo user. The server does not know the person yet, so the
+request says which language the app is in; every other answer follows the saved preference.
+-}
+post : Locale -> String -> E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+post locale path body decoder toMsg =
+    sendWith [ Http.header "Accept-Language" (Locale.toCode locale) ] "POST" path (Http.jsonBody body) decoder toMsg
 
 
 request : String -> String -> Maybe E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
@@ -194,21 +199,21 @@ sendWith headers method path body decoder toMsg =
                 (\response ->
                     case response of
                         Http.GoodStatus_ _ raw ->
-                            D.decodeString decoder raw |> Result.mapError (\_ -> Failure 0 "decode" "The server reply could not be read. Reconcile a submitted command before repeating it." Dict.empty)
+                            D.decodeString decoder raw |> Result.mapError (\_ -> Failure 0 "decode" "" Dict.empty)
 
                         Http.BadStatus_ metadata raw ->
                             D.decodeString (D.map3 (Failure metadata.statusCode) (D.field "code" D.string) (D.field "message" D.string) (D.field "fields" (D.dict D.string))) raw
-                                |> Result.withDefault (Failure metadata.statusCode "server" "The server could not complete this request." Dict.empty)
+                                |> Result.withDefault (Failure metadata.statusCode "server" "" Dict.empty)
                                 |> Err
 
                         Http.Timeout_ ->
-                            Err (Failure 0 "timeout" "The reply timed out. A submitted command may already have committed. Check its outcome." Dict.empty)
+                            Err (Failure 0 "timeout" "" Dict.empty)
 
                         Http.NetworkError_ ->
-                            Err (Failure 0 "network" "The connection was interrupted. A submitted command may already have committed. Check its outcome." Dict.empty)
+                            Err (Failure 0 "network" "" Dict.empty)
 
                         Http.BadUrl_ _ ->
-                            Err (Failure 0 "url" "The request address was invalid." Dict.empty)
+                            Err (Failure 0 "url" "" Dict.empty)
                 )
         , timeout = Just 30000
         , tracker = Nothing
@@ -244,4 +249,21 @@ failureProblem failure =
                 Remote.server
         )
         |> Remote.withCode failure.code
-        |> Remote.withDetail failure.message
+        |> (if failure.message == "" then
+                identity
+
+            else
+                Remote.withDetail failure.message
+           )
+
+
+{-| What a person reads about a failure: the server's own message in their language, or, when no
+answer came (or none that could be read), what that means for a change they sent.
+-}
+message : Locale -> Failure -> String
+message locale failure =
+    if failure.message == "" then
+        Copy.Failure.unanswered locale failure.code
+
+    else
+        failure.message

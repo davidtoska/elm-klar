@@ -50,6 +50,7 @@ module Copy.Change exposing
 extended trial and the page of a closed organisation. Norwegian first, as in `Copy.Invoices`.
 -}
 
+import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -285,5 +286,5 @@ bulkExtend locale =
 bulkExtended : Locale -> Int -> Int -> String
 bulkExtended locale extended skipped =
     pick locale
-        (String.fromInt extended ++ " prøveperioder forlenget, " ++ String.fromInt skipped ++ " hoppet over (ikke i prøve eller ved grensen).")
-        (String.fromInt extended ++ " trials extended, " ++ String.fromInt skipped ++ " skipped (not in trial, or at the limit).")
+        (counted locale extended "prøveperiode forlenget" "prøveperioder forlenget" ++ ", " ++ String.fromInt skipped ++ " hoppet over (ikke i prøve eller ved grensen).")
+        (counted locale extended "trial extended" "trials extended" ++ ", " ++ String.fromInt skipped ++ " skipped (not in trial, or at the limit).")

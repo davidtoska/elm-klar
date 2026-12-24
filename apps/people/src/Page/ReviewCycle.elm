@@ -224,7 +224,7 @@ overlays ctx model =
                         t "Skjemaene opprettes for " "Forms are created for " ++ String.fromInt d.cycle.audienceCount ++ t " personer i målgruppen." " people in the audience."
 
                     else
-                        t "Fremover er det ingen vei tilbake." "There is no way back."
+                        t "Du kan ikke gå tilbake til en tidligere fase." "There is no way back."
 
                 Nothing ->
                     ""
@@ -320,13 +320,13 @@ body ctx model d =
         due phase =
             case phase of
                 "self" ->
-                    t "Frist " "Due " ++ c.selfDue
+                    t "Frist " "Due " ++ Ui.day ctx c.selfDue
 
                 "manager" ->
-                    t "Frist " "Due " ++ c.managerDue
+                    t "Frist " "Due " ++ Ui.day ctx c.managerDue
 
                 "calibration" ->
-                    t "Frist " "Due " ++ c.calibrationDue
+                    t "Frist " "Due " ++ Ui.day ctx c.calibrationDue
 
                 _ ->
                     ""
@@ -334,7 +334,7 @@ body ctx model d =
         step phase =
             Stepper.step (Texts.phaseLabel ctx phase) |> Stepper.withDescription (due phase)
     in
-    [ Text.muted (c.periodFrom ++ " - " ++ c.periodTo ++ " · " ++ Texts.phaseLabel ctx c.status)
+    [ Text.muted (Ui.day ctx c.periodFrom ++ " - " ++ Ui.day ctx c.periodTo ++ " · " ++ Texts.phaseLabel ctx c.status)
     , Stepper.view [ Stepper.current current, Stepper.ariaLabel (t "Faser" "Phases"), Stepper.settings ctx.settings ] (List.map step Review.phases)
     , Layout.grid [ Layout.columns 3, Layout.minColumn 200, Layout.gap 4 ]
         [ stat ctx (t "Målgruppe" "Audience") c.audienceCount
@@ -365,7 +365,7 @@ body ctx model d =
 
 stat : Context -> String -> Int -> Html Msg
 stat ctx label value =
-    Card.view [] [ Stat.view [ Stat.label label, Stat.int value, Stat.settings ctx.settings ] ]
+    Stat.view [ Stat.label label, Stat.int value, Stat.settings ctx.settings ]
 
 
 participants : Context -> Model -> Html Msg

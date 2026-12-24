@@ -189,6 +189,54 @@ ALTER TABLE notifications ADD COLUMN cause TEXT NOT NULL DEFAULT '';
 CREATE INDEX notification_cause ON notifications(cause);`},
 	{name: "reminders", sql: `
 CREATE UNIQUE INDEX notification_reminder ON notifications(recipient,code,entity_id,occurrence_start) WHERE code='event.reminder';`},
+	{name: "organisation", sql: `
+CREATE TABLE organisation(
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ working_hours TEXT NOT NULL DEFAULT '{}',
+ speedy INTEGER NOT NULL DEFAULT 0,
+ version INTEGER NOT NULL DEFAULT 1);`},
+	{name: "hashed sessions", after: hashSessions, sql: `
+DELETE FROM google_oauth;
+CREATE INDEX sessions_created ON sessions(created_utc);`},
+	{name: "range indexes", sql: `
+CREATE INDEX occurrences_long ON occurrences(start_utc) WHERE end_utc-start_utc>2764800;
+DROP INDEX IF EXISTS occurrences_start;
+CREATE INDEX occurrences_window ON occurrences(start_utc,calendar_id,event_id,end_utc,busy,all_day,local_date);
+CREATE INDEX event_attendees_waiting ON event_attendees(email,calendar_id,event_id) WHERE is_resource=1 AND response='needsAction';
+CREATE INDEX event_attendees_people ON event_attendees(calendar_id,event_id,email) WHERE is_resource=0;
+CREATE INDEX work_employee_name ON work_employees(fold(name),email);
+CREATE INDEX work_task_project_status ON work_tasks(project,status);`},
+	{name: "booking", sql: `
+CREATE TABLE booking_pages(
+ id TEXT PRIMARY KEY, owner_email TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+ location TEXT NOT NULL DEFAULT '', zone TEXT NOT NULL, room_id TEXT NOT NULL DEFAULT '', minutes INTEGER NOT NULL, step_minutes INTEGER NOT NULL,
+ buffer_before INTEGER NOT NULL DEFAULT 0, buffer_after INTEGER NOT NULL DEFAULT 0, notice_minutes INTEGER NOT NULL DEFAULT 0,
+ days_ahead INTEGER NOT NULL DEFAULT 30, daily_cap INTEGER NOT NULL DEFAULT 0, windows TEXT NOT NULL CHECK(json_valid(windows)),
+ active INTEGER NOT NULL DEFAULT 1, created_utc INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX booking_pages_owner ON booking_pages(owner_email);
+CREATE TABLE bookings(
+ id TEXT PRIMARY KEY, page_id TEXT NOT NULL REFERENCES booking_pages(id), calendar_id TEXT NOT NULL, event_id TEXT NOT NULL,
+ guest_name TEXT NOT NULL, guest_email TEXT NOT NULL, guest_note TEXT NOT NULL DEFAULT '', guest_zone TEXT NOT NULL DEFAULT '',
+ token_hash TEXT NOT NULL UNIQUE, created_utc INTEGER NOT NULL);
+CREATE INDEX bookings_page ON bookings(page_id,created_utc);
+CREATE INDEX bookings_event ON bookings(calendar_id,event_id);
+CREATE TABLE booking_replay(
+ slug TEXT NOT NULL, key TEXT NOT NULL, booking_id TEXT NOT NULL, body_hash TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(slug,key));`},
+	{name: "check-in", sql: `
+ALTER TABLE occurrences ADD COLUMN checked_in_utc INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE occurrences ADD COLUMN released INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX occurrences_released ON occurrences(start_utc,calendar_id,event_id) WHERE released=1;`},
+	{name: "delegates", sql: `
+CREATE TABLE delegates(
+ owner_email TEXT NOT NULL, delegate_email TEXT NOT NULL, prior_role TEXT NOT NULL DEFAULT '', created_utc INTEGER NOT NULL,
+ PRIMARY KEY(owner_email,delegate_email));
+CREATE INDEX delegates_acts ON delegates(delegate_email);`},
+	{name: "feeds", sql: `
+CREATE TABLE calendar_feeds(
+ id TEXT PRIMARY KEY, calendar_id TEXT NOT NULL, owner_email TEXT NOT NULL, name TEXT NOT NULL, detail TEXT NOT NULL,
+ token_hash TEXT NOT NULL UNIQUE, created_utc INTEGER NOT NULL, read_utc INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX calendar_feeds_calendar ON calendar_feeds(calendar_id,owner_email);
+CREATE TRIGGER calendar_feeds_gone AFTER DELETE ON calendars BEGIN DELETE FROM calendar_feeds WHERE calendar_id=OLD.id; END;`},
 }
 
 // schemaVersion is the number of the last migration (health reports it).

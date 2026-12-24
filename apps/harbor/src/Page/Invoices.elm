@@ -12,6 +12,7 @@ import Command
 import Context exposing (Context)
 import Copy.Finance as T
 import Copy.Invoice as I
+import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Button as Button
@@ -73,7 +74,7 @@ filterNames =
 
 statuses : List String
 statuses =
-    [ "issued", "matched", "disputed", "partially settled", "settled", "voided" ]
+    [ "issued", "matched", "disputed", "partially settled", "settled", "credited", "voided" ]
 
 
 init : Model
@@ -314,7 +315,7 @@ view ctx config model =
                 [ Table.link (Table.columnId "number") (T.numberLabel locale) { text = .number, target = \r -> Link.internal (Route.href (Route.forRecord org "invoices" r.id)) } [ Table.width 120 ]
                 , Table.text (Table.columnId "party") (T.partyLabel locale) .party [ Table.unsortable, Table.minWidth 160 ]
                 , Table.status (Table.columnId "status") (T.stateLabel locale) (\r -> ( Ui.statusTone r.status, T.stateName locale r.status )) [ Table.width 150 ]
-                , Table.text (Table.columnId "date") (T.dueLabel locale) .date [ Table.width 120 ]
+                , Table.text (Table.columnId "date") (T.dueLabel locale) (.date >> Date.Text.short locale) [ Table.width 120 ]
                 , Table.money (Table.columnId "amount") (T.netLabel locale) .amount []
                 , Table.money (Table.columnId "open") (T.openLabel locale) .open [ Table.unsortable ]
                 , Table.text (Table.columnId "variance") (I.variance locale) (.flags >> remark locale) [ Table.unsortable, Table.width 110 ]

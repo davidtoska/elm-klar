@@ -104,7 +104,7 @@ type tileAnswer struct {
 func (c *Ctx) dashboard() (any, error) {
 	b, ok := boards[c.a.Role]
 	if !ok {
-		return nil, fail(403, "forbidden", "Your role has no dashboard.")
+		return nil, fail(403, "forbidden", say("Your role has no dashboard.", "Rollen din har ingen oversikt."))
 	}
 	return Object{"tiles": b.Tiles, "charts": b.Charts}, nil
 }
@@ -114,10 +114,10 @@ func (c *Ctx) dashboardTile() (any, error) {
 	name := c.kc.R.PathValue("tile")
 	t, ok := tiles[name]
 	if !ok {
-		return nil, fail(404, "notFound", "There is no such tile.")
+		return nil, fail(404, "notFound", say("There is no such tile.", "Ruten på oversikten finnes ikke."))
 	}
 	if !contains(boards[c.a.Role].Tiles, name) {
-		return nil, fail(403, "forbidden", "Your role's dashboard does not have this tile.")
+		return nil, fail(403, "forbidden", say("Your role's dashboard does not have this tile.", "Oversikten for rollen din har ikke denne ruten."))
 	}
 	return c.s.tileValue(c.a, name, t)
 }

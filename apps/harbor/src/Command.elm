@@ -11,6 +11,7 @@ module Command exposing
     , isDirty
     , isOpen
     , keepFor
+    , openedBy
     , takeSequence
     , update
     )
@@ -26,6 +27,7 @@ through `Out`.
 
 import Api exposing (Failure)
 import Api.Records exposing (Action, Outcome)
+import Copy.Failure
 import Dict exposing (Dict)
 import Json.Decode as D
 import Json.Encode as E
@@ -145,6 +147,11 @@ isBusy state =
 isDirty : State -> Bool
 isDirty state =
     state.editor |> Maybe.map .dirty |> Maybe.withDefault False
+
+
+openedBy : State -> String
+openedBy state =
+    state.editor |> Maybe.map (\editor -> "action-" ++ editor.action.id) |> Maybe.withDefault ""
 
 
 closeEditor : State -> State
@@ -313,7 +320,7 @@ update env msg state =
             submit env state
 
         CommandReply session result ->
-            finish session result state
+            finish env session result state
 
         Reconcile ->
             case state.pending of
@@ -326,10 +333,10 @@ update env msg state =
         Reconciled session result ->
             case result of
                 Err failure ->
-                    ( state, Cmd.none, [ Notify (Just ( Theme.Warning, failure.message )), AuthFailure failure ] )
+                    ( state, Cmd.none, [ Notify (Just ( Theme.Warning, Api.message env.locale failure )), AuthFailure failure ] )
 
                 Ok _ ->
-                    finish session result state
+                    finish env session result state
 
         RetryCommand ->
             case state.pending of
@@ -356,10 +363,10 @@ update env msg state =
                     else
                         case result of
                             Ok _ ->
-                                ( { state | editor = Just { editor | dirty = editor.version /= version } }, Cmd.none, [ Dirty (editor.version /= version), Notify (Just ( Theme.Info, "Draft saved. The business action has not been submitted." )) ] )
+                                ( { state | editor = Just { editor | dirty = editor.version /= version } }, Cmd.none, [ Dirty (editor.version /= version), Notify (Just ( Theme.Info, Copy.Failure.draftSaved env.locale )) ] )
 
                             Err failure ->
-                                ( state, Cmd.none, [ Notify (Just ( Theme.Danger, failure.message )), AuthFailure failure ] )
+                                ( state, Cmd.none, [ Notify (Just ( Theme.Danger, Api.message env.locale failure )), AuthFailure failure ] )
 
                 Nothing ->
                     ( state, Cmd.none, [] )
@@ -530,7 +537,7 @@ submit env state =
         ( Just editor, Nothing ) ->
             let
                 problems =
-                    editor.action.fields |> List.filter (\field -> field.required && String.trim (Dict.get field.key editor.fields |> Maybe.withDefault "") == "") |> List.map (\field -> { field = field.key, message = field.label ++ " is required." })
+                    editor.action.fields |> List.filter (\field -> field.required && String.trim (Dict.get field.key editor.fields |> Maybe.withDefault "") == "") |> List.map (\field -> { field = field.key, message = Copy.Failure.required env.locale field.label })
 
                 attempt =
                     Submission.begin
@@ -576,8 +583,8 @@ submit env state =
 {-| An answer to the pending command, first or reconciled. An answer for another editor
 session is ignored; a success while the person kept typing keeps the editor open.
 -}
-finish : Int -> Result Failure Outcome -> State -> ( State, Cmd Msg, List Out )
-finish session result state =
+finish : Env -> Int -> Result Failure Outcome -> State -> ( State, Cmd Msg, List Out )
+finish env session result state =
     case state.pending of
         Nothing ->
             ( state, Cmd.none, [] )
@@ -594,7 +601,7 @@ finish session result state =
                                 failure.status == 0 || failure.status >= 500 || failure.status == 401
 
                             submissionError =
-                                Api.toSubmission failure
+                                Api.toSubmission env.locale failure
 
                             ( editor, cmd ) =
                                 case state.editor of
@@ -619,7 +626,7 @@ finish session result state =
                                     Nothing
                           }
                         , cmd
-                        , [ Notify (Just ( Theme.Warning, failure.message )), AuthFailure failure ]
+                        , [ Notify (Just ( Theme.Warning, Api.message env.locale failure )), AuthFailure failure ]
                         )
 
                     Ok outcome ->

@@ -17,6 +17,7 @@ import Klar.Date as Date
 import Klar.DateTimePicker as DateTimePicker
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.NumberInput as NumberInput
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
@@ -216,13 +217,13 @@ cancel ctx model =
 
 {-| The server's refusal, at its field when it names one of these.
 -}
-failed : Failure -> Model -> Model
-failed failure model =
+failed : Locale -> Failure -> Model -> Model
+failed locale failure model =
     if List.any (\key -> Dict.member key failure.fields) [ "resource", "start", "end", "reason" ] then
         { model | errors = failure.fields }
 
     else
-        { model | errors = Dict.singleton "" failure.message }
+        { model | errors = Dict.singleton "" (Api.message locale failure) }
 
 
 view : Context -> List Job -> List Resource -> Model -> Html Msg

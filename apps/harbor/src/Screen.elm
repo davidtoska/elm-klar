@@ -5,6 +5,8 @@ module Screen exposing (Screen(..), isNoAccess, screenOf, title)
 
 import Api exposing (User)
 import Copy
+import Copy.Import
+import Copy.Recovery
 import Copy.Shell as Shell
 import Klar.Locale exposing (Locale)
 import Route exposing (Route)
@@ -35,6 +37,9 @@ type Screen
     | ShowPortal
     | ShowPortalOffer
     | ShowPortalOrder
+    | ShowPortalRequest
+    | ShowPortalPurchase
+    | ShowRecovery
     | ShowStockLevels
     | ShowBatch
     | ShowLedger
@@ -58,6 +63,16 @@ type Screen
     | ShowRfqs
     | ShowRfq
     | ShowRfqForm
+    | ShowReturns
+    | ShowReturn
+    | ShowReturnForm
+    | ShowIncidents
+    | ShowIncident
+    | ShowCounts
+    | ShowCount
+    | ShowPriceList
+    | ShowPriceChange
+    | ShowImportPrices
     | ShowSchedule
     | ShowPolicies
     | ShowIntegrations
@@ -88,13 +103,29 @@ allowedScreen user route =
             else
                 ShowRecords
 
-        -- A supplier keeps the plain records of its own scope.
+        -- What an incident holds is not shown to a customer, who keeps the plain records of its own.
+        internal page =
+            if user.actor.role == "customer" then
+                ShowRecords
+
+            else
+                page
+
+        -- A supplier keeps the plain records of its own scope; a request and a purchase have pages in its portal (H40).
         sourcing page =
             if user.actor.role == "supplier" then
                 ShowRecords
 
             else
                 page
+
+        -- The portal answers customers and suppliers only; staff who follow such a link keep their session.
+        portal page =
+            if List.member user.actor.role [ "customer", "supplier" ] then
+                page
+
+            else
+                ShowNoAccess "portal"
     in
     case route.page of
         Route.Home ->
@@ -108,13 +139,20 @@ allowedScreen user route =
             ShowWork
 
         Route.Portal ->
-            ShowPortal
+            portal ShowPortal
 
         Route.PortalOffer _ ->
-            ShowPortalOffer
+            portal ShowPortalOffer
 
         Route.PortalOrder _ ->
-            ShowPortalOrder
+            portal ShowPortalOrder
+
+        Route.Recovery _ ->
+            if List.member user.actor.role [ "customer", "supplier" ] then
+                ShowNoAccess "sales.read"
+
+            else
+                ShowRecovery
 
         Route.Report "receivables" ->
             if List.member "finance.read" user.permissions then
@@ -198,6 +236,15 @@ allowedScreen user route =
         Route.Kind "rfqs" ->
             sourcing ShowRfqs
 
+        Route.Kind "returns" ->
+            ShowReturns
+
+        Route.Kind "counts" ->
+            internal ShowCounts
+
+        Route.Kind "incidents" ->
+            internal ShowIncidents
+
         Route.Kind _ ->
             ShowRecords
 
@@ -211,7 +258,32 @@ allowedScreen user route =
             ShowRfqForm
 
         Route.Item "rfqs" _ ->
-            sourcing ShowRfq
+            if user.actor.role == "supplier" then
+                ShowPortalRequest
+
+            else
+                ShowRfq
+
+        Route.Item "counts" _ ->
+            internal ShowCount
+
+        Route.Item "price-lists" _ ->
+            internal ShowPriceList
+
+        Route.Item "price-changes" _ ->
+            internal ShowPriceChange
+
+        Route.Item "imports" "prices" ->
+            ShowImportPrices
+
+        Route.Item "returns" "new" ->
+            ShowReturnForm
+
+        Route.Item "returns" _ ->
+            ShowReturn
+
+        Route.Item "incidents" _ ->
+            internal ShowIncident
 
         Route.Item "customers" "new" ->
             ShowCustomerForm
@@ -235,7 +307,11 @@ allowedScreen user route =
             ShowBatch
 
         Route.Item "purchases" _ ->
-            ShowPurchase
+            if user.actor.role == "supplier" then
+                ShowPortalPurchase
+
+            else
+                ShowPurchase
 
         Route.Item "invoices" _ ->
             ShowInvoice
@@ -286,6 +362,12 @@ title locale screen route recordTitle =
 
         ( ShowNoAccess _, _ ) ->
             Shell.noAccessTitle locale
+
+        ( ShowImportPrices, _ ) ->
+            Copy.Import.title locale
+
+        ( ShowRecovery, _ ) ->
+            Copy.Recovery.title locale
 
         ( _, Just name ) ->
             if Route.record route /= "" then

@@ -8,6 +8,7 @@ beside it is `Connections`, drawn by `Main`.
 import Api exposing (User)
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Calendar
 import File
 import Gcal exposing (AccessRole(..), CalendarEntry, Event, ResponseStatus(..))
 import Html exposing (Html)
@@ -169,13 +170,13 @@ update ctx msg model =
             ( model, importEvents calendarId events GotFileImport, [] )
 
         GotImportCalendar _ (Err problem) ->
-            ( { model | progress = ImportFailed (Api.message problem) }, Cmd.none, [] )
+            ( { model | progress = ImportFailed (Api.message l problem) }, Cmd.none, [] )
 
         GotFileImport (Ok count) ->
             ( { model | progress = Done (Copy.eventsImported l count) }, Cmd.none, [ Reload ] )
 
         GotFileImport (Err problem) ->
-            ( { model | progress = ImportFailed (Api.message problem) }, Cmd.none, [] )
+            ( { model | progress = ImportFailed (Api.message l problem) }, Cmd.none, [] )
 
         Answer event status ->
             ( { model | progress = Working }
@@ -197,7 +198,7 @@ update ctx msg model =
             )
 
         GotInvitationImport _ _ (Err problem) ->
-            ( { model | progress = ImportFailed (Api.message problem) }, Cmd.none, [] )
+            ( { model | progress = ImportFailed (Api.message l problem) }, Cmd.none, [] )
 
 
 importEvents : String -> List Event -> (Result Problem Int -> msg) -> Cmd msg
@@ -265,7 +266,7 @@ readImport l name text =
             |> Result.mapError (\_ -> Copy.notAnEventsList l)
 
     else
-        Ics.parse text |> Result.map IcsFile
+        Ics.parse text |> Result.mapError (Copy.Calendar.fileProblem l) |> Result.map IcsFile
 
 
 
@@ -278,8 +279,8 @@ viewPage : Context -> { google : Html msg, import_ : Model, toMsg : Msg -> msg }
 viewPage ctx config =
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
-            [ PageHeader.title "Connections and import"
-            , PageHeader.subtitle "From Google Calendar, from a calendar file, or from an invitation that came by email."
+            [ PageHeader.title (Copy.Calendar.importTitle (Context.locale ctx))
+            , PageHeader.subtitle (Copy.Calendar.importHelp (Context.locale ctx))
             ]
         , Layout.grid [ Layout.minColumn 420, Layout.gap 4 ]
             [ config.google
@@ -296,22 +297,22 @@ view ctx model =
     in
     Card.view [ Card.title (Copy.fileOrInvitation l), Card.subtitle (Copy.fileOrInvitationHelp l) ]
         [ Layout.stack [ Layout.gap 3 ]
-            [ FileDrop.view FileDropMsg [ FileDrop.label (Copy.file l), FileDrop.labelHidden, FileDrop.accept [ ".ics", ".ical", ".json", "text/calendar", "application/json" ], FileDrop.compact ] model.fileDrop
+            [ FileDrop.view FileDropMsg [ FileDrop.settings ctx.settings, FileDrop.label (Copy.file l), FileDrop.labelHidden, FileDrop.accept [ ".ics", ".ical", ".json", "text/calendar", "application/json" ], FileDrop.compact ] model.fileDrop
             , case model.file of
                 Nothing ->
                     Html.text ""
 
                 Just ( _, Err problem ) ->
-                    Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.fileUnreadable l) ] problem
+                    Alert.view [ Alert.settings ctx.settings, Alert.tone Theme.Danger, Alert.title (Copy.fileUnreadable l) ] problem
 
                 Just ( name, Ok content ) ->
                     viewContent ctx model name content
-            , viewProgress l model.progress
+            , viewProgress ctx model.progress
             , case model.reply of
                 Just ( fileName, content ) ->
                     Alert.viewWith [ Alert.tone Theme.Info, Alert.title (Copy.tellOrganizer l) ]
                         [ Text.paragraph (Copy.tellOrganizerHelp l)
-                        , Button.view [ Button.href (Link.download { fileName = fileName, mimeType = "text/calendar", content = content }), Button.icon Icon.download ] (Copy.downloadReply l)
+                        , Button.view [ Button.settings ctx.settings, Button.href (Link.download { fileName = fileName, mimeType = "text/calendar", content = content }), Button.icon Icon.download ] (Copy.downloadReply l)
                         ]
 
                 Nothing ->
@@ -320,20 +321,20 @@ view ctx model =
         ]
 
 
-viewProgress : Locale -> Progress -> Html msg
-viewProgress l progress =
+viewProgress : Context -> Progress -> Html msg
+viewProgress ctx progress =
     case progress of
         Idle ->
             Html.text ""
 
         Working ->
-            Spinner.view [ Spinner.label (Copy.importing l) ]
+            Spinner.view [ Spinner.label (Copy.importing (Context.locale ctx)) ]
 
         Done text ->
-            Alert.view [ Alert.tone Theme.Success, Alert.polite ] text
+            Alert.view [ Alert.settings ctx.settings, Alert.tone Theme.Success, Alert.polite ] text
 
         ImportFailed text ->
-            Alert.view [ Alert.tone Theme.Danger ] text
+            Alert.view [ Alert.settings ctx.settings, Alert.tone Theme.Danger ] text
 
 
 viewContent : Context -> Model -> String -> ImportContent -> Html Msg
@@ -352,7 +353,7 @@ viewContent ctx model name content =
         GoogleFile entry items ->
             Layout.stack [ Layout.gap 3 ]
                 [ Text.paragraph (Copy.fromCalendar l (count (List.length items)) entry.summary)
-                , Layout.row [] [ Button.view [ Button.primary, Button.onClick ImportFile, Button.loading working ] (Copy.importNow l) ]
+                , Layout.row [] [ Button.view [ Button.settings ctx.settings, Button.primary, Button.onClick ImportFile, Button.loading working ] (Copy.importNow l) ]
                 ]
 
         IcsFile calendar ->
@@ -361,9 +362,9 @@ viewContent ctx model name content =
 
             else if calendar.method == "CANCEL" then
                 Layout.stack [ Layout.gap 3 ]
-                    [ Alert.view [ Alert.tone Theme.Warning, Alert.title (Copy.cancellation l) ]
+                    [ Alert.view [ Alert.settings ctx.settings, Alert.tone Theme.Warning, Alert.title (Copy.cancellation l) ]
                         (Copy.organizerCancelled l (List.map .summary calendar.events))
-                    , Layout.row [] [ Button.view [ Button.onClick ImportFile, Button.loading working ] (Copy.removeFromMyCalendar l) ]
+                    , Layout.row [] [ Button.view [ Button.settings ctx.settings, Button.onClick ImportFile, Button.loading working ] (Copy.removeFromMyCalendar l) ]
                     ]
 
             else
@@ -385,7 +386,8 @@ viewContent ctx model name content =
                     , ListItem.list [ ListItem.ariaLabel (Copy.firstEvents l), ListItem.density Theme.Compact, ListItem.bordered ]
                         (List.map (\e -> ListItem.view [ ListItem.secondary (Ui.describeTime l ctx e.start) ] e.summary) (List.take 5 calendar.events))
                     , Select.view TargetMsg
-                        [ Select.label (Copy.into l)
+                        [ Select.settings ctx.settings
+                        , Select.label (Copy.into l)
                         , Select.options
                             (Select.option "new" (Copy.aNewCalendar l)
                                 :: List.map
@@ -403,7 +405,7 @@ viewContent ctx model name content =
                             )
                         ]
                         model.target
-                    , Layout.row [] [ Button.view [ Button.primary, Button.onClick ImportFile, Button.loading working ] (Copy.importNow l) ]
+                    , Layout.row [] [ Button.view [ Button.settings ctx.settings, Button.primary, Button.onClick ImportFile, Button.loading working ] (Copy.importNow l) ]
                     ]
 
 
@@ -432,9 +434,9 @@ viewInvitationFile ctx working event =
               else
                 Text.muted (Copy.guests l (List.map (\a -> Ui.nameOf a.displayName a.email) event.attendees))
             , Layout.row [ Layout.gap 2, Layout.wrap ]
-                [ Button.view [ Button.primary, Button.icon Icon.check, Button.onClick (Answer event Accepted), Button.loading working ] (Copy.yesAddToCalendar l)
-                , Button.view [ Button.onClick (Answer event Tentative) ] (Copy.maybe l)
-                , Button.view [ Button.onClick (Answer event Declined) ] (Copy.no l)
+                [ Button.view [ Button.settings ctx.settings, Button.primary, Button.icon Icon.check, Button.onClick (Answer event Accepted), Button.loading working ] (Copy.yesAddToCalendar l)
+                , Button.view [ Button.settings ctx.settings, Button.onClick (Answer event Tentative) ] (Copy.maybe l)
+                , Button.view [ Button.settings ctx.settings, Button.onClick (Answer event Declined) ] (Copy.no l)
                 ]
             ]
         ]

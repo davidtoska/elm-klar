@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -82,7 +83,7 @@ func TestAllProblemsReportedAtOnce(t *testing.T) {
 			t.Fatalf("problems on %v, want %v", keys, want)
 		}
 	}
-	if p.Fields["warehouse"] != "This field is required." || p.Fields["quantity"] != "Enter a whole number." {
+	if inLanguage(p.Fields["warehouse"], "en") != "This field is required." || inLanguage(p.Fields["quantity"], "en") != "Enter a whole number." {
 		t.Fatalf("messages %v", p.Fields)
 	}
 	if e := checkFields(declared, map[string]string{"quantity": "12", "warehouse": "w", "price": "1250", "due": "2026-12-17", "start": "2026-12-17T09:00:00+01:00", "reason": "ok"}); e != nil {
@@ -99,24 +100,24 @@ func TestAllProblemsReportedAtOnce(t *testing.T) {
 	}
 }
 
-func TestNewCatalogueEntriesHaveBothLanguages(t *testing.T) {
-	translated := 0
-	for kind, actions := range everyAction() {
-		for _, a := range actions {
-			if a.LabelNb == "" && a.DescriptionNb == "" {
-				if !legacyEntries[kind+"/"+a.ID] {
-					t.Errorf("%s/%s is new since H11 and has no Norwegian text: build it with entry(id, text(en, nb), ...)", kind, a.ID)
-				}
-				continue
-			}
-			translated++
-			if a.LabelNb == "" || a.DescriptionNb == "" {
-				t.Errorf("%s/%s has only part of its Norwegian text", kind, a.ID)
-			}
+// Every action and every field of the catalogue has its words in both languages.
+func TestCatalogueHasBothLanguages(t *testing.T) {
+	both := func(where, text string) {
+		t.Helper()
+		if text != "" && !strings.HasPrefix(text, "[{") && text != "SKU" && text != "EAN-13" && (!strings.Contains(text, sayOpen) || strings.TrimSpace(inLanguage(text, "nb")) == "") {
+			t.Errorf("%s has no Norwegian text: %q", where, text)
 		}
 	}
-	if translated == 0 {
-		t.Fatal("no catalogue entry has both languages")
+	for kind, actions := range everyAction() {
+		for _, a := range actions {
+			if a.Label == "" || a.LabelNb == "" || a.Description == "" || a.DescriptionNb == "" {
+				t.Errorf("%s/%s lacks a text: build it with entry(id, text(en, nb), text(en, nb), ...)", kind, a.ID)
+			}
+			for _, f := range a.Fields {
+				both(kind+"/"+a.ID+" field "+f.Key, f.Label)
+				both(kind+"/"+a.ID+" hint of "+f.Key, f.Hint)
+			}
+		}
 	}
 	receive := Action{}
 	for _, a := range actionCatalog("purchases") {

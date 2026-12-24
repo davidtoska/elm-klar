@@ -10,9 +10,11 @@ import Api.Invitations as Invitations exposing (Created, Offer)
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Invitations as Texts
+import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Button as Button
+import Klar.CopyField as CopyField
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
@@ -26,9 +28,9 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Text as Text
-import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
+import Ports
 import Route
 import Ui
 
@@ -91,6 +93,7 @@ type alias Model =
     , form : Form.State ()
     , offer : Remote Offer
     , created : Maybe Created
+    , links : Dict Int CopyField.State
     , keys : Api.Keys
     }
 
@@ -100,6 +103,7 @@ type Msg
     | FormMsg Form.Msg
     | Send
     | Sent Submission.Ticket (Result Api.Failure Created)
+    | LinkMsg Int CopyField.Msg
     | Ignored
 
 
@@ -109,6 +113,7 @@ init =
     , form = Form.init (inviteForm Klar.Locale.default)
     , offer = Remote.NotAsked
     , created = Nothing
+    , links = Dict.empty
     , keys = Api.initKeys "invite"
     }
 
@@ -279,8 +284,22 @@ update context msg model =
                     , [ Notify Theme.Success (Texts.invitedOk locale (List.length created.items)) ]
                     )
 
+        LinkMsg id inner ->
+            let
+                ( field, cmd ) =
+                    CopyField.update Ports.copyToClipboard inner (linkField model id)
+            in
+            ( { model | links = Dict.insert id field model.links }, Cmd.map (LinkMsg id) cmd, [] )
+
         Ignored ->
             ( model, Cmd.none, [] )
+
+
+{-| The copy field of one new invitation's link.
+-}
+linkField : Model -> Int -> CopyField.State
+linkField model id =
+    Dict.get id model.links |> Maybe.withDefault (CopyField.init ("invite-link-" ++ String.fromInt id))
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg }
@@ -298,7 +317,7 @@ view context model =
     , body =
         case model.created of
             Just created ->
-                createdView context created
+                createdView context model created
 
             Nothing ->
                 formView context model
@@ -382,8 +401,8 @@ formView context model =
         ]
 
 
-createdView : Context -> Created -> Html Msg
-createdView context created =
+createdView : Context -> Model -> Created -> Html Msg
+createdView context model created =
     let
         locale =
             Settings.locale context.settings
@@ -395,14 +414,10 @@ createdView context created =
                 (\invitation ->
                     Layout.stack [ Layout.gap 1 ]
                         [ Text.strong invitation.email
-                        , TextInput.view
-                            [ TextInput.id ("invite-link-" ++ String.fromInt invitation.id)
-                            , TextInput.label (Texts.copyLinkTitle locale invitation.email)
-                            , TextInput.labelHidden
-                            , TextInput.readOnly True
-                            , TextInput.value (context.origin ++ Maybe.withDefault "" invitation.acceptLink)
-                            , TextInput.settings context.settings
-                            ]
+                        , CopyField.view (LinkMsg invitation.id)
+                            [ CopyField.label (Texts.copyLinkTitle locale invitation.email), CopyField.labelHidden, CopyField.settings context.settings ]
+                            (context.origin ++ Maybe.withDefault "" invitation.acceptLink)
+                            (linkField model invitation.id)
                         ]
                 )
                 created.items

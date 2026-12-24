@@ -141,6 +141,9 @@ create locale kind =
         "incidents" ->
             pick locale "Report incident" "Meld avvik"
 
+        "returns" ->
+            pick locale "New return" "Ny retur"
+
         _ ->
             pick locale "New document" "Nytt dokument"
 

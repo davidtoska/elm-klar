@@ -17,7 +17,6 @@ module Copy.Requests exposing
     , keyLink
     , lastSevenDays
     , perDayLabel
-    , requestsOf
     , searchPlaceholder
     , statusClass
     , tableLabel
@@ -174,11 +173,6 @@ keyLink locale =
 perDayLabel : Locale -> String
 perDayLabel locale =
     pick locale "Kall per dag, siste sju dager" "Requests per day, last seven days"
-
-
-requestsOf : Locale -> Int -> String
-requestsOf locale n =
-    String.fromInt n ++ pick locale " kall" " requests"
 
 
 lastSevenDays : Locale -> String

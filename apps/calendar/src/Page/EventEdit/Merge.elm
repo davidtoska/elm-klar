@@ -5,9 +5,11 @@ chosen values written back into the form.
 -}
 
 import Api.EventEdit exposing (Editor)
+import Copy.Calendar as Copy
 import Klar.ConflictResolver as ConflictResolver
 import Klar.Date as Date
 import Klar.Form as Form
+import Klar.Locale exposing (Locale)
 import Page.EventEdit.Fields as Fields
 import Page.EventEdit.Wall exposing (FieldId(..), dateOf, endOf, orTime, startOf, timeOf, wallOf)
 
@@ -38,8 +40,8 @@ apply ( id, value ) state =
             Form.set Fields.fields.description text state
 
 
-fields : Maybe Editor -> Form.State () -> Editor -> List (ConflictResolver.Field FieldId)
-fields base state theirs =
+fields : Locale -> Maybe Editor -> Form.State () -> Editor -> List (ConflictResolver.Field FieldId)
+fields l base state theirs =
     let
         wall date time =
             if Form.get Fields.fields.allDay state then
@@ -51,10 +53,10 @@ fields base state theirs =
         one id label get yours =
             ConflictResolver.field id label { base = Maybe.map get base, yours = yours, theirs = Just (get theirs) }
     in
-    [ one TitleField "Title" .title (Just (Form.get Fields.fields.title state))
-    , one StartField "Starts" startOf (wall Fields.fields.startDate Fields.fields.startTime)
-    , one EndField "Ends" endOf (wall Fields.fields.endDate Fields.fields.endTime)
-    , one ZoneField "Time zone" .zone (Form.get Fields.fields.zone state)
-    , one LocationField "Location" .location (Just (Form.get Fields.fields.location state))
-    , one DescriptionField "Description" .description (Just (Form.get Fields.fields.description state))
+    [ one TitleField (Copy.title l) .title (Just (Form.get Fields.fields.title state))
+    , one StartField (Copy.starts l) startOf (wall Fields.fields.startDate Fields.fields.startTime)
+    , one EndField (Copy.ends l) endOf (wall Fields.fields.endDate Fields.fields.endTime)
+    , one ZoneField (Copy.zone l) .zone (Form.get Fields.fields.zone state)
+    , one LocationField (Copy.location l) .location (Just (Form.get Fields.fields.location state))
+    , one DescriptionField (Copy.description l) .description (Just (Form.get Fields.fields.description state))
     ]

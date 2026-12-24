@@ -15,7 +15,7 @@ func (p viewPeople) dash(cookie, tile string) object {
 func dashboardHost(t *testing.T) viewPeople {
 	t.Helper()
 	p := roomHost(t)
-	p.h.app.now = func() time.Time { return time.Date(2027, 3, 8, 7, 0, 0, 0, time.UTC) }
+	p.h.setClock(time.Date(2027, 3, 8, 7, 0, 0, 0, time.UTC))
 	return p
 }
 
@@ -63,7 +63,7 @@ func TestFocusTimeDefinition(t *testing.T) {
 	check(t, p.dash(p.olga, "focus")["minutes"] == float64(840), "outside the working hours nothing changes")
 	free := obj(p.dash(p.olga, "next-free")["free"])
 	check(t, free["startMs"] == float64(time.Date(2027, 3, 8, 8, 0, 0, 0, time.UTC).UnixMilli()), "the first two free hours start at nine")
-	p.h.app.now = func() time.Time { return time.Date(2027, 3, 8, 13, 10, 0, 0, time.UTC) }
+	p.h.setClock(time.Date(2027, 3, 8, 13, 10, 0, 0, time.UTC))
 	free = obj(p.dash(p.olga, "next-free")["free"])
 	check(t, free["startMs"] == float64(time.Date(2027, 3, 9, 11, 0, 0, 0, time.UTC).UnixMilli()), "in the afternoon it is tomorrow, after the focus block")
 	check(t, p.dash(p.olga, "focus")["minutes"] == float64(480), "what is past is gone: 50 minutes today are too short")
@@ -131,7 +131,7 @@ func TestDashboardRoomTiles(t *testing.T) {
 	check(t, p.dash(p.rita, "requests")["count"] == p.requests("")["total"], "the queue's own number")
 	site := objects(p.dash(p.rita, "sites-today")["items"])[0]
 	check(t, site["bookedMinutes"] == float64(120+60) && site["bookableMinutes"] == float64(5*480), "inside the working hours only")
-	p.h.app.now = func() time.Time { return time.Date(2027, 3, 14, 7, 0, 0, 0, time.UTC) }
+	p.h.setClock(time.Date(2027, 3, 14, 7, 0, 0, 0, time.UTC))
 	site = objects(p.dash(p.rita, "sites-today")["items"])[0]
 	check(t, site["bookableMinutes"] == float64(0), "a Sunday has no bookable hours")
 }

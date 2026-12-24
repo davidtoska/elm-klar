@@ -11,6 +11,7 @@ else changed in the meantime comes back marked with the other values. People wit
 import Api exposing (Failure)
 import Api.Pay as Pay exposing (Band, Bands)
 import Context exposing (Context, Out(..))
+import Copy.Labels as Labels
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -141,7 +142,7 @@ gridAttributes ctx model =
     , Grid.remote (Remote.map .rows model.data)
     , Grid.onRetry Retry
     , Grid.columns
-        [ Grid.text (Grid.columnId "family") { header = t "Stillingsfamilie" "Job family", get = .jobFamily, set = \_ r -> r } |> Grid.readOnly |> Grid.pinned
+        [ Grid.text (Grid.columnId "family") { header = t "Stillingsfamilie" "Job family", get = .jobFamily >> Labels.jobFamily (Ui.lang ctx), set = \_ r -> r } |> Grid.readOnly |> Grid.pinned
         , Grid.text (Grid.columnId "level") { header = t "Nivå" "Level", get = \r -> String.fromInt r.level, set = \_ r -> r } |> Grid.readOnly
         , amount minColumn (t "Minimum" "Minimum") .min (\v r -> { r | min = v })
         , amount midColumn (t "Midtpunkt" "Midpoint") .mid (\v r -> { r | mid = v })

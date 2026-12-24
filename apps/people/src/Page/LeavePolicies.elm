@@ -29,6 +29,7 @@ import Klar.Modal as Modal
 import Klar.NumberInput as NumberInput
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
+import Klar.Radio as Radio
 import Klar.Remote as Remote exposing (Remote)
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
@@ -39,6 +40,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.LeavePolicies.Forms as F
 import Ui
+import Ui.Leave
 
 
 type Tab
@@ -554,13 +556,13 @@ policiesView ctx model =
     Layout.stack [ Layout.gap 4 ]
         (Ui.block ctx ReloadPolicies "policies" model.policies <|
             \policies ->
-                [ SegmentedControl.view
-                    [ SegmentedControl.label (t "Permisjonstype" "Leave type")
-                    , SegmentedControl.id "policy-type"
-                    , SegmentedControl.options (List.map (\ty -> SegmentedControl.option ty.code (typeLabel ctx ty)) policies.types)
-                    , SegmentedControl.selected model.typeCode
-                    , SegmentedControl.onChange TypePicked
-                    , SegmentedControl.settings ctx.settings
+                [ Radio.view
+                    [ Radio.label (t "Permisjonstype" "Leave type")
+                    , Radio.id "policy-type"
+                    , Radio.horizontal
+                    , Radio.options (List.map (\ty -> Radio.option ty.code (typeLabel ctx ty)) policies.types)
+                    , Radio.selected (Just model.typeCode)
+                    , Radio.onChange TypePicked
                     ]
                 , Compare.view
                     [ Compare.id "policy-compare"
@@ -579,14 +581,14 @@ policiesView ctx model =
                                 ]
                     , fields =
                         [ Compare.heading (t "Opptjening" "Accrual")
-                        , Compare.text (t "Metode" "Method") .method
+                        , Compare.text (t "Metode" "Method") (\p -> methodLabel ctx p.method)
                         , Compare.text (t "Dager i året" "Days a year") (\p -> days p.annualC)
                         , Compare.text (t "Lovens minimum" "Statutory minimum") (\p -> days p.statutoryMinC)
                         , Compare.text (t "Ekstra fra alder" "Extra from age") (\p -> dayCount p.extraFromAge)
                         , Compare.text (t "Ekstra dager" "Extra days") (\p -> days p.extraC)
                         , Compare.heading (t "Overføring" "Carry-over")
                         , Compare.text (t "Største overføring" "Largest carry-over") (\p -> days p.carryCapC)
-                        , Compare.maybe (t "Utløper" "Expires") (\p -> nonEmpty p.carryExpiry)
+                        , Compare.maybe (t "Utløper" "Expires") (\p -> nonEmpty (Ui.Leave.dayOfYear ctx p.carryExpiry))
                         , Compare.heading (t "Søknader" "Requests")
                         , Compare.text (t "Halve dager" "Half days") (\p -> yesNo ctx p.halfDays)
                         , Compare.text (t "Varsel (dager)" "Notice (days)") (\p -> dayCount p.minNoticeDays)
@@ -649,10 +651,10 @@ holidaysView ctx model =
             ]
         , Table.view HolidayTableMsg
             [ Table.rowId Ids.string .day
-            , Table.rowLabel (\h -> h.day ++ " " ++ Ui.pick ctx h.nameNb h.nameEn)
+            , Table.rowLabel (\h -> Ui.day ctx h.day ++ " " ++ Ui.pick ctx h.nameNb h.nameEn)
             , Table.remote model.holidays
             , Table.columns
-                [ Table.text (Table.columnId "day") (t "Dag" "Day") .day [ Table.minWidth 140 ]
+                [ Table.text (Table.columnId "day") (t "Dag" "Day") .day [ Table.cell (\r -> Html.text (Ui.day ctx r.day)), Table.minWidth 140 ]
                 , Table.text (Table.columnId "name") (t "Navn" "Name") (\h -> Ui.pick ctx h.nameNb h.nameEn) [ Table.minWidth 220 ]
                 , Table.text (Table.columnId "remove")
                     ""
@@ -754,5 +756,21 @@ overlays ctx model =
         , ConfirmDialog.settings ctx.settings
         ]
         model.confirm
-        (t "Fjerne " "Remove " ++ (model.removing |> Maybe.map .day |> Maybe.withDefault "") ++ "?")
+        (t "Fjerne " "Remove " ++ (model.removing |> Maybe.map (.day >> Ui.day ctx) |> Maybe.withDefault "") ++ "?")
     ]
+
+
+methodLabel : Context -> String -> String
+methodLabel ctx method =
+    case method of
+        "grant" ->
+            Ui.pick ctx "Tildeles 1. januar" "Granted on 1 January"
+
+        "monthly" ->
+            Ui.pick ctx "Opptjenes hver måned" "Accrued every month"
+
+        "none" ->
+            Ui.pick ctx "Ingen saldo" "No balance"
+
+        other ->
+            other

@@ -5,7 +5,6 @@ module Copy.Endpoint exposing
     , factDescription
     , factEvents
     , factLastDelivery
-    , factOldSecret
     , factSecret
     , factStatus
     , factUrl
@@ -97,11 +96,6 @@ factLastDelivery locale =
 factSecret : Locale -> String
 factSecret locale =
     Locale.pick locale { nb = "Signeringshemmelighet", en = "Signing secret" }
-
-
-factOldSecret : Locale -> String
-factOldSecret locale =
-    Locale.pick locale { nb = "Den gamle hemmeligheten virker til", en = "The old secret works until" }
 
 
 rollLabel : Locale -> String

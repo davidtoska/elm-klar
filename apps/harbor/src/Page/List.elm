@@ -7,6 +7,9 @@ create action and the export of every matching row.
 import Api.Records exposing (Action, Page, Record)
 import Context exposing (Context)
 import Copy
+import Copy.Record as T
+import Copy.Status as Status
+import Date.Text
 import Html exposing (Html)
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
@@ -54,9 +57,9 @@ view ctx config route page table =
             , Table.server { total = Just (Remote.toMaybe page |> Maybe.map .total |> Maybe.withDefault 0) }
             , Table.columns
                 [ Table.text (Table.columnId "title") (Copy.record locale) .title [ Table.cell (\r -> Link.view [ Link.settings settings ] (Link.internal (recordHref route r)) r.title), Table.minWidth 240, Table.wrap ]
-                , Table.status (Table.columnId "status") (Copy.state locale) (\r -> ( Ui.statusTone r.status, r.status )) []
+                , Table.status (Table.columnId "status") (Copy.state locale) (\r -> ( Ui.statusTone r.status, Status.name locale r.status )) []
                 , Table.int (Table.columnId "revision") (Copy.revision locale) .revision [ Table.unsortable ]
-                , Table.text (Table.columnId "updated") (Copy.lastSaved locale) (.updated >> String.left 19 >> String.replace "T" " ") []
+                , Table.text (Table.columnId "updated") (Copy.lastSaved locale) (.updated >> Date.Text.moment settings) []
                 ]
             , Table.searchable
             , Table.searchPlaceholder (Copy.searchRecords locale)
@@ -64,9 +67,28 @@ view ctx config route page table =
             , Table.settings settings
             , Table.onRetry config.refresh
             , Table.onRefresh config.refresh
-            , Table.emptyState [ EmptyState.title (Copy.noMatching locale), EmptyState.description "Try another search, or create the first record when your role permits it." ]
+            , Table.emptyState [ EmptyState.title (Copy.noMatching locale), EmptyState.description (T.tryAnother locale) ]
             , Table.toolbarActions
-                ((Remote.toMaybe page |> Maybe.andThen .create |> Maybe.map (\action -> [ Button.view [ Button.primary, Button.icon Icon.plus, Button.onClick (config.openAction action), Button.disabled config.blocked, Button.settings settings ] action.label ]) |> Maybe.withDefault [])
+                ((Remote.toMaybe page
+                    |> Maybe.andThen .create
+                    |> Maybe.map
+                        (\action ->
+                            [ Button.view
+                                [ Button.primary
+                                , Button.icon Icon.plus
+                                , if Route.kind route == "imports" then
+                                    Button.href (Link.internal (Route.href (Route.forRecord route.org "imports" "prices")))
+
+                                  else
+                                    Button.onClick (config.openAction action)
+                                , Button.disabled config.blocked
+                                , Button.settings settings
+                                ]
+                                action.label
+                            ]
+                        )
+                    |> Maybe.withDefault []
+                 )
                     ++ [ if not (List.isEmpty filters) then
                             Html.text ""
 

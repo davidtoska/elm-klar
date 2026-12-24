@@ -4,11 +4,12 @@ module Editor exposing (Editor, buildEvent, editorFor, exdateLine, fromWall, new
 an empty slot fills them, and how they become an event to save.
 -}
 
+import Copy.Calendar as Copy
 import Gcal exposing (Event, EventTime(..), ResponseStatus(..))
 import Klar.Date as Date exposing (Date)
 import Klar.DatePicker as DatePicker
 import Klar.DateTimePicker as DateTimePicker
-import Klar.Locale as Locale
+import Klar.Locale exposing (Locale)
 import Klar.Recurrence as Recurrence
 import Klar.RecurrencePicker as RecurrencePicker
 import Klar.Select as Select
@@ -35,14 +36,16 @@ type alias Editor =
     }
 
 
-newEditor : Date -> Int -> String -> Editor
-newEditor date minute calendarId =
+{-| A new event of so many minutes on a date, from a minute of the day.
+-}
+newEditor : Int -> Date -> Int -> String -> Editor
+newEditor length date minute calendarId =
     let
         toTime m =
             { hour = modBy 1440 m // 60, minute = modBy 60 m }
 
         endMinute =
-            min (minute + 60) (23 * 60 + 45)
+            min (minute + length) (23 * 60 + 45)
     in
     { original = Nothing
     , summary = ""
@@ -89,7 +92,7 @@ editorFor occ =
             occ.event
 
         base =
-            newEditor occ.date 540 occ.calendar.id
+            newEditor 60 occ.date 540 occ.calendar.id
     in
     { base
         | original = Just occ
@@ -128,7 +131,7 @@ editorFor occ =
            )
 
 
-buildEvent : { zoneName : String, primaryId : String } -> Editor -> Result String ( String, Event )
+buildEvent : { locale : Locale, zoneName : String, primaryId : String } -> Editor -> Result String ( String, Event )
 buildEvent env editor =
     let
         times =
@@ -136,19 +139,19 @@ buildEvent env editor =
                 case ( DatePicker.value editor.startDay, DatePicker.value editor.endDay ) of
                     ( Just s, Just e ) ->
                         if Date.compare e s == LT then
-                            Err "The event ends before it starts."
+                            Err (Copy.endsBefore env.locale)
 
                         else
                             Ok ( AllDay s, AllDay (Date.addDays 1 e) )
 
                     _ ->
-                        Err "Choose the first and the last day."
+                        Err (Copy.chooseDays env.locale)
 
             else
                 case ( DateTimePicker.value editor.start, DateTimePicker.value editor.end ) of
                     ( Just s, Just e ) ->
                         if toWall e <= toWall s then
-                            Err "The event must end after it starts."
+                            Err (Copy.endAfter env.locale)
 
                         else
                             Ok
@@ -157,7 +160,7 @@ buildEvent env editor =
                                 )
 
                     _ ->
-                        Err "Choose when the event starts and ends."
+                        Err (Copy.chooseTimes env.locale)
 
         original =
             Maybe.map .event editor.original
@@ -183,7 +186,7 @@ buildEvent env editor =
                 Nothing ->
                     case RecurrencePicker.problem editor.repeat of
                         Just problem ->
-                            Err (RecurrencePicker.problemText Locale.en problem)
+                            Err (RecurrencePicker.problemText env.locale problem)
 
                         Nothing ->
                             Ok []

@@ -100,7 +100,7 @@ func invoiceLinesOf(r, p Record) ([]Object, []matchCharge) {
 		}
 	}
 	if rest := num(r.Data, "total") - sum; rest != 0 {
-		charges = append(charges, matchCharge{"Freight", rest})
+		charges = append(charges, matchCharge{say("Freight", "Frakt"), rest})
 	}
 	return lines, charges
 }
@@ -209,7 +209,7 @@ func (o Operation) matchSupplierInvoice(r Record) (Record, error) {
 		return r, e
 	}
 	if m.Received == 0 {
-		return r, invalid("quantity", "Nothing on this invoice is received yet. Match it when the receipt is posted.")
+		return r, invalid("quantity", say("Nothing on this invoice is received yet. Match it when the receipt is posted.", "Ingenting på fakturaen er mottatt ennå. Avstem den når mottaket er bokført."))
 	}
 	r.Data["variance"], r.Data["codes"] = m.kind(), m.Codes
 	if len(m.Codes) > 0 {
@@ -226,7 +226,7 @@ func (o Operation) refuseDuplicate(r Record) error {
 		return e
 	}
 	if n > 0 || truthy(r.Data, "duplicate") {
-		return fail(409, "duplicateInvoice", "Duplicate supplier invoice reference. No payment is allowed; void the duplicate or resolve it with the supplier.")
+		return fail(409, "duplicateInvoice", say("Duplicate supplier invoice reference. No payment is allowed; void the duplicate or resolve it with the supplier.", "Leverandørens fakturareferanse er brukt før. Den kan ikke betales; annuller duplikatet eller avklar det med leverandøren."))
 	}
 	return nil
 }
@@ -265,10 +265,10 @@ var disputeReasonCodes = []string{"priceVariance", "quantityOverReceived", "miss
 func (o Operation) disputeInvoice(r Record) (Record, error) {
 	code := o.command.Fields["reasonCode"]
 	if !contains(disputeReasonCodes, code) {
-		return r, invalid("reasonCode", "Choose one of the listed reasons.")
+		return r, invalid("reasonCode", say("Choose one of the listed reasons.", "Velg en av årsakene i listen."))
 	}
 	if str(r.Data, "direction") != "supplier" {
-		return r, fail(409, "transition", "Only a supplier invoice is disputed here.")
+		return r, fail(409, "transition", say("Only a supplier invoice is disputed here.", "Bare en leverandørfaktura kan bestrides her."))
 	}
 	r.Status = "disputed"
 	r.Data["codes"] = []string{code}
@@ -280,7 +280,7 @@ func (o Operation) disputeInvoice(r Record) (Record, error) {
 // times the tolerance finance asks and a manager, another person, accepts.
 func (o Operation) acceptVariance(r Record) (Record, error) {
 	if str(r.Data, "direction") != "supplier" {
-		return r, fail(409, "transition", "Only a supplier invoice has a variance to accept.")
+		return r, fail(409, "transition", say("Only a supplier invoice has a variance to accept.", "Bare en leverandørfaktura har et avvik å godta."))
 	}
 	if e := o.refuseDuplicate(r); e != nil {
 		return r, e
@@ -295,20 +295,20 @@ func (o Operation) acceptVariance(r Record) (Record, error) {
 	}
 	for _, code := range []string{"currencyMismatch", "missingReceipt", "quantityOverReceived"} {
 		if contains(m.Codes, code) {
-			return r, fail(409, "evidenceMissing", "Only a price or freight difference can be accepted. Goods that are not received and another currency have to be corrected by the supplier.")
+			return r, fail(409, "evidenceMissing", say("Only a price or freight difference can be accepted. Goods that are not received and another currency have to be corrected by the supplier.", "Bare et pris- eller fraktavvik kan godtas. Varer som ikke er mottatt, og en annen valuta må rettes av leverandøren."))
 		}
 	}
 	asked := str(r.Data, "varianceRequestedBy")
 	switch {
 	case o.actor.Role == "manager":
 		if !m.Large || asked == "" {
-			return r, fail(409, "reviewRequired", "Finance accepts this variance; a manager decides only what finance has sent on.")
+			return r, fail(409, "reviewRequired", say("Finance accepts this variance; a manager decides only what finance has sent on.", "Økonomi godtar dette avviket; en leder avgjør bare det økonomi har sendt videre."))
 		}
 		if asked == o.actor.ID {
-			return r, fail(403, "independentReview", "The person who asked cannot accept the variance.")
+			return r, fail(403, "independentReview", say("The person who asked cannot accept the variance.", "Den som ba om det, kan ikke godta avviket."))
 		}
 	case m.Large && asked != "":
-		return r, fail(409, "reviewRequired", "This variance is over five times the tolerance and waits for a manager.")
+		return r, fail(409, "reviewRequired", say("This variance is over five times the tolerance and waits for a manager.", "Avviket er over fem ganger toleransen og venter på en leder."))
 	case m.Large:
 		r.Data["varianceRequestedBy"], r.Data["varianceReason"] = o.actor.ID, o.command.Fields["reason"]
 		return r, o.save(&r)
@@ -330,15 +330,22 @@ func invoiceView(db DB, a Actor, r Record) (Object, error) {
 		return nil, e
 	}
 	net, gross := num(r.Data, "total"), invoiceGross(r)
-	party := ""
+	party, language := "", "en"
 	if p, e := recordByID(db, r.Org, firstNonEmpty(r.Customer, r.Supplier)); e == nil {
-		party = p.Title
+		party, language = p.Title, firstNonEmpty(str(p.Data, "language"), "en")
 	}
 	documents := func(kind string) ([]Object, error) {
 		found, e := recordsWhere(db, `org=? AND kind=? AND parent=? ORDER BY updated DESC, id LIMIT 100`, r.Org, kind, r.ID)
 		out := []Object{}
 		for _, d := range found {
-			out = append(out, Object{"id": d.ID, "title": d.Title, "status": d.Status, "amount": num(d.Data, "amount"), "at": firstNonEmpty(str(d.Data, "paidAt"), str(d.Data, "issued"), d.Updated), "reason": str(d.Data, "reason")})
+			if external(a) && kind == "credits" && d.Status != "posted" {
+				continue
+			}
+			amount := num(d.Data, "amount")
+			if total := num(r.Data, "total"); kind == "credits" && total > 0 {
+				amount = roundHalfAway(amount*invoiceGross(r), total) // a credit is kept net; what it settles has its VAT
+			}
+			out = append(out, Object{"id": d.ID, "title": d.Title, "status": d.Status, "amount": amount, "at": firstNonEmpty(str(d.Data, "paidAt"), str(d.Data, "issued"), d.Updated), "reason": str(d.Data, "reason")})
 		}
 		return out, e
 	}
@@ -351,7 +358,11 @@ func invoiceView(db DB, a Actor, r Record) (Object, error) {
 		return nil, e
 	}
 	due := str(r.Data, "due")
-	out := Object{"supplier": supplier, "party": firstNonEmpty(r.Customer, r.Supplier), "partyTitle": party, "currency": firstNonEmpty(str(r.Data, "currency"), "NOK"),
+	left, e := creditable(db, r)
+	if e != nil {
+		return nil, e
+	}
+	out := Object{"number": r.numberIn(db), "language": language, "creditable": left, "supplier": supplier, "party": firstNonEmpty(r.Customer, r.Supplier), "partyTitle": party, "currency": firstNonEmpty(str(r.Data, "currency"), "NOK"),
 		"issued": str(r.Data, "issued"), "due": due, "overdue": due != "" && due < todayString() && open > 0, "net": net, "vatTotal": gross - net, "gross": gross, "paid": num(r.Data, "paid"), "credited": credited, "open": open,
 		"payments": payments, "credits": credits, "vat": []vatGroup{}, "lines": []Object{}, "source": r.Parent, "sourceTitle": ""}
 	source, e := recordByID(db, r.Org, r.Parent)
@@ -365,6 +376,11 @@ func invoiceView(db DB, a Actor, r Record) (Object, error) {
 			if lines, e = orderInvoiceLines(db, source); e != nil {
 				return nil, e
 			}
+		}
+		// The lines hold the id of the site; a person reads its name.
+		sites := siteNamesOf(db, r.Org, source.Customer)
+		for _, l := range lines {
+			l["site"] = firstNonEmpty(sites[str(l, "site")], str(l, "site"))
 		}
 		out["lines"], out["vat"] = lines, vatByRate(lines)
 		return out, nil

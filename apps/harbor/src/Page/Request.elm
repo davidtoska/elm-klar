@@ -11,6 +11,8 @@ import Command
 import Context exposing (Context)
 import Copy
 import Copy.Portal as P
+import Copy.Status as Status
+import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Alert as Alert
@@ -122,7 +124,7 @@ body ctx request =
         org =
             ctx.user.actor.org
     in
-    [ Layout.row [ Layout.gap 3, Layout.wrap ] [ Badge.status (Ui.statusTone request.status) (Copy.state locale ++ ": " ++ request.status) ]
+    [ Layout.row [ Layout.gap 3, Layout.wrap ] [ Badge.status (Ui.statusTone request.status) (Copy.state locale ++ ": " ++ Status.name locale request.status) ]
     , if request.quotation /= "" then
         Alert.view [ Alert.tone Theme.Success, Alert.id "request-quotation", Alert.settings ctx.settings ]
             (P.preparedFrom locale request.quotationTitle)
@@ -137,7 +139,7 @@ body ctx request =
             , DescriptionList.text (P.product locale) (request.productTitle ++ " (" ++ request.sku ++ ")")
             , DescriptionList.text (P.quantity locale) (String.fromInt request.quantity)
             , DescriptionList.text (P.price locale) (money ctx request.currency request.price)
-            , DescriptionList.text (P.due locale) request.due
+            , DescriptionList.text (P.due locale) (Date.Text.short locale request.due)
             , DescriptionList.text (P.quotationFact locale) request.quotationTitle
             ]
         ]

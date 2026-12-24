@@ -24,17 +24,17 @@ func (c *Ctx) report() (any, error) {
 		return c.deliveryReport()
 	case "receivables", "receivables.csv":
 		if !can(c.a, "finance.read") {
-			return nil, fail(403, "forbidden", "Your role does not hold the permission finance.read.")
+			return nil, fail(403, "forbidden", say("Your role does not hold the permission finance.read.", "Rollen din har ikke rettigheten finance.read."))
 		}
 		if name == "receivables" {
 			return c.receivablesReport()
 		}
 		if !can(c.a, "export.csv") {
-			return nil, fail(403, "forbidden", "Your role does not hold the permission export.csv.")
+			return nil, fail(403, "forbidden", say("Your role does not hold the permission export.csv.", "Rollen din har ikke rettigheten export.csv."))
 		}
 		return c.receivablesCSV()
 	}
-	return nil, fail(404, "notFound", "There is no such report.")
+	return nil, fail(404, "notFound", say("There is no such report.", "Rapporten finnes ikke."))
 }
 
 // period reads from and to; without them it is the last `days` days up to `last`.
@@ -46,7 +46,7 @@ func (c *Ctx) period(days int, last string) (string, string, error) {
 			continue
 		}
 		if _, e := time.Parse("2006-01-02", v); e != nil {
-			return "", "", invalid(name, "Use a date as YYYY-MM-DD.")
+			return "", "", invalid(name, say("Use a date as YYYY-MM-DD.", "Bruk en dato på formen ÅÅÅÅ-MM-DD."))
 		}
 	}
 	if to == "" {
@@ -56,10 +56,10 @@ func (c *Ctx) period(days int, last string) (string, string, error) {
 		from = mustDay(to).AddDate(0, 0, -days+1).Format("2006-01-02")
 	}
 	if from > to {
-		return "", "", invalid("to", "The last day is before the first.")
+		return "", "", invalid("to", say("The last day is before the first.", "Den siste dagen er før den første."))
 	}
 	if mustDay(to).Sub(mustDay(from)) > 3*366*24*time.Hour {
-		return "", "", invalid("from", "Choose at most three years.")
+		return "", "", invalid("from", say("Choose at most three years.", "Velg høyst tre år."))
 	}
 	return from, to, nil
 }
@@ -173,7 +173,7 @@ func (c *Ctx) salesReport() (any, error) {
 	}
 	group := firstNonEmpty(c.kc.R.URL.Query().Get("group"), "week")
 	if !contains([]string{"week", "category", "customer"}, group) {
-		return nil, invalid("group", "Use week, category or customer.")
+		return nil, invalid("group", say("Use week, category or customer.", "Bruk week, category eller customer."))
 	}
 	db, margins := c.s.store.db, can(c.a, "margin.read")
 	rows, e := salesRows(db, c.a.Org, from, to, group)

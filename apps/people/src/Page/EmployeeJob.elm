@@ -49,7 +49,7 @@ view ctx config model =
                             , Table.rowLabel .effectiveFrom
                             , Table.remote (Remote.map (Maybe.withDefault []) remote)
                             , Table.columns
-                                [ Table.text (Table.columnId "from") (t C.recordFrom) (.effectiveFrom >> L.date (Ui.lang ctx)) [ Table.width 120 ]
+                                [ Table.text (Table.columnId "from") (t C.recordFrom) .effectiveFrom [ Table.cell (\r -> Html.text (Ui.day ctx r.effectiveFrom)), Table.width 120 ]
                                 , Table.text (Table.columnId "title") (t Copy.jobTitle) .title []
                                 , Table.text (Table.columnId "department") (t Copy.departmentName) .departmentName []
                                 , Table.text (Table.columnId "manager") (t Copy.manager) .managerName []
@@ -74,7 +74,7 @@ view ctx config model =
                             , Table.rowLabel .effectiveFrom
                             , Table.remote (Remote.map (Maybe.withDefault []) remote)
                             , Table.columns
-                                [ Table.text (Table.columnId "from") (t C.recordFrom) (.effectiveFrom >> L.date (Ui.lang ctx)) [ Table.width 120 ]
+                                [ Table.text (Table.columnId "from") (t C.recordFrom) .effectiveFrom [ Table.cell (\r -> Html.text (Ui.day ctx r.effectiveFrom)), Table.width 120 ]
                                 , Table.text (Table.columnId "salary") (t Copy.salary) (\r -> config.money (Just r.salaryMinor) (Just r.currency)) []
                                 , Table.text (Table.columnId "bonus") (t Copy.bonus) (\r -> String.fromInt r.bonusPercent ++ " %") []
                                 , Table.text (Table.columnId "reason") (t C.recordReason) (.reason >> Labels.reasonLabel (Ui.lang ctx)) []

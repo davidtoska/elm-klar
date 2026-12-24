@@ -330,8 +330,13 @@ func (s *Server) sessionAnswer(c *klar.Ctx[*User], u *User) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	tenantPermissions := u.permissionList()
+	if u.Kind == "staff" {
+		tenantPermissions = staffTenantPerms(u.StaffRole)
+	}
 	out := map[string]any{
-		"secondFactor": second,
+		"tenantPermissions": tenantPermissions,
+		"secondFactor":      second,
 		"user": map[string]any{"id": u.ID, "name": u.Name, "email": u.Email, "kind": u.Kind, "staffRole": staffRole,
 			"tenantId": tenantID, "roleId": nullable(u.RoleID), "roleName": roleName, "mfa": u.MFA},
 		"scope": u.scope(), "tenantId": tenantID, "permissions": u.permissionList(),

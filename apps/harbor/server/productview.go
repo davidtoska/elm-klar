@@ -11,7 +11,7 @@ import (
 // inBranch keeps the products of a category and of everything under it, by the category's id.
 func inBranch(l *List, values []string) error {
 	if len(values) != 1 {
-		return invalid("branch", "Use one category.")
+		return invalid("branch", say("Use one category.", "Bruk én kategori."))
 	}
 	l.Where(`EXISTS (SELECT 1 FROM categories c WHERE c.org=records.org AND c.id=? AND (records.category=c.path OR substr(records.category,1,length(c.path)+3)=c.path||' / '))`, values[0])
 	return nil
@@ -32,7 +32,7 @@ type categoryNode struct {
 // children) with the products in its branch, discontinued ones included, as the list counts them.
 func (c *Ctx) categories() (any, error) {
 	if c.a.Role == "customer" {
-		return nil, fail(403, "forbidden", "The catalogue is for the people of the organisation.")
+		return nil, fail(403, "forbidden", say("The catalogue is for the people of the organisation.", "Katalogen er for organisasjonens egne folk."))
 	}
 	counts := map[string]int{}
 	total := 0
@@ -165,6 +165,14 @@ SELECT (SELECT id FROM categories WHERE org=? AND path=?),en,nb FROM up WHERE pa
 	if e = productFlow(db, a, r.ID, out); e != nil {
 		return nil, e
 	}
+	out["claims"], out["free"] = []claim{}, 0
+	if a.Role != "supplier" {
+		claims, free, e := productClaims(db, a.Org, r.ID)
+		if e != nil {
+			return nil, e
+		}
+		out["claims"], out["free"] = claims[:min(len(claims), productRowsMax)], free
+	}
 	return out, productMonths(db, a, r.ID, out)
 }
 
@@ -191,7 +199,7 @@ FROM prices p LEFT JOIN records l ON l.id=p.list WHERE p.org=? AND p.product=? O
 // supply.read or sales.read the matching list stays empty and says so by its permission in the client.
 func productFlow(db DB, a Actor, id string, out Object) error {
 	flow := func(name, from, columns string) error {
-		rows, e := db.Query(`SELECT `+columns+` FROM `+from+` ORDER BY l.due,r.id LIMIT ?`, a.Org, id, productRowsMax)
+		rows, e := db.Query(`SELECT `+columns+` FROM `+from+` ORDER BY l.due,r.created,r.id LIMIT ?`, a.Org, id, productRowsMax)
 		if e != nil {
 			return e
 		}

@@ -41,7 +41,7 @@ test('J18 Year end: carried days expire on 31 March in London and never in Oslo,
 
   await signIn(page, server.url, hr, 'Home');
   await page.navigate(`${server.url}/people/8/leave`);
-  await see(page, 'expires 03-31');
+  await see(page, 'expires 31 March');
   assert.deepEqual(await checkPage(page), []);
   await page.navigate(`${server.url}/people/20/leave`);
   await page.wait('document.body.innerText.includes("Vacation")', 'the vacation card');

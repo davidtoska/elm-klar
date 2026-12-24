@@ -12,7 +12,7 @@ import (
 // ones, and then the ledger through the same posting functions the handlers use,
 // so the invariant holds by construction. It runs after the records, which hold
 // the work patterns and the countries. Approval steps arrive with S9b.
-func seedLeave(rawTx *sql.Tx, today time.Time) error {
+func seedLeave(rawTx *seedTx, today time.Time) error {
 	tx := newStmtCache(rawTx)
 	defer tx.Close()
 	r := &rng{rand.New(rand.NewPCG(20260101, 9))}
@@ -50,6 +50,10 @@ func seedLeave(rawTx *sql.Tx, today time.Time) error {
 		return err
 	}
 
+	managerAt, err := managersByDay(tx)
+	if err != nil {
+		return err
+	}
 	type chainKey struct {
 		employee, manager int64
 		chain             string
@@ -70,7 +74,7 @@ func seedLeave(rawTx *sql.Tx, today time.Time) error {
 		// The chain of a person depends on the manager of the first day and on the HR step.
 		var plan []planStep
 		if p := policies[key]; p.Chain != "none" {
-			k := chainKey{e.ID, managerOn(tx, e, start), p.Chain, needsHR(p, amount)}
+			k := chainKey{e.ID, managerAt(e, start), p.Chain, needsHR(p, amount)}
 			kept, ok := chains[k]
 			if !ok {
 				kept = chainFrom(tx, e, k.manager, k.chain, k.hr, todayS)
@@ -98,6 +102,9 @@ func seedLeave(rawTx *sql.Tx, today time.Time) error {
 		created := todayS + "T08:00:00Z"
 		if t, ok := parseDate(start); ok {
 			created = t.AddDate(0, 0, -20).Format(dateLayout) + "T09:00:00Z"
+			if typ == "sick" { // nobody is ill three weeks ahead
+				created = start + "T07:30:00Z"
+			}
 			if created > todayS+"T08:00:00Z" {
 				created = todayS + "T08:00:00Z"
 			}
@@ -295,7 +302,7 @@ func seedLeave(rawTx *sql.Tx, today time.Time) error {
 // deputy is the HR partner, so a request of the director shows a deputy; the `manager`
 // demo user has none, the journey that sets one starts clean), and in the full seed
 // some more that have ended.
-func seedDelegations(tx *sql.Tx, today string) error {
+func seedDelegations(tx *seedTx, today string) error {
 	t, _ := parseDate(today)
 	day := func(n int) string { return t.AddDate(0, 0, n).Format(dateLayout) }
 	add := func(manager, delegate int64, from, to string) error {
@@ -342,7 +349,7 @@ func seedDelegations(tx *sql.Tx, today string) error {
 
 // seedComments puts questions and answers on pending requests: the first approver asks,
 // and every second request also has the requester's answer.
-func seedComments(tx *sql.Tx) error {
+func seedComments(tx *seedTx) error {
 	want := 6
 	if count(tx, `SELECT COUNT(*) FROM employees`) > 1000 {
 		want = 600
@@ -388,4 +395,38 @@ func seedComments(tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// managersByDay reads the job records once and answers what managerOn answers, without a
+// query per request.
+func managersByDay(db DB) (func(*leaveEmployee, string) int64, error) {
+	type span struct {
+		from, to string
+		manager  sql.NullInt64
+	}
+	spans := map[int64][]span{}
+	rows, err := db.Query(`SELECT employee_id,effective_from,COALESCE(effective_to,'9999-12-31'),manager_id FROM employment_records WHERE cancelled_at IS NULL ORDER BY employee_id,effective_from DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var s span
+		if err := rows.Scan(&id, &s.from, &s.to, &s.manager); err != nil {
+			return nil, err
+		}
+		spans[id] = append(spans[id], s)
+	}
+	return func(e *leaveEmployee, day string) int64 {
+		for _, s := range spans[e.ID] {
+			if s.from <= day && s.to >= day {
+				if s.manager.Valid {
+					return s.manager.Int64
+				}
+				break
+			}
+		}
+		return e.ManagerID
+	}, rows.Err()
 }

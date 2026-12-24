@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 )
 
@@ -17,7 +16,7 @@ func (o Operation) requestOffers(order Record) (Record, error) {
 	}
 	lines := objects(order.Data, "lines")
 	if len(lines) == 0 {
-		return order, invalid("order", "The order has no lines.")
+		return order, invalid("order", say("The order has no lines.", "Ordren har ingen linjer."))
 	}
 	seen := map[string]bool{}
 	var first Record
@@ -32,7 +31,7 @@ func (o Operation) requestOffers(order Record) (Record, error) {
 			return order, e
 		}
 		if supplier.Status != "active" {
-			return order, invalid("suppliers", "Only active suppliers can be invited.")
+			return order, invalid("suppliers", say("Only active suppliers can be invited.", "Bare aktive leverandører kan inviteres."))
 		}
 		rfq, e := o.add("rfqs", "RFQ · "+supplier.Title+" · "+order.Title, "open", order.ID, "", supplier.ID, Object{"order": order.ID, "product": str(lines[0], "product"), "quantity": q, "due": due, "currency": str(order.Data, "currency")})
 		if e != nil {
@@ -43,7 +42,7 @@ func (o Operation) requestOffers(order Record) (Record, error) {
 		}
 	}
 	if first.ID == "" {
-		return order, invalid("suppliers", "Invite at least one supplier.")
+		return order, invalid("suppliers", say("Invite at least one supplier.", "Inviter minst én leverandør."))
 	}
 	return order, nil
 }
@@ -70,10 +69,10 @@ func (o Operation) supplierOffer(r Record) (Record, error) {
 		return r, e
 	}
 	if !contains([]string{"NOK", "EUR"}, f["currency"]) {
-		return r, invalid("currency", "Choose NOK or EUR.")
+		return r, invalid("currency", say("Choose NOK or EUR.", "Velg NOK eller EUR."))
 	}
 	if until := f["validUntil"]; until != "" && until < todayString() {
-		return r, invalid("validUntil", "The date is in the past.")
+		return r, invalid("validUntil", say("The date is in the past.", "Datoen har passert."))
 	}
 	supplier := r.Supplier
 	if supplier == "" {
@@ -81,7 +80,7 @@ func (o Operation) supplierOffer(r Record) (Record, error) {
 			supplier = f["supplier"]
 		}
 		if !contains(invitedTo(r), supplier) {
-			return r, invalid("supplier", "Choose one of the invited suppliers.")
+			return r, invalid("supplier", say("Choose one of the invited suppliers.", "Velg en av de inviterte leverandørene."))
 		}
 	}
 	party, e := getRecord(o.db, r.Org, supplier)
@@ -122,32 +121,32 @@ func (o Operation) chooseOffer(order Record) (Record, error) {
 		return order, e
 	}
 	if str(offer.Data, "order") != order.ID || offer.Status != "submitted" {
-		return order, invalid("offer", "Choose a current offer for this order.")
+		return order, invalid("offer", say("Choose a current offer for this order.", "Velg et gjeldende tilbud for denne ordren."))
 	}
 	q, e := positive(f, "quantity", num(offer.Data, "quantity"))
 	if e != nil {
 		return order, e
 	}
 	if q < num(offer.Data, "minimum") {
-		return order, invalid("quantity", "This quantity is below the supplier's minimum order.")
+		return order, invalid("quantity", say("This quantity is below the supplier's minimum order.", "Antallet er under leverandørens minstekjøp."))
 	}
 	short, e := o.shortage(order)
 	if e != nil {
 		return order, e
 	}
 	if q > short {
-		return order, invalid("quantity", "This exceeds the remaining shortage after existing purchases.")
+		return order, invalid("quantity", say("This exceeds the remaining shortage after existing purchases.", "Dette er mer enn det som fortsatt mangler etter innkjøpene som finnes."))
 	}
 	p, e := o.sameKind(str(offer.Data, "product"), "products")
 	if e != nil {
 		return order, e
 	}
 	if p.Status != "active" {
-		return order, invalid("offer", "Discontinued products cannot fulfill new purchases.")
+		return order, invalid("offer", say("Discontinued products cannot fulfill new purchases.", "Utgåtte produkter kan ikke kjøpes inn på nytt."))
 	}
 	if str(offer.Data, "due") > str(order.Data, "due") {
 		if laterAccepted(order, "", str(offer.Data, "due")) < q {
-			return order, invalid("offer", "This offer misses the original delivery date. Obtain a customer-accepted site-specific change first.")
+			return order, invalid("offer", say("This offer misses the original delivery date. Obtain a customer-accepted site-specific change first.", "Tilbudet kommer etter den opprinnelige leveringsdatoen. Få først kunden til å akseptere en endring for stedet."))
 		}
 	}
 	currency := str(offer.Data, "currency")
@@ -180,7 +179,7 @@ func (o Operation) prepareChange(order Record) (Record, error) {
 		}
 	}
 	if line == nil {
-		return order, invalid("line", "Choose an existing delivery line.")
+		return order, invalid("line", say("Choose an existing delivery line.", "Velg en leveringslinje som finnes."))
 	}
 	q, e := positive(f, "quantity", num(line, "quantity")-num(line, "delivered"))
 	if e != nil {
@@ -191,7 +190,7 @@ func (o Operation) prepareChange(order Record) (Record, error) {
 		return order, e
 	}
 	if due <= str(order.Data, "due") {
-		return order, invalid("due", "A later delivery change must name a date after the original promise.")
+		return order, invalid("due", say("A later delivery change must name a date after the original promise.", "En senere levering må ha en dato etter den som først ble lovet."))
 	}
 	return o.add("order-changes", "Change · "+str(line, "site")+" · "+order.Title, "commercial review", order.ID, order.Customer, "", Object{"order": order.ID, "targetRevision": order.Revision, "line": f["line"], "site": str(line, "site"), "quantity": q, "before": str(order.Data, "due"), "due": due, "reason": f["reason"], "proposer": o.actor.ID})
 }
@@ -203,14 +202,14 @@ func (o Operation) orderChange(r Record) (Record, error) {
 		r.Data["decision"] = f["reason"]
 	case "commercial-review":
 		if r.CreatedBy == o.actor.ID {
-			return r, fail(403, "independentReview", "The proposer cannot approve this change.")
+			return r, fail(403, "independentReview", say("The proposer cannot approve this change.", "Den som foreslo endringen, kan ikke godkjenne den."))
 		}
 		r.Status = "planning review"
 		r.Data["commercialReviewer"] = o.actor.ID
 		r.Data["commercialReason"] = f["reason"]
 	case "planning-review":
 		if r.CreatedBy == o.actor.ID {
-			return r, fail(403, "independentReview", "The proposer cannot approve their own plan.")
+			return r, fail(403, "independentReview", say("The proposer cannot approve their own plan.", "Den som foreslo endringen, kan ikke godkjenne sin egen plan."))
 		}
 		r.Status = "awaiting customer"
 		r.Data["planningReviewer"] = o.actor.ID
@@ -221,10 +220,10 @@ func (o Operation) orderChange(r Record) (Record, error) {
 			return r, e
 		}
 		if int64(order.Revision) != num(r.Data, "targetRevision") {
-			return r, conflictWith(o.actor, order, "The order changed after this proposal. Prepare a fresh change for review.")
+			return r, conflictWith(o.actor, order, say("The order changed after this proposal. Prepare a fresh change for review.", "Ordren er endret etter forslaget. Lag en ny endring til vurdering."))
 		}
 		if order.Customer != o.actor.Scope {
-			return r, fail(403, "scope", "Only the customer's contact may accept this change.")
+			return r, fail(403, "scope", say("Only the customer's contact may accept this change.", "Bare kundens kontakt kan akseptere denne endringen."))
 		}
 		lines := objects(order.Data, "lines")
 		found := false
@@ -236,7 +235,7 @@ func (o Operation) orderChange(r Record) (Record, error) {
 			}
 		}
 		if !found {
-			return r, invalid("line", "The reviewed line is no longer present.")
+			return r, invalid("line", say("The reviewed line is no longer present.", "Linjen som ble vurdert, finnes ikke lenger."))
 		}
 		order.Data["lines"] = lines
 		order.Data["exception"] = "customer-approved schedule change"
@@ -319,5 +318,5 @@ func (o Operation) splitHold(r Record) (Record, error) {
 }
 
 func offerSummary(r Record) string {
-	return fmt.Sprintf("%d units · %s · due %s", num(r.Data, "quantity"), humanAmount(num(r.Data, "total"), str(r.Data, "currency")), str(r.Data, "due"))
+	return sayf("%d units · %s · due %s", "%d enheter · %s · levering %s", num(r.Data, "quantity"), humanAmount(num(r.Data, "total"), str(r.Data, "currency")), str(r.Data, "due"))
 }

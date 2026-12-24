@@ -189,7 +189,7 @@ update ctx scope msg model =
                     Err failure ->
                         ( { model
                             | sending = Nothing
-                            , failed = Just ( post.shared, failure.message )
+                            , failed = Just ( post.shared, Api.message ctx.locale failure )
                             , sequence =
                                 -- No answer: the next try keeps the id, so it cannot be posted twice.
                                 if failure.status == 0 then

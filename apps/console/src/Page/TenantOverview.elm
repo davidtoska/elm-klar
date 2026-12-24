@@ -534,13 +534,13 @@ view context model =
             Maybe.andThen .owner (Remote.toMaybe model.tenant)
 
         actions =
-            (if Context.can context "org.update" || Context.can context "tenant.update" then
+            (if isFound model.tenant && Context.canInTenant context "org.update" then
                 [ Button.view [ Button.secondary, Button.id "tenant-edit-link", Button.href (Link.internal (Route.href (Route.TenantEdit model.id))), Button.settings context.settings ] (Copy.editTenant locale) ]
 
              else
                 []
             )
-                ++ (if Context.can context "security.read" || Context.can context "tenant.read" then
+                ++ (if isFound model.tenant && Context.canInTenant context "security.read" then
                         [ Button.view [ Button.secondary, Button.id "tenant-support-link", Button.href (Link.internal (Route.href (Route.TenantSupport model.id))), Button.settings context.settings ] (Copy.supportAccess locale) ]
 
                     else
@@ -563,6 +563,18 @@ view context model =
         Layout.stack [ Layout.gap 4 ]
             (RemoteView.view [ RemoteView.onRetry Retry, RemoteView.settings context.settings ] model.tenant (body context model))
     }
+
+
+{-| Not a record that does not exist or could not be read: nothing can be done with that one.
+-}
+isFound : Remote Overview -> Bool
+isFound tenant =
+    case tenant of
+        Remote.Failed _ ->
+            False
+
+        _ ->
+            True
 
 
 {-| "Open invoices": a tile for those who may read invoices, linking to the invoices of this

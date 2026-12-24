@@ -10,6 +10,7 @@ module Api.Deliveries exposing
     , bulkBody
     , bulkDecoder
     , cap
+    , dateParams
     , dayListDecoder
     , detailDecoder
     , detailPath
@@ -306,11 +307,18 @@ listParams fields request =
                     )
         )
         [ ( "status", "status" ), ( "type", "type" ), ( "code", "codeClass" ) ]
-        ++ List.filterMap (dateCondition fields request.rule) [ ( Rule.OnOrAfter, "from" ), ( Rule.OnOrBefore, "to" ) ]
+        ++ dateParams "created" fields request.rule
 
 
-dateCondition : List (Rule.Field row) -> Rule.Rule -> ( Rule.Operator, String ) -> Maybe ( String, String )
-dateCondition fields rule ( operator, name ) =
+{-| "on or after" and "on or before" of a date field as the server's `from` and `to`.
+-}
+dateParams : String -> List (Rule.Field row) -> Rule.Rule -> List ( String, String )
+dateParams field fields rule =
+    List.filterMap (dateCondition field fields rule) [ ( Rule.OnOrAfter, "from" ), ( Rule.OnOrBefore, "to" ) ]
+
+
+dateCondition : String -> List (Rule.Field row) -> Rule.Rule -> ( Rule.Operator, String ) -> Maybe ( String, String )
+dateCondition field fields rule ( operator, name ) =
     case Rule.settled fields rule of
         Rule.GroupRule group ->
             if group.combinator == Rule.All && not group.negated then
@@ -319,7 +327,7 @@ dateCondition fields rule ( operator, name ) =
                         (\node ->
                             case node of
                                 Rule.ConditionRule c ->
-                                    if c.field == "created" && c.operator == operator then
+                                    if c.field == field && c.operator == operator then
                                         List.head c.values
 
                                     else

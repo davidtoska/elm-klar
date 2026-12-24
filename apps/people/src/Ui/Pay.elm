@@ -54,7 +54,7 @@ frame ctx current actions body =
                       else
                         []
                      )
-                        ++ [ Tabs.tab Rounds (t "Lønnsrunder" "Rounds") ]
+                        ++ [ Tabs.tab Rounds (t "Lønnsoppgjør" "Rounds") ]
                     )
                 , Tabs.settings ctx.settings
                 ]

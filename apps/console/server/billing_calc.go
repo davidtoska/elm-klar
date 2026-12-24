@@ -91,6 +91,7 @@ type books struct {
 	versions map[string][][2]string // plan/currency -> (effective_from, version) ascending
 	tiers    map[string][]priceTier
 	included map[string]int64
+	names    map[int64]string // the plan names an invoice line shows
 }
 
 func bookKey(parts ...any) string {
@@ -102,7 +103,21 @@ func bookKey(parts ...any) string {
 }
 
 func loadBooks(db DB) (*books, error) {
-	b := &books{prices: map[string]priceRow{}, versions: map[string][][2]string{}, tiers: map[string][]priceTier{}, included: map[string]int64{}}
+	b := &books{prices: map[string]priceRow{}, versions: map[string][][2]string{}, tiers: map[string][]priceTier{}, included: map[string]int64{}, names: map[int64]string{}}
+	nrs, err := db.Query(`SELECT id,name FROM plans`)
+	if err != nil {
+		return nil, err
+	}
+	for nrs.Next() {
+		var plan int64
+		var name string
+		if err := nrs.Scan(&plan, &name); err != nil {
+			_ = nrs.Close()
+			return nil, err
+		}
+		b.names[plan] = name
+	}
+	_ = nrs.Close()
 	rows, err := db.Query(`SELECT plan_id,version,currency,monthly_minor,annual_minor,seat_minor,effective_from FROM plan_prices ORDER BY plan_id,currency,version`)
 	if err != nil {
 		return nil, err
@@ -203,7 +218,7 @@ func priceInvoice(b *books, t subTerms, start, end time.Time, usageMonth string,
 	var d draft
 	plan, seats := b.periodPrice(t)
 	lang := invoiceLang(t.Country)
-	d.Lines = append(d.Lines, invLine{Kind: "plan", Desc: lineText(lang, "plan", t.PlanKey, lineText(lang, t.Interval)), Quantity: 1, UnitMicro: plan * 10000, Amount: plan, From: ps, To: pe})
+	d.Lines = append(d.Lines, invLine{Kind: "plan", Desc: lineText(lang, "plan", b.names[t.PlanID], lineText(lang, t.Interval)), Quantity: 1, UnitMicro: plan * 10000, Amount: plan, From: ps, To: pe})
 	if t.CustomMinor == nil && t.Seats > 0 && seats > 0 {
 		d.Lines = append(d.Lines, invLine{Kind: "seats", Desc: lineText(lang, "seats", t.Seats), Quantity: int64(t.Seats), UnitMicro: seats / int64(t.Seats) * 10000, Amount: seats, From: ps, To: pe})
 	}

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -26,7 +25,7 @@ func conditionRule(field, operator, value string) string {
 }
 
 // seedSharedViews gives the leave list its three shared views, owned by the HR account.
-func seedSharedViews(tx *sql.Tx) error {
+func seedSharedViews(tx *seedTx) error {
 	var owner int64
 	if err := tx.QueryRow("SELECT id FROM users WHERE role='hr' ORDER BY id LIMIT 1").Scan(&owner); err != nil {
 		return err

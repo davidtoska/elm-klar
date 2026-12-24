@@ -18,7 +18,7 @@ const directDiscountBp = 1500
 func orderActions() []Action {
 	return []Action{
 		entry("confirm", text("Confirm order", "Bekreft ordre"), text("Promise the lines to the customer and reserve what is in stock. An order over the customer's credit limit waits for finance.", "Lov linjene til kunden og reserver det som er på lager. En ordre over kundens kredittgrense venter på økonomi."), "sales", "draft"),
-		entry("amend-lines", text("Amend lines", "Endre linjer"), text("Replace the lines of the order. A line with a planned delivery stays as it is.", "Erstatt linjene i ordren. En linje med planlagt leveranse blir som den er."), "sales", "draft|confirmed", field("lines", "Lines (JSON)", "[{id,product,site,quantity,price,discount,due}]").is("json")),
+		entry("amend-lines", text("Amend lines", "Endre linjer"), text("Replace the lines of the order. A line with a planned delivery stays as it is.", "Erstatt linjene i ordren. En linje med planlagt leveranse blir som den er."), "sales", "draft|confirmed", field("lines", say("Lines (JSON)", "Linjer (JSON)"), "[{id,product,site,quantity,price,discount,due}]").is("json")),
 		entry("copy", text("Copy to new order", "Kopier til ny ordre"), text("A new draft with the same lines and the prices of today.", "Et nytt utkast med de samme linjene og dagens priser."), "sales", "draft|confirmed|fulfilling|on hold|fulfilled|completed|cancelled"),
 		entry("release-credit", text("Release from credit hold", "Frigi fra kredittstopp"), text("Confirm the order although it is over the credit limit, and reserve the stock. The reason stays in the history.", "Bekreft ordren selv om den er over kredittgrensen, og reserver varene. Begrunnelsen blir i historikken."), "finance manager", "on hold", reasonField),
 	}
@@ -26,21 +26,21 @@ func orderActions() []Action {
 
 func createOrderAction() Action {
 	return entry("create", text("New order", "Ny ordre"), text("An empty draft for a customer who orders without a quotation; add lines on the order.", "Et tomt utkast for en kunde som bestiller uten tilbud; legg til linjer på ordren."), "sales", "",
-		field("customer", "Customer", "").lookup("customers"), dateField, optional("title", "Title", "The customer's name when it is empty.").is("text"))
+		field("customer", say("Customer", "Kunde"), "").lookup("customers"), dateField, optional("title", say("Title", "Tittel"), say("The customer's name when it is empty.", "Kundens navn når feltet er tomt.")).is("text"))
 }
 
 func (o Operation) createOrder() (Record, error) {
 	f := o.command.Fields
 	c, e := o.sameKind(f["customer"], "customers")
 	if e != nil {
-		return Record{}, invalid("customer", "Choose a customer.")
+		return Record{}, invalid("customer", say("Choose a customer.", "Velg en kunde."))
 	}
 	due, e := dateValue(f, "due")
 	if e != nil {
 		return Record{}, e
 	}
 	if due < clock().Format("2006-01-02") {
-		return Record{}, invalid("due", "The delivery date is in the past.")
+		return Record{}, invalid("due", say("The delivery date is in the past.", "Leveringsdatoen har passert."))
 	}
 	return o.newOrder(c, firstNonEmpty(strings.TrimSpace(f["title"]), "Order · "+c.Title), due, []Object{})
 }
@@ -82,7 +82,7 @@ func (o Operation) copyOrder(r Record) (Record, error) {
 			"net": lineNet(num(l, "quantity"), price, 0), "vatBp": vat, "cost": num(p.Data, "cost"), "priceList": list, "priceFrom": from, "delivered": 0})
 	}
 	if len(lines) == 0 {
-		return r, fail(409, "empty", "This order has no lines to copy.")
+		return r, fail(409, "empty", say("This order has no lines to copy.", "Ordren har ingen linjer å kopiere."))
 	}
 	return o.newOrder(c, "Order · "+c.Title, workday(clock(), 10).Format("2006-01-02"), lines)
 }
@@ -95,7 +95,7 @@ func (o Operation) confirmOrder(r Record) (Record, error) {
 			reasons := []string{}
 			for i, l := range objects(r.Data, "lines") {
 				if reason := p.Fields["line:"+str(l, "id")]; reason != "" {
-					reasons = append(reasons, "Line "+strconv.Itoa(i+1)+": "+reason)
+					reasons = append(reasons, say("Line ", "Linje ")+strconv.Itoa(i+1)+": "+reason)
 				}
 			}
 			return r, fail(422, "lines", strings.Join(reasons, " "))
@@ -105,7 +105,7 @@ func (o Operation) confirmOrder(r Record) (Record, error) {
 		return r, e
 	}
 	if str(r.Data, "due") < clock().Format("2006-01-02") {
-		return r, fail(422, "due", "The delivery date has passed. Copy the order to get a new date.")
+		return r, fail(422, "due", say("The delivery date has passed. Copy the order to get a new date.", "Leveringsdatoen har passert. Kopier ordren for å få en ny dato."))
 	}
 	r.Data["placedAt"] = now()
 	return r, o.promise(&r, true)
@@ -172,7 +172,7 @@ func (o Operation) overCredit(r Record) (bool, error) {
 
 func (o Operation) releaseCredit(r Record) (Record, error) {
 	if str(r.Data, "exception") != "credit" {
-		return r, fail(409, "notOnCreditHold", "This order is on hold for another reason than credit.")
+		return r, fail(409, "notOnCreditHold", say("This order is on hold for another reason than credit.", "Ordren står på vent av en annen grunn enn kreditt."))
 	}
 	r.Data["creditRelease"] = Object{"by": o.actor.ID, "byName": o.actor.Name, "at": now(), "reason": o.command.Fields["reason"]}
 	number := firstNonEmpty(str(r.Data, "number"), r.Title)
@@ -187,13 +187,13 @@ func (o Operation) releaseCredit(r Record) (Record, error) {
 func (o Operation) amendLines(r Record) (Record, error) {
 	var input []lineInput
 	if e := json.Unmarshal([]byte(o.command.Fields["lines"]), &input); e != nil {
-		return r, invalid("lines", "Send the lines as a JSON list.")
+		return r, invalid("lines", say("Send the lines as a JSON list.", "Send linjene som en JSON-liste."))
 	}
 	if len(input) == 0 {
-		return r, invalid("lines", "An order keeps at least one line. Cancel the remainder to end it.")
+		return r, invalid("lines", say("An order keeps at least one line. Cancel the remainder to end it.", "En ordre beholder minst én linje. Avbestill det som gjenstår for å avslutte den."))
 	}
 	if len(input) > 500 {
-		return r, invalid("lines", "An order holds at most 500 lines.")
+		return r, invalid("lines", say("An order holds at most 500 lines.", "En ordre har høyst 500 linjer."))
 	}
 	customer, e := o.sameKind(r.Customer, "customers")
 	if e != nil {
@@ -224,35 +224,35 @@ func (o Operation) amendLines(r Record) (Record, error) {
 			continue
 		}
 		if fixed[in.ID] {
-			problems[lineKey(n, "quantity")] = "This line has a planned or finished delivery and cannot be changed."
+			problems[lineKey(n, "quantity")] = say("This line has a planned or finished delivery and cannot be changed.", "Linjen har en planlagt eller fullført levering og kan ikke endres.")
 		}
 		l, known := old[in.ID]
 		if known && num(l, "price") == in.Price && num(l, "discount") == in.Discount && str(l, "product") == in.Product {
 			continue // the price was agreed before; only the quantity, place or date is new
 		}
 		if in.Discount > directDiscountBp {
-			problems[lineKey(n, "discount")] = "A discount above 15 % needs a quotation, which is approved."
+			problems[lineKey(n, "discount")] = say("A discount above 15 % needs a quotation, which is approved.", "En rabatt over 15 % krever et tilbud, som godkjennes.")
 		}
 		list, ok, e := resolvePrice(o.db, r.Org, str(customer.Data, "priceList"), in.Product, today)
 		if e != nil {
 			return r, e
 		}
 		if ok && in.Price > 0 && in.Price*10000 < list.Price*(10000-directDiscountBp) {
-			problems[lineKey(n, "price")] = "More than 15 % under the list price needs a quotation, which is approved."
+			problems[lineKey(n, "price")] = say("More than 15 % under the list price needs a quotation, which is approved.", "Mer enn 15 % under listepris krever et tilbud, som godkjennes.")
 		}
 	}
 	for id := range fixed {
 		if !seen[id] && old[id] != nil {
-			return r, invalid("lines", "A line with a planned or finished delivery cannot be removed.")
+			return r, invalid("lines", say("A line with a planned or finished delivery cannot be removed.", "En linje med planlagt eller fullført levering kan ikke fjernes."))
 		}
 	}
 	if len(problems) == 0 {
 		for _, u := range resolved.under {
-			problems[lineKey(int(num(u, "line")), "price")] = "Under the margin floor: this price needs a quotation, which is approved."
+			problems[lineKey(int(num(u, "line")), "price")] = say("Under the margin floor: this price needs a quotation, which is approved.", "Under marginkravet: denne prisen krever et tilbud, som godkjennes.")
 		}
 	}
 	if len(problems) > 0 {
-		return r, &Problem{Status: 422, Code: "validation", Message: "Correct the marked lines; nothing was saved.", Fields: problems}
+		return r, &Problem{Status: 422, Code: "validation", Message: say("Correct the marked lines; nothing was saved.", "Rett linjene som er merket; ingenting er lagret."), Fields: problems}
 	}
 	before := num(r.Data, "total")
 	r.Data["lines"] = resolved.lines

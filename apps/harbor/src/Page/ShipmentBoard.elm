@@ -290,7 +290,7 @@ update ctx scope msg model =
                 ( { model | busy = False }, Cmd.none, SignedOut failure )
 
             else
-                ( { model | busy = False, refusals = Dict.insert number failure.message model.refusals }, load scope model, Stay )
+                ( { model | busy = False, refusals = Dict.insert number (Api.message ctx.locale failure) model.refusals }, load scope model, Stay )
 
         ToastMsg inner ->
             Toast.update inner model.toast |> (\( toast, cmd ) -> ( { model | toast = toast }, Cmd.map ToastMsg cmd, Stay ))
@@ -306,7 +306,7 @@ advance ctx scope number from to model =
     case ( model.busy, actionFor from to ) of
         ( False, Just action ) ->
             ( { model | busy = True, sequence = model.sequence + 1, refusals = Dict.remove number model.refusals }
-            , Delivery.groupCommand scope (ctx.keySeed ++ "-delivery-" ++ String.fromInt model.sequence) number action "Moved on the delivery board" (MoveReply number to)
+            , Delivery.groupCommand scope (ctx.keySeed ++ "-delivery-" ++ String.fromInt model.sequence) number action (T.movedOnBoard ctx.locale) (MoveReply number to)
             )
 
         _ ->

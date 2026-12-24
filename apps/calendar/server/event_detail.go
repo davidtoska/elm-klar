@@ -84,7 +84,7 @@ func eventDetailRoute(c *Ctx) (any, error) {
 		calID = c.user.Email
 	}
 	missing := newProblem(404, "notFound", c.say("notFound"))
-	cals, err := readCalendars(c.tx)
+	cals, err := readCalendars(c.tx, c.user.Email, calID)
 	if err != nil {
 		return nil, err
 	}
@@ -128,6 +128,9 @@ func eventDetailRoute(c *Ctx) (any, error) {
 	}
 	item := viewOccurrence(cal, ev, occurrenceFacts{calendarID: calID, eventID: id, startUTC: start, endUTC: end,
 		allDay: allDay, invited: invited, ownResponse: reply}, role, func(key string) string { return c.say(key) })
+	if err = nameOrganisers(c.tx, []object{item}, cals); err != nil {
+		return nil, err
+	}
 	item["calendar"] = cal.Summary
 	answer := object{"occurrence": item, "description": "", "recurrence": []string{}, "seriesStart": "", "visibility": "default",
 		"version": 0, "canReply": false, "comment": "", "tally": object{"accepted": 0, "tentative": 0, "declined": 0, "needsAction": 0}, "attendees": []object{}, "rooms": []object{}, "trail": []object{}}
@@ -259,20 +262,7 @@ func trailOf(c *Ctx, calID, id string) ([]object, error) {
 		if err = rows.Scan(&rowID, &at, &actor, &action, &summary, &detail); err != nil {
 			return nil, err
 		}
-		changes := []object{}
-		var parsed struct {
-			Changes []struct {
-				Field string `json:"field"`
-				From  any    `json:"from"`
-				To    any    `json:"to"`
-			} `json:"changes"`
-		}
-		if json.Unmarshal([]byte(detail), &parsed) == nil {
-			for _, ch := range parsed.Changes {
-				changes = append(changes, object{"field": ch.Field, "before": diffText(ch.From), "after": diffText(ch.To)})
-			}
-		}
-		trail = append(trail, object{"id": rowID, "atMs": at, "actor": actor, "action": action, "summary": summary, "changes": changes})
+		trail = append(trail, object{"id": rowID, "atMs": at, "actor": actorOf(actor, detail), "action": action, "summary": summary, "changes": changesOf(detail)})
 	}
 	return trail, rows.Err()
 }

@@ -238,7 +238,7 @@ view ctx model =
             Frame.frame ctx
                 Frame.Rounds
                 (if Remote.toMaybe list.rounds |> Maybe.map .canCreate |> Maybe.withDefault False then
-                    [ Button.view [ Button.primary, Button.id "new-round", Button.icon Icon.plus, Button.onClick Open, Button.settings ctx.settings ] (t "Ny lønnsrunde" "New pay round") ]
+                    [ Button.view [ Button.primary, Button.id "new-round", Button.icon Icon.plus, Button.onClick Open, Button.settings ctx.settings ] (t "Nytt lønnsoppgjør" "New pay round") ]
 
                  else
                     []
@@ -249,7 +249,7 @@ view ctx model =
                     , CardList.onRetry Retry
                     , CardList.settings ctx.settings
                     ]
-                    { label = t "Lønnsrunder" "Pay rounds"
+                    { label = t "Lønnsoppgjør" "Pay rounds"
                     , items = Remote.map .items list.rounds
                     , ids = Ids.int
                     , id = .id
@@ -289,7 +289,7 @@ dialog ctx model =
     Modal.view ModalMsg
         [ Modal.small, Modal.busy saving, Modal.settings ctx.settings ]
         model.modal
-        (t "Ny lønnsrunde" "New pay round")
+        (t "Nytt lønnsoppgjør" "New pay round")
         [ FormLayout.view [ FormLayout.id "round", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings ctx.settings ]
             [ Form.summary v
             , Form.textInput v fields.name [ TextInput.settings ctx.settings ]
@@ -299,7 +299,7 @@ dialog ctx model =
             , FormLayout.actions
                 [ Layout.spacer
                 , Button.view [ Button.secondary, Button.onClick Close, Button.settings ctx.settings ] (t "Avbryt" "Cancel")
-                , Button.view [ Button.primary, Button.submit, Button.id "round-create", Button.loading saving, Button.settings ctx.settings ] (t "Åpne runden" "Open the round")
+                , Button.view [ Button.primary, Button.submit, Button.id "round-create", Button.loading saving, Button.settings ctx.settings ] (t "Åpne lønnsoppgjøret" "Open the round")
                 ]
             ]
         ]

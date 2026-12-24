@@ -4,7 +4,6 @@ module Flag.Editor exposing
     , Model
     , Msg(..)
     , builderId
-    , canSave
     , draftOf
     , fieldsOf
     , init
@@ -244,11 +243,6 @@ needsComment model =
 commentOk : Model -> String -> Bool
 commentOk model comment =
     not (needsComment model) || String.length (String.trim comment) >= 5
-
-
-canSave : Model -> Bool
-canSave model =
-    isDirty model && not model.saving
 
 
 

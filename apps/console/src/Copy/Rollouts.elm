@@ -23,7 +23,6 @@ module Copy.Rollouts exposing
     , managedBy
     , newRollout
     , nextAt
-    , noRollouts
     , pauseButton
     , pausedBadge
     , pausedByGuardBadge
@@ -44,6 +43,7 @@ module Copy.Rollouts exposing
 {-| The texts of the rollouts board (E4).
 -}
 
+import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -95,11 +95,6 @@ columnName locale column =
 alertOneStage : Locale -> String
 alertOneStage locale =
     pick locale "En utrulling går ett trinn om gangen" "A rollout moves one stage at a time"
-
-
-noRollouts : Locale -> String
-noRollouts locale =
-    pick locale "Ingen utrullinger ennå." "No rollouts yet."
 
 
 pausedBadge : Locale -> String
@@ -205,7 +200,7 @@ percentLabel locale =
 
 soakLabel : Locale -> Int -> String
 soakLabel locale hours =
-    pick locale ("Minst " ++ String.fromInt hours ++ " timer på hvert trinn") ("At least " ++ String.fromInt hours ++ " hours at each stage")
+    pick locale ("Minst " ++ counted locale hours "time" "timer" ++ " på hvert trinn") ("At least " ++ counted locale hours "hour" "hours" ++ " at each stage")
 
 
 nextAt : Locale -> String -> String

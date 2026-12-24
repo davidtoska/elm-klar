@@ -44,7 +44,6 @@ module Copy exposing
     , statusName
     , supportAccess
     , supportSessions
-    , switchDemoUser
     , switchTo
     , tenantRoleName
     , tenants
@@ -407,8 +406,3 @@ navSettings locale =
 switchTo : Locale -> String -> String
 switchTo locale name =
     Locale.pick locale { nb = "Bytt til " ++ name, en = "Switch to " ++ name }
-
-
-switchDemoUser : Locale -> String
-switchDemoUser locale =
-    Locale.pick locale { nb = "Bytt demobruker", en = "Switch demo user" }

@@ -83,7 +83,11 @@ func (s *Server) listAudit(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return q.Page(&l, func(rows *sql.Rows) (any, error) { return scanAudit(rows) })
+	return q.Page(&l, func(rows *sql.Rows) (any, error) {
+		a, err := scanAudit(rows)
+		a.Summary = q.trailText(a.Summary)
+		return a, err
+	})
 }
 
 // exportAudit answers the rows of the filtered log as a CSV: a header and one line per row
@@ -99,7 +103,7 @@ func (s *Server) exportAudit(q *req, db DB) (any, error) {
 		if err != nil {
 			return err
 		}
-		rows = append(rows, []string{string(a.At), a.Actor, a.Action, a.Entity, fmt.Sprint(a.EntityID), oneLine(a.Summary)})
+		rows = append(rows, []string{string(a.At), a.Actor, a.Action, a.Entity, fmt.Sprint(a.EntityID), oneLine(q.trailText(a.Summary))})
 		return nil
 	})
 	if err != nil {

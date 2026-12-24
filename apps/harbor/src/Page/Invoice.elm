@@ -10,8 +10,10 @@ import Context exposing (Context)
 import Copy
 import Copy.Finance as F
 import Copy.Invoice as I
+import Date.Text
 import Html exposing (Html)
 import Klar.Badge as Badge
+import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
@@ -51,7 +53,7 @@ view ctx config remote =
                  else
                     I.customerIntro locale
                 )
-            , PageHeader.actions (invoice |> Maybe.map (Parts.actions ctx config) |> Maybe.withDefault [])
+            , PageHeader.actions (invoice |> Maybe.map (\i -> Parts.actions ctx config i ++ printButton ctx i) |> Maybe.withDefault [])
             ]
         , config.editor
         , Layout.stack [] (RemoteView.view [ RemoteView.id "invoice-detail", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] remote (body ctx config))
@@ -113,8 +115,8 @@ body ctx config invoice =
             ([ DescriptionList.html (I.party locale invoice.supplier) (link partyKind invoice.party invoice.partyTitle)
              , DescriptionList.html (I.source locale invoice.supplier) (link sourceKind invoice.source invoice.sourceTitle)
              , DescriptionList.text (I.currency locale) invoice.currency
-             , DescriptionList.text (I.issued locale) invoice.issued
-             , DescriptionList.text (I.due locale) invoice.due
+             , DescriptionList.text (I.issued locale) (Date.Text.short locale invoice.issued)
+             , DescriptionList.text (I.due locale) (Date.Text.short locale invoice.due)
              , DescriptionList.text (I.net locale) (shown invoice.net)
              ]
                 ++ List.map (\group -> DescriptionList.text (I.vatAt locale group.rate) (shown group.vat)) invoice.vat
@@ -130,13 +132,42 @@ body ctx config invoice =
                     [ Parts.customerLines ctx config invoice ]
             )
         ]
-    , Card.view [ Card.title (I.settlements locale), Card.id "invoice-settlements" ] [ settlements ctx config invoice ]
+    , Card.view [ Card.title (I.settlements locale), Card.id "invoice-settlements" ]
+        [ Layout.stack [ Layout.gap 3 ] (List.filterMap (waiting ctx invoice) invoice.credits ++ [ settlements ctx config invoice ]) ]
     , if List.isEmpty invoice.history then
         Html.text ""
 
       else
         PurchaseTabs.history ctx invoice
     ]
+
+
+{-| The customer's document; a supplier invoice is the supplier's own.
+-}
+printButton : Context -> Invoice -> List (Html msg)
+printButton ctx invoice =
+    if invoice.supplier then
+        []
+
+    else
+        [ Button.view [ Button.secondary, Button.id "invoice-print", Button.newTab, Button.href (Link.internal (Route.href (Route.Route ctx.user.actor.org (Route.Print "invoice" invoice.id)))), Button.settings ctx.settings ] (I.print ctx.locale) ]
+
+
+{-| A credit note that is not posted yet is not a settlement; it is named above the table.
+-}
+waiting : Context -> Invoice -> Document -> Maybe (Html msg)
+waiting ctx invoice credit =
+    if credit.status == "awaiting approval" then
+        Just
+            (Layout.row [ Layout.gap 2, Layout.wrap ]
+                [ Badge.status (Ui.statusTone credit.status) (I.creditWaits ctx.locale)
+                , Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.forRecord ctx.user.actor.org "credits" credit.id))) credit.title
+                , Html.text (Money.toString ctx.locale (money invoice.currency credit.amount))
+                ]
+            )
+
+    else
+        Nothing
 
 
 settlements : Context -> Parts.Config msg -> Invoice -> Html msg
@@ -155,9 +186,9 @@ settlements ctx config invoice =
     Table.view (\_ -> config.noOp)
         [ Table.ariaLabel (I.settlements locale)
         , Table.rowId Ids.string (read .id)
-        , Table.remote (Remote.Loaded (List.map (row "payments") invoice.payments ++ List.map (row "credits") invoice.credits))
+        , Table.remote (Remote.Loaded (List.map (row "payments") invoice.payments ++ List.map (row "credits") (List.filter (\credit -> credit.status == "posted") invoice.credits)))
         , Table.columns
-            [ Table.text (Table.columnId "date") (I.date locale) (read .at >> String.left 10) [ Table.unsortable, Table.width 120 ]
+            [ Table.text (Table.columnId "date") (I.date locale) (read .at >> Date.Text.short locale) [ Table.unsortable, Table.width 120 ]
             , Table.text (Table.columnId "title") (F.direction locale) (Tuple.first >> Copy.kind locale) [ Table.unsortable, Table.minWidth 140 ]
             , Table.text (Table.columnId "reason") (I.remark locale) (read .reason) [ Table.unsortable, Table.minWidth 180 ]
             , Table.money (Table.columnId "amount") (I.amount locale) (read .amount >> money invoice.currency) [ Table.unsortable, Table.footerSum ]

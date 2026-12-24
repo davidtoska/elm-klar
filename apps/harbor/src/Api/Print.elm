@@ -1,4 +1,4 @@
-module Api.Print exposing (Document(..), Quote, QuoteLine, decoder, path)
+module Api.Print exposing (Bill, Document(..), Quote, QuoteLine, decoder, path)
 
 {-| The documents of the print screen (screens 36 and 14): the delivery note of a delivery group
 (`P/deliveries/{number}`), the pick list of a day (`P/shipments/pick?date=`) a quotation
@@ -27,8 +27,33 @@ type alias Quote =
     }
 
 
+{-| A customer invoice, or a credit note (`credit`) against the invoice `against`. A line of a credit
+note has no price of its own: the note is one amount.
+-}
+type alias Bill =
+    { number : String
+    , credit : Bool
+    , against : String
+    , customer : String
+    , language : String
+    , currency : String
+    , issued : String
+    , due : String
+    , reason : String
+    , lines : List BillLine
+    , net : Int
+    , vat : Int
+    , gross : Int
+    }
+
+
+type alias BillLine =
+    { title : String, quantity : Int, price : Int, discount : Int, net : Int }
+
+
 type Document
     = NoteDoc Delivery.Note
+    | BillDoc Bill
     | PickDoc String (List Delivery.PickRow)
     | QuoteDoc Quote
     | PurchaseDoc String Supply.Purchase
@@ -44,6 +69,12 @@ path doc id =
 
         "pick-list" ->
             Just ("shipments/pick?date=" ++ id)
+
+        "invoice" ->
+            Just ("invoices/" ++ id)
+
+        "credit-note" ->
+            Just ("credits/" ++ id)
 
         "quotation" ->
             Just ("quotations/" ++ id)
@@ -64,6 +95,12 @@ decoder doc id =
         "pick-list" ->
             Just (D.map (PickDoc id) Delivery.pickDecoder)
 
+        "invoice" ->
+            Just (D.map BillDoc (D.field "view" (billDecoder False)))
+
+        "credit-note" ->
+            Just (D.map BillDoc (D.field "view" (billDecoder True)))
+
         "quotation" ->
             Just (D.map QuoteDoc quoteDecoder)
 
@@ -72,6 +109,49 @@ decoder doc id =
 
         _ ->
             Nothing
+
+
+billDecoder : Bool -> Decoder Bill
+billDecoder credit =
+    let
+        andMap =
+            D.map2 (|>)
+
+        text key =
+            andMap (D.oneOf [ D.field key D.string, D.succeed "" ])
+
+        int key =
+            andMap (D.oneOf [ D.field key D.int, D.succeed 0 ])
+    in
+    D.succeed Bill
+        |> text "number"
+        |> andMap (D.succeed credit)
+        |> text "invoiceNumber"
+        |> text
+            (if credit then
+                "party"
+
+             else
+                "partyTitle"
+            )
+        |> text "language"
+        |> text "currency"
+        |> text "issued"
+        |> text "due"
+        |> text "reason"
+        |> andMap (D.field "lines" (D.list (D.succeed BillLine |> andMap (D.map2 withSite (D.field "title" D.string) (D.oneOf [ D.field "site" D.string, D.succeed "" ])) |> int "quantity" |> int "price" |> int "discount" |> int "net")))
+        |> int "net"
+        |> int "vatTotal"
+        |> int "gross"
+
+
+withSite : String -> String -> String
+withSite title site =
+    if site == "" then
+        title
+
+    else
+        title ++ " · " ++ site
 
 
 quoteDecoder : Decoder Quote

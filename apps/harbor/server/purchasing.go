@@ -26,7 +26,7 @@ func (o Operation) purchase(r Record) (Record, error) {
 		r.Data["approval"] = Object{"steps": steps}
 	case "approve":
 		if r.CreatedBy == o.actor.ID || str(r.Data, "requestedBy") == o.actor.ID {
-			return r, fail(403, "independentReview", "The purchase requester cannot approve it.")
+			return r, fail(403, "independentReview", say("The purchase requester cannot approve it.", "Den som ba om innkjøpet, kan ikke godkjenne det."))
 		}
 		if e := o.decide(&r, clock()); e != nil {
 			return r, e
@@ -37,7 +37,7 @@ func (o Operation) purchase(r Record) (Record, error) {
 			return r, e
 		}
 		if !seated {
-			return r, fail(403, "notASeat", "Only the named people of the current step can return this purchase.")
+			return r, fail(403, "notASeat", say("Only the named people of the current step can return this purchase.", "Bare personene i det gjeldende trinnet kan returnere dette innkjøpet."))
 		}
 		r.Status = "draft"
 		r.Data["reviewReason"] = f["reason"]
@@ -48,7 +48,7 @@ func (o Operation) purchase(r Record) (Record, error) {
 		}
 	case "place":
 		if str(r.Data, "approvedBy") == "" {
-			return r, fail(409, "reviewRequired", "Purchase approval is required.")
+			return r, fail(409, "reviewRequired", say("Purchase approval is required.", "Innkjøpet må godkjennes først."))
 		}
 		r.Status = "placed"
 		r.Data["placedAt"] = now()
@@ -72,20 +72,17 @@ func (o Operation) purchase(r Record) (Record, error) {
 		if e != nil {
 			return r, e
 		}
-		r.Status = "delayed"
-		r.Data["revisedDue"] = due
-		r.Data["delayReason"] = f["reason"]
-		order, e := getRecord(o.db, r.Org, r.Parent)
-		if e != nil {
+		if e = o.delayed(&r, due, f["reason"]); e != nil {
 			return r, e
 		}
-		order.Data["exception"] = "supplier delay"
-		if e = o.save(&order); e != nil {
+	case "report-delay":
+		var e error
+		if r, e = o.reportDelay(r); e != nil {
 			return r, e
 		}
 	case "receive":
 		if len(objects(r.Data, "lines")) > 1 && f["line"] == "" {
-			return r, invalid("line", "This purchase has several lines: choose the line to receive.")
+			return r, invalid("line", say("This purchase has several lines: choose the line to receive.", "Innkjøpet har flere linjer: velg linjen som skal mottas."))
 		}
 		q, e := positive(f, "quantity", num(r.Data, "quantity")-num(r.Data, "received"))
 		if e != nil {

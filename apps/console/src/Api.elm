@@ -204,7 +204,8 @@ listUrl path filters r =
 -- TRANSPORT
 
 
-{-| One request. A change (anything but GET) carries the Idempotency-Key the caller made.
+{-| One request. A change (anything but GET) carries the Idempotency-Key the caller made. The server
+takes a POST or PUT only as `application/json`, so one without a body sends an empty object.
 -}
 request :
     { locale : Locale
@@ -228,7 +229,17 @@ request config =
                         [ Http.header "Idempotency-Key" config.key ]
                    )
         , url = config.path
-        , body = config.body |> Maybe.map Http.jsonBody |> Maybe.withDefault Http.emptyBody
+        , body =
+            case config.body of
+                Just value ->
+                    Http.jsonBody value
+
+                Nothing ->
+                    if config.method == "GET" || config.method == "DELETE" then
+                        Http.emptyBody
+
+                    else
+                        Http.jsonBody (Encode.object [])
         , expect = Http.expectStringResponse config.toMsg (resolve config.decoder)
         , timeout = Just 20000
         , tracker = Nothing

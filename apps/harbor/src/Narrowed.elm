@@ -51,6 +51,15 @@ names kind =
         "products" ->
             [ "branch", "status", "quick", "supplier" ]
 
+        "returns" ->
+            [ "status", "quick", "cause", "customer", "from", "to", "overdue" ]
+
+        "incidents" ->
+            [ "status", "severity" ]
+
+        "counts" ->
+            [ "status" ]
+
         _ ->
             []
 

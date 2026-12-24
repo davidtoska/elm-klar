@@ -20,6 +20,7 @@ import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Button as Button
+import Klar.CopyField as CopyField
 import Klar.DescriptionList as DescriptionList
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
@@ -36,8 +37,8 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Stepper as Stepper
 import Klar.Text as Text
-import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Ports
 import Route
 import Ui
 
@@ -159,6 +160,7 @@ type alias Model =
     , plans : Remote (List Plan)
     , submitting : Bool
     , created : Maybe Created
+    , linkField : CopyField.State
     , estimate : Remote Billing.FirstInvoice
     , keys : Api.Keys
     }
@@ -172,6 +174,7 @@ type Msg
     | SlugAnswered String (Result Api.Failure { available : Bool, suggestion : String })
     | Submitted (Result Api.Failure Created)
     | RetryPlans
+    | LinkMsg CopyField.Msg
     | GotEstimate (Result Api.Failure Billing.FirstInvoice)
 
 
@@ -181,6 +184,7 @@ init =
     , plans = Remote.NotAsked
     , submitting = False
     , created = Nothing
+    , linkField = CopyField.init "new-tenant-link"
     , estimate = Remote.NotAsked
     , keys = Api.initKeys "tenant-new"
     }
@@ -387,6 +391,13 @@ update context msg model =
             else
                 ( { model | estimate = Remote.settle model.estimate (Err (Api.toProblem failure)) }, Cmd.none, [] )
 
+        LinkMsg inner ->
+            let
+                ( field, cmd ) =
+                    CopyField.update Ports.copyToClipboard inner model.linkField
+            in
+            ( { model | linkField = field }, Cmd.map LinkMsg cmd, [] )
+
         Submitted result ->
             let
                 settled =
@@ -501,15 +512,15 @@ view context model =
     , body =
         case model.created of
             Just created ->
-                createdView context created
+                createdView context model created
 
             Nothing ->
                 formView context model
     }
 
 
-createdView : Context -> Created -> Html Msg
-createdView context created =
+createdView : Context -> Model -> Created -> Html Msg
+createdView context model created =
     let
         locale =
             Settings.locale context.settings
@@ -517,13 +528,10 @@ createdView context created =
     Layout.stack [ Layout.gap 3 ]
         [ Alert.view [ Alert.tone Theme.Success, Alert.settings context.settings ] (Texts.createdTitle locale created.name)
         , Text.paragraph (Texts.createdText locale)
-        , TextInput.view
-            [ TextInput.id "new-tenant-link"
-            , TextInput.label (Texts.linkLabel locale)
-            , TextInput.value created.acceptLink
-            , TextInput.readOnly True
-            , TextInput.settings context.settings
-            ]
+        , CopyField.view LinkMsg
+            [ CopyField.label (Texts.linkLabel locale), CopyField.settings context.settings ]
+            (context.origin ++ created.acceptLink)
+            model.linkField
         , Layout.row [ Layout.gap 2 ]
             [ Button.view
                 [ Button.primary

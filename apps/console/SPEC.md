@@ -1,13 +1,13 @@
 # Console: specification
 
-Written 14 Dec 2026 from the build plan (`.autobuild/apps/console.md`), updated in slice S1.
+Written 14 Dec 2026 from the build plan (`plans/apps/console.md`); the states below are those of 24 Dec 2026.
 Console is the admin console of **Fjordbase AS**, a fictional Norwegian company that sells a
 hosted document-and-events API. Each customer is a *tenant*. Two kinds of people sign in:
 Fjordbase **staff** (every tenant and the platform) and **tenant members** (their own
 organisation, with what their role allows). All data is synthetic; seed text is English.
 
 Port 8808, Go module `klar-console`, cookie `console_session`. Stack: Go `net/http`, SQLite
-through `modernc.org/sqlite`, Elm on Klar (the client arrives in S2).
+through `modernc.org/sqlite`, Elm on Klar.
 
 ## Product
 
@@ -75,43 +75,43 @@ Writes need an `Idempotency-Key` (sign-in is exempt), run in one transaction and
 
 ## Screens
 
-State per screen: `built`, `partial: what is missing`, `planned`. S1 built the server; S2 (15 Dec 2026) built the client shell, Sign in and the Tenants list.
+State per screen: `built`, with what was left out on purpose.
 
 | # | Route | Screen | Slice | State |
 |---|---|---|---|---|
 | 1 | `/sign-in` | Sign in | S2 | built (demo users by scope; a 401 elsewhere returns here with a message and comes back to the same address) |
 | 2 | `/invite/{token}` | Accept invitation | S6 | built (B16): no shell; a card with organisation, role and inviter, name + password (10+, repeated); used, withdrawn, expired and unknown tokens each a `StatusPage` (unknown says only "This link is not valid"); a signed-in person is asked to sign out first. Plain TextInput/PasswordInput, not `Klar.Form` |
-| 3 | `/` (staff) | Dashboard | S3, S22 | partial: four count tiles, each with retry (S3); missing: MRR, overdue, requests, webhooks tiles, charts, attention list (S12-S22); a tile opens the Tenants list until S4 gives it filters |
-| 4 | `/` (member) | Organisation home | S22 | planned |
-| 5 | `/tenants` | Tenants | S2, S4 | partial: search, sort, paging, filters status, plan, country, region, tag, created, MRR in the address; CSV export link with the list query, saved views (own on the server, three shared and locked), bulk add/remove tag across pages, quick pills Trials, Suspended, Enterprise (S4, 15 Dec: "Trials ending" and "Past due" have no server filter yet, so the pills are Trials and Suspended); missing: row menu |
+| 3 | `/` (staff) | Dashboard | S3, S22 | built: tiles for organisations, trials, members, invitations, MRR, overdue, requests and webhooks, each with its own request and retry; four charts; "Needs attention"; the order of the sections follows the role |
+| 4 | `/` (member) | Organisation home | S22 | built: usage meters, the next invoice, "Needs your attention", a checklist for a new organisation |
+| 5 | `/tenants` | Tenants | S2, S4 | built: search, sort, paging, filters status, plan, country, region, tag, created, MRR in the address; CSV export link with the list query, saved views (own on the server, three shared and locked), bulk add/remove tag across pages, quick pills Trials, Suspended, Enterprise (S4, 15 Dec: "Trials ending" and "Past due" have no server filter yet, so the pills are Trials and Suspended); not built: a row menu (the row opens the organisation) |
 | 6 | `/tenants/new` | New tenant | S5 | built (15 Dec, B14): four steps, slug check while typing, plan cards with the price in the tenant's currency (no invoice estimate until S19), one POST, a 422 returns to its step; the result page shows the owner's accept link once |
 | 7 | `/tenants/{id}` | Tenant overview | S3, S4 | built: facts, stats, the lifecycle with its actions for staff (SplitButton, ConfirmDialog with reason and typed slug), the suspended Alert, Recent activity (Timeline from the trail) (S3, S4) |
-| 8 | `/tenants/{id}/edit` | Edit tenant | S4 | partial: Form.Spec form, 422 on the fields, 409 with ConflictResolver and merge (C6), LeaveGuard (leaving asks; a lost session keeps the draft); theme Select (S4 done) |
-| 9 | `/tenants/{id}/members` | Members | S3, S5 | built except two filters (15 Dec, B14): search, sort, paging, filters status and second factor in the address; a row opens the member; bulk set role and deactivate across pages (the last Owner and yourself are skipped and reported); CSV export; missing: role filter, last-seen filter |
+| 8 | `/tenants/{id}/edit` | Edit tenant | S4 | built: Form.Spec form, 422 on the fields, 409 with ConflictResolver and merge (C6), LeaveGuard (leaving asks; a lost session keeps the draft); theme Select (S4 done) |
+| 9 | `/tenants/{id}/members` | Members | S3, S5 | built except two filters (15 Dec, B14): search, sort, paging, filters status and second factor in the address; a row opens the member; bulk set role and deactivate across pages (the last Owner and yourself are skipped and reported); CSV export; not built: filters for role and last seen (the server takes the role) |
 | 10 | `/tenants/{id}/members/{uid}` | Member | S5, S7, S8 | built (S8, 16 Dec: "View as member" button and dialog added): facts, role Select that saves at once with an Undo toast, sessions with Revoke, trail, Deactivate / Reactivate dialogs (`lastOwner` shown in the dialog); effective access built in S7 (`Accordion`, each permission "from Developer" or "own") |
 | 11 | `/tenants/{id}/invitations` | Invitations | S6 | built (B16): status filter, search, sort, paging in the address; row menu Copy link (only after a Resend in this visit: the server keeps a hash), Resend (disabled after 5), Revoke with an Undo toast (restore within 60 s) |
 | 12 | `/tenants/{id}/invitations/new` | Invite members | S6 | built (B16): `Spec.rows` of email + role, several addresses typed or pasted into one field become rows, row errors from the server (`invitations.N.email`), seats left and the price of an extra seat (informational: seats do not block an invitation), the result list with the links |
 | 13 | `/tenants/{id}/roles` | Roles and permissions | S7 | built (B16): `PermissionMatrix` (system columns locked, custom roles editable by cell, row, column, keys), filter, unsaved marks, Save and Discard, the impact `ConfirmDialog` (per change the role, permission and members affected, plus warnings), the own-`role.manage` guard with an `Alert`, a refused save keeps the marks, New role dialog, `LeaveGuard` through `Pages.isDirty`, links to every role |
-| 14 | `/tenants/{id}/roles/{rid}` | Role | S7 | partial (B16): name, description, base, effective access, members with the role (a plain list, not a `ServerList`), "Add members" `Drawer` with `MultiSelect` `serverSearch` saving through the members bulk route, Delete (`roleInUse` shown in the dialog); missing: `Compare` with another role (cut) |
+| 14 | `/tenants/{id}/roles/{rid}` | Role | S7 | built (B16): name, description, base, effective access, members with the role (a plain list, not a `ServerList`), "Add members" `Drawer` with `MultiSelect` `serverSearch` saving through the members bulk route, Delete (`roleInUse` shown in the dialog); cut: `Compare` with another role |
 | 15 | `/tenants/{id}/support-access` | Support access | S8 | built (16 Dec): the customer's consent as a `Radio` (off, 24 hours, 7 days, until withdrawn) with a `ConfirmDialog` that says what happens (switching off ends running sessions), disabled with an `Alert` for staff and for members without `security.manage`, the past sessions of the tenant in a `Table`; also a sidebar entry for a member and a button on the tenant overview |
 | 16 | `/impersonations` | Support sessions | S8 | built (16 Dec): `ServerList` (filters status and mode, search, sort, query in the address), a row opens a `Drawer` with the session and its audit rows (`Timeline`, both names), End now for `impersonate.start`; sidebar entry for `audit.read`. Also the "View as" dialog (Member page, and "View as Owner" on the tenant overview) and the banner (`Alert.banner` in `AppShell.banner`, on every route during a session) |
-| 17 | `/audit` | Audit log | S9 | partial (16 Dec): `ServerList` (filter bar on entity, kind of actor and "On behalf of"; search over summary, name, IP; sort; query in the address), a row opens a `Drawer` (who, kind, on behalf of, organisation link, IP, device, the changed fields as `Diff.viewStatic`, the two "All from..." links that search the name or the IP), CSV export for `audit.export`. Missing: date range (`DateRangePicker`/`from`,`to` are on the server only), saved views (cut) |
+| 17 | `/audit` | Audit log | S9 | built (16 and 24 Dec): `ServerList` (filter bar on entity, kind of actor, "On behalf of" and date; search over summary, name, IP; sort; query in the address), a row opens a `Drawer` (who, kind, on behalf of, organisation link, IP, device, the changed fields as `Diff.viewStatic`, the two "All from..." links that search the name or the IP), CSV export for `audit.export`. Cut: saved views |
 | 18 | `/tenants/{id}/audit` | Audit (tenant) | S9 | built (16 Dec): `AuditLog` of the tenant's rows with "Show more" (25 at a time, 200 at most), diffs, "as <member>", CSV export (audited as a row of the tenant); sidebar entry for `org.audit`, link under Recent activity |
 | 19 | `/search` | Search | S10 | built (16 Dec): `TextInput` with Enter and a Search button, the text in the address (`?q=`), results by kind in `ListItem` lists with the exact "Go to" hit first, `EmptyState`, `RemoteView` with retry; scope as the palette. Cut: counts per kind in the page |
-| 20 | `/settings/profile` | Profile | S3 | built (name, own sessions, end another session; a plain text field and button, not yet `Klar.Form`) |
+| 20 | `/settings/profile` | Profile | S3 | built (name, own sessions, end another session; a plain text field and button; the change-password card is from E2) |
 | 21 | `/settings/appearance` | Appearance | S3 | built (language, mode, density, theme, UTC switch; the preview card is one alert) |
-| 22 | `/tenants/{id}/api-keys` | API keys | S11 | planned |
-| 23 | `/tenants/{id}/api-keys/new` | New API key | S11 | planned |
+| 22 | `/tenants/{id}/api-keys` | API keys | S11 | built: `Table` with quick choices (active, expiring, never used, revoked), Rotate and Revoke (the name is typed), a new secret shown once in a `CopyField`, "Check a key", a `Drawer` with facts, requests per day and trail |
+| 23 | `/tenants/{id}/api-keys/new` | New API key | S11 | built: `Form.Spec` with name, environment, scopes, expiry and address list; the secret once with a `curl` line, Done waits for the box |
 | 24 | `/tenants/{id}/api-requests` | API requests | S12 | built: ServerList with search and a response-class filter, Drawer with JsonViewer and the refusal explained; the list does not follow the changes poll (requests are not audited), it refreshes on reload |
-| 25 | `/flags` | Flags | S13 | planned |
-| 26 | `/flags/{key}` | Flag | S13-S15 | partial: editable targeting per environment (S14: switch, rule cards with RuleBuilder and live counts, Sortable order, default rule and off variation, exposure diff, comment, undo/redo, conflict view); S15: overrides table with a tenant `Select` (server search), tab History (versions, `AuditLog` with `Diff.json`, Revert to this), Compare environments, Copy targeting from staging (one `History` step in the production editor); the bulk "Add flag override…" on Tenants is not built (server route is) |
+| 25 | `/flags` | Flags | S13 | built: `ServerList` with filters and search, the state per environment, the New flag dialog with a key check while typing |
+| 26 | `/flags/{key}` | Flag | S13-S15 | built: editable targeting per environment (S14: switch, rule cards with RuleBuilder and live counts, Sortable order, default rule and off variation, exposure diff, comment, undo/redo, conflict view); S15: overrides table with a tenant `Select` (server search), tab History (versions, `AuditLog` with `Diff.json`, Revert to this), Compare environments, Copy targeting from staging (one `History` step in the production editor); cut: the bulk "Add flag override…" on Tenants (the server route exists) |
 | 27 | `/tenants/{id}/features` | Features | S15 | built: a member sees the customer flags as Included / Not included (from `GET T/features`: no reason, no bucket); staff see every flag evaluated for the tenant in a chosen environment with the reason and bucket, and Add override (dialog) changes the row without a reload; no Change plan link yet (billing is S18) |
 | 28 | `/tenants/{id}/webhooks` | Webhook endpoints | S16 | built (16 Dec 2026): `Table` with the 7-day success share as a progress bar, the reason a disabled endpoint carries, row menu Edit / Enable or Disable / Delete; New and Edit are a `Drawer` form (URL, description, event types as a checkbox `Tree` by group or all, "Demo" receiver behaviour as a `Radio`); the signing secret of a new endpoint is shown once in a dialog (`CopyField`) |
 | 29 | `/tenants/{id}/webhooks/{eid}` | Endpoint | S17 | built (16 Dec 2026): tabs Overview (14-day stacked bar chart with its data table, facts, signing secret `whsec_...ab12` with Roll (overlap 0 or 24 h; the new secret is shown once), Enable or Disable, the Send test event dialog with a `Select` of the subscribed types and the example in a `JsonViewer`, then the receiver's code and a link) and Deliveries (the log scoped to the endpoint, bulk resend). The scoped list keeps no query in the address |
 | 30 | `/deliveries` | Delivery log | S17 | built (16 Dec 2026): `ServerList` with filters status, event type, HTTP class, created; `?tenant=` and `?endpoint=` in the address narrow it; `Table.expandedRow` lists the attempts; bulk resend of the ticked rows or all matching minus the unticked (cap 1 000, the dialog says how many); saved views (shared: Failed, Retrying); server CSV. No date-range picker: the filter bar has created on or after / before |
 | 31 | `/deliveries/{id}`, `/tenants/{id}/deliveries/{did}` | Delivery | S17 | built (16 Dec 2026): `Splitter`; left the facts and the attempts as a `Timeline` (click an attempt), right tabs Request (headers in a `CodeBlock` with the `Console-Signature` line highlighted, body in a `JsonViewer`, a Raw view with download), Response, Event; Resend adds a manual attempt. A member sees No access on `/deliveries` |
-| 32 | `/plans` | Plans | S18 | planned (list API built in S1) |
-| 33 | `/tenants/{id}/usage` | Usage | S18 | planned |
+| 32 | `/plans` | Plans | S18 | built: plan cards, the comparison, a price calculator that agrees with the server, Edit for `plan.manage` |
+| 33 | `/tenants/{id}/usage` | Usage | S18 | built: meters against the plan, a daily line or bars per month per metric, the quota alert, CSV for `usage.export` |
 | 34 | `/invoices` | Invoices | S19 | built (17 Dec): `ServerList` with `Table.money`, filters status, currency, overdue, dates and tenant, a totals line per currency from the server's `totals`, CSV; no saved views, no Run billing (S21) |
 | 35 | `/invoices/{id}`, `/tenants/{id}/invoices/{iid}` | Invoice | S19, S21 | built (S21): lines, VAT note, balance applied, payments, credit notes, dunning `StateMachine`, attempts `Timeline`, and for staff Record payment, Retry, Credit note and Void |
 | 36 | `/print/tenants/{id}/invoices/{iid}` | Print invoice | S19 | built: in the invoice's own language (nb for Norway, en otherwise), seller and buyer blocks, MVA or the VAT note, `printPage` port |
@@ -126,6 +126,13 @@ State per screen: `built`, `partial: what is missing`, `planned`. S1 built the s
 | 45 | plan editor (`/plans/{id}/edit`, `plan.manage`) | | E5 | built (17 Dec 2026): details and limits, new price version (a `Form` with one row per currency, `Form.setCurrency`), move subscriptions, compare, archive; no "new plan" screen yet |
 | 46 | `/events` | Event log | E6 | built (17 Dec 2026): tenant filter is the address (`?tenant=`), not a filter-bar field |
 | 47 | `/tenants/{id}/sso`, `/sso/{slug}` | Single sign-on | E7 | built (24 Dec 2026): a `Stepper` over four cards (Configure with a `Form.Spec` form and the parsed certificate, Test, Activate, Require with the members outside the verified domains), read by `security.read`, changed by `sso.manage`; reached from the Security page and the palette. `/sso/{slug}` is the page of the simulated identity provider (no shell, three members, only with `--demo`) |
+
+## Access to the pages (S24, 24 Dec 2026)
+
+The session answers two lists: `permissions` (the person's own scope) and `tenantPermissions` (what the person may do in an
+organisation: for staff the fixed map `staffTenantPerms`, for a member the same as `permissions`). Pages, buttons and the
+command palette follow them; the server decides in the end. `scripts/browser-errors.test.mjs` holds the table of 43 addresses
+by 8 demo users (page, No access, Not found) and fails on any refused request a page sends by itself.
 
 ## Data model (migration 1, built in S1)
 

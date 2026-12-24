@@ -1,11 +1,12 @@
-module Ui exposing (describeTime, domId, isRecurring, nameOf, onSubmit)
+module Ui exposing (describeTime, domId, isRecurring, nameOf, onSubmit, swatch)
 
 {-| View helpers that several pages share.
 -}
 
 import Copy
 import Gcal exposing (Event, EventTime(..))
-import Html
+import Html exposing (Html)
+import Html.Attributes as Attr
 import Html.Events
 import Json.Decode as Decode
 import Klar.Date as Date
@@ -84,3 +85,19 @@ describeTime locale env time =
 isRecurring : Event -> Bool
 isRecurring event =
     List.any (String.startsWith "RRULE") event.recurrence
+
+
+{-| The color of a calendar beside its name.
+KLAR GAP: neither a checkbox nor a list row has a color of its own.
+-}
+swatch : String -> Html msg
+swatch color =
+    Html.span
+        [ Attr.style "flex" "none"
+        , Attr.style "width" "12px"
+        , Attr.style "height" "12px"
+        , Attr.style "border-radius" "3px"
+        , Attr.style "background" color
+        , Attr.attribute "aria-hidden" "true"
+        ]
+        []

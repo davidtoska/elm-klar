@@ -10,14 +10,15 @@ shell for what it cannot do through `Out`.
 
 -}
 
-import Api exposing (User)
-import App exposing (Auth(..), Model, Msg(..), Source(..), andThen, anyContext, contextOf, isSignedIn, navEntries, withContext, withInbox, withNavigation, working)
+import Api
+import App exposing (Auth(..), Model, Msg(..), Source(..), andThen, anyContext, isSignedIn, navEntries, withContext, withInbox, withNavigation, working)
 import AppView
 import Away
 import Browser
 import Browser.Navigation as Nav
 import Clock
 import Context exposing (Context, Out(..))
+import Copy.Calendar
 import Copy.Search
 import Dialogs
 import Enter
@@ -35,8 +36,18 @@ import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Navigation
 import Notices
+import Page.Admin.Organization as OrganizationPage
+import Page.Admin.Users as UsersPage
+import Page.Audit as AuditPage
+import Page.Book as BookPage
+import Page.BookManage as BookManagePage
+import Page.Booking.Detail as BookingPage
+import Page.Booking.List as BookingList
+import Page.Booking.Wizard as BookingWizard
 import Page.Calendar as Calendar
 import Page.Calendar.Choices as Choices
+import Page.Calendar.State as CalendarState
+import Page.Calendars as CalendarsPage
 import Page.Dashboard as DashboardPage
 import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
@@ -45,13 +56,23 @@ import Page.Import as Import
 import Page.Inbox as Inbox
 import Page.People.Detail as PersonPage
 import Page.People.List as PeopleList
+import Page.Reports.Meetings as MeetingsReport
+import Page.Reports.Rooms as RoomsReport
 import Page.Rooms.Board as RoomsBoard
+import Page.Rooms.Detail as RoomPage
+import Page.Rooms.Display as RoomDisplay
+import Page.Rooms.Edit as RoomEditPage
+import Page.Rooms.List as RoomList
+import Page.Rooms.Print as RoomSign
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
+import Page.Settings as SettingsPage
 import Page.SignIn as SignIn
+import Page.Team as TeamPage
 import Palette
 import Preferences
 import Route exposing (Page(..), Route(..))
+import Session
 import Url exposing (Url)
 import Work
 
@@ -85,9 +106,15 @@ main =
             \model ->
                 Sub.batch
                     [ Sub.map ClockMsg Clock.subscriptions
+                    , Sub.map CalendarMsg Calendar.subscriptions
                     , Sub.map WorkMsg (Work.subscriptions (working model) model.work)
                     , if working model then
                         Sub.map NoticesMsg (Notices.subscriptions model.notices)
+
+                      else
+                        Sub.none
+                    , if model.page == RoomDisplayPage then
+                        Sub.map RoomDisplayMsg RoomDisplay.subscriptions
 
                       else
                         Sub.none
@@ -110,7 +137,7 @@ init flags url key =
         ( clock, clockCmd ) =
             Clock.init
     in
-    ( { shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries { invitations = 0, permissions = [], locale = Settings.locale (Preferences.initialSettings flags) }) (Route.navPage page)
+    ( { shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries { invitations = 0, permissions = [], locale = Settings.locale (Preferences.initialSettings flags) }) (Navigation.navPage page)
       , page = page
       , route = route
       , key = key
@@ -128,15 +155,35 @@ init flags url key =
       , inbox = Inbox.init
       , rooms = RoomsBoard.init
       , roomRequests = RoomRequests.init
+      , team = TeamPage.init
       , palette = Palette.init
       , search = SearchPage.init
       , dashboard = DashboardPage.init
       , peopleList = PeopleList.init
       , person = PersonPage.init
+      , eventMinutes = 30
+      , settingsPage = SettingsPage.init
+      , organization = OrganizationPage.init
+      , users = UsersPage.init
+      , audit = AuditPage.init
+      , roomList = RoomList.init
+      , room = RoomPage.init
+      , roomEdit = RoomEditPage.init
+      , roomSign = RoomSign.init
+      , roomDisplay = RoomDisplay.init
+      , meetingsReport = MeetingsReport.init
+      , roomsReport = RoomsReport.init
+      , calendarsPage = CalendarsPage.init
+      , bookingList = BookingList.init
+      , bookingPage = BookingPage.init
+      , bookingWizard = BookingWizard.init
+      , book = BookPage.init flags.seed
+      , bookManage = BookManagePage.init flags.seed
+      , address = Url.toString { url | fragment = Nothing }
       , keyHelp = ShortcutHelp.init "key-help"
       , toasts = Toast.init "toasts"
       , work = Work.init 0
-      , calendar = Calendar.init route
+      , calendar = CalendarState.init route
       , dialogs = Dialogs.init
       , away = Away.init 0
       , notices = Notices.init 0
@@ -148,8 +195,9 @@ init flags url key =
       , eventEdit = EventEditPage.init
       , guard = LeaveGuard.initAt "leave-dialog" key (Route.parse >> Route.draft) url
       }
-    , Cmd.batch [ Cmd.map ClockMsg clockCmd, Api.me GotMe, Api.config GotConfig ]
+    , Cmd.batch [ Cmd.map ClockMsg clockCmd, Cmd.map CalendarMsg Calendar.measure, Api.me GotMe, Api.config GotConfig ]
     )
+        |> andThen Enter.visitor
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -202,7 +250,7 @@ update msg model =
             case decision of
                 Just answer ->
                     -- "Leave": the draft is given up here.
-                    ( { model | guard = guard, eventEdit = EventEditPage.giveUp model.eventEdit, person = PersonPage.init }
+                    ( { model | guard = guard, eventEdit = EventEditPage.giveUp model.eventEdit, person = PersonPage.init, settingsPage = SettingsPage.init, organization = OrganizationPage.init, bookingWizard = BookingWizard.init }
                     , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
                     )
 
@@ -232,9 +280,23 @@ update msg model =
                     )
 
                 Just (Clock.ZoneSet before) ->
-                    ( { next | settings = Settings.withZone clock.zone model.settings, calendar = Calendar.clockMoved { before = before, today = clock.today } model.calendar }
+                    ( { next | settings = Settings.withZone clock.zone model.settings, calendar = CalendarState.clockMoved { before = before, today = clock.today } model.calendar }
                     , Cmd.map ClockMsg cmd
                     )
+
+                Just (Clock.ZoneChosen before) ->
+                    -- Another zone from Settings: the events are asked for again in its days.
+                    ( { next | settings = Settings.withZone clock.zone model.settings, calendar = CalendarState.clockMoved { before = before, today = clock.today } model.calendar }
+                    , Cmd.map ClockMsg cmd
+                    )
+                        |> andThen
+                            (\m ->
+                                if isSignedIn m then
+                                    Enter.everything m |> andThen Enter.newEvent
+
+                                else
+                                    ( m, Cmd.none )
+                            )
 
                 Nothing ->
                     ( next, Cmd.map ClockMsg cmd )
@@ -243,11 +305,11 @@ update msg model =
             ( { model | demoUsers = Result.map .demo result |> Result.withDefault model.demoUsers }, Cmd.none )
 
         WorkMsg inner ->
-            Work.update { now = model.clock.now, active = working model } inner model.work
+            Work.update { now = model.clock.now, active = working model, locale = Settings.locale model.settings } inner model.work
                 |> Tuple.mapBoth (\s -> { model | work = s }) (Cmd.map WorkMsg)
 
         GotMe (Ok user) ->
-            signedIn user model
+            Session.signedIn user model
 
         GotMe (Err _) ->
             ( { model | auth = SignedOut }, Cmd.none )
@@ -255,7 +317,7 @@ update msg model =
         SignInMsg inner ->
             let
                 ( signIn, cmd, outs ) =
-                    SignIn.update { zoneName = model.clock.zoneName } inner model.signIn
+                    SignIn.update { zoneName = model.clock.device.name, locale = Settings.locale model.settings } inner model.signIn
             in
             ( { model | signIn = signIn }, Cmd.map SignInMsg cmd )
                 |> andThen (applyOuts outs)
@@ -265,7 +327,7 @@ update msg model =
             ( { model | signingOut = True }, Api.logout SignedOutDone )
 
         SignedOutDone _ ->
-            ( forget { model | auth = SignedOut, signingOut = False, signIn = SignIn.idle model.signIn }, Cmd.none )
+            ( Session.forget { model | auth = SignedOut, signingOut = False, signIn = SignIn.idle model.signIn }, Cmd.none )
 
         SwitchUser user ->
             if EventEditPage.isDirty model.eventEdit then
@@ -276,10 +338,10 @@ update msg model =
                 ( { model | signingOut = True }, Api.demoLogin user.email Switched )
 
         Switched (Ok user) ->
-            signedIn user (forget { model | signingOut = False })
+            Session.signedIn user (Session.forget { model | signingOut = False })
 
         Switched (Err problem) ->
-            toast Theme.Danger (Copy.Search.switchFailed (Settings.locale model.settings) (Api.message problem)) { model | signingOut = False }
+            toast Theme.Danger (Copy.Search.switchFailed (Settings.locale model.settings) (Api.message (Settings.locale model.settings) problem)) { model | signingOut = False }
 
         Visit address ->
             ( model, Nav.pushUrl model.key address )
@@ -313,6 +375,57 @@ update msg model =
         PersonMsg inner ->
             withContext model (\ctx -> PersonPage.update ctx inner model.person |> lift (\s -> Enter.withPerson s model) PersonMsg)
 
+        SettingsMsg inner ->
+            withContext model (\ctx -> SettingsPage.update ctx inner model.settingsPage |> lift (\s -> Enter.withSettings s model) SettingsMsg)
+
+        OrganizationMsg inner ->
+            withContext model (\ctx -> OrganizationPage.update ctx inner model.organization |> lift (\s -> Enter.withOrganization s model) OrganizationMsg)
+
+        UsersMsg inner ->
+            withContext model (\ctx -> UsersPage.update ctx model.key inner model.users |> lift (\s -> { model | users = s }) UsersMsg)
+
+        AuditMsg inner ->
+            withContext model (\ctx -> AuditPage.update ctx model.key inner model.audit |> lift (\s -> { model | audit = s }) AuditMsg)
+
+        RoomListMsg inner ->
+            withContext model (\ctx -> RoomList.update ctx model.key inner model.roomList |> lift (\s -> { model | roomList = s }) RoomListMsg)
+
+        RoomMsg inner ->
+            withContext model (\ctx -> RoomPage.update ctx inner model.room |> lift (\s -> { model | room = s }) RoomMsg)
+
+        RoomEditMsg inner ->
+            withContext model (\ctx -> RoomEditPage.update ctx inner model.roomEdit |> lift (\s -> Enter.withRoomEdit s model) RoomEditMsg)
+
+        RoomSignMsg inner ->
+            RoomSign.update inner model.roomSign |> lift (\s -> { model | roomSign = s }) RoomSignMsg
+
+        RoomDisplayMsg inner ->
+            withContext model (\ctx -> RoomDisplay.update ctx inner model.roomDisplay |> lift (\s -> { model | roomDisplay = s }) RoomDisplayMsg)
+
+        MeetingsReportMsg inner ->
+            MeetingsReport.update model.key inner model.meetingsReport |> Tuple.mapBoth (\s -> { model | meetingsReport = s }) (Cmd.map MeetingsReportMsg)
+
+        RoomsReportMsg inner ->
+            RoomsReport.update model.key inner model.roomsReport |> Tuple.mapBoth (\s -> { model | roomsReport = s }) (Cmd.map RoomsReportMsg)
+
+        CalendarsMsg inner ->
+            withContext model (\ctx -> CalendarsPage.update ctx inner model.calendarsPage |> lift (\s -> { model | calendarsPage = s }) CalendarsMsg)
+
+        BookingListMsg inner ->
+            withContext model (\ctx -> BookingList.update ctx model.key inner model.bookingList |> lift (\s -> { model | bookingList = s }) BookingListMsg)
+
+        BookingPageMsg inner ->
+            withContext model (\ctx -> BookingPage.update ctx inner model.bookingPage |> lift (\s -> { model | bookingPage = s }) BookingPageMsg)
+
+        BookingWizardMsg inner ->
+            withContext model (\ctx -> BookingWizard.update ctx inner model.bookingWizard |> lift (\s -> Enter.withBooking s model) BookingWizardMsg)
+
+        BookMsg inner ->
+            BookPage.update (App.visitor model) inner model.book |> Tuple.mapBoth (\s -> { model | book = s }) (Cmd.map BookMsg)
+
+        BookManageMsg inner ->
+            BookManagePage.update (App.visitor model) inner model.bookManage |> Tuple.mapBoth (\s -> { model | bookManage = s }) (Cmd.map BookManageMsg)
+
         GotSession (Ok session) ->
             let
                 ( settings, cmd ) =
@@ -331,14 +444,15 @@ update msg model =
                     Calendar.setSecondZone session.secondZone withDemo
 
                 withChoices =
-                    Decode.decodeValue Choices.decoder session.settings |> Result.map (\choices -> Calendar.setChoices choices withZone) |> Result.withDefault withZone
+                    Decode.decodeValue Choices.decoder session.settings |> Result.map (\choices -> CalendarState.setChoices choices withZone) |> Result.withDefault withZone
             in
             ( withNavigation { model | settings = settings, role = session.role, permissions = session.permissions, calendar = withChoices }
             , Cmd.batch [ cmd, Cmd.map CalendarMsg demoCmd, Cmd.map CalendarMsg zoneCmd ]
             )
+                |> andThen (Session.adoptPersonal session.personal)
                 |> andThen
                     (\next ->
-                        if next.page == RoomRequestsPage || next.route == Route.RoomsBoard Nothing then
+                        if List.member next.page [ RoomRequestsPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage, RoomPage, RoomEditPage, RoomSignPage, RoomDisplayPage, BookingPagesPage, BookingPagePage, BookingEditPage ] || (next.page == OrganizationPage && not (Remote.isLoaded next.organization.org)) || next.route == Route.RoomsBoard Nothing then
                             Enter.route False next
 
                         else if next.page == DashboardPage then
@@ -370,6 +484,9 @@ update msg model =
 
         RoomRequestsMsg inner ->
             withContext model (\ctx -> RoomRequests.update ctx inner model.roomRequests |> lift (\s -> { model | roomRequests = s }) RoomRequestsMsg)
+
+        TeamMsg inner ->
+            withContext model (\ctx -> TeamPage.update ctx model.key inner model.team |> lift (\s -> { model | team = s }) TeamMsg)
 
         InboxMsg inner ->
             Inbox.update (anyContext model) inner model.inbox
@@ -434,35 +551,6 @@ update msg model =
 -- UPDATE HELPERS
 
 
-{-| Nothing of the person who left stays on the page.
--}
-forget : Model -> Model
-forget model =
-    let
-        session =
-            Work.session model.work + 1
-    in
-    { model
-        | calendar = Calendar.signedOut model.calendar
-        , inbox = Inbox.init
-        , permissions = []
-        , rooms = RoomsBoard.init
-        , roomRequests = RoomRequests.init
-        , away = Away.init session
-        , notices = Notices.init session
-        , toasts = Toast.dismissAll model.toasts
-        , people = []
-        , work = Work.init session
-        , events = Events.init
-        , eventPage = EventDetailPage.init
-        , palette = Palette.init
-        , search = SearchPage.init
-        , dashboard = DashboardPage.init
-        , peopleList = PeopleList.init
-        , person = PersonPage.init
-    }
-
-
 {-| What was picked in the command palette.
 -}
 act : Palette.Action -> Model -> ( Model, Cmd Msg )
@@ -495,12 +583,12 @@ addressChanged url shell shellCmd model =
         calendar =
             case route of
                 Dated mode date ->
-                    Calendar.openRoute mode date model.calendar
+                    CalendarState.openRoute mode date model.calendar
 
                 _ ->
                     model.calendar
     in
-    ( { model | calendar = calendar, page = page, route = route, eventsQuery = Route.eventsQuery url, shell = AppShell.setPage (navEntries model) (Route.navPage page) shell }
+    ( { model | calendar = calendar, page = page, route = route, eventsQuery = Route.eventsQuery url, shell = AppShell.setPage (navEntries model) (Navigation.navPage page) shell }
     , Cmd.batch
         [ shellCmd
         , if not (isSignedIn model) then
@@ -519,11 +607,12 @@ addressChanged url shell shellCmd model =
         |> andThen
             (\next ->
                 if isSignedIn next then
-                    Enter.route (model.page == page && (page == EventsPage || page == SearchPage || page == PeoplePage || Route.draft model.route == Route.draft route)) next
+                    Enter.route (model.page == page && (List.member page [ EventsPage, SearchPage, PeoplePage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage, BookingPagesPage ] || Route.draft model.route == Route.draft route)) next
 
                 else
                     ( next, Cmd.none )
             )
+        |> andThen Enter.visitor
 
 
 {-| The state a page or dialog returned, its commands, and what it asked of the shell.
@@ -565,7 +654,7 @@ applyOut out model =
             toast tone text model
 
         OfferUndo text undoable ->
-            Toast.push [ Toast.tone Theme.Success, Toast.message text, Toast.action "Undo" (CalendarMsg (Calendar.Undo undoable)), Toast.duration 8000 ] model.toasts
+            Toast.push [ Toast.tone Theme.Success, Toast.message text, Toast.action (Copy.Calendar.undo (Settings.locale model.settings)) (CalendarMsg (Calendar.Undo undoable)), Toast.duration 8000 ] model.toasts
                 |> Tuple.mapBoth (\t -> { model | toasts = t }) (Cmd.map ToastMsg)
 
         Context.OpenDaysAway opener ->
@@ -575,17 +664,33 @@ applyOut out model =
             Enter.everything model
 
         SignedInAs user ->
-            signedIn user model
+            Session.signedIn user model
+
+        PrintPage ->
+            ( model, printPage () )
 
         Go address ->
             ( model, Nav.pushUrl model.key address )
+
+        SettingsChanged ->
+            ( model, Api.session GotSession )
+
+        Context.Display settings ->
+            choosePreference settings model
+
+        CalendarGone id ->
+            if model.route == Route.Calendars (Just id) then
+                ( model, Nav.replaceUrl model.key (Route.href (Route.Calendars Nothing)) )
+
+            else
+                ( model, Cmd.none )
 
         SessionLost ->
             -- The sign-in page replaces the view; the page, its address and the draft stay.
             ( { model | auth = SignedOut, signIn = SignIn.idle model.signIn }, Cmd.none )
 
         EntryChanged entry ->
-            ( { model | calendar = Calendar.replaceEntry entry model.calendar }, Cmd.none )
+            ( { model | calendar = CalendarState.replaceEntry entry model.calendar }, Cmd.none )
 
         ModalClosed ->
             Calendar.returnFocus model.calendar
@@ -593,36 +698,6 @@ applyOut out model =
 
         _ ->
             ( model, Cmd.none )
-
-
-signedIn : User -> Model -> ( Model, Cmd Msg )
-signedIn user model =
-    let
-        ( work, workCmd ) =
-            Work.load (Work.session model.work + 1)
-
-        ( calendar, calendarCmd ) =
-            Calendar.loadCalendars model.calendar
-    in
-    ( { model | auth = SignedIn user, preferences = Preferences.untouch model.preferences, calendar = calendar, work = work }
-    , Cmd.batch
-        [ Api.session GotSession
-        , Cmd.map CalendarMsg calendarCmd
-        , Api.people GotPeople
-        , Cmd.map CalendarMsg Calendar.scrollToMorning
-        , Cmd.map WorkMsg workCmd
-        , Cmd.map NoticesMsg Notices.start
-        ]
-    )
-        |> andThen Enter.inbox
-        |> andThen
-            (\next ->
-                if next.page == InvitationsPage then
-                    ( next, Cmd.none )
-
-                else
-                    Enter.route False next
-            )
 
 
 {-| The reminders are asked for with every reading of the clock (30 seconds), while signed in.

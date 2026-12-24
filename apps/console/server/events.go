@@ -19,8 +19,8 @@ type eventItem struct {
 	Deliveries int    `json:"deliveries"`
 }
 
-const eventColumns = `e.id,e.public_id,e.type,e.tenant_id,t.name,e.created_at,(SELECT COUNT(*) FROM deliveries d WHERE d.event_id=e.id)`
-const eventFrom = `events e LEFT JOIN tenants t ON t.id=e.tenant_id`
+const eventColumns = `e.id,e.public_id,e.type,e.tenant_id,(SELECT t.name FROM tenants t WHERE t.id=e.tenant_id),e.created_at,(SELECT COUNT(*) FROM deliveries d WHERE d.event_id=e.id)`
+const eventFrom = `events e`
 
 func scanEvent(rows interface{ Scan(...any) error }) (*eventItem, error) {
 	var it eventItem

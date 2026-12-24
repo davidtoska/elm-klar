@@ -94,7 +94,7 @@ facts ctx r =
             Ui.pick ctx
     in
     [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ]
-        [ DescriptionList.text (t "Lønnsrunde" "Pay round") r.name
+        [ DescriptionList.text (t "Lønnsoppgjør" "Pay round") r.name
         , DescriptionList.text (t "Gjelder fra" "Effective from") (L.date (Ui.lang ctx) r.effectiveDate)
         , DescriptionList.text (t "Ramme" "Budget") (budgetText ctx r.budgetBp)
         , DescriptionList.text (t "Ny lønn" "New salary") (String.fromInt r.changed ++ t " av " " of " ++ String.fromInt r.people)

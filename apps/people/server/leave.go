@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -188,8 +189,38 @@ func (s *Server) listLeave(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return q.Page(&l, func(rows *sql.Rows) (any, error) { return s.scanLeave(rows, q.user) })
+	// The page is found first, by id over the narrowest tables the filters and the sort need,
+	// and only its rows are joined and read: page 850 skips 21 000 rows in the index.
+	cond, _, err := q.Filter(&l)
+	if err != nil {
+		return nil, err
+	}
+	l.Columns, l.From = "r.id", "leave_requests r"
+	if employeeColumn.MatchString(cond) || q.param("sort") == "person" {
+		l.From += " JOIN employees e ON e.id=r.employee_id"
+	}
+	ids := []int64{}
+	page, err := q.Page(&l, func(rows *sql.Rows) (any, error) {
+		var id int64
+		err := rows.Scan(&id)
+		ids = append(ids, id)
+		return nil, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	items := make([]*leaveRequest, len(ids))
+	for i, id := range ids {
+		if items[i], err = s.loadLeave(db, id, q.user); err != nil {
+			return nil, err
+		}
+	}
+	page.Items = items
+	return page, nil
 }
+
+// employeeColumn finds a column of the employees table in the conditions of the list.
+var employeeColumn = regexp.MustCompile(`\be\.`)
 
 type trailRow struct {
 	At       Moment `json:"at"`
@@ -241,6 +272,7 @@ func (s *Server) leaveDetail(q *req, db DB, id int64) (any, error) {
 		if err := rows.Scan(&t.At, &t.UserName, &t.Action, &t.Summary); err != nil {
 			return nil, err
 		}
+		t.Summary = q.trailText(t.Summary)
 		trail = append(trail, t)
 	}
 	rows.Close()

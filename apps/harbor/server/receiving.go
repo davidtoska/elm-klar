@@ -46,19 +46,19 @@ func (o Operation) receiveLines(r Record) (Record, error) {
 	f := o.command.Fields
 	var input []receiveInput
 	if e := json.Unmarshal([]byte(f["lines"]), &input); e != nil {
-		return r, invalid("lines", "Send the lines as a JSON list.")
+		return r, invalid("lines", say("Send the lines as a JSON list.", "Send linjene som en JSON-liste."))
 	}
 	if len(input) == 0 || len(input) > maxPurchaseLines {
-		return r, invalid("lines", "Receive at least one line.")
+		return r, invalid("lines", say("Receive at least one line.", "Motta minst én linje."))
 	}
 	warehouse := firstNonEmpty(str(r.Data, "warehouse"), f["warehouse"])
 	if _, e := o.sameKind(warehouse, "warehouses"); e != nil {
-		return r, invalid("warehouse", "The purchase has no warehouse to receive into.")
+		return r, invalid("warehouse", say("The purchase has no warehouse to receive into.", "Innkjøpet har ikke noe lager å motta varene på."))
 	}
 	var evidence []string
 	if f["evidence"] != "" {
 		if e := json.Unmarshal([]byte(f["evidence"]), &evidence); e != nil {
-			return r, invalid("evidence", "Send the evidence as a JSON list of staged file ids.")
+			return r, invalid("evidence", say("Send the evidence as a JSON list of staged file ids.", "Send dokumentasjonen som en JSON-liste med id-er for opplastede filer."))
 		}
 	}
 	lines := objects(r.Data, "lines")
@@ -80,20 +80,20 @@ func (o Operation) receiveLines(r Record) (Record, error) {
 		}
 		switch {
 		case at < 0:
-			problems[lineKey(n, "line")] = "This purchase has no such line."
+			problems[lineKey(n, "line")] = say("This purchase has no such line.", "Innkjøpet har ingen slik linje.")
 			continue
 		case seen[in.Line]:
-			problems[lineKey(n, "line")] = "This line is already on another row."
+			problems[lineKey(n, "line")] = say("This line is already on another row.", "Linjen står alt på en annen rad.")
 		}
 		seen[in.Line] = true
 		open := num(lines[at], "quantity") - num(lines[at], "received")
 		switch {
 		case in.Received < 0 || in.Received > 1_000_000:
-			problems[lineKey(n, "received")] = "Enter a whole number from 0 to 1000000."
+			problems[lineKey(n, "received")] = say("Enter a whole number from 0 to 1000000.", "Skriv et helt tall fra 0 til 1000000.")
 		case in.Damaged < 0 || in.Damaged > in.Received:
-			problems[lineKey(n, "damaged")] = "Damaged units are part of the received units."
+			problems[lineKey(n, "damaged")] = say("Damaged units are part of the received units.", "De skadde enhetene er en del av de mottatte.")
 		case in.Received-open > overTolerance(open) && strings.TrimSpace(f["reason"]) == "":
-			problems[lineKey(n, "received")] = fmt.Sprintf("%d units are above the open %d by more than the tolerance: a manager's reason is needed.", in.Received-open, open)
+			problems[lineKey(n, "received")] = sayf("%d units are above the open %d by more than the tolerance: a manager's reason is needed.", "%d enheter er over de åpne %d med mer enn toleransen: en leder må gi en begrunnelse.", in.Received-open, open)
 		}
 		if in.Received > open {
 			over = true
@@ -102,19 +102,19 @@ func (o Operation) receiveLines(r Record) (Record, error) {
 		damagedTotal += in.Damaged
 	}
 	if len(problems) > 0 {
-		return r, &Problem{Status: 422, Code: "validation", Message: "Correct the marked lines; nothing was posted.", Fields: problems}
+		return r, &Problem{Status: 422, Code: "validation", Message: say("Correct the marked lines; nothing was posted.", "Rett linjene som er merket; ingenting er bokført."), Fields: problems}
 	}
 	if total == 0 {
-		return r, invalid("lines", "Nothing was received: enter a quantity on at least one line.")
+		return r, invalid("lines", say("Nothing was received: enter a quantity on at least one line.", "Ingenting er mottatt: skriv et antall på minst én linje."))
 	}
 	if damagedTotal > 0 && len(evidence) == 0 {
-		return r, invalid("evidence", "Damaged goods need evidence: attach a photo or a file.")
+		return r, invalid("evidence", say("Damaged goods need evidence: attach a photo or a file.", "Skadde varer krever dokumentasjon: legg ved et bilde eller en fil."))
 	}
 	files := []Record{}
 	for _, id := range evidence {
 		a, e := o.sameKind(id, "attachments")
 		if e != nil || str(a.Data, "target") != r.ID || (a.Status != "staged" && a.Status != "attached") {
-			return r, invalid("evidence", "Attach files staged on this purchase.")
+			return r, invalid("evidence", say("Attach files staged on this purchase.", "Legg ved filer som er lastet opp på dette innkjøpet."))
 		}
 		files = append(files, a)
 	}
@@ -199,7 +199,7 @@ func (c *Ctx) scanRoute() (any, error) {
 			}
 		}
 	}
-	return nil, fail(404, "notFound", "No product has this code.")
+	return nil, fail(404, "notFound", say("No product has this code.", "Ingen produkter har denne koden."))
 }
 
 type expectedLine struct {

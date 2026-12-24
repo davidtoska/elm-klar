@@ -438,7 +438,7 @@ func (g *gen) purchaseInvoiceLines(purchase string) ([]Object, int64) {
 	if e := g.tx.QueryRow(`SELECT COALESCE(json_extract(data,'$.shipping'),0) FROM records WHERE id=?`, purchase).Scan(&shipping); e != nil {
 		g.fail(e)
 	}
-	rows, e := g.tx.Query(`SELECT line,received,cost FROM purchase_lines WHERE org=? AND purchase_id=? AND received>0 ORDER BY length(line),line`, g.org, purchase)
+	rows, e := g.tx.Query(`SELECT line,received,cost FROM purchase_lines WHERE +org=? AND purchase_id=? AND received>0 ORDER BY length(line),line`, g.org, purchase)
 	if e != nil {
 		g.fail(e)
 		return nil, 0

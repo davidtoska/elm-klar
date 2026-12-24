@@ -16,6 +16,8 @@ import Copy.Delivery as D
 import Copy.Order as O
 import Copy.Reports as R
 import Copy.Sales as T
+import Copy.Status as Status
+import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Alert as Alert
@@ -414,16 +416,16 @@ view ctx config model =
         columns =
             [ Table.text (Table.columnId "number") (T.number locale) .number [ Table.width 110 ]
             , Table.link (Table.columnId "title") (T.orderCustomer locale) { text = .title, target = \r -> Link.internal (Route.href (Route.forRecord org "orders" r.id)) } [ Table.minWidth 240 ]
-            , Table.text (Table.columnId "date") (T.promised locale) .date [ Table.width 120 ]
+            , Table.text (Table.columnId "date") (T.promised locale) (.date >> Date.Text.short locale) [ Table.width 120 ]
             , Table.money (Table.columnId "amount") (T.netTotal locale) .amount []
-            , Table.status (Table.columnId "status") (T.fulfilment locale) (\r -> ( Ui.statusTone r.status, r.status )) [ Table.width 120 ]
+            , Table.status (Table.columnId "status") (T.fulfilment locale) (\r -> ( Ui.statusTone r.status, Status.name locale r.status )) [ Table.width 120 ]
             ]
                 ++ (if quickOf (ServerList.params model.list) == "at-risk" then
                         [ Table.text (Table.columnId "why") (R.why locale) (whyAtRisk locale) [ Table.unsortable, Table.minWidth 160, Table.wrap ] ]
 
                     else
-                        [ Table.status (Table.columnId "financial") (T.financial locale) (\r -> ( Theme.Neutral, financialOf r )) [ Table.unsortable, Table.width 120 ]
-                        , Table.status (Table.columnId "exception") (T.exception locale) (\r -> ( exceptionTone (exceptionOf r), exceptionOf r )) [ Table.unsortable, Table.width 110 ]
+                        [ Table.status (Table.columnId "financial") (T.financial locale) (\r -> ( Theme.Neutral, Status.name locale (financialOf r) )) [ Table.unsortable, Table.width 120 ]
+                        , Table.status (Table.columnId "exception") (T.exception locale) (\r -> ( exceptionTone (exceptionOf r), Status.name locale (exceptionOf r) )) [ Table.unsortable, Table.width 110 ]
                         ]
                    )
     in

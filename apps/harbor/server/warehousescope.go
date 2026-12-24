@@ -28,6 +28,8 @@ func memberWarehouses(db DB, a Actor) []string {
 // (H2 rule 3), or "" when the command is not one of those.
 func commandWarehouse(db DB, r Record, f map[string]string) string {
 	switch r.Kind {
+	case "products":
+		return f["from"] // only a transfer has one
 	case "stock", "transfers", "counts", "shipments", "purchases", "returns":
 		if f["warehouse"] != "" && (r.Kind == "purchases" || r.Kind == "returns") {
 			return f["warehouse"]
@@ -56,7 +58,7 @@ func checkWarehouseScope(db DB, a Actor, r Record, c Command) error {
 	if db.QueryRow(`SELECT title FROM records WHERE org=? AND id=?`, a.Org, w).Scan(&title) == nil && title != "" {
 		name = title
 	}
-	return fail(403, "forbidden", "Your warehouse list does not include "+name+".")
+	return fail(403, "forbidden", say("Your warehouse list does not include ", "Lagrene dine omfatter ikke ")+name+".")
 }
 
 type ledgerLine struct {
@@ -122,7 +124,7 @@ func batchView(db DB, a Actor, r Record) (Object, error) {
 		reservations = append(reservations, x)
 	}
 	res.Close()
-	ship, e := db.Query(`SELECT s.id,s.title,s.status,s.parent FROM records s WHERE s.org=? AND s.kind='shipments' AND s.status IN ('planned','packed') AND s.parent IN (SELECT order_id FROM reservations WHERE org=? AND batch=? AND quantity>0) ORDER BY s.id`, org, org, r.ID)
+	ship, e := db.Query(`SELECT s.id,s.title,s.status,s.parent FROM records s WHERE s.org=? AND s.kind='shipments' AND s.status IN ('planned','picking','packed') AND s.parent IN (SELECT order_id FROM reservations WHERE org=? AND batch=? AND quantity>0) ORDER BY s.id`, org, org, r.ID)
 	if e != nil {
 		return nil, e
 	}

@@ -88,8 +88,17 @@ func decodeObject(raw string) (object, error) {
 	return ev, err
 }
 
-func readCalendars(tx *sql.Tx) (map[string]*calendar, error) {
-	rows, err := tx.Query("SELECT record FROM calendars")
+// readCalendars reads the calendars that can matter to email: the ones shared with them or with
+// everybody, the ones they are invited from, their own, and those named by ids. Every role is
+// still roleOf's to decide. (The company has thousands; reading them all took most of the time
+// of a week.)
+func readCalendars(tx *sql.Tx, email string, ids ...string) (map[string]*calendar, error) {
+	args := []any{email, email, email}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	rows, err := tx.Query(`SELECT record FROM calendars WHERE id IN (SELECT calendar_id FROM calendar_acl WHERE scope_value IN (?,'')
+ UNION SELECT calendar_id FROM event_attendees WHERE email=? UNION SELECT ?) OR id IN (`+placeholders(len(ids))+")", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -118,24 +127,59 @@ type occurrenceRecord struct {
 	invited             bool
 }
 
-const occurrenceSelect = `SELECT o.calendar_id,o.event_id,o.start_utc,o.end_utc,o.all_day,e.record,COALESCE(r.response,a.response,'')
-FROM occurrences o JOIN events e ON e.calendar_id=o.calendar_id AND e.id=o.event_id
-LEFT JOIN event_attendees a ON a.calendar_id=o.calendar_id AND a.event_id=o.event_id AND a.email=?
-LEFT JOIN occurrence_responses r ON r.calendar_id=o.calendar_id AND r.event_id=o.event_id AND r.original_start_utc=o.start_utc AND r.email=?
-WHERE o.start_utc < ? AND o.end_utc >= ? AND e.status <> 'cancelled' AND `
+// longest is 32 days: nearly every occurrence is shorter, and the few that are not have an index of
+// their own (occurrences_long). So a range reads only the occurrences that begin at most 32 days
+// before it, not all of history.
+const longest = 32 * 86400
 
-func queryOccurrences(tx *sql.Tx, email, condition string, args []any, q *occurrenceQuery, invited bool) ([]occurrenceRecord, error) {
-	full := append([]any{email, email, q.hi + zoneSlack, q.lo - zoneSlack}, args...)
-	if q.match != "" {
-		condition += ` AND (fold(e.summary) LIKE ? ESCAPE '\' OR fold(e.location) LIKE ? ESCAPE '\')`
-		full = append(full, likePattern(q.match), likePattern(q.match))
+const windowSelect = `SELECT rowid FROM occurrences WHERE calendar_id IN ({CALENDARS}) AND start_utc < ? AND start_utc >= ?
+ UNION ALL SELECT rowid FROM occurrences WHERE end_utc-start_utc>2764800 AND start_utc < ?`
+
+// invitedSelect begins with the person's own invitations.
+const invitedSelect = `SELECT x.rowid FROM event_attendees g CROSS JOIN occurrences x ON x.calendar_id=g.calendar_id AND x.event_id=g.event_id
+ WHERE g.email=? AND x.start_utc < ? AND x.start_utc >= ?
+ UNION ALL SELECT rowid FROM occurrences WHERE end_utc-start_utc>2764800 AND start_utc < ?`
+
+// matchSelect begins with the words instead: a search covers more than a year, and few events have them.
+const matchSelect = `SELECT x.rowid FROM events m CROSS JOIN occurrences x ON x.calendar_id=m.calendar_id AND x.event_id=m.id
+ WHERE m.calendar_id IN ({CALENDARS}) AND (fold(m.summary) LIKE ? ESCAPE '\' OR fold(m.location) LIKE ? ESCAPE '\') AND x.start_utc < ?`
+
+const occurrenceSelect = `SELECT o.calendar_id,o.event_id,o.start_utc,o.end_utc,o.all_day,e.record,COALESCE(r.response,a.response,'')
+FROM occurrences o CROSS JOIN events e ON e.calendar_id=o.calendar_id AND e.id=o.event_id
+{ATTENDEE} event_attendees a ON a.calendar_id=o.calendar_id AND a.event_id=o.event_id AND a.email=?
+LEFT JOIN occurrence_responses r ON r.calendar_id=o.calendar_id AND r.event_id=o.event_id AND r.original_start_utc=o.start_utc AND r.email=?
+WHERE o.rowid IN ({WINDOW}) AND o.end_utc >= ? AND e.status <> 'cancelled' AND `
+
+// queryOccurrences reads the occurrences of the calendars ids or, without any, those of other
+// calendars that email is invited to.
+func queryOccurrences(tx *sql.Tx, email string, ids []any, q *occurrenceQuery) ([]occurrenceRecord, error) {
+	invited := len(ids) == 0
+	lo, hi := q.lo-zoneSlack, q.hi+zoneSlack
+	marks := placeholders(len(ids))
+	attendee, window, condition := "LEFT JOIN", windowSelect, "o.calendar_id IN ("+marks+")"
+	args, last := append(append([]any{}, ids...), hi, lo-longest, hi), ids
+	like := likePattern(q.match)
+	switch {
+	case invited:
+		attendee, window, condition = "CROSS JOIN", invitedSelect, "o.calendar_id <> ?"
+		args, last = []any{email, hi, lo - longest, hi}, []any{email}
+		if q.match != "" {
+			condition += ` AND (fold(e.summary) LIKE ? ESCAPE '\' OR fold(e.location) LIKE ? ESCAPE '\')`
+			last = append(last, like, like)
+		}
+	case q.match != "":
+		window = matchSelect
+		args = append(append([]any{}, ids...), like, like, hi)
 	}
-	rows, err := tx.Query(occurrenceSelect+condition+" ORDER BY o.start_utc,o.calendar_id,o.event_id LIMIT ?", append(full, maxRows+1)...)
+	text := strings.NewReplacer("{ATTENDEE}", attendee, "{WINDOW}", strings.Replace(window, "{CALENDARS}", marks, 1)).Replace(occurrenceSelect)
+	full := append(append(append([]any{email, email}, args...), lo), last...)
+	rows, err := tx.Query(text+condition+" ORDER BY o.start_utc,o.calendar_id,o.event_id LIMIT ?", append(full, maxRows+1)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []occurrenceRecord
+	decoded := map[string]object{} // a series is one record, however often it occurs; nobody writes to it
 	for rows.Next() {
 		var r occurrenceRecord
 		var raw string
@@ -144,8 +188,12 @@ func queryOccurrences(tx *sql.Tx, email, condition string, args []any, q *occurr
 			return nil, err
 		}
 		r.allDay, r.invited = allDay == 1, invited
-		if r.record, err = decodeObject(raw); err != nil {
-			return nil, err
+		key := r.calendarID + "\x00" + r.eventID
+		if r.record = decoded[key]; r.record == nil {
+			if r.record, err = decodeObject(raw); err != nil {
+				return nil, err
+			}
+			decoded[key] = r.record
 		}
 		out = append(out, r)
 	}
@@ -164,8 +212,8 @@ func placeholders(n int) string { return strings.TrimSuffix(strings.Repeat("?,",
 // occurrencesFor answers both routes: the masked occurrences inside the range, sorted by
 // start, at most maxRows of them.
 func occurrencesFor(c *Ctx, q *occurrenceQuery) (items []object, truncated bool, stale []object, err error) {
-	me := &user{Email: c.user.Email}
-	cals, err := readCalendars(c.tx)
+	me := &user{Email: c.person().Email}
+	cals, err := readCalendars(c.tx, me.Email, q.calendars...)
 	if err != nil {
 		return nil, false, nil, err
 	}
@@ -207,12 +255,12 @@ func occurrencesFor(c *Ctx, q *occurrenceQuery) (items []object, truncated bool,
 		for i, id := range ids {
 			args[i] = id
 		}
-		if found, err = queryOccurrences(c.tx, me.Email, "o.calendar_id IN ("+placeholders(len(ids))+")", args, q, false); err != nil {
+		if found, err = queryOccurrences(c.tx, me.Email, args, q); err != nil {
 			return nil, false, nil, err
 		}
 	}
 	if wanted[me.Email] {
-		invited, err := queryOccurrences(c.tx, me.Email, "a.email IS NOT NULL AND o.calendar_id <> ?", []any{me.Email}, q, true)
+		invited, err := queryOccurrences(c.tx, me.Email, nil, q)
 		if err != nil {
 			return nil, false, nil, err
 		}
@@ -248,12 +296,15 @@ func occurrencesFor(c *Ctx, q *occurrenceQuery) (items []object, truncated bool,
 			calendarID: r.calendarID, eventID: r.eventID, startUTC: r.start, endUTC: r.end,
 			allDay: r.allDay, invited: r.invited, ownResponse: r.response}, role, say))
 	}
-	stale, err = staleStreams(c.tx, me.Email, wanted, cals)
+	if err = nameOrganisers(c.tx, items, cals); err != nil {
+		return nil, false, nil, err
+	}
+	stale, err = staleStreams(c.tx, c.lang, me.Email, wanted, cals)
 	return items, truncated, stale, err
 }
 
 // staleStreams lists the Google mirror calendars in the answer whose last syncs failed.
-func staleStreams(tx *sql.Tx, email string, wanted map[string]bool, cals map[string]*calendar) ([]object, error) {
+func staleStreams(tx *sql.Tx, lang, email string, wanted map[string]bool, cals map[string]*calendar) ([]object, error) {
 	rows, err := tx.Query("SELECT local_id,last_sync,error FROM google_streams WHERE email=? AND failures>0 ORDER BY local_id", email)
 	if err != nil {
 		return nil, err
@@ -267,16 +318,24 @@ func staleStreams(tx *sql.Tx, email string, wanted map[string]bool, cals map[str
 			return nil, err
 		}
 		if wanted[id] && cals[id] != nil {
-			stale = append(stale, object{"calendarId": id, "summary": cals[id].Summary, "lastSyncMs": last * 1000, "failure": failure})
+			stale = append(stale, object{"calendarId": id, "summary": cals[id].Summary, "lastSyncMs": last * 1000, "failure": legacyText(lang, failure)})
 		}
 	}
 	return stale, rows.Err()
 }
 
+// With for= a delegate reads the owner's own calendar and what the owner is invited to; nothing else that
+// is shared with the owner.
 func occurrencesRoute(c *Ctx) (any, error) {
 	q, err := parseOccurrenceQuery(c)
 	if err != nil {
 		return nil, err
+	}
+	if err = c.actFor(c.r.URL.Query().Get("for")); err != nil {
+		return nil, err
+	}
+	if c.behalf != nil {
+		q.calendars, q.allCalendars = []string{c.behalf.Email}, false
 	}
 	items, truncated, stale, err := occurrencesFor(c, q)
 	if err != nil {

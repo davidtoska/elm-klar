@@ -332,7 +332,7 @@ requestsDid model ( requests, cmd, out ) =
 
 levelsDid : Model -> ( Page.StockLevels.Model, Cmd Page.StockLevels.Msg, Page.StockLevels.Out ) -> ( Model, Cmd Msg )
 levelsDid model ( levels, cmd, out ) =
-    pagesDid (\p -> { p | levels = levels }) LevelsMsg model cmd out
+    pagesDid (\p -> { p | levels = levels }) LevelsMsg { model | guard = LeaveGuard.setDirty "transfer" (Page.StockLevels.isDirty levels) model.guard } cmd out
 
 
 ledgerDid : Model -> ( Page.Ledger.Model, Cmd Page.Ledger.Msg, Page.Ledger.Out ) -> ( Model, Cmd Msg )

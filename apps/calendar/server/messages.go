@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// Messages of the new routes, English and Norwegian. c.say picks the language from
-// Accept-Language; legacy routes keep their English messages until N20.
+// Messages of the new routes, English and Norwegian. c.say picks the language of the request
+// (langOf); the sentences of the legacy routes are in messages_legacy.go.
 var catalog = map[string][2]string{
 	"unauthenticated":     {"Sign in first.", "Logg inn først."},
 	"forbidden":           {"Your role may not do this. It needs the permission %s.", "Rollen din har ikke lov til dette. Det krever tillatelsen %s."},
@@ -95,10 +95,75 @@ var catalog = map[string][2]string{
 	"tooFarAhead":         {"Rooms can be booked only as far ahead as the calendar reaches.", "Rom kan bare bookes så langt frem som kalenderen rekker."},
 	"searchLength":        {"Search for at least %d characters.", "Søk etter minst %d tegn."},
 	"rangeOrder":          {"The end date is before the start date.", "Sluttdatoen er før startdatoen."},
+	"csvTime":             {"Time", "Tid"},
+	"csvAction":           {"Action", "Handling"},
+	"csvRecord":           {"Record", "Post"},
+	"csvRecordID":         {"Record id", "Post-id"},
+	"csvSummary":          {"Summary", "Sammendrag"},
+	"roomExists":          {"%s already has a room with this name.", "%s har allerede et rom med dette navnet."},
+	"roomDepartments":     {"Choose the departments that may book the room.", "Velg avdelingene som kan booke rommet."},
+	"csvFloor":            {"Floor", "Etasje"},
+	"csvFeatures":         {"Equipment", "Utstyr"},
+	"csvPolicy":           {"Booking", "Booking"},
+	"csvComing":           {"Bookings next 7 days", "Bookinger neste 7 dager"},
+	"reportDate":          {"Choose the first and the last day.", "Velg første og siste dag."},
+	"reportTooLong":       {"A report covers at most %d days.", "En rapport dekker høyst %d dager."},
+	"noDepartment":        {"No department", "Uten avdeling"},
+	"csvPeople":           {"People with a calendar", "Personer med kalender"},
+	"csvMeetings":         {"Meetings", "Møter"},
+	"csvHours":            {"Hours", "Timer"},
+	"csvHoursPerson":      {"Hours per person and week", "Timer per person og uke"},
+	"csvRepeating":        {"Repeating (%)", "Gjentas (%)"},
+	"csvAverage":          {"Average people", "Personer i snitt"},
+	"csvRoomName":         {"Room", "Rom"},
+	"csvSeats":            {"Seats", "Plasser"},
+	"csvBooked":           {"Booked hours", "Bookede timer"},
+	"csvBookable":         {"Bookable hours", "Bookbare timer"},
+	"csvUtilisation":      {"Used (%)", "Brukt (%)"},
+	"csvBookings":         {"Bookings", "Bookinger"},
+	"csvReleased":         {"Released (no-show)", "Frigitt (ingen kom)"},
+	"checkInClosed":       {"Check-in is open from 5 minutes before the start to 10 minutes after it.", "Innsjekking er åpen fra 5 minutter før start til 10 minutter etter."},
+	"roomNotFree":         {"The room is not free for the next %d minutes.", "Rommet er ikke ledig de neste %d minuttene."},
+	"walkUpTitle":         {"Booked at the door", "Booket ved døren"},
+	"csvDeclined":         {"Declined requests", "Avslåtte forespørsler"},
+	"ownRole":             {"Somebody else must change your own role and account.", "Noen andre må endre rollen og kontoen din."},
+	"personExists":        {"Somebody already has this address.", "Noen har allerede denne adressen."},
+	"nameLength":          {"Write a name of 1 to %d characters.", "Skriv et navn på 1 til %d tegn."},
+	"unknownPerson":       {"Choose somebody who is active in the company.", "Velg noen som er aktive i bedriften."},
+	"ownManager":          {"A person cannot be their own manager.", "En person kan ikke være sin egen leder."},
+	"holdsMeetings":       {"%s organises %d coming meetings. Decide what happens to them first.", "%s arrangerer %d kommende møter. Bestem først hva som skal skje med dem."},
+	"noManager":           {"There is no active manager with a calendar who can take over the meetings.", "Det finnes ingen aktiv leder med kalender som kan overta møtene."},
+	"alreadyInactive":     {"This person is already deactivated.", "Denne personen er allerede deaktivert."},
+	"accountInactive":     {"This account is deactivated.", "Denne kontoen er deaktivert."},
+	"notOrganizer":        {"Only meetings you organise can be cancelled.", "Bare møter du arrangerer, kan avlyses."},
+	"tooManyItems":        {"Choose from 1 to %d.", "Velg fra 1 til %d."},
+	"slugShape":           {"Use 3 to 40 small letters (a to z), digits and hyphens.", "Bruk 3 til 40 små bokstaver (a til z), sifre og bindestreker."},
+	"slugTaken":           {"This address is taken. Choose another.", "Denne adressen er tatt. Velg en annen."},
+	"windowsRequired":     {"Add at least one time of the week.", "Legg til minst ett tidsrom i uken."},
+	"windowsTooShort":     {"No time of the week is %d minutes long.", "Ingen av tidsrommene er %d minutter lange."},
+	"roomNeedsApproval":   {"%s must be approved each time. Choose a room you can book yourself.", "%s må godkjennes hver gang. Velg et rom du kan booke selv."},
+	"hasBookings":         {"%d booked times are still to come. Close the page instead, or cancel them first.", "%d bookede tider gjenstår. Steng siden i stedet, eller avlys dem først."},
+	"slotTaken":           {"This time is no longer free. Choose another.", "Denne tiden er ikke lenger ledig. Velg en annen."},
+	"ownBooking":          {"This is the address of the person you are booking.", "Dette er adressen til den du booker."},
+	"visitorsWait":        {"Too many requests just now. Try again in %d seconds.", "For mange forespørsler akkurat nå. Prøv igjen om %d sekunder."},
+	"bookingClosed":       {"This booking can no longer be changed here. Contact %s.", "Denne bookingen kan ikke lenger endres her. Kontakt %s."},
+	"notDelegate":         {"This person has not named you as a delegate.", "Denne personen har ikke gjort deg til stedfortreder."},
+	"delegateSelf":        {"Choose somebody else than yourself.", "Velg en annen enn deg selv."},
+	"delegateNoAccount":   {"Choose somebody who is active and signs in to Northstar.", "Velg en som er aktiv og logger inn i Northstar."},
+	"delegateMayNotWrite": {"This person's role may not change calendars.", "Rollen til denne personen kan ikke endre kalendere."},
+	"delegateExists":      {"This person is already your delegate.", "Denne personen er allerede din stedfortreder."},
+	"delegateLimit":       {"Name at most %d delegates.", "Velg høyst %d stedfortredere."},
+	"feedOwnerOnly":       {"Only the owner of a calendar gives it an address.", "Bare eieren av en kalender kan gi den en adresse."},
+	"feedLimit":           {"A calendar has at most %d addresses. Take one away first.", "En kalender har høyst %d adresser. Fjern en først."},
+	"ownCalendarStays":    {"Your own calendar stays on your list.", "Din egen kalender blir på listen din."},
 }
 
-// langOf reads the first language of Accept-Language: nb, no and nn give Norwegian.
+// langOf is the language the person chose (withLanguage), otherwise the first language of
+// Accept-Language: nb, no and nn give Norwegian.
 func langOf(r *http.Request) string {
+	if chosen, ok := r.Context().Value(languageKey{}).(string); ok {
+		return chosen
+	}
 	tag := strings.ToLower(strings.TrimSpace(strings.Split(strings.Split(r.Header.Get("Accept-Language"), ",")[0], ";")[0]))
 	if tag == "nb" || tag == "no" || tag == "nn" || strings.HasPrefix(tag, "nb-") || strings.HasPrefix(tag, "no-") {
 		return "nb"

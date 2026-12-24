@@ -29,11 +29,11 @@ func TestWarehouseScopeRefusesOtherWarehouse(t *testing.T) {
 	mustError(t, e, "forbidden")
 	var title string
 	_ = s.db.QueryRow(`SELECT title FROM records WHERE id='harbor-warehouse-0'`).Scan(&title)
-	if p := e.(*Problem); p.Status != 403 || title == "" || !contains([]string{p.Message}, "Your warehouse list does not include "+title+".") {
+	if p := e.(*Problem); p.Status != 403 || title == "" || !contains([]string{inLanguage(p.Message, "en")}, "Your warehouse list does not include "+title+".") {
 		t.Fatalf("message %q, warehouse %q", p.Message, title)
 	}
 	var rows int
-	_ = s.db.QueryRow(`SELECT count(*) FROM audit WHERE entity_id=? AND action='adjust'`, oslo.ID).Scan(&rows)
+	_ = s.db.QueryRow(`SELECT count(*) FROM klar_audit WHERE entity_id=? AND action='adjust'`, oslo.ID).Scan(&rows)
 	if rows != 0 {
 		t.Fatal("a refused command left an audit row")
 	}

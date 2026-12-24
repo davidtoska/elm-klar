@@ -154,7 +154,7 @@ eventDecoder =
     D.map8 Event
         (D.field "actor" D.string)
         (optional "actorName" D.string "")
-        (D.field "action" D.string)
+        (D.oneOf [ D.field "actionLabel" D.string, D.field "action" D.string ])
         (D.field "at" D.string)
         (D.field "summary" D.string)
         (D.field "revision" D.int)

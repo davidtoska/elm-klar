@@ -6,6 +6,8 @@ package main
 // own shape for the Google-compatible routes (DEVIATION: the plan names the new function
 // viewEvent too; the name was taken).
 
+import "strings"
+
 // Masking levels of an occurrence.
 const (
 	maskNone    = "none"
@@ -66,6 +68,9 @@ func viewOccurrence(c *calendar, ev object, f occurrenceFacts, role string, say 
 		return item
 	}
 	item["title"] = col.summary
+	if code := str(ev["code"]); code != "" && strings.HasPrefix(c.ID, holidayCalendarPrefix) {
+		item["holiday"] = code // the client writes the name in the reader's language
+	}
 	item["location"] = col.location
 	item["organizer"] = col.organizer
 	item["status"] = col.status

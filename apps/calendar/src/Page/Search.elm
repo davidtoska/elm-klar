@@ -162,7 +162,8 @@ view ctx model =
                 model.field
             :: (if String.length model.asked < Search.minimum then
                     [ EmptyState.view
-                        [ EmptyState.icon Icon.search
+                        [ EmptyState.settings ctx.settings
+                        , EmptyState.icon Icon.search
                         , EmptyState.title (Copy.startTitle l)
                         , EmptyState.description (Copy.startHelp l Search.minimum)
                         ]
@@ -203,7 +204,7 @@ viewHits ctx text hits =
                 , ListItem.secondary (String.join " · " (List.filter ((/=) "") [ When.range ctx item, item.location ]))
                 , ListItem.trailing
                     (if item.recurring then
-                        [ Badge.view [] (Copy.repeats l) ]
+                        [ Badge.view [ Badge.settings ctx.settings ] (Copy.repeats l) ]
 
                      else
                         []
@@ -226,7 +227,8 @@ viewHits ctx text hits =
     in
     if Search.isEmpty hits then
         [ EmptyState.view
-            [ EmptyState.icon Icon.search
+            [ EmptyState.settings ctx.settings
+            , EmptyState.icon Icon.search
             , EmptyState.title (Copy.emptyTitle l)
             , EmptyState.description (Copy.emptyHelp l text)
             ]

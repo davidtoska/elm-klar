@@ -22,7 +22,7 @@ var numberPrefix = map[string]string{
 	"orders": "ORD-", "purchases": "PO-", "rfqs": "RFQ-", "offers": "OFF-", "stock": "LOT-",
 	"transfers": "TRF-", "shipments": "SHP-", "invoices": "INV-", "credits": "CN-", "returns": "RMA-",
 	"incidents": "INC-", "work-items": "TASK-", "projects": "PRJ-", "counts": "CNT-", "bookings": "BKG-",
-	"documents": "DOC-", "deliveries": "DEL-",
+	"documents": "DOC-", "deliveries": "DEL-", "price-changes": "PCH-",
 }
 
 const counterStart = 100001
@@ -445,7 +445,7 @@ func firstString2(a, b string) string {
 // projectOrderLines rebuilds the lines of one order. `reserved` is the order's reservations per
 // product handed out to the lines in their order (reservations carry no line before H12).
 func projectOrderLines(db DB, r Record) error {
-	if _, e := db.Exec(`DELETE FROM order_lines WHERE org=? AND order_id=?`, r.Org, r.ID); e != nil {
+	if _, e := db.Exec(`DELETE FROM order_lines WHERE +org=? AND order_id=?`, r.Org, r.ID); e != nil {
 		return e
 	}
 	pool := map[string]int64{}
@@ -481,7 +481,7 @@ func refreshOrderReserved(db DB, org, orderID string) error {
 }
 
 func projectPurchaseLines(db DB, r Record) error {
-	if _, e := db.Exec(`DELETE FROM purchase_lines WHERE org=? AND purchase_id=?`, r.Org, r.ID); e != nil {
+	if _, e := db.Exec(`DELETE FROM purchase_lines WHERE +org=? AND purchase_id=?`, r.Org, r.ID); e != nil {
 		return e
 	}
 	for _, values := range purchaseLineValues(r) {
@@ -553,7 +553,7 @@ func backfillProjection(db *sql.DB) error {
 // `date`, `status` and today. Each helper returns a predicate over the records table and the
 // arguments it binds.
 
-const closedStates = `'delivered','closed','cancelled','cancelled remainder','invoiced','settled','received','completed','done','rejected','resolved','paid','accepted','fulfilled','voided'`
+const closedStates = `'delivered','closed','cancelled','cancelled remainder','invoiced','settled','credited','received','completed','done','rejected','resolved','paid','accepted','fulfilled','voided'`
 
 func todayString() string { return clock().UTC().Format("2006-01-02") }
 

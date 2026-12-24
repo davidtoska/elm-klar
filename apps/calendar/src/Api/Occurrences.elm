@@ -12,6 +12,7 @@ module Api.Occurrences exposing
     , occurrenceDecoder
     , parseKey
     , range
+    , rangeFor
     , rangeUrl
     )
 
@@ -53,6 +54,7 @@ type alias Occurrence =
     , title : String
     , location : String
     , organizer : String
+    , organizerName : String
     , attendeeCount : Int
     , status : String
     , tentative : Bool
@@ -65,6 +67,7 @@ type alias Occurrence =
     , originalStartMs : Maybe Int
     , unsupported : Bool
     , rule : String
+    , holiday : String
     }
 
 
@@ -141,6 +144,7 @@ occurrenceDecoder =
         |> andMap (Decode.field "title" Decode.string)
         |> andMap (optional "location" "" Decode.string)
         |> andMap (optional "organizer" "" Decode.string)
+        |> andMap (optional "organizerName" "" Decode.string)
         |> andMap (optional "attendeeCount" 0 Decode.int)
         |> andMap (optional "status" "confirmed" Decode.string)
         |> andMap (optional "tentative" False Decode.bool)
@@ -153,6 +157,7 @@ occurrenceDecoder =
         |> andMap (optional "originalStartMs" Nothing (Decode.map Just Decode.int))
         |> andMap (optional "unsupported" False Decode.bool)
         |> andMap (optional "rule" "" Decode.string)
+        |> andMap (optional "holiday" "" Decode.string)
 
 
 staleDecoder : Decoder Stale
@@ -217,6 +222,19 @@ daysUrl r =
 range : { from : Date, to : Date, zone : String, calendars : List String, holidays : Bool } -> (Result Failure Answer -> msg) -> Cmd msg
 range r =
     Api.call { method = "GET", path = rangeUrl r, key = Nothing, body = Nothing } decoder
+
+
+{-| The day of a person the caller is a delegate of: their own calendar and what they are invited to.
+-}
+rangeFor : String -> { from : Date, to : Date, zone : String } -> (Result Failure Answer -> msg) -> Cmd msg
+rangeFor person r =
+    Api.call
+        { method = "GET"
+        , path = Builder.relative [ "api", "occurrences" ] (Builder.string "for" person :: query { from = r.from, to = r.to, zone = r.zone, calendars = [], holidays = False })
+        , key = Nothing
+        , body = Nothing
+        }
+        decoder
 
 
 days : { from : Date, to : Date, zone : String, calendars : List String } -> (Result Failure (Dict String Int) -> msg) -> Cmd msg

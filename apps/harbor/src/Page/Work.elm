@@ -15,6 +15,7 @@ import Command
 import Context exposing (Context)
 import Copy
 import Copy.Work as T
+import Date.Text
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -212,7 +213,7 @@ update locked ctx scope msg model =
                 ( next, Work.outcome scope item.id (GotOutcome item.id), Stay )
 
             else
-                ( { next | failed = Just failure.message }, Cmd.none, Stay )
+                ( { next | failed = Just (Api.message ctx.locale failure) }, Cmd.none, Stay )
 
         GotOutcome id result ->
             case result of
@@ -220,7 +221,7 @@ update locked ctx scope msg model =
                     ( { model | outcomes = Dict.insert id outcome model.outcomes, marks = Set.remove id model.marks }, Cmd.none, Stay )
 
                 Err failure ->
-                    ( { model | failed = Just failure.message }, Cmd.none, Stay )
+                    ( { model | failed = Just (Api.message ctx.locale failure) }, Cmd.none, Stay )
 
         Mark id on ->
             ( { model
@@ -688,7 +689,7 @@ detail ctx toMsg config model item =
 
                   else
                     fact (T.amount locale) (money locale item)
-                , fact (T.due locale) item.due
+                , fact (T.due locale) (Date.Text.short locale item.due)
                 , fact (T.waited locale) (T.age locale item.age)
                 ]
             )

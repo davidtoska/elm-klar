@@ -307,4 +307,16 @@ CREATE TABLE sso_connections(
   status TEXT NOT NULL CHECK(status IN ('draft','tested','active')), enforced INTEGER NOT NULL DEFAULT 0 CHECK(enforced=0 OR status='active'),
   last_test_at TEXT, last_test_result TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1);
 `},
+	// The indexes of migration 14 are made by ensureIndexes from here on, after the seed's bulk
+	// inserts; the two older ones are prefixes of theirs, and
+	// no filter reads deliveries_code (codeClass always comes with a narrower filter).
+	{Version: 17, Name: "event indexes after the inserts", SQL: `
+DROP INDEX IF EXISTS events_tenant;
+DROP INDEX IF EXISTS events_type;
+DROP INDEX IF EXISTS events_created;
+DROP INDEX IF EXISTS events_type_created;
+DROP INDEX IF EXISTS events_tenant_created;
+DROP INDEX IF EXISTS deliveries_event;
+DROP INDEX IF EXISTS deliveries_code;
+`},
 }

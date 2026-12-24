@@ -141,7 +141,7 @@ var quickFilters = map[string]map[string]condition{
 func quickFilter(a Actor, kind string) func(*List, []string) error {
 	return func(l *List, values []string) error {
 		if len(values) != 1 || quickFilters[kind][values[0]] == nil {
-			return invalid("quick", "Unsupported filter value.")
+			return invalid("quick", say("Unsupported filter value.", "Filterverdien støttes ikke."))
 		}
 		where, args := quickFilters[kind][values[0]](a)
 		l.Where(where, args...)
@@ -153,10 +153,10 @@ func quickFilter(a Actor, kind string) func(*List, []string) error {
 func dayFilter(expression, operator string) func(*List, []string) error {
 	return func(l *List, values []string) error {
 		if len(values) != 1 {
-			return invalid("date", "Use one date.")
+			return invalid("date", say("Use one date.", "Bruk én dato."))
 		}
 		if _, e := time.Parse("2006-01-02", values[0]); e != nil {
-			return invalid("date", "Use a date as YYYY-MM-DD.")
+			return invalid("date", say("Use a date as YYYY-MM-DD.", "Bruk en dato på formen ÅÅÅÅ-MM-DD."))
 		}
 		l.Where(expression+operator+"?", values[0])
 		return nil
@@ -166,7 +166,7 @@ func dayFilter(expression, operator string) func(*List, []string) error {
 // directionFilter is whose invoice it is: `customer` or `supplier`.
 func directionFilter(l *List, values []string) error {
 	if len(values) != 1 || (values[0] != "customer" && values[0] != "supplier") {
-		return invalid("direction", "Use customer or supplier.")
+		return invalid("direction", say("Use customer or supplier.", "Bruk customer eller supplier."))
 	}
 	return flagFilter("flags")(l, []string{"dir:" + values[0]})
 }
@@ -217,7 +217,7 @@ func lateReasonFilter(l *List, values []string) error {
 		return nil
 	}
 	if len(values) != 1 || !contains(lateReasons, values[0]) {
-		return invalid("reason", "Unsupported filter value.")
+		return invalid("reason", say("Unsupported filter value.", "Filterverdien støttes ikke."))
 	}
 	l.Where(lateReasonSQL()+`=?`, values[0])
 	return nil

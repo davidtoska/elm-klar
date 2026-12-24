@@ -1,4 +1,4 @@
-module Route exposing (Mode(..), Page(..), Route(..), draft, eventsQuery, href, modeFromKey, modeKey, navPage, page, parse, title)
+module Route exposing (Mode(..), Page(..), Route(..), draft, eventsQuery, href, modeFromKey, modeKey, page, parse, title)
 
 {-| The fragment routes of Northstar (the app is mounted under a prefix, so the
 address is a fragment): the calendar, the same calendar on a date in a view, the
@@ -9,8 +9,10 @@ inside the shell. The empty address is the calendar.
 
 -}
 
+import Copy.Book
+import Copy.Pages as Pages
 import Klar.Date as Date exposing (Date)
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Locale exposing (Locale)
 import Url exposing (Url)
 
 
@@ -23,13 +25,31 @@ type Page
     | ImportPage
     | EventsPage
     | RoomsPage
+    | TeamPage
     | RoomRequestsPage
+    | RoomListPage
+    | RoomPage
+    | RoomEditPage
+    | RoomSignPage
+    | RoomDisplayPage
     | EventPage
     | EventEditPage
     | SearchPage
     | DashboardPage
     | PeoplePage
     | PersonPage
+    | SettingsPage
+    | OrganizationPage
+    | UsersPage
+    | AuditPage
+    | MeetingsReportPage
+    | RoomsReportPage
+    | CalendarsPage
+    | BookingPagesPage
+    | BookingPagePage
+    | BookingEditPage
+    | BookPage
+    | BookManagePage
     | NotFoundPage
 
 
@@ -51,7 +71,13 @@ type Route
     | Import
     | Events
     | RoomsBoard (Maybe { site : String, date : Date })
+    | TeamDay (Maybe Date)
     | RoomRequests
+    | RoomList
+    | RoomDetail String
+    | RoomEdit (Maybe String)
+    | RoomSign String
+    | RoomDisplay String
     | EventDetail { calendarId : String, eventId : String, at : Maybe Int }
     | EventEdit (Maybe { calendarId : String, eventId : String })
     | EventFind (Maybe { calendarId : String, eventId : String })
@@ -59,6 +85,18 @@ type Route
     | Dashboard
     | People
     | Person String
+    | Settings
+    | Organization
+    | Users
+    | Audit
+    | MeetingsReport
+    | RoomsReport
+    | Calendars (Maybe String)
+    | BookingPages
+    | BookingPage String
+    | BookingEdit (Maybe String)
+    | Book String
+    | BookManage String
     | NotFound
 
 
@@ -95,8 +133,59 @@ parse url =
                 Nothing ->
                     NotFound
 
+        [ "", "settings" ] ->
+            Settings
+
+        [ "", "admin", "organization" ] ->
+            Organization
+
+        [ "", "admin", "users" ] ->
+            Users
+
+        [ "", "audit" ] ->
+            Audit
+
+        [ "", "reports", "meetings" ] ->
+            MeetingsReport
+
+        [ "", "reports", "rooms" ] ->
+            RoomsReport
+
+        [ "", "calendars" ] ->
+            Calendars Nothing
+
+        [ "", "calendars", encoded ] ->
+            case Url.percentDecode encoded of
+                Just id ->
+                    if String.isEmpty id then
+                        Calendars Nothing
+
+                    else
+                        Calendars (Just id)
+
+                Nothing ->
+                    NotFound
+
         [ "", "rooms" ] ->
             RoomsBoard Nothing
+
+        [ "", "rooms", "list" ] ->
+            RoomList
+
+        [ "", "rooms", "new" ] ->
+            RoomEdit Nothing
+
+        [ "", "rooms", encoded ] ->
+            aRoom RoomDetail encoded
+
+        [ "", "rooms", encoded, "edit" ] ->
+            aRoom (Just >> RoomEdit) encoded
+
+        [ "", "print", "room", encoded ] ->
+            aRoom RoomSign encoded
+
+        [ "", "display", encoded ] ->
+            aRoom RoomDisplay encoded
 
         [ "", "rooms", "board", site, iso ] ->
             case ( Url.percentDecode site, Date.fromIso iso ) of
@@ -109,6 +198,30 @@ parse url =
 
                 _ ->
                     NotFound
+
+        [ "", "booking-pages" ] ->
+            BookingPages
+
+        [ "", "booking-pages", "new" ] ->
+            BookingEdit Nothing
+
+        [ "", "booking-pages", encoded ] ->
+            aRoom BookingPage encoded
+
+        [ "", "booking-pages", encoded, "edit" ] ->
+            aRoom (Just >> BookingEdit) encoded
+
+        [ "", "book", "manage", encoded ] ->
+            aRoom BookManage encoded
+
+        [ "", "book", encoded ] ->
+            aRoom Book encoded
+
+        [ "", "team" ] ->
+            TeamDay Nothing
+
+        [ "", "team", iso ] ->
+            Date.fromIso iso |> Maybe.map (Just >> TeamDay) |> Maybe.withDefault NotFound
 
         [ "", "room-requests" ] ->
             RoomRequests
@@ -212,8 +325,32 @@ href route =
         RoomsBoard (Just t) ->
             "#/rooms/board/" ++ Url.percentEncode t.site ++ "/" ++ Date.toIso t.date
 
+        TeamDay Nothing ->
+            "#/team"
+
+        TeamDay (Just date) ->
+            "#/team/" ++ Date.toIso date
+
         RoomRequests ->
             "#/room-requests"
+
+        RoomList ->
+            "#/rooms/list"
+
+        RoomDetail id ->
+            "#/rooms/" ++ Url.percentEncode id
+
+        RoomEdit Nothing ->
+            "#/rooms/new"
+
+        RoomEdit (Just id) ->
+            "#/rooms/" ++ Url.percentEncode id ++ "/edit"
+
+        RoomSign id ->
+            "#/print/room/" ++ Url.percentEncode id
+
+        RoomDisplay id ->
+            "#/display/" ++ Url.percentEncode id
 
         EventDetail target ->
             "#/event/"
@@ -249,6 +386,48 @@ href route =
         Person email ->
             "#/people/" ++ Url.percentEncode email
 
+        Settings ->
+            "#/settings"
+
+        Organization ->
+            "#/admin/organization"
+
+        Users ->
+            "#/admin/users"
+
+        Audit ->
+            "#/audit"
+
+        MeetingsReport ->
+            "#/reports/meetings"
+
+        RoomsReport ->
+            "#/reports/rooms"
+
+        Calendars Nothing ->
+            "#/calendars"
+
+        Calendars (Just id) ->
+            "#/calendars/" ++ Url.percentEncode id
+
+        BookingPages ->
+            "#/booking-pages"
+
+        BookingPage id ->
+            "#/booking-pages/" ++ Url.percentEncode id
+
+        BookingEdit Nothing ->
+            "#/booking-pages/new"
+
+        BookingEdit (Just id) ->
+            "#/booking-pages/" ++ Url.percentEncode id ++ "/edit"
+
+        Book slug ->
+            "#/book/" ++ Url.percentEncode slug
+
+        BookManage token ->
+            "#/book/manage/" ++ Url.percentEncode token
+
         NotFound ->
             "#/not-found"
 
@@ -277,8 +456,26 @@ page route =
         RoomsBoard _ ->
             RoomsPage
 
+        TeamDay _ ->
+            TeamPage
+
         RoomRequests ->
             RoomRequestsPage
+
+        RoomList ->
+            RoomListPage
+
+        RoomDetail _ ->
+            RoomPage
+
+        RoomEdit _ ->
+            RoomEditPage
+
+        RoomSign _ ->
+            RoomSignPage
+
+        RoomDisplay _ ->
+            RoomDisplayPage
 
         EventDetail _ ->
             EventPage
@@ -301,98 +498,180 @@ page route =
         Person _ ->
             PersonPage
 
+        Settings ->
+            SettingsPage
+
+        Organization ->
+            OrganizationPage
+
+        Users ->
+            UsersPage
+
+        Audit ->
+            AuditPage
+
+        MeetingsReport ->
+            MeetingsReportPage
+
+        RoomsReport ->
+            RoomsReportPage
+
+        Calendars _ ->
+            CalendarsPage
+
+        BookingPages ->
+            BookingPagesPage
+
+        BookingPage _ ->
+            BookingPagePage
+
+        BookingEdit _ ->
+            BookingEditPage
+
+        Book _ ->
+            BookPage
+
+        BookManage _ ->
+            BookManagePage
+
         NotFound ->
             NotFoundPage
-
-
-{-| The entry of the side navigation that stands for a page: an event belongs to the events list,
-and a page that was not found has none of its own, so the calendar stays marked.
--}
-navPage : Page -> Page
-navPage current =
-    case current of
-        EventPage ->
-            EventsPage
-
-        EventEditPage ->
-            EventsPage
-
-        PersonPage ->
-            PeoplePage
-
-        SearchPage ->
-            CalendarPage
-
-        NotFoundPage ->
-            CalendarPage
-
-        other ->
-            other
 
 
 {-| The title of the document for a route. The calendar adds the period it shows.
 -}
 title : Locale -> Route -> String
 title locale route =
-    let
-        pick en nb =
-            if locale == Locale.nb then
-                nb
-
-            else
-                en
-    in
     case route of
         Home ->
-            pick "Calendar" "Kalender"
+            Pages.titleHome locale
 
         Dated _ _ ->
-            pick "Calendar" "Kalender"
+            Pages.titleDated locale
 
         Workplace ->
-            pick "Company workspace · Northstar" "Bedriftsområde · Northstar"
+            Pages.titleWorkplace locale
 
         Invitations ->
-            pick "Invitations · Calendar" "Invitasjoner · Kalender"
+            Pages.titleInvitations locale
 
         Import ->
-            pick "Import · Calendar" "Import · Kalender"
+            Pages.titleImport locale
 
         Events ->
-            pick "Events · Calendar" "Hendelser · Kalender"
+            Pages.titleEvents locale
 
         RoomsBoard _ ->
-            pick "Rooms · Calendar" "Rom · Kalender"
+            Pages.titleRoomsBoard locale
+
+        TeamDay _ ->
+            Pages.titleTeam locale
 
         RoomRequests ->
-            pick "Room requests · Calendar" "Romforespørsler · Kalender"
+            Pages.titleRoomRequests locale
 
         EventDetail _ ->
-            pick "Event · Calendar" "Hendelse · Kalender"
+            Pages.titleEventDetail locale
 
         EventEdit Nothing ->
-            pick "New event · Calendar" "Ny hendelse · Kalender"
+            Pages.titleEventEdit locale
 
         EventEdit (Just _) ->
-            pick "Edit event · Calendar" "Rediger hendelse · Kalender"
+            Pages.titleEventEditNew locale
 
         EventFind _ ->
-            pick "Find a time · Calendar" "Finn et tidspunkt · Kalender"
+            Pages.titleEventFind locale
 
         Search ->
-            pick "Search · Calendar" "Søk · Kalender"
+            Pages.titleSearch locale
 
         Dashboard ->
-            pick "Dashboard · Calendar" "Dashbord · Kalender"
+            Pages.titleDashboard locale
 
         People ->
-            pick "People · Calendar" "Personer · Kalender"
+            Pages.titlePeople locale
 
         Person _ ->
-            pick "Person · Calendar" "Person · Kalender"
+            Pages.titlePerson locale
+
+        Settings ->
+            Pages.titleSettings locale
+
+        Organization ->
+            Pages.titleOrganization locale
+
+        Users ->
+            Pages.titleUsers locale
+
+        RoomList ->
+            Pages.titleRoomList locale
+
+        RoomDetail _ ->
+            Pages.titleRoomDetail locale
+
+        RoomEdit Nothing ->
+            Pages.titleRoomEdit locale
+
+        RoomEdit (Just _) ->
+            Pages.titleRoomEditNew locale
+
+        RoomSign _ ->
+            Pages.titleRoomSign locale
+
+        RoomDisplay _ ->
+            Pages.titleRoomDisplay locale
+
+        MeetingsReport ->
+            Pages.titleMeetingsReport locale
+
+        RoomsReport ->
+            Pages.titleRoomsReport locale
+
+        Audit ->
+            Pages.titleAudit locale
+
+        Calendars Nothing ->
+            Pages.titleCalendars locale
+
+        Calendars (Just _) ->
+            Pages.titleCalendarsNew locale
+
+        BookingPages ->
+            Pages.titleBookingPages locale
+
+        BookingPage _ ->
+            Pages.titleBookingPages locale
+
+        BookingEdit Nothing ->
+            Pages.titleBookingNew locale
+
+        BookingEdit (Just _) ->
+            Pages.titleBookingEdit locale
+
+        Book _ ->
+            Copy.Book.title locale
+
+        BookManage _ ->
+            Copy.Book.titleManage locale
 
         NotFound ->
-            pick "Page not found · Calendar" "Siden finnes ikke · Kalender"
+            Pages.titleNotFound locale
+
+
+{-| The id of a room or a booking page in an address.
+-}
+aRoom : (String -> Route) -> String -> Route
+aRoom route encoded =
+    case Url.percentDecode encoded of
+        Just id ->
+            if String.isEmpty id then
+                NotFound
+
+            else
+                route id
+
+        Nothing ->
+            NotFound
 
 
 {-| The fragment without its query: `/events?q=a` is `/events`.

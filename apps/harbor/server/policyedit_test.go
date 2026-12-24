@@ -132,7 +132,7 @@ func TestPolicyCountEndpoint(t *testing.T) {
 		person := clientFor(t, server.URL, who, "harbor")
 		own := server.URL + "/api/v1/scope/harbor/" + who + "/policies/"
 		var rules struct{ Items []Object }
-		if code := getJSON(t, person, own+"rules", &rules); code != want[0] || (code == 200 && (len(rules.Items) != 5 || str(rules.Items[0], "target") != "quotation")) {
+		if code := getJSON(t, person, own+"rules", &rules); code != want[0] || (code == 200 && (len(rules.Items) != 6 || str(rules.Items[0], "target") != "quotation")) {
 			t.Fatalf("%s reads the policies: %d, %d", who, code, len(rules.Items))
 		}
 		if code := getJSON(t, person, own+"count?target=credit&rule={}", nil); code != want[1] {

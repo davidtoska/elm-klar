@@ -9,12 +9,12 @@ import Api exposing (Failure)
 import Api.EventEdit as EventEdit
 import Api.Occurrences as Served
 import Context exposing (Context, Out(..))
+import Copy.Calendar as Copy
 import Editor
 import Gcal exposing (CalendarEntry)
 import Json.Encode as Encode
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Format as Format
-import Klar.Locale as Locale
 import Klar.Overlay exposing (Overlay)
 import Klar.Radio as Radio
 import Klar.Remote exposing (Problem)
@@ -66,6 +66,10 @@ ask pending opener model =
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
+    let
+        l =
+            Context.locale ctx
+    in
     case msg of
         SetScope scope ->
             ( { model | scope = scope }, Cmd.none, [] )
@@ -121,20 +125,30 @@ update ctx msg model =
                 text =
                     case model.pending of
                         Just (DeleteEvent _) ->
-                            "The event was deleted."
+                            Copy.deleted l
 
                         Just (DeleteCalendar entry) ->
-                            "The calendar “" ++ entry.summary ++ "” was deleted."
+                            Copy.calendarDeleted l entry.summary
 
                         Just (Unsubscribe entry) ->
-                            "“" ++ entry.summary ++ "” was removed from your list."
+                            Copy.calendarRemoved l entry.summary
 
                         Nothing ->
-                            "Done."
+                            Copy.done l
             in
             ( { model | dialog = dialog, pending = Nothing }
             , Cmd.map DialogMsg cmd
             , [ Notify Theme.Success text, Deleted, Reload, ModalClosed ]
+                ++ (case model.pending of
+                        Just (DeleteCalendar entry) ->
+                            [ CalendarGone entry.id ]
+
+                        Just (Unsubscribe entry) ->
+                            [ CalendarGone entry.id ]
+
+                        _ ->
+                            []
+                   )
             )
 
         Done (Err problem) ->
@@ -150,13 +164,13 @@ update ctx msg model =
                     case model.pending of
                         Just (DeleteEvent occ) ->
                             if model.scope == "following" && servedSeries occ then
-                                Notify Theme.Success ("“" ++ Occurrence.title occ ++ "” was deleted from this date on.")
+                                Notify Theme.Success (Copy.deletedFrom l (Occurrence.title l occ))
 
                             else
-                                OfferUndo ("“" ++ Occurrence.title occ ++ "” was deleted.") { calendarId = occ.calendar.id, eventId = occ.event.id, title = Occurrence.title occ, undoOf = key }
+                                OfferUndo (Copy.deletedOne l (Occurrence.title l occ)) { calendarId = occ.calendar.id, eventId = occ.event.id, title = Occurrence.title l occ, undoOf = key }
 
                         _ ->
-                            Notify Theme.Success "Done."
+                            Notify Theme.Success (Copy.done l)
             in
             ( { model | dialog = dialog, pending = Nothing, keys = WriteKey.confirm model.keys }
             , Cmd.map DialogMsg cmd
@@ -218,31 +232,34 @@ cancelThroughApi ctx occ model =
     ( { model | keys = keys }, EventEdit.cancelScoped target { scope = scope, originalStartMs = startMs } key (Cancelled key), [] )
 
 
-view : Model -> Overlay Msg
-view model =
+view : Context -> Model -> Overlay Msg
+view ctx model =
     let
+        l =
+            Context.locale ctx
+
         common =
-            [ ConfirmDialog.onConfirm Confirm, ConfirmDialog.onCancel Cancel ]
+            [ ConfirmDialog.settings ctx.settings, ConfirmDialog.onConfirm Confirm, ConfirmDialog.onCancel Cancel ]
 
         ( question, attributes ) =
             case model.pending of
                 Just (DeleteEvent occ) ->
                     if Ui.isRecurring occ.event || servedSeries occ then
-                        ( "Delete a repeating event"
+                        ( Copy.deleteRepeating l
                         , [ ConfirmDialog.tone Theme.Danger
-                          , ConfirmDialog.confirmLabel "Delete"
+                          , ConfirmDialog.confirmLabel (Copy.delete l)
                           , ConfirmDialog.body
                                 [ Radio.view
-                                    [ Radio.label "Which events?"
+                                    [ Radio.label (Copy.which l)
                                     , Radio.options
-                                        (Radio.option "this" ("Only " ++ Format.dateLong Locale.en occ.date)
+                                        (Radio.option "this" (Copy.only l (Format.dateLong l occ.date))
                                             :: (if servedSeries occ then
-                                                    [ Radio.option "following" "This and following events" ]
+                                                    [ Radio.option "following" (Copy.following l) ]
 
                                                 else
                                                     []
                                                )
-                                            ++ [ Radio.option "all" "All events in the series" ]
+                                            ++ [ Radio.option "all" (Copy.wholeSeries l) ]
                                         )
                                     , Radio.selected (Just model.scope)
                                     , Radio.onChange SetScope
@@ -253,31 +270,31 @@ view model =
                         )
 
                     else
-                        ( "Delete the event?"
-                        , [ ConfirmDialog.message ("“" ++ occ.event.summary ++ "” is deleted for everyone who sees this calendar.")
+                        ( Copy.deleteEvent l
+                        , [ ConfirmDialog.message (Copy.deleteEventHelp l occ.event.summary)
                           , ConfirmDialog.tone Theme.Danger
-                          , ConfirmDialog.confirmLabel "Delete"
+                          , ConfirmDialog.confirmLabel (Copy.delete l)
                           ]
                         )
 
                 Just (DeleteCalendar entry) ->
-                    ( "Delete the calendar?"
-                    , [ ConfirmDialog.message ("“" ++ entry.summary ++ "” and all its events are deleted, also for the people it is shared with.")
+                    ( Copy.deleteCalendar l
+                    , [ ConfirmDialog.message (Copy.deleteCalendarHelp l entry.summary)
                       , ConfirmDialog.tone Theme.Danger
-                      , ConfirmDialog.confirmLabel "Delete calendar"
+                      , ConfirmDialog.confirmLabel (Copy.deleteCalendarButton l)
                       , ConfirmDialog.typeToConfirm entry.summary
                       ]
                     )
 
                 Just (Unsubscribe entry) ->
-                    ( "Remove from your list?"
-                    , [ ConfirmDialog.message ("You stop seeing “" ++ entry.summary ++ "”. The owner can still share it with you again.")
-                      , ConfirmDialog.confirmLabel "Remove"
+                    ( Copy.removeCalendar l
+                    , [ ConfirmDialog.message (Copy.removeCalendarHelp l entry.summary)
+                      , ConfirmDialog.confirmLabel (Copy.remove l)
                       ]
                     )
 
                 Nothing ->
-                    ( "Are you sure?", [] )
+                    ( Copy.sure l, [] )
     in
     ConfirmDialog.view DialogMsg (common ++ attributes) model.dialog question
 

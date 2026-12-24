@@ -90,13 +90,13 @@ func lineKey(n int, field string) string { return fmt.Sprintf("lines.%d.%s", n, 
 func (o Operation) setLines(r Record) (Record, error) {
 	var input []lineInput
 	if e := json.Unmarshal([]byte(o.command.Fields["lines"]), &input); e != nil {
-		return r, invalid("lines", "Send the lines as a JSON list.")
+		return r, invalid("lines", say("Send the lines as a JSON list.", "Send linjene som en JSON-liste."))
 	}
 	if len(input) == 0 {
-		return r, invalid("lines", "Add at least one line.")
+		return r, invalid("lines", say("Add at least one line.", "Legg til minst én linje."))
 	}
 	if len(input) > 500 {
-		return r, invalid("lines", "A quotation holds at most 500 lines.")
+		return r, invalid("lines", say("A quotation holds at most 500 lines.", "Et tilbud har høyst 500 linjer."))
 	}
 	customer, e := o.sameKind(r.Customer, "customers")
 	if e != nil {
@@ -111,7 +111,7 @@ func (o Operation) setLines(r Record) (Record, error) {
 		return r, e
 	}
 	if len(problems) > 0 {
-		return r, &Problem{Status: 422, Code: "validation", Message: "Correct the marked lines; nothing was saved.", Fields: problems}
+		return r, &Problem{Status: 422, Code: "validation", Message: say("Correct the marked lines; nothing was saved.", "Rett linjene som er merket; ingenting er lagret."), Fields: problems}
 	}
 	r.Data["lines"] = resolved.lines
 	r.Data["total"] = lineTotal(resolved.lines)
@@ -147,26 +147,26 @@ func (o Operation) resolveLines(customer Record, old map[string]Object, input []
 		}
 		p, e := o.sameKind(in.Product, "products")
 		if e != nil {
-			problems[lineKey(n, "product")] = "Choose a product of this organisation."
+			problems[lineKey(n, "product")] = say("Choose a product of this organisation.", "Velg et av organisasjonens produkter.")
 			continue
 		}
 		if p.Status != "active" {
-			problems[lineKey(n, "product")] = p.Title + " is discontinued." + o.insteadOf(p)
+			problems[lineKey(n, "product")] = p.Title + say(" is discontinued.", " er utgått.") + o.insteadOf(p)
 		}
 		if !sites[in.Site] {
-			problems[lineKey(n, "site")] = "Choose one of the customer's sites."
+			problems[lineKey(n, "site")] = say("Choose one of the customer's sites.", "Velg et av kundens steder.")
 		}
 		if in.Quantity < 1 || in.Quantity > 100000 {
-			problems[lineKey(n, "quantity")] = "Enter a whole number from 1 to 100000."
+			problems[lineKey(n, "quantity")] = say("Enter a whole number from 1 to 100000.", "Skriv et helt tall fra 1 til 100000.")
 		}
 		if in.Discount < 0 || in.Discount > 10000 {
-			problems[lineKey(n, "discount")] = "Enter a discount from 0 to 100 %."
+			problems[lineKey(n, "discount")] = say("Enter a discount from 0 to 100 %.", "Skriv en rabatt fra 0 til 100 %.")
 		}
 		if in.Due != "" {
 			if _, e := time.Parse("2006-01-02", in.Due); e != nil {
-				problems[lineKey(n, "due")] = "Use a date as YYYY-MM-DD."
+				problems[lineKey(n, "due")] = say("Use a date as YYYY-MM-DD.", "Bruk en dato på formen ÅÅÅÅ-MM-DD.")
 			} else if in.Due < today {
-				problems[lineKey(n, "due")] = "The wanted date is in the past."
+				problems[lineKey(n, "due")] = say("The wanted date is in the past.", "Den ønskede datoen har passert.")
 			}
 		}
 		id := in.ID
@@ -194,9 +194,9 @@ func (o Operation) resolveLines(customer Record, old map[string]Object, input []
 		net := lineNet(in.Quantity, price, in.Discount)
 		unit := roundHalfAway(price*(10000-in.Discount), 10000)
 		if price < 1 {
-			problems[lineKey(n, "price")] = "Enter a price above zero."
+			problems[lineKey(n, "price")] = say("Enter a price above zero.", "Skriv en pris over null.")
 		} else if unit < cost {
-			problems[lineKey(n, "price")] = fmt.Sprintf("Below cost %d.%02d", cost/100, cost%100)
+			problems[lineKey(n, "price")] = sayf("Below cost %d.%02d", "Under kostpris %d,%02d", cost/100, cost%100)
 		} else if unit*10000 < cost*(10000+floorBp) {
 			under = append(under, Object{"line": n, "id": id, "unit": unit, "cost": cost})
 		}
@@ -261,7 +261,7 @@ func (o Operation) createQuotation() (Record, error) {
 	f := o.command.Fields
 	c, e := o.sameKind(f["customer"], "customers")
 	if e != nil {
-		return Record{}, invalid("customer", "Choose a customer.")
+		return Record{}, invalid("customer", say("Choose a customer.", "Velg en kunde."))
 	}
 	until := clock().AddDate(0, 0, 30).Format("2006-01-02")
 	title := strings.TrimSpace(f["title"])
@@ -278,7 +278,7 @@ func recordByID(db DB, org, id string) (Record, error) {
 		return Record{}, e
 	}
 	if len(rs) == 0 {
-		return Record{}, fail(404, "notFound", "Record unavailable.")
+		return Record{}, fail(404, "notFound", say("Record unavailable.", "Posten er ikke tilgjengelig."))
 	}
 	return rs[0], nil
 }

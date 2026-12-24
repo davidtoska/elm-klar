@@ -168,7 +168,16 @@ update : Context -> Nav.Key -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx key msg model =
     (case msg of
         ListMsg inner ->
-            follow ctx key { model | csv = NoCsv } (ServerList.update inner model.list)
+            let
+                step =
+                    ServerList.update inner model.list
+            in
+            -- The file is of the list it was made from: a moved focus does not take it away.
+            if ServerList.toQueryString step.state == ServerList.toQueryString model.list then
+                follow ctx key model step
+
+            else
+                follow ctx key { model | csv = NoCsv } step
 
         GotRows request result ->
             follow ctx key model (ServerList.update (ServerList.got request result) model.list)
@@ -236,7 +245,7 @@ csvControl ctx csv =
     in
     case csv of
         Ready text ->
-            Link.view [ Link.icon Icon.download ] (Link.download { fileName = "people.csv", mimeType = "text/csv", content = text }) (Copy.Events.csvLink l)
+            Link.view [ Link.settings ctx.settings, Link.icon Icon.download ] (Link.download { fileName = "people.csv", mimeType = "text/csv", content = text }) (Copy.csvLink l)
 
         Preparing ->
             button (Copy.Events.csvPreparing l)

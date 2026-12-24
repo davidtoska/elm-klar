@@ -260,7 +260,7 @@ outcomeOf ctx rows =
         , String.fromInt (List.length done)
             ++ Ui.pick ctx " godkjent, " " approved, "
             ++ String.fromInt (List.length refused)
-            ++ Ui.pick ctx " avvist. " " refused. "
+            ++ Ui.pick ctx " avslått. " " refused. "
             ++ reasons
         )
 
@@ -394,7 +394,7 @@ view ctx model =
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
             [ PageHeader.title (t "Fraværssøknader" "Leave requests")
-            , PageHeader.subtitle (ServerList.total model.list |> Maybe.map String.fromInt |> Maybe.withDefault "")
+            , PageHeader.subtitle (ServerList.total model.list |> Maybe.map (\n -> Ui.count ctx n ( "søknad", "søknader" ) ( "request", "requests" )) |> Maybe.withDefault "")
             , PageHeader.actions
                 (if Ui.can ctx "export.csv" then
                     [ Button.view [ Button.secondary, Button.small, Button.id "export-csv", Button.icon Icon.download, Button.onClick ExportCsv, Button.settings ctx.settings ] (t "Last ned CSV" "Download CSV") ]

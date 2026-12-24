@@ -5,6 +5,14 @@ import "encoding/json"
 // audit writes one audit_log row in the request's transaction (COMMON 1.9). detail is
 // any JSON-encodable value, normally {"changes":[{"field","from","to"}]}.
 func (c *Ctx) audit(action, entity, id, summary string, detail any) error {
+	if c.behalf != nil {
+		with := object{}
+		if fields, ok := detail.(object); ok {
+			with = copyObject(fields)
+		}
+		with["onBehalfOf"] = object{"email": c.behalf.Email, "name": c.behalf.Name}
+		detail = with
+	}
 	raw := []byte("{}")
 	if detail != nil {
 		var err error

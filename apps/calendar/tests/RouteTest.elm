@@ -6,6 +6,7 @@ address the app does not know is the calendar.
 
 import Expect
 import Klar.Date as Date exposing (Date)
+import Navigation
 import Route exposing (Mode(..), Route(..))
 import Test exposing (Test, describe, test)
 import Url exposing (Url)
@@ -30,7 +31,7 @@ allModes =
 
 routes : List Route
 routes =
-    [ Home, Workplace, Invitations, Import, Events, RoomsBoard Nothing, RoomsBoard (Just { site = "new york/1", date = day }), RoomRequests, Search, Dashboard, People, Person "kim@example.com", NotFound ]
+    [ Home, Workplace, Invitations, Import, Events, RoomsBoard Nothing, RoomsBoard (Just { site = "new york/1", date = day }), TeamDay Nothing, TeamDay (Just day), RoomRequests, Search, Dashboard, People, Person "kim@example.com", Settings, Organization, BookingPages, BookingPage "a/b", BookingEdit Nothing, BookingEdit (Just "a/b"), Book "bob-intro", BookManage "abc", RoomDisplay "room/1", Calendars Nothing, Calendars (Just "team/a b@group.calendar.local"), NotFound ]
         ++ List.map (\mode -> Dated mode day) allModes
         ++ [ Route.EventEdit Nothing
            , Route.EventFind Nothing
@@ -76,7 +77,7 @@ suite =
         , test "Find a time is the editor with the same draft for the leave guard" <|
             \_ -> Route.draft (Route.EventFind Nothing) |> Expect.equal (Route.EventEdit Nothing)
         , test "an event belongs to the events entry of the navigation" <|
-            \_ -> List.map Route.navPage [ Route.EventPage, Route.NotFoundPage, Route.EventsPage ] |> Expect.equal [ Route.EventsPage, Route.CalendarPage, Route.EventsPage ]
+            \_ -> List.map Navigation.navPage [ Route.EventPage, Route.NotFoundPage, Route.EventsPage ] |> Expect.equal [ Route.EventsPage, Route.CalendarPage, Route.EventsPage ]
         , test "no fragment shows the calendar" <|
             \_ ->
                 Route.parse { protocol = Url.Http, host = "localhost", port_ = Nothing, path = "/", query = Nothing, fragment = Nothing }
@@ -84,6 +85,6 @@ suite =
         , test "every route belongs to a page" <|
             \_ ->
                 List.map Route.page routes
-                    |> List.all (\page -> List.member page [ Route.CalendarPage, Route.WorkplacePage, Route.InvitationsPage, Route.ImportPage, Route.EventsPage, Route.RoomsPage, Route.RoomRequestsPage, Route.EventPage, Route.EventEditPage, Route.SearchPage, Route.DashboardPage, Route.PeoplePage, Route.PersonPage, Route.NotFoundPage ])
+                    |> List.all (\page -> List.member page [ Route.CalendarPage, Route.WorkplacePage, Route.InvitationsPage, Route.ImportPage, Route.EventsPage, Route.RoomsPage, Route.TeamPage, Route.RoomRequestsPage, Route.EventPage, Route.EventEditPage, Route.SearchPage, Route.DashboardPage, Route.PeoplePage, Route.PersonPage, Route.SettingsPage, Route.OrganizationPage, Route.CalendarsPage, Route.BookingPagesPage, Route.BookingPagePage, Route.BookingEditPage, Route.BookPage, Route.BookManagePage, Route.RoomDisplayPage, Route.NotFoundPage ])
                     |> Expect.equal True
         ]

@@ -357,13 +357,17 @@ WHERE o.busy=1 AND o.start_utc<? AND o.start_utc>=? AND a.is_resource=1 AND a.re
 
 // siteDay is when the rooms of a site can be booked on one of its own days: nothing on a weekend
 // or a public holiday there.
-func siteDay(s siteRow, loc *time.Location, day int) []interval {
-	return schedulePerson{Loc: loc, Country: s.Country}.workingIn(wallInstant(loc, day, 0), wallInstant(loc, day+1, 0))
+func siteDay(s siteRow, week map[string][][2]int, loc *time.Location, day int) []interval {
+	return schedulePerson{Loc: loc, Country: s.Country, Hours: week}.workingIn(wallInstant(loc, day, 0), wallInstant(loc, day+1, 0))
 }
 
 // sitesTodayTile: booked and bookable room minutes of each site on its own today.
 func sitesTodayTile(c *Ctx) (any, error) {
 	sites, err := readSites(c.tx)
+	if err != nil {
+		return nil, err
+	}
+	week, err := c.companyWeek()
 	if err != nil {
 		return nil, err
 	}
@@ -380,7 +384,7 @@ func sitesTodayTile(c *Ctx) (any, error) {
 			return nil, err
 		}
 		booked, bookable := int64(0), int64(0)
-		for _, open := range siteDay(s, loc, day) {
+		for _, open := range siteDay(s, week, loc, day) {
 			bookable += int64(len(rooms)) * (open.to - open.from)
 			for _, r := range rooms {
 				taken := []interval{}

@@ -88,7 +88,7 @@ func demoUsers() []demoUser {
 
 func (c *Ctx) demoUsers() (any, error) {
 	if !c.s.store.demo {
-		return nil, fail(404, "notFound", "No such API route.")
+		return nil, fail(404, "notFound", say("No such API route.", "API-ruten finnes ikke."))
 	}
 	return Object{"users": demoUsers(), "organizations": []Option{{"harbor", "Harbor Supply"}, {"cove", "Cove Equipment"}}, "demo": true}, nil
 }

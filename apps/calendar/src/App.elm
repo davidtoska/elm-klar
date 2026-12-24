@@ -1,6 +1,6 @@
 module App exposing
     ( Auth(..), Model, Msg(..), Source(..)
-    , contextOf, contextFor, anyContext, isSignedIn, working
+    , contextOf, contextFor, visitor, anyContext, isSignedIn, working
     , missingPermission, inviteCount, navEntries
     , andThen, withContext, withInbox, withNavigation
     )
@@ -9,7 +9,7 @@ module App exposing
 them. Moved out of `Main` (N9, B25) so `Main` stays under 600 lines.
 
 @docs Auth, Model, Msg, Source
-@docs contextOf, contextFor, anyContext, isSignedIn, working
+@docs contextOf, contextFor, visitor, anyContext, isSignedIn, working
 @docs missingPermission, inviteCount, navEntries
 @docs andThen, withContext, withInbox, withNavigation
 
@@ -33,7 +33,17 @@ import Klar.SideNav as SideNav
 import Klar.Toast as Toast
 import Navigation
 import Notices
+import Page.Admin.Organization as OrganizationPage
+import Page.Admin.Users as UsersPage
+import Page.Audit as AuditPage
+import Page.Book as BookPage
+import Page.BookManage as BookManagePage
+import Page.Booking.Detail as BookingPage
+import Page.Booking.List as BookingList
+import Page.Booking.Wizard as BookingWizard
 import Page.Calendar as Calendar
+import Page.Calendar.State as CalendarState
+import Page.Calendars as CalendarsPage
 import Page.Dashboard as DashboardPage
 import Page.Event as EventDetailPage
 import Page.EventEdit as EventEditPage
@@ -42,10 +52,19 @@ import Page.Import as Import
 import Page.Inbox as Inbox
 import Page.People.Detail as PersonPage
 import Page.People.List as PeopleList
+import Page.Reports.Meetings as MeetingsReport
+import Page.Reports.Rooms as RoomsReport
 import Page.Rooms.Board as RoomsBoard
+import Page.Rooms.Detail as RoomPage
+import Page.Rooms.Display as RoomDisplay
+import Page.Rooms.Edit as RoomEditPage
+import Page.Rooms.List as RoomList
+import Page.Rooms.Print as RoomSign
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
+import Page.Settings as SettingsPage
 import Page.SignIn as SignIn
+import Page.Team as TeamPage
 import Palette
 import Preferences
 import Route exposing (Page(..), Route)
@@ -93,21 +112,46 @@ type alias Model =
     , eventEdit : EventEditPage.Model
     , rooms : RoomsBoard.Model
     , roomRequests : RoomRequests.Model
+    , team : TeamPage.Model
     , palette : Palette.Model
     , search : SearchPage.Model
     , dashboard : DashboardPage.Model
     , peopleList : PeopleList.Model
     , person : PersonPage.Model
+    , eventMinutes : Int
+    , settingsPage : SettingsPage.Model
+    , organization : OrganizationPage.Model
+    , users : UsersPage.Model
+    , audit : AuditPage.Model
+    , roomList : RoomList.Model
+    , room : RoomPage.Model
+    , roomEdit : RoomEditPage.Model
+    , roomSign : RoomSign.Model
+    , roomDisplay : RoomDisplay.Model
+    , meetingsReport : MeetingsReport.Model
+    , roomsReport : RoomsReport.Model
+    , calendarsPage : CalendarsPage.Model
+    , bookingList : BookingList.Model
+    , bookingPage : BookingPage.Model
+    , bookingWizard : BookingWizard.Model
+    , book : BookPage.Model
+    , bookManage : BookManagePage.Model
+    , address : String
     , keyHelp : ShortcutHelp.State
     , guard : LeaveGuard.Guard Source Route
     }
 
 
-{-| What can hold unsaved work: the event editor.
+{-| What can hold unsaved work: the event editor, the working hours of a person, the settings,
+the defaults of the organisation, the form of a room and that of a booking page.
 -}
 type Source
     = EditorSource
     | HoursSource
+    | SettingsSource
+    | OrganizationSource
+    | RoomSource
+    | BookingSource
 
 
 
@@ -145,6 +189,7 @@ type Msg
     | EventMsg EventDetailPage.Msg
     | RoomsMsg RoomsBoard.Msg
     | RoomRequestsMsg RoomRequests.Msg
+    | TeamMsg TeamPage.Msg
     | EventEditMsg EventEditPage.Msg
     | ShortcutMsg Shortcut.Msg
       -- from anywhere
@@ -157,6 +202,23 @@ type Msg
     | DashboardMsg DashboardPage.Msg
     | PeopleMsg PeopleList.Msg
     | PersonMsg PersonPage.Msg
+    | SettingsMsg SettingsPage.Msg
+    | OrganizationMsg OrganizationPage.Msg
+    | UsersMsg UsersPage.Msg
+    | AuditMsg AuditPage.Msg
+    | RoomListMsg RoomList.Msg
+    | RoomMsg RoomPage.Msg
+    | RoomEditMsg RoomEditPage.Msg
+    | RoomSignMsg RoomSign.Msg
+    | RoomDisplayMsg RoomDisplay.Msg
+    | MeetingsReportMsg MeetingsReport.Msg
+    | RoomsReportMsg RoomsReport.Msg
+    | CalendarsMsg CalendarsPage.Msg
+    | BookingListMsg BookingList.Msg
+    | BookingPageMsg BookingPage.Msg
+    | BookingWizardMsg BookingWizard.Msg
+    | BookMsg BookPage.Msg
+    | BookManageMsg BookManagePage.Msg
     | SwitchUser User
     | Switched (Result Problem User)
 
@@ -185,10 +247,19 @@ contextFor user model =
     , zoneName = model.clock.zoneName
     , now = model.clock.now
     , today = model.clock.today
-    , calendars = Calendar.entries model.calendar
+    , calendars = CalendarState.entries model.calendar
     , people = model.people
     , permissions = model.permissions
+    , eventMinutes = model.eventMinutes
+    , address = model.address
     }
+
+
+{-| What the pages of a visitor are given, whoever is signed in.
+-}
+visitor : Model -> Context.Visitor
+visitor model =
+    { settings = model.settings, now = model.clock.now, address = model.address }
 
 
 {-| Answers reach the calendar and the dialogs whoever is signed in, as before the split.
@@ -219,6 +290,9 @@ missingPermission model =
         EventsPage ->
             lacking "calendar.read" model
 
+        TeamPage ->
+            lacking "calendar.read" model
+
         DashboardPage ->
             lacking "calendar.read" model
 
@@ -231,11 +305,53 @@ missingPermission model =
         PersonPage ->
             lacking "directory.read" model
 
+        CalendarsPage ->
+            lacking "calendar.read" model
+
+        OrganizationPage ->
+            lacking "org.manage" model
+
+        UsersPage ->
+            lacking "people.manage" model
+
+        AuditPage ->
+            lacking "audit.read" model
+
+        MeetingsReportPage ->
+            lacking "report.read" model
+
+        RoomsReportPage ->
+            lacking "report.read" model
+
         RoomsPage ->
             lacking "room.read" model
 
         RoomRequestsPage ->
             lacking "room.decide" model
+
+        RoomListPage ->
+            lacking "room.read" model
+
+        RoomPage ->
+            lacking "room.read" model
+
+        RoomSignPage ->
+            lacking "room.read" model
+
+        RoomDisplayPage ->
+            lacking "room.read" model
+
+        RoomEditPage ->
+            lacking "room.manage" model
+
+        BookingPagesPage ->
+            lacking "booking.manage" model
+
+        BookingPagePage ->
+            lacking "booking.manage" model
+
+        BookingEditPage ->
+            lacking "booking.manage" model
 
         EventEditPage ->
             lacking "calendar.write" model
@@ -299,4 +415,4 @@ withInbox inbox model =
 -}
 withNavigation : Model -> Model
 withNavigation model =
-    { model | shell = AppShell.setPage (navEntries model) (Route.navPage model.page) model.shell }
+    { model | shell = AppShell.setPage (navEntries model) (Navigation.navPage model.page) model.shell }

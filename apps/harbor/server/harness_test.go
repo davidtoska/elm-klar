@@ -40,6 +40,10 @@ func init() { klar.PasswordRounds = 1000 }
 
 func TestMain(m *testing.M) {
 	code := m.Run()
+	if full.store != nil {
+		full.store.db.Close()
+		os.RemoveAll(full.dir)
+	}
 	if templateDir != "" {
 		os.RemoveAll(templateDir) // Windows may keep a file locked for a moment; never fail on cleanup.
 	}
@@ -164,9 +168,16 @@ func record(t *testing.T, s *Store, id string) Record {
 	return r
 }
 
+// commandSeen gets the time of every command sent with command() (TestCommandBudgetOnFullSeed).
+var commandSeen func(kind, action string, took time.Duration)
+
 func command(t *testing.T, s *Store, who string, r Record, action string, fields map[string]string) Record {
 	t.Helper()
+	began := time.Now()
 	out, e := s.execute(actor(who), r.Kind, r.ID, Command{ID: newID("test"), Action: action, Revision: r.Revision, Fields: fields})
+	if commandSeen != nil {
+		commandSeen(r.Kind, action, time.Since(began))
+	}
 	if e != nil {
 		t.Fatalf("%s %s %s: %v", who, action, r.Kind, e)
 	}

@@ -61,7 +61,12 @@ func (s *Store) registerRoutes() {
 		app.Route("GET "+p+"replenishment", "supply.read", s.h((*Ctx).replenishmentList))
 		app.Route("POST "+p+"replenishment/commands", klar.SignedIn, s.replenishmentCommand)
 		app.Route("GET "+p+"categories", "sales.read", s.h((*Ctx).categories))
+		app.Route("GET "+p+"price-lists/{id}/prices", "margin.read", s.h(pricesOf("price-lists")))
+		app.Route("GET "+p+"price-changes/{id}/prices", "margin.read", s.h(pricesOf("price-changes")))
+		app.Route("GET "+p+"products/{id}/transfer-options", "stock.read", s.h((*Ctx).transferOptions))
 		app.Route("GET "+p+"products/{id}/offers", "supply.read", s.h((*Ctx).productOffers))
+		app.Route("GET "+p+"orders/{id}/recovery", "sales.read", s.h((*Ctx).recovery))
+		app.Route("GET "+p+"orders/{id}/returnable", "quality.read", s.h((*Ctx).returnable))
 		app.Route("GET "+p+"schedule", "delivery.read", s.h((*Ctx).schedule))
 		app.Route("GET "+p+"schedule/backlog", "delivery.read", s.h((*Ctx).backlog))
 		app.Route("GET "+p+"receiving", "stock.read", s.h((*Ctx).receivingList))
@@ -94,6 +99,8 @@ func (s *Store) registerRoutes() {
 		app.Route("GET "+p+"scan", "stock.read", s.h((*Ctx).scanRoute))
 		app.Route("GET "+p+"portal", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalHome(c.a) }))
 		app.Route("GET "+p+"portal-offer/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalOffer(c.r, c.a, c.kc.R.PathValue("id")) }))
+		app.Route("GET "+p+"portal-request/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalRequest(c.r, c.a, c.kc.R.PathValue("id")) }))
+		app.Route("GET "+p+"portal-purchase/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalPurchase(c.r, c.a, c.kc.R.PathValue("id")) }))
 		app.Route("GET "+p+"portal-order/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalOrder(c.a, c.kc.R.PathValue("id")) }))
 		app.Route("GET "+p+"lookup/{kind}", klar.SignedIn, s.h(readable((*Ctx).lookup)))
 		app.Route("GET "+p+"{kind}", klar.SignedIn, s.h(readable((*Ctx).list)))
@@ -113,7 +120,7 @@ func (s *Store) registerRoutes() {
 			if c.params["id"] == "export.csv" {
 				delete(c.params, "id")
 				if !can(c.a, "export.csv") {
-					return nil, fail(403, "forbidden", "Your role does not hold the permission export.csv.")
+					return nil, fail(403, "forbidden", say("Your role does not hold the permission export.csv.", "Rollen din har ikke rettigheten export.csv."))
 				}
 				return c.exportList()
 			}
@@ -128,9 +135,9 @@ func readable(h handler) handler {
 	return func(c *Ctx) (any, error) {
 		if permission := readPermission(c.params["kind"]); permission != "" && !can(c.a, permission) {
 			if c.params["id"] != "" && (c.a.Role == "customer" || c.a.Role == "supplier") {
-				return nil, fail(404, "notFound", "This record is unavailable in your workspace.")
+				return nil, fail(404, "notFound", say("This record is unavailable in your workspace.", "Denne posten er ikke tilgjengelig i arbeidsområdet ditt."))
 			}
-			return nil, fail(403, "forbidden", "Your role does not hold the permission "+permission+".")
+			return nil, fail(403, "forbidden", say("Your role does not hold the permission ", "Rollen din har ikke rettigheten ")+permission+".")
 		}
 		return h(c)
 	}
@@ -167,7 +174,7 @@ func (c *Ctx) commandOutcome() (any, error) {
 	var result string
 	e := c.s.store.db.QueryRow(`SELECT body FROM klar_idempotency WHERE user_id=? AND key=? AND method='POST' AND status=200`, c.a.UID, c.params["id"]).Scan(&result)
 	if errors.Is(e, sql.ErrNoRows) {
-		return nil, fail(404, "notCommitted", "No committed outcome exists for this command. Retry the exact same command to reconcile an in-flight request safely.")
+		return nil, fail(404, "notCommitted", say("No committed outcome exists for this command. Retry the exact same command to reconcile an in-flight request safely.", "Ingen fullført handling finnes for denne kommandoen. Prøv akkurat samme kommando igjen for å avklare den trygt."))
 	}
 	if e != nil {
 		return nil, e
@@ -186,7 +193,7 @@ func (c *Ctx) knownKind() error {
 	if contains(resourceKinds, c.params["kind"]) {
 		return nil
 	}
-	return fail(404, "notFound", "Unknown resource family.")
+	return fail(404, "notFound", say("Unknown resource family.", "Ukjent type post."))
 }
 
 func (c *Ctx) list() (any, error) {

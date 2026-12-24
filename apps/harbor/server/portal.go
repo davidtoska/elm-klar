@@ -14,7 +14,6 @@ import (
 // walks every portal route as Riley and checks every key of every answer.
 
 // portalCustomer is the customer the signed-in actor speaks for, or the refusal for another role.
-// A supplier gets an empty portal until H40.
 func portalCustomer(a Actor) (supplier bool, e error) {
 	switch a.Role {
 	case "customer":
@@ -22,7 +21,7 @@ func portalCustomer(a Actor) (supplier bool, e error) {
 	case "supplier":
 		return true, nil
 	}
-	return false, fail(403, "forbidden", "The portal is for customers and suppliers.")
+	return false, fail(403, "forbidden", say("The portal is for customers and suppliers.", "Portalen er for kunder og leverandører."))
 }
 
 // portalHome answers P/portal: what waits for this customer, newest first.
@@ -33,7 +32,16 @@ func (s *Server) portalHome(a Actor) (any, error) {
 	}
 	cards := []Object{}
 	name := ""
-	if !supplier {
+	if supplier {
+		party, e := recordByID(s.store.db, a.Org, a.Scope)
+		if e != nil {
+			return nil, e
+		}
+		name = party.Title
+		if cards, e = supplierCards(s.store.db, a); e != nil {
+			return nil, e
+		}
+	} else {
 		customer, e := recordByID(s.store.db, a.Org, a.Scope)
 		if e != nil {
 			return nil, e
@@ -80,7 +88,7 @@ func (s *Server) portalRecord(a Actor, id, kind string) (Record, error) {
 		return Record{}, e
 	}
 	if r.Kind != kind {
-		return Record{}, fail(404, "notFound", "This record is unavailable in your workspace.")
+		return Record{}, fail(404, "notFound", say("This record is unavailable in your workspace.", "Denne posten er ikke tilgjengelig i arbeidsområdet ditt."))
 	}
 	return r, nil
 }
@@ -225,6 +233,10 @@ func (s *Server) portalOrder(a Actor, id string) (any, error) {
 	if e != nil {
 		return nil, e
 	}
+	var created string
+	if e = s.store.db.QueryRow(`SELECT created FROM records WHERE id=?`, o.ID).Scan(&created); e != nil {
+		return nil, e
+	}
 	sites := []Object{}
 	position := map[string]int{}
 	for _, l := range objects(o.Data, "lines") {
@@ -244,8 +256,26 @@ func (s *Server) portalOrder(a Actor, id string) (any, error) {
 			sites[i]["shipments"] = append(sites[i]["shipments"].([]Object), Object{"number": str(sh.Data, "number"), "status": sh.Status, "quantity": num(sh.Data, "quantity"), "due": str(sh.Data, "due")})
 		}
 	}
-	return Object{"id": o.ID, "number": str(o.Data, "number"), "title": o.Title, "status": o.Status, "currency": firstNonEmpty(str(o.Data, "currency"), "NOK"),
+	return Object{"events": portalEvents(o, created, shipments), "id": o.ID, "number": str(o.Data, "number"), "title": o.Title, "status": o.Status, "currency": firstNonEmpty(str(o.Data, "currency"), "NOK"),
 		"total": num(o.Data, "total"), "due": firstNonEmpty(str(o.Data, "due"), str(o.Data, "date")), "ordered": orderedQuantity(o), "delivered": deliveredQuantity(o), "sites": sites}, nil
+}
+
+// portalEvents is what happened to the order, newest first, as its customer may know it: when it was
+// placed, and each shipment that left or arrived. Times that were not recorded give no event.
+func portalEvents(order Record, created string, shipments []Record) []Object {
+	events := []Object{}
+	add := func(at, code string, r Record) {
+		if at != "" {
+			events = append(events, Object{"at": at, "code": code, "number": str(r.Data, "number"), "quantity": num(r.Data, "quantity")})
+		}
+	}
+	add(firstNonEmpty(str(order.Data, "placedAt"), created), "placed", order)
+	for _, sh := range shipments {
+		add(str(sh.Data, "dispatchedAt"), "dispatched", sh)
+		add(str(sh.Data, "deliveredAt"), "delivered", sh)
+	}
+	sort.SliceStable(events, func(i, j int) bool { return str(events[i], "at") > str(events[j], "at") })
+	return events
 }
 
 // requestView is the typed block of a request for staff (screen 25): the original text next to the

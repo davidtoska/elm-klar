@@ -5,7 +5,7 @@ whether the dialog is open. Editing, deleting and answering an invitation are as
 shell as an `Out`; the dialog itself is drawn by `EventDetails`.
 -}
 
-import Context exposing (Out(..))
+import Context exposing (Context, Out(..))
 import Copy.Event
 import Copy.Replies
 import Copy.Search
@@ -138,6 +138,6 @@ shortcuts toMsg l model =
             []
 
 
-view : Model -> Overlay Msg
-view model =
-    EventDetails.view { modal = model.modal, onModal = ModalMsg, onDelete = Delete, onEdit = Edit, onOpenPage = OpenPage, onRespond = Respond } model.shown
+view : Context -> Model -> Overlay Msg
+view ctx model =
+    EventDetails.view ctx { modal = model.modal, onModal = ModalMsg, onDelete = Delete, onEdit = Edit, onOpenPage = OpenPage, onRespond = Respond } model.shown

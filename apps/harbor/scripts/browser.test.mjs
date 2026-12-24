@@ -309,8 +309,8 @@ test('Switch demo user: choosing Noor keeps the address', { timeout: 60000 }, ()
   await page.wait('document.title === "Quotations - Harbor"');
   await page.click('button[aria-label="Account menu"]');
   await page.click('[role="menuitem"]', 'Switch demo user');
-  await page.click('[role="menuitemcheckbox"]', 'Noor · commercial');
-  await page.wait('document.body.innerText.includes("Noor · commercial")');
+  await page.click('[role="menuitemcheckbox"]', 'Noor · Commercial manager');
+  await page.wait('document.body.innerText.includes("Noor · Commercial manager")');
   // The quotation list (H13) writes its query into the address.
   assert.equal(await page.evaluate('location.hash.split("?")[0]'), '#/harbor/quotations');
   assert.equal(await page.evaluate('document.title'), 'Quotations - Harbor');
@@ -320,7 +320,7 @@ test('Switch demo user: choosing Noor keeps the address', { timeout: 60000 }, ()
   assert.deepEqual(problems(page, /status of (401|403|422)/), []);
 }));
 
-test('C10 Dark and compact: both persist through the settings page and a reload; five routes stay clean', { timeout: 90000 }, () => withPage(async page => {
+test('C10 Dark and compact: both persist through the settings page and a reload; ten routes stay clean', { timeout: 90000 }, () => withPage(async page => {
   await harborSignIn(page, server.url, users.morgan, '/#/harbor/settings');
   await page.wait('document.title === "Settings - Harbor"');
   const light = await luminance(page);
@@ -337,7 +337,7 @@ test('C10 Dark and compact: both persist through the settings page and a reload;
   const saved = await getApi(server.url, session, 'preferences');
   assert.equal(saved.body.mode, 'dark');
   assert.equal(saved.body.density, 'compact');
-  for (const route of ['work', 'customers', 'orders', 'quotations', 'settings']) {
+  for (const route of ['work', 'customers', 'orders', 'quotations', 'invoices', 'stock', 'products', 'receipts', 'delivery-board', 'settings']) {
     await page.evaluate(`location.hash = "#/harbor/${route}"`);
     await page.wait(`location.hash.split("?")[0] === "#/harbor/${route}" && document.querySelector("h1")?.textContent.trim() !== "" && !document.querySelector("[aria-busy=true]")`, route);
   }

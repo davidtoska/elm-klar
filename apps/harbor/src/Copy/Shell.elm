@@ -54,7 +54,7 @@ switchDemoUser locale =
 
 welcome : Locale -> String -> String
 welcome locale name =
-    pick locale ("Good work starts here, " ++ name ++ ".") ("God jobbing starter her, " ++ name ++ ".")
+    pick locale ("Good work starts here, " ++ name ++ ".") ("Godt arbeid starter her, " ++ name ++ ".")
 
 
 signedInAs : Locale -> String -> String -> String -> String

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -121,7 +122,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveV1(w, r)
 		return
 	}
-	if s.fault != "" && r.URL.Path == s.fault {
+	if s.fault != "" && slices.Contains(strings.Split(s.fault, ","), r.URL.Path) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(500)
 		_, _ = w.Write([]byte(`{"code":"internal","message":"Something went wrong on the server.","fields":{}}` + "\n"))

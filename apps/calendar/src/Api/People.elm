@@ -1,4 +1,4 @@
-module Api.People exposing (Detail, Hour, Person, csv, detail, fetch, options, parameters, saveHours)
+module Api.People exposing (Detail, Hour, Person, csv, detail, fetch, options, parameters, personDecoder, saveHours)
 
 {-| The people of the company (N13a): `GET api/people` (the directory), `export.csv`, one person, and
 the change of the person's own working hours.
@@ -34,6 +34,7 @@ type alias Person =
     , hasCalendar : Bool
     , hasAccount : Bool
     , active : Bool
+    , version : Int
     }
 
 
@@ -77,6 +78,7 @@ personDecoder =
         |> flag "hasCalendar"
         |> flag "hasAccount"
         |> flag "active"
+        |> and (Decode.field "version" Decode.int)
 
 
 detailDecoder : Decoder Detail

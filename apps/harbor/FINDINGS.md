@@ -20,7 +20,7 @@ independent first-time builder trial.
 | M14–M15 / processes | The public Elm workflow builder is reusable; durable Go execution cannot run the Elm engine without a prohibited hidden runtime. Expected application duplication. | A small adapter maps the visual definition to Go's bounded ordered runner. No JavaScript runtime. Shared transition fixtures and the complete template bindings remain open. |
 | M04 / large choices | The current action-schema option lookup caps results at 100. Exact-ID entry is available, but this is not a satisfactory large-catalogue selector. Application limitation, not a measured Klar defect. | Kept the limitation explicit in hints and coverage. A remote `Select.serverSearch` composition is required before the 100,000-option gate. |
 | M17 / reports | Current report tiles count authorized records, not operational risk or financial variance. Product scope gap. | Labels state their definition and snapshot; no claim that these are the required operational intelligence reports. |
-| Locale | Navigation, common actions and Klar built-in text switch language without replacing inputs. Business action descriptions and server validation text are still predominantly English. Application localization gap. | Language/density preferences persist. Complete Bokmål product copy remains open. |
+| Locale | Navigation, common actions and Klar built-in text switch language without replacing inputs. Until H33 most business action descriptions and server validation text were English only. Application localization gap, closed. | Every client text is in `Copy`, every server message carries both languages (`server/language.go`); two source-reading tests and `scripts/browser-norwegian.test.mjs` keep it so. |
 | Schema-generated actions | Typed server action descriptors avoid duplicating field labels, allowed transitions and role filtering in Elm. The generic editor still needs stronger domain-specific compositions for large orders and comparisons. Application tradeoff. | Business operations stay in named Go functions. This is not presented as a new Klar API or free library complexity. |
 | H4 / projections | A projection column is only as good as its single writer: a second place that writes `records` without `project` leaves columns stale. Application concern. | `project(r)` is the only writer; `TestProjectionMatchesData` compares columns with `data` for every record. Per-order sums over child records (planned shipments) run in Go over the `parent` column rather than reading `data` in SQL. No library request. |
 | H7 / permission map | The client needs the area read permission of a kind to hide navigation and show No access, but the session answer lists only permission names, not which kind needs which. Application duplication. | `Route.permission` copies `areaOf` of `server/permissions.go`; a drift shows as a page that loads for a person the server refuses (a 403 inside the page). A server `GET` listing the map would remove the copy. No library request. |
@@ -100,6 +100,68 @@ need a domain-distinct second composition and matched evaluation as specified.
 - A `Tabs.withCount` tab reads "Discussion 3", so a test that looks for the exact text of a tab must not include the count.
 - Found with My work and corrected: the seed left offers in review that nobody could approve (the only commercial seat had prepared them, or the total was over the limit), and a purchase awaiting approval could be approved but not returned.
 
+## H42 notes (price import)
+
+- No approval policy asked about an import, so it could have gone round the approval of a price change. `commit` asks the same policies and is refused when they name other people; the plan stays prepared and another person commits it from its page.
+- The import changed only the product price; the standard price list kept the old one. Both follow now.
+- `imports` was readable by the administrator only, who may not create one. It is read with `margin.read` now and stands beside the price lists in the menu.
+- A first command id per step was reused after an answer, and klar-go refused it as "used for a different request". The page takes a new id after every answer and keeps it only when the answer is lost.
+- 20 000 rows: read and checked in 2 s, committed in 8 s on a loaded machine (`TestImportTwentyThousandRows`, not run with `-short`). The page itself was not tried with a file that long.
+- The approver's page shows the first 500 rows of a plan and says how many there are.
+- KLAR GAP: `Spec.step` takes its name as plain text, so the form is a function of the language (as in the return form).
+- A `Table.virtual` row is one line high, so a long refusal is cut on a phone; the table of wrong rows uses pages and `wrap` instead.
+
+## H36 notes (the tour)
+
+Walking the whole chain in one browser found what each slice's own test had stepped around:
+
+- A purchase made from an order's shortage had no warehouse, so no receiving desk ever listed it. It now goes to the order's warehouse, else the one that holds most of the order.
+- Staff who opened a portal address, or switched from a customer on such a page, were signed out: the server's 403 ended the session. The client answers No access.
+- A `DateRangePicker` that also follows the address lost half a typed period when any answer came in between (audit log, reports). `src/Period.elm` leaves an unfinished period alone; `DateRangePicker.text` is empty for a date that was read, so `from` and `to` are needed too.
+- `ServerList.setParams` replaces all parameters: the ledger's type filter dropped the batch and product of a link. It now keeps the others.
+- Eight choices in a `SegmentedControl` are single letters on a phone; the ledger's type is a `Select`.
+- A shipment dispatched by a person kept no time; `dispatchedAt` is written now, as the seed did.
+
+`KLAR GAP` marks left in the source: `Dialog.elm` (a form in a dialog has no state machine), `Page/Count.elm` (no table column for a number that may be missing), `Page/InspectForm.elm`, `Page/ProductForm.elm` and `Page/ReturnForm.elm` (`item` of `Spec.rows` and `Spec.step` do not follow the language), `Page/PriceChange.elm` (no width on a `DataGrid` column), `Page/Work.elm` (no focus command and no checkbox on a `WorkQueue` row).
+
+## H41 notes (recovery plan)
+
+- `Compare` marks every cell of an option that is not possible as different from the baseline, so options that cannot be done are written under the table with their reason instead. `Compare.html` with an empty text draws a dash and not the html (its text says whether there is a value); a row of buttons gives a fixed text.
+- `AiReview` has no way to say that a suggestion breaks a rule before the person approves it; the reason stands in the rationale and the server refuses. Its line "AI proposal" is fixed, also for suggestions made by rules. Library request (minor).
+- The Beacon order of the first seed has no warehouse of its own; the plan uses the one that holds most of its reservations (`shipsFrom`).
+
+## H40 notes (supplier portal)
+
+- KLAR GAP: `src/Dialog.elm` (170 lines) is a state machine for one form in one `Modal`: open with a start state, submit, keep the command id when the answer is lost, close and give the focus back. The three forms of this slice are 60 lines each on top of it. A `Klar.Form.Dialog` with a ticket and a key would remove it from every app. Library request (gap).
+- `CardList` shows "1 loaded" above every short list, also one that has no selection, search or paging. Library request (minor).
+- A home of cards moves when a card changes section after a refresh; a test that presses a card must wait for the new sections first.
+
+## H39 notes (transfers and allocation)
+
+- A form that is a `Modal` with its own loading (`Modal`, `RemoteView`, `Form.Spec`) is the same 60 lines in each of Harbor's dialogs: open, submit, keep the command id when the answer is lost, finish, close. The state machine belongs in the library (`Form` in a `Modal` with a ticket and a key). Library request (gap).
+- The error summary of a form on a phone: when a problem wraps to two lines, its bullet stands beside the last line. Library request (minor).
+- `Table.actions` with `pinnedEnd` keeps the button of a wide table on the screen; a phone releases it again.
+
+## H38 notes (cycle counts)
+
+- `DataGrid` loses Enter when it comes in the same frame as the last digit: the number stays in the cell's text box and the next number is written after it ("19", Enter, "46" became 1946). A person does not type that fast; a hand scanner with a keypad sends its digits and Enter within a few milliseconds. Library request (bug). The browser test waits a frame.
+- KLAR GAP: `Table` has `maybeDate` and no `maybeInt`; a number that may be missing is a text column with `alignRight` and `sortMaybeNumber`.
+- Order of columns in a `DataGrid` decides what a phone shows; the pinned bin and the number to type come first.
+- The action form offered "Create ..." in a search for a record (warehouse, customer); only free text with suggestions has it now.
+
+## H37 notes (price lists)
+
+- `Grid.changes`, `Grid.rejected` and `Grid.accept` carried the whole save: one command with all typed prices, a refusal on its cell, and the good cells still typed. `computed` shows change and margin while the person types.
+- KLAR GAP: a `DataGrid` column has no width (`Table.minWidth` has no counterpart), so a product name is cut at 190 px while number columns have room to spare. Library request.
+- KLAR GAP: `Tabs` with nine categories scrolls sideways; the last ones are found only by scrolling. A menu of the tabs that do not fit would help. Library request (minor).
+- `Form.segmented` with four options cuts its texts to "Whole ..." at 390 px; use `Form.select` for more than three. Worth a line in the module's docs.
+
+## H31 notes (returns, credit notes, incidents)
+
+- `Spec.step` with `Spec.rows` carried the three-step return. The title of a step and the `item` of rows are plain text, where a field has `label` that follows the language, so the spec is built again when the language changes. Library request (also from H28).
+- A field inside `Spec.rows` has the label "Line 1, Restock" on screen. Good for a screen reader, heavy when the row already has a heading; a visual short label would help. Library request.
+- Old behaviour corrected: a credit note was subtracted from the open amount net, while the open amount has VAT; two returns of the same line (one on the delivery, one on the order) could together pass what was delivered.
+
 ## H30 notes (suppliers, requests for offers)
 
 - `Tooltip.wrap` around a `Button.ariaDisabled` is what "cannot be awarded, and why" needed: focusable, and the reason is in the page's text.
@@ -122,16 +184,52 @@ need a domain-distinct second composition and matched evaluation as specified.
 - `DateTimePicker.toPosix` moves a time the spring change skips and takes the first of a repeated one. A form that must refuse or ask needs its own check (`LocalMoment.read`, twelve lines). Library request: a reading with the three cases.
 - `ListItem.secondary` is one line with an ellipsis. In a pane of 270 px the facts of a job do not fit, so the chosen job says them in full below the list.
 - The generic form for "book" could never succeed: it sent the start in UTC, and the server refused any offset but the zone's own. A time in UTC is now accepted.
-- The server's refusals are in English in both languages, as elsewhere in Harbor (H33).
 
 ## H28 notes (catalogue)
 
 - `Splitter` with a `Tree` and a `ServerList` needed no code between them but the parameter `branch`. The tree keeps its own selection, so the page sets it from the address after every step.
 - Library request: with `Splitter.stackBelow` every pane is as high as the splitter, so on a phone a short navigator fills the first screen and the list starts below it. A height for a pane when stacked (or "as high as its content") would fix it.
-- KLAR GAP: `Spec.rows` takes its `item` as plain text, so "Warehouse 1, Reorder point" stays English in a Norwegian form. The product form is a function of the language instead.
+- KLAR GAP: `Spec.rows` takes its `item` as plain text, so "Warehouse 1, Reorder point" stays English in a Norwegian form. The product form (and since H33 the customer form) is a function of the language instead; `Spec.label` does translate the name of the rows field.
 - `Form.setCurrency` made one currency field govern two amounts in three lines.
 - Found and corrected: a second customer entered in the same session would send the command id of the first with another body, which the server refuses. The form's ids now carry the visit. The page a person signed in on was not marked in the side menu; `AppShell.setPage` is now called at sign-in too.
 - The conflict message under the buttons stays after "Apply resolved values" until the next save (the customer form does the same).
+
+## H35 notes (speed)
+
+The tests of the full seed found these; each is fixed.
+
+- SQLite has no statistics here, so of two indexes that match one column it may take the one on `org` alone and read every row of the organisation. Found in the line counts of the purchase list (748 ms for a page), the lines of an order and what a batch has reserved. `+org=?` keeps the term as a filter and leaves the index of the id; `INDEXED BY` names it where the plan matters (a customer's orders and invoices).
+- Accepting an order read the documents of all available batches, and rebuilt the stock level of each product with five statements prepared each time: 3.1 s for 250 lines. Now one query gives what is free in the batches of the needed products, and the statements are prepared once: 0.3 s.
+- The replenishment list started from all order lines (1.3 s) and starts now from the open orders (0.07 s). The chart of shipped value priced every order ever placed and prices only those that shipped in the period.
+- The sum under the stock ledger read each movement through the index of the organisation, one by one (0.8 s). The index of the pair now holds the quantity, and a search reads the table in order.
+- **KLAR-GO GAP**: `klar.DB` has `Exec`, `Query` and `QueryRow`, but not `Prepare`. A command that runs the same statement some hundred times pays for parsing each time. Workaround: a type assertion in `recomputeLevels` (`server/levels.go`); both values behind the interface have the method.
+- **KLAR-GO GAP**: nothing tells which routes the tests reached. Workaround: `routeSeen` in `server/http.go`, set by `zz_routes_test.go`.
+- **KLAR-GO GAP**: a test cannot see the query a `List` runs, so every application writes its own way to `EXPLAIN` it. Workaround: `listSeen` in `server/list.go`.
+
+## H34 notes (dark, density, keyboard, accessibility)
+
+Changed after the sweep:
+
+- "Cancel editing" left the focus on nothing on every page except the generic record page: the app asked for `record-actions`, which only that page has. The focus now goes to the page and then to the button that opened the form.
+- A form that was sent and closed left the focus on nothing too; it goes to the page, where the message is.
+- Two notes "Under reorder point" on one page of stock levels had the same id (H33 notes).
+- The language of the document followed the browser and not the app (H33 notes).
+- Days on lists, cards and documents were ISO days in Norwegian as well (H33 notes).
+
+Findings about Klar and the test tools:
+
+- Library finding: the dash of an empty table cell (`klar-table__empty`) has a contrast of 2.2 to 2.3 in light and 3.2 to 3.5 in dark, under the 4.5 of WCAG AA. It is the only text of 60 pages in four appearances that is under. The case leaves this one class out.
+- Test tools: `checkPage` counts `id=""` as an id used twice. Elm leaves the empty id behind when an element that had one is reused on the next page. And it calls the expander of a `Tree` row an unnamed button (H33 notes). `checkClean` in `scripts/lib-harbor.mjs` leaves out these two.
+- Nothing else had to change: no page of the menu scrolls sideways at 390 px or at 640 px, and AppShell puts the focus on `main` after every page change.
+- `Kanban` can be worked with keys alone through its own "Move to…" button; the page's context menu opens with Shift+F10, which the browser driver cannot send as a real menu key.
+
+## H33 notes (both languages)
+
+- The client's transport failures had English text in `Failure`, made in an `Http` expect that has no language. They are now a code, and the text is chosen where it is shown (`Api.message locale`). klar-go's `Say` answers in the language of the request, but a domain function deep in a transaction has no request: Harbor lets a message carry both languages and picks at the edge. Library request (klar-go): such a two-language message type, which `WriteJSON` resolves.
+- Raw state words ("partially received"), ISO days and role codes were on most lists. English hid it: `Format.date Locale.en` is the ISO day, so only a sweep in Norwegian showed the difference.
+- `<html lang>` stayed "en" in a Norwegian app: the shell sets `lang` on its own element only (documented). The page's script follows the saved preference now.
+- Found by the sweep: two tooltips with the same text on one page of stock levels had the same generated id (`Tooltip.wrap` without `Tooltip.id`), so the id was in the document twice. The rows give an id now.
+- Test tools: `checkPage` calls the expander of a `Tree` row an unnamed button, although it is `aria-hidden` and out of the tab order.
 
 ## H25 notes (people, matrix, audit)
 

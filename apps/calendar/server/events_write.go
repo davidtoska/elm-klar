@@ -74,7 +74,7 @@ func writeTarget(c *Ctx, calID string) (*calendar, string, error) {
 	if calID == "" || calID == "primary" {
 		calID = c.user.Email
 	}
-	cals, err := readCalendars(c.tx)
+	cals, err := readCalendars(c.tx, c.user.Email, calID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -286,8 +286,11 @@ func createEventRoute(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
+	if err = c.actForCalendar(cal); err != nil {
+		return nil, err
+	}
 	start, end, startUTC, endUTC, fields := shapeInput(c, &in, cal.TimeZone)
-	organizer := c.user.Email
+	organizer := c.person().Email // a delegate plans in the owner's name
 	if !personalCalendar(cal.ID) {
 		organizer = cal.ID
 	}
@@ -305,12 +308,12 @@ func createEventRoute(c *Ctx) (any, error) {
 	stamp := c.now().UTC().Format("2006-01-02T15:04:05.000Z")
 	ev := object{"kind": "calendar#event", "id": id, "etag": etag(), "created": stamp, "updated": stamp,
 		"creator": object{"email": c.user.Email, "displayName": c.user.Name}, "iCalUID": id + "@calendar.local", "sequence": 0, "status": "confirmed"}
-	if organizer == c.user.Email {
-		ev["organizer"] = object{"email": organizer, "displayName": c.user.Name}
+	if organizer == c.person().Email {
+		ev["organizer"] = object{"email": organizer, "displayName": c.person().Name}
 	} else {
 		ev["organizer"] = object{"email": organizer, "displayName": cal.Summary}
 	}
-	applyInput(ev, &in, start, end, people, organizer, c.user.Name)
+	applyInput(ev, &in, start, end, people, organizer, c.person().Name)
 	roomWarnings, release, err := attachRooms(c, &in, ev, nil, startUTC, endUTC, len(people)+1)
 	defer release()
 	if err != nil {
@@ -328,7 +331,7 @@ func createEventRoute(c *Ctx) (any, error) {
 		return nil, err
 	}
 	for _, p := range people {
-		if err = notifyCode(c, str(p["email"]), "event.invited", id, startUTC, object{"title": in.Title, "calendarId": cal.ID, "by": c.user.Name}); err != nil {
+		if err = notifyCode(c, str(p["email"]), "event.invited", id, startUTC, object{"title": in.Title, "calendarId": cal.ID, "by": c.by()}); err != nil {
 			return nil, err
 		}
 	}
@@ -406,7 +409,7 @@ func loadForWrite(c *Ctx) (*calendar, object, error) {
 		return nil, nil, missing
 	}
 	if roleRank[role] >= roleRank["writer"] {
-		return cal, ev, nil
+		return cal, ev, c.actForCalendar(cal)
 	}
 	var n int
 	err = c.tx.QueryRow("SELECT COUNT(*) FROM event_attendees WHERE calendar_id=? AND event_id=? AND email=?", cal.ID, c.params["id"], c.user.Email).Scan(&n)
@@ -540,7 +543,7 @@ func patchEventRoute(c *Ctx) (any, error) {
 			}
 			code = "event.timeChanged"
 		}
-		if err = notifyCode(c, email, code, str(ev["id"]), startUTC, object{"title": in.Title, "calendarId": cal.ID, "by": c.user.Name}); err != nil {
+		if err = notifyCode(c, email, code, str(ev["id"]), startUTC, object{"title": in.Title, "calendarId": cal.ID, "by": c.by()}); err != nil {
 			return nil, err
 		}
 	}
@@ -577,24 +580,9 @@ func deleteEventRoute(c *Ctx) (any, error) {
 			return answer, err
 		}
 	}
-	ev := copyObject(existing)
-	ev["status"] = "cancelled"
-	ev["sequence"] = number(existing["sequence"]) + 1
-	ev["updated"] = c.now().UTC().Format("2006-01-02T15:04:05.000Z")
-	if err = putEvent(c.tx, cal, ev); err != nil {
+	ev, err := cancelWhole(c, cal, existing)
+	if err != nil {
 		return nil, err
-	}
-	col := columnsOf(cal, ev)
-	if err = c.audit("event.cancel", "event", str(ev["id"]), "Cancelled "+col.summary, object{"before": existing}); err != nil {
-		return nil, err
-	}
-	for _, p := range objects(ev["attendees"]) {
-		if p["organizer"] == true || p["resource"] == true {
-			continue
-		}
-		if err = notifyCode(c, str(p["email"]), "event.cancelled", str(ev["id"]), col.start, object{"title": col.summary, "calendarId": cal.ID, "by": c.user.Name}); err != nil {
-			return nil, err
-		}
 	}
 	return object{"event": editorView(c, cal, ev), "warnings": []object{}}, nil
 }

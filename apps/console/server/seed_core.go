@@ -367,7 +367,7 @@ func (g *gen) memberCounts(size seedSize, anchors, others []*tenantSeed) {
 		}
 	}
 	scale := float64(target-boosted) / sum
-	total := boosted
+	total := 0
 	for _, t := range pool {
 		if t.members == 0 {
 			t.members = int(math.Max(1, math.Round(raw[t]*scale)))

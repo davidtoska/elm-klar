@@ -63,12 +63,13 @@ var handWritten = map[string][]string{
 var areaOf = map[string]string{
 	"customers": "sales.read", "requests": "sales.read", "quotations": "sales.read", "orders": "sales.read", "order-changes": "sales.read",
 	"suppliers": "supply.read", "purchases": "supply.read", "rfqs": "supply.read", "offers": "supply.read",
-	"stock": "stock.read", "warehouses": "stock.read", "receipts": "stock.read", "transfers": "stock.read",
+	"stock": "stock.read", "warehouses": "stock.read", "receipts": "stock.read", "transfers": "stock.read", "counts": "stock.read",
 	"shipments": "delivery.read", "work-items": "delivery.read", "projects": "delivery.read", "bookings": "delivery.read",
 	"invoices": "finance.read", "credits": "finance.read", "payments": "finance.read",
 	"returns": "quality.read", "incidents": "quality.read",
+	"price-lists": "margin.read", "price-changes": "margin.read", "imports": "margin.read",
 	"memberships": "admin.people", "policies": "audit.read",
-	"connectors": "admin.integrations", "outbox": "admin.integrations", "imports": "admin.integrations", "bulk-jobs": "admin.integrations",
+	"connectors": "admin.integrations", "outbox": "admin.integrations", "bulk-jobs": "admin.integrations",
 }
 
 // readPermission is what a GET of the kind needs ("" when only a session is needed).

@@ -10,6 +10,10 @@ import Api.Records exposing (Detail, Page)
 import Command
 import Context exposing (Context)
 import Copy
+import Copy.Invoice as I
+import Copy.Record as T
+import Copy.Status as Status
+import Date.Text
 import Dict
 import Html exposing (Html)
 import Klar.Badge as Badge
@@ -25,7 +29,7 @@ import Klar.Markdown as Markdown
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Text as Text
 import Page.List
@@ -75,7 +79,15 @@ view ctx config route command page detail table =
                     title
                 )
              , PageHeader.subtitle (Copy.description locale kind)
-             , PageHeader.actions [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick config.refresh, Button.settings settings ] (Copy.refresh locale) ]
+             , PageHeader.actions
+                (Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick config.refresh, Button.settings settings ] (Copy.refresh locale)
+                    :: (if kind == "credits" && Route.record route /= "" then
+                            [ Button.view [ Button.secondary, Button.id "credit-print", Button.newTab, Button.href (Link.internal (Route.href (Route.Route route.org (Route.Print "credit-note" (Route.record route))))), Button.settings settings ] (I.print locale) ]
+
+                        else
+                            []
+                       )
+                )
              ]
                 ++ (if Route.record route == "" then
                         []
@@ -128,23 +140,23 @@ detailView ctx config route blocked detail =
             ctx.locale
     in
     [ Layout.row [ Layout.gap 3, Layout.wrap ]
-        [ Badge.status (Ui.statusTone detail.record.status) detail.record.status
+        [ Badge.status (Ui.statusTone detail.record.status) (Status.name locale detail.record.status)
         , Text.mono detail.record.id
-        , Text.caption ("Revision " ++ String.fromInt detail.record.revision)
+        , Text.caption (T.revisionOf locale detail.record.revision)
         , if detail.record.kind == "attachments" && detail.record.status == "attached" then
-            Button.view [ Button.secondary, Button.settings settings, Button.newTab, Button.href (Link.internal ("/api/v1/" ++ config.scope ("files/" ++ detail.record.id))), Button.icon Icon.download ] "Download attachment"
+            Button.view [ Button.secondary, Button.settings settings, Button.newTab, Button.href (Link.internal ("/api/v1/" ++ config.scope ("files/" ++ detail.record.id))), Button.icon Icon.download ] (T.download locale)
 
           else if detail.record.kind /= "attachments" && config.canUpload then
-            Button.view [ Button.secondary, Button.settings settings, Button.onClick config.chooseFile, Button.icon Icon.paperclip, Button.loading config.uploading, Button.disabled (blocked || config.uploading) ] "Upload evidence"
+            Button.view [ Button.secondary, Button.settings settings, Button.onClick config.chooseFile, Button.icon Icon.paperclip, Button.loading config.uploading, Button.disabled (blocked || config.uploading) ] (T.upload locale)
 
           else
             Html.text ""
         ]
     , Layout.grid [ Layout.minColumn 300, Layout.gap 6 ]
-        [ Card.view [ Card.title "Record summary" ] [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ] (List.map (\fact -> DescriptionList.text fact.label fact.value) detail.facts) ]
+        [ Card.view [ Card.title (T.summary locale) ] [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ] (List.map (\fact -> DescriptionList.text fact.label (Date.Text.either settings fact.value)) detail.facts) ]
         , Card.view [ Card.title (Copy.nextAction locale), Card.id "record-actions" ]
             (if List.isEmpty detail.actions then
-                [ Text.paragraph "No transition is available to your current role in this state. Related records and evidence remain available below." ]
+                [ Text.paragraph (T.noAction locale) ]
 
              else
                 List.indexedMap
@@ -182,13 +194,7 @@ detailView ctx config route blocked detail =
                     else
                         Just
                             (Card.view
-                                [ Card.title
-                                    (if key == "body" then
-                                        "Document"
-
-                                     else
-                                        keyLabel key
-                                    )
+                                [ Card.title (T.noteTitle locale key)
                                 ]
                                 [ Markdown.view [ Markdown.headingOffset 2, Markdown.settings settings ] value ]
                             )
@@ -197,23 +203,18 @@ detailView ctx config route blocked detail =
     , Layout.stack [ Layout.gap 6 ] (List.indexedMap (sectionView settings config) detail.sections)
     , Card.view [ Card.title (Copy.relatedWork locale) ]
         (if List.isEmpty detail.related then
-            [ Text.secondary "No related records yet. Business actions create linked records here." ]
+            [ Text.secondary (T.noRelated locale) ]
 
          else
-            List.map (\r -> Layout.row [ Layout.justifyBetween, Layout.wrap ] [ Link.view [ Link.icon (Ui.kindIcon r.kind), Link.settings settings ] (Link.internal (Page.List.recordHref route r)) r.title, Badge.status (Ui.statusTone r.status) r.status ]) detail.related
+            List.map (\r -> Layout.row [ Layout.justifyBetween, Layout.wrap ] [ Link.view [ Link.icon (Ui.kindIcon r.kind), Link.settings settings ] (Link.internal (Page.List.recordHref route r)) r.title, Badge.status (Ui.statusTone r.status) (Status.name locale r.status) ]) detail.related
         )
     , if List.isEmpty detail.history then
         Html.text ""
 
       else
-        Card.view [ Card.title (Copy.evidenceHistory locale), Card.subtitle "Append-only action history · latest 100 events" ]
-            (List.map (\event -> Layout.stack [ Layout.gap 1 ] [ Layout.row [ Layout.gap 3, Layout.wrap ] [ Text.strong (event.actor ++ " · " ++ event.action), Text.caption ("revision " ++ String.fromInt event.revision ++ " · " ++ event.at) ], Text.paragraph event.summary, Text.caption ("Command " ++ event.command), Layout.divider ]) detail.history)
+        Card.view [ Card.title (Copy.evidenceHistory locale), Card.subtitle (T.historyNote locale) ]
+            (List.map (\event -> Layout.stack [ Layout.gap 1 ] [ Layout.row [ Layout.gap 3, Layout.wrap ] [ Text.strong (event.actor ++ " · " ++ event.action), Text.caption (T.revisionOf locale event.revision ++ " · " ++ Date.Text.moment settings event.at) ], Text.paragraph event.summary, Text.caption (T.command locale event.command), Layout.divider ]) detail.history)
     ]
-
-
-keyLabel : String -> String
-keyLabel key =
-    Dict.get key (Dict.fromList [ ( "notes", "Working notes" ), ( "rationale", "Why this was suggested" ), ( "evidence", "Source evidence" ), ( "deliveryEvidence", "Delivery evidence" ), ( "holdReason", "Quality hold" ), ( "inspection", "Inspection evidence" ), ( "decision", "Review decision" ), ( "internalNotes", "Internal notes" ) ]) |> Maybe.withDefault key
 
 
 sectionView : Settings -> Config msg -> Int -> Api.Records.Section -> Html msg

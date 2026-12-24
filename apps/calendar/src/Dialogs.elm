@@ -10,6 +10,7 @@ import Api
 import CalendarSettings
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Calendar
 import DeleteConfirm exposing (Pending(..))
 import Event.Details as Details
 import Event.Quick as Quick
@@ -94,11 +95,11 @@ update ctx msg model =
             in
             ( refresh event model
             , Cmd.none
-            , [ Notify Theme.Success ("You answered " ++ Copy.answerText Locale.en answer ++ " to " ++ event.summary ++ "."), Reload ]
+            , [ Notify Theme.Success (Copy.Calendar.answered (Context.locale ctx) (Copy.answerText (Context.locale ctx) answer) event.summary), Reload ]
             )
 
         Answered (Err problem) ->
-            ( model, Cmd.none, [ Notify Theme.Danger (Api.message problem) ] )
+            ( model, Cmd.none, [ Notify Theme.Danger (Api.message (Context.locale ctx) problem) ] )
 
         QuickMsg inner ->
             Quick.update ctx inner model.quick
@@ -163,11 +164,15 @@ applyOne out model =
         AskDeleteEvent occ ->
             ask (DeleteEvent occ) "details-delete" model
 
-        AskDeleteCalendar entry ->
-            ask (DeleteCalendar entry) "calendar-delete" model
+        AskDeleteCalendar entry opener ->
+            ask (DeleteCalendar entry) opener model
 
-        AskUnsubscribe entry ->
-            ask (Unsubscribe entry) "calendar-unsubscribe" model
+        AskUnsubscribe entry opener ->
+            ask (Unsubscribe entry) opener model
+
+        NewCalendar opener ->
+            CalendarSettings.openNew opener model.settings
+                |> (\( s, cmd ) -> ( { model | settings = s }, Cmd.map SettingsMsg cmd, [] ))
 
         Deleted ->
             let
@@ -207,8 +212,8 @@ shortcuts toMsg l model =
 -}
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
-    [ Details.view model.details |> Overlay.map DetailsMsg
+    [ Details.view ctx model.details |> Overlay.map DetailsMsg
     , Quick.view ctx model.quick |> Overlay.map QuickMsg
     , CalendarSettings.view ctx model.settings |> Overlay.map SettingsMsg
-    , DeleteConfirm.view model.confirm |> Overlay.map ConfirmMsg
+    , DeleteConfirm.view ctx model.confirm |> Overlay.map ConfirmMsg
     ]

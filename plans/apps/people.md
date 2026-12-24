@@ -2135,7 +2135,7 @@ Optional (in this order):
 
 ### Closing
 
-- [ ] S15 Language and finish sweep (sonnet). needs: S16 and the four required slices
+- [x] S15 e5189369 (24 Dec 2026): done. C9, C10, C14 open 44 routes (every navigation route and one of each kind under them); C9 also fails on a raw date or month; audit summaries in Norwegian (`server/audit_nb.go`); `TestMessagesInNorwegian` has 25 areas. Language and finish sweep (sonnet). needs: S16 and the four required slices
   of tier 2 (or the date rule).
   Goal: every route in the navigation of `admin` is right in Norwegian, dark, compact
   and at 390 px, and looks finished.
@@ -2148,7 +2148,7 @@ Optional (in this order):
   no listed English UI word on any route in `nb`; (3) no sideways scroll at 390 px; (4)
   the report lists every route with "swept" or the reason it is not.
 
-- [ ] S24 Keyboard and accessibility pass (sonnet). needs: S15.
+- [x] S24 e5189369 (24 Dec 2026): done. `browser-keys.test.mjs` (K1 and C11 as three journeys by keys alone, disabled controls, 200 % zoom on ten routes); C3 runs as HR and as the administrator and checks focus; the organisation cases moved to `browser-org.test.mjs`. Keyboard and accessibility pass (sonnet). needs: S15.
   Work: K1; C11 final; every route in C3 with `checkPage`; focus after each route change,
   dialog close and delete; every disabled control has a reason; `ShortcutHelp` lists all
   shortcuts; 200 % zoom on five routes. Fix what is found; findings on Klar to FINDINGS.md.
@@ -2156,7 +2156,7 @@ Optional (in this order):
   clean; (3) the absence matrix and the organisation tree are operable by keys alone
   (asserted in K1); (4) FINDINGS.md lists what was found and fixed.
 
-- [ ] S26 Measure against the bar and close gaps (opus lane, or the orchestrator
+- [~] S26 a74f8abe, 223f0ae0 and the commit after it (24 Dec 2026): TOUR passes, README and FINDINGS are complete, section 11 is measured in "Against the bar", all speeds of `perf.mjs` are within budget, klar-lint is clean and no navigation entry leads to an unfinished screen. Left, all by the load of the machine: `TestFullSeedLeaveVolume` takes 13 to 27 s against 15 s (one run of four passes), so `npm run verify` is not green in one go; measure it, `go test -short` and the whole browser run (about 16 minutes against 6) on a quiet machine, then tick this line. Measure against the bar and close gaps (opus lane, or the orchestrator
   itself: INDEX 5.5 allows that for an app's last slice). needs: S24 (or the date rule).
   Work: fill "Against the bar" with measured numbers (COMMON 2.2, section 11 here);
   write the TOUR browser case from section 1 (the steps whose slices are ticked) and fix

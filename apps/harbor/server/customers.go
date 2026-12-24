@@ -18,29 +18,30 @@ var customerSegments = []string{"private", "public", "education", "health", "exp
 // customerFields are the fields of `create` and `edit`, in form order.
 func customerFields() []Field {
 	return []Field{
-		field("title", "Customer name", "").is("text"),
-		field("orgNumber", "Organisation number", "Nine digits, checked with modulus 11.").is("text"),
-		optional("segment", "Segment", strings.Join(customerSegments, ", ")).is("text"),
-		optional("email", "Contact email", "Synthetic addresses only.").is("text"),
-		optional("priceList", "Price list", "A price list id; empty uses the standard list.").is("text"),
-		optional("paymentTerms", "Payment terms (days)", "0-120").is("integer"),
-		optional("creditLimit", "Credit limit (minor units)", "0 means no limit.").money(""),
-		optional("currency", "Currency", "NOK or EUR").is("choice"),
-		optional("vatExempt", "VAT exempt", "true or false").is("text"),
-		optional("vatReason", "VAT exemption reason", "Required when exempt.").is("text"),
-		optional("language", "Document language", "nb or en").is("text"),
-		optional("warehouse", "Default warehouse", "").lookup("warehouses"),
-		optional("accountManager", "Account manager", "").is("text"),
+		field("title", say("Customer name", "Kundenavn"), "").is("text"),
+		field("orgNumber", say("Organisation number", "Organisasjonsnummer"), say("Nine digits, checked with modulus 11.", "Ni sifre, kontrollert med modulus 11.")).is("text"),
+		optional("segment", say("Segment", "Segment"), say("One of "+strings.Join(customerSegments, ", ")+".", "En av "+strings.Join(customerSegments, ", ")+".")).is("text"),
+		optional("email", say("Contact email", "E-post til kontakten"), say("Synthetic addresses only.", "Bare oppdiktede adresser.")).is("text"),
+		optional("priceList", say("Price list", "Prisliste"), say("A price list id; empty uses the standard list.", "Id for en prisliste; tomt bruker standardlisten.")).is("text"),
+		optional("paymentTerms", say("Payment terms (days)", "Betalingsfrist (dager)"), say("0 to 120.", "0 til 120.")).is("integer"),
+		optional("creditLimit", say("Credit limit (minor units)", "Kredittgrense (i øre)"), say("0 means no limit.", "0 betyr ingen grense.")).money(""),
+		optional("currency", say("Currency", "Valuta"), say("NOK or EUR", "NOK eller EUR")).is("choice"),
+		optional("vatExempt", say("VAT exempt", "Fritatt for mva."), say("true or false", "true eller false")).is("text"),
+		optional("vatReason", say("VAT exemption reason", "Grunn til mva.-fritaket"), say("Required when exempt.", "Må fylles ut når kunden er fritatt.")).is("text"),
+		optional("language", say("Document language", "Språk på dokumenter"), say("nb or en", "nb eller en")).is("text"),
+		optional("warehouse", say("Default warehouse", "Standardlager"), "").lookup("warehouses"),
+		optional("accountManager", say("Account manager", "Kundeansvarlig"), "").is("text"),
 	}
 }
 
 func customerActions() []Action {
 	return []Action{
-		action("edit", "Edit customer", "Change the account. The organisation number stays unique in the organisation.", "sales commercial", "active|on hold", customerFields()...),
-		action("set-sites", "Set delivery sites", "Replace the delivery sites. Access is a day range and hours, for example \"Weekdays 09:00-16:00\".", "sales commercial", "active|on hold", field("sites", "Sites (JSON)", "[{id,name,address,postcode,contact,access}]").is("json")),
-		action("edit-site", "Update site contact", "Repair the contact or access instructions before preparing the offer.", "sales commercial", "active|on hold", field("site", "Site", "Choose a delivery location.").is("choice"), field("contact", "Site contact", "Name of the receiving contact.").is("text"), field("access", "Access instructions", "Permitted delivery window and restrictions.").is("text")),
-		action("hold", "Put on hold", "New orders for this customer wait for finance until the hold is released.", "commercial finance manager", "active", reasonField),
-		action("release", "Release hold", "Orders for this customer may be confirmed again.", "commercial finance manager", "on hold", reasonField),
+		entry("edit", text("Edit customer", "Rediger kunde"), text("Change the account. The organisation number stays unique in the organisation.", "Endre kunden. Organisasjonsnummeret er fortsatt unikt i organisasjonen."), "sales commercial", "active|on hold", customerFields()...),
+		entry("set-sites", text("Set delivery sites", "Sett leveringssteder"), text("Replace the delivery sites. Access is a day range and hours, for example \"Weekdays 09:00-16:00\".", "Erstatt leveringsstedene. Tilgangen er dager og klokkeslett, for eksempel \"Weekdays 09:00-16:00\"."), "sales commercial", "active|on hold", field("sites", say("Sites (JSON)", "Steder (JSON)"), "[{id,name,address,postcode,contact,access}]").is("json")),
+		entry("edit-site", text("Update site contact", "Oppdater stedskontakt"), text("Repair the contact or access instructions before preparing the offer.", "Rett kontakten eller tilgangen før tilbudet lages."), "sales commercial", "active|on hold", field("site", say("Site", "Sted"), say("Choose a delivery location.", "Velg et leveringssted.")).is("choice"), field("contact", say("Site contact", "Stedskontakt"), say("Name of the receiving contact.", "Navnet på den som tar imot.")).is("text"), field("access", say("Access instructions", "Tilgang til stedet"), say("Permitted delivery window and restrictions.", "Når det kan leveres, og hva som er begrenset.")).is("text")),
+		entry("hold", text("Put on hold", "Sperr kunden"), text("New orders for this customer wait for finance until the hold is released.", "Nye ordrer for kunden venter på økonomi til sperren er opphevet."), "commercial finance manager", "active", reasonField),
+		entry("release", text("Release hold", "Opphev sperren"), text("Orders for this customer may be confirmed again.", "Ordrer for kunden kan bekreftes igjen."), "commercial finance manager", "on hold", reasonField),
+		entry(tourAction, text("Start the tour again", "Start omvisningen på nytt"), text("Demo only: makes a new copy of the request for twelve locations. Everything from earlier rounds stays, also what they reserved of the stock.", "Bare i demoen: lager en ny kopi av forespørselen om tolv steder. Alt fra tidligere runder blir stående, også det de reserverte av lageret."), "sales commercial", "active"),
 	}
 }
 
@@ -75,23 +76,23 @@ func (o Operation) customerData(self string, data Object) error {
 	f := o.command.Fields
 	name := strings.TrimSpace(f["title"])
 	if name == "" || len(name) > 160 {
-		return invalid("title", "Enter a name of at most 160 characters.")
+		return invalid("title", say("Enter a name of at most 160 characters.", "Skriv et navn på høyst 160 tegn."))
 	}
 	number, ok := validOrgNumber(f["orgNumber"])
 	if !ok {
-		return invalid("orgNumber", "Enter a valid nine-digit organisation number.")
+		return invalid("orgNumber", say("Enter a valid nine-digit organisation number.", "Skriv et gyldig organisasjonsnummer på ni sifre."))
 	}
 	var n int
 	if e := o.db.QueryRow(`SELECT count(*) FROM records WHERE org=? AND kind='customers' AND id!=? AND json_extract(data,'$.orgNumber')=?`, o.actor.Org, self, number).Scan(&n); e != nil {
 		return e
 	}
 	if n > 0 {
-		return invalid("orgNumber", "Another customer already has this organisation number.")
+		return invalid("orgNumber", say("Another customer already has this organisation number.", "En annen kunde har alt dette organisasjonsnummeret."))
 	}
 	data["orgNumber"] = number
 	if s := f["segment"]; s != "" {
 		if !contains(customerSegments, s) {
-			return invalid("segment", "Choose a known segment.")
+			return invalid("segment", say("Choose a known segment.", "Velg et segment som finnes."))
 		}
 		data["segment"] = s
 	}
@@ -100,33 +101,33 @@ func (o Operation) customerData(self string, data Object) error {
 	}
 	if v := f["priceList"]; v != "" {
 		if _, e := o.sameKind(v, "price-lists"); e != nil {
-			return invalid("priceList", "Choose a price list of this organisation.")
+			return invalid("priceList", say("Choose a price list of this organisation.", "Velg en av organisasjonens prislister."))
 		}
 		data["priceList"] = v
 	}
 	if v := f["paymentTerms"]; v != "" {
 		days, e := strconv.Atoi(v)
 		if e != nil || days < 0 || days > 120 {
-			return invalid("paymentTerms", "Enter whole days from 0 to 120.")
+			return invalid("paymentTerms", say("Enter whole days from 0 to 120.", "Skriv hele dager fra 0 til 120."))
 		}
 		data["paymentTerms"] = days
 	}
 	if v := f["creditLimit"]; v != "" {
 		limit, e := strconv.ParseInt(v, 10, 64)
 		if e != nil || limit < 0 || limit > 100_000_000_000 {
-			return invalid("creditLimit", "Enter an amount from 0 to 1 000 000 000.")
+			return invalid("creditLimit", say("Enter an amount from 0 to 1 000 000 000.", "Skriv et beløp fra 0 til 1 000 000 000."))
 		}
 		data["creditLimit"] = limit
 	}
 	if v := f["currency"]; v != "" {
 		if !contains([]string{"NOK", "EUR"}, v) {
-			return invalid("currency", "Choose NOK or EUR.")
+			return invalid("currency", say("Choose NOK or EUR.", "Velg NOK eller EUR."))
 		}
 		data["currency"] = v
 	}
 	if f["vatExempt"] == "true" {
 		if strings.TrimSpace(f["vatReason"]) == "" {
-			return invalid("vatReason", "Give the reason for the VAT exemption.")
+			return invalid("vatReason", say("Give the reason for the VAT exemption.", "Oppgi grunnen til mva.-fritaket."))
 		}
 		data["vat"], data["vatReason"] = "exempt", strings.TrimSpace(f["vatReason"])
 	} else if f["vatExempt"] == "false" {
@@ -135,19 +136,19 @@ func (o Operation) customerData(self string, data Object) error {
 	}
 	if v := f["language"]; v != "" {
 		if v != "nb" && v != "en" {
-			return invalid("language", "Choose nb or en.")
+			return invalid("language", say("Choose nb or en.", "Velg nb eller en."))
 		}
 		data["language"] = v
 	}
 	if v := f["warehouse"]; v != "" {
 		if _, e := o.sameKind(v, "warehouses"); e != nil {
-			return invalid("warehouse", "Choose a warehouse of this organisation.")
+			return invalid("warehouse", say("Choose a warehouse of this organisation.", "Velg et av organisasjonens lagre."))
 		}
 		data["warehouse"] = v
 	}
 	if v := f["accountManager"]; v != "" {
 		if e := o.owner(v); e != nil {
-			return invalid("accountManager", "Choose an active internal person.")
+			return invalid("accountManager", say("Choose an active internal person.", "Velg en aktiv intern person."))
 		}
 		data["accountManager"] = v
 	}
@@ -178,7 +179,7 @@ func (o Operation) changeCustomer(r Record) (Record, error) {
 	case "set-sites":
 		var sites []Object
 		if e := json.Unmarshal([]byte(f["sites"]), &sites); e != nil {
-			return r, invalid("sites", "The sites could not be read.")
+			return r, invalid("sites", say("The sites could not be read.", "Stedene kunne ikke leses."))
 		}
 		open, e := o.openQuotations(r.ID)
 		if e != nil {
@@ -187,13 +188,13 @@ func (o Operation) changeCustomer(r Record) (Record, error) {
 		for i, site := range sites {
 			key := fmt.Sprintf("sites.%d.", i)
 			if strings.TrimSpace(str(site, "name")) == "" {
-				return r, invalid(key+"name", "Enter the site's name.")
+				return r, invalid(key+"name", say("Enter the site's name.", "Skriv navnet på stedet."))
 			}
 			if pc := str(site, "postcode"); pc != "" && !postcode.MatchString(pc) {
-				return r, invalid(key+"postcode", "A postal code has four digits.")
+				return r, invalid(key+"postcode", say("A postal code has four digits.", "Et postnummer har fire sifre."))
 			}
 			if open > 0 && strings.TrimSpace(str(site, "contact")) == "" {
-				return r, invalid(key+"contact", "This customer has open quotations: every site needs a contact.")
+				return r, invalid(key+"contact", say("This customer has open quotations: every site needs a contact.", "Kunden har åpne tilbud: hvert sted må ha en kontakt."))
 			}
 			if str(site, "id") == "" {
 				site["id"] = fmt.Sprintf("site-%02d", i+1)
@@ -216,9 +217,11 @@ func (o Operation) changeCustomer(r Record) (Record, error) {
 			}
 		}
 		if !found {
-			return r, invalid("site", "Choose an existing site.")
+			return r, invalid("site", say("Choose an existing site.", "Velg et sted som finnes."))
 		}
 		r.Data["sites"] = sites
+	case tourAction:
+		return o.startTour(r)
 	case "hold":
 		r.Status = "on hold"
 		r.Data["hold"] = true
@@ -241,7 +244,7 @@ func (o Operation) openQuotations(customer string) (int, error) {
 func setAccess(site Object, text, key string) error {
 	days, from, to, ok := parseAccess(text)
 	if !ok {
-		return invalid(key, "Write the access as days and hours, for example \"Weekdays 09:00-16:00\".")
+		return invalid(key, say("Write the access as days and hours, for example \"Weekdays 09:00-16:00\".", "Skriv tilgangen som dager og klokkeslett, for eksempel \"Weekdays 09:00-16:00\"."))
 	}
 	site["access"], site["accessDays"], site["accessFrom"], site["accessTo"] = strings.TrimSpace(text), days, from, to
 	return nil
@@ -368,11 +371,12 @@ func customerRows(db DB, org string, page any) (any, error) {
 	out := make([]any, 0, len(items))
 	for _, item := range items {
 		row := customerRow{Row: item.(Row)}
+		// INDEXED BY: SQLite would read every order and invoice of the organisation for each row.
 		var city sql.NullString
 		e := db.QueryRow(`SELECT json_extract(data,'$.address.city'),
-			(SELECT count(*) FROM records o WHERE o.org=c.org AND o.kind='orders' AND o.customer=c.id AND o.status IN ('draft','confirmed','fulfilling','on hold')),
-			(SELECT COALESCE(SUM(COALESCE(json_extract(i.data,'$.gross'),i.amount_nok)-COALESCE(json_extract(i.data,'$.paid'),0)),0) FROM records i WHERE i.org=c.org AND i.kind='invoices' AND i.customer=c.id AND COALESCE(json_extract(i.data,'$.direction'),'customer')='customer' AND i.status NOT IN ('settled','cancelled','draft','rejected','paid')),
-			(SELECT COALESCE(MAX(o.date),'') FROM records o WHERE o.org=c.org AND o.kind='orders' AND o.customer=c.id)
+			(SELECT count(*) FROM records o INDEXED BY records_customer WHERE o.org=c.org AND o.kind='orders' AND o.customer=c.id AND o.status IN ('draft','confirmed','fulfilling','on hold')),
+			(SELECT COALESCE(SUM(COALESCE(json_extract(i.data,'$.gross'),i.amount_nok)-COALESCE(json_extract(i.data,'$.paid'),0)),0) FROM records i INDEXED BY records_customer WHERE i.org=c.org AND i.kind='invoices' AND i.customer=c.id AND COALESCE(json_extract(i.data,'$.direction'),'customer')='customer' AND i.status NOT IN ('settled','credited','cancelled','draft','rejected','paid')),
+			(SELECT COALESCE(MAX(o.date),'') FROM records o INDEXED BY records_customer WHERE o.org=c.org AND o.kind='orders' AND o.customer=c.id)
 			FROM records c WHERE c.org=? AND c.id=?`, org, row.ID).Scan(&city, &row.OpenOrders, &row.BalanceDue, &row.LastOrder)
 		if e != nil {
 			return nil, e

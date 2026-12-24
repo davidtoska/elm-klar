@@ -36,9 +36,28 @@ func sitesRoute(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	floors := map[string][]int{} // of the rooms, for the form of a room
+	rows, err := c.tx.Query("SELECT DISTINCT site_id,floor FROM resources ORDER BY site_id,floor")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var site string
+		var floor int
+		if err = rows.Scan(&site, &floor); err != nil {
+			return nil, err
+		}
+		floors[site] = append(floors[site], floor)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
 	items := []object{}
 	for _, s := range sites {
-		items = append(items, s.view())
+		view := s.view()
+		view["floors"] = append([]int{}, floors[s.ID]...)
+		items = append(items, view)
 	}
 	return object{"items": items, "total": len(items)}, nil
 }

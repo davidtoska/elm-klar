@@ -106,6 +106,7 @@ module Copy.Invoices exposing
 {-| The texts of the invoice list, one invoice, the printed invoice and the billing screen (S19).
 -}
 
+import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -618,8 +619,8 @@ pendingChange locale =
 pendingText : Locale -> { plan : String, seats : Int, interval : String, from : String } -> String
 pendingText locale p =
     pick locale
-        ("Går over til " ++ p.plan ++ " med " ++ String.fromInt p.seats ++ " seter fra " ++ p.from)
-        ("Changes to " ++ p.plan ++ " with " ++ String.fromInt p.seats ++ " seats on " ++ p.from)
+        ("Går over til " ++ p.plan ++ " med " ++ counted locale p.seats "sete" "seter" ++ " fra " ++ p.from)
+        ("Changes to " ++ p.plan ++ " with " ++ counted locale p.seats "seat" "seats" ++ " on " ++ p.from)
 
 
 endsOn : Locale -> String
@@ -741,8 +742,8 @@ runBilling locale =
 runResult : Locale -> Int -> Int -> Int -> String
 runResult locale created skipped applied =
     pick locale
-        (String.fromInt created ++ " fakturaer opprettet, " ++ String.fromInt skipped ++ " hoppet over, " ++ String.fromInt applied ++ " planlagte endringer gjennomført.")
-        (String.fromInt created ++ " invoices created, " ++ String.fromInt skipped ++ " skipped, " ++ String.fromInt applied ++ " scheduled changes applied.")
+        (counted locale created "faktura opprettet" "fakturaer opprettet" ++ ", " ++ String.fromInt skipped ++ " hoppet over, " ++ counted locale applied "planlagt endring gjennomført" "planlagte endringer gjennomført" ++ ".")
+        (counted locale created "invoice created" "invoices created" ++ ", " ++ String.fromInt skipped ++ " skipped, " ++ counted locale applied "scheduled change applied" "scheduled changes applied" ++ ".")
 
 
 filterDunning : Locale -> String

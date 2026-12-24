@@ -7,6 +7,7 @@ tones and the notice banner.
 import Api exposing (DemoUser)
 import Context exposing (Context)
 import Copy
+import Copy.Admin
 import Copy.Shell as Shell
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -56,7 +57,7 @@ places ctx =
                     [ ( name, visible ) ]
     in
     if ctx.user.actor.role == "customer" then
-        section "yours" [ "portal", "requests", "documents" ]
+        section "yours" [ "portal", "requests", "returns", "documents" ]
 
     else if ctx.user.actor.role == "supplier" then
         section "yours" [ "home", "rfqs", "offers", "purchases", "documents" ]
@@ -80,10 +81,10 @@ places ctx =
                        )
                 )
             , section "sales" [ "customers", "requests", "quotations", "orders", "order-changes", "invoices", "matching", "credits", "payments" ]
-            , section "supply" [ "products", "suppliers", "rfqs", "offers", "replenishment", "purchases", "receiving", "receipts", "stock", "movements", "transfers", "warehouses" ]
+            , section "supply" [ "products", "price-lists", "imports", "suppliers", "rfqs", "offers", "replenishment", "purchases", "receiving", "receipts", "stock", "movements", "transfers", "counts", "warehouses" ]
             , section "delivery" [ "projects", "work-items", "schedule", "bookings", "shipments", "delivery-board", "incidents", "returns" ]
             , section "knowledge" [ "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs" ]
-            , section "admin" [ "imports", "bulk-jobs", "memberships", "policies", "audit", "connectors", "outbox" ]
+            , section "admin" [ "bulk-jobs", "memberships", "policies", "audit", "connectors", "outbox" ]
             ]
 
 
@@ -156,6 +157,12 @@ kindIcon kind =
         "notifications" ->
             Icon.bell
 
+        "price-lists" ->
+            Icon.tag
+
+        "counts" ->
+            Icon.clipboardCheck
+
         "invoices" ->
             Icon.receipt
 
@@ -177,16 +184,16 @@ kindIcon kind =
 
 statusTone : String -> Theme.Tone
 statusTone status =
-    if List.member status [ "accepted", "approved", "fulfilled", "delivered", "settled", "done", "resolved", "available", "applied", "succeeded", "posted", "committed", "awarded" ] then
+    if List.member status [ "accepted", "approved", "fulfilled", "delivered", "settled", "done", "resolved", "available", "applied", "succeeded", "posted", "committed", "awarded", "published" ] then
         Theme.Success
 
-    else if List.member status [ "declined", "replaced", "closed" ] then
+    else if List.member status [ "declined", "replaced", "closed", "credited", "withdrawn" ] then
         Theme.Neutral
 
     else if List.member status [ "quarantined", "rejected", "disputed", "failed", "delivery failed", "delayed", "cancelled" ] then
         Theme.Danger
 
-    else if List.member status [ "in review", "awaiting approval", "awaiting input", "blocked", "prepared", "waiting" ] then
+    else if List.member status [ "in review", "awaiting approval", "awaiting input", "blocked", "prepared", "waiting", "counted" ] then
         Theme.Warning
 
     else
@@ -224,7 +231,7 @@ userMenu ctx toMsg state config =
                 [ Menu.submenu (Shell.switchDemoUser ctx.locale)
                     (config.users
                         |> List.filter (\user -> user.organisation == org)
-                        |> List.map (\user -> Menu.checkItem (user.name ++ " · " ++ user.role) (user.email == ctx.user.email) (config.switchTo user))
+                        |> List.map (\user -> Menu.checkItem (user.name ++ " · " ++ Copy.Admin.roleName ctx.locale user.role) (user.email == ctx.user.email) (config.switchTo user))
                     )
                 ]
 

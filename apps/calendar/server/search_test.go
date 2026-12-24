@@ -13,7 +13,7 @@ func (p viewPeople) search(cookie, q string) object {
 
 func TestSearchGroups(t *testing.T) {
 	p := viewHost(t)
-	p.h.app.now = func() time.Time { return time.Date(2027, 3, 1, 8, 0, 0, 0, time.UTC) }
+	p.h.setClock(time.Date(2027, 3, 1, 8, 0, 0, 0, time.UTC))
 	p.h.call("POST", primaryEvents(), p.olga, timed("Østre gate", "2027-03-10T10:00:00", "2027-03-10T11:00:00", object{"location": "Ærlig hall"}), 200)
 	p.h.call("POST", primaryEvents(), p.olga, timed("Weekly numbers", "2027-03-10T12:00:00", "2027-03-10T13:00:00", object{"recurrence": []string{"RRULE:FREQ=DAILY;COUNT=5"}}), 200)
 	check(t, len(objects(p.search(p.olga, "%C3%B8stre")["events"])) == 1, "an event by its title, whatever the case of the letters")
@@ -33,7 +33,7 @@ func TestSearchGroups(t *testing.T) {
 
 func TestSearchKeepsPrivateTitles(t *testing.T) {
 	p, _ := privateSetup(t)
-	p.h.app.now = func() time.Time { return time.Date(2027, 3, 1, 8, 0, 0, 0, time.UTC) }
+	p.h.setClock(time.Date(2027, 3, 1, 8, 0, 0, 0, time.UTC))
 	check(t, len(objects(p.search(p.rita, "secret")["events"])) == 0, "a reader does not find a private title")
 	check(t, len(objects(p.search(p.rita, "vault")["events"])) == 0, "nor its place")
 	check(t, len(objects(p.search(p.olga, "secret")["events"])) == 1, "the owner does")

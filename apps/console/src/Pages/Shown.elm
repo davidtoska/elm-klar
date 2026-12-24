@@ -57,11 +57,14 @@ isStaff context =
 tenantPage : Context -> Int -> String -> (Int -> Shown) -> Shown
 tenantPage context id permission page =
     if isStaff context then
-        if Context.can context "tenant.read" then
+        if not (Context.can context "tenant.read") then
+            Denied "tenant.read"
+
+        else if Context.canInTenant context permission then
             page id
 
         else
-            Denied "tenant.read"
+            Denied permission
 
     else if context.tenantId /= Just id then
         Missing
@@ -177,16 +180,7 @@ shownOpen context route =
             tenantPage context id "webhook.read" WebhooksOf
 
         Route.TenantInviteNew id ->
-            tenantPage context
-                id
-                "member.invite"
-                (\i ->
-                    if Context.canInTenant context "member.invite" then
-                        InviteNew i
-
-                    else
-                        Denied "member.invite"
-                )
+            tenantPage context id "member.invite" InviteNew
 
         Route.TenantRoles id ->
             tenantPage context id "role.read" RolesOf

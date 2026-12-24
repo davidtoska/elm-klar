@@ -80,7 +80,7 @@ form mode =
     Spec.define "person" Fields Values
         |> Spec.with (Spec.text "Name" |> Spec.label T.name |> Spec.serverKey "name")
         |> Spec.with (Spec.text "Email" |> Spec.label T.email |> Spec.serverKey "email" |> Spec.rules [ Validate.email ])
-        |> Spec.with (Spec.password "First password" |> Spec.label T.password |> Spec.serverKey "password" |> Spec.rule longEnough passwordProblem)
+        |> Spec.with (Spec.password "First password" |> Spec.label T.password |> Spec.serverKey "password" |> Spec.rule longEnough T.passwordProblem)
         |> Spec.with (Spec.choice Ids.string "Role" |> Spec.label T.role |> Spec.serverKey "role")
         |> Spec.with (Spec.choice Ids.string "Customer" |> Spec.label T.customer |> Spec.serverKey "customer")
         |> Spec.with (Spec.choice Ids.string "Supplier" |> Spec.label T.supplier |> Spec.serverKey "supplier")
@@ -102,11 +102,6 @@ form mode =
 longEnough : Maybe String -> Bool
 longEnough password =
     password |> Maybe.map (\text -> String.length text >= 12) |> Maybe.withDefault True
-
-
-passwordProblem : Locale -> String
-passwordProblem locale =
-    Locale.pick locale { en = "Use at least 12 characters", nb = "Bruk minst 12 tegn" }
 
 
 fields : Fields
@@ -211,9 +206,9 @@ serverFields mode warehouses values =
 
 {-| The server has one `scope`; the form has a field for each kind.
 -}
-toSubmission : Values -> Failure -> Submission.Error
-toSubmission values failure =
-    case Api.toSubmission failure of
+toSubmission : Locale -> Values -> Failure -> Submission.Error
+toSubmission locale values failure =
+    case Api.toSubmission locale failure of
         Submission.Rejected problems ->
             Submission.Rejected
                 (List.map

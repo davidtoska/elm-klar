@@ -378,7 +378,7 @@ comingCard ctx model =
             model.coming
             (\items ->
                 if List.isEmpty items then
-                    [ EmptyState.view [ EmptyState.icon Icon.calendar, EmptyState.title (Copy.comingNone l) ] ]
+                    [ EmptyState.view [ EmptyState.settings ctx.settings, EmptyState.icon Icon.calendar, EmptyState.title (Copy.comingNone l) ] ]
 
                 else
                     [ ListItem.list [ ListItem.ariaLabel (Copy.coming l) ] (List.map row items) ]
@@ -407,7 +407,7 @@ freeCard ctx model =
                             [ Text.lead (whenOf ctx span)
                             , if List.member "calendar.write" ctx.permissions then
                                 Button.view
-                                    [ Button.icon Icon.plus, Button.href (Link.internal (Links.newEventAt ctx span.startMs span.endMs)) ]
+                                    [ Button.settings ctx.settings, Button.icon Icon.plus, Button.href (Link.internal (Links.newEventAt ctx span.startMs span.endMs)) ]
                                     (Copy.useIt l)
 
                               else

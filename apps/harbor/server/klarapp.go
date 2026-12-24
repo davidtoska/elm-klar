@@ -53,7 +53,7 @@ func memberTenant(c *klar.Ctx[*Member], _ int64) (int64, *Member, error) {
 }
 
 func sessionChanged() *Problem {
-	return &Problem{Status: 401, Code: "sessionChanged", Message: "The signed-in workspace changed in another tab. Sign in again before continuing; the previous workspace has been cleared.", Fields: map[string]string{}}
+	return &Problem{Status: 401, Code: "sessionChanged", Message: say("The signed-in workspace changed in another tab. Sign in again before continuing; the previous workspace has been cleared.", "Det innloggede arbeidsområdet ble byttet i en annen fane. Logg inn på nytt før du fortsetter; det forrige arbeidsområdet er tømt."), Fields: map[string]string{}}
 }
 
 // signIn answers POST /api/v1/session: email, password and organisation.
@@ -69,17 +69,17 @@ func (s *Store) signIn(c *klar.Ctx[*Member]) (any, error) {
 	email := strings.ToLower(strings.TrimSpace(input.Email))
 	problems := map[string]string{}
 	if email == "" {
-		problems["email"] = "Enter your email address."
+		problems["email"] = say("Enter your email address.", "Skriv e-postadressen din.")
 	}
 	if input.Password == "" {
-		problems["password"] = "Enter your password."
+		problems["password"] = say("Enter your password.", "Skriv passordet ditt.")
 	}
 	if len(problems) > 0 {
-		return nil, &Problem{Status: 422, Code: "validation", Message: "Enter your email address and password.", Fields: problems}
+		return nil, &Problem{Status: 422, Code: "validation", Message: say("Enter your email address and password.", "Skriv e-postadresse og passord."), Fields: problems}
 	}
 	key := input.Org + "|" + email
 	if s.throttle.blocked(key) {
-		return nil, fail(429, "tooManyAttempts", "Too many failed sign-ins for this address. Wait a minute and try again.")
+		return nil, fail(429, "tooManyAttempts", say("Too many failed sign-ins for this address. Wait a minute and try again.", "For mange mislykkede innlogginger med denne adressen. Vent ett minutt og prøv igjen."))
 	}
 	var hash string
 	m := &Member{}
@@ -92,7 +92,7 @@ func (s *Store) signIn(c *klar.Ctx[*Member]) (any, error) {
 	// The hash is always computed, so a wrong address and a wrong password take the same time.
 	if !verifyPassword(input.Password, hash) || m == nil {
 		s.throttle.fail(key)
-		return nil, fail(401, "badCredentials", "The email address or the password is not correct.")
+		return nil, fail(401, "badCredentials", say("The email address or the password is not correct.", "E-postadressen eller passordet er ikke riktig."))
 	}
 	s.throttle.clear(key)
 	if e = c.SignIn(m.UID); e != nil {
@@ -109,7 +109,7 @@ func (s *Store) signIn(c *klar.Ctx[*Member]) (any, error) {
 // stays. Without --demo the route does not exist.
 func (s *Store) demoSwitch(c *klar.Ctx[*Member]) (any, error) {
 	if !s.demo {
-		return nil, fail(404, "notFound", "No such API route.")
+		return nil, fail(404, "notFound", say("No such API route.", "API-ruten finnes ikke."))
 	}
 	var input struct {
 		Email string `json:"email"`
@@ -121,7 +121,7 @@ func (s *Store) demoSwitch(c *klar.Ctx[*Member]) (any, error) {
 	email := strings.ToLower(strings.TrimSpace(input.Email))
 	next, e := scanMember(c.DB.QueryRow(`SELECT `+memberColumns+` FROM memberships WHERE org=? AND email=? AND active=1 AND password_hash!=''`, before.Org, email))
 	if errors.Is(e, sql.ErrNoRows) || (e == nil && !isDemoUser(next.Org, next.ID)) {
-		return nil, fail(404, "notFound", "That is not a demo user of this organisation.")
+		return nil, fail(404, "notFound", say("That is not a demo user of this organisation.", "Det er ikke en demobruker i denne organisasjonen."))
 	}
 	if e != nil {
 		return nil, e
@@ -163,17 +163,17 @@ func commandPath(r *http.Request) bool {
 func (s *Store) command(c *klar.Ctx[*Member]) (any, error) {
 	kind, id := c.R.PathValue("kind"), c.R.PathValue("id")
 	if !contains(resourceKinds, kind) {
-		return nil, fail(404, "notFound", "Unknown resource family.")
+		return nil, fail(404, "notFound", say("Unknown resource family.", "Ukjent type post."))
 	}
 	var cmd Command
 	if e := c.Decode(&cmd); e != nil {
 		return nil, e
 	}
 	if id == "" && cmd.Action != "create" {
-		return nil, invalid("action", "A new record requires create.")
+		return nil, invalid("action", say("A new record requires create.", "En ny post krever create."))
 	}
 	if cmd.ID != c.R.Header.Get("Idempotency-Key") {
-		return nil, invalid("command", "The command id must be the request's Idempotency-Key.")
+		return nil, invalid("command", say("The command id must be the request's Idempotency-Key.", "Kommandoens id må være lik forespørselens Idempotency-Key."))
 	}
 	action := cmd.Action
 	if id == "" {
@@ -218,11 +218,9 @@ func (s *Server) serveLostReply(w http.ResponseWriter, r *http.Request) {
 	l := &recorder{header: http.Header{}}
 	s.store.app.ServeHTTP(l, r)
 	if l.status == http.StatusOK {
-		if h, ok := w.(http.Hijacker); ok {
-			if conn, _, e := h.Hijack(); e == nil {
-				_ = conn.Close()
-				return
-			}
+		if conn, _, e := http.NewResponseController(w).Hijack(); e == nil {
+			_ = conn.Close()
+			return
 		}
 	}
 	for name, values := range l.header {

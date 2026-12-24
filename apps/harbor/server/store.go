@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -193,7 +192,7 @@ const readColumns = recordColumns + `,` + leanColumnNames
 func getRecord(db DB, org, id string) (Record, error) {
 	r, err := scanRecord(db.QueryRow(`SELECT `+readColumns+` FROM records WHERE org=? AND id=?`, org, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return r.Record, fail(404, "notFound", "This record is unavailable in your workspace.")
+		return r.Record, fail(404, "notFound", say("This record is unavailable in your workspace.", "Denne posten er ikke tilgjengelig i arbeidsområdet ditt."))
 	}
 	if err == nil {
 		list := []leanRecord{r}
@@ -266,7 +265,7 @@ func saveRecord(db DB, r *Record) error {
 		return err
 	}
 	if n != 1 {
-		return fail(409, "conflict", "The record changed. Review the current revision before saving.")
+		return fail(409, "conflict", say("The record changed. Review the current revision before saving.", "Posten er endret. Se over den gjeldende versjonen før du lagrer."))
 	}
 	if err = project(db, r); err != nil {
 		return err
@@ -276,7 +275,7 @@ func saveRecord(db DB, r *Record) error {
 }
 func requireRole(a Actor, roles ...string) error {
 	if !contains(roles, a.Role) {
-		return fail(403, "forbidden", "Your current role cannot perform this action.")
+		return fail(403, "forbidden", say("Your current role cannot perform this action.", "Rollen du har nå, kan ikke utføre denne handlingen."))
 	}
 	return nil
 }
@@ -286,7 +285,7 @@ func canRead(a Actor, r Record) bool {
 	}
 	switch a.Role {
 	case "customer":
-		return r.Customer == a.Scope && contains([]string{"customers", "requests", "quotations", "orders", "order-changes", "shipments", "returns", "incidents", "invoices", "documents", "attachments"}, r.Kind) && (r.Kind != "quotations" || contains([]string{"sent", "accepted"}, r.Status)) && (r.Kind != "orders" || r.Status != "draft") && (r.Kind != "order-changes" || contains([]string{"awaiting customer", "accepted", "rejected"}, r.Status)) && (r.Kind != "documents" || str(r.Data, "visibility") == "customer") && (r.Kind != "invoices" || str(r.Data, "direction") == "customer")
+		return r.Customer == a.Scope && contains([]string{"customers", "requests", "quotations", "orders", "order-changes", "shipments", "returns", "incidents", "invoices", "credits", "documents", "attachments"}, r.Kind) && (r.Kind != "credits" || r.Status == "posted") && (r.Kind != "quotations" || contains([]string{"sent", "accepted"}, r.Status)) && (r.Kind != "orders" || r.Status != "draft") && (r.Kind != "order-changes" || contains([]string{"awaiting customer", "accepted", "rejected"}, r.Status)) && (r.Kind != "documents" || str(r.Data, "visibility") == "customer") && (r.Kind != "invoices" || str(r.Data, "direction") == "customer")
 	case "supplier":
 		return (r.Supplier == a.Scope || (r.Kind == "rfqs" && contains(stringsIn(r.Data, "invited"), a.Scope))) && contains([]string{"suppliers", "rfqs", "offers", "purchases", "documents", "attachments"}, r.Kind) && (r.Kind != "purchases" || contains([]string{"placed", "acknowledged", "delayed", "partially received", "received"}, r.Status)) && (r.Kind != "documents" || str(r.Data, "visibility") == "supplier")
 	default:
@@ -315,24 +314,37 @@ func projected(a Actor, r Record) Record {
 			delete(r.Data, k)
 		}
 	}
+	if a.Role == "supplier" && r.Kind == "purchases" {
+		// Whom the goods are for, and how the purchase was decided, is the buyer's.
+		r.Parent, r.Customer = "", ""
+		for _, k := range []string{"order", "approval", "approvedBy", "approvedRevision", "submittedBy", "requestedBy", "overlimit", "reviewReason"} {
+			delete(r.Data, k)
+		}
+	}
 	if a.Role == "customer" {
 		r.Supplier = ""
 		delete(r.Data, "supplier")
 		delete(r.Data, "purchase")
+		if r.Kind == "credits" {
+			delete(r.Data, "approval")
+		}
+		if r.Kind == "incidents" {
+			delete(r.Data, "batches")
+		}
 	}
 	return r
 }
 func authorized(db DB, a Actor, id string) (Record, error) {
 	r, e := getRecord(db, a.Org, id)
 	if e == nil && !canRead(a, r) {
-		e = fail(404, "notFound", "This record is unavailable in your workspace.")
+		e = fail(404, "notFound", say("This record is unavailable in your workspace.", "Denne posten er ikke tilgjengelig i arbeidsområdet ditt."))
 	}
 	return r, e
 }
 func positive(fields map[string]string, k string, max int64) (int64, error) {
 	v, e := strconv.ParseInt(fields[k], 10, 64)
 	if e != nil || v < 1 || v > max {
-		return 0, invalid(k, fmt.Sprintf("Enter a whole number from 1 to %d.", max))
+		return 0, invalid(k, sayf("Enter a whole number from 1 to %d.", "Skriv et helt tall fra 1 til %d.", max))
 	}
 	return v, nil
 }
@@ -342,17 +354,17 @@ func nonnegative(fields map[string]string, k string, max int64) (int64, error) {
 	}
 	v, e := strconv.ParseInt(fields[k], 10, 64)
 	if e != nil || v < 0 || v > max {
-		return 0, invalid(k, fmt.Sprintf("Enter a whole number from 0 to %d.", max))
+		return 0, invalid(k, sayf("Enter a whole number from 0 to %d.", "Skriv et helt tall fra 0 til %d.", max))
 	}
 	return v, nil
 }
 func required(fields map[string]string, k string) (string, error) {
 	v := fields[k]
 	if strings.TrimSpace(v) == "" {
-		return "", invalid(k, "This field is required.")
+		return "", invalid(k, say("This field is required.", "Feltet må fylles ut."))
 	}
-	if len(v) > 100000 {
-		return "", invalid(k, "This value is too long.")
+	if len(v) > maxLength(k) {
+		return "", invalid(k, say("This value is too long.", "Verdien er for lang."))
 	}
 	return v, nil
 }
@@ -362,7 +374,7 @@ func dateValue(fields map[string]string, k string) (string, error) {
 		return "", e
 	}
 	if _, e = time.Parse("2006-01-02", v); e != nil {
-		return "", invalid(k, "Use a date in YYYY-MM-DD format.")
+		return "", invalid(k, say("Use a date in YYYY-MM-DD format.", "Bruk en dato på formen ÅÅÅÅ-MM-DD."))
 	}
 	return v, nil
 }

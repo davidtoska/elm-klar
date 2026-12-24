@@ -11,31 +11,48 @@ state of the grid. Pure, so the page module keeps to messages and requests.
 
 import Klar.Date as Date exposing (Date)
 import Klar.TimeGrid as TimeGrid
+import Page.Calendar.Narrow as Narrow
 import Route exposing (Mode(..))
 import Time
 
 
 type alias Shown a =
-    { a | mode : Mode, focus : Date, grid : TimeGrid.State }
+    { a | mode : Mode, focus : Date, grid : TimeGrid.State, weekStart : Int, narrow : Narrow.Model }
 
 
 {-| The span of a view. Without weekends a week is a work week; a month always has seven days.
+A window without room for a week has `columns` days from the shown date.
 -}
-spanOf : Bool -> Mode -> TimeGrid.Span
-spanOf weekends mode =
+spanOf : { weekends : Bool, weekStart : Int, columns : Int } -> Mode -> TimeGrid.Span
+spanOf { weekends, weekStart, columns } mode =
+    let
+        first =
+            if weekStart == 0 then
+                Time.Sun
+
+            else
+                Time.Mon
+    in
     case mode of
         DayMode ->
             TimeGrid.day
 
         WorkWeekMode ->
-            TimeGrid.workWeek
+            if columns < 7 then
+                TimeGrid.days columns
+
+            else
+                TimeGrid.workWeek
 
         MonthMode ->
-            TimeGrid.month Time.Mon
+            TimeGrid.month first
 
         _ ->
-            if weekends then
-                TimeGrid.week Time.Mon
+            if columns < 7 then
+                TimeGrid.days columns
+
+            else if weekends then
+                TimeGrid.week first
 
             else
                 TimeGrid.workWeek
@@ -50,10 +67,10 @@ step direction model =
             Date.addDays direction model.focus
 
         WorkWeekMode ->
-            Date.addDays (7 * direction) model.focus
+            Date.addDays (Narrow.columns model.narrow * direction) model.focus
 
         WeekMode ->
-            Date.addDays (7 * direction) model.focus
+            Date.addDays (Narrow.columns model.narrow * direction) model.focus
 
         MonthMode ->
             Date.addMonths direction model.focus
@@ -62,9 +79,11 @@ step direction model =
             Date.addDays (30 * direction) model.focus
 
 
-mondayOf : Date -> Date
-mondayOf date =
-    Date.addDays (1 - Date.weekday date) date
+{-| The first day of the week a date is in: 0 is Sunday, 1 is Monday.
+-}
+firstOfWeek : Int -> Date -> Date
+firstOfWeek weekStart date =
+    Date.addDays -(modBy 7 (Date.weekday date - weekStart)) date
 
 
 {-| The dates on screen, `to` exclusive: the grid's own range, or the 30 days of
@@ -94,7 +113,7 @@ fetchRange model =
             visibleRange model
 
         monthFirst =
-            mondayOf (Date.startOfMonth model.focus)
+            firstOfWeek model.weekStart (Date.startOfMonth model.focus)
     in
     if model.mode == AgendaMode then
         -- 30 days from the focus: the server answers at most 62 days.

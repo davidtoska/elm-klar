@@ -19,6 +19,7 @@ import Availability
 import Context exposing (Context)
 import Copy.Quotation as Q
 import Copy.Sales as T
+import Date.Text
 import Dict
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
@@ -525,7 +526,7 @@ update ctx sites currency env msg model =
                     summary =
                         List.map (\( row, column, problem ) -> { field = Grid.cellId Ids.string grid row.id column, message = Q.problemLine ctx.locale (position model.rows row) (columnLabel ctx column) problem }) found
                 in
-                ( { model | saving = False, review = False, grid = grid, problems = summary, cells = List.map (\( row, column, _ ) -> { field = Grid.cellId Ids.string grid row.id column, row = row.id, column = column }) found, notice = Just failure.message }, Cmd.none, Idle )
+                ( { model | saving = False, review = False, grid = grid, problems = summary, cells = List.map (\( row, column, _ ) -> { field = Grid.cellId Ids.string grid row.id column, row = row.id, column = column }) found, notice = Just (Api.message ctx.locale failure) }, Cmd.none, Idle )
 
         FocusCell id ->
             -- Grid.focusCell, not Klar.focus: the grid keeps its focus in the cell's text box, where a paste lands.
@@ -732,7 +733,7 @@ priceSources ctx rows =
                 :: List.map
                     (\( i, r ) ->
                         Tooltip.wrap [ Tooltip.id ("price-source-tip-" ++ r.id), Tooltip.settings ctx.settings ]
-                            (Q.source ctx.locale r.priceList r.priceFrom)
+                            (Q.source ctx.locale r.priceList (Date.Text.short ctx.locale r.priceFrom))
                             (\tip -> Button.view [ Button.ghost, Button.small, Button.icon Icon.info, Button.id ("price-source-" ++ r.id), Button.htmlAttrs tip, Button.settings ctx.settings ] (Q.priceSourceOf ctx.locale (i + 1)))
                     )
                     saved

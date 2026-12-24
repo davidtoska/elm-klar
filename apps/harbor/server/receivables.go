@@ -6,7 +6,7 @@ import "sort"
 // receivables report all read the open customer invoices written here, in NOK.
 
 // openInvoiceStates are the states in which an invoice still is to be paid.
-const closedInvoiceStates = `'settled','cancelled','draft','rejected','voided','paid'`
+const closedInvoiceStates = `'settled','credited','cancelled','draft','rejected','voided','paid'`
 
 // openNOK is what is left of an invoice, VAT included, in NOK: the open share of its amount at the
 // rate the invoice was recorded with.
@@ -27,11 +27,12 @@ type openInvoice struct {
 
 // openReceivables are the open customer invoices of the organisation, or of one customer.
 func openReceivables(db DB, org, customer string) ([]openInvoice, error) {
-	where, args := "", []any{org}
+	from, where, args := "records", "", []any{org}
 	if customer != "" {
+		from = "records INDEXED BY records_customer" // SQLite would read every open invoice
 		where, args = " AND customer=?", append(args, customer)
 	}
-	rows, e := db.Query(`SELECT id,number,customer,coalesce((SELECT c.title FROM records c WHERE c.id=records.customer),customer),date,`+openNOK+` FROM records WHERE org=? AND `+openReceivableSQL+where+` ORDER BY date,id`, args...)
+	rows, e := db.Query(`SELECT id,number,customer,coalesce((SELECT c.title FROM records c WHERE c.id=records.customer),customer),date,`+openNOK+` FROM `+from+` WHERE org=? AND `+openReceivableSQL+where+` ORDER BY date,id`, args...)
 	if e != nil {
 		return nil, e
 	}

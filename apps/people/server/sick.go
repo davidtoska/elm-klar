@@ -391,7 +391,7 @@ func (s *Server) completeFollowUp(q *req, db DB) (any, error) {
 // seedSick gives the demo company sick leave that is still open: two reports of the
 // `manager` demo user (one in the employer's period, one past four weeks) and, in the full
 // company, one past seven weeks and some thirty more.
-func seedSick(tx *sql.Tx, today time.Time) error {
+func seedSick(tx *seedTx, today time.Time) error {
 	now := today.Format(dateLayout) + "T07:00:00Z"
 	todayS := today.Format(dateLayout)
 	start := func(id int64, daysAgo, grade int) error {

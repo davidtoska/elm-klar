@@ -1,13 +1,16 @@
 module Page.Portal exposing (Card, Home, andMap, decoder, money, view)
 
 {-| Screen 26, Portal home (H15): what waits for this customer, from `P/portal`. Offers to answer
-first, then orders on their way, each a card that links to its own page. A supplier has an empty
-portal until H40.
+first, then orders on their way, each a card that links to its own page. A supplier sees requests to
+answer, purchases to confirm and what it delivers (H40).
 -}
 
 import Context exposing (Context)
 import Copy
 import Copy.Portal as P
+import Copy.Status as Status
+import Copy.Vendor as V
+import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Badge as Badge
@@ -89,11 +92,19 @@ view ctx config org home =
     in
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
-            [ PageHeader.title (Copy.kind locale "portal")
-            , PageHeader.subtitle (P.homeIntro locale)
-            ]
+            (if supplier ctx then
+                [ PageHeader.title (V.portal locale), PageHeader.subtitle (V.intro locale) ]
+
+             else
+                [ PageHeader.title (Copy.kind locale "portal"), PageHeader.subtitle (P.homeIntro locale) ]
+            )
         , Layout.stack [] (RemoteView.view [ RemoteView.id "portal-home", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] home (body ctx org))
         ]
+
+
+supplier : Context -> Bool
+supplier ctx =
+    ctx.user.actor.role == "supplier"
 
 
 body : Context -> String -> Home -> List (Html msg)
@@ -109,7 +120,30 @@ body ctx org home =
             List.filter (\c -> c.kind == "order") home.cards
     in
     if List.isEmpty home.cards then
-        [ EmptyState.view [ EmptyState.settings ctx.settings, EmptyState.title (P.emptyTitle locale), EmptyState.description (P.emptyHint locale) ] ]
+        [ EmptyState.view
+            [ EmptyState.settings ctx.settings
+            , EmptyState.title (P.emptyTitle locale)
+            , EmptyState.description
+                (if supplier ctx then
+                    V.emptyHint locale
+
+                 else
+                    P.emptyHint locale
+                )
+            ]
+        ]
+
+    else if supplier ctx then
+        let
+            of_ kind =
+                List.filter (\c -> c.kind == kind) home.cards
+        in
+        [ Text.caption home.customerName
+        , section ctx org "portal-requests" (V.toAnswer locale) (of_ "request") (requestFields ctx)
+        , section ctx org "portal-confirm" (V.toConfirm locale) (of_ "confirm") (purchaseFields ctx)
+        , section ctx org "portal-purchases" (V.toDeliver locale) (of_ "purchase") (purchaseFields ctx)
+        , section ctx org "portal-answered" (V.answered locale) (of_ "answered") (answeredFields ctx)
+        ]
 
     else
         [ Text.caption home.customerName
@@ -131,7 +165,7 @@ section ctx org id title cards fields =
                 , items = Remote.Loaded cards
                 , ids = Ids.string
                 , id = .id
-                , title = \c -> c.number ++ " · " ++ c.title
+                , title = \c -> [ c.number, c.title ] |> List.filter ((/=) "") |> String.join " · "
                 , fields = fields
                 }
             ]
@@ -141,28 +175,56 @@ target : String -> Card -> Link.Target
 target org card =
     Link.internal
         (Route.href
-            (Route org
-                (if card.kind == "offer" then
-                    Route.PortalOffer card.id
+            (case card.kind of
+                "offer" ->
+                    Route org (Route.PortalOffer card.id)
 
-                 else
-                    Route.PortalOrder card.id
-                )
+                "order" ->
+                    Route org (Route.PortalOrder card.id)
+
+                "request" ->
+                    Route.forRecord org "rfqs" card.id
+
+                "answered" ->
+                    Route.forRecord org "rfqs" card.id
+
+                _ ->
+                    Route.forRecord org "purchases" card.id
             )
         )
+
+
+requestFields : Context -> List (CardList.Field Card msg)
+requestFields ctx =
+    [ CardList.field (V.quantity ctx.locale) (\c -> Html.text (String.fromInt c.ordered))
+    , CardList.field (V.answerBy ctx.locale) (\c -> Html.text (Date.Text.short ctx.locale c.date))
+    ]
+
+
+answeredFields : Context -> List (CardList.Field Card msg)
+answeredFields ctx =
+    requestFields ctx ++ [ CardList.field (V.total ctx.locale) (\c -> Html.text (money ctx c.currency c.total)) ]
+
+
+purchaseFields : Context -> List (CardList.Field Card msg)
+purchaseFields ctx =
+    [ CardList.field (V.total ctx.locale) (\c -> Html.text (money ctx c.currency c.total))
+    , CardList.field (V.promised ctx.locale) (\c -> Html.text (Date.Text.short ctx.locale c.date))
+    , CardList.field (P.status ctx.locale) (\c -> Badge.status (Ui.statusTone c.status) (V.status ctx.locale c.status ++ " · " ++ P.deliveredOf ctx.locale c.delivered c.ordered))
+    ]
 
 
 offerFields : Context -> List (CardList.Field Card msg)
 offerFields ctx =
     [ CardList.field (P.total ctx.locale) (\c -> Html.text (money ctx c.currency c.total))
-    , CardList.field (P.validUntil ctx.locale) (\c -> Html.text c.date)
-    , CardList.field (P.status ctx.locale) (\c -> Badge.status (Ui.statusTone c.status) c.status)
+    , CardList.field (P.validUntil ctx.locale) (\c -> Html.text (Date.Text.short ctx.locale c.date))
+    , CardList.field (P.status ctx.locale) (\c -> Badge.status (Ui.statusTone c.status) (Status.name ctx.locale c.status))
     ]
 
 
 orderFields : Context -> List (CardList.Field Card msg)
 orderFields ctx =
     [ CardList.field (P.total ctx.locale) (\c -> Html.text (money ctx c.currency c.total))
-    , CardList.field (P.due ctx.locale) (\c -> Html.text c.date)
-    , CardList.field (P.status ctx.locale) (\c -> Badge.status (Ui.statusTone c.status) (c.status ++ " · " ++ P.deliveredOf ctx.locale c.delivered c.ordered))
+    , CardList.field (P.due ctx.locale) (\c -> Html.text (Date.Text.short ctx.locale c.date))
+    , CardList.field (P.status ctx.locale) (\c -> Badge.status (Ui.statusTone c.status) (Status.name ctx.locale c.status ++ " · " ++ P.deliveredOf ctx.locale c.delivered c.ordered))
     ]

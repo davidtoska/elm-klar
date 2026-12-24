@@ -4,7 +4,9 @@ module EventDetails exposing (isEditable, isGuest, view)
 with the actions the person may take on it.
 -}
 
-import Copy.Event as Copy
+import Context exposing (Context)
+import Copy.Calendar as Copy
+import Copy.Event
 import Gcal exposing (AccessRole(..), Event, ResponseStatus(..))
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -15,7 +17,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
-import Klar.Locale as Locale
+import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.Recurrence as Recurrence
@@ -41,19 +43,25 @@ isEditable occ =
 
 
 view :
-    { modal : Modal.State
-    , onModal : Modal.Msg -> msg
-    , onDelete : Occurrence -> msg
-    , onEdit : Occurrence -> msg
-    , onOpenPage : Occurrence -> msg
-    , onRespond : Event -> ResponseStatus -> msg
-    }
+    Context
+    ->
+        { modal : Modal.State
+        , onModal : Modal.Msg -> msg
+        , onDelete : Occurrence -> msg
+        , onEdit : Occurrence -> msg
+        , onOpenPage : Occurrence -> msg
+        , onRespond : Event -> ResponseStatus -> msg
+        }
     -> Maybe Occurrence
     -> Overlay msg
-view config details =
+view ctx config details =
+    let
+        l =
+            Context.locale ctx
+    in
     case details of
         Nothing ->
-            Modal.view config.onModal [] config.modal "Event" []
+            Modal.view config.onModal [ Modal.settings ctx.settings ] config.modal (Copy.event l) []
 
         Just occ ->
             let
@@ -67,8 +75,8 @@ view config details =
                     Gcal.selfAttendee event
 
                 openPage =
-                    Button.view [ Button.ghost, Button.icon Icon.externalLink, Button.onClick (config.onOpenPage occ), Button.id "details-open-page" ]
-                        (Copy.openPage Locale.en)
+                    Button.view [ Button.settings ctx.settings, Button.ghost, Button.icon Icon.externalLink, Button.onClick (config.onOpenPage occ), Button.id "details-open-page" ]
+                        (Copy.Event.openPage l)
 
                 line icon content =
                     Layout.row [ Layout.gap 2, Layout.alignStart ]
@@ -77,15 +85,16 @@ view config details =
                         ]
             in
             Modal.view config.onModal
-                [ Modal.subtitle (Format.dateLong Locale.en occ.date ++ " · " ++ Occurrence.timeRange occ)
+                [ Modal.settings ctx.settings
+                , Modal.subtitle (Format.dateLong l occ.date ++ " · " ++ Occurrence.timeRange l occ)
                 , Modal.medium
                 , Modal.footerStart
                     (openPage
                         :: (if isEditable occ then
-                                [ Button.view [ Button.danger, Button.ghost, Button.icon Icon.trash, Button.onClick (config.onDelete occ), Button.id "details-delete" ] "Delete" ]
+                                [ Button.view [ Button.settings ctx.settings, Button.danger, Button.ghost, Button.icon Icon.trash, Button.onClick (config.onDelete occ), Button.id "details-delete" ] (Copy.delete l) ]
 
                             else if isGuest occ then
-                                [ Button.view [ Button.ghost, Button.icon Icon.trash, Button.onClick (config.onRespond event Declined), Button.id "details-delete" ] "Remove (declines)" ]
+                                [ Button.view [ Button.settings ctx.settings, Button.ghost, Button.icon Icon.trash, Button.onClick (config.onRespond event Declined), Button.id "details-delete" ] (Copy.removeDeclines l) ]
 
                             else
                                 []
@@ -93,7 +102,7 @@ view config details =
                     )
                 , Modal.footer
                     (if isEditable occ then
-                        [ Button.view [ Button.primary, Button.icon Icon.edit, Button.onClick (config.onEdit occ) ] "Edit" ]
+                        [ Button.view [ Button.settings ctx.settings, Button.primary, Button.icon Icon.edit, Button.onClick (config.onEdit occ) ] (Copy.edit l) ]
 
                      else
                         []
@@ -101,10 +110,10 @@ view config details =
                 ]
                 config.modal
                 (if busyOnly then
-                    "Busy"
+                    Copy.busy l
 
                  else if event.summary == "" then
-                    "(No title)"
+                    Copy.noTitle l
 
                  else
                     event.summary
@@ -113,17 +122,17 @@ view config details =
                     (List.filterMap identity
                         [ case Occurrence.rule event of
                             Just r ->
-                                Just (line Icon.refresh [ Html.text (Recurrence.describe Locale.en r) ])
+                                Just (line Icon.refresh [ Html.text (Recurrence.describe l r) ])
 
                             Nothing ->
                                 if Ui.isRecurring event then
-                                    Just (line Icon.refresh [ Html.text "Repeats (a rule this calendar cannot show)" ])
+                                    Just (line Icon.refresh [ Html.text (Copy.unknownRule l) ])
 
                                 else
                                     Nothing
                         , Just
                             (line Icon.calendar
-                                [ Html.text occ.calendar.summary ]
+                                [ Html.text (Occurrence.calendarName l occ) ]
                             )
                         , if event.location == "" || busyOnly then
                             Nothing
@@ -141,7 +150,7 @@ view config details =
                                     Nothing
 
                                 else
-                                    Just (line Icon.user [ Html.text ("Organizer: " ++ Ui.nameOf o.displayName o.email) ])
+                                    Just (line Icon.user [ Html.text (Copy.organizer l (Ui.nameOf o.displayName o.email)) ])
 
                             Nothing ->
                                 Nothing
@@ -149,7 +158,7 @@ view config details =
                             Nothing
 
                           else
-                            Just (viewGuests event)
+                            Just (viewGuests ctx event)
                         , case me of
                             Just a ->
                                 if a.organizer then
@@ -158,11 +167,12 @@ view config details =
                                 else
                                     Just
                                         (SegmentedControl.view
-                                            [ SegmentedControl.label "Going?"
+                                            [ SegmentedControl.settings ctx.settings
+                                            , SegmentedControl.label (Copy.going l)
                                             , SegmentedControl.options
-                                                [ SegmentedControl.option "accepted" "Yes"
-                                                , SegmentedControl.option "tentative" "Maybe"
-                                                , SegmentedControl.option "declined" "No"
+                                                [ SegmentedControl.option "accepted" (Copy.yes l)
+                                                , SegmentedControl.option "tentative" (Copy.maybe l)
+                                                , SegmentedControl.option "declined" (Copy.no l)
                                                 ]
                                             , SegmentedControl.selected
                                                 (if a.responseStatus == NeedsAction then
@@ -183,42 +193,45 @@ view config details =
                 ]
 
 
-viewGuests : Event -> Html msg
-viewGuests event =
+viewGuests : Context -> Event -> Html msg
+viewGuests ctx event =
     let
+        l =
+            Context.locale ctx
+
         count status =
             List.length (List.filter (\a -> a.responseStatus == status) event.attendees)
 
         summary =
-            [ ( count Accepted, "yes" ), ( count Tentative, "maybe" ), ( count Declined, "no" ), ( count NeedsAction, "awaiting" ) ]
+            [ ( count Accepted, Copy.yes l ), ( count Tentative, Copy.maybe l ), ( count Declined, Copy.no l ), ( count NeedsAction, Copy.awaiting l ) ]
                 |> List.filter (\( n, _ ) -> n > 0)
-                |> List.map (\( n, word ) -> String.fromInt n ++ " " ++ word)
+                |> List.map (\( n, word ) -> String.fromInt n ++ " " ++ String.toLower word)
                 |> String.join ", "
     in
     Layout.stack [ Layout.gap 2 ]
         [ Layout.row [ Layout.gap 2, Layout.alignCenter ]
             [ Icon.view Icon.users
-            , Text.strong (Format.plural Locale.en (List.length event.attendees) { one = "1 guest", other = String.fromInt (List.length event.attendees) ++ " guests" })
+            , Text.strong (Copy.Event.guestCount l (List.length event.attendees))
             , Text.muted summary
             ]
-        , ListItem.list [ ListItem.density Theme.Compact, ListItem.ariaLabel "Guests" ]
+        , ListItem.list [ ListItem.density Theme.Compact, ListItem.ariaLabel (Copy.guests l) ]
             (List.map
                 (\a ->
                     ListItem.view
-                        [ ListItem.leading (Avatar.view [ Avatar.size Theme.Small ] (Ui.nameOf a.displayName a.email |> String.split " <" |> List.head |> Maybe.withDefault a.email))
+                        [ ListItem.leading (Avatar.view [ Avatar.settings ctx.settings, Avatar.size Theme.Small ] (Ui.nameOf a.displayName a.email |> String.split " <" |> List.head |> Maybe.withDefault a.email))
                         , ListItem.secondary
                             (a.email
                                 ++ (if a.organizer then
-                                        " · organizer"
+                                        Copy.isOrganizer l
 
                                     else if a.optional then
-                                        " · optional"
+                                        " · " ++ Copy.Event.optional l
 
                                     else
                                         ""
                                    )
                             )
-                        , ListItem.trailing [ answerBadge a.responseStatus ]
+                        , ListItem.trailing [ answerBadge l a.responseStatus ]
                         ]
                         (if a.displayName == "" then
                             a.email
@@ -232,17 +245,17 @@ viewGuests event =
         ]
 
 
-answerBadge : ResponseStatus -> Html msg
-answerBadge status =
+answerBadge : Locale -> ResponseStatus -> Html msg
+answerBadge l status =
     case status of
         Accepted ->
-            Badge.status Theme.Success "Going"
+            Badge.status Theme.Success (Copy.isGoing l)
 
         Tentative ->
-            Badge.status Theme.Warning "Maybe"
+            Badge.status Theme.Warning (Copy.maybe l)
 
         Declined ->
-            Badge.status Theme.Danger "Not going"
+            Badge.status Theme.Danger (Copy.notGoing l)
 
         NeedsAction ->
-            Badge.status Theme.Neutral "Awaiting"
+            Badge.status Theme.Neutral (Copy.awaiting l)

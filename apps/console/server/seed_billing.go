@@ -235,7 +235,7 @@ func seedBilling(store *Store, today time.Time, size seedSize) error {
 			if dunningDemo && last > 0 {
 				billable = last - 1
 			}
-			status := map[string]string{"trial": "trialing", "active": "active", "suspended": "suspended", "cancelled": "cancelled", "pendingDeletion": "cancelled"}[t.status]
+			status := subscriptionStatus(t.status, false)
 			curStart, curEnd := starts[last], addMonths(starts[last], step)
 			if t.status == "trial" {
 				curStart = created
@@ -338,10 +338,7 @@ func seedBilling(store *Store, today time.Time, size seedSize) error {
 					}
 				}
 				if len(mine) > 0 && mine[len(mine)-1].status == "open" && daysBetween(mine[len(mine)-1].due, today) > 0 {
-					status = "pastDue"
-					if t.status != "active" {
-						status = map[string]string{"suspended": "suspended"}[t.status]
-					}
+					status = subscriptionStatus(t.status, true)
 				}
 			}
 			price := terms(bk.versionAt(pid, t.cur, dayOf(curStart)))
@@ -502,4 +499,20 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 		}
 		return nil
 	})
+}
+
+// subscriptionStatus is the subscription's state for a tenant's: an overdue invoice makes an active
+// one past due and leaves a suspended or closed one as it is.
+func subscriptionStatus(tenant string, overdue bool) string {
+	switch tenant {
+	case "trial":
+		return "trialing"
+	case "cancelled", "pendingDeletion":
+		return "cancelled"
+	case "active":
+		if overdue {
+			return "pastDue"
+		}
+	}
+	return tenant
 }

@@ -29,7 +29,6 @@ module Copy.Keys exposing
     , envName
     , expiryHint
     , expiryLabel
-    , expiryName
     , graceLabel
     , ipsHint
     , ipsLabel
@@ -62,6 +61,7 @@ module Copy.Keys exposing
 {-| The texts of the API keys pages.
 -}
 
+import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -200,7 +200,7 @@ rotateItem locale hours =
             pick locale "Roter, gammel nøkkel virker i 1 time" "Rotate, old key works for 1 hour"
 
         _ ->
-            pick locale ("Roter, gammel nøkkel virker i " ++ String.fromInt hours ++ " timer") ("Rotate, old key works for " ++ String.fromInt hours ++ " hours")
+            pick locale ("Roter, gammel nøkkel virker i " ++ counted locale hours "time" "timer") ("Rotate, old key works for " ++ counted locale hours "hour" "hours")
 
 
 revokeLabel : Locale -> String
@@ -300,16 +300,6 @@ expiryLabel locale =
 expiryHint : Locale -> String
 expiryHint locale =
     pick locale "Tom betyr at nøkkelen aldri utløper." "Empty means the key never expires."
-
-
-expiryName : Locale -> Int -> String
-expiryName locale days =
-    case days of
-        0 ->
-            noExpiry locale
-
-        _ ->
-            pick locale (String.fromInt days ++ " dager") (String.fromInt days ++ " days")
 
 
 ipsLabel : Locale -> String

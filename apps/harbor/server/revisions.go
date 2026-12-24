@@ -13,11 +13,12 @@ import (
 
 // RevisionEntry is one line of the revision list.
 type RevisionEntry struct {
-	Revision int    `json:"revision"`
-	Actor    string `json:"actor"`
-	Action   string `json:"action"`
-	At       string `json:"at"`
-	Status   string `json:"status"`
+	Revision    int    `json:"revision"`
+	Actor       string `json:"actor"`
+	Action      string `json:"action"`
+	ActionLabel string `json:"actionLabel"`
+	At          string `json:"at"`
+	Status      string `json:"status"`
 }
 
 func (s *Server) revisions(a Actor, kind, id, number string) (any, error) {
@@ -26,17 +27,17 @@ func (s *Server) revisions(a Actor, kind, id, number string) (any, error) {
 		return nil, e
 	}
 	if record.Kind != kind {
-		return nil, fail(404, "notFound", "Record unavailable.")
+		return nil, fail(404, "notFound", say("Record unavailable.", "Posten er ikke tilgjengelig."))
 	}
 	if number != "" {
 		n, e := strconv.Atoi(number)
 		if e != nil || n < 1 {
-			return nil, invalid("revision", "A revision is a positive whole number.")
+			return nil, invalid("revision", say("A revision is a positive whole number.", "En revisjon er et positivt helt tall."))
 		}
 		var snapshot string
 		e = s.store.db.QueryRow(`SELECT snapshot FROM versions WHERE record=? AND revision=?`, id, n).Scan(&snapshot)
 		if e == sql.ErrNoRows {
-			return nil, fail(404, "notFound", "No stored revision with that number.")
+			return nil, fail(404, "notFound", say("No stored revision with that number.", "Ingen lagret revisjon har dette nummeret."))
 		}
 		if e != nil {
 			return nil, e
@@ -70,7 +71,7 @@ func (s *Server) revisions(a Actor, kind, id, number string) (any, error) {
 			return nil, e
 		}
 		h := by[r.Revision]
-		r.Actor, r.Action, r.At = h.Actor, h.Action, h.At
+		r.Actor, r.Action, r.ActionLabel, r.At = h.Actor, h.Action, h.ActionLabel, h.At
 		items = append(items, r)
 	}
 	return Object{"items": items, "current": record.Revision}, rows.Err()

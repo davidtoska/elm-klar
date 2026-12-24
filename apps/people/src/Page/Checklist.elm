@@ -313,7 +313,7 @@ header ctx detail =
               else
                 t "Første dag " "First day "
              )
-                ++ detail.anchorDate
+                ++ Ui.day ctx detail.anchorDate
             )
         , PageHeader.badges [ Badge.status tone statusText ]
         , PageHeader.actions
@@ -404,7 +404,7 @@ waitingText : Context -> Detail -> Checklist.DefNode -> String
 waitingText ctx detail node =
     case node.kind of
         "wait" ->
-            Ui.pick ctx "Venter til " "Waiting until " ++ detail.anchorDate
+            Ui.pick ctx "Venter til " "Waiting until " ++ Ui.day ctx detail.anchorDate
 
         "decision" ->
             Ui.pick ctx "Venter på en avgjørelse." "Waiting for a decision."
@@ -449,18 +449,11 @@ taskRow ctx model detail task =
                     [ Badge.status Theme.Neutral (t "Hoppet over" "Skipped") ]
 
                 _ ->
-                    (if task.overdue then
+                    if task.overdue then
                         [ Badge.status Theme.Danger (t "Forfalt" "Overdue") ]
 
-                     else
+                    else
                         []
-                    )
-                        ++ (if task.canAct then
-                                actions ctx model detail task
-
-                            else
-                                []
-                           )
 
         extra =
             if task.status == "skipped" && task.note /= "" then
@@ -474,10 +467,16 @@ taskRow ctx model detail task =
     in
     Html.div [ Attr.id ("task-" ++ String.fromInt task.id), Attr.attribute "data-status" task.status ]
         [ ListItem.view
-            [ ListItem.secondary (what ++ " · " ++ who ++ " · " ++ t "Frist " "Due " ++ task.dueDate ++ extra)
+            [ ListItem.secondary (what ++ " · " ++ who ++ " · " ++ t "Frist " "Due " ++ Ui.day ctx task.dueDate ++ extra)
             , ListItem.trailing state
             ]
             (Texts.taskTitle ctx task)
+        , if task.canAct && task.status /= "done" && task.status /= "skipped" then
+            -- under the text, not beside it: three buttons leave no room for the title on a phone
+            Layout.row [ Layout.gap 2 ] (actions ctx model detail task)
+
+          else
+            Html.text ""
         , if model.reading == Just task.id && task.kind == "acknowledge" then
             Card.view [ Card.id ("task-text-" ++ String.fromInt task.id) ]
                 [ Layout.stack [ Layout.gap 3 ]
@@ -503,6 +502,18 @@ actions ctx model detail task =
         skip =
             Button.view [ Button.ghost, Button.id ("task-skip-" ++ id), Button.onClick (OpenSkip task.id), Button.settings ctx.settings ] (t "Hopp over" "Skip")
 
+        -- the server lets only the person accept a text, and only a manager of checklists skip
+        -- a task that completes itself
+        mine =
+            task.assigneeId == ctx.user.employeeId
+
+        maySkip =
+            if ctx.can "checklists.manage" then
+                [ skip ]
+
+            else
+                []
+
         done =
             Button.view [ Button.secondary, Button.id ("task-done-" ++ id), Button.loading model.busy, Button.onClick (MarkDone task.id), Button.settings ctx.settings ] (t "Merk som ferdig" "Mark as done")
     in
@@ -510,18 +521,21 @@ actions ctx model detail task =
         "details" ->
             [ Button.view [ Button.primary, Button.id ("task-fill-" ++ id), Button.href (Link.internal (Route.href (Route.EmployeeEdit detail.employeeId))), Button.settings ctx.settings ] (t "Fyll inn" "Fill in")
             , done
-            , skip
             ]
+                ++ maySkip
 
         "acknowledge" ->
-            [ Button.view [ Button.primary, Button.id ("task-read-" ++ id), Button.onClick (Read task.id), Button.settings ctx.settings ] (t "Les og godta" "Read and accept")
-            , skip
-            ]
+            (if mine then
+                [ Button.view [ Button.primary, Button.id ("task-read-" ++ id), Button.onClick (Read task.id), Button.settings ctx.settings ] (t "Les og godta" "Read and accept") ]
+
+             else
+                []
+            )
+                ++ maySkip
 
         "document" ->
-            [ Button.view [ Button.primary, Button.id ("task-upload-" ++ id), Button.href (Link.internal (Route.href (Route.EmployeeDocuments detail.employeeId))), Button.settings ctx.settings ] (t "Last opp" "Upload")
-            , skip
-            ]
+            [ Button.view [ Button.primary, Button.id ("task-upload-" ++ id), Button.href (Link.internal (Route.href (Route.EmployeeDocuments detail.employeeId))), Button.settings ctx.settings ] (t "Last opp" "Upload") ]
+                ++ maySkip
 
         _ ->
             [ done, skip ]

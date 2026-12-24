@@ -1,7 +1,6 @@
 module Page.Calendar.Choices exposing
     ( Choices, Model, Msg
     , init, adopt, update, view, decoder
-    , workFrom, workTo
     )
 
 {-| What the "View" menu of the calendar chooses: weekends, declined events, working hours only
@@ -10,7 +9,6 @@ and the length of a slot. The choices are on screen at once and kept with the pe
 
 @docs Choices, Model, Msg
 @docs init, adopt, update, view, decoder
-@docs workFrom, workTo
 
 -}
 
@@ -61,18 +59,6 @@ init =
     , saving = False
     , waiting = False
     }
-
-
-{-| The working day, in hours.
--}
-workFrom : Int
-workFrom =
-    8
-
-
-workTo : Int
-workTo =
-    17
 
 
 {-| The choices the session answered with. A choice made here since is newer and stays; version 0 is

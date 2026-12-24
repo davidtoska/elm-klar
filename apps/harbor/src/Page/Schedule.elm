@@ -590,7 +590,7 @@ decided ctx scope sent result model =
             in
             if sent.dialog then
                 signedOutOr failure
-                    ( { model | busy = False, form = Maybe.map (ScheduleForm.failed said) model.form }
+                    ( { model | busy = False, form = Maybe.map (ScheduleForm.failed ctx.locale said) model.form }
                     , if stale then
                         refetch model
 

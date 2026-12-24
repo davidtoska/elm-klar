@@ -56,6 +56,20 @@ func TestAuditListFiltersAndIndex(t *testing.T) {
 	}); n >= total {
 		t.Errorf("q=%% matched everything")
 	}
+	// The search and the filters on the facts beside the row find what the view audit_full holds.
+	for query, where := range map[string]string{
+		"q=Ola+Hansen":      `instr(lower(summary||'|'||user_name||'|'||on_behalf_of_name),'ola hansen')>0`,
+		"q=84.202":          `instr(summary,'84.202')>0 OR instr(ip,'84.202')>0`,
+		"actorKind=staff":   `actor_kind='staff'`,
+		"actorKind=user":    `actor_kind='user'`,
+		"actorKind=system":  `actor_kind='system'`,
+		"impersonated=true": `on_behalf_of_id IS NOT NULL`,
+		"sort=user&dir=asc": `1=1`,
+	} {
+		if got, want := check(query, func(map[string]any) bool { return true }), ts.one(`SELECT COUNT(*) FROM audit_full WHERE `+where); got != int(want) {
+			t.Errorf("%s: %d rows, the view has %d", query, got, want)
+		}
+	}
 	if r := in.get("/api/audit?actorKind=robot"); r.code != 422 {
 		t.Errorf("unknown actor kind: %d", r.code)
 	}

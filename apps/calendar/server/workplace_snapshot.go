@@ -121,6 +121,7 @@ func (a *application) workSnapshot(tx *sql.Tx, q *request, me workEmployee) (obj
 			rows.Close()
 			return nil, err
 		}
+		e.Action = legacyText(langOf(q.r), e.Action)
 		audit = append(audit, e)
 	}
 	err = rows.Err()

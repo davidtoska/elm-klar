@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"fmt"
 )
@@ -11,7 +10,7 @@ import (
 // for everyone in the full seed (the first 28 people in the small one), certificates with an
 // issuer and an expiry, proof of identity and signed policies. Employee 20 also has a note
 // that is not for the employee.
-func seedDocuments(tx *sql.Tx, today string) error {
+func seedDocuments(tx *seedTx, today string) error {
 	full := count(tx, `SELECT COUNT(*) FROM employees`) > 1000
 	insert, err := tx.Prepare(`INSERT INTO documents(employee_id,category,title,file_name,mime,size,sha256,content,expires_on,for_employee,uploaded_by,uploaded_at) VALUES(?,?,?,?,'text/plain; charset=utf-8',?,?,?,?,?,23,?)`)
 	if err != nil {

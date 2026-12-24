@@ -40,9 +40,9 @@ func (o Operation) shipment(r Record) (Record, error) {
 		}
 		if total < q {
 			if o.heldReserved(r) {
-				return r, fail(409, "heldBatch", "A reserved batch is on hold. Resolve the hold before this delivery moves.")
+				return r, fail(409, "heldBatch", say("A reserved batch is on hold. Resolve the hold before this delivery moves.", "Et reservert parti er sperret. Avklar sperren før leveringen går videre."))
 			}
-			return r, fail(409, "stockUnavailable", "Not enough eligible reserved goods. Allocate stock or resolve the quality hold first.")
+			return r, fail(409, "stockUnavailable", say("Not enough eligible reserved goods. Allocate stock or resolve the quality hold first.", "Det er ikke nok reserverte varer som kan leveres. Reserver mer, eller avklar kvalitetssperren først."))
 		}
 		if o.command.Action == "pack" {
 			r.Status = "packed"
@@ -60,7 +60,7 @@ func (o Operation) shipment(r Record) (Record, error) {
 					return r, e
 				}
 				if balance < take {
-					return r, fail(409, "stockUnavailable", "Physical stock does not cover the shipment.")
+					return r, fail(409, "stockUnavailable", say("Physical stock does not cover the shipment.", "Det er ikke nok varer på lageret til forsendelsen."))
 				}
 				if _, e = o.db.Exec(`UPDATE reservations SET quantity=quantity-? WHERE id=? AND quantity>=?`, take, str(item, "id"), take); e != nil {
 					return r, e
@@ -76,7 +76,7 @@ func (o Operation) shipment(r Record) (Record, error) {
 			}
 			r.Data["allocations"] = allocations
 			r.Status = "dispatched"
-			r.Data["dispatchEvidence"] = f["reason"]
+			r.Data["dispatchEvidence"], r.Data["dispatchedAt"] = f["reason"], now()
 			order.Status = "fulfilling"
 			if e = o.save(&order); e != nil {
 				return r, e
@@ -92,13 +92,13 @@ func (o Operation) shipment(r Record) (Record, error) {
 			if str(l, "id") == str(r.Data, "line") {
 				l["delivered"] = num(l, "delivered") + q
 				if num(l, "delivered") > num(l, "quantity") {
-					return r, fail(409, "overdelivery", "The shipment exceeds this order line.")
+					return r, fail(409, "overdelivery", say("The shipment exceeds this order line.", "Forsendelsen er større enn ordrelinjen."))
 				}
 				found = true
 			}
 		}
 		if !found {
-			return r, fail(409, "lineMissing", "The order line no longer exists.")
+			return r, fail(409, "lineMissing", say("The order line no longer exists.", "Ordrelinjen finnes ikke lenger."))
 		}
 		order.Data["lines"] = lines
 		if deliveredQuantity(order) == orderedQuantity(order) {
@@ -130,7 +130,18 @@ func (o Operation) shipment(r Record) (Record, error) {
 		if e = o.db.QueryRow(`SELECT COALESCE(sum(json_extract(data,'$.quantity')),0) FROM records WHERE org=? AND kind='returns' AND parent=? AND status!='rejected'`, r.Org, r.ID).Scan(&previous); e != nil {
 			return r, e
 		}
-		count, e := positive(f, "quantity", q-previous)
+		// A return made on the order counts too.
+		returned, e := returnedByLine(o.db, order)
+		if e != nil {
+			return r, e
+		}
+		left := q - previous
+		for _, l := range objects(order.Data, "lines") {
+			if str(l, "id") == str(r.Data, "line") {
+				left = min(left, num(l, "delivered")-returned[str(l, "id")])
+			}
+		}
+		count, e := positive(f, "quantity", left)
 		if e != nil {
 			return r, e
 		}
@@ -139,71 +150,34 @@ func (o Operation) shipment(r Record) (Record, error) {
 	return r, o.save(&r)
 }
 
-func (o Operation) returnGoods(r Record) (Record, error) {
-	f := o.command.Fields
-	switch o.command.Action {
-	case "authorize":
-		r.Status = "authorized"
-		r.Data["authorization"] = f["reason"]
-	case "receive":
-		warehouse, e := o.sameKind(f["warehouse"], "warehouses")
-		if e != nil {
-			return r, e
-		}
-		batch, e := o.add("stock", "Returned · "+r.Title, "quarantined", r.ID, "", "", Object{"product": str(r.Data, "product"), "warehouse": warehouse.ID, "bin": "Returns"})
-		if e != nil {
-			return r, e
-		}
-		if e = o.movement("return", batch.ID, r.ID, num(r.Data, "quantity"), "Returned goods received"); e != nil {
-			return r, e
-		}
-		r.Data["batch"] = batch.ID
-		r.Status = "received"
-	case "inspect":
-		if !contains([]string{"restock", "repair", "replace", "reject"}, f["disposition"]) {
-			return r, invalid("disposition", "Choose restock, repair, replace or reject.")
-		}
-		r.Status = "inspected"
-		r.Data["disposition"] = f["disposition"]
-		r.Data["inspection"] = f["reason"]
-		if f["disposition"] == "restock" {
-			batch, e := getRecord(o.db, r.Org, str(r.Data, "batch"))
-			if e != nil {
-				return r, e
-			}
-			batch.Status = "available"
-			batch.Data["releaseEvidence"] = f["reason"]
-			if e = o.save(&batch); e != nil {
-				return r, e
-			}
-		}
-		if f["disposition"] == "reject" {
-			r.Status = "rejected"
-		}
-	case "credit":
-		order, e := getRecord(o.db, r.Org, str(r.Data, "order"))
-		if e != nil {
-			return r, e
-		}
-		var amount int64
-		for _, l := range objects(order.Data, "lines") {
-			if str(l, "id") == str(r.Data, "line") {
-				amount = (num(r.Data, "quantity")*num(l, "price")*(10000-num(l, "discount")) + 5000) / 10000
-			}
-		}
-		if amount <= 0 {
-			return r, fail(409, "evidenceMissing", "A delivered priced line is required for credit.")
-		}
-		var invoiceID string
-		if e = o.db.QueryRow(`SELECT id FROM records WHERE org=? AND kind='invoices' AND parent=? AND json_extract(data,'$.direction')='customer'`, r.Org, order.ID).Scan(&invoiceID); e != nil {
-			return r, fail(409, "invoiceMissing", "Issue the original invoice before posting a credit.")
-		}
-		credit, e := o.add("credits", "Credit · "+r.Title, "posted", invoiceID, r.Customer, "", Object{"amount": amount, "currency": str(order.Data, "currency"), "return": r.ID, "reason": f["reason"], "approvedBy": o.actor.ID})
-		if e != nil {
-			return r, e
-		}
-		r.Status = "resolved"
-		r.Data["credit"] = credit.ID
+// shipmentRow is a shipment in the list, with the name of its warehouse.
+type shipmentRow struct {
+	Row
+	WarehouseTitle string `json:"warehouseTitle"`
+}
+
+func shipmentRows(db DB, a Actor, page any) (any, error) {
+	items, ok := page.([]any)
+	if !ok {
+		return page, nil
 	}
-	return r, o.save(&r)
+	names := map[string]string{}
+	rows, e := db.Query(`SELECT id,title FROM records WHERE org=? AND kind='warehouses'`, a.Org)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, title string
+		if e = rows.Scan(&id, &title); e != nil {
+			return nil, e
+		}
+		names[id] = lastPart(title)
+	}
+	out := make([]any, 0, len(items))
+	for _, item := range items {
+		row := item.(Row)
+		out = append(out, shipmentRow{Row: row, WarehouseTitle: firstNonEmpty(names[row.Warehouse], row.Warehouse)})
+	}
+	return out, rows.Err()
 }

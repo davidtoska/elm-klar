@@ -4,6 +4,7 @@ import Api exposing (Failure)
 import Dict
 import Expect
 import Klar.Form.Submission as Submission
+import Klar.Locale as Locale
 import Klar.Remote as Remote
 import Klar.Table as Table
 import Test exposing (Test, describe, test)
@@ -30,36 +31,36 @@ suite =
         [ describe "toSubmission"
             [ test "a 422 with fields lands on the fields" <|
                 \_ ->
-                    Api.toSubmission (failure 422 "validation" [ ( "email", "Use an address." ) ])
+                    Api.toSubmission Locale.en (failure 422 "validation" [ ( "email", "Use an address." ) ])
                         |> Expect.equal (Submission.Rejected [ { field = "email", message = "Use an address." } ])
             , test "several fields keep every message" <|
                 \_ ->
-                    Api.toSubmission (failure 422 "validation" [ ( "a", "A" ), ( "b", "B" ) ])
+                    Api.toSubmission Locale.en (failure 422 "validation" [ ( "a", "A" ), ( "b", "B" ) ])
                         |> Expect.equal (Submission.Rejected [ { field = "a", message = "A" }, { field = "b", message = "B" } ])
             , test "a 422 without fields is a problem of the whole form" <|
                 \_ ->
-                    Api.toSubmission (failure 422 "validation" []) |> Expect.equal (problemOf (failure 422 "validation" []))
+                    Api.toSubmission Locale.en (failure 422 "validation" []) |> Expect.equal (problemOf (failure 422 "validation" []))
             , test "a 409 is a problem of the whole form" <|
                 \_ ->
-                    Api.toSubmission (failure 409 "conflict" []) |> Expect.equal (problemOf (failure 409 "conflict" []))
+                    Api.toSubmission Locale.en (failure 409 "conflict" []) |> Expect.equal (problemOf (failure 409 "conflict" []))
             , test "a 401 is a problem of the whole form" <|
                 \_ ->
-                    Api.toSubmission (failure 401 "unauthenticated" []) |> Expect.equal (problemOf (failure 401 "unauthenticated" []))
+                    Api.toSubmission Locale.en (failure 401 "unauthenticated" []) |> Expect.equal (problemOf (failure 401 "unauthenticated" []))
             , test "a 403 is a problem of the whole form" <|
                 \_ ->
-                    Api.toSubmission (failure 403 "forbidden" []) |> Expect.equal (problemOf (failure 403 "forbidden" []))
+                    Api.toSubmission Locale.en (failure 403 "forbidden" []) |> Expect.equal (problemOf (failure 403 "forbidden" []))
             , test "a 404 is a problem of the whole form" <|
                 \_ ->
-                    Api.toSubmission (failure 404 "notFound" []) |> Expect.equal (problemOf (failure 404 "notFound" []))
+                    Api.toSubmission Locale.en (failure 404 "notFound" []) |> Expect.equal (problemOf (failure 404 "notFound" []))
             , test "a lost connection (status 0) is a problem of the whole form" <|
                 \_ ->
-                    Api.toSubmission (failure 0 "network" []) |> Expect.equal (problemOf (failure 0 "network" []))
+                    Api.toSubmission Locale.en (failure 0 "network" []) |> Expect.equal (problemOf (failure 0 "network" []))
             , test "a 429 is a problem of the whole form" <|
                 \_ ->
-                    Api.toSubmission (failure 429 "tooManyRequests" []) |> Expect.equal (problemOf (failure 429 "tooManyRequests" []))
+                    Api.toSubmission Locale.en (failure 429 "tooManyRequests" []) |> Expect.equal (problemOf (failure 429 "tooManyRequests" []))
             , test "a 500 keeps the server's code and message in the problem" <|
                 \_ ->
-                    case Api.toSubmission (failure 500 "server" []) of
+                    case Api.toSubmission Locale.en (failure 500 "server" []) of
                         Submission.Failed problem ->
                             Expect.equal (Just "server") (Remote.code problem)
 

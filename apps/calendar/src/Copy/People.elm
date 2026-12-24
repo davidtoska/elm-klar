@@ -1,4 +1,4 @@
-module Copy.People exposing (account, active, addHours, ahead, away, awayChange, awayNone, back, behind, calendar, changedElsewhere, day, department, difference, email, exportCsv, facts, filters, from, hourRow, hours, hoursDefault, hoursHelp, hoursNone, inactive, jobTitle, listLabel, localTime, manager, meet, name, nextWeek, no, noCalendar, noMatch, noMatchHelp, noPeople, ownWeek, previousWeek, role, roleName, roles, sameTime, save, saved, search, showSaved, site, subtitle, team, title, to, week, weekHelp, yes, yesNo)
+module Copy.People exposing (account, active, addHours, ahead, away, awayChange, awayNone, back, behind, calendar, changedElsewhere, csvLink, day, department, difference, email, exportCsv, facts, filters, from, hourRow, hours, hoursDefault, hoursHelp, hoursNone, inactive, jobTitle, listLabel, localTime, manager, meet, name, nextWeek, no, noCalendar, noMatch, noMatchHelp, noPeople, ownWeek, previousWeek, role, roleName, roles, sameTime, save, saved, search, showSaved, site, subtitle, team, title, to, week, weekHelp, yes, yesNo)
 
 {-| The texts of the people directory and a person's page, in English and Norwegian (N13a).
 -}
@@ -304,3 +304,8 @@ difference l minutes span =
 
     else
         behind l span
+
+
+csvLink : Locale -> String
+csvLink l =
+    Locale.pick l { en = "Download people.csv", nb = "Last ned people.csv" }

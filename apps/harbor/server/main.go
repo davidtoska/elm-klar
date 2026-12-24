@@ -100,6 +100,9 @@ func main() {
 	if e = seedDemo(store, clock(), c.size); e != nil {
 		log.Fatal(e)
 	}
+	if _, e = store.publishDuePrices(); e != nil {
+		log.Fatal(e)
+	}
 	listener, e := net.Listen("tcp", net.JoinHostPort(c.host, strconv.Itoa(c.port)))
 	if e != nil {
 		log.Fatal(e)
@@ -118,6 +121,8 @@ func main() {
 	} else {
 		close(simulated)
 	}
+	published := make(chan struct{})
+	go func() { defer close(published); store.keepPublishing(ctx) }()
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
@@ -133,4 +138,5 @@ func main() {
 	// deferred database close.
 	<-drained
 	<-simulated
+	<-published
 }

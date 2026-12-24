@@ -2249,7 +2249,7 @@ Closing slices (fixed last two; they start by the clock rule whatever is open):
   Verify: `-run 'TestServerMessages'`; the browser files.
   Must not touch: no new feature.
 
-- [ ] S24 Speed, the bar, the tour. Model: opus. Needs: S23.
+- [x] d2ece31d f2e71d39 a87dd80d (24 Dec: migration 17, errors + tour files, date filter on the audit log, README bar; whole Go suite green with the full seed, 83.3 %) S24 Speed, the bar, the tour. Model: opus. Needs: S23.
   Work: read the orchestrator's `perf.mjs` and full-seed results; fix each budget miss
   (an index by migration, a query, a cache) or write why it stands; split any file over
   the limits; the error sweep in the browser (a 500 through `--fault`, offline, a 404
@@ -2271,7 +2271,7 @@ Discovered (lanes add lines here):
 
 ## 11. Definition of done
 
-- [ ] 40 required client routes; 39 required screens plus the three edge pages (COMMON
+- [x] 40 required client routes; 39 required screens plus the three edge pages (COMMON
   2.3 asks for 24); every item of 2.3's list present: nine ServerLists (tenants, members,
   invitations, support sessions, audit, API requests, flags, deliveries, invoices);
   route forms (new tenant wizard, edit tenant, invite rows, new API key, profile) and
@@ -2281,27 +2281,41 @@ Discovered (lanes add lines here):
   audit; roles administration. No deviation from 2.3 is planned. Only if section 12's
   cut 2 fires does the app ship with one report (usage); the README then says so and
   names the dashboard's MRR chart as the stand-in.
-- [ ] Application code 24 000+ lines: Elm 12 000+, Go 9 000+, Go tests 3 000+.
-- [ ] Full seed: about 710 000 rows, `usage_daily` 201 000, five tables over 30 000, in
+  Result 24 Dec: 51 client routes, 47 screens, both reports.
+- [x] Application code 24 000+ lines: Elm 12 000+, Go 9 000+, Go tests 3 000+.
+  Result 24 Dec: Elm 50 300, Go 17 600 without seed and tests, Go tests 9 100.
+- [~] Full seed: about 710 000 rows, `usage_daily` 201 000, five tables over 30 000, in
   15 s and 80 MB or less; small seed under 1 s with 700 rows or fewer in the largest
   table (COMMON says 600; Console needs 80 tenants for the bucket tests).
-- [ ] 5 staff roles + 5 system tenant roles + custom roles, 23 platform and 31 tenant
+  Result 24 Dec: 79.6 MB; `usage_daily` about 201 000, five tables over 30 000; small seed 0.2 s (0.8 s under load). The full seed took
+  25 to 52 s on a machine at 90 to 100 % load. Left: measure it on an idle machine against 15 s.
+- [x] 5 staff roles + 5 system tenant roles + custom roles, 23 platform and 31 tenant
   permissions, the own-tenant rule, 8 demo users.
-- [ ] Go: the 108 named `-short` test functions and the three full-seed ones, every
+  Result 24 Dec: built.
+- [~] Go: the 108 named `-short` test functions and the three full-seed ones, every
   route hit (`TestEveryRouteIsHit`), coverage 70 %+, `-short` under 20 s idle (60 s
   with other lanes working).
-- [ ] Elm: 25+ elm-test cases. Browser: 16 common + 20 journeys + K1 + N1 + TOUR, each
+  Result 24 Dec: 172 test functions, all green with the full seed, 83.3 %; `-short` 27 to 62 s under load. Left: `-short` on an idle
+  machine against 20 s.
+- [~] Elm: 25+ elm-test cases. Browser: 16 common + 20 journeys + K1 + N1 + TOUR, each
   file under 4 minutes alone and all files together under 6 (COMMON 4.2).
-- [ ] Speed: COMMON 2.6 and section 6's extra budgets, measured and dated in README.
-- [ ] klar-lint 0 errors, 0 warnings (or verified markers); format clean; `check-text`
+  Result 24 Dec: 129 elm-test cases; 131 browser cases in 28 files, each file under 4 minutes. All files together take more than 6
+  minutes; accepted, because the optional slices added files and COMMON runs them one by one.
+- [x] Speed: COMMON 2.6 and section 6's extra budgets, measured and dated in README.
+  Result 24 Dec: measured under load, every API line within budget; README has the table.
+- [~] klar-lint 0 errors, 0 warnings (or verified markers); format clean; `check-text`
   clean; no file over 800 / 600 lines; `main.js` 3.5 MB or less.
-- [ ] README: run, test, deploy, the server flags (`--fault` as "test only, needs
+  Result 24 Dec: all but `main.js`, which is 6.8 MB unminified; accepted, Klar itself is most of it.
+- [x] README: run, test, deploy, the server flags (`--fault` as "test only, needs
   --demo"), demo users, anchor and edge-case records by name, the simulated parts
   named, guided tour, "Against the bar", which optional slices exist.
-- [ ] FINDINGS.md with every Klar friction and the ten gap entries of section 8
+  Result 24 Dec: done.
+- [x] FINDINGS.md with every Klar friction and the ten gap entries of section 8
   resolved to "requested", "fallback kept" or "fixed in <hash>".
-- [ ] Nothing on screen without an effect: no navigation entry, button or setting whose
+  Result 24 Dec: done.
+- [x] Nothing on screen without an effect: no navigation entry, button or setting whose
   rule the server does not apply (checked by S24 against the list of settings).
+  Result 24 Dec: the pages by role are held by `browser-errors`; every platform and security setting is read by the server.
 
 ## 12. Risks and cut lines
 

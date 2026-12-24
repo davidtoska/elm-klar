@@ -64,13 +64,17 @@ cd apps/calendar
 go run ./server --demo
 ```
 
+To deploy, run `npm run build` and then `go build -o northstar.exe ./server`: the page is built into the server
+(`public.go`), so that one file and a database (`--db`) are the whole app, from any directory. After a new
+Elm build, build the server again, or give `--assets .` while developing.
+
 | Setting | Default |
 | --- | --- |
 | `--port` / `PORT` | `8080`, on loopback |
 | `--addr` | Overrides host/port; `127.0.0.1:0` chooses a free port |
 | `--db` / `CALENDAR_DB` | `data/calendar.sqlite` |
 | Showcase database | `data/showcase.sqlite`, independent of standalone data |
-| `--assets` | Working directory containing `index.html` and compiled `main.js` |
+| `--assets` | Serve `index.html`, `main.js`, `boot.js` and `print.css` from this directory. Without it the server serves the files built into it, so one file is the whole app |
 | `--prefix` | Empty; the showcase uses `/calendar-app` and scoped cookies |
 | `--google-client-id` / `GOOGLE_CLIENT_ID` | Empty; Google OAuth client identifier (private server) |
 | `--import-json` / `CALENDAR_DATA` | Legacy JSON to import into an uninitialized database |
@@ -247,6 +251,42 @@ Ctrl+K opens the palette (`src/Palette.elm`: pages, actions, "Go to date", "Go t
 
 "Find a time" under the guest field opens `#/event/new/find` or `#/event/<cal>/<id>/edit/find`. The form keeps the time; `Page/EventEdit/FindTime.elm` reads it as a `Need` and answers with a `Choice`, and `Event/Proposal.elm` has the arithmetic (`tests/ProposalTest.elm`). Try it as Ada: invite Maya Okafor to a meeting at 10:00 (red in her column), drag it to 15:00 (green), turn on "Needs a room" and press a suggestion. `scripts/browser-find.test.mjs` holds J12.
 
+### Team day and "Show a colleague" (E4)
+
+`#/team` (`g` then `t`) is one day with a column for each person, eight at a time. Without people in the address it is the reader's own team; a person without a team gets the people nearest to them (who reports to them, their manager, who has the same manager; those who use the calendar themselves first). `server/team_api.go` answers `GET api/team-day` and masks as `api/freebusy` does: an hour carries its meeting only when the reader may read it. `src/Page/Team.elm` moves a meeting through the same `Move` as the calendar (the questions about a series and its guests, the undo); a meeting is not dragged to another person's column, because who is in a meeting is changed in its editor. A press on a free hour opens the editor with that person invited. "Show a colleague" in the calendar's sidebar is `src/Page/Calendar/Colleague.elm`: the hours of one person from `api/freebusy?overlay=1`, drawn locked, read again whenever the period or the events are. Try it as Ada: `#/team/2026-12-16`, drag "Dock schedule". `scripts/browser-team.test.mjs` holds X5.
+
+### Booking pages (E1, E2)
+
+`#/booking-pages` (`g` then `x`) has the pages where people without an account book a time. `server/booking_slots.go` is the one place that says which times are free; the public read, the booking and the move all ask it, the last two inside their transaction, so two visitors never get the same time. `src/Page/Book.elm` and `src/Page/BookManage.elm` are drawn before the session is looked at (`AppView.elm`) and share `Page/Book/Picker.elm`; `src/Slots.elm` puts the times on the visitor's clock (`tests/SlotTest.elm`). The ticker lets a visitor book now and then. Try it: `#/book/bob-intro` in a private window, then Bob's `#/booking-pages`. Bob's "Supplier review" is closed and has a room; Dana has office hours. No mail is sent: the receipt shows the link that a mail would carry. `scripts/browser-booking.test.mjs` holds X1, X2 and X3.
+
+### The display at the door (E3)
+
+`#/display/<room>` ("Door display" on a room's page) is for a screen beside the door. `src/Door.elm` says what it shows at a moment (`tests/DoorTest.elm`), `src/Page/Rooms/Display.elm` draws it; it reads again when others changed an event and every minute. The buttons need `room.decide`: sign the screen in as Ada or Gro. `server/doors.go` has the routes, the release after ten minutes (`watchDoors`, called by the ticker) and the seed (one in seventeen past single bookings was released). `scripts/browser-door.test.mjs` holds X4.
+
+### Delegates (E5)
+
+Settings has "Delegates": a person names a colleague who keeps their calendar. The delegate gets the ordinary writer role on it, sees private events too, and on the invitations page chooses whose invitations to answer. `server/delegates.go` holds the routes and the one question everything asks (`ownerActedFor`); `Ctx.person` is whom a request is about and `Ctx.by` how others hear who did it: "Cleo Berg for Bob Hansen" in notifications, in an event's history and in the audit log. Try it: Frida keeps Dana's calendar in the demo. `scripts/browser-delegates.test.mjs` has the cases.
+
+### The calendar as an address (E6)
+
+The page of an own calendar has "Subscribe from other programs": an address for each program, with titles or with busy times only. `server/feeds.go` holds it. The address is shown once and stored as a hash, a private event is only "Private" in it, and it answers 404 when it is taken away, when its maker no longer owns the calendar or is deactivated. Dates come from the stored occurrences, each its own event in UTC, so no program has to work out a rule. Try it: make one, then open it with `curl`. An outside service cannot reach `localhost`; Outlook or Google needs the app on a public host. `scripts/browser-feeds.test.mjs` has the cases.
+
+### Settings, organisation and calendars (N19b)
+
+`src/Page/Settings.elm` keeps the choices of a person on the server; `Main` reads them with the session (`Api/Settings.elm`) and gives the zone, the first day, the length of a new event and the working hours to the pages through `Context` and `Page.Calendar.adopt`. `server/org_api.go` has the organisation and the sites, `server/calendars_api.go` the list of calendars. Try it as Ada: turn on speedy meetings under Organisation, and a new event of anybody is 25 minutes. `scripts/browser-settings.test.mjs` holds C9 and C10 in full.
+
+### Audit log, users and roles (N13b)
+
+`server/audit_api.go` reads the log, `server/people_admin.go` and `server/offboard.go` change the directory, `server/events_cancel.go` cancels with a note. Try it as Ada: open Users and roles, search for Bob Hansen, choose Deactivate, and give his meetings to his manager; the audit log then has one row with the counts, and Bob is not let in. Evan (auditor) reads the same log and has no button that changes anything. `scripts/browser-admin.test.mjs` holds C8 and J18.
+
+### Reports (N18b)
+
+`server/reports.go` holds both reports, their files and the use of one room. `Page/Reports/Shell.elm` is what a report page shares (the period and one choice in the address, one request, the file); a new report gives it a name, a decoder and a body. `scripts/browser-reports.test.mjs` holds J20.
+
+### Room administration and the door sign (N11b)
+
+`server/rooms_admin.go` serves the rooms as records; `Page/Rooms/List.elm`, `Detail.elm`, `Edit.elm` and `Print.elm` are screens 20 to 23. Sign in as `employee5000@example.test` (facilities) to change rooms. The door sign is drawn without the shell; `print.css` hides its button on paper. `scripts/browser-roomadmin.test.mjs` holds C4, C6 and the print part of C15.
+
 ### How a form page is built (N9, the pattern for forms)
 
 `#/event/new` and `#/event/<calendar>/<event>/edit` are the first form page; copy it for rooms, sites, people and booking pages. `Page/EventEdit.elm` holds one `Form.State ()`, the stored record as `base` (the common ancestor of a merge), `latest` (the server's version after a 409), a `ConflictResolver.State` and a `WriteKey.State`. The functions to copy: `form` (the `Spec` with a `serverKey` per server field name), `fill` (a stored record into a clean form), `toBody` (the form's values and the version it was loaded at), `update`'s `Save` (ignored while a save is in flight; the key comes from `WriteKey.for`, so a repeated request replays) and `Saved` (`Form.finish` with `Api.toSubmission`, so a 422 lands on its fields; a 409 fetches the stored version through `GET .../edit` and `ConflictResolver` shows both; `Merged` writes the resolved fields into the form and makes the stored version the new base), and `editor` (the `h1` in `PageHeader` outside `RemoteView`, `Form.summary`, the fields, `Submission.view` with retry). `Api/EventEdit.elm` is the one place that knows the editor's JSON. `tests/EventEditTest.elm` runs `Check.roundTrip` over the form.
@@ -257,22 +297,69 @@ The editor also copies these: `LeaveGuard` in `Main` (`LinkClicked`, `GuardMsg`,
 
 `events_write.go` answers `POST api/events`, `PATCH` and `DELETE api/events/<cal>/<id>` and `GET api/events/<cal>/<id>/edit` in the editor's own shape (wall clock plus zone, inclusive all-day dates, guests with `team:`/`department:` groups); the record it stores stays Google-shaped, so the legacy routes and the quick dialog read the same events. Field errors are 422 with `fields` keyed by the body's names (the `serverKey`s the `Form.Spec` will use), a stale `version` is 409 `conflict` with `current` in the same shape the edit read gives (what `ConflictResolver` needs), and every write is idempotent through the route table. `people_api.go` answers `GET api/people?q=&groups=1` for the guest picker. Go tests: `events_test.go` (seven tests of the plan).
 
+### Speed at the full size (N22)
+
+`node scripts/perf.mjs` seeds the full company in a temporary folder, starts the server on it and asks each address seven times over HTTP; `--small` tries the script and `--no-fail` always ends with 0. Measured 24 December 2026 at all within budget, on a development machine that ran other builds at the same time:
+
+| Request | Median (slowest), ms | Budget, ms |
+| --- | --- | --- |
+| server start on an existing database (first start with seeding: 43.7 s) | 106 | 2000 |
+| sign-in request | 137 | 1000 |
+| events, page 1 (1123 rows) | 69 (76) | 100 |
+| events, last page | 59 (67) | 250 |
+| events, with q=plan | 56 (69) | 250 |
+| people, page 1 (5006 rows) | 4 (5) | 100 |
+| people, last page | 8 (10) | 250 |
+| people, with q=an | 10 (13) | 250 |
+| rooms, page 1 (80 rows) | 14 (17) | 100 |
+| rooms, last page | 16 (17) | 250 |
+| rooms, with q=oslo | 3 (3) | 250 |
+| invitations, page 1 (6 rows) | 12 (13) | 100 |
+| invitations, last page | 10 (13) | 250 |
+| invitations, with q=plan | 5 (7) | 250 |
+| room requests, page 1 (12 rows) | 17 (18) | 100 |
+| room requests, last page | 16 (20) | 250 |
+| room requests, with q=plan | 3 (4) | 250 |
+| notifications, page 1 (0 rows) | 2 (2) | 100 |
+| notifications, last page | 2 (2) | 250 |
+| notifications, with q=plan | 2 (2) | 250 |
+| audit log, page 1 (20000 rows) | 11 (14) | 100 |
+| audit log, last page | 12 (15) | 250 |
+| audit log, with q=ada | 65 (67) | 250 |
+| calendar, a week of 40 calendars (11 of them listed) | 19 (21) | 100 |
+| calendar, a month of them | 61 (66) | 200 |
+| free/busy, 8 people for 14 days | 19 (25) | 150 |
+| suggested times for 8 people | 10 (13) | 300 |
+| rooms board, one day | 12 (14) | 100 |
+| Google-shaped range, one week | 14 (36) | 150 |
+| search "plan" | 64 (73) | 250 |
+| meeting report, 366 days | 441 (713) | 500 |
+| room report, 12 weeks | 139 (387) | 300 |
+| workplace | 41 (42) | 300 |
+| changes poll | 4 (6) | 100 |
+| Google-shaped write | 24 (37) | 150 |
+| write of a weekday series | 53 (297) | 150 |
+
+The report on 366 days joins every meeting of a year. Its query alone took 290 ms when the machine was quiet and up to 700 ms when it was not, so measure it on an idle machine before you judge it.
+
+`server/perf_test.go` holds wider limits at the same size (`go test ./server -run 'TestListBudgets|TestOccurrenceRangeBudget|TestLegacyWriteBudget|TestDefaultListsUseIndexes'`, about a minute; skipped with `-short`). `TestDefaultListsUseIndexes` asks SQLite for the plan of the first page of every list and refuses one that reads a table of more than 1 000 rows without an index. Set `CALENDAR_PERF_DB=<file>` to seed once and use the file again while you work on a query.
+
 ### Against the bar
 
-Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):
+Numbers of COMMON 2.2, counted 24 Dec 2026 after E7 (N23 measures the rest: coverage, the DEMO case):
 
-| | Bar | Now |
-| --- | --- | --- |
-| Routed screens | 24+ | the people directory and a person's page (N13a), the dashboard (N18a), the search page (N19a), 4 fragment pages, the events list (N8b), the event page and Not found / No access (N8c) |
-| Application code, Elm + Go | 18 000+ | about 12 400 (Go 4 530 + new, Elm 7 751) |
-| Seed | 50 000+ largest table | 30 000 tasks, 5 006 people, 2 400 department meetings plus company series (N7a); standard seed starts in 3.8 s on an idle machine (measured 16 Dec, `go test -v -run TestStandardSeed`); `full` 18.7 s, 139.1 MB, 214 165 occurrences (N7b, 16 Dec) |
-| Roles / permissions | 4+ / 12+ | 4 organisation roles, legacy checks; 17 permissions planned (N4a) |
-| Demo users | 6+ | 6 |
-| Go tests | 60+ | 100 `func Test` (N10 rest added `TestOccurrenceSaysMovedFromAndUnsupported`) |
-| elm-test cases | 15+ | 119 (`JumpTest`, `ProposalTest`, `CalendarTest`, `RecurrenceParityTest`, `ZoneTest`, `RouteTest`, `EventsApiTest`, `OccurrenceKeyTest`, `ServedOccurrenceTest`) |
-| Browser cases | 22+ | 34 (own file: N10 rest: Undo after quick create, Undo after delete, a refused drag springs back with the server's message, the editor's scope question; N10: J5 series this, J6 series following, J7 delete one, J10 guests asked again with Undo; C1, C3 sweep with the dated routes, J1 with the `c` key, J2 drag, J3 keyboard resize, J4 month and day chooser, J8 clock change, holiday and "Week 53", J16 private, J17 free/busy, J19 stale mirror, endpoints, C9/C10 first parts, N8: day header, agenda menu and Load 30 more days, Undo, N8b: C4, C12, C15, N8c: the event page with C2 and the Norwegian rule, 240 guests through the virtual list, Private for Cleo and Not found) plus 3 frozen files |
-| Largest Elm module / Go file | 800 / 600 | `Main.elm` 599 (split in N2, N3; largest module `Ics.elm` 781) / under 600 since N4b |
-| klar-lint | 0 and 0 | not run in N0 |
+| | Bar | Now | Counted with |
+| --- | --- | --- | --- |
+| Routed screens | 24+ | 28 core screens and 5 of the extensions (booking pages, public booking, manage a booking, room display, team day); SPEC still calls rows 2 to 5 partial, which N23 has to go through | `type Route` in `src/Route.elm`, SPEC section on screens |
+| Application code, Elm + Go | 18 000+ | 45 500 Elm and 21 450 Go, and 7 500 lines of Go tests | `wc -l` over `src` and `server` |
+| Seed | 50 000+ largest table | 214 165 dates of events at the full size (16 Dec); see "Speed at the full size (N22)" | `scripts/perf.mjs` |
+| Roles / permissions | 4+ / 12+ | 5 organisation roles, 17 permissions | `server/permissions.go` |
+| Demo users | 6+ | 6, and Gro in the "Switch demo user" menu | `config.json` |
+| Go tests | 60+ | 214 `func Test` | `grep -h '^func Test' server/*_test.go` |
+| elm-test cases | 15+ | 152 | `npm run test:elm` |
+| Browser cases | 22+ | 121 in 22 files | `grep -h '^test(' scripts/browser*.test.mjs` |
+| Largest Elm module / Go file | 800 / 600 | `Page/Inbox.elm` 787 / `events_scope.go` 597 | `wc -l` |
+| klar-lint | 0 and 0 | 0 and 0, three markers verified by hand | `node scripts/klar-lint.mjs apps/calendar/src` |
 
 ## Existing data
 
@@ -351,3 +438,11 @@ legacy migration. The HTTP integration check launches real Go processes with
 fresh temporary databases, mounted and standalone. Elm tests cover ICS, Google
 JSON, recurrence, the zone eras and the mapping of occurrences to grid events. `npm run check` includes these
 checks; production Google authorization is not exercised by the local test suite.
+
+### Two languages (N20)
+
+Every text of the client is a function of the locale in `src/Copy/`, and every message of the server is in `server/messages.go` or, for the older routes, `server/messages_legacy.go`. What is left outside `Copy` as text is not read by a person: the names of `Spec` fields (their label is `Spec.label`), the English keys of the Google colours (shown through `Copy.Calendars.colorName`), the English problems of `Ics.parse` (shown through `Copy.Calendar.fileProblem`), HTTP header names, decoder errors and search words of the palette. The event editor (`Page/EventEdit/Fields.elm`, `Rooms.elm`, `Scope.elm`, `EventEdit.elm`) keeps some texts as pairs of both languages beside the field. `scripts/browser-norsk.test.mjs` walks every page of the navigation in Norwegian and uses the workplace, the connections and the event dialogs.
+
+### Small windows, dark pages and keys (N21)
+
+`Page/Calendar/Narrow.elm` measures the window and holds the drawer; `Page/Calendar/State.elm` is what the calendar page holds. `scripts/browser-fit.test.mjs` opens 33 addresses dark and compact, checks the contrast of their texts, and runs `checkPage` at 1280, 640 (200 % zoom) and 390 pixels; then the calendar on a phone (C14), and J1, J9 and J13 in Norwegian on a dark page (K2). C11 and K1 are in `browser-keys.test.mjs`.

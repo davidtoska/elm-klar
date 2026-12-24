@@ -6,6 +6,7 @@ Main sends the session request when `update` hands back credentials.
 
 import Api exposing (DemoUser, Failure, User)
 import Copy
+import Copy.SignIn as T
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
@@ -58,9 +59,9 @@ init =
 
 {-| The session request for the credentials.
 -}
-request : Credentials -> (Result Failure User -> msg) -> Cmd msg
-request credentials toMsg =
-    Api.post "session" (E.object [ ( "email", E.string credentials.email ), ( "password", E.string credentials.password ), ( "org", E.string credentials.org ) ]) Api.userDecoder toMsg
+request : Locale -> Credentials -> (Result Failure User -> msg) -> Cmd msg
+request locale credentials toMsg =
+    Api.post locale "session" (E.object [ ( "email", E.string credentials.email ), ( "password", E.string credentials.password ), ( "org", E.string credentials.org ) ]) Api.userDecoder toMsg
 
 
 {-| The demo users the sign-in page loaded (empty without `--demo`).
@@ -137,8 +138,8 @@ view settings actor model =
         [ Layout.container [ Layout.maxWidth 840, Layout.padding 12 ]
             [ Layout.stack [ Layout.gap 8 ]
                 [ Layout.row [ Layout.gap 3 ] [ Icon.sized Icon.Huge Icon.layers, Text.title "Harbor" ]
-                , Text.lead "Clear commitments. Connected operations."
-                , Text.paragraph "From the first customer request to the final delivery. A shared workspace for the people who make work happen."
+                , Text.lead (T.lead locale)
+                , Text.paragraph (T.intro locale)
                 , Card.view [ Card.title (Copy.yourWorkspace locale), Card.subtitle (Copy.syntheticData locale) ]
                     [ Select.view OrganizationMsg [ Select.label (Copy.organization locale), Select.options [ Select.option "harbor" "Harbor Supply", Select.option "cove" "Cove Equipment" ], Select.settings settings ] model.organization
                     , TextInput.view
@@ -159,14 +160,14 @@ view settings actor model =
                         model.password
                     , case actor of
                         Remote.Failed problem ->
-                            Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (Remote.detail (Settings.locale settings) problem |> Maybe.withDefault "Sign in to continue.")
+                            Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (Remote.detail (Settings.locale settings) problem |> Maybe.withDefault (T.signInToContinue locale))
 
                         _ ->
                             Html.text ""
                     , Button.view [ Button.primary, Button.onClick Login, Button.loading (Remote.isLoading actor), Button.id "sign-in", Button.settings settings ] (Copy.signIn locale)
                     ]
                 , demoUsersView locale model
-                , Text.caption "All people, documents and transactions are fictional. Persona selection is a local demo feature; permissions are checked by the Go service on every request."
+                , Text.caption (T.fictional locale)
                 ]
             ]
         ]
@@ -182,7 +183,7 @@ demoUsersView locale model =
         Html.text ""
 
     else
-        Card.view [ Card.title (Copy.demoUsers locale), Card.subtitle "Choose one to fill in the address. Demo passwords are listed in the README (harbor-<role>-1)." ]
+        Card.view [ Card.title (Copy.demoUsers locale), Card.subtitle (T.pickUser locale) ]
             [ Layout.stack [ Layout.gap 1 ]
                 (model.demoUsers
                     |> List.filter (\user -> user.organisation == selected)

@@ -1,4 +1,4 @@
-module Copy.Labels exposing (employmentLabel, field, leaveKindLabel, leaveStatusLabel, reasonLabel, reviewStatusLabel, statusLabel)
+module Copy.Labels exposing (employmentLabel, field, jobFamilies, jobFamily, leaveKindLabel, leaveStatusLabel, reasonLabel, reviewStatusLabel, statusLabel)
 
 {-| Labels of the codes the server sends: server field names, statuses and kinds.
 -}
@@ -37,6 +37,44 @@ reasonLabel locale code =
 
         "market" ->
             pick locale "Markedsjustering" "Market adjustment"
+
+        other ->
+            other
+
+
+{-| The job families the salary bands are made for.
+-}
+jobFamilies : List String
+jobFamilies =
+    [ "engineering", "product", "design", "sales", "support", "operations", "finance", "people" ]
+
+
+jobFamily : Locale -> String -> String
+jobFamily locale code =
+    case code of
+        "engineering" ->
+            pick locale "Utvikling" "Engineering"
+
+        "product" ->
+            pick locale "Produkt" "Product"
+
+        "design" ->
+            pick locale "Design" "Design"
+
+        "sales" ->
+            pick locale "Salg" "Sales"
+
+        "support" ->
+            pick locale "Kundeservice" "Support"
+
+        "operations" ->
+            pick locale "Drift" "Operations"
+
+        "finance" ->
+            pick locale "Økonomi" "Finance"
+
+        "people" ->
+            pick locale "Personal" "People"
 
         other ->
             other
@@ -111,16 +149,104 @@ field locale key =
             pick locale "Bonus (%)" "Bonus (%)"
 
         "emergencyName" ->
-            pick locale "Nødkontakt, navn" "Emergency contact, name"
+            pick locale "Nærmeste pårørende, navn" "Emergency contact, name"
 
         "emergencyPhone" ->
-            pick locale "Nødkontakt, telefon" "Emergency contact, phone"
+            pick locale "Nærmeste pårørende, telefon" "Emergency contact, phone"
 
         "emergencyRelation" ->
-            pick locale "Nødkontakt, relasjon" "Emergency contact, relation"
+            pick locale "Nærmeste pårørende, relasjon" "Emergency contact, relation"
+
+        "preferredName" ->
+            pick locale "Foretrukket navn" "Preferred name"
+
+        "privatePhone" ->
+            pick locale "Privat telefon" "Private phone"
+
+        "gender" ->
+            pick locale "Kjønn" "Gender"
+
+        "nationalId" ->
+            pick locale "Fødselsnummer" "National ID"
+
+        "level" ->
+            pick locale "Nivå" "Level"
+
+        "name" ->
+            pick locale "Navn" "Name"
+
+        "description" ->
+            pick locale "Beskrivelse" "Description"
+
+        "note" ->
+            pick locale "Notat" "Note"
+
+        "role" ->
+            pick locale "Rolle" "Role"
+
+        "active" ->
+            pick locale "Aktiv" "Active"
+
+        "progress" ->
+            pick locale "Fremdrift" "Progress"
+
+        "dueDate" ->
+            pick locale "Frist" "Due date"
+
+        "costCenter" ->
+            pick locale "Kostnadssted" "Cost centre"
+
+        "headId" ->
+            pick locale "Avdelingsleder" "Head of department"
+
+        "hrPartnerId" ->
+            pick locale "HR-partner" "HR partner"
+
+        "parentId" ->
+            pick locale "Overordnet avdeling" "Parent department"
+
+        "minCoveragePercent" ->
+            pick locale "Minste bemanning (%)" "Minimum coverage (%)"
+
+        "line" ->
+            pick locale "Linje" "Line"
+
+        "annualC" ->
+            pick locale "Dager i året" "Days a year"
+
+        "carryCapC" ->
+            pick locale "Høyst overført" "Carry-over cap"
+
+        "carryExpiry" ->
+            pick locale "Overførte dager utløper" "Carried days expire"
+
+        "extraC" ->
+            pick locale "Ekstra dager" "Extra days"
+
+        "extraFromAge" ->
+            pick locale "Ekstra dager fra alder" "Extra days from age"
+
+        "halfDays" ->
+            pick locale "Halve dager" "Half days"
+
+        "maxDays" ->
+            pick locale "Høyst dager om gangen" "Most days at a time"
+
+        "minNoticeDays" ->
+            pick locale "Varsel i dager" "Notice in days"
+
+        "negativeLimitC" ->
+            pick locale "Tillatt minus" "Allowed below zero"
+
+        "hire" ->
+            pick locale "Ansettelse" "Hire"
 
         other ->
-            other
+            if String.startsWith "contacts." other then
+                pick locale "Nærmeste pårørende" "Emergency contact"
+
+            else
+                other
 
 
 statusLabel : Locale -> String -> String
@@ -155,7 +281,7 @@ employmentLabel locale kind =
             Locale.pick locale { nb = "Midlertidig", en = "Fixed term" }
 
         "contractor" ->
-            Locale.pick locale { nb = "Konsulent", en = "Contractor" }
+            Locale.pick locale { nb = "Innleid", en = "Contractor" }
 
         "intern" ->
             Locale.pick locale { nb = "Praktikant", en = "Intern" }

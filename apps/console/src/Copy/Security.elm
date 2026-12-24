@@ -5,10 +5,7 @@ module Copy.Security exposing
     , changePassword
     , codeLabel
     , codeTitle
-    , colDomain
     , colRecord
-    , colStatus
-    , colUser
     , currentPassword
     , demoLabel
     , domainName
@@ -151,24 +148,9 @@ noDomains locale =
     pick locale "Ingen domener ennå." "No domains yet."
 
 
-colDomain : Locale -> String
-colDomain locale =
-    pick locale "Domene" "Domain"
-
-
-colStatus : Locale -> String
-colStatus locale =
-    pick locale "Status" "Status"
-
-
 colRecord : Locale -> String
 colRecord locale =
     pick locale "TXT-post" "TXT record"
-
-
-colUser : Locale -> String
-colUser locale =
-    pick locale "Medlem" "Member"
 
 
 domainStatus : Locale -> String -> String

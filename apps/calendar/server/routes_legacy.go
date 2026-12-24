@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -84,13 +83,13 @@ func (a *application) route(q *request) (any, error) {
 			}
 			return publicUser(person), nil
 		case p[1] == "logout" && m == "POST":
-			if cookie, err := q.r.Cookie("calendar_session"); err == nil {
+			if cookie, err := q.r.Cookie(sessionCookie); err == nil {
 				if err := deleteSession(q.tx, cookie.Value); err != nil {
 					return nil, err
 				}
 			}
 			q.changed = true
-			q.cookie = &http.Cookie{Name: "calendar_session", Path: a.prefix + "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1}
+			q.cookie = a.cookieOf("", -1)
 			return object{}, nil
 		case p[1] == "me" && m == "GET":
 			return publicUser(u), nil

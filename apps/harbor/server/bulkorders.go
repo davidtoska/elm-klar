@@ -36,10 +36,10 @@ func (s *Store) runBulk(c *klar.Ctx[*Member], kind, action string) (any, error) 
 		return nil, e
 	}
 	if in.ID == "" || in.ID != c.R.Header.Get("Idempotency-Key") {
-		return nil, invalid("command", "The command id must be the request's Idempotency-Key.")
+		return nil, invalid("command", say("The command id must be the request's Idempotency-Key.", "Kommandoens id må være lik forespørselens Idempotency-Key."))
 	}
 	if len(in.IDs) == 0 || len(in.IDs) > 200 {
-		return nil, invalid("ids", "Pick between 1 and 200 records.")
+		return nil, invalid("ids", say("Pick between 1 and 200 records.", "Velg mellom 1 og 200 poster."))
 	}
 	if _, known := permissions[kind+"."+action]; known {
 		if e := c.Require(kind + "." + action); e != nil {
@@ -52,7 +52,7 @@ func (s *Store) runBulk(c *klar.Ctx[*Member], kind, action string) (any, error) 
 		res := bulkResult{ID: id, Title: id}
 		record, e := authorized(c.DB, c.User.Actor, id)
 		if e != nil || record.Kind != kind {
-			res.Reason = "No record of this kind has this id."
+			res.Reason = say("No record of this kind has this id.", "Ingen post av denne typen har denne id-en.")
 			results = append(results, res)
 			continue
 		}

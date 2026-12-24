@@ -7,10 +7,12 @@ nav and with whole tables, RECIPES 15); there is no Print button, the browser's 
 -}
 
 import Api.Delivery exposing (Note, NoteLine, PickRow)
-import Api.Print exposing (Document(..), Quote, QuoteLine)
+import Api.Print exposing (Bill, Document(..), Quote, QuoteLine)
 import Api.Supply exposing (Purchase)
+import Date.Text
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Klar.Format as Format
 import Klar.Money as Money
 import PrintText as P exposing (Language, Word(..))
 
@@ -29,6 +31,9 @@ view document =
 
         PurchaseDoc number purchase ->
             purchaseView number purchase
+
+        BillDoc bill ->
+            billView bill
 
 
 page : List (Html msg) -> Html msg
@@ -69,6 +74,13 @@ align right =
         "left"
 
 
+{-| A day in the language of the document.
+-}
+dayIn : P.Language -> String -> String
+dayIn language iso =
+    Date.Text.short (P.locale language) iso
+
+
 noteView : Note -> Html msg
 noteView note =
     let
@@ -77,7 +89,7 @@ noteView note =
     in
     page
         [ Html.h1 [] [ Html.text (w DeliveryNote ++ " " ++ note.number) ]
-        , facts [ ( w Order, note.order ), ( w Customer, note.customer ), ( w Site, note.site ), ( w DeliveryDate, note.due ) ]
+        , facts [ ( w Order, note.order ), ( w Customer, note.customer ), ( w Site, note.site ), ( w DeliveryDate, dayIn (P.fromCode note.language) note.due ) ]
         , table [ ( w Product, False ), ( w Quantity, True ), ( w Batches, False ) ] (List.map noteRow note.lines)
         ]
 
@@ -125,9 +137,59 @@ quoteView quote =
     in
     page
         [ Html.h1 [] [ Html.text (w Quotation ++ " " ++ quote.number) ]
-        , facts [ ( w Customer, quote.customer ), ( w ValidUntil, quote.validUntil ) ]
+        , facts [ ( w Customer, quote.customer ), ( w ValidUntil, dayIn language quote.validUntil ) ]
         , table [ ( w Product, False ), ( w Quantity, True ), ( w Price, True ), ( w Net, True ) ] (List.map row quote.lines)
         , facts [ ( w Net, money quote.net ), ( w Vat, money quote.vat ), ( w Total, money quote.gross ) ]
+        ]
+
+
+{-| An invoice, or a credit note with the invoice it is against and why.
+-}
+billView : Bill -> Html msg
+billView bill =
+    let
+        language =
+            P.fromCode bill.language
+
+        w =
+            P.word language
+
+        money minor =
+            Money.fromMinor (Money.currency bill.currency |> Maybe.withDefault Money.nok) minor |> Maybe.map (Money.toString (P.locale language)) |> Maybe.withDefault (String.fromInt minor)
+
+        discount basisPoints =
+            if basisPoints == 0 then
+                ""
+
+            else
+                Format.percent (P.locale language) 2 (toFloat basisPoints / 10000)
+
+        about =
+            List.filter (\( _, value ) -> value /= "")
+
+        ( title, facts_, lines ) =
+            if bill.credit then
+                ( CreditNote
+                , [ ( w ForInvoice, bill.against ), ( w Issued, dayIn language bill.issued ), ( w Reason, bill.reason ) ]
+                , if List.isEmpty bill.lines then
+                    Html.text ""
+
+                  else
+                    table [ ( w Product, False ), ( w Quantity, True ) ] (List.map (\l -> [ l.title, String.fromInt l.quantity ]) bill.lines)
+                )
+
+            else
+                ( Invoice
+                , [ ( w Issued, dayIn language bill.issued ), ( w PayBy, dayIn language bill.due ) ]
+                , table [ ( w Product, False ), ( w Quantity, True ), ( w Price, True ), ( w Discount, True ), ( w Net, True ) ]
+                    (List.map (\l -> [ l.title, String.fromInt l.quantity, money l.price, discount l.discount, money l.net ]) bill.lines)
+                )
+    in
+    page
+        [ Html.h1 [] [ Html.text (w title ++ " " ++ bill.number) ]
+        , facts (about (( w Customer, bill.customer ) :: facts_))
+        , lines
+        , facts [ ( w Net, money bill.net ), ( w Vat, money bill.vat ), ( w Total, money bill.gross ) ]
         ]
 
 

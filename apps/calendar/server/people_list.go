@@ -84,7 +84,7 @@ func (p person) view(c *Ctx) object {
 	_, offset := c.now().In(location(p.Zone)).Zone()
 	return object{"email": p.Email, "name": p.Name, "title": p.Title, "department": p.Department, "team": p.Team, "role": p.Role,
 		"site": object{"id": p.SiteID, "name": p.Site}, "zone": p.Zone, "offsetMinutes": offset / 60,
-		"manager": object{"email": p.Manager, "name": p.ManagerName}, "hasCalendar": p.HasCalendar, "hasAccount": p.HasAccount, "active": p.Active}
+		"manager": object{"email": p.Manager, "name": p.ManagerName}, "hasCalendar": p.HasCalendar, "hasAccount": p.HasAccount, "active": p.Active, "version": p.Version}
 }
 
 func peopleListRoute(c *Ctx) (any, error) {
@@ -128,6 +128,9 @@ func peopleCSVRoute(c *Ctx) (any, error) {
 }
 
 func personByEmail(c *Ctx, email string) (*person, error) {
+	if _, err := c.companyWeek(); err != nil {
+		return nil, err // the detail shows the company's hours for a person without their own
+	}
 	p, err := scanPerson(c.tx.QueryRow("SELECT "+personColumns+" FROM "+personTables+" WHERE e.email=?", strings.ToLower(strings.TrimSpace(email))))
 	if err == sql.ErrNoRows {
 		return nil, newProblem(404, "notFound", c.say("notFound"))
@@ -144,19 +147,16 @@ type hourRow struct {
 func minuteText(minute int) string { return fmt.Sprintf("%02d:%02d", minute/60, minute%60) }
 
 // detail adds the hours, as rows of the week, and their version. A person who never set any works
-// the company's 08:00 to 16:00, as in free/busy.
+// the organisation's hours, as in free/busy.
 func (p person) detail(c *Ctx) object {
 	hours := map[string][][2]int{}
 	_ = json.Unmarshal([]byte(p.Hours), &hours)
-	rows := []hourRow{}
-	week := schedulePerson{Hours: hours}.week()
-	for i, key := range weekdayKeys {
-		for _, h := range week[key] {
-			rows = append(rows, hourRow{i + 1, minuteText(h[0]), minuteText(h[1])})
-		}
+	week := hours
+	if len(hours) == 0 {
+		week = c.week
 	}
 	view := p.view(c)
-	view["workingHours"], view["hoursSet"], view["version"] = rows, len(hours) > 0, p.Version
+	view["workingHours"], view["hoursSet"] = hourRows(week), len(hours) > 0
 	view["me"] = strings.EqualFold(p.Email, c.user.Email)
 	return view
 }

@@ -40,6 +40,15 @@ func TestSimulate300StepsKeepsInvariants(t *testing.T) {
 	h.app.now = func() time.Time { return at }
 	before := h.count("SELECT COALESCE(MAX(id),0) FROM audit_log")
 	done := simulate(t, h, at, 300)
+	doors := 0
+	for minute := 0; minute < 9*60; minute += 5 { // the doors of a working day
+		n, err := h.app.watchDoors(at.Add(time.Duration(minute) * time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		doors += n
+	}
+	check(t, h.count("SELECT COUNT(*) FROM audit_log WHERE action='room.checkIn'") > 0 && doors == h.count("SELECT COUNT(*) FROM audit_log WHERE action='room.released'"), "people check in, and what is given back is in the log")
 	for _, step := range []string{"reply", "invite", "move", "book", "request", "away"} {
 		check(t, done[step] > 0, "300 steps hold at least one "+step)
 	}

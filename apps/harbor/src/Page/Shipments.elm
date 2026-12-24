@@ -8,6 +8,7 @@ shipment (pick lines, actions, history); the board is one link away.
 import Api exposing (Failure)
 import Context exposing (Context)
 import Copy.Delivery as T
+import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Button as Button
@@ -157,7 +158,7 @@ rowDecoder =
         (D.field "title" D.string)
         (D.field "status" D.string)
         (D.field "date" D.string)
-        (D.field "warehouse" D.string)
+        (D.field "warehouseTitle" D.string)
 
 
 view : Context -> { toMsg : Msg -> msg } -> Model -> Html msg
@@ -194,7 +195,7 @@ view ctx config model =
             , Table.columns
                 [ Table.text (Table.columnId "number") (T.numberLabel locale) .number [ Table.width 120 ]
                 , Table.link (Table.columnId "title") (T.shipment locale) { text = .title, target = \r -> Link.internal (Route.href (Route.forRecord org "shipments" r.id)) } [ Table.minWidth 240 ]
-                , Table.text (Table.columnId "date") (T.date locale) .date [ Table.width 120 ]
+                , Table.text (Table.columnId "date") (T.date locale) (.date >> Date.Text.short locale) [ Table.width 120 ]
                 , Table.text (Table.columnId "warehouse") (T.warehouse locale) .warehouse [ Table.unsortable, Table.width 160 ]
                 , Table.status (Table.columnId "status") (T.stateLabel locale) (\r -> ( Ui.statusTone r.status, T.column locale r.status )) [ Table.width 140 ]
                 ]

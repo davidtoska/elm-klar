@@ -315,7 +315,7 @@ answered ctx scope fromDialog result model =
                         failure
             in
             if fromDialog then
-                ( { model | form = Maybe.map (PolicyForm.failed said) model.form }, load scope, leave failure )
+                ( { model | form = Maybe.map (PolicyForm.failed ctx.locale said) model.form }, load scope, leave failure )
 
             else
                 -- The list is drawn again as the server has it.

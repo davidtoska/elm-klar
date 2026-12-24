@@ -33,15 +33,24 @@ async function choose(id, index) {
 }
 
 // The routes of the C9 and C14 sweeps: every screen built so far (the list grows with the slices).
-const routes = ['/', '/people', '/people/5', '/people/5/job', '/people/5/activity', '/people/5/history', '/people/5/leave', '/people/5/documents', '/documents', '/reports/equality', '/leave', '/leave/new', '/leave/requests', '/leave/calendar',
-  '/inbox', '/org', '/reviews', '/audit', '/admin/users', '/admin/roles', '/settings', '/search', '/not-found'];
-const five = ['/', '/people', '/leave', '/org', '/audit'];
+const routes = ['/', '/people', '/people/new', '/people/5', '/people/5/job', '/people/5/activity', '/people/5/history', '/people/5/leave', '/people/5/reviews', '/people/5/documents', '/people/5/edit', '/people/5/change', '/people/5/absence',
+  '/documents', '/reports/workforce', '/reports/absence', '/reports/equality', '/leave', '/leave/new', '/leave/absence', '/leave/requests', '/leave/calendar', '/leave/policies', '/leave/balances',
+  '/inbox', '/checklists', '/org', '/reviews', '/reviews/cycles/new', '/pay', '/pay/bands', '/pay/rounds', '/pay/rounds/1', '/audit', '/admin/users', '/admin/roles', '/settings', '/search?q=a', '/not-found'];
+// Routes of one thing get their number from the API, so the sweep opens what the seed made.
+async function allRoutes() {
+  const cookie = await sessionCookie(server.url, admin.email, admin.password);
+  const first = async path => (await api(server.url, cookie, 'GET', path)).body;
+  const cycle = (await first('/api/review-cycles')).items[0].id;
+  const run = (await first('/api/checklists?pageSize=1')).items[0].id;
+  const request = (await first('/api/leave/requests?pageSize=1')).items[0].id;
+  return [...routes, `/reviews/cycles/${cycle}`, `/reviews/cycles/${cycle}/edit`, `/reviews/cycles/${cycle}/calibration`, `/checklists/${run}`, `/leave/requests/${request}`];
+}
 
-// Forty words of the interface in English that must not be on a page in Norwegian. The seed's
+// Words of the interface in English that must not be on a page in Norwegian. The seed's
 // own text (titles, department names) stays English, so none of these is one of those.
 const english = ['Loading', 'Retry', 'Cancel', 'Save', 'Reload', 'Search', 'Settings', 'Previous', 'Next', 'Clear', 'Pending', 'Approved', 'Rejected', 'Employees', 'Department',
   'Sign out', 'Users', 'Roles', 'Inbox', 'Vacation', 'Working days', 'Location', 'Hire date', 'Download', 'Showing', 'No results', 'No entries', 'Edit', 'Delete', 'Close', 'Rows per page',
-  'Today', 'Month', 'Request', 'Audit log', 'Reviews', 'Absence', 'Balance', 'Holiday', 'Calendar'];
+  'Name', 'Period', 'Contact', 'Level', 'Job', 'monthly', 'grant', 'Today', 'Month', 'Request', 'Audit log', 'Reviews', 'Absence', 'Balance', 'Holiday', 'Calendar'];
 const englishPattern = new RegExp('(^|[^A-Za-zÆØÅæøå])(' + english.join('|') + ')($|[^A-Za-zÆØÅæøå])');
 
 async function settled(path) {
@@ -51,7 +60,7 @@ async function settled(path) {
   await frames(page);
 }
 
-test('C9 Norwegian: the settings switch the interface, a client and a server message, a date and an amount, and the pages leave no English interface word', { timeout: 280000 }, async () => {
+test('C9 Norwegian: the settings switch the interface, a client and a server message, a date and an amount, and the pages leave no English interface word', { timeout: 400000 }, async () => {
   await signIn(page, server.url, admin, 'Home');
   await page.navigate(server.url + '/settings');
   await page.wait('document.querySelector("#settings-language")', 'the settings page');
@@ -98,9 +107,15 @@ test('C9 Norwegian: the settings switch the interface, a client and a server mes
 
   // The sweep: no English interface word on any route.
   const found = [];
-  for (const path of routes) {
+  for (const path of await allRoutes()) {
     await settled(path);
     const text = await page.evaluate('document.body.innerText');
+    if (/Ingen tilgang/.test(text)) found.push(path + ': no access');
+    // One date form: a Norwegian page writes 1. mai 2027 or 01.05.2027, never 2027-05-01.
+    const iso = /\d{4}-\d{2}-\d{2}/.exec(text);
+    if (iso) found.push(path + ': a raw date in ' + JSON.stringify(text.slice(Math.max(0, iso.index - 40), iso.index + 30)));
+    const month = /(^|\s)20\d{2}-(0[1-9]|1[0-2])(\s|$)/.exec(text);
+    if (month) found.push(path + ': a raw month in ' + JSON.stringify(text.slice(Math.max(0, month.index - 40), month.index + 30)));
     const hit = englishPattern.exec(text);
     if (hit) found.push(path + ': ' + hit[2] + ' in ' + JSON.stringify(text.slice(Math.max(0, hit.index - 40), hit.index + 60)));
   }
@@ -108,7 +123,7 @@ test('C9 Norwegian: the settings switch the interface, a client and a server mes
   assert.deepEqual(problems(page, allowed), []);
 });
 
-test('C10 Dark and compact: both switch, persist, five routes are clean and the background is dark', { timeout: 150000 }, async () => {
+test('C10 Dark and compact: both switch, persist, every route is clean and the background is dark', { timeout: 300000 }, async () => {
   await page.navigate(server.url + '/settings');
   await page.wait('document.querySelector("#settings-theme")', 'the settings page');
   await choose('settings-theme', 1);
@@ -118,20 +133,22 @@ test('C10 Dark and compact: both switch, persist, five routes are clean and the 
   await page.wait('document.querySelector("#settings-theme")', 'the settings page after a reload');
   assert.equal(await page.evaluate('document.querySelector("#settings-theme").textContent.trim()'), 'Mørkt');
   assert.equal(await page.evaluate('document.querySelector("#settings-density").textContent.trim()'), 'Kompakt');
-  for (const path of five) {
+  const unclean = [];
+  for (const path of await allRoutes()) {
     await settled(path);
-    assert.deepEqual(await checkPage(page), [], path);
+    for (const problem of await checkPage(page)) unclean.push(path + ': ' + JSON.stringify(problem));
     const dark = await page.evaluate(`(() => { const m = /rgba?\\((\\d+), (\\d+), (\\d+)/.exec(getComputedStyle(document.body).backgroundColor); const bg = m ? [1, 2, 3].map(i => Number(m[i])) : [255, 255, 255]; const root = document.querySelector('main') || document.body; const c = /rgba?\\((\\d+), (\\d+), (\\d+)/.exec(getComputedStyle(root).backgroundColor); const l = c ? [1, 2, 3].map(i => Number(c[i])) : bg; return Math.min(bg[0] + bg[1] + bg[2], c && Number(c[0]) + Number(c[1]) + Number(c[2]) || 999); })()`);
     assert.ok(dark < 300, `a dark background on ${path}: ${dark}`);
   }
+  assert.deepEqual(unclean, []);
   assert.deepEqual(problems(page, allowed), []);
 });
 
-test('C14 Narrow: at 390 px nothing scrolls sideways on five routes, the navigation opens from its button', { timeout: 180000 }, async () => {
+test('C14 Narrow: at 390 px nothing scrolls sideways on any route, the navigation opens from its button', { timeout: 300000 }, async () => {
   await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
   try {
     const wide = [];
-    for (const path of ['/', '/people', '/leave', '/org', '/audit', '/people/5', '/leave/requests', '/inbox', '/settings']) {
+    for (const path of await allRoutes()) {
       await settled(path);
       const over = await page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth');
       if (over > 1) wide.push(path + ' by ' + over);

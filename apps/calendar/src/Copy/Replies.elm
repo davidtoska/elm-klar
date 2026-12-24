@@ -64,16 +64,25 @@ queueLabel l =
     t l "Invitations to answer" "Invitasjoner å svare på"
 
 
-empty : Locale -> String
-empty l =
-    t l "Nothing waits for your reply" "Ingenting venter på svar fra deg"
+empty : Locale -> Maybe String -> String
+empty l person =
+    case person of
+        Just name ->
+            t l "No invitations for " "Ingen invitasjoner til " ++ name
+
+        Nothing ->
+            t l "Nothing waits for your reply" "Ingenting venter på svar fra deg"
 
 
-emptyHelp : Locale -> String
-emptyHelp l =
-    t l
-        "When someone invites you to a meeting, it shows here beside your own day."
-        "Når noen inviterer deg til et møte, vises det her ved siden av din egen dag."
+emptyHelp : Locale -> Maybe String -> String
+emptyHelp l person =
+    if person /= Nothing then
+        t l "When someone invites them to a meeting, it shows here." "Når noen inviterer dem til et møte, vises det her."
+
+    else
+        t l
+            "When someone invites you to a meeting, it shows here beside your own day."
+            "Når noen inviterer deg til et møte, vises det her ved siden av din egen dag."
 
 
 {-| The words on the buttons: yes, maybe, no.
@@ -94,14 +103,24 @@ answerNames l response =
             t l "Not answered" "Ikke besvart"
 
 
-answered : Locale -> String -> String -> String
-answered l response title =
-    t l "You answered " "Du svarte " ++ String.toLower (answerNames l response) ++ t l " to " " på " ++ title ++ "."
+answered : Locale -> Maybe String -> String -> String -> String
+answered l person response title =
+    who l person ++ String.toLower (answerNames l response) ++ t l " to " " på " ++ title ++ "."
 
 
-many : Locale -> String -> Int -> String
-many l response n =
-    t l "You answered " "Du svarte " ++ String.toLower (answerNames l response) ++ t l " to " " på " ++ String.fromInt n ++ t l " invitations." " invitasjoner."
+many : Locale -> Maybe String -> String -> Int -> String
+many l person response n =
+    who l person ++ String.toLower (answerNames l response) ++ t l " to " " på " ++ String.fromInt n ++ t l " invitations." " invitasjoner."
+
+
+who : Locale -> Maybe String -> String
+who l person =
+    case person of
+        Just name ->
+            t l "You answered for " "Du svarte for " ++ name ++ ": "
+
+        Nothing ->
+            t l "You answered " "Du svarte "
 
 
 answerFailed : Locale -> String
@@ -126,9 +145,12 @@ clash l =
     t l "Clash" "Kollisjon"
 
 
-clashes : Locale -> Int -> String
-clashes l n =
-    if n == 1 then
+clashes : Locale -> Maybe String -> Int -> String
+clashes l person n =
+    if person /= Nothing then
+        t l "Meetings at the same time in this calendar: " "Møter til samme tid i denne kalenderen: " ++ String.fromInt n ++ "."
+
+    else if n == 1 then
         t l "Another meeting of yours is at the same time." "Du har et annet møte samtidig."
 
     else
@@ -150,9 +172,14 @@ room l =
     t l "Room" "Rom"
 
 
-yourReply : Locale -> String
-yourReply l =
-    t l "Your reply" "Ditt svar"
+yourReply : Locale -> Maybe String -> String
+yourReply l person =
+    case person of
+        Just name ->
+            t l "Reply of " "Svar fra " ++ name
+
+        Nothing ->
+            t l "Your reply" "Ditt svar"
 
 
 note : Locale -> String
@@ -195,9 +222,14 @@ openPage l =
     t l "Open the event page" "Åpne hendelsessiden"
 
 
-dayLabel : Locale -> String -> String
-dayLabel l day =
-    t l "Your day, " "Dagen din, " ++ day
+dayLabel : Locale -> Maybe String -> String -> String
+dayLabel l person day =
+    case person of
+        Just name ->
+            t l "The day of " "Dagen til " ++ name ++ ", " ++ day
+
+        Nothing ->
+            t l "Your day, " "Dagen din, " ++ day
 
 
 pick : Locale -> String

@@ -13,6 +13,7 @@ import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Icon as Icon
 import Klar.Layout as Layout
+import Klar.Locale as Locale
 import Klar.PasswordInput as PasswordInput
 import Klar.Remote exposing (Problem)
 import Klar.SegmentedControl as SegmentedControl
@@ -61,7 +62,7 @@ idle model =
     { model | busy = False }
 
 
-update : { zoneName : String } -> Msg -> Model -> ( Model, Cmd Msg, List Context.Out )
+update : { zoneName : String, locale : Locale.Locale } -> Msg -> Model -> ( Model, Cmd Msg, List Context.Out )
 update env msg model =
     case msg of
         SetRegistering registering ->
@@ -101,7 +102,7 @@ update env msg model =
             ( { model | busy = False, password = PasswordInput.clear model.password }, Cmd.none, [ SignedInAs user ] )
 
         Got (Err problem) ->
-            ( { model | busy = False, problem = Just (Api.message problem) }, Cmd.none, [] )
+            ( { model | busy = False, problem = Just (Api.message env.locale problem) }, Cmd.none, [] )
 
 
 view : Settings -> List User -> Model -> Html Msg
@@ -129,7 +130,7 @@ view settings demoUsers model =
                     [ Layout.stack [ Layout.gap 2 ]
                         (List.map
                             (\u ->
-                                Button.view [ Button.block, Button.icon Icon.logIn, Button.onClick (Demo u.email), Button.disabled model.busy ]
+                                Button.view [ Button.settings settings, Button.block, Button.icon Icon.logIn, Button.onClick (Demo u.email), Button.disabled model.busy ]
                                     (u.name ++ " (" ++ u.email ++ ")")
                             )
                             demoUsers
@@ -139,7 +140,8 @@ view settings demoUsers model =
                 [ Html.form [ Attr.novalidate True, Ui.onSubmit Submit ]
                     [ Layout.stack [ Layout.gap 3 ]
                         ([ SegmentedControl.view
-                            [ SegmentedControl.options [ SegmentedControl.option "login" (Copy.signIn l), SegmentedControl.option "register" (Copy.register l) ]
+                            [ SegmentedControl.settings settings
+                            , SegmentedControl.options [ SegmentedControl.option "login" (Copy.signIn l), SegmentedControl.option "register" (Copy.register l) ]
                             , SegmentedControl.selected
                                 (if model.registering then
                                     "register"
@@ -154,12 +156,12 @@ view settings demoUsers model =
                             ]
                          ]
                             ++ (if model.registering then
-                                    [ TextInput.view [ TextInput.label (Copy.name l), TextInput.id "auth-name", TextInput.value model.name, TextInput.onInput Name, TextInput.autocomplete "name", TextInput.required ] ]
+                                    [ TextInput.view [ TextInput.settings settings, TextInput.label (Copy.name l), TextInput.id "auth-name", TextInput.value model.name, TextInput.onInput Name, TextInput.autocomplete "name", TextInput.required ] ]
 
                                 else
                                     []
                                )
-                            ++ [ TextInput.view [ TextInput.label (Copy.email l), TextInput.id "auth-email", TextInput.email, TextInput.value model.email, TextInput.onInput Email, TextInput.autocomplete "email", TextInput.required ]
+                            ++ [ TextInput.view [ TextInput.settings settings, TextInput.label (Copy.email l), TextInput.id "auth-email", TextInput.email, TextInput.value model.email, TextInput.onInput Email, TextInput.autocomplete "email", TextInput.required ]
                                , PasswordInput.view PasswordMsg
                                     [ PasswordInput.label (Copy.password l)
                                     , PasswordInput.onEnter Submit
@@ -180,12 +182,13 @@ view settings demoUsers model =
                                     model.password
                                , case model.problem of
                                     Just problem ->
-                                        Alert.view [ Alert.tone Theme.Danger ] problem
+                                        Alert.view [ Alert.settings settings, Alert.tone Theme.Danger ] problem
 
                                     Nothing ->
                                         Html.text ""
                                , Button.view
-                                    [ Button.primary
+                                    [ Button.settings settings
+                                    , Button.primary
                                     , Button.block
                                     , Button.submit
                                     , Button.loading model.busy

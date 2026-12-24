@@ -76,23 +76,23 @@ func auditWork(tx *sql.Tx, email, id, action string) error {
 func (a *application) serveWorkplace(w http.ResponseWriter, q *request) {
 	tx, err := a.store.db.Begin()
 	if err != nil {
-		sendError(w, err)
+		sendError(w, q.r, err)
 		return
 	}
 	defer tx.Rollback()
-	cookie, e := q.r.Cookie("calendar_session")
+	cookie, e := q.r.Cookie(sessionCookie)
 	if e != nil {
-		sendError(w, workError(401, "Sign in first."))
+		sendError(w, q.r, workError(401, "Sign in first."))
 		return
 	}
 	var raw string
-	if err = tx.QueryRow("SELECT users.record FROM sessions JOIN users ON users.email=sessions.email WHERE sessions.token=?", cookie.Value).Scan(&raw); err != nil {
-		sendError(w, workError(401, "Sign in first."))
+	if err = tx.QueryRow("SELECT users.record FROM sessions JOIN users ON users.email=sessions.email WHERE sessions.token=? AND sessions.created_utc>?", sessionKey(cookie.Value), a.sessionSince()).Scan(&raw); err != nil {
+		sendError(w, q.r, workError(401, "Sign in first."))
 		return
 	}
 	var u user
 	if err = json.Unmarshal([]byte(raw), &u); err != nil {
-		sendError(w, err)
+		sendError(w, q.r, err)
 		return
 	}
 	q.u = &u
@@ -100,24 +100,24 @@ func (a *application) serveWorkplace(w http.ResponseWriter, q *request) {
 	// an empty non-demo organization, within the same write transaction.
 	var n int
 	if err = tx.QueryRow("SELECT COUNT(*) FROM work_employees").Scan(&n); err != nil {
-		sendError(w, err)
+		sendError(w, q.r, err)
 		return
 	}
 	role := "employee"
 	if n == 0 {
 		if _, err = tx.Exec(`INSERT INTO work_employees(email,name,role,department)
 SELECT email,json_extract(record,'$.name'),'admin','Operations' FROM users ORDER BY rowid LIMIT 1`); err != nil {
-			sendError(w, err)
+			sendError(w, q.r, err)
 			return
 		}
 	}
 	if _, err = tx.Exec("INSERT OR IGNORE INTO work_employees(email,name,role,department) VALUES(?,?,?,?)", u.Email, u.Name, role, "Operations"); err != nil {
-		sendError(w, err)
+		sendError(w, q.r, err)
 		return
 	}
 	me, err := getWorkEmployee(tx, u.Email)
 	if err != nil {
-		sendError(w, err)
+		sendError(w, q.r, err)
 		return
 	}
 	// A create (POST) sent again with its Idempotency-Key gets the first answer.
@@ -126,7 +126,7 @@ SELECT email,json_extract(record,'$.name'),'admin','Operations' FROM users ORDER
 	if scope != "" {
 		rp, e := findReplay(tx, key, scope)
 		if e != nil {
-			sendError(w, e)
+			sendError(w, q.r, e)
 			return
 		}
 		if rp != nil {
@@ -145,7 +145,7 @@ SELECT email,json_extract(record,'$.name'),'admin','Operations' FROM users ORDER
 		err = tx.Commit()
 	}
 	if err != nil {
-		sendError(w, err)
+		sendError(w, q.r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -195,7 +195,7 @@ func (a *application) workplaceRoute(tx *sql.Tx, q *request, me workEmployee) (a
 		if str(b["previousRole"]) != old.Role || str(b["previousDepartment"]) != old.Department {
 			return nil, workError(409, "Employee changed. Refresh before saving.")
 		}
-		if _, err = tx.Exec("UPDATE work_employees SET role=?,department=? WHERE email=?", next, dept, email); err != nil {
+		if _, err = tx.Exec("UPDATE work_employees SET role=?,department=?,version=version+1 WHERE email=?", next, dept, email); err != nil {
 			return nil, err
 		}
 		if err = auditWork(tx, me.Email, "", "Changed "+email+" to "+next+" / "+dept); err != nil {

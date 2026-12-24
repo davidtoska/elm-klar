@@ -1,12 +1,15 @@
-module Navigation exposing (entries, keys, places)
+module Navigation exposing (entries, keys, navPage, places)
 
 {-| The side navigation: the pages a person may open, with the number of invitations waiting on
 the invitations page. The room requests are only listed for those who decide them.
 -}
 
+import Copy.Pages as Pages
+import Copy.Team
 import Klar.Icon as Icon
+import Klar.Icon.Calendar as CalendarIcon
 import Klar.Ids as Ids exposing (Ids)
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Locale exposing (Locale)
 import Klar.SideNav as SideNav
 import Route exposing (Page(..))
 
@@ -34,10 +37,13 @@ keys =
                 RoomsPage ->
                     "rooms"
 
+                TeamPage ->
+                    "team"
+
                 RoomRequestsPage ->
                     "room-requests"
 
-                -- Not entries of the navigation: `Route.navPage` stands another page in for them.
+                -- Not entries of the navigation: `navPage` stands another page in for them.
                 EventPage ->
                     "event"
 
@@ -56,10 +62,61 @@ keys =
                 PersonPage ->
                     "person"
 
+                SettingsPage ->
+                    "settings"
+
+                OrganizationPage ->
+                    "organization"
+
+                UsersPage ->
+                    "users"
+
+                AuditPage ->
+                    "audit"
+
+                RoomListPage ->
+                    "room-list"
+
+                RoomPage ->
+                    "room"
+
+                RoomEditPage ->
+                    "room-edit"
+
+                RoomSignPage ->
+                    "room-sign"
+
+                RoomDisplayPage ->
+                    "room-display"
+
+                MeetingsReportPage ->
+                    "meetings-report"
+
+                RoomsReportPage ->
+                    "rooms-report"
+
+                CalendarsPage ->
+                    "calendars"
+
+                BookingPagesPage ->
+                    "booking-pages"
+
+                BookingPagePage ->
+                    "booking-page"
+
+                BookingEditPage ->
+                    "booking-edit"
+
+                BookPage ->
+                    "book"
+
+                BookManagePage ->
+                    "book-manage"
+
                 NotFoundPage ->
                     "not-found"
         )
-        [ CalendarPage, DashboardPage, EventsPage, RoomsPage, RoomRequestsPage, PeoplePage, WorkplacePage, InvitationsPage, ImportPage ]
+        [ CalendarPage, DashboardPage, EventsPage, TeamPage, RoomsPage, RoomRequestsPage, PeoplePage, WorkplacePage, InvitationsPage, ImportPage, CalendarsPage, BookingPagesPage, SettingsPage, OrganizationPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage ]
 
 
 {-| A page a person may open: its entry in the navigation, in the command palette, and the letter
@@ -79,21 +136,32 @@ places config =
             else
                 []
 
-        place page en nb href icon key =
-            { page = page, label = Locale.pick config.locale { en = en, nb = nb }, href = href, icon = icon, key = key }
+        place page name href icon key =
+            { page = page, label = name config.locale, href = href, icon = icon, key = key }
     in
     List.concat
-        [ [ place CalendarPage "Calendar" "Kalender" "#/" Icon.calendar (Just 'c')
-          , place DashboardPage "Dashboard" "Dashbord" "#/dashboard" Icon.dashboard (Just 'd')
-          , place EventsPage "Events" "Hendelser" "#/events" Icon.list (Just 'e')
-          , place RoomsPage "Rooms" "Rom" "#/rooms" Icon.building (Just 'r')
+        [ [ place CalendarPage Pages.calendar "#/" Icon.calendar (Just 'c')
+          , place DashboardPage Pages.dashboard "#/dashboard" Icon.dashboard (Just 'd')
+          , place EventsPage Pages.events "#/events" Icon.list (Just 'e')
+          , place TeamPage Copy.Team.team "#/team" CalendarIcon.calendarRange (Just 't')
+          , place RoomsPage Pages.rooms "#/rooms" Icon.building (Just 'r')
           ]
-        , may "room.decide" (place RoomRequestsPage "Room requests" "Romforespørsler" "#/room-requests" Icon.inbox (Just 'q'))
-        , [ place PeoplePage "People" "Personer" "#/people" Icon.users (Just 'p')
-          , place WorkplacePage "Company workspace" "Bedriftsområde" "#/workplace" Icon.briefcase (Just 'w')
-          , place InvitationsPage "Invitations" "Invitasjoner" "#/invitations" Icon.mail (Just 'i')
-          , place ImportPage "Connections and import" "Tilkoblinger og import" "#/import" Icon.upload Nothing
+        , may "room.read" (place RoomListPage Pages.roomList "#/rooms/list" Icon.building (Just 'l'))
+        , may "room.decide" (place RoomRequestsPage Pages.roomRequests "#/room-requests" Icon.inbox (Just 'q'))
+        , [ place PeoplePage Pages.people "#/people" Icon.users (Just 'p')
+          , place WorkplacePage Pages.workplace "#/workplace" Icon.briefcase (Just 'w')
+          , place InvitationsPage Pages.invitations "#/invitations" Icon.mail (Just 'i')
+          , place ImportPage Pages.importing "#/import" Icon.upload Nothing
+          , place CalendarsPage Pages.calendars "#/calendars" CalendarIcon.calendarDays (Just 'k')
           ]
+        , may "booking.manage" (place BookingPagesPage Pages.bookingPages "#/booking-pages" CalendarIcon.calendarPlus (Just 'x'))
+        , [ place SettingsPage Pages.settings "#/settings" Icon.settings (Just 's')
+          ]
+        , may "report.read" (place MeetingsReportPage Pages.meetingsReport "#/reports/meetings" Icon.barChart (Just 'm'))
+        , may "report.read" (place RoomsReportPage Pages.roomsReport "#/reports/rooms" Icon.trendUp (Just 'b'))
+        , may "org.manage" (place OrganizationPage Pages.organization "#/admin/organization" Icon.sliders (Just 'o'))
+        , may "people.manage" (place UsersPage Pages.users "#/admin/users" Icon.lock (Just 'u'))
+        , may "audit.read" (place AuditPage Pages.audit "#/audit" Icon.clock (Just 'a'))
         ]
 
 
@@ -111,3 +179,46 @@ entries config =
                             identity
                        )
             )
+
+
+{-| The entry of the side navigation that stands for a page: an event belongs to the events list,
+and a page that was not found has none of its own, so the calendar stays marked.
+-}
+navPage : Page -> Page
+navPage current =
+    case current of
+        EventPage ->
+            EventsPage
+
+        EventEditPage ->
+            EventsPage
+
+        PersonPage ->
+            PeoplePage
+
+        RoomPage ->
+            RoomListPage
+
+        RoomEditPage ->
+            RoomListPage
+
+        RoomSignPage ->
+            RoomListPage
+
+        RoomDisplayPage ->
+            RoomListPage
+
+        SearchPage ->
+            CalendarPage
+
+        BookingPagePage ->
+            BookingPagesPage
+
+        BookingEditPage ->
+            BookingPagesPage
+
+        NotFoundPage ->
+            CalendarPage
+
+        other ->
+            other

@@ -15,6 +15,7 @@ import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.RuleBuilder as RuleBuilder
@@ -207,10 +208,10 @@ wrong is key message =
         Nothing
 
 
-failed : Failure -> Model -> Model
-failed failure model =
+failed : Locale -> Failure -> Model -> Model
+failed locale failure model =
     if Dict.isEmpty failure.fields then
-        { model | errors = Dict.singleton "" failure.message }
+        { model | errors = Dict.singleton "" (Api.message locale failure) }
 
     else
         { model | errors = failure.fields }

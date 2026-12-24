@@ -197,7 +197,7 @@ view ctx model =
                 , Table.text (Table.columnId "department") (t "Avdeling" "Department") .departmentName [ Table.minWidth 150 ]
                 , Table.text (Table.columnId "level") (t "Nivå" "Level") (.level >> String.fromInt) [ Table.width 80 ]
                 , Table.money (Table.columnId "salary") (t "Årslønn" "Annual salary") .salary []
-                , Table.text (Table.columnId "compa") (t "Compa-ratio" "Compa-ratio") Pay.compaText [ Table.width 120 ]
+                , Table.text (Table.columnId "compa") (t "Compa-ratio" "Compa-ratio") (Pay.compaText (Ui.lang ctx)) [ Table.width 120 ]
                 , Table.status (Table.columnId "band")
                     (t "Bånd" "Band")
                     (\p ->
@@ -211,7 +211,7 @@ view ctx model =
                             ( Theme.Success, t "Innenfor" "Inside" )
                     )
                     [ Table.unsortable ]
-                , Table.text (Table.columnId "lastChange") (t "Siste endring" "Last change") .lastChange [ Table.width 130 ]
+                , Table.text (Table.columnId "lastChange") (t "Siste endring" "Last change") .lastChange [ Table.cell (\r -> Html.text (Ui.day ctx r.lastChange)), Table.width 130 ]
                 ]
             , Table.searchable
             , Table.searchPlaceholder (t "Søk etter navn, nummer eller stilling" "Search by name, number or title")
@@ -243,7 +243,7 @@ totalsView ctx model =
                 (\total ->
                     Stat.view
                         [ Stat.label (Money.currencyCode (Money.currencyOf total.amount) ++ ": " ++ Ui.pick ctx "sum av årslønn" "total annual salary")
-                        , Stat.money total.amount
+                        , Stat.value (Money.toString (Ui.lang ctx) total.amount)
                         , Stat.caption (String.fromInt total.count ++ Ui.pick ctx " personer" " people")
                         , Stat.settings ctx.settings
                         ]

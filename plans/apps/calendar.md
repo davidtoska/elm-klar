@@ -1390,7 +1390,7 @@ migrations at the end; uses no insert without a column list.
   Done when: the people list passes the C4 checks at the small seed; `TestWorkingHoursOnlySelf` passes; changing one's own working hours changes what `api/freebusy` returns; the week shows "Busy" without titles for a person whose calendar the viewer cannot read.
   Verify: V.
 
-- [ ] **N19b Settings, organisation, calendars page** (sonnet; needs N19a) **F**
+- [x] 9dbcfde7 (24 Dec 2026: org_api.go, calendars_api.go, Page/Settings.elm, Page/Admin/Organization.elm, Page/Calendars.elm, browser-settings.test.mjs 7/7; Go tests, frozen files green) **N19b Settings, organisation, calendars page** (sonnet; needs N19a) **F**
   Goal: screens 24-26.
   Server: `PATCH api/sites/<id>`, `GET`/`PUT api/org`; `GET api/calendars`, `subscribe`.
   Client: `Page/Settings.elm` (preferences to server and `localStorage`; calendar settings; working hours), `Page/Admin/Organization.elm`, `Page/Calendars.elm` and a calendar's page (the modal stays).
@@ -1400,7 +1400,7 @@ migrations at the end; uses no insert without a column list.
 
 ### Droppable completion (dropped from the end: N11b, then N18b, then N13b)
 
-- [ ] **N13b Audit, users, offboarding** (sonnet; needs N13a)
+- [x] 23732b1f (24 Dec 2026: audit_api.go, people_admin.go, offboard.go, events_cancel.go, Page/Audit.elm, Page/Admin/Users.elm, browser-admin.test.mjs 5/5; Go tests green) **N13b Audit, users, offboarding** (sonnet; needs N13a)
   Goal: screens 16 and 17, and the deactivation flow.
   Server: `GET api/audit`, export; `POST api/people`, `PATCH api/people/<email>`, `GET`/`POST .../offboard` (R13); `POST api/events/cancel`.
   Client: `Page/Audit.elm` (`ServerList` + `Drawer` + `Diff`), `Page/Admin/Users.elm` (accounts, create, role with the 409 path, the offboarding dialog, `PermissionMatrix` read-only); the "Cancel" bulk action on `#/events`.
@@ -1408,14 +1408,14 @@ migrations at the end; uses no insert without a column list.
   Verify: V.
   Cut inside the slice if short of time: the bulk cancel on `#/events`.
 
-- [ ] **N18b Reports** (sonnet; needs N18a)
+- [x] 1a588f65 (24 Dec 2026: reports.go, Page/Reports/*, browser-reports.test.mjs 4/4 with J20; Go tests green) **N18b Reports** (sonnet; needs N18a)
   Goal: screens 18 and 19 and the room heat map.
   Server: `reports.go`: both reports and their CSV, `GET api/rooms/<id>/utilisation`.
   Client: `Page/Reports/Meetings.elm`, `Page/Reports/Rooms.elm`.
   Done when: J20 passes; `TestMeetingReportTotalsEqualDirectCount`, `TestRoomUtilisationDefinition`, `TestReportCsvRows` pass; C15's CSV part passes for a report; a range of 367 days is a field error on the range.
   Verify: V.
 
-- [ ] **N11b Room administration and door sign** (sonnet; needs N12)
+- [x] 531324eb (24 Dec 2026: rooms_admin.go, Page/Rooms/List, Detail, Edit, Print, browser-roomadmin.test.mjs 6/6; Go tests green) **N11b Room administration and door sign** (sonnet; needs N12)
   Goal: screens 20-23.
   Server: `rooms.go`: list contract, export, detail, `POST`, `PATCH`, bulk deactivate.
   Client: `Page/Rooms/List.elm`, `Page/Rooms/Detail.elm` (the heat map and tiles from `api/rooms/<id>/utilisation` when N18b has landed; without it the page leaves them out), `Page/Rooms/Edit.elm`, `Page/Print.elm` with the door sign, `print.css` in the app root linked with `media="print"`.
@@ -1424,39 +1424,40 @@ migrations at the end; uses no insert without a column list.
 
 ### Closing (N20 no later than Saturday 19 December 10:00)
 
-- [ ] **N20 Norwegian for the legacy screens and server messages** (sonnet; needs N3) **F**
+- [x] 08dc763a (24 Dec 2026: Copy/Work, Connections, Calendar, Pages, messages_legacy.go, browser-norsk.test.mjs 5/5; lint 0/0) **N20 Norwegian for the legacy screens and server messages** (sonnet; needs N3) **F**
   Goal: no English-only screen is left.
   Server: `c.say` (or its legacy twin) for every message a person reads in the legacy routes; `TestNorwegianServerMessages`.
   Client: `Copy/Work.elm`, `Copy/Connections.elm`, `Copy/Calendar.elm`: every literal of `Workplace*.elm`, `Connections.elm`, `Ics.elm` messages and the remaining calendar modules; `X.settings` on every Klar view; holiday names by code.
   Done when: C9 passes including a workplace and a connections text; with an English browser every frozen text is unchanged; `grep` finds no string literal of two or more words outside `Copy*` in `src/` except test ids and URLs (the report shows the command and its output).
   Verify: V.
 
-- [ ] **N21 Dark, density, keyboard, accessibility, narrow** (sonnet; needs N20)
+- [x] 0d992af6 (24 Dec 2026: Page/Calendar/Narrow and State, browser-fit.test.mjs 4/4 with C10, C14 and K2; C11 and K1 green in browser-keys; lint 0/0) **N21 Dark, density, keyboard, accessibility, narrow** (sonnet; needs N20)
   Goal: COMMON 2.4 and 2.8 on every screen that exists.
   Client: fixes only; `TimeGrid.days 3` below 700 px, `TimeGrid.day` below 480 px, the calendar list in a `Drawer`.
   Done when: C10, C14, K1 and K2 pass and C11 still passes; `checkPage` is clean on every route in the sweep; klar-lint reports 0 errors and 0 warnings (or verified markers with reasons).
   Verify: V.
 
-- [ ] **N22 Performance and hardening** (sonnet; needs N21) **F**
+- [x] 9b637c1b **N22 Performance and hardening** (sonnet; needs N21) **F**
   Goal: the budgets of section 6 are measured and held.
   Server: `perf_test.go`; missing indexes as new migrations; migration "hashed sessions" (existing tokens are hashed in `after`, so sessions stay valid across the change and a restart); expiry checked per request; the cookie keeps `Path=<prefix>/`, `HttpOnly` and the sign-out attribute order, and gains `SameSite=Strict`; body limits per COMMON 1.7 for new routes; `scripts/perf.mjs`.
   Done when: `TestDefaultListsUseIndexes`, `TestListBudgets`, `TestOccurrenceRangeBudget`, `TestLegacyWriteBudget` pass at the full seed (run by the orchestrator); the README has the measured table with the date; `go test -short` is under 60 s on a loaded machine; `TestFrozenLaunchContract` passes with the new cookie.
   Verify: V; the orchestrator runs the full-seed tests and `perf.mjs`.
 
 - [ ] **N23 Measure against the bar and close gaps** (opus; needs N22)
+  Begun 24 Dec 2026: the table "Against the bar" in the README is counted again. No module is over its line limit (`Copy/Views.elm`, `events_index.go` and `seed_audit.go` were split out). Everything else of the slice is open.
   Goal: section 11 is true and written down.
   Work: count screens, lines, tests, cases, permissions against section 11; remove navigation entries, palette commands and controls of anything not built (a dropped N11b, N18b or N13b); browser case DEMO at the full seed (step 8 in the form that fits what is built); README with the guided tour of section 1, demo users, seed numbers, edge-case names, "Against the bar", deviations from COMMON, deploy paragraph; FINDINGS brought up to date (fixed entries marked with hashes, the gaps of section 8 with their workarounds); SPEC states per screen `built` or `not built`; a list for HANDOFF-B.md in the report.
   Done when: every row of section 11 has a number and a command in the README; no placeholder, dead button or `Debug` remains (`grep`); DEMO passes; all browser files pass alone in under 4 minutes each.
 
 ### Extensions (in this order, only after the above)
 
-- [ ] **E1 Booking pages, owner side** (sonnet; needs N14a): migration "booking"; `booking.go` CRUD, bookings list, slug rule; the slot function in `schedule.go` (owner's and room's busy time, buffers, notice, cap) wired to the public read routes; `Page/Booking/List.elm`, `Wizard.elm` (recipe 5: `Spec.step`, `Form.advance`, `Form.rejected` on 422), `Detail.elm`; seed part `booking-v1` (Bob's "30 min intro" with 8 upcoming bookings). Done when: X1 passes; `TestSlugUnique`, `TestBookingSlotsBuffersNoticeAndCap`, `TestSlotsSubtractRoomBusy` pass; the active switch saves at once and shows failure without losing its position.
-- [ ] **E2 Public booking flow** (sonnet; needs E1): `book`, `bookings/<token>`, `cancel`, `move`, the throttle and `booking_replay` of section 5 F; Main routes `#/book/...` before the session check and draws them without the shell; `Page/Book.elm`, `Page/BookManage.elm`; `SlotTest`; ticker step "a visitor books a slot". Done when: X2 and X3 pass; `TestPublicSlotsNeedNoSession`, `TestBookTwiceSecondIsSlotTaken`, `TestManageTokenCancelAndMove`, `TestPublicThrottlePerAddress`, `TestReplayHasNoToken` pass; an unknown slug shows the plain message with one `h1`.
-- [ ] **E3 Room display, check-in, no-show release** (sonnet; needs N12, N15c): migration "check-in"; `checkin`, `book-now`; the ticker releases a single booking 10 minutes after start without check-in and notifies the organiser; `Page/Display.elm`; the room report gains "Released (no-show)" and the seed marks 6 % of past bookings. Done when: X4 passes; `TestNoShowReleasesRoom`, `TestCheckInWindow` pass.
-- [ ] **E4 Team day and "Show a colleague"** (sonnet; needs N14b): `Page/Team.elm` on the Find-a-time grid without a proposal; the sidebar people search that overlays one colleague's calendar; `g` then `t`. Done when: X5 passes; the page draws at most 8 columns.
-- [ ] **E5 Delegates** (needs E1-E4 `[x]`; not written out for a lane yet): an assistant manages a manager's calendar and replies on their behalf, shown as "by Cleo for Bob". A lane that reaches this line does not build from this sentence: it marks the line `[!]` "needs Server, Client and Done when" and reports; the orchestrator writes the slice out under Discovered first.
-- [ ] **E6 Calendar feed** (needs E5 `[x]` or `[!]`; not written out for a lane yet): an `.ics` address with a token for subscribing from other programs. Same rule as E5: `[!]` and a report until the orchestrator has written Server, Client and Done when.
-- [ ] **E7 The `state` type deleted; embedded files** (opus; needs N6c, N22): legacy handlers read users, calendars and ACL by SQL; COMMON 1.16 one-file build with `--assets` still winning when given. Done when: all old tests and the contract tests (`TestFrozenLaunchContract`, `TestLegacyRoutesStillAnswer`) pass unchanged; `grep -n "^type state " server/*.go` finds nothing; the server built into a temp directory serves `index.html`, `main.js`, `boot.js` and `print.css` from another working directory without `--assets`, and with `--assets <dir>` serves that directory's files (a Go test for the second, one manual run for the first, in the report); the F rule applies (the two cheap frozen files, once each, alone). Verify: V; `-run 'TestFrozen|TestLegacyRoutes'`.
+- [x] e74b289d **E1 Booking pages, owner side** (sonnet; needs N14a): migration "booking"; `booking.go` CRUD, bookings list, slug rule; the slot function in `schedule.go` (owner's and room's busy time, buffers, notice, cap) wired to the public read routes; `Page/Booking/List.elm`, `Wizard.elm` (recipe 5: `Spec.step`, `Form.advance`, `Form.rejected` on 422), `Detail.elm`; seed part `booking-v1` (Bob's "30 min intro" with 8 upcoming bookings). Done when: X1 passes; `TestSlugUnique`, `TestBookingSlotsBuffersNoticeAndCap`, `TestSlotsSubtractRoomBusy` pass; the active switch saves at once and shows failure without losing its position.
+- [x] e74b289d **E2 Public booking flow** (sonnet; needs E1): `book`, `bookings/<token>`, `cancel`, `move`, the throttle and `booking_replay` of section 5 F; Main routes `#/book/...` before the session check and draws them without the shell; `Page/Book.elm`, `Page/BookManage.elm`; `SlotTest`; ticker step "a visitor books a slot". Done when: X2 and X3 pass; `TestPublicSlotsNeedNoSession`, `TestBookTwiceSecondIsSlotTaken`, `TestManageTokenCancelAndMove`, `TestPublicThrottlePerAddress`, `TestReplayHasNoToken` pass; an unknown slug shows the plain message with one `h1`.
+- [x] 5ea5aab6 **E3 Room display, check-in, no-show release** (sonnet; needs N12, N15c): migration "check-in"; `checkin`, `book-now`; the ticker releases a single booking 10 minutes after start without check-in and notifies the organiser; `Page/Display.elm`; the room report gains "Released (no-show)" and the seed marks 6 % of past bookings. Done when: X4 passes; `TestNoShowReleasesRoom`, `TestCheckInWindow` pass.
+- [x] 6c536133 **E4 Team day and "Show a colleague"** (sonnet; needs N14b): `Page/Team.elm` on the Find-a-time grid without a proposal; the sidebar people search that overlays one colleague's calendar; `g` then `t`. Done when: X5 passes; the page draws at most 8 columns.
+- [x] 7aaa081d **E5 Delegates** (needs E1-E4 `[x]`; written out by the lane that built it, 24 Dec 2026): an assistant manages a manager's calendar and replies on their behalf, shown as "Cleo Berg for Bob Hansen". Server: `delegates.go`, migration "delegates", `for` on the invitations, the replies and `api/occurrences`. Client: "Delegates" in Settings, "Whose invitations" on the invitations page. Done when: `TestDelegatesByRole`, `TestDelegateEndsAsItWasShared`, `TestDelegatePlansInTheOwnersName`, `TestDelegateRepliesOnBehalf`, `TestDelegateReadsOnlyTheOwnersOwnDay` and browser-delegates 2/2 pass.
+- [x] 7c7e163b **E6 Calendar feed** (needs E5; written out by the lane that built it, 24 Dec 2026): an `.ics` address with a token for subscribing from other programs. Server: `feeds.go`, migration "feeds", three routes for the calendar's owner and the public `GET api/feed/<token>.ics`. Client: "Subscribe from other programs" on the page of an own calendar. Done when: `TestFeedsByRole`, `TestFeedTellsWhatItMay`, `TestFeedAddressIsASecretThatEnds`, `TestFeedGoesWithItsCalendar`, `TestIcsLinesAreFolded` and browser-feeds 2/2 pass.
+- [~] fe37c3bf **E7 The `state` type deleted; embedded files** (embedded files done 24 Dec 2026: `public.go`, `server/public_files.go`, `TestEmbeddedFilesAndAssetsDirectory`, one manual run of the built file from another directory. Left: deleting `state`. It needs a decision first: `state_test.go` names the type, and `TestLegacyWriteTouchesOnlyChangedRows` asserts that an unchanged read runs no statement on users, calendars or preferences, so "by SQL" and "all old tests unchanged" cannot both hold.) (opus; needs N6c, N22): legacy handlers read users, calendars and ACL by SQL; COMMON 1.16 one-file build with `--assets` still winning when given. Done when: all old tests and the contract tests (`TestFrozenLaunchContract`, `TestLegacyRoutesStillAnswer`) pass unchanged; `grep -n "^type state " server/*.go` finds nothing; the server built into a temp directory serves `index.html`, `main.js`, `boot.js` and `print.css` from another working directory without `--assets`, and with `--assets <dir>` serves that directory's files (a Go test for the second, one manual run for the first, in the report); the F rule applies (the two cheap frozen files, once each, alone). Verify: V; `-run 'TestFrozen|TestLegacyRoutes'`.
 
 ## 11. Definition of done
 

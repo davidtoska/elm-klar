@@ -263,7 +263,7 @@ func TestLevelsRebuildAllMatchesPairs(t *testing.T) {
 	for key := range all {
 		var org, product, warehouse string
 		fmt.Sscan(key, &org, &product, &warehouse)
-		if e := recomputeLevels(s.db, org, product, warehouse); e != nil {
+		if e := recomputeLevels(s.db, org, []pair{{product, warehouse}}); e != nil {
 			t.Fatal(e)
 		}
 	}

@@ -17,7 +17,7 @@ func (o Operation) work(r Record) (Record, error) {
 		var visit func(string) error
 		visit = func(id string) error {
 			if id == r.ID {
-				return invalid("dependency", "This dependency would create a cycle.")
+				return invalid("dependency", say("This dependency would create a cycle.", "Avhengigheten ville gått i ring."))
 			}
 			if seen[id] {
 				return nil
@@ -47,7 +47,7 @@ func (o Operation) work(r Record) (Record, error) {
 		}
 	case "start", "complete":
 		if str(r.Data, "owner") != o.actor.ID && o.actor.Role != "manager" {
-			return r, fail(403, "assignment", "Only the assigned operator or manager may perform this task.")
+			return r, fail(403, "assignment", say("Only the assigned operator or manager may perform this task.", "Bare den ansvarlige eller en leder kan utføre oppgaven."))
 		}
 		for _, id := range stringsIn(r.Data, "dependencies") {
 			dep, e := getRecord(o.db, r.Org, id)
@@ -55,7 +55,7 @@ func (o Operation) work(r Record) (Record, error) {
 				return r, e
 			}
 			if dep.Status != "done" {
-				return r, fail(409, "blocked", "A mandatory predecessor is not complete: "+dep.Title)
+				return r, fail(409, "blocked", say("A mandatory predecessor is not complete: ", "En oppgave som må gjøres først, er ikke ferdig: ")+dep.Title)
 			}
 		}
 		r.Status = "in progress"

@@ -50,6 +50,7 @@ module Copy.Rooms exposing
     , shortcutGroup
     , site
     , taken
+    , takenOn
     , timedOnly
     , titleLabel
     , titleNeeded
@@ -63,6 +64,8 @@ module Copy.Rooms exposing
 {-| The texts of the rooms board and the room requests, in English and Norwegian (N12).
 -}
 
+import Klar.Date exposing (Date)
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -397,3 +400,28 @@ shortcutGroup l =
 repeatsLabel : Locale -> String
 repeatsLabel l =
     t l "Repeats" "Gjentas"
+
+
+{-| The dates of a series on which the room is booked: the first five, and how many more.
+-}
+takenOn : Locale -> List Date -> String
+takenOn l dates =
+    let
+        n =
+            List.length dates
+
+        rest =
+            if n > 5 then
+                t l " and " " og " ++ String.fromInt (n - 5) ++ t l " more" " til"
+
+            else
+                ""
+
+        unit =
+            if n == 1 then
+                t l " date: " " dag: "
+
+            else
+                t l " dates: " " dager: "
+    in
+    t l "The room is taken on " "Rommet er opptatt " ++ String.fromInt n ++ unit ++ String.join ", " (List.map (Format.date l) (List.take 5 dates)) ++ rest ++ "."

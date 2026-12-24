@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"fmt"
 	"math/rand/v2"
 	"sort"
@@ -45,7 +44,7 @@ func familyOf(dept, title string) string {
 	return "operations"
 }
 
-func seedRecords(tx *sql.Tx, today time.Time, n int) error {
+func seedRecords(tx *seedTx, today time.Time, n int) error {
 	r := rand.New(rand.NewPCG(20260101, 8))
 	bands := newStmtCache(tx)
 	defer bands.Close()
@@ -132,7 +131,9 @@ func seedRecords(tx *sql.Tx, today time.Time, n int) error {
 		case 7:
 			p.workDays, p.fte = "123", 60
 		case 10:
-			p.level = 4
+			p.level, p.family = 4, "engineering"
+			_, _, mid, _, _ := bandFor(bands, "engineering", 4, cur)
+			p.salary = mid * 102 / 100
 		case 11:
 			p.level, p.family = 3, "engineering"
 			_, _, _, hi, _ := bandFor(bands, "engineering", 3, "NOK")
@@ -354,7 +355,7 @@ func seedRecords(tx *sql.Tx, today time.Time, n int) error {
 
 // seedScheduled adds promotions that start after today: the named Ingrid on the
 // first of next month, and about 1 in 90 of the others.
-func seedScheduled(tx *sql.Tx, today time.Time, people []*seedPerson, n int) error {
+func seedScheduled(tx *seedTx, today time.Time, people []*seedPerson, n int) error {
 	next := time.Date(today.Year(), today.Month()+1, 1, 0, 0, 0, 0, time.UTC)
 	for _, p := range people {
 		if p.id != 10 && !(p.id > 28 && p.id%91 == 7 && p.status == "active" && p.term == "" && p.hire.Before(today.AddDate(0, 0, -90))) {
@@ -388,7 +389,7 @@ func seedScheduled(tx *sql.Tx, today time.Time, people []*seedPerson, n int) err
 }
 
 // seedNamed sets the named people of plan 3.4 that need more than a record chain.
-func seedNamed(tx *sql.Tx, today time.Time) error {
+func seedNamed(tx *seedTx, today time.Time) error {
 	steps := []struct {
 		sql  string
 		args []any
@@ -420,7 +421,7 @@ func seedNamed(tx *sql.Tx, today time.Time) error {
 }
 
 // seedContactsAndAccess writes the emergency contacts and the access log.
-func seedContactsAndAccess(tx *sql.Tx, today time.Time, n int, r *rand.Rand, pay []any) error {
+func seedContactsAndAccess(tx *seedTx, today time.Time, n int, r *rand.Rand, pay []any) error {
 	if _, err := tx.Exec(`INSERT INTO emergency_contacts(employee_id,position,name,relation,phone)
 		SELECT e.id,1,e.emergency_name,e.emergency_relation,e.emergency_phone FROM employees e WHERE e.emergency_name<>''`); err != nil {
 		return err

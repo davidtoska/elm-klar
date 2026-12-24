@@ -62,7 +62,7 @@ func (c *Ctx) putPreferences() (any, error) {
 	_ = json.Unmarshal(stored, &current)
 	for key, value := range input {
 		if !contains(preferenceTokens[key], value) {
-			return nil, invalid(key, "Unsupported value for "+key+".")
+			return nil, invalid(key, say("Unsupported value for ", "Verdien støttes ikke for ")+key+".")
 		}
 		current[key] = value
 	}
@@ -83,10 +83,10 @@ func (o Operation) prepareBulk() (Record, error) {
 		return Record{}, e
 	}
 	if len(targets) == 0 {
-		return Record{}, invalid("search", "No eligible tasks match this search.")
+		return Record{}, invalid("search", say("No eligible tasks match this search.", "Ingen oppgaver som kan tildeles, passer til søket."))
 	}
 	if len(targets) > 10000 {
-		return Record{}, invalid("search", "Narrow the query to at most 10,000 tasks.")
+		return Record{}, invalid("search", say("Narrow the query to at most 10,000 tasks.", "Snevre inn søket til høyst 10 000 oppgaver."))
 	}
 	items := []Object{}
 	for _, r := range targets {
@@ -101,7 +101,7 @@ func (o Operation) bulk(r Record) (Record, error) {
 	}
 	expires, e := time.Parse(time.RFC3339, str(r.Data, "expires"))
 	if e != nil || clock().After(expires) {
-		return r, fail(409, "planExpired", "This captured plan expired. Prepare a new plan for remaining tasks.")
+		return r, fail(409, "planExpired", say("This captured plan expired. Prepare a new plan for remaining tasks.", "Denne planen er utløpt. Lag en ny plan for oppgavene som gjenstår."))
 	}
 	if e = o.owner(str(r.Data, "owner")); e != nil {
 		return r, e
@@ -116,13 +116,13 @@ func (o Operation) bulk(r Record) (Record, error) {
 		target, e := o.get(str(item, "target"))
 		if e != nil {
 			item["status"] = "failed"
-			item["reason"] = "Record unavailable to this actor."
+			item["reason"] = say("Record unavailable to this actor.", "Du har ikke tilgang til oppgaven.")
 			failed++
 			continue
 		}
 		if int64(target.Revision) != num(item, "revision") || !contains([]string{"ready", "backlog", "in progress", "blocked", "awaiting review"}, target.Status) {
 			item["status"] = "failed"
-			item["reason"] = "The task changed after capture. Prepare a new plan to review it."
+			item["reason"] = say("The task changed after capture. Prepare a new plan to review it.", "Oppgaven er endret etter at planen ble laget. Lag en ny plan for å se på den.")
 			failed++
 			continue
 		}
@@ -131,7 +131,7 @@ func (o Operation) bulk(r Record) (Record, error) {
 			return r, e
 		}
 		item["status"] = "succeeded"
-		item["reason"] = "Assignment saved; existing bookings retained."
+		item["reason"] = say("Assignment saved; existing bookings retained.", "Tildelingen er lagret; avtalte tider beholdes.")
 		succeeded++
 	}
 	r.Data["rows"] = items

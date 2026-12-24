@@ -216,7 +216,7 @@ func seedWebhooks(store *Store, today time.Time, size seedSize) error {
 			slug, name  string
 		}
 		var tenants []tenant
-		rows, err := tx.Query(`SELECT t.id,t.slug,u.id,u.name FROM tenants t JOIN users u ON u.id=(SELECT MIN(id) FROM users WHERE tenant_id=t.id AND kind='member' AND active=1)
+		rows, err := tx.Query(`SELECT t.id,t.slug,u.id,u.name FROM tenants t JOIN (SELECT tenant_id,MIN(id) AS id FROM users WHERE kind='member' AND active=1 GROUP BY tenant_id) m ON m.tenant_id=t.id JOIN users u ON u.id=m.id
 WHERE t.status IN ('active','trial') ORDER BY t.id`)
 		if err != nil {
 			return err

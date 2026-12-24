@@ -485,8 +485,14 @@ columns context model =
             else
                 []
            )
-        ++ [ Table.text (Table.columnId "endpoint") (Texts.colEndpoint locale) .endpointHost [ Table.unsortable, Table.width 200 ]
-           , Table.badge (Table.columnId "status") (Texts.colStatus locale) (\r -> ( tone r.status, Texts.statusName locale r.status )) [ Table.width 140 ]
+        ++ (case model.scope of
+                OfEndpoint _ _ ->
+                    []
+
+                _ ->
+                    [ Table.text (Table.columnId "endpoint") (Texts.colEndpoint locale) .endpointHost [ Table.unsortable, Table.width 200 ] ]
+           )
+        ++ [ Table.badge (Table.columnId "status") (Texts.colStatus locale) (\r -> ( tone r.status, Texts.statusName locale r.status )) [ Table.width 140 ]
            , Table.text (Table.columnId "code")
                 (Texts.colCode locale)
                 (\r ->

@@ -294,3 +294,98 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - `TimeGrid.reveal 420` puts 07:00 behind the sticky header: the first hour in view is 08:00. The page asks for 06:00.
 - A toast after "Save" lay on top of the Save button at the end of the page; the form's own "saved" is enough, and the toast is gone.
 - "Find a time" moved down when the availability answer came, just as it was pressed; it stands above that list now.
+
+## N19b, Settings, organisation and calendars (24 Dec 2026)
+
+- The toasts of three writes in a row lie over the lower right corner for some seconds, and with them the primary button of a card at the end of the page (Share). A press there hits the toast and nothing is said. Asked for: toasts that make room, or a place for them that the page chooses.
+- One form in a dialog and on a page needs two sets of ids, because the dialog can open on top of the page; `emptyForm ids` takes the prefix.
+- `Page/Calendar.elm` passed 800 lines; `needsWhole` and `isInvitation` moved to `Occurrence.elm`, `replaceEntry` to `Gcal.elm`.
+
+## N13b, Audit log, users and offboarding (24 Dec 2026)
+
+- `Table.bulkActions` puts a button "Cancel" beside the actions; it clears the selection. Beside an action that cancels meetings the two read alike, and the text cannot be changed.
+- `ServerList` sends messages that change nothing in the list (focus, a closed popup). A page that threw away a finished CSV file on every one of them lost it now and then; it now compares `ServerList.toQueryString` before and after.
+- A column of checkboxes that waits for the permissions moves every other column when it comes, so the events list draws it until it knows better.
+- `PermissionMatrix` without `onChange` is a good read-only table: no work.
+
+## N18b, Reports (24 Dec 2026)
+
+- `Chart` has eight colours and starts again with the ninth series, as its docs say: two departments had the same blue. The page adds up the smallest ones.
+- `Chart.heatmap` with `range 0 1` is one pale blue when the shares are small; the page ends the scale at the busiest hour, in whole tens.
+- `Layout.columns 2` stays two columns on a phone; `minColumn` is what a page of cards needs.
+
+## N11b, Room administration (24 Dec 2026)
+
+- `ServerList.target` gives a bulk action "these ids" or "all that match, except" in one value; the page only encodes it.
+- `ConflictResolver` wants every field as text, both ways. One list of records (key, stored text, typed text, how the form takes the stored value) gives the fields, the merge and the first fill of the form.
+- The room form's 409 message told the user to reload, while the page offered the merge above it: the message of a conflict belongs to the page, not to the server.
+
+## N20, Norwegian everywhere (24 Dec 2026)
+
+- klar-lint named 135 views without `X.settings`: a view without it draws its own words ("Loading", "Try again", "Rows per page") in English inside a Norwegian page. The lint list was the work list, and it is empty now.
+- `Remote.title` and `Remote.detail` want a locale; a helper that fixed it to English hid that from 30 callers.
+- `Table`: a column of buttons is cut on the right when the button's text grows in another language ("Open task" and "Åpne oppgave"). The page gives the column a width; a column that is never narrower than its button would need none.
+
+## N21, Dark, narrow, keys (24 Dec 2026)
+
+- `TimeGrid.remote` wants the dates the data was fetched for. The page gave it the dates it was going to fetch, so an unanswered period read "No events in this period". It now gives the dates of the answer it holds, and the grid says "Loading" by itself.
+- KLAR GAP: `Klar.Table` draws an empty cell's dash with 3.3 to 1 on a dark page (WCAG AA asks for 4.5). It is the only text under the limit on 32 pages.
+- `TimeGrid` does not know its own width, so every application that has a week view must listen to the window and choose the span; a span "as many days as fit" would save the subscription, the message and the rule.
+- The grid's keyboard help is five lines above the grid on a phone, where nobody has the keys.
+- An exposed type with constructors cannot be passed on from another module, so splitting a page's module moves its state and functions, not its `Msg`.
+
+## N22, Speed and sessions (24 Dec 2026)
+
+- The full size had never been asked for a week: it took 2.6 s, because the range had an end but no beginning, so every past occurrence of a calendar was read. "Nothing is longer than 32 days, and what is has its own index" gives the range a beginning; the week now takes about 10 ms.
+- Small seeds hide this completely: every address was under 10 ms at `--seed-size small`. Measure at the full size before a slice is called done.
+- SQLite's default page cache of 2 MB is far below a year of the company; 64 MB halved the reports.
+- An index on `fold(name)` works because the function is registered as deterministic; the SQLite command line cannot write to that table any more, because it does not have the function.
+- `SameSite=Strict` and a sign-in at another site do not go together without a page in between.
+- Tests that move the server's clock by months must move the sessions too (`setClock`), now that a session has an end.
+
+## E4, Team day (24 Dec 2026)
+
+- One `TimeGrid` with `resources` was enough for a third screen (rooms, find a time, team). The keys must be unique per column, so a meeting two people share has two keys and one move.
+- "My team" is empty for the people a demo starts with: a page about the reader's own team needs an answer for somebody without one. "Everybody with the same manager" was 207 people, most without a calendar; the order matters more than the rule.
+- A failed `TimeGrid.remote` says the title of the problem but not its detail, so an unknown name in the address read as "The request was rejected"; the page shows an `Alert` instead.
+- In a month where every day has 20 events the colleague's hours are behind "+14 more"; the overlay is at its best in a week.
+- An answer that takes a range from the client needs its own limit: `overlay=1` allows six weeks for one person, while many people stay at two weeks.
+- `AppShell.overlays` remembers the focus for at most 12 closed dialogs. The page of this slice brought the 13th, and `?` on an unrelated page stopped giving the focus back; nothing says so when the list grows too long. The dialogs of a page are now listed only while the page is shown (`AppView.dialogsOf`). C11 caught it.
+
+## E1 and E2, Booking pages (24 Dec 2026)
+
+- KLAR GAP: `Spec.step` takes the name of a step as plain text, not `Locale -> String`; the form is made for one language (`form l`).
+- KLAR GAP: `DescriptionList.values` puts several values after each other without a space or a line break ("15:00Tuesday"). The page gives `DescriptionList.html` a stack of lines.
+- The children of `Form.stepBody` have no space between them, unlike a form's own body; each step wraps its content in a `Layout.stack`.
+- There is no way to copy a text without a port; the link is a read-only field.
+- A page outside `AppShell` has no `main` of its own: `checkPage` found it, the screenshots did not.
+- A slot list and a booking that count free times in two places drift apart. One function, asked again inside the transaction, is why the second visitor gets `slotTaken`.
+- A stored answer for a repeated request would have kept the token of the booking in the clear; the replay row is without it.
+- A 204 answer has no body: `Api` reads it as `null`.
+
+## E3, The display at the door (24 Dec 2026)
+
+- `writeOccurrences` deletes and writes the dates of an event whenever it is saved, so a mark on a date was gone after a new title. `rewriteOccurrences` keeps the marks of the dates that stay.
+- A release is the room's own "declined" for one date, which every reader of rooms already knew; no query had to learn a new state.
+- Releasing by the clock alone would empty every room of a company without displays. The release is part of the simulated company, not of the server.
+- A page outside the shell shows no toasts; its answers are an `Alert` on the page.
+- KLAR GAP: `Text.figure` has one size. A display that is read from three metres wants a larger one, and the app may not set a font size of its own.
+
+## E5, Delegates (24 Dec 2026)
+
+- The delegation is a row beside the sharing rule, not a new role: every older route already knew "writer". The row says only who may answer for whom, and it counts only while the rule is there.
+- `Ctx.behalf` is set in three places (a write in the owner's calendar, a reply, a read with `for`), and the audit and the notifications read it. No handler had to be told about delegates one by one.
+- `WorkQueue`, `Select` and `TimeGrid` needed nothing new to show another person's queue: the state is started again when the person changes, so no row or note of the first person stays on the screen.
+
+## E6, The calendar as an address (24 Dec 2026)
+
+- The feed is written from the stored dates. A rule with exceptions and a time zone block would ask every program to come to the same answer as the server.
+- The answer to "make an address" holds a secret, and stored answers are kept for repeats. `Ctx.replay` says what is stored instead. klar-go's idempotency has the same question to answer when K1 moves the app over.
+- The list of calendars can arrive before the permissions of the session. A page that decides at that moment what to read never reads it; the read asks only what the list tells, and the view asks for the permission.
+- `Klar.CopyField` is made for an address that is shown once, but it copies through a port, and COMMON 1.14 allows an app two ports, neither of them this one. The address is in a read-only `TextInput` (as the link of a booking page) and is marked by hand. With a third port allowed, both are a one-line change.
+
+## E7, Embedded files; the `state` type stays for now (24 Dec 2026)
+
+- `go:embed` sees only files below its own package, and the launchers read the page from the app's root, so the package that embeds is the root of the module.
+- Embedded files have no time of change. Without an ETag of their own a browser reads 6 MB of main.js at every visit.
+- The other half of the slice contradicts itself: `TestLegacyWriteTouchesOnlyChangedRows` must pass unchanged, and it says that a read with an unchanged version reads none of users, calendars and preferences, while the slice wants every legacy handler to read them by SQL; `state_test.go` also names the type. Somebody has to choose between the cache and the deletion first.

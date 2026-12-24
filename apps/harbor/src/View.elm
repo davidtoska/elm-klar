@@ -10,6 +10,7 @@ import Browser
 import Command
 import Context exposing (Context)
 import Copy
+import Copy.Admin
 import Copy.Shell as Shell
 import Desk
 import Html
@@ -121,12 +122,12 @@ shellView model user =
         [ AppShell.state ShellMsg model.shell
         , AppShell.settings model.settings
         , AppShell.brand (AppShell.brandLink { name = Shell.appName, href = Route.href (Route.home actor.org), logo = Just (Icon.sized Icon.Large Icon.layers) })
-        , AppShell.userName (actor.name ++ " · " ++ actor.role)
+        , AppShell.userName (actor.name ++ " · " ++ Copy.Admin.roleName ctx.locale actor.role)
         , AppShell.userRole organisation
         , AppShell.userMenu (Ui.userMenu ctx UserMenuMsg model.userMenu { switchTo = SwitchDemoUser, users = SignIn.demoUsersOf model.signIn, logout = Logout, canLogout = not (LeaveGuard.isDirty model.guard || Command.isBusy model.command) })
         , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model), SideNav.settings model.settings ] model.shell)
         , AppShell.pageTitle (pageTitle model user)
-        , AppShell.banner (Text.caption (Shell.signedInAs ctx.locale organisation actor.name actor.role))
+        , AppShell.banner (Text.caption (Shell.signedInAs ctx.locale organisation actor.name (Copy.Admin.roleName ctx.locale actor.role)))
         , AppShell.contentMaxWidth 1600
         , AppShell.actions (Html.map PaletteMsg (Palette.button ctx) :: Live.view ctx LiveMsg model.live ++ Ui.shellActions model.settings ToggleLocale)
         , AppShell.overlays (LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard :: orderOverlays model ctx ++ paletteOverlays model ctx)
@@ -169,6 +170,9 @@ orderOverlays model ctx =
 
         ShowDeliveryBoard ->
             Page.ShipmentBoard.overlays ctx (DeliveryBoardMsg >> PagesMsg) model.pages.deliveryBoard
+
+        ShowStockLevels ->
+            Page.StockLevels.overlays ctx (LevelsMsg >> PagesMsg) model.pages.levels
 
         ShowReplenishment ->
             Page.Replenishment.overlays ctx (ReplenishmentMsg >> PagesMsg) model.pages.replenishment
@@ -266,7 +270,46 @@ screenView model ctx =
         ShowRfq ->
             deskView model ctx
 
+        ShowPortalRequest ->
+            deskView model ctx
+
+        ShowPortalPurchase ->
+            deskView model ctx
+
+        ShowRecovery ->
+            deskView model ctx
+
         ShowRfqForm ->
+            deskView model ctx
+
+        ShowReturns ->
+            deskView model ctx
+
+        ShowReturn ->
+            deskView model ctx
+
+        ShowImportPrices ->
+            deskView model ctx
+
+        ShowReturnForm ->
+            deskView model ctx
+
+        ShowIncidents ->
+            deskView model ctx
+
+        ShowIncident ->
+            deskView model ctx
+
+        ShowCounts ->
+            deskView model ctx
+
+        ShowCount ->
+            deskView model ctx
+
+        ShowPriceList ->
+            deskView model ctx
+
+        ShowPriceChange ->
             deskView model ctx
 
         ShowSchedule ->

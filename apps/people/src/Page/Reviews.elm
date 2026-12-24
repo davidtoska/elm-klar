@@ -213,7 +213,7 @@ formsTable ctx toMsg label showPerson state rows =
                         []
                    )
                 ++ [ Table.text (Table.columnId "kind") (t "Type" "Type") (.kind >> Texts.kindLabel ctx) []
-                   , Table.text (Table.columnId "due") (t "Frist" "Due") .due [ Table.width 120 ]
+                   , Table.text (Table.columnId "due") (t "Frist" "Due") .due [ Table.cell (\r -> Html.text (Ui.day ctx r.due)), Table.width 120 ]
                    , Table.status (Table.columnId "status") (t "Status" "Status") (\r -> ( Texts.formTone r.status, Texts.formStatus ctx r.status )) []
                    , Table.status (Table.columnId "phase") (t "Fase" "Phase") (\r -> ( Texts.phaseTone r.cycleStatus, Texts.phaseLabel ctx r.cycleStatus )) []
                    ]
@@ -283,7 +283,7 @@ cyclesPanel ctx model =
         , title = .name
         , fields =
             [ CardList.field (t "Fase" "Phase") (\c -> Badge.status (Texts.phaseTone c.status) (Texts.phaseLabel ctx c.status))
-            , CardList.field (t "Periode" "Period") (\c -> Html.text (c.periodFrom ++ " - " ++ c.periodTo))
+            , CardList.field (t "Periode" "Period") (\c -> Html.text (Ui.day ctx c.periodFrom ++ " - " ++ Ui.day ctx c.periodTo))
             , CardList.field (t "Levert" "Submitted")
                 (\c ->
                     Progress.view

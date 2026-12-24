@@ -44,11 +44,11 @@ func parseFlags(args []string) (config, error) {
 	fs.StringVar(&cfg.db, "db", "data/console.sqlite", "SQLite file (never reset by startup)")
 	fs.BoolVar(&cfg.demo, "demo", false, "Seed the demo company and register the demo routes")
 	fs.StringVar(&cfg.seedSize, "seed-size", "full", "Demo seed size: small or full")
-	fs.BoolVar(&cfg.simulate, "simulate", false, "Simulated activity (arrives with the ticker)")
+	fs.BoolVar(&cfg.simulate, "simulate", false, "Simulated activity: members, usage, webhooks, payments")
 	fs.DurationVar(&cfg.simInterval, "simulate-interval", 8*time.Second, "Time between simulated events")
 	fs.StringVar(&clock, "clock", "", "Start the server clock at this RFC 3339 time (needs --demo)")
 	fs.IntVar(&cfg.pollMs, "poll-ms", 10000, "Milliseconds between the client's change polls")
-	fs.StringVar(&cfg.fault, "fault", "", "Test only: answer 500 on this API path (needs --demo)")
+	fs.StringVar(&cfg.fault, "fault", "", "Test only: answer 500 on this API path, or on several separated by commas (needs --demo)")
 	fs.StringVar(&cfg.public, "public", "", "Serve the client from this directory instead of the embedded files")
 	if err := fs.Parse(args); err != nil {
 		return cfg, errors.New(out.String() + err.Error())
@@ -110,10 +110,7 @@ func main() {
 		log.Fatal(err)
 	}
 	defer app.app.Close()
-	if err := ensureIndexes(app.store.db); err != nil {
-		log.Fatal(err)
-	}
-	if cfg.demo {
+	if cfg.demo { // seedDemo makes the indexes itself, after its bulk inserts
 		started := time.Now()
 		size := smallSeed
 		if cfg.seedSize == "full" {
@@ -123,6 +120,8 @@ func main() {
 			log.Fatal(err)
 		}
 		log.Printf("demo data ready (%s)", time.Since(started).Round(time.Millisecond))
+	} else if err := ensureIndexes(app.store.db); err != nil {
+		log.Fatal(err)
 	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(cfg.host, strconv.Itoa(cfg.port)))
 	if err != nil {

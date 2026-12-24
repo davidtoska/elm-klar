@@ -40,14 +40,14 @@ func TestStockLevelsEqualLedger(t *testing.T) {
 		t.Fatalf("reserved after allocation %+v", l)
 	}
 	p := placedPurchase(t, s, order)
-	if l := levelRows(t, s)[pair{"harbor-product-dock", ""}]; l.Incoming != 40 {
+	if l := levelRows(t, s)[dock]; l.Incoming != 40 {
 		t.Fatalf("incoming after placing %+v", l)
 	}
 	command(t, s, "sam", p, "receive", fields("quantity", "40", "damaged", "5", "warehouse", "harbor-warehouse-0", "reason", "Counted forty kits, five damaged."))
 	if l := levelRows(t, s)[dock]; l.OnHand != 120 || l.Held != 5 {
 		t.Fatalf("after receipt %+v", l)
 	}
-	if l := levelRows(t, s)[pair{"harbor-product-dock", ""}]; l.Incoming != 0 {
+	if l := levelRows(t, s)[dock]; l.Incoming != 0 {
 		t.Fatalf("incoming after receipt %+v", l)
 	}
 	command(t, s, "jamie", record(t, s, "harbor-batch-000"), "split-hold", fields("quantity", "5", "reason", "Five units failed inspection"))

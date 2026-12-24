@@ -11,7 +11,9 @@ import Api.Records exposing (Action)
 import Api.Supply exposing (Purchase)
 import Command
 import Context exposing (Context)
+import Copy.Status as Status
 import Copy.Supply as T
+import Date.Text
 import Html exposing (Html)
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -148,7 +150,7 @@ body config ctx purchase =
                 |> Maybe.withDefault (Money.zero Money.nok)
     in
     [ Layout.row [ Layout.gap 3, Layout.wrap ]
-        [ Badge.status (Ui.statusTone purchase.status) purchase.status
+        [ Badge.status (Ui.statusTone purchase.status) (Status.name locale purchase.status)
         , if purchase.overlimit then
             Badge.status Theme.Warning "> 250 000 NOK"
 
@@ -162,7 +164,7 @@ body config ctx purchase =
         [ DescriptionList.view [ DescriptionList.columns 3, DescriptionList.settings settings ]
             [ DescriptionList.html (T.supplier locale) (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.forRecord org "suppliers" purchase.supplier))) purchase.supplierTitle)
             , DescriptionList.text (T.warehouse locale) purchase.warehouseTitle
-            , DescriptionList.text (T.expected locale) purchase.due
+            , DescriptionList.text (T.expected locale) (Date.Text.short locale purchase.due)
             , DescriptionList.text (T.shipping locale) (Money.toString locale (money purchase.shipping))
             , DescriptionList.text (T.totalLabel locale) (Money.toString locale (money purchase.total))
             ]
@@ -221,7 +223,7 @@ readOnlyLines config ctx purchase =
             , Table.int (Table.columnId "invoiced") (T.invoiced locale) .invoiced [ Table.footerSum ]
             , Table.money (Table.columnId "cost") (T.cost locale) (.cost >> money) []
             , Table.money (Table.columnId "amount") (T.total locale) (.amount >> money) [ Table.footerSum ]
-            , Table.text (Table.columnId "due") (T.due locale) .due [ Table.width 120 ]
+            , Table.text (Table.columnId "due") (T.due locale) (.due >> Date.Text.short locale) [ Table.width 120 ]
             ]
         , Table.unpaged
         , Table.emptyState [ EmptyState.title (T.noPurchases locale) ]

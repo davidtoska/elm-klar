@@ -5,7 +5,6 @@ module Copy.Members exposing
     , bulkAction
     , bulkDone
     , bulkRoleLabel
-    , cancel
     , deactivate
     , exportCsv
     , factEmail
@@ -72,11 +71,6 @@ reactivate locale =
 revokeSessions : Locale -> String
 revokeSessions locale =
     Locale.pick locale { nb = "Avslutt økter", en = "Revoke sessions" }
-
-
-cancel : Locale -> String
-cancel locale =
-    Locale.pick locale { nb = "Avbryt", en = "Cancel" }
 
 
 actionLabel : Locale -> String -> String

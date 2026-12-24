@@ -5,11 +5,10 @@ its own replies, and tells Main only what Main owns (`Out`: the address, the ses
 -}
 
 import Api exposing (Failure)
-import Api.Catalog exposing (Product)
 import Api.Finance exposing (Invoice)
 import Api.Records exposing (Action)
+import Catalogue
 import Context exposing (Context)
-import Dict
 import Html exposing (Html)
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote exposing (Remote)
@@ -22,38 +21,37 @@ import Page.InvoiceParts as Parts
 import Page.Matching
 import Page.People
 import Page.Policies
-import Page.Product
-import Page.ProductForm
-import Page.Products
+import Page.Recovery
 import Page.Reports
 import Page.Schedule
 import Page.Search
+import Page.Vendor
 import Page.Work
+import Pricing
+import Quality
 import Route
 import Screen exposing (Screen(..))
 import Sourcing
 
 
-{-| `visits` counts the product forms opened, for command ids that are never used twice.
--}
 type alias Model =
     { audit : Page.Audit.Model
+    , catalogue : Catalogue.Model
     , discussion : Discussion.Model
     , home : Page.Home.Model
     , invoice : Remote Invoice
     , matching : Page.Matching.Model
     , people : Page.People.Model
-    , product : Remote Product
-    , productForm : Maybe Page.ProductForm.Model
-    , productTabs : Page.Product.Model
-    , products : Page.Products.Model
     , reports : Page.Reports.Model
     , integrations : Page.Integrations.Model
     , policies : Page.Policies.Model
     , schedule : Page.Schedule.Model
     , search : Page.Search.Model
+    , quality : Quality.Model
+    , pricing : Pricing.Model
     , sourcing : Sourcing.Model
-    , visits : Int
+    , vendor : Page.Vendor.Model
+    , recovery : Page.Recovery.Model
     , work : Page.Work.Model
     }
 
@@ -65,16 +63,17 @@ type Msg
     | InvoiceReply String (Result Failure Invoice)
     | MatchingMsg Page.Matching.Msg
     | PeopleMsg Page.People.Msg
-    | ProductFormMsg Page.ProductForm.Msg
-    | ProductMsg Page.Product.Msg
-    | ProductReply String (Result Failure Product)
-    | ProductsMsg Page.Products.Msg
+    | CatalogueMsg Catalogue.Msg
     | ReportsMsg Page.Reports.Msg
     | IntegrationsMsg Page.Integrations.Msg
     | PoliciesMsg Page.Policies.Msg
     | ScheduleMsg Page.Schedule.Msg
     | SearchMsg Page.Search.Msg
+    | QualityMsg Quality.Msg
+    | PricingMsg Pricing.Msg
     | SourcingMsg Sourcing.Msg
+    | VendorMsg Page.Vendor.Msg
+    | RecoveryMsg Page.Recovery.Msg
     | WorkMsg Page.Work.Msg
 
 
@@ -99,12 +98,12 @@ type alias Env =
 
 init : Model
 init =
-    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, product = Remote.NotAsked, productForm = Nothing, productTabs = Page.Product.init, products = Page.Products.init, reports = Page.Reports.init, integrations = Page.Integrations.init, policies = Page.Policies.init, schedule = Page.Schedule.init, search = Page.Search.init, sourcing = Sourcing.init, visits = 0 }
+    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, catalogue = Catalogue.init, reports = Page.Reports.init, integrations = Page.Integrations.init, policies = Page.Policies.init, schedule = Page.Schedule.init, search = Page.Search.init, sourcing = Sourcing.init, vendor = Page.Vendor.init, recovery = Page.Recovery.init, quality = Quality.init, pricing = Pricing.init }
 
 
 {-| The discussion belongs to four pages that are not of this group (the workspaces of an order and an
 offer, and their portal pages): it follows the address and is drawn by them. It is called after every
-load, so a product form that was left is dropped here too.
+load, so a form that was left is dropped here too.
 -}
 discuss : Env -> Screen -> Model -> ( Model, Cmd Msg )
 discuss env screen model =
@@ -125,12 +124,16 @@ discuss env screen model =
                 { model
                     | discussion = d
                     , sourcing = Sourcing.leave screen model.sourcing
-                    , productForm =
-                        if screen == ShowProductForm then
-                            model.productForm
+                    , vendor = Page.Vendor.leave screen model.vendor
+                    , recovery =
+                        if screen == ShowRecovery then
+                            model.recovery
 
                         else
-                            Nothing
+                            Page.Recovery.leave model.recovery
+                    , quality = Quality.leave screen model.quality
+                    , pricing = Pricing.leave screen model.pricing
+                    , catalogue = Catalogue.leave screen model.catalogue
                 }
             )
             (Cmd.map DiscussionMsg)
@@ -145,8 +148,11 @@ discussion ctx toMsg model =
 -}
 created : Screen -> Model -> Maybe Action
 created screen model =
-    if screen == ShowProducts then
-        model.products.create
+    if Catalogue.created screen model.catalogue /= Nothing then
+        Catalogue.created screen model.catalogue
+
+    else if Quality.created screen model.quality /= Nothing then
+        Quality.created screen model.quality
 
     else
         Sourcing.created screen model.sourcing
@@ -154,7 +160,7 @@ created screen model =
 
 isDirty : Model -> Bool
 isDirty model =
-    Discussion.isDirty model.discussion || Sourcing.isDirty model.sourcing || Page.Schedule.isDirty model.schedule || Page.Policies.isDirty model.policies || Page.Integrations.isDirty model.integrations || (Maybe.map Page.ProductForm.isDirty model.productForm |> Maybe.withDefault False)
+    Discussion.isDirty model.discussion || Sourcing.isDirty model.sourcing || Quality.isDirty model.quality || Pricing.isDirty model.pricing || Page.Schedule.isDirty model.schedule || Page.Policies.isDirty model.policies || Page.Integrations.isDirty model.integrations || Catalogue.isDirty model.catalogue || Page.Vendor.isDirty model.vendor || Page.Recovery.isDirty model.recovery
 
 
 {-| What a visit and the timer load; `Nothing` for a screen that is not one of these.
@@ -175,41 +181,6 @@ enter env screen model =
 
         ShowPeople ->
             Page.People.enter env.scope env.query (again model.people) |> peopleDid model |> Just
-
-        ShowProducts ->
-            Page.Products.enter env.scope env.query (again model.products) |> productsDid model |> Just
-
-        ShowProduct ->
-            Just
-                ( { model
-                    | product = fresh .id env.record model.product
-                    , productTabs =
-                        if (Remote.toMaybe model.product |> Maybe.map .id) == Just env.record then
-                            model.productTabs
-
-                        else
-                            Page.Product.init
-                  }
-                , Api.get (env.scope ("products/" ++ env.record)) Api.Catalog.productDecoder (ProductReply env.record)
-                , Stay
-                )
-
-        ShowProductForm ->
-            let
-                id =
-                    if env.record == "new" then
-                        ""
-
-                    else
-                        env.record
-            in
-            -- The form is made once per visit of its address; the timer leaves it alone.
-            if Maybe.map .id model.productForm == Just id then
-                Just ( model, Cmd.none, Stay )
-
-            else
-                Page.ProductForm.init env.scope (String.join "-" [ env.ctx.keySeed, "product", String.fromInt model.visits ]) id
-                    |> (\( form, cmd ) -> Just ( { model | productForm = Just form, visits = model.visits + 1 }, Cmd.map ProductFormMsg cmd, Stay ))
 
         ShowReport name ->
             Page.Reports.enter env.scope name env.query model.reports
@@ -241,7 +212,32 @@ enter env screen model =
                 |> (\( matching, cmd ) -> Just ( { model | matching = matching }, Cmd.map MatchingMsg cmd, Stay ))
 
         _ ->
-            Sourcing.enter env screen model.sourcing |> Maybe.map (sourcingDid model)
+            case ( Pricing.enter env screen model.pricing, Catalogue.enter env screen model.catalogue ) of
+                ( Just done, _ ) ->
+                    Just (pricingDid model done)
+
+                ( _, Just done ) ->
+                    Just (catalogueDid model done)
+
+                _ ->
+                    enterOther env screen model
+
+
+enterOther : Env -> Screen -> Model -> Maybe ( Model, Cmd Msg, Out )
+enterOther env screen model =
+    case Quality.enter env screen model.quality of
+        Just done ->
+            Just (qualityDid model done)
+
+        Nothing ->
+            if List.member screen [ ShowPortalRequest, ShowPortalPurchase ] then
+                Page.Vendor.enter (vendorEnv env) screen model.vendor |> Maybe.map (vendorDid model)
+
+            else if screen == ShowRecovery then
+                Page.Recovery.enter (vendorEnv env) model.recovery |> recoveryDid model |> Just
+
+            else
+                Sourcing.enter env screen model.sourcing |> Maybe.map (sourcingDid model)
 
 
 {-| The query of the address changed on the page that shows: a list asks only when it is not the one
@@ -256,9 +252,6 @@ queryChanged env screen model =
         ShowPeople ->
             Page.People.enter env.scope env.query model.people |> peopleDid model |> Just
 
-        ShowProducts ->
-            Page.Products.enter env.scope env.query model.products |> productsDid model |> Just
-
         ShowIntegrations ->
             Page.Integrations.enter env.scope env.query model.integrations |> integrationsDid model |> Just
 
@@ -266,7 +259,81 @@ queryChanged env screen model =
             Page.Schedule.queryChanged env.ctx env.scope env.query model.schedule |> scheduleDid model |> Just
 
         _ ->
-            Sourcing.queryChanged env screen model.sourcing |> Maybe.map (sourcingDid model)
+            case ( Quality.queryChanged env screen model.quality, Catalogue.queryChanged env screen model.catalogue ) of
+                ( Just done, _ ) ->
+                    Just (qualityDid model done)
+
+                ( _, Just done ) ->
+                    Just (catalogueDid model done)
+
+                _ ->
+                    Sourcing.queryChanged env screen model.sourcing |> Maybe.map (sourcingDid model)
+
+
+pricingDid : Model -> ( Pricing.Model, Cmd Pricing.Msg, Pricing.Out ) -> ( Model, Cmd Msg, Out )
+pricingDid model ( pricing, cmd, out ) =
+    ( { model | pricing = pricing }
+    , Cmd.map PricingMsg cmd
+    , case out of
+        Pricing.Stay ->
+            Stay
+
+        Pricing.Open address ->
+            Open address
+
+        Pricing.SignedOut failure ->
+            SignedOut failure
+    )
+
+
+qualityDid : Model -> ( Quality.Model, Cmd Quality.Msg, Quality.Out ) -> ( Model, Cmd Msg, Out )
+qualityDid model ( quality, cmd, out ) =
+    ( { model | quality = quality }
+    , Cmd.map QualityMsg cmd
+    , case out of
+        Quality.Stay ->
+            Stay
+
+        Quality.Open address ->
+            Open address
+
+        Quality.Replace query ->
+            Replace query
+
+        Quality.SignedOut failure ->
+            SignedOut failure
+    )
+
+
+vendorEnv : Env -> Page.Vendor.Env
+vendorEnv env =
+    { scope = env.scope, record = env.record, locale = env.ctx.locale, seed = env.ctx.keySeed }
+
+
+vendorDid : Model -> ( Page.Vendor.Model, Cmd Page.Vendor.Msg, Page.Vendor.Out ) -> ( Model, Cmd Msg, Out )
+vendorDid model ( vendor, cmd, out ) =
+    ( { model | vendor = vendor }
+    , Cmd.map VendorMsg cmd
+    , case out of
+        Page.Vendor.Stay ->
+            Stay
+
+        Page.Vendor.SignedOut failure ->
+            SignedOut failure
+    )
+
+
+recoveryDid : Model -> ( Page.Recovery.Model, Cmd Page.Recovery.Msg, Page.Recovery.Out ) -> ( Model, Cmd Msg, Out )
+recoveryDid model ( recovery, cmd, out ) =
+    ( { model | recovery = recovery }
+    , Cmd.map RecoveryMsg cmd
+    , case out of
+        Page.Recovery.Stay ->
+            Stay
+
+        Page.Recovery.SignedOut failure ->
+            SignedOut failure
+    )
 
 
 sourcingDid : Model -> ( Sourcing.Model, Cmd Sourcing.Msg, Sourcing.Out ) -> ( Model, Cmd Msg, Out )
@@ -362,19 +429,22 @@ scheduleDid model ( schedule, cmd, out ) =
     )
 
 
-productsDid : Model -> ( Page.Products.Model, Cmd Page.Products.Msg, Page.Products.Out ) -> ( Model, Cmd Msg, Out )
-productsDid model ( products, cmd, out ) =
-    ( { model | products = products }
-    , Cmd.map ProductsMsg cmd
+catalogueDid : Model -> ( Catalogue.Model, Cmd Catalogue.Msg, Catalogue.Out ) -> ( Model, Cmd Msg, Out )
+catalogueDid model ( catalogue, cmd, out ) =
+    ( { model | catalogue = catalogue }
+    , Cmd.map CatalogueMsg cmd
     , case out of
-        Ok (Just query) ->
-            Replace query
-
-        Ok Nothing ->
+        Catalogue.Stay ->
             Stay
 
-        Err () ->
-            SignedOut (Failure 401 "unauthenticated" "" Dict.empty)
+        Catalogue.Open address ->
+            Open address
+
+        Catalogue.Replace query ->
+            Replace query
+
+        Catalogue.SignedOut failure ->
+            SignedOut failure
     )
 
 
@@ -504,44 +574,23 @@ update env msg model =
         ScheduleMsg inner ->
             Page.Schedule.update env.ctx env.scope inner model.schedule |> scheduleDid model
 
+        PricingMsg inner ->
+            Pricing.update env inner model.pricing |> pricingDid model
+
+        QualityMsg inner ->
+            Quality.update env inner model.quality |> qualityDid model
+
         SourcingMsg inner ->
             Sourcing.update env inner model.sourcing |> sourcingDid model
 
-        ProductsMsg inner ->
-            Page.Products.update env.scope inner model.products |> productsDid model
+        VendorMsg inner ->
+            Page.Vendor.update (vendorEnv env) inner model.vendor |> vendorDid model
 
-        ProductMsg inner ->
-            Page.Product.update inner model.productTabs |> (\( tabs, cmd ) -> ( { model | productTabs = tabs }, Cmd.map ProductMsg cmd, Stay ))
+        RecoveryMsg inner ->
+            Page.Recovery.update (vendorEnv env) inner model.recovery |> recoveryDid model
 
-        ProductReply id result ->
-            if id /= env.record then
-                ( model, Cmd.none, Stay )
-
-            else
-                settled (\remote -> { model | product = remote }) model model.product result
-
-        ProductFormMsg inner ->
-            case model.productForm of
-                Just form ->
-                    let
-                        ( next, cmd, exit ) =
-                            Page.ProductForm.update env.ctx env.scope inner form
-                    in
-                    ( { model | productForm = Just next }
-                    , Cmd.map ProductFormMsg cmd
-                    , case exit of
-                        Just (Page.ProductForm.SavedProduct id) ->
-                            Open (Route.href (Route.forRecord env.ctx.user.actor.org "products" id))
-
-                        Just (Page.ProductForm.Unauthenticated failure) ->
-                            SignedOut failure
-
-                        Nothing ->
-                            Stay
-                    )
-
-                Nothing ->
-                    ( model, Cmd.none, Stay )
+        CatalogueMsg inner ->
+            Catalogue.update env inner model.catalogue |> catalogueDid model
 
         InvoiceReply id result ->
             if id /= env.record then
@@ -591,9 +640,6 @@ target screen model =
         ShowInvoice ->
             Remote.toMaybe model.invoice |> Maybe.map (\invoice -> { kind = "invoices", record = invoice.id, revision = invoice.revision })
 
-        ShowProduct ->
-            Remote.toMaybe model.product |> Maybe.map (\product -> { kind = "products", record = product.id, revision = product.revision })
-
         ShowWork ->
             Page.Work.target model.work
 
@@ -601,7 +647,17 @@ target screen model =
             Page.Matching.target model.matching |> Maybe.map (\( id, revision ) -> { kind = "invoices", record = id, revision = revision })
 
         _ ->
-            Sourcing.target screen model.sourcing
+            if Catalogue.target screen model.catalogue /= Nothing then
+                Catalogue.target screen model.catalogue
+
+            else if Pricing.target screen model.pricing /= Nothing then
+                Pricing.target screen model.pricing
+
+            else if Quality.target screen model.quality /= Nothing then
+                Quality.target screen model.quality
+
+            else
+                Sourcing.target screen model.sourcing
 
 
 {-| A saved action on a screen that stays open (a queue goes on to its next item); `Nothing` lets
@@ -651,12 +707,24 @@ overlays ctx screen model =
         ShowSchedule ->
             Page.Schedule.overlays ctx model.schedule |> List.map (Overlay.map ScheduleMsg)
 
+        ShowProduct ->
+            Catalogue.overlays ctx screen model.catalogue |> List.map (Overlay.map CatalogueMsg)
+
+        ShowPriceChange ->
+            Pricing.overlays ctx model.pricing |> List.map (Overlay.map PricingMsg)
+
         ShowWork ->
             Page.Work.overlays ctx model.work |> List.map (Overlay.map WorkMsg)
 
         _ ->
             if List.member screen [ ShowOrder, ShowQuotation, ShowPortalOffer, ShowPortalOrder ] then
                 Discussion.overlays ctx model.discussion |> List.map (Overlay.map DiscussionMsg)
+
+            else if List.member screen [ ShowPortalRequest, ShowPortalPurchase ] then
+                Page.Vendor.overlays ctx screen model.vendor |> List.map (Overlay.map VendorMsg)
+
+            else if screen == ShowRecovery then
+                Page.Recovery.overlays ctx model.recovery |> List.map (Overlay.map RecoveryMsg)
 
             else
                 []
@@ -676,15 +744,6 @@ view ctx toMsg config scope screen model =
 
         ShowPeople ->
             Page.People.view ctx model.people |> Html.map (PeopleMsg >> toMsg)
-
-        ShowProducts ->
-            Page.Products.view ctx (ProductsMsg >> toMsg) scope model.products
-
-        ShowProduct ->
-            Page.Product.view ctx { toMsg = ProductMsg >> toMsg, command = config.command, refresh = config.refresh, editor = config.editor, blocked = config.blocked } model.productTabs model.product
-
-        ShowProductForm ->
-            Maybe.map (Page.ProductForm.view ctx (ProductFormMsg >> toMsg)) model.productForm |> Maybe.withDefault (Html.text "")
 
         ShowReport _ ->
             Page.Reports.view ctx scope model.reports |> Html.map (ReportsMsg >> toMsg)
@@ -708,4 +767,20 @@ view ctx toMsg config scope screen model =
             Page.Matching.view ctx (MatchingMsg >> toMsg) config model.matching
 
         _ ->
-            Sourcing.view ctx (SourcingMsg >> toMsg) config screen model.sourcing
+            if List.member screen [ ShowProducts, ShowProduct, ShowProductForm ] then
+                Catalogue.view ctx (CatalogueMsg >> toMsg) config scope screen model.catalogue
+
+            else if List.member screen [ ShowPriceList, ShowPriceChange, ShowImportPrices ] then
+                Pricing.view ctx (PricingMsg >> toMsg) config screen model.pricing
+
+            else if List.member screen [ ShowReturns, ShowReturn, ShowReturnForm, ShowIncidents, ShowIncident, ShowCounts, ShowCount ] then
+                Quality.view ctx (QualityMsg >> toMsg) config screen model.quality
+
+            else if List.member screen [ ShowPortalRequest, ShowPortalPurchase ] then
+                Page.Vendor.view ctx screen model.vendor |> Html.map (VendorMsg >> toMsg)
+
+            else if screen == ShowRecovery then
+                Page.Recovery.view ctx model.recovery |> Html.map (RecoveryMsg >> toMsg)
+
+            else
+                Sourcing.view ctx (SourcingMsg >> toMsg) config screen model.sourcing

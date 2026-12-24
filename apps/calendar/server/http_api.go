@@ -43,13 +43,17 @@ type Ctx struct {
 	r       *http.Request
 	tx      *sql.Tx
 	user    *principal // nil on a public route
+	behalf  *principal // whom a delegate acts for (delegates.go)
 	actor   *principal // who the audit row names when it is not the user (the ticker: System)
 	params  map[string]string
 	lang    string
 	key     string // the Idempotency-Key of a write
 	body    []byte
 	status  int // success status; 0 means 200
+	replay  any // what a repeat of this write is answered with, when the answer holds a secret
 	audited bool
+	week    map[string][][2]int // companyWeek, once it is read
+	note    string              // what the guests are told when a meeting is cancelled
 }
 
 type handler func(c *Ctx) (any, error)
@@ -83,11 +87,13 @@ func (c *Ctx) require(permission string) error {
 }
 
 // route kinds: the wrappers of COMMON 1.6. read is a GET; write changes data and takes an
-// Idempotency-Key; query is a POST that only reads and takes no key.
+// Idempotency-Key; query is a POST that only reads and takes no key; public is a write without a
+// session, which keeps its own replies (booking_public.go).
 const (
-	kindRead  = "read"
-	kindWrite = "write"
-	kindQuery = "query"
+	kindRead   = "read"
+	kindWrite  = "write"
+	kindQuery  = "query"
+	kindPublic = "public"
 )
 
 type route struct {
@@ -99,6 +105,9 @@ func validateRoute(r route) error {
 	if r.permission != permNone && r.permission != permSignedIn && !knownPermission(r.permission) {
 		return errors.New("route " + r.method + " " + r.pattern + " has no known permission")
 	}
+	if (r.kind == kindPublic || r.kind == kindWrite) && (r.kind == kindPublic) != (r.permission == permNone) {
+		return errors.New("route " + r.pattern + ": a write without a session is a public one")
+	}
 	switch r.kind {
 	case kindRead:
 		if r.method != http.MethodGet {
@@ -108,9 +117,9 @@ func validateRoute(r route) error {
 		if r.method == http.MethodGet {
 			return errors.New("write route " + r.pattern + " cannot be GET")
 		}
-	case kindQuery:
+	case kindQuery, kindPublic:
 		if r.method != http.MethodPost {
-			return errors.New("query route " + r.pattern + " must be POST")
+			return errors.New("route " + r.pattern + " must be POST")
 		}
 	default:
 		return errors.New("route " + r.pattern + " has an unknown kind")
@@ -160,26 +169,29 @@ func matchPattern(pattern, path string) (map[string]string, bool) {
 // serveAPI runs the route of the table that matches, and reports false when none does so
 // the legacy routes answer exactly as before.
 func (a *application) serveAPI(w http.ResponseWriter, r *http.Request, path string) bool {
-	for _, rt := range a.routes() {
-		if rt.method != r.Method {
-			continue
-		}
-		if params, ok := matchPattern(rt.pattern, path); ok {
-			a.run(w, r, rt, params)
-			return true
+	// An address written out wins over one with {parts}, whatever file registered it first.
+	for _, parts := range []bool{false, true} {
+		for _, rt := range a.routes() {
+			if rt.method != r.Method || strings.Contains(rt.pattern, "{") != parts {
+				continue
+			}
+			if params, ok := matchPattern(rt.pattern, path); ok {
+				a.run(w, r, rt, params)
+				return true
+			}
 		}
 	}
 	return false
 }
 
 // authenticate resolves the session cookie to a principal inside the transaction.
-func authenticate(tx *sql.Tx, r *http.Request) (*principal, error) {
-	cookie, err := r.Cookie("calendar_session")
+func authenticate(tx *sql.Tx, r *http.Request, since int64) (*principal, error) {
+	cookie, err := r.Cookie(sessionCookie)
 	if err != nil || cookie.Value == "" {
 		return nil, sql.ErrNoRows
 	}
 	var raw string
-	if err = tx.QueryRow("SELECT users.record FROM sessions JOIN users ON users.email=sessions.email WHERE sessions.token=?", cookie.Value).Scan(&raw); err != nil {
+	if err = tx.QueryRow("SELECT users.record FROM sessions JOIN users ON users.email=sessions.email WHERE sessions.token=? AND sessions.created_utc>?", sessionKey(cookie.Value), since).Scan(&raw); err != nil {
 		return nil, err
 	}
 	var u user
@@ -224,7 +236,7 @@ func (a *application) execute(c *Ctx, rt route) *Problem {
 	defer tx.Rollback()
 	c.tx = tx
 	if rt.permission != permNone {
-		user, err := authenticate(tx, c.r)
+		user, err := authenticate(tx, c.r, a.sessionSince())
 		if err != nil {
 			if err == sql.ErrNoRows {
 				return fail(newProblem(401, "unauthenticated", c.say("unauthenticated")))
@@ -244,13 +256,17 @@ func (a *application) execute(c *Ctx, rt route) *Problem {
 		if mt != "application/json" {
 			return fail(newProblem(415, "unsupportedMedia", c.say("unsupportedMedia")))
 		}
-		if rt.kind == kindWrite {
+		limit := int64(apiBodyLimit)
+		if rt.kind == kindPublic {
+			limit = publicBodyLimit
+		}
+		if rt.kind == kindWrite || rt.kind == kindPublic {
 			c.key = c.r.Header.Get(idempotencyHeader)
 			if len(c.key) < 1 || len(c.key) > 120 {
 				return fail(newProblem(400, "idempotencyKeyRequired", c.say("idempotencyRequired")))
 			}
 		}
-		raw, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, apiBodyLimit))
+		raw, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, limit))
 		if err != nil {
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) {
@@ -299,13 +315,19 @@ func (a *application) execute(c *Ctx, rt route) *Problem {
 		encoded = append(encoded, '\n')
 	}
 	if rt.kind == kindWrite {
+		kept := encoded
+		if c.replay != nil {
+			if kept, err = json.Marshal(c.replay); err != nil {
+				return fail(err)
+			}
+		}
 		if !c.audited {
 			if err = c.audit("request.write", "request", "", c.r.Method+" "+c.r.URL.Path, nil); err != nil {
 				return fail(err)
 			}
 		}
 		_, err = tx.Exec("INSERT INTO api_idempotency(user_id,key,method,path,body_hash,status,body,at) VALUES(?,?,?,?,?,?,?,?)",
-			c.user.Email, c.key, c.r.Method, target, hash, status, string(encoded), c.now().UnixMilli())
+			c.user.Email, c.key, c.r.Method, target, hash, status, string(kept), c.now().UnixMilli())
 		if err != nil {
 			return fail(err)
 		}

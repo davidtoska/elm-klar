@@ -86,20 +86,20 @@ labelled text =
     Spec.label text
 
 
-siteForm : Form.Form () SiteFields Site
-siteForm =
+siteForm : Locale -> Form.Form () SiteFields Site
+siteForm locale =
     Spec.define "site" SiteFields Site
         |> Spec.with (Spec.text "Id" |> Spec.serverKey "id")
         |> Spec.with (Spec.text "Site name" |> labelled T.siteName |> Spec.serverKey "name" |> Spec.required)
         |> Spec.with (Spec.text "Address" |> labelled T.address |> Spec.serverKey "address")
         |> Spec.with (Spec.masked MaskedInput.norwegianPostalCode "Postcode" |> labelled T.postcode |> Spec.serverKey "postcode")
         |> Spec.with (Spec.text "Site contact" |> labelled T.contact |> Spec.serverKey "contact")
-        |> Spec.with (Spec.text "Access window" |> labelled T.access |> Spec.serverKey "access" |> Spec.initial "Weekdays 08:00-16:00" |> Spec.required)
+        |> Spec.with (Spec.text "Access window" |> labelled T.access |> Spec.serverKey "access" |> Spec.initial (T.usualAccess locale) |> Spec.required)
         |> Spec.build
 
 
-form : Form.Form () Fields Values
-form =
+form : Locale -> Form.Form () Fields Values
+form locale =
     Spec.define "customer" Fields Values
         |> Spec.with (Spec.text "Customer name" |> labelled T.name |> Spec.serverKey "title" |> Spec.required)
         |> Spec.with (Spec.masked MaskedInput.norwegianOrganisationNumber "Organisation number" |> labelled T.orgNumber |> Spec.serverKey "orgNumber" |> Spec.required)
@@ -108,13 +108,13 @@ form =
         |> Spec.with (Spec.number "Payment terms" |> labelled T.paymentTerms |> Spec.serverKey "paymentTerms" |> Spec.whole |> Spec.range 0 120)
         |> Spec.with (Spec.money Money.nok "Credit limit" |> labelled T.creditLimit |> Spec.serverKey "creditLimit")
         |> Spec.with (Spec.text "Account manager" |> labelled T.manager |> Spec.serverKey "accountManager")
-        |> Spec.with (Spec.rows { label = "Delivery sites", item = \_ -> "Site" } siteForm |> Spec.serverKey "sites")
+        |> Spec.with (Spec.rows { label = "Delivery sites", item = T.site } (siteForm locale) |> labelled T.sites |> Spec.serverKey "sites")
         |> Spec.build
 
 
 fields : Fields
 fields =
-    Form.fields form
+    Form.fields (form Locale.en)
 
 
 {-| Loads values into a form state; `valuesOf` turns a stored customer into them.
@@ -241,7 +241,7 @@ init : (String -> String) -> Int -> String -> ( Model, Cmd Msg )
 init scope visit id =
     ( { id = id
       , visit = visit
-      , form = Form.init form
+      , form = Form.init (form Locale.en)
       , base =
             if id == "" then
                 Remote.NotAsked
@@ -271,7 +271,7 @@ update : Context -> (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Mayb
 update ctx scope msg model =
     case msg of
         FormMsg inner ->
-            Form.update form inner model.form |> (\( state, cmd ) -> ( { model | form = state }, Cmd.map FormMsg cmd, Nothing ))
+            Form.update (form ctx.locale) inner model.form |> (\( state, cmd ) -> ( { model | form = state }, Cmd.map FormMsg cmd, Nothing ))
 
         Loaded result ->
             case result of
@@ -280,7 +280,7 @@ update ctx scope msg model =
                         customer =
                             Sales.customerOf detail
                     in
-                    ( { model | base = Remote.Loaded customer, revision = customer.revision, form = Form.markClean (fill (valuesOf customer) (Form.init form)) }, Cmd.none, Nothing )
+                    ( { model | base = Remote.Loaded customer, revision = customer.revision, form = Form.markClean (fill (valuesOf customer) (Form.init (form ctx.locale))) }, Cmd.none, Nothing )
 
                 Err failure ->
                     ( { model | base = Remote.Failed (Api.failureProblem failure) }, Cmd.none, unauthenticated failure )
@@ -288,7 +288,7 @@ update ctx scope msg model =
         Save ->
             let
                 attempt =
-                    Form.submit ctx.locale form model.form
+                    Form.submit ctx.locale (form ctx.locale) model.form
             in
             case attempt.request of
                 Just request ->
@@ -382,7 +382,7 @@ finish ctx model result =
         Just request ->
             let
                 ( state, cmd ) =
-                    Form.finish request.ticket (result |> Result.map (\_ -> T.saved ctx.locale) |> Result.mapError Api.toSubmission) form model.form
+                    Form.finish request.ticket (result |> Result.map (\_ -> T.saved ctx.locale) |> Result.mapError (Api.toSubmission ctx.locale)) (form ctx.locale) model.form
             in
             ( { model
                 | form =
@@ -563,7 +563,7 @@ formView ctx toMsg back model =
             ctx.locale
 
         v =
-            Form.bind locale (FormMsg >> toMsg) form model.form
+            Form.bind locale (FormMsg >> toMsg) (form locale) model.form
 
         segments =
             List.map (\s -> Select.option s (T.segmentName locale s)) [ "private", "public", "education", "health", "export" ]

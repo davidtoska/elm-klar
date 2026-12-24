@@ -415,7 +415,7 @@ view ctx model =
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
             [ PageHeader.title (t A.usersTitle)
-            , PageHeader.subtitle (Remote.toMaybe model.accounts |> Maybe.map (.total >> String.fromInt) |> Maybe.withDefault "")
+            , PageHeader.subtitle (Remote.toMaybe model.accounts |> Maybe.map (\p -> Ui.count ctx p.total ( "konto", "kontoer" ) ( "account", "accounts" )) |> Maybe.withDefault "")
             , PageHeader.actions
                 [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick Refresh, Button.settings ctx.settings ] (t A.reload)
                 , Button.view [ Button.primary, Button.icon Icon.plus, Button.id "create-user", Button.onClick OpenCreate, Button.settings ctx.settings ] (t A.createAccount)

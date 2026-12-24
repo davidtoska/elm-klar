@@ -325,7 +325,7 @@ saved ctx scope result model =
         ( Just request, Err failure ) ->
             let
                 ( form, formCmd ) =
-                    Form.finish request.ticket (Err (PersonForm.toSubmission request.values failure)) (PersonForm.form model.mode) model.form
+                    Form.finish request.ticket (Err (PersonForm.toSubmission ctx.locale request.values failure)) (PersonForm.form model.mode) model.form
 
                 next =
                     { model

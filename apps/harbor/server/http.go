@@ -29,6 +29,9 @@ func newServer(store *Store, publicDir string, demo bool) http.Handler {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		w, r = s.reading(w, r)
+	}
 	switch {
 	case r.URL.Path == "/favicon.ico":
 		w.WriteHeader(http.StatusNoContent)
@@ -36,8 +39,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveLostReply(w, r)
 	default:
 		s.store.app.ServeHTTP(w, r)
+		if routeSeen != nil && r.Pattern != "" {
+			routeSeen(r.Pattern)
+		}
 	}
 }
+
+// routeSeen is set by the tests only: TestEveryRouteIsHitByATest counts the patterns they reach.
+var routeSeen func(pattern string)
 
 // clientFiles is the built client klar-go serves (Config.Files): the embedded files, or the
 // --public directory, set by newServer. Only the page, scripts and style sheet are served.
@@ -50,13 +59,13 @@ func (f *clientFiles) Open(name string) (fs.File, error) {
 	return f.fsys.Open(name)
 }
 
-var resourceKinds = []string{"attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "receipts", "stock", "warehouses", "transfers", "projects", "work-items", "bookings", "shipments", "returns", "incidents", "invoices", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox", "policies"}
+var resourceKinds = []string{"attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "receipts", "stock", "warehouses", "transfers", "projects", "work-items", "bookings", "shipments", "returns", "incidents", "invoices", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox", "policies", "price-lists", "price-changes", "counts"}
 
 func scopeSQL(a Actor) (string, []any) {
 	where := "org=?"
 	args := []any{a.Org}
 	if a.Role == "customer" {
-		where += ` AND customer=? AND kind IN ('customers','requests','quotations','orders','order-changes','shipments','returns','incidents','invoices','documents','attachments') AND (kind!='quotations' OR status IN ('sent','accepted')) AND (kind!='orders' OR status!='draft') AND (kind!='order-changes' OR status IN ('awaiting customer','accepted','rejected')) AND (kind!='documents' OR json_extract(data,'$.visibility')='customer') AND (kind!='invoices' OR json_extract(data,'$.direction')='customer')`
+		where += ` AND customer=? AND kind IN ('customers','requests','quotations','orders','order-changes','shipments','returns','incidents','invoices','credits','documents','attachments') AND (kind!='credits' OR status='posted') AND (kind!='quotations' OR status IN ('sent','accepted')) AND (kind!='orders' OR status!='draft') AND (kind!='order-changes' OR status IN ('awaiting customer','accepted','rejected')) AND (kind!='documents' OR json_extract(data,'$.visibility')='customer') AND (kind!='invoices' OR json_extract(data,'$.direction')='customer')`
 		args = append(args, a.Scope)
 	}
 	if a.Role == "supplier" {
@@ -105,23 +114,23 @@ func parseQuery(r *http.Request) (ListQuery, error) {
 		q.Direction = "asc"
 	}
 	if !contains([]string{"title", "status", "updated", "id"}, q.Sort) || !contains([]string{"asc", "desc"}, q.Direction) {
-		return q, invalid("sort", "Unsupported sort field or direction.")
+		return q, invalid("sort", say("Unsupported sort field or direction.", "Feltet eller retningen kan ikke sorteres."))
 	}
 	for k, dst := range map[string]*int{"page": &q.Page, "pageSize": &q.Size} {
 		if v.Get(k) != "" {
 			n, e := strconv.Atoi(v.Get(k))
 			if e != nil || n < 1 {
-				return q, invalid(k, "Use a positive integer.")
+				return q, invalid(k, say("Use a positive integer.", "Bruk et positivt helt tall."))
 			}
 			*dst = n
 		}
 	}
 	if q.Size > 100 || q.Page > 10000000 {
-		return q, invalid("pageSize", "Pages contain at most 100 records.")
+		return q, invalid("pageSize", say("Pages contain at most 100 records.", "En side har høyst 100 poster."))
 	}
 	for k := range v {
 		if !contains([]string{"search", "status", "sort", "direction", "page", "pageSize", "kind"}, k) {
-			return q, invalid(k, "Unsupported query parameter.")
+			return q, invalid(k, say("Unsupported query parameter.", "Parameteren i adressen støttes ikke."))
 		}
 	}
 	return q, nil

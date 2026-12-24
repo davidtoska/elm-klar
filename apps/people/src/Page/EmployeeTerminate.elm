@@ -59,7 +59,7 @@ form =
     Spec.define "terminate" Fields Values
         |> Spec.with (Spec.date "Last day" |> Spec.label (words "Siste arbeidsdag" "Last day") |> Spec.required |> Spec.serverKey "lastDay")
         |> Spec.with (Spec.choice Ids.string "Reason" |> Spec.label (words "Årsak" "Reason") |> Spec.required |> Spec.serverKey "reason")
-        |> Spec.with (Spec.choice Ids.string "Successor" |> Spec.label (words "Etterfølger for direkte rapporter" "Successor for the direct reports") |> Spec.serverKey "successorId")
+        |> Spec.with (Spec.choice Ids.string "Successor" |> Spec.label (words "Ny leder for de direkte medarbeiderne" "Successor for the direct reports") |> Spec.serverKey "successorId")
         |> Spec.with (Spec.text "Note" |> Spec.label (words "Merknad" "Note") |> Spec.serverKey "note")
         |> Spec.build
 
@@ -261,8 +261,8 @@ overlay ctx records model =
         scheduled =
             case Remote.toMaybe records of
                 Just r ->
-                    (r.job |> Maybe.withDefault [] |> List.filter (\x -> x.state == "scheduled") |> List.map (\x -> x.effectiveFrom ++ ": " ++ x.title))
-                        ++ (r.pay |> Maybe.withDefault [] |> List.filter (\x -> x.state == "scheduled") |> List.map (\x -> x.effectiveFrom ++ ": " ++ Ui.t ctx C.payChangeShort))
+                    (r.job |> Maybe.withDefault [] |> List.filter (\x -> x.state == "scheduled") |> List.map (\x -> Ui.day ctx x.effectiveFrom ++ ": " ++ x.title))
+                        ++ (r.pay |> Maybe.withDefault [] |> List.filter (\x -> x.state == "scheduled") |> List.map (\x -> Ui.day ctx x.effectiveFrom ++ ": " ++ Ui.t ctx C.payChangeShort))
 
                 Nothing ->
                     []

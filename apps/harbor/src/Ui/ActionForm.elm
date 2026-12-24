@@ -11,6 +11,7 @@ own typed forms in their pages as those pages are built; this module draws the l
 import Api.Records exposing (Field)
 import Command exposing (Editor, Msg(..))
 import Copy
+import Copy.Record as T
 import Dict
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -41,7 +42,7 @@ view settings state editor =
     Card.view [ Card.accent Theme.Primary ]
         [ Html.h2 [ Attr.id "action-heading", Attr.tabindex -1 ] [ Html.text editor.action.label ]
         , Text.paragraph editor.action.description
-        , Text.caption ("Reviewing revision " ++ String.fromInt editor.revision ++ ". Changes are committed only after the service accepts this command.")
+        , Text.caption (T.reviewing locale editor.revision)
         , if editor.recovered == Nothing then
             Html.text ""
 
@@ -52,7 +53,7 @@ view settings state editor =
             , FormLayout.grid 2 (List.map (fieldView settings editor) editor.action.fields)
             , Submission.view [ FormLayout.settings settings, FormLayout.onRetry Submit, FormLayout.labels (List.map (\field -> ( field.key, field.label )) editor.action.fields), FormLayout.onFocusField FocusField ] editor.submission
             , if state.uncertain then
-                Alert.view [ Alert.tone Theme.Warning, Alert.settings settings, Alert.title "Outcome unknown", Alert.actions [ Button.view [ Button.primary, Button.onClick Reconcile, Button.settings settings ] (Copy.checkOutcome locale), Button.view [ Button.secondary, Button.onClick RetryCommand, Button.settings settings ] (Copy.retryCommand locale) ] ] "The server may have committed this command. Reconcile its identity before starting another business action."
+                Alert.view [ Alert.tone Theme.Warning, Alert.settings settings, Alert.title (T.outcomeUnknown locale), Alert.actions [ Button.view [ Button.primary, Button.onClick Reconcile, Button.settings settings ] (Copy.checkOutcome locale), Button.view [ Button.secondary, Button.onClick RetryCommand, Button.settings settings ] (Copy.retryCommand locale) ] ] (T.outcomeText locale)
 
               else
                 Html.text ""
@@ -87,12 +88,16 @@ fieldView settings editor field =
 
     else if not (List.isEmpty field.options) then
         Select.view (Choice field.key)
-            ([ Select.label field.label, Select.hint field.hint, Select.options (List.map (\option -> Select.option option.value option.label) (Dict.get field.key editor.found |> Maybe.withDefault field.options)), Select.errorMaybe problem, Select.settings (Settings.withLocale locale Settings.default), Select.creatable identity, Select.valueText identity ]
+            ([ Select.label field.label, Select.hint field.hint, Select.options (List.map (\option -> Select.option option.value option.label) (Dict.get field.key editor.found |> Maybe.withDefault field.options)), Select.errorMaybe problem, Select.settings (Settings.withLocale locale Settings.default), Select.valueText identity ]
                 ++ (if field.type_ == "lookup" then
                         [ Select.serverSearch ]
 
-                    else
+                    else if field.type_ == "choice" then
                         []
+
+                    else
+                        -- a free text with suggestions
+                        [ Select.creatable identity ]
                    )
             )
             (Dict.get field.key editor.selects |> Maybe.withDefault (Select.init ("field-" ++ field.key)))

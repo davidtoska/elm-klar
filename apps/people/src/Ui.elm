@@ -2,9 +2,13 @@ module Ui exposing
     ( block
     , can
     , centered
+    , count
+    , day
     , expired
     , formatAmount
     , lang
+    , month
+    , monthShort
     , pick
     , restricted
     , roleLabel
@@ -22,8 +26,9 @@ import Api exposing (Failure)
 import Context exposing (Context)
 import Html exposing (Html)
 import Klar.Badge as Badge
-import Klar.Card as Card
+import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
@@ -52,6 +57,61 @@ t ctx text =
 pick : Context -> String -> String -> String
 pick ctx nb en =
     Locale.pick (lang ctx) { nb = nb, en = en }
+
+
+{-| A calendar day of the API ("2026-06-10") as the language writes it in lists, tables and
+facts: 10.06.2026 in Norwegian. Running text uses `Copy.Leave.date` with the month spelled out.
+-}
+day : Context -> String -> String
+day ctx iso =
+    Date.fromIso iso |> Maybe.map (Format.date (lang ctx)) |> Maybe.withDefault iso
+
+
+{-| A number with its noun: 1 periode, 2 perioder. The pairs are one and many, Norwegian first.
+-}
+count : Context -> Int -> ( String, String ) -> ( String, String ) -> String
+count ctx n nb en =
+    let
+        form ( one, many ) =
+            if n == 1 then
+                one
+
+            else
+                many
+    in
+    Format.int (lang ctx) n ++ " " ++ pick ctx (form nb) (form en)
+
+
+{-| A month of the API ("2026-06") in a table: juni 2026.
+-}
+month : Context -> String -> String
+month ctx =
+    monthWith (Format.dateLong (lang ctx))
+
+
+{-| A month of the API on the axis of a chart: jun. 26.
+-}
+monthShort : Context -> String -> String
+monthShort ctx iso =
+    monthWith (Format.dateShort (lang ctx)) iso
+        ++ (if String.length iso == 7 then
+                " " ++ String.slice 2 4 iso
+
+            else
+                ""
+           )
+
+
+{-| The first day of the month as a date, without its day number.
+-}
+monthWith : (Date.Date -> String) -> String -> String
+monthWith write iso =
+    case Date.fromIso (iso ++ "-01") of
+        Just first ->
+            write first |> String.split " " |> List.drop 1 |> String.join " "
+
+        Nothing ->
+            iso
 
 
 can : Context -> String -> Bool
@@ -91,7 +151,7 @@ centered settings content =
 
 statCard : Settings -> String -> Int -> Icon.Icon -> Html msg
 statCard settings label value icon =
-    Card.view [] [ Stat.view [ Stat.label label, Stat.int value, Stat.icon icon, Stat.settings settings ] ]
+    Stat.view [ Stat.label label, Stat.int value, Stat.icon icon, Stat.settings settings ]
 
 
 statusTone : String -> Theme.Tone

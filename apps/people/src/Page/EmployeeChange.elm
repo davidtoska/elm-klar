@@ -626,8 +626,8 @@ scheduledAlert ctx model =
                         text
             in
             Layout.stack [ Layout.gap 3 ]
-                (List.map (\r -> alert (Ui.t ctx (C.jobChangeScheduled r.effectiveFrom r.title)) "job" r.id) jobs
-                    ++ List.map (\r -> alert (Ui.t ctx (C.payChangeScheduled r.effectiveFrom)) "pay" r.id) pays
+                (List.map (\r -> alert (Ui.t ctx (C.jobChangeScheduled (Ui.day ctx r.effectiveFrom) r.title)) "job" r.id) jobs
+                    ++ List.map (\r -> alert (Ui.t ctx (C.payChangeScheduled (Ui.day ctx r.effectiveFrom))) "pay" r.id) pays
                 )
 
 

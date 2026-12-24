@@ -1,14 +1,10 @@
 module Copy.Roles exposing
-    ( accessGranted
-    , addMembers
+    ( addMembers
     , addMembersPlaceholder
     , addMembersSave
     , addMembersTitle
     , affected
     , baseLabel
-    , colEmail
-    , colName
-    , colRole
     , confirmSave
     , created
     , deleteAsk
@@ -39,13 +35,13 @@ module Copy.Roles exposing
     , saved
     , systemLocked
     , systemRoleNote
-    , unsavedHint
     )
 
 {-| The texts of the roles pages, one function per text. The permission and group names are the
 catalogue of the server (`apikey.create`, `webhooks`), written for people here.
 -}
 
+import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -78,11 +74,6 @@ save locale =
 discard : Locale -> String
 discard locale =
     Locale.pick locale { nb = "Forkast", en = "Discard" }
-
-
-unsavedHint : Locale -> String
-unsavedHint locale =
-    Locale.pick locale { nb = "Du har ulagrede endringer.", en = "You have unsaved changes." }
 
 
 newRole : Locale -> String
@@ -141,8 +132,8 @@ ownLockout locale =
 impactTitle : Locale -> Int -> String
 impactTitle locale n =
     Locale.pick locale
-        { nb = "Lagre " ++ String.fromInt n ++ " endringer?"
-        , en = "Save " ++ String.fromInt n ++ " changes?"
+        { nb = "Lagre " ++ counted locale n "endring" "endringer" ++ "?"
+        , en = "Save " ++ counted locale n "change" "changes" ++ "?"
         }
 
 
@@ -166,14 +157,9 @@ affected locale role permission access n =
                     Locale.pick locale { nb = "arves igjen", en = "inherited again" }
     in
     Locale.pick locale
-        { nb = role ++ ": " ++ permissionLabel locale permission ++ " " ++ what ++ ". " ++ String.fromInt n ++ " medlemmer berørt."
-        , en = role ++ ": " ++ permissionLabel locale permission ++ " " ++ what ++ ". " ++ String.fromInt n ++ " members affected."
+        { nb = role ++ ": " ++ permissionLabel locale permission ++ " " ++ what ++ ". " ++ counted locale n "medlem berørt" "medlemmer berørt" ++ "."
+        , en = role ++ ": " ++ permissionLabel locale permission ++ " " ++ what ++ ". " ++ counted locale n "member affected" "members affected" ++ "."
         }
-
-
-accessGranted : Locale -> String
-accessGranted locale =
-    Locale.pick locale { nb = "Tilgang gitt", en = "Access granted" }
 
 
 noPermission : Locale -> String
@@ -199,21 +185,6 @@ noMembers locale =
     Locale.pick locale { nb = "Ingen medlemmer har denne rollen ennå.", en = "No member has this role yet." }
 
 
-colName : Locale -> String
-colName locale =
-    Locale.pick locale { nb = "Navn", en = "Name" }
-
-
-colEmail : Locale -> String
-colEmail locale =
-    Locale.pick locale { nb = "E-post", en = "Email" }
-
-
-colRole : Locale -> String
-colRole locale =
-    Locale.pick locale { nb = "Rolle", en = "Role" }
-
-
 addMembers : Locale -> String
 addMembers locale =
     Locale.pick locale { nb = "Legg til medlemmer", en = "Add members" }
@@ -236,7 +207,7 @@ addMembersSave locale =
 
 membersAdded : Locale -> Int -> String
 membersAdded locale n =
-    Locale.pick locale { nb = String.fromInt n ++ " medlemmer fikk rollen.", en = String.fromInt n ++ " members got the role." }
+    Locale.pick locale { nb = counted locale n "medlem fikk rollen" "medlemmer fikk rollen" ++ ".", en = counted locale n "member got the role" "members got the role" ++ "." }
 
 
 deleteLabel : Locale -> String

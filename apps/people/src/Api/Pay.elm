@@ -21,6 +21,8 @@ import Api exposing (Failure, andMap)
 import Dict
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Format as Format
+import Klar.Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
 import Klar.ServerList as ServerList
 
@@ -95,10 +97,10 @@ peopleDecoder =
 
 {-| The compa-ratio in percent with one decimal: 985 is "98.5 %", no band is "-".
 -}
-compaText : Person -> String
-compaText p =
+compaText : Locale -> Person -> String
+compaText locale p =
     if p.hasBand then
-        String.fromInt (p.compaPermille // 10) ++ "." ++ String.fromInt (modBy 10 p.compaPermille) ++ " %"
+        Format.decimal locale 1 (toFloat p.compaPermille / 10) ++ " %"
 
     else
         "-"

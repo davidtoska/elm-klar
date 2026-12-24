@@ -136,6 +136,7 @@ type Msg
     | ShortcutMsg Shortcut.Msg
     | PaletteMsg Palette.Msg
     | PagesMsg PagesMsg
+    | FocusOn String
     | NoOp
 
 
@@ -333,6 +334,15 @@ searchBox model =
         Just Screen.ShowRfqs ->
             Just "rfqs-search"
 
+        Just Screen.ShowReturns ->
+            Just "returns-search"
+
+        Just Screen.ShowCounts ->
+            Just "counts-search"
+
+        Just Screen.ShowIncidents ->
+            Just "incidents-search"
+
         Just Screen.ShowProducts ->
             Just "products-search"
 
@@ -403,7 +413,7 @@ editHref model =
             Remote.toMaybe model.detail |> Maybe.andThen (.actions >> edit)
 
         Just Screen.ShowProduct ->
-            Remote.toMaybe model.pages.desk.product |> Maybe.andThen (.actions >> edit)
+            Remote.toMaybe model.pages.desk.catalogue.product |> Maybe.andThen (.actions >> edit)
 
         Just Screen.ShowSupplier ->
             Remote.toMaybe model.pages.desk.sourcing.supplier |> Maybe.andThen (.actions >> edit)
@@ -416,7 +426,7 @@ editHref model =
 -}
 visit : Model -> ( Model, Cmd Msg )
 visit model =
-    if List.member (Route.record model.route) [ "", "new" ] || currentUser model == Nothing then
+    if List.member (Route.record model.route) [ "", "new", "prices" ] || currentUser model == Nothing then
         ( model, Cmd.none )
 
     else

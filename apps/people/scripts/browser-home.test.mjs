@@ -50,6 +50,11 @@ const tileNumber = id => page.evaluate(`(() => {
   return line ? Number(line.replace(/[^0-9]/g, '')) : null;
 })()`);
 
+// 2026-06 as the charts ("Jun 26") and the table ("June 2026") write it.
+const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const longMonth = iso => months[Number(iso.slice(5)) - 1] + ' ' + iso.slice(0, 4);
+const shortMonth = iso => months[Number(iso.slice(5)) - 1].slice(0, 3) + ' ' + iso.slice(2, 4);
+
 test('J16 Reports agree: the headcount tile is the Directory total and the last point of its chart table', { timeout: 120000 }, async () => {
   await signOutAndIn(hr);
   await page.wait('document.getElementById("tile-headcount")', 'the headcount tile');
@@ -78,7 +83,7 @@ test('Every chart has a table with the same numbers, and a segment opens the Dir
   assert.equal(flow.length, 12);
   assert.ok(departments.length <= 8, 'at most seven departments and Other');
   const flowText = await page.evaluate('document.querySelector("#block-flow table").innerText');
-  for (const row of flow) assert.ok(flowText.includes(row.month), `the flow table has ${row.month}`);
+  for (const row of flow) assert.ok(flowText.includes(shortMonth(row.month)), `the flow table has ${row.month}`);
   const departmentRows = await page.evaluate('Array.from(document.querySelectorAll("#block-departments table tbody tr")).map(r => r.innerText.replace(/\\s+/g, " ").trim())');
   assert.equal(departmentRows.length, departments.length);
   departments.forEach((d, i) => assert.ok(departmentRows[i].includes(String(d.value)) || departmentRows.some(r => r.endsWith(String(d.value))), `row for ${d.name}`));
@@ -214,7 +219,7 @@ test('J16 Reports agree (S13b): the workforce report ends on the Home headcount,
   assert.ok(turnover.includes(String(report.months.at(-1).turnover)), `the turnover tile has ${report.months.at(-1).turnover}: ${turnover}`);
   assert.equal(await tileNumber('report-first-year'), report.firstYear.leavers, 'the first-year tile');
   const rows = await page.evaluate('Array.from(document.querySelectorAll("#report-card-months table tbody tr")).map(r => r.innerText.replace(/\\s+/g, " ").trim())');
-  assert.ok(rows.some(row => row.includes(report.months.at(-1).month) && row.includes(String(total))), `the table has the last month and ${total}: ${JSON.stringify(rows.slice(-2))}`);
+  assert.ok(rows.some(row => row.includes(longMonth(report.months.at(-1).month)) && row.includes(String(total))), `the table has the last month and ${total}: ${JSON.stringify(rows.slice(-2))}`);
   for (const card of ['flow', 'turnover', 'voluntary', 'reasons']) {
     assert.ok(await page.evaluate(`!!document.querySelector("#report-card-${card} table")`), `the ${card} chart has a table`);
   }

@@ -50,6 +50,7 @@ served =
     , title = "Planning"
     , location = "Hall"
     , organizer = "ada@example.com"
+    , organizerName = "ada@example.com"
     , attendeeCount = 0
     , status = "confirmed"
     , tentative = False
@@ -62,6 +63,7 @@ served =
     , originalStartMs = Nothing
     , unsupported = False
     , rule = ""
+    , holiday = ""
     }
 
 

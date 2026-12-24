@@ -127,6 +127,7 @@ func TestSmallSeedHasEveryStatusAndEdgeCase(t *testing.T) {
 		}
 	}
 	checks := map[string]string{
+		"a decision in the audit log":     `SELECT COUNT(*)>0 FROM klar_audit WHERE entity='leave' AND action='approve' AND summary LIKE 'Approved the vacation leave of %'`,
 		"a name of 120 characters":        `SELECT COUNT(*) FROM employees WHERE id=1 AND length(first_name)+1+length(last_name)=120`,
 		"Siân O'Brien-Åsheim":             `SELECT COUNT(*) FROM employees WHERE id=2 AND first_name='Siân' AND last_name='O''Brien-Åsheim'`,
 		"every optional field empty":      `SELECT COUNT(*) FROM employees WHERE id=3 AND phone='' AND address='' AND birth_date='' AND private_phone='' AND gender='' AND national_id='' AND bank_account='' AND (SELECT COUNT(*) FROM emergency_contacts WHERE employee_id=3)=0`,
@@ -136,6 +137,7 @@ func TestSmallSeedHasEveryStatusAndEdgeCase(t *testing.T) {
 		"works Monday to Wednesday":       `SELECT COUNT(*) FROM employees WHERE id=7 AND work_days='123'`,
 		"London employee":                 `SELECT COUNT(*) FROM employees WHERE id=8 AND location='London' AND currency='GBP' AND country='GB'`,
 		"a promotion scheduled":           `SELECT COUNT(*) FROM employment_records WHERE employee_id=10 AND effective_from='2027-01-01' AND reason='promotion'`,
+		"Ingrid's pay inside her band":    `SELECT COUNT(*) FROM employees e JOIN salary_bands b ON b.job_family=e.job_family AND b.level=e.level AND b.currency=e.currency WHERE e.id=10 AND e.level=4 AND e.title='Software Engineer' AND e.salary_minor*106/100 BETWEEN b.min_minor AND b.max_minor`,
 		"4 % under the band maximum":      `SELECT COUNT(*) FROM employees e JOIN salary_bands b ON b.job_family=e.job_family AND b.level=e.level AND b.currency=e.currency WHERE e.id=11 AND e.level=3 AND e.salary_minor=b.max_minor*96/100`,
 		"a deputy-free hr partner":        `SELECT COUNT(*) FROM departments WHERE hr_partner_id=23 AND name='Platform'`,
 		"settings":                        `SELECT COUNT(*) FROM settings WHERE (key='hr_fallback_id' AND value='23') OR (key='payroll_contact_id' AND value='24')`,
@@ -207,5 +209,31 @@ func TestSeededBankAccountsPassTheCheckDigit(t *testing.T) {
 	}
 	if n == 0 {
 		t.Fatal("no seeded bank accounts")
+	}
+}
+
+// The seed writes with the foreign keys off: every reference in it must hold all the same,
+// and the connections are as they were afterwards.
+func TestSeedReferencesHold(t *testing.T) {
+	s, _ := newTestServer(t, smallSeed.employees)
+	rows, err := s.db.Query(`PRAGMA foreign_key_check`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var table, parent string
+		var row, key any
+		if err := rows.Scan(&table, &row, &parent, &key); err != nil {
+			t.Fatal(err)
+		}
+		t.Errorf("row %v of %s points at nothing in %s", row, table, parent)
+	}
+	rows.Close()
+	var mode string
+	if err := s.db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil || mode != "wal" {
+		t.Errorf("the journal mode is %s", mode)
+	}
+	if n := count(s.db, `PRAGMA foreign_keys`); n != 1 {
+		t.Error("the foreign keys are off after the seed")
 	}
 }

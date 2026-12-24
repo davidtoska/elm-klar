@@ -1,4 +1,4 @@
-module Navigation exposing (NavPage, entries, ids, pageOf)
+module Navigation exposing (NavPage, entries, ids, pageOf, searchBox)
 
 {-| The side navigation: which entry a route lives under and which entries a person
 sees. Screens the plan declares but no slice has built are in no entry.
@@ -34,6 +34,7 @@ type NavPage
     | Users
     | Roles
     | Settings
+    | Elsewhere
 
 
 pageOf : Route -> NavPage
@@ -135,6 +136,12 @@ pageOf route =
         Route.Checklist _ ->
             Checklists
 
+        Route.Search ->
+            Elsewhere
+
+        Route.NotFound ->
+            Elsewhere
+
         _ ->
             People
 
@@ -202,6 +209,9 @@ keyOf page =
         Settings ->
             "settings"
 
+        Elsewhere ->
+            "elsewhere"
+
 
 ids : Ids.Ids NavPage
 ids =
@@ -253,7 +263,7 @@ entries lang permissions inbox =
         ++ only "reports.compensation" [ item Equality (pick "Likestilling" "Equality statement") Route.ReportEquality Klar.Icon.Business.scale ]
         ++ only "compensation.viewAll" [ item Pay (pick "Lønn og bånd" "Pay and bands") Route.Pay Icon.dollarSign ]
         ++ (if List.member "employment.propose" permissions && not (List.member "compensation.viewAll" permissions) then
-                [ item Pay (pick "Lønnsrunder" "Pay rounds") (Route.PayRound Nothing) Icon.dollarSign ]
+                [ item Pay (pick "Lønnsoppgjør" "Pay rounds") (Route.PayRound Nothing) Icon.dollarSign ]
 
             else
                 []
@@ -268,8 +278,42 @@ entries lang permissions inbox =
 counted : Maybe Int -> SideNav.Entry NavPage msg -> SideNav.Entry NavPage msg
 counted count entry =
     case count of
+        Just 0 ->
+            entry
+
         Just n ->
             SideNav.withCount n entry
 
         Nothing ->
             entry
+
+
+{-| The DOM id of the search box of a page with a list: the `init` id of the table and
+"-search" (Klar.Table).
+-}
+searchBox : Route -> Maybe String
+searchBox route =
+    case route of
+        Route.Directory ->
+            Just "directory-search"
+
+        Route.Documents ->
+            Just "documents-search"
+
+        Route.LeaveRequests ->
+            Just "leave-requests-search"
+
+        Route.LeaveBalances ->
+            Just "leave-balances-search"
+
+        Route.Pay ->
+            Just "pay-search"
+
+        Route.Audit ->
+            Just "audit-search"
+
+        Route.AdminUsers ->
+            Just "users-search"
+
+        _ ->
+            Nothing
