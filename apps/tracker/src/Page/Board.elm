@@ -28,8 +28,10 @@ import Copy
 import Copy.Board as T
 import Copy.Sprint as Copy
 import CopyReports as Text
+import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as E
+import Klar.Accordion as Accordion
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -43,22 +45,17 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
-import Klar.Text as KText
-import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.Board.Card as Card
-import Page.Board.Data as Data exposing (Loaded, Meta, Req, findCard, firstOf, limitsOn, neighbourOf, orElse, toLoaded)
+import Page.Board.Data as Data exposing (Loaded, Req, columnsOf, findCard, firstOf, neighbourOf, orElse, setColumns, toLoaded)
 import Page.Board.Drawer as Drawer
+import Page.Board.Override as Override exposing (Ask)
 import Reports exposing (Board)
 
 
 type Event
     = Expired
     | Open String
-
-
-type alias Ask =
-    { req : Req, text : String, problem : Maybe String }
 
 
 type alias Model =
@@ -69,7 +66,10 @@ type alias Model =
     , assigneeFilter : Select.State String
     , data : Remote Loaded
     , quiet : Bool
-    , kanban : Kanban.State
+    , boards : Dict String Kanban.State
+    , lane : String
+    , byPerson : Bool
+    , open : Accordion.State String
     , before : List (Kanban.Column String Issue)
     , pending : Maybe (Kanban.Move Int String)
     , last : Maybe Req
@@ -91,7 +91,9 @@ type Msg
     | ScopeChanged String
     | AssigneeMsg (Select.Msg String)
     | BoardReply Int (Result Failure Board)
-    | KanbanMsg Kanban.Msg
+    | KanbanMsg String Kanban.Msg
+    | LanesChanged String
+    | OpenMsg (Accordion.Msg String)
     | MoveReply Int Int (Result Failure Api.IssueDetail)
     | RetryMove Int
     | Reload
@@ -122,7 +124,10 @@ init prefix preferred =
       , assigneeFilter = Select.init "board-assignee"
       , data = Remote.NotAsked
       , quiet = False
-      , kanban = Kanban.init "board"
+      , boards = Dict.empty
+      , lane = ""
+      , byPerson = False
+      , open = Accordion.init "board-lanes" |> Accordion.setMultiple True
       , before = []
       , pending = Nothing
       , last = Nothing
@@ -181,9 +186,32 @@ loadBoard quiet model =
                     ++ String.fromInt project
                     ++ param "scope" model.scope
                     ++ param "assignee" (Select.value model.assigneeFilter)
+                    ++ (if model.byPerson then
+                            "&lanes=assignee"
+
+                        else
+                            ""
+                       )
                 )
                 Reports.boardDecoder
                 (BoardReply generation)
+            )
+
+
+{-| The state of a lane's board, or of the whole board (""). The done columns start closed.
+-}
+boardOf : String -> Model -> Kanban.State
+boardOf lane model =
+    Dict.get lane model.boards
+        |> Maybe.withDefault
+            (Kanban.init
+                (if lane == "" then
+                    "board"
+
+                 else
+                    "board-" ++ lane
+                )
+                |> Kanban.setCollapsedIds columnIds (Remote.toMaybe model.data |> Maybe.map .done |> Maybe.withDefault [])
             )
 
 
@@ -328,18 +356,20 @@ update ctx msg model =
             else
                 case result of
                     Ok board ->
-                        let
-                            done =
-                                board.columns |> List.filter (\c -> c.category == "done") |> List.map .key
-                        in
                         ( { model
                             | data = Remote.settle model.data (Ok (toLoaded board))
-                            , kanban =
+                            , boards =
                                 if model.quiet then
-                                    model.kanban
+                                    model.boards
 
                                 else
-                                    Kanban.init "board" |> Kanban.setCollapsedIds columnIds done
+                                    Dict.empty
+                            , open =
+                                if model.quiet then
+                                    model.open
+
+                                else
+                                    Accordion.setExpandedIds (List.map .key board.lanes |> List.take 1) model.open
                             , quiet = False
                           }
                         , Cmd.none
@@ -377,45 +407,65 @@ update ctx msg model =
         Resized ->
             ( model, Cmd.map DrawerMsg (Drawer.resized model.drawer), Nothing )
 
-        KanbanMsg inner ->
+        LanesChanged choice ->
             let
-                ( board, cmd ) =
-                    Kanban.update inner model.kanban
+                ( loaded, cmd ) =
+                    loadBoard False { model | byPerson = choice == "person" }
+            in
+            ( loaded, cmd, Nothing )
+
+        OpenMsg inner ->
+            let
+                ( open, cmd ) =
+                    Accordion.update inner model.open
+            in
+            ( { model | open = open }, Cmd.map OpenMsg cmd, Nothing )
+
+        KanbanMsg lane inner ->
+            let
+                old =
+                    boardOf lane model
+
+                ( board, boardCmd ) =
+                    Kanban.update inner old
+
+                cmd =
+                    Cmd.map (KanbanMsg lane) boardCmd
 
                 next =
-                    { model | kanban = board }
+                    { model | boards = Dict.insert lane board model.boards }
 
                 keep =
-                    ( next, Cmd.map KanbanMsg cmd, Nothing )
+                    ( next, cmd, Nothing )
             in
-            case ( Kanban.move cardIds columnIds model.kanban board, Remote.toMaybe model.data ) of
+            case ( Kanban.move cardIds columnIds old board, Remote.toMaybe model.data ) of
                 ( Just change, Just data ) ->
                     if Kanban.source change == Kanban.target change then
-                        ( { next | moveProblem = Just (Text.moveSameColumn l) }, Cmd.map KanbanMsg cmd, Nothing )
+                        ( { next | moveProblem = Just (Text.moveSameColumn l) }, cmd, Nothing )
 
                     else
-                        case ( Kanban.applyMove cardIds columnIds .id change data.columns, findCard (Kanban.cardId change) data.columns ) of
+                        case ( Kanban.applyMove cardIds columnIds .id change (columnsOf lane data), findCard (Kanban.cardId change) (columnsOf lane data) ) of
                             ( Ok columns, Just card ) ->
                                 let
                                     ( sent, request ) =
                                         sendMove
                                             { card = card, target = Kanban.target change, neighbour = neighbourOf card.id (Kanban.target change) data columns }
                                             Nothing
-                                            next
+                                            { next | lane = lane }
                                 in
                                 ( { sent
-                                    | data = Remote.map (\d -> { d | columns = columns }) model.data
-                                    , before = data.columns
+                                    | data = Remote.map (setColumns lane columns) model.data
+                                    , before = columnsOf lane data
                                     , pending = Just change
                                     , moveSave = Remote.Loading
                                     , moveProblem = Nothing
                                   }
-                                , Cmd.batch [ Cmd.map KanbanMsg cmd, request ]
+                                , Cmd.batch [ cmd, request ]
                                 , Nothing
                                 )
 
                             ( Err problem, _ ) ->
-                                ( { next | moveProblem = Just (Kanban.problemText l problem), pending = Nothing, moveSave = Remote.NotAsked }, Cmd.map KanbanMsg cmd, Nothing )
+                                ( { next | moveProblem = Just (Kanban.problemText l problem), pending = Nothing, moveSave = Remote.NotAsked }, cmd, Nothing )
 
                             ( Ok _, Nothing ) ->
                                 keep
@@ -434,14 +484,14 @@ update ctx msg model =
                             ( reloaded, reload ) =
                                 loadBoard True
                                     { model
-                                        | data = Remote.map (\d -> { d | columns = Kanban.replaceCard cardIds .id detail.issue d.columns }) model.data
+                                        | data = Remote.map (\d -> setColumns model.lane (Kanban.replaceCard cardIds .id detail.issue (columnsOf model.lane d)) d) model.data
                                         , keys = Api.keyDone model.keys
                                         , moveSave = Remote.settle model.moveSave (Ok ())
                                         , ask = Nothing
                                     }
                         in
                         ( { reloaded | moveSave = Remote.settle model.moveSave (Ok ()), movedId = Just id }
-                        , Cmd.batch [ Cmd.map KanbanMsg (Kanban.focusCard cardIds id model.kanban), reload ]
+                        , Cmd.batch [ Cmd.map (KanbanMsg model.lane) (Kanban.focusCard cardIds id (boardOf model.lane model)), reload ]
                         , Nothing
                         )
 
@@ -455,7 +505,7 @@ update ctx msg model =
 
                             reverted =
                                 { model
-                                    | data = Remote.map (\d -> { d | columns = model.before }) model.data
+                                    | data = Remote.map (setColumns model.lane model.before) model.data
                                     , keys =
                                         if refused then
                                             Api.keyDone model.keys
@@ -507,15 +557,15 @@ update ctx msg model =
         RetryMove id ->
             case ( model.pending, Remote.toMaybe model.data, model.last ) of
                 ( Just change, Just data, Just req ) ->
-                    case Kanban.applyMove cardIds columnIds .id change data.columns of
+                    case Kanban.applyMove cardIds columnIds .id change (columnsOf model.lane data) of
                         Ok columns ->
                             let
                                 ( sent, request ) =
                                     sendMove req Nothing model
                             in
                             ( { sent
-                                | data = Remote.map (\d -> { d | columns = columns }) model.data
-                                , before = data.columns
+                                | data = Remote.map (setColumns model.lane columns) model.data
+                                , before = columnsOf model.lane data
                                 , moveSave = Remote.refresh model.moveSave
                                 , movedId = Just id
                               }
@@ -563,7 +613,7 @@ update ctx msg model =
                         ( { model | ask = Just { ask | problem = Just (T.reasonShort l) } }, Cmd.none, Nothing )
 
                     else
-                        case Kanban.applyMove cardIds columnIds .id change data.columns of
+                        case Kanban.applyMove cardIds columnIds .id change (columnsOf model.lane data) of
                             Ok columns ->
                                 let
                                     ( sent, request ) =
@@ -573,8 +623,8 @@ update ctx msg model =
                                         Modal.close model.askModal
                                 in
                                 ( { sent
-                                    | data = Remote.map (\d -> { d | columns = columns }) model.data
-                                    , before = data.columns
+                                    | data = Remote.map (setColumns model.lane columns) model.data
+                                    , before = columnsOf model.lane data
                                     , moveSave = Remote.Loading
                                     , askModal = modal
                                     , ask = Nothing
@@ -604,12 +654,6 @@ view ctx model =
 
         loaded =
             Remote.toMaybe model.data
-
-        moving =
-            Remote.isLoading model.moveSave
-
-        blocked =
-            Maybe.map .blocked loaded |> Maybe.withDefault []
 
         people =
             Maybe.map .people loaded |> Maybe.withDefault []
@@ -652,6 +696,20 @@ view ctx model =
                 , Select.settings settings
                 ]
                 model.assigneeFilter
+            , SegmentedControl.view
+                [ SegmentedControl.id "board-lanes-choice"
+                , SegmentedControl.label (T.lanesLabel l)
+                , SegmentedControl.options [ SegmentedControl.option "none" (T.lanesNone l), SegmentedControl.option "person" (T.lanesPerson l) ]
+                , SegmentedControl.selected
+                    (if model.byPerson then
+                        "person"
+
+                     else
+                        "none"
+                    )
+                , SegmentedControl.onChange LanesChanged
+                , SegmentedControl.settings settings
+                ]
             ]
         , if canMove then
             Html.text ""
@@ -670,71 +728,66 @@ view ctx model =
 
           else
             Html.text ""
-        , Kanban.view KanbanMsg
-            [ Kanban.onOpen OpenCard
-            , Kanban.disabled (not canMove || moving)
-            , Kanban.allowOverLimit (ctx.can "board.override")
-            , Kanban.onRetry Reload
-            , Kanban.saves
-                (\id ->
-                    if model.movedId == Just id then
-                        model.moveSave
+        , case Maybe.map .lanes loaded |> Maybe.withDefault [] of
+            [] ->
+                kanbanView ctx model "" (Text.boardTitle l) (Remote.map .columns model.data)
 
-                    else
-                        Remote.NotAsked
-                )
-            , Kanban.onRetrySave RetryMove
-            , Kanban.headingLevel 2
-            , Kanban.settings settings
-            ]
-            { label = Text.boardTitle l
-            , columns = Remote.map (\d -> d.columns) model.data
-            , columnIds = columnIds
-            , cardIds = cardIds
-            , cardId = .id
-            , title = \issue -> issue.key ++ " · " ++ issue.title
-            , content = Card.view settings blocked
-            }
-            model.kanban
+            lanes ->
+                Accordion.view OpenMsg
+                    [ Accordion.headingLevel 2, Accordion.settings settings ]
+                    model.open
+                    (List.map
+                        (\lane ->
+                            Accordion.lazySection columnIds lane.key (T.laneName l lane.key lane.name) (\_ -> [ kanbanView ctx model lane.key (T.laneName l lane.key lane.name) (Remote.Loaded lane.columns) ])
+                                |> Accordion.withCount lane.count
+                        )
+                        lanes
+                    )
         ]
+
+
+kanbanView : Context -> Model -> String -> String -> Remote (List (Kanban.Column String Issue)) -> Html Msg
+kanbanView ctx model lane label columns =
+    let
+        settings =
+            ctx.settings
+    in
+    Kanban.view (KanbanMsg lane)
+        [ Kanban.onOpen OpenCard
+        , Kanban.disabled (not (ctx.can "board.move") || Remote.isLoading model.moveSave)
+        , Kanban.allowOverLimit (ctx.can "board.override")
+        , Kanban.onRetry Reload
+        , Kanban.saves
+            (\id ->
+                if model.movedId == Just id then
+                    model.moveSave
+
+                else
+                    Remote.NotAsked
+            )
+        , Kanban.onRetrySave RetryMove
+        , Kanban.headingLevel
+            (if lane == "" then
+                2
+
+             else
+                3
+            )
+        , Kanban.settings settings
+        ]
+        { label = label
+        , columns = columns
+        , columnIds = columnIds
+        , cardIds = cardIds
+        , cardId = .id
+        , title = \issue -> issue.key ++ " · " ++ issue.title
+        , content = Card.view settings (Remote.toMaybe model.data |> Maybe.map .blocked |> Maybe.withDefault [])
+        }
+        (boardOf lane model)
 
 
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
-    let
-        l =
-            Settings.locale ctx.settings
-
-        question =
-            case model.ask of
-                Just ask ->
-                    Remote.toMaybe model.data
-                        |> Maybe.andThen (\d -> firstOf (\m -> m.key == ask.req.target) d.metas)
-                        |> Maybe.map (\m -> T.overrideQuestion l m.name (Maybe.withDefault 0 m.limit))
-                        |> Maybe.withDefault ""
-
-                Nothing ->
-                    ""
-    in
     [ Overlay.map DrawerMsg (Drawer.overlay ctx model.drawer)
-    , Modal.view AskModalMsg
-        [ Modal.settings ctx.settings
-        , Modal.footer
-            [ Button.view [ Button.id "board-override-submit", Button.primary, Button.onClick AskSubmit, Button.settings ctx.settings ] (T.moveAnyway l) ]
-        ]
-        model.askModal
-        (T.overrideTitle l)
-        [ Layout.stack [ Layout.gap 3 ]
-            [ KText.paragraph question
-            , TextInput.view
-                [ TextInput.id "board-override-reason"
-                , TextInput.label (T.reasonLabel l)
-                , TextInput.value (Maybe.map .text model.ask |> Maybe.withDefault "")
-                , TextInput.onInput AskInput
-                , TextInput.onEnter AskSubmit
-                , TextInput.errorMaybe (Maybe.andThen .problem model.ask)
-                , TextInput.settings ctx.settings
-                ]
-            ]
-        ]
+    , Override.view ctx.settings { onModal = AskModalMsg, onInput = AskInput, onSubmit = AskSubmit } model.askModal model.data model.ask
     ]

@@ -1,4 +1,4 @@
-module Page.Board.Data exposing (Loaded, Meta, Req, findCard, firstOf, limitsOn, neighbourOf, orElse, toLoaded)
+module Page.Board.Data exposing (Lane, Loaded, Meta, Req, columnsOf, findCard, firstOf, limitsOn, neighbourOf, orElse, setColumns, toLoaded)
 
 {-| What the board holds after a load: the columns with their limits, the people and the blocked cards, and the
 place a moved card goes to.
@@ -21,7 +21,47 @@ type alias Loaded =
     , filtered : Bool
     , people : List Reports.BoardPerson
     , blocked : List Int
+    , lanes : List Lane
+    , done : List String
     }
+
+
+{-| One person's cards in the same columns. They have no component limit: a limit counts the whole
+column, and the server guards it.
+-}
+type alias Lane =
+    { key : String, name : String, count : Int, columns : List (Kanban.Column String Issue) }
+
+
+{-| The columns of a lane; the whole board has the key "".
+-}
+columnsOf : String -> Loaded -> List (Kanban.Column String Issue)
+columnsOf lane loaded =
+    if lane == "" then
+        loaded.columns
+
+    else
+        firstOf (\l -> l.key == lane) loaded.lanes |> Maybe.map .columns |> Maybe.withDefault []
+
+
+setColumns : String -> List (Kanban.Column String Issue) -> Loaded -> Loaded
+setColumns lane columns loaded =
+    if lane == "" then
+        { loaded | columns = columns }
+
+    else
+        { loaded
+            | lanes =
+                List.map
+                    (\l ->
+                        if l.key == lane then
+                            { l | columns = columns }
+
+                        else
+                            l
+                    )
+                    loaded.lanes
+        }
 
 
 {-| A move on its way: the card as it was, the status it goes to and the neighbour it goes next to
@@ -57,6 +97,16 @@ limitsOn board =
 toLoaded : Board -> Loaded
 toLoaded board =
     let
+        nameOf key =
+            firstOf (\c -> c.key == key) board.columns |> Maybe.map .name |> Maybe.withDefault key
+
+        laneOf lane =
+            { key = lane.key
+            , name = lane.name
+            , count = lane.count
+            , columns = List.map (\c -> Kanban.column c.key (nameOf c.key) c.items |> Kanban.withTotalCount c.count) lane.columns
+            }
+
         withLimit column limit =
             case Maybe.andThen Kanban.limit limit of
                 Just l ->
@@ -83,6 +133,8 @@ toLoaded board =
     , filtered = board.filtered
     , people = board.people
     , blocked = board.blocked
+    , lanes = List.map laneOf board.lanes
+    , done = List.filter (\c -> c.category == "done") board.columns |> List.map .key
     }
 
 

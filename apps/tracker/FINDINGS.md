@@ -343,3 +343,8 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 - `TimeGrid.month`, `visibleRange` and `remote ids range` carried a second page without a change: the whole month moved into one module (`Page/Month.elm`) that takes the request as an argument.
 - A month cell shows three entries and "+3 more". The long epics always come first, so a sprint or a one-day release in a busy month lies behind "more". LIBRARY, minor: an attribute for how many entries a day shows, or a priority on the event.
 - The plan gave the route `issue.read`. A customer holds that, and epics, sprints and releases are not for customers, so the route asks for `report.read` like the schedule.
+
+## E8 Lanes by assignee (24 Dec 2026)
+
+- KLAR GAP (known, plan section 7): `Kanban` has no swimlanes. One `Kanban` per lane in an `Accordion.lazySection` works, with a state per lane in a `Dict`. The prices: the column headings repeat in every lane, and a card cannot move from one person's lane to another's (that is a change of assignee, made in the drawer or on the issue).
+- The column limit counts the whole column, so a lane cannot show it; the 409 of the server gives the sentence or, for a lead, the reason dialog, as with a filter.

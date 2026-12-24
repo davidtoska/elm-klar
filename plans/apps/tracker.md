@@ -2057,11 +2057,11 @@ only when all eight others are ticked.
   FINDINGS says so. Tests: `TestFtsProbe`, `TestSearchFindsCommentText`. Done when: the
   probe's result is in the README and, if it passed, search over comments answers in
   150 ms on the small seed and the orchestrator's full-seed number is reported.
-- [ ] E8 Lanes by assignee (sonnet). Needs: S18.
+- [x] 24 Dec 2026, the commit "Add lanes by assignee to Tracker's board (E8)" E8 Lanes by assignee (sonnet). Needs: S18.
   Client: the lanes of 5.2 in an `Accordion`. Server: `lanes=assignee` on the board
   answer. Tests: `TestBoardLanesSumEqualsTotal`. Browser: JE6. Done when: both pass; a
   move inside a lane still honours WIP through the server.
-- [x] 24 Dec 2026, the commit "Add the calendar over the projects to Tracker (E9)" E9 Calendar across projects (sonnet). Needs: E1.
+- [x] 24 Dec 2026, 135c8221 E9 Calendar across projects (sonnet). Needs: E1.
   Server: `GET /api/calendar` (sprints, epics, releases if E3, issues with a due date
   that are assigned to the caller or unassigned and overdue; caps). Client:
   `Page/Calendar.elm` (screen 34, route `/calendar`, added to `Route.elm`, the navigation

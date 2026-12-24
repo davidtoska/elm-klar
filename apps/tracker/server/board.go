@@ -95,7 +95,12 @@ func (s *Server) board(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	lanes := c.Param("lanes")
+	if lanes != "" && lanes != "assignee" {
+		return nil, c.Invalid("lanes", "The board divides by assignee only.", "Tavlen deles bare etter ansvarlig.")
+	}
 	cols := []BoardColumn{}
+	var wheres []*where
 	people := map[int64]string{}
 	for _, st := range flow {
 		col := BoardColumn{StatusInfo: st, Items: []BoardCard{}}
@@ -140,14 +145,20 @@ func (s *Server) board(c *Ctx) (any, error) {
 		rows.Close()
 		col.Total = col.Count
 		col.More = col.Count - len(col.Items)
-		cols = append(cols, col)
+		cols, wheres = append(cols, col), append(wheres, cw)
 	}
 	out := []BoardPerson{}
 	for id, name := range people {
 		out = append(out, BoardPerson{id, name})
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
-	return map[string]any{"projectId": project, "scope": scope, "hasActiveSprint": hasActive, "filtered": filtered, "columns": cols, "people": out}, nil
+	answer := map[string]any{"projectId": project, "scope": scope, "hasActiveSprint": hasActive, "filtered": filtered, "columns": cols, "people": out}
+	if lanes != "" {
+		if answer["lanes"], err = boardLanes(c, cols, wheres, blocked); err != nil {
+			return nil, err
+		}
+	}
+	return answer, nil
 }
 
 // blockedIssues is the set of issues of a project that an open issue blocks.

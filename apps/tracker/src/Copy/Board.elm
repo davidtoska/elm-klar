@@ -14,6 +14,10 @@ module Copy.Board exposing
     , fieldSprint
     , fieldStatus
     , fieldType
+    , laneName
+    , lanesLabel
+    , lanesNone
+    , lanesPerson
     , moveAnyway
     , moveAnywayQuestion
     , noComments
@@ -50,6 +54,36 @@ scopeAll l =
 assigneeFilter : Locale -> String
 assigneeFilter l =
     pick l "Assignee" "Tilordnet"
+
+
+lanesLabel : Locale -> String
+lanesLabel l =
+    pick l "Lanes" "Baner"
+
+
+lanesNone : Locale -> String
+lanesNone l =
+    pick l "None" "Ingen"
+
+
+lanesPerson : Locale -> String
+lanesPerson l =
+    pick l "By assignee" "Per ansvarlig"
+
+
+{-| A person, or the two lanes that belong to nobody in particular.
+-}
+laneName : Locale -> String -> String -> String
+laneName l key name =
+    case key of
+        "none" ->
+            pick l "Unassigned" "Ingen ansvarlig"
+
+        "others" ->
+            pick l "Others" "Andre"
+
+        _ ->
+            name
 
 
 anyone : Locale -> String

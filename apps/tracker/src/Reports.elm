@@ -2,6 +2,7 @@ module Reports exposing
     ( AuditRow
     , Board
     , BoardColumn
+    , BoardLane
     , BoardPerson
     , BurnDay
     , Burndown
@@ -53,7 +54,14 @@ type alias Board =
     , people : List BoardPerson
     , blocked : List Int
     , columns : List BoardColumn
+    , lanes : List BoardLane
     }
+
+
+{-| One person's part of the board: the key is their id, `none` or `others`; the columns are by key.
+-}
+type alias BoardLane =
+    { key : String, name : String, count : Int, columns : List { key : String, count : Int, items : List Issue } }
 
 
 type alias Count =
@@ -126,6 +134,24 @@ boardDecoder =
                     )
                 )
             )
+        |> andMap (D.oneOf [ D.field "lanes" (D.list laneDecoder), D.succeed [] ])
+
+
+laneDecoder : Decoder BoardLane
+laneDecoder =
+    D.map4 BoardLane
+        (D.field "key" D.string)
+        (D.field "name" D.string)
+        (D.field "count" D.int)
+        (D.field "columns"
+            (D.list
+                (D.map3 (\key count items -> { key = key, count = count, items = items })
+                    (D.field "key" D.string)
+                    (D.field "count" D.int)
+                    (D.field "items" (D.list Api.issueDecoder))
+                )
+            )
+        )
 
 
 countDecoder : Decoder Count

@@ -170,3 +170,58 @@ test('the status change on the issue page meets the same limit: Mia sees the sen
   assert.equal(await statusOf(ivar, second.id), 'review');
   assert.deepEqual(problems(page, refusals), []);
 });
+
+test('JE6 lanes: the lanes add up to the columns, a card moves in its lane, and the full column still refuses', { timeout: 300000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.mia);
+  const before = await boardOf(cookie, '&lanes=assignee');
+  for (const [i, col] of before.columns.entries()) assert.equal(before.lanes.reduce((n, lane) => n + lane.columns[i].count, 0), col.count, col.key);
+  const mine = before.lanes[0];
+  assert.equal(mine.name, 'Mia Dahl');
+
+  await openBoard(people.mia);
+  await page.click('#board-lanes-choice-option-1');
+  await page.wait(`!!document.querySelector('[id^="board-${mine.key}-move-"]')`, 'the cards of my lane');
+  const heads = await page.evaluate(`Array.from(document.querySelectorAll('[id^="board-lanes"] h2, h2')).map(h => h.innerText.replace(/\\s+/g, ' ')).filter(Boolean)`);
+  for (const lane of before.lanes) {
+    const name = { none: 'Unassigned', others: 'Others' }[lane.key] ?? lane.name;
+    assert.ok(heads.some(h => h.includes(name) && h.includes(String(lane.count))), `${name} ${lane.count} in ${heads}`);
+  }
+
+  // A move inside the lane is saved; then the move into the full In review is refused by the server.
+  const laneCards = (board, key) => board.lanes[0].columns.find(c => c.key === key).items.filter(i => i.type !== 'epic');
+  const pick = async (card, stage) => {
+    await page.click(`#board-${mine.key}-move-${card.id}`);
+    await page.wait('!!document.querySelector("select")', 'the destination list');
+    await page.evaluate(`(() => {
+      const select = Array.from(document.querySelectorAll('select')).find(s => Array.from(s.options).some(o => o.textContent.startsWith(${JSON.stringify(stage)})));
+      select.value = Array.from(select.options).find(o => o.textContent.startsWith(${JSON.stringify(stage)})).value;
+      select.dispatchEvent(new Event('input', { bubbles: true }));
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await page.click('button', 'Move here');
+  };
+  const [card] = laneCards(before, 'in_progress').length ? laneCards(before, 'in_progress') : [];
+  assert.ok(card, 'Mia has a card in progress');
+  await pick(card, 'To do');
+  await page.wait(`(async () => (await (await fetch('/api/issues/${card.id}')).json()).status === 'todo')()`, 'the move saved');
+  await page.wait(`document.activeElement && document.activeElement.id === 'board-${mine.key}-move-${card.id}'`, 'focus back on the card in its lane');
+  await pick(card, 'In progress');
+  await page.wait(`(async () => (await (await fetch('/api/issues/${card.id}')).json()).status === 'in_progress')()`, 'the move back');
+
+  // Fill In review to its limit, then try from the lane.
+  const lead = await apiSignIn(server.url, people.ivar);
+  for (let left = 10; left > 0; left--) {
+    const now = await boardOf(cookie);
+    const review = now.columns.find(c => c.key === 'review');
+    if (review.count >= review.limit) break;
+    const other = now.columns.find(c => c.key === 'in_progress').items.find(i => i.id !== card.id && i.type !== 'epic');
+    assert.equal((await api(server.url, lead, 'POST', '/api/board/move', { issue: other.id, version: other.version, status: 'review' })).status, 200);
+  }
+  await page.wait(`!document.querySelector('[aria-busy=true]')`, 'the board at rest');
+  await pick(card, 'In review');
+  await see(page, 'In review');
+  await page.wait(`Array.from(document.querySelectorAll('[role=status], [role=alert]')).some(e => /limit|full|at most/i.test(e.innerText))`, 'the refusal of the server');
+  assert.equal(await statusOf(cookie, card.id), 'in_progress');
+  await page.wait(`!!document.querySelector('#board-${mine.key}-move-${card.id}')`, 'the card back in its lane');
+  assert.deepEqual(problems(page, refusals), []);
+});
