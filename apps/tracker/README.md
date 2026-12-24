@@ -5,12 +5,12 @@ and SQLite. It is the large demo application of the repository: workspaces with 
 issues (type, workflow status, priority, estimate, assignee, labels, parent epic), sprints,
 a Kanban board, a roadmap, comments, an activity history, saved views and an audit log.
 
-This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the target and
+It was built in slices. See [SPEC.md](SPEC.md) for the target and
 [FINDINGS.md](FINDINGS.md) for the friction met while using Klar.
 
 ## What exists now
 
-- **Go server** (`server/`): sign-in with sessions and three roles, migrations, a
+- **Go server** (`server/`): sign-in with sessions and five roles, migrations, a
   deterministic seed of 30 000 issues relative to today, JSON API with server-side paging, sorting and
   filtering, bulk update, comments, history, sprints (start and close), projects,
   workflow, labels, saved views, dashboard numbers, board, roadmap, search, audit log.
@@ -30,6 +30,7 @@ This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the targ
   create, edit), settings (language, light/dark/system, density, kept with
   `Settings.encodePreferences`), English and Norwegian.
 
+- **S28 (24 Dec 2026)**: the demo script as a browser case (`scripts/browser-demo.test.mjs`, J17, on the full seed). `s`, `a` and `p` on an issue scroll the field into sight before its list opens (`Reveal.elm`); the keys of the issue page are in both languages; `/` also works in the backlog and the users.
 - **S27 (24 Dec 2026)**: speed, embedded client, clean-up. Lists read a page in two steps (`server/paging.go`), each connection has a 32 MB page cache (`connections.go`), migration 15 has the measured indexes, a bulk change prepares each statement once (`prepared.go`), the seed builds its indexes at the end, `cleanup.go` runs every hour, `public/embed.go`.
 - **E6 (24 Dec 2026)**: import of issues from CSV (`/import`, `g m`; `server/import.go`, `import_parse.go`, `Page/Import.elm`, `Page/Import/Grid.elm`), for leads and administrators. `scripts/browser-import.test.mjs` corrects a cell in the grid and imports (JE4). The file from "Download CSV" of the issue list can be imported into another project.
 - **E2 (24 Dec 2026)**: the triage queue `/triage` (`server/triage.go`, `Page/Triage.elm` on `WorkQueue`, `g t`, the count on the navigation entry from `/api/changes`), with possible duplicates ranked by the rare words two titles share. `scripts/browser-triage.test.mjs` works through issues with keys only (JE2).
@@ -61,24 +62,49 @@ is `<page> - Tracker`, the zone comes from the session, the preferences are kept
 `localStorage` (`tracker.preferences`, port `savePreferences`) and on the server, and a 401
 shows sign-in on the same address so signing in returns there.
 
-### Against the bar (COMMON 2.2, 17 Dec 2026, after S25 and BUF3)
+### Against the bar (S28, 24 Dec 2026)
 
-| | Bar | Now |
-|---|---|---|
-| Elm lines (src) | 8 000+ | 29 189 |
-| Go lines, with tests and seed | 6 000+ | 18 017 |
-| Go test functions | 60+ | 149 |
-| elm-test cases | 15+ | 197 |
-| Browser cases | 22+ | 67 in ten files (`browser.test.mjs` 16, `browser-journeys` 17, admin 4, board 4, bulk 5, home 4, live 4, projects 6, sprints 4, views 3) |
-| Screens | 24+ | built through S25: backlog, issue, issue form, projects, sprints and planning, board, Home, reports, inbox, users, roles, audit, settings, sign-in |
-| Largest Elm module | 800 | `Page/IssueForm.elm` 787, `Page/ProjectSettings.elm` 771, `Page/WorkflowEdit.elm` 758 (`Page/Issues.elm` 733 after BUF3 moved its table to `Page/Issues/Grid.elm`) |
-| Largest Go file | 600 | 712 (`seed_issues.go`) |
-| klar-lint | 0 and 0 | 0 errors, 0 warnings |
-| `main.js` (`--optimize`) | 3.5 MB or less | 5.66 MB, over the bar (library code, see FINDINGS) |
-| Go coverage | 70 %+ | not measured in S12 |
+Every line of plan section 11, with the command that measured it.
 
-Not built yet: the extension slices (triage queue, import, lanes) and the
-quality pass (S26 onwards).
+| | Bar | Measured | By |
+|---|---|---|---|
+| Elm lines (`src`) | 10 000+ | 37 500 | `wc -l` |
+| Go lines without tests; tests | 7 500+; 3 500+ | 15 300; 7 500 | `wc -l` |
+| Largest Elm module; Go file | 800; 600 | `Page/Board.elm` 793; `projects.go` 578 | `wc -l` |
+| Seed | 30 000 issues, 180 000 activity rows, 15 s, 80 MB | 30 060, 190 000, 11.5 s, 75 MB | `TestFullSeedSize`, `scripts/perf.mjs` |
+| Roles | 5 roles, 8 demo users | 5, 8; allowed and refused for every write | `TestEveryWriteNeedsItsPermission` |
+| Go tests | 125+ functions, 70 %, `-short` in 20 s idle | 181, 85.6 %, 34 s on a loaded machine (not measured idle) | `go test -cover`, `go test -short` |
+| elm-test | 25+ | 211 | `npm run test:elm` |
+| Browser | 16 common and J1-J17, under 6 minutes idle | 101 cases in 20 files; the time was not measured idle, and with 20 files it is longer | `npm run test:browser` |
+| Speed | COMMON 2.6 and section 6 | all within, see Speed below | `node scripts/perf.mjs` |
+| klar-lint | 0 errors, 0 unverified warnings | 0, 0 (one finding verified by hand) | `klar-lint` |
+| **`main.js`** (`--optimize`) | **3.5 MB** | **6.8 MB: not met.** 1.1 MB over the wire with gzip | `ls`, `gzip` |
+| Languages, modes | English, Norwegian, light, dark, densities | C9, C10, J15, C3 in Norwegian, dark and compact | `browser.test.mjs` |
+| Signature features | J3-J11, J13, J17 | pass | `browser-*.test.mjs` |
+
+`main.js`: every large app of this repository is between 6.7 and 7.4 MB, and the kitchen sink of the library alone is
+6.2 MB. Tracker uses about ninety Klar modules; leaving out a page saves little. It needs a smaller library or a minifier.
+
+### Guided tour
+
+Start with `npm start` (full seed) and take these ten steps, about five minutes. `scripts/browser-demo.test.mjs` takes the same ones.
+
+1. Sign in as Mia. Home has her issues, the burn-down of WEB's sprint and two unread on the bell; "Live" ticks.
+2. Press `g` `i`: all 30 000 issues. Open the view "My open WEB bugs" (six), add the filter "Label is customer" (three), remove it, sort by priority. The address follows.
+3. Tick them all, Edit selected, Sprint: the active one. The preview says 3 will change, 3 already have it. Apply, then Ctrl+Z.
+4. Enter on `WEB-311`. Edit the title in place, press `s` and pick In progress. Comment "Looks like WEB-12": it becomes a link. Add "Blocked by" `API-87`: the alert appears.
+5. In another browser, sign in as Ola and change the priority: Mia's next title edit merges. Change the description in both: Mia gets the difference and keeps hers.
+6. Press `g` `b`. In review holds 5 of 5 and takes no more.
+7. As Ivar the same move asks for a reason, which the audit log keeps. In API, open the sprint that closed last, print it, then plan the next one: one person is over capacity, two issues lack an estimate. Start it.
+8. WEB, Workflow: add a status QA after review with two transitions; undo, redo, save. Every WEB issue shows it.
+9. Ctrl+K, `WEB-12`, Enter. Ctrl+K, `assign ola`, Enter.
+10. As Vera everything can be read and nothing changed; each control names the permission. Choose Norwegian and dark, reload. As Gus: his own five requests, nothing else.
+
+### Discovered, not built
+
+- A pointer drag on the board, horizontal bars in the roadmap, a menu for each notification: they need the library (FINDINGS, S28).
+- Attachments and full-text search work inside one SQLite file; there is no mail, no webhook and no import from another tracker's API.
+- Every slice of the core and of the extension tier E1-E9 is built.
 
 ## Run
 

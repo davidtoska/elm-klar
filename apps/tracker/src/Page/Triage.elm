@@ -46,6 +46,7 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.WorkQueue as WorkQueue
 import Page.Triage.Suggestions as Suggestions
+import Reveal
 import Route exposing (Route(..))
 import Task
 import Ui
@@ -396,7 +397,7 @@ update ctx msg model =
                 ( assignee, cmd ) =
                     Select.open model.assignee
             in
-            quiet ( { model | assignee = assignee }, Cmd.map AssigneeMsg cmd )
+            quiet ( { model | assignee = assignee }, Cmd.batch [ Cmd.map AssigneeMsg cmd, Reveal.control Focused "triage-assignee" ] )
 
         LabelsMsg inner ->
             let
@@ -421,7 +422,7 @@ update ctx msg model =
                 ( labels, cmd ) =
                     MultiSelect.open model.labels
             in
-            quiet ( { model | labels = labels }, Cmd.map LabelsMsg cmd )
+            quiet ( { model | labels = labels }, Cmd.batch [ Cmd.map LabelsMsg cmd, Reveal.control Focused "triage-labels" ] )
 
         Patched id (Ok ( detail, _ )) ->
             let

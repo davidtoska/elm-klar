@@ -94,6 +94,12 @@ searchBoxOf route =
         AdminRoute Route.AdminAudit ->
             "audit-search"
 
+        AdminRoute Route.AdminUsers ->
+            "users-search"
+
+        ProjectBacklogRoute ->
+            "backlog-table-search"
+
         SearchRoute ->
             "search-text"
 

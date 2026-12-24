@@ -465,7 +465,7 @@ test('J11 palette and keys: Ctrl+K finds an issue by its key first, assign ola s
 test('the / key focuses the search box of each list (ids of Shortcuts.searchBoxOf)', { timeout: 150000 }, async () => {
   await freshSession();
   await signIn(page, server.url, people.ada);
-  const boxes = { '/issues': 'issues-search', '/projects': 'projects-search', '/admin/audit': 'audit-search', '/search': 'search-text' };
+  const boxes = { '/issues': 'issues-search', '/projects': 'projects-search', '/backlog': 'backlog-table-search', '/admin/audit': 'audit-search', '/admin/users': 'users-search', '/search': 'search-text' };
   for (const [path, id] of Object.entries(boxes)) {
     await goto(page, server.url + path);
     await page.wait(`!!document.getElementById(${JSON.stringify(id)})`, `the search box ${id} on ${path}`);
@@ -476,7 +476,7 @@ test('the / key focuses the search box of each list (ids of Shortcuts.searchBoxO
   assert.deepEqual(problems(page, refusals), []);
 });
 
-test('current project: opening an API issue makes API current, g b opens its board, g l its open issues, and the server remembers', { timeout: 150000 }, async () => {
+test('current project: opening an API issue makes API current, g b opens its board, g l its backlog, and the server remembers', { timeout: 150000 }, async () => {
   await freshSession();
   await signIn(page, server.url, people.mia);
   const cookie = await apiSignIn(server.url, people.mia);
@@ -496,11 +496,18 @@ test('current project: opening an API issue makes API current, g b opens its boa
   await page.wait('!!document.querySelector("#board-project") && document.querySelector("#board-project").innerText.includes("API")', 'API chosen in the project filter');
   await press('g', 71);
   await press('l', 76);
-  await page.wait('location.pathname === "/issues" && decodeURIComponent(location.search).includes(\'"values":["API"]\')', 'g l lists the open issues of API');
+  await page.wait('location.pathname === "/backlog"', 'g l opens the backlog');
+  const apiId = (await api(server.url, cookie, 'GET', '/api/projects?pageSize=100')).body.items.find(p => p.key === 'API').id;
+  const backlog = (await api(server.url, cookie, 'GET', `/api/projects/${apiId}/backlog`)).body;
+  assert.ok(backlog.total > 0);
+  await page.wait(`(document.querySelector("#backlog-summary") || {}).textContent?.includes("${backlog.total} issues, ${backlog.points} points")`, 'the totals of the backlog of API');
+  // g i is every issue, whatever the current project is.
+  await press('g', 71);
+  await press('i', 73);
+  await page.wait('location.pathname === "/issues"', 'g i opens all issues');
   await page.wait('!document.querySelector("[aria-busy=true]")', 'the list to finish loading');
-  const shown = await page.evaluate(`(() => { const m = document.body.innerText.match(/(\\d[\\d\\s]*) issues, (\\d+) points/); return m ? Number(m[1].replace(/\\s/g, '')) : null; })()`);
-  const total = (await api(server.url, cookie, 'GET', '/api/issues/summary?project=API&category=open')).body.total;
-  assert.equal(shown, total, 'the list totals equal the API');
+  const total = (await api(server.url, cookie, 'GET', '/api/issues/summary')).body.total;
+  await page.wait(`(() => { const m = document.body.innerText.match(/(\\d[\\d\\s,.]*) issues, /); return !!m && Number(m[1].replace(/\\D/g, '')) === ${total}; })()`, 'the list totals equal the API');
   // Back to WEB, so later cases start from the same current project.
   const webIssue = (await api(server.url, cookie, 'GET', '/api/issues?project=WEB&pageSize=1')).body.items[0];
   await goto(page, `${server.url}/issues/${webIssue.key}`);
@@ -533,7 +540,7 @@ test('the people tab of search links to the open issues of that person, and the 
   assert.deepEqual(problems(page, refusals), []);
 });
 
-test('C11 keys only: sign in, g l, /, the palette to a record, change the priority, Ctrl+Z at the root undoes it, ? opens the help and Escape closes it', { timeout: 150000 }, async () => {
+test('C11 keys only: sign in, g i, /, the palette to a record, change the priority, Ctrl+Z at the root undoes it, ? opens the help and Escape closes it', { timeout: 150000 }, async () => {
   await freshSession();
   const cookie = await apiSignIn(server.url, people.mia);
   const made = await api(server.url, cookie, 'POST', '/api/issues', { projectId: await webId(), title: 'C11 keys only target' });
@@ -547,7 +554,7 @@ test('C11 keys only: sign in, g l, /, the palette to a record, change the priori
   await page.key('Enter');
   await page.wait('!document.querySelector("#login-email") && !!document.querySelector("h1")', 'the app after a keyboard sign-in');
   await page.evaluate('document.activeElement && document.activeElement.blur(); document.body.focus()');
-  await pressUntil([['g', 71], ['l', 76]], 'location.pathname === "/issues"', 'g l opens the list');
+  await pressUntil([['g', 71], ['i', 73]], 'location.pathname === "/issues"', 'g i opens the list');
   await page.wait('!document.querySelector("[aria-busy=true]")', 'the list to finish loading');
   // A new page takes the focus to its content a moment after the address changes; a key faster than that
   // (the machine's, never a person's) would lose the search box to it again.

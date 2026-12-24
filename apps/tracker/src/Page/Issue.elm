@@ -35,6 +35,7 @@ import Json.Encode as E
 import Klar.CommentThread as Thread
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.InlineEdit as InlineEdit
+import Klar.Locale as Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Modal as Modal
 import Klar.MultiSelect as MultiSelect
@@ -57,6 +58,7 @@ import Page.Issue.Settle as Settle
 import Page.Issue.Sync exposing (endedBy, problem, statusChange, syncControls)
 import Page.Issue.Types as Types exposing (Change, Msg(..), Save(..), canEditText, pageShortcuts, theirsText)
 import Page.Issue.View as View
+import Reveal
 import Route
 import Task
 import Workflow
@@ -149,9 +151,9 @@ commands model =
 
 {-| The keys of this page for the help sheet.
 -}
-shortcutHints : List { group : String, label : String, keys : Shortcut.Keys }
-shortcutHints =
-    List.map (\s -> { group = Shortcut.groupOf s, label = Shortcut.labelOf s, keys = Shortcut.keysOf s }) pageShortcuts
+shortcutHints : Locale -> List { group : String, label : String, keys : Shortcut.Keys }
+shortcutHints l =
+    List.map (\s -> { group = Shortcut.groupOf s, label = Shortcut.labelOf s, keys = Shortcut.keysOf s }) (pageShortcuts l)
 
 
 {-| The newest change of this issue, undone (the root's Ctrl+Z).
@@ -173,7 +175,7 @@ moveMsg key =
 
 subscriptions : Model -> Sub Msg
 subscriptions model =
-    Sub.batch [ Shortcut.subscription ShortcutMsg pageShortcuts model.shortcuts, Sub.map FilesMsg (Files.subscriptions model.files) ]
+    Sub.batch [ Shortcut.subscription ShortcutMsg (pageShortcuts Locale.en) model.shortcuts, Sub.map FilesMsg (Files.subscriptions model.files) ]
 
 
 overlays : Context -> Model -> List (Overlay Msg)
@@ -716,7 +718,7 @@ update ctx msg model =
         ShortcutMsg inner ->
             let
                 ( shortcuts, fired ) =
-                    Shortcut.update pageShortcuts inner model.shortcuts
+                    Shortcut.update (pageShortcuts (Settings.locale ctx.settings)) inner model.shortcuts
 
                 moved =
                     { model | shortcuts = shortcuts }
@@ -733,21 +735,21 @@ update ctx msg model =
                 ( s, cmd ) =
                     Select.open model.status
             in
-            ( { model | status = s }, Cmd.map StatusMsg cmd, [] )
+            ( { model | status = s }, Cmd.batch [ Cmd.map StatusMsg cmd, Reveal.control NoFocus "issue-status" ], [] )
 
         OpenAssignee ->
             let
                 ( s, cmd ) =
                     Select.open model.assignee
             in
-            ( { model | assignee = s }, Cmd.map AssigneeMsg cmd, [] )
+            ( { model | assignee = s }, Cmd.batch [ Cmd.map AssigneeMsg cmd, Reveal.control NoFocus "issue-assignee" ], [] )
 
         OpenPriority ->
             let
                 ( s, cmd ) =
                     Select.open model.priority
             in
-            ( { model | priority = s }, Cmd.map PriorityMsg cmd, [] )
+            ( { model | priority = s }, Cmd.batch [ Cmd.map PriorityMsg cmd, Reveal.control NoFocus "issue-priority" ], [] )
 
         FocusComment ->
             ( model, Task.attempt (\_ -> NoFocus) (Dom.focus Discuss.composerId), [] )

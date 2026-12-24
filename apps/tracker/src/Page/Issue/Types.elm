@@ -18,11 +18,13 @@ and `Page.Issue.View` (screen).
 import Api exposing (Activity, Comment, Failure, Issue, IssueDetail, Label, Page, ProjectDetail, Sprint, User)
 import Api.Releases exposing (Release)
 import Context exposing (Context)
+import Copy
 import Dict exposing (Dict)
 import Json.Encode as E
 import Klar.CommentThread as Thread
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.InlineEdit as InlineEdit
+import Klar.Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Modal as Modal
 import Klar.MultiSelect as MultiSelect
@@ -180,17 +182,21 @@ type Msg
     | NextIssue
 
 
-pageShortcuts : List (Shortcut.Shortcut Msg)
-pageShortcuts =
-    [ Shortcut.shortcut (Shortcut.char 's') "Issue" "Change status" OpenStatus
-    , Shortcut.shortcut (Shortcut.char 'a') "Issue" "Change assignee" OpenAssignee
-    , Shortcut.shortcut (Shortcut.char 'p') "Issue" "Change priority" OpenPriority
-    , Shortcut.shortcut (Shortcut.char 'e') "Issue" "Edit the description" EditDescription
-    , Shortcut.shortcut (Shortcut.char 'w') "Issue" "Watch or stop watching" WatchToggle
-    , Shortcut.shortcut (Shortcut.char 'm') "Issue" "Write a comment" FocusComment
-    , Shortcut.shortcut (Shortcut.char 'u') "Issue" "Back to the list" GoList
-    , Shortcut.shortcut (Shortcut.char '[') "Issue" "Previous issue of the list" PrevIssue
-    , Shortcut.shortcut (Shortcut.char ']') "Issue" "Next issue of the list" NextIssue
+pageShortcuts : Locale -> List (Shortcut.Shortcut Msg)
+pageShortcuts l =
+    let
+        key char en nb msg =
+            Shortcut.shortcut (Shortcut.char char) (Copy.pick l "Issue" "Sak") (Copy.pick l en nb) msg
+    in
+    [ key 's' "Change status" "Endre status" OpenStatus
+    , key 'a' "Change assignee" "Endre ansvarlig" OpenAssignee
+    , key 'p' "Change priority" "Endre prioritet" OpenPriority
+    , key 'e' "Edit the description" "Rediger beskrivelsen" EditDescription
+    , key 'w' "Watch or stop watching" "Følg eller slutt å følge" WatchToggle
+    , key 'm' "Write a comment" "Skriv en kommentar" FocusComment
+    , key 'u' "Back to the list" "Tilbake til listen" GoList
+    , key '[' "Previous issue of the list" "Forrige sak i listen" PrevIssue
+    , key ']' "Next issue of the list" "Neste sak i listen" NextIssue
     ]
 
 

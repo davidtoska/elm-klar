@@ -335,7 +335,7 @@ issueKeys : Model -> List { group : String, label : String, keys : Shortcut.Keys
 issueKeys model =
     case model.route of
         IssueRoute _ ->
-            Issue.shortcutHints
+            Issue.shortcutHints (localeOf model)
 
         BacklogRoute ->
             Issues.shortcutHints (localeOf model)

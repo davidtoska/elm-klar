@@ -54,7 +54,7 @@ view ctx model =
             Settings.locale ctx.settings
     in
     -- The page takes focus when it is entered (Page.Issue.init), so that the keys reach `listen`.
-    Html.div [ Shortcut.listen ShortcutMsg pageShortcuts model.shortcuts, Attr.id "issue-page", Attr.tabindex -1 ]
+    Html.div [ Shortcut.listen ShortcutMsg (pageShortcuts l) model.shortcuts, Attr.id "issue-page", Attr.tabindex -1 ]
         [ Layout.stack [ Layout.gap 4 ]
             (PageHeader.view
                 [ PageHeader.title model.issueKey

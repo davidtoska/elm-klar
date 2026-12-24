@@ -383,3 +383,33 @@ Before this slice the list of all issues took 0.9 s for the first page and 1.9 s
 - `Config.Files` takes an `embed.FS` as it is: `TestEmbeddedClient` and the perf script run the program from an empty folder.
 - The audit log showed raw codes ("auth.login", "issue.update") for sign-ins and seeded rows. The seed now writes `update` as the application does, so the filter finds the rows, and the sign-in actions have names in both languages. The seed also told of changes "priority medium -> medium". Seed version 6: an old demo database needs `--reset-demo`.
 - `g l`, "Go to the backlog", led to a filtered issue list from before the backlog page existed; it opens the backlog now, and `g i` is all issues, as in the demo script.
+
+## S28 Against the bar (24 Dec 2026)
+
+What the demo script found, and fixed:
+
+- KLAR GAP: `Select.open` and `MultiSelect.open` do not bring the control into sight. On a window 768 px high, `s` on an issue opened the list of statuses below the visible part: nothing was seen, and a click on an option missed. `Reveal.elm` scrolls the shell's content first. Wanted: `open` scrolls the control and its list into the nearest scrolling ancestor.
+- The keys of the issue page were in English only in the help sheet.
+- `/` did nothing in the backlog and the users.
+- `g` sequences on the issue page go where they say, although `s` alone opens the status (`g s` is a step of J17).
+
+The gaps the plan expected (section 8), and what the application does instead. The library may have changed since the slice; these were not tried again:
+
+| Need | In the application |
+| --- | --- |
+| Drag a card between columns | the panel and keys only; README says so |
+| A lead's override of a full column | no component limit for leads, "5 of 5" in the label, the server's 409 and a `Modal` |
+| Swimlanes | assignee filter; E8: one board per lane |
+| Roadmap bars over time | grouped `Table` + read-only `TimeGrid.month` spans (E1) |
+| Single keys on the focused table row | keys act on the selection; Shift+F10 opens the row menu |
+| Edit a choice, number or date in place | `Select`/`DatePicker` that save on change |
+| Row reorder in a `Table` | row actions "Move to top/bottom"; `Sortable` on the planning page |
+| Group order in a `Table` | group texts that sort right by name |
+| Totals on a server list | `/api/issues/summary` drawn as a line above the table |
+| Edit, avatars and a menu per comment; `@` completion | `actions` buttons and a `Modal`; plain names; the server resolves `@first.last` |
+| Cut a long comment inside the thread | the thread shows comments in full; `ShowMore` is used in the board drawer, where the app draws the text |
+| A menu per notification | "Stop watching" on the issue page |
+| Threshold or ideal line as an annotation | a second dashed series |
+| A disabled event with a reason in `StateMachine` | the app omits the transition and shows an `Alert` with the reason (WIP, open children) |
+| Server problems on single `DataGrid` cells (E6) | column rules mark cells; server problems per row through `saves` |
+| Clipboard | read-only `TextInput` in a modal |

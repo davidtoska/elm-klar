@@ -1978,7 +1978,7 @@ The orchestrator does (collected here; a lane only reports under SHARED):
   `TestNorwegianMessages` covers one failing request per area file; `checkPage` returns
   no problem on any route; klar-lint has 0 errors and 0 warnings or verified markers.
 
-- [x] 24 Dec 2026, HASH27 S27 Performance, embed, hardening (sonnet). Needs: S26.
+- [x] 24 Dec 2026, 40a15e0c S27 Performance, embed, hardening (sonnet). Needs: S26.
   Work: `scripts/perf.mjs`; `TestListBudgets`, `TestDefaultListsUseIndexes`; indexes as
   measured (a new migration, never an edited one); `public/embed.go` and `--public`;
   idempotency rows older than 24 hours and (if E4 is built) trash older than 30 days
@@ -1990,7 +1990,7 @@ The orchestrator does (collected here; a lane only reports under SHARED):
   seed is 15 s or less and 80 MB or less; `go build` of the server gives one file that
   serves the app with no `--public`.
 
-- [ ] S28 Measure against the bar and close gaps (opus). Needs: S27.
+- [x] 24 Dec 2026, HASH28 S28 (one line of section 11 is not met: main.js is 6.8 MB against 3.5, library code) Measure against the bar and close gaps (opus). Needs: S27.
   Work: fill the "Against the bar" table of the README from measured numbers; write J17
   (the demo script) and fix what breaks; remove anything half-built from the navigation;
   read every empty state; write the guided tour in the README; bring FINDINGS.md up to
