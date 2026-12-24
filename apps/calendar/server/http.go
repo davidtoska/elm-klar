@@ -60,6 +60,7 @@ type application struct {
 	now                                     func() time.Time // set by --clock; nil means the real clock
 	extra                                   []route          // routes added by tests (routes.go)
 	signIn                                  signInThrottle
+	visitors                                visitorThrottle
 }
 
 type request struct {

@@ -1,4 +1,4 @@
-module Links exposing (event, meetWith, newEventAt, newRoom, person, room, roomEdit, roomPage, roomSign)
+module Links exposing (bookingPage, bookingPageEdit, bookingPages, event, managePage, meetWith, newBookingPage, newEventAt, newRoom, person, publicPage, publicPageHere, room, roomEdit, roomPage, roomSign)
 
 {-| The addresses that pages, the palette and the dashboard write themselves.
 -}
@@ -52,6 +52,45 @@ newRoom =
 roomSign : String -> Date.Date -> String
 roomSign id day =
     Route.href (Route.RoomSign id) ++ "?date=" ++ Date.toIso day
+
+
+{-| The booking pages of the owner, one of them, and its form.
+-}
+bookingPages : String
+bookingPages =
+    Route.href Route.BookingPages
+
+
+bookingPage : String -> String
+bookingPage id =
+    Route.href (Route.BookingPage id)
+
+
+bookingPageEdit : String -> String
+bookingPageEdit id =
+    Route.href (Route.BookingEdit (Just id))
+
+
+newBookingPage : String
+newBookingPage =
+    Route.href (Route.BookingEdit Nothing)
+
+
+{-| What a visitor is sent: the whole address of a booking page, and of one booking.
+-}
+publicPage : { a | address : String } -> String -> String
+publicPage at slug =
+    at.address ++ publicPageHere slug
+
+
+publicPageHere : String -> String
+publicPageHere slug =
+    Route.href (Route.Book slug)
+
+
+managePage : String -> String
+managePage token =
+    Route.href (Route.BookManage token)
 
 
 {-| A room: the board of its site, today.

@@ -121,6 +121,15 @@ sentence l n =
                        )
                 )
 
+        "booking.created" ->
+            n.by ++ t l " booked a time with you." " bestilte en tid hos deg."
+
+        "booking.moved" ->
+            n.by ++ t l " moved the time they booked." " flyttet tiden de bestilte."
+
+        "booking.cancelled" ->
+            n.by ++ t l " cancelled the time they booked." " avlyste tiden de bestilte."
+
         "event.reminder" ->
             t l "Starts soon." "Starter snart."
 

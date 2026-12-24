@@ -209,6 +209,9 @@ func transferEvent(c *Ctx, from, to *calendar, id string, p, manager *person) er
 				return err
 			}
 		}
+		if _, err = c.tx.Exec("UPDATE bookings SET calendar_id=? WHERE calendar_id=? AND event_id=?", to.ID, from.ID, id); err != nil {
+			return err
+		}
 		if _, err = c.tx.Exec("UPDATE notifications SET data=json_set(data,'$.calendarId',?) WHERE entity='event' AND entity_id=? AND json_extract(data,'$.calendarId')=?", to.ID, id, from.ID); err != nil {
 			return err
 		}

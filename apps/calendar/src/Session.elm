@@ -15,6 +15,9 @@ import Notices
 import Page.Admin.Organization as OrganizationPage
 import Page.Admin.Users as UsersPage
 import Page.Audit as AuditPage
+import Page.Booking.Detail as BookingPage
+import Page.Booking.List as BookingList
+import Page.Booking.Wizard as BookingWizard
 import Page.Calendar as Calendar
 import Page.Calendar.State as CalendarState
 import Page.Calendars as CalendarsPage
@@ -109,6 +112,9 @@ forget model =
         , meetingsReport = MeetingsReport.init
         , roomsReport = RoomsReport.init
         , calendarsPage = CalendarsPage.init
+        , bookingList = BookingList.init
+        , bookingPage = BookingPage.init
+        , bookingWizard = BookingWizard.init
     }
 
 

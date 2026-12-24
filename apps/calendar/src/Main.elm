@@ -39,6 +39,11 @@ import Notices
 import Page.Admin.Organization as OrganizationPage
 import Page.Admin.Users as UsersPage
 import Page.Audit as AuditPage
+import Page.Book as BookPage
+import Page.BookManage as BookManagePage
+import Page.Booking.Detail as BookingPage
+import Page.Booking.List as BookingList
+import Page.Booking.Wizard as BookingWizard
 import Page.Calendar as Calendar
 import Page.Calendar.Choices as Choices
 import Page.Calendar.State as CalendarState
@@ -162,6 +167,12 @@ init flags url key =
       , meetingsReport = MeetingsReport.init
       , roomsReport = RoomsReport.init
       , calendarsPage = CalendarsPage.init
+      , bookingList = BookingList.init
+      , bookingPage = BookingPage.init
+      , bookingWizard = BookingWizard.init
+      , book = BookPage.init flags.seed
+      , bookManage = BookManagePage.init flags.seed
+      , address = Url.toString { url | fragment = Nothing }
       , keyHelp = ShortcutHelp.init "key-help"
       , toasts = Toast.init "toasts"
       , work = Work.init 0
@@ -179,6 +190,7 @@ init flags url key =
       }
     , Cmd.batch [ Cmd.map ClockMsg clockCmd, Cmd.map CalendarMsg Calendar.measure, Api.me GotMe, Api.config GotConfig ]
     )
+        |> andThen Enter.visitor
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -231,7 +243,7 @@ update msg model =
             case decision of
                 Just answer ->
                     -- "Leave": the draft is given up here.
-                    ( { model | guard = guard, eventEdit = EventEditPage.giveUp model.eventEdit, person = PersonPage.init, settingsPage = SettingsPage.init, organization = OrganizationPage.init }
+                    ( { model | guard = guard, eventEdit = EventEditPage.giveUp model.eventEdit, person = PersonPage.init, settingsPage = SettingsPage.init, organization = OrganizationPage.init, bookingWizard = BookingWizard.init }
                     , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
                     )
 
@@ -389,6 +401,21 @@ update msg model =
         CalendarsMsg inner ->
             withContext model (\ctx -> CalendarsPage.update ctx inner model.calendarsPage |> lift (\s -> { model | calendarsPage = s }) CalendarsMsg)
 
+        BookingListMsg inner ->
+            withContext model (\ctx -> BookingList.update ctx model.key inner model.bookingList |> lift (\s -> { model | bookingList = s }) BookingListMsg)
+
+        BookingPageMsg inner ->
+            withContext model (\ctx -> BookingPage.update ctx inner model.bookingPage |> lift (\s -> { model | bookingPage = s }) BookingPageMsg)
+
+        BookingWizardMsg inner ->
+            withContext model (\ctx -> BookingWizard.update ctx inner model.bookingWizard |> lift (\s -> Enter.withBooking s model) BookingWizardMsg)
+
+        BookMsg inner ->
+            BookPage.update (App.visitor model) inner model.book |> Tuple.mapBoth (\s -> { model | book = s }) (Cmd.map BookMsg)
+
+        BookManageMsg inner ->
+            BookManagePage.update (App.visitor model) inner model.bookManage |> Tuple.mapBoth (\s -> { model | bookManage = s }) (Cmd.map BookManageMsg)
+
         GotSession (Ok session) ->
             let
                 ( settings, cmd ) =
@@ -415,7 +442,7 @@ update msg model =
                 |> andThen (Session.adoptPersonal session.personal)
                 |> andThen
                     (\next ->
-                        if List.member next.page [ RoomRequestsPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage, RoomPage, RoomEditPage, RoomSignPage ] || (next.page == OrganizationPage && not (Remote.isLoaded next.organization.org)) || next.route == Route.RoomsBoard Nothing then
+                        if List.member next.page [ RoomRequestsPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage, RoomPage, RoomEditPage, RoomSignPage, BookingPagesPage, BookingPagePage, BookingEditPage ] || (next.page == OrganizationPage && not (Remote.isLoaded next.organization.org)) || next.route == Route.RoomsBoard Nothing then
                             Enter.route False next
 
                         else if next.page == DashboardPage then
@@ -570,11 +597,12 @@ addressChanged url shell shellCmd model =
         |> andThen
             (\next ->
                 if isSignedIn next then
-                    Enter.route (model.page == page && (List.member page [ EventsPage, SearchPage, PeoplePage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage ] || Route.draft model.route == Route.draft route)) next
+                    Enter.route (model.page == page && (List.member page [ EventsPage, SearchPage, PeoplePage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage, BookingPagesPage ] || Route.draft model.route == Route.draft route)) next
 
                 else
                     ( next, Cmd.none )
             )
+        |> andThen Enter.visitor
 
 
 {-| The state a page or dialog returned, its commands, and what it asked of the shell.

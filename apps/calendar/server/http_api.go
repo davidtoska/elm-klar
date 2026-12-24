@@ -85,11 +85,13 @@ func (c *Ctx) require(permission string) error {
 }
 
 // route kinds: the wrappers of COMMON 1.6. read is a GET; write changes data and takes an
-// Idempotency-Key; query is a POST that only reads and takes no key.
+// Idempotency-Key; query is a POST that only reads and takes no key; public is a write without a
+// session, which keeps its own replies (booking_public.go).
 const (
-	kindRead  = "read"
-	kindWrite = "write"
-	kindQuery = "query"
+	kindRead   = "read"
+	kindWrite  = "write"
+	kindQuery  = "query"
+	kindPublic = "public"
 )
 
 type route struct {
@@ -101,6 +103,9 @@ func validateRoute(r route) error {
 	if r.permission != permNone && r.permission != permSignedIn && !knownPermission(r.permission) {
 		return errors.New("route " + r.method + " " + r.pattern + " has no known permission")
 	}
+	if (r.kind == kindPublic || r.kind == kindWrite) && (r.kind == kindPublic) != (r.permission == permNone) {
+		return errors.New("route " + r.pattern + ": a write without a session is a public one")
+	}
 	switch r.kind {
 	case kindRead:
 		if r.method != http.MethodGet {
@@ -110,9 +115,9 @@ func validateRoute(r route) error {
 		if r.method == http.MethodGet {
 			return errors.New("write route " + r.pattern + " cannot be GET")
 		}
-	case kindQuery:
+	case kindQuery, kindPublic:
 		if r.method != http.MethodPost {
-			return errors.New("query route " + r.pattern + " must be POST")
+			return errors.New("route " + r.pattern + " must be POST")
 		}
 	default:
 		return errors.New("route " + r.pattern + " has an unknown kind")
@@ -249,13 +254,17 @@ func (a *application) execute(c *Ctx, rt route) *Problem {
 		if mt != "application/json" {
 			return fail(newProblem(415, "unsupportedMedia", c.say("unsupportedMedia")))
 		}
-		if rt.kind == kindWrite {
+		limit := int64(apiBodyLimit)
+		if rt.kind == kindPublic {
+			limit = publicBodyLimit
+		}
+		if rt.kind == kindWrite || rt.kind == kindPublic {
 			c.key = c.r.Header.Get(idempotencyHeader)
 			if len(c.key) < 1 || len(c.key) > 120 {
 				return fail(newProblem(400, "idempotencyKeyRequired", c.say("idempotencyRequired")))
 			}
 		}
-		raw, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, apiBodyLimit))
+		raw, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, limit))
 		if err != nil {
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) {

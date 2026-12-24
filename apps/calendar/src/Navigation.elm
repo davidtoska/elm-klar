@@ -95,10 +95,25 @@ keys =
                 CalendarsPage ->
                     "calendars"
 
+                BookingPagesPage ->
+                    "booking-pages"
+
+                BookingPagePage ->
+                    "booking-page"
+
+                BookingEditPage ->
+                    "booking-edit"
+
+                BookPage ->
+                    "book"
+
+                BookManagePage ->
+                    "book-manage"
+
                 NotFoundPage ->
                     "not-found"
         )
-        [ CalendarPage, DashboardPage, EventsPage, TeamPage, RoomsPage, RoomRequestsPage, PeoplePage, WorkplacePage, InvitationsPage, ImportPage, CalendarsPage, SettingsPage, OrganizationPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage ]
+        [ CalendarPage, DashboardPage, EventsPage, TeamPage, RoomsPage, RoomRequestsPage, PeoplePage, WorkplacePage, InvitationsPage, ImportPage, CalendarsPage, BookingPagesPage, SettingsPage, OrganizationPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage ]
 
 
 {-| A page a person may open: its entry in the navigation, in the command palette, and the letter
@@ -135,7 +150,9 @@ places config =
           , place InvitationsPage Pages.invitations "#/invitations" Icon.mail (Just 'i')
           , place ImportPage Pages.importing "#/import" Icon.upload Nothing
           , place CalendarsPage Pages.calendars "#/calendars" CalendarIcon.calendarDays (Just 'k')
-          , place SettingsPage Pages.settings "#/settings" Icon.settings (Just 's')
+          ]
+        , may "booking.manage" (place BookingPagesPage Pages.bookingPages "#/booking-pages" CalendarIcon.calendarPlus (Just 'x'))
+        , [ place SettingsPage Pages.settings "#/settings" Icon.settings (Just 's')
           ]
         , may "report.read" (place MeetingsReportPage Pages.meetingsReport "#/reports/meetings" Icon.barChart (Just 'm'))
         , may "report.read" (place RoomsReportPage Pages.roomsReport "#/reports/rooms" Icon.trendUp (Just 'b'))

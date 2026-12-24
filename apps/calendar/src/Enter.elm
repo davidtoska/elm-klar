@@ -1,4 +1,4 @@
-module Enter exposing (changed, everything, inbox, newEvent, route, withEditor, withOrganization, withPerson, withRoomEdit, withSettings)
+module Enter exposing (changed, everything, inbox, newEvent, route, visitor, withBooking, withEditor, withOrganization, withPerson, withRoomEdit, withSettings)
 
 {-| What is read when a page is opened, when others changed something, and when everything is read again.
 -}
@@ -9,6 +9,11 @@ import Klar.LeaveGuard as LeaveGuard
 import Page.Admin.Organization as OrganizationPage
 import Page.Admin.Users as UsersPage
 import Page.Audit as AuditPage
+import Page.Book as BookPage
+import Page.BookManage as BookManagePage
+import Page.Booking.Detail as BookingPage
+import Page.Booking.List as BookingList
+import Page.Booking.Wizard as BookingWizard
 import Page.Calendar as Calendar
 import Page.Calendar.State as CalendarState
 import Page.Calendars as CalendarsPage
@@ -59,6 +64,9 @@ changed entities model =
 
                     PersonPage ->
                         PersonPage.quietly ctx model.person |> Tuple.mapBoth (\s -> withPerson s model) (Cmd.map PersonMsg)
+
+                    BookingPagePage ->
+                        BookingPage.quietly ctx model.bookingPage |> Tuple.mapBoth (\s -> { model | bookingPage = s }) (Cmd.map BookingPageMsg)
 
                     RoomRequestsPage ->
                         RoomRequests.quietly model.roomRequests |> Tuple.mapBoth (\s -> { model | roomRequests = s }) (Cmd.map RoomRequestsMsg)
@@ -156,6 +164,20 @@ route alreadyThere model =
                     choose alreadyThere RoomsReport.addressChanged RoomsReport.enter ctx model.key model.eventsQuery model.roomsReport
                         |> Tuple.mapBoth (\s -> { model | roomsReport = s }) (Cmd.map RoomsReportMsg)
 
+        ( BookingPagesPage, _ ) ->
+            permitted "booking.manage" model <|
+                \ctx ->
+                    choose alreadyThere BookingList.addressChanged BookingList.enter ctx model.key model.eventsQuery model.bookingList
+                        |> Tuple.mapBoth (\s -> { model | bookingList = s }) (Cmd.map BookingListMsg)
+
+        ( BookingPagePage, Route.BookingPage id ) ->
+            permitted "booking.manage" model <|
+                \ctx -> BookingPage.enter ctx id model.bookingPage |> Tuple.mapBoth (\s -> { model | bookingPage = s }) (Cmd.map BookingPageMsg)
+
+        ( BookingEditPage, Route.BookingEdit id ) ->
+            permitted "booking.manage" model <|
+                \ctx -> BookingWizard.enter ctx id model.bookingWizard |> Tuple.mapBoth (\s -> withBooking s model) (Cmd.map BookingWizardMsg)
+
         ( CalendarsPage, Route.Calendars id ) ->
             CalendarsPage.enter id model.calendarsPage |> Tuple.mapBoth (\s -> { model | calendarsPage = s }) (Cmd.map CalendarsMsg)
 
@@ -185,6 +207,21 @@ route alreadyThere model =
         ( EventPage, Route.EventDetail target ) ->
             EventDetailPage.enter target model.eventPage
                 |> Tuple.mapBoth (\s -> { model | eventPage = s }) (Cmd.map EventMsg)
+
+        _ ->
+            ( model, Cmd.none )
+
+
+{-| The pages of a visitor are opened whether somebody is signed in or not.
+-}
+visitor : Model -> ( Model, Cmd Msg )
+visitor model =
+    case model.route of
+        Route.Book slug ->
+            BookPage.enter slug model.book |> Tuple.mapBoth (\s -> { model | book = s }) (Cmd.map BookMsg)
+
+        Route.BookManage token ->
+            BookManagePage.enter token model.bookManage |> Tuple.mapBoth (\s -> { model | bookManage = s }) (Cmd.map BookManageMsg)
 
         _ ->
             ( model, Cmd.none )
@@ -310,6 +347,11 @@ withSettings page model =
 withRoomEdit : RoomEditPage.Model -> Model -> Model
 withRoomEdit page model =
     { model | roomEdit = page, guard = LeaveGuard.setDirty RoomSource (RoomEditPage.isDirty page) model.guard }
+
+
+withBooking : BookingWizard.Model -> Model -> Model
+withBooking page model =
+    { model | bookingWizard = page, guard = LeaveGuard.setDirty BookingSource (BookingWizard.isDirty page) model.guard }
 
 
 withOrganization : OrganizationPage.Model -> Model -> Model

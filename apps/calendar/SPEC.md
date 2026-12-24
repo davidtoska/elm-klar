@@ -176,7 +176,10 @@ satisfy before a slice sets it to `built` (plan section 4 adds screen-specific l
 | 26 | `#/calendars`, `#/calendars/<id>` | Calendars and sharing | built (N19b): `Page/Calendars.elm`: Mine and Subscribed, on and off the own list; a calendar's page has the form of the dialog (`CalendarSettings.viewPage`) with the zone, sharing, export and delete by name; the dialog stays | N19b |
 | 27 | `#/workplace` | Work (tabs Overview, Tasks, Employees, Projects, Audit trail) | built (legacy; in both languages since N20) | N3, N20 |
 | 28 | `#/import` | Connections and import | built (legacy; in both languages since N20) | N2, N20 |
-| X1-X6 | booking pages, public booking, manage booking, room display | planned (extensions E1-E3) | E1-E3 |
+| X1 | `#/booking-pages`, `/new`, `/<id>`, `/<id>/edit` | Booking pages | built (E1, 24 Dec 2026): `Page/Booking/List.elm` (search, sort, page, a switch per row that saves at once and shows a refusal beside itself), `Wizard.elm` (four steps: page, times, rules, check; a taken address goes back to the first step), `Detail.elm` (link, switch, figures, bookings, history, delete), `booking.manage` | E1 |
+| X2 | `#/book/<slug>` | Public booking | built (E2, 24 Dec 2026): `Page/Book.elm` and `Page/Book/Picker.elm`: no session and no shell; the visitor's own zone, the days and times that are free, name and email, the receipt with the link to the booking; a time that is taken meanwhile keeps what is typed | E2 |
+| X3 | `#/book/manage/<token>` | Manage a booking | built (E2): `Page/BookManage.elm`: move and cancel with the link alone | E2 |
+| X6 | `#/display/<roomId>` | Room display | planned | E3 |
 | X7 | team day, and "Show a colleague" on the calendar | `#/team[/<date>][?people=a,team:B&page=2]` | E4 (done) |
 
 Per-screen detail beyond the checklist (what each shows, which Klar parts) is in plan section 4;
@@ -274,6 +277,20 @@ series; a gap time moves forward, an overlap time takes the first; the first dat
 an occurrence even when the rule would not give it, as in `Occurrence.expand`; an unreadable rule
 is one flagged row; all-day end conversion between the exclusive legacy date and the inclusive
 new one), `holidays.go` (NO, SE, GB, US with a code per day, no substitute days).
+
+Added in E1 and E2 (24 Dec 2026), `booking.go`, `booking_slots.go`, `booking_public.go`; migration "booking" (`booking_pages`, `bookings`, `booking_replay`):
+
+| Route | Who | What |
+|---|---|---|
+| `GET`/`POST api/booking-pages` | `booking.manage` | own pages (all with `booking.manageAny`); a new one; 422 on `slug` when it is taken |
+| `GET`/`PATCH`/`DELETE api/booking-pages/<id>` | owner or `booking.manageAny`, else 404 | `version` on a change (409); a page with coming bookings is not deleted |
+| `GET api/booking-pages/<id>/bookings` | the same | filter `status`, sort `start`, `guest`, `created` |
+| `GET api/public/booking/<slug>`, `/slots?from=&to=&zone=` | nobody signs in | the page without the owner's address; the free times as milliseconds |
+| `POST api/public/booking/<slug>/book` | nobody signs in | 201 with the token of the booking; 409 `slotTaken`; an `Idempotency-Key` answers a repeat without the token |
+| `GET api/public/bookings/<token>`, `/slots` | the token | the booking; the times it can be moved to |
+| `POST api/public/bookings/<token>/cancel`, `/move` | the token | the meeting is cancelled or moved, the owner is notified |
+
+A time is free when the owner and the room of the page are free from `bufferBefore` before it to `bufferAfter` after it, inside the weekly windows in the page's zone, after the shortest notice, within the days ahead and under the most in a day. The token is stored as a hash. Public routes answer 429 `rateLimited` with `Retry-After` per client address. A visitor who gives the address of a colleague becomes a guest who has not answered; nobody is accepted on another's behalf. Differences from the plan: `/bookings/<token>/slots` is an extra route, and a move keeps the booking and its link.
 
 ## 6. The frozen contract
 

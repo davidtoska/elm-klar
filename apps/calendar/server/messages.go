@@ -133,6 +133,16 @@ var catalog = map[string][2]string{
 	"accountInactive":     {"This account is deactivated.", "Denne kontoen er deaktivert."},
 	"notOrganizer":        {"Only meetings you organise can be cancelled.", "Bare møter du arrangerer, kan avlyses."},
 	"tooManyItems":        {"Choose from 1 to %d.", "Velg fra 1 til %d."},
+	"slugShape":           {"Use 3 to 40 small letters (a to z), digits and hyphens.", "Bruk 3 til 40 små bokstaver (a til z), sifre og bindestreker."},
+	"slugTaken":           {"This address is taken. Choose another.", "Denne adressen er tatt. Velg en annen."},
+	"windowsRequired":     {"Add at least one time of the week.", "Legg til minst ett tidsrom i uken."},
+	"windowsTooShort":     {"No time of the week is %d minutes long.", "Ingen av tidsrommene er %d minutter lange."},
+	"roomNeedsApproval":   {"%s must be approved each time. Choose a room you can book yourself.", "%s må godkjennes hver gang. Velg et rom du kan booke selv."},
+	"hasBookings":         {"%d booked times are still to come. Close the page instead, or cancel them first.", "%d bookede tider gjenstår. Steng siden i stedet, eller avlys dem først."},
+	"slotTaken":           {"This time is no longer free. Choose another.", "Denne tiden er ikke lenger ledig. Velg en annen."},
+	"ownBooking":          {"This is the address of the person you are booking.", "Dette er adressen til den du booker."},
+	"visitorsWait":        {"Too many requests just now. Try again in %d seconds.", "For mange forespørsler akkurat nå. Prøv igjen om %d sekunder."},
+	"bookingClosed":       {"This booking can no longer be changed here. Contact %s.", "Denne bookingen kan ikke lenger endres her. Kontakt %s."},
 	"ownCalendarStays":    {"Your own calendar stays on your list.", "Din egen kalender blir på listen din."},
 }
 

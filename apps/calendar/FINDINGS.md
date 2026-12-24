@@ -351,3 +351,14 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - In a month where every day has 20 events the colleague's hours are behind "+14 more"; the overlay is at its best in a week.
 - An answer that takes a range from the client needs its own limit: `overlay=1` allows six weeks for one person, while many people stay at two weeks.
 - `AppShell.overlays` remembers the focus for at most 12 closed dialogs. The page of this slice brought the 13th, and `?` on an unrelated page stopped giving the focus back; nothing says so when the list grows too long. The dialogs of a page are now listed only while the page is shown (`AppView.dialogsOf`). C11 caught it.
+
+## E1 and E2, Booking pages (24 Dec 2026)
+
+- KLAR GAP: `Spec.step` takes the name of a step as plain text, not `Locale -> String`; the form is made for one language (`form l`).
+- KLAR GAP: `DescriptionList.values` puts several values after each other without a space or a line break ("15:00Tuesday"). The page gives `DescriptionList.html` a stack of lines.
+- The children of `Form.stepBody` have no space between them, unlike a form's own body; each step wraps its content in a `Layout.stack`.
+- There is no way to copy a text without a port; the link is a read-only field.
+- A page outside `AppShell` has no `main` of its own: `checkPage` found it, the screenshots did not.
+- A slot list and a booking that count free times in two places drift apart. One function, asked again inside the transaction, is why the second visitor gets `slotTaken`.
+- A stored answer for a repeated request would have kept the token of the booking in the clear; the replay row is without it.
+- A 204 answer has no body: `Api` reads it as `null`.

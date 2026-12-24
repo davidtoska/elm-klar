@@ -41,6 +41,11 @@ import Notices
 import Page.Admin.Organization as OrganizationPage
 import Page.Admin.Users as UsersPage
 import Page.Audit as AuditPage
+import Page.Book as BookPage
+import Page.BookManage as BookManagePage
+import Page.Booking.Detail as BookingPage
+import Page.Booking.List as BookingList
+import Page.Booking.Wizard as BookingWizard
 import Page.Calendar as Calendar
 import Page.Calendar.State as CalendarState
 import Page.Calendar.View as CalendarView
@@ -88,24 +93,43 @@ view model =
                 Route.title (Settings.locale model.settings) model.route
     , body =
         [ Klar.stylesheetFor (paper model).settings
-        , case ( Time.posixToMillis model.clock.now == 0, model.auth ) of
-            ( True, _ ) ->
-                Layout.container [ Layout.padding 8 ] [ Spinner.view [ Spinner.label (Copy.Calendar.loading (Settings.locale model.settings)) ] ]
+        , if Time.posixToMillis model.clock.now == 0 then
+            loading model
 
-            ( _, Checking ) ->
-                Layout.container [ Layout.padding 8 ] [ Spinner.view [ Spinner.label (Copy.Calendar.loading (Settings.locale model.settings)) ] ]
+          else if model.page == BookPage then
+            BookPage.view (App.visitor model) model.book |> Html.map BookMsg
 
-            ( _, SignedOut ) ->
-                SignIn.view model.settings model.demoUsers model.signIn |> Html.map SignInMsg
+          else if model.page == BookManagePage then
+            BookManagePage.view (App.visitor model) model.bookManage |> Html.map BookManageMsg
 
-            ( _, SignedIn user ) ->
-                if model.page == RoomSignPage && App.missingPermission model == Nothing then
-                    RoomSign.view (contextFor user (paper model)) model.roomSign |> Html.map RoomSignMsg
-
-                else
-                    viewShell user model
+          else
+            viewMember model
         ]
     }
+
+
+loading : Model -> Html msg
+loading model =
+    Layout.container [ Layout.padding 8 ] [ Spinner.view [ Spinner.label (Copy.Calendar.loading (Settings.locale model.settings)) ] ]
+
+
+{-| The pages of the company: they need a session.
+-}
+viewMember : Model -> Html Msg
+viewMember model =
+    case model.auth of
+        Checking ->
+            loading model
+
+        SignedOut ->
+            SignIn.view model.settings model.demoUsers model.signIn |> Html.map SignInMsg
+
+        SignedIn user ->
+            if model.page == RoomSignPage && App.missingPermission model == Nothing then
+                RoomSign.view (contextFor user (paper model)) model.roomSign |> Html.map RoomSignMsg
+
+            else
+                viewShell user model
 
 
 {-| A page for paper is light, whatever the person's mode is.
@@ -154,7 +178,7 @@ viewShell user model =
         , AppShell.onSearch (OpenPalette "")
         , AppShell.searchPlaceholder (Copy.Search.paletteHint (Settings.locale model.settings))
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (Keys.shortcuts model) model.shortcuts)
-        , AppShell.overlays (CalendarView.listsDrawer ctx (listsConfig model) model.calendar :: List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ dialogsOf CalendarPage (List.map (Overlay.map CalendarMsg) (Calendar.overlays ctx model.calendar)) ++ dialogsOf RoomsPage (List.map (Overlay.map RoomsMsg) (RoomsBoard.overlays ctx model.rooms)) ++ dialogsOf TeamPage (List.map (Overlay.map TeamMsg) (TeamPage.overlays ctx model.team)) ++ dialogsOf OrganizationPage (List.map (Overlay.map OrganizationMsg) (OrganizationPage.overlays ctx model.organization)) ++ dialogsOf UsersPage (List.map (Overlay.map UsersMsg) (UsersPage.overlays ctx model.users)) ++ dialogsOf AuditPage (List.map (Overlay.map AuditMsg) (AuditPage.overlays ctx model.audit)) ++ dialogsOf RoomListPage (List.map (Overlay.map RoomListMsg) (RoomList.overlays ctx model.roomList)) ++ dialogsOf EventsPage (List.map (Overlay.map EventsMsg) (Events.overlays ctx model.events)) ++ [ Away.view ctx model.away |> Overlay.map AwayMsg, Palette.view ctx { mode = model.calendar.mode, shown = CalendarState.shownDate model.calendar, demoUsers = model.demoUsers } model.palette |> Overlay.map PaletteMsg, ShortcutHelp.view KeysMsg [ ShortcutHelp.title (Copy.Search.showKeys (Settings.locale model.settings)), ShortcutHelp.settings model.settings ] (Keys.shortcuts model) model.keyHelp, LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ])
+        , AppShell.overlays (CalendarView.listsDrawer ctx (listsConfig model) model.calendar :: List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ dialogsOf CalendarPage (List.map (Overlay.map CalendarMsg) (Calendar.overlays ctx model.calendar)) ++ dialogsOf RoomsPage (List.map (Overlay.map RoomsMsg) (RoomsBoard.overlays ctx model.rooms)) ++ dialogsOf TeamPage (List.map (Overlay.map TeamMsg) (TeamPage.overlays ctx model.team)) ++ dialogsOf OrganizationPage (List.map (Overlay.map OrganizationMsg) (OrganizationPage.overlays ctx model.organization)) ++ dialogsOf UsersPage (List.map (Overlay.map UsersMsg) (UsersPage.overlays ctx model.users)) ++ dialogsOf AuditPage (List.map (Overlay.map AuditMsg) (AuditPage.overlays ctx model.audit)) ++ dialogsOf RoomListPage (List.map (Overlay.map RoomListMsg) (RoomList.overlays ctx model.roomList)) ++ dialogsOf BookingPagePage (List.map (Overlay.map BookingPageMsg) (BookingPage.overlays ctx model.bookingPage)) ++ dialogsOf EventsPage (List.map (Overlay.map EventsMsg) (Events.overlays ctx model.events)) ++ [ Away.view ctx model.away |> Overlay.map AwayMsg, Palette.view ctx { mode = model.calendar.mode, shown = CalendarState.shownDate model.calendar, demoUsers = model.demoUsers } model.palette |> Overlay.map PaletteMsg, ShortcutHelp.view KeysMsg [ ShortcutHelp.title (Copy.Search.showKeys (Settings.locale model.settings)), ShortcutHelp.settings model.settings ] (Keys.shortcuts model) model.keyHelp, LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ])
         ]
         [ case ( missingPermission model, model.page ) of
             ( Just permission, _ ) ->
@@ -237,6 +261,21 @@ viewShell user model =
 
             ( Nothing, CalendarsPage ) ->
                 CalendarsPage.view ctx model.calendarsPage |> Html.map CalendarsMsg
+
+            ( Nothing, BookingPagesPage ) ->
+                BookingList.view ctx model.bookingList |> Html.map BookingListMsg
+
+            ( Nothing, BookingPagePage ) ->
+                BookingPage.view ctx model.bookingPage |> Html.map BookingPageMsg
+
+            ( Nothing, BookingEditPage ) ->
+                BookingWizard.view ctx model.bookingWizard |> Html.map BookingWizardMsg
+
+            ( Nothing, BookPage ) ->
+                BookPage.view (App.visitor model) model.book |> Html.map BookMsg
+
+            ( Nothing, BookManagePage ) ->
+                BookManagePage.view (App.visitor model) model.bookManage |> Html.map BookManageMsg
 
             ( Nothing, RoomRequestsPage ) ->
                 RoomRequests.view ctx model.roomRequests |> Html.map RoomRequestsMsg

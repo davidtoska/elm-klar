@@ -9,6 +9,7 @@ inside the shell. The empty address is the calendar.
 
 -}
 
+import Copy.Book
 import Copy.Pages as Pages
 import Klar.Date as Date exposing (Date)
 import Klar.Locale exposing (Locale)
@@ -43,6 +44,11 @@ type Page
     | MeetingsReportPage
     | RoomsReportPage
     | CalendarsPage
+    | BookingPagesPage
+    | BookingPagePage
+    | BookingEditPage
+    | BookPage
+    | BookManagePage
     | NotFoundPage
 
 
@@ -84,6 +90,11 @@ type Route
     | MeetingsReport
     | RoomsReport
     | Calendars (Maybe String)
+    | BookingPages
+    | BookingPage String
+    | BookingEdit (Maybe String)
+    | Book String
+    | BookManage String
     | NotFound
 
 
@@ -182,6 +193,24 @@ parse url =
 
                 _ ->
                     NotFound
+
+        [ "", "booking-pages" ] ->
+            BookingPages
+
+        [ "", "booking-pages", "new" ] ->
+            BookingEdit Nothing
+
+        [ "", "booking-pages", encoded ] ->
+            aRoom BookingPage encoded
+
+        [ "", "booking-pages", encoded, "edit" ] ->
+            aRoom (Just >> BookingEdit) encoded
+
+        [ "", "book", "manage", encoded ] ->
+            aRoom BookManage encoded
+
+        [ "", "book", encoded ] ->
+            aRoom Book encoded
 
         [ "", "team" ] ->
             TeamDay Nothing
@@ -373,6 +402,24 @@ href route =
         Calendars (Just id) ->
             "#/calendars/" ++ Url.percentEncode id
 
+        BookingPages ->
+            "#/booking-pages"
+
+        BookingPage id ->
+            "#/booking-pages/" ++ Url.percentEncode id
+
+        BookingEdit Nothing ->
+            "#/booking-pages/new"
+
+        BookingEdit (Just id) ->
+            "#/booking-pages/" ++ Url.percentEncode id ++ "/edit"
+
+        Book slug ->
+            "#/book/" ++ Url.percentEncode slug
+
+        BookManage token ->
+            "#/book/manage/" ++ Url.percentEncode token
+
         NotFound ->
             "#/not-found"
 
@@ -461,6 +508,21 @@ page route =
         Calendars _ ->
             CalendarsPage
 
+        BookingPages ->
+            BookingPagesPage
+
+        BookingPage _ ->
+            BookingPagePage
+
+        BookingEdit _ ->
+            BookingEditPage
+
+        Book _ ->
+            BookPage
+
+        BookManage _ ->
+            BookManagePage
+
         NotFound ->
             NotFoundPage
 
@@ -491,6 +553,12 @@ navPage current =
 
         SearchPage ->
             CalendarPage
+
+        BookingPagePage ->
+            BookingPagesPage
+
+        BookingEditPage ->
+            BookingPagesPage
 
         NotFoundPage ->
             CalendarPage
@@ -594,11 +662,29 @@ title locale route =
         Calendars (Just _) ->
             Pages.titleCalendarsNew locale
 
+        BookingPages ->
+            Pages.titleBookingPages locale
+
+        BookingPage _ ->
+            Pages.titleBookingPages locale
+
+        BookingEdit Nothing ->
+            Pages.titleBookingNew locale
+
+        BookingEdit (Just _) ->
+            Pages.titleBookingEdit locale
+
+        Book _ ->
+            Copy.Book.title locale
+
+        BookManage _ ->
+            Copy.Book.titleManage locale
+
         NotFound ->
             Pages.titleNotFound locale
 
 
-{-| The id of a room in an address.
+{-| The id of a room or a booking page in an address.
 -}
 aRoom : (String -> Route) -> String -> Route
 aRoom route encoded =

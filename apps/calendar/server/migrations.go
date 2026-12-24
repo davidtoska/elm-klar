@@ -206,6 +206,22 @@ CREATE INDEX event_attendees_waiting ON event_attendees(email,calendar_id,event_
 CREATE INDEX event_attendees_people ON event_attendees(calendar_id,event_id,email) WHERE is_resource=0;
 CREATE INDEX work_employee_name ON work_employees(fold(name),email);
 CREATE INDEX work_task_project_status ON work_tasks(project,status);`},
+	{name: "booking", sql: `
+CREATE TABLE booking_pages(
+ id TEXT PRIMARY KEY, owner_email TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+ location TEXT NOT NULL DEFAULT '', zone TEXT NOT NULL, room_id TEXT NOT NULL DEFAULT '', minutes INTEGER NOT NULL, step_minutes INTEGER NOT NULL,
+ buffer_before INTEGER NOT NULL DEFAULT 0, buffer_after INTEGER NOT NULL DEFAULT 0, notice_minutes INTEGER NOT NULL DEFAULT 0,
+ days_ahead INTEGER NOT NULL DEFAULT 30, daily_cap INTEGER NOT NULL DEFAULT 0, windows TEXT NOT NULL CHECK(json_valid(windows)),
+ active INTEGER NOT NULL DEFAULT 1, created_utc INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX booking_pages_owner ON booking_pages(owner_email);
+CREATE TABLE bookings(
+ id TEXT PRIMARY KEY, page_id TEXT NOT NULL REFERENCES booking_pages(id), calendar_id TEXT NOT NULL, event_id TEXT NOT NULL,
+ guest_name TEXT NOT NULL, guest_email TEXT NOT NULL, guest_note TEXT NOT NULL DEFAULT '', guest_zone TEXT NOT NULL DEFAULT '',
+ token_hash TEXT NOT NULL UNIQUE, created_utc INTEGER NOT NULL);
+CREATE INDEX bookings_page ON bookings(page_id,created_utc);
+CREATE INDEX bookings_event ON bookings(calendar_id,event_id);
+CREATE TABLE booking_replay(
+ slug TEXT NOT NULL, key TEXT NOT NULL, booking_id TEXT NOT NULL, body_hash TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(slug,key));`},
 }
 
 // schemaVersion is the number of the last migration (health reports it).

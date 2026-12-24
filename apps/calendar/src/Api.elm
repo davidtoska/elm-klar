@@ -705,7 +705,14 @@ resolveNew decoder response =
             Err (failureFrom metadata.statusCode body)
 
         Http.GoodStatus_ _ body ->
-            Decode.decodeString decoder body
+            -- A 204 has no body.
+            Decode.decodeString decoder
+                (if String.isEmpty body then
+                    "null"
+
+                 else
+                    body
+                )
                 |> Result.mapError (\e -> { status = 200, code = "decode", message = Decode.errorToString e, fields = Dict.empty, current = "" })
 
 

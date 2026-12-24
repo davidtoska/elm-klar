@@ -1,5 +1,6 @@
 module Copy.Pages exposing
     ( audit
+    , bookingPages
     , calendar
     , calendars
     , dashboard
@@ -15,6 +16,9 @@ module Copy.Pages exposing
     , roomsReport
     , settings
     , titleAudit
+    , titleBookingEdit
+    , titleBookingNew
+    , titleBookingPages
     , titleCalendars
     , titleCalendarsNew
     , titleDashboard
@@ -98,6 +102,21 @@ titleEvents =
 titleRoomsBoard : Locale -> String
 titleRoomsBoard =
     t "Rooms · Calendar" "Rom · Kalender"
+
+
+titleBookingPages : Locale -> String
+titleBookingPages =
+    t "Booking pages · Calendar" "Bestillingssider · Kalender"
+
+
+titleBookingNew : Locale -> String
+titleBookingNew =
+    t "New booking page · Calendar" "Ny bestillingsside · Kalender"
+
+
+titleBookingEdit : Locale -> String
+titleBookingEdit =
+    t "Edit booking page · Calendar" "Rediger bestillingsside · Kalender"
 
 
 titleTeam : Locale -> String
@@ -273,6 +292,11 @@ importing =
 calendars : Locale -> String
 calendars =
     t "Calendars" "Kalendere"
+
+
+bookingPages : Locale -> String
+bookingPages =
+    t "Booking pages" "Bestillingssider"
 
 
 settings : Locale -> String

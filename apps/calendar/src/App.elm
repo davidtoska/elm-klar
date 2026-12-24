@@ -1,6 +1,6 @@
 module App exposing
     ( Auth(..), Model, Msg(..), Source(..)
-    , contextOf, contextFor, anyContext, isSignedIn, working
+    , contextOf, contextFor, visitor, anyContext, isSignedIn, working
     , missingPermission, inviteCount, navEntries
     , andThen, withContext, withInbox, withNavigation
     )
@@ -9,7 +9,7 @@ module App exposing
 them. Moved out of `Main` (N9, B25) so `Main` stays under 600 lines.
 
 @docs Auth, Model, Msg, Source
-@docs contextOf, contextFor, anyContext, isSignedIn, working
+@docs contextOf, contextFor, visitor, anyContext, isSignedIn, working
 @docs missingPermission, inviteCount, navEntries
 @docs andThen, withContext, withInbox, withNavigation
 
@@ -36,6 +36,11 @@ import Notices
 import Page.Admin.Organization as OrganizationPage
 import Page.Admin.Users as UsersPage
 import Page.Audit as AuditPage
+import Page.Book as BookPage
+import Page.BookManage as BookManagePage
+import Page.Booking.Detail as BookingPage
+import Page.Booking.List as BookingList
+import Page.Booking.Wizard as BookingWizard
 import Page.Calendar as Calendar
 import Page.Calendar.State as CalendarState
 import Page.Calendars as CalendarsPage
@@ -124,13 +129,19 @@ type alias Model =
     , meetingsReport : MeetingsReport.Model
     , roomsReport : RoomsReport.Model
     , calendarsPage : CalendarsPage.Model
+    , bookingList : BookingList.Model
+    , bookingPage : BookingPage.Model
+    , bookingWizard : BookingWizard.Model
+    , book : BookPage.Model
+    , bookManage : BookManagePage.Model
+    , address : String
     , keyHelp : ShortcutHelp.State
     , guard : LeaveGuard.Guard Source Route
     }
 
 
 {-| What can hold unsaved work: the event editor, the working hours of a person, the settings,
-the defaults of the organisation and the form of a room.
+the defaults of the organisation, the form of a room and that of a booking page.
 -}
 type Source
     = EditorSource
@@ -138,6 +149,7 @@ type Source
     | SettingsSource
     | OrganizationSource
     | RoomSource
+    | BookingSource
 
 
 
@@ -199,6 +211,11 @@ type Msg
     | MeetingsReportMsg MeetingsReport.Msg
     | RoomsReportMsg RoomsReport.Msg
     | CalendarsMsg CalendarsPage.Msg
+    | BookingListMsg BookingList.Msg
+    | BookingPageMsg BookingPage.Msg
+    | BookingWizardMsg BookingWizard.Msg
+    | BookMsg BookPage.Msg
+    | BookManageMsg BookManagePage.Msg
     | SwitchUser User
     | Switched (Result Problem User)
 
@@ -231,7 +248,15 @@ contextFor user model =
     , people = model.people
     , permissions = model.permissions
     , eventMinutes = model.eventMinutes
+    , address = model.address
     }
+
+
+{-| What the pages of a visitor are given, whoever is signed in.
+-}
+visitor : Model -> Context.Visitor
+visitor model =
+    { settings = model.settings, now = model.clock.now, address = model.address }
 
 
 {-| Answers reach the calendar and the dialogs whoever is signed in, as before the split.
@@ -312,6 +337,15 @@ missingPermission model =
 
         RoomEditPage ->
             lacking "room.manage" model
+
+        BookingPagesPage ->
+            lacking "booking.manage" model
+
+        BookingPagePage ->
+            lacking "booking.manage" model
+
+        BookingEditPage ->
+            lacking "booking.manage" model
 
         EventEditPage ->
             lacking "calendar.write" model

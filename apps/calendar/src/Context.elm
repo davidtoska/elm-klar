@@ -1,4 +1,4 @@
-module Context exposing (Context, Out(..), Undoable, locale)
+module Context exposing (Context, Out(..), Undoable, Visitor, locale)
 
 {-| What every signed-in page is given, and what a page may ask of the shell. `eventMinutes` is how
 long a new event is: the person's own choice, shortened by "speedy meetings".
@@ -30,7 +30,15 @@ type alias Context =
     , people : List User
     , permissions : List String
     , eventMinutes : Int
+    , address : String
     }
+
+
+{-| What a page of a visitor is given (E2): nobody is signed in. `address` is the page's own address
+without the fragment, for the links that are sent.
+-}
+type alias Visitor =
+    { settings : Settings, now : Time.Posix, address : String }
 
 
 {-| A write the person may take back from its toast: `undoOf` is the Idempotency-Key of the

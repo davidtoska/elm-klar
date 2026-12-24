@@ -96,7 +96,7 @@ noChanges l =
 
 entities : List String
 entities =
-    [ "event", "person", "site", "organisation", "calendar", "task", "user", "savedViews", "request", "room" ]
+    [ "event", "person", "site", "organisation", "calendar", "task", "user", "savedViews", "request", "room", "booking" ]
 
 
 entity : Locale -> String -> String
@@ -110,6 +110,9 @@ entity l key =
 
         "room" ->
             t l "Room" "Rom"
+
+        "booking" ->
+            t l "Booking page" "Bestillingsside"
 
         "site" ->
             t l "Site" "Sted"
@@ -140,7 +143,7 @@ entity l key =
 -}
 actions : List String
 actions =
-    [ "event.create", "event.update", "event.cancel", "event.respond", "event.undo", "person.create", "person.update", "person.offboard", "person.workingHours", "site.update", "organisation.update", "settings.update", "room.create", "room.update" ]
+    [ "event.create", "event.update", "event.cancel", "event.respond", "event.undo", "person.create", "person.update", "person.offboard", "person.workingHours", "site.update", "organisation.update", "settings.update", "room.create", "room.update", "booking.create", "booking.move", "booking.cancel", "booking.page.create", "booking.page.update" ]
 
 
 action : Locale -> String -> String
@@ -151,6 +154,30 @@ action l key =
 
         "room.update" ->
             t l "Changed a room" "Endret et rom"
+
+        "booking.create" ->
+            t l "Booked a time" "Bestilte en tid"
+
+        "booking.move" ->
+            t l "Moved a booking" "Flyttet en bestilling"
+
+        "booking.cancel" ->
+            t l "Cancelled a booking" "Avlyste en bestilling"
+
+        "booking.page.create" ->
+            t l "Made a booking page" "Laget en bestillingsside"
+
+        "booking.page.update" ->
+            t l "Changed a booking page" "Endret en bestillingsside"
+
+        "booking.page.open" ->
+            t l "Opened a booking page" "Åpnet en bestillingsside"
+
+        "booking.page.close" ->
+            t l "Closed a booking page" "Stengte en bestillingsside"
+
+        "booking.page.delete" ->
+            t l "Deleted a booking page" "Slettet en bestillingsside"
 
         "event.create" ->
             t l "Created an event" "Opprettet en hendelse"
