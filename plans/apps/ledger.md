@@ -70,7 +70,7 @@ Closing (always run, last):
 
 Repairs after the closing slices:
 
-- [x] R5 HASH (24 Dec): the statements and the chart of accounts read period balances (120 to 190 ms before, 5 to 9 ms now) and the close tile and aged report are faster; an address of a form (new, edit, credit) says No access to a role that may not save it, where an auditor was given the form and refused at the end; `TestEveryRouteForEveryRole` (165 routes, five roles) and `browser-roles` (every menu item and 48 addresses as each role, no link to a page that is refused); the 404 of favicon.ico
+- [x] R5 43ede8fb (24 Dec): the statements and the chart of accounts read period balances (120 to 190 ms before, 5 to 9 ms now) and the close tile and aged report are faster; an address of a form (new, edit, credit) says No access to a role that may not save it, where an auditor was given the form and refused at the end; `TestEveryRouteForEveryRole` (165 routes, five roles) and `browser-roles` (every menu item and 48 addresses as each role, no link to a page that is refused); the 404 of favicon.ico
 
 Rules for the orchestrator:
 
