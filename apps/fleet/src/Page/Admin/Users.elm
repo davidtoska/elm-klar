@@ -12,6 +12,7 @@ import Api.Drivers as Drivers
 import Context exposing (Context)
 import Copy
 import Copy.Admin as Words
+import Copy.Failure as Failure
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
@@ -397,7 +398,7 @@ update ctx msg model =
             ( put account { model | attempt = Nothing, flash = Just ( Theme.Success, account.name ++ ": " ++ Words.word ctx.locale "active" ) }, Cmd.none )
 
         Reactivated (Err f) ->
-            ( { model | attempt = Ui.attemptAnswered (Just f) model.attempt, flash = Just ( Theme.Danger, f.message ) }, Cmd.none )
+            ( { model | attempt = Ui.attemptAnswered (Just f) model.attempt, flash = Just ( Theme.Danger, Failure.text ctx.locale f ) }, Cmd.none )
 
 
 openForm : String -> Maybe Account -> Form.State () -> Model -> ( Model, Cmd Msg )

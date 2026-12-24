@@ -369,6 +369,34 @@ func TestMessagesInNorwegian(t *testing.T) {
 			t.Fatalf("Accept-Language %q gave %v", lang, r.body["message"])
 		}
 	}
+	// one refused request per area of the application, every text of it in Norwegian
+	d, a := app.dispatcher(), app.withRole("admin")
+	for _, p := range []struct {
+		who          *client
+		method, path string
+		body         any
+	}{
+		{d, "POST", "/api/orders", map[string]any{}}, {d, "POST", "/api/routes", map[string]any{}}, {d, "POST", "/api/customers", map[string]any{}},
+		{c, "POST", "/api/vehicles", map[string]any{}}, {c, "POST", "/api/drivers", map[string]any{}}, {d, "POST", "/api/shifts", map[string]any{}},
+		{d, "POST", "/api/absences", map[string]any{}}, {c, "POST", "/api/work-orders", map[string]any{}}, {a, "POST", "/api/users", map[string]any{}},
+		{a, "PUT", "/api/session/password", map[string]any{}}, {d, "GET", "/api/imports/999", nil}, {d, "GET", "/api/exceptions/99999", nil},
+		{d, "GET", "/api/plan/junk?depot=1", nil}, {c, "GET", "/api/reports/on-time?from=junk", nil}, {a, "GET", "/api/audit?from=junk", nil},
+		{app.driver(), "POST", "/api/orders", map[string]any{}},
+	} {
+		key := ""
+		if p.method != "GET" {
+			key = "nb" + p.method + p.path
+		}
+		inNorwegian, inEnglish := p.who.send(p.method, p.path, p.body, key, nb, "nb"), p.who.send(p.method, p.path, p.body, key+"-en", nb, "en")
+		if inNorwegian.status < 400 || inNorwegian.status >= 500 || en(inNorwegian) == en(inEnglish) || en(inNorwegian) == "" {
+			t.Errorf("%s %s: %d %q against %q", p.method, p.path, inNorwegian.status, en(inNorwegian), en(inEnglish))
+		}
+		for field, text := range fieldsOf(inNorwegian) {
+			if text == fieldsOf(inEnglish)[field] {
+				t.Errorf("%s %s: the field %s says %q in both languages", p.method, p.path, field, text)
+			}
+		}
+	}
 	nbFields := app.client().send("POST", "/api/session", map[string]string{"email": "", "password": ""}, "", nb, "nb")
 	if fieldsOf(nbFields)["email"] != "Skriv inn en e-postadresse." { // klar's wording
 		t.Fatalf("fields %v", fieldsOf(nbFields))

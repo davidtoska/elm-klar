@@ -4,10 +4,19 @@
 (function () {
   var stored = null;
   try { stored = localStorage.getItem('fleet.preferences'); } catch (e) { stored = null; }
+  // the language of the document, for screen readers and hyphenation: the saved one, else the browser's
+  function setLang(text) {
+    var code = null;
+    try { code = JSON.parse(text).locale; } catch (e) { code = null; }
+    if (code !== 'nb' && code !== 'en') code = /^(nb|no|nn)/i.test(navigator.language || '') ? 'nb' : 'en';
+    document.documentElement.lang = code;
+  }
+  setLang(stored);
   var seed;
   try { seed = crypto.randomUUID(); } catch (e) { seed = Math.random().toString(36).slice(2) + Date.now().toString(36); }
   var app = Elm.Main.init({ flags: { seed: seed, language: navigator.language || 'en', preferences: stored } });
   app.ports.savePreferences.subscribe(function (text) {
+    setLang(text);
     try { localStorage.setItem('fleet.preferences', text); } catch (e) { /* private mode */ }
   });
   app.ports.printPage.subscribe(function () { window.print(); });

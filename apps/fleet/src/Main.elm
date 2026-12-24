@@ -28,10 +28,11 @@ import Page.Maintenance as Maintenance
 import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
 import Page.Orders.Bulk as OrdersBulk
+import Page.Settings as PageSettings
 import Page.SignIn as PageSignIn
 import Preferences
 import ReportScreens
-import Reset exposing (adminStep, customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, importStep, landList, reportsUpdate, vehiclesStep, workOrdersUpdate)
+import Reset exposing (adminStep, customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, importStep, landList, reportsUpdate, settingsUpdate, vehiclesStep, workOrdersUpdate)
 import Route exposing (Route)
 import RoutePages
 import Task
@@ -92,6 +93,9 @@ init flags url key =
       , reports = ReportScreens.init
       , admin = AdminScreens.init
       , imports = PageImport.init ""
+      , ownSettings = PageSettings.init
+      , preferenceSave = Preferences.idle
+      , depots = Remote.NotAsked
       , customers = CustomerPages.init
       , drivers = DriverScreens.init
       , routes = RoutePages.init
@@ -118,7 +122,26 @@ init flags url key =
 
 remember : Model -> ( Model, Cmd Msg )
 remember model =
-    ( model, savePreferences (E.encode 0 (Settings.encodePreferences model.settings)) )
+    let
+        ( next, cmd ) =
+            if Remote.toMaybe model.session == Nothing then
+                ( model, Cmd.none )
+
+            else
+                sendPreferences (Preferences.ask model.preferenceSave) model
+    in
+    ( next, Cmd.batch [ savePreferences (E.encode 0 (Settings.encodePreferences model.settings)), cmd ] )
+
+
+sendPreferences : ( Preferences.Saving, Bool ) -> Model -> ( Model, Cmd Msg )
+sendPreferences ( saving, now ) model =
+    if now then
+        ( { model | preferenceSave = saving, visits = model.visits + 1 }
+        , Api.send "PUT" "/api/preferences" (Just (model.seed ++ "-preferences-" ++ String.fromInt model.visits)) (Just (Settings.encodePreferences model.settings)) (D.succeed ()) PreferencesSaved
+        )
+
+    else
+        ( { model | preferenceSave = saving }, Cmd.none )
 
 
 
@@ -306,6 +329,21 @@ update msg model =
         ReportsMsg inner ->
             reportsUpdate inner model
 
+        PreferencesSaved result ->
+            -- not saved on the server: the browser still has them, and the next change sends all three again
+            case Preferences.sessionEnded result of
+                Just failure ->
+                    ( expireFailure failure { model | preferenceSave = Preferences.idle }, Cmd.none )
+
+                Nothing ->
+                    sendPreferences (Preferences.answered model.preferenceSave) model
+
+        SettingsMsg inner ->
+            settingsUpdate inner model
+
+        GotDepots result ->
+            ( { model | depots = Remote.settle model.depots (Result.mapError Api.failureProblem result) }, Cmd.none )
+
         ImportMsg inner ->
             importStep model (PageImport.update (context model) inner model.imports)
 
@@ -448,10 +486,19 @@ signedIn user model =
 
         ( entered, load ) =
             enter { next | shell = AppShell.setPage (navigation (context next) next.session next.exceptionCount) (Route.key home) next.shell }
+
+        -- a person who never chose gets what the page shows, so that the server speaks the same language
+        ( kept, keeping ) =
+            if Preferences.chosen user then
+                ( entered, savePreferences (E.encode 0 (Settings.encodePreferences entered.settings)) )
+
+            else
+                remember entered
     in
-    ( entered
+    ( kept
     , Cmd.batch
         [ load
+        , keeping
         , Cmd.map NoticesMsg (Tuple.second (Notices.load model.notices))
         , if canSeeExceptions user then
             loadCount

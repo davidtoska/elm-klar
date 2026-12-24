@@ -8,6 +8,7 @@ import Api.Orders as Orders exposing (Detail)
 import Context exposing (Context)
 import Copy
 import Copy.OrderPage as Words
+import Copy.Trail as Trail
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Badge as Badge
@@ -156,7 +157,7 @@ tracking ctx detail =
             (\i e ->
                 Timeline.event (String.fromInt i) e.at (Words.trackingKind ctx.locale e.kind)
                     |> Timeline.withAuthor e.actor
-                    |> Timeline.withDescription e.detail
+                    |> Timeline.withDescription (Trail.sentence ctx.locale e.detail)
                     |> Timeline.withTone (trackingTone e.kind)
             )
             detail.tracking
@@ -286,6 +287,6 @@ history ctx detail =
     else
         Timeline.view [ Timeline.settings ctx.settings, Timeline.ariaLabel (Words.historyTitle ctx.locale), Timeline.headingLevel 3, Timeline.ungrouped ]
             (List.indexedMap
-                (\i t -> Timeline.event (String.fromInt i) t.at t.summary |> Timeline.withAuthor t.userName)
+                (\i t -> Timeline.event (String.fromInt i) t.at (Trail.sentence ctx.locale t.summary) |> Timeline.withAuthor t.userName)
                 detail.trail
             )

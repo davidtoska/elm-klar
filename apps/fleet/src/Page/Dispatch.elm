@@ -12,6 +12,7 @@ import Api.Board as Board
 import Api.Routes as Routes
 import Context exposing (Context)
 import Copy.Dispatch as Words
+import Copy.Failure as Failure
 import Dict
 import Html exposing (Html)
 import Json.Decode as D
@@ -457,7 +458,7 @@ refused ctx f model cmd =
             Toast.push
                 [ Toast.tone Theme.Danger
                 , Toast.title (Words.word ctx.locale "refusedTitle")
-                , Toast.message f.message
+                , Toast.message (Failure.text ctx.locale f)
                 , Toast.settings ctx.settings
                 ]
                 model.toasts

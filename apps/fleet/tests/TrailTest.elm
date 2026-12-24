@@ -1,0 +1,49 @@
+module TrailTest exposing (suite)
+
+import Copy.Notices as Notices
+import Copy.Trail as Trail
+import Expect
+import Klar.Locale as Locale
+import Test exposing (Test, describe, test)
+
+
+suite : Test
+suite =
+    describe "the server's stored English sentences for a Norwegian reader"
+        [ test "a sentence of each shape" <|
+            \_ ->
+                List.map (Trail.sentence Locale.nb)
+                    [ "Published route OSL-1"
+                    , "Route OSL-1: draft to published"
+                    , "Route OSL-1 left the depot"
+                    , "Failed: nobodyHome"
+                    , "Absence (vacation) for Ola Moen, 2026-12-14 to 2026-12-18"
+                    , "Imported 12 orders from a.csv"
+                    , "3 of 4 parcels delivered"
+                    , "Shift of Ola Moen is now confirmed"
+                    , "Ada Admin signed in"
+                    , "Something new"
+                    ]
+                    |> Expect.equal
+                        [ "Publiserte rute OSL-1"
+                        , "Rute OSL-1: Utkast til Publisert"
+                        , "Rute OSL-1 forlot depotet"
+                        , "Mislykket: Ingen hjemme"
+                        , "Fravær (Ferie) for Ola Moen, 2026-12-14 til 2026-12-18"
+                        , "Importerte 12 ordrer fra a.csv"
+                        , "3 av 4 kolli levert"
+                        , "Skift for Ola Moen er nå bekreftet"
+                        , "Ada Admin logget inn"
+                        , "Something new"
+                        ]
+        , test "English is left as it is" <|
+            \_ -> Trail.sentence Locale.en "Published route OSL-1" |> Expect.equal "Published route OSL-1"
+        , test "notification titles and bodies" <|
+            \_ ->
+                Expect.equal
+                    ( Notices.title Locale.nb { kind = "routePublished", title = "Route OSL-1 is published" }
+                    , Notices.title Locale.nb { kind = "routePublished", title = "Route OSL-1 needs a driver" }
+                    , Notices.body Locale.nb "12 orders"
+                    )
+                    ( "Rute OSL-1 er publisert", "Rute OSL-1 trenger sjåfør", "12 ordrer" )
+        ]

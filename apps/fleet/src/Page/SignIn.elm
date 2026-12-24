@@ -7,6 +7,7 @@ what is typed; Main sends `Submit` to the server and holds the session.
 import Api exposing (DemoUser, Failure)
 import Context exposing (Context)
 import Copy
+import Copy.Failure as Failure
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
@@ -113,7 +114,7 @@ view config =
                                 Copy.sessionExpired locale
 
                              else
-                                failure.message
+                                Failure.text locale failure
                             )
 
                     else

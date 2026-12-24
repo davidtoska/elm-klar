@@ -13,6 +13,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Proposal as ProposalWords
 import Copy.Routes as Words
+import Copy.Trail as Trail
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
@@ -648,6 +649,6 @@ trail ctx detail =
     else
         Timeline.view [ Timeline.settings ctx.settings, Timeline.ariaLabel (Words.word ctx.locale "history"), Timeline.headingLevel 3, Timeline.ungrouped ]
             (List.indexedMap
-                (\i t -> Timeline.event (String.fromInt i) t.at t.summary |> Timeline.withAuthor t.userName)
+                (\i t -> Timeline.event (String.fromInt i) t.at (Trail.sentence ctx.locale t.summary) |> Timeline.withAuthor t.userName)
                 detail.trail
             )

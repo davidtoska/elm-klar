@@ -13,6 +13,7 @@ import Api exposing (Failure)
 import Api.Orders as Orders exposing (Detail)
 import Context exposing (Context)
 import Copy
+import Copy.Failure as Failure
 import Copy.OrderForm as FormWords
 import Copy.OrderPage as Words
 import Dict exposing (Dict)
@@ -266,7 +267,7 @@ update ctx msg model =
                     else
                         let
                             ( toasts, toastCmd ) =
-                                Toast.push [ Toast.tone Theme.Danger, Toast.title (Words.failed ctx.locale), Toast.message problem.message ] answered.toasts
+                                Toast.push [ Toast.tone Theme.Danger, Toast.title (Words.failed ctx.locale), Toast.message (Failure.text ctx.locale problem) ] answered.toasts
                         in
                         ( { answered | toasts = toasts }, Cmd.map ToastMsg toastCmd )
 

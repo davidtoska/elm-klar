@@ -8,6 +8,7 @@ read and goes to its record; the feed's `notification` entity reloads the list.
 import Api exposing (Failure)
 import Context exposing (Context)
 import Copy exposing (pick)
+import Copy.Notices as Words
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
@@ -257,11 +258,11 @@ overlay ctx model =
             ]
             { label = pick ctx.locale "Varsler" "Notifications"
             , ids = Ids.int
-            , items = Remote.map (List.map toNotification) model.items
+            , items = Remote.map (List.map (toNotification ctx)) model.items
             }
         ]
 
 
-toNotification : Item -> Center.Notification Int
-toNotification item =
-    Center.notification { id = item.id, title = item.title, body = item.body, at = Time.millisToPosix item.at, unread = not item.read }
+toNotification : Context -> Item -> Center.Notification Int
+toNotification ctx item =
+    Center.notification { id = item.id, title = Words.title ctx.locale item, body = Words.body ctx.locale item.body, at = Time.millisToPosix item.at, unread = not item.read }

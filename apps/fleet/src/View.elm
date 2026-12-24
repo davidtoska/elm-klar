@@ -374,7 +374,7 @@ pageView model user =
             adminPage "user.admin"
 
         Route.Settings ->
-            PageSettings.view { context = ctx, setLocale = SetLocale, setMode = SetMode, setDensity = SetDensity }
+            PageSettings.view { context = ctx, user = user, depots = model.depots, toMsg = SettingsMsg, setLocale = SetLocale, setMode = SetMode, setDensity = SetDensity } model.ownSettings
 
         _ ->
             -- the print documents have no shell, and an unknown address is not found

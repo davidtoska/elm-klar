@@ -317,3 +317,15 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - The language switch reached the page but not the server: messages and CSV files followed the browser's language.
   Fleet's server now reads the saved language before klar sees the request; klar-go has no hook for it.
 - The top bar's brand lay under the bell at 390 px, because the bar had three buttons with text. Sign out is an icon now.
+
+## F31 Norwegian, dark, density, settings (24 Dec 2026)
+
+- The switch of language, mode and density was only kept in the browser: `Main.remember` never called
+  `PUT /api/preferences`, so a second browser started in English. It does now, one save at a time: two saves on two
+  connections landed in the wrong order in a browser run (the sign-in's `en` after the click's `nb`).
+- The sweep found the raw route status on the day plan's cards, `auth.login` in the audit log, and five English
+  transport messages. Stored English sentences (audit, order history, notifications) are translated by phrase in
+  the client; a sentence without a known phrase is shown as stored.
+- Record data stays as written: work order titles and lines ("Repair", "Labour, workshop hours") are typed text.
+- String literals left in `Page/`: ids, keys, codes, and the English field names `Spec` uses before `Spec.label`.
+- `<html lang>` followed nothing; `boot.js` sets it from the saved preferences.

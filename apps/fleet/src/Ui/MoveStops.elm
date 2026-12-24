@@ -10,6 +10,7 @@ shown in the server's words and changes nothing. The route page opens it, the da
 import Api exposing (Failure)
 import Api.Routes as Routes exposing (Detail, Plan, Row)
 import Context exposing (Context)
+import Copy.Failure as Failure
 import Copy.Proposal as Words
 import Copy.Routes as RouteWords
 import Html exposing (Html)
@@ -381,7 +382,7 @@ body ctx model =
                         model.transfer
                     , case model.refused of
                         Just f ->
-                            Alert.view [ Alert.tone Theme.Danger, Alert.title (word "moveFailed"), Alert.settings ctx.settings ] f.message
+                            Alert.view [ Alert.tone Theme.Danger, Alert.title (word "moveFailed"), Alert.settings ctx.settings ] (Failure.text ctx.locale f)
 
                         Nothing ->
                             Html.text ""

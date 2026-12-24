@@ -8,6 +8,7 @@ the day's unplanned orders with "Add". The state and its messages are `Page.Sequ
 
 import Api.Routes exposing (Crew, Day, Detail, Plan, PlanStop)
 import Context exposing (Context)
+import Copy.Failure as Failure
 import Copy.Proposal as ProposalWords
 import Copy.Routes as RouteWords
 import Copy.Sequence as Words
@@ -216,10 +217,10 @@ statusAlert ctx model =
                 (Words.word ctx.locale "conflictTitle")
 
         Failed f ->
-            Alert.view [ Alert.tone Theme.Danger, Alert.title (Words.word ctx.locale "saveFailed"), Alert.settings ctx.settings ] f.message
+            Alert.view [ Alert.tone Theme.Danger, Alert.title (Words.word ctx.locale "saveFailed"), Alert.settings ctx.settings ] (Failure.text ctx.locale f)
 
         PublishFailed f ->
-            Alert.view [ Alert.tone Theme.Danger, Alert.title (Words.word ctx.locale "publishFailed"), Alert.settings ctx.settings ] f.message
+            Alert.view [ Alert.tone Theme.Danger, Alert.title (Words.word ctx.locale "publishFailed"), Alert.settings ctx.settings ] (Failure.text ctx.locale f)
 
         _ ->
             Html.text ""

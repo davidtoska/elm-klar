@@ -704,7 +704,13 @@ failureProblem failure =
                 Remote.server
         )
         |> Remote.withCode failure.code
-        |> Remote.withDetail failure.message
+        |> (if List.member failure.code [ "timeout", "network", "decode", "url", "server" ] then
+                -- no message of the server: Klar says it from the kind, in the language of the page
+                identity
+
+            else
+                Remote.withDetail failure.message
+           )
 
 
 {-| The page's own parameters of a list with one set or taken away.

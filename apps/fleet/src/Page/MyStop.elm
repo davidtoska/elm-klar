@@ -12,6 +12,7 @@ import Api.Orders as Orders
 import Clock
 import Context exposing (Context)
 import Copy.Driver as Words
+import Copy.Failure as Failure
 import Dict exposing (Dict)
 import File exposing (File)
 import Html exposing (Html)
@@ -500,7 +501,7 @@ problemAlert : Context -> Model -> List (Html msg)
 problemAlert ctx model =
     case model.problem of
         Just f ->
-            [ Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.id "stop-problem", Alert.settings ctx.settings ] f.message ]
+            [ Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.id "stop-problem", Alert.settings ctx.settings ] (Failure.text ctx.locale f) ]
 
         Nothing ->
             []

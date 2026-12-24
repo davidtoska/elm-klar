@@ -1957,7 +1957,7 @@ they are not a promise.
   drawer shows field, from and to for an order edit; the roles matrix equals `GET /api/roles`.
   Must not touch: permission names (they are fixed in section 2).
 
-- [ ] **F30 CSV import** (sonnet; needs: F21)
+- [x] 4074abba (eight routes, stepper, correction grid; browser-import 2/2) **F30 CSV import** (sonnet; needs: F21)
   Goal: signature feature 5.6, import (screen 6): the app's multi-step flow.
   Server: `imports.go` (parse with the formats of 5.6, match or place addresses, validate with
   `validateOrder`, rows update, commit, discard, problems CSV, the two templates).
@@ -1968,7 +1968,7 @@ they are not a promise.
   message; the orders list filtered by `import=<id>` shows exactly the committed rows.
   Must not touch: the order form's rules (share `validateOrder`).
 
-- [ ] **F31 Norwegian, dark, density, settings** (sonnet; needs: F19-F30 each done or cut;
+- [x] HASH31 (settings page, saved preferences, sweep of every navigation entry; browser-language 3/3) **F31 Norwegian, dark, density, settings** (sonnet; needs: F19-F30 each done or cut;
   starts no later than Sat 19 Dec 06:00 by the dated rules above)
   Goal: every screen right in both languages and all modes.
   Work: read every `Copy` module for English left in `nb`, word-for-word Norwegian, and text

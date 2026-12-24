@@ -6,6 +6,7 @@ module Page.Plan.Cards exposing (Left, Made, Outcome(..), Skipped, card, minutes
 import Api.Routes as Routes
 import Context exposing (Context)
 import Copy.Plan as Words
+import Copy.Routes as RouteWords
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D
@@ -95,7 +96,7 @@ card ctx mine onMove route =
         ]
         [ Layout.stack [ Layout.gap 2 ]
             [ Layout.row [ Layout.gap 2, Layout.wrap ]
-                (Badge.status (Ui.routeTone route.status) route.status
+                (Badge.status (Ui.routeTone route.status) (RouteWords.statusName ctx.locale route.status)
                     :: Badge.status Theme.Neutral (String.fromInt route.stopsTotal ++ " " ++ word "stops")
                     :: (if route.hardViolations > 0 then
                             [ Badge.status Theme.Danger (String.fromInt route.hardViolations ++ " " ++ word "violations") ]

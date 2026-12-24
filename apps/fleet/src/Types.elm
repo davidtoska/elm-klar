@@ -31,7 +31,9 @@ import Page.Maintenance as Maintenance
 import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
 import Page.Orders.Bulk as OrdersBulk
+import Page.Settings as PageSettings
 import Page.SignIn as PageSignIn
+import Preferences
 import ReportScreens
 import Route exposing (Route)
 import RoutePages
@@ -62,6 +64,9 @@ type alias Model =
     , reports : ReportScreens.Model
     , admin : AdminScreens.Model
     , imports : PageImport.Model
+    , ownSettings : PageSettings.Model
+    , preferenceSave : Preferences.Saving
+    , depots : Remote (List Api.Depot)
     , customers : CustomerPages.Model
     , drivers : DriverScreens.Model
     , routes : RoutePages.Model
@@ -103,6 +108,9 @@ type Msg
     | ReportsMsg ReportScreens.Msg
     | AdminMsg AdminScreens.Msg
     | ImportMsg PageImport.Msg
+    | SettingsMsg PageSettings.Msg
+    | PreferencesSaved (Result Failure ())
+    | GotDepots (Result Failure (List Api.Depot))
     | CustomersMsg CustomerPages.Msg
     | DriversMsg DriverScreens.Msg
     | RoutesMsg RoutePages.Msg

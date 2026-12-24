@@ -10,6 +10,7 @@ import Api.Admin as Admin exposing (AuditRow)
 import Context exposing (Context)
 import Copy
 import Copy.Admin as Words
+import Copy.Trail as Trail
 import Html exposing (Html)
 import Kinds
 import Klar.Button as Button
@@ -309,7 +310,7 @@ view ctx model =
                 [ Table.text (Table.columnId "at") (word "time") (.at >> at ctx) [ Table.minWidth 160 ]
                 , Table.text (Table.columnId "user") (word "user") .userName [ Table.minWidth 140 ]
                 , Table.text (Table.columnId "action") (word "action") (.action >> Words.action ctx.locale) [ Table.minWidth 180 ]
-                , Table.text (Table.columnId "summary") (word "summary") .summary [ Table.minWidth 260 ]
+                , Table.text (Table.columnId "summary") (word "summary") (.summary >> Trail.sentence ctx.locale) [ Table.minWidth 260 ]
                 , Table.actions (Table.columnId "open")
                     (word "details")
                     (\row ->
@@ -368,7 +369,7 @@ details ctx row =
         ([ DescriptionList.text (word "time") (at ctx row.at)
          , DescriptionList.text (word "user") row.userName
          , DescriptionList.text (word "entity") (Words.entity ctx.locale row.entity)
-         , DescriptionList.text (word "summary") row.summary
+         , DescriptionList.text (word "summary") (Trail.sentence ctx.locale row.summary)
          ]
             ++ List.map (\( key, value ) -> DescriptionList.text (Words.field ctx.locale key) value) row.other
         )

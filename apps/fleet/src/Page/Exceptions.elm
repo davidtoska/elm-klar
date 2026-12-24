@@ -15,6 +15,7 @@ import Api.Exceptions as Exceptions exposing (Detail, Row)
 import Context exposing (Context)
 import Copy
 import Copy.Exceptions as Words
+import Copy.Failure as Failure
 import Dict
 import Html exposing (Html)
 import Json.Decode as D
@@ -403,7 +404,7 @@ update ctx msg model =
                             ( True, Words.ackAllDone ctx.locale done skipped )
 
                         Err f ->
-                            ( False, f.message )
+                            ( False, Failure.text ctx.locale f )
 
                 ( toasts, toastCmd ) =
                     Toast.push

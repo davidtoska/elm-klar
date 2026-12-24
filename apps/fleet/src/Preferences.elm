@@ -1,9 +1,9 @@
-module Preferences exposing (fromFlags, withSession)
+module Preferences exposing (Saving, answered, ask, chosen, fromFlags, idle, sessionEnded, withSession)
 
 {-| Where the settings come from: the page's flags (`boot.js`) and the session answer.
 -}
 
-import Api exposing (User)
+import Api exposing (Failure, User)
 import Json.Decode as D
 import Klar.Locale as Locale
 import Klar.Settings as Settings
@@ -36,6 +36,65 @@ fromFlags flags =
 
         _ ->
             base
+
+
+{-| The save on the server: one at a time, so that an older choice can never land after a newer one.
+A choice made while a save is out waits for its answer.
+-}
+type Saving
+    = Idle
+    | Sending
+    | SendingOld
+
+
+idle : Saving
+idle =
+    Idle
+
+
+{-| A new choice: the next state, and whether to send now.
+-}
+ask : Saving -> ( Saving, Bool )
+ask saving =
+    if saving == Idle then
+        ( Sending, True )
+
+    else
+        ( SendingOld, False )
+
+
+{-| The answer came: the next state, and whether a newer choice is to be sent.
+-}
+answered : Saving -> ( Saving, Bool )
+answered saving =
+    if saving == SendingOld then
+        ( Sending, True )
+
+    else
+        ( Idle, False )
+
+
+{-| Whether the person has saved preferences on the server.
+-}
+chosen : User -> Bool
+chosen user =
+    Result.toMaybe (D.decodeValue (D.field "locale" D.string) user.preferences) /= Nothing
+
+
+{-| The failure of a save that means the session is over.
+-}
+sessionEnded : Result Failure () -> Maybe Failure
+sessionEnded result =
+    case result of
+        Err failure ->
+            if failure.status == 401 then
+                Just failure
+
+            else
+                Nothing
+
+        Ok () ->
+            Nothing
 
 
 {-| What the session answer sets: the server's zone and clock, and the person's saved

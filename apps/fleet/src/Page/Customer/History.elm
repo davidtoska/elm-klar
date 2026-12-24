@@ -7,6 +7,7 @@ fields it changed as a `Diff` (one line per field: the field, then the value).
 import Api.Customers exposing (Change, TrailEntry)
 import Context exposing (Context)
 import Copy.Customers as Words
+import Copy.Trail as Trail
 import Html exposing (Html)
 import Klar.AuditLog as AuditLog
 import Klar.Diff as Diff
@@ -29,7 +30,7 @@ entry : Context -> TrailEntry -> AuditLog.Entry Int
 entry ctx e =
     let
         base =
-            AuditLog.entry { id = e.id, actor = e.userName, action = e.summary, at = Time.millisToPosix e.at }
+            AuditLog.entry { id = e.id, actor = e.userName, action = Trail.sentence ctx.locale e.summary, at = Time.millisToPosix e.at }
 
         side pick =
             List.map (\c -> fieldName ctx c.field ++ ": " ++ pick c) e.changes |> String.join "\n"

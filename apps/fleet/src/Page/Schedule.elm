@@ -13,6 +13,7 @@ import Api.Drivers as Drivers
 import Api.Schedule as Schedule exposing (Confirmed, Shift)
 import Context exposing (Context)
 import Copy.Drivers as DriverWords
+import Copy.Failure as Failure
 import Copy.Schedule as Words
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -273,9 +274,9 @@ shown model grid =
         ( { model | grid = grid }, Cmd.none )
 
 
-failText : Failure -> String
-failText f =
-    Dict.values f.fields |> List.head |> Maybe.withDefault f.message
+failText : Context -> Failure -> String
+failText ctx f =
+    Dict.values f.fields |> List.head |> Maybe.withDefault (Failure.text ctx.locale f)
 
 
 toast : Context -> Theme.Tone -> String -> String -> Model -> ( Model, Cmd Msg )
@@ -484,7 +485,7 @@ update ctx msg model =
             ( after, Cmd.batch [ cmd, load ] )
 
         GotConfirmed (Err f) ->
-            toast ctx Theme.Danger (Words.word ctx.locale "refusedTitle") (failText f) { model | confirming = False }
+            toast ctx Theme.Danger (Words.word ctx.locale "refusedTitle") (failText ctx f) { model | confirming = False }
 
         Moved (Ok shift) ->
             ( { model
@@ -496,7 +497,7 @@ update ctx msg model =
 
         Moved (Err f) ->
             -- the refusal drops the draft: the event springs back
-            toast ctx Theme.Danger (Words.word ctx.locale "refusedTitle") (failText f) { model | moving = Nothing }
+            toast ctx Theme.Danger (Words.word ctx.locale "refusedTitle") (failText ctx f) { model | moving = Nothing }
 
         DrawerMsg inner ->
             let

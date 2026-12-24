@@ -28,6 +28,7 @@ import Api exposing (Failure)
 import Clock
 import Context exposing (Context)
 import Copy
+import Copy.Failure as Failure
 import Copy.Orders as Words
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -145,7 +146,7 @@ link settings path label =
 
 failureAlert : Settings.Settings -> Failure -> Html msg
 failureAlert settings failure =
-    Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.settings settings ] failure.message
+    Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.settings settings ] (Failure.text (Settings.locale settings) failure)
 
 
 

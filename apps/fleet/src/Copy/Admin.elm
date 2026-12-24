@@ -305,10 +305,10 @@ action locale value =
     case String.split "." value of
         [ "auth", verb ] ->
             case verb of
-                "signIn" ->
+                "login" ->
                     pick locale "Logget inn" "Signed in"
 
-                "signOut" ->
+                "logout" ->
                     pick locale "Logget ut" "Signed out"
 
                 "switch" ->

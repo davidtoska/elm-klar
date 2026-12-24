@@ -9,6 +9,7 @@ import Api exposing (Failure)
 import Api.Customers as Customers exposing (Hit)
 import Api.Import as Import exposing (Batch, Detail, Row)
 import Context exposing (Context)
+import Copy.Failure as Failure
 import Copy.Import as Words
 import Dict
 import File exposing (File)
@@ -353,7 +354,7 @@ update ctx msg model =
             still (land ctx detail { model | notice = Just ( Theme.Success, Words.word ctx.locale "saved" ) }) Cmd.none
 
         Saved (Err f) ->
-            still { model | saving = False, attempt = Ui.attemptAnswered (Just f) model.attempt, notice = Just ( Theme.Danger, f.message ) } Cmd.none |> failing (Err f)
+            still { model | saving = False, attempt = Ui.attemptAnswered (Just f) model.attempt, notice = Just ( Theme.Danger, Failure.text ctx.locale f ) } Cmd.none |> failing (Err f)
 
         AskCommit ->
             ConfirmDialog.open "import-commit-open" model.commit |> (\( dialog, cmd ) -> still { model | commit = dialog, notice = Nothing } (Cmd.map CommitMsg cmd))

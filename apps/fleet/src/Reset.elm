@@ -1,4 +1,4 @@
-module Reset exposing (adminStep, customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, importStep, landList, reportsUpdate, vehiclesStep, workOrdersStep, workOrdersUpdate)
+module Reset exposing (adminStep, customersStep, driversStep, enterScreens, expireFailure, expireOnMaybe, forgetLists, importStep, landList, reportsUpdate, settingsUpdate, vehiclesStep, workOrdersStep, workOrdersUpdate)
 
 {-| What Main does when the server ends a session or the person changes: nothing the last user
 loaded stays.
@@ -21,6 +21,8 @@ import Page.Exceptions as PageExceptions
 import Page.Import as PageImport
 import Page.Maintenance as Maintenance
 import Page.Orders.Bulk as OrdersBulk
+import Page.Settings as PageSettings
+import Preferences
 import ReportScreens
 import Route
 import RoutePages
@@ -58,6 +60,9 @@ forgetLists model =
         , reports = ReportScreens.init
         , admin = AdminScreens.init
         , imports = PageImport.init ""
+        , ownSettings = PageSettings.init
+        , preferenceSave = Preferences.idle
+        , depots = Remote.NotAsked
         , customers = CustomerPages.init
         , drivers = DriverScreens.init
         , routes = RoutePages.init
@@ -193,6 +198,14 @@ reportsStep model step =
     )
 
 
+{-| A step of the settings page: its own password form.
+-}
+settingsUpdate : PageSettings.Msg -> Model -> ( Model, Cmd Msg )
+settingsUpdate inner model =
+    PageSettings.update (Types.context model) (model.seed ++ "-" ++ String.fromInt model.visits) inner model.ownSettings
+        |> Tuple.mapBoth (\page -> expireOnMaybe (PageSettings.failure inner) { model | ownSettings = page }) (Cmd.map SettingsMsg)
+
+
 {-| A step of the import: unsaved corrections ask before leaving, an uploaded file opens its batch.
 -}
 importStep : Model -> PageImport.Step -> ( Model, Cmd Msg )
@@ -213,7 +226,10 @@ adminStep model step =
 -}
 enterScreens : User -> Model -> Maybe ( Model, Cmd Msg )
 enterScreens user model =
-    if Route.isImport model.route && List.member "order.import" user.permissions then
+    if model.route == Route.Settings then
+        Just ( { model | depots = Remote.refresh model.depots }, Api.get "/api/depots" Api.depotsDecoder GotDepots )
+
+    else if Route.isImport model.route && List.member "order.import" user.permissions then
         Just (importStep model (PageImport.enter (Types.context model) (model.seed ++ "-i" ++ String.fromInt model.visits) (Route.importId model.route) model.imports))
 
     else if Route.key model.route == "customers" && List.member "customer.read" user.permissions then
