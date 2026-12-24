@@ -1,4 +1,4 @@
-module Page.GradebookFinal exposing (Model, Msg, init, isDirty, justSubmitted, save, update, view)
+module Page.GradebookFinal exposing (Model, Msg, init, isDirty, justSubmitted, refresh, save, update, view)
 
 {-| The Final grades tab of the gradebook (S17, 5.5): a second `DataGrid` with Name, Percent, Suggested and
 Absence (read-only), then the Final mark (a choice), Reason and Comment. A row without a stored mark starts
@@ -81,6 +81,13 @@ init context nonce id =
 load : Context -> Int -> Cmd Msg
 load context id =
     Ui.get context.settings ("/api/sections/" ++ String.fromInt id ++ "/final-grades") Final.bookDecoder Got
+
+
+{-| Read the figures again: new scores give new suggestions. What is typed stays.
+-}
+refresh : Context -> Model -> ( Model, Cmd Msg )
+refresh context model =
+    ( { model | book = Remote.refresh model.book }, load context model.id )
 
 
 isDirty : Model -> Bool
@@ -272,7 +279,7 @@ update context msg model =
                 text locale "Kunne ikke lagre." "Could not save."
 
             else
-                failure.message
+                String.join " " (failure.message :: List.take 1 (Dict.values failure.fields))
 
         unauthorized failure =
             if failure.status == 401 then

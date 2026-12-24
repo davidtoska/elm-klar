@@ -39,6 +39,7 @@ type seeder struct {
 	today time.Time
 	size  seedSize
 	err   error
+	stmts map[string]*sql.Stmt // the inserts, compiled once: a multi-row insert costs as much to parse as to run
 	// results other seed files use
 	yearStart   time.Time
 	departments map[string]int64
@@ -55,13 +56,36 @@ func (sd *seeder) exec(query string, args ...any) int64 {
 	if sd.err != nil {
 		return 0
 	}
-	res, err := sd.tx.Exec(query, args...)
+	res, err := sd.run(query, args)
 	if err != nil {
 		sd.err = fmt.Errorf("seed: %w (%s)", err, strings.Join(strings.Fields(query)[:3], " "))
 		return 0
 	}
 	id, _ := res.LastInsertId()
 	return id
+}
+
+// run executes through a compiled statement when there are values; at most 200 are kept (the last chunk of a
+// multi-row insert has a length of its own).
+func (sd *seeder) run(query string, args []any) (sql.Result, error) {
+	if len(args) == 0 {
+		return sd.tx.Exec(query)
+	}
+	stmt := sd.stmts[query]
+	if stmt == nil {
+		if len(sd.stmts) >= 200 {
+			return sd.tx.Exec(query, args...)
+		}
+		var err error
+		if stmt, err = sd.tx.Prepare(query); err != nil {
+			return nil, err
+		}
+		if sd.stmts == nil {
+			sd.stmts = map[string]*sql.Stmt{}
+		}
+		sd.stmts[query] = stmt // closed with the transaction
+	}
+	return stmt.Exec(args...)
 }
 
 func (sd *seeder) pick(list []string) string { return list[sd.rng.IntN(len(list))] }
@@ -85,6 +109,7 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	sd := &seeder{tx: tx, rng: rand.New(rand.NewPCG(20260101, 7)), today: today, size: size,
 		departments: map[string]int64{}, rooms: map[string]int64{}, roomType: map[string]string{},
 		groups: map[string]int64{}, staffIDs: map[string]int64{}}
+	sd.exec(`PRAGMA cache_size=-131072`) // 128 MB while the seed runs, so pages are written once
 	sd.settingsAndPeriods()
 	sd.academicCalendar()
 	sd.departmentsAndRooms()
@@ -104,6 +129,7 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	sd.auditHistory()
 	sd.admissions()
 	sd.fees()
+	sd.exec(`PRAGMA cache_size=-2000`) // the default of SQLite
 	if sd.err != nil {
 		return sd.err
 	}

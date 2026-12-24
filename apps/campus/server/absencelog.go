@@ -40,10 +40,15 @@ type logRow struct {
 	NoticeID  *int64 `json:"noticeId"`
 }
 
-const logColumns = `m.id,m.date,p.number,s.id,s.last_name||', '||s.first_name,COALESCE(g.name,''),sec.name,m.status,m.minutes_late,m.note,COALESCE(u.name,''),m.excused_by_notice_id`
+// The names are read by subqueries and the FROM joins only the lesson: SQLite then reads the names of the
+// page's rows, not of every row it skips on the way to a late page or counts.
+const logColumns = `m.id,m.date,(SELECT p.number FROM periods p WHERE p.id=l.period_id),m.student_id,
+	(SELECT s.last_name||', '||s.first_name FROM students s WHERE s.id=m.student_id),
+	COALESCE((SELECT g.name FROM students s JOIN groups g ON g.id=s.group_id WHERE s.id=m.student_id),''),
+	(SELECT sec.name FROM sections sec WHERE sec.id=l.section_id),m.status,m.minutes_late,m.note,
+	COALESCE((SELECT u.name FROM users u WHERE u.id=l.taken_by),''),m.excused_by_notice_id`
 
-const logFrom = `attendance_marks m JOIN lessons l ON l.id=m.lesson_id JOIN periods p ON p.id=l.period_id JOIN students s ON s.id=m.student_id
-	LEFT JOIN groups g ON g.id=s.group_id JOIN sections sec ON sec.id=l.section_id LEFT JOIN users u ON u.id=l.taken_by`
+const logFrom = `attendance_marks m LEFT JOIN lessons l ON l.id=m.lesson_id`
 
 func scanLog(rows *sql.Rows) (logRow, error) {
 	var r logRow

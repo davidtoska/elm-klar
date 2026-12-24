@@ -1,6 +1,9 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"sort"
+)
 
 // The read side of the clash rules (5.2): what the timetable of a term already breaks.
 // Two meetings overlap when they are on the same weekday, their period ranges meet (a
@@ -23,33 +26,93 @@ type clash struct {
 	RoomPage int    `json:"roomPage,omitempty"`
 }
 
-// overlapping is the join of two different sections' meetings of one term in the same slot;
-// extra joins and conditions go between the two parts.
-func overlapping(columns, extraJoin, extraWhere string) string {
-	return `SELECT DISTINCT ` + columns + ` FROM meetings m1 JOIN sections s1 ON s1.id=m1.section_id JOIN periods p1 ON p1.id=m1.period_id
-	JOIN meetings m2 ON m2.id>m1.id AND m2.weekday=m1.weekday
-	JOIN sections s2 ON s2.id=m2.section_id AND s2.term_id=s1.term_id AND s2.id<>s1.id JOIN periods p2 ON p2.id=m2.period_id ` + extraJoin + `
-	WHERE s1.term_id=? AND p1.number<p2.number+m2.length AND p2.number<p1.number+m1.length
-	AND m1.effective_from<=COALESCE(m2.effective_to,'9999-12-31') AND m2.effective_from<=COALESCE(m1.effective_to,'9999-12-31') ` + extraWhere
+// slotOf is what the overlap condition reads of a meeting.
+type slotOf struct {
+	section, room       int64 // room 0: no room
+	weekday, first, end int   // period numbers, end is the one after the last
+	from, to            string
+}
+
+// overlaps lists every pair of meetings of two different sections of the term in the same slot. The pairs are
+// made here and not in SQL: a self-join of the meetings took over a second at the full seed.
+func overlaps(db DB, term int64) ([][2]slotOf, error) {
+	rows, err := db.Query(`SELECT m.section_id,COALESCE(m.room_id,0),m.weekday,p.number,p.number+m.length,m.effective_from,COALESCE(m.effective_to,'9999-12-31')
+		FROM meetings m JOIN sections s ON s.id=m.section_id JOIN periods p ON p.id=m.period_id WHERE s.term_id=? ORDER BY m.id`, term)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	days := map[int][]slotOf{}
+	for rows.Next() {
+		var m slotOf
+		if err = rows.Scan(&m.section, &m.room, &m.weekday, &m.first, &m.end, &m.from, &m.to); err != nil {
+			return nil, err
+		}
+		days[m.weekday] = append(days[m.weekday], m)
+	}
+	out := [][2]slotOf{}
+	for _, day := range days {
+		for i, x := range day {
+			for _, y := range day[i+1:] {
+				if x.section != y.section && x.first < y.end && y.first < x.end && x.from <= y.to && y.from <= x.to {
+					if x.section > y.section {
+						out = append(out, [2]slotOf{y, x})
+					} else {
+						out = append(out, [2]slotOf{x, y})
+					}
+				}
+			}
+		}
+	}
+	return out, rows.Err()
 }
 
 type sectionPair struct{ a, b, other int64 }
 
-func pairs(db DB, query string, term int64) ([]sectionPair, error) {
+// sorted answers each pair once, in the order of the sections.
+func sorted(found map[sectionPair]bool) []sectionPair {
+	out := make([]sectionPair, 0, len(found))
+	for p := range found {
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		x, y := out[i], out[j]
+		return x.a < y.a || x.a == y.a && (x.b < y.b || x.b == y.b && x.other < y.other)
+	})
+	return out
+}
+
+// membersOf reads who belongs to each section: rows of (section, person).
+func membersOf(db DB, query string, term int64) (map[int64][]int64, error) {
 	rows, err := db.Query(query, term)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []sectionPair
+	out := map[int64][]int64{}
 	for rows.Next() {
-		var p sectionPair
-		if err = rows.Scan(&p.a, &p.b, &p.other); err != nil {
+		var section, person int64
+		if err = rows.Scan(&section, &person); err != nil {
 			return nil, err
 		}
-		out = append(out, p)
+		out[section] = append(out[section], person)
 	}
 	return out, rows.Err()
+}
+
+// common is who stands in both lists.
+func common(x, y []int64) []int64 {
+	in, out := map[int64]bool{}, []int64{}
+	for _, id := range x {
+		in[id] = true
+	}
+	for _, id := range y {
+		if in[id] {
+			out = append(out, id)
+			delete(in, id)
+		}
+	}
+	return out
 }
 
 func nameMap(db DB, query string, args ...any) (map[int64]string, error) {
@@ -85,20 +148,37 @@ func termClashes(c *Ctx, term int64) ([]clash, error) {
 		return nil, err
 	}
 	out := []clash{}
-	pair := `MIN(s1.id,s2.id),MAX(s1.id,s2.id),`
-	roomPairs, err := pairs(c.DB, overlapping(pair+`m1.room_id`, ``, `AND m1.room_id IS NOT NULL AND m1.room_id=m2.room_id ORDER BY 1,2`), term)
+	slots, err := overlaps(c.DB, term)
 	if err != nil {
 		return nil, err
 	}
+	teachersOf, err := membersOf(c.DB, `SELECT t.section_id,t.staff_id FROM section_teachers t JOIN sections s ON s.id=t.section_id WHERE s.term_id=?`, term)
+	if err != nil {
+		return nil, err
+	}
+	studentsOf, err := membersOf(c.DB, `SELECT e.section_id,e.student_id FROM sections s JOIN enrollments e ON e.section_id=s.id AND e.status='enrolled' WHERE s.term_id=?`, term)
+	if err != nil {
+		return nil, err
+	}
+	inRoom, byTeacher, together := map[sectionPair]bool{}, map[sectionPair]bool{}, map[sectionPair]bool{}
+	for _, m := range slots {
+		p := sectionPair{a: m[0].section, b: m[1].section}
+		if m[0].room != 0 && m[0].room == m[1].room {
+			inRoom[sectionPair{p.a, p.b, m[0].room}] = true
+		}
+		if together[p] {
+			continue
+		}
+		together[p] = true
+		for _, id := range common(teachersOf[p.a], teachersOf[p.b]) {
+			byTeacher[sectionPair{p.a, p.b, id}] = true
+		}
+	}
+	roomPairs, teacherPairs := sorted(inRoom), sorted(byTeacher)
 	for _, p := range roomPairs {
 		out = append(out, clash{Kind: "room", SectionIDs: []int64{p.a, p.b}, RoomID: p.other,
 			Message: c.Say(fmt.Sprintf("%s and %s are both in %s at the same time.", names[p.a], names[p.b], rooms[p.other]),
 				fmt.Sprintf("%s og %s er begge i %s samtidig.", names[p.a], names[p.b], rooms[p.other]))})
-	}
-	teacherPairs, err := pairs(c.DB, overlapping(pair+`t1.staff_id`,
-		`JOIN section_teachers t1 ON t1.section_id=s1.id JOIN section_teachers t2 ON t2.section_id=s2.id AND t2.staff_id=t1.staff_id`, `ORDER BY 1,2`), term)
-	if err != nil {
-		return nil, err
 	}
 	for _, p := range teacherPairs {
 		out = append(out, clash{Kind: "teacher", SectionIDs: []int64{p.a, p.b}, StaffID: p.other,
@@ -106,32 +186,14 @@ func termClashes(c *Ctx, term int64) ([]clash, error) {
 				fmt.Sprintf("%s underviser i %s og %s samtidig.", staff[p.other], names[p.a], names[p.b]))})
 	}
 	// students: the enrolled students that two overlapping sections share
-	rows, err := c.DB.Query(`SELECT a,b,count(DISTINCT e1.student_id) FROM (`+
-		overlapping(`MIN(s1.id,s2.id) AS a,MAX(s1.id,s2.id) AS b`, ``, ``)+`) x
-		JOIN enrollments e1 ON e1.section_id=x.a AND e1.status='enrolled'
-		JOIN enrollments e2 ON e2.section_id=x.b AND e2.student_id=e1.student_id AND e2.status='enrolled'
-		GROUP BY a,b ORDER BY a,b`, term)
-	if err != nil {
-		return nil, err
-	}
-	type shared struct {
-		a, b int64
-		n    int
-	}
-	var sh []shared
-	for rows.Next() {
-		var s shared
-		if err = rows.Scan(&s.a, &s.b, &s.n); err != nil {
-			rows.Close()
-			return nil, err
+	for _, p := range sorted(together) {
+		n := len(common(studentsOf[p.a], studentsOf[p.b]))
+		if n == 0 {
+			continue
 		}
-		sh = append(sh, s)
-	}
-	rows.Close()
-	for _, s := range sh {
-		out = append(out, clash{Kind: "students", SectionIDs: []int64{s.a, s.b}, Count: s.n,
-			Message: c.Say(fmt.Sprintf("%d students have both %s and %s at the same time.", s.n, names[s.a], names[s.b]),
-				fmt.Sprintf("%d elever har både %s og %s samtidig.", s.n, names[s.a], names[s.b]))})
+		out = append(out, clash{Kind: "students", SectionIDs: []int64{p.a, p.b}, Count: n,
+			Message: c.Say(fmt.Sprintf("%d students have both %s and %s at the same time.", n, names[p.a], names[p.b]),
+				fmt.Sprintf("%d elever har både %s og %s samtidig.", n, names[p.a], names[p.b]))})
 	}
 	caps, err := c.DB.Query(`SELECT DISTINCT s.id,r.id,s.enrolled_count,r.capacity,COALESCE(co.requires_room_type,''),r.type
 		FROM meetings m JOIN sections s ON s.id=m.section_id JOIN courses co ON co.id=s.course_id JOIN rooms r ON r.id=m.room_id

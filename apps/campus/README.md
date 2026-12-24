@@ -7,6 +7,8 @@ report cards and a guardian portal. See `SPEC.md` for what is built and
 
 ## Status
 
+Slice S24 (hardening, speed, tour): `scripts/perf.mjs`, `server/perf_test.go` (budgets, query plans, `TestNoUnbuiltExtension`), the tour T1 in `scripts/browser-tour.test.mjs`, `scripts/browser.test.mjs` split (the timetable views and the portal are in `scripts/browser-views.test.mjs`), migration 17 (indexes). Found and fixed on the way: the Final grades tab kept old suggestions after scores were saved and Submit failed without saying why; the command palette and the `g` keys knew only 11 of the places in the navigation; the clash report, the absence log, grade approvals and the seed were slow.
+
 Slice S33 (an optional extension, server and client): import of applicants from CSV at `/admissions/import`; the sample file is `public/sample-applicants.csv` (two of its five rows are wrong on purpose). Server: `server/import.go`, `TestImportPreviewFlagsDuplicates` and `TestImportAllOrNothing`. Client: `Page.AdmissionsImport`. Tests: browser J21 (2 cases) in `scripts/browser-import.test.mjs`.
 
 Slice S31 (an optional extension, server and client): the billing run, reminders, credit notes, the fee documents, the fee report and the portal tab. Server: `server/billing.go`, `server/fees_follow.go`, `server/fees_report.go`, 8 Go tests in `billing_test.go`. Client: `Page.BillingRun`, `Page.FeesReport`, `Page.PrintFees`, `Api.Billing`; credit and reminder in `Page.Invoice` and `Page.Invoices`; `FeesTab` in `Page.PortalChild`. Tests: browser J19 second half (5 cases) in `scripts/browser-billing.test.mjs`. Not built: payment plans, and money to get back.
@@ -124,13 +126,70 @@ JSON under `/api`; errors `{code, message, fields, current?}` in English or Norw
 writes need `Idempotency-Key`; lists answer `{items, total, page, pageSize}`. The routes are
 in `SPEC.md` and `server/routes.go`.
 
-## Against the bar (COMMON 2.2)
+## A tour in five minutes
 
-| Measure | Now |
-|---|---|
-| Screens | screens 2-10 and 24-26 of 26 built or partial (start, students, student, student form, guardians and guardian, staff, courses, rooms, sections, report cards, printed report card, grades report), plus Search, the portal home, settings, not found / no access |
-| Go test functions | 150 (`grep -c "^func Test"` on 16 Dec, all files) |
-| Browser cases | 65 in six files (main 23, office 15, enrolment 3, timetable 7, teaching 13, grades 4); at S18: 62 (main 22, grades 2); at S16: 58 in five files (teaching 11); at S12: 46 in five files (teaching 3: J1, J13, a series change keeps a lesson with a register); before S12: 43 in three files (main 22; office 18: C5, C6 three times, C7, C13, guard keys, leave dialog, guardian edit, Search, courses, staff and rooms, course form, staff, rooms, sections F3, J7-J9; timetable 3: J5, week grid after a save, clash links) |
-| elm-test cases | 125 |
-| Lines | Go 16 717 (with tests), Elm 31 020 (largest Elm module `Page/AbsenceLog.elm` 785, `Page/Timetable.elm` 783, `Page/Student.elm` 781; `Main.elm` 583; largest Go file under 600) |
-| Full seed (S1 tables) | 1 285 students, 70 staff, 84 courses, 58 rooms, 240 sections this term; ready in 0.6 s (B8, binary run with `--seed-size full`) |
+    node scripts/run.mjs --seed-size small --clock 2026-12-14T10:20:00+01:00 --db data/tour.sqlite
+
+The same journey is `scripts/browser-tour.test.mjs` (T1). It is a Monday in period 3.
+
+1. Sign in as the teacher Ingrid Solberg. "My day" says that the register of Mathematics 10-2 is not taken. Open it.
+2. Everyone is present, one student is excused by a guardian's notice. Click the status of the first row and type
+   `A`, Enter, ArrowDown, `L`, Tab, `10`, Enter, Ctrl+S.
+3. Press `g` then `b`, open Mathematics 10-2, and paste a column of scores into "Test 4". The status line counts the
+   unsaved cells and shows the class average after the save. Ctrl+S.
+4. Tab "Final grades": every student has a suggested mark. Submit to the office.
+5. Sign in as the registrar Marte Nygård, "Grade approvals": the distribution beside last term's. Approve; the next
+   section is selected.
+6. Ctrl+K, "timetable", Enter. Open a lesson, "Move", choose a taken room: the page says who is there and offers
+   free slots.
+7. Sections, Term 2 2026/27, Chemistry 11-1: full, three waiting. Drop one student: the dialog says who is next.
+8. Sign in as the guardian Kari Haugen: two children, a report card to print, "Report absence" for tomorrow.
+   `/students` says "No access". Settings: Norwegian and dark.
+
+With the extensions:
+
+9. As Marte write a message to group 10A and send it; Kari has it under Messages.
+10. "Admissions": move a card to another stage; "Import", choose `public/sample-applicants.csv`, correct the two marked
+    cells, "Check again", import.
+11. "Cover": a teacher away today, her lessons, and who is free.
+12. As the bursar Henrik Dahl: "Billing run" for Term 2, then a payment, a credit note and a reminder on an overdue
+    invoice, and the fee report.
+
+## Speed (COMMON 2.6)
+
+`node scripts/perf.mjs` at the full seed, median of seven requests, 24 December 2026, on a machine that other work kept
+about 90 % busy (so an idle one does better):
+
+| What | Budget | Measured |
+|---|---|---|
+| Server start on an existing database | 2 s | 229 ms |
+| Lists, page 1, default sort (14 lists) | 100 ms | at most 61 ms |
+| Lists, last page, and with `q` | 250 ms | at most 99 ms |
+| Attendance report, eight weeks | 300 ms | 206 ms |
+| Clash report | 300 ms | 70 ms |
+| Grade approvals (every submitted section with its marks) | 300 ms | 544 ms, **over** |
+| Absence log over three months, page 1 (the default is two weeks) | 300 ms | 339 ms, **over** |
+| Sign in pressed to the start page drawn | 1.5 s | 502 ms |
+| Navigation to a list with its rows drawn | 500 ms | 231 ms |
+| Requests for four letters typed in a search | 1 | 1 |
+
+The full seed takes 23-28 s on that machine (budget 15 s on an idle one) and the database is 65 MB.
+`TestListBudgets` (500 ms per request) and `TestDefaultListsUseIndexes` pass at the full seed; with `-short` or
+`-perf-small` they run on the small seed.
+
+## Against the bar (section 11 of the plan, with all extensions; 24 December 2026)
+
+| Item | Bar | Now |
+|---|---|---|
+| Routed screens | 39 + settings, search, not found, no access | all of them, see section "Screens" of SPEC.md |
+| Application code | Elm 21 000+, Go 13 000+, Go tests 5 500+ | Elm 50275 with tests, Go 19465, Go tests 7315 |
+| Roles / permissions / demo users | 5 / 40 / 8 | 5 / 40 / 8 |
+| Go tests | 145+ functions | 225; coverage is not measured; `-short` takes 140-200 s on a busy machine, **over** the 20 s of the plan: each test seeds its own database |
+| elm-test | 34+ | 145 |
+| Browser | 41 cases, a file under 600 lines and 4 minutes | 108 cases in 18 files, the longest 591 lines; all files together take more than the 6 minutes of the plan |
+| Speed | COMMON 2.6 | the table above: two rows over |
+| Lint and format | clean | klar-lint, elm-format, gofmt and check-text clean |
+| Sizes | Elm module 800 lines, Go file 600, `main.js` 3.5 MB | 800 (`Page/Student.elm`), 525; `main.js` is 7.4 MB, **over**: `elm make --optimize` without a minifier, which the repository does not have |
+| Rules proven by a test | every invariant has a named Go test | yes; `TestNoUnbuiltExtension` checks that every permission guards something and every role has a user |
+
+Open: the seed's time, the approvals page and the size of `main.js`, as above. Nothing of the plan's slice board is unbuilt.

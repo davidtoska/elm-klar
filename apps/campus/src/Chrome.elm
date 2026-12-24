@@ -96,70 +96,60 @@ init =
     }
 
 
-{-| The places the person may go to by keyboard: the routes of the navigation they may open.
+{-| The places the person may go to by keyboard: every route of the navigation they may open. The daily ones have
+keys of their own; the rest are in the command palette.
 -}
 type alias Place =
-    { route : Route, title : String, icon : Icon.Icon, keys : Shortcut.Keys }
+    { route : Route, title : String, icon : Icon.Icon, keys : Maybe Shortcut.Keys }
 
 
 places : Env -> List Place
 places env =
     let
-        locale =
-            Settings.locale env.settings
-
-        sequence second =
-            Shortcut.sequence [ Shortcut.char 'g', Shortcut.char second ]
+        place ( route, icon, second ) =
+            { route = route
+            , title = RouteTitle.title (Settings.locale env.settings) route
+            , icon = icon
+            , keys = second |> Maybe.map (\char -> Shortcut.sequence [ Shortcut.char 'g', Shortcut.char char ])
+            }
     in
-    List.filterMap identity
-        [ Just { route = Route.home env.guardian, title = RouteTitle.title locale (Route.home env.guardian), icon = Icon.home, keys = sequence 'h' }
-        , if List.member "student.read" env.permissions then
-            Just { route = Route.Students, title = RouteTitle.title locale Route.Students, icon = Icon.users, keys = sequence 's' }
-
-          else
-            Nothing
-        , if List.member "guardian.read" env.permissions then
-            Just { route = Route.Guardians, title = RouteTitle.title locale Route.Guardians, icon = Icon.userCircle, keys = sequence 'g' }
-
-          else
-            Nothing
-        , if List.member "admissions.read" env.permissions then
-            Just { route = Route.Admissions, title = RouteTitle.title locale Route.Admissions, icon = Icon.userPlus, keys = sequence 'a' }
-
-          else
-            Nothing
-        , if List.member "course.read" env.permissions then
-            Just { route = Route.Courses, title = RouteTitle.title locale Route.Courses, icon = Icon.book, keys = sequence 'c' }
-
-          else
-            Nothing
-        , if List.member "section.read" env.permissions then
-            Just { route = Route.Sections, title = RouteTitle.title locale Route.Sections, icon = Icon.layers, keys = sequence 'e' }
-
-          else
-            Nothing
-        , if List.member "course.read" env.permissions then
-            Just { route = Route.Rooms, title = RouteTitle.title locale Route.Rooms, icon = Icon.building, keys = sequence 'r' }
-
-          else
-            Nothing
-        , if List.member "timetable.read" env.permissions then
-            Just { route = Route.Timetable, title = RouteTitle.title locale Route.Timetable, icon = Icon.calendar, keys = sequence 'l' }
-
-          else
-            Nothing
-        , if List.member "staff.read" env.permissions then
-            Just { route = Route.StaffList, title = RouteTitle.title locale Route.StaffList, icon = Icon.users, keys = sequence 't' }
-
-          else
-            Nothing
-        , if List.member "student.read" env.permissions then
-            Just { route = Route.Search, title = RouteTitle.title locale Route.Search, icon = Icon.search, keys = sequence 'q' }
-
-          else
-            Nothing
-        , Just { route = Route.Settings, title = RouteTitle.title locale Route.Settings, icon = Icon.settings, keys = sequence 'i' }
-        ]
+    [ ( Route.home env.guardian, Icon.home, Just 'h' )
+    , ( Route.Students, Icon.users, Just 's' )
+    , ( Route.Guardians, Icon.userCircle, Just 'g' )
+    , ( Route.Admissions, Icon.userPlus, Just 'a' )
+    , ( Route.Courses, Icon.book, Just 'c' )
+    , ( Route.Sections, Icon.layers, Just 'e' )
+    , ( Route.Rooms, Icon.building, Just 'r' )
+    , ( Route.Timetable, Icon.calendar, Just 'l' )
+    , ( Route.TermCalendar, Icon.calendar, Nothing )
+    , ( Route.Cover, Icon.userCheck, Just 'u' )
+    , ( Route.Registers, Icon.check, Just 'd' )
+    , ( Route.Notices, Icon.fileText, Nothing )
+    , ( Route.AbsenceLog, Icon.list, Just 'o' )
+    , ( Route.Followups, Icon.users, Nothing )
+    , ( Route.Messages, Icon.mail, Just 'm' )
+    , ( Route.Gradebooks, Icon.clipboard, Just 'b' )
+    , ( Route.Approvals, Icon.check, Just 'p' )
+    , ( Route.ReportCards, Icon.fileText, Just 'k' )
+    , ( Route.AttendanceReport, Icon.barChart, Nothing )
+    , ( Route.GradesReport, Icon.barChart, Nothing )
+    , ( Route.Invoices, Icon.creditCard, Just 'v' )
+    , ( Route.Payments, Icon.fileText, Just 'y' )
+    , ( Route.FeeItems, Icon.list, Nothing )
+    , ( Route.FeesReport, Icon.barChart, Nothing )
+    , ( Route.BillingRun, Icon.receipt, Nothing )
+    , ( Route.StaffList, Icon.users, Just 't' )
+    , ( Route.AdminUsers, Icon.key, Nothing )
+    , ( Route.AdminRoles, Icon.shieldCheck, Nothing )
+    , ( Route.AuditLog, Icon.shield, Nothing )
+    , ( Route.AdminSchool, Icon.settings, Nothing )
+    , ( Route.PortalAbsence, Icon.fileText, Nothing )
+    , ( Route.PortalMessages, Icon.mail, Just 'm' )
+    , ( Route.Search, Icon.search, Just 'q' )
+    , ( Route.Settings, Icon.settings, Just 'i' )
+    ]
+        |> List.filter (\( route, _, _ ) -> Route.allowed env.permissions route)
+        |> List.map place
 
 
 shortcuts : Env -> List (Shortcut.Shortcut Msg)
@@ -173,9 +163,10 @@ shortcuts env =
     )
         :: (Shortcut.shortcut (Shortcut.function 8) (Copy.groupGeneral locale) (Copy.goToNotices locale) FocusToasts |> Shortcut.inInputs)
         :: Shortcut.shortcut (Shortcut.char '?') (Copy.groupGeneral locale) (Copy.showShortcuts locale) OpenHelp
-        :: (List.map
+        :: (List.filterMap
                 (\place ->
-                    Shortcut.shortcut place.keys (Copy.groupNavigation locale) (Copy.goTo locale place.title) (Go place.route)
+                    place.keys
+                        |> Maybe.map (\keys -> Shortcut.shortcut keys (Copy.groupNavigation locale) (Copy.goTo locale place.title) (Go place.route))
                 )
                 (places env)
                 ++ formShortcuts env
@@ -558,7 +549,7 @@ overlays env state =
                     (\place ->
                         CommandPalette.item (Copy.goTo locale place.title) (Go place.route)
                             |> CommandPalette.withIcon place.icon
-                            |> CommandPalette.withShortcut place.keys
+                            |> (place.keys |> Maybe.map CommandPalette.withShortcut |> Maybe.withDefault identity)
                             |> CommandPalette.withKeywords [ place.title ]
                     )
                     (places env)

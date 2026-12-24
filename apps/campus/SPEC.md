@@ -150,6 +150,11 @@ the database and Unix milliseconds in JSON; dates are `YYYY-MM-DD`; the school z
   nothing is written.
 - The portal shows a guardian the invoices billed to that guardian: no drafts, no void ones, nothing of the other parent.
 
+- Keys: `g` and a letter goes to the daily places (h start, s students, g guardians, a admissions, c courses, e sections,
+  r rooms, l timetable, u cover, d registers, o absence log, m messages, b gradebooks, p approvals, k report cards,
+  v invoices, y payments, t staff, q search, i settings). The command palette has every place of the navigation. Both
+  are one list in `Chrome.places`, filtered by `Route.allowed`.
+
 ## HTTP API (`/api`)
 
 Errors are `{code, message, fields, current?}` in the request's language (`Accept-Language`

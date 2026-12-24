@@ -54,7 +54,12 @@ func TestAbsenceLimitGivesIV(t *testing.T) {
 		t.Fatal("Yusuf Farah is not in Physics 11-1")
 	}
 	// courseAbsence counts absent marks only
-	absent, held, bp := courseAbsence(a.store.db, a.studentID("S-20006"), physics, "2100-01-01")
+	of, err := sectionAbsence(a.store.db, physics, "2100-01-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	yusuf := of[a.studentID("S-20006")]
+	absent, held, bp := yusuf.absent, yusuf.held, yusuf.bp
 	if held == 0 || bp != absent*10000/held {
 		t.Errorf("courseAbsence: %d of %d = %d", absent, held, bp)
 	}

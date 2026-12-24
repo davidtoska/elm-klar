@@ -269,9 +269,13 @@ step context msg model =
 
         Saved (Ok book) ->
             let
+                ( final, finalCmd ) =
+                    Final.refresh context model.final
+
                 done =
                     { model
                         | rows = book.rows
+                        , final = final
                         , book = Remote.Loaded book
                         , busy = False
                         , changed = False
@@ -281,7 +285,7 @@ step context msg model =
                     }
             in
             ( { done | grid = Grid.accept (attributes context done) done.grid }
-            , Cmd.none
+            , Cmd.map FinalMsg finalCmd
             , Notice (text locale "Poeng lagret" "Scores saved") (String.fromInt model.unsaved ++ text locale " celler" " cells")
             )
 

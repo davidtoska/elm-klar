@@ -35,3 +35,16 @@ CREATE TABLE absence_notices(
 CREATE INDEX absence_notices_student ON absence_notices(student_id, from_date);
 CREATE INDEX absence_notices_from ON absence_notices(from_date);
 ` + attendanceIndexes
+
+// attendanceSpeedSQL (migration 17) makes indexes cover what the log, the reports, the charts and the invoices read. The
+// exceptions have the id second, so the log's order by date and id needs no sort.
+const attendanceSpeedSQL = `
+DROP INDEX IF EXISTS attendance_marks_exceptions;
+DROP INDEX IF EXISTS student_days_date;
+CREATE INDEX student_days_date ON student_days(date, student_id, marks, absent, late, excused);
+CREATE INDEX invoices_by_number ON invoices(COALESCE(number, ''));
+` + attendanceExceptions
+
+const attendanceExceptions = `
+CREATE INDEX IF NOT EXISTS attendance_marks_exceptions ON attendance_marks(date, id, status, student_id) WHERE status <> 'present';
+`

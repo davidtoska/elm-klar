@@ -50,7 +50,23 @@ type finalFigures struct {
 	overLimit           bool
 }
 
-func (c *Ctx) finalFigures(d gbData, scale gradeScale, students map[int64]*gbStudent, r *finalRow, section int64) finalFigures {
+// finalAbsence is what the absence rule needs for a whole section: the limit, the first year level it holds for,
+// and the absence of each student.
+type finalAbsence struct {
+	limit, fromYear int
+	of              map[int64]absence
+}
+
+func (c *Ctx) finalAbsence(section int64) (finalAbsence, error) {
+	var a finalAbsence
+	err := c.DB.QueryRow(`SELECT absence_limit_bp,absence_limit_from_year FROM school_settings WHERE id=1`).Scan(&a.limit, &a.fromYear)
+	if err == nil {
+		a.of, err = sectionAbsence(c.DB, section, schoolDate(c.Now()))
+	}
+	return a, err
+}
+
+func (c *Ctx) finalFigures(d gbData, scale gradeScale, students map[int64]*gbStudent, r *finalRow, away finalAbsence) finalFigures {
 	f := finalFigures{percentBp: nil, shown: nil}
 	if s := students[r.student]; s != nil {
 		if bp, ok := courseBp(d.cats, d.assessments, s.scores); ok {
@@ -58,10 +74,9 @@ func (c *Ctx) finalFigures(d gbData, scale gradeScale, students map[int64]*gbStu
 			f.suggestion = markOf(scale.Bands, shownTenths(bp))
 		}
 	}
-	var limit, fromYear int
-	_ = c.DB.QueryRow(`SELECT absence_limit_bp,absence_limit_from_year FROM school_settings WHERE id=1`).Scan(&limit, &fromYear)
-	f.absent, f.held, f.absBp = courseAbsence(c.DB, r.student, section, schoolDate(c.Now()))
-	f.overLimit = r.year >= fromYear && f.absBp > limit
+	a := away.of[r.student]
+	f.absent, f.held, f.absBp = a.absent, a.held, a.bp
+	f.overLimit = r.year >= away.fromYear && f.absBp > away.limit
 	if f.overLimit {
 		f.suggestion = "IV"
 	}
@@ -93,9 +108,13 @@ func (c *Ctx) buildFinalGrades(id int64) (map[string]any, error) {
 		return nil, err
 	}
 	scale := loadScale(c.DB)
+	away, err := c.finalAbsence(id)
+	if err != nil {
+		return nil, err
+	}
 	out := []map[string]any{}
 	for _, r := range rows {
-		f := c.finalFigures(d, scale, students, r, id)
+		f := c.finalFigures(d, scale, students, r, away)
 		out = append(out, map[string]any{"enrollmentId": r.enrollment, "studentId": r.student, "number": r.number,
 			"firstName": r.first, "lastName": r.last, "yearLevel": r.year, "version": r.version,
 			"percentBp": f.percentBp, "shownTenths": f.shown, "suggestion": f.suggestion,
@@ -177,6 +196,10 @@ func (s *Server) finalGradesPut(c *Ctx) (any, error) {
 		byStudent[r.student] = r
 	}
 	scale := loadScale(c.DB)
+	away, err := c.finalAbsence(id)
+	if err != nil {
+		return nil, err
+	}
 	f := c.Fields()
 	seen := map[int64]bool{}
 	suggestions := map[int64]finalFigures{}
@@ -188,7 +211,7 @@ func (s *Server) finalGradesPut(c *Ctx) (any, error) {
 			continue
 		}
 		seen[row.StudentID] = true
-		fig := c.finalFigures(d, scale, students, cur, id)
+		fig := c.finalFigures(d, scale, students, cur, away)
 		suggestions[row.StudentID] = fig
 		known := row.Mark == ""
 		for _, m := range finalMarks {

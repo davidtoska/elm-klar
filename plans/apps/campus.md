@@ -2095,7 +2095,7 @@ nothing of an unbuilt extension is in the navigation, the permissions or the see
   second half. Done when: the remaining tests of `fees_test.go` pass; J19 passes; a
   second run answers "0 created"; a reminder within 14 days is refused with the date of
   the last one; the fee report's chart and table agree. (800 / 850 / 150)
-- [ ] **S33 Import applicants from CSV** (sonnet; needs S28 and every other
+- [x] 3dff90c2 (2 Go tests, J21 2/2) **S33 Import applicants from CSV** (sonnet; needs S28 and every other
   extension `[x]`; the orchestrator takes at most one of Campus S33, Tracker E6 and
   Harbor H42, INDEX 3.3: the full import is Fleet F30). Server: `import.go`
   (preview, import), a sample file under `public/`. Client: screen 39. Browser: J21.

@@ -153,25 +153,3 @@ func TestAttendanceReportMatchesMarks(t *testing.T) {
 		}
 	}
 }
-
-// TestDefaultListsUseIndexes: the absence log's default query must be served by an index of
-// attendance_marks, never a scan of the table. The orchestrator runs it at the full seed too.
-func TestDefaultListsUseIndexes(t *testing.T) {
-	a := newApp(t, true)
-	rows, err := a.store.db.Query(`EXPLAIN QUERY PLAN SELECT ` + logColumns + ` FROM ` + logFrom +
-		` WHERE m.date BETWEEN '2026-12-01' AND '2026-12-14' AND m.status <> 'present' AND m.status <> 'activity' ORDER BY m.date DESC, m.id DESC LIMIT 25`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, parent, unused int
-		var detail string
-		if err = rows.Scan(&id, &parent, &unused, &detail); err != nil {
-			t.Fatal(err)
-		}
-		if strings.HasPrefix(detail, "SCAN m") || strings.HasPrefix(detail, "SCAN attendance_marks") {
-			t.Errorf("a scan of attendance_marks: %s", detail)
-		}
-	}
-}

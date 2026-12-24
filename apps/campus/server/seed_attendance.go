@@ -55,7 +55,8 @@ func (sd *seeder) attendance() {
 	sd.noticeF6(today)
 	sd.exec(`INSERT INTO student_days(student_id,date,marks,absent,late,excused)
 		SELECT student_id,date,count(*),sum(status='absent'),sum(status='late'),sum(status='excused') FROM attendance_marks GROUP BY student_id,date`)
-	for _, stmt := range strings.Split(strings.TrimSpace(attendanceIndexes), "\n") {
+	// the exceptions index of migration 17 first: the older set of migration 6 has one of the same name
+	for _, stmt := range strings.Split(strings.TrimSpace(attendanceExceptions)+"\n"+strings.TrimSpace(attendanceIndexes), "\n") {
 		sd.exec(stmt)
 	}
 }

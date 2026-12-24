@@ -29,7 +29,8 @@ async function mainRoutes(cookie) {
   const student = (await api(server.url, cookie, 'GET', '/api/students?pageSize=5&sort=name')).body.items[0];
   return [
     '/', '/students', `/students/${student.id}`, '/sections', '/courses', '/staff',
-    '/admissions?yearLevel=8', '/admissions/ranking?yearLevel=8', '/admissions/new', '/timetable/cover', '/calendar',
+    '/admissions?yearLevel=8', '/admissions/ranking?yearLevel=8', '/admissions/new', '/admissions/import', '/fees/invoices', '/fees/payments', '/fees/items', '/fees/billing-run', '/reports/fees',
+    '/timetable/cover', '/calendar',
     '/timetable?date=2026-12-14&building=B', '/attendance/log?from=2026-11-30&to=2026-12-14', '/reports/attendance',
     '/admin/users', '/admin/roles', '/audit', '/admin/school', '/settings',
   ];

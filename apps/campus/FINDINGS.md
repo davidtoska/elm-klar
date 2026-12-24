@@ -304,3 +304,10 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - `Grid.rejected` fits the "check again" loop well: `revertAll`, new rows, `rejected`. It does not count against the page's own rule "changed since the check", which is `Grid.changes` not being empty.
 - KLAR GAP: a `Klar.DataGrid` column has no width. A line number of two digits took 192 px, and two pinned columns covered all of a 390 px screen. The line number stands last here, and nothing is pinned on a narrow screen.
 - Found on the way: `cleanGuard` in Enter forgot three forms (invoice, gradebook, close term), so leaving one of them without saving could ask again on the next page. Fixed.
+
+## S24 notes (hardening, speed, tour)
+
+- The tour found what single cases had missed: after a save on the Scores tab the Final grades tab still held the old suggestions, so the marks it sent differed from the server's suggestion and were refused. One journey across pages is worth its time.
+- klar-go: `List` counts and pages with the whole `From`. With inner joins that only fetch names, the count and every skipped row pay for them (absence log, last page: 1.2 s). Names as subqueries in `Columns` and `LEFT JOIN` for the rest brought it under 0.2 s. Worth a line in the documentation of `List`.
+- A self-join of 1 000 meetings on "same weekday, overlapping periods" took 1.5 s in SQLite and a few milliseconds in Go.
+- modernc.org/sqlite spends as long on parsing a multi-row insert as on running it: compiled statements and a larger page cache halved the seed.

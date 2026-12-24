@@ -92,14 +92,17 @@ func (c *Ctx) buildAttendanceReport() (*attendanceReport, error) {
 		return nil, c.Invalid("to", "At most one year at a time.", "Høyst ett år om gangen.")
 	}
 	r := &attendanceReport{From: from, To: to, Weeks: []reportWeek{}, Years: []reportYear{}, Heat: []reportCell{}, Period: []int{}}
-	rows, err := c.DB.Query(`SELECT date,sum(marks),sum(absent),sum(late),sum(excused) FROM student_days WHERE date BETWEEN ? AND ? GROUP BY date ORDER BY date`, from, to)
+	rows, err := c.DB.Query(`SELECT d.date,s.year_level,sum(d.marks),sum(d.absent),sum(d.late),sum(d.excused) FROM student_days d JOIN students s ON s.id=d.student_id
+		WHERE d.date BETWEEN ? AND ? GROUP BY d.date,s.year_level ORDER BY d.date`, from, to)
 	if err != nil {
 		return nil, err
 	}
+	years := map[int]*reportYear{}
 	for rows.Next() {
 		var d string
+		var level int
 		var g reportFigures
-		if err = rows.Scan(&d, &g.Marks, &g.Absent, &g.Late, &g.Excused); err != nil {
+		if err = rows.Scan(&d, &level, &g.Marks, &g.Absent, &g.Late, &g.Excused); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -112,6 +115,15 @@ func (c *Ctx) buildAttendanceReport() (*attendanceReport, error) {
 		cur.Absent += g.Absent
 		cur.Late += g.Late
 		cur.Excused += g.Excused
+		y := years[level]
+		if y == nil {
+			y = &reportYear{YearLevel: level}
+			years[level] = y
+		}
+		y.Marks += g.Marks
+		y.Absent += g.Absent
+		y.Late += g.Late
+		y.Excused += g.Excused
 		r.Total.Marks += g.Marks
 		r.Total.Absent += g.Absent
 		r.Total.Late += g.Late
@@ -124,22 +136,14 @@ func (c *Ctx) buildAttendanceReport() (*attendanceReport, error) {
 		r.Weeks[i].finish()
 	}
 	r.Total.finish()
-	rows, err = c.DB.Query(`SELECT s.year_level,sum(d.marks),sum(d.absent),sum(d.late),sum(d.excused) FROM student_days d JOIN students s ON s.id=d.student_id
-		WHERE d.date BETWEEN ? AND ? GROUP BY s.year_level ORDER BY s.year_level`, from, to)
-	if err != nil {
-		return nil, err
+	levels := []int{}
+	for level := range years {
+		levels = append(levels, level)
 	}
-	for rows.Next() {
-		var y reportYear
-		if err = rows.Scan(&y.YearLevel, &y.Marks, &y.Absent, &y.Late, &y.Excused); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		y.finish()
-		r.Years = append(r.Years, y)
-	}
-	if err = rows.Close(); err != nil {
-		return nil, err
+	sortInts(levels)
+	for _, level := range levels {
+		years[level].finish()
+		r.Years = append(r.Years, *years[level])
 	}
 	rows, err = c.DB.Query(`SELECT CAST(strftime('%w',l.date) AS INTEGER),p.number,sum(l.present_count+l.absent_count+l.late_count+l.excused_count),sum(l.absent_count),sum(l.late_count),sum(l.excused_count)
 		FROM lessons l JOIN periods p ON p.id=l.period_id
