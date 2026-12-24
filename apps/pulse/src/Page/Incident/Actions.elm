@@ -1,4 +1,4 @@
-module Page.Incident.Actions exposing (Model, Msg, addResponder, assignCommander, changeSeverity, escalate, init, menu, overlays, print, rollbackButton, update)
+module Page.Incident.Actions exposing (Model, Msg, addResponder, assignCommander, changeSeverity, escalate, init, menu, overlays, postmortemCard, print, rollbackButton, update)
 
 {-| The incident's menu (S19): Escalate now (`e`), Add responder (`+`, a person searched on the server, in a
 `Modal`), Change severity and Assign commander (both `incident.manage`, sent with the incident's version), and
@@ -8,13 +8,18 @@ to the page, which loads the incident and its timeline again.
 
 import Api
 import Api.Incidents as Incidents exposing (Detail)
+import Api.Postmortems as Postmortems
 import Context exposing (Context, Out(..))
 import Copy.Incidents exposing (label, severityName)
+import Copy.Postmortems as Learn
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Button as Button
+import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
+import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Modal as Modal
@@ -23,6 +28,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
+import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
 import Url
@@ -63,6 +69,8 @@ type Msg
     | ConfirmMsg ConfirmDialog.Msg
     | RollbackConfirmed Int
     | RolledBack (Result Api.Failure ())
+    | StartPostmortem
+    | Started (Result Api.Failure Postmortems.Detail)
 
 
 init : Model
@@ -255,6 +263,20 @@ update ctx d msg model =
         RolledBack (Err failure) ->
             ( { model | busy = False, rollback = ConfirmDialog.setFailed (Api.toProblem failure) model.rollback }, Cmd.none, ( ifEnded (Api.endsSession failure), False ) )
 
+        StartPostmortem ->
+            if model.busy then
+                ( model, Cmd.none, ( [], False ) )
+
+            else
+                ( counted, Postmortems.start l (ctx.keySeed ++ "-postmortem-" ++ String.fromInt model.counter) d.row.number Started, ( [], False ) )
+
+        Started (Ok made) ->
+            ( { model | busy = False }, Cmd.none, ( [ Notify Theme.Success (Learn.started l), Go (Route.Postmortem made.row.id) ], False ) )
+
+        Started (Err failure) ->
+            -- somebody else may have started it: the page loads again and offers to open it
+            ( { model | busy = False }, Cmd.none, ( failed failure, True ) )
+
 
 ifEnded : Bool -> List Out
 ifEnded ended =
@@ -316,6 +338,33 @@ disabledUnless ok item =
 
     else
         Menu.disabledItem item
+
+
+{-| On a resolved incident (plan X4): the postmortem it has, or the button that starts one. The card has no
+button for a person who may not write one.
+-}
+postmortemCard : Context -> Detail -> Model -> Html Msg
+postmortemCard ctx d model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        card body =
+            Card.view [ Card.title (Learn.startTitle l), Card.headingLevel 2, Card.id "incident-postmortem" ] [ Layout.stack [ Layout.gap 3, Layout.alignStart ] body ]
+    in
+    case d.postmortemId of
+        Just id ->
+            card [ Button.view [ Button.id "open-postmortem", Button.href (Link.internal (Route.href (Route.Postmortem id))), Button.settings ctx.settings ] (Learn.open l) ]
+
+        Nothing ->
+            if d.row.status == "resolved" && ctx.can "postmortem.edit" then
+                card
+                    [ Text.muted (Learn.startBody l)
+                    , Button.view [ Button.primary, Button.id "start-postmortem", Button.loading model.busy, Button.onClick StartPostmortem, Button.settings ctx.settings ] (Learn.start l)
+                    ]
+
+            else
+                Html.text ""
 
 
 rollbackButton : Context -> Detail -> Html Msg

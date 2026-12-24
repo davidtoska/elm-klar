@@ -142,6 +142,7 @@ results ctx model =
         sections answer =
             [ ( Copy.services l, "search-services", answer.services )
             , ( Copy.incidents l, "search-incidents", answer.incidents )
+            , ( Route.title l Route.Postmortems, "search-postmortems", answer.postmortems )
             , ( Copy.rules l, "search-rules", answer.rules )
             ]
                 |> List.filterMap (\( title, id, hits ) -> Maybe.map (\list -> ( title, id, list )) hits)

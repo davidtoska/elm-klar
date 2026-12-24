@@ -90,6 +90,9 @@ async function signInAs(who, path = '/services') {
   } else if (!(await text()).includes(people[who][2])) {
     await clickRole('button', 'Sign out');
     await see('Sign in');
+    // the list the other person's page was still loading answers 401 after the sign-out
+    const kept = page.errors.filter(e => !/status of 401/.test(JSON.stringify(e)));
+    page.errors.splice(0, page.errors.length, ...kept);
     await open(path);
     await fillIn(who);
   }
@@ -429,6 +432,7 @@ const sweepRoutes = (orders) => [
   ['/services/new', 'New service', 'Ny tjeneste'],
   ['/services/orders-db/edit', 'Edit orders-db', 'Endre orders-db'],
   ['/alert-rules/new', 'New alert rule', 'Ny varselregel'],
+  ['/postmortems', 'Postmortems', 'Etteranalyser'],
   ['/audit', 'Audit log', 'Revisjonslogg'],
   ['/admin/users', 'Users', 'Brukere'],
   ['/admin/users/new', 'New user', 'Ny bruker'],

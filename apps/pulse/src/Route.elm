@@ -34,6 +34,9 @@ type Route
     | Incident Int
     | IncidentNew
     | PrintIncident Int
+    | Postmortems
+    | Postmortem Int
+    | PrintPostmortem Int
     | OnCall
     | Schedule Int
     | Status
@@ -80,6 +83,9 @@ parser =
         , Parser.map Incident (Parser.s "incidents" </> Parser.int)
         , Parser.map PrintIncident (Parser.s "print" </> Parser.s "incident" </> Parser.int)
         , Parser.map IncidentNew (Parser.s "incidents" </> Parser.s "new")
+        , Parser.map Postmortems (Parser.s "postmortems")
+        , Parser.map Postmortem (Parser.s "postmortems" </> Parser.int)
+        , Parser.map PrintPostmortem (Parser.s "print" </> Parser.s "postmortem" </> Parser.int)
         , Parser.map Status (Parser.s "status")
         , Parser.map OnCall (Parser.s "oncall")
         , Parser.map Schedule (Parser.s "oncall" </> Parser.s "schedules" </> Parser.int)
@@ -170,6 +176,15 @@ href route =
 
         PrintIncident n ->
             "/print/incident/" ++ String.fromInt n
+
+        Postmortems ->
+            "/postmortems"
+
+        Postmortem id ->
+            "/postmortems/" ++ String.fromInt id
+
+        PrintPostmortem id ->
+            "/print/postmortem/" ++ String.fromInt id
 
         OnCall ->
             "/oncall"
@@ -274,6 +289,15 @@ permission route =
             Just "incident.declare"
 
         PrintIncident _ ->
+            Just "incident.read"
+
+        Postmortems ->
+            Just "incident.read"
+
+        Postmortem _ ->
+            Just "incident.read"
+
+        PrintPostmortem _ ->
             Just "incident.read"
 
         OnCall ->
@@ -381,6 +405,12 @@ key route =
         IncidentNew ->
             "incidents"
 
+        Postmortems ->
+            "postmortems"
+
+        Postmortem _ ->
+            "postmortems"
+
         OnCall ->
             "oncall"
 
@@ -472,6 +502,15 @@ title locale route =
 
         IncidentNew ->
             pick "Declare incident" "Erklær hendelse"
+
+        Postmortems ->
+            pick "Postmortems" "Etteranalyser"
+
+        Postmortem _ ->
+            pick "Postmortem" "Etteranalyse"
+
+        PrintPostmortem _ ->
+            pick "Postmortem" "Etteranalyse"
 
         OnCall ->
             pick "On call" "Vakt"

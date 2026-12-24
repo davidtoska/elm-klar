@@ -332,7 +332,7 @@ view ctx model =
 
               else
                 Html.text ""
-            , Layout.grid [ Layout.columns 2, Layout.gap 4 ]
+            , Layout.grid [ Layout.columns 2, Layout.minColumn 300, Layout.gap 4 ]
                 [ Signals.lineView ctx.settings { id = "chart-requests", title = Copy.signalRequests l, unit = "", retry = Retry, onPick = Just PickPoint } (Copy.previousSuffix l) model.requests
                 , Signals.lineView ctx.settings { id = "chart-errors", title = Copy.signalErrorRate l, unit = "%", retry = Retry, onPick = Just PickPoint } (Copy.previousSuffix l) model.errors
                 ]

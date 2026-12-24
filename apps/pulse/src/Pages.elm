@@ -26,7 +26,10 @@ import Page.NoAccess as NoAccess
 import Page.NotFound as NotFound
 import Page.OnCallNow as OnCallNow
 import Page.Overview as Overview
+import Page.Postmortem as Postmortem
+import Page.Postmortems as Postmortems
 import Page.PrintIncident as PrintIncident
+import Page.PrintPostmortem as PrintPostmortem
 import Page.Reports.AlertNoise as AlertNoise
 import Page.Reports.Reliability as Reliability
 import Page.Roles as Roles
@@ -64,6 +67,9 @@ type Page
     | IncidentsPage Incidents.Model
     | IncidentPage Incident.Model
     | PrintIncidentPage PrintIncident.Model
+    | PostmortemsPage Postmortems.Model
+    | PostmortemPage Postmortem.Model
+    | PrintPostmortemPage PrintPostmortem.Model
     | DeclarePage DeclareIncident.Model
     | OnCallPage OnCallNow.Model
     | SchedulePage Schedule.Model
@@ -95,6 +101,9 @@ type Msg
     | IncidentsMsg Incidents.Msg
     | IncidentMsg Incident.Msg
     | PrintIncidentMsg PrintIncident.Msg
+    | PostmortemsMsg Postmortems.Msg
+    | PostmortemMsg Postmortem.Msg
+    | PrintPostmortemMsg PrintPostmortem.Msg
     | DeclareMsg DeclareIncident.Msg
     | OnCallMsg OnCallNow.Msg
     | ScheduleMsg Schedule.Msg
@@ -174,6 +183,15 @@ open ctx route query =
 
         Route.PrintIncident number ->
             PrintIncident.init ctx number |> step PrintIncidentPage PrintIncidentMsg
+
+        Route.Postmortems ->
+            Postmortems.init ctx query |> step PostmortemsPage PostmortemsMsg
+
+        Route.Postmortem id ->
+            Postmortem.init ctx id |> step PostmortemPage PostmortemMsg
+
+        Route.PrintPostmortem id ->
+            PrintPostmortem.init ctx id |> step PrintPostmortemPage PrintPostmortemMsg
 
         Route.IncidentNew ->
             DeclareIncident.init ctx |> step DeclarePage DeclareMsg
@@ -267,6 +285,16 @@ urlChanged ctx route query page =
             else
                 Nothing
 
+        ( PostmortemsPage model, Route.Postmortems ) ->
+            Just (Postmortems.urlChanged ctx query model |> step PostmortemsPage PostmortemsMsg)
+
+        ( PostmortemPage model, Route.Postmortem id ) ->
+            if id == model.id then
+                Just ( page, Cmd.none, [] )
+
+            else
+                Nothing
+
         ( AuditPage model, Route.Audit ) ->
             Just (Audit.urlChanged ctx query model |> step AuditPage AuditMsg)
 
@@ -334,6 +362,15 @@ update ctx msg page =
 
         ( PrintIncidentMsg inner, PrintIncidentPage model ) ->
             PrintIncident.update ctx inner model |> step PrintIncidentPage PrintIncidentMsg
+
+        ( PostmortemsMsg inner, PostmortemsPage model ) ->
+            Postmortems.update ctx inner model |> step PostmortemsPage PostmortemsMsg
+
+        ( PostmortemMsg inner, PostmortemPage model ) ->
+            Postmortem.update ctx inner model |> step PostmortemPage PostmortemMsg
+
+        ( PrintPostmortemMsg inner, PrintPostmortemPage model ) ->
+            PrintPostmortem.update ctx inner model |> step PrintPostmortemPage PrintPostmortemMsg
 
         ( DeclareMsg inner, DeclarePage model ) ->
             DeclareIncident.update ctx inner model |> step DeclarePage DeclareMsg
@@ -410,6 +447,9 @@ isDirty page =
 
         UserFormPage model ->
             UserForm.isDirty model
+
+        PostmortemPage model ->
+            Postmortem.isDirty model
 
         _ ->
             False
@@ -519,6 +559,12 @@ view ctx page =
         IncidentPage model ->
             Just (mapParts IncidentMsg (Incident.view ctx model))
 
+        PostmortemsPage model ->
+            Just (mapParts PostmortemsMsg (Postmortems.view ctx model))
+
+        PostmortemPage model ->
+            Just (mapParts PostmortemMsg (Postmortem.view ctx model))
+
         OnCallPage model ->
             Just (mapParts OnCallMsg (OnCallNow.view ctx model))
 
@@ -540,6 +586,9 @@ printView ctx page =
         PrintIncidentPage model ->
             Just (Html.map PrintIncidentMsg (PrintIncident.view { ctx | settings = styleSettings page ctx.settings } model))
 
+        PrintPostmortemPage model ->
+            Just (Html.map PrintPostmortemMsg (PrintPostmortem.view { ctx | settings = styleSettings page ctx.settings } model))
+
         _ ->
             Nothing
 
@@ -547,6 +596,9 @@ printView ctx page =
 styleSettings : Page -> Settings -> Settings
 styleSettings page settings =
     case page of
+        PrintPostmortemPage _ ->
+            Settings.withMode Theme.Light settings
+
         PrintIncidentPage _ ->
             Settings.withMode Theme.Light settings
 

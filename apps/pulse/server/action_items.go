@@ -73,7 +73,7 @@ var itemFields = map[string]ruleField{
 	"status":   {kind: kindChoice, column: "x.status", choices: itemStatuses},
 	"priority": {kind: kindChoice, column: "x.priority", choices: itemPriorities},
 	"owner":    {kind: kindText, column: "u.name"},
-	"team":     {kind: kindText, column: "t.name"},
+	"team":     {kind: kindText, column: "t.key"},
 	"due":      {kind: kindDate, column: "CAST(strftime('%s',x.due) AS INTEGER)"},
 }
 

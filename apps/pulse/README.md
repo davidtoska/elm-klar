@@ -7,6 +7,10 @@ server and SQLite (`modernc.org/sqlite`). English and Norwegian. All data is syn
 See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the friction met
 while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild checkout.
 
+## Slice X4 (24 Dec 2026)
+
+Postmortems in the client: `Page/Postmortems.elm`, `Page/Postmortem.elm`, `Page/PostmortemParts.elm`, `Page/PrintPostmortem.elm`, `Api/Postmortems.elm`, `Copy/Postmortems.elm`; browser file `scripts/browser-postmortems.test.mjs` (J11 from start to publish with three roles, the viewer, print, Bokmål at 390 px).
+
 ## Slice X3 (24 Dec 2026)
 
 Postmortems on the server: `postmortems.go` (list, detail, the draft with impact numbers and the timeline), `postmortems_write.go` (the state machine and comments), `action_items.go` (list, tiles, CSV, change, bulk). Seed area 11 (`seed_postmortems.go`) writes one for each resolved SEV1-2 incident except the newest, at most 180: one waits for Marcus Lindqvist's review with an open comment, one is a draft of Aisha Rahman, one action item was due yesterday.

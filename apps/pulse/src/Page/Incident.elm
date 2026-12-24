@@ -672,7 +672,7 @@ columns ctx model d =
         Layout.stack [ Layout.gap 4 ] (main_ ctx model d ++ [ side ])
 
     else
-        Layout.grid [ Layout.gap 4, Layout.columns 3, Layout.minColumn 320 ]
+        Layout.grid [ Layout.gap 4, Layout.columns 3, Layout.minColumn 280 ]
             [ Layout.stack [ Layout.gap 4, Layout.columnSpan 2 ] (main_ ctx model d)
             , side
             ]
@@ -720,6 +720,7 @@ main_ ctx model d =
 
       else
         Html.text ""
+    , Html.map ActionsMsg (Actions.postmortemCard ctx d model.actions)
     , Cards.chart ctx d model.metric Retry
     , Card.view [ Card.title (Copy.timelineHeading l), Card.headingLevel 2 ] [ timeline ctx model d ]
     ]

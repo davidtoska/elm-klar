@@ -578,7 +578,7 @@ signals ctx model =
 
           else
             Html.text ""
-        , Layout.grid [ Layout.columns 2, Layout.gap 4 ]
+        , Layout.grid [ Layout.columns 2, Layout.minColumn 300, Layout.gap 4 ]
             [ line "requests" (Copy.signalRequests l) ""
             , line "error_rate" (Copy.signalErrorRate l) "%"
             , Signals.comboView ctx.settings
@@ -606,7 +606,7 @@ dependencies ctx d =
                     Layout.stack [ Layout.gap 2 ] (List.map (edge ctx) items)
                 ]
     in
-    Layout.grid [ Layout.columns 2, Layout.gap 4 ]
+    Layout.grid [ Layout.columns 2, Layout.minColumn 300, Layout.gap 4 ]
         [ group (Copy.dependsOnHeading l) d.dependsOn
         , group (Copy.dependentsHeading l) d.dependents
         ]

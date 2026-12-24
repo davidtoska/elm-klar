@@ -88,7 +88,7 @@ func scanPostmortem(r interface{ Scan(...any) error }) (postmortemRow, error) {
 var postmortemFields = map[string]ruleField{
 	"status":    {kind: kindChoice, column: "p.status", choices: postmortemStatuses},
 	"rootCause": {kind: kindChoice, column: "p.root_cause", choices: rootCauses},
-	"team":      {kind: kindText, column: "t.name"},
+	"team":      {kind: kindText, column: "t.key"},
 	"severity":  {kind: kindChoice, column: "i.severity", choices: incidentSeverities},
 	"author":    {kind: kindText, column: "a.name"},
 }

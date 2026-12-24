@@ -169,6 +169,7 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 
 - X11 (B27): no KLAR GAP marker. Notes: (1) `ServerList.State` carries the row id type, so a list of rows with an int id is `State Int row` (the services list uses String); (2) `Tree` node ids must be unique, so a service reachable two ways needs a path id (`orders/orders-db`); the lazy children of every level are kept by that id in the page model.
 
+- X4 (24 Dec): (1) the contents recipe in `Klar.Markdown` ("headings") scrolls the window; inside `AppShell` the main column scrolls, so it moves nothing. `Klar.focus` on the heading's id does both. (2) `ApprovalFlow` gives its buttons only to a viewer who is one of its approvers; a lead who may decide without being named gets the app's own two buttons. (3) `CommentThread` writes "1 loaded comments". (4) The incident page's side cards fell under the timeline at 1280 px (three columns of at least 320 do not fit beside the navigation); they stand beside it now, and the overview's pairs of charts and lists are one column at 390 px.
 - X3 (24 Dec): server only, no KLAR GAP marker. klar-go refuses a POST without a JSON body with 415; an action with no arguments (publish) still has to send `{}`.
 - X2 (24 Dec): no KLAR GAP marker; server and seed only, plus one sentence in the incident's chart card.
 

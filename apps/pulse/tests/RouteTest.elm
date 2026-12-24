@@ -47,6 +47,9 @@ suite =
                 , Incidents
                 , Incident 1000
                 , PrintIncident 1000
+                , Postmortems
+                , Postmortem 7
+                , PrintPostmortem 7
                 ]
             )
         , test "a query does not change the route" <|

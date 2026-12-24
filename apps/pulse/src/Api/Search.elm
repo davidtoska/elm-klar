@@ -1,6 +1,6 @@
 module Api.Search exposing (Answer, Hit, Kind(..), hitRoute, request)
 
-{-| `GET /api/search?q=`: up to ten services, incidents and alert rules; a list the role may not read is absent.
+{-| `GET /api/search?q=`: up to ten services, incidents, postmortems and alert rules; a list the role may not read is absent.
 -}
 
 import Api exposing (Failure)
@@ -14,6 +14,7 @@ type Kind
     = Service
     | Incident
     | Rule
+    | Postmortem
 
 
 type alias Hit =
@@ -25,6 +26,7 @@ type alias Answer =
     , services : Maybe (List Hit)
     , incidents : Maybe (List Hit)
     , rules : Maybe (List Hit)
+    , postmortems : Maybe (List Hit)
     }
 
 
@@ -35,11 +37,12 @@ request locale text toMsg =
 
 decoder : D.Decoder Answer
 decoder =
-    D.map4 Answer
+    D.map5 Answer
         (D.field "query" D.string)
         (D.maybe (D.field "services" (D.list hitDecoder)))
         (D.maybe (D.field "incidents" (D.list hitDecoder)))
         (D.maybe (D.field "rules" (D.list hitDecoder)))
+        (D.maybe (D.field "postmortems" (D.list hitDecoder)))
 
 
 hitDecoder : D.Decoder Hit
@@ -60,6 +63,9 @@ kindFromCode code =
         "rule" ->
             Rule
 
+        "postmortem" ->
+            Postmortem
+
         _ ->
             Service
 
@@ -72,6 +78,9 @@ hitRoute hit =
 
         ( Rule, Just id ) ->
             Route.AlertRule id
+
+        ( Postmortem, Just id ) ->
+            Route.Postmortem id
 
         _ ->
             Route.Service hit.key

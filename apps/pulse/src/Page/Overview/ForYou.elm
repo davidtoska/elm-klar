@@ -7,12 +7,15 @@ without its on-call line (plan, screen 2).
 
 import Api
 import Api.Incidents as Incidents exposing (Row)
+import Api.Postmortems as Postmortems
 import Context exposing (Context, Out(..))
 import Copy.Incidents exposing (label, severityName)
 import Html exposing (Html)
 import Json.Decode as D
 import Klar.Badge as Badge
+import Klar.Date as Date
 import Klar.EmptyState as EmptyState
+import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
 import Klar.Locale as Locale exposing (Locale)
@@ -38,7 +41,7 @@ type alias Shift =
 
 
 type alias Me =
-    { pages : List Paged, incidents : List Row, onCall : List Span, next : Maybe Shift }
+    { pages : List Paged, incidents : List Row, onCall : List Span, next : Maybe Shift, reviews : List Postmortems.Row, items : List Postmortems.ActionItem }
 
 
 type alias Model =
@@ -62,11 +65,13 @@ span at =
 
 meDecoder : D.Decoder Me
 meDecoder =
-    D.map4 Me
+    D.map6 Me
         (D.field "pages" (D.list (D.map3 Paged (D.field "number" D.int) (D.field "title" D.string) (D.field "severity" D.string))))
         (D.field "incidents" (D.list Incidents.rowDecoder))
         (D.field "onCallNow" (D.list (D.map3 Span (D.field "scheduleName" D.string) (D.field "endsAt" Api.moment) (D.succeed Nothing))))
         (D.field "nextShift" (D.nullable (D.map3 Shift (D.field "scheduleName" D.string) (D.field "startsAt" Api.moment) (D.field "endsAt" Api.moment))))
+        (D.field "reviews" (D.list Postmortems.decoder))
+        (D.field "actionItems" (D.list Postmortems.itemDecoder))
 
 
 fetch : Context -> Cmd Msg
@@ -141,6 +146,11 @@ incidentItem ctx prefix i more =
     )
 
 
+dueText : Context -> String -> String
+dueText ctx due =
+    Date.fromIso due |> Maybe.map (Format.date (Settings.locale ctx.settings)) |> Maybe.withDefault due
+
+
 view : Context -> Model -> Html Msg
 view ctx model =
     let
@@ -179,6 +189,31 @@ view ctx model =
                   else
                     []
                 , List.map (\p -> incidentItem ctx "page-" p [ ListItem.accent Theme.Danger, ListItem.meta (pick l "Paged, not acknowledged" "Varslet, ikke kvittert") ]) me.pages
+                , List.map
+                    (\r ->
+                        ( "review-" ++ String.fromInt r.id
+                        , ListItem.view [ ListItem.href (Route.href (Route.Postmortem r.id)), ListItem.secondary (label r.number), ListItem.meta (pick l "Waits for your review" "Venter på din gjennomgang") ] r.title
+                        )
+                    )
+                    me.reviews
+                , List.map
+                    (\i ->
+                        ( "item-" ++ String.fromInt i.id
+                        , ListItem.view
+                            [ ListItem.href (Route.href (Route.Postmortem i.postmortemId))
+                            , ListItem.secondary (label i.number)
+                            , ListItem.meta
+                                (if i.overdue then
+                                    pick l "Action item, overdue since " "Tiltak, forfalt siden " ++ dueText ctx i.due
+
+                                 else
+                                    pick l "Action item, due " "Tiltak, frist " ++ dueText ctx i.due
+                                )
+                            ]
+                            i.title
+                        )
+                    )
+                    me.items
                 , List.map (\r -> incidentItem ctx "mine-" { number = r.number, title = r.title, severity = r.severity } [ ListItem.meta (pick l "You are involved" "Du er involvert") ]) me.incidents
                 ]
 
@@ -197,7 +232,7 @@ view ctx model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ section "for-you" (pick l "For you" "For deg") (pick l "What waits for you" "Det som venter på deg") (Remote.map forYou model.me) (pick l "Nothing waits for you." "Ingenting venter på deg.")
-        , Layout.grid [ Layout.columns 2, Layout.gap 4 ]
+        , Layout.grid [ Layout.columns 2, Layout.minColumn 300, Layout.gap 4 ]
             (List.concat
                 [ if ctx.can "incident.read" then
                     [ section "open-incidents"

@@ -2034,7 +2034,7 @@ the order in which the slice lists its work.
   `TestReliabilityReportAgrees` still passes, if X10 is built.
   Cut first: (1) the audit rows of the history (audit stays at about 12 000); (2) notes
   on historic incidents (events and pages stay).
-- [x] X3HASH (24 Dec: migration 11, 14 routes, seed area 11, 7 Go tests) X3 Postmortems on the server. Needs S17. Migration `postmortems`,
+- [x] 80f8d40d (24 Dec: migration 11, 14 routes, seed area 11, 7 Go tests) X3 Postmortems on the server. Needs S17. Migration `postmortems`,
   `postmortems.go` (draft from the template with impact numbers and timeline, edit,
   review, comments, publish, action items with summary, bulk and export), seed area 10
   (postmortems for resolved SEV1-2 incidents: 180 with X2, else what exists; the 6
@@ -2042,7 +2042,7 @@ the order in which the slice lists its work.
   Done when: the six X3 tests of section 9 pass; a published postmortem answers 409
   `notDraft` to an edit; the row error `actionItems.0.title` is in `fields`.
   Cut first: (1) the action items CSV; (2) action item bulk; (3) resolving a comment.
-- [ ] X4 Postmortems in the client. Needs S19, X3. Screens 18, 19, `/print/postmortem
+- [x] X4HASH (24 Dec: screens 18, 19 and print, start card, notifications, For you, search; browser-postmortems 2/2) X4 Postmortems in the client. Needs S19, X3. Screens 18, 19, `/print/postmortem
   /:id`, "Start postmortem" on a resolved incident, review requested notifications.
   Done when: the read and review half of J11 passes (start, request review, approve as
   Marcus, a rejection shows as a comment, publish); publish is disabled with the reason
