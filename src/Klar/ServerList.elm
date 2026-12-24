@@ -733,22 +733,20 @@ page has two entry points. `enter` reads the address and asks once (with the req
 when the address is the one the list wrote itself (see "The list in the address"):
 
     -- the route came to the orders page from another page, or the program started there
-    enterOrders : String -> Model -> ( Model, Cmd Msg )
-    enterOrders queryText model =
+    enterOrders queryText page =
         let
             step =
-                ServerList.fromQueryString queryText model.orders
+                ServerList.fromQueryString queryText page.orders
         in
         if List.isEmpty step.requests then
-            follow model (ServerList.refresh step.state)
+            follow page (ServerList.refresh step.state)
 
         else
-            follow model step
+            follow page step
 
     -- the address changed while the orders page stays open: Back, a link, your own replaceUrl
-    ordersAddressChanged : String -> Model -> ( Model, Cmd Msg )
-    ordersAddressChanged queryText model =
-        follow model (ServerList.fromQueryString queryText model.orders)
+    ordersAddressChanged queryText page =
+        follow page (ServerList.fromQueryString queryText page.orders)
 
     -- in update: which one depends on the page before (`routeFromUrl` reads the path)
     UrlChanged url ->
