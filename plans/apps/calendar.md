@@ -1415,7 +1415,7 @@ migrations at the end; uses no insert without a column list.
   Done when: J20 passes; `TestMeetingReportTotalsEqualDirectCount`, `TestRoomUtilisationDefinition`, `TestReportCsvRows` pass; C15's CSV part passes for a report; a range of 367 days is a field error on the range.
   Verify: V.
 
-- [x] HASH (24 Dec 2026: rooms_admin.go, Page/Rooms/List, Detail, Edit, Print, browser-roomadmin.test.mjs 6/6; Go tests green) **N11b Room administration and door sign** (sonnet; needs N12)
+- [x] 531324eb (24 Dec 2026: rooms_admin.go, Page/Rooms/List, Detail, Edit, Print, browser-roomadmin.test.mjs 6/6; Go tests green) **N11b Room administration and door sign** (sonnet; needs N12)
   Goal: screens 20-23.
   Server: `rooms.go`: list contract, export, detail, `POST`, `PATCH`, bulk deactivate.
   Client: `Page/Rooms/List.elm`, `Page/Rooms/Detail.elm` (the heat map and tiles from `api/rooms/<id>/utilisation` when N18b has landed; without it the page leaves them out), `Page/Rooms/Edit.elm`, `Page/Print.elm` with the door sign, `print.css` in the app root linked with `media="print"`.
