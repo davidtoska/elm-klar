@@ -2042,7 +2042,7 @@ only when all eight others are ticked.
   same key) and `Link.download` rows. Tests: `TestAttachmentLimits`,
   `TestAttachmentVisibility`. Browser: JE5. Done when: both tests pass; JE5 passes; the
   full seed stays under 80 MB.
-- [ ] E6 Import (sonnet). Needs: S17. Order: last, only when E1-E5 and E7-E9 are ticked.
+- [x] 24 Dec 2026, HASH E6 Import (sonnet). Needs: S17. Order: last, only when E1-E5 and E7-E9 are ticked.
   Server: migration `imports`; preview and import (both through the write wrapper; all
   or nothing; at most 2 000 rows; "send to triage"). Client: `Page/Import.elm` (screen
   33). Tests: `TestImportPreviewReportsRows`, `TestImportAllOrNothing`,

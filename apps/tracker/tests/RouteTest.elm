@@ -39,6 +39,7 @@ routes =
     , ( "/reports/flow", WorkspaceRoute WorkspaceFlow )
     , ( "/calendar", WorkspaceRoute WorkspaceCalendar )
     , ( "/triage", WorkspaceRoute WorkspaceTriage )
+    , ( "/import", WorkspaceRoute WorkspaceImport )
     , ( "/trash", WorkspaceRoute WorkspaceTrash )
     , ( "/projects/PKEY/releases", ProjectsRoute (ProjectsReleases "PKEY") )
     , ( "/releases/1", ProjectsRoute (ProjectsRelease 1) )

@@ -8,6 +8,7 @@ for its own keys; none of them starts with `g`.
 
 import Copy.Flow as Flow
 import Copy.Frame as F
+import Copy.Import as I
 import Copy.Roadmap as R
 import Copy.Triage as Triage
 import Klar.Locale exposing (Locale)
@@ -30,6 +31,7 @@ type Target
     | Trash
     | Triage
     | Calendar
+    | Import
 
 
 type alias Actions msg =
@@ -61,6 +63,7 @@ all l a =
     , go l a Triage 't' (Triage.goTriage l)
     , go l a Trash 'x' (Flow.goTrash l)
     , go l a Calendar 'k' (R.goCalendar l)
+    , go l a Import 'i' (I.goImport l)
     ]
 
 

@@ -7,6 +7,7 @@ module Driver exposing
     , guardForm
     , guardIssue
     , guardProjects
+    , guardWorkspace
     , listKeysAfter
     , listReturnAfter
     , loadViews
@@ -234,6 +235,13 @@ guardProjects model =
     { model | guard = LeaveGuard.setDirty () (Maybe.map Projects.isDirty model.pages.projects |> Maybe.withDefault False) model.guard }
 
 
+{-| Tell the guard whether the import holds corrections that are not sent.
+-}
+guardWorkspace : Model -> Model
+guardWorkspace model =
+    { model | guard = LeaveGuard.setDirty () (Maybe.map (Workspace.isDirty (context model)) model.pages.workspace |> Maybe.withDefault False) model.guard }
+
+
 {-| Run one page's update and carry out what it asks for.
 -}
 step :
@@ -366,6 +374,9 @@ addressOfTarget model target =
 
         Triage ->
             Route.href (WorkspaceRoute Route.WorkspaceTriage)
+
+        Import ->
+            Route.href (WorkspaceRoute Route.WorkspaceImport)
 
         Trash ->
             Route.href (WorkspaceRoute Route.WorkspaceTrash)

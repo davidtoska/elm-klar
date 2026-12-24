@@ -427,6 +427,7 @@ bell settings model =
             (\attrs ->
                 Indicator.count
                     [ Indicator.tone Theme.Danger
+                    , Indicator.round
                     , Indicator.max 99
                     , Indicator.id "bell-unread"
                     , Indicator.ariaLabel (Text.bellLabel l model.unread)

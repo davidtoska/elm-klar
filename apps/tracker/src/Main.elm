@@ -9,7 +9,7 @@ import Api exposing (Session)
 import AppView
 import Browser
 import Browser.Navigation as Nav
-import Driver exposing (addressOfTarget, carryOut, clearPages, endSession, enterRoute, guardForm, guardIssue, guardProjects, listKeysAfter, listReturnAfter, loadViews, step, storeProject, trackProject, withNav)
+import Driver exposing (addressOfTarget, carryOut, clearPages, endSession, enterRoute, guardForm, guardIssue, guardProjects, guardWorkspace, listKeysAfter, listReturnAfter, loadViews, step, storeProject, trackProject, withNav)
 import Events
 import Json.Decode as D
 import Json.Encode as E
@@ -419,6 +419,7 @@ update msg model =
 
         WorkspaceMsg inner ->
             step .workspace (\p s -> { s | workspace = Just p }) WorkspaceMsg Workspace.update inner model
+                |> Tuple.mapFirst guardWorkspace
 
         LogsMsg inner ->
             step .logs (\p s -> { s | logs = Just p }) LogsMsg (\ctx i p -> Events.outs (\_ -> Logs.update) ctx i p Events.expiredOuts) inner model

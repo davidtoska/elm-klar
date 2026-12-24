@@ -171,6 +171,10 @@ CREATE TRIGGER comment_fts_delete AFTER DELETE ON comments BEGIN INSERT INTO com
 CREATE TRIGGER comment_fts_update AFTER UPDATE OF body ON comments WHEN old.body<>new.body BEGIN INSERT INTO comment_fts(comment_fts,rowid,body) VALUES('delete',old.id,old.body); INSERT INTO comment_fts(rowid,body) VALUES(new.id,new.body); END;
 INSERT INTO issue_fts(issue_fts) VALUES('rebuild');
 INSERT INTO comment_fts(comment_fts) VALUES('rebuild');`},
+	// 14: a CSV file that waits to become issues. The cells lie here as the file had them; an import takes
+	// them away again and keeps the line that says what became of the file.
+	{Version: 14, Name: "imports", SQL: `CREATE TABLE imports(id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects(id), user INTEGER NOT NULL REFERENCES users(id), file_name TEXT NOT NULL, columns TEXT NOT NULL, mapping TEXT NOT NULL, cells TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open' CHECK(state IN('open','done')), created INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, done_at TEXT NOT NULL DEFAULT '');
+CREATE INDEX imports_open ON imports(state, created_at);`},
 }
 
 // derivedProjectColumns and derivedIssueColumns fill the columns that follow from other columns.

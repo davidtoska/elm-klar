@@ -117,7 +117,7 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Printf("Tracker ready at http://%s\n", listener.Addr())
-	if err = app.app.Serve(listener); err != nil {
+	if err = app.serve(listener); err != nil {
 		log.Fatal(err)
 	}
 }

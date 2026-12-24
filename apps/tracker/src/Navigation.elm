@@ -8,6 +8,7 @@ import Api.Views
 import Copy
 import Copy.Admin as CopyAdmin
 import Copy.Flow as CopyFlow
+import Copy.Import as CopyImport
 import Copy.IssueForm as CopyForm
 import Copy.Live as CopyLive
 import Copy.Releases as CopyReleases
@@ -33,6 +34,7 @@ type Entry
     | EntryFlow
     | EntryTrash
     | EntryTriage
+    | EntryImport
     | EntryCalendar
     | EntryAudit
     | EntryUsers
@@ -79,6 +81,9 @@ entryOf route =
 
         WorkspaceRoute WorkspaceTriage ->
             Just EntryTriage
+
+        WorkspaceRoute WorkspaceImport ->
+            Just EntryImport
 
         WorkspaceRoute WorkspaceTrash ->
             Just EntryTrash
@@ -148,7 +153,7 @@ keys =
 
 fixed : List Entry
 fixed =
-    [ EntryDashboard, EntryBacklog, EntryMy, EntryInbox, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryRoadmap, EntryReleases, EntryActivity, EntryVelocity, EntryFlow, EntryTriage, EntryTrash, EntryCalendar, EntryAudit, EntryUsers, EntryRoles, EntrySettings ]
+    [ EntryDashboard, EntryBacklog, EntryMy, EntryInbox, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryRoadmap, EntryReleases, EntryActivity, EntryVelocity, EntryFlow, EntryTriage, EntryImport, EntryTrash, EntryCalendar, EntryAudit, EntryUsers, EntryRoles, EntrySettings ]
 
 
 viewOf : String -> Maybe Entry
@@ -195,6 +200,9 @@ keyOf entry =
 
         EntryTriage ->
             "triage"
+
+        EntryImport ->
+            "import"
 
         EntryTrash ->
             "trash"
@@ -256,6 +264,7 @@ entries l session views counts =
             , whenCan "report.read" session (item EntryVelocity (CopyReports.velocityTitle l) "/reports/velocity" Icon.trendUp)
             , whenCan "report.read" session (item EntryCalendar (CopyRoadmap.calendar l) "/calendar" Icon.calendar)
             , whenCan "report.read" session (item EntryFlow (CopyFlow.title l) "/reports/flow" Icon.layers)
+            , whenCan "issue.import" session (item EntryImport (CopyImport.title l) "/import" Icon.upload)
             , whenCan "trash.restore" session (item EntryTrash (CopyFlow.trash l) "/trash" Icon.trash)
             , Just (item EntrySettings (Copy.settings l) "/settings" Icon.settings)
             ]

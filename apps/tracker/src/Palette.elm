@@ -10,6 +10,7 @@ import Api.Search exposing (Hits)
 import Context exposing (Context)
 import Copy.Flow as Flow
 import Copy.Frame as F
+import Copy.Import as Import
 import Copy.Roadmap as R
 import Copy.Triage as Triage
 import Klar.CommandPalette as CommandPalette exposing (Item)
@@ -214,6 +215,9 @@ overlay ctx input model =
                 Calendar ->
                     'k'
 
+                Import ->
+                    'i'
+
         go target route label =
             if input.allowed route then
                 Just (pick label (GoTarget target) |> CommandPalette.withIcon Icon.arrowRight |> CommandPalette.withShortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char (keys target) ]))
@@ -234,6 +238,7 @@ overlay ctx input model =
                 , go Flow (WorkspaceRoute Route.WorkspaceFlow) (Flow.goFlow l)
                 , go Calendar (WorkspaceRoute Route.WorkspaceCalendar) (R.goCalendar l)
                 , go Triage (WorkspaceRoute Route.WorkspaceTriage) (Triage.goTriage l)
+                , go Import (WorkspaceRoute Route.WorkspaceImport) (Import.goImport l)
                 , go Trash (WorkspaceRoute Route.WorkspaceTrash) (Flow.goTrash l)
                 ]
 

@@ -524,8 +524,8 @@ send =
 
 
 {-| Like `send`, with the `Accept-Language` of the settings' locale code ("en" or "nb"): the
-server writes its messages in that language. An empty code sends no header; the server then
-uses the signed-in person's stored preference.
+server writes its messages in that language. An empty code leaves the header to the browser; the
+server then uses the language the signed-in person has stored, whatever the browser says.
 -}
 sendIn : String -> { method : String, path : String, body : Maybe E.Value, key : Maybe String } -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
 sendIn language request decoder toMsg =

@@ -368,3 +368,22 @@ func TestStoredLocaleSpeaksWithoutHeader(t *testing.T) {
 		t.Fatalf("the stored locale was not used: %v", m)
 	}
 }
+
+// A browser sends its own Accept-Language with every request; the language chosen in Settings wins over it.
+func TestStoredLanguageWinsOverTheBrowsers(t *testing.T) {
+	a := newApp(t, 20)
+	mia := a.member()
+	browser := map[string]string{"Accept-Language": "en-GB,en;q=0.9"}
+	message := func() string {
+		r := a.call(mia, "POST", "/api/issues", map[string]any{"title": "x"}, browser)
+		expect(t, r, 422)
+		return fieldsOf(t, r)["projectId"]
+	}
+	if got := message(); got != "Choose a project." {
+		t.Fatalf("nothing stored: %q", got)
+	}
+	expect(t, a.send(mia, "PUT", "/api/preferences", map[string]any{"locale": "nb"}), 200)
+	if got := message(); got != "Velg et prosjekt." {
+		t.Fatalf("Norwegian stored: %q", got)
+	}
+}

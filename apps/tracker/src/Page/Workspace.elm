@@ -2,6 +2,7 @@ module Page.Workspace exposing
     ( Model
     , Msg
     , init
+    , isDirty
     , overlays
     , shortcuts
     , update
@@ -9,8 +10,9 @@ module Page.Workspace exposing
     )
 
 {-| The screens that reach over the projects and have no page family of their own: the flow report,
-the calendar, the triage queue and the trash. One page model for them all, as `Page.Admin` is for the administration. A person
-without the permission of the screen sees the forbidden page, and nothing is asked of the server.
+the calendar, the triage queue, the import and the trash. One page model for them all, as
+`Page.Admin` is for the administration. A person without
+the permission of the screen sees the forbidden page, and nothing is asked of the server.
 -}
 
 import Context exposing (Context, Out)
@@ -24,6 +26,7 @@ import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.StatusPage as StatusPage
 import Page.Calendar as Calendar
+import Page.Import as Import
 import Page.ReportFlow as Flow
 import Page.Trash as Trash
 import Page.Triage as Triage
@@ -35,6 +38,7 @@ type Model
     | CalendarPage Calendar.Model
     | TrashPage Trash.Model
     | TriagePage Triage.Model
+    | ImportPage Import.Model
     | Forbidden
 
 
@@ -43,6 +47,7 @@ type Msg
     | CalendarMsg Calendar.Msg
     | TrashMsg Trash.Msg
     | TriageMsg Triage.Msg
+    | ImportMsg Import.Msg
 
 
 init : Context -> WorkspaceTarget -> ( Model, Cmd Msg )
@@ -64,6 +69,9 @@ init ctx target =
             WorkspaceTriage ->
                 Triage.init ctx |> Tuple.mapBoth TriagePage (Cmd.map TriageMsg)
 
+            WorkspaceImport ->
+                Import.init ctx |> Tuple.mapBoth ImportPage (Cmd.map ImportMsg)
+
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
@@ -80,6 +88,9 @@ update ctx msg model =
         ( TriageMsg inner, TriagePage page ) ->
             lift TriagePage TriageMsg (Triage.update ctx inner page)
 
+        ( ImportMsg inner, ImportPage page ) ->
+            lift ImportPage ImportMsg (Import.update ctx inner page)
+
         _ ->
             ( model, Cmd.none, [] )
 
@@ -87,6 +98,18 @@ update ctx msg model =
 lift : (a -> Model) -> (am -> Msg) -> ( a, Cmd am, List Out ) -> ( Model, Cmd Msg, List Out )
 lift wrap toMsg ( page, cmd, outs ) =
     ( wrap page, Cmd.map toMsg cmd, outs )
+
+
+{-| Whether leaving the page would lose work.
+-}
+isDirty : Context -> Model -> Bool
+isDirty ctx model =
+    case model of
+        ImportPage page ->
+            Import.isDirty ctx page
+
+        _ ->
+            False
 
 
 {-| The keys of the page itself.
@@ -115,6 +138,9 @@ view ctx target model =
 
         TriagePage page ->
             Triage.view ctx page |> Html.map TriageMsg
+
+        ImportPage page ->
+            Import.view ctx page |> Html.map ImportMsg
 
         Forbidden ->
             let

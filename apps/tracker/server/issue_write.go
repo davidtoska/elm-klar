@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -411,72 +410,6 @@ func writeIssueFields(db DB, c *Ctx, before, rec *issueRec, kind string) error {
 	return notifyAfterWrite(db, c, before, rec)
 }
 
-// finishIssueRank gives a new issue its rank (the rank helper of the plan: rank never bumps the version).
-func finishIssueRank(db DB, id int64) error {
-	_, err := db.Exec(`UPDATE issues SET rank=id*1024 WHERE id=?`, id)
-	return err
-}
-
-func (s *Server) createIssue(c *Ctx) (any, error) {
-	var p issuePatch
-	if err := c.Decode(&p); err != nil {
-		return nil, err
-	}
-	if p.Version.Set {
-		return nil, c.Invalid("version", "A new issue has no version.", "En ny sak har ingen versjon.")
-	}
-	if c.User.Role == roleGuest && (p.Status.Set || p.Priority.Set || p.Estimate.Set || p.Assignee.Set || p.Sprint.Set || p.Parent.Set || p.Release.Set || p.Labels.Set || p.StartDate.Set || p.DueDate.Set) {
-		// A customer writes a request: project, type, title and description. Planning is the team's.
-		return nil, c.Require("issue.edit")
-	}
-	if !p.Project.Set || p.Project.Null {
-		return nil, c.Invalid("projectId", "Choose a project.", "Velg et prosjekt.")
-	}
-	if err := requireWritable(c, p.Project.Value); err != nil {
-		return nil, err
-	}
-	var n int
-	var key string
-	// A project the caller cannot see (a private one, or any but a guest's own) answers like a missing one.
-	vis, visArgs := visibleProjects(c, "p")
-	err := c.DB.QueryRow(`SELECT next_number,key FROM projects p WHERE p.id=? AND p.archived=0 AND `+vis, append([]any{p.Project.Value}, visArgs...)...).Scan(&n, &key)
-	if err != nil {
-		return nil, c.Invalid("projectId", "That project does not exist or is archived.", "Prosjektet finnes ikke eller er arkivert.")
-	}
-	rec := &issueRec{Project: p.Project.Value, Number: n, Type: "task", Priority: 2, Reporter: c.User.ID, project: key}
-	if bad := applyPatch(c, rec, p, true); len(bad) > 0 {
-		return nil, invalid(c, bad)
-	}
-	stamp := stamp(c.Now())
-	res, err := c.DB.Exec(`INSERT INTO issues(project,number,type,title,description,status,priority,estimate,assignee,reporter,sprint,parent,release,start_date,due_date,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
-		rec.Project, n, rec.Type, rec.Title, rec.Desc, rec.Status, rec.Priority, rec.Estimate, nullInt(rec.Assignee), rec.Reporter, nullInt(rec.Sprint), nullInt(rec.Par), nullInt(rec.Release), rec.Start, rec.Due, stamp, stamp)
-	if err != nil {
-		return nil, err
-	}
-	rec.ID, _ = res.LastInsertId()
-	if err = finishIssue(c.DB, rec.ID, c.User.Role == roleGuest); err != nil {
-		return nil, err
-	}
-	if _, err = c.DB.Exec(`UPDATE projects SET next_number=next_number+1 WHERE id=?`, rec.Project); err != nil {
-		return nil, err
-	}
-	if err = writeLabels(c.DB, rec); err != nil {
-		return nil, err
-	}
-	if err = syncSprintMembership(c.DB, c, rec.ID, sql.NullInt64{}, rec.Sprint); err != nil {
-		return nil, err
-	}
-	if _, err = c.DB.Exec(`INSERT INTO activity(issue,actor,kind,field,old_value,new_value,at) VALUES(?,?,'created','','',?,?)`, rec.ID, c.User.ID, rec.Title, stamp); err != nil {
-		return nil, err
-	}
-	if err := c.Audit("create", "issue", rec.ID, fmt.Sprintf("Created %s-%d %s", key, n, rec.Title), request(c)); err != nil {
-		return nil, err
-	}
-	d, err := issueDetail(c.DB, rec.ID)
-	c.Status = http.StatusCreated
-	return d, err
-}
-
 func conflict(c *Ctx, id int64, fields []string) error {
 	cur, err := visibleDetail(c, id)
 	if err != nil {
@@ -567,9 +500,12 @@ const seedCommentCounts = `UPDATE issues SET comment_count=(SELECT count(*) FROM
 
 const seedMarkDuplicate = `UPDATE issues SET resolution='duplicate' WHERE id=?`
 
-// finishIssue gives a new issue its rank, estimate flag and triage stamp. Created by a member,
-// lead or admin, it is triaged at creation (the guest rule arrives with S13).
+// finishIssue gives a new issue its rank, estimate flag and triage stamp, and the dates that follow from a
+// status that is not the first one. Created by a member, lead or admin, it is triaged at creation.
 func finishIssue(db DB, id int64, untriaged bool) error {
-	_, err := db.Exec(`UPDATE issues SET rank=id*1024, has_estimate=(estimate>0), triaged_at=CASE WHEN ? THEN '' ELSE created_at END WHERE id=?`, untriaged, id)
+	_, err := db.Exec(`UPDATE issues SET rank=id*1024, has_estimate=(estimate>0), triaged_at=CASE WHEN ? THEN '' ELSE created_at END,
+ started_at=CASE WHEN w.category='doing' THEN created_at ELSE '' END, closed_at=CASE WHEN w.category='done' THEN created_at ELSE '' END,
+ resolution=CASE WHEN w.category='done' THEN COALESCE(NULLIF(w.resolution,''),'done') ELSE '' END
+ FROM workflow_statuses w WHERE issues.id=? AND w.project=issues.project AND w.key=issues.status`, untriaged, id)
 	return err
 }

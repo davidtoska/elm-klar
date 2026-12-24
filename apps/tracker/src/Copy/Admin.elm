@@ -359,6 +359,9 @@ entityName l entity =
         "notification" ->
             pick l "Notification" "Varsel"
 
+        "import" ->
+            pick l "Import" "Import"
+
         "notification-settings" ->
             pick l "Notification settings" "Varselinnstillinger"
 
@@ -386,6 +389,15 @@ actionName l action =
 
         "export.csv" ->
             pick l "Exported" "Eksportert"
+
+        "import" ->
+            pick l "Imported" "Importert"
+
+        "import.preview" ->
+            pick l "Import file read" "Importfil lest"
+
+        "import.mapping" ->
+            pick l "Import columns chosen" "Importkolonner valgt"
 
         "board.override" ->
             pick l "WIP override" "WIP-unntak"

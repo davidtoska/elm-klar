@@ -82,7 +82,7 @@ entities =
 
 actions : List String
 actions =
-    [ "create", "update", "delete", "export.csv", "board.override" ]
+    [ "create", "update", "delete", "import", "export.csv", "board.override" ]
 
 
 init : ( Model, Cmd Msg )

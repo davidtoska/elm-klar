@@ -140,11 +140,12 @@ func (e *extraWriter) Write(b []byte) (int, error) {
 	return e.ResponseWriter.Write(b)
 }
 
-// KLAR-GO GAP: klar speaks the language of Accept-Language only. A request without that header
-// gets the locale stored in the person's preferences (found through the session cookie).
+// KLAR-GO GAP: klar speaks the language of Accept-Language only, and a browser puts its own language in
+// that header on every request and every download link. The language a person chose in Settings (stored
+// in their preferences, found through the session cookie) therefore takes its place.
 func (s *Server) storedLocale(r *http.Request) {
 	cookie, err := r.Cookie("tracker_session")
-	if err != nil || cookie.Value == "" || r.Header.Get("Accept-Language") != "" {
+	if err != nil || cookie.Value == "" {
 		return
 	}
 	sum := sha256.Sum256([]byte(cookie.Value))

@@ -361,3 +361,11 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 - On a phone `WorkQueue` puts the pane under the whole list, so 40 issues pushed the shown one 4 000 px down. The page draws eight at a time with `onLoadMore`.
 - Triaged issues only are suggested as duplicates: an issue that itself waits is no place to send people. Equal scores put the title with the fewest other words first, then the newest.
 - `Shortcut` has no `map`: a nested page takes the parent's message constructor as an argument.
+
+## E6 Import (24 Dec 2026)
+
+- APPLICATION BUG found by the Norwegian browser case: `main` called klar's `App.Serve`, which serves klar's own handler, so everything in `Server.ServeHTTP` ran in the Go tests and never in the running program: the stored language, `changedFields` of a 409 and `failures` of a bulk 422. `server/serve.go` serves the `Server` now. KLAR-GO GAP: `App.Serve` takes no wrapping handler (Console has the same copy of 20 lines). Wanted: `Config.Wrap func(http.Handler) http.Handler`, used by `Serve` and `ServeHTTP` alike.
+- KLAR-GO GAP: the language is `Accept-Language` only, and a browser always sends one, so a person who chooses Norwegian in an English browser gets English messages. The app puts the stored language in its place. Wanted: `Config.Language func(U) string`, or the language as part of the session.
+- `DataGrid.setCells` with the file's unread texts and `Grid.rejected` for the server's own problems did the whole review: the typed columns mark "Blocker" by themselves. Two prices: the footer counts the unread texts as "Changed 3 cells" before the person has touched anything, and Mod+Z in a new grid takes them out one by one (the cell then holds nothing). Wanted: a way to give cells their first text that is neither a change nor undoable (`Grid.initialCells`). KLAR GAP, minor.
+- A `DataGrid` text column has no length rule and no width; a title is cut at about 170 px in a grid with room to spare on a wide screen. KLAR GAP, minor.
+- `Indicator.count` on a ghost icon button in an `AppShell` header sat half outside the page (the button is as tall as the header, the mark sticks out by half its size). `Indicator.round` pulls it in. DOCS, minor: the bell example, which is this case, should have `round`.

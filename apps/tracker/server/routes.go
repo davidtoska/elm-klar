@@ -79,6 +79,9 @@ func (s *Server) routes() {
 	list("GET /api/issues/{id}/comments", readIssues, plainRule, s.listComments)
 	list("GET /api/issues/{id}/activity", readIssues, plainRule, s.issueActivity)
 	route("POST /api/issues", "issue.create", s.createIssue)
+	a.Upload("POST /api/imports/preview", "issue.import", importBody, missing(s.previewImport))
+	route("PUT /api/imports/{id}/mapping", "issue.import", s.remapImport)
+	route("POST /api/imports", "issue.import", s.runImport)
 	// PUT and PATCH take issue.edit or issue.editOwn: the handler asks (requireAny).
 	route("PUT /api/issues/{id}", klar.SignedIn, s.updateIssue)
 	route("PATCH /api/issues/{id}", klar.SignedIn, s.patchIssue)
