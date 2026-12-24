@@ -132,7 +132,8 @@ test('J1 create an event: the editor opens with focus in the title and Save stor
   await page.wait('document.activeElement.id === "event-title"');
   await page.key('Escape');
   await page.wait('!document.querySelector("#event-title")');
-  assert.equal(await page.evaluate('document.activeElement.id'), 'create-event', 'focus returns to the opener');
+  // The dialog looks where the focus is before it gives it back: that is two frames after it closed.
+  await page.wait('document.activeElement.id === "create-event"', 'focus returns to the opener');
   assert.deepEqual(problems(), []);
 });
 
@@ -786,8 +787,8 @@ test('N8c event page: 240 guests are drawn through a virtual list and the page p
   await page.evaluate(`location.hash = ${JSON.stringify(eventPageHash('ada@example.com', hands.id))}`);
   await page.wait(onEventPage('N8c All-hands'), 'the event page');
   await page.wait('document.body.innerText.includes("241 guests")', 'the number of guests');
-  await page.wait('document.querySelectorAll(\'ul[aria-label="Guests"] li\').length > 0', 'the guest rows');
-  const drawn = await page.evaluate('document.querySelectorAll(\'ul[aria-label="Guests"] li\').length');
+  await page.wait('document.querySelectorAll(\'[role=list][aria-label="Guests"] li\').length > 0', 'the guest rows');
+  const drawn = await page.evaluate('document.querySelectorAll(\'[role=list][aria-label="Guests"] li\').length');
   assert.ok(drawn > 0 && drawn < 100, `only the rows in view are on the page (${drawn})`);
   assert.deepEqual(await checkPage(), [], 'the checks with 240 guests');
   assert.deepEqual(problems(/./), []);

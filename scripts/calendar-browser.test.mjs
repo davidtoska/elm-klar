@@ -60,7 +60,8 @@ test('calendar: showcase mount, real HTTP save, keyboard focus and persisted ses
   await b.wait('document.activeElement.id === "event-title"');
   await b.key('Escape');
   await b.wait('!document.querySelector("#event-title")');
-  assert.equal(await b.evaluate('document.activeElement.id'), 'create-event');
+  // The dialog looks where the focus is before it gives it back: that is two frames after it closed.
+  await b.wait('document.activeElement.id === "create-event"', 'focus returns to the opener');
   if (process.env.KLAR_CALENDAR_SCREENSHOT) {
     const screenshot = await b.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(process.env.KLAR_CALENDAR_SCREENSHOT, Buffer.from(screenshot.data, 'base64'));
