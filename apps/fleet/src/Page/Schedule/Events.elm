@@ -1,4 +1,4 @@
-module Page.Schedule.Events exposing (EventId(..), absenceEvent, dayMarkers, eventIds, shiftEvent)
+module Page.Schedule.Events exposing (Draft, EventId(..), Moving, all, dayMarkers, eventIds)
 
 {-| What the shift grid draws: the id of an event, a shift or an absence as an event, and the marks of
 the calendar (the days with unconfirmed shifts).
@@ -55,6 +55,45 @@ eventIds =
                         else
                             Nothing
         }
+
+
+type alias Draft =
+    { when : TimeGrid.When, driver : Maybe Int }
+
+
+type alias Moving =
+    { shift : Shift, start : Time.Posix, end : Time.Posix, driver : Int }
+
+
+{-| Every event of the grid: the shifts, the one being moved and the one being made as drafts, and the
+absences.
+-}
+all : Context -> { a | moving : Maybe Moving, creating : Maybe Draft, absences : List Drivers.Absence } -> List Shift -> List (TimeGrid.Event EventId)
+all ctx model shifts =
+    let
+        drawn s =
+            if s.status == "cancelled" || Maybe.map (\m -> m.shift.id == s.id) model.moving == Just True then
+                Nothing
+
+            else
+                Just (shiftEvent ctx s)
+
+        moving m =
+            TimeGrid.event (ShiftEvent m.shift.id)
+                { title = DriverWords.shiftKind ctx.locale m.shift.kind, when = TimeGrid.Timed { start = m.start, end = m.end } }
+                [ TimeGrid.resource Ids.int m.driver, TimeGrid.pending ]
+
+        creating d =
+            TimeGrid.event DraftEvent
+                { title = Words.word ctx.locale "newShift", when = d.when }
+                (TimeGrid.pending :: (Maybe.map (\id -> [ TimeGrid.resource Ids.int id ]) d.driver |> Maybe.withDefault []))
+    in
+    List.concat
+        [ List.filterMap drawn shifts
+        , Maybe.map (moving >> List.singleton) model.moving |> Maybe.withDefault []
+        , List.filterMap (absenceEvent ctx) model.absences
+        , Maybe.map (creating >> List.singleton) model.creating |> Maybe.withDefault []
+        ]
 
 
 shiftEvent : Context -> Shift -> TimeGrid.Event EventId

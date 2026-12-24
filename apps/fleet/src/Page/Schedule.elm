@@ -1,4 +1,4 @@
-module Page.Schedule exposing (Model, Msg, enter, failure, overlays, reload, update, view)
+module Page.Schedule exposing (enter, failure, overlays, reload, update, view)
 
 {-| The shift schedule (plan screen 16, 5.3): a `TimeGrid` of one day with the drivers of a depot
 as resources (eight to a page), the shifts as events and the absences as locked all-day events.
@@ -8,26 +8,23 @@ picks the day and marks days with unconfirmed shifts; "Confirm shifts" confirms 
 the six after it.
 -}
 
-import Api exposing (Depot, Failure, Vehicle)
+import Api exposing (Failure)
 import Api.Drivers as Drivers
-import Api.Schedule as Schedule exposing (Confirmed, Shift)
+import Api.Schedule as Schedule exposing (Shift)
 import Context exposing (Context)
-import Copy.Drivers as DriverWords
-import Copy.Failure as Failure
 import Copy.Schedule as Words
-import Dict exposing (Dict)
 import Html exposing (Html)
-import Json.Decode as D
 import Json.Encode as E
 import Klar.Button as Button
 import Klar.Calendar as Calendar
-import Klar.Date as Date exposing (Date)
-import Klar.Ids as Ids exposing (Ids)
+import Klar.Date as Date
+import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.Pagination as Pagination
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote
+import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Text as Text
@@ -35,68 +32,12 @@ import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Klar.Toast as Toast
 import Page.Schedule.Drawer as Drawer
-import Page.Schedule.Events as Events exposing (EventId(..), absenceEvent, dayMarkers, eventIds, shiftEvent)
+import Page.Schedule.Events as Events exposing (EventId(..), dayMarkers, eventIds)
+import Page.Schedule.State exposing (Mode(..), Model, Msg(..), dayOf, failText, iso, loadDepot, loadMarkers, loadMode, move, pageSize, put, reloadAll, shown, toast)
+import Page.Schedule.Vehicles as Vehicles
+import Page.Schedule.Week as Week
 import Time
 import Ui
-
-
-pageSize : Int
-pageSize =
-    8
-
-
-type alias Draft =
-    { when : TimeGrid.When, driver : Maybe Int }
-
-
-type alias Moving =
-    { shift : Shift, start : Time.Posix, end : Time.Posix, driver : Int }
-
-
-type alias Model =
-    { grid : TimeGrid.State
-    , calendar : Calendar.State
-    , depots : List Depot
-    , depot : Select.State Int
-    , drivers : List ( Int, String )
-    , vehicles : List ( Int, String )
-    , page : Int
-    , shifts : Remote (List Shift)
-    , absences : List Drivers.Absence
-    , markers : Remote (List Shift)
-    , moving : Maybe Moving
-    , creating : Maybe Draft
-    , drawer : Drawer.Model
-    , toasts : Toast.State Msg
-    , confirming : Bool
-    , problem : Maybe Failure
-    , seed : String
-    , counter : Int
-    }
-
-
-type Msg
-    = GotDepots (Result Failure (List Depot))
-    | DepotMsg (Select.Msg Int)
-    | GotDrivers (Result Failure (List Drivers.Row))
-    | GotVehicles (Result Failure (List Vehicle))
-    | GotShifts (Result Failure (List Shift))
-    | GotAbsences (Result Failure (List Drivers.Absence))
-    | GotMarkers (Result Failure (List Shift))
-    | GridMsg TimeGrid.Msg
-    | CalendarMsg Calendar.Msg
-    | PageTo Int
-    | Today
-    | Previous
-    | Next
-    | Open EventId
-    | Retry
-    | Reload
-    | Confirm
-    | GotConfirmed (Result Failure Confirmed)
-    | Moved (Result Failure Shift)
-    | DrawerMsg Drawer.Msg
-    | ToastMsg Toast.Msg
 
 
 reload : Msg
@@ -144,6 +85,12 @@ failure msg =
         DrawerMsg inner ->
             Drawer.failure inner
 
+        WeekMsg inner ->
+            Week.failure inner
+
+        VehiclesMsg inner ->
+            Vehicles.failure inner
+
         _ ->
             Nothing
 
@@ -156,7 +103,10 @@ enter ctx seed =
         today =
             Date.fromPosix (Settings.zone ctx.settings) ctx.now
     in
-    ( { grid = TimeGrid.init "schedule-grid" |> TimeGrid.setSpan TimeGrid.day |> TimeGrid.showDate today
+    ( { mode = ByDay
+      , week = Week.init seed today
+      , byVehicle = Vehicles.init seed today
+      , grid = TimeGrid.init "schedule-grid" |> TimeGrid.setSpan TimeGrid.day |> TimeGrid.showDate today
       , calendar = Calendar.init "schedule-calendar" |> Calendar.setToday today |> Calendar.setValue (Just today) |> Calendar.showDate today
       , depots = []
       , depot = Select.init "schedule-depot"
@@ -180,141 +130,37 @@ enter ctx seed =
 
 
 
--- REQUESTS
-
-
-iso : Date -> String
-iso =
-    Date.toIso
-
-
-loadDay : Model -> Cmd Msg
-loadDay model =
-    case Select.value model.depot of
-        Just depot ->
-            let
-                range =
-                    TimeGrid.visibleRange model.grid
-
-                query =
-                    "&from=" ++ iso range.from ++ "&to=" ++ iso range.to
-            in
-            Cmd.batch
-                [ Api.get (Schedule.shiftsUrl depot (iso range.from) (iso range.to)) Schedule.shiftsDecoder GotShifts
-                , Api.get ("/api/absences?depot=" ++ String.fromInt depot ++ query) (D.field "items" (D.list Drivers.absenceDecoder)) GotAbsences
-                ]
-
-        Nothing ->
-            Cmd.none
-
-
-loadMarkers : Model -> Cmd Msg
-loadMarkers model =
-    case Select.value model.depot of
-        Just depot ->
-            let
-                range =
-                    Calendar.visibleRange model.calendar
-            in
-            Api.get (Schedule.shiftsUrl depot (iso range.from) (iso range.to)) Schedule.shiftsDecoder GotMarkers
-
-        Nothing ->
-            Cmd.none
-
-
-loadDepot : Model -> Cmd Msg
-loadDepot model =
-    case Select.value model.depot of
-        Just depot ->
-            let
-                id =
-                    String.fromInt depot
-            in
-            Cmd.batch
-                [ Api.get ("/api/drivers?depot=" ++ id ++ "&status=active&pageSize=100") (D.field "items" (D.list Drivers.rowDecoder)) GotDrivers
-                , Api.get ("/api/vehicles?depot=" ++ id ++ "&status=in_service&pageSize=100") (Api.itemsDecoder Api.vehicleDecoder) GotVehicles
-                , loadDay model
-                , loadMarkers model
-                ]
-
-        Nothing ->
-            Cmd.none
-
-
-reloadAll : Model -> ( Model, Cmd Msg )
-reloadAll model =
-    ( { model | shifts = Remote.refresh model.shifts, markers = Remote.refresh model.markers }, Cmd.batch [ loadDay model, loadMarkers model ] )
-
-
-{-| The grid or the calendar may have moved to other days: ask for them and keep the two in step.
--}
-shown : Model -> TimeGrid.State -> ( Model, Cmd Msg )
-shown model grid =
-    let
-        range =
-            TimeGrid.visibleRange grid
-
-        calendar =
-            Calendar.setValue (Just range.from) model.calendar |> Calendar.showDate range.from
-
-        next =
-            { model | grid = grid, calendar = calendar, shifts = Remote.refresh model.shifts }
-
-        markers =
-            if Calendar.visibleRange calendar /= Calendar.visibleRange model.calendar then
-                loadMarkers next
-
-            else
-                Cmd.none
-    in
-    if range /= TimeGrid.visibleRange model.grid then
-        ( next, Cmd.batch [ loadDay next, markers ] )
-
-    else
-        ( { model | grid = grid }, Cmd.none )
-
-
-failText : Context -> Failure -> String
-failText ctx f =
-    Dict.values f.fields |> List.head |> Maybe.withDefault (Failure.text ctx.locale f)
-
-
-toast : Context -> Theme.Tone -> String -> String -> Model -> ( Model, Cmd Msg )
-toast ctx tone title message model =
-    let
-        ( toasts, cmd ) =
-            Toast.push [ Toast.tone tone, Toast.title title, Toast.message message, Toast.settings ctx.settings ] model.toasts
-    in
-    ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
-
-
-put : Model -> Moving -> Cmd Msg
-put model m =
-    let
-        shift =
-            m.shift
-
-        body =
-            E.object
-                [ ( "version", E.int shift.version )
-                , ( "driverId", E.int m.driver )
-                , ( "vehicleId", Maybe.map E.int shift.vehicleId |> Maybe.withDefault E.null )
-                , ( "startsAt", E.int (Time.posixToMillis m.start) )
-                , ( "endsAt", E.int (Time.posixToMillis m.end) )
-                , ( "kind", E.string shift.kind )
-                , ( "breakMin", E.int shift.breakMin )
-                , ( "note", E.string shift.note )
-                ]
-    in
-    Api.send "PUT" ("/api/shifts/" ++ String.fromInt shift.id) (Just (model.seed ++ "-move-" ++ String.fromInt model.counter)) (Just body) Schedule.shiftDecoder Moved
-
-
-
 -- UPDATE
 
 
+{-| Every message, and after it the data of the week or the vehicles when the day, the depot or the
+view is another one, or a reload was asked for.
+-}
 update : Context -> Msg -> Model -> ( Model, Cmd Msg )
 update ctx msg model =
+    let
+        ( next, cmd ) =
+            step ctx msg model
+
+        depotChanged =
+            Select.value next.depot /= Select.value model.depot
+
+        clean =
+            if depotChanged then
+                { next | week = Week.init next.seed (dayOf next), byVehicle = Vehicles.init next.seed (dayOf next) }
+
+            else
+                next
+    in
+    if depotChanged || next.mode /= model.mode || dayOf next /= dayOf model || msg == Reload || msg == Retry then
+        loadMode clean |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
+
+    else
+        ( clean, cmd )
+
+
+step : Context -> Msg -> Model -> ( Model, Cmd Msg )
+step ctx msg model =
     case msg of
         GotDepots (Ok depots) ->
             let
@@ -347,7 +193,7 @@ update ctx msg model =
                 ( { model | depot = depot }, Cmd.map DepotMsg cmd )
 
         GotDrivers (Ok rows) ->
-            ( { model | drivers = List.map (\r -> ( r.id, r.name )) rows }, Cmd.none )
+            ( { model | drivers = rows }, Cmd.none )
 
         GotDrivers (Err f) ->
             ( { model | problem = Just f }, Cmd.none )
@@ -421,10 +267,10 @@ update ctx msg model =
             shown model (TimeGrid.showDate (Date.fromPosix (Settings.zone ctx.settings) ctx.now) model.grid)
 
         Previous ->
-            shown model (TimeGrid.showPrevious model.grid)
+            shown model (move -1 model)
 
         Next ->
-            shown model (TimeGrid.showNext model.grid)
+            shown model (move 1 model)
 
         Open (ShiftEvent id) ->
             case Remote.toMaybe model.shifts |> Maybe.andThen (List.filter (\s -> s.id == id) >> List.head) of
@@ -432,7 +278,7 @@ update ctx msg model =
                     let
                         ( drawer, cmd ) =
                             Drawer.open ctx
-                                { drivers = model.drivers, vehicles = model.vehicles }
+                                (choices model)
                                 (Just shift)
                                 { driver = Just shift.driverId, start = Time.millisToPosix shift.startsAt, end = Time.millisToPosix shift.endsAt }
                                 model.drawer
@@ -456,7 +302,11 @@ update ctx msg model =
                 ( Just depot, False ) ->
                     let
                         from =
-                            (TimeGrid.visibleRange model.grid).from
+                            if model.mode == ByWeek then
+                                Date.startOfWeek 1 (dayOf model)
+
+                            else
+                                dayOf model
 
                         body =
                             E.object [ ( "depotId", E.int depot ), ( "from", E.string (iso from) ), ( "to", E.string (iso (Date.addDays 6 from)) ) ]
@@ -540,6 +390,61 @@ update ctx msg model =
         ToastMsg inner ->
             Toast.update inner model.toasts |> (\( t, c ) -> ( { model | toasts = t }, Cmd.map ToastMsg c ))
 
+        ModeTo mode ->
+            ( { model | mode = mode }, Cmd.none )
+
+        WeekMsg inner ->
+            case Select.value model.depot of
+                Just depot ->
+                    let
+                        ( week, cmd, out ) =
+                            Week.update depot inner model.week
+
+                        ( next, more ) =
+                            case out of
+                                Week.Quiet ->
+                                    ( { model | week = week }, Cmd.none )
+
+                                Week.ShowDay driver day ->
+                                    let
+                                        before =
+                                            List.map .id model.drivers |> List.indexedMap Tuple.pair |> List.filter (\( _, id ) -> id == driver) |> List.head |> Maybe.map Tuple.first |> Maybe.withDefault 0
+                                    in
+                                    shown { model | week = week, mode = ByDay, page = before // pageSize + 1 } (TimeGrid.showDate day model.grid)
+
+                                Week.Changed ->
+                                    let
+                                        ( after, load ) =
+                                            loadMode { model | week = week }
+
+                                        ( all, again ) =
+                                            reloadAll after
+                                    in
+                                    ( all, Cmd.batch [ load, again ] )
+                    in
+                    ( next, Cmd.batch [ Cmd.map WeekMsg cmd, more ] )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        VehiclesMsg inner ->
+            case Select.value model.depot of
+                Just depot ->
+                    Vehicles.update depot inner model.byVehicle |> (\( page, cmd ) -> ( { model | byVehicle = page }, Cmd.map VehiclesMsg cmd ))
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+
+choices : Model -> { drivers : List ( Int, String ), vehicles : List ( Int, String ) }
+choices model =
+    { drivers = pairs model.drivers, vehicles = model.vehicles }
+
+
+pairs : List Drivers.Row -> List ( Int, String )
+pairs =
+    List.map (\r -> ( r.id, r.name ))
+
 
 ifSame : Shift -> Shift -> Shift
 ifSame fresh old =
@@ -584,7 +489,7 @@ gesture ctx change model gridCmd =
                         Time.millisToPosix (Time.posixToMillis t.start + 8 * 3600000)
 
                 ( drawer, cmd ) =
-                    Drawer.open ctx { drivers = model.drivers, vehicles = model.vehicles } Nothing { driver = driver, start = t.start, end = end } model.drawer
+                    Drawer.open ctx (choices model) Nothing { driver = driver, start = t.start, end = end } model.drawer
             in
             ( { model | creating = Just { when = TimeGrid.Timed { start = t.start, end = end }, driver = driver }, drawer = drawer }
             , Cmd.batch [ gridCmd, Cmd.map DrawerMsg cmd ]
@@ -606,45 +511,7 @@ overlays ctx model =
 
 pageOf : Model -> List ( Int, String )
 pageOf model =
-    model.drivers |> List.drop ((model.page - 1) * pageSize) |> List.take pageSize
-
-
-events : Context -> Model -> List Shift -> List (TimeGrid.Event EventId)
-events ctx model shifts =
-    let
-        drawn s =
-            if Maybe.map (\m -> m.shift.id == s.id) model.moving == Just True then
-                Nothing
-
-            else
-                Just (shiftEvent ctx s)
-
-        moving =
-            case model.moving of
-                Just m ->
-                    [ TimeGrid.event (ShiftEvent m.shift.id)
-                        { title = DriverWords.shiftKind ctx.locale m.shift.kind, when = TimeGrid.Timed { start = m.start, end = m.end } }
-                        [ TimeGrid.resource Ids.int m.driver, TimeGrid.pending ]
-                    ]
-
-                Nothing ->
-                    []
-
-        creating =
-            case model.creating of
-                Just d ->
-                    [ TimeGrid.event DraftEvent
-                        { title = Words.word ctx.locale "newShift", when = d.when }
-                        (TimeGrid.pending :: (Maybe.map (\id -> [ TimeGrid.resource Ids.int id ]) d.driver |> Maybe.withDefault []))
-                    ]
-
-                Nothing ->
-                    []
-    in
-    (List.filter (\s -> s.status /= "cancelled") shifts |> List.filterMap drawn)
-        ++ moving
-        ++ List.filterMap (absenceEvent ctx) model.absences
-        ++ creating
+    pairs model.drivers |> List.drop ((model.page - 1) * pageSize) |> List.take pageSize
 
 
 view : Context -> List String -> Model -> Html Msg
@@ -656,20 +523,31 @@ view ctx permissions model =
         canWrite =
             List.member "shift.write" permissions
 
-        columns =
-            pageOf model
+        named name =
+            if model.mode == ByWeek then
+                name ++ "Week"
 
-        range =
-            TimeGrid.visibleRange model.grid
+            else
+                name
+
+        modes =
+            SegmentedControl.option ByDay (word "day")
+                :: SegmentedControl.option ByWeek (word "week")
+                :: (if List.member "route.read" permissions then
+                        [ SegmentedControl.option ByVehicle (word "byVehicle") ]
+
+                    else
+                        []
+                   )
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (word "title")
             , PageHeader.actions
-                (Button.view [ Button.secondary, Button.id "schedule-previous", Button.onClick Previous, Button.settings ctx.settings ] (word "previous")
+                (Button.view [ Button.secondary, Button.id "schedule-previous", Button.onClick Previous, Button.settings ctx.settings ] (word (named "previous"))
                     :: Button.view [ Button.secondary, Button.id "schedule-today", Button.onClick Today, Button.settings ctx.settings ] (word "today")
-                    :: Button.view [ Button.secondary, Button.id "schedule-next", Button.onClick Next, Button.settings ctx.settings ] (word "next")
-                    :: (if canWrite then
+                    :: Button.view [ Button.secondary, Button.id "schedule-next", Button.onClick Next, Button.settings ctx.settings ] (word (named "next"))
+                    :: (if canWrite && model.mode /= ByVehicle then
                             [ Button.view
                                 [ Button.primary, Button.id "schedule-confirm", Button.onClick Confirm, Button.loading model.confirming, Button.settings ctx.settings ]
                                 (word "confirm")
@@ -686,48 +564,81 @@ view ctx permissions model =
 
             Nothing ->
                 Html.text ""
-        , Layout.grid [ Layout.columns 3, Layout.minColumn 300, Layout.gap 4, Layout.alignStart ]
-            [ Layout.stack [ Layout.gap 3 ]
-                [ Select.view DepotMsg
-                    [ Select.label (word "depot")
-                    , Select.options (List.map (\d -> Select.option d.id d.name) model.depots)
-                    , Select.settings ctx.settings
-                    ]
-                    model.depot
-                , Calendar.view CalendarMsg
-                    [ Calendar.ariaLabel (word "calendarLabel")
-                    , Calendar.remote (Remote.map (dayMarkers ctx) model.markers)
-                    , Calendar.onRetry Retry
-                    , Calendar.settings ctx.settings
-                    ]
-                    model.calendar
+        , Layout.grid [ Layout.columns 3, Layout.minColumn 240, Layout.gap 4, Layout.alignEnd ]
+            [ SegmentedControl.view
+                [ SegmentedControl.id "schedule-view"
+                , SegmentedControl.label (word "viewLabel")
+                , SegmentedControl.options modes
+                , SegmentedControl.selected model.mode
+                , SegmentedControl.onChange ModeTo
+                , SegmentedControl.settings ctx.settings
                 ]
-            , Layout.stack [ Layout.gap 3, Layout.columnSpan 2 ]
-                [ if List.isEmpty model.drivers && not (List.isEmpty model.depots) then
-                    Text.muted (word "noDrivers")
+            , Select.view DepotMsg
+                [ Select.label (word "depot")
+                , Select.options (List.map (\d -> Select.option d.id d.name) model.depots)
+                , Select.settings ctx.settings
+                ]
+                model.depot
+            ]
+        , case model.mode of
+            ByWeek ->
+                Week.view ctx { canWrite = canWrite, drivers = model.drivers } model.week |> Html.map WeekMsg
 
-                  else
-                    Html.text ""
-                , TimeGrid.view GridMsg
-                    [ TimeGrid.ariaLabel (word "gridLabel")
-                    , TimeGrid.settings ctx.settings
-                    , TimeGrid.remote eventIds range (Remote.map (events ctx model) model.shifts)
-                    , TimeGrid.resources Ids.int (List.map (\( id, name ) -> { id = id, label = name }) columns)
-                    , TimeGrid.hours { from = 5, to = 23 }
-                    , TimeGrid.slotMinutes 30
-                    , TimeGrid.onOpen Open
-                    , TimeGrid.onRetry Retry
-                    , TimeGrid.readOnly (not canWrite)
-                    ]
-                    model.grid
-                , Pagination.view
-                    [ Pagination.id "schedule-pages"
-                    , Pagination.ariaLabel (word "driversPages")
-                    , Pagination.compact
-                    , Pagination.onPage PageTo
-                    , Pagination.settings ctx.settings
-                    ]
-                    { page = model.page, pageSize = pageSize, total = List.length model.drivers }
+            ByVehicle ->
+                Vehicles.view ctx (List.member "route.plan" permissions) model.byVehicle |> Html.map VehiclesMsg
+
+            ByDay ->
+                dayView ctx canWrite model
+        ]
+
+
+dayView : Context -> Bool -> Model -> Html Msg
+dayView ctx canWrite model =
+    let
+        word =
+            Words.word ctx.locale
+
+        columns =
+            pageOf model
+
+        range =
+            TimeGrid.visibleRange model.grid
+    in
+    Layout.grid [ Layout.columns 3, Layout.minColumn 300, Layout.gap 4, Layout.alignStart ]
+        [ Layout.stack [ Layout.gap 3 ]
+            [ Calendar.view CalendarMsg
+                [ Calendar.ariaLabel (word "calendarLabel")
+                , Calendar.remote (Remote.map (dayMarkers ctx) model.markers)
+                , Calendar.onRetry Retry
+                , Calendar.settings ctx.settings
                 ]
+                model.calendar
+            ]
+        , Layout.stack [ Layout.gap 3, Layout.columnSpan 2 ]
+            [ if List.isEmpty model.drivers && not (List.isEmpty model.depots) then
+                Text.muted (word "noDrivers")
+
+              else
+                Html.text ""
+            , TimeGrid.view GridMsg
+                [ TimeGrid.ariaLabel (word "gridLabel")
+                , TimeGrid.settings ctx.settings
+                , TimeGrid.remote eventIds range (Remote.map (Events.all ctx model) model.shifts)
+                , TimeGrid.resources Ids.int (List.map (\( id, name ) -> { id = id, label = name }) columns)
+                , TimeGrid.hours { from = 5, to = 23 }
+                , TimeGrid.slotMinutes 30
+                , TimeGrid.onOpen Open
+                , TimeGrid.onRetry Retry
+                , TimeGrid.readOnly (not canWrite)
+                ]
+                model.grid
+            , Pagination.view
+                [ Pagination.id "schedule-pages"
+                , Pagination.ariaLabel (word "driversPages")
+                , Pagination.compact
+                , Pagination.onPage PageTo
+                , Pagination.settings ctx.settings
+                ]
+                { page = model.page, pageSize = pageSize, total = List.length model.drivers }
             ]
         ]

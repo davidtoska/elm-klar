@@ -148,6 +148,7 @@ func (s *Server) registerTable() {
 	s.read("GET /api/shifts", "shift.read", s.shiftList)
 	s.write("POST /api/shifts", "shift.write", s.shiftCreate)
 	s.write("POST /api/shifts/confirm", "shift.write", s.shiftConfirm)
+	s.write("POST /api/shifts/copy-week", "shift.write", s.copyWeek)
 	s.write("PUT /api/shifts/{id}", "shift.write", s.shiftUpdate)
 	s.write("DELETE /api/shifts/{id}", "shift.write", s.shiftDelete)
 	s.write("POST /api/shifts/{id}/status", "shift.write", s.shiftStatus)
@@ -324,6 +325,7 @@ func (s *Server) routeUpdate(c *Ctx) (any, error) {
 		VehicleID optID   `json:"vehicleId"`
 		DepartsAt optID   `json:"departsAt"`
 		Note      *string `json:"note"`
+		Strict    bool    `json:"strict"` // refuse a draft too when the change breaks a hard rule (D4)
 	}
 	if err := c.decode(&in); err != nil {
 		return nil, err
@@ -380,8 +382,12 @@ func (s *Server) routeUpdate(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if _, err := c.saveRoute(r); err != nil {
+	p, err := c.saveRoute(r)
+	if err != nil {
 		return nil, err
+	}
+	if in.Strict && p.Hard > r.HardViol {
+		return nil, notFeasible(r.Code, p)
 	}
 	c.audit("route.update", "route", id, "Changed route "+r.Code, nil)
 	return c.routeDetailOf(id)

@@ -1,10 +1,14 @@
 module Api.Schedule exposing
     ( Confirmed
+    , Copied
+    , Cover
     , Shift
     , confirmedDecoder
+    , copiedDecoder
     , shiftDecoder
     , shiftsDecoder
     , shiftsUrl
+    , weekDecoder
     )
 
 {-| What the shift schedule (plan screen 16) asks the server for: the shifts of a depot over some
@@ -71,6 +75,41 @@ shiftsDecoder =
 shiftsUrl : Int -> String -> String -> String
 shiftsUrl depot from to =
     "/api/shifts?depot=" ++ String.fromInt depot ++ "&from=" ++ from ++ "&to=" ++ to
+
+
+{-| A day of the week view: the shifts that start, the routes planned, and the routes whose driver has
+a shift that day.
+-}
+type alias Cover =
+    { day : String, shifts : Int, routes : Int, covered : Int }
+
+
+weekDecoder : Decoder ( List Shift, List Cover )
+weekDecoder =
+    D.map2 Tuple.pair
+        shiftsDecoder
+        (D.field "cover" (D.list (D.map4 Cover (D.field "day" D.string) (D.field "shifts" D.int) (D.field "routes" D.int) (D.field "covered" D.int))))
+
+
+{-| The answer of "Copy last week": how many shifts were made, and the ones a rule stopped.
+-}
+type alias Copied =
+    { created : Int, skipped : List { driverName : String, day : String, reason : String } }
+
+
+copiedDecoder : Decoder Copied
+copiedDecoder =
+    D.map2 Copied
+        (D.field "created" D.int)
+        (D.field "skipped"
+            (D.list
+                (D.map3 (\name day reason -> { driverName = name, day = day, reason = reason })
+                    (D.field "driverName" D.string)
+                    (D.field "day" D.string)
+                    (D.field "reason" D.string)
+                )
+            )
+        )
 
 
 confirmedDecoder : Decoder Confirmed

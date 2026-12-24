@@ -18,6 +18,7 @@ import Page.DriverForm as DriverForm
 import Page.Drivers as DriversList
 import Page.NotFound as NotFound
 import Page.Schedule as Schedule
+import Page.Schedule.State as ScheduleState
 import Route exposing (Route)
 
 
@@ -25,7 +26,7 @@ type alias Model =
     { list : Lists.Page Drivers.Row
     , detail : Maybe Driver.Model
     , form : Maybe DriverForm.Model
-    , schedule : Maybe Schedule.Model
+    , schedule : Maybe ScheduleState.Model
     , flash : Maybe String
     , opens : Int
     }
@@ -35,7 +36,7 @@ type Msg
     = ListMsg (Lists.Msg Drivers.Row)
     | DetailMsg Driver.Msg
     | FormMsg DriverForm.Msg
-    | ScheduleMsg Schedule.Msg
+    | ScheduleMsg ScheduleState.Msg
 
 
 {-| The page asks again (a live message named drivers, absences or shifts).

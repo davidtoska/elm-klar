@@ -357,6 +357,14 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - A minor defect opens a repair order as well; the plan named only the unsafe one, and the text would have gone nowhere.
 - The search of the exception queue did not find a route code or a plate. It does now.
 
+## D4 The week and the vehicles (24 Dec 2026)
+
+- The plan names a `ToggleGroup`; its page says to use `SegmentedControl` when exactly one view is chosen, so that is used.
+- The hours stand under the driver's name: seven days, the name and a column of hours do not fit in 1280 px beside the navigation.
+- A draft may break rules in the plan editor, so a move by vehicle asks for `strict`. Without it a draft with chilled goods
+  would have stayed on a vehicle without cooling.
+- `Page/Schedule.elm` was 877 lines with the new views; its state and requests are now `Page/Schedule/State.elm`.
+
 ## D3 Standing orders (24 Dec 2026)
 
 - Differs from the plan: `generate` takes no dates of its own; it uses the dates the last save stored, so a press or the day

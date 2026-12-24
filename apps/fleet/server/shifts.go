@@ -100,7 +100,13 @@ func (s *Server) shiftList(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"items": items, "total": len(items)}, nil
+	out := map[string]any{"items": items, "total": len(items)}
+	if depot, ok := positive(q.Get("depot")); ok { // how the days are covered (D4)
+		if out["cover"], err = c.coverOf(from, to, depot); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 type shiftIn struct {

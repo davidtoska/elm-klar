@@ -75,6 +75,14 @@ The navigation is built from permissions: an entry shows only with its read perm
     An arrival or a result without a network is kept on the page with its Idempotency-Key and sent in order when the run sheet
     answers, every 15 seconds, or by "Send now"; a refused one says why. Closing the tab loses what is not sent.
 
+20. built (D4, 24 Dec 2026): The schedule has three views (`SegmentedControl`): Day as before; Week, one row per driver with the
+    planned hours against the contract (a warning over it), the shift or the absence of each day and, under each day, the routes
+    that have a driver on duty; By vehicle, the vehicles of the depot as columns with the day's routes. A shift in the week opens
+    its day at that driver. "Copy last week" (`shift.write`) plans the week before again at the same local time and lists every
+    shift a rule stopped, with the rule. Moving a route to another vehicle (`route.plan`) is saved at once; one that breaks a
+    hard rule springs back with the rule in words, for a draft too. A vehicle in the workshop has a locked event. A mechanic, who
+    may not read routes, does not get By vehicle; a viewer changes nothing.
+
 19. built (D3, 24 Dec 2026): Standing orders, a card on the customer page. Each one shows its rule as a sentence ("Weekly on
     Monday and Thursday"), the site, what a delivery holds, how many orders it has made and its next five dates in the person's
     language. With `order.write`: a drawer with the site, the `RecurrencePicker`, the window and the goods; Change, Stop and

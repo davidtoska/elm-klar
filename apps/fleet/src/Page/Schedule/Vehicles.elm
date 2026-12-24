@@ -1,0 +1,341 @@
+module Page.Schedule.Vehicles exposing (Model, Msg, failure, init, load, update, view)
+
+{-| The day by vehicle (D4): the vehicles of a depot as columns and the day's routes as events from
+departure to planned end. A vehicle in the workshop has a locked event for the whole day. Moving a
+route to another column asks the server to change its vehicle; a rule it breaks sends it back with
+that rule in words. The time of a route is set in the plan, so a move up or down changes nothing.
+-}
+
+import Api exposing (Failure)
+import Api.Routes as Routes
+import Context exposing (Context)
+import Copy.Failure as Failure
+import Copy.Routes as RouteWords
+import Copy.Schedule as Words
+import Dict
+import Html exposing (Html)
+import Json.Decode as D
+import Json.Encode as E
+import Klar.Alert as Alert
+import Klar.Date as Date exposing (Date)
+import Klar.Ids as Ids exposing (Ids)
+import Klar.Layout as Layout
+import Klar.Pagination as Pagination
+import Klar.Remote as Remote exposing (Remote)
+import Klar.Text as Text
+import Klar.Theme as Theme
+import Klar.TimeGrid as TimeGrid
+import Ui
+
+
+type alias Data =
+    { routes : List Routes.Row, vehicles : List Routes.Crew }
+
+
+type alias Model =
+    { grid : TimeGrid.State
+    , day : Date
+    , data : Remote Data
+    , page : Int
+    , moving : Maybe ( Int, Int )
+    , refused : Maybe Failure
+    , seed : String
+    , counter : Int
+    }
+
+
+type EventId
+    = RouteEvent Int
+    | WorkshopEvent Int
+
+
+type Msg
+    = Got (Result Failure Data)
+    | GridMsg TimeGrid.Msg
+    | PageTo Int
+    | Retry
+    | Moved (Result Failure Routes.Detail)
+
+
+pageSize : Int
+pageSize =
+    8
+
+
+eventIds : Ids EventId
+eventIds =
+    Ids.make
+        { toKey =
+            \id ->
+                case id of
+                    RouteEvent n ->
+                        "r" ++ String.fromInt n
+
+                    WorkshopEvent n ->
+                        "w" ++ String.fromInt n
+        , fromKey =
+            \key ->
+                case String.uncons key of
+                    Just ( 'r', rest ) ->
+                        String.toInt rest |> Maybe.map RouteEvent
+
+                    Just ( 'w', rest ) ->
+                        String.toInt rest |> Maybe.map WorkshopEvent
+
+                    _ ->
+                        Nothing
+        }
+
+
+init : String -> Date -> Model
+init seed day =
+    { grid = TimeGrid.init "vehicle-grid" |> TimeGrid.setSpan TimeGrid.day |> TimeGrid.showDate day
+    , day = day
+    , data = Remote.Loading
+    , page = 1
+    , moving = Nothing
+    , refused = Nothing
+    , seed = seed ++ "-vehicles"
+    , counter = 0
+    }
+
+
+load : Int -> Date -> Model -> ( Model, Cmd Msg )
+load depot day model =
+    ( { model
+        | day = day
+        , grid = TimeGrid.showDate day model.grid
+        , data =
+            if day == model.day then
+                Remote.refresh model.data
+
+            else
+                Remote.Loading
+        , refused =
+            if day == model.day then
+                model.refused
+
+            else
+                Nothing
+      }
+    , Api.get ("/api/plan/" ++ Date.toIso day ++ "?depot=" ++ String.fromInt depot)
+        (D.map2 Data (D.field "routes" (D.list Routes.rowDecoder)) (D.map .vehicles Routes.dayDecoder))
+        Got
+    )
+
+
+failure : Msg -> Maybe Failure
+failure msg =
+    let
+        ended result =
+            case result of
+                Err f ->
+                    if f.status == 401 then
+                        Just f
+
+                    else
+                        Nothing
+
+                Ok _ ->
+                    Nothing
+    in
+    case msg of
+        Got r ->
+            ended r
+
+        Moved r ->
+            ended r
+
+        _ ->
+            Nothing
+
+
+update : Int -> Msg -> Model -> ( Model, Cmd Msg )
+update depot msg model =
+    case msg of
+        Got result ->
+            ( { model | data = Remote.settle model.data (Result.mapError Api.failureProblem result) }, Cmd.none )
+
+        GridMsg inner ->
+            let
+                ( grid, cmd ) =
+                    TimeGrid.update inner model.grid
+
+                gridCmd =
+                    Cmd.map GridMsg cmd
+            in
+            case TimeGrid.change eventIds model.grid grid of
+                Just change ->
+                    case ( TimeGrid.changeEvent change |> Maybe.andThen (routeOf model), TimeGrid.changeResource Ids.int change ) of
+                        ( Just route, Just vehicle ) ->
+                            if route.vehicleId == Just vehicle || model.moving /= Nothing then
+                                ( { model | grid = grid }, gridCmd )
+
+                            else
+                                ( { model | grid = grid, moving = Just ( route.id, vehicle ), refused = Nothing, counter = model.counter + 1 }
+                                , Cmd.batch
+                                    [ gridCmd
+                                    , Api.send "PUT"
+                                        ("/api/routes/" ++ String.fromInt route.id)
+                                        (Just (model.seed ++ "-" ++ String.fromInt model.counter))
+                                        (Just (E.object [ ( "version", E.int route.version ), ( "vehicleId", E.int vehicle ), ( "strict", E.bool True ) ]))
+                                        Routes.decoder
+                                        Moved
+                                    ]
+                                )
+
+                        _ ->
+                            ( { model | grid = grid }, gridCmd )
+
+                Nothing ->
+                    ( { model | grid = grid }, gridCmd )
+
+        PageTo page ->
+            ( { model | page = page }, Cmd.none )
+
+        Retry ->
+            load depot model.day { model | refused = Nothing }
+
+        Moved (Ok detail) ->
+            load depot
+                model.day
+                { model
+                    | moving = Nothing
+                    , data =
+                        Remote.map
+                            (\d ->
+                                { d
+                                    | routes =
+                                        List.map
+                                            (\r ->
+                                                if r.id == detail.route.id then
+                                                    detail.route
+
+                                                else
+                                                    r
+                                            )
+                                            d.routes
+                                }
+                            )
+                            model.data
+                }
+
+        Moved (Err f) ->
+            -- the route is drawn from the data again: it springs back
+            load depot model.day { model | moving = Nothing, refused = Just f }
+
+
+routeOf : Model -> EventId -> Maybe Routes.Row
+routeOf model id =
+    case id of
+        RouteEvent n ->
+            Remote.toMaybe model.data |> Maybe.andThen (.routes >> List.filter (\r -> r.id == n) >> List.head)
+
+        WorkshopEvent _ ->
+            Nothing
+
+
+
+-- VIEW
+
+
+view : Context -> Bool -> Model -> Html Msg
+view ctx canPlan model =
+    let
+        word =
+            Words.word ctx.locale
+
+        data =
+            Remote.toMaybe model.data |> Maybe.withDefault (Data [] [])
+
+        vehicles =
+            List.filter (\v -> v.reason /= "retired") data.vehicles
+
+        shown =
+            vehicles |> List.drop ((model.page - 1) * pageSize) |> List.take pageSize
+
+        without =
+            List.filter (\r -> r.vehicleId == Nothing) data.routes |> List.map .code
+    in
+    Layout.stack [ Layout.gap 3 ]
+        [ case model.refused of
+            Just f ->
+                Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.id "vehicle-refused", Alert.title (word "routeStays"), Alert.settings ctx.settings ]
+                    (Dict.values f.fields |> List.head |> Maybe.withDefault (Failure.text ctx.locale f))
+
+            Nothing ->
+                Html.text ""
+        , if canPlan then
+            Text.muted (word "vehicleHint")
+
+          else
+            Html.text ""
+        , if List.isEmpty without then
+            Html.text ""
+
+          else
+            Text.text (word "noVehicleYet" ++ ": " ++ String.join ", " without)
+        , TimeGrid.view GridMsg
+            [ TimeGrid.ariaLabel (word "vehicleGridLabel")
+            , TimeGrid.settings ctx.settings
+            , TimeGrid.remote eventIds (TimeGrid.visibleRange model.grid) (Remote.map (events ctx model) model.data)
+            , TimeGrid.resources Ids.int (List.map (\v -> { id = v.id, label = v.name }) shown)
+            , TimeGrid.hours { from = 5, to = 23 }
+            , TimeGrid.slotMinutes 30
+            , TimeGrid.onRetry Retry
+            , TimeGrid.readOnly (not canPlan)
+            ]
+            model.grid
+        , Pagination.view
+            [ Pagination.id "vehicle-pages"
+            , Pagination.ariaLabel (word "vehiclePages")
+            , Pagination.compact
+            , Pagination.onPage PageTo
+            , Pagination.settings ctx.settings
+            ]
+            { page = model.page, pageSize = pageSize, total = List.length vehicles }
+        ]
+
+
+events : Context -> Model -> Data -> List (TimeGrid.Event EventId)
+events ctx model data =
+    let
+        route r vehicle =
+            let
+                target =
+                    case model.moving of
+                        Just ( id, to ) ->
+                            if id == r.id then
+                                Just to
+
+                            else
+                                Nothing
+
+                        Nothing ->
+                            Nothing
+            in
+            TimeGrid.event (RouteEvent r.id)
+                { title = r.code, when = TimeGrid.Timed { start = r.departsAt, end = r.plannedEndAt } }
+                (List.concat
+                    [ [ TimeGrid.resource Ids.int (Maybe.withDefault vehicle target)
+                      , TimeGrid.detail (Words.routeDetail ctx.locale (Maybe.withDefault "" r.driverName) r.stopsTotal (RouteWords.statusName ctx.locale r.status))
+                      , TimeGrid.tone (Ui.routeTone r.status)
+                      ]
+                    , if target /= Nothing then
+                        [ TimeGrid.pending ]
+
+                      else if List.member r.status [ "draft", "published" ] then
+                        []
+
+                      else
+                        [ TimeGrid.locked ]
+                    ]
+                )
+
+        workshop v =
+            TimeGrid.event (WorkshopEvent v.id)
+                { title = Words.word ctx.locale "workshop", when = TimeGrid.AllDay { from = model.day, to = model.day } }
+                [ TimeGrid.resource Ids.int v.id, TimeGrid.locked, TimeGrid.tone Theme.Warning ]
+    in
+    List.filterMap (\r -> Maybe.map (route r) r.vehicleId) data.routes
+        ++ (List.filter (\v -> List.member v.reason [ "workOrder", "workshop" ]) data.vehicles |> List.map workshop)

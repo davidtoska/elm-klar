@@ -2053,7 +2053,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
   gains: go offline, deliver, go online, the API has the stop once.
   Must not touch: `plan.go`.
 
-- [x] HASHD3 (customer card and drawer, one order per date 14 days ahead, day roll; 3 Go tests, browser-standing 3/3 with J17) **D3 Standing orders** (sonnet; needs: F21)
+- [x] 83df1e17 (customer card and drawer, one order per date 14 days ahead, day roll; 3 Go tests, browser-standing 3/3 with J17) **D3 Standing orders** (sonnet; needs: F21)
   Goal: repeating deliveries for contract customers.
   Server: `standing.go` (CRUD with rule text and 26 weeks of dates, `generate` once per date for
   the next 14 days, called by the day roll; a notification under 4 weeks of dates); a seed
@@ -2066,7 +2066,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
   dates in the user's language.
   Must not touch: the import; seeded order ids.
 
-- [ ] **D4 Schedule: week, vehicles, copy week** (sonnet; needs: F24)
+- [x] HASHD4 (Week with cover, By vehicle, copy week with reasons, strict route change; 4 Go tests, browser-week 4/4) **D4 Schedule: week, vehicles, copy week** (sonnet; needs: F24)
   Goal: the planner's two questions: is next week covered, and who is over hours.
   Server: `POST /api/shifts/copy-week`; week summary in `GET /api/shifts` (`cover` per day).
   Client: a `ToggleGroup` on the schedule: Day (as built), Week (the table of 5.3), By vehicle
