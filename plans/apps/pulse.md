@@ -2096,7 +2096,7 @@ the order in which the slice lists its work.
 - [x] 9ca1bca0 (24 Dec: eight lists fit 1280 px in both languages, Columns brings back what was left out; `loadRulePoints`; Go tests in
   parallel; the flaky simulator case explained and its test repaired; browser-pass 4/4, observe 7/7) W1 Red checks after Z2. Needs Z2. The
   evaluator reads what the rules name, the tests run in parallel, no list hides its state behind a sideways scroll.
-- [x] W2HASH (24 Dec: `critical` on `/services/:key/impact`, two lists on /dependencies; browser-deploys 3/3, browser-pass 5/5 with a clock at 12:31 for the time axis) W2 Blast radius through critical
+- [x] 826739ec (24 Dec: `critical` on `/services/:key/impact`, two lists on /dependencies; browser-deploys 3/3, browser-pass 5/5 with a clock at 12:31 for the time axis) W2 Blast radius through critical
   edges, as screen 6 asks. Needs X11.
 
 Buffer runs go, in this order, to: a red browser file; a slice marked `[~]`; an open
