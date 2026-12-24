@@ -166,18 +166,6 @@ func (c *Ctx) checkCustomer(in customerIn, id int64, existing map[int64]siteAddr
 	return in, placed, nil
 }
 
-func (c *Ctx) existingSites(id int64) (map[int64]siteAddress, error) {
-	d, err := c.customerDetailOf(id)
-	if err != nil {
-		return nil, err
-	}
-	out := map[int64]siteAddress{}
-	for _, a := range d.Sites {
-		out[a.ID] = a
-	}
-	return out, nil
-}
-
 // saveSites writes the address rows of a checked customer: rows with an id are updated, rows
 // without are inserted, and a stored site that is no longer sent is deleted when no order or
 // standing order uses it and deactivated otherwise.

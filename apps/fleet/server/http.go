@@ -16,6 +16,7 @@ import (
 	"time"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
+	embedded "klar-fleet/public"
 )
 
 // DB is the database or the transaction of a request.
@@ -186,7 +187,11 @@ func (s *Server) newApp(database string, files fs.FS) error {
 // openServer opens the database (never reset) and registers the routes.
 func openServer(database, public string, now func() time.Time, demo bool) (*Server, error) {
 	s := &Server{public: public, demo: demo, clock: now}
-	if err := s.newApp(database, os.DirFS(public)); err != nil {
+	var files fs.FS = embedded.Files
+	if public != "" { // development: a new main.js is served without a new build of the server
+		files = os.DirFS(public)
+	}
+	if err := s.newApp(database, files); err != nil {
 		return nil, err
 	}
 	s.routes()

@@ -2083,7 +2083,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
   decoder; `Money.toFloat` only for the chart); the table footer equals the headline.
   Must not touch: the other reports.
 
-- [x] HASHD6 (notes with replies, the assignee is told; the calendar marks equal the API; 3 Go tests, browser-notes 3/3) **D6 Maintenance calendar and notes** (sonnet; needs: F27, F14)
+- [x] c1b48eaf (notes with replies, the assignee is told; the calendar marks equal the API; 3 Go tests, browser-notes 3/3) **D6 Maintenance calendar and notes** (sonnet; needs: F27, F14)
   Goal: the Calendar tab of screen 23, and internal notes on exceptions and orders.
   Server: `GET /api/maintenance/calendar`; migration `notes`, `notes.go`, permission `note.write`.
   Client: the Calendar tab (`Calendar.setMonths 2`, `count` and `dot` markers, a day filters the
@@ -2094,7 +2094,7 @@ carry `[!]` and no lane takes them, also not after F32: the orchestrator changes
 
 ### Stage C: close
 
-- [ ] **F33 Repair 2, hardening and speed** (sonnet; needs: F32; starts no later than Sat 19 Dec 20:00)
+- [x] HASHF33 (embed, index and budget tests, perf.mjs, coverage 83.2 %, no file over the limits; main.js 7.3 MB is over the bar; the full-seed run is the orchestrator's) **F33 Repair 2, hardening and speed** (sonnet; needs: F32; starts no later than Sat 19 Dec 20:00)
   Goal: everything green, COMMON 1.16 embed, 2.6 budgets, 2.7 sizes, coverage; no new feature.
   Work: fix every red item of the orchestrator's last full verify; `public/embed.go`;
   `TestDefaultListsUseIndexes`, `TestListBudgets`, `TestEveryRouteIsHit` complete;

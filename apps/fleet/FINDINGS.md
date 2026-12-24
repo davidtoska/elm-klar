@@ -357,6 +357,15 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - A minor defect opens a repair order as well; the plan named only the unsafe one, and the text would have gone nowhere.
 - The search of the exception queue did not find a route code or a plate. It does now.
 
+## F33 Hardening (24 Dec 2026)
+
+- The coverage run found writes that the route table said were covered and no test reached: editing a work order, assigning
+  an exception, the resolutions "resequence" and "credit", and a departure on another day. They have tests now
+  (`remaining_test.go`) and held. A hand-kept list of "hit elsewhere" routes is not proof; the coverage number is.
+- `main.js` is 7.3 MB (1.2 MB gzipped), twice the 3.5 MB bar. The other example applications are 6.2 to 7.4 MB, so the
+  size comes mostly from the library and the compiler's output, not from Fleet's own screens. No minifier is installed.
+- `/api/search` scans the orders with LIKE. `perf.mjs` measures it; only the full seed can judge it.
+
 ## D6 Notes and the maintenance calendar (24 Dec 2026)
 
 - `CommentThread` offers "Reply" on every comment as soon as `onSubmit` is given. A flat list of notes cannot turn it off, so

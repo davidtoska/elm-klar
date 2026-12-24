@@ -32,7 +32,7 @@ func parseOptions(args []string, out io.Writer) (options, error) {
 	fs.StringVar(&o.host, "host", "127.0.0.1", "Loopback address to listen on")
 	fs.IntVar(&o.port, "port", 8803, "TCP port; 0 picks a free port")
 	fs.StringVar(&o.database, "db", "data/fleet.sqlite", "SQLite file (never reset by startup)")
-	fs.StringVar(&o.public, "public", "public", "Directory of the compiled client")
+	fs.StringVar(&o.public, "public", "", "Directory of the compiled client; empty means the files built into the program")
 	fs.BoolVar(&o.demo, "demo", false, "Seed an empty database with synthetic data and list demo users")
 	fs.StringVar(&o.seedSize, "seed-size", "full", "Size of the demo seed: small or full")
 	fs.BoolVar(&o.simulate, "simulate", false, "Simulate activity as System: stops, routes, new orders (needs --demo)")

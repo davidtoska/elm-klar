@@ -86,6 +86,7 @@ test('J17 "every Monday and Thursday" makes the orders of the next two weeks and
   assert.deepEqual(made.filter(o => o.dueOn < '2026-12-21').map(o => o.dueOn), ['2026-12-14', '2026-12-17'], 'two orders next week');
   assert.equal(made.length, 4);
   assert.equal(made[0].weightG, 12000);
+  await page.wait(`!!document.querySelector('#standing-${row.id}')`, 'the card of the standing order'); // the list is read again after a save
   const card = await page.evaluate(`document.querySelector('#standing-${row.id}').innerText`);
   assert.match(card, /Next: 14 Dec, 17 Dec, 21 Dec, 24 Dec, 28 Dec/);
   assert.deepEqual(await checkPage(page), []);
@@ -110,6 +111,7 @@ test('D3 a change adds only the new days, the dates read in Norwegian, and a sto
   await signIn(page, server.url, people.dana, `/customers/${customer}`);
   await press(page, 'button', /^Norsk$/);
   await see(page, 'Neste:');
+  await page.wait(`!!document.querySelector('#standing-${row.id}')`, 'the card of the standing order'); // the list is read again after a save
   const card = await page.evaluate(`document.querySelector('#standing-${row.id}').innerText`);
   assert.match(card, /mandag og torsdag/i);
   await size(390, 844);

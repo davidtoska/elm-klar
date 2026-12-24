@@ -39,11 +39,6 @@ var permissions = map[string][]string{
 	"user.admin":        {"admin"},
 }
 
-func knownPermission(permission string) bool {
-	_, ok := permissions[permission]
-	return ok
-}
-
 // requireDepot refuses a change to a record of a depot the dispatcher does not dispatch
 // for. A user without rows in user_depots, and every other role, passes.
 func (c *Ctx) requireDepot(depotID int64) error {
