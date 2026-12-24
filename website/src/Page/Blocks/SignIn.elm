@@ -1,7 +1,8 @@
 module Page.Blocks.SignIn exposing (Model, Msg, init, update, view)
 
 {-| A sign-in card: email and password, "remember me", a link to reset the
-password, a busy button while the request runs and the server's answer in an alert.
+password, a busy button while the request runs, a wrong password in the summary of the
+form and a request that failed in an alert.
 -}
 
 import Html exposing (Html)
@@ -11,6 +12,7 @@ import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Checkbox as Checkbox
 import Klar.Form.Layout as FormLayout
+import Klar.Form.Submission as Submission
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
@@ -30,7 +32,7 @@ type alias Model =
     , remember : Bool
     , showErrors : Bool
     , sending : Bool
-    , problem : Maybe Remote.Problem
+    , problem : Maybe Submission.Error
     , signedIn : Bool
     }
 
@@ -52,7 +54,7 @@ type Msg
     | PasswordMsg PasswordInput.Msg
     | RememberChecked Bool
     | Submit
-    | GotAnswer (Result Remote.Problem ())
+    | GotAnswer (Result Submission.Error ())
     | SignOut
     | FocusField String
     | NoOp
@@ -98,7 +100,14 @@ update msg model =
             ( { model | sending = False, signedIn = True }, Cmd.none )
 
         GotAnswer (Err problem) ->
-            ( { model | sending = False, problem = Just problem }, Klar.focus "sign-in-password" NoOp )
+            ( { model | sending = False, problem = Just problem }
+            , case problem of
+                Submission.Rejected _ ->
+                    FormLayout.focusSummary "sign-in-form" NoOp
+
+                Submission.Failed _ ->
+                    Klar.focus "sign-in-password" NoOp
+            )
 
         SignOut ->
             ( init, Cmd.none )
@@ -110,7 +119,9 @@ update msg model =
             ( model, Cmd.none )
 
 
-{-| Stands in for your request to the server. Here the password "wrong" is wrong.
+{-| Stands in for your request to the server. Here the password "wrong" is wrong, and
+"offline" does not reach the server. A wrong password is a problem of the form, not
+`Remote.unauthorized`: no session has ended.
 -}
 signIn : Model -> Cmd Msg
 signIn model =
@@ -118,10 +129,12 @@ signIn model =
         answer =
             if PasswordInput.value model.password == "wrong" then
                 Err
-                    (Remote.problem Remote.unauthorized
-                        |> Remote.withTitle "Wrong email or password"
-                        |> Remote.withDetail "Check both and try again. After five failed attempts the account is locked for 15 minutes."
+                    (Submission.Rejected
+                        [ { field = "", message = "Wrong email or password. After five failed attempts the account is locked for 15 minutes." } ]
                     )
+
+            else if PasswordInput.value model.password == "offline" then
+                Err (Submission.Failed (Remote.problem Remote.network))
 
             else
                 Ok ()
@@ -156,6 +169,14 @@ viewForm settings model =
             else
                 []
 
+        refused =
+            case model.problem of
+                Just (Submission.Rejected found) ->
+                    found
+
+                _ ->
+                    []
+
         form =
             [ FormLayout.id "sign-in-form"
             , FormLayout.onSubmit Submit
@@ -166,13 +187,13 @@ viewForm settings model =
             ]
     in
     FormLayout.view form
-        [ FormLayout.errorSummary form errors
+        [ FormLayout.errorSummary form (errors ++ refused)
         , case model.problem of
-            Just problem ->
+            Just (Submission.Failed problem) ->
                 Alert.view [ Alert.tone Danger, Alert.title (Remote.title locale problem), Alert.settings settings ]
                     (Remote.detail locale problem |> Maybe.withDefault "")
 
-            Nothing ->
+            _ ->
                 Html.text ""
         , TextInput.view
             [ TextInput.id "sign-in-email"
