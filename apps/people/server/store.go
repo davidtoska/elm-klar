@@ -164,7 +164,8 @@ ALTER TABLE approval_approvers ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0;
 	// S25: indexes for the balances list and the absence report at the full seed.
 	{Version: 11, Name: "performance", SQL: migration11},
 	// S18b: documents.
-	{Version: 12, Name: "documents", SQL: migration12}}
+	{Version: 12, Name: "documents", SQL: migration12},
+	{Version: 13, Name: "goals", SQL: migration13}}
 
 // adoptOldMigrations moves the versions the owner's database recorded in its own
 // migrations table into schema_migrations, so klar.Open runs only what is new.

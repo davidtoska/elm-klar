@@ -2125,7 +2125,7 @@ Optional (in this order):
   with a note appears in the goal's history; (3) a peer cannot open another person's
   goals (404).
 
-- [ ] S21b Equality statement (sonnet). needs: S21, S9c.
+- [x] 95b15e0b (/reports/equality, CSV, /print/equality/:year; withheld groups and total; browser-equality 3/3, go -short ok) S21b Equality statement (sonnet). needs: S21, S9c.
   Server: `equality.go`, the CSV. Client: `Page/ReportEquality.elm` (29),
   `Page/PrintEquality.elm` (36). Tests: `TestEqualityFigures`,
   `TestEqualitySuppressesSmallGroups`.

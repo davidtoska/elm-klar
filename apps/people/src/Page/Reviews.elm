@@ -1,7 +1,7 @@
-module Page.Reviews exposing (Model, Msg, init, update, view)
+module Page.Reviews exposing (Model, Msg, init, overlays, update, view)
 
 {-| Reviews (screen 18): my forms with the results shared with me, the forms I must
-write, and with `reviews.manage` the cycles as cards with phase and completion.
+write, my goals, and with `reviews.manage` the cycles as cards with phase and completion.
 -}
 
 import Api exposing (Failure)
@@ -16,12 +16,14 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Progress as Progress
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.Text as Text
+import Page.Goals as Goals
 import Route
 import Ui
 import Ui.Review as Texts
@@ -33,6 +35,7 @@ type alias Model =
     , tabs : Tabs.State String
     , mineTable : Table.State Int
     , writeTable : Table.State Int
+    , goals : Goals.Model
     }
 
 
@@ -43,11 +46,16 @@ type Msg
     | MineTable Table.Msg
     | WriteTable Table.Msg
     | OpenForm MyForm
+    | GoalsMsg Goals.Msg
     | Retry
 
 
 init : Context -> ( Model, Cmd Msg )
 init ctx =
+    let
+        ( goals, goalsCmd ) =
+            Goals.load ctx (Goals.init ctx.user.employeeId)
+    in
     ( { mine = Remote.Loading
       , cycles =
             if ctx.can "reviews.manage" then
@@ -58,8 +66,9 @@ init ctx =
       , tabs = Tabs.init "reviews-tabs" "mine"
       , mineTable = Table.init "reviews-mine" |> Table.setPageSize 10
       , writeTable = Table.init "reviews-write" |> Table.setPageSize 10
+      , goals = goals
       }
-    , load ctx
+    , Cmd.batch [ load ctx, Cmd.map GoalsMsg goalsCmd ]
     )
 
 
@@ -105,6 +114,20 @@ update ctx msg model =
             in
             ( { model | writeTable = table }, Cmd.map WriteTable cmd, [] )
 
+        GoalsMsg inner ->
+            let
+                ( goals, cmd, over ) =
+                    Goals.update ctx inner model.goals
+            in
+            ( { model | goals = goals }
+            , Cmd.map GoalsMsg cmd
+            , if over then
+                [ SessionEnded ]
+
+              else
+                []
+            )
+
         OpenForm form ->
             ( model, Cmd.none, [ Go (Route.ReviewForm form.id) ] )
 
@@ -119,6 +142,11 @@ ended result =
 
     else
         []
+
+
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
+    List.map (Overlay.map GoalsMsg) (Goals.overlays ctx model.goals)
 
 
 view : Context -> Model -> Html Msg
@@ -156,6 +184,7 @@ view ctx model =
                  , Tabs.tab "write" (t "Skjemaer jeg skriver" "Forms I write")
                     |> Tabs.withCount (List.length forWrite)
                     |> Tabs.withPanel (\() -> writePanel ctx model)
+                 , Tabs.tab "goals" (t "Mine mål" "My goals") |> Tabs.withPanel (\() -> Html.map GoalsMsg (Goals.view ctx model.goals))
                  ]
                     ++ cyclesTab
                 )

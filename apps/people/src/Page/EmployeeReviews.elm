@@ -1,4 +1,4 @@
-module Page.EmployeeReviews exposing (Model, Msg, init, load, shows, update, view)
+module Page.EmployeeReviews exposing (Model, Msg, init, load, overlays, shows, update, view)
 
 {-| The Reviews tab of a record: the cycles of one person with the forms the viewer may
 open and, once shared, the final rating
@@ -15,25 +15,29 @@ import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
+import Klar.Text as Text
+import Page.Goals as Goals
 import Route
 import Ui
 import Ui.Review as Texts
 
 
 type alias Model =
-    Remote (List EmployeeReview)
+    { reviews : Remote (List EmployeeReview), goals : Goals.Model }
 
 
 type Msg
     = Got (Result Failure (List EmployeeReview))
     | Retry
+    | GoalsMsg Goals.Msg
 
 
-init : Model
-init =
-    Remote.NotAsked
+init : Int -> Model
+init employeeId =
+    { reviews = Remote.NotAsked, goals = Goals.init employeeId }
 
 
 {-| Whether the viewer is offered the tab: their own record, a team, or all reviews.
@@ -45,28 +49,40 @@ shows ctx employeeId =
 
 load : Context -> Int -> Model -> ( Model, Cmd Msg )
 load ctx employeeId model =
-    if model == Remote.NotAsked then
-        ( Remote.Loading, Api.get (Ui.lang ctx) ("/api/employees/" ++ String.fromInt employeeId ++ "/reviews") Review.employeeReviewsDecoder Got )
+    if model.reviews == Remote.NotAsked then
+        let
+            ( goals, cmd ) =
+                Goals.load ctx model.goals
+        in
+        ( { reviews = Remote.Loading, goals = goals }, Cmd.batch [ Cmd.map GoalsMsg cmd, Api.get (Ui.lang ctx) ("/api/employees/" ++ String.fromInt employeeId ++ "/reviews") Review.employeeReviewsDecoder Got ] )
 
     else
         ( model, Cmd.none )
 
 
-update : Msg -> Model -> ( Model, Bool )
-update msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
+update ctx msg model =
     case msg of
         Got result ->
-            ( Ui.settle model result, Ui.expired result )
+            ( { model | reviews = Ui.settle model.reviews result }, Cmd.none, Ui.expired result )
 
         Retry ->
-            ( Remote.NotAsked, False )
+            ( { model | reviews = Remote.NotAsked }, Cmd.none, False )
+
+        GoalsMsg inner ->
+            Goals.update ctx inner model.goals |> (\( goals, cmd, ended ) -> ( { model | goals = goals }, Cmd.map GoalsMsg cmd, ended ))
+
+
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
+    List.map (Overlay.map GoalsMsg) (Goals.overlays ctx model.goals)
 
 
 view : Context -> Model -> Html Msg
 view ctx model =
     Layout.stack [ Layout.gap 4 ]
         (RemoteView.view [ RemoteView.id "employee-reviews", RemoteView.onRetry Retry, RemoteView.settings ctx.settings ]
-            model
+            model.reviews
             (\list ->
                 if List.isEmpty list then
                     [ EmptyState.view
@@ -79,6 +95,7 @@ view ctx model =
                 else
                     [ ListItem.list [ ListItem.ariaLabel (Ui.pick ctx "Vurderinger" "Reviews"), ListItem.listId "employee-review-list" ] (List.map (line ctx) list) ]
             )
+            ++ [ Text.heading (Ui.pick ctx "Mål" "Goals"), Html.map GoalsMsg (Goals.view ctx model.goals) ]
         )
 
 

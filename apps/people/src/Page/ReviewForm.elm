@@ -7,6 +7,7 @@ manager's in `Compare` and acknowledges the result.
 -}
 
 import Api exposing (Failure)
+import Api.Goal as Goal exposing (Goal)
 import Api.Review as Review exposing (Competency)
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
@@ -37,6 +38,7 @@ import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
+import Page.Goals as Goals
 import Route
 import Ui
 import Ui.Review as Texts
@@ -189,6 +191,7 @@ type alias Model =
     , writes : Api.Writes
     , notice : Maybe String
     , busy : Bool
+    , goals : Remote (List Goal)
     }
 
 
@@ -201,11 +204,12 @@ type Msg
     | Acknowledge
     | Acknowledged (Result Failure ())
     | Reload
+    | GotGoals (Result Failure (List Goal))
 
 
 init : Context -> Int -> ( Model, Cmd Msg )
 init ctx id =
-    ( { id = id, source = Remote.Loading, form = Form.init form, writes = Api.noWrites, notice = Nothing, busy = False }
+    ( { id = id, source = Remote.Loading, form = Form.init form, writes = Api.noWrites, notice = Nothing, busy = False, goals = Remote.NotAsked }
     , load ctx id
     )
 
@@ -233,10 +237,13 @@ update ctx msg model =
         Got result ->
             case result of
                 Ok f ->
-                    ( { model | source = Remote.Loaded f, form = Form.markClean (fillForm (fromServer f) model.form) }, Cmd.none, [] )
+                    ( { model | source = Remote.Loaded f, form = Form.markClean (fillForm (fromServer f) model.form) }, Api.get (Ui.lang ctx) (Goal.path f.employeeId) Goal.listDecoder GotGoals, [] )
 
                 Err failure ->
                     ( { model | source = Remote.Failed (Api.toProblem failure) }, Cmd.none, expired result )
+
+        GotGoals result ->
+            ( { model | goals = Ui.settle model.goals result }, Cmd.none, expired result )
 
         Reload ->
             ( { model | source = Remote.Loading }, load ctx model.id, [] )
@@ -389,6 +396,7 @@ page ctx model f =
 
             Nothing ->
                 Html.text ""
+         , Goals.summary ctx model.goals
          , if f.canEdit then
             editor ctx model f
 

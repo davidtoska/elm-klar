@@ -107,6 +107,9 @@ view ctx model =
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
     case model of
+        List m ->
+            List.map (Overlay.map ListMsg) (Page.Reviews.overlays ctx m)
+
         Cycle m ->
             List.map (Overlay.map CycleMsg) (Page.ReviewCycle.overlays ctx m)
 

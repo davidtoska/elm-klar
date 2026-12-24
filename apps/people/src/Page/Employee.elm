@@ -126,7 +126,7 @@ init ctx id tab =
             , seen = Remote.NotAsked
             , tasks = Remote.NotAsked
             , leave = TimeOff.init
-            , reviews = ReviewsTab.init
+            , reviews = ReviewsTab.init id
             , documents = DocumentsTab.init
             , jobTable = Table.init "job-records"
             , payTable = Table.init "pay-records"
@@ -267,7 +267,7 @@ update ctx msg model =
             TimeOff.update inner model.leave |> (\( l, ended ) -> loadTab ctx { model | leave = l } |> (\( m, c ) -> ( m, c, ended )))
 
         ReviewsMsg inner ->
-            ReviewsTab.update inner model.reviews |> (\( r, ended ) -> loadTab ctx { model | reviews = r } |> (\( m, c ) -> ( m, c, ended )))
+            ReviewsTab.update ctx inner model.reviews |> (\( r, c1, ended ) -> loadTab ctx { model | reviews = r } |> (\( m, c2 ) -> ( m, Cmd.batch [ Cmd.map ReviewsMsg c1, c2 ], ended )))
 
         DocumentsMsg inner ->
             DocumentsTab.update ctx model.id inner model.documents |> (\( d, c, ended ) -> ( { model | documents = d }, Cmd.map DocumentsMsg c, ended ))
@@ -477,7 +477,8 @@ header ctx model =
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
     (Terminate.overlay ctx model.records model.terminate |> Klar.Overlay.map TerminateMsg)
-        :: List.map (Klar.Overlay.map DocumentsMsg) (DocumentsTab.overlays ctx model.documents)
+        :: List.map (Klar.Overlay.map ReviewsMsg) (ReviewsTab.overlays ctx model.reviews)
+        ++ List.map (Klar.Overlay.map DocumentsMsg) (DocumentsTab.overlays ctx model.documents)
 
 
 {-| The progress of an upload on the Documents tab.

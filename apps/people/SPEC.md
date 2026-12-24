@@ -375,7 +375,7 @@ change to Norwegian (the document language is set by `public/index.html`, no por
 - A download by another person than the owner writes one `access_log` row (group `documents`). Uploads and deletes are in the audit log.
 - A medical document with `leaveRequestId` belongs to that sick leave and clears its missing-certificate mark; an edit of the leave keeps it cleared. `GET /api/leave/requests/{id}` carries `certificate {items, canAttach}` for the person and HR.
 - An uploaded document tells the person (`document.added`); 30 days before a document expires the person and HR are told once (`document.expires`).
-- Seed version 9: a contract as readable text for the named people and a part of the others, a certificate that expires soon, one that has expired and one HR-only paper.
+- Seed (version 9): a contract as readable text for the named people and a part of the others, a certificate that expires soon, one that has expired and one HR-only paper.
 - The upload dialog checks type, size and the fields before it sends; each file is a request of its own with progress, cancel and retry.
 - Idempotency keys carry the page visit: the counter of `Api.Writes` starts at 0 on every page, so before S18b a second equal write after leaving and opening a page again could get the answer of the first.
 
@@ -385,3 +385,10 @@ change to Norwegian (the document language is set by `public/index.html`, no por
 - Level groups 1-2, 3-4, 5-7 and all. A group with fewer than 5 women or men is `withheld`: no count and no figure leave the server. "All" is withheld when the withheld groups together have fewer than 5 women or men, because the difference would give them away. Weeks of parental leave are withheld for a gender where fewer than 5 took any.
 - People with no registered gender or another one are not in the figures; the page says so. A view is audited once per person and day, an export each time.
 - The printed page shares the model of the report and is light whatever the person's mode is.
+
+## Goals (S19b)
+
+- Migration 13 `goals` and `goal_updates`; seed version 10 gives the named people and every third of the others one to three goals with their updates.
+- `GET /api/goals?employee=` (the viewer's own without it; each goal carries its updates, newest first), `POST /api/goals`, `PUT /api/goals/{id}` (title, description, due date), `POST /api/goals/{id}/updates` (progress 0-100, status `open`/`achieved`/`missed`/`dropped`, note). All need `reviews.participate`, and the person, a manager above them or `reviews.manage`; anyone else gets 404. `version` older than the goal is 409.
+- "Achieved" sets the progress to 100. The due date of a new goal is today or later; an existing goal may keep a date that has passed. Goals are not deleted: "dropped" is the end of one.
+- The review form lists the person's goals read only, above the competencies.

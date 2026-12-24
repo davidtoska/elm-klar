@@ -1,0 +1,581 @@
+module Page.Goals exposing (Model, Msg, init, load, overlays, statusLabel, statusTone, summary, update, view)
+
+{-| The goals of one person: a table whose title is edited in place, a drawer that updates
+the progress with a note and shows the history, and "New goal". The Reviews page shows the
+viewer's own, the Reviews tab of a record those of the person; the review form lists them
+(`summary`). The person, the managers above and `reviews.manage` see them; the server gives
+anyone else 404.
+-}
+
+import Api exposing (Failure)
+import Api.Goal as Goal exposing (Goal)
+import Context exposing (Context)
+import Copy.Leave as L
+import Dict exposing (Dict)
+import Html exposing (Html)
+import Json.Encode as E
+import Klar.Alert as Alert
+import Klar.Badge as Badge
+import Klar.Button as Button
+import Klar.Card as Card
+import Klar.Date as Date
+import Klar.DatePicker as DatePicker
+import Klar.Drawer as Drawer
+import Klar.EmptyState as EmptyState
+import Klar.Icon as Icon
+import Klar.Ids as Ids
+import Klar.InlineEdit as InlineEdit
+import Klar.Layout as Layout
+import Klar.ListItem as ListItem
+import Klar.Modal as Modal
+import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote exposing (Remote)
+import Klar.SegmentedControl as SegmentedControl
+import Klar.Slider as Slider
+import Klar.Table as Table
+import Klar.Text as Text
+import Klar.TextArea as TextArea
+import Klar.TextInput as TextInput
+import Klar.Theme as Theme
+import Klar.Timeline as Timeline
+import Ui
+
+
+type alias Model =
+    { employee : Int
+    , goals : Remote (List Goal)
+    , table : Table.State Int
+    , titles : Dict Int InlineEdit.State
+    , drawer : Drawer.State
+    , open : Maybe Int
+    , progress : Int
+    , status : String
+    , note : String
+    , modal : Modal.State
+    , title : String
+    , description : String
+    , due : DatePicker.State
+    , sending : Bool
+    , errors : Dict String String
+    , writes : Api.Writes
+    }
+
+
+type Msg
+    = Got (Result Failure (List Goal))
+    | Retry
+    | TableMsg Table.Msg
+    | TitleMsg Goal InlineEdit.Msg
+    | TitleSaved Int (Result Failure Goal)
+    | OpenGoal Goal
+    | DrawerMsg Drawer.Msg
+    | ProgressChanged Float
+    | StatusChosen String
+    | NoteChanged String
+    | SaveUpdate Goal
+    | UpdateSaved (Result Failure Goal)
+    | OpenNew
+    | ModalMsg Modal.Msg
+    | CloseNew
+    | NewTitle String
+    | NewDescription String
+    | DueMsg DatePicker.Msg
+    | Create
+    | Created (Result Failure Goal)
+
+
+init : Int -> Model
+init employee =
+    { employee = employee
+    , goals = Remote.NotAsked
+    , table = Table.init "goals" |> Table.setPageSize 10
+    , titles = Dict.empty
+    , drawer = Drawer.init "goal-drawer"
+    , open = Nothing
+    , progress = 0
+    , status = "open"
+    , note = ""
+    , modal = Modal.init "goal-dialog"
+    , title = ""
+    , description = ""
+    , due = DatePicker.init "goal-due"
+    , sending = False
+    , errors = Dict.empty
+    , writes = Api.noWrites
+    }
+
+
+load : Context -> Model -> ( Model, Cmd Msg )
+load ctx model =
+    if model.goals == Remote.NotAsked then
+        ( { model | goals = Remote.Loading }, fetch ctx model )
+
+    else
+        ( model, Cmd.none )
+
+
+fetch : Context -> Model -> Cmd Msg
+fetch ctx model =
+    Api.get (Ui.lang ctx) (Goal.path model.employee) Goal.listDecoder Got
+
+
+{-| The `Bool` says the session has ended.
+-}
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
+update ctx msg model =
+    case msg of
+        Got result ->
+            ( { model | goals = Ui.settle model.goals result } |> withTitles, Cmd.none, Ui.expired result )
+
+        Retry ->
+            ( { model | goals = Remote.refresh model.goals }, fetch ctx model, False )
+
+        TableMsg inner ->
+            Table.update inner model.table |> (\( table, cmd ) -> ( { model | table = table }, Cmd.map TableMsg cmd, False ))
+
+        TitleMsg goal inner ->
+            let
+                before =
+                    titleOf model goal
+
+                ( after, cmd ) =
+                    InlineEdit.update inner before
+
+                next =
+                    { model | titles = Dict.insert goal.id after model.titles }
+
+                text =
+                    InlineEdit.pending after |> Maybe.withDefault goal.title
+            in
+            if InlineEdit.isSaving after && not (InlineEdit.isSaving before) then
+                send ctx
+                    "PUT"
+                    ("/api/goals/" ++ String.fromInt goal.id)
+                    (E.object [ ( "title", E.string text ), ( "description", E.string goal.description ), ( "dueDate", E.string goal.dueDate ), ( "version", E.int goal.version ) ])
+                    (TitleSaved goal.id)
+                    next
+                    |> (\( m, c ) -> ( m, Cmd.batch [ Cmd.map (TitleMsg goal) cmd, c ], False ))
+
+            else
+                ( next, Cmd.map (TitleMsg goal) cmd, False )
+
+        TitleSaved id result ->
+            let
+                settled =
+                    { model | writes = Api.settleWrite result model.writes }
+            in
+            case result of
+                Ok goal ->
+                    ( { settled | titles = Dict.update id (Maybe.map InlineEdit.saved) model.titles } |> put goal, Cmd.none, False )
+
+                Err failure ->
+                    ( { settled | titles = Dict.update id (Maybe.map (InlineEdit.failed (Api.toProblem { failure | message = Dict.get "title" failure.fields |> Maybe.withDefault failure.message }))) model.titles }
+                    , Cmd.none
+                    , Ui.expired result
+                    )
+
+        OpenGoal goal ->
+            let
+                ( drawer, cmd ) =
+                    Drawer.open ("goal-update-" ++ String.fromInt goal.id) model.drawer
+            in
+            ( { model | drawer = drawer, open = Just goal.id, progress = goal.progress, status = goal.status, note = "", errors = Dict.empty }, Cmd.map DrawerMsg cmd, False )
+
+        DrawerMsg inner ->
+            Drawer.update inner model.drawer |> (\( drawer, cmd ) -> ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, False ))
+
+        ProgressChanged value ->
+            ( { model | progress = round value }, Cmd.none, False )
+
+        StatusChosen status ->
+            ( { model
+                | status = status
+                , progress =
+                    if status == "achieved" then
+                        100
+
+                    else
+                        model.progress
+              }
+            , Cmd.none
+            , False
+            )
+
+        NoteChanged text ->
+            ( { model | note = text, errors = Dict.remove "note" model.errors }, Cmd.none, False )
+
+        SaveUpdate goal ->
+            send ctx
+                "POST"
+                ("/api/goals/" ++ String.fromInt goal.id ++ "/updates")
+                (E.object [ ( "progress", E.int model.progress ), ( "status", E.string model.status ), ( "note", E.string model.note ), ( "version", E.int goal.version ) ])
+                UpdateSaved
+                { model | sending = True, errors = Dict.empty }
+                |> (\( m, c ) -> ( m, c, False ))
+
+        UpdateSaved result ->
+            case result of
+                Ok goal ->
+                    ( { model | sending = False, note = "", progress = goal.progress, writes = Api.settleWrite result model.writes } |> put goal, Cmd.none, False )
+
+                Err failure ->
+                    failed result failure model
+
+        OpenNew ->
+            let
+                ( modal, cmd ) =
+                    Modal.open "new-goal" model.modal
+            in
+            ( { model | modal = modal, title = "", description = "", due = DatePicker.init "goal-due", errors = Dict.empty }, Cmd.map ModalMsg cmd, False )
+
+        ModalMsg inner ->
+            Modal.update inner model.modal |> (\( modal, cmd ) -> ( { model | modal = modal }, Cmd.map ModalMsg cmd, False ))
+
+        CloseNew ->
+            Modal.close model.modal |> (\( modal, cmd ) -> ( { model | modal = modal }, Cmd.map ModalMsg cmd, False ))
+
+        NewTitle text ->
+            ( { model | title = text, errors = Dict.remove "title" model.errors }, Cmd.none, False )
+
+        NewDescription text ->
+            ( { model | description = text, errors = Dict.remove "description" model.errors }, Cmd.none, False )
+
+        DueMsg inner ->
+            DatePicker.update inner model.due |> (\( due, cmd ) -> ( { model | due = due, errors = Dict.remove "dueDate" model.errors }, Cmd.map DueMsg cmd, False ))
+
+        Create ->
+            send ctx
+                "POST"
+                "/api/goals"
+                (E.object
+                    [ ( "employeeId", E.int model.employee )
+                    , ( "title", E.string model.title )
+                    , ( "description", E.string model.description )
+                    , ( "dueDate", E.string (DatePicker.value model.due |> Maybe.map Date.toIso |> Maybe.withDefault "") )
+                    ]
+                )
+                Created
+                { model | sending = True, errors = Dict.empty }
+                |> (\( m, c ) -> ( m, c, False ))
+
+        Created result ->
+            case result of
+                Ok _ ->
+                    let
+                        ( modal, cmd ) =
+                            Modal.close model.modal
+                    in
+                    ( { model | modal = modal, sending = False, writes = Api.settleWrite result model.writes, goals = Remote.refresh model.goals }
+                    , Cmd.batch [ Cmd.map ModalMsg cmd, fetch ctx model ]
+                    , False
+                    )
+
+                Err failure ->
+                    failed result failure model
+
+
+failed : Result Failure a -> Failure -> Model -> ( Model, Cmd Msg, Bool )
+failed result failure model =
+    ( { model
+        | sending = False
+        , writes = Api.settleWrite result model.writes
+        , errors =
+            if Dict.isEmpty failure.fields then
+                Dict.singleton "" failure.message
+
+            else
+                failure.fields
+      }
+    , Cmd.none
+    , Ui.expired result
+    )
+
+
+send : Context -> String -> String -> E.Value -> (Result Failure Goal -> Msg) -> Model -> ( Model, Cmd Msg )
+send ctx method path body toMsg model =
+    let
+        ( key, writes ) =
+            Api.keyFor ctx.keySeed (method ++ path) body model.writes
+    in
+    ( { model | writes = writes }, Api.send (Ui.lang ctx) method path key body Goal.decoder toMsg )
+
+
+put : Goal -> Model -> Model
+put goal model =
+    { model
+        | goals =
+            Remote.map
+                (List.map
+                    (\g ->
+                        if g.id == goal.id then
+                            goal
+
+                        else
+                            g
+                    )
+                )
+                model.goals
+    }
+
+
+{-| A title editor for each goal; one that is being edited keeps its text.
+-}
+withTitles : Model -> Model
+withTitles model =
+    let
+        editor goal =
+            case Dict.get goal.id model.titles of
+                Just state ->
+                    if InlineEdit.isEditing state || InlineEdit.isSaving state then
+                        state
+
+                    else
+                        InlineEdit.setValue goal.title state
+
+                Nothing ->
+                    titleOf model goal
+    in
+    { model | titles = Remote.toMaybe model.goals |> Maybe.withDefault [] |> List.map (\g -> ( g.id, editor g )) |> Dict.fromList }
+
+
+titleOf : Model -> Goal -> InlineEdit.State
+titleOf model goal =
+    Dict.get goal.id model.titles |> Maybe.withDefault (InlineEdit.init ("goal-title-" ++ String.fromInt goal.id) goal.title)
+
+
+
+-- View
+
+
+statusLabel : Context -> String -> String
+statusLabel ctx status =
+    case status of
+        "achieved" ->
+            Ui.pick ctx "Nådd" "Achieved"
+
+        "missed" ->
+            Ui.pick ctx "Ikke nådd" "Missed"
+
+        "dropped" ->
+            Ui.pick ctx "Droppet" "Dropped"
+
+        _ ->
+            Ui.pick ctx "Pågår" "In progress"
+
+
+statusTone : String -> Theme.Tone
+statusTone status =
+    case status of
+        "achieved" ->
+            Theme.Success
+
+        "missed" ->
+            Theme.Danger
+
+        "dropped" ->
+            Theme.Neutral
+
+        _ ->
+            Theme.Info
+
+
+view : Context -> Model -> Html Msg
+view ctx model =
+    let
+        t =
+            Ui.pick ctx
+    in
+    Layout.stack [ Layout.gap 4 ]
+        [ Layout.row [] [ Button.view [ Button.primary, Button.id "new-goal", Button.icon Icon.plus, Button.onClick OpenNew, Button.settings ctx.settings ] (t "Nytt mål" "New goal") ]
+        , Table.view TableMsg
+            [ Table.rowId Ids.int .id
+            , Table.rowLabel .title
+            , Table.remote model.goals
+            , Table.onRetry Retry
+            , Table.columns
+                [ Table.text (Table.columnId "title")
+                    (t "Mål" "Goal")
+                    .title
+                    [ Table.minWidth 260
+                    , Table.cell
+                        (\g ->
+                            InlineEdit.view (TitleMsg g)
+                                [ InlineEdit.ariaLabel (t "Tittel på målet" "Goal title"), InlineEdit.required, InlineEdit.maxLength 120, InlineEdit.settings ctx.settings ]
+                                (titleOf model g)
+                        )
+                    ]
+                , Table.progress (Table.columnId "progress") (t "Framdrift" "Progress") (.progress >> toFloat) [ Table.width 170 ]
+                , Table.status (Table.columnId "status") (t "Status" "Status") (\g -> ( statusTone g.status, statusLabel ctx g.status )) [ Table.width 140 ]
+                , Table.text (Table.columnId "due") (t "Frist" "Due") (.dueDate >> L.date (Ui.lang ctx)) [ Table.sortText .dueDate, Table.width 130 ]
+                , Table.custom (Table.columnId "update")
+                    ""
+                    (\g -> Button.view [ Button.secondary, Button.small, Button.id ("goal-update-" ++ String.fromInt g.id), Button.onClick (OpenGoal g), Button.ariaLabel (t "Oppdater " "Update " ++ g.title), Button.settings ctx.settings ] (t "Oppdater" "Update"))
+                    [ Table.width 120 ]
+                ]
+            , Table.pageSizes [ 10, 25 ]
+            , Table.ariaLabel (t "Mål" "Goals")
+            , Table.emptyState [ EmptyState.title (t "Ingen mål ennå" "No goals yet"), EmptyState.description (t "Legg til det første målet, og oppdater framdriften etter hvert." "Add the first goal and update its progress as you go.") ]
+            , Table.settings ctx.settings
+            ]
+            model.table
+        ]
+
+
+{-| The goals beside a review form: read only, each with its status and progress.
+-}
+summary : Context -> Remote (List Goal) -> Html msg
+summary ctx goals =
+    let
+        t =
+            Ui.pick ctx
+    in
+    case goals of
+        Remote.Loaded list ->
+            Card.view [ Card.title (t "Mål" "Goals"), Card.id "review-goals" ]
+                [ if List.isEmpty list then
+                    Text.muted (t "Ingen mål er registrert." "No goals are registered.")
+
+                  else
+                    ListItem.list [ ListItem.ariaLabel (t "Mål" "Goals"), ListItem.undivided ]
+                        (List.map
+                            (\g ->
+                                ListItem.view
+                                    [ ListItem.secondary (String.fromInt g.progress ++ " % · " ++ t "frist " "due " ++ L.date (Ui.lang ctx) g.dueDate)
+                                    , ListItem.trailing [ Badge.status (statusTone g.status) (statusLabel ctx g.status) ]
+                                    ]
+                                    g.title
+                            )
+                            list
+                        )
+                ]
+
+        _ ->
+            Html.text ""
+
+
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
+    let
+        t =
+            Ui.pick ctx
+
+        opened =
+            Remote.toMaybe model.goals |> Maybe.withDefault [] |> List.filter (\g -> Just g.id == model.open) |> List.head
+
+        general =
+            case Dict.get "" model.errors of
+                Just text ->
+                    [ Alert.view [ Alert.tone Theme.Danger, Alert.id "goal-problem", Alert.settings ctx.settings ] text ]
+
+                Nothing ->
+                    []
+    in
+    [ Drawer.view DrawerMsg
+        [ Drawer.medium, Drawer.settings ctx.settings ]
+        model.drawer
+        (opened |> Maybe.map .title |> Maybe.withDefault (t "Mål" "Goal"))
+        (opened |> Maybe.map (\g -> [ Layout.stack [ Layout.gap 5 ] (general ++ drawerBody ctx model g) ]) |> Maybe.withDefault [])
+    , Modal.view ModalMsg
+        [ Modal.medium
+        , Modal.settings ctx.settings
+        , Modal.footer
+            [ Button.view [ Button.secondary, Button.id "goal-new-cancel", Button.onClick CloseNew, Button.settings ctx.settings ] (t "Avbryt" "Cancel")
+            , Button.view [ Button.primary, Button.id "goal-new-save", Button.loading model.sending, Button.onClick Create, Button.settings ctx.settings ] (t "Legg til målet" "Add the goal")
+            ]
+        ]
+        model.modal
+        (t "Nytt mål" "New goal")
+        [ Layout.stack [ Layout.gap 4 ]
+            (general
+                ++ [ TextInput.view
+                        [ TextInput.label (t "Mål" "Goal")
+                        , TextInput.id "goal-new-title"
+                        , TextInput.required
+                        , TextInput.value model.title
+                        , TextInput.onInput NewTitle
+                        , TextInput.maxLength 120
+                        , TextInput.errorMaybe (Dict.get "title" model.errors)
+                        , TextInput.settings ctx.settings
+                        ]
+                   , TextArea.view
+                        [ TextArea.label (t "Hvordan måles det?" "How is it measured?")
+                        , TextArea.id "goal-new-description"
+                        , TextArea.value model.description
+                        , TextArea.onInput NewDescription
+                        , TextArea.rows 3
+                        , TextArea.maxLength 1000
+                        , TextArea.errorMaybe (Dict.get "description" model.errors)
+                        , TextArea.settings ctx.settings
+                        ]
+                   , DatePicker.view DueMsg
+                        [ DatePicker.label (t "Frist" "Due"), DatePicker.required, DatePicker.errorMaybe (Dict.get "dueDate" model.errors), DatePicker.settings ctx.settings ]
+                        model.due
+                   ]
+            )
+        ]
+    ]
+
+
+drawerBody : Context -> Model -> Goal -> List (Html Msg)
+drawerBody ctx model goal =
+    let
+        t =
+            Ui.pick ctx
+    in
+    [ if goal.description == "" then
+        Html.text ""
+
+      else
+        Text.paragraph goal.description
+    , Slider.view
+        [ Slider.label (t "Framdrift" "Progress")
+        , Slider.id "goal-progress"
+        , Slider.min 0
+        , Slider.max 100
+        , Slider.step 5
+        , Slider.unit "%"
+        , Slider.value (toFloat model.progress)
+        , Slider.onInput ProgressChanged
+        , Slider.disabled (model.status == "achieved")
+        , Slider.settings ctx.settings
+        ]
+    , SegmentedControl.view
+        [ SegmentedControl.label (t "Status" "Status")
+        , SegmentedControl.id "goal-status"
+        , SegmentedControl.options (List.map (\s -> SegmentedControl.option s (statusLabel ctx s)) Goal.statuses)
+        , SegmentedControl.selected model.status
+        , SegmentedControl.onChange StatusChosen
+        , SegmentedControl.settings ctx.settings
+        ]
+    , TextArea.view
+        [ TextArea.label (t "Notat" "Note")
+        , TextArea.id "goal-note"
+        , TextArea.value model.note
+        , TextArea.onInput NoteChanged
+        , TextArea.rows 3
+        , TextArea.maxLength 500
+        , TextArea.errorMaybe (Dict.get "note" model.errors)
+        , TextArea.settings ctx.settings
+        ]
+    , Layout.row [] [ Button.view [ Button.primary, Button.id "goal-save", Button.loading model.sending, Button.onClick (SaveUpdate goal), Button.settings ctx.settings ] (t "Lagre oppdateringen" "Save the update") ]
+    , Text.heading (t "Historikk" "History")
+    , if List.isEmpty goal.updates then
+        Text.muted (t "Ingen oppdateringer ennå." "No updates yet.")
+
+      else
+        Timeline.view [ Timeline.id "goal-history", Timeline.ariaLabel (t "Historikk" "History"), Timeline.settings ctx.settings ]
+            (List.map
+                (\u ->
+                    Timeline.event (String.fromInt u.id) u.at (String.fromInt u.progress ++ " %, " ++ statusLabel ctx u.status)
+                        |> Timeline.withAuthor u.by
+                        |> Timeline.withTone (statusTone u.status)
+                        |> (if u.note == "" then
+                                identity
+
+                            else
+                                Timeline.withDescription u.note
+                           )
+                )
+                goal.updates
+            )
+    ]
