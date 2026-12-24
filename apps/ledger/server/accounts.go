@@ -29,19 +29,9 @@ type Account struct {
 
 const accountExtra = `,a.name_nb,a.vat_code,a.system_key`
 
-// accountCols selects an account with its balance; dated adds a placeholder for "up to and
-// including this date".
-func accountCols(dated bool) string {
-	cond := ""
-	if dated {
-		cond = " AND l.entry_date<=?"
-	}
-	return `a.id,a.code,a.name,a.kind,a.parent_id,COALESCE(p.name,''),a.postable,a.active,a.version,
-  COALESCE((SELECT SUM(l.base_debit-l.base_credit) FROM journal_lines l WHERE l.account_id=a.id` + cond + `),0),
+const accountColumns = `a.id,a.code,a.name,a.kind,a.parent_id,COALESCE(p.name,''),a.postable,a.active,a.version,
+  COALESCE((SELECT SUM(l.base_debit-l.base_credit) FROM journal_lines l WHERE l.account_id=a.id),0),
   (SELECT COUNT(*) FROM accounts k WHERE k.parent_id=a.id)` + accountExtra
-}
-
-var accountColumns = accountCols(false)
 
 const accountFrom = `accounts a LEFT JOIN accounts p ON p.id=a.parent_id`
 
@@ -77,20 +67,21 @@ func listAccounts(c *Ctx) (any, error) {
 
 // accountTree returns every account with its balance; the client builds the tree from parentId.
 func accountTree(c *Ctx) (any, error) {
-	var args []any
-	dated := false
-	if at := c.str("at"); at != "" {
-		if !validDate(at) {
-			c.badParam("at", "Enter a date as YYYY-MM-DD.", "Skriv datoen som ÅÅÅÅ-MM-DD.")
-		} else {
-			dated = true
-			args = append(args, at)
-		}
+	at := c.str("at")
+	if at == "" {
+		at = "9999-12-31"
+	} else if !validDate(at) {
+		c.badParam("at", "Enter a date as YYYY-MM-DD.", "Skriv datoen som ÅÅÅÅ-MM-DD.")
 	}
 	if err := c.bad.err(); err != nil {
 		return nil, err
 	}
-	rows, err := c.db.Query(`SELECT `+accountCols(dated)+` FROM `+accountFrom+` ORDER BY a.code`, args...)
+	sums, err := movementsThrough(c.db, at)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := c.db.Query(`SELECT a.id,a.code,a.name,a.kind,a.parent_id,COALESCE(p.name,''),a.postable,a.active,a.version,0,
+  (SELECT COUNT(*) FROM accounts k WHERE k.parent_id=a.id)` + accountExtra + ` FROM ` + accountFrom + ` ORDER BY a.code`)
 	if err != nil {
 		return nil, err
 	}
@@ -101,6 +92,7 @@ func accountTree(c *Ctx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		a.Balance = sums[a.ID].debit - sums[a.ID].credit
 		out = append(out, a)
 	}
 	return map[string]any{"items": out}, rows.Err()

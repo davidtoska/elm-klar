@@ -36,7 +36,8 @@ Five roles (admin, controller, accountant, sales, auditor) and 30 named permissi
 permission it needs in the route table (`server/routes.go`); the client hides what the session's
 permissions do not allow and the server decides (403 `forbidden`). Nine demo users, one of them
 deactivated (README). `viewer` became `auditor` in migration 3.
-A route the role may not open shows the No access page and names the permission.
+A route the role may not open shows the No access page and names the permission. The address of a form (new, edit, credit note)
+asks for the permission of its write, the others for the one that reads (`Navigation.requires`).
 
 ## 3. Domain model (built)
 

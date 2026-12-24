@@ -38,9 +38,21 @@ func (c *Ctx) statementRange() (from, to string) {
 // movement is the debit and credit of every account over a range, by account id.
 type movement struct{ debit, credit int64 }
 
-func movements(db DB, from, to string) (map[int64]movement, error) {
-	rows, err := db.Query(`SELECT account_id, SUM(base_debit), SUM(base_credit) FROM journal_lines
-WHERE entry_date>=? AND entry_date<=? GROUP BY account_id`, from, to)
+// throughSQL sums every account up to and including a day (?1): the stored balances of the periods that are
+// over by then, and the lines dated after the last of them. Two years of lines are 136 000 rows, and
+// the balances about 2 000.
+const throughSQL = `WITH whole AS MATERIALIZED (SELECT id,end_date FROM periods WHERE end_date<=?1),
+ edge(day) AS MATERIALIZED (SELECT COALESCE(MAX(end_date),'') FROM whole)
+SELECT account_id,SUM(debit),SUM(credit) FROM (
+ SELECT account_id,debit,credit FROM period_balances WHERE period_id IN (SELECT id FROM whole)
+ UNION ALL
+ SELECT l.account_id,l.base_debit,l.base_credit FROM edge CROSS JOIN accounts a CROSS JOIN journal_lines l
+  WHERE l.account_id=a.id AND l.entry_date>edge.day AND l.entry_date<=?1
+) GROUP BY account_id`
+
+// movementsThrough is the debit and credit of every account with a line on the day or before it.
+func movementsThrough(db DB, day string) (map[int64]movement, error) {
+	rows, err := db.Query(throughSQL, day)
 	if err != nil {
 		return nil, err
 	}
@@ -57,25 +69,24 @@ WHERE entry_date>=? AND entry_date<=? GROUP BY account_id`, from, to)
 	return out, rows.Err()
 }
 
-// movementsFrom is the movements before a day and those from it to the end of another, by one pass over
-// the journal: two readings of 136 000 lines were most of a statement's time (S34).
+func movements(db DB, from, to string) (map[int64]movement, error) {
+	_, within, err := movementsFrom(db, from, to)
+	return within, err
+}
+
+// movementsFrom is the movements before a day and those from it to the end of another.
 func movementsFrom(db DB, from, to string) (before, within map[int64]movement, err error) {
-	rows, err := db.Query(`SELECT account_id,SUM(base_debit),SUM(base_credit),SUM(CASE WHEN entry_date<?1 THEN base_debit ELSE 0 END),
- SUM(CASE WHEN entry_date<?1 THEN base_credit ELSE 0 END) FROM journal_lines WHERE entry_date<=?2 GROUP BY account_id`, from, to)
-	if err != nil {
+	if before, err = movementsThrough(db, daysBefore(from, 1)); err != nil {
 		return nil, nil, err
 	}
-	defer rows.Close()
-	before, within = map[int64]movement{}, map[int64]movement{}
-	for rows.Next() {
-		var id int64
-		var all, b movement
-		if err := rows.Scan(&id, &all.debit, &all.credit, &b.debit, &b.credit); err != nil {
-			return nil, nil, err
-		}
-		before[id], within[id] = b, movement{all.debit - b.debit, all.credit - b.credit}
+	if within, err = movementsThrough(db, to); err != nil {
+		return nil, nil, err
 	}
-	return before, within, rows.Err()
+	for id, b := range before {
+		all := within[id]
+		within[id] = movement{all.debit - b.debit, all.credit - b.credit}
+	}
+	return before, within, nil
 }
 
 type stmtAccount struct {

@@ -68,7 +68,7 @@ func loadBankAccounts(db DB) ([]BankAccount, error) {
 func fillBankFigures(db DB, b *BankAccount) error {
 	// One walk over the account: its balance, and the part of it no bank line stands behind.
 	if err := db.QueryRow(`SELECT COALESCE(SUM(base_debit-base_credit),0),
-  COALESCE(SUM(CASE WHEN entry_id NOT IN (SELECT entry_id FROM bank_matches WHERE entry_id IS NOT NULL) THEN base_debit-base_credit END),0)
+  COALESCE(SUM(CASE WHEN NOT EXISTS (SELECT 1 FROM bank_matches m WHERE m.entry_id=journal_lines.entry_id) THEN base_debit-base_credit END),0)
  FROM journal_lines WHERE account_id=?`, b.AccountID).Scan(&b.LedgerBalance, &b.InLedgerNotOnStmt); err != nil {
 		return err
 	}

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // Aged receivables and payables at a date (plan S29), read from the journal: every line on the
@@ -34,21 +35,26 @@ var agedSources = map[string]agedSource{
  ORDER BY s.name COLLATE NOCASE,s.id,b.due_date,b.id`},
 }
 
-// eachPair calls f with the two numbers of every row.
+// eachPair calls f with the two numbers of every row. SQLite sends them as one text, because handing over
+// 70 000 rows one by one through database/sql was most of the time of the report.
 func eachPair(db DB, f func(a, b int64), query string, args ...any) error {
-	rows, err := db.Query(query, args...)
-	if err != nil {
+	var text string
+	if err := db.QueryRow(`WITH pair(a,b) AS (`+query+`) SELECT COALESCE(group_concat(a||' '||b,' '),'') FROM pair`, args...).Scan(&text); err != nil {
 		return err
 	}
-	defer rows.Close()
-	var a, b int64
-	for rows.Next() {
-		if err := rows.Scan(&a, &b); err != nil {
+	var first int64
+	second := false
+	for field := range strings.FieldsSeq(text) {
+		n, err := strconv.ParseInt(field, 10, 64)
+		if err != nil {
 			return err
 		}
-		f(a, b)
+		if second {
+			f(first, n)
+		}
+		first, second = n, !second
 	}
-	return rows.Err()
+	return nil
 }
 
 // openDocs is the balance of the control account at the end of the day, and what each document has left

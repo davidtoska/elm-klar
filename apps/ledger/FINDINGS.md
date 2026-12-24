@@ -258,6 +258,8 @@ Format: what, where, workaround. Nothing in the library was changed.
 
 - S36: no library gap. `Table.rowDisabled` keeps a bill that cannot be paid out of "select all", `Spec.serverKey` put the refused day on its field, and `Link.serverFile` made the bank file a plain link.
 
+- R5 (24 December), every role through every address: an auditor who typed the address of a form (`/journal/new`, `/accounts/3/edit`) got the form and was refused when saving; `Navigation.requires` now names the permission of the write for these. Notes on the library, no gap that stopped anything: (1) a `Stat.row` whose last line is not full draws no border under the tile above the empty place; (2) a bar chart of five categories in a card of 480 px shows every second category name, though all five fit.
+
 ## The gaps of plan section 8, at the end (24 December 2026)
 
 | Gap | State |

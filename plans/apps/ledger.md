@@ -68,6 +68,10 @@ Closing (always run, last):
 - [x] S34 Performance and hardening on the full seed. needs: S33 f6bde2bd + 631e6d73 (migration 27, embed, perf.mjs, TestListBudgets, TestDefaultListsUseIndexes, TestEveryRouteIsHitByATest, coverage 78.6 %; second part: seed 11.0-13.1 s of 15 s in three runs of the test alone, 16-25 s (red) when other builds fill the machine, where the code before took 22-32 s; perf.mjs all within budget; main.js 6.7 MB of 3.5 stays missed, 4.4 MB of it is Klar)
 - [x] S35 Measure against the bar and close gaps. needs: S34 c8c85bc9 (J14 in both languages, README tour, deploy and the bar, FINDINGS per gap; two misses with their reason in section 11: seed time, main.js)
 
+Repairs after the closing slices:
+
+- [x] R5 HASH (24 Dec): the statements and the chart of accounts read period balances (120 to 190 ms before, 5 to 9 ms now) and the close tile and aged report are faster; an address of a form (new, edit, credit) says No access to a role that may not save it, where an auditor was given the form and refused at the end; `TestEveryRouteForEveryRole` (165 routes, five roles) and `browser-roles` (every menu item and 48 addresses as each role, no link to a page that is refused); the 404 of favicon.ico
+
 Rules for the orchestrator:
 
 - Planned work is 25 slices: 22 core features and 3 closing. That is one above the 16-24
@@ -2002,9 +2006,9 @@ Measured 24 December 2026 (S35); the full table is "Against the bar" in the appl
 | Application code | Elm 45 700, Go 24 500, of which 7 400 tests |
 | Seed, full | 136 400 journal lines; 51.1 MB; 11-13 s when the test runs alone, up to 25 s on a full one (124 s before S34) |
 | Roles, permissions, demo users | 5, 30, 10 (two deactivated) |
-| Go tests; coverage; `-short` | 209; 78.6 %; 21-37 s on a busy machine |
-| elm-test; browser cases | 186; 118 in 24 files, no file over 4 minutes |
-| Performance | lists 1-58 ms, tiles 3-220 ms, reports 2-118 ms; all within budget in `scripts/perf.mjs`; aged balances 167 ms once on a full machine |
+| Go tests; coverage; `-short` | 214; 78.6 % (S34); 21-37 s on a busy machine |
+| elm-test; browser cases | 188; 127 in 26 files, no file over 4 minutes |
+| Performance | lists 1-62 ms, tiles 1-157 ms, reports 2-94 ms; all within budget in `scripts/perf.mjs` (R5); aged balances 158 ms once on a full machine |
 | klar-lint, formats, sizes | clean; Elm at most 797 lines, Go under 600 |
 | `main.js` | **6.7 MB**, missed: 4.4 MB is Klar itself (all ten applications are at 5.5-7.4 MB); 1.07 MB with gzip |
 

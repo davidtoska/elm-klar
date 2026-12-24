@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"strings"
 	"testing"
@@ -191,4 +192,44 @@ func TestPeriodBalancesEqualLines(t *testing.T) {
 	if strings.TrimSpace(r.str("number")) == "" {
 		t.Error("no number")
 	}
+}
+
+// The statements read the stored balances of the periods that are over and the lines of the last one.
+// They must say what the lines alone say, on any day.
+func TestMovementsEqualLines(t *testing.T) {
+	h := newHarness(t, 25)
+	check := func(label string) {
+		for _, day := range []string{"1999-01-01", "2025-01-01", "2025-01-31", "2025-06-15", "2025-12-31", "2026-01-01", "2026-02-28", "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-13", "9999-12-31"} {
+			got, err := movementsThrough(h.store.db, day)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[int64]movement{}
+			rows, err := h.store.db.Query(`SELECT account_id,SUM(base_debit),SUM(base_credit) FROM journal_lines WHERE entry_date<=? GROUP BY 1`, day)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for rows.Next() {
+				var id int64
+				var m movement
+				if err := rows.Scan(&id, &m.debit, &m.credit); err != nil {
+					t.Fatal(err)
+				}
+				want[id] = m
+			}
+			if err := rows.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("%s, through %s: %d accounts %v, the lines say %d %v", label, day, len(got), got, len(want), want)
+			}
+		}
+	}
+	check("seed")
+	for _, day := range []string{"2026-12-01", "2026-12-05"} {
+		if r := h.send("accountant", "POST", "/api/journal", h.entryBody(day, 12345)); r.status != 201 {
+			t.Fatalf("post: %d %v", r.status, r.body)
+		}
+	}
+	check("after two posts")
 }

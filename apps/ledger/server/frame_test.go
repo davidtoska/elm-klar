@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -213,6 +214,43 @@ func TestPermissionMatrix(t *testing.T) {
 		t.Errorf("the deactivated demo user signed in: %d", r.status)
 	}
 }
+
+// TestEveryRouteForEveryRole asks each route as each of the five roles: 403 for a role without its permission,
+// anything else for one that holds it. The body is empty and the record is number 0, so no write goes through.
+func TestEveryRouteForEveryRole(t *testing.T) {
+	h := newHarness(t, 25)
+	refused, passed := 0, 0
+	for _, rt := range h.server.routeTable() {
+		if rt.permission == permNone {
+			continue
+		}
+		path := pathPart.ReplaceAllString(rt.pattern, "0")
+		for _, role := range roles {
+			var body any
+			if rt.kind != kindRead {
+				body = map[string]any{}
+			}
+			if rt.pattern == "/api/session" && rt.method == "DELETE" {
+				continue // it would end the session of the role
+			}
+			r := h.call(h.as(role), rt.method, path, body, "")
+			denied := r.status == 403 && r.str("code") == "forbidden"
+			if allowed := rt.permission == permAny || roleHas(role, rt.permission); allowed == denied {
+				t.Errorf("%s %s as %s: %d %v, allowed %v", rt.method, rt.pattern, role, r.status, r.body, allowed)
+			} else if allowed {
+				passed++
+			} else {
+				refused++
+			}
+			if r.status >= 500 || r.status == 401 {
+				t.Errorf("%s %s as %s: %d %v", rt.method, rt.pattern, role, r.status, r.body)
+			}
+		}
+	}
+	t.Logf("%d allowed, %d refused", passed, refused)
+}
+
+var pathPart = regexp.MustCompile(`\{[^}]+\}`)
 
 func TestEveryWriteNeedsItsPermission(t *testing.T) {
 	h := newHarness(t, 25)

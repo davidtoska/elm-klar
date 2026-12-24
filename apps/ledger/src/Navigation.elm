@@ -13,13 +13,50 @@ import Klar.SideNav as SideNav
 import Route exposing (Route)
 
 
-{-| The permission a screen needs, by the entry of the side navigation it belongs to.
+{-| The permission a screen needs: that of the write for a form, else that of the entry of the side
+navigation it belongs to.
 -}
 requires : Route -> Maybe String
 requires route =
     case route of
         Route.BankImport ->
             Just "bank.import"
+
+        Route.AccountNew ->
+            Just "account.manage"
+
+        Route.AccountEdit _ ->
+            Just "account.manage"
+
+        Route.JournalNew ->
+            Just "journal.post"
+
+        Route.CustomerNew ->
+            Just "customer.manage"
+
+        Route.CustomerEdit _ ->
+            Just "customer.manage"
+
+        Route.SupplierNew ->
+            Just "supplier.manage"
+
+        Route.SupplierEdit _ ->
+            Just "supplier.manage"
+
+        Route.BillNew ->
+            Just "bill.enter"
+
+        Route.BillEdit _ ->
+            Just "bill.enter"
+
+        Route.InvoiceNew ->
+            Just "invoice.draft"
+
+        Route.InvoiceEdit _ ->
+            Just "invoice.draft"
+
+        Route.InvoiceCredit _ ->
+            Just "invoice.credit"
 
         _ ->
             requiresSection (Route.section route)
