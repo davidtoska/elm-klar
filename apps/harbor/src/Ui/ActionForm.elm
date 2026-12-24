@@ -87,12 +87,16 @@ fieldView settings editor field =
 
     else if not (List.isEmpty field.options) then
         Select.view (Choice field.key)
-            ([ Select.label field.label, Select.hint field.hint, Select.options (List.map (\option -> Select.option option.value option.label) (Dict.get field.key editor.found |> Maybe.withDefault field.options)), Select.errorMaybe problem, Select.settings (Settings.withLocale locale Settings.default), Select.creatable identity, Select.valueText identity ]
+            ([ Select.label field.label, Select.hint field.hint, Select.options (List.map (\option -> Select.option option.value option.label) (Dict.get field.key editor.found |> Maybe.withDefault field.options)), Select.errorMaybe problem, Select.settings (Settings.withLocale locale Settings.default), Select.valueText identity ]
                 ++ (if field.type_ == "lookup" then
                         [ Select.serverSearch ]
 
-                    else
+                    else if field.type_ == "choice" then
                         []
+
+                    else
+                        -- a free text with suggestions
+                        [ Select.creatable identity ]
                    )
             )
             (Dict.get field.key editor.selects |> Maybe.withDefault (Select.init ("field-" ++ field.key)))

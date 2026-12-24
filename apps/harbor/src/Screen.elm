@@ -63,6 +63,8 @@ type Screen
     | ShowReturnForm
     | ShowIncidents
     | ShowIncident
+    | ShowCounts
+    | ShowCount
     | ShowPriceList
     | ShowPriceChange
     | ShowSchedule
@@ -216,6 +218,9 @@ allowedScreen user route =
         Route.Kind "returns" ->
             ShowReturns
 
+        Route.Kind "counts" ->
+            internal ShowCounts
+
         Route.Kind "incidents" ->
             internal ShowIncidents
 
@@ -234,11 +239,14 @@ allowedScreen user route =
         Route.Item "rfqs" _ ->
             sourcing ShowRfq
 
+        Route.Item "counts" _ ->
+            internal ShowCount
+
         Route.Item "price-lists" _ ->
-            ShowPriceList
+            internal ShowPriceList
 
         Route.Item "price-changes" _ ->
-            ShowPriceChange
+            internal ShowPriceChange
 
         Route.Item "returns" "new" ->
             ShowReturnForm

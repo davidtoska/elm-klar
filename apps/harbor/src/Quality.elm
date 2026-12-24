@@ -1,10 +1,11 @@
 module Quality exposing (Env, Model, Msg, Out(..), created, enter, init, isDirty, leave, queryChanged, target, update, view)
 
-{-| The screens of returns and incidents (H31) as one nested model of `Desk`: two lists, two record
+{-| The screens of returns, incidents (H31) and cycle counts (H38) as one nested model of `Desk`: two lists, two record
 pages and the form for a new return.
 -}
 
 import Api exposing (Failure)
+import Api.Counts as Counts exposing (Count, CountRow)
 import Api.Quality as Source exposing (Incident, IncidentRow, Return, ReturnRow)
 import Api.Records exposing (Action)
 import Command
@@ -14,6 +15,8 @@ import Html exposing (Html)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Table as Table
 import Listing
+import Page.Count
+import Page.Counts
 import Page.Incident
 import Page.Incidents
 import Page.Return
@@ -30,6 +33,9 @@ type alias Model =
     , returnForm : Maybe Page.ReturnForm.Model
     , incidents : Listing.Model IncidentRow
     , incident : Remote Incident
+    , counts : Listing.Model CountRow
+    , count : Remote Count
+    , countPage : Page.Count.Model
     , visits : Int
     }
 
@@ -41,6 +47,9 @@ type Msg
     | ReturnFormMsg Page.ReturnForm.Msg
     | IncidentsMsg (Listing.Msg IncidentRow)
     | IncidentReply String (Result Failure Incident)
+    | CountsMsg (Listing.Msg CountRow)
+    | CountReply String (Result Failure Count)
+    | CountMsg Page.Count.Msg
 
 
 type Out
@@ -62,6 +71,9 @@ init =
     , returnForm = Nothing
     , incidents = Listing.init "incidents" ( "date", Table.Descending )
     , incident = Remote.NotAsked
+    , counts = Listing.init "counts" ( "date", Table.Descending )
+    , count = Remote.NotAsked
+    , countPage = Page.Count.init
     , visits = 0
     }
 
@@ -75,13 +87,16 @@ created screen model =
         ShowIncidents ->
             model.incidents.create
 
+        ShowCounts ->
+            model.counts.create
+
         _ ->
             Nothing
 
 
 isDirty : Model -> Bool
 isDirty model =
-    Page.Return.isDirty model.returnPage || (Maybe.map Page.ReturnForm.isDirty model.returnForm |> Maybe.withDefault False)
+    Page.Return.isDirty model.returnPage || Page.Count.isDirty model.countPage || (Maybe.map Page.ReturnForm.isDirty model.returnForm |> Maybe.withDefault False)
 
 
 {-| A form that was left is dropped.
@@ -95,6 +110,12 @@ leave screen model =
 
             else
                 Page.Return.init
+        , countPage =
+            if screen == ShowCount then
+                model.countPage
+
+            else
+                Page.Count.init
         , returnForm =
             if screen == ShowReturnForm then
                 model.returnForm
@@ -117,6 +138,9 @@ enter env screen model =
         ShowIncidents ->
             Listing.enter Source.incidentRow env.scope env.query (again model.incidents) |> incidentsDid model |> Just
 
+        ShowCounts ->
+            Listing.enter Counts.row env.scope env.query (again model.counts) |> countsDid model |> Just
+
         ShowReturn ->
             Just
                 ( { model
@@ -135,6 +159,9 @@ enter env screen model =
         ShowIncident ->
             Just ( { model | incident = fresh .id env.record model.incident }, Source.answer env.scope "incidents" env.record Source.incidentDecoder (IncidentReply env.record), Stay )
 
+        ShowCount ->
+            Just ( { model | count = fresh .id env.record model.count, countPage = Page.Count.enter env.record model.countPage }, askCount env, Stay )
+
         ShowReturnForm ->
             -- A form is made once per visit of its address; the timer leaves it alone.
             if model.returnForm /= Nothing then
@@ -148,6 +175,11 @@ enter env screen model =
             Nothing
 
 
+askCount : Env -> Cmd Msg
+askCount env =
+    Source.answer env.scope "counts" env.record Counts.decoder (CountReply env.record)
+
+
 queryChanged : Env -> Screen -> Model -> Maybe ( Model, Cmd Msg, Out )
 queryChanged env screen model =
     case screen of
@@ -156,6 +188,9 @@ queryChanged env screen model =
 
         ShowIncidents ->
             Listing.enter Source.incidentRow env.scope env.query model.incidents |> incidentsDid model |> Just
+
+        ShowCounts ->
+            Listing.enter Counts.row env.scope env.query model.counts |> countsDid model |> Just
 
         _ ->
             Nothing
@@ -169,6 +204,11 @@ returnsDid model ( list, cmd, out ) =
 incidentsDid : Model -> ( Listing.Model IncidentRow, Cmd (Listing.Msg IncidentRow), Listing.Out ) -> ( Model, Cmd Msg, Out )
 incidentsDid model ( list, cmd, out ) =
     ( { model | incidents = list }, Cmd.map IncidentsMsg cmd, listed out )
+
+
+countsDid : Model -> ( Listing.Model CountRow, Cmd (Listing.Msg CountRow), Listing.Out ) -> ( Model, Cmd Msg, Out )
+countsDid model ( list, cmd, out ) =
+    ( { model | counts = list }, Cmd.map CountsMsg cmd, listed out )
 
 
 listed : Listing.Out -> Out
@@ -202,11 +242,40 @@ update env msg model =
         IncidentsMsg inner ->
             Listing.update Source.incidentRow env.scope inner model.incidents |> incidentsDid model
 
+        CountsMsg inner ->
+            Listing.update Counts.row env.scope inner model.counts |> countsDid model
+
         ReturnReply id result ->
             answered env id (\remote -> { model | return = remote }) model model.return result
 
         IncidentReply id result ->
             answered env id (\remote -> { model | incident = remote }) model model.incident result
+
+        CountReply id result ->
+            answered env id (\remote -> { model | count = remote, countPage = Maybe.map (\count -> Page.Count.loaded count model.countPage) (Result.toMaybe result) |> Maybe.withDefault model.countPage }) model model.count result
+
+        CountMsg inner ->
+            case Remote.toMaybe model.count of
+                Nothing ->
+                    ( model, Cmd.none, Stay )
+
+                Just count ->
+                    let
+                        ( page, cmd, out ) =
+                            Page.Count.update env.ctx env.scope count inner model.countPage
+
+                        next =
+                            { model | countPage = page }
+                    in
+                    case out of
+                        Page.Count.Stay ->
+                            ( next, Cmd.map CountMsg cmd, Stay )
+
+                        Page.Count.Reload ->
+                            ( { next | count = Remote.refresh next.count }, Cmd.batch [ Cmd.map CountMsg cmd, askCount env ], Stay )
+
+                        Page.Count.SignedOut failure ->
+                            ( next, Cmd.map CountMsg cmd, SignedOut failure )
 
         ReturnMsg inner ->
             let
@@ -283,6 +352,9 @@ target screen model =
     else if screen == ShowIncident then
         Remote.toMaybe model.incident |> Maybe.map (\i -> { kind = "incidents", record = i.id, revision = i.revision })
 
+    else if screen == ShowCount then
+        Remote.toMaybe model.count |> Maybe.map (\c -> { kind = "counts", record = c.id, revision = c.revision })
+
     else
         Nothing
 
@@ -301,6 +373,12 @@ view ctx toMsg config screen model =
 
         ShowIncident ->
             Page.Incident.view ctx config model.incident
+
+        ShowCounts ->
+            Page.Counts.view ctx (CountsMsg >> toMsg) config model.counts
+
+        ShowCount ->
+            Page.Count.view ctx { toMsg = CountMsg >> toMsg, command = config.command, refresh = config.refresh, editor = config.editor, blocked = config.blocked } model.countPage model.count
 
         ShowReturnForm ->
             Maybe.map (Page.ReturnForm.view ctx (ReturnFormMsg >> toMsg)) model.returnForm |> Maybe.withDefault (Html.text "")

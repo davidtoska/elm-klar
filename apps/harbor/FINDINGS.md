@@ -100,6 +100,13 @@ need a domain-distinct second composition and matched evaluation as specified.
 - A `Tabs.withCount` tab reads "Discussion 3", so a test that looks for the exact text of a tab must not include the count.
 - Found with My work and corrected: the seed left offers in review that nobody could approve (the only commercial seat had prepared them, or the total was over the limit), and a purchase awaiting approval could be approved but not returned.
 
+## H38 notes (cycle counts)
+
+- `DataGrid` loses Enter when it comes in the same frame as the last digit: the number stays in the cell's text box and the next number is written after it ("19", Enter, "46" became 1946). A person does not type that fast; a hand scanner with a keypad sends its digits and Enter within a few milliseconds. Library request (bug). The browser test waits a frame.
+- KLAR GAP: `Table` has `maybeDate` and no `maybeInt`; a number that may be missing is a text column with `alignRight` and `sortMaybeNumber`.
+- Order of columns in a `DataGrid` decides what a phone shows; the pinned bin and the number to type come first.
+- The action form offered "Create ..." in a search for a record (warehouse, customer); only free text with suggestions has it now.
+
 ## H37 notes (price lists)
 
 - `Grid.changes`, `Grid.rejected` and `Grid.accept` carried the whole save: one command with all typed prices, a refusal on its cell, and the good cells still typed. `computed` shows change and margin while the person types.

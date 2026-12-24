@@ -63,7 +63,7 @@ var handWritten = map[string][]string{
 var areaOf = map[string]string{
 	"customers": "sales.read", "requests": "sales.read", "quotations": "sales.read", "orders": "sales.read", "order-changes": "sales.read",
 	"suppliers": "supply.read", "purchases": "supply.read", "rfqs": "supply.read", "offers": "supply.read",
-	"stock": "stock.read", "warehouses": "stock.read", "receipts": "stock.read", "transfers": "stock.read",
+	"stock": "stock.read", "warehouses": "stock.read", "receipts": "stock.read", "transfers": "stock.read", "counts": "stock.read",
 	"shipments": "delivery.read", "work-items": "delivery.read", "projects": "delivery.read", "bookings": "delivery.read",
 	"invoices": "finance.read", "credits": "finance.read", "payments": "finance.read",
 	"returns": "quality.read", "incidents": "quality.read",

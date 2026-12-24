@@ -35,6 +35,9 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 		if action.ID == "release-credit" && str(record.Data, "exception") != "credit" {
 			continue
 		}
+		if kind == "counts" && action.ID == "approve" && record.Status == "counted" && !countMayApprove(s.store.db, a, record) {
+			continue
+		}
 		if contains(action.Roles, a.Role) && contains(action.States, record.Status) {
 			s.fillFields(a, record, &action)
 			actions = append(actions, action.inLanguage(s.languageOf(r, a)))
@@ -117,6 +120,11 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 	}
 	if kind == "credits" {
 		if out["view"], e = creditView(s.store.db, a, record); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "counts" {
+		if out["view"], e = countView(s.store.db, a, record); e != nil {
 			return nil, e
 		}
 	}

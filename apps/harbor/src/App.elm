@@ -336,6 +336,9 @@ searchBox model =
         Just Screen.ShowReturns ->
             Just "returns-search"
 
+        Just Screen.ShowCounts ->
+            Just "counts-search"
+
         Just Screen.ShowIncidents ->
             Just "incidents-search"
 

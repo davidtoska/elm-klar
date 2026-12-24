@@ -33,6 +33,7 @@ module Route exposing
     #/harbor/customers/c-1/edit    Edit "customers" "c-1"     (the customer form, H10)
     #/harbor/products/new          Item "products" "new"      (the product form, H28)
     #/harbor/products/p-1/edit     Edit "products" "p-1"      (the product form, H28)
+    #/harbor/counts/count-1        Item "counts" "count-1"  (a cycle count, H38)
     #/harbor/price-lists/harbor-pricelist-standard  Item "price-lists" ...  (a price list, H37)
     #/harbor/price-changes/pc-1    Item "price-changes" "pc-1"  (a price change, H37)
     #/harbor/suppliers/new         Item "suppliers" "new"     (the supplier form, H30; edit as above)
@@ -80,7 +81,7 @@ and record pages. Any other first segment is not found.
 -}
 kinds : List String
 kinds =
-    [ "attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "replenishment", "receiving", "receipts", "stock", "movements", "warehouses", "transfers", "projects", "work-items", "bookings", "schedule", "shipments", "delivery-board", "returns", "incidents", "invoices", "matching", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox", "policies", "price-lists", "price-changes" ]
+    [ "attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "replenishment", "receiving", "receipts", "stock", "movements", "warehouses", "transfers", "projects", "work-items", "bookings", "schedule", "shipments", "delivery-board", "returns", "incidents", "invoices", "matching", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox", "policies", "price-lists", "price-changes", "counts" ]
 
 
 home : String -> Route
@@ -549,7 +550,7 @@ areaPermission name =
     else if List.member name [ "suppliers", "purchases", "replenishment", "rfqs", "offers" ] then
         Just "supply.read"
 
-    else if List.member name [ "stock", "movements", "warehouses", "receipts", "receiving", "transfers" ] then
+    else if List.member name [ "stock", "movements", "warehouses", "receipts", "receiving", "transfers", "counts" ] then
         Just "stock.read"
 
     else if List.member name [ "shipments", "delivery-board", "work-items", "projects", "bookings", "schedule" ] then

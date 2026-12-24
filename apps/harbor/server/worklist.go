@@ -36,11 +36,11 @@ var workSources = map[string][]workSource{
 	"sales":       {{"send", "quotations", "status=approved&owner=me"}, {"shortage", "orders", "quick=shortage&owner=me"}},
 	"commercial":  {{"approve", "quotations", "status=in+review"}, {"approve", "price-changes", "status=in+review"}},
 	"procurement": {{"late", "purchases", "quick=late"}},
-	"warehouse":   {{"failed", "shipments", "quick=failed"}, {"short", "shipments", "quick=short-week"}},
+	"warehouse":   {{"failed", "shipments", "quick=failed"}, {"short", "shipments", "quick=short-week"}, {"count", "counts", "status=open"}},
 	"planner":     {{"failed", "shipments", "quick=failed"}},
-	"quality":     {{"incident", "incidents", "status=open"}, {"return", "returns", "quick=open"}},
+	"quality":     {{"incident", "incidents", "status=open"}, {"return", "returns", "quick=open"}, {"post-count", "counts", "status=counted"}},
 	"finance":     {{"approve", "purchases", "status=awaiting+approval"}, {"approve", "credits", "status=awaiting+approval"}, {"approve", "price-changes", "status=in+review"}, {"credit", "orders", "quick=credit"}, {"disputed", "invoices", "status=disputed"}},
-	"manager":     {{"approve", "quotations", "status=in+review"}, {"approve", "purchases", "status=awaiting+approval"}, {"approve", "credits", "status=awaiting+approval"}, {"approve", "price-changes", "status=in+review"}, {"hold", "orders", "quick=hold"}},
+	"manager":     {{"approve", "quotations", "status=in+review"}, {"approve", "purchases", "status=awaiting+approval"}, {"approve", "credits", "status=awaiting+approval"}, {"approve", "price-changes", "status=in+review"}, {"post-count", "counts", "status=counted"}, {"hold", "orders", "quick=hold"}},
 }
 
 // workLimit is how many of one source the queue takes; `more` says when there were others.
@@ -70,6 +70,9 @@ func (s *Server) workItems(db DB, a Actor, language string) ([]workItem, bool, e
 			v.Set("owner", a.ID)
 		}
 		l := recordList(a, source.kind)
+		if own := memberWarehouses(db, a); source.kind == "counts" && len(own) > 0 {
+			l.WhereIn("warehouse", own)
+		}
 		if e = l.apply(v, ""); e != nil {
 			return nil, false, e
 		}

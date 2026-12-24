@@ -80,7 +80,7 @@ places ctx =
                        )
                 )
             , section "sales" [ "customers", "requests", "quotations", "orders", "order-changes", "invoices", "matching", "credits", "payments" ]
-            , section "supply" [ "products", "price-lists", "suppliers", "rfqs", "offers", "replenishment", "purchases", "receiving", "receipts", "stock", "movements", "transfers", "warehouses" ]
+            , section "supply" [ "products", "price-lists", "suppliers", "rfqs", "offers", "replenishment", "purchases", "receiving", "receipts", "stock", "movements", "transfers", "counts", "warehouses" ]
             , section "delivery" [ "projects", "work-items", "schedule", "bookings", "shipments", "delivery-board", "incidents", "returns" ]
             , section "knowledge" [ "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs" ]
             , section "admin" [ "imports", "bulk-jobs", "memberships", "policies", "audit", "connectors", "outbox" ]
@@ -159,6 +159,9 @@ kindIcon kind =
         "price-lists" ->
             Icon.tag
 
+        "counts" ->
+            Icon.clipboardCheck
+
         "invoices" ->
             Icon.receipt
 
@@ -189,7 +192,7 @@ statusTone status =
     else if List.member status [ "quarantined", "rejected", "disputed", "failed", "delivery failed", "delayed", "cancelled" ] then
         Theme.Danger
 
-    else if List.member status [ "in review", "awaiting approval", "awaiting input", "blocked", "prepared", "waiting" ] then
+    else if List.member status [ "in review", "awaiting approval", "awaiting input", "blocked", "prepared", "waiting", "counted" ] then
         Theme.Warning
 
     else

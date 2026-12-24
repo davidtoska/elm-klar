@@ -492,7 +492,13 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 	if kind == "memberships" {
 		search = append([]string{"json_extract(data,'$.email')"}, search...)
 	}
-	page, e := s.paged(kc, recordList(a, kind), search, scanRow(a))
+	l := recordList(a, kind)
+	if kind == "counts" {
+		if e := s.scopeWarehouses(l, a, "warehouse"); e != nil {
+			return nil, e
+		}
+	}
+	page, e := s.paged(kc, l, search, scanRow(a))
 	if e != nil {
 		return nil, e
 	}
@@ -533,6 +539,11 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 	}
 	if kind == "returns" {
 		if page.Items, e = returnRows(s.store.db, a, page.Items); e != nil {
+			return nil, e
+		}
+	}
+	if kind == "counts" {
+		if page.Items, e = countRows(s.store.db, a, page.Items); e != nil {
 			return nil, e
 		}
 	}

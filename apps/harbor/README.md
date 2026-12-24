@@ -11,6 +11,13 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H38, cycle counts)
+
+Server: `server/counts.go`, lines in `count_lines` (migration 10). `create` freezes what the ledger says of a warehouse or an aisle (at most 300 batches; a batch in another open count is left out), `enter` saves the changed lines (problems `lines.<n>.counted`), `submit` works out the differences, `recount` opens chosen lines, `approve` posts one `count` movement per line with a difference, all or nothing, `cancel`. A difference is what was counted minus what the ledger said at the moment the line was counted, so goods that leave afterwards are no difference. Five units or NOK 2 000 needs quality or a manager who did not count the line; under that the warehouse posts it. A warehouse member works only in its own warehouses, and gets neither `expected`, `variance` nor `value` until the count is posted (blind also during a recount). Stock pages still show the ledger's on-hand to the warehouse: the count is blind, the store is not closed. Units reserved for orders stop an approval that would leave fewer.
+
+Client: `src/Page/Counts.elm`, `src/Page/Count.elm`, `src/Api/Counts.elm`, in the nested model `src/Quality.elm`. My work has the open counts for the warehouse and the counted ones for quality and managers.
+Tests: `-run 'TestCount|TestBlind'`, `scripts/browser-counts.test.mjs` (2: J24, an old count and the roles in Norwegian; `HARBOR_SHOTS=<directory>` writes pictures).
+
 ## Status (H37, price lists)
 
 Server: `server/pricing.go`. A price change is a record of its own (kind `price-changes`, parent the price list, number `PCH-`) and its lines are in `price_change_lines` (migration 9). Actions: `create`, `change-prices` on the list, `set-prices`, `adjust` (a category or the whole list; percent in basis points or an amount in minor units; rounding), `request-approval`, `approve`, `reject`, `withdraw`. A price below cost is refused with `lines.<n>.price` and nothing is written. The policy target `price change` has a seeded policy (decrease over 10 % or margin under 7.5 %: commercial). An approved change is published on its day: at start and every minute by `publishDuePrices`; quotations and orders keep their price. `GET P/price-lists/{id}/prices`, `GET P/price-changes/{id}/prices?category=` or `?changed=true`. Cost and margin need `margin.read`: warehouse, delivery and external contacts get no page.

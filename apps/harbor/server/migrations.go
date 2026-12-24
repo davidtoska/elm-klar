@@ -175,6 +175,11 @@ CREATE INDEX comments_record ON comments(org,record,id);`},
 	// The new prices of a price change (pricing.go); published, they are copied into `prices`.
 	{9, "price changes", `
 CREATE TABLE price_change_lines(org TEXT NOT NULL, change TEXT NOT NULL, product TEXT NOT NULL, price INTEGER NOT NULL, old INTEGER NOT NULL, PRIMARY KEY(org,change,product)) WITHOUT ROWID;`},
+	// The lines of a cycle count (counts.go). `seen` is the last movement known when the line was
+	// counted (at first the snapshot), `unit` the cost of one unit in NOK, `over` a difference over the limit.
+	{10, "count lines", `
+CREATE TABLE count_lines(org TEXT NOT NULL, count TEXT NOT NULL, batch TEXT NOT NULL, product TEXT NOT NULL, bin TEXT NOT NULL, expected INTEGER NOT NULL, counted INTEGER, seen INTEGER NOT NULL, counted_by TEXT NOT NULL DEFAULT '', variance INTEGER, over INTEGER NOT NULL DEFAULT 0, unit INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(org,count,batch)) WITHOUT ROWID;
+CREATE INDEX count_lines_batch ON count_lines(org,batch);`},
 }
 
 // errLearningDatabase is returned for a file of the learning build. Nothing is changed in it.

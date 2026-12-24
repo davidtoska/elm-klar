@@ -37,6 +37,7 @@ test('J7 Delivery board: a planned delivery is on its day, its pick lines are li
   await page.key('Enter');
   await see(page, card.number);
   await see(page, 'Pick list');
+  await page.wait(`!!document.getElementById(${JSON.stringify('delivery-' + card.delivery)})`, 'the card itself');
   // The card's own menu: a right click offers the next step and the way to the order.
   const at = await page.evaluate(`(() => { const e = document.getElementById(${JSON.stringify('delivery-' + card.delivery)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 }; })()`);
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'right', clickCount: 1 });

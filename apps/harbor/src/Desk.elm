@@ -790,7 +790,7 @@ view ctx toMsg config scope screen model =
             if List.member screen [ ShowPriceList, ShowPriceChange ] then
                 Pricing.view ctx (PricingMsg >> toMsg) config screen model.pricing
 
-            else if List.member screen [ ShowReturns, ShowReturn, ShowReturnForm, ShowIncidents, ShowIncident ] then
+            else if List.member screen [ ShowReturns, ShowReturn, ShowReturnForm, ShowIncidents, ShowIncident, ShowCounts, ShowCount ] then
                 Quality.view ctx (QualityMsg >> toMsg) config screen model.quality
 
             else

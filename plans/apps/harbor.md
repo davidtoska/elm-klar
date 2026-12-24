@@ -1838,7 +1838,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
 
 ### Tail (optional, in this order, only before the closing rule applies; H42 only when H37-H41 are done)
 
-- [x] **H37 HASH Price lists.** Signature H. Needs: H28. Server: `price_versions`, `set-prices`,
+- [x] **H37 b3184578 Price lists.** Signature H. Needs: H28. Server: `price_versions`, `set-prices`,
   `adjust`, `request-approval`, `approve`, publish at start and in the ticker,
   `P/price-lists/{id}/prices`. Client: `Page/PriceList.elm`. Tests: the four H37 tests; browser
   J23 (edit two cells and adjust +4 % on a category, request approval, Noor approves, an old
@@ -1846,10 +1846,12 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   Built as a record kind `price-changes` with `price_change_lines` in place of `price_versions`, so
   number, history, approval and My work come as for every other record; published at start and every
   minute. Pages: `#/price-lists/{id}` and `#/price-changes/{id}`.
-- [ ] **H38 Cycle counts.** Signature I. Needs: H16. Server: the `counts` kind and its six actions.
+- [x] **H38 HASH Cycle counts.** Signature I. Needs: H16. Server: the `counts` kind and its six actions.
   Client: `Page/Counts.elm`, `Page/Count.elm`. Tests: the five H38 tests; browser J24. Done when:
   those pass; Sam never sees an expected quantity on an open count (asserted on the page text and
   on the API answer).
+  Built with the lines in `count_lines`, not on the record, so no generic answer can show them; the
+  ledger is read up to the moment a line was counted. Blind until posted, also in a recount.
 - [ ] **H39 Transfers and allocation.** Needs: H18, H28. Server: reservations `move` and `release`
   (reason required, one transaction, both orders' flags recomputed, an audit row on both), the
   automatic allocation order (promise date, then order date) stated in the product `view`. Client:

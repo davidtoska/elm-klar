@@ -216,6 +216,8 @@ func actionCatalog(kind string) []Action {
 		return creditActions()
 	case "price-lists":
 		return priceListActions()
+	case "counts":
+		return countActions()
 	case "price-changes":
 		return priceChangeActions()
 	case "invoices":
@@ -305,6 +307,8 @@ func createAction(kind string) (Action, bool) {
 		return createReturnAction(), true
 	case "credits":
 		return createCreditAction(), true
+	case "counts":
+		return createCountAction(), true
 	case "price-changes":
 		return createPriceChangeAction(), true
 	case "work-items":

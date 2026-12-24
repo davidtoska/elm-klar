@@ -57,6 +57,9 @@ names kind =
         "incidents" ->
             [ "status", "severity" ]
 
+        "counts" ->
+            [ "status" ]
+
         _ ->
             []
 

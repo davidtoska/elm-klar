@@ -284,6 +284,12 @@ screenView model ctx =
         ShowIncident ->
             deskView model ctx
 
+        ShowCounts ->
+            deskView model ctx
+
+        ShowCount ->
+            deskView model ctx
+
         ShowPriceList ->
             deskView model ctx
 
