@@ -28,8 +28,8 @@ suite =
                             RowKinds.view Locale.en identity (Form.init RowKinds.form)
                                 |> Html.div []
                                 |> Query.fromHtml
-                                |> Query.findAll (labelled "Line 2, " name)
-                                |> Query.count (Expect.atLeast 1)
+                                |> Query.findAll (labelled (labelClass name) "Line 2, " name)
+                                |> Query.count (Expect.equal 1)
                 )
                 RowKinds.names
             )
@@ -38,8 +38,8 @@ suite =
                 RowKinds.view Locale.nb identity (Form.init RowKinds.form)
                     |> Html.div []
                     |> Query.fromHtml
-                    |> Query.findAll (labelled "Linje 1, " "Price")
-                    |> Query.count (Expect.atLeast 1)
+                    |> Query.findAll (labelled "klar-field__label" "Linje 1, " "Price")
+                    |> Query.count (Expect.equal 1)
         , test "the mark between the two parts is never drawn" <|
             \_ ->
                 RowKinds.view Locale.en identity (Form.init RowKinds.form)
@@ -61,8 +61,8 @@ suite =
                     |> List.map (\row -> Form.textInput (Form.bind Locale.en identity RowKinds.form state) row.text [ TextInput.labelHidden ])
                     |> Html.div []
                     |> Query.fromHtml
-                    |> Query.findAll (labelled "Line 2, " "Text")
-                    |> Query.count (Expect.atLeast 1)
+                    |> Query.findAll (labelled "klar-field__label" "Line 2, " "Text")
+                    |> Query.count (Expect.equal 1)
         , test "a label outside a row has no hidden part" <|
             \_ ->
                 Html.div []
@@ -74,10 +74,28 @@ suite =
         ]
 
 
-{-| An element whose own children are the hidden row and the label.
+{-| The class of the element that carries the label of a control of `RowKinds`.
 -}
-labelled : String -> String -> List Selector.Selector
-labelled row name =
-    [ Selector.containing [ Selector.class "klar-sr-only", Selector.exactText row ]
+labelClass : String -> String
+labelClass name =
+    case name of
+        "Active" ->
+            "klar-switch__label"
+
+        "Agreed" ->
+            "klar-check__label"
+
+        _ ->
+            "klar-field__label"
+
+
+{-| The label element itself, with the hidden row and the label in it. The class matters:
+`containing` looks at every descendant, so the element around a row of controls would
+match as soon as any of them had the hidden row.
+-}
+labelled : String -> String -> String -> List Selector.Selector
+labelled class row name =
+    [ Selector.class class
+    , Selector.containing [ Selector.class "klar-sr-only", Selector.exactText row ]
     , Selector.containing [ Selector.exactText name ]
     ]
