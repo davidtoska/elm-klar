@@ -6,7 +6,8 @@
 //      0 px, so a click landed on the builder and typing was lost);
 //   2. a click on the value input focuses it and typed text arrives in it;
 //   3. the field and operator pickers keep a usable width too.
-//   4. at 800 px the move / copy / remove buttons stay on the condition's line (beside the editor).
+//   4. at 320, 400, 480 and 640 px the value is at least 160 px and nothing sticks out of the line;
+//   5. at 800 px the move / copy / remove buttons stay on the condition's line (beside the editor).
 // It runs against website/main.js: rebuild the website after `npm run gen:css` (the layout is in
 // css/Rules.css), or try the css before that with KLAR_EXTRA_CSS=css/Rules.css.
 // KLAR_WEBSITE_MAIN (a path) serves another main.js than website/main.js.
@@ -73,6 +74,18 @@ test('a text value keeps a usable width in a 190 px rule builder and takes typin
     await b.send('Input.insertText', { text: 'Acme' });
     await frames(b);
     assert.equal(await b.evaluate(`document.getElementById(${q(sizes.input)}).value`), 'Acme', 'typing arrives in the value');
+
+    for (const width of [320, 400, 480, 640]) {
+      await b.evaluate(`(() => { const e = document.getElementById(${q(id)}); e.style.width = '${width}px'; e.style.maxWidth = '${width}px'; })()`);
+      await frames(b);
+      const at = await b.evaluate(`(() => {
+        const condition = document.getElementById(${q(sizes.input)}).closest('.klar-rules__condition');
+        const end = condition.getBoundingClientRect().right;
+        return { value: Math.round(document.getElementById(${q(sizes.input)}).getBoundingClientRect().width),
+          out: [...condition.querySelectorAll('input, button')].filter(e => e.getBoundingClientRect().right > end + 1).length };
+      })()`);
+      assert.ok(at.value >= 160 && at.out === 0, `at ${width} px: ${JSON.stringify(at)}`);
+    }
 
     // a wide builder keeps the buttons on the line of the condition, right of the editor
     await b.evaluate(`(() => { const e = document.getElementById(${q(id)}); e.style.width = '800px'; e.style.maxWidth = '800px'; })()`);

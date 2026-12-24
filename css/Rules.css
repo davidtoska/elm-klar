@@ -170,8 +170,8 @@
   column-gap: var(--klar-space-2);
   min-width: 0;
   container: klar-rule-condition / inline-size;
-}/* A narrow builder (a form column, a side panel: under about 340px for a condition): the four buttons would leave the editor next to nothing (a text value squeezed to 0px, so a click fell on the builder), so they go on a line of their own under the editor, at the right, and the editor has the whole width. */
-@container klar-rule-condition (max-width: 340px) {
+}/* A narrow builder (a form column, a side panel: under about 380px for a condition): beside the four buttons the editor has not room for two pickers on a line (and in a narrower one next to nothing: a text value was squeezed to 0px, so a click fell on the builder), so they go on a line of their own under the editor, at the right, and the editor has the whole width. */
+@container klar-rule-condition (max-width: 380px) {
   .klar-rules__condition > .klar-rules__editor { grid-column: 1 / -1; }
   .klar-rules__condition > .klar-rules__actions { grid-column: 1 / -1; justify-self: end; }
 }
@@ -197,7 +197,13 @@
   .klar-rules__editor > .klar-rule-editor__operator { flex: 1 1 130px; min-width: 0; }
   .klar-rules__editor > .klar-rule-editor__values { flex: 1 1 100%; min-width: 0; }
   .klar-rules__editor .klar-rule-editor__value,
-  .klar-rules__editor .klar-rule-editor__range-end { flex: 1 1 130px; max-width: none; }
+  .klar-rules__editor .klar-rule-editor__range-end { flex: 1 1 130px; max-width: none; }/* a value is never squeezed below what can be read and typed in (10rem, or the line when that is narrower): the two dates of a range go on a line each instead */
+  .klar-rules__editor .klar-rule-editor__value--text,
+  .klar-rules__editor .klar-rule-editor__value--choice,
+  .klar-rules__editor .klar-rule-editor__value--many,
+  .klar-rules__editor .klar-rule-editor__value--date { min-width: min(10rem, 100%); }
+  .klar-rules__editor .klar-rule-editor__range-end:has(.klar-rule-editor__value--date) { min-width: min(12rem, 100%); }
+  .klar-rules__editor .klar-rule-editor__range-end > .klar-rule-editor__value { min-width: 0; }
 }
 .klar-rules__actions {
   display: flex;
