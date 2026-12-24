@@ -219,6 +219,10 @@ Gro Aasen (`employee5000@example.test`, facilities) is the seventh demo sign-in 
 
 `Page/EventEdit/Availability.elm` follows the guest field: the editor calls `sync` after every message, and a changed question (people, time, zone) is asked once; an answer to an older question is dropped. It only informs, so a save is never refused because somebody is busy. The ranking is pure Go in `server/schedule.go`. Try it as Ada: a new event at 10:00 with Maya Okafor (New York) reads "Outside working hours, 04:00 – 05:00 in New York"; at 15:00 she is free. `scripts/browser-availability.test.mjs`.
 
+### Find a time (N14b)
+
+"Find a time" under the guest field opens `#/event/new/find` or `#/event/<cal>/<id>/edit/find`. The form keeps the time; `Page/EventEdit/FindTime.elm` reads it as a `Need` and answers with a `Choice`, and `Event/Proposal.elm` has the arithmetic (`tests/ProposalTest.elm`). Try it as Ada: invite Maya Okafor to a meeting at 10:00 (red in her column), drag it to 15:00 (green), turn on "Needs a room" and press a suggestion. `scripts/browser-find.test.mjs` holds J12.
+
 ### How a form page is built (N9, the pattern for forms)
 
 `#/event/new` and `#/event/<calendar>/<event>/edit` are the first form page; copy it for rooms, sites, people and booking pages. `Page/EventEdit.elm` holds one `Form.State ()`, the stored record as `base` (the common ancestor of a merge), `latest` (the server's version after a 409), a `ConflictResolver.State` and a `WriteKey.State`. The functions to copy: `form` (the `Spec` with a `serverKey` per server field name), `fill` (a stored record into a clean form), `toBody` (the form's values and the version it was loaded at), `update`'s `Save` (ignored while a save is in flight; the key comes from `WriteKey.for`, so a repeated request replays) and `Saved` (`Form.finish` with `Api.toSubmission`, so a 422 lands on its fields; a 409 fetches the stored version through `GET .../edit` and `ConflictResolver` shows both; `Merged` writes the resolved fields into the form and makes the stored version the new base), and `editor` (the `h1` in `PageHeader` outside `RemoteView`, `Form.summary`, the fields, `Submission.view` with retry). `Api/EventEdit.elm` is the one place that knows the editor's JSON. `tests/EventEditTest.elm` runs `Check.roundTrip` over the form.
@@ -241,7 +245,7 @@ Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):
 | Roles / permissions | 4+ / 12+ | 4 organisation roles, legacy checks; 17 permissions planned (N4a) |
 | Demo users | 6+ | 6 |
 | Go tests | 60+ | 100 `func Test` (N10 rest added `TestOccurrenceSaysMovedFromAndUnsupported`) |
-| elm-test cases | 15+ | 80 (`CalendarTest`, `RecurrenceParityTest`, `ZoneTest`, `RouteTest`, `EventsApiTest`, `OccurrenceKeyTest`, `ServedOccurrenceTest`) |
+| elm-test cases | 15+ | 105 (`ProposalTest`, `CalendarTest`, `RecurrenceParityTest`, `ZoneTest`, `RouteTest`, `EventsApiTest`, `OccurrenceKeyTest`, `ServedOccurrenceTest`) |
 | Browser cases | 22+ | 34 (own file: N10 rest: Undo after quick create, Undo after delete, a refused drag springs back with the server's message, the editor's scope question; N10: J5 series this, J6 series following, J7 delete one, J10 guests asked again with Undo; C1, C3 sweep with the dated routes, J1 with the `c` key, J2 drag, J3 keyboard resize, J4 month and day chooser, J8 clock change, holiday and "Week 53", J16 private, J17 free/busy, J19 stale mirror, endpoints, C9/C10 first parts, N8: day header, agenda menu and Load 30 more days, Undo, N8b: C4, C12, C15, N8c: the event page with C2 and the Norwegian rule, 240 guests through the virtual list, Private for Cleo and Not found) plus 3 frozen files |
 | Largest Elm module / Go file | 800 / 600 | `Main.elm` 599 (split in N2, N3; largest module `Ics.elm` 781) / under 600 since N4b |
 | klar-lint | 0 and 0 | not run in N0 |

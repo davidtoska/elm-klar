@@ -1,4 +1,4 @@
-module Route exposing (Mode(..), Page(..), Route(..), eventsQuery, href, modeFromKey, modeKey, navPage, page, parse, title)
+module Route exposing (Mode(..), Page(..), Route(..), draft, eventsQuery, href, modeFromKey, modeKey, navPage, page, parse, title)
 
 {-| The fragment routes of Northstar (the app is mounted under a prefix, so the
 address is a fragment): the calendar, the same calendar on a date in a view, the
@@ -50,6 +50,7 @@ type Route
     | RoomRequests
     | EventDetail { calendarId : String, eventId : String, at : Maybe Int }
     | EventEdit (Maybe { calendarId : String, eventId : String })
+    | EventFind (Maybe { calendarId : String, eventId : String })
     | NotFound
 
 
@@ -86,17 +87,14 @@ parse url =
         [ "", "event", "new" ] ->
             EventEdit Nothing
 
+        [ "", "event", "new", "find" ] ->
+            EventFind Nothing
+
         [ "", "event", calendar, event, "edit" ] ->
-            case ( Url.percentDecode calendar, Url.percentDecode event ) of
-                ( Just calendarId, Just eventId ) ->
-                    if String.isEmpty calendarId || String.isEmpty eventId then
-                        NotFound
+            stored EventEdit calendar event
 
-                    else
-                        EventEdit (Just { calendarId = calendarId, eventId = eventId })
-
-                _ ->
-                    NotFound
+        [ "", "event", calendar, event, "edit", "find" ] ->
+            stored EventFind calendar event
 
         [ "", "event", calendar, event ] ->
             case ( Url.percentDecode calendar, Url.percentDecode event ) of
@@ -129,6 +127,33 @@ parse url =
 
         _ ->
             NotFound
+
+
+stored : (Maybe { calendarId : String, eventId : String } -> Route) -> String -> String -> Route
+stored route calendar event =
+    case ( Url.percentDecode calendar, Url.percentDecode event ) of
+        ( Just calendarId, Just eventId ) ->
+            if String.isEmpty calendarId || String.isEmpty eventId then
+                NotFound
+
+            else
+                route (Just { calendarId = calendarId, eventId = eventId })
+
+        _ ->
+            NotFound
+
+
+{-| The route as the leave guard sees it: "Find a time" is the editor with the same draft, so
+going between them leaves nothing.
+-}
+draft : Route -> Route
+draft route =
+    case route of
+        EventFind target ->
+            EventEdit target
+
+        other ->
+            other
 
 
 href : Route -> String
@@ -180,6 +205,9 @@ href route =
         EventEdit (Just t) ->
             "#/event/" ++ Url.percentEncode t.calendarId ++ "/" ++ Url.percentEncode t.eventId ++ "/edit"
 
+        EventFind target ->
+            href (EventEdit target) ++ "/find"
+
         NotFound ->
             "#/not-found"
 
@@ -215,6 +243,9 @@ page route =
             EventPage
 
         EventEdit _ ->
+            EventEditPage
+
+        EventFind _ ->
             EventEditPage
 
         NotFound ->
@@ -285,6 +316,9 @@ title locale route =
 
         EventEdit (Just _) ->
             pick "Edit event · Calendar" "Rediger hendelse · Kalender"
+
+        EventFind _ ->
+            pick "Find a time · Calendar" "Finn et tidspunkt · Kalender"
 
         NotFound ->
             pick "Page not found · Calendar" "Siden finnes ikke · Kalender"

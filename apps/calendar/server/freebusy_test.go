@@ -104,6 +104,9 @@ func TestSuggestionsRespectWorkingHoursPerZone(t *testing.T) {
 	p.write("POST", "/api/events", p.gus, object{"title": "Taken", "start": "2027-03-10T09:00", "end": "2027-03-10T09:30", "zone": "America/New_York"}, 201)
 	none := suggestionsFor(p, "people=gus@example.org&from=2027-03-10T00:00&to=2027-03-11T00:00")
 	check(t, len(objects(none["items"])) == 0, "nothing passes")
+	day := freeBusyItem(p, p.eve, "people=gus@example.org&from=2027-03-10T00:00&to=2027-03-11T00:00", "gus@example.org")
+	working := objects(day["working"])
+	check(t, len(working) == 1 && osloWall(working[0]["startMs"]) == "2027-03-10T15:00" && osloWall(working[0]["endMs"]) == "2027-03-10T23:00", "the working day as moments, for the columns of Find a time")
 	who := suggestionsFor(p, "people=gus@example.org&from=2027-03-13T00:00&to=2027-03-14T00:00")
 	check(t, len(objects(who["items"])) == 0 && obj(who["blocker"])["id"] != nil, "an empty answer names who blocks most days")
 }

@@ -120,7 +120,7 @@ init flags url key =
       , eventsQuery = Route.eventsQuery url
       , eventPage = EventDetailPage.init
       , eventEdit = EventEditPage.init
-      , guard = LeaveGuard.initAt "leave-dialog" key Route.parse url
+      , guard = LeaveGuard.initAt "leave-dialog" key (Route.parse >> Route.draft) url
       }
     , Cmd.batch [ Cmd.map ClockMsg clockCmd, Api.me GotMe, Api.config GotConfig ]
     )
@@ -138,7 +138,7 @@ update msg model =
                 Just url ->
                     let
                         ( guard, guardCmd, _ ) =
-                            LeaveGuard.onUrlChange Route.parse url model.guard
+                            LeaveGuard.onUrlChange (Route.parse >> Route.draft) url model.guard
                     in
                     if LeaveGuard.isOpen guard then
                         -- Back or Forward with unsaved work: the page stays and the dialog asks.
@@ -155,7 +155,7 @@ update msg model =
                 Browser.Internal url ->
                     -- A link to an element of the page (the skip link) never leaves it.
                     if String.startsWith "/" (Maybe.withDefault "" url.fragment) then
-                        case LeaveGuard.request (Route.parse url) model.guard of
+                        case LeaveGuard.request (Route.draft (Route.parse url)) model.guard of
                             Proceed _ ->
                                 followLink request model
 
@@ -391,7 +391,7 @@ addressChanged url shell shellCmd model =
         |> andThen
             (\next ->
                 if isSignedIn next then
-                    enterRoute (model.page == EventsPage) next
+                    enterRoute (model.page == EventsPage || (model.page == EventEditPage && Route.draft model.route == Route.draft route)) next
 
                 else
                     ( next, Cmd.none )
@@ -540,12 +540,10 @@ enterRoute alreadyThere model =
             enterEvents alreadyThere model
 
         ( EventEditPage, Route.EventEdit target ) ->
-            if EventEditPage.isDirty model.eventEdit then
-                -- A draft kept across a lost session (C13), or the editor again after "Stay".
-                ( model, Cmd.none )
+            enterEditor alreadyThere False target model
 
-            else
-                withContext model (\ctx -> EventEditPage.enter ctx model.eventsQuery target model.eventEdit |> Tuple.mapBoth (\s -> withEditor s model) (Cmd.map EventEditMsg))
+        ( EventEditPage, Route.EventFind target ) ->
+            enterEditor alreadyThere True target model
 
         ( RoomsPage, Route.RoomsBoard target ) ->
             withContext model (\ctx -> RoomsBoard.enter ctx (Calendar.shownDate model.calendar) target model.rooms |> Tuple.mapBoth (\s -> { model | rooms = s }) (Cmd.map RoomsMsg))
@@ -567,6 +565,28 @@ enterRoute alreadyThere model =
 
         _ ->
             ( model, Cmd.none )
+
+
+{-| The editor or its "Find a time". The draft stays when the page only changed between the two, after a
+lost session (C13), and after "Stay".
+-}
+enterEditor : Bool -> Bool -> EventEditPage.Target -> Model -> ( Model, Cmd Msg )
+enterEditor alreadyThere finding target model =
+    withContext model
+        (\ctx ->
+            let
+                ( opened, cmd ) =
+                    if alreadyThere || EventEditPage.isDirty model.eventEdit then
+                        ( model.eventEdit, Cmd.none )
+
+                    else
+                        EventEditPage.enter ctx model.eventsQuery target model.eventEdit
+
+                ( editor, more ) =
+                    EventEditPage.setFinding ctx finding opened
+            in
+            ( withEditor editor model, Cmd.map EventEditMsg (Cmd.batch [ cmd, more ]) )
+        )
 
 
 {-| The events list was opened by an address, or by signing in on it.

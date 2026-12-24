@@ -1,6 +1,6 @@
 module Page.EventEdit exposing
     ( Model, Msg, Target
-    , init, giveUp, enter, update, view, isDirty
+    , init, giveUp, enter, setFinding, update, view, isDirty
     , toBody
     )
 
@@ -10,7 +10,7 @@ on the fields through `Spec.serverKey`, a 409 opens `ConflictResolver` with the 
 version, and a save sent twice keeps its Idempotency-Key (`WriteKey`), so it makes one event.
 
 @docs Model, Msg, Target
-@docs init, giveUp, enter, update, view, isDirty
+@docs init, giveUp, enter, setFinding, update, view, isDirty
 @docs toBody
 
 -}
@@ -18,6 +18,7 @@ version, and a save sent twice keeps its Idempotency-Key (`WriteKey`), so it mak
 import Api exposing (Failure)
 import Api.EventEdit as EventEdit exposing (Editor)
 import Context exposing (Context, Out(..))
+import Copy.FindTime
 import Copy.Schedule as Copy
 import Html exposing (Html)
 import Html.Events
@@ -32,7 +33,9 @@ import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
+import Klar.Icon as Icon
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.MultiSelect as MultiSelect
 import Klar.PageHeader as PageHeader
@@ -46,9 +49,11 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Page.EventEdit.Availability as Availability
 import Page.EventEdit.Fields exposing (Values, fields, fill, form, newForm, prefill)
+import Page.EventEdit.FindTime as FindTime
+import Page.EventEdit.Merge as Merge
 import Page.EventEdit.Rooms as Rooms
 import Page.EventEdit.Scope as Scope
-import Page.EventEdit.Wall exposing (FieldId(..), dateOf, endOf, fieldIds, orTime, repeatFor, startOf, timeOf, timedText, wallOf, windowOf, withRule)
+import Page.EventEdit.Wall exposing (FieldId, dateOf, fieldIds, repeatFor, timeOf, timedText, windowOf, withRule)
 import Route
 import Time
 import Url
@@ -87,6 +92,8 @@ type alias Model =
     , scope : String
     , rooms : Rooms.State
     , availability : Availability.State
+    , finding : Bool
+    , find : FindTime.State
     }
 
 
@@ -108,6 +115,7 @@ type Msg
     | SetScope String
     | RoomsMsg Rooms.Msg
     | AvailabilityMsg Availability.Msg
+    | FindMsg FindTime.Msg
 
 
 init : Model
@@ -130,6 +138,8 @@ init =
     , scope = "this"
     , rooms = Rooms.init
     , availability = Availability.init
+    , finding = False
+    , find = FindTime.init
     }
 
 
@@ -178,6 +188,77 @@ enter ctx query target model =
 
         Just t ->
             ( { fresh | base = Remote.Loading }, Cmd.batch [ zonesCmd, EventEdit.get t.calendarId t.eventId GotBase ] )
+
+
+{-| "Find a time" is a mode of this page (`.../find`): the same draft, another view.
+-}
+setFinding : Context -> Bool -> Model -> ( Model, Cmd Msg )
+setFinding ctx on model =
+    if on then
+        FindTime.enter ctx (needOf ctx model) model.find
+            |> Tuple.mapBoth (\find -> { model | finding = True, find = find }) (Cmd.map FindMsg)
+
+    else
+        ( { model | finding = False }, Cmd.none )
+
+
+{-| What "Find a time" reads from the draft.
+-}
+needOf : Context -> Model -> FindTime.Need
+needOf ctx model =
+    let
+        ask =
+            askOf ctx model
+
+        wall date time =
+            windowOf ask.allDay (Form.get date model.form) (Form.get time model.form)
+    in
+    { title = Form.get fields.title model.form
+    , guests = Form.get fields.guests model.form
+    , people = ask.people
+    , allDay = ask.allDay
+    , start = wall fields.startDate fields.startTime
+    , end = wall fields.endDate fields.endTime
+    , zone = ask.zone
+    , room = List.head (Rooms.chosen model.rooms)
+    , sites = Rooms.sites model.rooms
+    , exclude = ask.exclude
+    , back = address Route.EventEdit model
+    }
+
+
+{-| The editor's address, or that of its "Find a time", with the query it was opened with.
+-}
+address : (Target -> Route.Route) -> Model -> String
+address route model =
+    Route.href (route model.target)
+        ++ (if model.query == "" then
+                ""
+
+            else
+                "?" ++ model.query
+           )
+
+
+{-| A time chosen in "Find a time" goes into the form.
+-}
+withChoice : FindTime.Choice -> Model -> Model
+withChoice choice model =
+    { model
+        | form =
+            model.form
+                |> Form.set fields.startDate (dateOf choice.start)
+                |> Form.set fields.startTime (timeOf choice.start)
+                |> Form.set fields.endDate (dateOf choice.end)
+                |> Form.set fields.endTime (timeOf choice.end)
+        , rooms =
+            case choice.room of
+                Just id ->
+                    Rooms.setChosen [ id ] model.rooms
+
+                Nothing ->
+                    model.rooms
+    }
 
 
 millisOf : Context -> Int
@@ -248,8 +329,15 @@ update ctx msg model =
 
                     ( availability, c3 ) =
                         Availability.sync (askOf ctx m2) m2.availability
+
+                    ( find, c4 ) =
+                        if m2.finding then
+                            FindTime.sync ctx (needOf ctx m2) m2.find
+
+                        else
+                            ( m2.find, Cmd.none )
                 in
-                ( { m2 | availability = availability }, Cmd.batch [ cmd, c2, Cmd.map AvailabilityMsg c3 ], out )
+                ( { m2 | availability = availability, find = find }, Cmd.batch [ cmd, c2, Cmd.map AvailabilityMsg c3, Cmd.map FindMsg c4 ], out )
            )
 
 
@@ -453,6 +541,24 @@ step ctx msg model =
         AvailabilityMsg inner ->
             ( { model | availability = Availability.update inner model.availability }, Cmd.none, [] )
 
+        FindMsg inner ->
+            let
+                ( find, cmd, choice ) =
+                    FindTime.update ctx (needOf ctx model) inner model.find
+
+                next =
+                    { model | find = find }
+            in
+            ( case choice of
+                Just c ->
+                    synced (Settings.locale ctx.settings) (withChoice c next)
+
+                Nothing ->
+                    next
+            , Cmd.map FindMsg cmd
+            , []
+            )
+
         RoomsMsg inner ->
             let
                 ( rooms, cmd, action ) =
@@ -483,7 +589,7 @@ step ctx msg model =
                 Just theirs ->
                     ( synced (Settings.locale ctx.settings)
                         { model
-                            | form = List.foldl applyMerged model.form pairs
+                            | form = List.foldl Merge.apply model.form pairs
                             , base = Remote.Loaded theirs
                             , latest = Remote.NotAsked
                             , conflict = ConflictResolver.reset model.conflict
@@ -555,57 +661,6 @@ targetPath target =
             EventEdit.editPath t.calendarId t.eventId
 
 
-applyMerged : ( FieldId, Maybe String ) -> Form.State () -> Form.State ()
-applyMerged ( id, value ) state =
-    let
-        text =
-            Maybe.withDefault "" value
-    in
-    case id of
-        TitleField ->
-            Form.set fields.title text state
-
-        StartField ->
-            state |> Form.set fields.startDate (dateOf text) |> Form.set fields.startTime (orTime (timeOf text) (Form.get fields.startTime state))
-
-        EndField ->
-            state |> Form.set fields.endDate (dateOf text) |> Form.set fields.endTime (orTime (timeOf text) (Form.get fields.endTime state))
-
-        ZoneField ->
-            Form.set fields.zone (Just text) state
-
-        LocationField ->
-            Form.set fields.location text state
-
-        DescriptionField ->
-            Form.set fields.description text state
-
-
-conflictFields : Model -> Editor -> List (ConflictResolver.Field FieldId)
-conflictFields model theirs =
-    let
-        base =
-            Remote.toMaybe model.base
-
-        wall date time =
-            if Form.get fields.allDay model.form then
-                Maybe.map Date.toIso (Form.get date model.form)
-
-            else
-                Maybe.map2 wallOf (Form.get date model.form) (Form.get time model.form)
-
-        one id label get yours =
-            ConflictResolver.field id label { base = Maybe.map get base, yours = yours, theirs = Just (get theirs) }
-    in
-    [ one TitleField "Title" .title (Just (Form.get fields.title model.form))
-    , one StartField "Starts" startOf (wall fields.startDate fields.startTime)
-    , one EndField "Ends" endOf (wall fields.endDate fields.endTime)
-    , one ZoneField "Time zone" .zone (Form.get fields.zone model.form)
-    , one LocationField "Location" .location (Just (Form.get fields.location model.form))
-    , one DescriptionField "Description" .description (Just (Form.get fields.description model.form))
-    ]
-
-
 view : Context -> Model -> Html Msg
 view ctx model =
     let
@@ -620,19 +675,23 @@ view ctx model =
                 Just _ ->
                     Locale.pick locale { en = "Edit event", nb = "Rediger hendelse" }
     in
-    Layout.stack [ Layout.gap 4 ]
-        [ PageHeader.view [ PageHeader.title heading ]
-        , case model.target of
-            Nothing ->
-                editor ctx locale model
+    if model.finding && (model.target == Nothing || Remote.isLoaded model.base) then
+        Html.map FindMsg (FindTime.view ctx (needOf ctx model) model.find)
 
-            Just _ ->
-                Layout.stack [] <|
-                    RemoteView.view
-                        [ RemoteView.settings ctx.settings, RemoteView.onRetry Retry ]
-                        model.base
-                        (\_ -> [ editor ctx locale model ])
-        ]
+    else
+        Layout.stack [ Layout.gap 4 ]
+            [ PageHeader.view [ PageHeader.title heading ]
+            , case model.target of
+                Nothing ->
+                    editor ctx locale model
+
+                Just _ ->
+                    Layout.stack [] <|
+                        RemoteView.view
+                            [ RemoteView.settings ctx.settings, RemoteView.onRetry Retry ]
+                            model.base
+                            (\_ -> [ editor ctx locale model ])
+            ]
 
 
 editor : Context -> Locale -> Model -> Html Msg
@@ -665,7 +724,7 @@ editor ctx locale model =
                 [ ConflictResolver.onApply Merged, ConflictResolver.settings ctx.settings ]
                 { label = Locale.pick locale { en = "Someone changed this event", nb = "Noen endret denne hendelsen" }
                 , ids = fieldIds
-                , fields = Remote.map (conflictFields model) model.latest
+                , fields = Remote.map (Merge.fields (Remote.toMaybe model.base) model.form) model.latest
                 }
                 model.conflict
         , FormLayout.view [ FormLayout.id "event-form", FormLayout.onSubmit Save, FormLayout.saving (saving model), FormLayout.settings ctx.settings ]
@@ -681,6 +740,8 @@ editor ctx locale model =
             , Form.select bound fields.zone zoneOptions []
             , Form.multiSelect bound fields.guests model.found [ MultiSelect.serverSearch, MultiSelect.onRetry RetryGuests, MultiSelect.creatable identity, MultiSelect.hint (Copy.guestHint locale) ]
             , Html.map AvailabilityMsg (Availability.view ctx.settings model.availability)
+            , Layout.row []
+                [ Button.view [ Button.id "find-time", Button.icon Icon.search, Button.settings ctx.settings, Button.href (Link.internal (address Route.EventFind model)) ] (Copy.FindTime.find locale) ]
             , Html.map RoomsMsg (Rooms.view ctx.settings locale ctx.zone Nothing model.rooms)
             , Html.div [ Html.Events.on "focusout" (Decode.succeed (FormMsg (Form.left fields.location))) ]
                 [ Autocomplete.view LocationMsg

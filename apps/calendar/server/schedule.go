@@ -138,6 +138,26 @@ func (p schedulePerson) works(from, to int64) bool {
 	return false
 }
 
+// workingIn is when the person works inside [from, to): their hours in their own zone, without
+// public holidays.
+func (p schedulePerson) workingIn(from, to int64) []interval {
+	out := []interval{}
+	first, _ := localDay(p.Loc, from)
+	last, _ := localDay(p.Loc, to-1)
+	for day := first; day <= last; day++ {
+		if holidayCode(p.Country, isoOfDay(day)) != "" {
+			continue
+		}
+		for _, h := range p.hoursOn(day) {
+			iv := interval{max(from, wallInstant(p.Loc, day, h[0]*60)), min(to, wallInstant(p.Loc, day, h[1]*60))}
+			if iv.from < iv.to {
+				out = append(out, iv)
+			}
+		}
+	}
+	return out
+}
+
 func (p schedulePerson) onHoliday(at int64) bool {
 	day, _ := localDay(p.Loc, at)
 	return holidayCode(p.Country, isoOfDay(day)) != ""

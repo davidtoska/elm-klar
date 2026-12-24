@@ -85,7 +85,7 @@ sync ask state =
         ( _, Just window ) ->
             let
                 question =
-                    { people = ask.people, from = window.from, to = window.to, zone = ask.zone, allDay = ask.allDay, exclude = ask.exclude }
+                    { people = ask.people, rooms = [], from = window.from, to = window.to, zone = ask.zone, allDay = ask.allDay, exclude = ask.exclude }
             in
             if state.asked == Just question || ask.zone == "" then
                 ( state, Cmd.none )

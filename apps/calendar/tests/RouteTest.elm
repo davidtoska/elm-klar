@@ -32,7 +32,11 @@ routes : List Route
 routes =
     [ Home, Workplace, Invitations, Import, Events, RoomsBoard Nothing, RoomsBoard (Just { site = "new york/1", date = day }), RoomRequests, NotFound ]
         ++ List.map (\mode -> Dated mode day) allModes
-        ++ [ EventDetail { calendarId = "olga@example.org", eventId = "ev 1/odd", at = Nothing }
+        ++ [ Route.EventEdit Nothing
+           , Route.EventFind Nothing
+           , Route.EventEdit (Just { calendarId = "olga@example.org", eventId = "a/b" })
+           , Route.EventFind (Just { calendarId = "olga@example.org", eventId = "a/b" })
+           , EventDetail { calendarId = "olga@example.org", eventId = "ev 1/odd", at = Nothing }
            , EventDetail { calendarId = "team/ops", eventId = "abc123", at = Just 1767000000000 }
            ]
 
@@ -69,6 +73,8 @@ suite =
                     |> Expect.equal (List.repeat 5 NotFound)
         , test "the empty address and the root are the calendar" <|
             \_ -> List.map (\fragment -> Route.parse (at fragment)) [ "", "/" ] |> Expect.equal [ Home, Home ]
+        , test "Find a time is the editor with the same draft for the leave guard" <|
+            \_ -> Route.draft (Route.EventFind Nothing) |> Expect.equal (Route.EventEdit Nothing)
         , test "an event belongs to the events entry of the navigation" <|
             \_ -> List.map Route.navPage [ Route.EventPage, Route.NotFoundPage, Route.EventsPage ] |> Expect.equal [ Route.EventsPage, Route.CalendarPage, Route.EventsPage ]
         , test "no fragment shows the calendar" <|
@@ -78,6 +84,6 @@ suite =
         , test "every route belongs to a page" <|
             \_ ->
                 List.map Route.page routes
-                    |> List.all (\page -> List.member page [ Route.CalendarPage, Route.WorkplacePage, Route.InvitationsPage, Route.ImportPage, Route.EventsPage, Route.RoomsPage, Route.RoomRequestsPage, Route.EventPage, Route.NotFoundPage ])
+                    |> List.all (\page -> List.member page [ Route.CalendarPage, Route.WorkplacePage, Route.InvitationsPage, Route.ImportPage, Route.EventsPage, Route.RoomsPage, Route.RoomRequestsPage, Route.EventPage, Route.EventEditPage, Route.NotFoundPage ])
                     |> Expect.equal True
         ]

@@ -304,6 +304,11 @@ func freeBusyRoute(c *Ctx) (any, error) {
 			known++
 			item["zone"], item["workingHours"] = p.Zone, p.week()
 			item["localStart"], item["localEnd"] = clock(p.Loc, from), clock(p.Loc, to)
+			working := []object{}
+			for _, iv := range p.workingIn(from, to) {
+				working = append(working, object{"startMs": iv.from * 1000, "endMs": iv.to * 1000})
+			}
+			item["working"], item["holiday"] = working, p.onHoliday((from+to)/2)
 		}
 		if status == "free" {
 			free++
@@ -330,7 +335,7 @@ func freeBusyRoute(c *Ctx) (any, error) {
 		if len(busy) > 0 {
 			status = "busy"
 		}
-		items = append(items, object{"id": id, "kind": "room", "name": room.Name, "me": false, "hasCalendar": true, "status": status, "busy": busy})
+		items = append(items, object{"id": id, "kind": "room", "name": room.Name, "me": false, "hasCalendar": true, "status": status, "busy": busy, "capacity": room.Capacity, "features": room.view()["features"]})
 	}
 	return object{"zone": zone, "items": items, "total": total, "free": free, "withCalendar": known}, nil
 }

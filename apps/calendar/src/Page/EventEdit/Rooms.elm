@@ -1,6 +1,6 @@
 module Page.EventEdit.Rooms exposing
     ( Msg, State, Action(..)
-    , init, setChosen, chosen, skipDates, sync, update, view, withClash
+    , init, setChosen, chosen, sites, skipDates, sync, update, view, withClash
     )
 
 {-| The room field of the event editor (N11a): a `TreeSelect.single` over Site > Floor > Room
@@ -10,7 +10,7 @@ the clashing dates and three choices, book the rooms on the free dates, use anot
 whole series, or cancel.
 
 @docs Msg, State, Action
-@docs init, setChosen, chosen, skipDates, sync, update, view, withClash
+@docs init, setChosen, chosen, sites, skipDates, sync, update, view, withClash
 
 -}
 
@@ -86,6 +86,13 @@ chosen state =
 
         Nothing ->
             []
+
+
+{-| The sites that have rooms, once the rooms are here.
+-}
+sites : State -> List { id : String, name : String }
+sites state =
+    Remote.toMaybe state.tree |> Maybe.withDefault [] |> List.map (\s -> { id = s.id, name = s.name })
 
 
 skipDates : State -> List String
