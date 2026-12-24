@@ -1881,13 +1881,14 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   tests; browser J27. Done when: those pass; the banner "no model is called" is on the screen.
   Built with one plan per order line; the suggestions are worked out on reading, and a rejection is kept as
   a `proposals` record. Options that cannot be done are listed under the comparison with the reason.
-- [ ] **H42 Price import.** Last of the plan: Fleet F30 is the main CSV import among the ten apps,
+- [x] **H42 816e44b1 Price import.** Last of the plan: Fleet F30 is the main CSV import among the ten apps,
   so this one adds least. Needs: H37, and H38-H41 `[x]`. Server: mapping, number format, `exclude-rows`, a
   20 000-row test. Client: `Page/ImportPrices.elm` (five `Form` steps). Tests:
   `TestImportMappingAndAmbiguousNumbers`; browser J28. Done when: those pass; the 20 000-row
   test is skipped with `-short` and reported "not run"; an excluded row is not in the API
   after the import; an ambiguous number (`1.234`) is refused on its row until the number
   format is chosen.
+  Done: J28 in `browser-import`; `TestImportMappingAndAmbiguousNumbers`; the 20 000-row test ran green (2 s to check, 8 s to commit) and is skipped with `-short`. The approval policies of a price change hold for an import too.
 
 ### Discovered
 
