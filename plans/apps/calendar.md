@@ -1424,7 +1424,7 @@ migrations at the end; uses no insert without a column list.
 
 ### Closing (N20 no later than Saturday 19 December 10:00)
 
-- [x] HASH (24 Dec 2026: Copy/Work, Connections, Calendar, Pages, messages_legacy.go, browser-norsk.test.mjs 5/5; lint 0/0) **N20 Norwegian for the legacy screens and server messages** (sonnet; needs N3) **F**
+- [x] 08dc763a (24 Dec 2026: Copy/Work, Connections, Calendar, Pages, messages_legacy.go, browser-norsk.test.mjs 5/5; lint 0/0) **N20 Norwegian for the legacy screens and server messages** (sonnet; needs N3) **F**
   Goal: no English-only screen is left.
   Server: `c.say` (or its legacy twin) for every message a person reads in the legacy routes; `TestNorwegianServerMessages`.
   Client: `Copy/Work.elm`, `Copy/Connections.elm`, `Copy/Calendar.elm`: every literal of `Workplace*.elm`, `Connections.elm`, `Ics.elm` messages and the remaining calendar modules; `X.settings` on every Klar view; holiday names by code.
