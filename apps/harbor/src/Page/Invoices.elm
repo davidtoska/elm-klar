@@ -27,6 +27,7 @@ import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Switch as Switch
 import Klar.Table as Table
+import Narrowed
 import Route
 import Ui
 import Url.Builder
@@ -64,7 +65,7 @@ type Msg
 -}
 filterNames : List String
 filterNames =
-    [ "status", "direction", "overdue", "variance", "customer" ]
+    [ "status", "direction", "overdue", "variance", "customer", "quick" ]
 
 
 statuses : List String
@@ -280,6 +281,7 @@ view ctx config model =
                         [ toggle ctx config "variance" (value "variance") (T.varianceOnly locale) ]
                    )
             )
+        , Narrowed.note ctx "invoices" (Route.listHref org "invoices" "") (List.filter (\( name, _ ) -> List.member name [ "customer", "quick" ]) (ServerList.params model.list))
         , ServerList.viewTable (ListMsg >> config.toMsg)
             [ Table.ariaLabel (T.invoicesList locale)
             , Table.settings settings

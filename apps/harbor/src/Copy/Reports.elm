@@ -4,6 +4,7 @@ module Copy.Reports exposing (..)
 -}
 
 import Copy exposing (pick)
+import Copy.Report
 import Klar.Locale exposing (Locale)
 
 
@@ -452,6 +453,15 @@ narrow locale kind ( name, value ) =
         ( "to", _, _ ) ->
             pick locale "to " "til " ++ value
 
+        ( "createdFrom", _, _ ) ->
+            pick locale "made from " "laget fra " ++ value
+
+        ( "createdTo", _, _ ) ->
+            pick locale "made to " "laget til " ++ value
+
+        ( "lostReason", _, _ ) ->
+            pick locale "lost: " "tapt: " ++ String.toLower (Copy.Report.lostReason locale value)
+
         ( "held", _, _ ) ->
             pick locale "on quality hold" "på kvalitetssperre"
 
@@ -468,8 +478,17 @@ narrow locale kind ( name, value ) =
             if kind == "returns" then
                 pick locale "not resolved" "ikke avsluttet"
 
+            else if kind == "invoices" then
+                pick locale "not paid in full" "ikke fullt betalt"
+
             else
                 pick locale "open orders" "åpne ordrer"
+
+        ( "quick", "purchases", "promised" ) ->
+            pick locale "ordered from the supplier" "bestilt hos leverandøren"
+
+        ( "quick", _, "placed" ) ->
+            pick locale "placed orders" "plasserte ordrer"
 
         ( "quick", _, "hold" ) ->
             pick locale "quality hold" "kvalitetssperre"

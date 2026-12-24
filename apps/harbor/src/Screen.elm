@@ -17,6 +17,7 @@ type Screen
     | ShowNoAccess String
     | ShowSettings
     | ShowHome
+    | ShowReport String
     | ShowRecords
     | ShowCustomers
     | ShowCustomer
@@ -78,6 +79,16 @@ allowedScreen user route =
 
         Route.PortalOrder _ ->
             ShowPortalOrder
+
+        Route.Report "receivables" ->
+            if List.member "finance.read" user.permissions then
+                ShowReport "receivables"
+
+            else
+                ShowNoAccess "finance.read"
+
+        Route.Report name ->
+            ShowReport name
 
         Route.Print _ _ ->
             ShowPrint

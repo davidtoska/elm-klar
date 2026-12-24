@@ -67,6 +67,7 @@ func (s *Store) registerRoutes() {
 		app.Route("GET "+p+"dashboard", klar.SignedIn, s.h((*Ctx).dashboard))
 		app.Route("GET "+p+"dashboard/{tile}", klar.SignedIn, s.h((*Ctx).dashboardTile))
 		app.Route("GET "+p+"dashboard-charts/{chart}", klar.SignedIn, s.h((*Ctx).dashboardChart))
+		app.Route("GET "+p+"reports/{report}", "reports.read", s.h((*Ctx).report))
 		app.Route("GET "+p+"changes", klar.SignedIn, s.h((*Ctx).changesSince))
 		app.Route("GET "+p+"my-notifications", klar.SignedIn, s.h((*Ctx).myNotifications))
 		app.Route("POST "+p+"my-notifications/read", klar.SignedIn, s.readNotifications)

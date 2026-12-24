@@ -20,6 +20,7 @@ module Route exposing
 `parse (href route) == route` for every route of the table (RouteTest).
 
     #/harbor/home                  Home         (the dashboard, H22; `#/harbor/work` reads the same until H26)
+    #/harbor/reports/sales         Report "sales"  (delivery and receivables too; `#/harbor/reports` is the first)
     #/harbor/settings              Settings
     #/harbor/audit                 Audit        (needs audit.read; the screen is built in H25)
     #/harbor/orders                Kind "orders"
@@ -43,6 +44,7 @@ import Url exposing (Url)
 
 type Page
     = Home
+    | Report String
     | Settings
     | Audit
     | Portal
@@ -82,6 +84,15 @@ forKind org name =
 
         "portal" ->
             Route org Portal
+
+        "report-sales" ->
+            Route org (Report "sales")
+
+        "report-delivery" ->
+            Route org (Report "delivery")
+
+        "report-receivables" ->
+            Route org (Report "receivables")
 
         _ ->
             Route org (Kind name)
@@ -140,6 +151,16 @@ pageOf segments =
 
         [ "work" ] ->
             Home
+
+        [ "reports" ] ->
+            Report "sales"
+
+        [ "reports", name ] ->
+            if List.member name [ "sales", "delivery", "receivables" ] then
+                Report name
+
+            else
+                NotFound ("reports/" ++ name)
 
         [ "settings" ] ->
             Settings
@@ -200,6 +221,9 @@ href route =
                 Home ->
                     "/home"
 
+                Report name ->
+                    "/reports/" ++ name
+
                 Settings ->
                     "/settings"
 
@@ -257,6 +281,9 @@ kind route =
     case route.page of
         Home ->
             "home"
+
+        Report name ->
+            "report-" ++ name
 
         Settings ->
             "settings"
@@ -321,6 +348,9 @@ title locale route =
         Home ->
             Copy.kind locale "home"
 
+        Report name ->
+            Copy.kind locale ("report-" ++ name)
+
         Settings ->
             Copy.settings locale
 
@@ -361,6 +391,9 @@ title locale route =
 permission : Route -> Maybe String
 permission route =
     case route.page of
+        Report _ ->
+            Just "reports.read"
+
         Audit ->
             Just "audit.read"
 

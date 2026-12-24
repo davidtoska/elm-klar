@@ -171,6 +171,15 @@ kind locale name =
         "outbox" ->
             pick locale "Simulated outbox" "Simulert utboks"
 
+        "report-sales" ->
+            pick locale "Sales report" "Salgsrapport"
+
+        "report-delivery" ->
+            pick locale "Delivery report" "Leveringsrapport"
+
+        "report-receivables" ->
+            pick locale "Receivables report" "Fordringsrapport"
+
         "policies" ->
             pick locale "Approval policies" "Godkjenningsregler"
 

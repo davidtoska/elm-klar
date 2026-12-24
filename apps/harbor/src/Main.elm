@@ -234,6 +234,9 @@ update msg model =
                                         Just ShowRecords ->
                                             refresh next
 
+                                        Just (ShowReport _) ->
+                                            refresh next
+
                                         screen ->
                                             PagesUpdate.sameRoutePages screen next
                                )

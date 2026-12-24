@@ -453,6 +453,11 @@ func recordList(a Actor, kind string) *List {
 	}
 	if kind == "orders" {
 		l.Filters["reason"] = lateReasonFilter
+		l.Filters["createdFrom"], l.Filters["createdTo"] = dayFilter(placedDay, ">="), dayFilter(placedDay, "<=")
+	}
+	if kind == "quotations" {
+		l.Filters["lostReason"] = equalsFilter(lostReasonSQL)
+		l.Filters["createdFrom"], l.Filters["createdTo"] = dayFilter("substr(created,1,10)", ">="), dayFilter("substr(created,1,10)", "<=")
 	}
 	if kind == "returns" {
 		l.Filters["cause"] = equalsFilter("coalesce(json_extract(data,'$.cause'),'other')")

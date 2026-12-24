@@ -26,6 +26,9 @@ func weekStart(t time.Time) time.Time {
 // condition is one named filter: SQL over the columns of `records`, and its arguments.
 type condition func(a Actor) (string, []any)
 
+// orderedPurchase is a purchase the supplier has been asked to deliver.
+const orderedPurchase = `status NOT IN ('draft','awaiting approval','approved','rejected','cancelled')`
+
 func fixed(sql string) condition { return func(Actor) (string, []any) { return sql, nil } }
 
 // atRisk: an open order that has an exception, is late, or has a line due within riskHorizon
@@ -92,6 +95,7 @@ var quickFilters = map[string]map[string]condition{
 		"hold":       fixed(`instr(flags,' exc:hold ')>0`),
 		"to-invoice": fixed(`(status='fulfilled' AND json_extract(data,'$.financial')='not invoiced')`),
 		"promised":   func(Actor) (string, []any) { return promisedSQL(), nil },
+		"placed":     fixed(`status NOT IN ('draft','cancelled')`),
 		"this-month": func(Actor) (string, []any) { return placedBetween(monthStart(0), monthStart(1)) },
 		"last-month": func(Actor) (string, []any) { return placedBetween(monthStart(-1), monthStart(0)) },
 	},
@@ -99,14 +103,16 @@ var quickFilters = map[string]map[string]condition{
 		"mine-draft": func(a Actor) (string, []any) { return `(owner=? AND status='draft')`, []any{a.ID} },
 		"review":     fixed(`status='in review'`),
 		"expiring":   func(Actor) (string, []any) { return expiringSQL(7) },
-		"lost":       fixed(`status IN ('rejected','declined','expired')`),
+		"lost":       fixed(`status IN (` + lostStates + `)`),
 		"waiting":    quotationsWaiting,
 	},
 	"purchases": {
-		"today":   mine(`status IN ('placed','acknowledged','partially received') AND date=?`, onDay(0)),
-		"late":    func(Actor) (string, []any) { return lateSQL() },
-		"waiting": awaitingMe("awaiting approval", "manager"),
+		"today":    mine(`status IN ('placed','acknowledged','partially received') AND date=?`, onDay(0)),
+		"late":     func(Actor) (string, []any) { return lateSQL() },
+		"waiting":  awaitingMe("awaiting approval", "manager"),
+		"promised": fixed(orderedPurchase),
 	},
+	"invoices": {"open": fixed(openReceivableSQL)},
 	"shipments": {
 		"pick-today": mine(`status IN ('planned','picking') AND date<=?`, onDay(0)),
 		"short-week": mine(`instr(flags,' short ')>0 AND date>=?`, func() any { return weekStart(clock().UTC()).Format("2006-01-02") }),
@@ -134,6 +140,20 @@ func quickFilter(a Actor, kind string) func(*List, []string) error {
 		}
 		where, args := quickFilters[kind][values[0]](a)
 		l.Where(where, args...)
+		return nil
+	}
+}
+
+// dayFilter compares a day of the record with the parameter.
+func dayFilter(expression, operator string) func(*List, []string) error {
+	return func(l *List, values []string) error {
+		if len(values) != 1 {
+			return invalid("date", "Use one date.")
+		}
+		if _, e := time.Parse("2006-01-02", values[0]); e != nil {
+			return invalid("date", "Use a date as YYYY-MM-DD.")
+		}
+		l.Where(expression+operator+"?", values[0])
 		return nil
 	}
 }

@@ -58,7 +58,15 @@ navigation ctx =
 
     else
         List.concat
-            [ section "work" [ "home", "notifications" ]
+            [ section "work"
+                ([ "home", "notifications", "report-sales", "report-delivery" ]
+                    ++ (if ctx.can "finance.read" then
+                            [ "report-receivables" ]
+
+                        else
+                            []
+                       )
+                )
             , section "sales" [ "customers", "requests", "quotations", "orders", "order-changes", "invoices", "matching", "credits", "payments" ]
             , section "supply" [ "products", "suppliers", "rfqs", "offers", "replenishment", "purchases", "receiving", "receipts", "stock", "movements", "transfers", "warehouses" ]
             , section "delivery" [ "projects", "work-items", "bookings", "shipments", "delivery-board", "incidents", "returns" ]
@@ -108,6 +116,15 @@ kindIcon kind =
 
         "proposals" ->
             Icon.gitBranch
+
+        "report-sales" ->
+            Icon.barChart
+
+        "report-delivery" ->
+            Icon.barChart
+
+        "report-receivables" ->
+            Icon.barChart
 
         "notifications" ->
             Icon.bell

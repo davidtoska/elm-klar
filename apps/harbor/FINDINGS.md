@@ -86,6 +86,12 @@ need a domain-distinct second composition and matched evaluation as specified.
 - Library request: in a `Stat.row` a short value ("0,00 kr") is drawn larger than its longer neighbours, because the size follows the length of each value. One size for the whole row would be calmer.
 - `WorkQueue` has no way to put the focus in its detail pane; the page focuses the first decision by id (`Klar.focus`).
 
+## H23 notes (reports)
+
+- `DateRangePicker.setValue` keeps the picker in step with the period the server used, so the address stays the only state of a report.
+- A `Chart` draws a hidden data table before the page's own table: a test that asks for "the first table" reads the chart.
+- `Stat.money` writes "kr 57,939.93" and `Table.money` "NOK 57,939.93" for the same amount on the same English page; one form in both would be calmer (library request).
+
 ## H22 notes (dashboards)
 
 - `Stat.remote` with `href` and `onRetry`, and the `Chart.*Remote` views, gave a tile and a chart every state without a branch in the page; `Chart.gaugeRemote` takes `0 / 0` for "nothing to measure", which its page says.

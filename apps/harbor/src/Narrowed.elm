@@ -22,13 +22,13 @@ names : String -> List String
 names kind =
     case kind of
         "orders" ->
-            [ "quick", "reason", "from", "to", "customer" ]
+            [ "quick", "reason", "from", "to", "createdFrom", "createdTo", "customer" ]
 
         "quotations" ->
-            [ "quick", "from", "to" ]
+            [ "quick", "lostReason", "createdFrom", "createdTo" ]
 
         "purchases" ->
-            [ "status", "quick", "supplier" ]
+            [ "status", "quick", "supplier", "from", "to" ]
 
         "shipments" ->
             [ "status", "quick" ]

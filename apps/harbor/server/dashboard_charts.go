@@ -199,7 +199,7 @@ func (s *Server) receiptsPerDay(a Actor) (*chart, error) {
 // supplierPurchases are the purchases due in a period with whether each came complete by its day.
 const supplierPurchases = `SELECT p.supplier, p.date due, CASE WHEN p.status IN ('received','cancelled remainder') AND r.last<=p.date THEN 1 ELSE 0 END ontime
 FROM records p LEFT JOIN (SELECT parent, max(substr(coalesce(json_extract(data,'$.receivedAt'),created),1,10)) last FROM records WHERE org=? AND kind='receipts' GROUP BY parent) r ON r.parent=p.id
-WHERE p.org=? AND p.kind='purchases' AND p.status NOT IN ('draft','awaiting approval','approved','rejected','cancelled') AND p.date>=? AND p.date<=?`
+WHERE p.org=? AND p.kind='purchases' AND p.` + orderedPurchase + ` AND p.date>=? AND p.date<=?`
 
 func (s *Server) supplierOnTime(a Actor) (*chart, error) {
 	start := weekStart(clock().UTC()).AddDate(0, 0, -7*12)
@@ -263,7 +263,7 @@ func (s *Server) receivablesAged(a Actor) (*chart, error) {
 		if i >= 8 {
 			continue
 		}
-		p := chartPoint{Label: c.Name, Kind: "invoices", Query: "direction=customer&customer=" + url.QueryEscape(c.Customer)}
+		p := chartPoint{Label: c.Name, Kind: "invoices", Query: "direction=customer&quick=open&customer=" + url.QueryEscape(c.Customer)}
 		for _, v := range c.Buckets {
 			p.Values = append(p.Values, value(float64(v)))
 		}

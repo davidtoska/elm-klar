@@ -67,6 +67,7 @@ type agedCustomer struct {
 	Buckets  [5]int64 `json:"buckets"`
 	Total    int64    `json:"total"`
 	Overdue  int64    `json:"overdue"`
+	Query    string   `json:"query"`
 }
 
 // agedReceivables are the open invoices by customer and age, the largest debt first.

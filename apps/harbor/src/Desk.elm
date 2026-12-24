@@ -13,6 +13,7 @@ import Page.Home
 import Page.Invoice
 import Page.InvoiceParts as Parts
 import Page.Matching
+import Page.Reports
 import Route
 import Screen exposing (Screen(..))
 
@@ -21,6 +22,7 @@ type alias Model =
     { home : Page.Home.Model
     , invoice : Remote Invoice
     , matching : Page.Matching.Model
+    , reports : Page.Reports.Model
     }
 
 
@@ -28,6 +30,7 @@ type Msg
     = HomeMsg Page.Home.Msg
     | InvoiceReply String (Result Failure Invoice)
     | MatchingMsg Page.Matching.Msg
+    | ReportsMsg Page.Reports.Msg
 
 
 type Out
@@ -50,7 +53,7 @@ type alias Env =
 
 init : Model
 init =
-    { home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init }
+    { home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, reports = Page.Reports.init }
 
 
 {-| What a visit and the timer load; `Nothing` for a screen that is not one of these.
@@ -61,6 +64,10 @@ enter env screen model =
         ShowHome ->
             Page.Home.enter env.scope model.home
                 |> (\( home, cmd ) -> Just ( { model | home = home }, Cmd.map HomeMsg cmd, Stay ))
+
+        ShowReport name ->
+            Page.Reports.enter env.scope name env.query model.reports
+                |> (\( reports, cmd ) -> Just ( { model | reports = reports }, Cmd.map ReportsMsg cmd, Stay ))
 
         ShowInvoice ->
             Just
@@ -106,6 +113,27 @@ update env msg model =
                     Open (Route.listHref env.ctx.user.actor.org kind query)
 
                 Page.Home.SignedOut failure ->
+                    SignedOut failure
+            )
+
+        ReportsMsg inner ->
+            let
+                ( reports, cmd, out ) =
+                    Page.Reports.update env.scope inner model.reports
+            in
+            ( { model | reports = reports }
+            , Cmd.map ReportsMsg cmd
+            , case out of
+                Page.Reports.Stay ->
+                    Stay
+
+                Page.Reports.Query query ->
+                    Open (Route.listHref env.ctx.user.actor.org ("report-" ++ reports.report) query)
+
+                Page.Reports.Open kind query ->
+                    Open (Route.listHref env.ctx.user.actor.org kind query)
+
+                Page.Reports.SignedOut failure ->
                     SignedOut failure
             )
 
@@ -179,11 +207,14 @@ decided env screen model =
             Nothing
 
 
-view : Context -> (Msg -> msg) -> Parts.Config msg -> Screen -> Model -> Html msg
-view ctx toMsg config screen model =
+view : Context -> (Msg -> msg) -> Parts.Config msg -> (String -> String) -> Screen -> Model -> Html msg
+view ctx toMsg config scope screen model =
     case screen of
         ShowHome ->
             Page.Home.view ctx model.home |> Html.map (HomeMsg >> toMsg)
+
+        ShowReport _ ->
+            Page.Reports.view ctx scope model.reports |> Html.map (ReportsMsg >> toMsg)
 
         ShowInvoice ->
             Page.Invoice.view ctx config model.invoice

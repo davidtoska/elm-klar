@@ -1710,7 +1710,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   300 steps leave the three flagship chains unchanged; the bell shows the unread number the
   API gives and one fewer after a notification is opened. Run:
   `-run 'TestSimulate|TestTicker|TestSystem|TestChanges|TestNotifications'`.
-- [ ] **H22 Dashboards by role.** Needs: H21. Server: `P/dashboard/{tile}` for every tile and chart
+- [x] 0a04c449 **H22 Dashboards by role.** Needs: H21. Server: `P/dashboard/{tile}` for every tile and chart
   of the table in screen 2 (one function per tile in `dashboard.go` and `dashboard_charts.go`,
   each using the same `listSpec` filter as the list it opens). Client: `Api/Reports.elm`,
   `Page/Home.elm` rebuilt (the role picks its row of the table), `Copy/Reports.elm`. Tests: the

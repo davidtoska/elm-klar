@@ -199,6 +199,9 @@ screenView model ctx =
         ShowHome ->
             deskView model ctx
 
+        ShowReport _ ->
+            deskView model ctx
+
         ShowCustomers ->
             Customers.view ctx
                 { toMsg = CustomersMsg
@@ -385,5 +388,6 @@ deskView model ctx =
         , blocked = Command.isOpen model.command || Command.isBusy model.command
         , noOp = NoOp
         }
+        (scoped model)
         (screenOf ctx.user model.route)
         model.pages.desk

@@ -1,4 +1,4 @@
-module Api.Reports exposing (Board, Chart, Point, Tile, boardDecoder, chartDecoder, tileDecoder)
+module Api.Reports exposing (Board, Chart, Point, Tile, boardDecoder, chartDecoder, pointDecoder, tileDecoder)
 
 {-| The dashboard (H22): the row of the person's role, one tile and one chart. A chart is named
 series and points with one value per series; a point can open the list it counts.
