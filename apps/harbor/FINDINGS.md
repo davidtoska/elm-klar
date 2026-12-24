@@ -100,6 +100,12 @@ need a domain-distinct second composition and matched evaluation as specified.
 - A `Tabs.withCount` tab reads "Discussion 3", so a test that looks for the exact text of a tab must not include the count.
 - Found with My work and corrected: the seed left offers in review that nobody could approve (the only commercial seat had prepared them, or the total was over the limit), and a purchase awaiting approval could be approved but not returned.
 
+## H40 notes (supplier portal)
+
+- KLAR GAP: `src/Dialog.elm` (170 lines) is a state machine for one form in one `Modal`: open with a start state, submit, keep the command id when the answer is lost, close and give the focus back. The three forms of this slice are 60 lines each on top of it. A `Klar.Form.Dialog` with a ticket and a key would remove it from every app. Library request (gap).
+- `CardList` shows "1 loaded" above every short list, also one that has no selection, search or paging. Library request (minor).
+- A home of cards moves when a card changes section after a refresh; a test that presses a card must wait for the new sections first.
+
 ## H39 notes (transfers and allocation)
 
 - A form that is a `Modal` with its own loading (`Modal`, `RemoteView`, `Form.Spec`) is the same 60 lines in each of Harbor's dialogs: open, submit, keep the command id when the answer is lost, finish, close. The state machine belongs in the library (`Form` in a `Modal` with a ticket and a key). Library request (gap).

@@ -24,6 +24,7 @@ import Page.Policies
 import Page.Reports
 import Page.Schedule
 import Page.Search
+import Page.Vendor
 import Page.Work
 import Pricing
 import Quality
@@ -48,6 +49,7 @@ type alias Model =
     , quality : Quality.Model
     , pricing : Pricing.Model
     , sourcing : Sourcing.Model
+    , vendor : Page.Vendor.Model
     , work : Page.Work.Model
     }
 
@@ -68,6 +70,7 @@ type Msg
     | QualityMsg Quality.Msg
     | PricingMsg Pricing.Msg
     | SourcingMsg Sourcing.Msg
+    | VendorMsg Page.Vendor.Msg
     | WorkMsg Page.Work.Msg
 
 
@@ -92,7 +95,7 @@ type alias Env =
 
 init : Model
 init =
-    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, catalogue = Catalogue.init, reports = Page.Reports.init, integrations = Page.Integrations.init, policies = Page.Policies.init, schedule = Page.Schedule.init, search = Page.Search.init, sourcing = Sourcing.init, quality = Quality.init, pricing = Pricing.init }
+    { audit = Page.Audit.init, discussion = Discussion.init, work = Page.Work.init, people = Page.People.init, home = Page.Home.init, invoice = Remote.NotAsked, matching = Page.Matching.init, catalogue = Catalogue.init, reports = Page.Reports.init, integrations = Page.Integrations.init, policies = Page.Policies.init, schedule = Page.Schedule.init, search = Page.Search.init, sourcing = Sourcing.init, vendor = Page.Vendor.init, quality = Quality.init, pricing = Pricing.init }
 
 
 {-| The discussion belongs to four pages that are not of this group (the workspaces of an order and an
@@ -118,6 +121,7 @@ discuss env screen model =
                 { model
                     | discussion = d
                     , sourcing = Sourcing.leave screen model.sourcing
+                    , vendor = Page.Vendor.leave screen model.vendor
                     , quality = Quality.leave screen model.quality
                     , pricing = Pricing.leave screen model.pricing
                     , catalogue = Catalogue.leave screen model.catalogue
@@ -147,7 +151,7 @@ created screen model =
 
 isDirty : Model -> Bool
 isDirty model =
-    Discussion.isDirty model.discussion || Sourcing.isDirty model.sourcing || Quality.isDirty model.quality || Pricing.isDirty model.pricing || Page.Schedule.isDirty model.schedule || Page.Policies.isDirty model.policies || Page.Integrations.isDirty model.integrations || Catalogue.isDirty model.catalogue
+    Discussion.isDirty model.discussion || Sourcing.isDirty model.sourcing || Quality.isDirty model.quality || Pricing.isDirty model.pricing || Page.Schedule.isDirty model.schedule || Page.Policies.isDirty model.policies || Page.Integrations.isDirty model.integrations || Catalogue.isDirty model.catalogue || Page.Vendor.isDirty model.vendor
 
 
 {-| What a visit and the timer load; `Nothing` for a screen that is not one of these.
@@ -217,7 +221,11 @@ enterOther env screen model =
             Just (qualityDid model done)
 
         Nothing ->
-            Sourcing.enter env screen model.sourcing |> Maybe.map (sourcingDid model)
+            if List.member screen [ ShowPortalRequest, ShowPortalPurchase ] then
+                Page.Vendor.enter (vendorEnv env) screen model.vendor |> Maybe.map (vendorDid model)
+
+            else
+                Sourcing.enter env screen model.sourcing |> Maybe.map (sourcingDid model)
 
 
 {-| The query of the address changed on the page that shows: a list asks only when it is not the one
@@ -278,6 +286,24 @@ qualityDid model ( quality, cmd, out ) =
             Replace query
 
         Quality.SignedOut failure ->
+            SignedOut failure
+    )
+
+
+vendorEnv : Env -> Page.Vendor.Env
+vendorEnv env =
+    { scope = env.scope, record = env.record, locale = env.ctx.locale, seed = env.ctx.keySeed }
+
+
+vendorDid : Model -> ( Page.Vendor.Model, Cmd Page.Vendor.Msg, Page.Vendor.Out ) -> ( Model, Cmd Msg, Out )
+vendorDid model ( vendor, cmd, out ) =
+    ( { model | vendor = vendor }
+    , Cmd.map VendorMsg cmd
+    , case out of
+        Page.Vendor.Stay ->
+            Stay
+
+        Page.Vendor.SignedOut failure ->
             SignedOut failure
     )
 
@@ -529,6 +555,9 @@ update env msg model =
         SourcingMsg inner ->
             Sourcing.update env inner model.sourcing |> sourcingDid model
 
+        VendorMsg inner ->
+            Page.Vendor.update (vendorEnv env) inner model.vendor |> vendorDid model
+
         CatalogueMsg inner ->
             Catalogue.update env inner model.catalogue |> catalogueDid model
 
@@ -660,6 +689,9 @@ overlays ctx screen model =
             if List.member screen [ ShowOrder, ShowQuotation, ShowPortalOffer, ShowPortalOrder ] then
                 Discussion.overlays ctx model.discussion |> List.map (Overlay.map DiscussionMsg)
 
+            else if List.member screen [ ShowPortalRequest, ShowPortalPurchase ] then
+                Page.Vendor.overlays ctx screen model.vendor |> List.map (Overlay.map VendorMsg)
+
             else
                 []
 
@@ -709,6 +741,9 @@ view ctx toMsg config scope screen model =
 
             else if List.member screen [ ShowReturns, ShowReturn, ShowReturnForm, ShowIncidents, ShowIncident, ShowCounts, ShowCount ] then
                 Quality.view ctx (QualityMsg >> toMsg) config screen model.quality
+
+            else if List.member screen [ ShowPortalRequest, ShowPortalPurchase ] then
+                Page.Vendor.view ctx screen model.vendor |> Html.map (VendorMsg >> toMsg)
 
             else
                 Sourcing.view ctx (SourcingMsg >> toMsg) config screen model.sourcing

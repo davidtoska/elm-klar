@@ -72,15 +72,12 @@ func (o Operation) purchase(r Record) (Record, error) {
 		if e != nil {
 			return r, e
 		}
-		r.Status = "delayed"
-		r.Data["revisedDue"] = due
-		r.Data["delayReason"] = f["reason"]
-		order, e := getRecord(o.db, r.Org, r.Parent)
-		if e != nil {
+		if e = o.delayed(&r, due, f["reason"]); e != nil {
 			return r, e
 		}
-		order.Data["exception"] = "supplier delay"
-		if e = o.save(&order); e != nil {
+	case "report-delay":
+		var e error
+		if r, e = o.reportDelay(r); e != nil {
 			return r, e
 		}
 	case "receive":

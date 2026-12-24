@@ -122,17 +122,14 @@ test('A new request: C5, the last offers as invitations, one more supplier, and 
 test('The supplier sees its own requests and offers only, and answers', { timeout: 150000 }, () => withPage(async page => {
   await harborSignIn(page, server.url, casey, '/#/harbor/rfqs/harbor-rfq-open-1');
   await page.click('#action-offer');
-  await page.wait('!!document.querySelector("#command-form")', 'the offer form');
-  assert.equal(await page.evaluate('!!document.querySelector("#field-supplier")'), false, 'a supplier answers for itself');
+  await page.wait('!!document.querySelector("#offer-price")', 'the offer form');
+  assert.equal(await page.evaluate('[...document.querySelectorAll("[role=dialog] label")].some(l => l.innerText.startsWith("Supplier"))'), false, 'a supplier answers for itself');
   assert.equal(await page.evaluate('document.body.innerText.includes("Supplier East")'), false, 'the others are not named');
-  await page.text('#field-price', '750');
-  await page.evaluate('document.querySelector("#field-currency").id');
-  if (await page.evaluate('document.querySelector("#field-currency").tagName === "INPUT"')) await page.text('#field-currency', 'NOK');
-  else await choose(page, '#field-currency', 'NOK', 'NOK');
-  await page.text('#field-minimum', '5');
-  await page.text('#field-quantity', '60');
-  await page.text('#field-reason', 'Our price this month.');
-  await page.click('button', 'Review and submit');
+  await page.text('#offer-price', '750');
+  await page.text('#offer-minimum', '5');
+  await page.text('#offer-quantity', '60');
+  await page.text('#offer-remark', 'Our price this month.');
+  await page.click('#offer-dialog-send');
   const session = await apiLogin(server.url, casey);
   const wait = Date.now() + 15000;
   let offers = [];

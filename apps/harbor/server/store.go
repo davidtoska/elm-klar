@@ -315,6 +315,13 @@ func projected(a Actor, r Record) Record {
 			delete(r.Data, k)
 		}
 	}
+	if a.Role == "supplier" && r.Kind == "purchases" {
+		// Whom the goods are for, and how the purchase was decided, is the buyer's.
+		r.Parent, r.Customer = "", ""
+		for _, k := range []string{"order", "approval", "approvedBy", "approvedRevision", "submittedBy", "requestedBy", "overlimit", "reviewReason"} {
+			delete(r.Data, k)
+		}
+	}
 	if a.Role == "customer" {
 		r.Supplier = ""
 		delete(r.Data, "supplier")

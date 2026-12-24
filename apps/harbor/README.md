@@ -11,6 +11,12 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H40, supplier portal)
+
+Server: `server/supplierportal.go`. `P/portal` answers a supplier too (requests to answer, purchases to confirm, purchases to deliver, offers given), `P/portal-request/{id}` and `P/portal-purchase/{id}` are written field by field: only the supplier's own offers, no name of another supplier, nothing about the order or the approval. A request that is over says "closed", not who won. `purchases.report-delay` (supplier) wants a day after the promised one and a reason; the order it serves gets the exception `supplier delay` (an order on hold keeps its own reason), the buyer gets one task per purchase and a notification. `purchases.delay` stays for the buyer and the simulator. The staff route of a purchase no longer gives a supplier the approval, the order or the requester.
+Client: `src/Page/Vendor.elm` and `src/Page/VendorForms.elm` (offer in the supplier's own currency, confirm, report a delay), the home in `src/Page/Portal.elm`; `src/Dialog.elm` is the form in a dialog that all three use. The addresses are the ones of staff (`/rfqs/{id}`, `/purchases/{id}`).
+Tests: `-run 'TestSupplierPortalScope|TestDelayRaisesOrderException'`, `scripts/browser-supplier.test.mjs` (2: J26, Norwegian with the refused roles).
+
 ## Status (H39, transfers and allocation)
 
 Server: `server/allocation.go`. `products.transfer` (warehouse, from its own warehouses) takes free goods of the oldest batches and makes one transfer with `batches`, `shipped` and `expected` (the days of the lane, working days); `P/products/{id}/transfer-options` has the choices. A transfer on the way is supply on its day in the availability of an order. `orders.release-reservation` and `orders.move-reservation` (planner, manager) need a reason, change both orders in one transaction, work out `unallocated` and the shortage again and write one audit row on each. Units a planned delivery counts on stay, an order on hold neither gives nor gets, and an order gets at most what it waits for. The product's view has `claims` (who gets the free stock: earliest promised day, then the order made first) and `free`.

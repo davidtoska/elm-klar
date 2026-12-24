@@ -35,6 +35,8 @@ type Screen
     | ShowPortal
     | ShowPortalOffer
     | ShowPortalOrder
+    | ShowPortalRequest
+    | ShowPortalPurchase
     | ShowStockLevels
     | ShowBatch
     | ShowLedger
@@ -105,7 +107,7 @@ allowedScreen user route =
             else
                 page
 
-        -- A supplier keeps the plain records of its own scope.
+        -- A supplier keeps the plain records of its own scope; a request and a purchase have pages in its portal (H40).
         sourcing page =
             if user.actor.role == "supplier" then
                 ShowRecords
@@ -237,7 +239,11 @@ allowedScreen user route =
             ShowRfqForm
 
         Route.Item "rfqs" _ ->
-            sourcing ShowRfq
+            if user.actor.role == "supplier" then
+                ShowPortalRequest
+
+            else
+                ShowRfq
 
         Route.Item "counts" _ ->
             internal ShowCount
@@ -279,7 +285,11 @@ allowedScreen user route =
             ShowBatch
 
         Route.Item "purchases" _ ->
-            ShowPurchase
+            if user.actor.role == "supplier" then
+                ShowPortalPurchase
+
+            else
+                ShowPurchase
 
         Route.Item "invoices" _ ->
             ShowInvoice

@@ -1852,7 +1852,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   on the API answer).
   Built with the lines in `count_lines`, not on the record, so no generic answer can show them; the
   ledger is read up to the moment a line was counted. Blind until posted, also in a recount.
-- [x] **H39 Transfers and allocation.** Needs: H18, H28. Server: reservations `move` and `release`
+- [x] **H39 503f4175 Transfers and allocation.** Needs: H18, H28. Server: reservations `move` and `release`
   (reason required, one transaction, both orders' flags recomputed, an audit row on both), the
   automatic allocation order (promise date, then order date) stated in the product `view`. Client:
   a typed "Transfer" form on a stock-level row and the product Stock tab (from, to, quantity,
@@ -1861,7 +1861,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   `checkInvariants` is empty after a move.
   Built as `products.transfer`, `orders.release-reservation` and `orders.move-reservation` (the last
   two planner and manager), with one dialog "Release or move" on the product.
-- [ ] **H40 Supplier portal.** Needs: H30, H15. Server: `P/portal` for the supplier role,
+- [x] **H40 Supplier portal.** Needs: H30, H15. Server: `P/portal` for the supplier role,
   `report-delay` with a new date (raises the order exception `supplier delay` and a work item for
   the buyer). Client: the supplier's portal home, answer a request for offers (money and date
   form), acknowledge a purchase, report a delay. Tests: the two H40 tests; browser J26. Done when:
@@ -1869,6 +1869,8 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   or `notes` (`TestSupplierPortalScope` walks every portal route as the supplier user); a
   reported delay shows on the order as the exception `supplier delay` and as a work item for
   the buyer (asserted through the API).
+  Built on the addresses staff use (`/rfqs/{id}`, `/purchases/{id}`): a supplier gets its own page there.
+  `delay` stays for the buyer and the simulator, `report-delay` is the supplier's.
 - [ ] **H41 Recovery plan.** Needs: H30, H27. Server: `P/orders/{id}/recovery`, the two seeded
   wrong proposals. Client: `Page/Recovery.elm`. Tests: the two H41 tests and the existing AI
   tests; browser J27. Done when: those pass; the banner "no model is called" is on the screen.

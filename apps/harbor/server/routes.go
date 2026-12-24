@@ -98,6 +98,8 @@ func (s *Store) registerRoutes() {
 		app.Route("GET "+p+"scan", "stock.read", s.h((*Ctx).scanRoute))
 		app.Route("GET "+p+"portal", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalHome(c.a) }))
 		app.Route("GET "+p+"portal-offer/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalOffer(c.r, c.a, c.kc.R.PathValue("id")) }))
+		app.Route("GET "+p+"portal-request/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalRequest(c.r, c.a, c.kc.R.PathValue("id")) }))
+		app.Route("GET "+p+"portal-purchase/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalPurchase(c.r, c.a, c.kc.R.PathValue("id")) }))
 		app.Route("GET "+p+"portal-order/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalOrder(c.a, c.kc.R.PathValue("id")) }))
 		app.Route("GET "+p+"lookup/{kind}", klar.SignedIn, s.h(readable((*Ctx).lookup)))
 		app.Route("GET "+p+"{kind}", klar.SignedIn, s.h(readable((*Ctx).list)))

@@ -14,7 +14,6 @@ import (
 // walks every portal route as Riley and checks every key of every answer.
 
 // portalCustomer is the customer the signed-in actor speaks for, or the refusal for another role.
-// A supplier gets an empty portal until H40.
 func portalCustomer(a Actor) (supplier bool, e error) {
 	switch a.Role {
 	case "customer":
@@ -33,7 +32,16 @@ func (s *Server) portalHome(a Actor) (any, error) {
 	}
 	cards := []Object{}
 	name := ""
-	if !supplier {
+	if supplier {
+		party, e := recordByID(s.store.db, a.Org, a.Scope)
+		if e != nil {
+			return nil, e
+		}
+		name = party.Title
+		if cards, e = supplierCards(s.store.db, a); e != nil {
+			return nil, e
+		}
+	} else {
 		customer, e := recordByID(s.store.db, a.Org, a.Scope)
 		if e != nil {
 			return nil, e

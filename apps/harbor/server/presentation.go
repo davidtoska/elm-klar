@@ -139,9 +139,14 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 		}
 	}
 	if kind == "purchases" {
-		if out["view"], e = purchaseView(s.store.db, a.Org, record, clock()); e != nil {
+		view, e := purchaseView(s.store.db, a.Org, record, clock())
+		if e != nil {
 			return nil, e
 		}
+		if a.Role == "supplier" {
+			view["approval"], view["overlimit"], view["order"], view["requestedBy"] = nil, false, "", ""
+		}
+		out["view"] = view
 	}
 	if kind == "invoices" {
 		if out["view"], e = invoiceView(s.store.db, a, record); e != nil {

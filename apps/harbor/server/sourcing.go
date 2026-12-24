@@ -17,7 +17,7 @@ const (
 func rfqActions() []Action {
 	const buyer = "procurement"
 	return []Action{
-		action("offer", "Submit supplier offer", "Retain original price, currency, shipping charge, minimum quantity and delivery promise.", "supplier procurement", "open|answered",
+		entry("offer", text("Give an offer", "Gi et tilbud"), text("Price, shipping, the least you sell and the day you deliver. A new offer replaces the one before it.", "Pris, frakt, det minste dere selger og dagen dere leverer. Et nytt tilbud erstatter det forrige."), "supplier procurement", "open|answered",
 			optional("supplier", "Supplier", "Whose offer this is, when a buyer enters it.").is("choice"), field("price", "Unit price", "").money(""), field("currency", "Currency", "NOK or EUR").is("choice"), optional("shipping", "Shipping charge", "A missing optional charge is explicitly zero.").money(""),
 			field("minimum", "Minimum order quantity", "Whole units.").is("quantity"), quantityField, dateField, optional("validUntil", "Valid until", "Empty: no limit.").is("date"), reasonField),
 		entry("invite", text("Invite a supplier", "Inviter en leverandør"), text("Ask one more supplier for an offer, at most five in all.", "Spør én leverandør til om tilbud, høyst fem til sammen."), buyer, "open|answered", field("supplier", "Supplier", "").lookup("suppliers")),

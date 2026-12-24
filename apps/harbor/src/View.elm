@@ -269,6 +269,12 @@ screenView model ctx =
         ShowRfq ->
             deskView model ctx
 
+        ShowPortalRequest ->
+            deskView model ctx
+
+        ShowPortalPurchase ->
+            deskView model ctx
+
         ShowRfqForm ->
             deskView model ctx
 
