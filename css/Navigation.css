@@ -1282,6 +1282,10 @@ a.klar-tabs__tab:hover { text-decoration: none; }
   align-items: center;
   gap: var(--klar-space-1) var(--klar-space-2);
 }
+/* The box of each value: never wider than the list, so a long tag is cut with an ellipsis. A
+   value that draws nothing (Html.text "") takes no gap. */
+.klar-description-list__values > * { display: flex; min-width: 0; max-width: 100%; }
+.klar-description-list__values > :empty { display: none; }
 .klar-description-list--beside .klar-description-list__item {
   display: grid;
   grid-template-columns: var(--klar-dl-label-w, 160px) minmax(0, 1fr);

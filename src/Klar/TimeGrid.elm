@@ -372,7 +372,9 @@ day =
 
 A column is as wide as the grid allows, whatever is written in it, so a week on a phone
 is hard to read. The span is the application's (it decides what is fetched), so choose it
-from the width of the window, at the start and on `Browser.Events.onResize`:
+from the width of the window, at the start and on `Browser.Events.onResize`. Set it only
+when the width calls for another span than before (`setSpan` cancels a gesture in progress,
+and a resize also comes when only the height changes), and not over a span the user chose:
 
     spanFor : Int -> TimeGrid.Span
     spanFor windowWidth =
@@ -385,12 +387,28 @@ from the width of the window, at the start and on `Browser.Events.onResize`:
         else
             TimeGrid.workWeek
 
+    -- model: windowWidth : Int
+    --        spanChosen : Bool   -- True once the user picks a span (ShowMonth)
     WindowResized width _ ->
         let
-            grid =
-                TimeGrid.setSpan (spanFor width) model.grid
+            resized =
+                { model | windowWidth = width }
         in
-        ( { model | grid = grid }, fetchBookings (TimeGrid.visibleRange grid) )
+        if model.spanChosen || spanFor width == spanFor model.windowWidth then
+            ( resized, Cmd.none )
+
+        else
+            let
+                grid =
+                    TimeGrid.setSpan (spanFor width) model.grid
+            in
+            ( { resized | grid = grid }
+            , if TimeGrid.visibleRange grid /= TimeGrid.visibleRange model.grid then
+                fetchBookings (TimeGrid.visibleRange grid)
+
+              else
+                Cmd.none
+            )
 
 -}
 days : Int -> Span

@@ -469,6 +469,30 @@ rangeText =
                 ]
                     |> List.map DateRangePicker.isEditing
                     |> Expect.equal [ False, False, True, True, True ]
+        , test "isEditing: an accepted period that the limits refused is not the user's typing" <|
+            \_ ->
+                let
+                    refusedBy limits =
+                        DateRangePicker.init "period"
+                            |> DateRangePicker.setValue (Just ( date 2026 10 1, date 2026 10 31 ))
+                            |> DateRangePicker.setLimits limits
+
+                    late =
+                        [ DateRangePicker.max (date 2026 10 15) ]
+
+                    retyped =
+                        refusedBy late
+                            |> DateRangePicker.setText { from = "2026-10-01", to = "2026-10-" }
+                in
+                Expect.all
+                    [ \_ -> refusedBy late |> DateRangePicker.isValid |> Expect.equal False
+                    , \_ -> refusedBy late |> DateRangePicker.isEditing |> Expect.equal False
+                    , \_ -> refusedBy late |> DateRangePicker.setLimits late |> DateRangePicker.isEditing |> Expect.equal False
+                    , \_ -> refusedBy [ DateRangePicker.max (date 2026 9 1) ] |> DateRangePicker.isEditing |> Expect.equal False
+                    , \_ -> retyped |> DateRangePicker.isEditing |> Expect.equal True
+                    , \_ -> retyped |> DateRangePicker.setLimits late |> DateRangePicker.isEditing |> Expect.equal True
+                    ]
+                    ()
         , test "accepted dates are no pending text" <|
             \_ ->
                 DateRangePicker.init "period"

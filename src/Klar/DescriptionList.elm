@@ -169,7 +169,8 @@ html label value =
 
 {-| Several values for one label, side by side and wrapping onto more lines when
 needed (tags, sales channels, phone numbers). An empty list counts as no value
-and is shown as a dash. For one value per line (the opening hours of each day), stack
+and is shown as a dash; an `Html.text ""` in the list takes no room. A tag that is
+wider than the list is cut with an ellipsis. For one value per line (the opening hours of each day), stack
 them in `html`:
 
     DescriptionList.html "Open" (Layout.stack [ Layout.gap 1 ] (List.map Text.paragraph openingHours))

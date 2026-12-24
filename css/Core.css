@@ -1016,6 +1016,19 @@
 .klar-menu__item:focus-visible { outline: none; }
 .klar-menu__item:any-link,
 .klar-menu__item:hover { text-decoration: none; }
+/* Focus after the items changed (Klar.Menu.Popup, focusGuard): animates while the highlighted
+   link does not have focus, another link has it, or nothing in the menu has. */
+.klar-menu__guard {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.klar-layer:has(a.klar-menu__item--highlighted:not(:focus)) > .klar-menu__guard,
+.klar-layer:has(a.klar-menu__item:focus:not(.klar-menu__item--highlighted)) > .klar-menu__guard,
+.klar-layer:not(:has(> .klar-menu__popup:focus-within)) > .klar-menu__guard {
+  animation: klar-focus-lost 1ms 60ms;
+}
 .klar-menu__icon { width: 16px; display: flex; flex: none; color: var(--klar-text-secondary); }
 .klar-menu__item[aria-checked="true"] .klar-menu__icon { color: var(--klar-primary); }
 .klar-menu__dot { width: 6px; height: 6px; margin: auto; border-radius: 50%; background: currentColor; }

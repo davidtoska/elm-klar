@@ -214,6 +214,7 @@ init id =
         , calendar = Calendar.initRange (id ++ "-popup-cal") |> Calendar.setMonths 2
         , presetFocus = Nothing
         , undo = Nothing
+        , refused = nothingRefused
         }
 
 
@@ -297,7 +298,9 @@ text (State s) =
 
 {-| `True` while the user is in the middle of a period: the calendar is open, a field
 holds text that has not been read as a date (also one just emptied), or only one of the
-two days is given. `setValue` then throws that work away. A page that puts a period in by
+two days is given. `setValue` then throws that work away. A period that was accepted and
+that `setLimits` refused later is nobody's typing: it stays in the fields with its message,
+and `isEditing` is `False` until the user changes it. A page that puts a period in by
 itself (from the address, or with an answer that comes on a timer) asks first:
 
     -- fromAddress : Maybe ( Date, Date )
@@ -311,10 +314,14 @@ itself (from the address, or with an answer that comes on a timer) asks first:
 -}
 isEditing : State -> Bool
 isEditing (State s) =
-    s.open
-        || (s.fromDraft /= Nothing)
-        || (s.toDraft /= Nothing)
-        || ((s.from == Nothing) /= (s.to == Nothing))
+    let
+        given side =
+            dateOf side s /= Nothing || isRefused side s
+
+        typed side =
+            draftOf side s /= Nothing && not (isRefused side s)
+    in
+    s.open || typed FromSide || typed ToSide || (given FromSide /= given ToSide)
 
 
 {-| `True` while the calendar popup is open. A field that is `disabled` or
@@ -369,6 +376,7 @@ setValue maybeRange (State s) =
                     (Maybe.map2 Tuple.pair start finish)
                     s.calendar
             , undo = Nothing
+            , refused = nothingRefused
         }
 
 
@@ -396,6 +404,7 @@ setText texts (State s) =
             , toProblem = Nothing
             , rangeProblem = Nothing
             , undo = Nothing
+            , refused = nothingRefused
         }
 
 

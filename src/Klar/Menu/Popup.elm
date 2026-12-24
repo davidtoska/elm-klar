@@ -72,6 +72,9 @@ updateFocused msg current =
                 FocusItem _ ->
                     ( next.open, Nothing )
 
+                Pin _ link_ ->
+                    ( next.open && (next.linkFocus || link_ /= Nothing), Nothing )
+
                 _ ->
                     followFocus (byPointer msg) current (MenuState next)
 
@@ -109,8 +112,12 @@ an open menu, focus goes to the menu and then to the highlighted row; a link
 (`tabindex="-1"`) takes it, any other row (a `div` without `tabindex`) cannot,
 and focus stays on the menu. The keys of a focused link bubble to the menu, so
 they work the same. A highlight that is not an index yet (`FirstItem` when the
-menu opens) is found by the menu's `focus` handler, which knows the items
-(`FocusItem`).
+menu opens) is found by the menu's `focus` handler, which knows the items, and is
+an index from then on (`Pin`), so an item that arrives above it does not take it.
+
+Items that arrive or go while a row has focus change the row under the focus, or
+take it away: no message says so, and the guard brings focus back
+(`focusGuard`).
 
 The pointer never moves focus onto a link: `focus()` scrolls a half-hidden row
 into view, which would move the rows under the pointer. A highlight that the
@@ -261,6 +268,15 @@ updateState msg ((MenuState state) as current) =
 
         FocusItem itemId ->
             ( current, Internal.focus itemId Noop )
+
+        Pin index link_ ->
+            if state.open && (state.highlight == FirstItem || state.highlight == LastItem) then
+                ( MenuState { state | highlight = Index index }
+                , link_ |> Maybe.map (\itemId -> Internal.focus itemId Noop) |> Maybe.withDefault Cmd.none
+                )
+
+            else
+                ( current, Cmd.none )
 
         Noop ->
             ( current, Cmd.none )
@@ -935,6 +951,26 @@ viewPopup toOuter config given =
                 _ ->
                     False
 
+        -- what the menu does with the highlighted row when it gets focus
+        handover =
+            if highlight == FirstItem || highlight == LastItem then
+                Just
+                    (\index ->
+                        Pin index
+                            (if linkHighlighted then
+                                Just (optionId state.id openPath index)
+
+                             else
+                                Nothing
+                            )
+                    )
+
+            else if linkHighlighted then
+                Just (\index -> FocusItem (optionId state.id openPath index))
+
+            else
+                Nothing
+
         -- the highlighted item, or the item of the deepest open submenu when the
         -- pointer opened it and nothing in it is highlighted yet
         activeId =
@@ -1009,13 +1045,14 @@ viewPopup toOuter config given =
             , Attr.attribute "aria-labelledby" (triggerIdOf state.id)
             , Internal.attrMaybe (Attr.attribute "aria-activedescendant") activeId
 
-            -- The menu gets focus (it opens, or focus comes back to it) with a
-            -- link highlighted: the link takes focus, so that Enter follows it.
-            -- Not when focus comes back from one of its own rows: that is the
-            -- pointer moving the highlight (see `followFocus`).
+            -- The menu gets focus as it opens: the first or the last item is known now,
+            -- and stays the highlighted one. It gets focus (it opens, or focus comes
+            -- back to it) with a link highlighted: the link takes focus, so that
+            -- Enter follows it. Not when focus comes back from one of its own rows:
+            -- that is the pointer moving the highlight (see `followFocus`).
             , Event.on "focus"
-                (case ( linkHighlighted, highlighted ) of
-                    ( True, Just index ) ->
+                (case ( handover, highlighted ) of
+                    ( Just hand, Just index ) ->
                         Decode.oneOf [ Decode.at [ "relatedTarget", "id" ] Decode.string, Decode.succeed "" ]
                             |> Decode.andThen
                                 (\from ->
@@ -1023,18 +1060,18 @@ viewPopup toOuter config given =
                                         Decode.fail "focus came from a row of the menu"
 
                                     else
-                                        Decode.succeed (toMsg (FocusItem (optionId state.id openPath index)))
+                                        Decode.succeed (toMsg (hand index))
                                 )
 
                     _ ->
-                        Decode.fail "no link highlighted"
+                        Decode.fail "nothing to pin and no link highlighted"
                 )
             , Event.custom "keydown"
                 (Decode.oneOf
                     [ linkEnter (toMsg Noop)
                         (case ( linkHighlighted, highlighted ) of
                             ( True, Just index ) ->
-                                Just { menu = popupId state.id, focusLink = toMsg (FocusItem (optionId state.id openPath index)) }
+                                Just { menu = popupId state.id, row = optionId state.id openPath index, focusLink = toMsg (FocusItem (optionId state.id openPath index)) }
 
                             _ ->
                                 Nothing
@@ -1046,34 +1083,92 @@ viewPopup toOuter config given =
                 )
             ]
             (viewEntries context (List.indexedMap Tuple.pair config.items))
+        , Internal.viewIf state.linkFocus
+            (focusGuard state.id
+                (toMsg
+                    (FocusItem
+                        (case ( linkHighlighted, highlighted ) of
+                            ( True, Just index ) ->
+                                optionId state.id openPath index
+
+                            _ ->
+                                popupId state.id
+                        )
+                    )
+                )
+            )
         ]
+
+
+{-| Brings focus back to the highlighted link, or to the menu, after the items changed
+under it: the `<a>` that has focus is now another item, or went away and left focus on
+the body. Neither has an event, so the stylesheet animates this element while focus is
+in the wrong place (`css/Core.css`), and its `animationstart` is the message. Drawn only
+while a key may have put focus on a row (`linkFocus`). Focus that the application has
+moved out of the menu is left where it is.
+-}
+focusGuard : String -> msg -> Html msg
+focusGuard id misplaced =
+    Html.span
+        [ Internal.cls [ "klar-menu__guard" ]
+        , Attr.attribute "aria-hidden" "true"
+        , Event.on "animationstart"
+            (Decode.map2 Tuple.pair
+                (Decode.field "animationName" Decode.string)
+                (Decode.oneOf
+                    [ Decode.at [ "target", "ownerDocument", "activeElement" ]
+                        (Decode.map2 Tuple.pair (Decode.field "tagName" Decode.string) (Decode.field "id" Decode.string))
+                    , Decode.succeed ( "BODY", "" )
+                    ]
+                )
+                |> Decode.andThen
+                    (\( name, ( tag, active ) ) ->
+                        if name == "klar-focus-lost" && (tag == "BODY" || active == popupId id || String.startsWith (id ++ "-item-") active) then
+                            Decode.succeed misplaced
+
+                        else
+                            Decode.fail "focus is where it should be"
+                    )
+            )
+        ]
+        []
 
 
 {-| `Enter` with a link highlighted. On the link itself (it has focus) the
 browser follows it: the default stays, but the key goes no further, so an
 `Enter` shortcut of the page or of a dialog around the menu does not run too.
 On the menu (the pointer highlighted the link, or the key came before focus
-reached it) the link takes focus, and the next `Enter` follows it.
+reached it) the link takes focus, and the next `Enter` follows it. On another
+row (the items changed under the focus, and `focusGuard` has not run yet) the same
+happens, with or without `Ctrl`: the browser would follow a link that is not the
+highlighted one.
 -}
-linkEnter : msg -> Maybe { menu : String, focusLink : msg } -> Decoder { message : msg, stopPropagation : Bool, preventDefault : Bool }
+linkEnter : msg -> Maybe { menu : String, row : String, focusLink : msg } -> Decoder { message : msg, stopPropagation : Bool, preventDefault : Bool }
 linkEnter noop highlightedLink =
     case highlightedLink of
         Just link_ ->
             Internal.keyEvent
                 |> Decode.andThen
                     (\event ->
-                        if event.key /= "Enter" || event.ctrl || event.meta || event.alt || event.shift then
-                            Decode.fail "not a plain Enter"
+                        if event.key /= "Enter" then
+                            Decode.fail "not Enter"
 
                         else
-                            Decode.oneOf [ Decode.at [ "target", "id" ] Decode.string, Decode.succeed "" ]
-                                |> Decode.map
+                            Decode.oneOf [ Decode.at [ "target", "id" ] Decode.string, Decode.succeed link_.row ]
+                                |> Decode.andThen
                                     (\target ->
-                                        if target == link_.menu then
-                                            { message = link_.focusLink, stopPropagation = True, preventDefault = True }
+                                        let
+                                            modified =
+                                                event.ctrl || event.meta || event.alt || event.shift
+                                        in
+                                        if modified && (target == link_.row || target == link_.menu) then
+                                            Decode.fail "not a plain Enter"
+
+                                        else if target == link_.row then
+                                            Decode.succeed { message = noop, stopPropagation = True, preventDefault = False }
 
                                         else
-                                            { message = noop, stopPropagation = True, preventDefault = False }
+                                            Decode.succeed { message = link_.focusLink, stopPropagation = True, preventDefault = True }
                                     )
                     )
 

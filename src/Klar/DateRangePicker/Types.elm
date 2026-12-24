@@ -29,6 +29,10 @@ type alias Inner =
     -- Both fields as they were before the user started typing, for `Escape`
     -- in a field; `Nothing` when there is no typing to undo.
     , undo : Maybe Snapshot
+
+    -- The texts of accepted dates that `setLimits` refused: a side that still
+    -- holds its text holds nobody's typing (see `isRefused`).
+    , refused : { from : Maybe String, to : Maybe String }
     }
 
 
@@ -55,12 +59,30 @@ snapshotOf s =
     }
 
 
-{-| Forgets the fields before the typing once there is no typed text left.
+nothingRefused : { from : Maybe String, to : Maybe String }
+nothingRefused =
+    { from = Nothing, to = Nothing }
+
+
+{-| Does the side show an accepted date that the limits refused, as it was then?
+-}
+isRefused : Side -> Inner -> Bool
+isRefused side s =
+    case side of
+        FromSide ->
+            s.fromDraft /= Nothing && s.fromDraft == s.refused.from
+
+        ToSide ->
+            s.toDraft /= Nothing && s.toDraft == s.refused.to
+
+
+{-| Forgets the fields before the typing, and what the limits refused, once there is
+no text left.
 -}
 settle : Inner -> Inner
 settle s =
     if s.fromDraft == Nothing && s.toDraft == Nothing then
-        { s | undo = Nothing }
+        { s | undo = Nothing, refused = nothingRefused }
 
     else
         s
@@ -143,12 +165,16 @@ the problem, and the side has no accepted date.
 -}
 setProblem : Side -> String -> Problem -> Inner -> Inner
 setProblem side shown found s =
+    let
+        refused =
+            s.refused
+    in
     case side of
         FromSide ->
-            { s | from = Nothing, fromDraft = Just shown, fromProblem = Just found }
+            { s | from = Nothing, fromDraft = Just shown, fromProblem = Just found, refused = { refused | from = Just shown } }
 
         ToSide ->
-            { s | to = Nothing, toDraft = Just shown, toProblem = Just found }
+            { s | to = Nothing, toDraft = Just shown, toProblem = Just found, refused = { refused | to = Just shown } }
 
 
 {-| Keeps what the reading of a field's text says, leaving the text as typed. A

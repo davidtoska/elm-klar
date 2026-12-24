@@ -422,6 +422,38 @@ suite =
                     , \_ -> pressIn late "ArrowUp" onExport |> draw late |> Query.find [ Selector.id "m-popup" ] |> Query.has [ attribute "aria-activedescendant" "m-item-1" ]
                     ]
                     ()
+        , test "an item that arrives above a menu just opened with the keyboard does not take the highlight" <|
+            \_ ->
+                let
+                    before =
+                        [ Menu.item "Copy" (Picked "copy"), Menu.item "Delete" (Picked "delete") ]
+
+                    late =
+                        Menu.item "Invite" (Picked "invite") :: before
+
+                    popupEvent items event state =
+                        Menu.view MenuMsg [ Menu.label "Actions", Menu.items items ] state
+                            |> Query.fromHtml
+                            |> Query.find [ Selector.id "m-popup" ]
+                            |> Event.simulate event
+                            |> Event.toResult
+
+                    focused state =
+                        case popupEvent before Event.focus state of
+                            Ok (MenuMsg m) ->
+                                Tuple.first (Menu.update m state)
+
+                            _ ->
+                                state
+
+                    atLast =
+                        Tuple.first (Menu.update (Core.OpenWith Core.LastItem) (Menu.init "m"))
+                in
+                Expect.all
+                    [ \_ -> focused opened |> popupEvent late (keydown "Enter") |> Expect.equal (Ok (Picked "copy"))
+                    , \_ -> focused atLast |> popupEvent (late ++ [ Menu.item "Archive" (Picked "archive") ]) (keydown "Enter") |> Expect.equal (Ok (Picked "delete"))
+                    ]
+                    ()
         , test "a menu opened again starts with every submenu closed" <|
             \_ ->
                 keys [ "ArrowDown", "ArrowRight" ] opened

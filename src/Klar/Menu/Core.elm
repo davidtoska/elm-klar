@@ -80,8 +80,11 @@ type MenuMsg
     | Jump Int (List Int)
     | Type String (List ( Int, String ))
     | TypedTimeout Int
-      -- the menu got focus with a link highlighted: the link takes it (the id)
+      -- focus goes to this element of the menu: the highlighted link, or the menu itself (the id)
     | FocusItem String
+      -- the menu got focus with `FirstItem` or `LastItem` highlighted: that is this row
+      -- from now on, and it takes focus when it is a link (the id)
+    | Pin Int (Maybe String)
     | Noop
 
 
@@ -100,7 +103,7 @@ type Pointed
 -}
 openWith : Highlight -> MenuState -> ( MenuState, Cmd MenuMsg )
 openWith target (MenuState state) =
-    ( MenuState { state | open = True, highlight = target, typed = "", path = [], pointerAt = state.pointerAt + 1 }
+    ( MenuState { state | open = True, highlight = target, typed = "", path = [], pointerAt = state.pointerAt + 1, linkFocus = False }
     , Cmd.batch
         [ Internal.focus (popupId state.id) Noop
 
