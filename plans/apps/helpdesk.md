@@ -1879,7 +1879,7 @@ Done:
   J21 passes; the form's round trip is in `FormCheckTest`.
   Check: `-run 'TestOrganisation'`; pattern `J21`.
 
-- [ ] S38 Reports: CSAT and agents. Tier 2. Model: sonnet. Needs: S25.
+- [x] S38 (80d43909) Reports: CSAT and agents. Tier 2. Model: sonnet. Needs: S25.
   Goal: screens 25 and 26.
   Server: `csatOf` used by the tile, the report, the organisation answer and the agents
   report; medians in Go.
