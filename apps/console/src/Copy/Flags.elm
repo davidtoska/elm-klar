@@ -69,6 +69,7 @@ module Copy.Flags exposing
 {-| The texts of the flags list, the flag page and the "Try it" panel.
 -}
 
+import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -343,7 +344,7 @@ versionLine locale version =
 
 overridesLine : Locale -> Int -> String
 overridesLine locale n =
-    pick locale (String.fromInt n ++ " unntak for enkeltkunder") (String.fromInt n ++ " overrides for single tenants")
+    pick locale (counted locale n "unntak for én kunde" "unntak for enkeltkunder") (counted locale n "override for a single tenant" "overrides for single tenants")
 
 
 offVariation : Locale -> String -> String

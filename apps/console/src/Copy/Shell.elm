@@ -44,6 +44,7 @@ server, the sentence is made here.
 -}
 
 import Copy.Billing as Billing
+import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -121,8 +122,8 @@ notificationBody locale kind staff reason name =
 
         "keyExpiring" ->
             Locale.pick locale
-                { nb = "Nøkkelen " ++ name ++ " utløper om " ++ reason ++ " dager."
-                , en = "The key " ++ name ++ " expires in " ++ reason ++ " days."
+                { nb = "Nøkkelen " ++ name ++ " utløper om " ++ counted locale (String.toInt reason |> Maybe.withDefault 0) "dag" "dager" ++ "."
+                , en = "The key " ++ name ++ " expires in " ++ counted locale (String.toInt reason |> Maybe.withDefault 0) "day" "days" ++ "."
                 }
 
         "paymentFailed" ->

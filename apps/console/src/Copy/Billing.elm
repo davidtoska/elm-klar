@@ -62,6 +62,7 @@ module Copy.Billing exposing
 {-| The texts of the plan list, the price calculator and the usage screen (S18).
 -}
 
+import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -122,7 +123,7 @@ allFeatures locale =
 
 tenantsOn : Locale -> Int -> String
 tenantsOn locale n =
-    pick locale (String.fromInt n ++ " organisasjoner") (String.fromInt n ++ " organisations")
+    pick locale (counted locale n "organisasjon" "organisasjoner") (counted locale n "organisation" "organisations")
 
 
 compareShow : Locale -> String

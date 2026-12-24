@@ -101,7 +101,7 @@ test('J2 roles bite: a cell by keys, the impact dialog, the save, and Ola loses 
   assert.ok(expected >= 1, 'Ola holds the role');
   await page.evaluate(`document.getElementById('roles-save').focus()`);
   await page.key('Enter');
-  await see(page, `${expected} members affected`);
+  await see(page, `${expected} ${expected === 1 ? "member" : "members"} affected`);
   await see(page, 'Integrations: Create API keys denied');
   await press('Save the changes');
   await page.wait(`!document.querySelector('[role=alertdialog],[role=dialog]') && document.getElementById('roles-save').disabled`, 'the dialog to close and the marks to go');
@@ -182,7 +182,7 @@ test('a role in use cannot be deleted: the dialog says how many; a new role can'
   await page.wait(`(() => { const b = document.getElementById('role-add-save'); return !!b && !b.disabled && b.getAttribute('aria-busy') !== 'true'; })()`, 'the Give the role button enabled');
   await page.evaluate(`document.getElementById('role-add-save').click()`);
   await frames(page);
-  await see(page, '1 members got the role.');
+  await see(page, '1 member got the role.');
   await page.wait(`document.getElementById('role-members-list') || document.body.innerText.includes('emma@nordlys.example')`, 'Emma in the list of members');
   const emma = (await api(app.url, cookie, 'GET', `/api/tenants/${tenantId}/members?q=emma`)).body.items[0];
   assert.equal(emma.roleName, 'Night crew');

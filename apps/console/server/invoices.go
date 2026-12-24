@@ -36,7 +36,11 @@ type invoiceItem struct {
 	Overdue        bool   `json:"overdue"`
 }
 
-const invoiceColumns = `i.id,i.number,i.tenant_id,t.name,t.slug,i.kind,i.reason,i.status,i.currency,i.net_minor,i.vat_minor,i.total_minor,` + remainingSQL +
+// The organisation comes from subqueries, not from a join: the count, the totals per currency and the
+// rows before the page then read the invoices alone.
+const invoiceTenant = `(SELECT t.name FROM tenants t WHERE t.id=i.tenant_id)`
+
+const invoiceColumns = `i.id,i.number,i.tenant_id,` + invoiceTenant + `,(SELECT t.slug FROM tenants t WHERE t.id=i.tenant_id),i.kind,i.reason,i.status,i.currency,i.net_minor,i.vat_minor,i.total_minor,` + remainingSQL +
 	`,i.issued_on,i.due_on,i.period_start,i.period_end,i.paid_at,i.dunning_step`
 
 func scanInvoiceItem(todayText string) func(*sql.Rows) (any, error) {
@@ -55,12 +59,15 @@ func scanInvoiceItem(todayText string) func(*sql.Rows) (any, error) {
 
 // invoiceList builds the list of the request: the list, its totals and the CSV share it.
 func invoiceList(c *Ctx) *listSpec {
-	l := newList(c, invoiceColumns, `invoices i JOIN tenants t ON t.id=i.tenant_id`, `i.id`, map[string]string{
+	l := newList(c, invoiceColumns, `invoices i`, `i.id`, map[string]string{
 		"number": `i.number`, "issued": `i.issued_on`, "due": `i.due_on`, "total": `i.total_minor`, "remaining": remainingSQL,
-		"tenant": `t.name COLLATE NOCASE`, "status": `i.status`,
+		"tenant": invoiceTenant + ` COLLATE NOCASE`, "status": `i.status`,
 	}, "issued", "desc")
 	l.Tenant = "i.tenant_id"
-	l.Search(c.Param("q"), "i.number", "t.name")
+	if q := c.Param("q"); q != "" {
+		like := "%" + likeEscape(q) + "%"
+		l.Where(`i.number LIKE ? ESCAPE '\' OR i.tenant_id IN (SELECT id FROM tenants WHERE name LIKE ? ESCAPE '\')`, like, like)
+	}
 	l.enum("status", "i.status", invoiceStatuses)
 	l.enum("currency", "i.currency", currencyCodes)
 	l.intFilter("dunning", "i.dunning_step", "=")
@@ -138,7 +145,7 @@ func listInvoices(c *Ctx) (any, error) {
 // exportInvoices: GET /api/invoices/export.csv (invoice.read), audited like the other exports.
 func exportInvoices(c *Ctx) (any, error) {
 	l := invoiceList(c)
-	l.Columns = `i.number,t.name,i.kind,i.status,i.currency,i.net_minor,i.vat_minor,i.total_minor,` + remainingSQL + `,i.issued_on,i.due_on`
+	l.Columns = `i.number,` + invoiceTenant + `,i.kind,i.status,i.currency,i.net_minor,i.vat_minor,i.total_minor,` + remainingSQL + `,i.issued_on,i.due_on`
 	file, n, err := c.csvExport(l, "invoices", []string{c.Say("number", "nummer"), c.Say("organisation", "organisasjon"), c.Say("kind", "type"), "status",
 		c.Say("currency", "valuta"), "net", "vat", "total", c.Say("remaining", "utestående"), c.Say("issued", "utstedt"), c.Say("due", "forfall")},
 		func(rows *sql.Rows) ([]string, error) {

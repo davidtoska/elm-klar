@@ -61,6 +61,7 @@ module Copy.Keys exposing
 {-| The texts of the API keys pages.
 -}
 
+import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -199,7 +200,7 @@ rotateItem locale hours =
             pick locale "Roter, gammel nøkkel virker i 1 time" "Rotate, old key works for 1 hour"
 
         _ ->
-            pick locale ("Roter, gammel nøkkel virker i " ++ String.fromInt hours ++ " timer") ("Rotate, old key works for " ++ String.fromInt hours ++ " hours")
+            pick locale ("Roter, gammel nøkkel virker i " ++ counted locale hours "time" "timer") ("Rotate, old key works for " ++ counted locale hours "hour" "hours")
 
 
 revokeLabel : Locale -> String

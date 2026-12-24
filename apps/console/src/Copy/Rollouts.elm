@@ -43,6 +43,7 @@ module Copy.Rollouts exposing
 {-| The texts of the rollouts board (E4).
 -}
 
+import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -199,7 +200,7 @@ percentLabel locale =
 
 soakLabel : Locale -> Int -> String
 soakLabel locale hours =
-    pick locale ("Minst " ++ String.fromInt hours ++ " timer på hvert trinn") ("At least " ++ String.fromInt hours ++ " hours at each stage")
+    pick locale ("Minst " ++ counted locale hours "time" "timer" ++ " på hvert trinn") ("At least " ++ counted locale hours "hour" "hours" ++ " at each stage")
 
 
 nextAt : Locale -> String -> String

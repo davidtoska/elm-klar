@@ -57,6 +57,7 @@ module Copy.Deliveries exposing
 The texts of the Endpoint page that are only its own are in `Copy.Endpoint`.
 -}
 
+import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -308,8 +309,8 @@ resendSelected locale =
 resendTitle : Locale -> Int -> String
 resendTitle locale n =
     Locale.pick locale
-        { nb = "Sende " ++ String.fromInt n ++ " leveringer på nytt?"
-        , en = "Resend " ++ String.fromInt n ++ " deliveries?"
+        { nb = "Sende " ++ counted locale n "levering" "leveringer" ++ " på nytt?"
+        , en = "Resend " ++ counted locale n "delivery" "deliveries" ++ "?"
         }
 
 

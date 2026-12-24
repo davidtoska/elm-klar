@@ -41,6 +41,7 @@ module Copy.Roles exposing
 catalogue of the server (`apikey.create`, `webhooks`), written for people here.
 -}
 
+import Copy.Count exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -131,8 +132,8 @@ ownLockout locale =
 impactTitle : Locale -> Int -> String
 impactTitle locale n =
     Locale.pick locale
-        { nb = "Lagre " ++ String.fromInt n ++ " endringer?"
-        , en = "Save " ++ String.fromInt n ++ " changes?"
+        { nb = "Lagre " ++ counted locale n "endring" "endringer" ++ "?"
+        , en = "Save " ++ counted locale n "change" "changes" ++ "?"
         }
 
 
@@ -156,8 +157,8 @@ affected locale role permission access n =
                     Locale.pick locale { nb = "arves igjen", en = "inherited again" }
     in
     Locale.pick locale
-        { nb = role ++ ": " ++ permissionLabel locale permission ++ " " ++ what ++ ". " ++ String.fromInt n ++ " medlemmer berørt."
-        , en = role ++ ": " ++ permissionLabel locale permission ++ " " ++ what ++ ". " ++ String.fromInt n ++ " members affected."
+        { nb = role ++ ": " ++ permissionLabel locale permission ++ " " ++ what ++ ". " ++ counted locale n "medlem berørt" "medlemmer berørt" ++ "."
+        , en = role ++ ": " ++ permissionLabel locale permission ++ " " ++ what ++ ". " ++ counted locale n "member affected" "members affected" ++ "."
         }
 
 
@@ -206,7 +207,7 @@ addMembersSave locale =
 
 membersAdded : Locale -> Int -> String
 membersAdded locale n =
-    Locale.pick locale { nb = String.fromInt n ++ " medlemmer fikk rollen.", en = String.fromInt n ++ " members got the role." }
+    Locale.pick locale { nb = counted locale n "medlem fikk rollen" "medlemmer fikk rollen" ++ ".", en = counted locale n "member got the role" "members got the role" ++ "." }
 
 
 deleteLabel : Locale -> String

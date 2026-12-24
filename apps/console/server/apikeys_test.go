@@ -173,7 +173,11 @@ func TestApiKeyCheckConstantShape(t *testing.T) {
 	kari := ts.as("kari@nordlys.example")
 	secret := kari.send("POST", keyPath(ts, ""), keyBody("Check me")).obj(t)["secret"].(string)
 	good := kari.send("POST", keyPath(ts, "/check"), map[string]any{"value": secret})
-	bad := kari.send("POST", keyPath(ts, "/check"), map[string]any{"value": secret[:len(secret)-1] + "x"})
+	last := "x" // another last character than the key has
+	if strings.HasSuffix(secret, last) {
+		last = "y"
+	}
+	bad := kari.send("POST", keyPath(ts, "/check"), map[string]any{"value": secret[:len(secret)-1] + last})
 	if good.code != 200 || bad.code != 200 || good.obj(t)["key"].(map[string]any)["name"] != "Check me" || bad.obj(t)["result"] != "unknownKey" {
 		t.Fatalf("check: %s / %s", good.body, bad.body)
 	}
