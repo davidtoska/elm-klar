@@ -1858,7 +1858,7 @@ Done:
   `Diff`; an agent cannot publish (403 and no button); `ShortcutTest` still passes.
   Check: `-run 'TestArticle|TestOnlyReviewer|TestRevision|TestRestore'`; pattern `J14`.
 
-- [ ] S36 SLA plans and business hours. Tier 2. Model: sonnet. Needs: S9.
+- [x] S36 (3a286ad6) SLA plans and business hours. Tier 2. Model: sonnet. Needs: S9.
   Goal: screen 22.
   Server: plan and calendar updates with versions, order, recalculate.
   Client: `Page/Sla.elm`: plans with `Sortable`, `DataGrid` targets with a save bar,
