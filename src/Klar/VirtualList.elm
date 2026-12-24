@@ -53,7 +53,7 @@ list of things to open, [Klar.ListItem](Klar-ListItem).
     viewOrder order =
         ListItem.content [ ListItem.secondary order.customer, ListItem.meta order.date ] order.number
 
-The list owns its rows: it makes the `ul` and the `li` of every row, gives every row
+The list owns its rows: it makes the list and the `li` of every row, gives every row
 the same height (from the `density`, so you never write a height or a style) and
 tells assistive technology which row of how many it is, although only the rows in
 view are on the page. `viewRow` only says what is inside a row, and the content
@@ -519,8 +519,8 @@ height px =
 
 
 {-| How many rows are rendered above and below the visible ones, at least. The default
-is 6, so that fast scrolling does not show empty space. `view` and `viewGrouped` draw
-whole blocks of rows, so there are often more.
+is 6, so that fast scrolling does not show empty space. The list draws whole blocks of
+rows, so there are often more.
 -}
 overscan : Int -> Attribute msg
 overscan rows =
@@ -632,7 +632,7 @@ viewGrouped toMsg attributes rows state =
     render toMsg (configure attributes) rows.items rows.viewRow (Just rows.viewHeader) state
 
 
-{-| The list: `ul` and `li` of its own, a height from the `density`, the window of
+{-| The list: a list of `li` rows of its own (a list box with `onSelect`), a height from the `density`, the window of
 rows in view, and the keys of a list box when there is an `onSelect`. `toMsg` wraps
 the list's messages into your own message type, `label` names the list for screen
 readers, `items` are all the rows (an `Array`, so that the slice in view is cheap to
@@ -667,8 +667,12 @@ list toMsg attributes rows (State state) =
         viewport =
             viewportHeight geometry
 
+        -- the rows are drawn in keyed blocks that stay in place, as `render` says
+        blockSize =
+            ceiling (toFloat viewport / toFloat rowH) + 1 + 2 * config.overscan
+
         drawn =
-            Window.window { overscan = config.overscan, chunk = 1 }
+            Window.window { overscan = config.overscan, chunk = blockSize }
                 { rowHeight = rowH, viewport = viewport, count = count }
                 state.top
 
@@ -692,8 +696,7 @@ list toMsg attributes rows (State state) =
             state.id ++ "-row-" ++ String.fromInt index
 
         viewItem index item =
-            ( "row-" ++ String.fromInt index
-            , Html.li
+            Html.li
                 ([ Internal.cls
                     [ "klar-vlist__item"
                     , if cursor == Just index then
@@ -726,34 +729,50 @@ list toMsg attributes rows (State state) =
                                 ]
 
                             Nothing ->
-                                []
+                                [ Attr.attribute "role" "listitem" ]
                        )
                 )
                 [ rows.viewRow item ]
+
+        -- Every row has its place in its block, and one that is not drawn (only in a list
+        -- too tall for a browser, near its ends: `Window`) leaves an empty text there, so
+        -- the others stay the elements they were.
+        viewBlock block =
+            let
+                from =
+                    block * blockSize
+            in
+            ( "block-" ++ String.fromInt block
+            , Html.ul [ Internal.cls [ "klar-vlist__block" ], Attr.attribute "role" "presentation" ]
+                (Array.slice from (min count (from + blockSize)) rows.items
+                    |> Array.toIndexedList
+                    |> List.map
+                        (\( offset, item ) ->
+                            if Window.isDrawn drawn (from + offset) then
+                                viewItem (from + offset) item
+
+                            else
+                                Html.text ""
+                        )
+                )
             )
 
         shown =
-            Array.slice drawn.first drawn.end rows.items
-                |> Array.toIndexedList
-                |> List.map (\( offset, item ) -> viewItem (drawn.first + offset) item)
+            List.map viewBlock (List.range (drawn.first // blockSize) (ceiling (toFloat drawn.end / toFloat blockSize) - 1))
 
+        -- always there, so that a block is never moved when one comes or goes
         room place pixels =
-            if pixels <= 0 then
-                []
-
-            else
-                [ ( "room-" ++ place
-                  , Html.li
-                        [ Internal.cls [ "klar-vlist__spacer" ]
-                        , Internal.styleVars [ ( "height", Internal.px pixels ) ]
-                        , Attr.attribute "role" "presentation"
-                        , Attr.attribute "aria-hidden" "true"
-                        ]
-                        []
-                  )
+            ( "room-" ++ place
+            , Html.div
+                [ Internal.cls [ "klar-vlist__spacer" ]
+                , Internal.styleVars [ ( "height", Internal.px pixels ) ]
+                , Attr.attribute "role" "presentation"
+                , Attr.attribute "aria-hidden" "true"
                 ]
+                []
+            )
     in
-    Html.Keyed.node "ul"
+    Html.Keyed.node "div"
         ([ Internal.cls
             [ "klar-vlist"
             , "klar-vlist--list"
@@ -786,11 +805,11 @@ list toMsg attributes rows (State state) =
                         [ Attr.attribute "role" "listbox" ]
 
                     _ ->
-                        []
+                        [ Attr.attribute "role" "list" ]
                )
             ++ config.extra
         )
-        (room "top" drawn.before ++ shown ++ room "bottom" drawn.after)
+        (room "top" drawn.before :: shown ++ [ room "bottom" drawn.after ])
 
 
 firstOf : Maybe a -> Maybe a -> Maybe a

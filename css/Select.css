@@ -26,6 +26,11 @@
 .klar-vlist--list:focus-visible {
   outline: 2px solid var(--klar-focus-color);
   outline-offset: -2px;
+}
+.klar-vlist__block {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }/* Every row is as high as the list says (--klar-vlist-row): what does not fit is cut. */
 .klar-vlist__item {
   display: flex;

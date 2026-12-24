@@ -1,10 +1,13 @@
-// The long lists of Klar.Select, Klar.MultiSelect, Klar.TreeSelect and Klar.Autocomplete draw
-// only the rows in view (Klar.VirtualList). Real mouse events (CDP) on a small fixture page,
+// The long lists of Klar.Select, Klar.MultiSelect, Klar.TreeSelect and Klar.Autocomplete, and
+// Klar.VirtualList.list itself, draw only the rows in view (Klar.VirtualList). Real mouse events (CDP) on a small fixture page,
 // compiled here against src/. The page's requestAnimationFrame can be held, so that Elm's
 // redraw falls where the test puts it.
 //   1. scroll, press, redraw, release: the option that was pressed is chosen, however far the
 //      list scrolled, down and up, with and without group headings; the row that was pressed
 //      is the same element before and after the redraw;
+//      The same for a VirtualList.list with onSelect (a click on a row) and one without (a
+//      click on a button in a row), whose markup is checked too: the rows stand in groups
+//      with no role of their own inside the list box or the list;
 //   2. focus stays in the search box, and aria-activedescendant never names a missing element;
 //   3. `open` from code brings a control that was scrolled away into view with its popup, with
 //      focus in the popup; a control in view scrolls nothing. Every picker with an `open`:
@@ -24,6 +27,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 
 const main = String.raw`module Main exposing (main)
 
+import Array
 import Browser
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -40,10 +44,14 @@ import Klar.Picking as Picking
 import Klar.Select as Select
 import Klar.TimePicker as TimePicker
 import Klar.TreeSelect as TreeSelect
+import Klar.VirtualList as VirtualList
 
 
 type alias Model =
-    { flat : Select.State String
+    { picking : VirtualList.State
+    , reading : VirtualList.State
+    , picked : String
+    , flat : Select.State String
     , grouped : Select.State String
     , multi : MultiSelect.State String
     , tree : TreeSelect.State TreeSelect.Single String
@@ -61,7 +69,10 @@ type alias Model =
 
 
 type Msg
-    = Flat (Select.Msg String)
+    = Picking VirtualList.Msg
+    | Reading VirtualList.Msg
+    | Picked String
+    | Flat (Select.Msg String)
     | Grouped (Select.Msg String)
     | Multi (MultiSelect.Msg String)
     | Tree (TreeSelect.Msg String)
@@ -91,7 +102,10 @@ main =
     Browser.element
         { init =
             \_ ->
-                ( { flat = Select.init "flat"
+                ( { picking = VirtualList.init "picking"
+                  , reading = VirtualList.init "reading"
+                  , picked = ""
+                  , flat = Select.init "flat"
                   , grouped = Select.init "grouped"
                   , multi = MultiSelect.init "multi"
                   , tree = TreeSelect.init "tree" TreeSelect.single
@@ -117,6 +131,15 @@ main =
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
+        Picking inner ->
+            VirtualList.update inner model.picking |> Tuple.mapBoth (\s -> { model | picking = s }) (Cmd.map Picking)
+
+        Reading inner ->
+            VirtualList.update inner model.reading |> Tuple.mapBoth (\s -> { model | reading = s }) (Cmd.map Reading)
+
+        Picked name ->
+            ( { model | picked = name }, Cmd.none )
+
         Flat inner ->
             Select.update inner model.flat |> Tuple.mapBoth (\s -> { model | flat = s }) (Cmd.map Flat)
 
@@ -242,6 +265,17 @@ view model =
                 ]
             , Html.div [ Attr.style "height" "1200px" ] [ Html.text "Tall" ]
             ]
+        , Html.output [ Attr.id "picked" ] [ Html.text model.picked ]
+        , Html.div [ Attr.style "width" "320px" ]
+            [ VirtualList.list Picking
+                [ VirtualList.onSelect (\index -> Picked ("Product " ++ String.fromInt (index + 1))) ]
+                { label = "Picking", items = Array.fromList names, viewRow = Html.text }
+                model.picking
+            , VirtualList.list Reading
+                []
+                { label = "Reading", items = Array.fromList names, viewRow = \name -> Html.button [ Events.onClick (Picked name) ] [ Html.text name ] }
+                model.reading
+            ]
         ]
 `;
 
@@ -359,6 +393,59 @@ test('long lists: a redraw between press and release loses no click, and open co
         }
       }
       assert.deepEqual(failures, [], `${failures.length} of ${tries} presses went wrong`);
+    });
+  }
+
+  for (const { id, row } of [{ id: 'picking', row: 'li' }, { id: 'reading', row: 'button' }]) {
+    await t.test(`VirtualList.list "${id}": scroll, press, redraw, release reaches the row that was pressed`, async () => {
+      const failures = [];
+      let tries = 0;
+      await open(b, url);
+      await b.evaluate(`document.getElementById('${id}').scrollIntoView({ block: 'center' })`);
+      // the list starts at 100 rows (44 px each), at the top, and at its end
+      for (const rows of [1, 3, 6, 15, 40, -1, -3, -6, -15, -40]) {
+        for (const start of [4400, 4730, 0, 21680]) {
+          const to = Math.min(21680, Math.max(0, start + rows * 44));
+          if (to === start) continue;
+          tries += 1;
+          await b.evaluate(`document.getElementById('${id}').scrollTop = ${start}`);
+          await settle(b);
+          await b.evaluate(`holdDraw(); document.getElementById('${id}').scrollTop = ${to}; realFrames()`);
+          const target = await b.evaluate(`(() => {
+            const box = document.getElementById('${id}').getBoundingClientRect();
+            for (const share of [0.5, 0.62, 0.38, 0.1, 0.9]) {
+              const at = { x: box.x + 40, y: box.y + box.height * share };
+              const row = document.elementFromPoint(at.x, at.y)?.closest('#${id} ${row}');
+              if (row && /Product/.test(row.textContent)) { window.pressed = row; return { ...at, name: row.textContent }; }
+            }
+            return null;
+          })()`);
+          // a scroll past every drawn row leaves nothing to press before the redraw
+          if (!target) { tries -= 1; await b.evaluate('draw()'); continue; }
+          await mouse(b, 'mousePressed', target);
+          await b.evaluate('draw()');
+          const same = await b.evaluate(`window.pressed.isConnected && window.pressed.textContent === ${JSON.stringify(target.name)}`);
+          await mouse(b, 'mouseReleased', target);
+          await settle(b);
+          const after = await b.evaluate(`(() => {
+            const list = document.getElementById('${id}');
+            const role = e => e.getAttribute('role');
+            const rows = [...list.querySelectorAll('li')];
+            const active = list.getAttribute('aria-activedescendant');
+            return { picked: document.getElementById('picked').textContent, top: list.scrollTop, height: list.scrollHeight,
+              dangling: !!active && !document.getElementById(active),
+              role: role(list), markup: rows.every(e => e.parentElement.tagName === 'UL' && role(e.parentElement) === 'presentation' && e.parentElement.parentElement === list
+                && role(e) === (role(list) === 'listbox' ? 'option' : 'listitem') && e.id === '${id}-row-' + (e.getAttribute('aria-posinset') - 1) && e.getAttribute('aria-setsize') === '500' && e.offsetHeight === 44)
+                && [...list.children].every(e => role(e) === 'presentation'),
+              gapless: rows.every((e, i) => i === 0 || Math.abs(e.getBoundingClientRect().top - rows[i - 1].getBoundingClientRect().bottom) < 0.5),
+              placed: rows.every(e => Math.abs(e.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientTop + list.scrollTop - 44 * (e.getAttribute('aria-posinset') - 1)) < 0.5) };
+          })()`);
+          const expected = { picked: target.name, top: to, height: 22000, dangling: false, role: id === 'picking' ? 'listbox' : 'list', markup: true, gapless: true, placed: true };
+          if (!same || JSON.stringify(after) !== JSON.stringify(expected)) failures.push(`${start} to ${to}: pressed ${target.name}, same row ${same}, ${JSON.stringify(after)}`);
+        }
+      }
+      assert.deepEqual(failures, [], `${failures.length} of ${tries} presses went wrong`);
+      assert.ok(tries >= 15, `${tries} presses`);
     });
   }
 

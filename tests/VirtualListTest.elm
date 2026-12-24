@@ -125,13 +125,12 @@ followingTheEnd =
 drawing : Test
 drawing =
     describe "drawing"
-        [ test "the list is a ul with a li for every row in view, not for all thousand" <|
+        [ test "the list has a li for every row in view, not for all thousand" <|
             \_ ->
                 view picking start
                     |> Query.fromHtml
                     |> Expect.all
-                        [ Query.has [ Selector.tag "ul" ]
-                        , Query.find [ Selector.id "items-row-0" ] >> Query.has [ Selector.tag "li", Selector.text "Item 0" ]
+                        [ Query.find [ Selector.id "items-row-0" ] >> Query.has [ Selector.tag "li", Selector.text "Item 0" ]
                         , Query.find [ Selector.id "items-row-13" ] >> Query.has [ Selector.tag "li" ]
                         , \q -> Query.findAll [ Selector.id "items-row-40" ] q |> Query.count (Expect.equal 0)
                         ]
@@ -173,8 +172,37 @@ drawing =
             \_ ->
                 view picking start
                     |> Query.fromHtml
-                    |> Query.find [ Selector.class "klar-vlist__spacer" ]
-                    |> Query.has [ Selector.attribute (Attr.attribute "aria-hidden" "true") ]
+                    |> Query.findAll [ Selector.class "klar-vlist__spacer" ]
+                    |> Expect.all
+                        [ Query.count (Expect.equal 2)
+                        , Query.each (Query.has [ Selector.attribute (Attr.attribute "aria-hidden" "true") ])
+                        , Query.index 0 >> Query.has [ Selector.attribute (Attr.attribute "style" "height:0px") ]
+                        , -- 1000 rows of 44 pixels, less the 21 of the first block
+                          Query.index 1 >> Query.has [ Selector.attribute (Attr.attribute "style" "height:43076px") ]
+                        ]
+        , test "the rows stand in blocks with no role of their own, which stay in place while the list scrolls" <|
+            \_ ->
+                -- a block is 21 rows (9 in view, 6 more on each side): 10 rows further down the
+                -- first one is still there, and one more comes after it
+                Expect.all
+                    [ \state -> blocks state |> Query.count (Expect.equal 1)
+                    , \state -> blocks (scrolled 440 state) |> Query.count (Expect.equal 2)
+                    , \state -> blocks (scrolled 440 state) |> Query.index 0 |> Query.has [ Selector.id "items-row-0", Selector.id "items-row-20" ]
+                    , \state -> blocks (scrolled 440 state) |> Query.index 1 |> Query.has [ Selector.id "items-row-21", Selector.id "items-row-41" ]
+                    ]
+                    start
+        , test "a list too tall for a browser keeps every row in its place in the block near its end" <|
+            \_ ->
+                -- 400 000 rows of 44 pixels in 10 000 000: near the end the rows drawn are cut
+                VirtualList.list ListMsg
+                    picking
+                    { label = "Items", items = Array.repeat 400000 "Item", viewRow = Html.text }
+                    (scrolled 9999000 start)
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.findAll [ Selector.tag "li" ] >> Query.each (Query.has [ Selector.text "Item" ])
+                        , Query.findAll [ Selector.class "klar-vlist__block" ] >> Query.first >> Query.children [] >> Query.count (Expect.atLeast 1)
+                        ]
         , test "with onSelect it is a list box with a name, and its rows are options" <|
             \_ ->
                 view picking start
@@ -187,9 +215,26 @@ drawing =
             \_ ->
                 view [] start
                     |> Query.fromHtml
-                    |> Query.findAll [ Selector.attribute (Attr.attribute "role" "listbox") ]
-                    |> Query.count (Expect.equal 0)
+                    |> Expect.all
+                        [ Query.findAll [ Selector.attribute (Attr.attribute "role" "listbox") ] >> Query.count (Expect.equal 0)
+                        , Query.has [ Selector.attribute (Attr.attribute "role" "list"), Selector.attribute (Attr.attribute "aria-label" "Items") ]
+                        , Query.find [ Selector.id "items-row-0" ] >> Query.has [ Selector.tag "li", Selector.attribute (Attr.attribute "role" "listitem") ]
+                        ]
         ]
+
+
+blocks : VirtualList.State -> Query.Multiple Msg
+blocks state =
+    view picking state
+        |> Query.fromHtml
+        |> Query.findAll [ Selector.tag "ul", Selector.class "klar-vlist__block", Selector.attribute (Attr.attribute "role" "presentation") ]
+
+
+{-| The list after a scroll event at this offset.
+-}
+scrolled : Float -> VirtualList.State -> VirtualList.State
+scrolled top state =
+    VirtualList.scrollTo top state |> Tuple.first
 
 
 keyboard : Test
