@@ -50,7 +50,7 @@ type alias Compliance =
 
 
 type alias Csat =
-    { goodPercent : Float, ratings : Int, requests : Int, responseRate : Float }
+    { goodPercent : Float, ratings : Int, requests : Int, responseRate : Float, query : String }
 
 
 type alias FlowDay =
@@ -107,7 +107,7 @@ compliance =
 
 csat : Decoder Csat
 csat =
-    D.map4 Csat (D.field "goodPercent" D.float) (D.field "ratings" D.int) (D.field "requests" D.int) (D.field "responseRate" D.float)
+    D.map5 Csat (D.field "goodPercent" D.float) (D.field "ratings" D.int) (D.field "requests" D.int) (D.field "responseRate" D.float) (D.field "query" D.string)
 
 
 flow : Decoder (List FlowDay)

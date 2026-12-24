@@ -318,8 +318,9 @@ func applySLA(db DB, env *slaEnv, id int64, now time.Time, ch slaChange) error {
 	}
 	if ch.move {
 		if _, err = db.Exec(`UPDATE tickets SET status=?,waiting_on=?,sla_paused_at=?,sla_paused_minutes=?,reopen_count=?,resolved_at=NULLIF(?,''),resolved_day=?,
-		  closed_at=CASE WHEN ?<>'' THEN ? ELSE closed_at END,status_since=CASE WHEN ?<>'' THEN ? ELSE status_since END WHERE id=?`,
-			status, waitingOn, pausedAt, pausedMin, reopens, resolvedAt, resolvedDay, closedAt, closedAt, statusSince, statusSince, id); err != nil {
+		  closed_at=CASE WHEN ?<>'' THEN ? ELSE closed_at END,status_since=CASE WHEN ?<>'' THEN ? ELSE status_since END,
+		  csat_requested_at=CASE WHEN ?='solved' AND csat_requested_at='' THEN ? ELSE csat_requested_at END WHERE id=?`,
+			status, waitingOn, pausedAt, pausedMin, reopens, resolvedAt, resolvedDay, closedAt, closedAt, statusSince, statusSince, status, n, id); err != nil {
 			return err
 		}
 	}

@@ -81,6 +81,8 @@ per demo user (demo mode only). Seed text is English.
 
 ## API contract (COMMON 1.5 to 1.13)
 
+S38 (reports): `GET /api/reports/csat` and `/api/reports/agents` (`report.read`; the same `from`, `to`, `queue` as the other reports). The dashboard's `csat` tile carries `query`, the period of the report with the same number.
+
 S34 (articles): `POST /api/kb/articles`, `PUT /api/kb/articles/{id}`, `POST /api/kb/articles/{id}/status` (`kb.write`; deciding needs `kb.publish`), `GET /api/kb/articles/{id}/revisions` (`kb.read`), `POST /api/kb/articles/{id}/restore`, `POST /api/kb/categories`, `PUT /api/kb/categories/{id}` (`kb.publish`); `POST /api/tickets/{id}/messages` takes `articleIds`; `GET /api/reports/volume` has `gaps`.
 
 S22 (automations): `GET /api/automations`, `GET /api/automations/{id}` (`automation.read`), `POST /api/automations` (validated; `automation.write`), `PUT /api/automations/{id}` with `{active, version}` (the switch; 409 `conflict` on a stale version), `GET /api/automation-runs` (paged, newest first; filters `automation`, `ticket`, `outcome`, `q`, `from`, `to`; each run has `changes: [{field, from, to}]`); `POST /api/tickets/bulk` takes action `roundRobin`. The engine, its hooks and the eleven seeded rules are described in SPEC.md. Browser: `scripts/browser-automations.test.mjs` (J11, J12, order). S29: `PUT /api/automations/{id}` with a full rule, `DELETE /api/automations/{id}`, `PUT /api/automations/order {ids}`, `POST /api/automations/match-count`, `POST /api/automations/dry-run`; screens `/automations` (list, `Sortable`), `/automations/new` and `/automations/:id` (wizard), the run log at `/automations/runs`.

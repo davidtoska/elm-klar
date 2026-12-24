@@ -127,12 +127,19 @@ func customerMessageOpen(db DB, now time.Time, t Ticket, body string) error {
 
 // backfillDerived fills what SQL cannot compute for rows made before the state columns
 // existed (and for the seed): Oslo day buckets, message times, the pause of a pending
-// ticket and the clocks. It touches only rows whose created_day is empty, so a second run
+// ticket and the clocks. It touches only rows whose column is empty, so a second run
 // changes nothing.
 func backfillDerived(db DB, now time.Time) error {
 	type row struct {
 		id                                 int64
 		created, updated, status, resolved string
+	}
+	// A solved ticket was asked for a rating when it was solved, and rated no earlier.
+	if _, err := db.Exec(`UPDATE tickets SET csat_requested_at=resolved_at WHERE csat_requested_at='' AND resolved_at IS NOT NULL`); err != nil {
+		return err
+	}
+	if _, err := db.Exec(`UPDATE tickets SET csat_at=COALESCE(resolved_at,updated_at) WHERE csat_at='' AND csat IS NOT NULL`); err != nil {
+		return err
 	}
 	var todo []row
 	rows, err := db.Query(`SELECT id,created_at,updated_at,status,COALESCE(resolved_at,'') FROM tickets WHERE created_day=''`)

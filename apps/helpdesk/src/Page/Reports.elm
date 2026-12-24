@@ -1,8 +1,9 @@
 module Page.Reports exposing (Kind(..), Msg, State, init, kindOf, open, update, view)
 
-{-| The reports (screens 23 and 24) on their common frame: the period and the queue are in
+{-| The reports (screens 23 to 26) on their common frame: the period and the queue are in
 the address, the frame's controls change the address, and the report loads when the address
-is entered. `Page.Reports.Sla` and `Page.Reports.Volume` hold what each draws.
+is entered. `Page.Reports.Sla`, `Volume`, `Csat` and
+`Agents` hold what each draws.
 -}
 
 import Api
@@ -13,6 +14,8 @@ import Html exposing (Html)
 import Klar.Layout as Layout
 import Klar.PageHeader as PageHeader
 import Klar.Settings as Settings exposing (Settings)
+import Page.Reports.Agents as Agents
+import Page.Reports.Csat as Csat
 import Page.Reports.Frame as Frame
 import Page.Reports.Sla as Sla
 import Page.Reports.Volume as Volume
@@ -22,12 +25,16 @@ import Route
 type Kind
     = SlaReport
     | VolumeReport
+    | CsatReport
+    | AgentsReport
 
 
 type alias State =
     { frame : Frame.State
     , sla : Sla.State
     , volume : Volume.State
+    , csat : Csat.State
+    , agents : Agents.State
     , queues : List QueueInfo
     }
 
@@ -36,6 +43,8 @@ type Msg
     = FrameMsg Frame.Msg
     | SlaMsg Sla.Msg
     | VolumeMsg Volume.Msg
+    | CsatMsg Csat.Msg
+    | AgentsMsg Agents.Msg
     | GotQueues (Result Api.Failure (List QueueInfo))
 
 
@@ -44,6 +53,8 @@ init =
     { frame = Frame.init "report-period"
     , sla = Sla.init
     , volume = Volume.init
+    , csat = Csat.init
+    , agents = Agents.init
     , queues = []
     }
 
@@ -55,6 +66,12 @@ kindOf r =
     case r of
         Route.ReportSla _ ->
             SlaReport
+
+        Route.ReportCsat _ ->
+            CsatReport
+
+        Route.ReportAgents _ ->
+            AgentsReport
 
         _ ->
             VolumeReport
@@ -68,6 +85,12 @@ route kind address =
 
         VolumeReport ->
             Route.ReportVolume address
+
+        CsatReport ->
+            Route.ReportCsat address
+
+        AgentsReport ->
+            Route.ReportAgents address
 
 
 {-| Enter a report with the query of its address.
@@ -88,6 +111,12 @@ open context kind address state =
 
                 VolumeReport ->
                     Volume.open context query state.volume |> Tuple.mapBoth (\s -> { state | frame = frame, volume = s }) (Cmd.map VolumeMsg)
+
+                CsatReport ->
+                    Csat.open context query state.csat |> Tuple.mapBoth (\s -> { state | frame = frame, csat = s }) (Cmd.map CsatMsg)
+
+                AgentsReport ->
+                    Agents.open context query state.agents |> Tuple.mapBoth (\s -> { state | frame = frame, agents = s }) (Cmd.map AgentsMsg)
     in
     ( next, Cmd.batch [ cmd, Api.get (Context.locale context) "/api/queues" Tickets.queue GotQueues ] )
 
@@ -112,6 +141,14 @@ update context kind msg state =
         VolumeMsg inner ->
             Volume.update context inner state.volume
                 |> (\( s, cmd, out ) -> ( { state | volume = s }, Cmd.map VolumeMsg cmd, out ))
+
+        CsatMsg inner ->
+            Csat.update context inner state.csat
+                |> (\( s, cmd, out ) -> ( { state | csat = s }, Cmd.map CsatMsg cmd, out ))
+
+        AgentsMsg inner ->
+            Agents.update context inner state.agents
+                |> (\( s, cmd, out ) -> ( { state | agents = s }, Cmd.map AgentsMsg cmd, out ))
 
         GotQueues (Ok queues) ->
             let
@@ -148,6 +185,16 @@ view settings kind state =
                     ( Copy.p l "Rapport: volum og kontaktårsaker" "Report: volume and contact reasons"
                     , Copy.p l "Opprettet, løst og restanse, og hva kundene tar kontakt om." "Created, solved and backlog, and what customers contact us about."
                     )
+
+                CsatReport ->
+                    ( Copy.p l "Rapport: kundetilfredshet" "Report: customer satisfaction"
+                    , Copy.p l "Vurderinger av saker opprettet i perioden." "Ratings of the tickets created in the period."
+                    )
+
+                AgentsReport ->
+                    ( Copy.p l "Rapport: agenter" "Report: agents"
+                    , Copy.p l "Saker opprettet i perioden, etter hvem de er tildelt." "Tickets created in the period, by who they are assigned to."
+                    )
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view [ PageHeader.title title, PageHeader.subtitle subtitle ]
@@ -158,4 +205,10 @@ view settings kind state =
 
             VolumeReport ->
                 Volume.view settings state.volume |> Html.map VolumeMsg
+
+            CsatReport ->
+                Csat.view settings state.csat |> Html.map CsatMsg
+
+            AgentsReport ->
+                Agents.view settings state.agents |> Html.map AgentsMsg
         ]

@@ -98,6 +98,12 @@ loadAllowed user model =
         ReportVolume address ->
             openReport Page.Reports.VolumeReport address ctx model
 
+        ReportCsat address ->
+            openReport Page.Reports.CsatReport address ctx model
+
+        ReportAgents address ->
+            openReport Page.Reports.AgentsReport address ctx model
+
         Inbox view selected ->
             let
                 ( inbox, inboxCmd ) =

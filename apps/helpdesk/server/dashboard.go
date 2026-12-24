@@ -88,11 +88,9 @@ type ComplianceTile struct {
 }
 
 type CsatTile struct {
-	GoodPercent  float64 `json:"goodPercent"`
-	Ratings      int     `json:"ratings"`
-	Requests     int     `json:"requests"`
-	ResponseRate float64 `json:"responseRate"`
-	Days         int     `json:"days"`
+	CsatScore
+	Days  int    `json:"days"`
+	Query string `json:"query"` // the period of the CSAT report that shows the same number
 }
 
 type FlowDay struct {
@@ -275,26 +273,11 @@ func tileCompliance(c *Ctx, sc dashScope, days int) (any, error) {
 	return out, nil
 }
 
-// csatOf is the one function behind the CSAT tile: the share of ratings that are 4 or 5,
-// with the response rate (ratings over requests).
-func csatOf(c *Ctx, sc dashScope, days int) (CsatTile, error) {
-	out := CsatTile{Days: days}
-	var good int
-	err := c.DB.QueryRow(`SELECT COUNT(csat), COALESCE(SUM(csat>=4),0), COUNT(CASE WHEN csat IS NOT NULL OR csat_requested_at<>'' THEN 1 END)
-	  FROM tickets t WHERE created_at>=? AND `+c.scoped(sc), append([]any{windowStart(c, days)}, sc.args...)...).Scan(&out.Ratings, &good, &out.Requests)
-	if err != nil {
-		return out, err
-	}
-	if out.Ratings > 0 {
-		out.GoodPercent = float64(good) * 100 / float64(out.Ratings)
-	}
-	if out.Requests > 0 {
-		out.ResponseRate = float64(out.Ratings) * 100 / float64(out.Requests)
-	}
-	return out, nil
+func tileCsat(c *Ctx, sc dashScope, days int) (any, error) {
+	from, to := lastDays(c.Now(), days)
+	score, err := csatOf(c, `t.created_at>=? AND t.created_at<? AND `+c.scoped(sc), append([]any{stamp(from), stamp(to)}, sc.args...)...)
+	return CsatTile{CsatScore: score, Days: days, Query: "from=" + from.Format("2006-01-02") + "&to=" + to.AddDate(0, 0, -1).Format("2006-01-02")}, err
 }
-
-func tileCsat(c *Ctx, sc dashScope, days int) (any, error) { return csatOf(c, sc, days) }
 
 func tileFlow(c *Ctx, sc dashScope, days int) (any, error) {
 	now := c.Now()

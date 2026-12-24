@@ -223,3 +223,12 @@ Built. The assistant is simulated: `server/assist.go` is a deterministic classif
 16. **Article history** (`/kb/:id/history`, `Page/ArticleHistory.elm`): every save is a version; pick two and see the `Diff`; Restore (`kb.publish`, `POST /api/kb/articles/{id}/restore`) makes a new version with the old title and text.
 
 Articles in replies: the reply box has "Article" (key `i`), which searches published articles and inserts `[Title](/kb/ID)`. On a public reply the client sends `articleIds`, read from the addresses in the text; an article that is not published is 422. The Related tab lists the linked articles, and the Volume report has "Reasons with no linked article".
+
+### Reports: CSAT and agents (S38, screens 25 and 26: built)
+
+One definition (`csatOf`, `server/reports_csat.go`): customer satisfaction is the share of ratings that are 4 or 5, shown with the response rate (ratings / customers asked; solving a ticket asks). The dashboard tile, the CSAT report, the agents report and the organisation list use it. A report counts tickets created in its period.
+
+17. **CSAT report** (`/reports/csat?from=&to=&queue=`, `Page/Reports/Csat.elm`, `report.read`): good share, response rate and bad ratings (opens the list of those tickets); distribution (donut), number of ratings and good share over time, and the newest 100 comments with a link to the ticket.
+18. **Agents report** (`/reports/agents`, `Page/Reports/Agents.elm`, `report.read`): per assignee the tickets, solved, median first response in business minutes, share solved with one reply, share reopened, good ratings, and the assistant proposals accepted. A row opens that agent's tickets of the period.
+
+The dashboard's CSAT tile links to the report of the same 30 days in scope All.

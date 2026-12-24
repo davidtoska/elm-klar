@@ -134,6 +134,10 @@ navigation settings can inboxCount =
             |> SideNav.withIcon Icon.shieldCheck
         , SideNav.item routeIds { key = ReportVolume "", label = Route.title l (ReportVolume ""), href = Route.href (ReportVolume "") }
             |> SideNav.withIcon Icon.barChart
+        , SideNav.item routeIds { key = ReportCsat "", label = Route.title l (ReportCsat ""), href = Route.href (ReportCsat "") }
+            |> SideNav.withIcon Icon.star
+        , SideNav.item routeIds { key = ReportAgents "", label = Route.title l (ReportAgents ""), href = Route.href (ReportAgents "") }
+            |> SideNav.withIcon Icon.users
         , SideNav.item routeIds { key = Settings, label = Copy.settingsTitle l, href = Route.href Settings }
             |> SideNav.withIcon Icon.settings
         ]
@@ -174,7 +178,7 @@ canDo model permission =
 
 routeIds : Ids Route
 routeIds =
-    Ids.list Route.href [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", ReportSla "", ReportVolume "", Settings, Macros, Sla, Automations, Audit, Users, Roles, Queues, Tags, Views ]
+    Ids.list Route.href [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", ReportSla "", ReportVolume "", ReportCsat "", ReportAgents "", Settings, Macros, Sla, Automations, Audit, Users, Roles, Queues, Tags, Views ]
 
 
 {-| What the palette needs to know: the settings, the page, the permissions, the keys.
@@ -419,6 +423,12 @@ allowedPage model user =
 
         ReportVolume _ ->
             Page.Reports.view model.settings Page.Reports.VolumeReport model.reports |> Html.map ReportsMsg
+
+        ReportCsat _ ->
+            Page.Reports.view model.settings Page.Reports.CsatReport model.reports |> Html.map ReportsMsg
+
+        ReportAgents _ ->
+            Page.Reports.view model.settings Page.Reports.AgentsReport model.reports |> Html.map ReportsMsg
 
         Inbox _ _ ->
             Layout.stack [ Layout.gap 4 ]

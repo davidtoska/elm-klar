@@ -20,7 +20,7 @@ type Organisation struct {
 	Currency string `json:"currency"`
 	// Breached counts tickets that broke an SLA target in the last 30 days (or are breached now).
 	Breached int `json:"breached"`
-	// Csat is the average rating of the last 90 days, null when nothing was rated.
+	// Csat is the share of good ratings (csatOf) among the tickets of the last 90 days, null when nothing was rated.
 	Csat             *float64 `json:"csat"`
 	AccountManagerID *int64   `json:"accountManagerId"`
 	AccountManager   *string  `json:"accountManager"`
@@ -33,7 +33,8 @@ const orgFrom = "organisations o LEFT JOIN users am ON am.id=o.account_manager_i
 func (c *Ctx) orgColumnList(vis string) string {
 	now := stamp(c.Now())
 	cut30 := stamp(c.Now().AddDate(0, 0, -30))
-	cut90 := stamp(c.Now().AddDate(0, 0, -90))
+	from90, _ := lastDays(c.Now(), 90)
+	cut90 := stamp(from90)
 	return `o.id,o.name,o.plan,o.domain,
  (SELECT COUNT(*) FROM customers cu WHERE cu.org_id=o.id),
  (SELECT COUNT(*) FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id AND ` + vis + `),
@@ -41,7 +42,7 @@ func (c *Ctx) orgColumnList(vis string) string {
  o.mrr_minor,o.currency,
  (SELECT COUNT(*) FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id AND ` + vis +
 		` AND ((` + activeSQL + ` AND (t.next_due_at<='` + now + `' OR t.resolution_breached_at<>'')) OR t.first_response_breached_at>='` + cut30 + `' OR t.resolution_breached_at>='` + cut30 + `')),
- (SELECT AVG(t.csat) FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id AND t.csat IS NOT NULL AND t.csat_at>='` + cut90 + `' AND ` + vis + `),
+ (SELECT 100.0*SUM(t.csat>=4)/COUNT(t.csat) FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id AND t.csat IS NOT NULL AND t.created_at>='` + cut90 + `' AND ` + vis + `),
  o.account_manager_id,am.name`
 }
 

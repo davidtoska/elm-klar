@@ -73,7 +73,7 @@ func insertTicket(db DB, now time.Time, t newTicketRow) (int64, error) {
 // recordRating stores a customer's rating (the demo route and the ticker share it) and
 // tells the assignee about a bad one. The caller writes the audit row.
 func recordRating(db DB, now time.Time, id int64, score int, comment string) error {
-	if _, err := db.Exec(`UPDATE tickets SET csat=?,csat_comment=?,updated_at=?,version=version+1 WHERE id=?`, score, comment, stamp(now), id); err != nil {
+	if _, err := db.Exec(`UPDATE tickets SET csat=?,csat_comment=?,csat_at=?,updated_at=?,version=version+1 WHERE id=?`, score, comment, stamp(now), stamp(now), id); err != nil {
 		return err
 	}
 	if score <= 2 {

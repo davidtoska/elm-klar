@@ -47,6 +47,9 @@ routes =
     , KbHistory 9
     , ReportSla ""
     , ReportSla "from=2026-11-01&to=2026-11-30&queue=2"
+    , ReportCsat ""
+    , ReportCsat "from=2026-11-01&to=2026-11-30"
+    , ReportAgents "queue=2"
     , ReportVolume ""
     , ReportVolume "from=2025-01-01&to=2026-12-31"
     ]

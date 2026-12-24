@@ -16,7 +16,9 @@ import Klar.Avatar as Avatar
 import Klar.Card as Card
 import Klar.Chart as Chart
 import Klar.EmptyState as EmptyState
+import Klar.Format as Format
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Money as Money
 import Klar.PageHeader as PageHeader
@@ -386,7 +388,7 @@ stats context state scope =
                 ]
 
         percent value =
-            String.fromInt (round value) ++ " %"
+            Format.percent l 0 (value / 100)
     in
     Layout.grid [ Layout.minColumn 190, Layout.gap 4 ]
         (List.filterMap identity
@@ -407,9 +409,22 @@ stats context state scope =
                     , Stat.onRetry Retry
                     , Stat.remote state.csat
                         (\c ->
-                            [ Stat.value (percent c.goodPercent)
+                            [ Stat.value
+                                (if c.ratings == 0 then
+                                    "-"
+
+                                 else
+                                    percent c.goodPercent
+                                )
                             , Stat.caption (Copy.p l "Svarprosent " "Response rate " ++ percent c.responseRate ++ " (" ++ String.fromInt c.ratings ++ "/" ++ String.fromInt c.requests ++ ")")
                             ]
+                                ++ (if scope == "all" then
+                                        -- The report counts every ticket the person may see, so only this scope has its number.
+                                        [ Stat.href (Link.internal (Route.href (Route.ReportCsat c.query))) ]
+
+                                    else
+                                        []
+                                   )
                         )
                     ]
                 )

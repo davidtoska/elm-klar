@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, cleanBuild, fill, api, sessionCookie } from './server.mjs';
+import { startApp, cleanBuild, fill, api, sessionCookie, checkPage, problems } from './server.mjs';
 
 // S25: the reports. J17: the SLA report's Technical number equals the total of the list it
 // links to. The volume report draws monthly bars over 731 days. D1 step 8: click the Technical
@@ -73,4 +73,59 @@ test('The volume report draws monthly bars over 731 days and weekly numbers agre
   const rows = await page.evaluate('document.querySelectorAll("#chart-volume table tbody tr").length');
   assert.ok(rows === 0 || rows === api731.buckets.length, 'the chart draws one point per month: ' + rows);
   assert.ok(await page.evaluate('document.querySelectorAll("#volume-reasons tbody tr").length > 0'), 'the reasons table has rows');
+});
+
+// S38. The dashboard's 30-day CSAT and the report it links to show one number; a bad rating
+// opens the list with the same count; the agents report's row opens that agent's tickets.
+test('CSAT: the dashboard tile equals the report of the same 30 days, and the bad ratings open their list', { timeout: 150000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await sessionCookie(server.url, LEON.email, LEON.password);
+  await open('/');
+  await page.wait('!!document.querySelector("#stat-csat")', 'the dashboard');
+  await page.evaluate('Array.from(document.querySelectorAll("label, [role=radio], button")).find(e => e.textContent.trim() === "All").click()');
+  await page.wait('!!document.querySelector("#stat-csat a, a#stat-csat") && /%/.test(document.querySelector("#stat-csat").innerText)', 'the tile with its link');
+  const tile = await page.evaluate('document.querySelector("#stat-csat").innerText.match(/\\d+%/)[0]');
+  await page.evaluate('(document.querySelector("a#stat-csat") || document.querySelector("#stat-csat a")).click()');
+  await page.wait('location.pathname === "/reports/csat" && /%/.test(document.querySelector("#stat-csat-good")?.innerText || "")', 'the report');
+  assert.equal(await page.evaluate('document.querySelector("#stat-csat-good").innerText.match(/\\d+%/)[0]'), tile, 'one number on both screens');
+  assert.equal(await page.evaluate('document.querySelector("#report-period-from").value.length > 0'), true);
+
+  await open('/reports/csat?from=2025-12-10&to=2026-12-09');
+  const report = (await api(server.url, cookie, 'GET', '/api/reports/csat?from=2025-12-10&to=2026-12-09')).body;
+  assert.ok(report.bad > 0 && report.comments.length > 0, 'the year has bad ratings and comments');
+  await page.wait('document.querySelectorAll("#csat-comments-section tbody tr").length > 0 && !!document.querySelector("#chart-csat-spread")', 'the comments and the distribution');
+  assert.deepEqual(await checkPage(page), []);
+  await page.evaluate('(document.querySelector("a#stat-csat-bad") || document.querySelector("#stat-csat-bad a")).click()');
+  await page.wait('location.pathname === "/tickets" && document.querySelectorAll("tbody tr").length > 0', 'the list');
+  await page.wait(`document.body.innerText.includes("of ${report.bad}")`, 'the total of the list is the number of bad ratings');
+  assert.deepEqual(problems(page, /status of 401/), []);
+});
+
+test('Agents: one row per agent, a row opens the tickets it counts', { timeout: 150000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await sessionCookie(server.url, LEON.email, LEON.password);
+  const report = (await api(server.url, cookie, 'GET', '/api/reports/agents?from=2025-12-10&to=2026-12-09')).body;
+  const ada = report.items.find(a => a.name === 'Ada Lindqvist');
+  assert.ok(ada && ada.solved > 0, 'Ada has solved tickets');
+  await open('/reports/agents?from=2025-12-10&to=2026-12-09');
+  await page.wait(`document.querySelectorAll("#agents-section tbody tr").length === ${Math.min(report.items.length, 25)}`, 'the agents');
+  assert.deepEqual(await checkPage(page), []);
+  await page.evaluate('Array.from(document.querySelectorAll("#agents-section tbody tr")).find(r => r.innerText.includes("Ada Lindqvist")).querySelector("td").click()');
+  await page.wait('location.pathname === "/tickets" && document.querySelectorAll("tbody tr").length > 0', 'the list');
+  await page.wait(`document.body.innerText.includes("of ${ada.tickets}")`, 'the total of the list is the row\'s number');
+  assert.deepEqual(problems(page, /status of 401/), []);
+});
+
+test('The queue filter is part of the address, and the CSAT report follows it', { timeout: 150000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await sessionCookie(server.url, LEON.email, LEON.password);
+  const report = (await api(server.url, cookie, 'GET', '/api/reports/csat?from=2025-12-10&to=2026-12-09&queue=1')).body;
+  await open('/reports/csat?from=2025-12-10&to=2026-12-09');
+  await page.wait('/\\d/.test(document.querySelector("#stat-csat-good")?.innerText || "") && !!document.querySelector("#report-queue")', 'the report');
+  await page.click('#report-queue');
+  await page.wait('Array.from(document.querySelectorAll("[role=option]")).some(o => o.innerText.includes("Billing"))', 'the queues');
+  await page.evaluate('Array.from(document.querySelectorAll("[role=option]")).find(o => o.innerText.includes("Billing")).click()');
+  await page.wait('location.search.includes("queue=1")', 'the queue in the address');
+  await page.wait(`document.querySelector("#stat-csat-good").innerText.includes("${report.ratings} ratings")`, 'the ratings of that queue');
+  assert.deepEqual(problems(page, /status of 401/), []);
 });

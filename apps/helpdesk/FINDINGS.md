@@ -364,3 +364,10 @@ where, and the application workaround.
 - `ApprovalFlow` names the viewer "(you)" by the approver id. A lead who decides in the named reviewer's place is therefore shown as a second approver of whom one is enough.
 - The ids of a reply's articles are read from the addresses in its text (`Api.Kb.linkedIn`), so a link from the picker, the assistant or a kept draft counts the same, and a link that was deleted again does not.
 - `Page/Ticket.elm` (799) and `Page/Ticket/Composer.elm` (797) are at the line limit; the picker is a module of its own.
+
+## Slice S38 (reports: CSAT and agents)
+
+- No library gap. A `SegmentedControl` with six queue names is cut to single letters at 390 px (it neither wraps nor scrolls its labels into view); the shared report frame uses a `Select` instead.
+- `Format.percent` takes a ratio, the server sends percent: every page divides by 100 at the one place it formats.
+- The columns `csat_requested_at` and `csat_at` existed since migration 4 but nothing wrote them, so a response rate was always 100 %. Solving now asks, a rating stores its time, and `backfillDerived` fills older rows from `resolved_at`.
+- The dashboard tile links to the report only in scope All: the report has no "mine" filter, so for Me and My queues the numbers would differ.

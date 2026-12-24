@@ -12,25 +12,26 @@ import Html exposing (Html)
 import Klar.Date as Date
 import Klar.DateRangePicker as DateRangePicker
 import Klar.Layout as Layout
-import Klar.SegmentedControl as SegmentedControl
+import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 
 
 type alias State =
     { picker : DateRangePicker.State
     , queue : String
+    , select : Select.State String
     , queues : List QueueInfo
     }
 
 
 type Msg
     = PickerMsg DateRangePicker.Msg
-    | QueueChanged String
+    | QueueMsg (Select.Msg String)
 
 
 init : String -> State
 init id =
-    { picker = DateRangePicker.init id, queue = "all", queues = [] }
+    { picker = DateRangePicker.init id, queue = "all", select = Select.init "report-queue" |> Select.setValue (Just "all"), queues = [] }
 
 
 limits : Settings -> List (DateRangePicker.Attribute msg)
@@ -91,10 +92,14 @@ open settings queues address state =
 
                 _ ->
                     Settings.today settings |> Maybe.map (\today -> ( Date.addDays -29 today, today ))
+
+        queue =
+            pick "queue" |> Maybe.withDefault "all"
     in
     { state
         | picker = DateRangePicker.setValue period state.picker |> DateRangePicker.setLimits (limits settings)
-        , queue = pick "queue" |> Maybe.withDefault "all"
+        , queue = queue
+        , select = Select.setValue (Just queue) state.select
         , queues = queues
     }
 
@@ -121,12 +126,22 @@ update settings msg state =
                 Nothing
             )
 
-        QueueChanged queue ->
+        QueueMsg inner ->
             let
+                ( select, cmd ) =
+                    Select.update inner state.select
+
                 next =
-                    { state | queue = queue }
+                    { state | select = select, queue = Select.value select |> Maybe.withDefault "all" }
             in
-            ( next, Cmd.none, Just (query next) )
+            ( next
+            , Cmd.map QueueMsg cmd
+            , if next.queue /= state.queue then
+                Just (query next)
+
+              else
+                Nothing
+            )
 
 
 view : Settings -> State -> Html Msg
@@ -135,19 +150,17 @@ view settings state =
         l =
             Settings.locale settings
     in
-    Layout.row [ Layout.gap 4, Layout.id "report-frame" ]
+    Layout.grid [ Layout.gap 4, Layout.minColumn 240, Layout.id "report-frame" ]
         [ DateRangePicker.view PickerMsg
             (DateRangePicker.label (Copy.p l "Periode" "Period") :: limits settings)
             state.picker
-        , SegmentedControl.view
-            [ SegmentedControl.id "report-queue"
-            , SegmentedControl.settings settings
-            , SegmentedControl.label (Copy.p l "Kø" "Queue")
-            , SegmentedControl.options
-                (SegmentedControl.option "all" (Copy.p l "Alle køer" "All queues")
-                    :: List.map (\q -> SegmentedControl.option (String.fromInt q.id) q.name) state.queues
+        , Select.view QueueMsg
+            [ Select.settings settings
+            , Select.label (Copy.p l "Kø" "Queue")
+            , Select.options
+                (Select.option "all" (Copy.p l "Alle køer" "All queues")
+                    :: List.map (\q -> Select.option (String.fromInt q.id) q.name) state.queues
                 )
-            , SegmentedControl.selected state.queue
-            , SegmentedControl.onChange QueueChanged
             ]
+            state.select
         ]

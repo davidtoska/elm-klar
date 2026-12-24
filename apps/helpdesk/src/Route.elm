@@ -50,6 +50,8 @@ type Route
     | KbHistory Int
     | ReportSla String
     | ReportVolume String
+    | ReportCsat String
+    | ReportAgents String
     | NotFound
 
 
@@ -210,6 +212,12 @@ fromUrl url =
 
         [ "reports", "volume" ] ->
             ReportVolume query
+
+        [ "reports", "csat" ] ->
+            ReportCsat query
+
+        [ "reports", "agents" ] ->
+            ReportAgents query
 
         _ ->
             NotFound
@@ -432,17 +440,17 @@ href route =
         Search text ->
             "/search?q=" ++ Url.percentEncode text
 
-        ReportSla "" ->
-            "/reports/sla"
-
         ReportSla query ->
-            "/reports/sla?" ++ query
-
-        ReportVolume "" ->
-            "/reports/volume"
+            report "sla" query
 
         ReportVolume query ->
-            "/reports/volume?" ++ query
+            report "volume" query
+
+        ReportCsat query ->
+            report "csat" query
+
+        ReportAgents query ->
+            report "agents" query
 
         NotFound ->
             "/"
@@ -588,8 +596,26 @@ key route =
         ReportVolume _ ->
             ReportVolume ""
 
+        ReportCsat _ ->
+            ReportCsat ""
+
+        ReportAgents _ ->
+            ReportAgents ""
+
         other ->
             other
+
+
+report : String -> String -> String
+report name query =
+    "/reports/"
+        ++ name
+        ++ (if query == "" then
+                ""
+
+            else
+                "?" ++ query
+           )
 
 
 title : Locale -> Route -> String
@@ -714,6 +740,12 @@ title locale route =
 
         ReportVolume _ ->
             Locale.pick locale { nb = "Volumrapport", en = "Volume report" }
+
+        ReportCsat _ ->
+            Locale.pick locale { nb = "Kundetilfredshet", en = "CSAT report" }
+
+        ReportAgents _ ->
+            Locale.pick locale { nb = "Agentrapport", en = "Agents report" }
 
         NotFound ->
             Locale.pick locale { nb = "Fant ikke siden", en = "Page not found" }
