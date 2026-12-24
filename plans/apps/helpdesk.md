@@ -1906,7 +1906,7 @@ Done:
   appears as a tab with the same count as the list.
   Check: `-run 'TestInboxView'`.
 
-- [ ] S41 Attachments. Tier 2. Model: sonnet. Needs: S14, S17.
+- [x] S41 (2760a041) Attachments. Tier 2. Model: sonnet. Needs: S14, S17.
   Goal: files on replies and new tickets.
   Server: migration; the two routes, the upload through `s.upload` (COMMON 1.8); download
   visibility; merge moves attachments; seed area `attachments`: 400 on recent tickets
