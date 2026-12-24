@@ -1330,7 +1330,7 @@ migrations at the end; uses no insert without a column list.
   Verify: V.
   Cut inside the slice if short of time: reply to one occurrence (keep series replies).
 
-- [x] HASH_N12 (24 Dec 2026: rooms_board.go, room_requests.go, Page/Rooms/Board.elm and Requests.elm, browser-board.test.mjs 4/4; a clash the board can see is refused before the dialog, others by R2) **N12 Rooms board and request queue** (sonnet; needs N11a)
+- [x] 93cb0717 (24 Dec 2026: rooms_board.go, room_requests.go, Page/Rooms/Board.elm and Requests.elm, browser-board.test.mjs 4/4; a clash the board can see is refused before the dialog, others by R2) **N12 Rooms board and request queue** (sonnet; needs N11a)
   Goal: the facilities workflow of the demo script.
   Server: `rooms_board.go`: `GET api/rooms/board`; `room_requests.go`: `GET api/room-requests`, `decide` (accept, decline, move; overlapping pending declined; notifications `room.accepted`, `room.declined`).
   Client: `Page/Rooms/Board.elm` (`TimeGrid.resources`, 12 per page, drag to book with the quick dialog, drag own booking to another room or time, spring-back with the reason), `Page/Rooms/Requests.elm` (`WorkQueue`, context day grid, keys `a` / `x` / `m`, age badge).
@@ -1338,7 +1338,7 @@ migrations at the end; uses no insert without a column list.
   Verify: V.
   Cut inside the slice if short of time: "approve in another room".
 
-- [ ] **N14a Free/busy, suggestions, availability in the editor** (sonnet; needs N11a)
+- [x] HASH_N14A (24 Dec 2026: schedule.go, freebusy_api.go, Page/EventEdit/Availability.elm, browser-availability.test.mjs 3/3; suggestions are served and tested, their screen is N14b) **N14a Free/busy, suggestions, availability in the editor** (sonnet; needs N11a)
   Goal: conflicts are visible before the save.
   Server: `schedule.go` (busy union, gaps, the ranking and exclusions of section 5 C; pure functions), `freebusy_api.go`: `GET api/freebusy`, `GET api/suggestions` on `busyOf`.
   Client: the availability list under the guest field with the "n of m free" line; `Api/Schedule.elm`.

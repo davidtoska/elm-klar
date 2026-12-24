@@ -1,7 +1,7 @@
 module Page.EventEdit exposing
-    ( Model, Msg, Target, Fields, Values
+    ( Model, Msg, Target
     , init, giveUp, enter, update, view, isDirty
-    , form, fields, fill, toBody
+    , toBody
     )
 
 {-| The event editor (screen 6, N9), the pattern for forms: a routed `Klar.Form` page that
@@ -9,15 +9,16 @@ creates (`#/event/new`) or edits (`#/event/<cal>/<id>/edit`) an event. The serve
 on the fields through `Spec.serverKey`, a 409 opens `ConflictResolver` with the stored
 version, and a save sent twice keeps its Idempotency-Key (`WriteKey`), so it makes one event.
 
-@docs Model, Msg, Target, Fields, Values
+@docs Model, Msg, Target
 @docs init, giveUp, enter, update, view, isDirty
-@docs form, fields, fill, toBody
+@docs toBody
 
 -}
 
 import Api exposing (Failure)
 import Api.EventEdit as EventEdit exposing (Editor)
 import Context exposing (Context, Out(..))
+import Copy.Schedule as Copy
 import Html exposing (Html)
 import Html.Events
 import Json.Decode as Decode
@@ -31,7 +32,6 @@ import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
-import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.MultiSelect as MultiSelect
@@ -44,11 +44,11 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
-import Klar.TimePicker as TimePicker
-import Klar.Validate as Validate
+import Page.EventEdit.Availability as Availability
+import Page.EventEdit.Fields exposing (Values, fields, fill, form, newForm, prefill)
 import Page.EventEdit.Rooms as Rooms
 import Page.EventEdit.Scope as Scope
-import Page.EventEdit.Wall exposing (FieldId(..), dateOf, endOf, fieldIds, orHour, orTime, queryPairs, repeatFor, startOf, timeOf, timedText, wallOf, windowOf, withRule)
+import Page.EventEdit.Wall exposing (FieldId(..), dateOf, endOf, fieldIds, orTime, repeatFor, startOf, timeOf, timedText, wallOf, windowOf, withRule)
 import Route
 import Time
 import Url
@@ -66,36 +66,6 @@ isDirty model =
 -}
 type alias Target =
     Maybe { calendarId : String, eventId : String }
-
-
-type alias Fields =
-    { title : Form.Field String
-    , allDay : Form.Field Bool
-    , startDate : Form.Field (Maybe Date)
-    , startTime : Form.Field (Maybe TimePicker.Time)
-    , endDate : Form.Field (Maybe Date)
-    , endTime : Form.Field (Maybe TimePicker.Time)
-    , zone : Form.Field (Maybe String)
-    , guests : Form.Field (List String)
-    , location : Form.Field String
-    , visibility : Form.Field (Maybe String)
-    , description : Form.Field String
-    }
-
-
-type alias Values =
-    { title : String
-    , allDay : Bool
-    , startDate : Date
-    , startTime : Maybe TimePicker.Time
-    , endDate : Date
-    , endTime : Maybe TimePicker.Time
-    , zone : String
-    , guests : List String
-    , location : Maybe String
-    , visibility : String
-    , description : Maybe String
-    }
 
 
 type alias Model =
@@ -116,6 +86,7 @@ type alias Model =
     , query : String
     , scope : String
     , rooms : Rooms.State
+    , availability : Availability.State
     }
 
 
@@ -136,39 +107,7 @@ type Msg
     | Retry
     | SetScope String
     | RoomsMsg Rooms.Msg
-
-
-form : Form.Form () Fields Values
-form =
-    Spec.define "event-editor" Fields Values
-        |> Spec.with (Spec.text "Title" |> Spec.required |> Spec.rules [ Validate.maxLength 300 ] |> Spec.serverKey "title")
-        |> Spec.with (Spec.toggle "All day" |> Spec.serverKey "allDay")
-        |> Spec.with (Spec.date "Starts on" |> Spec.required |> Spec.serverKey "from")
-        |> Spec.with (Spec.time "Start time" |> Spec.serverKey "start")
-        |> Spec.with (Spec.date "Ends on" |> Spec.required |> Spec.serverKey "to")
-        |> Spec.with (Spec.time "End time" |> Spec.serverKey "end")
-        |> Spec.with (Spec.choice Ids.string "Time zone" |> Spec.required |> Spec.serverKey "zone")
-        |> Spec.with (Spec.choices Ids.string "Guests" |> Spec.serverKey "guests" |> Spec.hint "Search a person by name or address, or a whole team or department; an outside address is added as typed.")
-        |> Spec.with (Spec.text "Location" |> Spec.serverKey "location")
-        |> Spec.with (Spec.choice Ids.string "Visibility" |> Spec.required |> Spec.serverKey "visibility" |> Spec.initial (Just "default"))
-        |> Spec.with (Spec.text "Description" |> Spec.serverKey "description")
-        |> Spec.shownWhen timed .startTime
-        |> Spec.requiredWhen timed .startTime
-        |> Spec.shownWhen timed .endTime
-        |> Spec.requiredWhen timed .endTime
-        |> Spec.build
-
-
-{-| An all-day event has dates only: the times are hidden and not sent.
--}
-timed : Fields -> Form.State () -> Bool
-timed handles state =
-    not (Form.get handles.allDay state)
-
-
-fields : Fields
-fields =
-    Form.fields form
+    | AvailabilityMsg Availability.Msg
 
 
 init : Model
@@ -190,6 +129,7 @@ init =
     , query = ""
     , scope = "this"
     , rooms = Rooms.init
+    , availability = Availability.init
     }
 
 
@@ -240,73 +180,9 @@ enter ctx query target model =
             ( { fresh | base = Remote.Loading }, Cmd.batch [ zonesCmd, EventEdit.get t.calendarId t.eventId GotBase ] )
 
 
-{-| The values the quick dialog had (`More options`): `title`, `start` and `end` as a wall clock,
-`location` and `description`, in the query of `#/event/new`. The form stays dirty with them.
--}
-prefill : String -> Form.State () -> Form.State ()
-prefill query state =
-    let
-        pairs =
-            queryPairs query
-
-        apply ( key, value ) s =
-            case key of
-                "title" ->
-                    Form.set fields.title value s
-
-                "start" ->
-                    s |> Form.set fields.startDate (dateOf value) |> Form.set fields.startTime (timeOf value)
-
-                "end" ->
-                    s |> Form.set fields.endDate (dateOf value) |> Form.set fields.endTime (timeOf value)
-
-                "location" ->
-                    Form.set fields.location value s
-
-                "description" ->
-                    Form.set fields.description value s
-
-                _ ->
-                    s
-    in
-    List.foldl apply state pairs
-
-
 millisOf : Context -> Int
 millisOf ctx =
     Time.posixToMillis ctx.now
-
-
-newForm : Context -> Form.State ()
-newForm ctx =
-    Form.init form
-        |> Form.set fields.startDate (Just ctx.today)
-        |> Form.set fields.startTime (Just { hour = 9, minute = 0 })
-        |> Form.set fields.endDate (Just ctx.today)
-        |> Form.set fields.endTime (Just { hour = 10, minute = 0 })
-        |> Form.set fields.zone (Just ctx.zoneName)
-        |> Form.set fields.visibility (Just "default")
-        |> Form.markClean
-
-
-{-| The form filled from a stored event, clean. An all-day event keeps 09:00 to 10:00 behind
-its hidden times, so turning "All day" off gives an hour.
--}
-fill : Editor -> Form.State () -> Form.State ()
-fill e state =
-    state
-        |> Form.set fields.title e.title
-        |> Form.set fields.allDay e.allDay
-        |> Form.set fields.startDate (dateOf (startOf e))
-        |> Form.set fields.startTime (orHour 9 (timeOf e.start))
-        |> Form.set fields.endDate (dateOf (endOf e))
-        |> Form.set fields.endTime (orHour 10 (timeOf e.end))
-        |> Form.set fields.zone (Just e.zone)
-        |> Form.setOptions fields.guests (List.map (\g -> Select.option g g) e.guests)
-        |> Form.set fields.location e.location
-        |> Form.set fields.visibility (Just e.visibility)
-        |> Form.set fields.description e.description
-        |> Form.markClean
 
 
 {-| The body of a save: the stored rule and calendar are kept, the version is the one the
@@ -359,12 +235,52 @@ saving model =
     Submission.status (Form.submission model.form) == FormLayout.Submitting
 
 
-{-| Every message may change the time the form shows, and the rooms are asked for that time.
+{-| Every message may change the time or the guests the form shows; the rooms and the guests' own
+time are asked for again when it did.
 -}
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     step ctx msg model
-        |> (\( m, cmd, out ) -> syncRooms m |> (\( m2, c2 ) -> ( m2, Cmd.batch [ cmd, c2 ], out )))
+        |> (\( m, cmd, out ) ->
+                let
+                    ( m2, c2 ) =
+                        syncRooms m
+
+                    ( availability, c3 ) =
+                        Availability.sync (askOf ctx m2) m2.availability
+                in
+                ( { m2 | availability = availability }, Cmd.batch [ cmd, c2, Cmd.map AvailabilityMsg c3 ], out )
+           )
+
+
+{-| Who is asked for when: the organiser (when that is me) and the guests, without this event itself.
+-}
+askOf : Context -> Model -> Availability.Ask
+askOf ctx model =
+    let
+        guests =
+            Form.get fields.guests model.form
+
+        own =
+            Maybe.map .calendarId model.target |> Maybe.withDefault ctx.user.email
+    in
+    { people =
+        if List.isEmpty guests then
+            []
+
+        else if own == ctx.user.email then
+            own :: guests
+
+        else
+            guests
+    , window =
+        Availability.windowOf (Form.get fields.allDay model.form)
+            ( Form.get fields.startDate model.form, Form.get fields.startTime model.form )
+            ( Form.get fields.endDate model.form, Form.get fields.endTime model.form )
+    , allDay = Form.get fields.allDay model.form
+    , zone = Maybe.withDefault "" (Form.get fields.zone model.form)
+    , exclude = Maybe.map (\t -> t.calendarId ++ "/" ++ t.eventId) model.target
+    }
 
 
 syncRooms : Model -> ( Model, Cmd Msg )
@@ -533,6 +449,9 @@ step ctx msg model =
 
         SetScope scope ->
             ( { model | scope = scope }, Cmd.none, [] )
+
+        AvailabilityMsg inner ->
+            ( { model | availability = Availability.update inner model.availability }, Cmd.none, [] )
 
         RoomsMsg inner ->
             let
@@ -760,11 +679,12 @@ editor ctx locale model =
                 , Form.timePicker bound fields.endTime []
                 ]
             , Form.select bound fields.zone zoneOptions []
-            , Form.multiSelect bound fields.guests model.found [ MultiSelect.serverSearch, MultiSelect.onRetry RetryGuests, MultiSelect.creatable identity ]
+            , Form.multiSelect bound fields.guests model.found [ MultiSelect.serverSearch, MultiSelect.onRetry RetryGuests, MultiSelect.creatable identity, MultiSelect.hint (Copy.guestHint locale) ]
+            , Html.map AvailabilityMsg (Availability.view ctx.settings model.availability)
             , Html.map RoomsMsg (Rooms.view ctx.settings locale ctx.zone Nothing model.rooms)
             , Html.div [ Html.Events.on "focusout" (Decode.succeed (FormMsg (Form.left fields.location))) ]
                 [ Autocomplete.view LocationMsg
-                    [ Autocomplete.label "Location"
+                    [ Autocomplete.label (Locale.pick locale { en = "Location", nb = "Sted" })
                     , Autocomplete.remote model.sites
                     , Autocomplete.errorMaybe (Form.problemText bound fields.location)
                     , Autocomplete.settings ctx.settings

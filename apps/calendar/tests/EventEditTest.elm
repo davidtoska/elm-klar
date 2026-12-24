@@ -11,6 +11,7 @@ import Klar.Date as Date exposing (Date)
 import Klar.Form as Form
 import Klar.Form.Check as Check
 import Page.EventEdit as EventEdit
+import Page.EventEdit.Fields as Fields
 import Route
 import Test exposing (Test, describe, test)
 import Url
@@ -22,7 +23,7 @@ day d =
     Date.fromParts 2027 3 d |> Maybe.withDefault (Date.fromEpochDay 0)
 
 
-sample : EventEdit.Values
+sample : Fields.Values
 sample =
     { title = "Planning"
     , allDay = False
@@ -38,16 +39,16 @@ sample =
     }
 
 
-allDay : EventEdit.Values
+allDay : Fields.Values
 allDay =
     { sample | allDay = True, startTime = Nothing, endTime = Nothing }
 
 
-fill : EventEdit.Values -> Form.State () -> Form.State ()
+fill : Fields.Values -> Form.State () -> Form.State ()
 fill v state =
     let
         f =
-            EventEdit.fields
+            Fields.fields
     in
     state
         |> Form.set f.title v.title
@@ -74,7 +75,7 @@ suite : Test
 suite =
     describe "the event editor"
         [ test "a record survives the form" <|
-            \_ -> Check.roundTrip EventEdit.form fill sample |> Expect.equal (Ok sample)
+            \_ -> Check.roundTrip Fields.form fill sample |> Expect.equal (Ok sample)
         , test "the body is the wall clock in its zone, with groups apart from addresses" <|
             \_ ->
                 EventEdit.toBody Nothing "ada@example.com" sample
@@ -85,7 +86,7 @@ suite =
                             ++ ",\"guests\":[{\"email\":\"bob@example.com\"},{\"group\":\"team:Platform\"}],\"rooms\":[],\"skipRoomOn\":[],\"location\":\"Galdhøpiggen\",\"visibility\":\"private\",\"description\":\"The **agenda**\"}"
                         )
         , test "an all-day event survives the form without times" <|
-            \_ -> Check.roundTrip EventEdit.form fill allDay |> Expect.equal (Ok allDay)
+            \_ -> Check.roundTrip Fields.form fill allDay |> Expect.equal (Ok allDay)
         , test "an all-day event sends its inclusive dates and no wall clock" <|
             \_ ->
                 EventEdit.toBody Nothing "ada@example.com" allDay
