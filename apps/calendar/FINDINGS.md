@@ -310,6 +310,12 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 
 ## N18b, Reports (24 Dec 2026)
 
-- `Chart` has eight colours and starts again with the ninth series, without a word in the docs of `series`: two departments had the same blue. The page adds up the smallest ones.
+- `Chart` has eight colours and starts again with the ninth series, as its docs say: two departments had the same blue. The page adds up the smallest ones.
 - `Chart.heatmap` with `range 0 1` is one pale blue when the shares are small; the page ends the scale at the busiest hour, in whole tens.
 - `Layout.columns 2` stays two columns on a phone; `minColumn` is what a page of cards needs.
+
+## N11b, Room administration (24 Dec 2026)
+
+- `ServerList.target` gives a bulk action "these ids" or "all that match, except" in one value; the page only encodes it.
+- `ConflictResolver` wants every field as text, both ways. One list of records (key, stored text, typed text, how the form takes the stored value) gives the fields, the merge and the first fill of the form.
+- The room form's 409 message told the user to reload, while the page offered the merge above it: the message of a conflict belongs to the page, not to the server.

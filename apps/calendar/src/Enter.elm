@@ -1,4 +1,4 @@
-module Enter exposing (changed, everything, inbox, newEvent, route, withEditor, withOrganization, withPerson, withSettings)
+module Enter exposing (changed, everything, inbox, newEvent, route, withEditor, withOrganization, withPerson, withRoomEdit, withSettings)
 
 {-| What is read when a page is opened, when others changed something, and when everything is read again.
 -}
@@ -21,6 +21,10 @@ import Page.People.List as PeopleList
 import Page.Reports.Meetings as MeetingsReport
 import Page.Reports.Rooms as RoomsReport
 import Page.Rooms.Board as RoomsBoard
+import Page.Rooms.Detail as RoomPage
+import Page.Rooms.Edit as RoomEditPage
+import Page.Rooms.List as RoomList
+import Page.Rooms.Print as RoomSign
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
 import Page.Settings as SettingsPage
@@ -116,6 +120,24 @@ route alreadyThere model =
                 \ctx ->
                     choose alreadyThere AuditPage.addressChanged AuditPage.enter ctx model.key model.eventsQuery model.audit
                         |> Tuple.mapBoth (\s -> { model | audit = s }) (Cmd.map AuditMsg)
+
+        ( RoomListPage, _ ) ->
+            permitted "room.read" model <|
+                \ctx ->
+                    choose alreadyThere RoomList.addressChanged RoomList.enter ctx model.key model.eventsQuery model.roomList
+                        |> Tuple.mapBoth (\s -> { model | roomList = s }) (Cmd.map RoomListMsg)
+
+        ( RoomPage, Route.RoomDetail id ) ->
+            permitted "room.read" model <|
+                \_ -> RoomPage.enter id model.room |> Tuple.mapBoth (\s -> { model | room = s }) (Cmd.map RoomMsg)
+
+        ( RoomEditPage, Route.RoomEdit id ) ->
+            permitted "room.manage" model <|
+                \_ -> RoomEditPage.enter id model.roomEdit |> Tuple.mapBoth (\s -> withRoomEdit s model) (Cmd.map RoomEditMsg)
+
+        ( RoomSignPage, Route.RoomSign id ) ->
+            permitted "room.read" model <|
+                \_ -> RoomSign.enter id model.eventsQuery |> Tuple.mapBoth (\s -> { model | roomSign = s }) (Cmd.map RoomSignMsg)
 
         ( MeetingsReportPage, _ ) ->
             permitted "report.read" model <|
@@ -275,6 +297,11 @@ withPerson person model =
 withSettings : SettingsPage.Model -> Model -> Model
 withSettings page model =
     { model | settingsPage = page, guard = LeaveGuard.setDirty SettingsSource (SettingsPage.isDirty page) model.guard }
+
+
+withRoomEdit : RoomEditPage.Model -> Model -> Model
+withRoomEdit page model =
+    { model | roomEdit = page, guard = LeaveGuard.setDirty RoomSource (RoomEditPage.isDirty page) model.guard }
 
 
 withOrganization : OrganizationPage.Model -> Model -> Model

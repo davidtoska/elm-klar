@@ -4,6 +4,8 @@ module Copy.Admin exposing (access, accessHelp, action, actions, add, auditSubti
 -}
 
 import Copy.People
+import Copy.RoomRecords
+import Copy.Rooms
 import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
@@ -94,7 +96,7 @@ noChanges l =
 
 entities : List String
 entities =
-    [ "event", "person", "site", "organisation", "calendar", "task", "user", "savedViews", "request" ]
+    [ "event", "person", "site", "organisation", "calendar", "task", "user", "savedViews", "request", "room" ]
 
 
 entity : Locale -> String -> String
@@ -105,6 +107,9 @@ entity l key =
 
         "person" ->
             t l "Person" "Person"
+
+        "room" ->
+            t l "Room" "Rom"
 
         "site" ->
             t l "Site" "Sted"
@@ -135,12 +140,18 @@ entity l key =
 -}
 actions : List String
 actions =
-    [ "event.create", "event.update", "event.cancel", "event.respond", "event.undo", "person.create", "person.update", "person.offboard", "person.workingHours", "site.update", "organisation.update", "settings.update" ]
+    [ "event.create", "event.update", "event.cancel", "event.respond", "event.undo", "person.create", "person.update", "person.offboard", "person.workingHours", "site.update", "organisation.update", "settings.update", "room.create", "room.update" ]
 
 
 action : Locale -> String -> String
 action l key =
     case key of
+        "room.create" ->
+            t l "Added a room" "La til et rom"
+
+        "room.update" ->
+            t l "Changed a room" "Endret et rom"
+
         "event.create" ->
             t l "Created an event" "Opprettet en hendelse"
 
@@ -265,6 +276,27 @@ field l key =
         "description" ->
             t l "Description" "Beskrivelse"
 
+        "floor" ->
+            Copy.Rooms.floor l
+
+        "capacity" ->
+            t l "Seats" "Plasser"
+
+        "features" ->
+            t l "Equipment" "Utstyr"
+
+        "policy" ->
+            t l "Who may book" "Hvem kan booke"
+
+        "departments" ->
+            t l "Departments" "Avdelinger"
+
+        "maxMinutes" ->
+            t l "Longest booking (minutes)" "Lengste booking (minutter)"
+
+        "minNoticeMinutes" ->
+            t l "Shortest notice (minutes)" "Korteste varsel (minutter)"
+
         "listed" ->
             t l "In the calendar list" "I kalenderlisten"
 
@@ -279,6 +311,15 @@ value l key text =
     case ( key, text ) of
         ( "role", _ ) ->
             Copy.People.roleName l text
+
+        ( "policy", _ ) ->
+            Copy.RoomRecords.policy l text
+
+        ( "features", _ ) ->
+            String.split "," text |> List.map (Copy.Rooms.feature l) |> String.join ", "
+
+        ( "departments", _ ) ->
+            String.replace "," ", " text
 
         ( _, "true" ) ->
             Copy.People.yes l

@@ -162,13 +162,16 @@ func matchPattern(pattern, path string) (map[string]string, bool) {
 // serveAPI runs the route of the table that matches, and reports false when none does so
 // the legacy routes answer exactly as before.
 func (a *application) serveAPI(w http.ResponseWriter, r *http.Request, path string) bool {
-	for _, rt := range a.routes() {
-		if rt.method != r.Method {
-			continue
-		}
-		if params, ok := matchPattern(rt.pattern, path); ok {
-			a.run(w, r, rt, params)
-			return true
+	// An address written out wins over one with {parts}, whatever file registered it first.
+	for _, parts := range []bool{false, true} {
+		for _, rt := range a.routes() {
+			if rt.method != r.Method || strings.Contains(rt.pattern, "{") != parts {
+				continue
+			}
+			if params, ok := matchPattern(rt.pattern, path); ok {
+				a.run(w, r, rt, params)
+				return true
+			}
 		}
 	}
 	return false

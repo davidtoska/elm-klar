@@ -69,6 +69,18 @@ keys =
                 AuditPage ->
                     "audit"
 
+                RoomListPage ->
+                    "room-list"
+
+                RoomPage ->
+                    "room"
+
+                RoomEditPage ->
+                    "room-edit"
+
+                RoomSignPage ->
+                    "room-sign"
+
                 MeetingsReportPage ->
                     "meetings-report"
 
@@ -81,7 +93,7 @@ keys =
                 NotFoundPage ->
                     "not-found"
         )
-        [ CalendarPage, DashboardPage, EventsPage, RoomsPage, RoomRequestsPage, PeoplePage, WorkplacePage, InvitationsPage, ImportPage, CalendarsPage, SettingsPage, OrganizationPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage ]
+        [ CalendarPage, DashboardPage, EventsPage, RoomsPage, RoomRequestsPage, PeoplePage, WorkplacePage, InvitationsPage, ImportPage, CalendarsPage, SettingsPage, OrganizationPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage ]
 
 
 {-| A page a person may open: its entry in the navigation, in the command palette, and the letter
@@ -110,6 +122,7 @@ places config =
           , place EventsPage "Events" "Hendelser" "#/events" Icon.list (Just 'e')
           , place RoomsPage "Rooms" "Rom" "#/rooms" Icon.building (Just 'r')
           ]
+        , may "room.read" (place RoomListPage "Room list" "Romliste" "#/rooms/list" Icon.building (Just 'l'))
         , may "room.decide" (place RoomRequestsPage "Room requests" "Romforespørsler" "#/room-requests" Icon.inbox (Just 'q'))
         , [ place PeoplePage "People" "Personer" "#/people" Icon.users (Just 'p')
           , place WorkplacePage "Company workspace" "Bedriftsområde" "#/workplace" Icon.briefcase (Just 'w')

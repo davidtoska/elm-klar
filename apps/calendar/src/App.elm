@@ -49,6 +49,10 @@ import Page.People.List as PeopleList
 import Page.Reports.Meetings as MeetingsReport
 import Page.Reports.Rooms as RoomsReport
 import Page.Rooms.Board as RoomsBoard
+import Page.Rooms.Detail as RoomPage
+import Page.Rooms.Edit as RoomEditPage
+import Page.Rooms.List as RoomList
+import Page.Rooms.Print as RoomSign
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
 import Page.Settings as SettingsPage
@@ -110,6 +114,10 @@ type alias Model =
     , organization : OrganizationPage.Model
     , users : UsersPage.Model
     , audit : AuditPage.Model
+    , roomList : RoomList.Model
+    , room : RoomPage.Model
+    , roomEdit : RoomEditPage.Model
+    , roomSign : RoomSign.Model
     , meetingsReport : MeetingsReport.Model
     , roomsReport : RoomsReport.Model
     , calendarsPage : CalendarsPage.Model
@@ -118,14 +126,15 @@ type alias Model =
     }
 
 
-{-| What can hold unsaved work: the event editor, the working hours of a person, the settings
-and the defaults of the organisation.
+{-| What can hold unsaved work: the event editor, the working hours of a person, the settings,
+the defaults of the organisation and the form of a room.
 -}
 type Source
     = EditorSource
     | HoursSource
     | SettingsSource
     | OrganizationSource
+    | RoomSource
 
 
 
@@ -179,6 +188,10 @@ type Msg
     | OrganizationMsg OrganizationPage.Msg
     | UsersMsg UsersPage.Msg
     | AuditMsg AuditPage.Msg
+    | RoomListMsg RoomList.Msg
+    | RoomMsg RoomPage.Msg
+    | RoomEditMsg RoomEditPage.Msg
+    | RoomSignMsg RoomSign.Msg
     | MeetingsReportMsg MeetingsReport.Msg
     | RoomsReportMsg RoomsReport.Msg
     | CalendarsMsg CalendarsPage.Msg
@@ -280,6 +293,18 @@ missingPermission model =
 
         RoomRequestsPage ->
             lacking "room.decide" model
+
+        RoomListPage ->
+            lacking "room.read" model
+
+        RoomPage ->
+            lacking "room.read" model
+
+        RoomSignPage ->
+            lacking "room.read" model
+
+        RoomEditPage ->
+            lacking "room.manage" model
 
         EventEditPage ->
             lacking "calendar.write" model

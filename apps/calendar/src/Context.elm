@@ -62,6 +62,7 @@ type Out
     | Go String
     | SessionLost
     | OpenDaysAway String
+    | PrintPage
 
 
 {-| The language a page writes in.

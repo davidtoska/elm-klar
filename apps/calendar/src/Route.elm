@@ -24,6 +24,10 @@ type Page
     | EventsPage
     | RoomsPage
     | RoomRequestsPage
+    | RoomListPage
+    | RoomPage
+    | RoomEditPage
+    | RoomSignPage
     | EventPage
     | EventEditPage
     | SearchPage
@@ -59,6 +63,10 @@ type Route
     | Events
     | RoomsBoard (Maybe { site : String, date : Date })
     | RoomRequests
+    | RoomList
+    | RoomDetail String
+    | RoomEdit (Maybe String)
+    | RoomSign String
     | EventDetail { calendarId : String, eventId : String, at : Maybe Int }
     | EventEdit (Maybe { calendarId : String, eventId : String })
     | EventFind (Maybe { calendarId : String, eventId : String })
@@ -144,6 +152,21 @@ parse url =
 
         [ "", "rooms" ] ->
             RoomsBoard Nothing
+
+        [ "", "rooms", "list" ] ->
+            RoomList
+
+        [ "", "rooms", "new" ] ->
+            RoomEdit Nothing
+
+        [ "", "rooms", encoded ] ->
+            aRoom RoomDetail encoded
+
+        [ "", "rooms", encoded, "edit" ] ->
+            aRoom (Just >> RoomEdit) encoded
+
+        [ "", "print", "room", encoded ] ->
+            aRoom RoomSign encoded
 
         [ "", "rooms", "board", site, iso ] ->
             case ( Url.percentDecode site, Date.fromIso iso ) of
@@ -262,6 +285,21 @@ href route =
         RoomRequests ->
             "#/room-requests"
 
+        RoomList ->
+            "#/rooms/list"
+
+        RoomDetail id ->
+            "#/rooms/" ++ Url.percentEncode id
+
+        RoomEdit Nothing ->
+            "#/rooms/new"
+
+        RoomEdit (Just id) ->
+            "#/rooms/" ++ Url.percentEncode id ++ "/edit"
+
+        RoomSign id ->
+            "#/print/room/" ++ Url.percentEncode id
+
         EventDetail target ->
             "#/event/"
                 ++ Url.percentEncode target.calendarId
@@ -351,6 +389,18 @@ page route =
         RoomRequests ->
             RoomRequestsPage
 
+        RoomList ->
+            RoomListPage
+
+        RoomDetail _ ->
+            RoomPage
+
+        RoomEdit _ ->
+            RoomEditPage
+
+        RoomSign _ ->
+            RoomSignPage
+
         EventDetail _ ->
             EventPage
 
@@ -411,6 +461,15 @@ navPage current =
 
         PersonPage ->
             PeoplePage
+
+        RoomPage ->
+            RoomListPage
+
+        RoomEditPage ->
+            RoomListPage
+
+        RoomSignPage ->
+            RoomListPage
 
         SearchPage ->
             CalendarPage
@@ -492,6 +551,21 @@ title locale route =
         Users ->
             pick "Users and roles · Calendar" "Brukere og roller · Kalender"
 
+        RoomList ->
+            pick "Room list · Calendar" "Romliste · Kalender"
+
+        RoomDetail _ ->
+            pick "Room · Calendar" "Rom · Kalender"
+
+        RoomEdit Nothing ->
+            pick "New room · Calendar" "Nytt rom · Kalender"
+
+        RoomEdit (Just _) ->
+            pick "Edit room · Calendar" "Rediger rom · Kalender"
+
+        RoomSign _ ->
+            pick "Door sign · Calendar" "Dørskilt · Kalender"
+
         MeetingsReport ->
             pick "Meeting load · Calendar" "Møtebelastning · Kalender"
 
@@ -509,6 +583,22 @@ title locale route =
 
         NotFound ->
             pick "Page not found · Calendar" "Siden finnes ikke · Kalender"
+
+
+{-| The id of a room in an address.
+-}
+aRoom : (String -> Route) -> String -> Route
+aRoom route encoded =
+    case Url.percentDecode encoded of
+        Just id ->
+            if String.isEmpty id then
+                NotFound
+
+            else
+                route id
+
+        Nothing ->
+            NotFound
 
 
 {-| The fragment without its query: `/events?q=a` is `/events`.

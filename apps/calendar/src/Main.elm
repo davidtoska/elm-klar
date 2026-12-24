@@ -53,6 +53,10 @@ import Page.People.List as PeopleList
 import Page.Reports.Meetings as MeetingsReport
 import Page.Reports.Rooms as RoomsReport
 import Page.Rooms.Board as RoomsBoard
+import Page.Rooms.Detail as RoomPage
+import Page.Rooms.Edit as RoomEditPage
+import Page.Rooms.List as RoomList
+import Page.Rooms.Print as RoomSign
 import Page.Rooms.Requests as RoomRequests
 import Page.Search as SearchPage
 import Page.Settings as SettingsPage
@@ -146,6 +150,10 @@ init flags url key =
       , organization = OrganizationPage.init
       , users = UsersPage.init
       , audit = AuditPage.init
+      , roomList = RoomList.init
+      , room = RoomPage.init
+      , roomEdit = RoomEditPage.init
+      , roomSign = RoomSign.init
       , meetingsReport = MeetingsReport.init
       , roomsReport = RoomsReport.init
       , calendarsPage = CalendarsPage.init
@@ -355,6 +363,18 @@ update msg model =
         AuditMsg inner ->
             withContext model (\ctx -> AuditPage.update ctx model.key inner model.audit |> lift (\s -> { model | audit = s }) AuditMsg)
 
+        RoomListMsg inner ->
+            withContext model (\ctx -> RoomList.update ctx model.key inner model.roomList |> lift (\s -> { model | roomList = s }) RoomListMsg)
+
+        RoomMsg inner ->
+            withContext model (\ctx -> RoomPage.update ctx inner model.room |> lift (\s -> { model | room = s }) RoomMsg)
+
+        RoomEditMsg inner ->
+            withContext model (\ctx -> RoomEditPage.update ctx inner model.roomEdit |> lift (\s -> Enter.withRoomEdit s model) RoomEditMsg)
+
+        RoomSignMsg inner ->
+            RoomSign.update inner model.roomSign |> lift (\s -> { model | roomSign = s }) RoomSignMsg
+
         MeetingsReportMsg inner ->
             MeetingsReport.update model.key inner model.meetingsReport |> Tuple.mapBoth (\s -> { model | meetingsReport = s }) (Cmd.map MeetingsReportMsg)
 
@@ -390,7 +410,7 @@ update msg model =
                 |> andThen (adoptPersonal session.personal)
                 |> andThen
                     (\next ->
-                        if List.member next.page [ RoomRequestsPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage ] || (next.page == OrganizationPage && not (Remote.isLoaded next.organization.org)) || next.route == Route.RoomsBoard Nothing then
+                        if List.member next.page [ RoomRequestsPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage, RoomPage, RoomEditPage, RoomSignPage ] || (next.page == OrganizationPage && not (Remote.isLoaded next.organization.org)) || next.route == Route.RoomsBoard Nothing then
                             Enter.route False next
 
                         else if next.page == DashboardPage then
@@ -546,6 +566,10 @@ forget model =
         , organization = OrganizationPage.init
         , users = UsersPage.init
         , audit = AuditPage.init
+        , roomList = RoomList.init
+        , room = RoomPage.init
+        , roomEdit = RoomEditPage.init
+        , roomSign = RoomSign.init
         , meetingsReport = MeetingsReport.init
         , roomsReport = RoomsReport.init
         , calendarsPage = CalendarsPage.init
@@ -608,7 +632,7 @@ addressChanged url shell shellCmd model =
         |> andThen
             (\next ->
                 if isSignedIn next then
-                    Enter.route (model.page == page && (List.member page [ EventsPage, SearchPage, PeoplePage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage ] || Route.draft model.route == Route.draft route)) next
+                    Enter.route (model.page == page && (List.member page [ EventsPage, SearchPage, PeoplePage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage ] || Route.draft model.route == Route.draft route)) next
 
                 else
                     ( next, Cmd.none )
@@ -665,6 +689,9 @@ applyOut out model =
 
         SignedInAs user ->
             signedIn user model
+
+        PrintPage ->
+            ( model, printPage () )
 
         Go address ->
             ( model, Nav.pushUrl model.key address )

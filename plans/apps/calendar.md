@@ -1408,14 +1408,14 @@ migrations at the end; uses no insert without a column list.
   Verify: V.
   Cut inside the slice if short of time: the bulk cancel on `#/events`.
 
-- [x] HASH (24 Dec 2026: reports.go, Page/Reports/*, browser-reports.test.mjs 4/4 with J20; Go tests green) **N18b Reports** (sonnet; needs N18a)
+- [x] 1a588f65 (24 Dec 2026: reports.go, Page/Reports/*, browser-reports.test.mjs 4/4 with J20; Go tests green) **N18b Reports** (sonnet; needs N18a)
   Goal: screens 18 and 19 and the room heat map.
   Server: `reports.go`: both reports and their CSV, `GET api/rooms/<id>/utilisation`.
   Client: `Page/Reports/Meetings.elm`, `Page/Reports/Rooms.elm`.
   Done when: J20 passes; `TestMeetingReportTotalsEqualDirectCount`, `TestRoomUtilisationDefinition`, `TestReportCsvRows` pass; C15's CSV part passes for a report; a range of 367 days is a field error on the range.
   Verify: V.
 
-- [ ] **N11b Room administration and door sign** (sonnet; needs N12)
+- [x] HASH (24 Dec 2026: rooms_admin.go, Page/Rooms/List, Detail, Edit, Print, browser-roomadmin.test.mjs 6/6; Go tests green) **N11b Room administration and door sign** (sonnet; needs N12)
   Goal: screens 20-23.
   Server: `rooms.go`: list contract, export, detail, `POST`, `PATCH`, bulk deactivate.
   Client: `Page/Rooms/List.elm`, `Page/Rooms/Detail.elm` (the heat map and tiles from `api/rooms/<id>/utilisation` when N18b has landed; without it the page leaves them out), `Page/Rooms/Edit.elm`, `Page/Print.elm` with the door sign, `print.css` in the app root linked with `media="print"`.

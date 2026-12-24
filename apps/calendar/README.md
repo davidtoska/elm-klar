@@ -259,6 +259,10 @@ Ctrl+K opens the palette (`src/Palette.elm`: pages, actions, "Go to date", "Go t
 
 `server/reports.go` holds both reports, their files and the use of one room. `Page/Reports/Shell.elm` is what a report page shares (the period and one choice in the address, one request, the file); a new report gives it a name, a decoder and a body. `scripts/browser-reports.test.mjs` holds J20.
 
+### Room administration and the door sign (N11b)
+
+`server/rooms_admin.go` serves the rooms as records; `Page/Rooms/List.elm`, `Detail.elm`, `Edit.elm` and `Print.elm` are screens 20 to 23. Sign in as `employee5000@example.test` (facilities) to change rooms. The door sign is drawn without the shell; `print.css` hides its button on paper. `scripts/browser-roomadmin.test.mjs` holds C4, C6 and the print part of C15.
+
 ### How a form page is built (N9, the pattern for forms)
 
 `#/event/new` and `#/event/<calendar>/<event>/edit` are the first form page; copy it for rooms, sites, people and booking pages. `Page/EventEdit.elm` holds one `Form.State ()`, the stored record as `base` (the common ancestor of a merge), `latest` (the server's version after a 409), a `ConflictResolver.State` and a `WriteKey.State`. The functions to copy: `form` (the `Spec` with a `serverKey` per server field name), `fill` (a stored record into a clean form), `toBody` (the form's values and the version it was loaded at), `update`'s `Save` (ignored while a save is in flight; the key comes from `WriteKey.for`, so a repeated request replays) and `Saved` (`Form.finish` with `Api.toSubmission`, so a 422 lands on its fields; a 409 fetches the stored version through `GET .../edit` and `ConflictResolver` shows both; `Merged` writes the resolved fields into the form and makes the stored version the new base), and `editor` (the `h1` in `PageHeader` outside `RemoteView`, `Form.summary`, the fields, `Submission.view` with retry). `Api/EventEdit.elm` is the one place that knows the editor's JSON. `tests/EventEditTest.elm` runs `Check.roundTrip` over the form.

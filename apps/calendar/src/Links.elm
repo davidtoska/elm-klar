@@ -1,4 +1,4 @@
-module Links exposing (event, meetWith, newEventAt, person, room)
+module Links exposing (event, meetWith, newEventAt, newRoom, person, room, roomEdit, roomPage, roomSign)
 
 {-| The addresses that pages, the palette and the dashboard write themselves.
 -}
@@ -30,6 +30,28 @@ person email =
 meetWith : String -> String
 meetWith email =
     Route.href (Route.EventEdit Nothing) ++ "?guest=" ++ Url.percentEncode email
+
+
+{-| The page of one room, its form and its door sign.
+-}
+roomPage : String -> String
+roomPage id =
+    Route.href (Route.RoomDetail id)
+
+
+roomEdit : String -> String
+roomEdit id =
+    Route.href (Route.RoomEdit (Just id))
+
+
+newRoom : String
+newRoom =
+    Route.href (Route.RoomEdit Nothing)
+
+
+roomSign : String -> Date.Date -> String
+roomSign id day =
+    Route.href (Route.RoomSign id) ++ "?date=" ++ Date.toIso day
 
 
 {-| A room: the board of its site, today.
