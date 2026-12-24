@@ -76,9 +76,11 @@ Which server outcome goes where, when you build the `Result Error String`:
 | 409 conflict | `Err (Failed (Remote.problem Remote.conflict))` | the failure status without "Try again" (a conflict does not go away by retrying) |
 | network, timeout, 5xx, 429 | `Err (Failed (Remote.problem Remote.network))`, or `Remote.timeout`, `Remote.server`, `Remote.tooManyRequests` | the failure status with "Try again" when `onRetry` is given; the draft is kept |
 | 401, 403 | `Err (Failed (Remote.problem Remote.unauthorized))` or `Remote.forbidden` | the failure status without "Try again" |
+| 401 to the sign-in form itself (wrong password) | `Err (Rejected [ { field = "", message = "..." } ])`, the message the server's text | that message in the summary. No session has ended, so `Remote.unauthorized`, which says that it has, is wrong here |
 
 Add `Remote.withTitle` or `Remote.withDetail` to the problem for a text of your
-own. `Failed` is not field-keyed: only `Rejected` marks fields. For a 409 where the
+own: `withTitle` alone leaves the ready-made explanation of the kind under your
+title, so set both. `Failed` is not field-keyed: only `Rejected` marks fields. For a 409 where the
 user must merge their edit with the other person's, load the latest record and draw
 a [`Klar.ConflictResolver`](Klar-ConflictResolver) beside the form; the form itself
 only reports the failure.
