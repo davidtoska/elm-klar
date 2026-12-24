@@ -97,7 +97,8 @@ stacked panes are:
     content needs a height: a `Klar.VirtualList`, a `Table.fillHeight`, a table with a
     sticky header, a `Layout.fillRest` stack.
   - `stackedAsContent`: each as high as its content, and the page scrolls. For a short
-    navigator, a form, text or a preview.
+    navigator, a form, text or a preview. Give the splitter `height` or `fillRest` with
+    it: one that takes its height from its parent scrolls inside that height instead.
 
 
 # View
@@ -360,7 +361,9 @@ stackBelow pixels =
 {-| Once `stackBelow` has laid the panes one above the other, the splitter has no height
 of its own: each pane is as high as its content, with a gap between them, and the page
 scrolls instead of the panes. `height` and `fillRest` then only count while the panes
-are side by side.
+are side by side. Give one of them: a splitter with neither is as high as its parent, so
+in a parent with a height of its own the stacked panes scroll together inside that
+height, and not with the page.
 
     Splitter.view SplitterMsg
         [ Splitter.height 640, Splitter.stackBelow 800, Splitter.stackedAsContent ]

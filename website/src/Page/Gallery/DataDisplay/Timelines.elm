@@ -176,7 +176,7 @@ GotPage (Err problem) ->
         , Doc.configuredExample playground
             [ "Timeline" ]
             { title = "Without day headings"
-            , description = Just "One list. The time of an event is still shown, and its date is in the tooltip. The first author has a picture."
+            , description = Just "One list. The events are of several days, so each shows its date before its time. When all events are on one day they show only the time, and the date is in the tooltip. The first author has a picture."
             , code = Just """Timeline.view [ Timeline.ungrouped ] events
 
 Timeline.event "e1" confirmedAt "Order ORD-10042 confirmed"
@@ -185,7 +185,8 @@ Timeline.event "e1" confirmedAt "Order ORD-10042 confirmed"
             }
             (Timeline.view
                 (Timeline.ungrouped :: Timeline.ariaLabel "Order log, ungrouped" :: common)
-                (List.take 5 (orderEvents playground)
+                -- every seventh event: about ten hours apart, so they span more than one day
+                (List.map (orderEvent playground) [ 0, 7, 14, 21, 28 ]
                     |> List.indexedMap
                         (\i event ->
                             if i == 0 then

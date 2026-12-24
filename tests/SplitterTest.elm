@@ -698,6 +698,17 @@ foldTests =
 -- STACK BELOW A WIDTH
 
 
+{-| The stylesheet has this rule, written the way it ships.
+-}
+cssHas : String -> Expect.Expectation
+cssHas rule =
+    if String.contains rule Css.rules then
+        Expect.pass
+
+    else
+        Expect.fail ("The stylesheet has no rule " ++ rule)
+
+
 stackBelowTests : Test
 stackBelowTests =
     describe "stackBelow"
@@ -761,6 +772,21 @@ stackBelowTests =
                                 , Query.hasNot [ Selector.class "klar-splitter__frame--sized" ]
                                 ]
                     , \m -> rendered { m | attributes = [ Splitter.stackedAsContent ] } |> Expect.all [ Query.has [ Selector.id "split" ], Query.hasNot [ Selector.class "klar-splitter__frame" ] ]
+                    ]
+                    twoPanes
+        , test "stackedAsContent with neither height nor fillRest: the frame scrolls, so the panes do not cover what follows" <|
+            \_ ->
+                Expect.all
+                    [ \m ->
+                        rendered { m | attributes = [ Splitter.stackBelow 900, Splitter.stackedAsContent ] }
+                            |> Expect.all
+                                [ Query.has [ Selector.class "klar-splitter__frame--as-content" ]
+                                , Query.hasNot [ Selector.class "klar-splitter__frame--sized" ]
+                                , Query.hasNot [ Selector.class "klar-fill-rest" ]
+                                ]
+                    , \_ -> cssHas ".klar-splitter__frame--as-content{position: relative;overflow-y: auto}"
+                    , \_ -> cssHas ".klar-splitter__frame--as-content.klar-splitter__frame--sized{height: auto;overflow-y: visible}"
+                    , \_ -> cssHas ".klar-splitter__frame--as-content.klar-fill-rest{min-height: auto;overflow-y: visible}"
                     ]
                     twoPanes
         , test "a stacked splitter, and a width of 0 or less, draw no frame" <|
