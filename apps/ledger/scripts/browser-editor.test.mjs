@@ -198,12 +198,12 @@ test('J11 Norwegian and dark: the editor and its totals card agree with the save
     const dark = `(() => { const m = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).map(Number); return (m[0] + m[1] + m[2]) / 3 < 100; })()`;
     assert.ok(await page.evaluate(dark), 'the editor is dark');
     await pick('Kunde', customer.name.slice(0, 12), customer.name);
-    await pick('Line 1, Produkt', product.sku, product.sku);
-    await fill(page, 'Line 1, Antall', '3');
-    await fill(page, 'Line 1, Rabatt %', '10');
+    await pick('Linje 1, Produkt', product.sku, product.sku);
+    await fill(page, 'Linje 1, Antall', '3');
+    await fill(page, 'Linje 1, Rabatt %', '10');
     await click(page, 'button', 'Legg til linje');
-    await fill(page, 'Line 2, Beskrivelse', 'Reise');
-    await fill(page, 'Line 2, Enhetspris', '333,33');
+    await fill(page, 'Linje 2, Beskrivelse', 'Reise');
+    await fill(page, 'Linje 2, Enhetspris', '333,33');
     await see(page, 'Totalt');
     const card = await page.evaluate(`document.querySelector('#invoice-totals').innerText`);
     assert.match(card, /\d[\d\s ]*,\d\d/, 'amounts with a comma: ' + card);

@@ -55,7 +55,7 @@ async function shoot(name) {
     const picture = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
     fs.writeFileSync(path.join(process.env.LEDGER_SHOTS, `${name}-${width}.png`), Buffer.from(picture.data, 'base64'));
   }
-  await page.send('Emulation.clearDeviceMetricsOverride');
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
   await frames(page);
 }
 

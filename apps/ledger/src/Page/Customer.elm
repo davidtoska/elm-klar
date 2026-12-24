@@ -14,6 +14,7 @@ import Copy.Credits as Credits
 import Copy.Customers as Words
 import Copy.Lists as Lists
 import Copy.Reminders as R
+import Copy.Trail
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Badge as Badge
@@ -757,7 +758,7 @@ events settings d invoices =
             List.map
                 (\e ->
                     ( Time.posixToMillis e.at
-                    , Timeline.event e.action e.at e.detail |> Timeline.withAuthor e.userName
+                    , Timeline.event (String.fromInt e.id) e.at (Copy.Trail.action locale e.action) |> Timeline.withDescription (Copy.Trail.detail locale e.detail) |> Timeline.withAuthor e.userName
                     )
                 )
                 d.trail

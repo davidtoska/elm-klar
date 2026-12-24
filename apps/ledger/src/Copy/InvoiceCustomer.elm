@@ -1,4 +1,14 @@
-module Copy.InvoiceCustomer exposing (country, countryHint, language, name, paymentDays, save, title)
+module Copy.InvoiceCustomer exposing
+    ( country
+    , countryHint
+    , english
+    , language
+    , name
+    , norwegian
+    , paymentDays
+    , save
+    , title
+    )
 
 {-| The words of the new-customer dialog in the invoice editor.
 -}
@@ -39,3 +49,13 @@ paymentDays locale =
 save : Locale -> String
 save locale =
     Locale.pick locale { nb = "Opprett kunde", en = "Create customer" }
+
+
+norwegian : Locale -> String
+norwegian locale =
+    Locale.pick locale { nb = "Norsk", en = "Norwegian" }
+
+
+english : Locale -> String
+english locale =
+    Locale.pick locale { nb = "Engelsk", en = "English" }

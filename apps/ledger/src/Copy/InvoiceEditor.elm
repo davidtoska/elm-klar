@@ -11,6 +11,7 @@ module Copy.InvoiceEditor exposing
     , exportHint
     , grandTotal
     , issueDate
+    , line
     , lineItem
     , lines
     , net
@@ -197,3 +198,8 @@ conflictText locale =
 reloadLatest : Locale -> String
 reloadLatest locale =
     Locale.pick locale { nb = "Last inn på nytt", en = "Reload" }
+
+
+line : Locale -> String
+line locale =
+    Locale.pick locale { nb = "Linje", en = "Line" }

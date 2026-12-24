@@ -10,6 +10,7 @@ module Page.InvoiceForm exposing
     , fill
     , fillInvoice
     , form
+    , formIn
     , retag
     , sample
     , setDue
@@ -23,11 +24,13 @@ of the save request. Split out of `Page.InvoiceEditor` to keep that module under
 import Api.Customers
 import Api.Invoices
 import Copy.InvoiceEditor as W
+import Copy.Lists as Lists
 import Json.Encode as Encode
 import Klar.Date as Date
 import Klar.Form as Form
 import Klar.Form.Spec as Spec
 import Klar.Ids as Ids
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
@@ -100,14 +103,21 @@ type alias Values =
 
 form : Form.Form () Fields Values
 form =
+    formIn Locale.en
+
+
+{-| The declaration in a language: the word for a row is a plain String in `Spec.rows`.
+-}
+formIn : Locale -> Form.Form () Fields Values
+formIn locale =
     Spec.define "invoice" Fields Values
         |> Spec.with (Spec.choice Ids.int "Customer" |> Spec.required |> Spec.serverKey "customerId" |> Spec.label W.customer)
         |> Spec.with (Spec.date "Issue date" |> Spec.required |> Spec.serverKey "issueDate" |> Spec.label W.issueDate)
         |> Spec.with (Spec.date "Due date" |> Spec.required |> Spec.serverKey "dueDate" |> Spec.label W.dueDate)
-        |> Spec.with (Spec.choice Ids.string "Currency" |> Spec.required |> Spec.initial (Just "NOK"))
+        |> Spec.with (Spec.choice Ids.string "Currency" |> Spec.required |> Spec.initial (Just "NOK") |> Spec.label Lists.currency)
         |> Spec.with (Spec.number "Rate" |> Spec.serverKey "ratePpm" |> Spec.label W.rate)
         |> Spec.with (Spec.text "Note" |> Spec.rules [ Validate.maxLength 500 ] |> Spec.label W.note)
-        |> Spec.with (Spec.rows { label = "Lines", item = "Line" } lineForm |> Spec.atLeast 1 |> Spec.atMost 100 |> Spec.label W.lines)
+        |> Spec.with (Spec.rows { label = "Lines", item = W.line locale } lineForm |> Spec.atLeast 1 |> Spec.atMost 100 |> Spec.label W.lines)
         |> Spec.shownWhen (\f state -> Form.get f.currency state /= Just "NOK") .rate
         |> Spec.requiredWhen (\f state -> Form.get f.currency state /= Just "NOK") .rate
         |> Spec.build

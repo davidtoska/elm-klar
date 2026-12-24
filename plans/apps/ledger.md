@@ -54,13 +54,13 @@ Tail, in this order (taken only while the closing rule below allows):
 - [x] S27 Bills: threshold step, "Awaiting my approval" view, payments from the bank. needs: S26, S16. 8d9fd637 (migration 22; T1 and the three locked views in browser-bills)
 - [x] S28 Bank rules with RuleBuilder. needs: S16 c179d7a6 (migration 24; T2, order, operators, conflict and roles in browser-rules)
 - [x] S29 Aged, reminder run, holds, customer statement print. needs: S12 6e2ac2fe (migration 25; T3, letters, aged drill-down and roles in browser-reminders; the new deadline is on the reminder, not the invoice)
-- [x] S30 Credit note wizard, refunds, advances, write-off. needs: S13 HASH30 (migration 26; T4, advance, write-off and roles in browser-credit)
+- [x] S30 Credit note wizard, refunds, advances, write-off. needs: S13 afcd880e (migration 26; T4, advance, write-off and roles in browser-credit)
 - [x] S31 Products, company settings, exchange rate table. needs: S13 021061a6 (T5, C6 and the roles in browser-setup; the reminder fee came with S29)
 - [x] S32 Corrected VAT return. needs: S20 c4e4ec97 (migration 23; T6 in browser-vat; the diff is per code, since the last filing while the term is open)
 
 Closing (always run, last):
 
-- [ ] S33 Language, dark, density, narrow and keyboard pass. needs: S24
+- [x] S33 Language, dark, density, narrow and keyboard pass. needs: S24 HASH33 (C3 a second time in Norwegian + dark + compact with a search for English text, J11, J12, focus, in browser-language; C14 and C9 over 42 routes)
 - [ ] S34 Performance and hardening on the full seed. needs: S33
 - [ ] S35 Measure against the bar and close gaps. needs: S34
 

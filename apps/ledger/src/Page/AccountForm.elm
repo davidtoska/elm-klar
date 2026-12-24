@@ -95,15 +95,16 @@ form =
                     [ Validate.minLength 4
                     , Validate.maxLength 6
                     , Validate.custom (String.all Char.isDigit)
-                        (\locale -> Locale.pick locale { nb = "Bruk bare siffer.", en = "Use digits only." })
+                        Words.digitsOnly
                     ]
+                |> Spec.label Lists.code
             )
-        |> Spec.with (Spec.text "Name (English)" |> Spec.required |> Spec.serverKey "name" |> Spec.rules [ Validate.maxLength 80 ])
-        |> Spec.with (Spec.text "Name (Norwegian)" |> Spec.serverKey "nameNb" |> Spec.rules [ Validate.maxLength 80 ])
-        |> Spec.with (Spec.choice Ids.string "Kind" |> Spec.required)
-        |> Spec.with (Spec.choice Ids.string "Default VAT code" |> Spec.serverKey "vatCode")
-        |> Spec.with (Spec.toggle "Postable")
-        |> Spec.with (Spec.toggle "Active")
+        |> Spec.with (Spec.text "Name (English)" |> Spec.required |> Spec.serverKey "name" |> Spec.rules [ Validate.maxLength 80 ] |> Spec.label Words.nameEnglish)
+        |> Spec.with (Spec.text "Name (Norwegian)" |> Spec.serverKey "nameNb" |> Spec.rules [ Validate.maxLength 80 ] |> Spec.label Words.nameNorwegian)
+        |> Spec.with (Spec.choice Ids.string "Kind" |> Spec.required |> Spec.label Lists.kind)
+        |> Spec.with (Spec.choice Ids.string "Default VAT code" |> Spec.serverKey "vatCode" |> Spec.label Words.defaultVat)
+        |> Spec.with (Spec.toggle "Postable" |> Spec.label Lists.postable)
+        |> Spec.with (Spec.toggle "Active" |> Spec.label Words.activeLabel)
         |> Spec.build
 
 

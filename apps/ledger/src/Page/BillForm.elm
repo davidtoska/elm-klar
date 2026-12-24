@@ -39,7 +39,7 @@ import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
-import Klar.Locale as Locale
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.NumberInput as NumberInput
 import Klar.Remote as Remote exposing (Remote)
@@ -99,23 +99,30 @@ type alias Values =
 lineForm : Form.Form () LineFields LineValues
 lineForm =
     Spec.define "line" LineFields LineValues
-        |> Spec.with (Spec.text "Description" |> Spec.required |> Spec.rules [ Validate.maxLength 200 ])
-        |> Spec.with (Spec.choice Ids.int "Account" |> Spec.required |> Spec.serverKey "account")
-        |> Spec.with (Spec.choice Ids.string "VAT code" |> Spec.serverKey "vatCode")
-        |> Spec.with (Spec.number "Amount" |> Spec.required |> Spec.range 0.01 100000000 |> Spec.serverKey "net")
+        |> Spec.with (Spec.text "Description" |> Spec.required |> Spec.rules [ Validate.maxLength 200 ] |> Spec.label B.description)
+        |> Spec.with (Spec.choice Ids.int "Account" |> Spec.required |> Spec.serverKey "account" |> Spec.label B.account)
+        |> Spec.with (Spec.choice Ids.string "VAT code" |> Spec.serverKey "vatCode" |> Spec.label B.vatCode)
+        |> Spec.with (Spec.number "Amount" |> Spec.required |> Spec.range 0.01 100000000 |> Spec.serverKey "net" |> Spec.label B.amount)
         |> Spec.build
 
 
 form : Form.Form () Fields Values
 form =
+    formIn Locale.en
+
+
+{-| The declaration in a language: the word for a row is a plain String in `Spec.rows`.
+-}
+formIn : Locale -> Form.Form () Fields Values
+formIn locale =
     Spec.define "bill" Fields Values
-        |> Spec.with (Spec.choice Ids.int "Supplier" |> Spec.required |> Spec.serverKey "supplierId")
-        |> Spec.with (Spec.text "Supplier invoice number" |> Spec.required |> Spec.serverKey "supplierRef" |> Spec.rules [ Validate.maxLength 40 ])
-        |> Spec.with (Spec.date "Bill date" |> Spec.required |> Spec.serverKey "billDate")
-        |> Spec.with (Spec.date "Due date" |> Spec.required |> Spec.serverKey "dueDate")
-        |> Spec.with (Spec.text "Note" |> Spec.rules [ Validate.maxLength 500 ])
-        |> Spec.with (Spec.text "KID" |> Spec.serverKey "kid" |> Spec.rules [ Validate.maxLength 25 ])
-        |> Spec.with (Spec.rows { label = "Lines", item = "Line" } lineForm |> Spec.atLeast 1 |> Spec.atMost 100)
+        |> Spec.with (Spec.choice Ids.int "Supplier" |> Spec.required |> Spec.serverKey "supplierId" |> Spec.label B.supplier)
+        |> Spec.with (Spec.text "Supplier invoice number" |> Spec.required |> Spec.serverKey "supplierRef" |> Spec.rules [ Validate.maxLength 40 ] |> Spec.label B.supplierRef)
+        |> Spec.with (Spec.date "Bill date" |> Spec.required |> Spec.serverKey "billDate" |> Spec.label B.billDate)
+        |> Spec.with (Spec.date "Due date" |> Spec.required |> Spec.serverKey "dueDate" |> Spec.label B.dueDate)
+        |> Spec.with (Spec.text "Note" |> Spec.rules [ Validate.maxLength 500 ] |> Spec.label B.memo)
+        |> Spec.with (Spec.text "KID" |> Spec.serverKey "kid" |> Spec.rules [ Validate.maxLength 25 ] |> Spec.label B.kid)
+        |> Spec.with (Spec.rows { label = "Lines", item = B.line locale } lineForm |> Spec.atLeast 1 |> Spec.atMost 100 |> Spec.label B.lines)
         |> Spec.build
 
 
@@ -443,7 +450,7 @@ update settings msg model =
         FormMsg inner ->
             let
                 ( state, cmd ) =
-                    Form.update form inner model.form
+                    Form.update (formIn (Settings.locale settings)) inner model.form
             in
             ( { model | form = prefill model state }, Cmd.map FormMsg cmd, NoEffect )
 
@@ -454,7 +461,7 @@ update settings msg model =
             else
                 let
                     attempt =
-                        Form.submit (Settings.locale settings) form model.form
+                        Form.submit (Settings.locale settings) (formIn (Settings.locale settings)) model.form
 
                     ( key, keys ) =
                         Api.takeKey model.keys
@@ -490,7 +497,7 @@ update settings msg model =
                 ( state, cmd ) =
                     Form.finish ticket
                         (result |> Result.map (\_ -> Words.saved (Settings.locale settings)) |> Result.mapError Api.submissionError)
-                        form
+                        (formIn (Settings.locale settings))
                         model.form
 
                 keys =
@@ -684,7 +691,7 @@ view settings model =
         frame _ =
             [ Ui.formFrame settings
                 { id = "bill-form"
-                , form = form
+                , form = formIn locale
                 , state = model.form
                 , toMsg = FormMsg
                 , onSave = Save

@@ -46,7 +46,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Ledger.InvoiceTotals as InvoiceTotals
 import Page.InvoiceCustomer as InvoiceCustomer
-import Page.InvoiceForm as F exposing (Fields, LineFields, fields, form)
+import Page.InvoiceForm as F exposing (Fields, LineFields, fields, form, formIn)
 import Page.InvoiceLines as InvoiceLines
 import Page.InvoiceSide as InvoiceSide
 import Route
@@ -258,7 +258,7 @@ update settings msg model =
         FormMsg inner ->
             let
                 ( state, cmd ) =
-                    Form.update form inner model.form
+                    Form.update (formIn locale) inner model.form
             in
             afterForm settings state (Cmd.map FormMsg cmd) model
 
@@ -331,7 +331,7 @@ update settings msg model =
             else
                 let
                     attempt =
-                        Form.submit locale form model.form
+                        Form.submit locale (formIn locale) model.form
 
                     ( key, keys ) =
                         Api.takeKey model.keys
@@ -374,7 +374,7 @@ update settings msg model =
                 ( state, cmd ) =
                     Form.finish ticket
                         (result |> Result.map (\_ -> W.savedDraft locale) |> Result.mapError Api.submissionError)
-                        form
+                        (formIn locale)
                         model.form
 
                 keys =
@@ -667,7 +667,7 @@ view settings allowed model =
         frame _ =
             [ Ui.formFrame settings
                 { id = "invoice-form"
-                , form = form
+                , form = formIn locale
                 , state = model.form
                 , toMsg = FormMsg
                 , onSave = Save

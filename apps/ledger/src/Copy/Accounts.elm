@@ -20,6 +20,7 @@ module Copy.Accounts exposing
     , defaultVat
     , defaultVatHint
     , detailPane
+    , digitsOnly
     , edit
     , emptyRange
     , emptyRangeText
@@ -435,3 +436,8 @@ sectionPlacement locale =
 sectionPosting : Locale -> String
 sectionPosting locale =
     Locale.pick locale { nb = "Føring", en = "Posting" }
+
+
+digitsOnly : Locale -> String
+digitsOnly locale =
+    Locale.pick locale { nb = "Bruk bare siffer.", en = "Use digits only." }

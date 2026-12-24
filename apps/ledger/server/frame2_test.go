@@ -225,6 +225,37 @@ func TestNorwegianMessages(t *testing.T) {
 			t.Fatalf("%s: en %q, nb %q", path, en.field("name"), nb.field("name"))
 		}
 	}
+	// The other areas: one refused request each, in both languages.
+	late := h.issued(h.firstCustomer(), 1)
+	bill := h.count(`SELECT id FROM bills ORDER BY id LIMIT 1`)
+	for _, x := range []struct{ role, method, path, field string }{
+		{"accountant", "POST", fmt.Sprintf("/api/invoices/%d/payments", late.id), "amount"},
+		{"accountant", "POST", fmt.Sprintf("/api/invoices/%d/credit-note", late.id), "reason"},
+		{"accountant", "POST", fmt.Sprintf("/api/invoices/%d/write-off", late.id), "reason"},
+		{"accountant", "POST", fmt.Sprintf("/api/invoices/%d/hold", late.id), "until"},
+		{"accountant", "POST", fmt.Sprintf("/api/bills/%d/approve", bill), ""},
+		{"accountant", "POST", "/api/suppliers", "name"},
+		{"accountant", "POST", "/api/products", "name"},
+		{"accountant", "POST", "/api/bank/rules", "name"},
+		{"admin", "PUT", "/api/company", ""},
+		{"admin", "POST", "/api/users", "name"},
+		{"accountant", "POST", "/api/periods/1/reopen", ""},
+		{"sales", "GET", "/api/reports/trial-balance", ""},
+	} {
+		text := func(lang string) string {
+			r := h.sendLang(x.role, lang, x.method, x.path, map[string]any{})
+			if r.status < 400 || r.status >= 500 {
+				t.Errorf("%s: %d %v", x.path, r.status, r.body)
+			}
+			if x.field != "" {
+				return r.field(x.field)
+			}
+			return r.str("message")
+		}
+		if en, nb := text("en"), text("nb"); en == "" || nb == "" || en == nb {
+			t.Errorf("%s: en %q, nb %q", x.path, en, nb)
+		}
+	}
 	// Before the handler: no session.
 	req := httptest.NewRequest("GET", "/api/journal", nil)
 	req.Header.Set("Accept-Language", "nb")

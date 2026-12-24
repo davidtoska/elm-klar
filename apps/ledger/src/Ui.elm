@@ -165,7 +165,7 @@ trail settings label events =
         (List.map
             (\e ->
                 Timeline.event (String.fromInt e.id) e.at (Copy.Trail.action (Settings.locale settings) e.action)
-                    |> Timeline.withDescription e.detail
+                    |> Timeline.withDescription (Copy.Trail.detail (Settings.locale settings) e.detail)
                     |> Timeline.withAuthor e.userName
             )
             events

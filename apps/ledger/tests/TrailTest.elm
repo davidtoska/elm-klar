@@ -1,0 +1,20 @@
+module TrailTest exposing (suite)
+
+import Copy.Trail as Trail
+import Expect
+import Klar.Locale as Locale
+import Test exposing (Test, describe, test)
+
+
+suite : Test
+suite =
+    describe "Copy.Trail.detail"
+        [ test "amounts and the fixed words of the log follow the language" <|
+            \_ ->
+                List.map (Trail.detail Locale.nb) [ "INV-000059: 1000.50 NOK", "INV-000001 credited by CN-000002: Feil 2.5", "3 lines, -12345.00" ]
+                    |> List.map (String.replace "\u{00A0}" " ")
+                    |> Expect.equal [ "INV-000059: 1 000,50 NOK", "INV-000001 kreditert med CN-000002: Feil 2.5", "3 linjer, −12 345,00" ]
+        , test "in English only the amounts change" <|
+            \_ ->
+                Trail.detail Locale.en "INV-000001 credited by CN-000002: 1000.50" |> Expect.equal "INV-000001 credited by CN-000002: 1,000.50"
+        ]

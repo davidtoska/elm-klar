@@ -58,8 +58,8 @@ type alias Values =
 form : Form.Form () Fields Values
 form =
     Spec.define "reverse" Fields Values
-        |> Spec.with (Spec.date "Date" |> Spec.required)
-        |> Spec.with (Spec.text "Reason" |> Spec.required |> Spec.rules [ Validate.maxLength 150 ])
+        |> Spec.with (Spec.date "Date" |> Spec.required |> Spec.label Words.date)
+        |> Spec.with (Spec.text "Reason" |> Spec.required |> Spec.rules [ Validate.maxLength 150 ] |> Spec.label Words.reason)
         |> Spec.build
 
 

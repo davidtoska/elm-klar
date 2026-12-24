@@ -51,7 +51,7 @@ form =
     Spec.define "new-customer" Fields Values
         |> Spec.with (Spec.text "Name" |> Spec.required |> Spec.rules [ Validate.maxLength 100 ] |> Spec.label W.name)
         |> Spec.with (Spec.text "Country" |> Spec.required |> Spec.rules [ Validate.minLength 2, Validate.maxLength 2 ] |> Spec.initial "NO" |> Spec.label W.country)
-        |> Spec.with (Spec.choice Ids.string "Currency" |> Spec.required |> Spec.initial (Just "NOK"))
+        |> Spec.with (Spec.choice Ids.string "Currency" |> Spec.required |> Spec.initial (Just "NOK") |> Spec.label Lists.currency)
         |> Spec.with (Spec.number "Payment days" |> Spec.required |> Spec.whole |> Spec.range 0 120 |> Spec.serverKey "paymentDays" |> Spec.initial (Just 30) |> Spec.label W.paymentDays)
         |> Spec.with (Spec.choice Ids.string "Language" |> Spec.required |> Spec.initial (Just "nb") |> Spec.label W.language)
         |> Spec.build
@@ -246,6 +246,6 @@ fieldViews settings bound f =
     , Form.numberInput bound f.paymentDays [ NumberInput.label (W.paymentDays locale), NumberInput.decimals 0, NumberInput.min 0, NumberInput.settings settings ]
     , Form.select bound
         f.language
-        (Remote.Loaded [ Select.option "nb" (Locale.pick locale { nb = "Norsk", en = "Norwegian" }), Select.option "en" (Locale.pick locale { nb = "Engelsk", en = "English" }) ])
+        (Remote.Loaded [ Select.option "nb" (W.norwegian locale), Select.option "en" (W.english locale) ])
         [ Select.label (W.language locale), Select.settings settings ]
     ]

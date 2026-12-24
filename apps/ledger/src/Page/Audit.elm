@@ -10,6 +10,7 @@ import Api.Json
 import Api.Reports
 import Copy
 import Copy.Reports as Reports
+import Copy.Trail
 import Html exposing (Html)
 import Html.Attributes
 import Klar.Button as Button
@@ -183,7 +184,7 @@ columns settings =
                    )
         )
         [ Table.width 140 ]
-    , Table.text (Table.columnId "detail") (Reports.colDetail (Settings.locale settings)) .detail [ Table.unsortable, Table.minWidth 260 ]
+    , Table.text (Table.columnId "detail") (Reports.colDetail (Settings.locale settings)) (.detail >> Copy.Trail.detail (Settings.locale settings)) [ Table.unsortable, Table.minWidth 260 ]
     ]
 
 
@@ -287,7 +288,7 @@ overlays settings model =
                 [ Drawer.right, Drawer.subtitle (Ui.dateTime settings row.at ++ " - " ++ row.userName), Drawer.settings settings ]
                 model.drawer
                 row.action
-                [ Html.p [] [ Html.text row.detail ]
+                [ Html.p [] [ Html.text (Copy.Trail.detail locale row.detail) ]
                 , if List.isEmpty row.changes then
                     Html.p [ Html.Attributes.id "audit-no-fields" ] [ Html.text (Reports.auditNoFields locale) ]
 

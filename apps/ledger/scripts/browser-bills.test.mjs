@@ -100,7 +100,7 @@ test('the form fills the account from the supplier, saves a draft, and the suppl
   await pick('Supplier', '', supplier.number);
   await fill(page, 'Supplier invoice number', 'UI-2001');
   await fill(page, 'Line 1, Description', 'Rope and shackles');
-  await fill(page, 'Line 1, Amount', '1000');
+  await fill(page, 'Line 1, Amount excl. VAT', '1000');
   await page.wait(`document.body.innerText.includes(${JSON.stringify(supplier.defaultAccount.split(' ')[0])})`, 'the default account is chosen');
   await click(page, 'button', 'Save draft');
   await page.wait(`/^\\/bills\\/\\d+$/.test(location.pathname)`, 'on the bill page');
@@ -124,7 +124,7 @@ async function shoot(name, width = 1280, height = 900) {
   await frames(page);
   const picture = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
   fs.writeFileSync(path.join(process.env.LEDGER_SHOTS, `${name}-${width}.png`), Buffer.from(picture.data, 'base64'));
-  await page.send('Emulation.clearDeviceMetricsOverride');
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
 }
 
 async function as(user) {

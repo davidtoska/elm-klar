@@ -37,6 +37,7 @@ module Copy.Bills exposing
     , kid
     , kidHint
     , label
+    , line
     , lines
     , memo
     , myApproval
@@ -504,3 +505,8 @@ statusName locale status =
 
         other ->
             other
+
+
+line : Locale -> String
+line locale =
+    Locale.pick locale { nb = "Linje", en = "Line" }

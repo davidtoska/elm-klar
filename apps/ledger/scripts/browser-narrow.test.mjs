@@ -37,8 +37,14 @@ async function visit(path) {
 async function routes() {
   const first = async path => (await api(app.url, cookie, 'GET', path)).body.items[0].id;
   const invoice = await first('/api/invoices');
+  const issued = await first('/api/invoices?status=issued&kind=invoice');
+  const supplier = await first('/api/suppliers');
+  const account = await first('/api/accounts');
   return ['/', '/accounts', '/journal', '/journal/new', '/customers', '/customers/new', '/invoices', '/invoices/new', `/invoices/${invoice}`,
-    `/journal/${await first('/api/journal')}`, `/customers/${await first('/api/customers')}`, '/bank', '/bank/import', '/periods', '/audit', '/settings'];
+    `/journal/${await first('/api/journal')}`, `/customers/${await first('/api/customers')}`, '/bank', '/bank/import', '/periods', '/audit', '/settings',
+    `/invoices/${issued}`, `/invoices/${issued}/credit`, `/accounts/${account}`, `/accounts/${account}/edit`, '/suppliers', '/suppliers/new', `/suppliers/${supplier}`, '/bills', '/bills/new', `/bills/${await first('/api/bills')}`,
+    '/products', '/reminders', '/bank/rules', '/bank/reconcile/1', `/periods/${await first('/api/periods')}`, '/reports/trial-balance', '/reports/profit-loss', '/reports/balance-sheet',
+    '/reports/vat', '/reports/vat/2026-T5', '/reports/aged', '/budget', '/admin/rates', '/notifications', '/search?q=nord', '/settings/profile'];
 }
 
 async function signedIn() {
@@ -85,7 +91,8 @@ test('C9 Norwegian sweep: the same routes in Norwegian have their own headings a
   for (const path of list) {
     await visit(path);
     const heading = await page.evaluate(`document.querySelector('h1').textContent.trim()`);
-    if (heading === english[path] && !/\d/.test(heading)) same.push(`${path}: ${heading}`);
+    if (heading === english[path] && !/\d/.test(heading) && !/^\/(suppliers|customers)\/\d/.test(path)) // a record is headed by its name
+      same.push(`${path}: ${heading}`);
     const found = await checkPage(page);
     if (found.length) bad.push(`${path}: ${found.join('; ')}`);
   }

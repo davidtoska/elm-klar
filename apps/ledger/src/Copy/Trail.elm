@@ -1,10 +1,11 @@
-module Copy.Trail exposing (action)
+module Copy.Trail exposing (action, detail)
 
 {-| What a line of a record's history says happened. The audit log itself keeps the codes, which is
 what its search and its filter use.
 -}
 
 import Dict exposing (Dict)
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -13,6 +14,39 @@ action locale code =
     Dict.get code names
         |> Maybe.map (Locale.pick locale)
         |> Maybe.withDefault code
+
+
+{-| The text of a line as the log keeps it, with its amounts and its fixed words in the language.
+-}
+detail : Locale -> String -> String
+detail locale text =
+    List.foldl (\( en, nb ) -> String.replace en (Locale.pick locale { en = en, nb = nb }))
+        text
+        [ ( " credited by ", " kreditert med " )
+        , ( " reversed by ", " tilbakeført med " )
+        , ( " new lines", " nye linjer" )
+        , ( " lines, ", " linjer, " )
+        , ( "draft for customer ", "kladd til kunde " )
+        , ( "draft edited", "kladd endret" )
+        , ( "draft deleted", "kladd slettet" )
+        ]
+        |> String.split " "
+        |> List.map (amount locale)
+        |> String.join " "
+
+
+amount : Locale -> String -> String
+amount locale word =
+    case ( String.split "." word, String.toFloat word ) of
+        ( [ _, decimals ], Just value ) ->
+            if String.length decimals == 2 then
+                Format.decimal locale 2 value
+
+            else
+                word
+
+        _ ->
+            word
 
 
 names : Dict String { en : String, nb : String }

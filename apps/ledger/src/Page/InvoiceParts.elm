@@ -25,11 +25,11 @@ import Ui
 lineColumns : Locale -> List (Table.Column ( Int, Api.Invoices.InvoiceLine ) msg)
 lineColumns locale =
     [ Table.text (Table.columnId "description") (C.description locale) (\( _, l ) -> l.description) [ Table.minWidth 240, Table.unsortable ]
-    , Table.int (Table.columnId "quantity") (C.quantity locale) (\( _, l ) -> l.quantity) [ Table.unsortable ]
-    , Table.money (Table.columnId "unitPrice") (C.unitPrice locale) (\( _, l ) -> l.unitPrice) [ Table.unsortable ]
-    , Table.text (Table.columnId "vatCode") (C.vatCode locale) (\( _, l ) -> l.vatCode ++ " (" ++ vatText l.vatBp ++ ")") [ Table.unsortable, Table.alignRight ]
-    , Table.money (Table.columnId "net") (C.net locale) (\( _, l ) -> l.net) [ Table.unsortable, Table.footerSum ]
-    , Table.money (Table.columnId "vat") (C.vat locale) (\( _, l ) -> l.vat) [ Table.unsortable, Table.footerSum ]
+    , Table.int (Table.columnId "quantity") (C.quantity locale) (\( _, l ) -> l.quantity) [ Table.unsortable, Table.width 90 ]
+    , Table.money (Table.columnId "unitPrice") (C.unitPrice locale) (\( _, l ) -> l.unitPrice) [ Table.unsortable, Table.width 140 ]
+    , Table.text (Table.columnId "vatCode") (C.vatCode locale) (\( _, l ) -> l.vatCode ++ " (" ++ vatText l.vatBp ++ ")") [ Table.unsortable, Table.alignRight, Table.width 120 ]
+    , Table.money (Table.columnId "net") (C.net locale) (\( _, l ) -> l.net) [ Table.width 140, Table.unsortable, Table.footerSum ]
+    , Table.money (Table.columnId "vat") (C.vat locale) (\( _, l ) -> l.vat) [ Table.width 140, Table.unsortable, Table.footerSum ]
     ]
 
 

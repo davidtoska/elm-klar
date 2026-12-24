@@ -97,20 +97,20 @@ type alias Values =
 form : Form.Form () Fields Values
 form =
     Spec.define "supplier" Fields Values
-        |> Spec.with (Spec.text "Name" |> Spec.required |> Spec.rules [ Validate.maxLength 120 ])
-        |> Spec.with (Spec.text "Country" |> Spec.required |> Spec.rules [ Validate.minLength 2, Validate.maxLength 2 ])
-        |> Spec.with (Spec.masked MaskedInput.norwegianOrganisationNumber "Organisation number" |> Spec.serverKey "orgNo")
-        |> Spec.with (Spec.text "Email" |> Spec.rules [ Validate.email ])
-        |> Spec.with (Spec.text "Address" |> Spec.rules [ Validate.maxLength 120 ])
-        |> Spec.with (Spec.text "Postal code" |> Spec.serverKey "postalCode" |> Spec.rules [ Validate.maxLength 12 ])
-        |> Spec.with (Spec.text "City" |> Spec.rules [ Validate.maxLength 60 ])
-        |> Spec.with (Spec.choice Ids.string "Currency" |> Spec.required)
-        |> Spec.with (Spec.text "Bank account" |> Spec.serverKey "bankAccountNo" |> Spec.rules [ Validate.maxLength 16 ])
-        |> Spec.with (Spec.text "IBAN" |> Spec.rules [ Validate.maxLength 40 ])
-        |> Spec.with (Spec.number "Payment days" |> Spec.required |> Spec.whole |> Spec.range 0 120 |> Spec.serverKey "paymentDays")
-        |> Spec.with (Spec.choice Ids.int "Default account" |> Spec.serverKey "defaultAccountId")
-        |> Spec.with (Spec.text "Default VAT code" |> Spec.serverKey "defaultVatCode" |> Spec.rules [ Validate.maxLength 4 ])
-        |> Spec.with (Spec.toggle "Active")
+        |> Spec.with (Spec.text "Name" |> Spec.required |> Spec.rules [ Validate.maxLength 120 ] |> Spec.label Lists.name)
+        |> Spec.with (Spec.text "Country" |> Spec.required |> Spec.rules [ Validate.minLength 2, Validate.maxLength 2 ] |> Spec.label Lists.country)
+        |> Spec.with (Spec.masked MaskedInput.norwegianOrganisationNumber "Organisation number" |> Spec.serverKey "orgNo" |> Spec.label Words.orgNo)
+        |> Spec.with (Spec.text "Email" |> Spec.rules [ Validate.email ] |> Spec.label Words.email)
+        |> Spec.with (Spec.text "Address" |> Spec.rules [ Validate.maxLength 120 ] |> Spec.label Words.address)
+        |> Spec.with (Spec.text "Postal code" |> Spec.serverKey "postalCode" |> Spec.rules [ Validate.maxLength 12 ] |> Spec.label Words.postalCode)
+        |> Spec.with (Spec.text "City" |> Spec.rules [ Validate.maxLength 60 ] |> Spec.label Words.city)
+        |> Spec.with (Spec.choice Ids.string "Currency" |> Spec.required |> Spec.label Lists.currency)
+        |> Spec.with (Spec.text "Bank account" |> Spec.serverKey "bankAccountNo" |> Spec.rules [ Validate.maxLength 16 ] |> Spec.label S.bankAccount)
+        |> Spec.with (Spec.text "IBAN" |> Spec.rules [ Validate.maxLength 40 ] |> Spec.label S.iban)
+        |> Spec.with (Spec.number "Payment days" |> Spec.required |> Spec.whole |> Spec.range 0 120 |> Spec.serverKey "paymentDays" |> Spec.label Words.paymentDays)
+        |> Spec.with (Spec.choice Ids.int "Default account" |> Spec.serverKey "defaultAccountId" |> Spec.label S.defaultAccount)
+        |> Spec.with (Spec.text "Default VAT code" |> Spec.serverKey "defaultVatCode" |> Spec.rules [ Validate.maxLength 4 ] |> Spec.label S.vatCode)
+        |> Spec.with (Spec.toggle "Active" |> Spec.label Words.activeLabel)
         |> Spec.shownWhen isNorway .orgNo
         |> Spec.build
 
