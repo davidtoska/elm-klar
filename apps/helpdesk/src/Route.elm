@@ -7,6 +7,7 @@ query part of its own address, so a list can be linked and Back restores it.
 
 import Klar.Locale as Locale exposing (Locale)
 import Route.Inbox
+import Route.Query
 import Route.Sla
 import Url exposing (Url)
 
@@ -40,6 +41,7 @@ type Route
     | Customer Int
     | CustomerNew
     | CustomerEdit Int
+    | CustomerImport
     | Organisations String
     | Organisation Int
     | OrganisationEdit Int
@@ -55,22 +57,9 @@ type Route
     | ReportVolume String
     | ReportCsat String
     | ReportAgents String
+    | Shifts String
+    | Survey String
     | NotFound
-
-
-targetIn : String -> Maybe Int
-targetIn query =
-    String.split "&" query
-        |> List.filterMap
-            (\pair ->
-                case String.split "=" pair of
-                    [ "target", v ] ->
-                        String.toInt v
-
-                    _ ->
-                        Nothing
-            )
-        |> List.head
 
 
 fromUrl : Url -> Route
@@ -93,11 +82,11 @@ fromUrl url =
             Inbox "needsReply" Nothing
 
         [ "inbox" ] ->
-            Inbox "needsReply" (selectedIn query)
+            Inbox "needsReply" (Route.Query.int "t" query)
 
         [ "inbox", view ] ->
             if Route.Inbox.known view then
-                Inbox view (selectedIn query)
+                Inbox view (Route.Query.int "t" query)
 
             else
                 NotFound
@@ -163,13 +152,16 @@ fromUrl url =
             String.toInt id |> Maybe.map TicketAssist |> Maybe.withDefault NotFound
 
         [ "tickets", id, "merge" ] ->
-            String.toInt id |> Maybe.map (\n -> TicketMerge n (targetIn query)) |> Maybe.withDefault NotFound
+            String.toInt id |> Maybe.map (\n -> TicketMerge n (Route.Query.int "target" query)) |> Maybe.withDefault NotFound
 
         [ "customers" ] ->
             Customers query
 
         [ "customers", "new" ] ->
             CustomerNew
+
+        [ "customers", "import" ] ->
+            CustomerImport
 
         [ "customers", id, "edit" ] ->
             String.toInt id |> Maybe.map CustomerEdit |> Maybe.withDefault NotFound
@@ -193,7 +185,7 @@ fromUrl url =
             Notifications
 
         [ "search" ] ->
-            Search (queryText query)
+            Search (Route.Query.text "q" query |> Maybe.withDefault "")
 
         [ "kb" ] ->
             Kb Nothing
@@ -212,6 +204,12 @@ fromUrl url =
 
         [ "kb", id ] ->
             String.toInt id |> Maybe.map KbArticle |> Maybe.withDefault NotFound
+
+        [ "shifts" ] ->
+            Shifts query
+
+        [ "survey", token ] ->
+            Survey token
 
         [ "reports", "sla" ] ->
             ReportSla query
@@ -291,6 +289,9 @@ permission route =
 
         CustomerEdit _ ->
             Just "customer.write"
+
+        CustomerImport ->
+            Just "customer.import"
 
         OrganisationEdit _ ->
             Just "organisation.write"
@@ -410,6 +411,9 @@ href route =
         CustomerEdit id ->
             "/customers/" ++ String.fromInt id ++ "/edit"
 
+        CustomerImport ->
+            "/customers/import"
+
         Organisations "" ->
             "/organisations"
 
@@ -464,43 +468,17 @@ href route =
         ReportAgents query ->
             report "agents" query
 
+        Shifts "" ->
+            "/shifts"
+
+        Shifts query ->
+            "/shifts?" ++ query
+
+        Survey token ->
+            "/survey/" ++ token
+
         NotFound ->
             "/"
-
-
-{-| The text of `?q=` in a query, decoded.
--}
-queryText : String -> String
-queryText query =
-    String.split "&" query
-        |> List.filterMap
-            (\part ->
-                case String.split "=" part of
-                    [ "q", text ] ->
-                        Url.percentDecode (String.replace "+" " " text)
-
-                    _ ->
-                        Nothing
-            )
-        |> List.head
-        |> Maybe.withDefault ""
-
-
-{-| The selected ticket of the inbox, `?t=<id>`.
--}
-selectedIn : String -> Maybe Int
-selectedIn query =
-    String.split "&" query
-        |> List.filterMap
-            (\part ->
-                case String.split "=" part of
-                    [ "t", id ] ->
-                        String.toInt id
-
-                    _ ->
-                        Nothing
-            )
-        |> List.head
 
 
 {-| The query part of the address of a list page.
@@ -551,6 +529,9 @@ key route =
             Customers ""
 
         CustomerEdit _ ->
+            Customers ""
+
+        CustomerImport ->
             Customers ""
 
         Organisations _ ->
@@ -617,6 +598,9 @@ key route =
 
         ReportAgents _ ->
             ReportAgents ""
+
+        Shifts _ ->
+            Shifts ""
 
         other ->
             other
@@ -745,6 +729,9 @@ title locale route =
         CustomerEdit _ ->
             Locale.pick locale { nb = "Rediger kunde", en = "Edit customer" }
 
+        CustomerImport ->
+            Locale.pick locale { nb = "Importer kunder", en = "Import customers" }
+
         Organisations _ ->
             Locale.pick locale { nb = "Organisasjoner", en = "Organisations" }
 
@@ -789,6 +776,12 @@ title locale route =
 
         ReportAgents _ ->
             Locale.pick locale { nb = "Agentrapport", en = "Agents report" }
+
+        Shifts _ ->
+            Locale.pick locale { nb = "Vaktplan", en = "Shift plan" }
+
+        Survey _ ->
+            Locale.pick locale { nb = "Hvordan gjorde vi det?", en = "How did we do?" }
 
         NotFound ->
             Locale.pick locale { nb = "Fant ikke siden", en = "Page not found" }

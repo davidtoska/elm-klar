@@ -46,6 +46,9 @@ func (s *Server) routes() {
 	a.Route("PUT /api/tickets/{id}/draft", "ticket.reply", handle(putDraft))
 	a.Route("POST /api/tickets/{id}/macros/{macro}", "macro.use", handle(applyMacro))
 	a.Route("POST /api/tickets/{id}/followers", "ticket.update", handle(setFollowers))
+	a.Route("POST /api/tickets/{id}/survey", "ticket.reply", handle(surveyLink))
+	a.Route("GET /api/surveys/{token}", klar.Public, handle(showSurvey))
+	a.Route("POST /api/surveys/{token}", klar.Anyone, handle(answerSurvey))
 
 	a.Route("GET /api/tickets/{id}/suggestions", "assist.use", handle(listSuggestions))
 	a.Route("POST /api/tickets/{id}/suggestions", "assist.use", handle(generateSuggestions))

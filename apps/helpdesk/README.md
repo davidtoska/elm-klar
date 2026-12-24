@@ -122,6 +122,8 @@ per demo user (demo mode only). Seed text is English.
 
 ## API contract (COMMON 1.5 to 1.13)
 
+X2 (customer survey): on a solved ticket press "Make a survey link" on the rating card and open the link in a private window: the customer rates the help from 1 to 5, once, within 30 days, without signing in. `POST /api/tickets/{id}/survey` (`ticket.reply`), `GET` and `POST /api/surveys/{token}` (anyone with the link).
+
 S41 (attachments): `POST /api/attachments` (multipart, `ticket.reply`, 2 MiB), `GET /api/attachments/{id}` (`ticket.read`), `DELETE /api/attachments/{id}` (own unsent file); `attachmentIds` on a message and on a new ticket; messages carry `attachments`, the ticket answer my `unsent` files. The seed puts a screenshot, a log or a CSV on 400 recent customer messages (40 in the small seed). Code: `server/attachments.go`, `src/Attach.elm`. Browser file `scripts/browser-files.test.mjs` (J18 and four more).
 
 S39 (assistant chat): the Assistant tab of a ticket has a chat (`AiChat`) that is as simulated as the proposals: keywords, no outside service. Ask it to summarise, find similar tickets, explain the SLA or draft a reply ("Use as reply" fills the reply box). Browser case J22 in `scripts/browser-assistant.test.mjs`.

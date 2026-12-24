@@ -66,7 +66,7 @@ func (e *env) anon() *client {
 }
 
 func concretePath(pattern string) string {
-	return strings.NewReplacer("{id}", "1", "{macro}", "1", "{tile}", "counts", "{key}", "system-breached").Replace(pattern)
+	return strings.NewReplacer("{id}", "1", "{macro}", "1", "{tile}", "counts", "{key}", "system-breached", "{token}", "no-such-token").Replace(pattern)
 }
 
 // ---- 1.6: permissions and the route table ----
@@ -79,6 +79,13 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 	clients := map[string]*client{"observer": e.observer(), "agent": e.agent(), "editor": e.editor(), "lead": e.lead(), "admin": e.admin()}
 	for _, rt := range e.s.app.Routes() {
 		if rt.Permission == klar.Public {
+			continue
+		}
+		if rt.Permission == klar.Anyone {
+			// The one change a stranger may make: rating a ticket with a survey link.
+			if key := rt.Method + " " + rt.Pattern; key != "POST /api/surveys/{token}" {
+				t.Fatalf("%s is open to anyone", key)
+			}
 			continue
 		}
 		if _, ok := permissions[rt.Permission]; !ok && rt.Permission != klar.SignedIn {
@@ -159,6 +166,9 @@ var routeTests = map[string]string{
 	"PUT /api/tickets/{id}/draft":                  "TestDraftSaveLoadDeleteOnSend",
 	"POST /api/tickets/{id}/macros/{macro}":        "TestMessagesMacrosAndSLA",
 	"POST /api/tickets/{id}/followers":             "TestFollowers",
+	"POST /api/tickets/{id}/survey":                "TestSurveyLink",
+	"GET /api/surveys/{token}":                     "TestSurveyRating",
+	"POST /api/surveys/{token}":                    "TestSurveyRating",
 	"POST /api/attachments":                        "TestAttachmentLimits",
 	"GET /api/attachments/{id}":                    "TestAttachmentDownloadVisibility",
 	"DELETE /api/attachments/{id}":                 "TestAttachmentRemove",

@@ -1,6 +1,6 @@
-port module Main exposing (main)
+module Main exposing (main)
 
-{-| Helpdesk: Main holds the session, the shell and one state per page; ports `savePreferences`, `printPage`.
+{-| Helpdesk: Main holds the session, the shell and one state per page; the ports are in `Ports`.
 -}
 
 import Answer exposing (followLink, following, fromAdmin, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromKb, fromMacros, fromNewTicket, fromOrganisation, fromOrganisationForm, fromOrganisations, fromPrint, fromReports, fromSearch, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, resetSession, setNotificationKind, setSingleKeys, staying, syncGuard, unlessExpired, withExpiry)
@@ -42,23 +42,19 @@ import Page.Search
 import Page.Settings
 import Page.SignIn
 import Page.Sla
+import Page.Survey
 import Page.Ticket
 import Page.TicketNew
 import Page.Tickets
 import Page.Views
 import Palette
+import Ports exposing (printPage, savePreferences)
 import Route exposing (Route(..))
 import Task
 import Time
 import Types exposing (Flags, Model, Msg(..), Session(..), Source(..), densityFromKey, freshKey, modeFromKey, seed, withUser)
 import Url exposing (Url)
 import View exposing (canDo, context, currentUser, locale, navigation, paletteEnv, shortcuts)
-
-
-port savePreferences : String -> Cmd msg
-
-
-port printPage : () -> Cmd msg
 
 
 main : Program Flags Model Msg
@@ -89,6 +85,14 @@ init flags url key =
             flags.preferences
                 |> Maybe.andThen (\text -> D.decodeString (Settings.preferencesDecoder base) text |> Result.toMaybe)
                 |> Maybe.withDefault base
+
+        ( survey, surveyCmd ) =
+            case route of
+                Survey token ->
+                    Page.Survey.open (Settings.locale settings) token Page.Survey.init
+
+                _ ->
+                    ( Page.Survey.init, Cmd.none )
     in
     ( { key = key
       , route = route
@@ -125,6 +129,7 @@ init flags url key =
       , newTicket = Page.TicketNew.init Locale.en
       , customerForm = Page.CustomerForm.init Locale.en
       , guard = LeaveGuard.initAt "leave-dialog" key Route.fromUrl url
+      , survey = survey
       , notice = Nothing
       , live = Live.init
       , pageSeed = flags.seed
@@ -133,6 +138,7 @@ init flags url key =
     , Cmd.batch
         [ Api.get (Settings.locale settings) "/api/session" Session.session GotSession
         , Api.get (Settings.locale settings) "/api/demo-users" Session.demoUsers GotDemoUsers
+        , Cmd.map SurveyMsg surveyCmd
         , Task.map2 Clock Time.here Time.now |> Task.perform identity
         ]
     )
@@ -504,6 +510,13 @@ update msg model =
 
         SetNotificationKind kind on ->
             setNotificationKind kind on model
+
+        SurveyMsg inner ->
+            let
+                ( survey, cmd ) =
+                    Page.Survey.update model.settings (seed model) inner model.survey
+            in
+            ( { model | survey = survey }, Cmd.map SurveyMsg cmd )
 
         SettingsMsg inner ->
             fromSettings (Page.Settings.update l (seed model) inner model.settingsPage) model

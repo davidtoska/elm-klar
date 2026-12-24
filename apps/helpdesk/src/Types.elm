@@ -36,6 +36,7 @@ import Page.Search
 import Page.Settings
 import Page.SignIn
 import Page.Sla
+import Page.Survey
 import Page.Ticket
 import Page.TicketNew
 import Page.Tickets
@@ -111,6 +112,7 @@ type alias Model =
     , newTicket : Page.TicketNew.State
     , customerForm : Page.CustomerForm.State
     , guard : LeaveGuard.Guard Source Route
+    , survey : Page.Survey.State
     , notice : Maybe ( Theme.Tone, String )
     , live : Live.State
     , pageSeed : String
@@ -154,6 +156,7 @@ type Msg
     | AutomationRunsMsg Page.AutomationRuns.Msg
     | SearchMsg Page.Search.Msg
     | KbMsg Page.Kb.Msg
+    | SurveyMsg Page.Survey.Msg
     | SettingsMsg Page.Settings.Msg
     | PaletteMsg Palette.Msg
     | OpenPalette

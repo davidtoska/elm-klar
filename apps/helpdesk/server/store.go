@@ -342,6 +342,10 @@ var migrations = []klar.Migration{
 	-- An article's row counts its linked tickets: in this order only for the rows of the page.
 	CREATE INDEX kb_articles_updated ON kb_articles(updated_at, id);
 	DROP INDEX tickets_created; DROP INDEX tickets_created_id; DROP INDEX tickets_updated; DROP INDEX tickets_updated_id;`},
+	{Version: 26, Name: "customer surveys", SQL: `
+	-- The link with which a customer rates one solved ticket without signing in (X2).
+	CREATE TABLE surveys(ticket_id INTEGER PRIMARY KEY REFERENCES tickets(id), token TEXT NOT NULL UNIQUE,
+	  created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL);`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

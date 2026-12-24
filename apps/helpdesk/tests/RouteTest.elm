@@ -37,6 +37,12 @@ routes =
     , Customers ""
     , Customers "q=ada"
     , Customer 3
+    , CustomerImport
+    , Shifts ""
+    , Shifts "date=2026-12-09&queue=2"
+    , Survey "Zk3-_x"
+    , TicketMerge 12 (Just 15)
+    , Search "late invoice"
     , Organisations ""
     , Organisations "page=2"
     , Organisation 4

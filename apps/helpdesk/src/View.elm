@@ -51,6 +51,7 @@ import Page.Search
 import Page.Settings
 import Page.SignIn
 import Page.Sla
+import Page.Survey
 import Page.Ticket
 import Page.TicketNew
 import Page.Tickets
@@ -229,6 +230,19 @@ shortcuts =
 
 view : Model -> Browser.Document Msg
 view model =
+    case model.route of
+        Survey _ ->
+            -- the customer's page: no shell, in the customer's language
+            { title = Route.title (Page.Survey.language model.settings model.survey) model.route ++ " - " ++ Copy.appName
+            , body = [ Klar.stylesheetFor model.settings, Page.Survey.view model.settings model.survey |> Html.map SurveyMsg ]
+            }
+
+        _ ->
+            deskView model
+
+
+deskView : Model -> Browser.Document Msg
+deskView model =
     let
         l =
             locale model
@@ -575,6 +589,15 @@ allowedPage model user =
 
         KbHistory _ ->
             Page.Kb.viewHistory (context model user) model.kb |> Html.map KbMsg
+
+        Survey _ ->
+            Page.Survey.view model.settings model.survey |> Html.map SurveyMsg
+
+        CustomerImport ->
+            Page.NotFound.view model.settings
+
+        Shifts _ ->
+            Page.NotFound.view model.settings
 
         NotFound ->
             Page.NotFound.view model.settings

@@ -26,7 +26,7 @@ reads tickets starts from `visibleTickets` (a direct address answers 404). Chang
 `ticket.assignAny`: a non-member gets 403 `notQueueMember`. `ticket.assignSelf` allows only
 unassigned to me and me to unassigned. Every ticket change writes `ticket_events` rows.
 
-Customers do not sign in. A customer's messages are recorded by staff (mail, chat, phone
+Customers do not sign in; the one page they see is the survey behind a link (X2, below). A customer's messages are recorded by staff (mail, chat, phone
 intake). Customer satisfaction (CSAT) is shown read-only on the ticket; agents do not enter it (S15 removed that form).
 
 ## Screens
@@ -175,6 +175,14 @@ and sorts by `topic`. A ticket is solved only with a reason: `topicId` on `PUT
 /api/tickets/{id}` or `POST /api/tickets/{id}/messages`, else 422 on field `topic`.
 Client: a "Contact reason" choice in the edit form, a badge in the ticket header, a filter
 and a hidden column in the ticket list.
+
+### Customer survey (X2, 24 Dec 2026: built)
+
+`/survey/<token>` (`Page/Survey.elm`) is the only page for someone without an account: no shell, in the customer's language with a switch to the other. It shows the customer's first name and the ticket's number and subject, takes a rating of 1 to 5 and an optional comment (1 000 characters), and then thanks. It says so when the ticket is already rated, open again or merged, or was first solved more than 30 days ago.
+
+Table `surveys` (migration 26): `ticket_id` (primary key: one link per ticket), `token` (128 random bits), `created_by`, `created_at`. `POST /api/tickets/{id}/survey` (`ticket.reply` and membership of the queue) answers `{url}`, the same one every time; 409 `notSolved`, `alreadyRated` or `surveyExpired`. `GET /api/surveys/{token}` is public; `POST /api/surveys/{token}` (`{score, comment}`) is the only change anyone may make without a session. A rating goes the same way as one from the demo menu: it tells the assignee when it is 1 or 2, starts the automations on `csat.received` and is audited as `ticket.rated`, with no user when nobody was signed in ("Customer" on the screen). The token is not written to the audit trail.
+
+The rating card of a solved ticket has "Make a survey link", then the link with Copy. The desk sends no mail: the agent pastes the link into the reply.
 
 ## API conventions
 

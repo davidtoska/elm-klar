@@ -34,13 +34,13 @@ import Klar.Picking as Picking
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
-import Klar.ShowMore as ShowMore
 import Klar.StateMachine as Machine
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Options
 import Page.Ticket.Facts as Facts
+import Page.Ticket.Rating as Rating
 
 
 type Out
@@ -106,7 +106,7 @@ type alias State =
     , error : Maybe String
     , cascade : Cascader.State Int
     , toasts : Toast.State Msg
-    , rating : ShowMore.State
+    , rating : Rating.State
     , writes : Int
     , queues : Remote (List Api.QueueInfo)
     , users : Remote (List Api.User)
@@ -127,7 +127,7 @@ type Msg
     | TakeTheirs
     | DismissError
     | ToastMsg Toast.Msg
-    | RatingMsg ShowMore.Msg
+    | RatingMsg Rating.Msg
     | GotQueues (Result Api.Failure (List Api.QueueInfo))
     | GotUsers (Result Api.Failure (List Api.User))
     | GotTags (Result Api.Failure (List Api.Tag))
@@ -146,7 +146,7 @@ init l =
     , error = Nothing
     , cascade = Cascader.init "ticket-topic"
     , toasts = Toast.init "ticket-prop-toasts"
-    , rating = ShowMore.init "ticket-rating-comment"
+    , rating = Rating.init
     , writes = 0
     , queues = Remote.NotAsked
     , users = Remote.NotAsked
@@ -197,12 +197,15 @@ values, except while a conflict waits for the person's choice.
 load : Locale -> Api.Detail -> State -> ( State, Cmd Msg )
 load l detail state =
     let
+        ( rating, ratingCmd ) =
+            Rating.load detail.ticket state.rating
+
         base =
             { state
                 | ticket = Just detail.ticket
                 , followers = List.map .id detail.followers |> List.sort
                 , busy = False
-                , rating = state.rating
+                , rating = rating
             }
 
         next =
@@ -213,7 +216,7 @@ load l detail state =
                 Nothing ->
                     refill l base
     in
-    ( next, Cmd.map RatingMsg (ShowMore.measure state.rating) )
+    ( next, Cmd.map RatingMsg ratingCmd )
 
 
 {-| Put the ticket's own values in the form and the topic in the cascader.
@@ -443,10 +446,17 @@ update l seed msg state =
 
         RatingMsg inner ->
             let
-                ( rating, cmd ) =
-                    ShowMore.update inner state.rating
+                ( rating, cmd, expired ) =
+                    Rating.update l (seed ++ "-rate" ++ String.fromInt state.writes) inner state.rating
             in
-            ( { state | rating = rating }, Cmd.map RatingMsg cmd, Stay )
+            ( { state | rating = rating, writes = state.writes + 1 }
+            , Cmd.map RatingMsg cmd
+            , if expired then
+                Expired
+
+              else
+                Stay
+            )
 
         GotQueues result ->
             settle (\v -> { state | queues = v state.queues }) result
@@ -743,20 +753,7 @@ sidebar settings blocked state detail =
         , Facts.details settings ticket
         , Facts.customer settings customer
         , Facts.organisation settings customer
-        , Card.view [ Card.title (Props.rating l), Card.headingLevel 2, Card.id "ticket-rating" ]
-            (case ticket.csat of
-                Just score ->
-                    Text.paragraph (Props.ratingGiven l score)
-                        :: (if String.isEmpty ticket.csatComment then
-                                []
-
-                            else
-                                [ ShowMore.view RatingMsg [ ShowMore.lines 3, ShowMore.settings settings ] state.rating [ Text.paragraph ticket.csatComment ] ]
-                           )
-
-                Nothing ->
-                    [ Text.muted (Props.noRating l) ]
-            )
+        , Rating.view settings (blocked == Nothing) state.rating ticket |> Html.map RatingMsg
         ]
 
 

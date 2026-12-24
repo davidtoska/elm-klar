@@ -20,6 +20,10 @@ actor l who =
     if who == "System" then
         Locale.pick l { nb = "Systemet", en = "System" }
 
+    else if who == "" then
+        -- a customer who rated a ticket: nobody was signed in
+        Locale.pick l { nb = "Kunden", en = "Customer" }
+
     else
         who
 
@@ -188,6 +192,7 @@ actionNames =
         , ( "ticket.macro", { nb = "Makro brukt", en = "Macro applied" } )
         , ( "ticket.merge", { nb = "Saker slått sammen", en = "Tickets merged" } )
         , ( "ticket.note", { nb = "Internt notat", en = "Internal note" } )
+        , ( "ticket.surveyLink", { nb = "Lenke til undersøkelse laget", en = "Survey link made" } )
         , ( "ticket.rated", { nb = "Kunden ga vurdering", en = "Customer gave a rating" } )
         , ( "ticket.reply", { nb = "Svar sendt", en = "Reply sent" } )
         , ( "ticket.slaAtRisk", { nb = "SLA i faresonen", en = "SLA at risk" } )

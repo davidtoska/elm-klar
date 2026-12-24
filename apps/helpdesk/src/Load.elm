@@ -33,6 +33,7 @@ import Page.Reports
 import Page.Search
 import Page.Settings
 import Page.Sla
+import Page.Survey
 import Page.Ticket
 import Page.TicketNew
 import Page.Tickets
@@ -52,8 +53,16 @@ enter route model0 =
                 , notice = Nothing
             }
     in
-    case model.session of
-        SignedIn user ->
+    case ( model.route, model.session ) of
+        ( Survey token, _ ) ->
+            -- the customer's page: with or without a session
+            let
+                ( survey, cmd ) =
+                    Page.Survey.open (locale model) token model.survey
+            in
+            ( { model | survey = survey }, Cmd.map SurveyMsg cmd )
+
+        ( _, SignedIn user ) ->
             loadPage user model
 
         _ ->
