@@ -193,8 +193,8 @@ typed goes with it. Ask first when the form has changed: `onRequestClose`,
   - On `open` focus moves into the dialog: to the first element named with
     `setInitialFocus` that exists, or else to the dialog itself (a screen reader
     then reads its title). Where focus goes on open is part of the state in every
-    overlay that takes focus when it opens: `Modal`, `Drawer`, `ConfirmDialog` (it
-    picks its own) and `Popover`, whose button opens it without a call of yours.
+    overlay that takes focus when it opens: `Modal`, `Drawer`, `ConfirmDialog` (its
+    cancel button unless you say so) and `Popover`, whose button opens it without a call of yours.
     Set it at `init`, or right before `open` when it depends on what is opened.
   - `Tab` and `Shift+Tab` stay inside: two invisible tab stops around the
     dialog send focus to the other end. Going forward past the last element

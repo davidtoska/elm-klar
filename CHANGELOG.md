@@ -14,6 +14,16 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 The API in this list differs from the pre-release that the example applications and the
 gallery first used. If you built against a source checkout, change these before 1.0.0:
 
+- `ConfirmDialog.setInitialFocus` starts the focus in a field of the question (the reason
+  of a rejection).
+- `TimeGrid.keepInSight` marks the events a full group draws before the others.
+- `DateRangePicker.isEditing` says whether `setValue` would throw typed work away.
+- A `Menu` keeps its highlight and its open submenu on the same item when the items
+  change while it is open; a `Shortcut` with a plain key fires with the focus on a
+  checkbox, a radio button or another input nobody types in; the title of a `Kanban` card
+  has an id (`<board id>-title-<card key>`), so focus goes back to it after a dialog.
+- A missing value is an en dash everywhere. Tests that look for `-` in a
+  `DescriptionList`, a `Compare` or a chart's table, or `—` in a `Budget`, change to `–`.
 - `Chart.states` is removed; `Chart.thresholds` takes `List { upTo, label, tone }` and is
   the one way to name value zones (gauge, meter, heat map).
 - `Stepper.withHref` takes a `Link.Target`, like `Button.href`.

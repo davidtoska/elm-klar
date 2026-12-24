@@ -377,6 +377,51 @@ suite =
                     |> settleWith (pointerAt crossed) (Core.OnItem [] 3)
                     |> Menu.isOpen
                     |> Expect.equal False
+        , test "an item that arrives above moves neither the highlight nor the open submenu" <|
+            \_ ->
+                let
+                    before =
+                        [ Menu.item "Copy" (Picked "copy"), Menu.submenu "Export" [ Menu.item "PDF" (Picked "pdf"), Menu.item "Excel" (Picked "excel") ] ]
+
+                    late =
+                        Menu.item "Invite" (Picked "invite") :: before
+
+                    draw items state =
+                        Menu.view MenuMsg [ Menu.label "Actions", Menu.items items ] state |> Query.fromHtml
+
+                    pressIn items key state =
+                        draw items state
+                            |> Query.find [ Selector.id "m-popup" ]
+                            |> Event.simulate (keydown key)
+                            |> Event.toResult
+                            |> (\result ->
+                                    case result of
+                                        Ok (MenuMsg m) ->
+                                            Menu.update m state |> Tuple.first
+
+                                        _ ->
+                                            state
+                               )
+
+                    enter items state =
+                        draw items state
+                            |> Query.find [ Selector.id "m-popup" ]
+                            |> Event.simulate (keydown "Enter")
+                            |> Event.toResult
+
+                    onExport =
+                        pressIn before "ArrowDown" opened
+
+                    onExcel =
+                        onExport |> pressIn before "ArrowRight" |> pressIn before "ArrowDown"
+                in
+                Expect.all
+                    [ \_ -> draw late onExport |> Query.find [ Selector.id "m-popup" ] |> Query.has [ attribute "aria-activedescendant" "m-item-2" ]
+                    , \_ -> draw late onExcel |> Query.findAll [ Selector.id "m-popup-2" ] |> Query.count (Expect.equal 1)
+                    , \_ -> enter late onExcel |> Expect.equal (Ok (Picked "excel"))
+                    , \_ -> pressIn late "ArrowUp" onExport |> draw late |> Query.find [ Selector.id "m-popup" ] |> Query.has [ attribute "aria-activedescendant" "m-item-1" ]
+                    ]
+                    ()
         , test "a menu opened again starts with every submenu closed" <|
             \_ ->
                 keys [ "ArrowDown", "ArrowRight" ] opened

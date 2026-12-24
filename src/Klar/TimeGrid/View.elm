@@ -80,6 +80,7 @@ import Klar.TimeGrid.View.Events as Events exposing (allDayLanes, viewEvents, vi
 import Klar.TimeGrid.View.Grid exposing (viewGrid)
 import Klar.TimeGrid.View.Pointer as Pointer exposing (Hit(..), dragging, pointerHooks)
 import Klar.TimeGrid.Wall as Wall
+import Set
 import Time
 
 
@@ -231,7 +232,11 @@ view toMsg config (State model) =
         -- would then lay the cluster out again under the pointer.
         placeAndLimit list =
             placeTimed zone hours slot columns (config.resources /= []) list
-                |> Layout.limitKeeping (Maybe.andThen .event model.finished) (mostColumns (List.length columns))
+                |> Layout.limitKeeping
+                    { last = Maybe.andThen .event model.finished
+                    , first = List.filter (\p -> p.extra.keepInSight) list |> List.map .key |> Set.fromList
+                    }
+                    (mostColumns (List.length columns))
 
         -- the held event is always drawn (it has the focus, and its keys are the only
         -- way to drop or cancel it): when its cluster would hide it behind "+n", it is
@@ -544,7 +549,7 @@ remoteText : Frame id msg -> Remote (List (Event id)) -> String
 remoteText frame settled =
     case settled of
         Remote.Failed problem ->
-            frame.t.failed ++ " " ++ Remote.title frame.locale problem
+            Data.failedText frame problem
 
         Remote.Loaded [] ->
             case frame.config.events of
@@ -574,7 +579,7 @@ viewStatus frame settled =
         (case settled of
             Remote.Failed problem ->
                 [ Html.span [ Internal.cls [ "klar-time-grid__failed" ] ]
-                    [ Html.text (t.failed ++ " " ++ Remote.title frame.locale problem) ]
+                    [ Html.text (Data.failedText frame problem) ]
                 , case frame.config.onRetry of
                     Just retry ->
                         if Remote.isRetryable problem then

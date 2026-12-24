@@ -161,6 +161,22 @@ test('rows reads the tables of the website', async () => {
 
 const sound = body => `<main><h1>Orders</h1>${body}</main>`;
 
+test('key sends the menu key and Shift+F10 as a person does: a contextmenu event', async () => {
+  await show('<button id="row">Row</button>', `document.addEventListener('contextmenu', e => { e.preventDefault(); window.hits.push(e.target.id); }); document.getElementById('row').focus();`);
+  await b.key('F10', 8);
+  assert.deepEqual(await hits(), ['row']);
+  await b.key('ContextMenu');
+  assert.deepEqual(await hits(), ['row', 'row']);
+});
+
+test('checkPage takes no id="" for an id used twice', async () => {
+  await b.navigate('about:blank');
+  await show(sound('<p id="">One</p><p id="">Two</p>'));
+  await checkPage(b, 'empty ids');
+  await show(sound('<p id="a">One</p><p id="a">Two</p>'));
+  await assert.rejects(checkPage(b, 'the same id'), /a/);
+});
+
 test('checkPage skips what is hidden from assistive technology and keeps the placeholder rule', async () => {
   await b.navigate('about:blank');
   await show(sound('<div role="treeitem"><button aria-hidden="true" tabindex="-1">  </button>Oslo</div>'));

@@ -1,4 +1,4 @@
-module Klar.Menu.Core exposing (Highlight(..), MenuMsg(..), MenuState(..), Pointed(..), openRevealing, openWith, popupId, triggerIdOf)
+module Klar.Menu.Core exposing (Highlight(..), MenuMsg(..), MenuState(..), Pointed(..), Row(..), openRevealing, openWith, popupId, triggerIdOf)
 
 {-| The state and the messages of `Klar.Menu`, kept here so that
 `Klar.ContextMenu` can open a menu with nothing highlighted after a right-click
@@ -30,6 +30,11 @@ type MenuState
         -- its level; the highlight is in the deepest of them
         , path : List Int
 
+        -- the rows `path` and `highlight` count in, as the last message from the
+        -- drawn menu had them: when the application puts items in or takes them
+        -- away while the menu is open, `Klar.Menu.Popup` finds the same rows again
+        , rows : List Row
+
         -- the number of the last pointer move; a move that waits (see `Pointed`)
         -- is carried out only if no other move or key came after it
         , pointerAt : Int
@@ -51,10 +56,19 @@ type Highlight
     | Index Int
 
 
+{-| One row of a menu, as the state remembers it: its label ("" for a separator)
+and, for a submenu, the rows in it.
+-}
+type Row
+    = Row String (List Row)
+
+
 {-| The messages of the menu (see `Klar.Menu.Msg`).
 -}
 type MenuMsg
     = Toggle Highlight
+      -- a message of the drawn menu, with the rows its indices count in
+    | Among (List Row) MenuMsg
     | OpenWith Highlight
     | Close
     | CloseQuiet

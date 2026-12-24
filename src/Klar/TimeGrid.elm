@@ -4,7 +4,7 @@ module Klar.TimeGrid exposing
     , Span, day, days, workWeek, week, month, showDate, showNext, showPrevious, setSpan, visibleRange
     , focus, reveal, focusEvent
     , Event, event
-    , EventAttribute, resource, detail, tone, category, color, tentative, declined, cancelled, pending, locked, background
+    , EventAttribute, resource, detail, tone, category, color, tentative, declined, cancelled, pending, locked, keepInSight, background
     , Attribute, remote, resources, hours, workingHours, resourceWorkingHours, slotMinutes, maxHeight, onOpen, onOpenDay, menu, onRetry, readOnly, ariaLabel, settings
     , Change, change, changeEvent, changeWhen, changeResource, When(..)
     )
@@ -198,7 +198,8 @@ of the hidden events, where a pick opens one (`onOpen`). No event is dropped: ea
 drawn or listed there. The event of the last move or resize is never put behind "+n":
 one just dropped (by keyboard or pointer) into a full group is drawn in the group's
 last drawn column, and the event that was there goes into the list, so the focus stays
-on the moved event. Focus alone changes no layout. A browser test that looks for a hidden event looks in the "+n" list (the
+on the moved event. An event with `keepInSight` is drawn before the others of its group.
+Focus alone changes no layout. A browser test that looks for a hidden event looks in the "+n" list (the
 button's text is "+2", not "+2 more").
 
 Times are moments in and moments out; the grid lays them out on the wall clock of the
@@ -264,7 +265,7 @@ read only" (nb: "Standup, mandag 14. desember, 09:00 til 09:15, skrivebeskyttet"
 # Events
 
 @docs Event, event
-@docs EventAttribute, resource, detail, tone, category, color, tentative, declined, cancelled, pending, locked, background
+@docs EventAttribute, resource, detail, tone, category, color, tentative, declined, cancelled, pending, locked, keepInSight, background
 
 
 # Attributes
@@ -368,6 +369,29 @@ day =
 
 
 {-| A number of days from the shown date, 1 to 14 (a number outside is held to it).
+
+A column is as wide as the grid allows, whatever is written in it, so a week on a phone
+is hard to read. The span is the application's (it decides what is fetched), so choose it
+from the width of the window, at the start and on `Browser.Events.onResize`:
+
+    spanFor : Int -> TimeGrid.Span
+    spanFor windowWidth =
+        if windowWidth < 600 then
+            TimeGrid.day
+
+        else if windowWidth < 960 then
+            TimeGrid.days 3
+
+        else
+            TimeGrid.workWeek
+
+    WindowResized width _ ->
+        let
+            grid =
+                TimeGrid.setSpan (spanFor width) model.grid
+        in
+        ( { model | grid = grid }, fetchBookings (TimeGrid.visibleRange grid) )
+
 -}
 days : Int -> Span
 days =
@@ -689,6 +713,27 @@ locked =
     Core.EventAttribute (\e -> { e | locked = True })
 
 
+{-| Draws this event before the others when more overlap than there are columns (see
+"Overlapping" at the top): the events without it go behind "+n" first. For the events
+that matter most to the person who looks, such as their own among those of other teams.
+In the hours only; a `month` lists its days as before. Without it the shorter and later
+events of a full group are the ones that go behind "+n".
+
+    TimeGrid.event b.id
+        { title = b.title, when = b.when }
+        (if b.organiser == me then
+            [ TimeGrid.keepInSight ]
+
+         else
+            []
+        )
+
+-}
+keepInSight : EventAttribute
+keepInSight =
+    Core.EventAttribute (\e -> { e | keepInSight = True })
+
+
 {-| Not an event but a shaded range behind the events, such as out of office, a
 holiday or the busy time of a person in a resource column:
 
@@ -973,6 +1018,20 @@ type When
 
 {-| The gesture that finished in one `update`, read from the states before and after
 it; `Nothing` when none did. An event id that `Ids` does not know gives `Nothing`.
+
+When the change opens a dialog or drawer (the details of a new event), give `""` as its
+opener: focus goes back to the slot the event was made in, where the arrow keys go on.
+With the id of the grid it would go to the grid's root, where they do nothing.
+
+    Just c ->
+        let
+            ( dialog, cmd ) =
+                Modal.open "" model.newBooking
+        in
+        ( { model | grid = grid, draft = Just c, newBooking = dialog }
+        , Cmd.batch [ gridCmd, Cmd.map NewBookingMsg cmd ]
+        )
+
 -}
 change : Ids id -> State -> State -> Maybe (Change id)
 change ids (Core.State before) (Core.State after) =

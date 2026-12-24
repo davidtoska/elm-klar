@@ -252,7 +252,7 @@ comboBody config roles prepared =
                                             valueText e.role.secondary v
 
                                         Nothing ->
-                                            "-"
+                                            "–"
                                 )
                                 entries
                     )

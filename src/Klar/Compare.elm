@@ -1159,7 +1159,7 @@ viewCell env show baselineValue record value mark =
             case value of
                 Missing ->
                     plain
-                        [ Html.span [ Internal.cls [ "klar-compare__none-mark" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "-" ]
+                        [ Html.span [ Internal.cls [ "klar-compare__none-mark" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "–" ]
                         , srOnly t.notProvided
                         ]
 

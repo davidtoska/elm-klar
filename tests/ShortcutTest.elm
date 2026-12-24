@@ -227,6 +227,7 @@ type alias Press =
     , mac : Bool
     , cellClass : Maybe String
     , insideCell : Bool
+    , inputType : String
     }
 
 
@@ -249,6 +250,7 @@ press key =
     , mac = False
     , cellClass = Nothing
     , insideCell = False
+    , inputType = "text"
     }
 
 
@@ -290,6 +292,13 @@ onTag tag p =
 inField : Press -> Press
 inField =
     onTag "INPUT"
+
+
+{-| On an `input` of this type.
+-}
+onInput : String -> Press -> Press
+onInput inputType p =
+    { p | tag = "INPUT", inputType = inputType }
 
 
 editable : Press -> Press
@@ -356,6 +365,7 @@ target p =
                 []
          )
             ++ [ ( "tagName", Encode.string p.tag )
+               , ( "type", Encode.string p.inputType )
                , ( "isContentEditable", Encode.bool p.editable )
                , ( "parentElement"
                  , case p.dialogLevels of
@@ -751,6 +761,10 @@ whileTypingTests =
         , check "a plain key does not fire in a text area" Nothing (alone (press "n" |> onTag "TEXTAREA"))
         , check "a plain key does not fire in a select" Nothing (alone (press "n" |> onTag "SELECT"))
         , check "a plain key does not fire in an editable element" Nothing (alone (press "n" |> editable))
+        , describe "an input nobody types in is not a field"
+            (List.map (\kind -> check kind (Just NewOrder) (alone (press "n" |> onInput kind))) [ "checkbox", "radio", "file", "range", "button" ])
+        , describe "an input that takes letters is one"
+            (List.map (\kind -> check kind Nothing (alone (press "n" |> onInput kind))) [ "search", "email", "number", "date", "time" ])
         , check "a button is not a field" (Just NewOrder) (alone (press "n" |> onTag "BUTTON"))
         , check "a link is not a field" (Just NewOrder) (alone (press "n" |> onTag "A"))
         , check "the page itself is not a field" (Just NewOrder) (alone (press "n" |> onTag "BODY"))

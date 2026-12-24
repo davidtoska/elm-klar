@@ -202,7 +202,7 @@ depthTests =
         pageAt overlays =
             Overlay.host { attributes = [], page = [ Html.text "the page" ], overlays = overlays }
                 |> Query.fromHtml
-                |> descend 13
+                |> descend 33
                 |> Query.has [ Selector.class "klar-overlay-host__page" ]
     in
     describe "the page keeps its place in the DOM, whatever the list holds"
@@ -213,7 +213,7 @@ depthTests =
         , test "with three dialogs, one of them open" <|
             \_ -> pageAt [ lowerView (Modal.init "lower"), upperView (open "upper"), Drawer.view Lower [] (Modal.init "drawer") "Order" [] ]
         , test "with more closed dialogs than listen" <|
-            \_ -> pageAt (List.map (\n -> lowerView (Modal.init ("dialog-" ++ String.fromInt n))) (List.range 1 20))
+            \_ -> pageAt (List.map (\n -> lowerView (Modal.init ("dialog-" ++ String.fromInt n))) (List.range 1 40))
         , test "a mapped closed dialog still hears where focus is on the page" <|
             \_ ->
                 case
@@ -223,7 +223,7 @@ depthTests =
                         , overlays = [ Overlay.map Wrapped (lowerView (Modal.init "lower")) ]
                         }
                         |> Query.fromHtml
-                        |> descend 12
+                        |> descend 32
                         |> Event.simulate (Event.custom "focusin" (Encode.object [ ( "target", Encode.object [ ( "id", Encode.string "row-7" ) ] ) ]))
                         |> Event.toResult
                 of
@@ -494,7 +494,7 @@ toastTests =
             \_ ->
                 page [ toastView, lowerView (open "lower") ]
                     |> Query.fromHtml
-                    |> descend 12
+                    |> descend 32
                     |> Query.children []
                     |> Query.index -1
                     |> Query.has [ Selector.class "klar-toasts" ]

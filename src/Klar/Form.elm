@@ -667,7 +667,8 @@ init =
 decides what is accepted: a select takes a `Maybe CountryId`, a switch a `Bool`.
 Use it to load a record. A select shows its label as soon as its options have
 arrived; `get` returns the value at once. The rows of a group are loaded with
-`fillRows`.
+`fillRows`. The form counts the value as an edit, so `isDirty` is `True` and a guard asks
+before the page is left: end the loading of a record with `markClean`.
 
     Form.init form
         |> Form.set f.name "Acme Supplies"

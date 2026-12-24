@@ -15,6 +15,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.TimeGrid as TimeGrid
 import Klar.TimeGrid.Core as Core
 import Klar.TimeGrid.Layout as Layout
+import Set
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -293,7 +294,7 @@ keepTests =
                         List.range 1 6
                             |> List.map (\i -> piece ("e" ++ String.fromInt i) 600 (660 + i))
                             |> Layout.layoutDay
-                            |> Layout.limitKeeping (Just "e1") 4
+                            |> Layout.limitKeeping { last = Just "e1", first = Set.empty } 4
                 in
                 Expect.all
                     [ \r -> List.map (\pl -> ( pl.piece.key, pl.column, pl.span )) r.shown |> Expect.equal [ ( "e6", 0, 1 ), ( "e5", 1, 1 ), ( "e1", 2, 1 ) ]
@@ -301,13 +302,46 @@ keepTests =
                     , \r -> List.map .column r.more |> Expect.equal [ 3 ]
                     ]
                     result
+        , test "Layout.limitKeeping gives the first columns to the events to keep in sight" <|
+            \_ ->
+                -- the two short ones, last in the usual order, are drawn; the long ones go behind +n
+                let
+                    result =
+                        [ piece "a" 540 660, piece "b" 540 660, piece "c" 540 660, piece "mine" 570 600, piece "mine too" 610 640 ]
+                            |> Layout.layoutDay
+                            |> Layout.limitKeeping { last = Nothing, first = Set.fromList [ "mine", "mine too" ] } 3
+                in
+                Expect.all
+                    [ \r -> List.map (\pl -> ( pl.piece.key, pl.column )) r.shown |> List.sort |> Expect.equal [ ( "a", 1 ), ( "mine", 0 ), ( "mine too", 0 ) ]
+                    , \r -> List.concatMap .keys r.more |> List.sort |> Expect.equal [ "b", "c" ]
+                    ]
+                    result
+        , test "an event with keepInSight is drawn in a full cluster, and hidden without it" <|
+            \_ ->
+                let
+                    long n =
+                        TimeGrid.event ("long" ++ String.fromInt n) { title = "Long", when = TimeGrid.Timed { start = utc tuesday 12 0, end = utc tuesday 14 0 } } []
+
+                    drawn attributes =
+                        render
+                            (TimeGrid.event "mine" { title = "Mine", when = TimeGrid.Timed { start = utc tuesday 12 30, end = utc tuesday 13 0 } } attributes
+                                :: List.map long (List.range 1 7)
+                            )
+                            state
+                            |> Query.findAll [ S.id "bookings-event-mine" ]
+                in
+                Expect.all
+                    [ \_ -> drawn [] |> Query.count (Expect.equal 0)
+                    , \_ -> drawn [ TimeGrid.keepInSight ] |> Query.count (Expect.equal 1)
+                    ]
+                    ()
         , test "Layout.limitKeeping cuts an event that spanned over the kept piece's column" <|
             \_ ->
                 let
                     result =
                         [ piece "long" 600 720, piece "s1" 600 630, piece "s2" 600 630, piece "s3" 600 630, piece "wide" 630 700, piece "late" 640 650 ]
                             |> Layout.layoutDay
-                            |> Layout.limitKeeping (Just "late") 3
+                            |> Layout.limitKeeping { last = Just "late", first = Set.empty } 3
                 in
                 Expect.all
                     [ \r -> List.filter (\pl -> pl.piece.key == "late") r.shown |> List.map (\pl -> ( pl.column, pl.span )) |> Expect.equal [ ( 1, 1 ) ]
@@ -326,7 +360,7 @@ keepTests =
 
                     accounted keep =
                         Layout.layoutDay all
-                            |> Layout.limitKeeping keep 3
+                            |> Layout.limitKeeping { last = keep, first = Set.fromList (List.filterMap identity [ keep, Just "e7" ]) } 3
                             |> (\r -> List.map (\pl -> pl.piece.key) r.shown ++ List.concatMap .keys r.more)
                             |> List.sort
                 in

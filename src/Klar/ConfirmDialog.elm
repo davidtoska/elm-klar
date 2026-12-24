@@ -1,6 +1,6 @@
 module Klar.ConfirmDialog exposing
     ( view
-    , State, Msg, init, update, isOpen, isBusy, problem
+    , State, Msg, init, setInitialFocus, update, isOpen, isBusy, problem
     , open, setBusy, setFailed, clearFailure, close
     , Attribute, message, body, consequences
     , tone, icon
@@ -119,7 +119,34 @@ handler do nothing while `ConfirmDialog.isBusy`, as in
         else
             closeDialog model
 
-Focus starts on the typed-confirmation field if there is one, otherwise on
+**A reason the user must give.** Put the field in `body`, start the focus in it with
+`setInitialFocus`, and keep the confirm button disabled until something is written:
+
+    -- model:   reject : ConfirmDialog.State, reason : String
+    --          (ConfirmDialog.init "reject-dialog" |> ConfirmDialog.setInitialFocus [ "reject-reason" ])
+    -- view
+    ConfirmDialog.view RejectMsg
+        [ ConfirmDialog.message "The employee gets your reason by email."
+        , ConfirmDialog.body
+            [ TextArea.view
+                [ TextArea.id "reject-reason"
+                , TextArea.label "Reason"
+                , TextArea.required
+                , TextArea.value model.reason
+                , TextArea.onInput ReasonTyped
+                ]
+            ]
+        , ConfirmDialog.confirmLabel "Reject"
+        , ConfirmDialog.confirmDisabled (String.trim model.reason == "")
+        , ConfirmDialog.onConfirm RejectConfirmed
+        ]
+        model.reject
+        "Reject the claim?"
+
+Empty `reason` in the branch that opens the dialog, or it starts with the last one.
+
+Focus starts on the element named with `setInitialFocus`, else on the
+typed-confirmation field if there is one, otherwise on
 "Cancel", so that a stray `Enter` never confirms a destructive action. Screen
 readers announce the dialog as an `alertdialog` and read the message and the
 consequences at once; the `body` is not part of that description. The
@@ -134,7 +161,7 @@ typed-confirmation field) follow the language of `settings`.
 
 # State
 
-@docs State, Msg, init, update, isOpen, isBusy, problem
+@docs State, Msg, init, setInitialFocus, update, isOpen, isBusy, problem
 
 
 # Opening, confirming and closing
@@ -199,6 +226,7 @@ type State
     = State
         { id : String
         , modal : Modal.State
+        , focus : List String
         , phase : Phase
         , typed : String
         }
@@ -228,7 +256,21 @@ have the same id.
 -}
 init : String -> State
 init id =
-    State { id = id, modal = Modal.init id, phase = Idle, typed = "" }
+    State { id = id, modal = Modal.init id, focus = [], phase = Idle, typed = "" }
+
+
+{-| The ids of the elements that get focus when the dialog opens, the first one that
+exists: the field of a reason or a choice in `body`. As
+[`Modal.setInitialFocus`](Klar-Modal#setInitialFocus): set it when you create the state,
+or right before `open`. Without it focus starts on the typed-confirmation field, or on
+the cancel button; do not name the confirm button of a dangerous action.
+
+    ConfirmDialog.init "reject-dialog" |> ConfirmDialog.setInitialFocus [ "reject-reason" ]
+
+-}
+setInitialFocus : List String -> State -> State
+setInitialFocus ids (State state) =
+    State { state | focus = ids }
 
 
 {-| Is the dialog open? The page behind it is made inert by the
@@ -328,13 +370,13 @@ update msg ((State state) as current) =
 text. `opener` is the DOM id of the element that gets focus back when the dialog
 closes, usually the button that asked the question (with `""`, the element that
 had focus when the dialog opened, if it has an id). Focus starts on the
-typed-confirmation field if there is one, otherwise on the cancel button.
+element of `setInitialFocus`, else on the typed-confirmation field if there is one, otherwise on the cancel button.
 -}
 open : String -> State -> ( State, Cmd Msg )
 open opener (State state) =
     let
         ( modal, cmd ) =
-            Modal.open opener (Modal.setInitialFocus [ inputId state.id, cancelId state.id ] state.modal)
+            Modal.open opener (Modal.setInitialFocus (state.focus ++ [ inputId state.id, cancelId state.id ]) state.modal)
     in
     ( State { state | modal = modal, phase = Idle, typed = "" }, Cmd.map ModalMsg cmd )
 

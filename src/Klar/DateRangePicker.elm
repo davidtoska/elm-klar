@@ -1,7 +1,7 @@
 module Klar.DateRangePicker exposing
     ( view
     , State, init, Msg, update
-    , value, from, to, isValid, problem, text, setValue, clear, setText, setLimits
+    , value, from, to, isValid, problem, text, isEditing, setValue, clear, setText, setLimits
     , isOpen, open, close, visibleMonth
     , Preset, preset, presets, noPresets
     , Attribute, settings, min, max, maxRangeDays, disabledWhen
@@ -120,7 +120,7 @@ text comes from the language of `settings`; the default is English.
 
 # The period
 
-@docs value, from, to, isValid, problem, text, setValue, clear, setText, setLimits
+@docs value, from, to, isValid, problem, text, isEditing, setValue, clear, setText, setLimits
 
 
 # The calendar popup
@@ -295,6 +295,28 @@ text (State s) =
     }
 
 
+{-| `True` while the user is in the middle of a period: the calendar is open, a field
+holds text that has not been read as a date (also one just emptied), or only one of the
+two days is given. `setValue` then throws that work away. A page that puts a period in by
+itself (from the address, or with an answer that comes on a timer) asks first:
+
+    -- fromAddress : Maybe ( Date, Date )
+    period =
+        if DateRangePicker.isEditing model.period then
+            model.period
+
+        else
+            DateRangePicker.setValue fromAddress model.period
+
+-}
+isEditing : State -> Bool
+isEditing (State s) =
+    s.open
+        || (s.fromDraft /= Nothing)
+        || (s.toDraft /= Nothing)
+        || ((s.from == Nothing) /= (s.to == Nothing))
+
+
 {-| `True` while the calendar popup is open. A field that is `disabled` or
 `readOnly` never draws it.
 -}
@@ -316,8 +338,8 @@ visibleMonth (State s) =
 
 {-| Sets the period, or empties both fields with `Nothing`. The two days may be
 given in either order, the earlier one becoming the from date. Text that was
-being typed is dropped, and the period is not checked against the limits until
-`setLimits` is called.
+being typed is dropped (ask `isEditing` first when the user did not press anything), and
+the period is not checked against the limits until `setLimits` is called.
 
     DateRangePicker.setValue (Just ( quarterStart, quarterEnd )) model.period
 

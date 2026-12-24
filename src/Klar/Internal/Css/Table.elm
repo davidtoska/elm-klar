@@ -99,7 +99,7 @@ css =
         , ".klar-table__cell{overflow: hidden;text-overflow: ellipsis;white-space: nowrap}"
         , ".klar-table__td--wrap .klar-table__cell{padding: 6px 0;white-space: normal;overflow-wrap: anywhere;"
         , "line-height: var(--klar-leading)}.klar-table__td--right .klar-skeleton{margin-left: auto}"
-        , ".klar-table__td--center .klar-skeleton{margin-inline: auto}.klar-table__empty{color: var(--klar-text-disabled)}"
+        , ".klar-table__td--center .klar-skeleton{margin-inline: auto}.klar-table__empty{color: var(--klar-text-muted)}"
         , ".klar-table__cell .klar-button--link{padding-inline: 0;border-inline-width: 0;font-size: inherit;"
         , "justify-content: flex-start}:is(.klar-table__cell,.klar-table__controls) > .klar-button--link + .klar-button,:is(.klar-t"
         , "able__cell,.klar-table__controls) > .klar-button + .klar-button--link{margin-inline-start: var(--klar-space-3)}"

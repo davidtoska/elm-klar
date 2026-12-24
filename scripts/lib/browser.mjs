@@ -348,8 +348,12 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
       await nextFrames();
     }
     async function key(key, modifiers = 0) {
-      const codes = { Enter: 13, Tab: 9, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, Backspace: 8, a: 65 };
-      await send('Input.dispatchKeyEvent', { type: 'keyDown', key, modifiers, windowsVirtualKeyCode: codes[key] || 0,
+      const codes = { Enter: 13, Tab: 9, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, PageUp: 33, PageDown: 34,
+        Backspace: 8, Delete: 46, ' ': 32, a: 65,
+        // With its code, Chromium answers Shift+F10 (`key('F10', 8)`) and the menu key with a
+        // real `contextmenu` event on the focused element, as for a person (F10 must go as a raw key).
+        ContextMenu: 93, F1: 112, F2: 113, F3: 114, F4: 115, F5: 116, F6: 117, F7: 118, F8: 119, F9: 120, F10: 121, F11: 122, F12: 123 };
+      await send('Input.dispatchKeyEvent', { type: key === 'F10' ? 'rawKeyDown' : 'keyDown', key, modifiers, windowsVirtualKeyCode: codes[key] || 0,
         ...(key === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {}),
         // A synthetic Ctrl/Cmd+A does not select the text of an input unless the event names
         // the editing command (a person's Select all works without it).
@@ -514,7 +518,7 @@ async function launch(executable, { waitMs = 12000, commandMs = 15000, language 
  * - no text that is cut where a part of it misleads: the labels of a `SegmentedControl`, and
  *   the amounts of a table (right-aligned cells, footer, group and subtotal sums). Cut text
  *   anywhere else is common and has its tooltip;
- * - no `id` used twice;
+ * - no `id` used twice (an empty `id=""` is no id);
  * - no sideways scroll (`scrollWidth` at most 1 px over `clientWidth`) at the session's viewport.
  */
 export async function checkPage(page, label) {
@@ -547,7 +551,7 @@ export async function checkPage(page, label) {
     });
     out.push(...cut);
     const ids = {};
-    document.querySelectorAll('[id]').forEach((e) => { ids[e.id] = (ids[e.id] || 0) + 1; });
+    document.querySelectorAll('[id]:not([id=""])').forEach((e) => { ids[e.id] = (ids[e.id] || 0) + 1; });
     Object.keys(ids).forEach((k) => { if (ids[k] > 1) out.push('id used twice: ' + k); });
     if (document.documentElement.scrollWidth - document.documentElement.clientWidth > 1) out.push('scrolls sideways');
     return { path: location.pathname + location.search, problems: out };

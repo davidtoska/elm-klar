@@ -80,7 +80,12 @@ init query =
     ( { query = query
       , modal = Modal.init "fixture-dialog"
       , drawer = Drawer.init "fixture-drawer"
-      , confirm = ConfirmDialog.init "fixture-question"
+      , confirm =
+            if String.contains "reason" query then
+                ConfirmDialog.init "fixture-question" |> ConfirmDialog.setInitialFocus [ "reason" ]
+
+            else
+                ConfirmDialog.init "fixture-question"
       , popover = Popover.init "fixture-popover"
       , toasts = Toast.init "fixture-toasts"
       , grid = TimeGrid.init "fixture-grid" |> TimeGrid.setSpan TimeGrid.day |> TimeGrid.showDate day
@@ -312,7 +317,7 @@ overlays model =
             Html.text "The order" :: bodyActions model
         )
     , ConfirmDialog.view ConfirmMsg
-        [ ConfirmDialog.confirmLabel "Delete", ConfirmDialog.onConfirm Finish, ConfirmDialog.message "It cannot be undone." ]
+        [ ConfirmDialog.confirmLabel "Delete", ConfirmDialog.onConfirm Finish, ConfirmDialog.message "It cannot be undone.", ConfirmDialog.body [ TextInput.view [ TextInput.id "reason", TextInput.label "Reason", TextInput.onInput (\_ -> Pressed) ] ] ]
         model.confirm
         "Delete the order?"
     , Toast.view ToastMsg [] model.toasts
@@ -429,6 +434,15 @@ test('a dialog and the page around it', { timeout: 600000 }, async t => {
     assert.equal((await settled()).id, 'ask', 'the upper one closed');
     await b.key('Escape');
     assert.equal((await settled()).id, 'opener', 'both closed');
+  });
+
+  await t.test('a question starts on Cancel, or on the element that setInitialFocus names', async () => {
+    await go('kind=confirm');
+    await dialogs.confirm.open();
+    assert.equal((await settled()).id, 'fixture-question-cancel');
+    await go('kind=confirm&reason');
+    await dialogs.confirm.open();
+    assert.equal((await settled()).id, 'reason');
   });
 
   // What is not free (or, for `seen`, not one whole toast in view) in each case, reported together.

@@ -1425,6 +1425,7 @@ type alias Extra =
     , declined : Bool
     , pending : Bool
     , locked : Bool
+    , keepInSight : Bool
     , background : Bool
     }
 
@@ -1443,6 +1444,7 @@ defaultExtra =
     , declined = False
     , pending = False
     , locked = False
+    , keepInSight = False
     , background = False
     }
 

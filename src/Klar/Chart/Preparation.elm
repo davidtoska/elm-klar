@@ -155,7 +155,7 @@ tableRows config prepared =
                                     formatValue config v
 
                                 Nothing ->
-                                    "-"
+                                    "–"
                         )
                         prepared.series
             )
@@ -283,7 +283,7 @@ barTableRows config prepared =
                                         formatValue config v
 
                                     Nothing ->
-                                        "-"
+                                        "–"
                             )
                             prepared.series
 

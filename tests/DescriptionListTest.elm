@@ -60,6 +60,11 @@ suite =
             \_ ->
                 missing [] (DescriptionList.text "Customer number" "100482")
                     |> Query.has [ Selector.text "100482" ]
+        , test "each of several values has an element of its own, so two texts do not run together" <|
+            \_ ->
+                missing [] (DescriptionList.values "Open" [ Html.text "Monday", Html.text "Tuesday" ])
+                    |> Query.findAll [ Selector.tag "div", Selector.containing [ Selector.text "day" ] ]
+                    |> Query.count (Expect.atLeast 2)
         , test "every item is a div with one dt, in a dl" <|
             \_ ->
                 DescriptionList.view []

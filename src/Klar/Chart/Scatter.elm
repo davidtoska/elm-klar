@@ -430,7 +430,7 @@ scatterBody config seriesList =
                         , Maybe.withDefault "" p.label
                         , formatX p.x
                         , formatValue config p.y
-                        , p.size |> Maybe.map (smartFormat config.locale) |> Maybe.withDefault "-"
+                        , p.size |> Maybe.map (smartFormat config.locale) |> Maybe.withDefault "–"
                         ]
                     )
     in

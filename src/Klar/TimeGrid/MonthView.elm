@@ -53,6 +53,7 @@ import Klar.TimeGrid.Ink as Ink
 import Klar.TimeGrid.Month as Month
 import Klar.TimeGrid.Span as Span
 import Klar.TimeGrid.View as View exposing (Prepared, Texts)
+import Klar.TimeGrid.View.Data as Data
 import Klar.TimeGrid.Wall as Wall
 import Time
 
@@ -294,7 +295,7 @@ remoteText : Frame id msg -> Remote (List (Event id)) -> String
 remoteText frame settled =
     case settled of
         Remote.Failed problem ->
-            frame.t.failed ++ " " ++ Remote.title frame.locale problem
+            Data.failedText frame problem
 
         Remote.Loaded [] ->
             case frame.config.events of
@@ -320,7 +321,7 @@ viewStatus frame settled =
         (case settled of
             Remote.Failed problem ->
                 [ Html.span [ Internal.cls [ "klar-time-grid__failed" ] ]
-                    [ Html.text (frame.t.failed ++ " " ++ Remote.title frame.locale problem) ]
+                    [ Html.text (Data.failedText frame problem) ]
                 , case frame.config.onRetry of
                     Just retry ->
                         if Remote.isRetryable problem then

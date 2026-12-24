@@ -280,7 +280,14 @@
   padding: var(--klar-space-4);
   min-width: 0;
 }
-.klar-card--flush > .klar-card__body { padding: 0; }/* ---- Print: text, layout and cards ------------------------------------ Paper has no scroll bars: a scroll area prints all of its content, a code block wraps its long lines, and a card is not cut between two pages when it fits on one. */
+.klar-card--flush > .klar-card__body { padding: 0; }
+/* A table right in a flush card has the card's border and corners, not its own beside them: only a line towards something else in the body. */
+.klar-card--flush > .klar-card__body > .klar-table { border-width: 0; border-radius: 0; }
+.klar-card--flush > .klar-card__body > .klar-table:not(:first-child) { border-top-width: 1px; }
+.klar-card--flush > .klar-card__body > .klar-table:not(:last-child) { border-bottom-width: 1px; }
+.klar-card--flush > .klar-card__body:first-child > .klar-table:first-child { border-top-left-radius: calc(var(--klar-radius-lg) - 1px); border-top-right-radius: calc(var(--klar-radius-lg) - 1px); }
+.klar-card--flush > .klar-card__body:last-child > .klar-table:last-child { border-bottom-left-radius: calc(var(--klar-radius-lg) - 1px); border-bottom-right-radius: calc(var(--klar-radius-lg) - 1px); }
+/* ---- Print: text, layout and cards ------------------------------------ Paper has no scroll bars: a scroll area prints all of its content, a code block wraps its long lines, and a card is not cut between two pages when it fits on one. */
 @media print {
   .klar-scroll { max-height: none; overflow: visible; }
   .klar-code-block { white-space: pre-wrap; overflow-wrap: anywhere; }

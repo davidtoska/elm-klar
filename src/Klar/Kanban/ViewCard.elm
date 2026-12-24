@@ -15,7 +15,7 @@ import Klar.Ids as Ids
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness
-import Klar.Kanban.Board as Board exposing (accepts, cardList, findStage, handleId, hasData, holdsSave, moreId, pageSize, readiness, regionId, retryId, saveId, saveRetryId, sizeWithout, stageOf, toggleId)
+import Klar.Kanban.Board as Board exposing (accepts, cardList, findStage, handleId, hasData, holdsSave, moreId, pageSize, readiness, regionId, retryId, saveId, saveRetryId, sizeWithout, stageOf, titleId, toggleId)
 import Klar.Kanban.Say as Say
 import Klar.Kanban.Types exposing (Action(..), CardSave(..), ColumnData, Env, Readiness(..), Reason(..), Session)
 import Klar.Remote as Remote
@@ -305,7 +305,7 @@ draw { toMsg, c, data, state, current, good, available, sessionIntact, refusal }
                 Html.text ""
             , case c.onOpen of
                 Just open ->
-                    Html.button [ Attr.type_ "button", Internal.cls [ "klar-kanban__title" ], Events.onClick (open (data.cardId card)) ] [ Html.text (data.title card) ]
+                    Html.button [ Attr.type_ "button", Attr.id (titleId state.id domKey), Internal.cls [ "klar-kanban__title" ], Events.onClick (open (data.cardId card)) ] [ Html.text (data.title card) ]
 
                 Nothing ->
                     Html.strong [ Internal.cls [ "klar-kanban__card-title" ] ] [ Html.text (data.title card) ]

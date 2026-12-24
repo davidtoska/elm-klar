@@ -39,7 +39,7 @@ import Klar.Kbd as Kbd
 import Klar.Kbd.Aria as Aria
 import Klar.Link.Destination as Destination exposing (Target)
 import Klar.Locale as Locale
-import Klar.Menu.Core exposing (Highlight(..), MenuMsg(..), MenuState(..), Pointed(..), openWith, popupId, triggerIdOf)
+import Klar.Menu.Core exposing (Highlight(..), MenuMsg(..), MenuState(..), Pointed(..), Row(..), openWith, popupId, triggerIdOf)
 import Klar.Menu.Scroll as Scroll
 import Klar.Menu.TypeAhead as TypeAhead
 import Klar.Settings as Settings exposing (Settings)
@@ -53,6 +53,16 @@ item (see `followFocus`).
 -}
 update : MenuMsg -> MenuState -> ( MenuState, Cmd MenuMsg )
 update msg current =
+    case msg of
+        Among rows inner ->
+            update inner (relocate rows current)
+
+        _ ->
+            updateFocused msg current
+
+
+updateFocused : MenuMsg -> MenuState -> ( MenuState, Cmd MenuMsg )
+updateFocused msg current =
     let
         ( MenuState next, cmd ) =
             updateState msg current
@@ -145,6 +155,10 @@ followFocus pointer (MenuState before) (MenuState after) =
 updateState : MenuMsg -> MenuState -> ( MenuState, Cmd MenuMsg )
 updateState msg ((MenuState state) as current) =
     case msg of
+        Among _ _ ->
+            -- taken apart by `update`
+            ( current, Cmd.none )
+
         Toggle target ->
             if state.open then
                 close current
@@ -250,6 +264,119 @@ updateState msg ((MenuState state) as current) =
 
         Noop ->
             ( current, Cmd.none )
+
+
+{-| The labels of the items, for `Among`.
+-}
+rowsOf : List (Item msg) -> List Row
+rowsOf =
+    List.map
+        (\entry ->
+            case entry of
+                Action action ->
+                    Row action.label []
+
+                Submenu sub ->
+                    Row sub.label (rowsOf sub.items)
+
+                Heading text ->
+                    Row text []
+
+                Separator ->
+                    Row "" []
+        )
+
+
+{-| The state with `path` and `highlight` counted in these rows. A row is found again
+by its label (the second "Copy" is the second one still); with as many rows as before
+a label that is gone was renamed, and its row stays. A submenu that is gone closes, and
+a highlighted row that is gone leaves nothing highlighted.
+-}
+relocate : List Row -> MenuState -> MenuState
+relocate rows (MenuState state) =
+    if rows == state.rows || List.isEmpty state.rows then
+        MenuState { state | rows = rows }
+
+    else
+        let
+            found =
+                follow state.rows rows state.path
+        in
+        MenuState
+            { state
+                | rows = rows
+                , path = found.path
+                , highlight =
+                    case ( found.levels, state.highlight ) of
+                        ( Just ( old, new ), Index index ) ->
+                            sameRow old new index |> Maybe.map Index |> Maybe.withDefault NoItem
+
+                        ( Just _, other ) ->
+                            other
+
+                        ( Nothing, _ ) ->
+                            NoItem
+            }
+
+
+{-| The path in the new rows, and the rows before and now at its end (`Nothing` when a
+submenu of it is gone).
+-}
+follow : List Row -> List Row -> List Int -> { path : List Int, levels : Maybe ( List Row, List Row ) }
+follow old new path =
+    case path of
+        [] ->
+            { path = [], levels = Just ( old, new ) }
+
+        index :: rest ->
+            case sameRow old new index of
+                Just now ->
+                    let
+                        deeper =
+                            follow (rowsIn index old) (rowsIn now new) rest
+                    in
+                    { deeper | path = now :: deeper.path }
+
+                Nothing ->
+                    { path = [], levels = Nothing }
+
+
+rowsIn : Int -> List Row -> List Row
+rowsIn index rows =
+    case List.drop index rows |> List.head of
+        Just (Row _ inner) ->
+            inner
+
+        Nothing ->
+            []
+
+
+sameRow : List Row -> List Row -> Int -> Maybe Int
+sameRow old new index =
+    case List.drop index old |> List.head of
+        Just (Row label _) ->
+            let
+                before =
+                    List.take index old |> List.filter (\(Row other _) -> other == label) |> List.length
+
+                places =
+                    List.indexedMap Tuple.pair new
+                        |> List.filter (\( _, Row other _ ) -> other == label)
+                        |> List.map Tuple.first
+            in
+            case List.drop before places |> List.head of
+                Just now ->
+                    Just now
+
+                Nothing ->
+                    if List.length old == List.length new && List.isEmpty places then
+                        Just index
+
+                    else
+                        List.reverse places |> List.head
+
+        Nothing ->
+            Nothing
 
 
 {-| How long a pointer move that would close an open submenu waits, in
@@ -517,8 +644,9 @@ resting on its item (and leaves it open for 300 ms while it crosses other rows o
 its way into it). Picking an item in it sends that item's message and closes
 the whole menu. Its items can be anything a menu holds, submenus too, but keep to
 one level where you can: every level is a step more for the keyboard. A submenu
-with nothing to pick in it is drawn disabled. The open submenus are remembered by
-position: change the items above an open one and another may be open instead.
+with nothing to pick in it is drawn disabled. When the items
+change while the menu is open (one that depends on permissions arrives late), the open
+submenus and the highlight stay on the rows with the same label, wherever they stand now.
 
     Menu.items
         [ Menu.item "Edit" EditOrder
@@ -651,8 +779,18 @@ type alias PopupConfig msg =
 {-| The click-away layer and the open menu in it.
 -}
 viewPopup : (MenuMsg -> msg) -> PopupConfig msg -> MenuState -> Html msg
-viewPopup toMsg config (MenuState state) =
+viewPopup toOuter config given =
     let
+        rows =
+            rowsOf config.items
+
+        (MenuState state) =
+            relocate rows given
+
+        -- every message says which rows its indices count in
+        toMsg inner =
+            toOuter (Among rows inner)
+
         -- the open submenus that still exist (the items may have changed while open)
         openPath =
             validPath config.items state.path

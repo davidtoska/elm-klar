@@ -26,6 +26,30 @@ type alias Prepared id =
     { key : String, id : Maybe id, title : String, when : Placement, extra : Extra }
 
 
+{-| "Could not load the events", what went wrong and, when the server gave one, the detail
+(which person or room it could not find).
+-}
+failedText : { frame | t : Texts, locale : Locale } -> Remote.Problem -> String
+failedText frame problem =
+    let
+        title =
+            frame.t.failed ++ " " ++ Remote.title frame.locale problem
+    in
+    case Remote.detail frame.locale problem of
+        Just detail ->
+            (if List.any (\end -> String.endsWith end title) [ ".", "!", "?" ] then
+                title
+
+             else
+                title ++ "."
+            )
+                ++ " "
+                ++ detail
+
+        Nothing ->
+            title
+
+
 {-| The message that opens an event (`onOpen` with its id), if any.
 -}
 openMsg : Config id msg -> Prepared id -> Maybe msg

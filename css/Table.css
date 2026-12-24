@@ -382,7 +382,7 @@
 }
 .klar-table__td--right .klar-skeleton { margin-left: auto; }
 .klar-table__td--center .klar-skeleton { margin-inline: auto; }
-.klar-table__empty { color: var(--klar-text-disabled); }/* A Button.link in a cell (a figure that opens its entries) stands where the column's text stands: no inline padding or border, whatever its size, and a text shorter than the 24 px target keeps to the side of the column. The cell clips overflow, so its focus ring is drawn inside. */
+.klar-table__empty { color: var(--klar-text-muted); }/* A Button.link in a cell (a figure that opens its entries) stands where the column's text stands: no inline padding or border, whatever its size, and a text shorter than the 24 px target keeps to the side of the column. The cell clips overflow, so its focus ring is drawn inside. */
 .klar-table__cell .klar-button--link { padding-inline: 0; border-inline-width: 0; font-size: inherit; justify-content: flex-start; }
 /* Neighbours (the buttons of Table.actions) keep the distance the padding gave them. */
 :is(.klar-table__cell, .klar-table__controls) > .klar-button--link + .klar-button,

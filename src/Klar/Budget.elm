@@ -644,7 +644,7 @@ view toMsg attributes ((State state) as budget) =
                     Money.toAmountString config.locale value
 
                 Err _ ->
-                    "—"
+                    "–"
 
         problemLabel key =
             columns

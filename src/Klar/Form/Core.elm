@@ -4214,8 +4214,10 @@ problemSummary (View view) =
         case view.anchor of
             Just label ->
                 -- nothing to list, but a step with no fields of the form needs a place for the focus to land
+                -- (out of the layout: a step with nothing to list starts where the others do)
                 Html.div
                     [ Attr.id (view.prefix ++ "--summary")
+                    , Internal.cls [ "klar-sr-only" ]
                     , Attr.tabindex -1
                     , Attr.attribute "role" "group"
                     , Attr.attribute "aria-label" label

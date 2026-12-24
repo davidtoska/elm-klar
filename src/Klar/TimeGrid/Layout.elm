@@ -26,7 +26,7 @@ right over the columns that are free for its whole height. No cascading offsets.
 -}
 
 import Klar.Date as Date exposing (Date)
-import Set
+import Set exposing (Set)
 
 
 
@@ -279,14 +279,25 @@ placeCluster cluster =
                 Nothing ->
                     ( columnEnds ++ [ p.bottom ], ( p, List.length columnEnds ) :: placed )
 
-        ( ends, inColumns ) =
+        ( _, inColumns ) =
             List.foldl step ( [], [] ) cluster
+    in
+    spanned (List.reverse inColumns)
 
+
+overlaps : Piece -> Piece -> Bool
+overlaps a b =
+    a.top < b.bottom && b.top < a.bottom
+
+
+{-| The pieces of a cluster in their columns, each as wide as the columns to its right are
+free for its whole height.
+-}
+spanned : List ( Piece, Int ) -> List Placed
+spanned inColumns =
+    let
         columns =
-            List.length ends
-
-        overlaps a b =
-            a.top < b.bottom && b.top < a.bottom
+            List.foldl (\( _, c ) most -> max most (c + 1)) 0 inColumns
 
         freeFor p k =
             List.all (\( q, c ) -> c /= k || not (overlaps p q)) inColumns
@@ -298,7 +309,7 @@ placeCluster cluster =
             else
                 k
     in
-    List.reverse inColumns
+    inColumns
         |> List.map
             (\( p, c ) ->
                 { piece = p
@@ -324,16 +335,17 @@ Nothing is dropped: every piece is either in `shown` or in the `keys` of a `More
 -}
 limit : Int -> List Placed -> { shown : List Placed, more : List More }
 limit =
-    limitKeeping Nothing
+    limitKeeping { last = Nothing, first = Set.empty }
 
 
-{-| `limit`, but the piece of the event `keep` (the one with the focus, such as an
+{-| `limit`, but the piece of the event `last` (the one with the focus, such as an
 event just dropped into a full cluster) is never hidden: when the cap would hide it,
 it takes the last drawn column (`most - 2`) over its own time, and the events there
 that overlap it go behind the "+n" in its place (events that spanned over that column
-are cut before it). The others keep their places, so nothing else moves.
+are cut before it). The others keep their places, so nothing else moves. The events of
+`first` take their columns before the others of a cluster that is over the cap.
 -}
-limitKeeping : Maybe String -> Int -> List Placed -> { shown : List Placed, more : List More }
+limitKeeping : { last : Maybe String, first : Set String } -> Int -> List Placed -> { shown : List Placed, more : List More }
 limitKeeping keep most placed =
     let
         cap =
@@ -355,9 +367,9 @@ limitKeeping keep most placed =
                     else
                         let
                             ( kept, hidden ) =
-                                List.partition (\pl -> pl.column < cap - 1) cluster
+                                List.partition (\pl -> pl.column < cap - 1) (placeFirst keep.first cluster)
                                     |> Tuple.mapFirst (List.map (\pl -> { pl | span = min pl.span (cap - 1 - pl.column), columns = cap }))
-                                    |> keepFocused keep cap
+                                    |> keepFocused keep.last cap
                         in
                         ( kept
                         , [ { day = first.piece.day
@@ -390,6 +402,30 @@ limitKeeping keep most placed =
     }
 
 
+{-| Lays a cluster out again with these events before the others: each piece takes the
+first column that is free for its whole height. The cluster as it is when it has none.
+-}
+placeFirst : Set String -> List Placed -> List Placed
+placeFirst first cluster =
+    case List.partition (\p -> Set.member p.key first) (List.map .piece cluster) of
+        ( [], _ ) ->
+            cluster
+
+        ( chosen, others ) ->
+            let
+                step p placed =
+                    ( p, freeColumn p 0 placed ) :: placed
+
+                freeColumn p column placed =
+                    if List.any (\( q, c ) -> c == column && overlaps p q) placed then
+                        freeColumn p (column + 1) placed
+
+                    else
+                        column
+            in
+            spanned (List.reverse (List.foldl step [] (chosen ++ others)))
+
+
 {-| Brings the piece of `keep` out of the hidden ones of a capped cluster: it goes to
 the last drawn column (`cap - 2`), one column wide; a drawn piece in that column that
 overlaps it is hidden instead, and one that spanned over that column is cut before it.
@@ -404,14 +440,14 @@ keepFocused keep cap ( kept, hidden ) =
                 target =
                     cap - 2
 
-                overlaps pl =
-                    pl.piece.top < focused.piece.bottom && focused.piece.top < pl.piece.bottom
+                hits pl =
+                    overlaps pl.piece focused.piece
 
                 ( bumped, stay ) =
-                    List.partition (\pl -> pl.column == target && overlaps pl) kept
+                    List.partition (\pl -> pl.column == target && hits pl) kept
 
                 cut pl =
-                    if overlaps pl && pl.column < target && pl.column + pl.span > target then
+                    if hits pl && pl.column < target && pl.column + pl.span > target then
                         { pl | span = target - pl.column }
 
                     else

@@ -102,7 +102,9 @@ it, such as moving to the address bar).
 
 **When shortcuts fire**: while the user types in a text field, a text area, a
 select or any editable element, a shortcut fires only if it is marked
-`inInputs`, also when it uses Ctrl, Alt or Cmd. Keys pressed inside a modal
+`inInputs`, also when it uses Ctrl, Alt or Cmd. A checkbox, a radio button and a
+slider hold no text: there every shortcut fires, except on the keys that work the
+control (Space, `Enter`, the arrows, `Home`, `End`, `PageUp` and `PageDown`). Keys pressed inside a modal
 dialog ([Klar.Modal](Klar-Modal), [Klar.Drawer](Klar-Drawer) or the
 [command palette](Klar-CommandPalette)) or inside an open popup (a menu, a
 context menu, the list of a select), but not in a field, only reach shortcuts
@@ -700,6 +702,7 @@ type alias KeyInfo =
     , repeat : Bool
     , time : Float
     , targetTag : String
+    , targetType : String
     , editable : Bool
     , inModal : Bool
     , inPopup : Bool
@@ -722,6 +725,7 @@ keyInfo =
         |> andMap (optional "repeat" Decode.bool False)
         |> andMap (optional "timeStamp" Decode.float 0)
         |> andMap (Decode.oneOf [ Decode.at [ "target", "tagName" ] Decode.string, Decode.succeed "" ])
+        |> andMap (Decode.oneOf [ Decode.at [ "target", "type" ] Decode.string, Decode.succeed "" ])
         |> andMap (Decode.oneOf [ Decode.at [ "target", "isContentEditable" ] Decode.bool, Decode.succeed False ])
         |> andMap (Decode.oneOf [ Decode.field "target" (insideModal 0), Decode.succeed False ])
         |> andMap (Decode.oneOf [ Decode.field "target" (insidePopup 0), Decode.succeed False ])
@@ -1151,7 +1155,7 @@ context wrapped info =
         -- editing the cell: it is text, as in a field.
         typing =
             info.editable
-                || isFormField info.targetTag
+                || isFormField info
                 || (info.inGridCell && String.length info.key == 1 && not (info.ctrl || info.meta || info.alt))
 
         text =
@@ -1224,6 +1228,16 @@ firstJust f list =
                     firstJust f rest
 
 
-isFormField : String -> Bool
-isFormField tag =
-    tag == "INPUT" || tag == "TEXTAREA" || tag == "SELECT"
+{-| Is the key text, or a key the control itself uses? A checkbox, a radio button, a
+slider and the other inputs without text only take the keys that work them, so a
+letter pressed on one is a shortcut, as on a button.
+-}
+isFormField : KeyInfo -> Bool
+isFormField info =
+    case info.targetTag of
+        "INPUT" ->
+            not (List.member info.targetType [ "checkbox", "radio", "range", "color", "file", "button", "submit", "reset", "image" ])
+                || List.member info.key [ " ", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown" ]
+
+        tag ->
+            tag == "TEXTAREA" || tag == "SELECT"

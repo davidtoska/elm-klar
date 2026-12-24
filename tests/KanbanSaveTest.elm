@@ -117,6 +117,12 @@ suite =
                         , saveStatus >> Query.has [ S.attribute (Attr.attribute "role" "status") ]
                         , saveStatus >> Query.hasNot [ S.text "card" ]
                         ]
+        , test "the title button of onOpen has an id, so a dialog opened from it can give focus back" <|
+            \_ ->
+                Kanban.view BoardMsg [ Kanban.onOpen RetrySave ] { label = "Orders", columns = Remote.Loaded columns, columnIds = stageIds, cardIds = cardIds, cardId = .id, title = .title, content = always (Html.text "") } (Kanban.init "board")
+                    |> cardOf 1
+                    |> Query.find [ S.id "board-title-1" ]
+                    |> Query.has [ S.tag "button", S.class "klar-kanban__title" ]
         , test "a card not saved shows why, a warning mark and Try again named by the card" <|
             \_ ->
                 board [ ( 1, Remote.Failed network ) ]

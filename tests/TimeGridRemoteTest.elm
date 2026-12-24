@@ -215,6 +215,10 @@ stateTests =
                         , Query.findAll [ eventButtons ] >> Query.count (Expect.equal 0)
                         , Query.find [ S.class "klar-time-grid__events" ] >> Query.hasNot [ attr "aria-busy" "true" ]
                         ]
+        , test "failed: the detail the server gave is shown too" <|
+            \_ ->
+                render (Remote.Failed (Remote.problem Remote.notFound |> Remote.withDetail "No person is called Berit."))
+                    |> Query.has [ S.text "No person is called Berit." ]
         , test "failed for a reason a retry cannot fix: no Try again" <|
             \_ ->
                 render (Remote.Failed (Remote.problem Remote.forbidden))

@@ -1,4 +1,4 @@
-module Klar.Kanban.Board exposing (accepts, cardFocusIds, cardList, cardSaveOf, commit, findStage, fits, handleId, hasData, holdsSave, intact, moreId, pageSize, readiness, refusalId, refusalOf, regionId, retryId, sameBoard, saveId, saveOfCard, saveRetryId, sizeWithout, snapshot, sourceHasData, stageOf, toggleId, unloadedOf, valid)
+module Klar.Kanban.Board exposing (accepts, cardFocusIds, cardList, cardSaveOf, commit, findStage, fits, handleId, hasData, holdsSave, intact, moreId, pageSize, readiness, refusalId, refusalOf, regionId, retryId, sameBoard, saveId, saveOfCard, saveRetryId, sizeWithout, snapshot, sourceHasData, stageOf, titleId, toggleId, unloadedOf, valid)
 
 {-| The facts about a board that do not draw anything: the stages of a snapshot,
 whether a move still fits it, the DOM ids and where the focus goes.
@@ -139,6 +139,13 @@ retryId domId key =
 handleId : String -> String -> String
 handleId domId key =
     domId ++ "-move-" ++ Internal.percentEncode key
+
+
+{-| The title of a card with `onOpen`: a dialog it opens gives focus back to it.
+-}
+titleId : String -> String -> String
+titleId domId key =
+    domId ++ "-title-" ++ Internal.percentEncode key
 
 
 toggleId : String -> String -> String

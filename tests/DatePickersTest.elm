@@ -452,6 +452,23 @@ rangeText =
                     |> DateRangePicker.setText { from = "1.10.2026", to = "garbage" }
                     |> DateRangePicker.text
                     |> Expect.equal { from = "1.10.2026", to = "garbage" }
+        , test "isEditing: typed text, half a period and an open calendar, not a whole or an empty period" <|
+            \_ ->
+                let
+                    period =
+                        DateRangePicker.init "period"
+
+                    whole =
+                        DateRangePicker.setValue (Just ( date 2026 10 1, date 2026 10 31 )) period
+                in
+                [ period
+                , whole
+                , DateRangePicker.setText { from = "1.10.2026", to = "" } period
+                , DateRangePicker.setText { from = "1.10.2026", to = "" } period |> DateRangePicker.setLimits []
+                , Tuple.first (DateRangePicker.open [] whole)
+                ]
+                    |> List.map DateRangePicker.isEditing
+                    |> Expect.equal [ False, False, True, True, True ]
         , test "accepted dates are no pending text" <|
             \_ ->
                 DateRangePicker.init "period"

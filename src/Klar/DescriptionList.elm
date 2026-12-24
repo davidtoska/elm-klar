@@ -169,7 +169,11 @@ html label value =
 
 {-| Several values for one label, side by side and wrapping onto more lines when
 needed (tags, sales channels, phone numbers). An empty list counts as no value
-and is shown as a dash.
+and is shown as a dash. For one value per line (the opening hours of each day), stack
+them in `html`:
+
+    DescriptionList.html "Open" (Layout.stack [ Layout.gap 1 ] (List.map Text.paragraph openingHours))
+
 -}
 values : String -> List (Html msg) -> Item msg
 values label contents =
@@ -180,7 +184,8 @@ values label contents =
                 []
 
             else
-                [ Html.div [ Internal.cls [ "klar-description-list__values" ] ] contents ]
+                -- each in a box of its own: plain texts beside each other are one box, with no gap
+                [ Html.div [ Internal.cls [ "klar-description-list__values" ] ] (List.map (\content -> Html.div [] [ content ]) contents) ]
         , fullWidth = False
         }
 
@@ -314,7 +319,7 @@ viewItem config (Item item) =
             :: (case item.values of
                     [] ->
                         [ Html.dd [ Internal.cls [ "klar-description-list__value", "klar-description-list__value--empty" ] ]
-                            [ Html.span [ Internal.cls [ "klar-description-list__dash" ], ariaHidden ] [ Html.text "-" ]
+                            [ Html.span [ Internal.cls [ "klar-description-list__dash" ], ariaHidden ] [ Html.text "–" ]
                             , Html.span [ Internal.cls [ "klar-sr-only" ] ]
                                 [ Html.text (Locale.pick config.locale { nb = "Ikke oppgitt", en = "Not provided" }) ]
                             ]
