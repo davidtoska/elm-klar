@@ -1431,7 +1431,7 @@ migrations at the end; uses no insert without a column list.
   Done when: C9 passes including a workplace and a connections text; with an English browser every frozen text is unchanged; `grep` finds no string literal of two or more words outside `Copy*` in `src/` except test ids and URLs (the report shows the command and its output).
   Verify: V.
 
-- [x] HASH (24 Dec 2026: Page/Calendar/Narrow and State, browser-fit.test.mjs 4/4 with C10, C14 and K2; C11 and K1 green in browser-keys; lint 0/0) **N21 Dark, density, keyboard, accessibility, narrow** (sonnet; needs N20)
+- [x] 0d992af6 (24 Dec 2026: Page/Calendar/Narrow and State, browser-fit.test.mjs 4/4 with C10, C14 and K2; C11 and K1 green in browser-keys; lint 0/0) **N21 Dark, density, keyboard, accessibility, narrow** (sonnet; needs N20)
   Goal: COMMON 2.4 and 2.8 on every screen that exists.
   Client: fixes only; `TimeGrid.days 3` below 700 px, `TimeGrid.day` below 480 px, the calendar list in a `Drawer`.
   Done when: C10, C14, K1 and K2 pass and C11 still passes; `checkPage` is clean on every route in the sweep; klar-lint reports 0 errors and 0 warnings (or verified markers with reasons).
