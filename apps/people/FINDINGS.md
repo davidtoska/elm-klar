@@ -254,3 +254,23 @@ S11b (absence calendar, deputy, CSV). Notes:
 
 - **S15, language and finish sweep (24 Dec 2026).** Every route opened in Norwegian, dark, compact and at 390 px. Found in the app and fixed: raw dates (`2027-05-01`) and months on 14 pages, "1.4" with a point in Norwegian, job families and field names as codes, audit summaries and "Latest activity" in English (now translated by `server/audit_nb.go`), "Kansellert", "Nødkontakt" and "Lønnsrunde" replaced by the words Norwegian HR systems use, counts without a noun under the title, checklist buttons that pushed the title out at 390 px, the "By department / By reporting line" control cut to "By d..." at 390 px, one page with "kr" where the rest write the currency code. On Klar: KLAR GAP, the `item` of `Spec.rows` and the label of `Spec.step` are one text each and not a function of the locale as `Spec.label` is (`Page/EmployeeEdit.elm`, `Page/NewHire.elm`), so the declaration is built per language; KLAR GAP, `WorkQueue` has no text for an empty queue, so `Page/Inbox.elm` draws its own `EmptyState`; `Stat.money` writes "kr" for NOK, SEK and DKK alike, so tiles of several currencies use `Stat.value` with `Money.toString`.
 - **S24, keyboard and accessibility (24 Dec 2026).** `scripts/browser-keys.test.mjs` does three journeys with no mouse and no `focus()`. Found and fixed: after a decision in the Inbox by key or by button focus was on `body`, so the next key did nothing; `g c` and `/` were missing; the help did not list the keys of the Inbox and the pay grids. KLAR GAP: `WorkQueue` cannot focus its selected line when the decided one is gone; the page focuses the region of the queue and one Tab reaches the line. Wanted: `WorkQueue.focusSelected`, or the queue doing it by itself when the focused line leaves the list. The absence matrix (`Table.onRowClick`: Tab, arrows, Enter, Escape), the `Tree`, dialogs and drawers gave focus back without help from the app. Every disabled control has a reason (`aria-describedby`), save Save and Discard that wait for a change and the ends of a pager.
+
+- **S26, measured against the bar (24 Dec 2026).** `scripts/browser-tour.test.mjs` does the README's tour start to end. It
+  found a checklist that offered "Read and accept" and "Skip" to people the server refuses, a scheduled promotion of
+  somebody paid far over her band, and an audit log of four rows. Notes on klar-go: (1) `List` reads the joins of every
+  skipped row, so the last page of 21,000 leave requests took 535 ms; finding the 25 ids over the narrow table first takes
+  9 to 15 ms. (2) The store has no `ANALYZE`, so SQLite prefers the status or date index to the employee's; three queries
+  name their index. (3) A `sql.Tx` starts a goroutine per query; a seed of 200,000 small queries is a third faster on one
+  `sql.Conn` with its own BEGIN and COMMIT.
+
+## KLAR GAPs in the code
+
+| Where | What is missing | What the app does |
+| --- | --- | --- |
+| `Page/Inbox.elm` | `WorkQueue` cannot focus its selected line after the decided one left | `Klar.focus` on the region of the queue |
+| `Page/Inbox.elm` | `WorkQueue` has no text for an empty queue | its own `EmptyState` |
+| `Page/EmployeeEdit.elm`, `Page/NewHire.elm` | the item of `Spec.rows` and the label of `Spec.step` are one text, not one per language | a spec per language |
+| `Page/Org/View.elm` | `Splitter` does not stack on a narrow screen | a stack chosen from the viewport width |
+| `Page/PayRound.elm` | `Grid.money` has one currency for the column | number columns beside a currency column |
+| `Ui/Leave.elm` | `ApprovalFlow.withDue` takes a moment, not a day | the day as a text |
+| `Api/Checklist.elm` | `Workflow.validate` wants a label on every connection | a label made for each |

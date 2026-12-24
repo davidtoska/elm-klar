@@ -86,6 +86,8 @@ test('K1 a manager approves from the Inbox: sign in, g i, a, u, then the help an
   await page.key('u');
   await see(page, 'Decision undone.');
   assert.equal(await statusOf(), 'pending');
+  // An undo reads the queue again too, and gives it the focus when it is there.
+  await page.wait('document.activeElement?.id === "inbox-queue"', 'focus on the queue after the undo');
   // The help opens over the page, lists the keys of the Inbox too, and gives focus back.
   const before = await page.evaluate(`${active}.id || ${active}.textContent`);
   await type(page, '?');

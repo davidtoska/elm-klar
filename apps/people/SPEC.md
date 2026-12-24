@@ -15,10 +15,7 @@ Who works where, for whom and for what pay, what was true on an earlier date and
 planned for a later one; time off with balances that can be audited row by row, approval
 chains and an absence calendar; review cycles with calibration; onboarding and offboarding
 checklists; salary bands and a yearly pay round; and each person sees only the fields their
-role and their relation to the employee allow. What exists today (S3b): employees,
-departments, leave requests with approval, simple reviews, onboarding tasks, an audit log,
-roles with editable grants. The rest of the plan (effective-dated records, ledger leave,
-cycles, checklists as workflows, reports) is built by the later slices.
+role and their relation to the employee allow. All of it is built.
 
 ## Roles and permissions
 
@@ -99,7 +96,17 @@ compact) and C14 (390 px); C3 opens every navigation entry of HR and of the admi
 | Users (`/admin/users`) | built (S14a): server table with search, role and status filters; a dialog creates an account for an employee without one (a one-time password is shown once) and changes the role or the active flag |
 | Keyboard (every screen, S24, 24 Dec 2026) | built: `/` goes to the search box of the list on the page (the command palette where there is none), `g c` opens the absence calendar, `?` lists the shortcuts with the keys of the Inbox and of the pay grids; after a decision in the Inbox focus goes to the queue, or to the page when the queue is empty |
 
+On a checklist only the person a task belongs to is offered "Read and accept", and only
+`checklists.manage` is offered "Skip" on a task that completes itself: what the server refuses is
+not drawn.
+
 ## Data model (SQLite, migrations 1 to 4)
+
+Seed version 14: the audit log starts with the leave requests and decisions of the last 120 days
+(`seed_audit.go`), sick leave is registered on its first day, and 10010 is a Software Engineer of
+level 4 with pay inside her band. The seed runs with the foreign keys off and
+`TestSeedReferencesHold` checks every reference afterwards.
+
 
 Migrations 1 to 3 are as committed (`migrations(version, at)` is the tracking table).
 Migration 4 (S3b) recreates `users` without the role `CHECK` and with `active`, `version`,

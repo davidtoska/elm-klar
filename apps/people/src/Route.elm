@@ -1,12 +1,7 @@
-module Route exposing (Route(..), declared, href, isPrint, parse, queryOf, title, toPath, withQuery)
+module Route exposing (Route(..), href, isPrint, parse, queryOf, title, toPath, withQuery)
 
 {-| The addresses of the application. They are real paths: the Go server answers
 every path that is not `/api/...` with the application page.
-
-`declared` lists the paths of the tier 1 screens of the plan that are not built yet.
-They resolve to Not found and are in no navigation; the slice that builds one moves
-its path into `parser` and out of `declared`.
-
 -}
 
 import Klar.Locale as Locale exposing (Locale)
@@ -119,15 +114,6 @@ parser =
         , Parser.map Settings (s "settings")
         , Parser.map Search (s "search")
         ]
-
-
-{-| Paths of screens the plan declares and no slice has built yet (section 4 of the
-plan): "/people/new" (S18a), "/inbox" (S11a), "/org" (S8a), "/admin/roles" (S14a)
-and the others of tier 1.
--}
-declared : List String
-declared =
-    []
 
 
 {-| The print documents are drawn without the shell.
