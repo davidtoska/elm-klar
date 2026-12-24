@@ -1,20 +1,38 @@
-module Notices exposing (Model, Msg(..), init, load, update)
+module Notices exposing (Model, Msg, Step, init, remind, start, subscriptions, update, viewBell, viewLive)
 
-{-| The reminders on screen (N15b): a toast that stays until it is closed or the meeting is opened.
-The server writes a reminder once and marks it read when the meeting is over, so its clock decides
-what is still to be shown. A reminder closed here does not come back until the page is loaded anew.
+{-| What moves while the page is open (N15b, N15c). Every ten seconds, while the tab is shown and the
+person has not paused it, `GET api/changes` says which kinds of records changed; `Main` refreshes the
+pages that show them. The bell holds the person's notifications.
+
+The reminders of meetings are toasts that stay until they are closed or the meeting is opened. The
+server writes a reminder once and marks it read when the meeting is over, so its clock decides what
+is still to be shown. A reminder closed here does not come back until the page is loaded anew.
+
 -}
 
 import Api exposing (Failure)
-import Api.Notifications as Api exposing (Notification)
+import Api.Changes as Changes exposing (Changes)
+import Api.Notifications as Notifications exposing (Notification)
 import Api.Write as Write
+import Browser.Dom
+import Browser.Events
 import Context exposing (Context, Out(..))
 import Copy.Notice as Copy
+import Html exposing (Html)
+import Html.Attributes
+import Klar.Button as Button
 import Klar.Format as Format
+import Klar.Icon as Icon
+import Klar.Ids as Ids
+import Klar.Indicator as Indicator
+import Klar.NotificationCenter as Center
+import Klar.Popover as Popover
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Route
 import Set exposing (Set)
+import Task
 import Time
 import WriteKey
 
@@ -22,23 +40,93 @@ import WriteKey
 type alias Model =
     { reminded : Set String
     , keys : WriteKey.State
+    , since : Maybe Int
+    , visible : Bool
+    , paused : Bool
+    , asking : Bool
+    , unread : Int
+    , items : Remote (List Notification)
+    , total : Int
+    , shown : Int
+    , unreadOnly : Bool
+    , bell : Popover.State
+    , narrow : Bool
     }
 
 
 type Msg
-    = GotReminders (Result Failure Api.Answer)
+    = Resized Int
+    | GotReminders (Result Failure Notifications.Answer)
     | OpenReminder Notification
+    | Tick
+    | Visible Bool
+    | TogglePaused
+    | GotChanges (Result Failure Changes)
+    | GotItems (Result Failure Notifications.Answer)
+    | BellMsg Popover.Msg
+    | UnreadOnly Bool
+    | Open String
+    | Read (List String)
     | MarkedRead (Result Failure Int)
+    | LoadMore
+    | Retry
 
 
-init : Model
-init =
-    { reminded = Set.empty, keys = WriteKey.init "notices" }
+{-| What an update asks of the shell besides its own state: `changed` names the kinds of records that
+others changed.
+-}
+type alias Step msg =
+    { model : Model, toasts : Toast.State msg, cmd : Cmd Msg, toastCmd : Cmd Toast.Msg, outs : List Out, changed : List String }
 
 
-load : Cmd Msg
-load =
-    Api.reminders GotReminders
+{-| `session` counts the sign-ins on this page, so two people never use one write key.
+-}
+init : Int -> Model
+init session =
+    { reminded = Set.empty
+    , keys = WriteKey.init ("notices" ++ String.fromInt session)
+    , since = Nothing
+    , visible = True
+    , paused = False
+    , asking = False
+    , unread = 0
+    , items = Remote.Loading
+    , total = 0
+    , shown = pageSize
+    , unreadOnly = False
+    , bell = Popover.init "bell"
+    , narrow = False
+    }
+
+
+pageSize : Int
+pageSize =
+    20
+
+
+{-| Somebody signed in: the point the changes are counted from, the bell and the reminders.
+-}
+start : Cmd Msg
+start =
+    Cmd.batch [ Changes.since Nothing GotChanges, Notifications.latest pageSize GotItems, remind, Task.perform (\v -> Resized (round v.viewport.width)) Browser.Dom.getViewport ]
+
+
+remind : Cmd Msg
+remind =
+    Notifications.reminders GotReminders
+
+
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    Sub.batch
+        [ Browser.Events.onVisibilityChange (\v -> Visible (v == Browser.Events.Visible))
+        , Browser.Events.onResize (\width _ -> Resized width)
+        , if model.paused || not model.visible then
+            Sub.none
+
+          else
+            Time.every 10000 (\_ -> Tick)
+        ]
 
 
 keyOf : String -> String
@@ -46,19 +134,28 @@ keyOf id =
     "reminder-" ++ id
 
 
-update :
-    Context
-    -> (Msg -> msg)
-    -> Msg
-    -> Model
-    -> Toast.State msg
-    -> { model : Model, toasts : Toast.State msg, cmd : Cmd Msg, toastCmd : Cmd Toast.Msg, outs : List Out }
+ask : Model -> ( Model, Cmd Msg )
+ask model =
+    if model.asking || model.paused || not model.visible then
+        ( model, Cmd.none )
+
+    else
+        ( { model | asking = True }, Changes.since model.since GotChanges )
+
+
+update : Context -> (Msg -> msg) -> Msg -> Model -> Toast.State msg -> Step msg
 update ctx toMsg msg model toasts =
     let
+        with ( next, cmd ) =
+            { model = next, toasts = toasts, cmd = cmd, toastCmd = Cmd.none, outs = [], changed = [] }
+
         same =
-            { model = model, toasts = toasts, cmd = Cmd.none, toastCmd = Cmd.none, outs = [] }
+            with ( model, Cmd.none )
     in
     case msg of
+        Resized width ->
+            with ( { model | narrow = width < 640 }, Cmd.none )
+
         GotReminders (Ok answer) ->
             let
                 due =
@@ -81,18 +178,138 @@ update ctx toMsg msg model toasts =
             same
 
         OpenReminder n ->
+            openOne ctx n (with ( model, Cmd.none ))
+
+        Tick ->
+            with (ask model)
+
+        Visible visible ->
+            -- Back on the tab: ask at once instead of at the next tick.
+            with (ask { model | visible = visible })
+
+        TogglePaused ->
+            with (ask { model | paused = not model.paused })
+
+        GotChanges (Ok changes) ->
             let
-                ( keys, cmd ) =
-                    Write.send ctx.now MarkedRead (Api.markRead [ n.id ]) model.keys
+                moved =
+                    { model | asking = False, since = Just changes.latest, unread = changes.unread }
             in
             { same
-                | model = { model | keys = keys }
-                , cmd = cmd
-                , outs = [ Go (Route.href (Route.EventDetail { calendarId = n.calendarId, eventId = n.eventId, at = Just n.startMs })) ]
+                | model = moved
+                , cmd =
+                    if model.since /= Nothing && (changes.unread /= model.unread || List.member "event" changes.entities) then
+                        Notifications.latest model.shown GotItems
+
+                    else
+                        Cmd.none
+                , changed =
+                    if model.since == Nothing then
+                        []
+
+                    else
+                        changes.entities
             }
 
-        MarkedRead _ ->
-            { same | model = { model | keys = WriteKey.confirm model.keys } }
+        GotChanges (Err failure) ->
+            { same
+                | model = { model | asking = False }
+                , outs =
+                    if failure.status == 401 then
+                        [ SessionLost ]
+
+                    else
+                        []
+            }
+
+        GotItems (Ok answer) ->
+            with ( { model | items = Remote.settle model.items (Ok answer.items), unread = answer.unread, total = answer.total }, Cmd.none )
+
+        GotItems (Err failure) ->
+            with ( { model | items = Remote.settle model.items (Err (Api.toProblem failure)) }, Cmd.none )
+
+        BellMsg inner ->
+            Popover.update inner model.bell
+                |> Tuple.mapBoth (\s -> { model | bell = s }) (Cmd.map BellMsg)
+                |> with
+
+        UnreadOnly flag ->
+            with ( { model | unreadOnly = flag }, Cmd.none )
+
+        Open id ->
+            case List.filter (\n -> n.id == id) (Remote.withDefault [] model.items) of
+                n :: _ ->
+                    let
+                        ( bell, cmd ) =
+                            Popover.close model.bell
+                    in
+                    openOne ctx n (with ( { model | bell = bell }, Cmd.map BellMsg cmd ))
+
+                [] ->
+                    same
+
+        Read ids ->
+            with (markRead ctx ids model)
+
+        MarkedRead result ->
+            with
+                ( { model | keys = WriteKey.confirm model.keys, unread = Result.withDefault model.unread result }
+                , Notifications.latest model.shown GotItems
+                )
+
+        LoadMore ->
+            with ( { model | shown = model.shown + pageSize }, Notifications.latest (model.shown + pageSize) GotItems )
+
+        Retry ->
+            with ( { model | items = Remote.refresh model.items }, Notifications.latest model.shown GotItems )
+
+
+{-| Marks the notification read and goes to its event; one about the sharing of a calendar has none and
+leads to the invitations.
+-}
+openOne : Context -> Notification -> Step msg -> Step msg
+openOne ctx n step =
+    let
+        ( model, cmd ) =
+            if n.unread then
+                markRead ctx [ n.id ] step.model
+
+            else
+                ( step.model, Cmd.none )
+
+        address =
+            if n.eventId == "" || n.calendarId == "" then
+                Route.Invitations
+
+            else
+                Route.EventDetail
+                    { calendarId = n.calendarId
+                    , eventId = n.eventId
+                    , at =
+                        if n.startMs > 0 then
+                            Just n.startMs
+
+                        else
+                            Nothing
+                    }
+    in
+    { step | model = model, cmd = Cmd.batch [ step.cmd, cmd ], outs = step.outs ++ [ Go (Route.href address) ] }
+
+
+markRead : Context -> List String -> Model -> ( Model, Cmd Msg )
+markRead ctx ids model =
+    if List.isEmpty ids then
+        ( model, Cmd.none )
+
+    else
+        Write.send ctx.now MarkedRead (Notifications.markRead (List.take 200 ids)) model.keys
+            |> Tuple.mapFirst
+                (\keys ->
+                    { model
+                        | keys = keys
+                        , items = Remote.map (List.map (\n -> { n | unread = n.unread && not (List.member n.id ids) })) model.items
+                    }
+                )
 
 
 reminder : Context -> (Msg -> msg) -> Notification -> List (Toast.Attribute msg)
@@ -108,3 +325,120 @@ reminder ctx toMsg n =
     , Toast.message (Copy.reminderWhen l { time = Format.time ctx.zone (Time.millisToPosix n.startMs), place = n.location })
     , Toast.action (Copy.open l) (toMsg (OpenReminder n))
     ]
+
+
+{-| The mark in the top bar: pressed while the pages follow, and the way to stop it.
+-}
+viewLive : Context -> Model -> Html Msg
+viewLive ctx model =
+    let
+        l =
+            Context.locale ctx
+    in
+    Button.view
+        [ Button.id "live-toggle"
+        , Button.ghost
+        , Button.small
+        , Button.settings ctx.settings
+        , Button.pressed (not model.paused)
+        , Button.htmlAttrs [ Html.Attributes.title (Copy.liveHelp l) ]
+        , Button.onClick TogglePaused
+        ]
+        (if model.paused then
+            Copy.paused l
+
+         else
+            Copy.live l
+        )
+
+
+viewBell : Context -> Model -> Html Msg
+viewBell ctx model =
+    let
+        l =
+            Context.locale ctx
+
+        trigger attrs =
+            Indicator.count [ Indicator.id "bell-unread", Indicator.settings ctx.settings ]
+                model.unread
+                (Button.iconOnly
+                    [ Button.ghost
+                    , Button.settings ctx.settings
+                    , Button.htmlAttrs (attrs ++ [ Html.Attributes.attribute "aria-describedby" "bell-unread" ])
+                    ]
+                    Icon.bell
+                    (Copy.center l)
+                )
+    in
+    Popover.view BellMsg
+        [ Popover.customTrigger trigger
+        , Popover.title (Copy.center l)
+        , Popover.closeButton
+        , Popover.width
+            -- KLAR GAP: an `alignEnd` panel wider than the room to the left of its button runs out of a
+            -- phone's window (Popover does not shift it); 290 is what fits beside the account block.
+            (if model.narrow then
+                290
+
+             else
+                400
+            )
+        , Popover.alignEnd
+        , Popover.settings ctx.settings
+        ]
+        model.bell
+        (Copy.center l)
+        [ Center.view
+            (List.filterMap identity
+                [ Just (Center.id "bell-center")
+                , Just (Center.unreadOnly model.unreadOnly UnreadOnly)
+                , Just (Center.unreadCount model.unread)
+                , Just (Center.onOpen Open)
+                , Just (Center.onRead (\id -> Read [ id ]))
+                , Just (Center.onReadAll Read)
+                , Just (Center.onRetry Retry)
+                , Just (Center.settings ctx.settings)
+                , if model.total > model.shown && model.shown < 200 then
+                    Just (Center.onLoadMore LoadMore)
+
+                  else
+                    Nothing
+                ]
+            )
+            { label = Copy.center l, ids = Ids.string, items = Remote.map (List.map (viewItem ctx)) model.items }
+        ]
+
+
+viewItem : Context -> Notification -> Center.Notification String
+viewItem ctx n =
+    let
+        l =
+            Context.locale ctx
+
+        said =
+            Copy.sentence l { code = n.code, by = n.by, response = n.response, note = n.note, room = n.room, message = n.message }
+    in
+    Center.notification
+        { id = n.id
+        , title =
+            if n.title == "" then
+                Copy.sentence l { code = n.code, by = n.by, response = n.response, note = "", room = n.room, message = n.message }
+
+            else
+                n.title
+        , body =
+            (if n.title == "" then
+                ""
+
+             else
+                said
+            )
+                ++ (if n.startMs > 0 then
+                        " " ++ Format.dateTime l ctx.zone (Time.millisToPosix n.startMs)
+
+                    else
+                        ""
+                   )
+        , at = Time.millisToPosix n.atMs
+        , unread = n.unread
+        }

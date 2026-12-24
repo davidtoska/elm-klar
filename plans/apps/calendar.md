@@ -1351,7 +1351,7 @@ migrations at the end; uses no insert without a column list.
   Done when: J12 passes in full (tone flips after a drag, picking fills the editor, the typed title is still there); the screen draws at most 8 columns; a person without a calendar is listed and has no column; `LeaveGuard` does not fire when switching between the editor and its Find a time mode.
   Verify: V.
 
-- [x] N15B_HASH (24 Dec 2026) **N15b Out of office and reminders** (sonnet; needs N15a)
+- [x] 0820a0f7 (24 Dec 2026) **N15b Out of office and reminders** (sonnet; needs N15a)
   Goal: the rest of the life cycle that needs no ticker.
   Server: `GET`, `POST`, `DELETE api/out-of-office` (the all-day event, R8 on existing and later invitations); migration "reminders"; the 60-second reminder timer (R9) on `c.now()`.
   Client: out-of-office list and dialog as a user-menu item now (on the person page with N13a, as a palette command with N19a); the reminder as a sticky `Toast` with Open and Dismiss (read from `api/notifications` on a one-minute poll until N15c).
@@ -1359,7 +1359,7 @@ migrations at the end; uses no insert without a column list.
   Verify: V.
   Cut inside the slice if short of time: if reminders cannot be finished, remove the reminder field from the editor and the setting in the same slice (no control without an effect).
 
-- [ ] **N15c Ticker, changes, bell, Live** (sonnet; needs N15b)
+- [x] N15C_HASH (24 Dec 2026: ticker.go, changes_api.go, Notices.elm, browser-live.test.mjs 3/3; Go tests green) **N15c Ticker, changes, bell, Live** (sonnet; needs N15b)
   Goal: the demo moves by itself.
   Server: `ticker.go` (`simulateStep` with the steps of section 6 that exist, sparing fixtures and anything a person changed in the last 10 minutes; horizon extension; idempotency cleanup), `GET api/changes`, `GET api/notifications`, `POST api/notifications/read`.
   Client: polling every 10 s while visible; refresh of calendar, inbox, board; bell as an icon button inside `Indicator.count` (with `Indicator.id` and `aria-describedby` on the button) opening `NotificationCenter` in a `Popover`; "Live" mark with pause; notification sentences built from `code` and `data` in both languages.

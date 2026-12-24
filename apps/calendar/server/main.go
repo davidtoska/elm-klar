@@ -26,10 +26,16 @@ func main() {
 	demo := flag.Bool("demo", false, "seed and enable demo identities")
 	google := flag.String("google-client-id", os.Getenv("GOOGLE_CLIENT_ID"), "optional Google import client id")
 	clockFlag := flag.String("clock", "", "demo only: start the server clock at an RFC 3339 instant or a date (00:00 Europe/Oslo)")
+	simulate := flag.Bool("simulate", false, "demo only: let colleagues invite, answer, move meetings and book rooms now and then")
+	simulateEvery := flag.Duration("simulate-interval", 20*time.Second, "time between two simulated events")
 	sizeFlag := flag.String("seed-size", "standard", "demo seed size: small, standard or full")
 	flag.Parse()
 	if _, ok := seedSizes[*sizeFlag]; !ok {
 		fmt.Fprintln(os.Stderr, "calendar: --seed-size must be small, standard or full")
+		os.Exit(2)
+	}
+	if *simulateEvery < 100*time.Millisecond {
+		fmt.Fprintln(os.Stderr, "calendar: --simulate-interval must be at least 100ms")
 		os.Exit(2)
 	}
 	now, err := resolveClock(*clockFlag, *demo, time.Now())
@@ -91,6 +97,13 @@ func main() {
 		defer close(remindersDone)
 		a.runReminders(ctx)
 	}()
+	tickerDone := make(chan struct{})
+	go func() {
+		defer close(tickerDone)
+		if *demo && *simulate {
+			a.runTicker(ctx, *simulateEvery)
+		}
+	}()
 	listen := *addr
 	if listen == "" {
 		listen = net.JoinHostPort("127.0.0.1", *port)
@@ -118,6 +131,7 @@ func main() {
 	<-serverDone
 	<-pollerDone
 	<-remindersDone
+	<-tickerDone
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Print(err)
 	}

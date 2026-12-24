@@ -53,15 +53,17 @@ type Msg
     | Close
 
 
-init : Model
-init =
+{-| `session` counts the sign-ins on this page, so two people never use one write key.
+-}
+init : Int -> Model
+init session =
     { modal = Modal.init "away-dialog"
     , items = Remote.NotAsked
     , days = DateRangePicker.init "away-days"
     , note = ""
     , errors = noErrors
     , sending = False
-    , keys = WriteKey.init "away"
+    , keys = WriteKey.init ("away" ++ String.fromInt session)
     }
 
 

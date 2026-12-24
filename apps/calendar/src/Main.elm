@@ -75,6 +75,11 @@ main =
                 Sub.batch
                     [ Sub.map ClockMsg Clock.subscriptions
                     , Sub.map WorkMsg (Work.subscriptions (working model) model.work)
+                    , if working model then
+                        Sub.map NoticesMsg (Notices.subscriptions model.notices)
+
+                      else
+                        Sub.none
                     , Shortcut.subscription ShortcutMsg (pageShortcuts model) model.shortcuts
                     ]
         , onUrlRequest = LinkClicked
@@ -116,8 +121,8 @@ init flags url key =
       , work = Work.init 0
       , calendar = Calendar.init route
       , dialogs = Dialogs.init
-      , away = Away.init
-      , notices = Notices.init
+      , away = Away.init 0
+      , notices = Notices.init 0
       , shortcuts = Shortcut.init
       , import_ = Import.init
       , events = Events.init
@@ -252,8 +257,8 @@ update msg model =
                 , permissions = []
                 , rooms = RoomsBoard.init
                 , roomRequests = RoomRequests.init
-                , away = Away.init
-                , notices = Notices.init
+                , away = Away.init (Work.session model.work + 1)
+                , notices = Notices.init (Work.session model.work + 1)
                 , toasts = Toast.dismissAll model.toasts
                 , people = []
                 , work = Work.init (Work.session model.work + 1)
@@ -343,6 +348,7 @@ update msg model =
                     in
                     ( { model | notices = next.model, toasts = next.toasts }, Cmd.batch [ Cmd.map NoticesMsg next.cmd, Cmd.map ToastMsg next.toastCmd ] )
                         |> andThen (applyOuts next.outs)
+                        |> andThen (followChanges next.changed)
                 )
 
         ShortcutMsg inner ->
@@ -415,7 +421,7 @@ addressChanged url shell shellCmd model =
         |> andThen
             (\next ->
                 if isSignedIn next then
-                    enterRoute (model.page == EventsPage || (model.page == EventEditPage && Route.draft model.route == Route.draft route)) next
+                    enterRoute (model.page == page && (page == EventsPage || Route.draft model.route == Route.draft route)) next
 
                 else
                     ( next, Cmd.none )
@@ -530,7 +536,7 @@ signedIn user model =
         , Api.people GotPeople
         , Cmd.map CalendarMsg Calendar.scrollToMorning
         , Cmd.map WorkMsg workCmd
-        , Cmd.map NoticesMsg Notices.load
+        , Cmd.map NoticesMsg Notices.start
         ]
     )
         |> andThen loadInbox
@@ -549,10 +555,37 @@ signedIn user model =
 pollNotices : Model -> Cmd Msg
 pollNotices model =
     if working model then
-        Cmd.map NoticesMsg Notices.load
+        Cmd.map NoticesMsg Notices.remind
 
     else
         Cmd.none
+
+
+{-| Others changed these kinds of records: the page that shows them reads them again, without dimming,
+and the invitations with their number.
+-}
+followChanges : List String -> Model -> ( Model, Cmd Msg )
+followChanges entities model =
+    if not (List.member "event" entities) then
+        ( model, Cmd.none )
+
+    else
+        withContext model
+            (\ctx ->
+                case model.page of
+                    CalendarPage ->
+                        Calendar.quietly ctx model.calendar |> Tuple.mapBoth (\s -> { model | calendar = s }) (Cmd.map CalendarMsg)
+
+                    RoomsPage ->
+                        RoomsBoard.quietly ctx model.rooms |> Tuple.mapBoth (\s -> { model | rooms = s }) (Cmd.map RoomsMsg)
+
+                    RoomRequestsPage ->
+                        RoomRequests.quietly model.roomRequests |> Tuple.mapBoth (\s -> { model | roomRequests = s }) (Cmd.map RoomRequestsMsg)
+
+                    _ ->
+                        ( model, Cmd.none )
+            )
+            |> andThen (\next -> Inbox.quietly next.inbox |> Tuple.mapBoth (\s -> { next | inbox = s }) (Cmd.map InboxMsg))
 
 
 prefConfig : Model -> Preferences.Config Msg

@@ -225,6 +225,12 @@ Gro Aasen (`employee5000@example.test`, facilities) is the seventh demo sign-in 
 
 `server/reminders.go` runs once a minute beside the web server, with and without demo data, on the server clock. The time is the event's own `reminderMinutes`, else the person's setting, else ten minutes. `src/Notices.elm` asks for unread reminders with every reading of the clock and shows each as a toast that stays; Open goes to the meeting and marks it read.
 
+### Live: the ticker, the changes and the bell (N15c)
+
+With `--simulate` (`npm start` passes it; `--simulate=false` stops it) one thing happens every 20 seconds (`--simulate-interval`): somebody answers, invites a demo person, moves a meeting, books a room, asks for an approval room or sets days away. `server/ticker.go` runs the handlers a person uses, in one transaction, so every rule holds; the audit log names System. The meetings of the demo script and anything a person changed in the last ten minutes are left alone.
+
+`src/Notices.elm` asks `api/changes` every ten seconds while the tab is shown. When events changed, `Main.followChanges` lets the calendar, the rooms board or the room requests read again without dimming, and the invitations with their number; a move in progress is not touched. "Live" in the top bar pauses it. The bell shows the notifications in the reader's language, from their code and data (`Copy/Notice.elm`). `scripts/browser-live.test.mjs` holds C16.
+
 ### Find a time (N14b)
 
 "Find a time" under the guest field opens `#/event/new/find` or `#/event/<cal>/<id>/edit/find`. The form keeps the time; `Page/EventEdit/FindTime.elm` reads it as a `Need` and answers with a `Choice`, and `Event/Proposal.elm` has the arithmetic (`tests/ProposalTest.elm`). Try it as Ada: invite Maya Okafor to a meeting at 10:00 (red in her column), drag it to 15:00 (green), turn on "Needs a room" and press a suggestion. `scripts/browser-find.test.mjs` holds J12.
@@ -308,7 +314,7 @@ sender. Inbox updates are polled while the tab is visible. The Google-shaped ACL
 remains an immediate permission-management endpoint; the product's sharing workflow
 uses the separate consent API.
 
-Not included: email delivery, reminders, rooms/resources, attachments, conferencing,
+Not included: email delivery, attachments, conferencing,
 editing one occurrence independently. The day, work week, week and month are
 `Klar.TimeGrid` (N1): click or drag on empty slots to create, drag or use the keyboard
 (Space, arrows, Shift+arrows, Enter) to move or resize a single event you may write;

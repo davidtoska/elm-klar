@@ -1,4 +1,4 @@
-module Page.Inbox exposing (Model, Msg, init, load, shortcuts, update, view, waiting)
+module Page.Inbox exposing (Model, Msg, init, load, quietly, shortcuts, update, view, waiting)
 
 {-| "Meeting invitations" on the invitations page (N15a): a queue of what the person is invited
 to, unanswered first, and beside the one being read the person's own day with the invitation
@@ -108,6 +108,20 @@ waiting model =
 load : Model -> ( Model, Cmd Msg )
 load model =
     ( { model | items = Remote.refresh model.items, page = 1 }, Replies.list 1 Got )
+
+
+{-| Others changed something: the first page is read again without dimming it. With more pages on
+screen the rows stay as they are until the person asks.
+-}
+quietly : Model -> ( Model, Cmd Msg )
+quietly model =
+    ( model
+    , if model.page == 1 then
+        Replies.list 1 Got
+
+      else
+        Cmd.none
+    )
 
 
 {-| The keys of the page: they answer the invitation that is open.

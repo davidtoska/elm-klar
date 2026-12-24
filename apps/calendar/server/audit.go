@@ -16,6 +16,9 @@ func (c *Ctx) audit(action, entity, id, summary string, detail any) error {
 	if c.user != nil {
 		email, name = c.user.Email, c.user.Name
 	}
+	if c.actor != nil {
+		email, name = c.actor.Email, c.actor.Name
+	}
 	_, err := c.tx.Exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
 VALUES(?,?,?,?,?,?,?,?,?)`, c.now().UnixMilli(), email, name, action, entity, id, summary, string(raw), c.key)
 	if err == nil {

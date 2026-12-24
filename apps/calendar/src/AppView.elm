@@ -29,6 +29,7 @@ import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Spinner as Spinner
 import Klar.Toast as Toast
+import Notices
 import Page.Calendar as Calendar
 import Page.Calendar.View as CalendarView
 import Page.Event as EventDetailPage
@@ -99,7 +100,7 @@ viewShell user model =
                 ]
                 model.userMenu
             )
-        , AppShell.actions [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut ] "Sign out" ]
+        , AppShell.actions [ Notices.viewLive ctx model.notices |> Html.map NoticesMsg, Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut ] "Sign out", Notices.viewBell ctx model.notices |> Html.map NoticesMsg ]
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (pageShortcuts model) model.shortcuts)
         , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ List.map (Overlay.map CalendarMsg) (Calendar.overlays ctx model.calendar) ++ List.map (Overlay.map RoomsMsg) (RoomsBoard.overlays ctx model.rooms) ++ [ Away.view ctx model.away |> Overlay.map AwayMsg, LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ])
         ]

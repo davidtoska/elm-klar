@@ -10,6 +10,7 @@ module Page.Calendar exposing
     , openDemoWeek
     , openRoute
     , overlays
+    , quietly
     , refresh
     , replaceEntry
     , returnFocus
@@ -186,6 +187,18 @@ loadCalendars model =
 refresh : Model -> ( Model, Cmd Msg )
 refresh model =
     ( { model | calendars = Remote.refresh model.calendars }, Api.calendarList GotCalendars )
+
+
+{-| Others changed something: the events on screen are read again without dimming them. The grid keeps
+its focus, its scroll and a move in progress; those are its own state.
+-}
+quietly : Context -> Model -> ( Model, Cmd Msg )
+quietly ctx model =
+    if Remote.toMaybe model.calendars == Nothing then
+        ( model, Cmd.none )
+
+    else
+        ( model, loadEvents ctx.zoneName model ) |> withTicket True
 
 
 {-| The page was opened by the side navigation.

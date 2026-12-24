@@ -26,9 +26,16 @@ type dueReminder struct {
 func (a *application) runReminders(ctx context.Context) {
 	ticker := time.NewTicker(remindEvery)
 	defer ticker.Stop()
+	maintained := time.Now() // the start of the server has just done it
 	for {
 		if _, err := a.remindOnce(ctx); err != nil && ctx.Err() == nil {
 			log.Print("reminders: ", err)
+		}
+		if time.Since(maintained) > maintainEvery {
+			maintained = time.Now()
+			if err := a.maintain(); err != nil {
+				log.Print("maintenance: ", err)
+			}
 		}
 		select {
 		case <-ctx.Done():

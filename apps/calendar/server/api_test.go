@@ -163,7 +163,7 @@ func TestMigrationsFromLegacyDatabase(t *testing.T) {
 	check(t, h.count("SELECT COUNT(*) FROM schema_migrations") == 11 && h.count("SELECT MAX(version) FROM schema_migrations") == 11, "versions 1 to 11 recorded")
 	check(t, schemaVersion == 11, "schemaVersion is the length of the list plus the legacy version")
 	body, _ := h.call("GET", "/api/health", "", nil, 200)
-	check(t, number(body["schema"]) == 10, "health reports the last migration")
+	check(t, number(body["schema"]) == 11, "health reports the last migration")
 	h.call("GET", "/healthz", "", nil, 200)
 }
 

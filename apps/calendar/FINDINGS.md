@@ -263,3 +263,9 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - `Toast` has one action and does not tell the application when a toast is closed, so a reminder closed with the cross cannot be marked read; it comes back when the page is loaded anew. Asked for: `Toast.onDismiss : msg -> Attribute msg`.
 - The sidebar month shows a dot instead of `Calendar.count`: the count hid the day number (see N14b).
 - A guest typed as plain text ("Frida") made `api/freebusy` answer 422 and the editor show a rejected request; only addresses and groups are asked for now.
+
+## N15c, Ticker, changes, bell and Live (24 Dec 2026)
+
+- `Popover.alignEnd` is not kept inside the window: with a button in the middle of a phone's top bar a panel wider than the room to its left is cut off at the left edge (seen at 390 px with `width 400`). `Popover.width` promises "never wider than the window", which does not help. Workaround: the page follows the window width and asks for 290 px. Asked for: shift the panel into the window.
+- Found by the old browser cases, a bug from N14b: an editor opened straight from the events list was empty ("New event" without a date), because "already there" was true for any page left for the list. Fixed in `Main.addressChanged`.
+- A refresh every ten seconds did not disturb a `TimeGrid` move held with the keyboard; nothing had to be deferred.

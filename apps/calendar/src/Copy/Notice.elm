@@ -1,4 +1,13 @@
-module Copy.Notice exposing (open, reminderTitle, reminderWhen)
+module Copy.Notice exposing
+    ( center
+    , live
+    , liveHelp
+    , open
+    , paused
+    , reminderTitle
+    , reminderWhen
+    , sentence
+    )
 
 {-| The sentences of the notifications, built from their code and data, in English and Norwegian.
 -}
@@ -15,6 +24,28 @@ t l en nb =
         en
 
 
+center : Locale -> String
+center l =
+    t l "Notifications" "Varsler"
+
+
+live : Locale -> String
+live l =
+    t l "Live" "Direkte"
+
+
+paused : Locale -> String
+paused l =
+    t l "Paused" "Pauset"
+
+
+liveHelp : Locale -> String
+liveHelp l =
+    t l
+        "The pages follow what others do. Press to stop."
+        "Sidene følger med på det andre gjør. Trykk for å stoppe."
+
+
 open : Locale -> String
 open l =
     t l "Open" "Åpne"
@@ -25,7 +56,7 @@ reminderTitle l title =
     t l "Soon: " "Snart: " ++ title
 
 
-{-| "Starts at 10:00 in Galdhøpiggen."
+{-| "Starts at 10:00 · Oslo office"
 -}
 reminderWhen : Locale -> { time : String, place : String } -> String
 reminderWhen l when =
@@ -37,3 +68,64 @@ reminderWhen l when =
             else
                 " · " ++ when.place
            )
+
+
+{-| What happened, for a code the server may send. `message` is the server's own English sentence, for a
+code this page does not know (the sharing of a calendar).
+-}
+sentence : Locale -> { code : String, by : String, response : String, note : String, room : String, message : String } -> String
+sentence l n =
+    let
+        noted text =
+            if n.note == "" then
+                text ++ "."
+
+            else
+                text ++ ": " ++ n.note
+
+        room =
+            if n.room == "" then
+                t l "the room" "rommet"
+
+            else
+                n.room
+    in
+    case n.code of
+        "event.invited" ->
+            noted (n.by ++ t l " invites you" " inviterer deg")
+
+        "event.timeChanged" ->
+            noted (n.by ++ t l " changed the time and asks again" " endret tidspunktet og spør på nytt")
+
+        "event.cancelled" ->
+            noted (n.by ++ t l " cancelled the meeting" " avlyste møtet")
+
+        "event.replied" ->
+            noted
+                (n.by
+                    ++ (case n.response of
+                            "accepted" ->
+                                t l " accepts" " takker ja"
+
+                            "declined" ->
+                                t l " declines" " takker nei"
+
+                            _ ->
+                                t l " answers maybe" " svarer kanskje"
+                       )
+                )
+
+        "event.reminder" ->
+            t l "Starts soon." "Starter snart."
+
+        "room.accepted" ->
+            noted (n.by ++ t l " approved " " godkjente " ++ room)
+
+        "room.declined" ->
+            noted (n.by ++ t l " declined " " avslo " ++ room)
+
+        "room.lost" ->
+            t l "The booking of the room was lost; choose another room." "Rombookingen falt bort; velg et annet rom."
+
+        _ ->
+            n.message

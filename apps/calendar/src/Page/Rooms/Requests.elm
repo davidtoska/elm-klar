@@ -1,4 +1,4 @@
-module Page.Rooms.Requests exposing (Model, Msg, init, load, shortcuts, update, view)
+module Page.Rooms.Requests exposing (Model, Msg, init, load, quietly, shortcuts, update, view)
 
 {-| The room requests (N12): what waits for the facilities team, oldest first, and beside each
 the day of the room with the request drawn in it. A approves, X declines with a reason and M
@@ -112,6 +112,19 @@ init =
 load : Model -> ( Model, Cmd Msg )
 load model =
     ( { model | items = Remote.refresh model.items, page = 1 }, Board.requests 1 Got )
+
+
+{-| Others changed something: the first page is read again without dimming it.
+-}
+quietly : Model -> ( Model, Cmd Msg )
+quietly model =
+    ( model
+    , if model.page == 1 && not model.sending then
+        Board.requests 1 Got
+
+      else
+        Cmd.none
+    )
 
 
 keyOf : Request -> String

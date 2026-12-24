@@ -1,4 +1,4 @@
-module Page.Rooms.Board exposing (Model, Msg, enter, init, overlays, refresh, update, view)
+module Page.Rooms.Board exposing (Model, Msg, enter, init, overlays, quietly, refresh, update, view)
 
 {-| The rooms board (N12): one day with the rooms of a site as columns, twelve at a time. A drag
 on a free column books that room after a short dialog for the title; an own booking is dragged to
@@ -158,7 +158,14 @@ refresh =
 
 ask : Context -> Model -> ( Model, Cmd Msg )
 ask ctx model =
-    ( { model | board = Remote.refresh model.board, ticket = model.ticket + 1 }
+    quietly ctx { model | board = Remote.refresh model.board }
+
+
+{-| Reads the board again without dimming it: others changed something.
+-}
+quietly : Context -> Model -> ( Model, Cmd Msg )
+quietly ctx model =
+    ( { model | ticket = model.ticket + 1 }
     , Board.board
         { site = model.site
         , floor = model.floor
