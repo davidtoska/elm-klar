@@ -1,4 +1,4 @@
-module Workplace exposing (Model, Msg(..), Section(..), Snapshot, Task, busy, checklist, field, init, load, update, withClock)
+module Workplace exposing (Model, Msg(..), Section(..), Snapshot, Task, busy, checklist, commentId, field, init, isNewProject, load, problem, update, withClock)
 
 {-| An independent Klar consumer: only generated public references were used.
 The server owns permissions, SQL pages, versions and approval transitions.
@@ -10,6 +10,7 @@ import Dict exposing (Dict)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
+import Klar.Autocomplete as Autocomplete
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.Form.Layout as FormLayout
@@ -63,6 +64,7 @@ type alias Task =
     , calendarId : String
     , eventId : String
     , version : Int
+    , rejection : Maybe Decision
     }
 
 
@@ -105,6 +107,8 @@ type alias Model =
     , ticket : Int
     , selected : String
     , draft : Dict String String
+    , newProject : Autocomplete.State String
+    , problems : List ( String, Copy.Need )
     , due : DatePicker.State
     , assignee : Select.State String
     , personQuery : String
@@ -135,6 +139,8 @@ init session =
     , ticket = 0
     , selected = ""
     , draft = Dict.fromList [ ( "priority", "normal" ) ]
+    , newProject = Autocomplete.init "work-project"
+    , problems = []
     , due = DatePicker.init "work-due"
     , assignee = Select.init "work-assignee"
     , personQuery = ""
@@ -161,6 +167,8 @@ type Msg
     | Mine Bool
     | Page Int
     | Open String
+    | Close String
+    | NewProjectMsg (Autocomplete.Msg String)
     | Draft String String
     | DueMsg DatePicker.Msg
     | AssigneeMsg (Select.Msg String)
@@ -189,6 +197,101 @@ busy model =
 field : String -> Model -> String
 field key model =
     Dict.get key model.draft |> Maybe.withDefault ""
+
+
+{-| What the field with this id misses, since the last press of its button.
+-}
+problem : Locale -> String -> Model -> Maybe String
+problem l id model =
+    model.problems |> List.filter (\( key, _ ) -> key == id) |> List.head |> Maybe.map (Tuple.second >> Copy.needed l)
+
+
+{-| The id of the comment field of a task.
+-}
+commentId : Task -> String
+commentId task =
+    "work-comment-" ++ task.id
+
+
+commentOf : Task -> Model -> String
+commentOf task model =
+    String.trim (field ("comment-" ++ task.id) model)
+
+
+{-| The project of the new task: one that exists when the name is that of one, however it is written.
+-}
+projectName : Model -> String
+projectName model =
+    let
+        written =
+            String.trim (Autocomplete.text model.newProject)
+    in
+    projectNames model
+        |> List.filter (\name -> String.toLower name == String.toLower written)
+        |> List.head
+        |> Maybe.withDefault written
+
+
+projectNames : Model -> List String
+projectNames model =
+    Remote.toMaybe model.data |> Maybe.map (.projects >> List.map .name) |> Maybe.withDefault []
+
+
+isNewProject : Model -> Bool
+isNewProject model =
+    projectName model /= "" && not (List.member (projectName model) (projectNames model))
+
+
+{-| Marks what is missing and puts the focus on the first of it, or writes.
+-}
+check : List ( String, Copy.Need, Bool ) -> (Model -> ( Model, Cmd Msg )) -> Model -> ( Model, Cmd Msg )
+check rules go model =
+    case
+        List.filterMap
+            (\( id, need, missing ) ->
+                if missing then
+                    Just ( id, need )
+
+                else
+                    Nothing
+            )
+            rules
+    of
+        [] ->
+            go { model | problems = [] }
+
+        (( first, _ ) :: _) as problems ->
+            ( { model | problems = problems }, Klar.focus first NoOp )
+
+
+settled : String -> Model -> Model
+settled id model =
+    { model | problems = List.filter (\( key, _ ) -> key /= id) model.problems }
+
+
+{-| A write that is done leaves nothing behind that a second press would send again.
+-}
+cleared : Model -> Model
+cleared model =
+    case model.lastWrite of
+        Just ( "/tasks", _ ) ->
+            { model
+                | draft = List.foldl Dict.remove model.draft [ "title", "description", "checklist" ]
+                , newProject = Autocomplete.clear model.newProject
+                , assignee = Select.clear model.assignee
+                , due = DatePicker.setValue Nothing model.due
+            }
+
+        Just ( path, _ ) ->
+            if String.startsWith "/tasks/" path then
+                { model | draft = Dict.remove ("comment-" ++ String.dropLeft 7 path) model.draft }
+
+            else
+                -- What is stored now, for the check of the next save.
+                { model | editing = Maybe.map (\e -> { e | role = field "role" model, department = String.trim (field "department" model) }) model.editing }
+
+        Nothing ->
+            model
 
 
 {-| The lines of the checklist; until the person writes there, a start in their language.
@@ -312,7 +415,19 @@ update l msg model =
                 ( model, Cmd.none )
 
             else
-                ( { model | data = Remote.settle model.data result }, Cmd.none )
+                let
+                    next =
+                        { model | data = Remote.settle model.data result }
+
+                    listed =
+                        Remote.toMaybe next.data |> Maybe.map (.tasks >> List.any (\task -> task.id == model.selected)) |> Maybe.withDefault True
+                in
+                if model.selected == "" || listed then
+                    ( next, Cmd.none )
+
+                else
+                    -- The open task left the list (approved, or filtered away), and the focus went with it.
+                    ( { next | selected = "" }, Klar.focus "work-data" NoOp )
 
         TabMsg inner ->
             let
@@ -343,23 +458,42 @@ update l msg model =
             load { model | page = page, selected = "" }
 
         Open id ->
-            ( { model
-                | selected =
-                    if model.selected == id then
-                        ""
+            -- The task stands below a list of 25 rows: the focus brings it into view.
+            ( { model | selected = id, problems = [], assignee = Select.clear model.assignee }, Klar.focus ("work-task-" ++ id) NoOp )
 
-                    else
-                        id
-              }
-            , Cmd.none
+        Close id ->
+            ( { model | selected = "" }, Klar.focus ("work-open-" ++ id) NoOp )
+
+        NewProjectMsg inner ->
+            let
+                ( newProject, cmd ) =
+                    Autocomplete.update inner model.newProject
+
+                next =
+                    { model | newProject = newProject }
+            in
+            ( if Autocomplete.text newProject == Autocomplete.text model.newProject then
+                next
+
+              else
+                settled "work-project" next
+            , Cmd.map NewProjectMsg cmd
             )
 
         Draft key text ->
-            ( { model | draft = Dict.insert key text model.draft, submission = Submission.edited key model.submission }, Cmd.none )
+            ( settled ("work-" ++ key) { model | draft = Dict.insert key text model.draft, submission = Submission.edited key model.submission }, Cmd.none )
 
         DueMsg inner ->
             DatePicker.update inner model.due
-                |> Tuple.mapBoth (\due -> { model | due = due }) (Cmd.map DueMsg)
+                |> Tuple.mapBoth
+                    (\due ->
+                        if DatePicker.value due == DatePicker.value model.due then
+                            { model | due = due }
+
+                        else
+                            settled "work-due" { model | due = due }
+                    )
+                    (Cmd.map DueMsg)
 
         AssigneeMsg inner ->
             let
@@ -377,6 +511,12 @@ update l msg model =
             in
             ( { model
                 | assignee = assignee
+                , problems =
+                    if Select.value assignee == Nothing then
+                        model.problems
+
+                    else
+                        (settled "work-assignee" model).problems
                 , personQuery = query
                 , peopleTicket =
                     if changed then
@@ -417,24 +557,43 @@ update l msg model =
             Select.update inner model.calendar |> Tuple.mapBoth (\calendar -> { model | calendar = calendar }) (Cmd.map CalendarMsg)
 
         Create ->
-            write "/tasks"
-                (E.object
-                    (List.map (\key -> ( key, E.string (field key model) )) [ "title", "description", "project", "priority" ]
-                        ++ [ ( "checklist", E.string (checklist l model) )
-                           , ( "due", E.string (DatePicker.value model.due |> Maybe.map Date.toIso |> Maybe.withDefault "") )
-                           , ( "assignee", E.string (Select.value model.assignee |> Maybe.withDefault "") )
-                           ]
+            let
+                items =
+                    checklist l model |> String.lines |> List.filter (String.trim >> (/=) "") |> List.length
+            in
+            check
+                [ ( "work-title", Copy.Title, String.trim (field "title" model) == "" )
+                , ( "work-project", Copy.Project, projectName model == "" )
+                , ( "work-assignee", Copy.Assignee, Select.value model.assignee == Nothing )
+                , ( "work-due", Copy.Due, DatePicker.value model.due == Nothing )
+                , ( "work-checklist", Copy.Checklist, items < 1 || items > 50 )
+                ]
+                (write "/tasks"
+                    (E.object
+                        (List.map (\key -> ( key, E.string (field key model) )) [ "title", "description", "priority" ]
+                            ++ [ ( "project", E.string (projectName model) )
+                               , ( "checklist", E.string (checklist l model) )
+                               , ( "due", E.string (DatePicker.value model.due |> Maybe.map Date.toIso |> Maybe.withDefault "") )
+                               , ( "assignee", E.string (Select.value model.assignee |> Maybe.withDefault "") )
+                               ]
+                        )
                     )
                 )
                 model
 
         Act task action ->
-            taskWrite task
-                action
-                [ ( "comment", E.string (field ("comment-" ++ task.id) model) )
-                , ( "calendarId", E.string (Select.value model.calendar |> Maybe.withDefault "") )
-                , ( "assignee", E.string (Select.value model.assignee |> Maybe.withDefault "") )
+            check
+                [ ( commentId task, Copy.Reason, action == "reject" && commentOf task model == "" )
+                , ( commentId task, Copy.CommentText, action == "comment" && commentOf task model == "" )
+                , ( "work-assignee", Copy.Assignee, action == "reassign" && Select.value model.assignee == Nothing )
                 ]
+                (taskWrite task
+                    action
+                    [ ( "comment", E.string (field ("comment-" ++ task.id) model) )
+                    , ( "calendarId", E.string (Select.value model.calendar |> Maybe.withDefault "") )
+                    , ( "assignee", E.string (Select.value model.assignee |> Maybe.withDefault "") )
+                    ]
+                )
                 model
 
         Check task index done ->
@@ -465,7 +624,7 @@ update l msg model =
 
                 ( loaded, request ) =
                     if Result.toMaybe result == Just () then
-                        load next
+                        load (cleared next)
 
                     else
                         ( next, Cmd.none )
@@ -531,10 +690,16 @@ taskDecoder =
         |> andMap (D.field "status" D.string)
         |> andMap (D.field "checklist" (D.list (D.map2 Item (D.field "title" D.string) (D.field "done" D.bool))))
         |> andMap (D.field "comments" (D.list (D.map3 Comment (D.field "author" D.string) (D.field "text" D.string) (D.field "at" D.string))))
-        |> andMap (D.field "decisions" (D.list (D.map4 Decision (D.field "approver" D.string) (D.field "decision" D.string) (D.field "comment" D.string) (D.field "at" D.string))))
+        |> andMap (D.field "decisions" (D.list decisionDecoder))
         |> andMap (D.field "calendarId" D.string)
         |> andMap (D.field "eventId" D.string)
         |> andMap (D.field "version" D.int)
+        |> andMap (D.maybe (D.field "rejection" decisionDecoder))
+
+
+decisionDecoder : D.Decoder Decision
+decisionDecoder =
+    D.map4 Decision (D.field "approver" D.string) (D.field "decision" D.string) (D.field "comment" D.string) (D.field "at" D.string)
 
 
 snapshotDecoder : D.Decoder Snapshot

@@ -1,5 +1,6 @@
 module Copy.Work exposing
-    ( aboutFlow
+    ( Need(..)
+    , aboutFlow
     , aboutRoles
     , aboutTitle
     , actions
@@ -38,7 +39,10 @@ module Copy.Work exposing
     , mine
     , myInvitations
     , myOpen
+    , needed
+    , newProject
     , nextPage
+    , notSubmitted
     , openCalendar
     , openProject
     , openTask
@@ -51,11 +55,13 @@ module Copy.Work exposing
     , priority
     , priorityName
     , project
+    , projectHint
     , projectLine
     , projects
     , readOnlyRole
     , reassign
     , refresh
+    , rejectedBy
     , reopen
     , request
     , reviewHelp
@@ -465,6 +471,65 @@ independentManager =
 independentAdmin : Locale -> String
 independentAdmin =
     t "Independent administrator" "Uavhengig administrator"
+
+
+{-| What a write of the workspace misses.
+-}
+type Need
+    = Title
+    | Project
+    | Assignee
+    | Due
+    | Checklist
+    | Reason
+    | CommentText
+
+
+needed : Locale -> Need -> String
+needed l need =
+    case need of
+        Title ->
+            t "Give the task a title." "Gi oppgaven en tittel." l
+
+        Project ->
+            t "Say which project the task belongs to." "Skriv hvilket prosjekt oppgaven hører til." l
+
+        Assignee ->
+            t "Choose who is to do the task." "Velg hvem som skal utføre oppgaven." l
+
+        Due ->
+            t "Choose a due date." "Velg en frist." l
+
+        Checklist ->
+            t "Write at least one item, and at most 50." "Skriv minst ett punkt, og høyst 50." l
+
+        Reason ->
+            t "Write why you reject the task." "Skriv hvorfor du avviser oppgaven." l
+
+        CommentText ->
+            t "Write a comment first." "Skriv en kommentar først." l
+
+
+projectHint : Locale -> String
+projectHint =
+    t "Choose a project, or write the name of a new one." "Velg et prosjekt, eller skriv navnet på et nytt."
+
+
+newProject : Locale -> String -> String
+newProject l name =
+    t "There is no such project yet. A new one is made: " "Prosjektet finnes ikke ennå. Et nytt blir laget: " l ++ name
+
+
+notSubmitted : Locale -> String
+notSubmitted =
+    t "Not sent for approval yet." "Ikke sendt til godkjenning ennå."
+
+
+{-| Above the reason that a reopened task was rejected for.
+-}
+rejectedBy : Locale -> String -> String -> String
+rejectedBy l who time =
+    t "Rejected by " "Avvist av " l ++ who ++ ", " ++ time
 
 
 twoDecisions : Locale -> String

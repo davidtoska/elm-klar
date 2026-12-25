@@ -117,6 +117,18 @@ type alias GoogleImport =
 -- PROBLEMS
 
 
+{-| A code tells who reads a log which fault of the server it was. A refusal has its reason in words, and
+the code beside it is noise.
+-}
+withCode : String -> Remote.Kind -> Problem -> Problem
+withCode code kind problem =
+    if kind == Remote.server || kind == Remote.unknown then
+        Remote.withCode code problem
+
+    else
+        problem
+
+
 {-| A Google error (`{ "error": { "code", "message" } }`) as a `Remote.Problem`
 with the message as its detail.
 -}
@@ -144,10 +156,10 @@ legacyProblem status body =
     in
     case Decode.decodeString (Decode.at [ "error", "message" ] Decode.string) body of
         Ok text ->
-            Remote.problem kind |> Remote.withDetail text |> Remote.withCode (String.fromInt status)
+            Remote.problem kind |> Remote.withDetail text |> withCode (String.fromInt status) kind
 
         Err _ ->
-            Remote.problem kind |> Remote.withCode (String.fromInt status)
+            Remote.problem kind |> withCode (String.fromInt status) kind
 
 
 {-| The text to show for a problem: the server's own message when it gave one.
@@ -610,7 +622,7 @@ toProblem failure =
                 Remote.unknown
 
         problem =
-            Remote.problem kind |> Remote.withCode failure.code
+            Remote.problem kind |> withCode failure.code kind
     in
     if String.isEmpty failure.message then
         problem

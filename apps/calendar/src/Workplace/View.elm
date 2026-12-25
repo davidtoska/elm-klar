@@ -9,7 +9,9 @@ import Context exposing (Context)
 import Copy.Work as Copy
 import Dict
 import Html exposing (Html)
+import Klar.Alert as Alert
 import Klar.ApprovalFlow as ApprovalFlow
+import Klar.Autocomplete as Autocomplete
 import Klar.Avatar as Avatar
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -56,9 +58,11 @@ view ctx model =
             , Button.view [ Button.settings ctx.settings, Button.href (Link.internal "#/") ] (Copy.openCalendar l)
             , Button.view [ Button.settings ctx.settings, Button.href (Link.internal "#/invitations") ] (Copy.myInvitations l)
             ]
+        , if placeOf model == AtTop then
+            outcome ctx model
 
-        -- klar-lint: verified the submission only reports the result of the write buttons above; there is no field a problem could belong to, so there is nothing for a summary to list
-        , Submission.view [ FormLayout.onRetry RetryWrite, FormLayout.settings ctx.settings ] model.submission
+          else
+            Html.text ""
         , Layout.stack []
             (RemoteView.view [ RemoteView.settings ctx.settings, RemoteView.id "work-data", RemoteView.onRetry Reload ]
                 model.data
@@ -83,6 +87,71 @@ view ctx model =
         ]
 
 
+{-| Where the result of a write is told: beside the button that was pressed, while that is on the page.
+-}
+type Place
+    = AtTop
+    | InForm
+    | InTask
+
+
+placeOf : Model -> Place
+placeOf model =
+    let
+        tab =
+            Tabs.active model.tabs
+    in
+    case ( model.lastWrite, Remote.toMaybe model.data ) of
+        ( Just ( "/tasks", _ ), Just data ) ->
+            if tab == Overview && manager data then
+                InForm
+
+            else
+                AtTop
+
+        ( Just ( path, _ ), Just data ) ->
+            if (tab == Tasks || tab == Approvals) && path == "/tasks/" ++ model.selected && List.any (\task -> task.id == model.selected) data.tasks then
+                InTask
+
+            else
+                AtTop
+
+        _ ->
+            AtTop
+
+
+outcome : Context -> Model -> Html Msg
+outcome ctx model =
+    -- klar-lint: verified the submission only reports the result of a write; what a field misses stands at the field, so there is nothing for a summary to list
+    Submission.view [ FormLayout.onRetry RetryWrite, FormLayout.settings ctx.settings ] model.submission
+
+
+{-| The field for the project of a new task: the projects there are, and a word when the name is a new one.
+-}
+projectField : Context -> Model -> Snapshot -> Html Msg
+projectField ctx model data =
+    let
+        l =
+            Context.locale ctx
+    in
+    Autocomplete.view NewProjectMsg
+        [ Autocomplete.settings ctx.settings
+        , Autocomplete.label (Copy.project l)
+        , Autocomplete.required
+        , Autocomplete.options (List.map (\p -> Select.option p.name p.name) data.projects)
+        , Autocomplete.hint
+            (if Workplace.isNewProject model then
+                Copy.newProject l (String.trim (Autocomplete.text model.newProject))
+
+             else
+                Copy.projectHint l
+            )
+        , Autocomplete.errorMaybe (Workplace.problem l "work-project" model)
+        , Autocomplete.disabled (busy model)
+        ]
+        model.newProject
+
+
 overview : Context -> Model -> Snapshot -> Html Msg
 overview ctx model data =
     let
@@ -101,7 +170,7 @@ overview ctx model data =
             ]
         , projectPage ctx data
         , if manager data then
-            createForm ctx model
+            createForm ctx model data
 
           else
             Text.secondary (Copy.readOnlyRole l)
@@ -113,8 +182,8 @@ manager data =
     data.role == "admin" || data.role == "manager"
 
 
-createForm : Context -> Model -> Html Msg
-createForm ctx model =
+createForm : Context -> Model -> Snapshot -> Html Msg
+createForm ctx model data =
     let
         l =
             Context.locale ctx
@@ -122,15 +191,20 @@ createForm ctx model =
     Card.view [ Card.title (Copy.assignTitle l) ]
         [ FormLayout.view [ FormLayout.onSubmit Create, FormLayout.settings ctx.settings ]
             [ FormLayout.grid 2
-                [ TextInput.view [ TextInput.settings ctx.settings, TextInput.id "work-title", TextInput.label (Copy.taskTitle l), TextInput.required, TextInput.value (field "title" model), TextInput.onInput (Draft "title"), TextInput.disabled (busy model) ]
-                , TextInput.view [ TextInput.settings ctx.settings, TextInput.id "work-project", TextInput.label (Copy.project l), TextInput.required, TextInput.value (field "project" model), TextInput.onInput (Draft "project"), TextInput.disabled (busy model) ]
+                [ TextInput.view [ TextInput.settings ctx.settings, TextInput.id "work-title", TextInput.label (Copy.taskTitle l), TextInput.required, TextInput.maxLength 160, TextInput.value (field "title" model), TextInput.onInput (Draft "title"), TextInput.disabled (busy model), TextInput.errorMaybe (Workplace.problem l "work-title" model) ]
+                , projectField ctx model data
                 , assigneePicker ctx model
-                , DatePicker.view DueMsg [ DatePicker.settings ctx.settings, DatePicker.label (Copy.dueDate l), DatePicker.required, DatePicker.disabled (busy model) ] model.due
+                , DatePicker.view DueMsg [ DatePicker.settings ctx.settings, DatePicker.label (Copy.dueDate l), DatePicker.required, DatePicker.disabled (busy model), DatePicker.errorMaybe (Workplace.problem l "work-due" model) ] model.due
                 ]
             , TextArea.view [ TextArea.settings ctx.settings, TextArea.label (Copy.description l), TextArea.value (field "description" model), TextArea.onInput (Draft "description"), TextArea.disabled (busy model) ]
-            , TextArea.view [ TextArea.settings ctx.settings, TextArea.label (Copy.checklist l), TextArea.required, TextArea.value (Workplace.checklist l model), TextArea.onInput (Draft "checklist"), TextArea.disabled (busy model) ]
+            , TextArea.view [ TextArea.settings ctx.settings, TextArea.id "work-checklist", TextArea.errorMaybe (Workplace.problem l "work-checklist" model), TextArea.label (Copy.checklist l), TextArea.required, TextArea.value (Workplace.checklist l model), TextArea.onInput (Draft "checklist"), TextArea.disabled (busy model) ]
             , Segmented.view [ Segmented.settings ctx.settings, Segmented.label (Copy.priority l), Segmented.options (List.map (\s -> Segmented.option s (Copy.priorityName l s)) [ "normal", "high", "urgent" ]), Segmented.selected (field "priority" model), Segmented.onChange (Draft "priority"), Segmented.disabled (busy model) ]
             , Button.view [ Button.settings ctx.settings, Button.primary, Button.submit, Button.loading (busy model) ] (Copy.create l)
+            , if placeOf model == InForm then
+                outcome ctx model
+
+              else
+                Html.text ""
             ]
         ]
 
@@ -141,7 +215,7 @@ assigneePicker ctx model =
         l =
             Context.locale ctx
     in
-    Select.view AssigneeMsg [ Select.settings ctx.settings, Select.label (Copy.assignee l), Select.required, Select.serverSearch, Select.remote model.options, Select.onRetry RetryPeople, Select.disabled (busy model), Select.placeholder (Copy.findPerson l) ] model.assignee
+    Select.view AssigneeMsg [ Select.settings ctx.settings, Select.label (Copy.assignee l), Select.required, Select.serverSearch, Select.remote model.options, Select.onRetry RetryPeople, Select.disabled (busy model), Select.placeholder (Copy.findPerson l), Select.errorMaybe (Workplace.problem l "work-assignee" model) ] model.assignee
 
 
 taskPage : Context -> Model -> Snapshot -> Html Msg
@@ -196,7 +270,7 @@ taskPage ctx model data =
                 , Table.text (Table.columnId "due") (Copy.due l) (.due >> shownDate l) [ Table.width 110 ]
                 , Table.text (Table.columnId "status") (Copy.status l) (.status >> Copy.statusName l) [ Table.width 130 ]
                 , Table.text (Table.columnId "priority") (Copy.priority l) (.priority >> Copy.priorityName l) [ Table.width 105 ]
-                , Table.actions (Table.columnId "actions") (Copy.actions l) (\task -> [ Button.view [ Button.settings ctx.settings, Button.small, Button.onClick (Open task.id) ] (Copy.openTask l) ]) [ Table.width 150 ]
+                , Table.actions (Table.columnId "actions") (Copy.actions l) (\task -> [ Button.view [ Button.settings ctx.settings, Button.small, Button.id ("work-open-" ++ task.id), Button.onClick (Open task.id) ] (Copy.openTask l) ]) [ Table.width 150, Table.pinnedEnd ]
                 ]
             ]
             (Table.setPage (model.page + 1) model.table)
@@ -224,28 +298,16 @@ taskCard ctx model data task =
             Context.locale ctx
     in
     Card.view
-        [ Card.title task.title
+        [ Card.id ("work-task-" ++ task.id)
+        , Card.title task.title
         , Card.subtitle (Copy.taskLine l task.id task.project (shownDate l task.due))
         , Card.actions
             [ Badge.view [ Badge.settings ctx.settings ] (Copy.statusName l task.status)
             , Badge.view [ Badge.settings ctx.settings ] (Copy.priorityName l task.priority)
-            , Button.view [ Button.settings ctx.settings, Button.onClick (Open task.id) ]
-                (if model.selected == task.id then
-                    Copy.closeTask l
-
-                 else
-                    Copy.openTask l
-                )
+            , Button.view [ Button.settings ctx.settings, Button.onClick (Close task.id) ] (Copy.closeTask l)
             ]
         ]
-        ([ Text.secondary (Copy.assignedTo l task.assignee) ]
-            ++ (if model.selected == task.id then
-                    [ taskDetail ctx model data task ]
-
-                else
-                    []
-               )
-        )
+        [ Text.secondary (Copy.assignedTo l task.assignee), taskDetail ctx model data task ]
 
 
 taskDetail : Context -> Model -> Snapshot -> Task -> Html Msg
@@ -289,7 +351,7 @@ taskDetail ctx model data task =
                                  else
                                     ApprovalFlow.rejected
                                 )
-                                    { at = Nothing, comment = Just d.comment }
+                                    { at = Date.posixFromIso d.at, comment = Just d.comment }
                             )
                         |> Maybe.withDefault ApprovalFlow.pending
             in
@@ -305,7 +367,18 @@ taskDetail ctx model data task =
                 []
     in
     Layout.stack [ Layout.gap 3 ]
-        [ Text.paragraph task.description
+        [ if placeOf model == InTask then
+            outcome ctx model
+
+          else
+            Html.text ""
+        , case task.rejection of
+            Just rejection ->
+                Alert.view [ Alert.tone Theme.Warning, Alert.title (Copy.rejectedBy l rejection.approver (shownTime ctx rejection.at)), Alert.settings ctx.settings ] rejection.comment
+
+            Nothing ->
+                Html.text ""
+        , Text.paragraph task.description
         , Layout.stack [] (List.indexedMap (\i item -> Checkbox.view [ Checkbox.id ("work-check-" ++ task.id ++ "-" ++ String.fromInt i), Checkbox.label item.title, Checkbox.checked item.done, Checkbox.disabled (not editable), Checkbox.readOnly (busy model), Checkbox.onCheck (Check task i) ]) task.checklist)
         , Layout.row [ Layout.gap 2, Layout.wrap ]
             (if editable then
@@ -317,32 +390,37 @@ taskDetail ctx model data task =
              else
                 []
             )
-        , ApprovalFlow.view
-            (\who ->
-                Avatar.entry
-                    (if who == "manager-approval-required" then
-                        Copy.independentManager l
+        , if List.member task.status [ "todo", "in-progress" ] then
+            Layout.stack [ Layout.id ("approval-" ++ task.id) ] [ Text.strong (Copy.notSubmitted l) ]
 
-                     else if who == "admin-approval-required" then
-                        Copy.independentAdmin l
+          else
+            ApprovalFlow.view
+                (\who ->
+                    Avatar.entry
+                        (if who == "manager-approval-required" then
+                            Copy.independentManager l
+
+                         else if who == "admin-approval-required" then
+                            Copy.independentAdmin l
+
+                         else
+                            who
+                        )
+                )
+                [ ApprovalFlow.viewer
+                    (if task.status == "review" then
+                        Just data.me
 
                      else
-                        who
+                        Nothing
                     )
-            )
-            [ ApprovalFlow.viewer
-                (if task.status == "review" then
-                    Just data.me
-
-                 else
-                    Nothing
-                )
-            , ApprovalFlow.onApprove (Act task "approve")
-            , ApprovalFlow.onReject (Act task "reject")
-            , ApprovalFlow.deciding (busy model)
-            , ApprovalFlow.id ("approval-" ++ task.id)
-            ]
-            (ApprovalFlow.flow [ decision 0 "manager", decision 1 "admin" ])
+                , ApprovalFlow.onApprove (Act task "approve")
+                , ApprovalFlow.onReject (Act task "reject")
+                , ApprovalFlow.deciding (busy model)
+                , ApprovalFlow.id ("approval-" ++ task.id)
+                , ApprovalFlow.settings ctx.settings
+                ]
+                (ApprovalFlow.flow [ decision 0 "manager", decision 1 "admin" ])
         , Text.secondary (Copy.twoDecisions l)
         , Layout.stack [] (List.map (\c -> Text.paragraph (c.author ++ " · " ++ shownTime ctx c.at ++ ": " ++ c.text)) task.comments)
         , if data.role == "auditor" then
@@ -350,7 +428,7 @@ taskDetail ctx model data task =
 
           else
             Layout.stack []
-                [ TextArea.view [ TextArea.settings ctx.settings, TextArea.label (Copy.comment l), TextArea.value (field ("comment-" ++ task.id) model), TextArea.onInput (Draft ("comment-" ++ task.id)), TextArea.disabled (busy model) ]
+                [ TextArea.view [ TextArea.settings ctx.settings, TextArea.id (Workplace.commentId task), TextArea.errorMaybe (Workplace.problem l (Workplace.commentId task) model), TextArea.label (Copy.comment l), TextArea.value (field ("comment-" ++ task.id) model), TextArea.onInput (Draft ("comment-" ++ task.id)), TextArea.disabled (busy model) ]
                 , action (Copy.addComment l) "comment"
                 ]
         , if task.eventId /= "" then
