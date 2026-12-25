@@ -509,6 +509,44 @@ test('a move of a series leaves the hours where they were, and the focus on the 
   assert.deepEqual(problems(/./), []);
 });
 
+test('the hours open at the morning from every view, and when the calendar is not the first page', { timeout: 240000 }, async () => {
+  const seen = async why => { await page.wait('document.querySelector("#calendar-grid-body")?.scrollTop > 200', why); await new Promise(resolve => setTimeout(resolve, 700)); assert.ok(await page.evaluate('document.querySelector("#calendar-grid-body").scrollTop') > 200, `${why}: it stays there`); };
+  await page.setViewport(1280, 900);
+  await open(`${app.url}/`);
+  await newApiWrite('POST', 'auth/demo', { email: 'ada@example.com' }, 'hours-ada');
+  await open('about:blank');
+  await open(`${app.url}/`);
+  await page.wait(signedInSelector, 'the calendar');
+  await seen('opened directly');
+  // More than once: whether two waiting commands met was a matter of milliseconds (calendar-f3-2).
+  for (const [from, to] of [['Month', 'Day'], ['Agenda', 'Day'], ['Month', 'Week'], ['Agenda', 'Work week'], ['Month', 'Day']]) {
+    await page.click('main label', from);
+    await page.wait(`[...document.querySelectorAll('main input:checked')].some(i => i.closest('label')?.textContent.trim() === ${JSON.stringify(from)})`, from);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    await page.click('main label', to);
+    await seen(`${from} to ${to}`);
+  }
+  await page.click('main label', 'Week');
+  for (const other of ['people', 'workplace']) {
+    await page.click('button', 'Sign out');
+    await page.wait('!!document.querySelector("#auth-email")', 'signed out');
+    await open('about:blank');
+    await open(`${app.url}/#/${other}`);
+    await page.wait('!!document.querySelector("#auth-email")', 'the sign-in form');
+    await page.click('button', 'Bob Hansen (bob@example.com)');
+    await page.wait('!!document.querySelector("#app-shell-nav-link-calendar") && !!document.querySelector("main h1")', other);
+    await page.click('#app-shell-nav-link-calendar');
+    await seen(`from ${other}`);
+  }
+  await page.click('button', 'Sign out');
+  await page.wait('!!document.querySelector("#auth-email")', 'signed out');
+  await open(`${app.url}/`);
+  await page.click('button', 'Ada Lovelace (ada@example.com)');
+  await page.wait(signedInSelector, 'Ada again');
+  await seen('the first page');
+  assert.deepEqual(problems(/./), []);
+});
+
 test('J6 series, following: a drag with "This and following events" splits the series in two', { timeout: 240000 }, async () => {
   const first = await dayOfShownWeek(-5);
   const next = await dayOfShownWeek(9);
@@ -964,11 +1002,15 @@ test('C6 and C7 event editor: a 409 shows both versions, resolving saves; two fa
   // The way on is in sight, has the focus, and is told once; a second Save says the same.
   const told = `document.activeElement?.id === 'event-elsewhere' && (r => r.top >= 0 && r.bottom <= innerHeight)(document.activeElement.getBoundingClientRect())`;
   await page.wait(told, 'the notice in sight with the focus');
+  const reads = `performance.getEntriesByType('resource').filter(r => r.name.endsWith('/${ev.id}/edit')).length`;
+  const before = await page.evaluate(reads);
   await saveForm();
+  await page.wait(`${reads} > ${before}`, 'refused again, and the stored event read again');
   await page.wait(told, 'the same after another Save');
   assert.doesNotMatch(await page.evaluate('document.querySelector("main").innerText'), /Reload|1 error|conflicts with/, 'nothing asks for a reload, and nothing is told twice');
   const apply = await page.evaluate(`[...document.querySelectorAll('button')].map(b => b.textContent.trim()).find(t => /apply|use/i.test(t))`);
   assert.ok(apply, 'the resolver offers to apply');
+  await page.wait(`(b => !b.disabled && b.getAttribute('aria-disabled') !== 'true' && b.getAttribute('aria-busy') !== 'true')([...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(apply)}) || { disabled: true })`, 'the two versions are here again');
   // A DOM click: the toast of an earlier save may lie over the button.
   await page.evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(apply)}).click()`);
   await page.wait(`(${fieldOf('Title')}).value === 'N9 Shared (moved)' && (${fieldOf('Location')}).value === 'Galdhøpiggen'`, 'both changes in the form');

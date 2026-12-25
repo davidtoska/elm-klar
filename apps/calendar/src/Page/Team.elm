@@ -351,7 +351,8 @@ update ctx key msg model =
                 Nothing ->
                     ( after
                     , Cmd.none
-                    , if shown == model.date then
+                    , if shown == (TimeGrid.visibleRange model.grid).from then
+                        -- Not compared with the day of the page; see Page.Rooms.Board.
                         []
 
                       else

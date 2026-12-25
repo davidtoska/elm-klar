@@ -237,6 +237,11 @@ CREATE TABLE calendar_feeds(
  token_hash TEXT NOT NULL UNIQUE, created_utc INTEGER NOT NULL, read_utc INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX calendar_feeds_calendar ON calendar_feeds(calendar_id,owner_email);
 CREATE TRIGGER calendar_feeds_gone AFTER DELETE ON calendars BEGIN DELETE FROM calendar_feeds WHERE calendar_id=OLD.id; END;`},
+	// Accounts that registered before the directory was told of their calendar and clock.
+	{name: "calendars of accounts", sql: `
+UPDATE work_employees SET has_calendar=1,
+ zone=CASE zone WHEN '' THEN COALESCE((SELECT json_extract(u.record,'$.timeZone') FROM users u WHERE u.email=work_employees.email),'') ELSE zone END
+WHERE email IN (SELECT email FROM users) AND (has_calendar=0 OR zone='');`},
 }
 
 // schemaVersion is the number of the last migration (health reports it).

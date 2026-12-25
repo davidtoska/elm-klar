@@ -532,3 +532,42 @@ Nine findings, all real, all faults of the application:
 
 Gap in Klar that was met: the reference of `Layout.id` calls it "the target of `Klar.focus`", but the element has no `tabindex`, so the
 focus never arrives and nothing says so. `Card.id` takes the focus, and is what the shared calendars use.
+
+## The third final test (25 Dec 2026)
+
+Eight findings, all real. Seven were faults of the application; the eighth (calendar-f3-2) is a fault of the library that the application
+brought about.
+
+- Who somebody is must be settled with the sign-in, not by the first page that asks. The row with the role was written by
+  `api/workplace`, so `api/session` sometimes answered before it: the first account of a new company had no administrator's menu in two of
+  seven new databases. The row is now written with the session (`server/employees.go`), with the calendar and the zone that the directory
+  had left out.
+- A company without demo data is a case of its own. It had no site and no way to make one, so no room and no new person either.
+  Organisation has "New site", and the rooms, the form of a room and the dialog of a new person say what is missing.
+  `startApp({ demo: false })` starts such an installation for a browser case.
+- A button that goes away takes the focus and the place under the finger with it. "Choose another time" now hides "Cancel booking" as
+  well and moves the focus to the card with the times; a time that somebody else took gives the focus to the message.
+- An action that changes nothing writes nothing: "Start work" is there until the work has started, and the server answers a second start,
+  a task given to the one who has it, and an employee saved unchanged without a line in the trail.
+- What cannot be undone asks first, and what can be undone says so. To disconnect a Google account asks; the simulator ends at once and has an
+  Undo that brings the chosen calendars back. The simulator has no question because the frozen browser file
+  `scripts/connections-browser.test.mjs` presses its button once and expects it to be done (plan section 0.1).
+- An identifier is not a name. A scheduled task tells the calendar and the date, with a link; a shared calendar has a link to its page.
+
+Three more were found because browser files went red now and then, one run in two at the most:
+
+- A message for a grid can arrive after its page has been emptied. After a change of user the rooms board compared the day of its new grid
+  with the empty day of its own and sent the person to `#/rooms/board//2000-01-03`. The rooms board and Team day now go to another day only
+  when the message moved the grid.
+- An answer to a question asked before a decision is an old answer. In Room requests it used up the note that the focus had to be given
+  back, so the focus stayed on the queue. Room requests and Invitations now number their rounds and drop an older list.
+- A form that is being sent takes no values. In the event editor and the room form "Apply resolved values" pressed during a second Save
+  did nothing and said nothing; the button is now busy meanwhile (`ConflictResolver.saving`).
+
+Fault in Klar, avoided here: two `TimeGrid.reveal` that wait at the same time. The reference says that a waiting one gives up when a newer
+one is sent. Both scroll, some 30 ms apart, and in about four of ten tries the second leaves the body at 00:00. It takes one `reveal` sent
+while no grid with hours is drawn (the month has none) and one with the message that draws it. The calendar therefore sends none under
+Month and Agenda, and only one when a person signs in; the page of a person waits until it knows that there is a calendar; the rooms
+board no longer sends a second one when the session arrives.
+
+Gap in Klar that was met: `ListItem.emptyState` is an attribute of every list and does nothing in `ListItem.list`, only in `viewRemote`.

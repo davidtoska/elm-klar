@@ -188,6 +188,7 @@ test('X2: a visitor in another zone books a time without a session', { timeout: 
     await send('POST', 'api/public/booking/bob-intro/book', { startMs: ms, name: 'Quick One', email: 'quick@example.net' }, 201);
     await page.click('#book-confirm');
     await page.wait(there('#book-taken'), 'the time was taken');
+    await focused('book-taken');
     await page.wait(`${there('#book-times button')} && !${there(`#book-at-${ms}`)}`, 'the times without it');
     await page.click(`#book-at-${free[4]}`);
     await page.wait(there('#book-confirm'), 'the form');
@@ -217,6 +218,16 @@ test('X3: the link of the booking moves it and cancels it', { timeout: 240000 },
   await shows('America/New_York');
   await checkPage(page, 'the booking at 1280');
   const before = (await get(`api/public/bookings/${token}`)).item;
+  // By the keyboard, twice: the second Enter must not land on "Cancel booking" (calendar-f3-5).
+  await page.evaluate(`document.querySelector('#book-move').focus()`);
+  await page.key('Enter');
+  await focused('book-mover');
+  await page.key('Enter');
+  await page.wait(there('#book-times button'), 'the other times');
+  assert.equal(await page.evaluate(`!!document.querySelector('#book-cancel, [role=alertdialog]')`), false, 'nothing to cancel by accident');
+  await page.click('#book-move-stop');
+  await focused('book-move');
+  assert.equal(await page.evaluate(there('#book-cancel')), true, 'it is back afterwards');
   await page.click('#book-move');
   await page.wait(there('#book-times button'), 'the other times');
   await pickDay('17 December 2026');

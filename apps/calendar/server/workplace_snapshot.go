@@ -54,7 +54,7 @@ func (a *application) workSnapshot(tx *sql.Tx, q *request, me workEmployee) (obj
 	if err != nil {
 		return nil, err
 	}
-	tasks := []*workTask{}
+	listed := []*workTask{}
 	for rows.Next() {
 		var raw string
 		var task workTask
@@ -66,14 +66,22 @@ func (a *application) workSnapshot(tx *sql.Tx, q *request, me workEmployee) (obj
 			rows.Close()
 			return nil, err
 		}
-		tasks = append(tasks, &task)
+		listed = append(listed, &task)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
 		return nil, err
 	}
-	opened, err := openedTask(tx, v.Get("open"))
+	tasks := []taskView{}
+	for _, task := range listed {
+		view, err := viewTask(tx, q.u, task)
+		if err != nil {
+			return nil, err
+		}
+		tasks = append(tasks, view)
+	}
+	opened, err := openedTask(tx, q.u, v.Get("open"))
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +172,7 @@ func (a *application) workSnapshot(tx *sql.Tx, q *request, me workEmployee) (obj
 
 // openedTask is the task the person has open, whatever the filters of the list say: one that is
 // started under the filter "To do" is still being worked on. An unknown id is no task.
-func openedTask(tx *sql.Tx, id string) (*workTask, error) {
+func openedTask(tx *sql.Tx, u *user, id string) (*taskView, error) {
 	if id == "" {
 		return nil, nil
 	}
@@ -180,7 +188,8 @@ func openedTask(tx *sql.Tx, id string) (*workTask, error) {
 	if err = json.Unmarshal([]byte(raw), &task); err != nil {
 		return nil, err
 	}
-	return &task, nil
+	view, err := viewTask(tx, u, &task)
+	return &view, err
 }
 
 func escapeLike(s string) string {

@@ -60,7 +60,16 @@ adoptPersonal value model =
                     Clock.choose personal.settings.zone model.clock
             in
             ( { model | eventMinutes = Api.Settings.eventMinutes personal personal.settings.minutes, calendar = calendar, clock = clock }
-            , Cmd.batch [ Cmd.map CalendarMsg calendarCmd, Cmd.map ClockMsg clockCmd ]
+            , Cmd.batch
+                [ Cmd.map CalendarMsg calendarCmd
+                , Cmd.map ClockMsg clockCmd
+                , if model.page == CalendarPage && not model.calendar.opened then
+                    -- The first settings of a sign-in say which view is open, and so whether it has hours.
+                    Cmd.map CalendarMsg (Calendar.scrollToMorning calendar)
+
+                  else
+                    Cmd.none
+                ]
             )
                 |> andThen
                     (\next ->
@@ -134,7 +143,6 @@ signedIn user model =
         [ Api.session GotSession
         , Cmd.map CalendarMsg calendarCmd
         , Api.people GotPeople
-        , Cmd.map CalendarMsg (Calendar.scrollToMorning calendar)
         , Cmd.map WorkMsg workCmd
         , Cmd.map NoticesMsg Notices.start
         ]

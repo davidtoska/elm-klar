@@ -131,11 +131,19 @@ quietly ctx model =
         ( model, loadEvents ctx.zoneName model ) |> withTicket True
 
 
-{-| The page was opened by the side navigation.
+{-| The page was opened by the side navigation. Before the person's settings have come the opening view
+is unknown, and they scroll to the morning themselves (`Session.adoptPersonal`).
 -}
 enter : Model -> Cmd Msg
 enter model =
-    Cmd.batch [ scrollToMorning model, Api.calendarList GotCalendars ]
+    Cmd.batch
+        [ if model.opened then
+            scrollToMorning model
+
+          else
+            Cmd.none
+        , Api.calendarList GotCalendars
+        ]
 
 
 {-| The first load of a demo opens the week the demo data lives in, unless the
@@ -653,11 +661,17 @@ goTo zoneName date model =
         ( next, loadEvents zoneName next ) |> withTicket True
 
 
-{-| Scrolls the hours to 07:00 once the grid is drawn.
+{-| Scrolls the hours to 07:00 once the grid is drawn. Only for a view that has hours: `reveal` waits for
+them, and one asked for under the month would still be waiting when the next view is opened. Two at a time
+end at midnight (FINDINGS.md, calendar-f3-2).
 -}
 scrollToMorning : Model -> Cmd Msg
 scrollToMorning model =
-    Cmd.map GridMsg (TimeGrid.reveal (7 * 60) model.grid)
+    if List.member model.mode [ MonthMode, AgendaMode ] then
+        Cmd.none
+
+    else
+        Cmd.map GridMsg (TimeGrid.reveal (7 * 60) model.grid)
 
 
 {-| When a dialog opened from the grid has just closed, the focus goes back to the

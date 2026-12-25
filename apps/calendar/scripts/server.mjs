@@ -43,12 +43,12 @@ function removeUnder(directory, prefix) {
   fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
-// startApp({ prefix, args }) -> { url, close }. `url` ends without a slash and includes the
+// startApp({ prefix, args, demo }) -> { url, close }. `demo: false` is a new installation without data. `url` ends without a slash and includes the
 // prefix, so `${url}/` is the page and `${url}/api/health` an endpoint.
-export async function startApp({ prefix = '', clockValue = clock, args = [] } = {}) {
+export async function startApp({ prefix = '', clockValue = clock, args = [], demo = true } = {}) {
   const { binary } = await buildOnce();
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-northstar-'));
-  const child = spawn(binary, ['--demo', '--addr', '127.0.0.1:0', '--assets', appDir, '--db', path.join(temporary, 'northstar.sqlite'),
+  const child = spawn(binary, [...(demo ? ['--demo'] : []), '--addr', '127.0.0.1:0', '--assets', appDir, '--db', path.join(temporary, 'northstar.sqlite'),
     '--import-json', '', '--prefix', prefix, '--clock', clockValue, ...args], { cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let output = '';
   child.stderr.on('data', chunk => { output += chunk; });

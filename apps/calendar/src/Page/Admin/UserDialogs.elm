@@ -12,6 +12,7 @@ import Api.Write as Write
 import Context exposing (Context)
 import Copy.Admin as Copy
 import Copy.People
+import Copy.Settings
 import Discard
 import Html exposing (Html)
 import Json.Encode as Encode
@@ -451,7 +452,15 @@ viewNew ctx l choices state =
         , Form.textInput v f.title []
         , FormLayout.grid 2
             [ Form.select v f.department (Remote.map (List.map (\name -> Select.option name name)) choices.departments) []
-            , Form.select v f.site (Remote.map (List.map (\site -> Select.option site.value site.label)) choices.sites) []
+            , Form.select v
+                f.site
+                (Remote.map (List.map (\site -> Select.option site.value site.label)) choices.sites)
+                (if Remote.toMaybe choices.sites == Just [] then
+                    [ Select.hint (Copy.Settings.noSitesHelpDialog l) ]
+
+                 else
+                    []
+                )
             ]
         , Form.select v f.role (Remote.Loaded (roleOptions l)) []
         , Form.textInput v f.manager [ TextInput.email ]

@@ -15,6 +15,8 @@ import Klar.Alert as Alert
 import Klar.ConflictResolver as ConflictResolver
 import Klar.Date as Date exposing (Date)
 import Klar.Form as Form
+import Klar.Form.Layout as FormLayout
+import Klar.Form.Submission as Submission
 import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -182,7 +184,8 @@ apply l theirs chosen draft =
     List.filter isTheirs parts |> List.foldl (\part -> part.take theirs) { draft | base = Remote.Loaded theirs }
 
 
-{-| Nothing until a save was refused. The page puts the focus on the alert, which says what to do; the
+{-| Nothing until a save was refused. While another save is on its way the values cannot be applied: a form
+that is being sent takes none. The page puts the focus on the alert, which says what to do; the
 two versions are right below it.
 -}
 view : Context -> { toMsg : ConflictResolver.Msg -> msg, apply : List ( String, Maybe String ) -> msg, retry : msg } -> Draft a -> Remote Editor -> ConflictResolver.State -> Html msg
@@ -198,7 +201,7 @@ view ctx on draft latest state =
         Layout.stack [ Layout.gap 3 ]
             [ Alert.view [ Alert.tone Theme.Warning, Alert.id "event-elsewhere", Alert.settings ctx.settings ] (Copy.Schedule.changedElsewhere l)
             , ConflictResolver.view on.toMsg
-                [ ConflictResolver.onApply on.apply, ConflictResolver.onRetry on.retry, ConflictResolver.settings ctx.settings ]
+                [ ConflictResolver.onApply on.apply, ConflictResolver.onRetry on.retry, ConflictResolver.saving (Submission.status (Form.submission draft.form) == FormLayout.Submitting), ConflictResolver.settings ctx.settings ]
                 { label = Copy.Schedule.bothVersions l
                 , ids = Ids.string
                 , fields = Remote.map (fields l draft) latest

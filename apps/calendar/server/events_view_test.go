@@ -16,8 +16,14 @@ type viewPeople struct {
 func viewHost(t *testing.T) viewPeople {
 	t.Helper()
 	h := host(t, filepath.Join(t.TempDir(), "view.sqlite"), "", false, "")
-	return viewPeople{h, h.register("Olga Organiser", "olga@example.org"), h.register("Gus Guest", "gus@example.org"),
+	p := viewPeople{h, h.register("Olga Organiser", "olga@example.org"), h.register("Gus Guest", "gus@example.org"),
 		h.register("Rita Reader", "rita@example.org"), h.register("Eve Outsider", "eve@example.org")}
+	// Four plain employees: the first account of a company is its administrator (org_test.go has that),
+	// and a test that wants a role or a department writes the row itself.
+	if _, err := h.app.store.db.Exec("DELETE FROM work_employees"); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 func (p viewPeople) share(calendar, email, role string) {

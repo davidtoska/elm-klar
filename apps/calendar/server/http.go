@@ -233,6 +233,9 @@ func (a *application) session(q *request, u *user) error {
 	if err := q.tx.QueryRow("SELECT active FROM work_employees WHERE email=?", u.Email).Scan(&active); err == nil && active == 0 {
 		return apiError(403, "accountInactive", (&Ctx{lang: langOf(q.r)}).say("accountInactive"))
 	}
+	if err := ensureEmployee(q.tx, u); err != nil {
+		return err
+	}
 	token := newID() + newID()
 	if err := insertSession(q.tx, token, u.Email, a.clock().Unix()); err != nil {
 		return err

@@ -143,7 +143,7 @@ entity l key =
 -}
 actions : List String
 actions =
-    [ "event.create", "event.update", "event.cancel", "event.respond", "event.undo", "person.create", "person.update", "person.offboard", "person.workingHours", "site.update", "organisation.update", "settings.update", "room.create", "room.update", "booking.create", "booking.move", "booking.cancel", "booking.page.create", "booking.page.update", "delegate.add", "delegate.remove", "feed.create", "feed.remove" ]
+    [ "event.create", "event.update", "event.cancel", "event.respond", "event.undo", "person.create", "person.update", "person.offboard", "person.workingHours", "site.create", "site.update", "organisation.update", "settings.update", "room.create", "room.update", "booking.create", "booking.move", "booking.cancel", "booking.page.create", "booking.page.update", "delegate.add", "delegate.remove", "feed.create", "feed.remove" ]
 
 
 action : Locale -> String -> String
@@ -233,6 +233,9 @@ action l key =
         "person.workingHours" ->
             t l "Changed working hours" "Endret arbeidstid"
 
+        "site.create" ->
+            t l "Added a site" "La til et kontor"
+
         "site.update" ->
             t l "Changed a site" "Endret et sted"
 
@@ -302,6 +305,12 @@ field l key =
 
         "zone" ->
             t l "Time zone" "Tidssone"
+
+        "city" ->
+            t l "City" "By"
+
+        "address" ->
+            t l "Address" "Adresse"
 
         "country" ->
             t l "Holiday country" "Helligdagsland"

@@ -1,6 +1,5 @@
 module Copy.Connections exposing
     ( accept
-    , calendarId
     , cancel
     , changeRemote
     , choose
@@ -12,6 +11,9 @@ module Copy.Connections exposing
     , decline
     , deleteRemote
     , disconnect
+    , disconnectHelp
+    , disconnectTitle
+    , disconnected
     , expire
     , googleHelp
     , googleTitle
@@ -24,6 +26,7 @@ module Copy.Connections exposing
     , notConfigured
     , noticeWhen
     , oneWay
+    , openCalendar
     , outage
     , pollHelp
     , provider
@@ -115,9 +118,9 @@ shareRole l key =
             key
 
 
-calendarId : Locale -> String -> String
-calendarId l key =
-    t "Calendar: " "Kalender: " l ++ key
+openCalendar : Locale -> String
+openCalendar =
+    t "Open calendar" "Åpne kalenderen"
 
 
 provider : Locale -> String -> String
@@ -241,6 +244,21 @@ syncNow =
 disconnect : Locale -> String
 disconnect =
     t "Disconnect and remove mirrors" "Koble fra og fjern speilene"
+
+
+disconnectTitle : Locale -> String
+disconnectTitle =
+    t "Disconnect Google Calendar?" "Koble fra Google Kalender?"
+
+
+disconnectHelp : Locale -> String
+disconnectHelp =
+    t "The mirrored calendars and their events go away here. Nothing changes in Google. To get them back you must connect, choose the calendars and synchronize again." "De speilede kalenderne og hendelsene i dem blir borte her. Ingenting endres i Google. For å få dem tilbake må du koble til, velge kalenderne og synkronisere på nytt."
+
+
+disconnected : Locale -> String
+disconnected =
+    t "The account is disconnected, and its calendars are gone from here." "Kontoen er koblet fra, og kalenderne derfra er borte her."
 
 
 reconnect : Locale -> String

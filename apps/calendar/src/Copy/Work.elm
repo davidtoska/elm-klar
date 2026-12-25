@@ -29,6 +29,8 @@ module Copy.Work exposing
     , email
     , employee
     , employees
+    , eventElsewhere
+    , eventGone
     , findPerson
     , id
     , independentAdmin
@@ -556,6 +558,16 @@ addComment =
 scheduled : Locale -> String
 scheduled =
     t "Deadline scheduled; assignee invited" "Fristen er i kalenderen, og den ansvarlige er invitert"
+
+
+eventElsewhere : Locale -> String
+eventElsewhere =
+    t "The event is in a calendar you do not have access to." "Hendelsen ligger i en kalender du ikke har tilgang til."
+
+
+eventGone : Locale -> String
+eventGone =
+    t "The event with the deadline was removed from the calendar." "Hendelsen med fristen er fjernet fra kalenderen."
 
 
 viewCalendar : Locale -> String

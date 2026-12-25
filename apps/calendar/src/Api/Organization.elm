@@ -1,6 +1,7 @@
-module Api.Organization exposing (Organization, Site, decoder, fetch, save, saveSite, siteDecoder, sites)
+module Api.Organization exposing (Organization, Site, addSite, decoder, fetch, save, saveSite, siteDecoder, sites)
 
-{-| The organisation (N19b): `GET` and `PUT api/org`, the sites and `PATCH api/sites/<id>`.
+{-| The organisation (N19b): `GET` and `PUT api/org`, the sites, `POST api/sites` and
+`PATCH api/sites/<id>`.
 -}
 
 import Api exposing (Failure)
@@ -69,6 +70,27 @@ saveSite : Site -> Request Site
 saveSite site =
     { method = "PATCH"
     , path = Builder.relative [ "api", "sites", site.id ] []
-    , body = Encode.object [ ( "zone", Encode.string site.zone ), ( "country", Encode.string site.country ), ( "version", Encode.int site.version ) ]
+    , body = Encode.object (( "version", Encode.int site.version ) :: siteFields site)
     , decoder = Decode.field "item" siteDecoder
     }
+
+
+{-| A new site: the server gives it its id.
+-}
+addSite : Site -> Request Site
+addSite site =
+    { method = "POST"
+    , path = "api/sites"
+    , body = Encode.object (siteFields site)
+    , decoder = Decode.field "item" siteDecoder
+    }
+
+
+siteFields : Site -> List ( String, Encode.Value )
+siteFields site =
+    [ ( "name", Encode.string site.name )
+    , ( "city", Encode.string site.city )
+    , ( "address", Encode.string site.address )
+    , ( "zone", Encode.string site.zone )
+    , ( "country", Encode.string site.country )
+    ]

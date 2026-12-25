@@ -102,6 +102,7 @@ var catalog = map[string][2]string{
 	"csvRecord":           {"Record", "Post"},
 	"csvRecordID":         {"Record id", "Post-id"},
 	"csvSummary":          {"Summary", "Sammendrag"},
+	"siteExists":          {"There is already a site with this name.", "Det finnes allerede et kontor med dette navnet."},
 	"roomExists":          {"%s already has a room with this name.", "%s har allerede et rom med dette navnet."},
 	"roomDepartments":     {"Choose the departments that may book the room.", "Velg avdelingene som kan booke rommet."},
 	"csvFloor":            {"Floor", "Etasje"},

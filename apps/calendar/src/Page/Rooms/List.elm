@@ -345,7 +345,7 @@ tableAttributes ctx =
     , Table.searchPlaceholder (Copy.search l)
     , Table.sortableColumns (List.map id [ "name", "site", "floor", "capacity", "policy" ])
     , Table.onRetry Refresh
-    , Table.emptyState [ EmptyState.icon Icon.building, EmptyState.title (Copy.noRooms l) ]
+    , Table.emptyState [ EmptyState.icon Icon.building, EmptyState.title (Copy.Rooms.noRoomsYet l) ]
     , Table.noMatchState [ EmptyState.icon Icon.building, EmptyState.title (Copy.noMatch l) ]
     , Table.settings ctx.settings
     ]

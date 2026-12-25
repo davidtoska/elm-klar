@@ -57,6 +57,7 @@ type alias Model =
     , grid : TimeGrid.State
     , sending : Bool
     , refocus : Bool
+    , round : Int
     , keys : WriteKey.State
     , whose : Select.State String
     , actsFor : List Person
@@ -64,9 +65,10 @@ type alias Model =
 
 
 {-| `Got` and `GotMore` say whose invitations were asked for: a delegate looks at another person's too.
+`Got` also says after how many answers of the person it was asked for: an older list does not know the last one.
 -}
 type Msg
-    = Got String (Result Failure Inbox)
+    = Got Int String (Result Failure Inbox)
     | GotMore String (Result Failure Inbox)
     | WhoseMsg (Select.Msg String)
     | LoadMore
@@ -106,6 +108,7 @@ init =
     , grid = TimeGrid.init "invitation-day" |> TimeGrid.setSpan TimeGrid.day
     , sending = False
     , refocus = False
+    , round = 0
     , keys = WriteKey.init "invitations"
     , whose = Select.init "invitations-whose" |> Select.setValue (Just "")
     , actsFor = []
@@ -131,10 +134,10 @@ other model =
 ask : Model -> Cmd Msg
 ask model =
     if person model == "" then
-        Replies.list "" 1 (Got "")
+        Replies.list "" 1 (Got model.round "")
 
     else
-        Cmd.batch [ Replies.list (person model) 1 (Got (person model)), Replies.list "" 1 (Got "") ]
+        Cmd.batch [ Replies.list (person model) 1 (Got model.round (person model)), Replies.list "" 1 (Got model.round "") ]
 
 
 {-| How many invitations wait for an answer (the number in the navigation).
@@ -161,7 +164,7 @@ quietly model =
         ask model
 
       else if person model /= "" then
-        Replies.list "" 1 (Got "")
+        Replies.list "" 1 (Got model.round "")
 
       else
         Cmd.none
@@ -222,8 +225,11 @@ isWaiting invitation =
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
-        Got whose result ->
-            if whose /= person model then
+        Got round whose result ->
+            if round /= model.round then
+                ( model, Cmd.none, [] )
+
+            else if whose /= person model then
                 ownOrLate whose result model
 
             else
@@ -262,7 +268,7 @@ update ctx msg model =
                 -- Another person's list: nothing of the first one stays on the screen.
                 let
                     fresh =
-                        { init | whose = whose, actsFor = model.actsFor, waiting = model.waiting, keys = model.keys, items = Remote.Loading }
+                        { init | whose = whose, actsFor = model.actsFor, waiting = model.waiting, keys = model.keys, round = model.round, items = Remote.Loading }
                 in
                 ( fresh, Cmd.batch [ Cmd.map WhoseMsg cmd, ask fresh ], [] )
 
@@ -364,7 +370,7 @@ ownOrLate whose result model =
                 -- The delegation has ended: back to the own ones.
                 let
                     fresh =
-                        { init | waiting = inbox.waiting, actsFor = inbox.actsFor, keys = model.keys }
+                        { init | waiting = inbox.waiting, actsFor = inbox.actsFor, keys = model.keys, round = model.round }
                 in
                 load fresh |> noOuts
 
@@ -519,6 +525,7 @@ replied ctx from response ids model =
             { model
                 | items = Remote.map (List.map mark) model.items
                 , refocus = from == Row
+                , round = model.round + 1
                 , note =
                     if next == selectedKey model then
                         model.note

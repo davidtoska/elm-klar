@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -152,4 +153,56 @@ func TestCalendarsAndSubscriptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.write("DELETE", path, p.gus, object{}, 403)
+}
+
+// f3-3: a company without demo data has no sites, and needs one before it has a room or a colleague.
+func TestFirstSiteOfACompany(t *testing.T) {
+	h := host(t, filepath.Join(t.TempDir(), "new.sqlite"), "", false, "")
+	register := func(name, email string) string {
+		_, r := h.call("POST", "/auth/register", "", object{"name": name, "email": email, "password": "calendar123", "timeZone": "Europe/Oslo"}, 200)
+		return strings.Split(r.Header.Get("Set-Cookie"), ";")[0]
+	}
+	p := viewPeople{h: h, olga: register("Olga", "olga@example.org"), gus: register("Gus", "gus@example.org")}
+	site := object{"name": " Bergen office ", "city": "Bergen", "address": "Bryggen 1", "zone": "Europe/Oslo", "country": "NO"}
+	p.write("POST", "/api/sites", "", site, 401)
+	check(t, p.write("POST", "/api/sites", p.gus, site, 403)["code"] == "forbidden", "only an administrator")
+	bad := obj(p.write("POST", "/api/sites", p.olga, object{"name": " ", "city": strings.Repeat("x", 101), "address": strings.Repeat("x", 101)}, 422)["fields"])
+	for _, field := range []string{"name", "city", "address", "zone", "country"} {
+		check(t, bad[field] != nil, field+" is named")
+	}
+	item := obj(p.write("POST", "/api/sites", p.olga, site, 201)["item"])
+	id := str(item["id"])
+	check(t, item["name"] == "Bergen office" && item["version"] == float64(1) && id != "", "made")
+	check(t, obj(p.write("POST", "/api/sites", p.olga, object{"name": "bergen OFFICE", "zone": "Europe/Oslo", "country": "NO"}, 422)["fields"])["name"] != nil, "a name is used once")
+	check(t, h.count("SELECT COUNT(*) FROM audit_log WHERE action='site.create'") == 1, "in the log")
+	list, _ := h.call("GET", "/api/sites", p.gus, nil, 200)
+	check(t, number(list["total"]) == 1, "listed")
+
+	renamed := obj(p.write("PATCH", "/api/sites/"+id, p.olga, object{"name": "Bergen", "version": 1}, 200)["item"])
+	check(t, renamed["name"] == "Bergen" && renamed["city"] == "Bergen" && renamed["zone"] == "Europe/Oslo", "a new name leaves the rest")
+	check(t, obj(p.write("PATCH", "/api/sites/"+id, p.olga, object{"name": "", "version": 2}, 422)["fields"])["name"] != nil, "a site has a name")
+
+	p.write("POST", "/api/rooms", p.olga, object{"name": "Fløyen", "siteId": id, "floor": 1, "capacity": 4}, 201)
+}
+
+// f3-4: somebody who registers has a calendar and a clock, and the directory says so.
+func TestDirectoryKnowsTheCalendarOfAnAccount(t *testing.T) {
+	h := host(t, filepath.Join(t.TempDir(), "accounts.sqlite"), "", false, "")
+	_, r := h.call("POST", "/auth/register", "", object{"name": "Per", "email": "per@example.org", "password": "calendar123", "timeZone": "Europe/Oslo"}, 200)
+	per := strings.Split(r.Header.Get("Set-Cookie"), ";")[0]
+	says := func() bool {
+		got, _ := h.call("GET", "/api/people/per@example.org", per, nil, 200)
+		item := obj(got["item"])
+		return item["hasCalendar"] == true && item["zone"] == "Europe/Oslo"
+	}
+	check(t, says(), "at once")
+	// As it was written before: the migration tells it for the accounts that are there.
+	if _, err := h.app.store.db.Exec("UPDATE work_employees SET has_calendar=0,zone=''; DELETE FROM schema_migrations WHERE name='calendars of accounts'"); err != nil {
+		t.Fatal(err)
+	}
+	check(t, !says(), "an older row says nothing")
+	if err := h.app.store.migrate(); err != nil {
+		t.Fatal(err)
+	}
+	check(t, says(), "after the migration")
 }

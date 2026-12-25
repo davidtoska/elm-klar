@@ -271,6 +271,8 @@ test('a task that is started under "To do" stays open until it is sent for appro
   await page.wait('!!document.querySelector("[id^=work-task-]")', 'the details');
   await page.click('main button', 'Start work');
   await page.wait('document.querySelector("[id^=work-task-]")?.innerText.includes("This task has left the list above")', 'open, and it is told that it left the list');
+  await page.wait('document.activeElement.id.startsWith("work-task-")', 'the button is gone, the focus is on the task');
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('main button')].some(e => e.textContent.trim() === 'Start work')`), false, 'work is started once');
   const boxes = await page.evaluate('document.querySelectorAll("[id^=work-check-]").length');
   for (let i = 0; i < boxes; i++) {
     await page.wait(`document.querySelectorAll('[id^=work-check-]').length === ${boxes}`, 'the checklist');
@@ -284,5 +286,45 @@ test('a task that is started under "To do" stays open until it is sent for appro
   // Another list is the person's own choice, and closes it.
   await page.click('main label', 'Rejected');
   await page.wait('!document.querySelector("[id^=work-task-]")', 'closed by another filter');
+  assert.deepEqual(problems(), []);
+});
+
+test('a scheduled deadline is told by its calendar and date, and leads to the event', { timeout: 120000 }, async () => {
+  await as('bob@example.com', 'workplace');
+  await page.click('[role=tab]', 'Tasks');
+  await page.wait(`[...document.querySelectorAll('main label')].some(e => e.textContent.trim() === 'To do')`, 'the filters');
+  await page.click('main label', 'To do');
+  await page.wait("[...document.querySelectorAll('main button')].some(e => e.textContent.trim() === 'Open task')", 'the tasks');
+  await page.click('main button', 'Open task');
+  await page.click('#work-calendar');
+  await page.wait('!!document.querySelector("[role=option]")', 'the calendars');
+  await page.key('ArrowDown');
+  await page.key('Enter');
+  const chosen = await page.evaluate("document.querySelector('#work-calendar').innerText.trim()");
+  await page.click('main button', 'Schedule deadline & invite assignee');
+  await page.wait(`${text}.includes('Deadline scheduled; assignee invited')`, 'scheduled');
+  const link = await page.evaluate(`(a => ({ text: a.textContent.trim(), href: a.getAttribute('href') }))(document.querySelector('[id^=work-task-] a[href^="#/event/"]'))`);
+  assert.ok(link.text.startsWith(`${chosen} · `) && /20\d\d/.test(link.text), link.text);
+  assert.equal(await page.evaluate(`/@group\.calendar/.test(document.querySelector('[id^=work-task-]').innerText)`), false, 'no identifier');
+  const title = await page.evaluate(`document.querySelector('[id^=work-task-]').innerText.split('\\n').map(s => s.trim()).filter(Boolean)[0]`);
+  await page.click('[id^=work-task-] a[href^="#/event/"]');
+  await page.wait(`location.hash === ${JSON.stringify(link.href)} && document.querySelector('main').innerText.includes(${JSON.stringify(title)})`, 'the page of the event');
+  assert.deepEqual(problems(), []);
+});
+
+test('the simulated Google account that is disconnected comes back with its calendars by Undo', { timeout: 120000 }, async () => {
+  await as('bob@example.com', 'import');
+  const press = async name => { await page.wait(`[...document.querySelectorAll('main button')].some(e => e.textContent.trim() === ${JSON.stringify(name)} && e.getAttribute('aria-disabled') !== 'true')`, name); await page.click('main button', name); };
+  await press('Connect demo Google account');
+  await press('Choose Google calendars');
+  await press('Synchronize Demo Google calendar');
+  await page.wait(`${text}.includes('Waiting for first sync') || ${text}.includes('Last successful sync')`, 'chosen');
+  await press('Disconnect and remove mirrors');
+  await page.wait(`${text}.includes('The account is disconnected')`, 'it is told');
+  assert.equal((await get('api/connections/google')).streams.length, 0);
+  await press('Undo');
+  await page.wait(`${text}.includes('Last successful sync')`, 'the calendar is back, and read');
+  assert.deepEqual((await get('api/connections/google')).streams.map(s => s.name), ['Demo Google calendar']);
+  assert.equal(await page.evaluate(`${text}.includes('The account is disconnected')`), false);
   assert.deepEqual(problems(), []);
 });

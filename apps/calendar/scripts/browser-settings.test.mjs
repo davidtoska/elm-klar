@@ -333,3 +333,71 @@ test('an auditor reads the list of calendars and changes nothing on it', { timeo
   assert.equal(refused.status, 403);
   problems(); // the 403
 });
+
+test('a new company: the first account is administrator at once, makes the first site, and then a room', { timeout: 240000 }, async () => {
+  const fresh = await startApp({ prefix: '/calendar-app', demo: false });
+  try {
+    const says = text => page.wait(`document.body.innerText.includes(${JSON.stringify(text)})`, text);
+    const register = async (name, email) => {
+      await page.send('Network.clearBrowserCookies');
+      await page.send('Page.navigate', { url: 'about:blank' });
+      await page.send('Page.navigate', { url: `${fresh.url}/` });
+      await page.wait('!!document.querySelector("#auth-email")', 'the sign-in page');
+      await page.click('label', 'Register');
+      await page.text('#auth-name', name);
+      await page.text('#auth-email', email);
+      await page.text('#auth-password', 'calendar123');
+      await page.key('Enter');
+      await page.wait('!!document.querySelector("#create-event")', `${name} is signed in`);
+    };
+    const go = async (hash, selector) => { await page.evaluate(`location.hash = ${JSON.stringify(hash)}`); await page.wait(`!!document.querySelector(${JSON.stringify(selector)})`, hash); };
+    await register('Olga First', 'olga@example.net');
+    await page.wait(`['#/admin/organization', '#/admin/users', '#/audit', '#/reports/meetings', '#/room-requests'].every(h => document.querySelector(\`nav a[href="\${h}"]\`))`, 'the menu of an administrator, without a reload');
+
+    await go('#/rooms', '#no-sites-add');
+    await says('There are no sites yet');
+    assert.equal(await page.evaluate("document.body.innerText.includes('Unknown value') || !!document.querySelector('#rooms-site')"), false, 'no filters without a site');
+    await checkPage(page, 'the rooms of a company without sites');
+    await go('#/rooms/new', '#no-sites');
+    await page.click('#no-sites-add');
+    await page.wait('location.hash === "#/admin/organization" && !!document.querySelector("#site-new")', 'the organisation');
+    await says('There are no sites yet');
+    await checkPage(page, 'the organisation without sites');
+
+    await page.click('#site-new');
+    await page.wait('!!document.querySelector("#site-save")', 'the dialog');
+    await page.click('#site-save');
+    await says('Required');
+    await page.text('#site-name', 'Bergen office');
+    await page.text('#site-city', 'Bergen');
+    await choose('#site-holiday-country', 'Norway');
+    await checkPage(page, 'the dialog of a new site');
+    await page.click('#site-save');
+    await page.wait('document.querySelector("#site-saved")?.innerText.includes("Bergen office was saved.") && document.activeElement.id === "site-new"', 'saved, and the focus is back');
+    const [site] = (await get('api/sites')).items;
+    assert.deepEqual([site.name, site.city, site.zone, site.country], ['Bergen office', 'Bergen', 'Europe/Oslo', 'NO']);
+
+    await page.click(`#site-edit-${site.id}`);
+    await page.text('#site-name', 'Bergen');
+    await page.click('#site-save');
+    await page.wait('document.querySelector("#site-saved")?.innerText.includes("Bergen was saved.")', 'renamed');
+
+    await go('#/rooms', '#rooms-site');
+    await says('There are no rooms yet');
+    await go('#/rooms/new', '#room-form');
+    assert.equal(await page.evaluate("!!document.querySelector('#no-sites')"), false);
+    await page.wait('!!document.querySelector("#room-site")', 'the site field');
+    await choose('#room-site', 'Bergen');
+
+    // f3-4: the second account is an employee, and the directory knows the calendar and the clock.
+    await register('Per Second', 'per@example.net');
+    assert.equal(await page.evaluate(`!!document.querySelector('nav a[href="#/admin/users"]')`), false);
+    await go('#/rooms', 'main h1');
+    await go('#/people/per%40example.net', '#person-week');
+    assert.equal(await page.evaluate("document.body.innerText.includes('has no calendar')"), false);
+    assert.equal((await get('api/people/per@example.net')).item.zone, 'Europe/Oslo');
+  } finally {
+    await fresh.close();
+  }
+  assert.deepEqual(problems(), []);
+});

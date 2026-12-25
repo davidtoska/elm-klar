@@ -36,6 +36,7 @@ import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Theme as Theme
 import Links
+import NoSites
 import Page.People.Hours as Hours
 import Page.Status as Status
 import WriteKey
@@ -402,7 +403,7 @@ viewForm ctx model =
                 Layout.stack [ Layout.gap 3 ]
                     [ Alert.view [ Alert.tone Theme.Warning, Alert.id "room-elsewhere", Alert.settings ctx.settings ] (Copy.conflictHelp l)
                     , ConflictResolver.view ConflictMsg
-                        [ ConflictResolver.onApply Merged, ConflictResolver.settings ctx.settings ]
+                        [ ConflictResolver.onApply Merged, ConflictResolver.saving (Submission.status (Form.submission model.form) == FormLayout.Submitting), ConflictResolver.settings ctx.settings ]
                         { label = Copy.changedElsewhere l
                         , ids = Ids.string
                         , fields =
@@ -421,6 +422,11 @@ viewForm ctx model =
 
             ( Nothing, _ ) ->
                 Html.text ""
+        , if Remote.toMaybe model.sites == Just [] then
+            NoSites.alert ctx
+
+          else
+            Html.text ""
         , Card.view []
             [ FormLayout.view [ FormLayout.id "room-form", FormLayout.onSubmit Save, FormLayout.settings ctx.settings ]
                 [ Form.summary v

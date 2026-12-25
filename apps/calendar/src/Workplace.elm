@@ -65,7 +65,15 @@ type alias Task =
     , eventId : String
     , version : Int
     , rejection : Maybe Decision
+    , event : Maybe Event
     }
+
+
+{-| The deadline in a calendar: `open` when the reader may see the event (only then its calendar and date are
+told), `gone` when it was removed.
+-}
+type alias Event =
+    { calendar : String, date : String, open : Bool, gone : Bool }
 
 
 type alias Project =
@@ -468,7 +476,7 @@ update l msg model =
                     -- list by its own change (started under "To do") stays open.
                     ( { next | selected = "" }, Cmd.none )
 
-                else if List.member model.acted [ "submit", "approve", "reject", "reopen", "schedule" ] then
+                else if List.member model.acted [ "start", "submit", "approve", "reject", "reopen", "schedule" ] then
                     -- The button that was pressed goes away with the step it took.
                     ( next, Klar.focus ("work-task-" ++ model.selected) NoOp )
 
@@ -741,6 +749,7 @@ taskDecoder =
         |> andMap (D.field "eventId" D.string)
         |> andMap (D.field "version" D.int)
         |> andMap (D.maybe (D.field "rejection" decisionDecoder))
+        |> andMap (D.maybe (D.field "event" (D.map4 Event (D.field "calendar" D.string) (D.field "date" D.string) (D.field "open" D.bool) (D.field "gone" D.bool))))
 
 
 decisionDecoder : D.Decoder Decision

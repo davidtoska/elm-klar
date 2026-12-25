@@ -94,7 +94,19 @@ enter ctx email model =
             else
                 { init | email = email, hours = Hours.init email, grid = TimeGrid.showDate ctx.today init.grid }
     in
-    readAll ctx next |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Cmd.map GridMsg (TimeGrid.reveal (7 * 60) next.grid) ])
+    readAll ctx next |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, toMorning next ])
+
+
+{-| Scrolls the hours to the morning, once it is known that the person has any: `reveal` waits for the grid,
+and one still waiting would meet that of the next person.
+-}
+toMorning : Model -> Cmd Msg
+toMorning model =
+    if Remote.toMaybe model.detail |> Maybe.map (.person >> .hasCalendar) |> Maybe.withDefault False then
+        Cmd.map GridMsg (TimeGrid.reveal (7 * 60) model.grid)
+
+    else
+        Cmd.none
 
 
 quietly : Context -> Model -> ( Model, Cmd Msg )
@@ -157,12 +169,20 @@ update ctx msg model =
                 quiet ( model, Cmd.none )
 
             else
+                let
+                    next =
+                        { model
+                            | detail = Remote.settle model.detail (Result.mapError Api.toProblem result)
+                            , hours = result |> Result.map (\d -> Hours.fill d model.hours) |> Result.withDefault model.hours
+                        }
+                in
                 quiet
-                    ( { model
-                        | detail = Remote.settle model.detail (Result.mapError Api.toProblem result)
-                        , hours = result |> Result.map (\d -> Hours.fill d model.hours) |> Result.withDefault model.hours
-                      }
-                    , Cmd.none
+                    ( next
+                    , if Remote.toMaybe model.detail == Nothing then
+                        toMorning next
+
+                      else
+                        Cmd.none
                     )
 
         GotWeek email from result ->

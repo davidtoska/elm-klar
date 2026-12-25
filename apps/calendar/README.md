@@ -26,7 +26,8 @@ npm install
 npm run calendar -- --demo
 ```
 
-Open `http://localhost:8080`. Without `--demo`, register the first account.
+Open `http://localhost:8080`. Without `--demo`, register the first account: it is the administrator from the start. A new company has no sites, and rooms and new people
+need one, so open Organisation and press New site first.
 Demo mode offers seven one-click sign-ins. The demo password is read from `CALENDAR_DEMO_PASSWORD`; when it is unset the local-demo-only fallback `calendar123` is used (never logged). Set the variable before the first `--demo` start, because the accounts are seeded once:
 
 | Persona | Organization permission | Useful scenario |
@@ -277,7 +278,7 @@ The page of an own calendar has "Subscribe from other programs": an address for 
 
 ### Settings, organisation and calendars (N19b)
 
-`src/Page/Settings.elm` keeps the choices of a person on the server; `Main` reads them with the session (`Api/Settings.elm`) and gives the zone, the first day, the length of a new event and the working hours to the pages through `Context` and `Page.Calendar.adopt`. `server/org_api.go` has the organisation and the sites, `server/calendars_api.go` the list of calendars. Try it as Ada: turn on speedy meetings under Organisation, and a new event of anybody is 25 minutes. `scripts/browser-settings.test.mjs` holds C9 and C10 in full.
+`src/Page/Settings.elm` keeps the choices of a person on the server; `Main` reads them with the session (`Api/Settings.elm`) and gives the zone, the first day, the length of a new event and the working hours to the pages through `Context` and `Page.Calendar.adopt`. `server/org_api.go` has the organisation, `server/sites_write.go` a new site and a change of one, `server/calendars_api.go` the list of calendars. Try it as Ada: turn on speedy meetings under Organisation, and a new event of anybody is 25 minutes. `scripts/browser-settings.test.mjs` holds C9 and C10 in full.
 
 ### Audit log, users and roles (N13b)
 
@@ -365,11 +366,11 @@ Numbers of COMMON 2.2, counted 24 December 2026 (N23):
 | Seed | 50 000+ in the largest table | 214 165 dates of events, 70 778 attendees, 19 064 events, 30 000 tasks, 5 006 people, 80 rooms at the full size (16 Dec) | `KLAR_SEED_FULL=1 go test ./server -run TestSeedFullOnce -v` |
 | Roles / permissions | 4+ / 12+ | 5 organisation roles, 17 permissions, each checked for allowed and refused roles | `server/permissions.go` |
 | Demo users | 6+ | 7 (Gro is `demoMore` in `config.json`) | `config.json` |
-| Go tests | 60+, coverage 70 % | 219, coverage 84.6 % (all of them, without `-short`, 194 s) | `go test ./server -cover` |
-| elm-test cases | 15+ | 152 | `npm run test:elm` |
-| Browser cases | 22+ | 124 in 23 files, DEMO at the full size among them | `grep -h '^test(' scripts/browser*.test.mjs` |
+| Go tests | 60+, coverage 70 % | 230 (25 Dec); coverage 84.6 % (24 Dec, all of them, without `-short`, 194 s) | `go test ./server -cover` |
+| elm-test cases | 15+ | 174 | `npm run test:elm` |
+| Browser cases | 22+ | 149 in 23 files, DEMO at the full size among them | `grep -h '^test(' scripts/browser*.test.mjs` |
 | Performance | the budgets of the plan | all within budget in the table above, on a calm machine | `node scripts/perf.mjs` |
-| Largest Elm module / Go file | 800 / 600 | `Page/Inbox.elm` 787 / `events_scope.go` 597 | `wc -l` |
+| Largest Elm module / Go file | 800 / 600 | `Page/Rooms/Board.elm` 794 / `events_scope.go` 597 | `wc -l` |
 | klar-lint | 0 and 0 | 0 and 0, three markers verified by hand | `node scripts/klar-lint.mjs apps/calendar/src` |
 
 Two numbers of the plan are not reached: 26 000 events (19 064, because series are one row each) and 90 000 attendee rows (70 778).

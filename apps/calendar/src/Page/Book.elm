@@ -215,7 +215,7 @@ chooseAgain taken model =
     , Cmd.batch
         [ Cmd.map PickerMsg cmd
         , if taken then
-            Cmd.none
+            focusOn "book-taken"
 
           else
             case model.stage of

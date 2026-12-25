@@ -228,8 +228,20 @@ func (a *application) googleAction(ctx context.Context, email, action, method st
 		if !a.demo {
 			return nil, apiError(403, "forbidden", "The simulator is only available in demo mode.")
 		}
-		_, err := a.store.db.Exec("INSERT INTO google_accounts(email,mode,credentials) VALUES(?,'dummy','') ON CONFLICT(email) DO NOTHING", email)
-		return object{"ok": true}, err
+		if _, err := a.store.db.Exec("INSERT INTO google_accounts(email,mode,credentials) VALUES(?,'dummy','') ON CONFLICT(email) DO NOTHING", email); err != nil {
+			return nil, err
+		}
+		// The Undo of a disconnection: the calendars that were chosen come back with the account.
+		again := stringsOf(b["calendars"])
+		for _, id := range again {
+			if _, err := a.googleAction(ctx, email, "select", method, object{"id": id}); err != nil {
+				return nil, err
+			}
+		}
+		if len(again) > 0 {
+			return a.googleAction(ctx, email, "sync", method, object{})
+		}
+		return object{"ok": true}, nil
 	}
 	if action == "disconnect" && method == "POST" {
 		tx, err := a.store.db.Begin()

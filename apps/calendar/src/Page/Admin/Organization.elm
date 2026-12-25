@@ -1,7 +1,7 @@
 module Page.Admin.Organization exposing (Model, Msg, enter, init, isDirty, overlays, update, view)
 
-{-| The organisation (screen 25, N19b), for an administrator: the time zone and the holiday country
-of each site, and the defaults that apply to everybody.
+{-| The organisation (screen 25, N19b), for an administrator: the sites (a new one, and the
+name, address, time zone and holiday country of each), and the defaults that apply to everybody.
 -}
 
 import Api exposing (Failure)
@@ -16,6 +16,7 @@ import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.EmptyState as EmptyState
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
@@ -72,16 +73,19 @@ fill org state =
 
 
 type alias SiteFields =
-    { zone : Form.Field (Maybe String), country : Form.Field (Maybe String) }
+    { name : Form.Field String, city : Form.Field String, address : Form.Field String, zone : Form.Field (Maybe String), country : Form.Field (Maybe String) }
 
 
 type alias SiteValues =
-    { zone : String, country : String }
+    { name : String, city : Maybe String, address : Maybe String, zone : String, country : String }
 
 
 siteForm : Form.Form () SiteFields SiteValues
 siteForm =
     Spec.define "site" SiteFields SiteValues
+        |> Spec.with (Spec.text "Name" |> Spec.label Copy.siteName |> Spec.required |> Spec.serverKey "name")
+        |> Spec.with (Spec.text "City" |> Spec.label Copy.city |> Spec.serverKey "city")
+        |> Spec.with (Spec.text "Address" |> Spec.label Copy.address |> Spec.serverKey "address")
         |> Spec.with (Spec.choice Ids.string "Time zone" |> Spec.label Copy.zone |> Spec.required |> Spec.serverKey "zone")
         |> Spec.with (Spec.choice Ids.string "Holiday country" |> Spec.label Copy.country |> Spec.required |> Spec.serverKey "country")
         |> Spec.build
@@ -95,9 +99,33 @@ siteFields =
 fillSite : Site -> Form.State ()
 fillSite site =
     Form.init siteForm
+        |> Form.set siteFields.name site.name
+        |> Form.set siteFields.city site.city
+        |> Form.set siteFields.address site.address
         |> Form.set siteFields.zone (Just site.zone)
-        |> Form.set siteFields.country (Just site.country)
+        |> Form.set siteFields.country (chosen site.country)
         |> Form.markClean
+
+
+chosen : String -> Maybe String
+chosen key =
+    if key == "" then
+        Nothing
+
+    else
+        Just key
+
+
+{-| A site that is not made yet: without an id. It is most often on the clock of the one who makes it.
+-}
+newSite : String -> Site
+newSite zone =
+    { id = "", name = "", city = "", zone = zone, country = "", address = "", version = 0 }
+
+
+isNew : Site -> Bool
+isNew site =
+    site.id == ""
 
 
 
@@ -296,7 +324,14 @@ update ctx msg model =
                         ( keys, cmd ) =
                             Write.send ctx.now
                                 (SavedSite request.ticket)
-                                (Organization.saveSite { site | zone = request.values.zone, country = request.values.country })
+                                ((if isNew site then
+                                    Organization.addSite
+
+                                  else
+                                    Organization.saveSite
+                                 )
+                                    (typed request.values site)
+                                )
                                 model.siteKeys
                     in
                     ( { model | siteForm = attempt.state, siteKeys = keys }, Cmd.batch [ Cmd.map SiteFormMsg attempt.cmd, cmd ], [] )
@@ -323,7 +358,7 @@ update ctx msg model =
                     in
                     ( { next | modal = modal, siteSaved = Just site.name, siteKeys = WriteKey.confirm model.siteKeys } |> replace site
                     , Cmd.batch [ Cmd.map SiteFormMsg cmd, Cmd.map ModalMsg closing ]
-                    , []
+                    , [ SettingsChanged ]
                     )
 
                 Err failure ->
@@ -347,22 +382,22 @@ update ctx msg model =
             enter model |> (\( next, cmd ) -> ( next, cmd, [] ))
 
 
+typed : SiteValues -> Site -> Site
+typed values site =
+    { site
+        | name = values.name
+        , city = Maybe.withDefault "" values.city
+        , address = Maybe.withDefault "" values.address
+        , zone = values.zone
+        , country = values.country
+    }
+
+
+{-| In the list by its name, a new one among them.
+-}
 replace : Site -> Model -> Model
 replace site model =
-    { model
-        | sites =
-            Remote.map
-                (List.map
-                    (\s ->
-                        if s.id == site.id then
-                            site
-
-                        else
-                            s
-                    )
-                )
-                model.sites
-    }
+    { model | sites = Remote.map (List.filter (\s -> s.id /= site.id) >> (::) site >> List.sortBy (.name >> String.toLower)) model.sites }
 
 
 lost : Failure -> List Out
@@ -374,9 +409,20 @@ lost failure =
         []
 
 
+{-| The button that opened the dialog gets the focus back.
+-}
 editId : Site -> String
 editId site =
-    "site-edit-" ++ site.id
+    if isNew site then
+        newSiteId
+
+    else
+        "site-edit-" ++ site.id
+
+
+newSiteId : String
+newSiteId =
+    "site-new"
 
 
 
@@ -394,8 +440,24 @@ view ctx model =
     in
     Layout.stack [ Layout.gap 5 ]
         [ PageHeader.view [ PageHeader.title (Copy.organization l), PageHeader.subtitle (Copy.organizationSubtitle l) ]
-        , Card.view [ Card.title (Copy.sites l), Card.subtitle (Copy.siteHelp l), Card.headingLevel 2 ]
-            (RemoteView.view (remote "organization-sites") model.sites (\sites -> [ siteNotice ctx l model, ListItem.list [ ListItem.ariaLabel (Copy.sites l), ListItem.settings ctx.settings ] (List.map (siteRow ctx l) sites) ]))
+        , Card.view
+            [ Card.title (Copy.sites l)
+            , Card.subtitle (Copy.siteHelp l)
+            , Card.headingLevel 2
+            , Card.actions [ Button.view [ Button.id newSiteId, Button.icon Icon.plus, Button.onClick (Edit (newSite ctx.zoneName)), Button.settings ctx.settings ] (Copy.addSite l) ]
+            ]
+            (RemoteView.view (remote "organization-sites")
+                model.sites
+                (\sites ->
+                    [ siteNotice ctx l model
+                    , if List.isEmpty sites then
+                        EmptyState.view [ EmptyState.compact, EmptyState.headingLevel 3, EmptyState.icon Icon.building, EmptyState.title (Copy.noSites l), EmptyState.description (Copy.noSitesHelp l), EmptyState.settings ctx.settings ]
+
+                      else
+                        ListItem.list [ ListItem.ariaLabel (Copy.sites l), ListItem.settings ctx.settings ] (List.map (siteRow ctx l) sites)
+                    ]
+                )
+            )
         , Card.view [ Card.title (Copy.defaults l), Card.subtitle (Copy.defaultsHelp l), Card.headingLevel 2 ]
             (RemoteView.view (remote "organization-defaults") model.org (\_ -> [ defaults ctx l model ]))
         ]
@@ -417,7 +479,7 @@ siteRow : Context -> Locale -> Site -> Html Msg
 siteRow ctx l site =
     ListItem.view
         [ ListItem.icon Icon.building
-        , ListItem.secondary (Copy.countryLabel l site.country ++ " · " ++ site.zone ++ " · " ++ site.address)
+        , ListItem.secondary (String.join " · " (List.filter ((/=) "") [ Copy.countryLabel l site.country, site.zone, site.address ]))
         , ListItem.trailing [ Button.iconOnly [ Button.ghost, Button.id (editId site), Button.onClick (Edit site), Button.settings ctx.settings ] Icon.edit (Copy.editSite l site.name) ]
         ]
         site.name
@@ -475,7 +537,12 @@ overlays ctx model =
             [ Modal.view ModalMsg
                 [ Modal.settings ctx.settings, Modal.onRequestClose CloseAsked ]
                 model.modal
-                (Copy.editSite l site.name)
+                (if isNew site then
+                    Copy.addSite l
+
+                 else
+                    Copy.editSite l site.name
+                )
                 [ FormLayout.view [ FormLayout.id "site-form", FormLayout.onSubmit SaveSite, FormLayout.settings ctx.settings ]
                     [ if model.siteElsewhere then
                         Alert.view
@@ -489,6 +556,8 @@ overlays ctx model =
                       else
                         Html.text ""
                     , Form.summary v
+                    , Form.textInput v siteFields.name []
+                    , FormLayout.grid 2 [ Form.textInput v siteFields.city [], Form.textInput v siteFields.address [] ]
                     , Form.select v siteFields.zone (Remote.map (List.map (\name -> Select.option name name)) model.zones) []
                     , Form.select v siteFields.country (Remote.Loaded (List.map (\code -> Select.option code (Copy.countryLabel l code)) [ "NO", "SE", "GB", "US" ])) [ Select.hint (Copy.siteHelp l) ]
                     , FormLayout.actions

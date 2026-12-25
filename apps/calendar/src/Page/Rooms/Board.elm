@@ -1,4 +1,4 @@
-module Page.Rooms.Board exposing (Model, Msg, enter, init, overlays, quietly, refresh, update, view)
+module Page.Rooms.Board exposing (Model, Msg, enter, init, open, overlays, quietly, refresh, update, view)
 
 {-| The rooms board (N12): one day with the rooms of a site as columns, twelve at a time. A drag
 on a free column books that room after a short dialog for the title; an own booking is dragged to
@@ -37,6 +37,7 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
+import NoSites
 import Page.Calendar.Move as Move
 import Page.Rooms.Booking exposing (Draft, askOf, keyOf, mayBook, movable, newEvent, settled, takenBy, timeText, toEvent, wall)
 import Route
@@ -117,10 +118,26 @@ init =
 
 
 {-| The page opened on an address: the site and the day of it, else the person's own
-site on the day the calendar shows.
+site on the day the calendar shows. A board that was read before is drawn at once, in a new grid that
+starts at midnight.
 -}
 enter : Context -> Date -> Maybe { site : String, date : Date } -> Model -> ( Model, Cmd Msg )
 enter ctx shown target model =
+    open ctx shown target model
+        |> (\( next, cmd ) ->
+                if Remote.toMaybe next.board == Nothing then
+                    ( next, cmd )
+
+                else
+                    ( next, Cmd.batch [ cmd, toWorkingHours next ] )
+           )
+
+
+{-| The same without a scroll, for a page that is open already: the first answer scrolls it, and two
+scrolls at a time end at midnight (FINDINGS.md, calendar-f3-2).
+-}
+open : Context -> Date -> Maybe { site : String, date : Date } -> Model -> ( Model, Cmd Msg )
+open ctx shown target model =
     let
         ( site, date ) =
             case target of
@@ -129,16 +146,6 @@ enter ctx shown target model =
 
                 Nothing ->
                     ( model.site, shown )
-
-        -- A board that was read before is drawn at once, in a new grid that starts at midnight.
-        withHours ( next, cmd ) =
-            ( next
-            , if Remote.toMaybe next.board == Nothing then
-                cmd
-
-              else
-                Cmd.batch [ cmd, toWorkingHours next ]
-            )
     in
     ask ctx
         { model
@@ -164,7 +171,6 @@ enter ctx shown target model =
                 else
                     Remote.NotAsked
         }
-        |> withHours
 
 
 {-| Scrolls the hours to the start of the working day.
@@ -253,7 +259,9 @@ update ctx msg model =
                     applyChange ctx change after
 
                 Nothing ->
-                    if shown /= model.date then
+                    -- Compared with the grid as it was, not with the day of the page: a scroll or a timer of a grid
+                    -- that is left behind also comes here after a change of user, when the day is that of `init`.
+                    if shown /= (TimeGrid.visibleRange model.grid).from then
                         ( after, Cmd.none, [ goTo model.site shown ] )
 
                     else
@@ -616,16 +624,29 @@ view ctx model =
                 , Button.iconOnly [ Button.id "rooms-next", Button.settings ctx.settings, Button.onClick (GoTo (Date.addDays 1 model.date)) ] Icon.chevronRight (Copy.nextDay l)
                 ]
             ]
-        , filters ctx model
+        , if Maybe.map .sites (Remote.toMaybe model.board) == Just [] then
+            Html.text ""
+
+          else
+            filters ctx model
         , case Remote.toMaybe model.board of
             Just board ->
-                if List.isEmpty board.rooms then
-                    EmptyState.view
-                        [ EmptyState.settings ctx.settings
-                        , EmptyState.icon Icon.search
-                        , EmptyState.title (Copy.noRooms l)
-                        , EmptyState.description (Copy.noRoomsHelp l)
-                        ]
+                if List.isEmpty board.sites then
+                    NoSites.view ctx
+
+                else if List.isEmpty board.rooms then
+                    let
+                        narrowed =
+                            model.floor /= Nothing || NumberInput.value model.seats /= Nothing || not (List.isEmpty model.features)
+
+                        ( title, help ) =
+                            if narrowed then
+                                ( Copy.noRooms l, Copy.noRoomsHelp l )
+
+                            else
+                                ( Copy.noRoomsYet l, Copy.noRoomsYetHelp l )
+                    in
+                    EmptyState.view [ EmptyState.settings ctx.settings, EmptyState.icon Icon.search, EmptyState.title title, EmptyState.description help ]
 
                 else
                     Layout.stack [ Layout.gap 3 ]

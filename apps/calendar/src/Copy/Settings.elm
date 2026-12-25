@@ -1,6 +1,8 @@
 module Copy.Settings exposing
-    ( addToList
+    ( addSite
+    , addToList
     , added
+    , address
     , adminOnly
     , appearance
     , appearanceHelp
@@ -15,6 +17,7 @@ module Copy.Settings exposing
     , calendarsSubtitle
     , canEdit
     , changedElsewhere
+    , city
     , companyHours
     , country
     , countryLabel
@@ -37,6 +40,9 @@ module Copy.Settings exposing
     , monday
     , noShared
     , noSharedHelp
+    , noSites
+    , noSitesHelp
+    , noSitesHelpDialog
     , noZone
     , notListed
     , organization
@@ -325,9 +331,39 @@ siteHelp =
     t "Holidays of the country are left out when somebody looks for a time" "Helligdagene i landet utelates når noen leter etter et tidspunkt"
 
 
+addSite : Locale -> String
+addSite =
+    t "New site" "Nytt kontor"
+
+
+noSites : Locale -> String
+noSites =
+    t "There are no sites yet" "Det finnes ingen kontorer ennå"
+
+
+noSitesHelp : Locale -> String
+noSitesHelp =
+    t "Rooms and new people belong to a site, so add the first one here." "Rom og nye personer hører til et kontor, så legg til det første her."
+
+
+noSitesHelpDialog : Locale -> String
+noSitesHelpDialog =
+    t "There are no sites yet. Add the first one on the Organisation page." "Det finnes ingen kontorer ennå. Legg til det første på siden Organisasjon."
+
+
+address : Locale -> String
+address =
+    t "Address" "Adresse"
+
+
 siteName : Locale -> String
 siteName =
-    t "Site" "Kontor"
+    t "Name" "Navn"
+
+
+city : Locale -> String
+city =
+    t "City" "By"
 
 
 country : Locale -> String

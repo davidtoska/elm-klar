@@ -157,6 +157,9 @@ func TestGoogleSimulatorIncrementalRecoveryAndIsolation(t *testing.T) {
 	check(t, countMirror(t, h, local) == 2, "disconnect isolated by account")
 	h.call("POST", "/api/connections/google/disconnect", ada, object{}, 200)
 	check(t, countMirror(t, h, local) == 0, "disconnect removes data")
+	h.call("POST", "/api/connections/google/dummy", ada, object{"calendars": []string{"demo-primary"}}, 200)
+	again, _, _, _ := googleStreamState(t, h, "ada@example.com")
+	check(t, again != local && countMirror(t, h, again) > 0, "undo connects the same calendars and reads them")
 }
 
 func TestGoogleRealHTTPAdapterOAuthAndAtomicPagination(t *testing.T) {

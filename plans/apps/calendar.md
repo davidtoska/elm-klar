@@ -614,7 +614,8 @@ Per screen (states follow COMMON 2.4 unless said):
 23. **Door sign.** Large name, capacity, the day's bookings; COMMON 1.19.
 24. **Settings.** Language, mode, density; zone, week start, default length, default view,
     second zone, reminder, working hours (rows per weekday).
-25. **Organisation.** Sites are seeded and read-only except zone and holiday country; default
+25. **Organisation.** Sites are seeded in the demo; an administrator adds one and changes its name,
+    address, zone and holiday country (since 25 Dec 2026, calendar-f3-3); default
     working hours; "speedy meetings" (25 and 50).
 26. **Calendars and sharing.** Tabs Mine, Subscribed. A calendar's page: name, description,
     colour, zone; sharing (people and level, pending invitations); export ICS; delete with
@@ -803,7 +804,7 @@ New routes follow COMMON 1.7-1.12 (Problem JSON, per-user Idempotency-Key on eve
 | GET `api/rooms/<id>/utilisation?weeks=12` | `room.read` | | heat map grid weekday by hour and the four tiles | N18b |
 | GET `api/rooms`, `api/rooms/export.csv`, `api/rooms/<id>[?date=]` | `room.read` | | list contract; filters `site`, `policy`, `active`, `minSeats`, `features`; the detail holds the bookings of `date` (default today) for the page and the door sign | N11b |
 | POST, PATCH `api/rooms[/<id>]`, POST `api/rooms/deactivate` | `room.manage` | I | name unique per site; capacity 1-500; bulk by ids or by the list's matching query; `version` | N11b |
-| GET `api/sites`; PATCH `api/sites/<id>`; GET, PUT `api/org` | `room.read`; `org.manage` | I | zone IANA, holiday country one of four; defaults | N19b (GET `api/sites`: N7a) |
+| GET, POST `api/sites`; PATCH `api/sites/<id>`; GET, PUT `api/org` | `room.read`; `org.manage` | I | zone IANA, holiday country one of four; defaults | N19b (GET `api/sites`: N7a) |
 | GET `api/calendars`; POST, DELETE `api/calendars/<id>/subscribe` | `calendar.read`; `calendar.write` | I | mine and subscribed with role, kind, colour | N19b |
 | booking: GET, POST, PATCH, DELETE `api/booking-pages[/<id>]`; GET `.../<id>/bookings`; GET `api/public/booking/<slug>`, `.../slots?from&to`; POST `.../book`; GET `api/public/bookings/<token>`; POST `.../cancel`, `.../move` | `booking.manage` (own) or `booking.manageAny`; public: none | I | slug `[a-z0-9-]{3,40}` unique; windows do not overlap; length 5-480; active page only (else 404); at most 62 days; 409 `slotTaken`; move = cancel + book in one transaction | E1, E2 |
 | POST `api/rooms/<id>/checkin`, POST `api/rooms/<id>/book-now` | `room.decide` | I | check-in window; 30 minutes from now if free | E3 |

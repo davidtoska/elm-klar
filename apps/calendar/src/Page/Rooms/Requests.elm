@@ -42,6 +42,7 @@ import WriteKey
 type alias Model =
     { items : Remote (List Request)
     , total : Int
+    , round : Int
     , page : Int
     , loadingMore : Bool
     , queue : WorkQueue.State
@@ -82,7 +83,7 @@ type alias Page =
 
 type Msg
     = NoOp
-    | Got (Result Failure Page)
+    | Got Int (Result Failure Page)
     | GotMore (Result Failure Page)
     | LoadMore
     | Retry
@@ -105,6 +106,7 @@ init : Model
 init =
     { items = Remote.NotAsked
     , total = 0
+    , round = 0
     , page = 1
     , loadingMore = False
     , queue = WorkQueue.init "room-queue"
@@ -123,9 +125,11 @@ init =
     }
 
 
+{-| A list asked for before this one tells of the requests as they were: its answer is dropped.
+-}
 load : Model -> ( Model, Cmd Msg )
 load model =
-    ( { model | items = Remote.refresh model.items, page = 1 }, Board.requests 1 Got )
+    ( { model | items = Remote.refresh model.items, page = 1, round = model.round + 1 }, Board.requests 1 (Got (model.round + 1)) )
 
 
 {-| Others changed something: the first page is read again without dimming it.
@@ -134,7 +138,7 @@ quietly : Model -> ( Model, Cmd Msg )
 quietly model =
     ( model
     , if model.page == 1 && not model.sending then
-        Board.requests 1 Got
+        Board.requests 1 (Got model.round)
 
       else
         Cmd.none
@@ -179,7 +183,7 @@ update ctx msg model =
         NoOp ->
             ( model, Cmd.none, [] )
 
-        Got result ->
+        Got round result ->
             let
                 counted =
                     { model
@@ -191,7 +195,10 @@ update ctx msg model =
                 still =
                     shown ctx counted
             in
-            if selectedKey counted |> Maybe.map (\key -> not (List.member key still)) |> Maybe.withDefault True then
+            if round /= model.round then
+                ( model, Cmd.none, [] )
+
+            else if selectedKey counted |> Maybe.map (\key -> not (List.member key still)) |> Maybe.withDefault True then
                 -- The open request is gone (decided here or by somebody else): the one after it opens.
                 let
                     after =

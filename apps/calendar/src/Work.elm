@@ -1,4 +1,4 @@
-module Work exposing (Model, Msg, init, left, load, session, showShare, subscriptions, unread, update, viewGoogle, viewInbox, viewWorkplace)
+module Work exposing (Model, Msg, googleOverlays, init, left, load, session, showShare, subscriptions, unread, update, viewGoogle, viewInbox, viewWorkplace)
 
 {-| The two parts of Northstar that are not the calendar: the company workplace and the
 connections (Google, the inbox of invitations). Both belong to one sign-in: their answers
@@ -10,6 +10,7 @@ import Connections
 import Context exposing (Context)
 import Html exposing (Html)
 import Klar.Locale exposing (Locale)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Time
 import Workplace
 import Workplace.View
@@ -115,6 +116,11 @@ viewWorkplace ctx model =
 viewInbox : Context -> Model -> Html Msg
 viewInbox ctx model =
     Connections.viewInbox ctx model.connections |> Html.map (ConnectionsMsg model.session)
+
+
+googleOverlays : Context -> Model -> List (Overlay Msg)
+googleOverlays ctx model =
+    Connections.overlays ctx model.connections |> List.map (Overlay.map (ConnectionsMsg model.session))
 
 
 viewGoogle : Context -> Model -> Html Msg

@@ -37,6 +37,7 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Route
 import Workplace exposing (Model, Msg(..), Section(..), Snapshot, Task, busy, field)
 
 
@@ -387,7 +388,13 @@ taskDetail ctx model data task =
         , Layout.stack [] (List.indexedMap (\i item -> Checkbox.view [ Checkbox.id ("work-check-" ++ task.id ++ "-" ++ String.fromInt i), Checkbox.label item.title, Checkbox.checked item.done, Checkbox.disabled (not editable), Checkbox.readOnly (busy model), Checkbox.onCheck (Check task i) ]) task.checklist)
         , Layout.row [ Layout.gap 2, Layout.wrap ]
             (if editable then
-                [ action (Copy.start l) "start", Button.view [ Button.settings ctx.settings, Button.onClick (Act task "submit"), Button.ariaDisabled (busy model || not (List.all .done task.checklist)) ] (Copy.request l) ]
+                [ if task.status == "todo" then
+                    action (Copy.start l) "start"
+
+                  else
+                    Html.text ""
+                , Button.view [ Button.settings ctx.settings, Button.onClick (Act task "submit"), Button.ariaDisabled (busy model || not (List.all .done task.checklist)) ] (Copy.request l)
+                ]
 
              else if canWork && task.status == "rejected" then
                 [ action (Copy.reopen l) "reopen" ]
@@ -436,10 +443,27 @@ taskDetail ctx model data task =
                 [ TextArea.view [ TextArea.settings ctx.settings, TextArea.id (Workplace.commentId task), TextArea.errorMaybe (Workplace.problem l (Workplace.commentId task) model), TextArea.label (Copy.comment l), TextArea.value (field ("comment-" ++ task.id) model), TextArea.onInput (Draft ("comment-" ++ task.id)), TextArea.disabled (busy model) ]
                 , action (Copy.addComment l) "comment"
                 ]
-        , if task.eventId /= "" then
-            Layout.stack [] [ Badge.view [ Badge.settings ctx.settings, Badge.tone Theme.Success ] (Copy.scheduled l), Text.mono (task.calendarId ++ " / " ++ task.eventId), Button.view [ Button.settings ctx.settings, Button.href (Link.internal "#/") ] (Copy.viewCalendar l) ]
+        , case task.event of
+            Just event ->
+                if event.gone then
+                    Text.secondary (Copy.eventGone l)
 
-          else if manager data then
+                else
+                    Layout.stack []
+                        [ Badge.view [ Badge.settings ctx.settings, Badge.tone Theme.Success ] (Copy.scheduled l)
+                        , if event.open then
+                            Link.view [ Link.settings ctx.settings ]
+                                (Link.internal (Route.href (Route.EventDetail { calendarId = task.calendarId, eventId = task.eventId, at = Nothing })))
+                                (event.calendar ++ " · " ++ shownDate l event.date)
+
+                          else
+                            Text.secondary (Copy.eventElsewhere l)
+                        , Button.view [ Button.settings ctx.settings, Button.href (Link.internal "#/") ] (Copy.viewCalendar l)
+                        ]
+
+            Nothing ->
+                Html.text ""
+        , if manager data && (Maybe.map .gone task.event |> Maybe.withDefault True) then
             Layout.stack []
                 [ Select.view CalendarMsg [ Select.settings ctx.settings, Select.label (Copy.destination l), Select.options (List.map (\c -> Select.option c.id c.name) data.calendars), Select.disabled (busy model) ] model.calendar
                 , Button.view [ Button.settings ctx.settings, Button.onClick (Act task "schedule"), Button.disabled (busy model || Select.value model.calendar == Nothing) ] (Copy.schedule l)

@@ -452,8 +452,11 @@ update msg model =
                 |> andThen (Session.adoptPersonal session.personal)
                 |> andThen
                     (\next ->
-                        if List.member next.page [ RoomRequestsPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage, RoomPage, RoomEditPage, RoomSignPage, RoomDisplayPage, BookingPagesPage, BookingPagePage, BookingEditPage ] || (next.page == OrganizationPage && not (Remote.isLoaded next.organization.org)) || next.route == Route.RoomsBoard Nothing then
+                        if List.member next.page [ RoomRequestsPage, UsersPage, AuditPage, MeetingsReportPage, RoomsReportPage, RoomListPage, RoomPage, RoomEditPage, RoomSignPage, RoomDisplayPage, BookingPagesPage, BookingPagePage, BookingEditPage ] || (next.page == OrganizationPage && not (Remote.isLoaded next.organization.org)) then
                             Enter.route False next
+
+                        else if next.route == Route.RoomsBoard Nothing then
+                            withContext next (\ctx -> RoomsBoard.open ctx (CalendarState.shownDate next.calendar) Nothing next.rooms |> Tuple.mapBoth (\s -> { next | rooms = s }) (Cmd.map RoomsMsg))
 
                         else if next.page == DashboardPage then
                             withContext next (\ctx -> DashboardPage.permitted ctx next.dashboard |> Tuple.mapBoth (\s -> { next | dashboard = s }) (Cmd.map DashboardMsg))

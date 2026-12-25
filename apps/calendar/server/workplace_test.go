@@ -108,6 +108,12 @@ func TestWorkplacePermissionsApprovalsCalendarAndConflicts(t *testing.T) {
 	act(h.login("frida@example.com"), "start", nil, 403)
 	act(cleo, "submit", nil, 400)
 	check(t, workRecord(t, h, id).Status == "todo", "failed mutation rolled back")
+	act(cleo, "start", nil, 200)
+	started := workRecord(t, h, id).Version
+	act(cleo, "start", nil, 200)
+	check(t, workRecord(t, h, id).Version == started && h.count("SELECT COUNT(*) FROM work_audit WHERE action LIKE 'start:%' AND task_id='"+id+"'") == 1, "work is started once, whatever is pressed")
+	act(bob, "reassign", object{"assignee": "cleo@example.com"}, 200)
+	check(t, workRecord(t, h, id).Version == started, "given to the one who has it already changes nothing")
 	act(cleo, "check", object{"index": 0.5, "done": true}, 400)
 	act(cleo, "check", object{"index": 0, "done": true}, 200)
 	act(cleo, "check", object{"index": 1, "done": true}, 200)
@@ -209,6 +215,11 @@ func TestWorkplaceRolesAndBootstrap(t *testing.T) {
 	cookie := strings.Split(r.Header.Get("Set-Cookie"), ";")[0]
 	_, secondResponse := empty.call("POST", "/auth/register", "", object{"name": "Second employee", "email": "second@example.org", "password": "calendar123"}, 200)
 	secondCookie := strings.Split(secondResponse.Header.Get("Set-Cookie"), ";")[0]
+	// The client reads the session first, and shows its menu by it: the role is there already.
+	first, _ := empty.call("GET", "/api/session", cookie, nil, 200)
+	check(t, str(first["role"]) == "admin" && contains(stringsOf(first["permissions"]), "org.manage"), "the first account is administrator before the workplace is opened")
+	second, _ := empty.call("GET", "/api/session", secondCookie, nil, 200)
+	check(t, str(second["role"]) == "employee" && !contains(stringsOf(second["permissions"]), "org.manage"), "the second is not")
 	secondSnapshot, _ := empty.call("GET", "/api/workplace", secondCookie, nil, 200)
 	check(t, str(secondSnapshot["role"]) == "employee", "opening workspace first does not elevate the second registered account")
 	snapshot, _ := empty.call("GET", "/api/workplace", cookie, nil, 200)
@@ -232,4 +243,37 @@ func TestWorkplaceSendsTheOpenTask(t *testing.T) {
 	check(t, opened["id"] == task["id"] && opened["status"] == "in-progress", "the open task is sent beside the list")
 	data, _ = h.call("GET", "/api/workplace?open=TASK-none", cleo, nil, 200)
 	check(t, data["opened"] == nil, "an unknown id is no task")
+}
+
+// f3-8: the event of a task is told by the name of its calendar and its date, to those who may open it.
+func TestWorkplaceTellsTheEventOfATask(t *testing.T) {
+	h := host(t, filepath.Join(t.TempDir(), "event.sqlite"), "", true, "")
+	ada, bob, cleo := h.login("ada@example.com"), h.login("bob@example.com"), h.login("cleo@example.com")
+	created, _ := h.call("POST", "/api/workplace/tasks", ada, workBody(), 200)
+	id := str(created["id"])
+	act := func(action string, extra object, status int) {
+		t.Helper()
+		extra["action"], extra["version"] = action, workRecord(t, h, id).Version
+		h.call("POST", "/api/workplace/tasks/"+id, ada, extra, status)
+	}
+	event := func(cookie string) object {
+		t.Helper()
+		data, _ := h.call("GET", "/api/workplace?open="+id, cookie, nil, 200)
+		opened := obj(data["opened"])
+		check(t, opened["id"] == id, "the task is open")
+		return obj(opened["event"])
+	}
+	check(t, len(event(ada)) == 0, "no event yet")
+	act("schedule", object{"calendarId": "ada@example.com"}, 200)
+	task := workRecord(t, h, id)
+	for name, cookie := range map[string]string{"the owner of the calendar": ada, "the one who is invited": cleo} {
+		got := event(cookie)
+		check(t, got["open"] == true && got["calendar"] == "Ada Lovelace" && got["date"] == task.Due && got["gone"] == false, name+" reads which calendar and when")
+	}
+	hidden := event(bob)
+	check(t, hidden["open"] == false && hidden["calendar"] == "" && hidden["date"] == "" && hidden["gone"] == false, "somebody without access is only told that there is one")
+	h.call("DELETE", primaryEvents()+"/"+task.EventID, ada, nil, 204)
+	check(t, event(ada)["gone"] == true, "an event that was removed is told as removed")
+	act("schedule", object{"calendarId": "ada@example.com"}, 200)
+	check(t, workRecord(t, h, id).EventID != task.EventID && event(ada)["open"] == true, "and the deadline can be put in a calendar again")
 }

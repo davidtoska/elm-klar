@@ -130,7 +130,9 @@ update visitor msg model =
                 ( picker, cmd ) =
                     Picker.refresh model.picker
             in
-            ( { model | moving = True, word = Silent, picker = picker }, Cmd.map PickerMsg cmd )
+            -- The button goes away, and with it the one that cancels: neither the focus nor a second press may
+            -- land there.
+            ( { model | moving = True, word = Silent, picker = picker }, Cmd.batch [ Cmd.map PickerMsg cmd, focusOn "book-mover" ] )
 
         StopMove ->
             ( { model | moving = False, word = Silent }, focusOn "book-move" )
@@ -146,7 +148,7 @@ update visitor msg model =
         GotMoved (Err failure) ->
             if failure.code == "slotTaken" then
                 Picker.refresh model.picker
-                    |> Tuple.mapBoth (\picker -> { model | busy = False, word = Taken, picker = picker, keys = WriteKey.confirm model.keys }) (Cmd.map PickerMsg)
+                    |> Tuple.mapBoth (\picker -> { model | busy = False, word = Taken, picker = picker, keys = WriteKey.confirm model.keys }) (\cmd -> Cmd.batch [ Cmd.map PickerMsg cmd, focusOn "book-word" ])
 
             else
                 ( { model | busy = False, word = Wrong (Api.message l (Api.toProblem failure)) }, Cmd.none )
@@ -281,7 +283,7 @@ buttons settings l model booking =
           else
             []
          )
-            ++ (if booking.canCancel then
+            ++ (if booking.canCancel && not model.moving then
                     [ Button.view [ Button.danger, Button.id "book-cancel", Button.onClick AskCancel, Button.settings settings ] (Copy.cancel l) ]
 
                 else
@@ -324,7 +326,7 @@ word settings l model booking =
 
 mover : Settings -> Locale -> Model -> Html Msg
 mover settings l model =
-    Card.view [ Card.title (Copy.change l), Card.headingLevel 2 ]
+    Card.view [ Card.id "book-mover", Card.title (Copy.change l), Card.headingLevel 2 ]
         [ Layout.stack [ Layout.gap 4 ]
             [ Picker.view settings model.picker |> Html.map PickerMsg
             , Layout.row [ Layout.gap 2, Layout.wrap ]

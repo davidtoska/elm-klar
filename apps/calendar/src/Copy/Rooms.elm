@@ -27,6 +27,11 @@ module Copy.Rooms exposing
     , noOther
     , noRooms
     , noRoomsHelp
+    , noRoomsYet
+    , noRoomsYetHelp
+    , noSites
+    , noSitesAsk
+    , noSitesHelp
     , ofSeats
     , otherRoom
     , people
@@ -54,6 +59,7 @@ module Copy.Rooms exposing
     , timedOnly
     , titleLabel
     , titleNeeded
+    , toSites
     , today
     , tooSmall
     , waiting
@@ -174,6 +180,36 @@ seats l n =
 noRooms : Locale -> String
 noRooms l =
     t l "No room matches" "Ingen rom passer"
+
+
+noRoomsYet : Locale -> String
+noRoomsYet l =
+    t l "There are no rooms yet" "Det finnes ingen rom ennå"
+
+
+noRoomsYetHelp : Locale -> String
+noRoomsYetHelp l =
+    t l "Rooms that are added to the room list are shown here." "Rom som legges til i romlisten, vises her."
+
+
+noSites : Locale -> String
+noSites l =
+    t l "There are no sites yet" "Det finnes ingen kontorer ennå"
+
+
+noSitesHelp : Locale -> String
+noSitesHelp l =
+    t l "A room belongs to a site. Add the first site on the Organisation page." "Et rom hører til et kontor. Legg til det første kontoret på siden Organisasjon."
+
+
+noSitesAsk : Locale -> String
+noSitesAsk l =
+    t l "A room belongs to a site. An administrator adds the sites." "Et rom hører til et kontor. En administrator legger til kontorene."
+
+
+toSites : Locale -> String
+toSites l =
+    t l "Go to Organisation" "Gå til Organisasjon"
 
 
 noRoomsHelp : Locale -> String

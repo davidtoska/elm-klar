@@ -1,9 +1,10 @@
-module Connections exposing (Model, Msg, init, left, load, showShare, subscriptions, unread, update, viewGoogle, viewInbox, withClock)
+module Connections exposing (Model, Msg, init, left, load, overlays, showShare, subscriptions, unread, update, viewGoogle, viewInbox, withClock)
 
 import Api
 import Browser.Events as Events
 import Browser.Navigation as Nav
 import Context exposing (Context)
+import Copy.Calendar
 import Copy.Connections as Copy
 import Copy.Notice
 import Html exposing (Html)
@@ -12,15 +13,20 @@ import Json.Encode as E
 import Klar
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
 import Klar.Format as Format
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Text as Text
+import Klar.Theme as Theme
+import Route
 import Task
 import Time
 import Url
@@ -62,6 +68,8 @@ type alias Model =
     , visible : Bool
     , now : Int
     , toShow : Maybe String
+    , ending : ConfirmDialog.State
+    , ended : List String
     }
 
 
@@ -69,7 +77,7 @@ type alias Model =
 -}
 init : Int -> Model
 init session =
-    { inbox = Remote.NotAsked, google = Remote.NotAsked, calendars = Remote.NotAsked, submission = Submission.init "connection-save", lastWrite = Nothing, writeKey = WriteKey.init ("connections" ++ String.fromInt session), ticket = 0, visible = True, now = 0, toShow = Nothing }
+    { inbox = Remote.NotAsked, google = Remote.NotAsked, calendars = Remote.NotAsked, submission = Submission.init "connection-save", lastWrite = Nothing, writeKey = WriteKey.init ("connections" ++ String.fromInt session), ticket = 0, visible = True, now = 0, toShow = Nothing, ending = ConfirmDialog.init "google-disconnect-dialog", ended = [] }
 
 
 {-| The first clock reading (milliseconds) makes the keys of this page's writes unique.
@@ -94,6 +102,9 @@ type Msg
     | Connect
     | Clock Time.Posix
     | Focused
+    | Disconnect Google
+    | DisconnectNow
+    | EndingMsg ConfirmDialog.Msg
 
 
 subscriptions : Model -> Sub Msg
@@ -136,10 +147,10 @@ left : Model -> Model
 left model =
     case Submission.status model.submission of
         FormLayout.Succeeded _ ->
-            { model | submission = Submission.reset model.submission }
+            { model | submission = Submission.reset model.submission, ended = [] }
 
         _ ->
-            model
+            { model | ended = [] }
 
 
 shareId : String -> String
@@ -163,7 +174,7 @@ googleId =
 -}
 goneWithTheirButton : List String
 goneWithTheirButton =
-    [ "connections/google/dummy", "connections/google/disconnect", "connections/google/select" ]
+    [ "connections/google/dummy", disconnectPath, "connections/google/select" ]
 
 
 busy : Model -> Bool
@@ -292,6 +303,28 @@ update l msg model =
         Focused ->
             ( model, Cmd.none )
 
+        Disconnect google ->
+            -- The simulator can be connected again as it was, so it ends at once and offers an Undo. The
+            -- permission of a Google account cannot be given back by us: there the page asks first.
+            if google.mode == "dummy" then
+                update l (Write disconnectPath (E.object [])) { model | ended = List.map .id google.streams }
+
+            else
+                ConfirmDialog.open disconnectId model.ending |> Tuple.mapBoth (\ending -> { model | ending = ending }) (Cmd.map EndingMsg)
+
+        DisconnectNow ->
+            let
+                ( ending, closing ) =
+                    ConfirmDialog.close model.ending
+
+                ( next, cmd ) =
+                    update l (Write disconnectPath (E.object [])) { model | ending = ending }
+            in
+            ( next, Cmd.batch [ Cmd.map EndingMsg closing, cmd ] )
+
+        EndingMsg inner ->
+            ConfirmDialog.update inner model.ending |> Tuple.mapBoth (\ending -> { model | ending = ending }) (Cmd.map EndingMsg)
+
         SubmissionMsg inner ->
             Submission.update inner model.submission |> Tuple.mapBoth (\submission -> { model | submission = submission }) (Cmd.map SubmissionMsg)
 
@@ -302,6 +335,36 @@ update l msg model =
 
                 Nothing ->
                     load model
+
+
+disconnectPath : String
+disconnectPath =
+    "connections/google/disconnect"
+
+
+disconnectId : String
+disconnectId =
+    "google-disconnect"
+
+
+{-| The question before a Google account is disconnected, for the page with `viewGoogle`.
+-}
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
+    let
+        l =
+            Context.locale ctx
+    in
+    [ ConfirmDialog.view EndingMsg
+        [ ConfirmDialog.message (Copy.disconnectHelp l)
+        , ConfirmDialog.confirmLabel (Copy.disconnect l)
+        , ConfirmDialog.tone Theme.Danger
+        , ConfirmDialog.onConfirm DisconnectNow
+        , ConfirmDialog.settings ctx.settings
+        ]
+        model.ending
+        (Copy.disconnectTitle l)
+    ]
 
 
 sharePath : String
@@ -418,8 +481,11 @@ viewShare ctx model email share =
                     [ post ctx model (sharePath ++ Url.percentEncode share.id) [ ( "action", E.string "cancel" ) ] (Copy.cancel l) ]
                 )
 
+          else if share.status == "accepted" then
+            Layout.row [] [ Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.Calendars (Just share.calendarId)))) (Copy.openCalendar l) ]
+
           else
-            Text.muted (Copy.calendarId l share.calendarId)
+            Html.text ""
         ]
 
 
@@ -436,7 +502,15 @@ viewGoogle ctx model =
                 model.google
                 (\google ->
                     if google.mode == "" then
-                        [ Text.paragraph (Copy.connectHelp l)
+                        [ if List.isEmpty model.ended then
+                            Html.text ""
+
+                          else
+                            Layout.row [ Layout.gap 2, Layout.wrap ]
+                                [ Text.text (Copy.disconnected l)
+                                , post ctx model "connections/google/dummy" [ ( "calendars", E.list E.string model.ended ) ] (Copy.Calendar.undo l)
+                                ]
+                        , Text.paragraph (Copy.connectHelp l)
                         , if google.demo then
                             post ctx model "connections/google/dummy" [] (Copy.connectDemo l)
 
@@ -455,7 +529,7 @@ viewGoogle ctx model =
                         , Layout.row [ Layout.gap 2, Layout.wrap ]
                             [ Button.view [ Button.settings ctx.settings, Button.onClick Discover, Button.ariaDisabled (busy model) ] (Copy.choose l)
                             , post ctx model "connections/google/sync" [] (Copy.syncNow l)
-                            , post ctx model "connections/google/disconnect" [] (Copy.disconnect l)
+                            , Button.view [ Button.settings ctx.settings, Button.id disconnectId, Button.onClick (Disconnect google), Button.ariaDisabled (busy model) ] (Copy.disconnect l)
                             , if google.mode == "google" then
                                 Button.view [ Button.settings ctx.settings, Button.onClick Connect ] (Copy.reconnect l)
 

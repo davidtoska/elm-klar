@@ -99,22 +99,7 @@ func (a *application) serveWorkplace(w http.ResponseWriter, q *request) {
 		return
 	}
 	q.u = &u
-	// Newly registered accounts get the lowest role; the first account bootstraps
-	// an empty non-demo organization, within the same write transaction.
-	var n int
-	if err = tx.QueryRow("SELECT COUNT(*) FROM work_employees").Scan(&n); err != nil {
-		sendError(w, q.r, err)
-		return
-	}
-	role := "employee"
-	if n == 0 {
-		if _, err = tx.Exec(`INSERT INTO work_employees(email,name,role,department)
-SELECT email,json_extract(record,'$.name'),'admin','Operations' FROM users ORDER BY rowid LIMIT 1`); err != nil {
-			sendError(w, q.r, err)
-			return
-		}
-	}
-	if _, err = tx.Exec("INSERT OR IGNORE INTO work_employees(email,name,role,department) VALUES(?,?,?,?)", u.Email, u.Name, role, "Operations"); err != nil {
+	if err = ensureEmployee(tx, &u); err != nil {
 		sendError(w, q.r, err)
 		return
 	}
@@ -198,6 +183,9 @@ func (a *application) workplaceRoute(tx *sql.Tx, q *request, me workEmployee) (a
 		if str(b["previousRole"]) != old.Role || str(b["previousDepartment"]) != old.Department {
 			return nil, workError(409, "Employee changed. Refresh before saving.")
 		}
+		if next == old.Role && dept == old.Department {
+			return object{"ok": true}, nil // nothing changed, so the trail has nothing to tell
+		}
 		if _, err = tx.Exec("UPDATE work_employees SET role=?,department=?,version=version+1 WHERE email=?", next, dept, email); err != nil {
 			return nil, err
 		}
@@ -279,6 +267,9 @@ func (a *application) workplaceRoute(tx *sql.Tx, q *request, me workEmployee) (a
 			}
 			switch action {
 			case "start":
+				if t.Status == "in-progress" {
+					return object{"ok": true}, nil // it is started, once
+				}
 				t.Status = "in-progress"
 			case "check":
 				value, ok := b["index"].(float64)
@@ -343,7 +334,13 @@ func (a *application) workplaceRoute(tx *sql.Tx, q *request, me workEmployee) (a
 			return nil, workError(403, "Only managers can schedule work.")
 		}
 		if t.EventID != "" {
-			return nil, workError(409, "This task already has a calendar event.")
+			linked, err := eventOfTask(tx, &t)
+			if err != nil {
+				return nil, err
+			}
+			if linked != nil {
+				return nil, workError(409, "This task already has a calendar event.")
+			}
 		}
 		// Load just the destination calendar for this exceptional cross-domain write.
 		var c calendar
@@ -381,6 +378,9 @@ func (a *application) workplaceRoute(tx *sql.Tx, q *request, me workEmployee) (a
 		e, err := getWorkEmployee(tx, str(b["assignee"]))
 		if err != nil || e.Role == "auditor" {
 			return nil, workError(400, "Choose an employee who can do work.")
+		}
+		if e.Email == t.Assignee {
+			return object{"ok": true}, nil
 		}
 		if t.EventID != "" {
 			if err = reassignWorkEvent(tx, q.u, &t, e.Email); err != nil {
