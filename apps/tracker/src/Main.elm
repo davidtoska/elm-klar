@@ -411,7 +411,7 @@ update msg model =
             step .board (\p s -> { s | board = Just p }) BoardMsg (\ctx i p -> Events.outs Board.update ctx i p Events.boardOuts) inner model
 
         BacklogMsg inner ->
-            step .backlog (\p s -> { s | backlog = Just p }) BacklogMsg (\ctx i p -> Events.outs Backlog.update ctx i p Events.expiredOuts) inner model
+            step .backlog (\p s -> { s | backlog = Just p }) BacklogMsg (\ctx i p -> Events.outs Backlog.update ctx i p Events.backlogOuts) inner model
 
         DashboardMsg inner ->
             step .dashboard (\p s -> { s | dashboard = Just p }) DashboardMsg (\ctx i p -> Events.outs (\_ -> Home.update) ctx i p Events.homeOuts) inner model

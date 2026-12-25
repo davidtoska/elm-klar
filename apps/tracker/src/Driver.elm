@@ -336,6 +336,9 @@ carryOut requests model =
                 RefreshCounts ->
                     ( m, Cmd.batch [ cmd, Cmd.map LiveMsg (Live.askNow m.live) ] )
 
+                WorkIn key ->
+                    workIn key m |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
+
                 OpenIssueForm typed ->
                     let
                         opened =
@@ -422,6 +425,23 @@ addressOfTarget model target =
 
         Trash ->
             Route.href (WorkspaceRoute Route.WorkspaceTrash)
+
+
+{-| Make a project the current one, here and on the server.
+-}
+workIn : String -> Model -> ( Model, Cmd Msg )
+workIn key model =
+    case sessionOf model of
+        Just session ->
+            if Just key == session.currentProject then
+                ( model, Cmd.none )
+
+            else
+                -- A key of its own for each choice: back to an earlier project is a new write.
+                ( withNav { model | sequence = model.sequence + 1, session = SignedIn { session | currentProject = Just key } }, storeProject model key )
+
+        Nothing ->
+            ( model, Cmd.none )
 
 
 storeProject : Model -> String -> Cmd Msg

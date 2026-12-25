@@ -316,6 +316,9 @@ func (s *Server) bulkRun(c *Ctx, write bool) (any, error) {
 		return nil, err
 	}
 	apply := write && !in.DryRun
+	if write && in.DryRun {
+		c.NoAudit()
+	}
 	if in.Set.Delete {
 		if err := c.Require("issue.delete"); err != nil {
 			return nil, err
@@ -410,6 +413,8 @@ func (s *Server) bulkRun(c *Ctx, write bool) (any, error) {
 	res.Skipped = skips.list()
 	if apply && op != 0 {
 		if len(done) == 0 {
+			// Nothing changed: there is nothing to undo, and nothing to look for in the log.
+			c.NoAudit()
 			_, err = c.DB.Exec(`DELETE FROM bulk_ops WHERE id=?`, op)
 			op = 0
 		} else {

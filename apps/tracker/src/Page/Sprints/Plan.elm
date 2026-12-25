@@ -28,6 +28,7 @@ import Html exposing (Html)
 import Html.Attributes
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
@@ -52,6 +53,13 @@ import Ui
 type Event
     = Expired
     | Changed
+
+
+{-| Where the keyboard goes after a move: the button that made it is gone.
+-}
+type Wake
+    = ToTable
+    | ToElement String
 
 
 type alias Undo =
@@ -87,12 +95,13 @@ type Msg
     | AddSelected
     | Remove Int
     | UndoLast
-    | Moved Int Undo (Result Failure E.Value)
+    | Moved Int Wake Undo (Result Failure E.Value)
     | RankReply Int (Result Failure E.Value)
     | EstimateReply Int (Result Failure E.Value)
     | SaveCapacity
     | CapacityReply Int (Result Failure ApiSprint.Report)
     | Retry
+    | NoOp
 
 
 init : String -> Model
@@ -206,8 +215,8 @@ estimateStates issues old =
         |> Dict.fromList
 
 
-bulkMove : Bool -> List Int -> Model -> ( Model, Cmd Msg, Maybe Event )
-bulkMove into ids model =
+bulkMove : Wake -> Bool -> List Int -> Model -> ( Model, Cmd Msg, Maybe Event )
+bulkMove wake into ids model =
     if List.isEmpty ids then
         ( model, Cmd.none, Nothing )
 
@@ -229,7 +238,7 @@ bulkMove into ids model =
                 Api.keyFor body model.keys
         in
         ( { model | keys = keys, problem = Nothing, notice = Nothing }
-        , Api.send { method = "POST", path = "issues/bulk", body = Just body, key = Just key } D.value (Moved model.generation { into = into, ids = ids })
+        , Api.send { method = "POST", path = "issues/bulk", body = Just body, key = Just key } D.value (Moved model.generation wake { into = into, ids = ids })
         , Nothing
         )
 
@@ -442,20 +451,27 @@ update ctx msg model =
                     ( { model | problem = Just (failureText failure) }, Cmd.none, expiredOf result )
 
         AddSelected ->
-            bulkMove True (Table.selectedIds Ids.int model.table) model
+            bulkMove ToTable True (Table.selectedIds Ids.int model.table) model
 
         Remove id ->
-            bulkMove False [ id ] model
+            bulkMove
+                (Ui.beside .id id (inSprint model)
+                    |> Maybe.map (.key >> removeId >> ToElement)
+                    |> Maybe.withDefault ToTable
+                )
+                False
+                [ id ]
+                model
 
         UndoLast ->
             case model.undo of
                 Just undo ->
-                    bulkMove (not undo.into) undo.ids { model | undo = Nothing }
+                    bulkMove (ToElement "plan-undo") (not undo.into) undo.ids { model | undo = Nothing }
 
                 Nothing ->
                     ( model, Cmd.none, Nothing )
 
-        Moved generation done result ->
+        Moved generation wake done result ->
             case result of
                 Ok value ->
                     let
@@ -485,12 +501,23 @@ update ctx msg model =
                                     T.removedFromSprint l count
                                 )
                       }
-                    , cmd
+                    , Cmd.batch
+                        [ cmd
+                        , case wake of
+                            ToTable ->
+                                Cmd.map TableMsg (Table.focus model.table)
+
+                            ToElement id ->
+                                Klar.focus id NoOp
+                        ]
                     , Just Changed
                     )
 
                 Err failure ->
                     ( { model | problem = Just (failureText failure) }, Cmd.none, expiredOf result )
+
+        NoOp ->
+            ( model, Cmd.none, Nothing )
 
         Retry ->
             let
@@ -498,6 +525,11 @@ update ctx msg model =
                     reload model.generation model
             in
             ( next, cmd, Nothing )
+
+
+removeId : String -> String
+removeId key =
+    "plan-remove-" ++ key
 
 
 withReport : ApiSprint.Report -> Model -> Model
@@ -672,7 +704,7 @@ sprintRow settings editable model issue =
                             ]
                             state
                         ]
-                    , Button.view [ Button.id ("plan-remove-" ++ issue.key), Button.small, Button.onClick (Remove issue.id), Button.settings settings ] (CopySprint.removeFromSprint l)
+                    , Button.view [ Button.id (removeId issue.key), Button.small, Button.onClick (Remove issue.id), Button.settings settings ] (CopySprint.removeFromSprint l)
                     ]
 
             _ ->

@@ -117,3 +117,17 @@ test('J14 the velocity chart equals the table beside it, and the lead sees My pr
   assert.deepEqual(table.rows.map(r => clean(r[table.head.indexOf('Committed')])), column(chart, 'Committed').map(clean), 'the committed points');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+test('the keyboard stays in the inbox when an item is read or dismissed (tracker-f1-3)', { timeout: 300000 }, async () => {
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, server.url, people.ivar);
+  await goto(page, server.url + '/inbox');
+  for (const name of ['Mark as read', 'Dismiss']) {
+    const buttons = `Array.from(document.querySelectorAll('#inbox-list button')).filter(e => e.textContent.trim() === '${name}')`;
+    await page.wait(`${buttons}.length > 0`, name);
+    const before = await page.evaluate(`${buttons}.length`);
+    await page.evaluate(`${buttons}[0].focus()`);
+    await page.key('Enter');
+    await page.wait(`${buttons}.length < ${before} && document.activeElement.id === 'inbox-list'`, `the focus in the list after ${name}`);
+  }
+});

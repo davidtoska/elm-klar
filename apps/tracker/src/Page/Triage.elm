@@ -16,7 +16,6 @@ issue out of the queue and move on to the next. Every action has a key in the li
 import Api exposing (Failure, Issue, User)
 import Api.Issues
 import Api.Triage as Wire exposing (Item, Queue)
-import Browser.Dom as Dom
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Discussion as D
@@ -47,7 +46,6 @@ import Klar.Theme as Theme
 import Klar.WorkQueue as WorkQueue
 import Page.Triage.Suggestions as Suggestions
 import Route exposing (Route(..))
-import Task
 import Ui
 
 
@@ -78,9 +76,6 @@ type Msg
     | PriorityMsg (Select.Msg String)
     | AssigneeMsg (Select.Msg Int)
     | Open Control
-    | Measured Control (Result Dom.Error Dom.Element)
-    | Revealing Control WorkQueue.Msg
-    | Revealed Control WorkQueue.Msg
     | LabelsMsg (MultiSelect.Msg String)
     | Patched Int (Result Failure ( Api.IssueDetail, List String ))
     | Accept Int
@@ -363,39 +358,8 @@ update ctx msg model =
                 quiet ( next, Cmd.map AssigneeMsg cmd )
 
         Open control ->
-            let
-                ( next, cmd ) =
-                    open control model
-            in
-            quiet ( next, Cmd.batch [ cmd, Task.attempt (Measured control) (Dom.getElement (controlId control)) ] )
-
-        Measured control (Ok { element }) ->
-            -- A narrow queue shows the list or the issue: the issue comes first, then the control in it.
-            if element.width == 0 then
-                quiet ( model, Cmd.map (Revealing control) (WorkQueue.focusDetail model.queue) )
-
-            else
-                quiet ( model, Cmd.none )
-
-        Measured _ (Err _) ->
-            quiet ( model, Cmd.none )
-
-        Revealing control inner ->
-            let
-                ( queue, cmd ) =
-                    WorkQueue.update inner model.queue
-            in
-            quiet ( { model | queue = queue }, Cmd.map (Revealed control) cmd )
-
-        Revealed control inner ->
-            let
-                ( queue, cmd ) =
-                    WorkQueue.update inner model.queue
-
-                ( next, openCmd ) =
-                    open control { model | queue = queue }
-            in
-            quiet ( next, Cmd.batch [ Cmd.map QueueMsg cmd, openCmd ] )
+            -- A narrow queue shows the list or the issue: the issue comes with the control that opens in it.
+            quiet (open control { model | queue = WorkQueue.showDetail model.queue })
 
         LabelsMsg inner ->
             let
@@ -562,16 +526,6 @@ open control model =
         Labels ->
             MultiSelect.open model.labels
                 |> Tuple.mapBoth (\labels -> { model | labels = labels }) (Cmd.map LabelsMsg)
-
-
-controlId : Control -> String
-controlId control =
-    case control of
-        Assignee ->
-            "triage-assignee"
-
-        Labels ->
-            "triage-labels"
 
 
 with : Cmd Msg -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )

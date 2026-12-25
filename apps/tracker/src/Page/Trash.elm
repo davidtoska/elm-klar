@@ -19,6 +19,7 @@ import Copy.Flow as T
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
@@ -32,6 +33,7 @@ import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Theme as Theme
+import Ui
 
 
 type alias Model =
@@ -49,12 +51,13 @@ type Msg
     | Got ServerList.Request (Result Failure (Page Trashed))
     | Reload
     | Restore Trashed
-    | Restored String (Result Failure ())
+    | Restored Trashed (Result Failure ())
     | AskPurge Trashed
     | ConfirmMsg ConfirmDialog.Msg
     | Purge
-    | Purged String (Result Failure ())
+    | Purged Trashed (Result Failure ())
     | DismissProblem
+    | NoOp
 
 
 init : Context -> ( Model, Cmd Msg )
@@ -146,16 +149,16 @@ update ctx msg model =
                         Api.keyFor (E.list E.string [ "restore", row.key ]) model.keys
                 in
                 ( { model | busy = Just row.id, problem = Nothing, keys = keys }
-                , Api.send { method = "POST", path = "issues/" ++ String.fromInt row.id ++ "/restore", body = Nothing, key = Just key } (D.succeed ()) (Restored row.key)
+                , Api.send { method = "POST", path = "issues/" ++ String.fromInt row.id ++ "/restore", body = Nothing, key = Just key } (D.succeed ()) (Restored row)
                 , []
                 )
 
-        Restored key (Ok ()) ->
+        Restored row (Ok ()) ->
             let
                 ( next, cmd ) =
                     follow { model | busy = Nothing, keys = Api.keyDone model.keys } (ServerList.refresh model.list)
             in
-            ( next, cmd, [ Notify (T.restored l key) ] )
+            ( next, Cmd.batch [ cmd, focusBeside row model ], [ Notify (T.restored l row.key) ] )
 
         Restored _ (Err failure) ->
             ( { model | busy = Nothing, problem = Just failure.message, keys = answered failure model.keys }, Cmd.none, expired (Err failure) )
@@ -182,14 +185,14 @@ update ctx msg model =
                             Api.keyFor (E.list E.string [ "purge", row.key ]) model.keys
                     in
                     ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }
-                    , Api.send { method = "DELETE", path = "trash/" ++ String.fromInt row.id, body = Nothing, key = Just key } (D.succeed ()) (Purged row.key)
+                    , Api.send { method = "DELETE", path = "trash/" ++ String.fromInt row.id, body = Nothing, key = Just key } (D.succeed ()) (Purged row)
                     , []
                     )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Purged key (Ok ()) ->
+        Purged row (Ok ()) ->
             let
                 ( confirm, confirmCmd ) =
                     ConfirmDialog.close model.confirm
@@ -197,13 +200,28 @@ update ctx msg model =
                 ( next, cmd ) =
                     follow { model | confirm = confirm, target = Nothing, keys = Api.keyDone model.keys } (ServerList.refresh model.list)
             in
-            ( next, Cmd.batch [ Cmd.map ConfirmMsg confirmCmd, cmd ], [ Notify (T.purged l key) ] )
+            ( next, Cmd.batch [ Cmd.map ConfirmMsg confirmCmd, cmd, focusBeside row model ], [ Notify (T.purged l row.key) ] )
 
         Purged _ (Err failure) ->
             ( { model | confirm = ConfirmDialog.setFailed (Api.failureProblem failure) model.confirm, keys = answered failure model.keys }, Cmd.none, expired (Err failure) )
 
         DismissProblem ->
             ( { model | problem = Nothing }, Cmd.none, [] )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
+
+
+{-| The row goes away with its menu button: the keyboard goes to the row beside it, or to the empty table.
+-}
+focusBeside : Trashed -> Model -> Cmd Msg
+focusBeside row model =
+    case ServerList.rows model.list |> Remote.toMaybe |> Maybe.withDefault [] |> Ui.beside .id row.id of
+        Just other ->
+            Klar.focus (Table.rowActionsId Ids.int other.id (ServerList.table model.list)) NoOp
+
+        Nothing ->
+            Cmd.map ListMsg (ServerList.focus model.list)
 
 
 {-| A refusal is an answer: the next try is a new write. A lost connection keeps the key.

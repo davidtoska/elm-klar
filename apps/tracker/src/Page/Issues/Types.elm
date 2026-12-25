@@ -107,6 +107,7 @@ type Msg
     | ViewsReply (Result Failure (List Views.Record))
     | ViewSaved (Result Failure ())
     | ReloadViews
+    | NoFocus
 
 
 listId : Kind -> String

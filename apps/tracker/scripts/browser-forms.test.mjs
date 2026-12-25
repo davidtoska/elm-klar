@@ -316,3 +316,37 @@ test('C11 keys only on the board and the list: a card moves with Enter, an arrow
   await page.wait('location.pathname === "/issues" && location.search.includes("sort=key")', 'the list with its sort');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+test('the mark of a changed form is Norwegian on a Norwegian page (tracker-f1-4)', { timeout: 240000 }, async () => {
+  await signedInAs(people.ada);
+  await page.click('button', 'Norsk');
+  await see(page, 'Innstillinger');
+  const fresh = async path => {
+    // A changed form asks before it is left: a blank page in between drops it.
+    await page.send('Page.navigate', { url: 'about:blank' });
+    await goto(page, server.url + path);
+    await ready();
+  };
+  try {
+    for (const [path, opener, field] of [
+      ['/issues/new', null, '#issue-title'],
+      ['/issues/WEB-15/edit', null, '#issue-title'],
+      ['/projects/WEB/settings', null, '#project-form textarea'],
+      ['/projects/WEB/releases', '#release-new', '#release-form input'],
+      ['/sprints', '#sprint-new', '#sprint-form textarea'],
+    ]) {
+      await fresh(path);
+      if (opener) await page.click(opener);
+      await page.click(field);
+      await page.send('Input.insertText', { text: 'x' });
+      await see(page, 'Ulagrede endringer');
+      assert.ok(!(await page.evaluate('document.body.innerText')).includes('Unsaved changes'), `no English on ${path}`);
+    }
+  } finally {
+    await page.send('Page.navigate', { url: 'about:blank' });
+    await goto(page, server.url + '/');
+    await page.click('button', 'English');
+    await see(page, 'Settings');
+  }
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});

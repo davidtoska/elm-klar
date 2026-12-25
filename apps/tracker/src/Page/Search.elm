@@ -9,6 +9,7 @@ import Api exposing (Failure)
 import Api.Search exposing (Hits)
 import Browser.Dom as Dom
 import Context exposing (Context)
+import Copy.Admin as CopyAdmin
 import Copy.Frame as F
 import Dict
 import Html exposing (Html)
@@ -333,7 +334,7 @@ panel ctx model kind =
                                 , ListItem.href (Route.href (IssueRoute i.key))
                                 , ListItem.secondary
                                     (Dict.get (String.fromInt i.id) hits.snippets
-                                        |> Maybe.withDefault (i.statusName ++ " - " ++ i.assigneeName)
+                                        |> Maybe.withDefault (i.statusName ++ " - " ++ Ui.assigneeText l i.assigneeName)
                                     )
                                 ]
                                 i.title
@@ -362,7 +363,7 @@ panel ctx model kind =
                             , ListItem.view
                                 [ ListItem.avatar u.name
                                 , ListItem.href (Route.issuesWhere [ ( "assignee", String.fromInt u.id ), ( "category", "open" ) ])
-                                , ListItem.secondary u.role
+                                , ListItem.secondary (CopyAdmin.roleName l u.role)
                                 ]
                                 u.name
                             )

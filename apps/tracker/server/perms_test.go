@@ -30,7 +30,7 @@ func (a *app) tora() string { return a.login("tora@northwind.test", "tracker-lea
 func (a *app) server() *Server { return a.h.(*Server) }
 
 func fillPath(pattern string) string {
-	return strings.NewReplacer("{id}", "1", "{key}", "WEB-1").Replace(pattern)
+	return strings.NewReplacer("{id}", "1", "{key}", "WEB-1", "{link}", "1").Replace(pattern)
 }
 
 // tables whose row counts a refused request must leave alone.

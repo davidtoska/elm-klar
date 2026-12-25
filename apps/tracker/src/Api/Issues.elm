@@ -380,11 +380,13 @@ addLink issueId kind target key toMsg =
         toMsg
 
 
-deleteLink : Int -> String -> (Result Failure IssueDetail -> msg) -> Cmd msg
-deleteLink linkId key toMsg =
+{-| Remove a relation of this issue, whichever end it is. The answer is this issue without it.
+-}
+deleteLink : Int -> Int -> String -> (Result Failure IssueDetail -> msg) -> Cmd msg
+deleteLink issueId linkId key toMsg =
     Api.send
         { method = "DELETE"
-        , path = "links/" ++ String.fromInt linkId
+        , path = "issues/" ++ String.fromInt issueId ++ "/links/" ++ String.fromInt linkId
         , body = Nothing
         , key = Just key
         }

@@ -101,7 +101,7 @@ func (s *Server) routes() {
 	// The author or a lead: the handler asks (mayDeleteAttachment).
 	route("DELETE /api/attachments/{id}", readIssues, s.deleteAttachment)
 	route("POST /api/issues/{id}/links", "issue.edit", s.addLink)
-	route("DELETE /api/links/{id}", "issue.edit", s.deleteLink)
+	route("DELETE /api/issues/{id}/links/{link}", "issue.edit", s.deleteLink)
 	route("POST /api/issues/{id}/triage", "issue.edit", s.triage)
 	route("GET /api/triage", "issue.edit", s.triageQueue)
 	route("GET /api/issues/{id}/duplicates", "issue.edit", s.duplicates)

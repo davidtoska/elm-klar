@@ -49,6 +49,11 @@ today and not worked around, because no role is blocked:
 - LIBRARY, trap: `Text.text` is a bare text node, so two of them side by side in a `Layout.row` become one word whatever the
   gap ("Closed2026-08-24"). Join the parts, or use `Text.paragraph` or `Text.caption` (tracker-1-14, 1-18, 2-13).
 
+From the final test of the same day:
+
+- LIBRARY, trap: `FormLayout.unsavedFlag []` compiles without the settings and then says "Unsaved changes" on a Norwegian
+  page. It stood so in four forms here and in other apps, and `klar-lint` does not name it (tracker-f1-4).
+
 ## Open
 
 1. **Icon names cannot be searched from the module reference.** I guessed `Icon.listChecks`

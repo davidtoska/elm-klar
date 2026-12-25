@@ -30,6 +30,7 @@ import Html exposing (Html)
 import Html.Attributes
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Ids as Ids
@@ -71,7 +72,9 @@ type Msg
     | UnreadOnly Bool
     | OpenItem Int
     | ReadItems (List Int)
-    | DismissItem Int
+    | ReadItem String Int
+    | DismissItem String Int
+    | NoOp
     | Marked (Result Failure Int)
     | Retry
 
@@ -288,12 +291,23 @@ update l msg model =
             in
             ( next, cmd, [] )
 
-        DismissItem id ->
+        ReadItem list id ->
+            let
+                ( next, cmd ) =
+                    markRead (read [ id ] model) [ id ]
+            in
+            -- The button goes away with what it did, here and below: the keyboard goes to the list it was in.
+            ( next, Cmd.batch [ cmd, Klar.focus list NoOp ], [] )
+
+        DismissItem list id ->
             let
                 ( next, cmd ) =
                     send "dismiss" [ id ] { model | items = Remote.map (List.filter (\item -> Wire.itemKey item /= id)) model.items }
             in
-            ( next, cmd, [] )
+            ( next, Cmd.batch [ cmd, Klar.focus list NoOp ], [] )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
 
         Marked (Ok unread) ->
             ( { model | unread = unread }, Cmd.none, [] )
@@ -399,8 +413,8 @@ center settings id model =
         , Center.unreadOnly model.unreadOnly UnreadOnly
         , Center.unreadCount model.unread
         , Center.onOpen OpenItem
-        , Center.onRead (\key -> ReadItems [ key ])
-        , Center.onDismiss DismissItem
+        , Center.onRead (ReadItem id)
+        , Center.onDismiss (DismissItem id)
         , Center.onReadAll ReadItems
         , Center.onRetry Retry
         , Center.settings settings

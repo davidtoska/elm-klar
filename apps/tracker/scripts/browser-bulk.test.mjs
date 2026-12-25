@@ -230,3 +230,26 @@ test('J8 bulk delete: the bar asks first, the issues are gone for the API, Undo 
   for (const issue of [first, second]) assert.equal((await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body.deleted, false, `${issue.key} is back`);
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+test('deleted issues are not selected any more, and the keyboard stays in the list (tracker-f1-3, f1-5)', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, server.url, people.ada);
+  await tickTwo(cookie);
+  await page.click('#bulk-delete-open');
+  await page.click('#bulk-delete-confirm');
+  await see(page, '2 issues deleted');
+  await page.wait('!document.querySelector("#bulk-open") && document.activeElement.id === "issues-scroll"', 'no selection, and the focus on the table');
+
+  // One row, ticked and then deleted in its own menu.
+  await ready();
+  const menus = await page.evaluate(`Array.from(document.querySelectorAll('[id^=issues-rowmenu-][id$=-trigger]')).map(e => e.id)`);
+  await page.click('tbody input[type=checkbox]');
+  await page.wait('!!document.querySelector("#bulk-open")', 'the selection');
+  await page.evaluate(`document.getElementById('${menus[0]}').focus()`);
+  await page.key('Enter');
+  await page.click('[role=menuitem]', 'Delete');
+  await page.wait(`!document.getElementById('${menus[0]}') && document.activeElement.id === '${menus[1]}'`, 'the focus on the next row');
+  assert.equal(await page.evaluate('!!document.querySelector("#bulk-open")'), false, 'nothing is selected');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});

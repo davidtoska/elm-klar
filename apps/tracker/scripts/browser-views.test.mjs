@@ -134,3 +134,28 @@ test('My issues: the three tabs are routes, each lists what the API lists, and B
   await page.wait('location.pathname === "/my/watching"', 'Back to the watching tab');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+test('the keyboard follows a view that moves, and goes to the one beside a deleted one (tracker-f1-3)', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ivar);
+  for (const v of (await views(cookie)).filter(v => v.ownerName === people.ivar.name)) await api(server.url, cookie, 'DELETE', `/api/views/${v.id}`);
+  const ids = [];
+  for (const name of ['F1 a', 'F1 b', 'F1 c']) ids.push((await api(server.url, cookie, 'POST', '/api/views', { name, json: { type: 'task' } })).body.id);
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, server.url, people.ivar);
+  await goto(page, server.url + '/views');
+  await ready();
+  const order = async () => (await views(cookie)).filter(v => ids.includes(v.id)).map(v => v.name);
+  await page.wait(`!!document.querySelector('#view-down-${ids[0]}')`, 'the views');
+  await page.evaluate(`document.querySelector('#view-down-${ids[0]}').focus()`);
+  await page.key('Enter');
+  await page.wait(`document.activeElement.id === 'view-down-${ids[0]}'`, 'the button of the moved view');
+  assert.deepEqual(await order(), ['F1 b', 'F1 a', 'F1 c']);
+  await page.key('Enter');
+  await page.wait(`document.activeElement.id === 'view-up-${ids[0]}'`, 'the button that still works at the end');
+  assert.deepEqual(await order(), ['F1 b', 'F1 c', 'F1 a'], 'the same view moved twice');
+  await page.click(`#view-delete-${ids[1]}`);
+  await page.wait('!!document.querySelector("#view-delete-dialog-confirm")', 'the question');
+  await page.click('#view-delete-dialog-confirm');
+  await page.wait(`document.activeElement.id === 'view-open-${ids[2]}'`, 'the view beside it');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});

@@ -768,7 +768,7 @@ editorView ctx model =
 
           else
             Layout.grid [ Layout.gap 6, Layout.columns 2, Layout.minColumn 400, Layout.alignStart ] [ main_, side ]
-        , FormLayout.unsavedFlag [] (Form.isDirty model.form)
+        , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (Form.isDirty model.form)
         , FormLayout.actions
             [ Submission.view [ FormLayout.onRetry (Save False) ] (Form.submission model.form)
             , Layout.spacer

@@ -185,6 +185,9 @@ func (s *Server) rankIssue(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = c.Audit("update", "issue", id, "Moved "+keyOf(c.DB, id)+" in the plan", request(c)); err != nil {
+		return nil, err
+	}
 	return map[string]any{"id": id, "rank": rank}, nil
 }
 

@@ -319,3 +319,50 @@ test('a sprint is planned, edited and started on one page without a reload (trac
   assert.equal((await now()).state, 'active');
   assert.deepEqual(problems(page, refusals), []);
 });
+
+test('a person without a project chooses one on the backlog, and works in it from then on (tracker-f1-2)', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.vera);
+  const current = async () => (await api(server.url, cookie, 'GET', '/api/session')).body.currentProject;
+  assert.equal(await current(), null, 'Vera works in no project yet');
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, server.url, people.vera);
+  await page.click('nav a[href="/backlog"]');
+  await see(page, 'Choose a project');
+  for (const key of ['WEB', 'API']) {
+    await page.click('#backlog-project');
+    await page.click('[role=option]', `${key} · ${key === 'WEB' ? 'Web Platform' : 'Public API'}`);
+    await page.wait(`document.querySelector('h1').textContent.trim() === 'Backlog ${key}' && !!document.querySelector('a[href^="/issues/${key}-"]')`, `the backlog of ${key}`);
+    await page.wait('document.activeElement.id === "backlog-project"', 'the focus in the field');
+    await page.wait(`(async () => (await (await fetch('/api/session')).json()).currentProject === '${key}')()`, 'the project on the server');
+  }
+  await goto(page, server.url + '/backlog');
+  await page.wait(`document.querySelector('h1')?.textContent.trim() === 'Backlog API'`, 'the same project after a reload');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('the keyboard stays in the plan when issues move in and out (tracker-f1-3)', { timeout: 240000 }, async () => {
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, server.url, people.ivar);
+  const ivar = await apiSignIn(server.url, people.ivar);
+  const planned = (await api(server.url, ivar, 'GET', '/api/sprints?pageSize=100')).body.items.find(s => s.state === 'planned' && ['WEB', 'API'].includes(s.projectKey));
+  await goto(page, `${server.url}/sprints/${planned.id}/plan`);
+  await page.wait('document.querySelectorAll("tbody input[type=checkbox]").length > 2', 'the backlog');
+  const inSprint = async () => (await api(server.url, ivar, 'GET', `/api/issues?sprint=${planned.id}&pageSize=1`)).body.total;
+  const start = await inSprint();
+  const enter = async (id, expected, total) => {
+    await page.wait(`!!document.getElementById('${id}')`, id);
+    await page.evaluate(`document.getElementById('${id}').focus()`);
+    await page.key('Enter');
+    await page.wait(`(async () => (await (await fetch('/api/issues?sprint=${planned.id}&pageSize=1')).json()).total === ${total})()`, `${total} issues`);
+    await page.wait(`document.activeElement.id === '${expected}'`, `the focus on ${expected}`);
+  };
+  await page.evaluate(`Array.from(document.querySelectorAll('tbody input[type=checkbox]')).slice(0, 2).forEach((e, i) => e.setAttribute('data-tick', i))`);
+  for (const i of [0, 1]) await page.click(`[data-tick="${i}"]`);
+  await enter('plan-add', 'plan-backlog-scroll', start + 2);
+  await enter('plan-undo', 'plan-undo', start);
+  await enter('plan-undo', 'plan-undo', start + 2);
+  await page.wait('document.querySelectorAll("[id^=plan-remove-]").length > 1', 'the sprint');
+  const [first, second] = await page.evaluate('Array.from(document.querySelectorAll("[id^=plan-remove-]")).map(e => e.id)');
+  await enter(first, second, start + 1);
+  assert.deepEqual(problems(page, refusals), []);
+});

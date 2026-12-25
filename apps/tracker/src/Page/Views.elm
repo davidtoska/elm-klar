@@ -15,6 +15,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as E
+import Klar
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
@@ -31,6 +32,7 @@ import Klar.Switch as Switch
 import Klar.Text as KText
 import Klar.Theme as Theme
 import Klar.Tooltip as Tooltip
+import Ui
 import Url
 
 
@@ -51,12 +53,13 @@ type Msg
     | Share Record Bool
     | Shared (Result Failure Record)
     | Move Record Int
-    | Moved (Result Failure (List Record))
+    | Moved Record Int (Result Failure (List Record))
     | Ask Record
     | DialogMsg ConfirmDialog.Msg
     | ConfirmDelete
     | CancelDelete
     | Deleted (Result Failure ())
+    | NoOp
 
 
 init : ( Model, Cmd Msg )
@@ -225,18 +228,33 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
-                ( moved, Views.reorder k reordered Moved, [] )
+                ( moved, Views.reorder k reordered (Moved record target), [] )
 
-        Moved (Ok list) ->
-            update ctx (Loaded (Ok list)) model |> (\( m, c, o ) -> ( m, c, RefreshViews :: o ))
+        Moved record place (Ok list) ->
+            let
+                own =
+                    List.length (List.filter (\r -> r.userId == ctx.me) list)
 
-        Moved (Err failure) ->
+                -- The view moved away under the keyboard: its button follows it. At an end that button is disabled.
+                button =
+                    if place == 0 || (place > oldPlace && place < own - 1) then
+                        downId
+
+                    else
+                        upId
+
+                oldPlace =
+                    records model |> List.filter (\r -> r.userId == ctx.me) |> List.indexedMap Tuple.pair |> List.filter (\( _, r ) -> r.id == record.id) |> List.head |> Maybe.map Tuple.first |> Maybe.withDefault place
+            in
+            update ctx (Loaded (Ok list)) model |> (\( m, c, o ) -> ( m, Cmd.batch [ c, Klar.focus (button record.id) NoOp ], RefreshViews :: o ))
+
+        Moved _ _ (Err failure) ->
             ( model, load, ended failure )
 
         Ask record ->
             let
                 ( confirm, cmd ) =
-                    ConfirmDialog.open ("view-delete-" ++ String.fromInt record.id) model.confirm
+                    ConfirmDialog.open (deleteId record.id) model.confirm
             in
             ( { model | confirm = confirm, doomed = Just record }, Cmd.map DialogMsg cmd, [] )
 
@@ -273,8 +291,14 @@ update ctx msg model =
 
                 name =
                     Maybe.map .name model.doomed |> Maybe.withDefault ""
+
+                focus =
+                    model.doomed
+                        |> Maybe.andThen (\record -> Ui.beside .id record.id (records model))
+                        |> Maybe.map (\record -> Klar.focus (openId record.id) NoOp)
+                        |> Maybe.withDefault Cmd.none
             in
-            ( { model | confirm = confirm, doomed = Nothing }, Cmd.batch [ Cmd.map DialogMsg cmd, load ], [ RefreshViews, Notify (Text.deleted l name) ] )
+            ( { model | confirm = confirm, doomed = Nothing }, Cmd.batch [ Cmd.map DialogMsg cmd, focus, load ], [ RefreshViews, Notify (Text.deleted l name) ] )
 
         Deleted (Err failure) ->
             ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }
@@ -285,6 +309,9 @@ update ctx msg model =
               else
                 []
             )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
 
 
 keepName : Record -> Maybe InlineEdit.State -> InlineEdit.State
@@ -304,6 +331,26 @@ keepName record old =
 nameId : Record -> String
 nameId record =
     "view-name-" ++ String.fromInt record.id
+
+
+openId : Int -> String
+openId id =
+    "view-open-" ++ String.fromInt id
+
+
+upId : Int -> String
+upId id =
+    "view-up-" ++ String.fromInt id
+
+
+downId : Int -> String
+downId id =
+    "view-down-" ++ String.fromInt id
+
+
+deleteId : Int -> String
+deleteId id =
+    "view-delete-" ++ String.fromInt id
 
 
 overlays : Context -> Model -> List (Overlay Msg)
@@ -415,7 +462,7 @@ row ctx model all record =
             , Button.view
                 [ Button.small
                 , Button.secondary
-                , Button.id ("view-open-" ++ String.fromInt record.id)
+                , Button.id (openId record.id)
                 , Button.href (Link.internal (openAddress record))
                 , Button.ariaLabel (Text.open l record.name)
                 , Button.settings ctx.settings
@@ -423,8 +470,8 @@ row ctx model all record =
                 (Text.openLabel l)
             , if mine then
                 Layout.row [ Layout.gap 1 ]
-                    [ Button.iconOnly [ Button.small, Button.ghost, Button.id ("view-up-" ++ String.fromInt record.id), Button.disabled first, Button.onClick (Move record -1), Button.settings ctx.settings ] Icon.arrowUp (Text.moveUp l record.name)
-                    , Button.iconOnly [ Button.small, Button.ghost, Button.id ("view-down-" ++ String.fromInt record.id), Button.disabled last, Button.onClick (Move record 1), Button.settings ctx.settings ] Icon.arrowDown (Text.moveDown l record.name)
+                    [ Button.iconOnly [ Button.small, Button.ghost, Button.id (upId record.id), Button.disabled first, Button.onClick (Move record -1), Button.settings ctx.settings ] Icon.arrowUp (Text.moveUp l record.name)
+                    , Button.iconOnly [ Button.small, Button.ghost, Button.id (downId record.id), Button.disabled last, Button.onClick (Move record 1), Button.settings ctx.settings ] Icon.arrowDown (Text.moveDown l record.name)
                     ]
 
               else
@@ -434,7 +481,7 @@ row ctx model all record =
                     [ Button.small
                     , Button.ghost
                     , Button.danger
-                    , Button.id ("view-delete-" ++ String.fromInt record.id)
+                    , Button.id (deleteId record.id)
                     , Button.disabled (not mine)
                     , Button.onClick (Ask record)
                     , Button.settings ctx.settings

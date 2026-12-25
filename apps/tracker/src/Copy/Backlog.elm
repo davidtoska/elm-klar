@@ -57,7 +57,7 @@ chooseProject l =
 
 noProjectBody : Locale -> String
 noProjectBody l =
-    pick l "The backlog is shown for one project. Pick one in the project menu." "Backlog vises for ett prosjekt. Velg ett i prosjektmenyen."
+    pick l "The backlog is shown for one project. Pick one above." "Backlog vises for ett prosjekt. Velg ett ovenfor."
 
 
 groupByLabel : Locale -> String

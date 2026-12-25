@@ -9,6 +9,7 @@ import Context exposing (Context, Out)
 import Copy
 import Copy.IssuePage as IP
 import Dict
+import Klar
 import Klar.InlineEdit as InlineEdit
 import Klar.Modal as Modal
 import Klar.Remote as Remote
@@ -72,6 +73,14 @@ saved ctx generation change detail model =
             ( withToast, cmd ) =
                 loadActivity { cleared | toasts = afterToast }
                     |> addCmd (Cmd.map ToastMsg toastCmd)
+                    |> addCmd
+                        (if change.field == "description" then
+                            -- The editor went away with its Save button.
+                            Klar.focus "edit-description" NoFocus
+
+                         else
+                            Cmd.none
+                        )
         in
         ( withToast, cmd, [] )
 

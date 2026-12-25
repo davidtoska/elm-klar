@@ -30,7 +30,7 @@ type alias Context =
 
 {-| What a page asks Main to do: show a toast, go to an address, write the query of the list into the
 address, keep a form's draft across a sign-in, or leave the session. `RefreshCounts` asks for the
-numbers of the navigation at once, `OpenIssueForm` opens the full form with what was typed.
+numbers of the navigation at once, `WorkIn` makes a project the current one, `OpenIssueForm` opens the full form with what was typed.
 -}
 type Out
     = Notify String
@@ -42,6 +42,7 @@ type Out
     | KeepDraft E.Value
     | RefreshViews
     | RefreshCounts
+    | WorkIn String
     | OpenIssueForm E.Value
 
 

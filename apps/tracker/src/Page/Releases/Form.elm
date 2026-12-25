@@ -106,7 +106,7 @@ view settings { toMsg, save } extra state =
                     ++ extra
                 )
             ]
-        , FormLayout.unsavedFlag [] (Form.isDirty state)
+        , FormLayout.unsavedFlag [ FormLayout.settings settings ] (Form.isDirty state)
         , FormLayout.actions
             [ Submission.view [ FormLayout.onRetry save ] (Form.submission state)
             , Layout.spacer

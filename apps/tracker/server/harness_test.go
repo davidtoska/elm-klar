@@ -150,7 +150,14 @@ func newApp(t *testing.T, issues int) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { srv.app.Close() })
+	t.Cleanup(func() {
+		// Every change says what it did: klar's own row, "request.write", is a handler that forgot to.
+		var forgot string
+		if srv.store.db.QueryRow(`SELECT summary FROM klar_audit WHERE action='request.write' LIMIT 1`).Scan(&forgot) == nil {
+			t.Errorf("%s wrote no audit row of its own", forgot)
+		}
+		srv.app.Close()
+	})
 	return &app{t: t, store: srv.store, h: srv}
 }
 

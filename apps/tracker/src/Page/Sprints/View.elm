@@ -328,7 +328,7 @@ formView ctx model =
                 , Form.numberInput v fields.capacity [ NumberInput.settings settings ]
                 ]
             ]
-        , FormLayout.unsavedFlag [] (Form.isDirty model.form)
+        , FormLayout.unsavedFlag [ FormLayout.settings settings ] (Form.isDirty model.form)
         , FormLayout.actions
             [ Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
             , Layout.spacer

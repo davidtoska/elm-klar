@@ -7,7 +7,7 @@ module Page.Backlog exposing
     , view
     )
 
-{-| The backlog of the current project (screen 12): the triaged open issues in rank order in one
+{-| The backlog of one project, the current one until another is chosen (screen 12): the triaged open issues in rank order in one
 client table with groups, footers, search, export and rows that scroll.
 -}
 
@@ -28,6 +28,7 @@ import Klar.Menu as Menu
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.SegmentedControl as SegmentedControl
+import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Text as Text
@@ -37,10 +38,13 @@ import Ui
 
 type Event
     = Expired
+    | Chosen String
 
 
 type alias Model =
-    { rows : Remote (Table.Rows Issue)
+    { projects : Remote (List Api.Project)
+    , project : Select.State String
+    , rows : Remote (Table.Rows Issue)
     , summary : Maybe Backlog.Answer
     , table : Table.State Int
     , group : String
@@ -51,6 +55,7 @@ type alias Model =
 type Msg
     = ProjectsReply (Result Failure (List Api.Project))
     | BacklogReply Int (Result Failure Backlog.Answer)
+    | ProjectMsg (Select.Msg String)
     | TableMsg Table.Msg
     | GroupBy String
     | Reload
@@ -58,19 +63,34 @@ type Msg
 
 init : Context -> ( Model, Cmd Msg )
 init ctx =
-    ( { rows = Remote.Loading
+    ( { projects = Remote.Loading
+      , project = Select.init "backlog-project" |> Select.setValue ctx.currentProject
+      , rows = Remote.Loading
       , summary = Nothing
       , table = Table.init "backlog-table"
       , group = "none"
       , generation = 0
       }
-    , case ctx.currentProject of
-        Just _ ->
-            Api.get "projects" Api.projectsDecoder ProjectsReply
+    , Api.get "projects" Api.projectsDecoder ProjectsReply
+    )
+
+
+{-| Read the backlog of the chosen project. A person who works in no project yet chooses one first.
+-}
+load : Context -> List Api.Project -> Model -> ( Model, Cmd Msg )
+load ctx projects model =
+    case List.filter (\p -> Just p.key == Select.value model.project) projects |> List.head of
+        Just project ->
+            let
+                generation =
+                    model.generation + 1
+            in
+            ( { model | generation = generation }
+            , Api.get ("projects/" ++ String.fromInt project.id ++ "/backlog") Backlog.answerDecoder (BacklogReply generation)
+            )
 
         Nothing ->
-            Cmd.none
-    )
+            ( { model | rows = Remote.Loaded (Table.prepareRows (Settings.locale ctx.settings) (columns ctx.settings) Array.empty) }, Cmd.none )
 
 
 columns : Settings -> List (Table.Column Issue Msg)
@@ -132,28 +152,39 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
 update ctx msg model =
     case msg of
         ProjectsReply result ->
+            let
+                known =
+                    { model | projects = Remote.settle model.projects (Result.mapError Api.failureProblem result) }
+            in
             case result of
                 Ok projects ->
                     let
-                        found =
-                            ctx.currentProject
-                                |> Maybe.andThen (\key -> List.filter (\p -> p.key == key) projects |> List.head)
-
-                        generation =
-                            model.generation + 1
+                        ( loaded, cmd ) =
+                            load ctx projects known
                     in
-                    case found of
-                        Just project ->
-                            ( { model | generation = generation }
-                            , Api.get ("projects/" ++ String.fromInt project.id ++ "/backlog") Backlog.answerDecoder (BacklogReply generation)
-                            , Nothing
-                            )
-
-                        Nothing ->
-                            ( { model | rows = Remote.Loaded (Table.prepareRows (Settings.locale ctx.settings) (columns ctx.settings) Array.empty) }, Cmd.none, Nothing )
+                    ( loaded, cmd, Nothing )
 
                 Err failure ->
-                    ( { model | rows = Remote.settle model.rows (Err (Api.failureProblem failure)) }, Cmd.none, expiredOf result )
+                    ( { known | rows = Remote.settle model.rows (Err (Api.failureProblem failure)) }, Cmd.none, expiredOf result )
+
+        ProjectMsg inner ->
+            let
+                ( project, cmd ) =
+                    Select.update inner model.project
+
+                moved =
+                    { model | project = project }
+            in
+            case ( Select.value project == Select.value model.project, Select.value project ) of
+                ( False, Just key ) ->
+                    let
+                        ( loaded, request ) =
+                            load ctx (Remote.toMaybe model.projects |> Maybe.withDefault []) { moved | rows = Remote.Loading, summary = Nothing }
+                    in
+                    ( loaded, Cmd.batch [ Cmd.map ProjectMsg cmd, request ], Just (Chosen key) )
+
+                _ ->
+                    ( moved, Cmd.map ProjectMsg cmd, Nothing )
 
         BacklogReply generation result ->
             if generation /= model.generation then
@@ -188,7 +219,7 @@ update ctx msg model =
             ( { model | group = group }, Cmd.none, Nothing )
 
         Reload ->
-            ( { model | rows = Remote.refresh model.rows }, Api.get "projects" Api.projectsDecoder ProjectsReply, Nothing )
+            ( { model | rows = Remote.refresh model.rows, projects = Remote.refresh model.projects }, Api.get "projects" Api.projectsDecoder ProjectsReply, Nothing )
 
 
 view : Context -> Model -> Html Msg
@@ -201,30 +232,44 @@ view ctx model =
             Settings.locale settings
 
         header =
-            PageHeader.view [ PageHeader.title (T.backlogTitle l ++ Maybe.withDefault "" (Maybe.map (\k -> " " ++ k) ctx.currentProject)), PageHeader.subtitle (T.backlogHint l) ]
+            PageHeader.view [ PageHeader.title (T.backlogTitle l ++ Maybe.withDefault "" (Maybe.map (\k -> " " ++ k) (Select.value model.project))), PageHeader.subtitle (T.backlogHint l) ]
+
+        projectChoice =
+            Select.view ProjectMsg
+                [ Select.label (Copy.project l)
+                , Select.remote (Remote.map (List.filter (not << .archived) >> List.map (\p -> Select.option p.key (p.key ++ " · " ++ p.name))) model.projects)
+                , Select.placeholder (T.chooseProject l)
+                , Select.onRetry Reload
+                , Select.settings settings
+                ]
+                model.project
     in
-    case ctx.currentProject of
+    case Select.value model.project of
         Nothing ->
             Layout.stack [ Layout.gap 4 ]
                 [ header
+                , Layout.row [ Layout.gap 4, Layout.wrap ] [ projectChoice ]
                 , EmptyState.view [ EmptyState.title (T.chooseProject l), EmptyState.description (T.noProjectBody l), EmptyState.settings settings ]
                 ]
 
         Just _ ->
             Layout.stack [ Layout.gap 4 ]
                 [ header
-                , SegmentedControl.view
-                    [ SegmentedControl.id "backlog-group"
-                    , SegmentedControl.label (T.groupByLabel l)
-                    , SegmentedControl.options
-                        [ SegmentedControl.option "none" (T.groupNone l)
-                        , SegmentedControl.option "status" (Copy.status l)
-                        , SegmentedControl.option "priority" (Copy.priority l)
-                        , SegmentedControl.option "assignee" (Copy.assignee l)
+                , Layout.row [ Layout.gap 4, Layout.wrap ]
+                    [ projectChoice
+                    , SegmentedControl.view
+                        [ SegmentedControl.id "backlog-group"
+                        , SegmentedControl.label (T.groupByLabel l)
+                        , SegmentedControl.options
+                            [ SegmentedControl.option "none" (T.groupNone l)
+                            , SegmentedControl.option "status" (Copy.status l)
+                            , SegmentedControl.option "priority" (Copy.priority l)
+                            , SegmentedControl.option "assignee" (Copy.assignee l)
+                            ]
+                        , SegmentedControl.selected model.group
+                        , SegmentedControl.onChange GroupBy
+                        , SegmentedControl.settings settings
                         ]
-                    , SegmentedControl.selected model.group
-                    , SegmentedControl.onChange GroupBy
-                    , SegmentedControl.settings settings
                     ]
                 , case model.summary of
                     Just answer ->

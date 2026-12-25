@@ -311,3 +311,79 @@ test('the wizard says every time that a key is taken, and asks before it is left
   await page.wait('location.pathname === "/projects"', 'the list');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+// Presses Enter on the element with this id and waits for the focus to be on the next one.
+async function enterThen(id, next, what) {
+  await page.wait(`!!document.getElementById('${id}') && !document.getElementById('${id}').disabled`, id);
+  await page.evaluate(`document.getElementById('${id}').focus()`);
+  await page.key('Enter');
+  await page.wait(`document.activeElement.id === '${next}'`, `the focus on ${next} ${what}`);
+}
+
+test('the keyboard stays in the labels, the members and the archive of a project (tracker-f1-3)', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  const made = (await api(server.url, cookie, 'POST', '/api/projects', { key: 'KEYS', name: 'By keyboard' })).body;
+  await signedInAs(people.ada);
+  const detail = async () => (await api(server.url, cookie, 'GET', '/api/projects/KEYS')).body;
+  await goto(page, server.url + '/projects/KEYS/settings/labels');
+  await ready();
+  for (const name of ['aa-first', 'bb-second']) {
+    await page.click('#label-name');
+    await page.send('Input.insertText', { text: name });
+    await enterThen('label-add', 'label-name', 'after Add');
+    await see(page, name);
+  }
+  const labels = (await detail()).labels;
+  const id = name => labels.find(l => l.name === name).id;
+  await enterThen(`label-rename-${id('aa-first')}`, 'label-rename', 'when the field opens');
+  await page.send('Input.insertText', { text: 'x' });
+  await enterThen('label-rename-save', `label-rename-${id('aa-first')}`, 'after Save');
+  await enterThen(`label-rename-${id('aa-first')}`, 'label-rename', 'when it opens again');
+  await page.evaluate(`Array.from(document.querySelectorAll('main button')).find(e => e.textContent.trim() === 'Cancel').focus()`);
+  await page.key('Enter');
+  await page.wait(`document.activeElement.id === 'label-rename-${id('aa-first')}'`, 'the focus on Rename after Cancel');
+  await page.key('Tab');
+  await page.key('Enter');
+  await page.wait('!!document.querySelector("[role=alertdialog]")', 'the question');
+  await enterThen('label-delete-dialog-confirm', `label-delete-${id('bb-second')}`, 'after Delete');
+
+  const people2 = (await api(server.url, cookie, 'GET', '/api/users')).body.items.filter(u => u.active && !(made.members ?? []).some(m => m.id === u.id)).slice(0, 2).map(u => u.id);
+  const own = (await detail()).members.map(m => m.id);
+  assert.equal((await api(server.url, cookie, 'PUT', '/api/projects/KEYS/members', { userIds: [...own, ...people2], unassign: false })).status, 200);
+  await goto(page, server.url + '/projects/KEYS/settings/members');
+  await ready();
+  await page.click('#member-add');
+  await page.click('[role=option]');
+  await enterThen('member-add-button', 'member-add', 'after Add');
+  const { members, leadId } = await detail();
+  const free = members.filter(m => m.id !== leadId).map(m => m.id);
+  assert.ok(free.length >= 3);
+  await page.wait(`!!document.getElementById('member-remove-${free[2]}')`, 'the new member');
+  await enterThen(`member-remove-${free[0]}`, `member-remove-${free[1]}`, 'after Remove');
+  await page.wait(`!document.getElementById('member-remove-${free[0]}')`, 'the member to go');
+
+  await goto(page, server.url + '/projects/KEYS/settings');
+  await ready();
+  await page.click('#project-archive');
+  await page.wait('!!document.querySelector("#project-archive-dialog-phrase")', 'the typed confirmation');
+  await page.click('#project-archive-dialog-phrase');
+  await page.send('Input.insertText', { text: 'KEYS' });
+  await enterThen('project-archive-dialog-confirm', 'project-unarchive', 'after Archive');
+  await enterThen('project-unarchive', 'project-archive', 'after Unarchive');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('Cancel of the question about a member with open issues gives the keyboard back to Remove (tracker-f1-3)', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  await signedInAs(people.ada);
+  const detail = (await api(server.url, cookie, 'GET', '/api/projects/API')).body;
+  let busy;
+  for (const m of detail.members.filter(m => m.id !== detail.leadId)) {
+    if ((await api(server.url, cookie, 'GET', `/api/issues/summary?project=API&assignee=${m.id}&category=open`)).body.total > 0) { busy = m.id; break; }
+  }
+  await goto(page, server.url + '/projects/API/settings/members');
+  await ready();
+  await enterThen(`member-remove-${busy}`, 'project-unassign-dialog-cancel', 'in the question');
+  await enterThen('project-unassign-dialog-cancel', `member-remove-${busy}`, 'after Cancel');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});

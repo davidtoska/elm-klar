@@ -970,7 +970,7 @@ routes, health, demo users and preferences are as COMMON 1.5, 1.7.
 | PUT, DELETE `/api/comments/{id}` | issue.comment | W | S13 | author only (admin may delete); `version`; delete leaves a "removed" marker |
 | GET `/api/issues/{id}/activity` | issue.read | | has | paged, newest first |
 | GET `/api/projects/{key}/activity` | issue.read (not guests) | | S21 | paged, newest first; filters user, kind |
-| POST `/api/issues/{id}/links`, DELETE `/api/links/{id}` | issue.edit | W | S13 | section 3 link rules |
+| POST `/api/issues/{id}/links`, DELETE `/api/issues/{id}/links/{link}` | issue.edit | W | S13 | section 3 link rules |
 | PUT, DELETE `/api/issues/{id}/watch` | issue.read | W | S12 | self only |
 | POST `/api/issues/{id}/triage` | issue.edit | W | S13 | `{ action: accept | duplicate (of) | decline (comment) }` |
 | GET `/api/issues/{id}/duplicates` | issue.read | | E2 | suggestion list, top 5 (5.6) |

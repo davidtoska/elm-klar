@@ -14,6 +14,7 @@ import Api exposing (Failure, Page, ProjectDetail)
 import Context exposing (Context)
 import Copy
 import Copy.Activity as CopyActivity
+import Copy.Admin as CopyAdmin
 import Copy.ProjectPages as T
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
@@ -222,7 +223,7 @@ membersList settings d =
         (List.map
             (\u ->
                 ListItem.view
-                    ([ ListItem.avatar u.name, ListItem.secondary u.role ]
+                    ([ ListItem.avatar u.name, ListItem.secondary (CopyAdmin.roleName (Settings.locale settings) u.role) ]
                         ++ (if u.active then
                                 []
 

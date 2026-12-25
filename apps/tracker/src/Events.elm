@@ -1,5 +1,6 @@
 module Events exposing
-    ( boardOuts
+    ( backlogOuts
+    , boardOuts
     , expiredOuts
     , homeOuts
     , issueFormOuts
@@ -17,6 +18,7 @@ the requests every page makes of Main (`Context.Out`).
 import Context exposing (Context, Out(..))
 import Copy.IssueForm as CopyForm
 import Klar.Locale exposing (Locale)
+import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Home as Home
 import Page.IssueForm as IssueForm
@@ -108,6 +110,19 @@ sprintsOuts event =
             [ Go (SprintsRoute (SprintsDetail sprint.id)) ]
 
         Just SprintsT.Expired ->
+            [ SessionEnded ]
+
+        Nothing ->
+            []
+
+
+backlogOuts : Maybe Backlog.Event -> List Out
+backlogOuts event =
+    case event of
+        Just (Backlog.Chosen key) ->
+            [ WorkIn key ]
+
+        Just Backlog.Expired ->
             [ SessionEnded ]
 
         Nothing ->

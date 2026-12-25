@@ -139,11 +139,16 @@ update ctx msg model =
                 )
 
         RemoveLink id ->
-            let
-                ( key, keyed ) =
-                    nextKey ctx model
-            in
-            ( { keyed | linkBusy = True, linkProblem = Nothing }, Api.Issues.deleteLink id key (LinkRemoved model.generation id), [] )
+            case Remote.toMaybe model.detail of
+                Just d ->
+                    let
+                        ( key, keyed ) =
+                            nextKey ctx model
+                    in
+                    ( { keyed | linkBusy = True, linkProblem = Nothing }, Api.Issues.deleteLink d.issue.id id key (LinkRemoved model.generation id), [] )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
 
         LinkRemoved generation id (Ok detail) ->
             if generation /= model.generation then
@@ -151,7 +156,7 @@ update ctx msg model =
 
             else
                 ( syncControls detail { model | detail = Remote.settle model.detail (Ok detail), linkBusy = False }
-                , Klar.focus (afterRemoval id (Remote.toMaybe model.detail |> Maybe.map .links |> Maybe.withDefault []) detail.links) NoFocus
+                , Klar.focus (afterRemoval id (Remote.toMaybe model.detail |> Maybe.map .links |> Maybe.withDefault [])) NoFocus
                 , []
                 )
 
@@ -210,7 +215,9 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
+                -- The banner went away with its button.
                 loadActivity (syncControls detail { model | detail = Remote.settle model.detail (Ok detail) })
+                    |> addCmd (Klar.focus "watch-issue" NoFocus)
                     |> (\( m, c ) -> ( m, c, [] ))
 
         Restored _ (Err failure) ->
@@ -227,6 +234,7 @@ update ctx msg model =
                 in
                 loadActivity (syncControls detail { model | detail = Remote.settle model.detail (Ok detail), triaging = Nothing, triageModal = modal })
                     |> addCmd (Cmd.map TriageModalMsg cmd)
+                    |> addCmd (Klar.focus "watch-issue" NoFocus)
                     |> (\( m, c ) -> ( m, c, [ RefreshCounts ] ))
 
         TriageDone generation (Err failure) ->
@@ -274,21 +282,21 @@ closedWith modal triaging =
                 Nothing
 
 
-{-| Where the keyboard goes when a relation is gone with its button: the button of the relation that
-took its place, or of the last one, or the picker of a new one.
+{-| Where the keyboard goes when a relation is gone with its button: the button of the relation
+beside it, or the picker of a new one.
 -}
-afterRemoval : Int -> List Link -> List Link -> String
-afterRemoval id before after =
-    let
-        place =
-            List.indexedMap Tuple.pair before |> List.filter (\( _, link ) -> link.id == id) |> List.head |> Maybe.map Tuple.first |> Maybe.withDefault 0
-    in
-    case List.head (List.drop (min place (List.length after - 1)) after) of
-        Just link ->
-            removeId link.id
+afterRemoval : Int -> List Link -> String
+afterRemoval id links =
+    Ui.beside .id id (List.filter removable links)
+        |> Maybe.map (.id >> removeId)
+        |> Maybe.withDefault "issue-link-target"
 
-        Nothing ->
-            "issue-link-target"
+
+{-| A relation whose source the person may not see is not theirs to remove: the server refuses it.
+-}
+removable : Link -> Bool
+removable link =
+    link.outgoing || not link.hidden
 
 
 removeId : Int -> String
@@ -556,7 +564,7 @@ linkRow ctx model detail editable link =
                         (statusNameOf detail link.otherStatus)
                     ]
                )
-            ++ (if editable then
+            ++ (if editable && removable link then
                     [ Button.view
                         [ Button.id (removeId link.id)
                         , Button.small

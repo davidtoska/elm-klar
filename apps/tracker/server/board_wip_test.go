@@ -206,6 +206,9 @@ func TestRankMidpointAndRebalance(t *testing.T) {
 	set(z, 5000)
 	member := a.member()
 	expect(t, a.send(member, "POST", fmt.Sprintf("/api/issues/%d/rank", z), map[string]any{"after": x}), 200)
+	if a.count(`SELECT count(*) FROM klar_audit WHERE action='update' AND entity='issue' AND entity_id=? AND summary=?`, z, "Moved "+keyOf(a.store.db, z)+" in the plan") != 1 {
+		t.Error("a new rank is not named in the audit log")
+	}
 	if rankOf(z) != 2000 {
 		t.Fatalf("midpoint: %d", rankOf(z))
 	}

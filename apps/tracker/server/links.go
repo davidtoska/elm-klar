@@ -175,22 +175,32 @@ func (s *Server) addLink(c *Ctx) (any, error) {
 	return visibleDetail(c, id)
 }
 
+// deleteLink removes a relation of the issue in the address, which may be either end of it. The
+// answer is that issue: the page that asked takes it as its new content.
 func (s *Server) deleteLink(c *Ctx) (any, error) {
-	lid, err := c.PathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
+	lid, err := c.PathID("link")
+	if err != nil {
+		return nil, err
+	}
+	if err = requireIssueVisible(c, id); err != nil {
+		return nil, err
+	}
 	var src, tgt int64
-	if err = c.DB.QueryRow(`SELECT source,target FROM issue_links WHERE id=?`, lid).Scan(&src, &tgt); err != nil || requireIssueVisible(c, src) != nil {
+	var kind string
+	if err = c.DB.QueryRow(`SELECT source,target,kind FROM issue_links WHERE id=? AND ? IN (source,target)`, lid, id).Scan(&src, &tgt, &kind); err != nil || requireIssueVisible(c, src) != nil {
 		return nil, errMissing
 	}
 	if _, err = c.DB.Exec(`DELETE FROM issue_links WHERE id=?`, lid); err != nil {
 		return nil, err
 	}
-	if err = c.Audit("delete", "link", lid, "Removed a link of "+keyOf(c.DB, src), request(c)); err != nil {
+	if err = c.Audit("delete", "link", lid, "Removed the link "+keyOf(c.DB, src)+" "+kind+" "+keyOf(c.DB, tgt), request(c)); err != nil {
 		return nil, err
 	}
-	return visibleDetail(c, src)
+	return visibleDetail(c, id)
 }
 
 // closeAs is the system close: duplicate or wontfix. It skips the transition table, runs the

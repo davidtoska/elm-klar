@@ -34,6 +34,7 @@ import Copy.IssuePage as IP
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.CommentThread as Thread
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.InlineEdit as InlineEdit
@@ -644,7 +645,7 @@ update ctx msg model =
                     ( model, Cmd.none, [] )
 
         CancelDescription ->
-            ( { model | descEditor = Nothing, saves = Dict.remove "description" model.saves }, Cmd.none, [] )
+            ( { model | descEditor = Nothing, saves = Dict.remove "description" model.saves }, Klar.focus "edit-description" NoFocus, [] )
 
         ConflictModalMsg inner ->
             let

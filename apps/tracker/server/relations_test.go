@@ -81,7 +81,30 @@ func TestLinkRules(t *testing.T) {
 	expect(t, a.send(a.viewer(), "POST", "/api/issues/1/links", map[string]any{"kind": "relates", "target": k(3)}), 403)
 	var id int64
 	_ = a.store.db.QueryRow(`SELECT id FROM issue_links WHERE kind='relates' AND source=1 AND target=2`).Scan(&id)
-	expect(t, a.send(mia, "DELETE", fmt.Sprintf("/api/links/%d", id), nil), 200)
+	expect(t, a.send(mia, "DELETE", fmt.Sprintf("/api/issues/1/links/%d", id), nil), 200)
+}
+
+// A relation is removed from either end, and the answer is the issue in the address: the page takes
+// it as its content.
+func TestRemovedLinkAnswersTheIssueInTheAddress(t *testing.T) {
+	a := newApp(t, 100)
+	mia := a.member()
+	a.store.db.Exec(`DELETE FROM issue_links`)
+	for _, kind := range []string{"blockedBy", "blocks", "relates", "duplicates"} {
+		made := a.send(mia, "POST", "/api/issues/2/links", map[string]any{"kind": kind, "target": keyOf(a.store.db, 1)})
+		expect(t, made, 201)
+		var d IssueDetail
+		made.into(t, &d)
+		link := d.Links[0].ID
+		// Neither the issue of another address nor a link of another issue.
+		expect(t, a.send(mia, "DELETE", fmt.Sprintf("/api/issues/3/links/%d", link), nil), 404)
+		gone := a.send(mia, "DELETE", fmt.Sprintf("/api/issues/2/links/%d", link), nil)
+		expect(t, gone, 200)
+		gone.into(t, &d)
+		if d.ID != 2 || len(d.Links) != 0 {
+			t.Fatalf("%s: the answer is issue %d with %d links", kind, d.ID, len(d.Links))
+		}
+	}
 }
 
 func TestBlocksCycleRefused(t *testing.T) {

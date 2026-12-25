@@ -30,6 +30,7 @@ import Copy.Issues as Text
 import Copy.Views as CopyViews
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Date as Date exposing (Date)
@@ -339,7 +340,13 @@ update ctx msg model =
                 Just (BulkEdit.Done applied) ->
                     let
                         ( reloaded, request, outs ) =
-                            refreshed ctx moved
+                            refreshed ctx
+                                (if applied.deleted then
+                                    { moved | list = (ServerList.mapTable Table.clearSelection moved.list).state }
+
+                                 else
+                                    moved
+                                )
 
                         l =
                             Settings.locale ctx.settings
@@ -372,7 +379,17 @@ update ctx msg model =
                             else
                                 reloaded.undo
                       }
-                    , Cmd.batch [ Cmd.map BulkMsg cmd, request, Cmd.map ToastMsg toastCmd ]
+                    , Cmd.batch
+                        [ Cmd.map BulkMsg cmd
+                        , request
+                        , Cmd.map ToastMsg toastCmd
+                        , if applied.deleted then
+                            -- The bar with the button went away with the selection.
+                            Cmd.map ListMsg (ServerList.focus model.list)
+
+                          else
+                            Cmd.none
+                        ]
                     , outs
                     )
 
@@ -444,13 +461,13 @@ update ctx msg model =
                     Settings.locale ctx.settings
 
                 ( reloaded, request, outs ) =
-                    refreshed ctx model
+                    refreshed ctx { model | list = (ServerList.mapTable (Table.deselect Ids.int [ issue.id ]) model.list).state }
 
                 ( toasts, toastCmd ) =
                     Toast.push (toastWith ctx "undo" (TextB.deletedToast l issue.key) (Just (TextB.undo l))) reloaded.toasts
             in
             ( { reloaded | toasts = toasts, undo = Just (UndoDelete issue.id issue.key) }
-            , Cmd.batch [ request, Cmd.map ToastMsg toastCmd ]
+            , Cmd.batch [ request, Cmd.map ToastMsg toastCmd, focusBeside issue model ]
             , outs
             )
 
@@ -499,6 +516,8 @@ update ctx msg model =
 
         ClearParent ->
             follow ctx model (ServerList.setParams [] model.list)
+                -- The tag went away with its button.
+                |> (\( next, cmd, outs ) -> ( next, Cmd.batch [ cmd, Cmd.map ListMsg (ServerList.focus model.list) ], outs ))
 
         ViewsReply result ->
             case result of
@@ -534,8 +553,23 @@ update ctx msg model =
                         [ Notify failure.message ]
                     )
 
+        NoFocus ->
+            ( model, Cmd.none, [] )
+
         ReloadViews ->
             ( { model | views = Remote.refresh model.views }, Api.get (Views.listPath (scopeOf model.kind)) Views.listDecoder ViewsReply, [] )
+
+
+{-| A deleted row goes away with its menu button: the keyboard goes to the row beside it, or to the empty table.
+-}
+focusBeside : Issue -> Model -> Cmd Msg
+focusBeside issue model =
+    case ServerList.rows model.list |> Remote.toMaybe |> Maybe.withDefault [] |> Ui.beside .id issue.id of
+        Just other ->
+            Klar.focus (Table.rowActionsId Ids.int other.id (ServerList.table model.list)) NoFocus
+
+        Nothing ->
+            Cmd.map ListMsg (ServerList.focus model.list)
 
 
 {-| A list answer: a 401 was checked before this, so what is left is the list's to show.

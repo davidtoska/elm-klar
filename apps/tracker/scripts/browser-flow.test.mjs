@@ -117,3 +117,33 @@ test('E4 roles: a member has the report and no trash, a guest neither', { timeou
   assert.equal(await page.evaluate(`!!document.querySelector('nav a[href="/reports/flow"]')`), false);
   assert.deepEqual(problems(page, refusals), []);
 });
+
+test('the keyboard goes to the row beside one that is restored or deleted for good (tracker-f1-3)', { timeout: 300000 }, async () => {
+  const lead = await apiSignIn(server.url, people.ivar);
+  const web = (await api(server.url, lead, 'GET', '/api/projects/WEB')).body;
+  const ids = [];
+  for (const title of ['F1 one', 'F1 two', 'F1 three']) {
+    const issue = (await api(server.url, lead, 'POST', '/api/issues', { projectId: web.project?.id ?? web.id, title })).body;
+    assert.equal((await api(server.url, lead, 'DELETE', `/api/issues/${issue.id}`)).status, 204);
+    ids.push(issue.id);
+  }
+  await as(people.ada, '/trash');
+  await see(page, 'F1 three');
+  const menus = `Array.from(document.querySelectorAll('[id^=trash-rowmenu-][id$=-trigger]'))`;
+  const order = await page.evaluate(`${menus}.map(e => e.id)`);
+  const act = async (id, label) => {
+    await page.evaluate(`document.getElementById('${id}').focus()`);
+    await page.key('Enter');
+    await tap(withText('[role=menuitem]', label), label);
+  };
+  await act(order[0], 'Restore');
+  await page.wait(`!document.getElementById('${order[0]}') && document.activeElement.id === '${order[1]}'`, 'the focus on the next row after Restore');
+  await act(order[1], 'Delete for good');
+  await tap(withText('[role=alertdialog] button, [role=dialog] button', 'Delete for good'), 'the confirmation');
+  await page.wait(`!document.getElementById('${order[1]}') && document.activeElement.id === '${order[2]}'`, 'the focus on the next row after Delete for good');
+  await act(order[2], 'Restore');
+  await see(page, 'The trash is empty');
+  await page.wait('document.activeElement.id === "trash-scroll"', 'the focus on the empty table');
+  assert.equal(ids.length, 3);
+  assert.deepEqual(problems(page, refusals), []);
+});

@@ -853,3 +853,53 @@ test('a customer is offered no project to switch to, and the keys listed are the
   assert.deepEqual(await listed(), ['the board']);
   assert.deepEqual(problems(page, refusals), []);
 });
+
+test('the page stays on its own issue when a "Blocked by" relation is removed, and saves there (tracker-f1-1)', { timeout: 240000 }, async () => {
+  const { cookie, issue } = await newIssue('Stays on its own page');
+  const { issue: other } = await newIssue('Blocks the other one');
+  await freshSession();
+  await openIssue(people.mia, issue.key);
+  await pickRelation('Blocked by', other.key, 'Blocks the other one');
+  await page.wait('!!document.querySelector("[id^=remove-link-]")', 'the relation');
+  await page.click('[id^=remove-link-]');
+  await page.wait('!document.querySelector("[id^=remove-link-]")', 'the relation to go');
+  assert.equal(await page.evaluate('document.querySelector("#issue-title-display").textContent.includes("Stays on its own page")'), true, 'the title is still that of the issue in the address');
+  await page.click('#issue-priority');
+  await page.click('[role=option]', 'Urgent');
+  await page.wait(`(async () => (await (await fetch('/api/issues/${issue.id}')).json()).priority === 'urgent')()`, 'the priority of this issue on the server');
+  const composer = await page.evaluate('Array.from(document.querySelectorAll("main textarea")).at(-1).id');
+  await page.text(`[id="${composer}"]`, 'Written on the right page');
+  await pressButton('Post comment');
+  await page.wait(`(async () => (await (await fetch('/api/issues/${issue.id}')).json()).commentCount === 1)()`, 'the comment on this issue');
+  const untouched = (await api(server.url, cookie, 'GET', `/api/issues/${other.id}`)).body;
+  assert.deepEqual([untouched.priority, untouched.commentCount], ['medium', 0], 'the other issue is as it was');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('an issue with no assignee is a hit that says so (tracker-f1-6)', { timeout: 150000 }, async () => {
+  const { issue } = await newIssue('Unowned zebra crossing');
+  await freshSession();
+  await signIn(page, server.url, people.mia);
+  await goto(page, server.url + '/search?q=zebra');
+  await see(page, issue.key);
+  await see(page, 'Backlog - Unassigned');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('the keyboard stays by the description when its editor closes (tracker-f1-3)', { timeout: 150000 }, async () => {
+  const { issue } = await newIssue('A description by keyboard');
+  await openIssue(people.mia, issue.key);
+  const enter = async (find, next) => {
+    await page.wait(`!!(${find})`, find);
+    await page.evaluate(`(${find}).focus()`);
+    await page.key('Enter');
+    await page.wait(`document.activeElement.id === '${next}'`, `the focus on ${next}`);
+  };
+  const open = 'document.getElementById("edit-description")';
+  await enter(open, 'issue-description-editor');
+  await enter('Array.from(document.querySelectorAll("main button")).find(e => e.textContent.trim() === "Cancel")', 'edit-description');
+  await enter(open, 'issue-description-editor');
+  await page.send('Input.insertText', { text: 'Typed.' });
+  await enter('document.getElementById("save-description")', 'edit-description');
+  assert.deepEqual(problems(page, refusals), []);
+});

@@ -1,5 +1,6 @@
 module Ui exposing
     ( assigneeText
+    , beside
     , categoryTone
     , dayText
     , nonEmpty
@@ -67,6 +68,32 @@ assigneeText l name =
 
     else
         name
+
+
+{-| The row beside the one with this id: the next one, else the one before. The keyboard goes there when
+a row goes away with the button that had the focus.
+-}
+beside : (row -> id) -> id -> List row -> Maybe row
+beside idOf id rows =
+    case rows of
+        [] ->
+            Nothing
+
+        row :: rest ->
+            if idOf row == id then
+                List.head rest
+
+            else
+                case beside idOf id rest of
+                    Just found ->
+                        Just found
+
+                    Nothing ->
+                        if List.any (\r -> idOf r == id) rest then
+                            Just row
+
+                        else
+                            Nothing
 
 
 nonEmpty : String -> Maybe String

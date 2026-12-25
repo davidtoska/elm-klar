@@ -7,6 +7,7 @@ import Api exposing (Session)
 import Browser
 import Context exposing (Context)
 import Copy
+import Copy.Admin as CopyAdmin
 import Copy.Frame as CopyFrame
 import Copy.Live as CopyLive
 import Driver
@@ -101,7 +102,7 @@ appView ctx model session =
         , AppShell.settings model.settings
         , AppShell.brand (AppShell.brandLink { name = Copy.appName, href = Route.href (Navigation.home session), logo = Just (Icon.sized Icon.Large Icon.list) })
         , AppShell.userName session.user.name
-        , AppShell.userRole session.user.role
+        , AppShell.userRole (CopyAdmin.roleName l session.user.role)
         , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries l session model.views { unread = model.live.unread, untriaged = model.live.untriaged }), SideNav.settings model.settings ] model.shell)
         , AppShell.pageTitle (Route.title l model.route)
         , AppShell.contentMaxWidth 1600
