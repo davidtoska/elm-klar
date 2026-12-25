@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, checkPage, click, fill, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { api, checkPage, click, fill, frames, problems, see, sessionCookie, shoot, signIn, startApp } from './server.mjs';
 
 const INGRID = { email: 'ingrid.admin@ledger.example', password: 'ledger-admin-1' };
 const VERA = { email: 'vera.auditor@ledger.example', password: 'ledger-auditor-1' };
@@ -112,6 +112,8 @@ test('the profile changes the name and the password', { timeout: 240000 }, async
   await fill(page, 'Name', 'Sara Dahl-Berg');
   await click(page, 'button', 'Save');
   await page.wait(`!!document.getElementById('profile-name-saved')`, 'name saved');
+  await page.wait(`document.querySelector('header')?.innerText.includes('Sara Dahl-Berg') || document.querySelector('[aria-haspopup]') && document.body.innerText.includes('Sara Dahl-Berg')`, 'the new name in the header without a reload (ledger-2-9)');
+  await shoot(page, 'profile-renamed');
   const cookie = await sessionCookie(app.url, SARA);
   assert.equal((await api(app.url, cookie, 'GET', '/api/session')).body.user.name, 'Sara Dahl-Berg');
 });
@@ -166,3 +168,33 @@ async function press(expression) {
   const at = await page.evaluate(`(() => { const e = ${expression}; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
 }
+
+test('ledger-2-2, 2-3: the refusal of the own role is said in the dialog, and the last sign-in is a time', { timeout: 120000 }, async () => {
+  await signInAs(INGRID);
+  await open('/admin/users', 'Users');
+  await see(page, 'Ingrid Solheim');
+  const row = `[...document.querySelectorAll('tr')].find(r => r.innerText.includes('Ingrid Solheim'))`;
+  assert.match(await page.evaluate(`${row}.innerText`), /2026/, 'the last sign-in');
+  await press(`${row}.querySelector('button')`);
+  await page.wait(`[...document.querySelectorAll('[role=menuitem]')].some(m => m.textContent.trim() === 'Edit')`, 'the menu');
+  await press(`[...document.querySelectorAll('[role=menuitem]')].find(m => m.textContent.trim() === 'Edit')`);
+  await page.wait(`!!document.querySelector('[role=dialog]')`, 'the dialog');
+  await frames(page);
+  await press(`[...document.querySelectorAll('dialog label, [role=dialog] label')].find(l => l.textContent.trim() === 'Accountant')`);
+  await click(page, 'button', 'Save');
+  await page.wait(`!!document.getElementById('user-failure')`, 'the refusal in the dialog');
+  await see(page, 'You cannot take user management from your own account.');
+  await shoot(page, 'user-own-role');
+});
+
+test('ledger-2-4: unsaved roles are asked about before the page is left', { timeout: 120000 }, async () => {
+  await signInAs(INGRID);
+  await open('/admin/roles', 'Roles');
+  await page.wait(`document.querySelectorAll('main input[type=checkbox]:not([disabled])').length > 3`, 'the matrix');
+  await press(`document.querySelectorAll('main input[type=checkbox]:not([disabled])')[2]`);
+  await page.wait(`/\\d+ unsaved change/.test(document.body.innerText)`, 'the change is unsaved');
+  await click(page, 'link', 'Audit log');
+  await see(page, 'Leave without saving?');
+  await shoot(page, 'roles-leave');
+  assert.equal(await page.evaluate('location.pathname'), '/admin/roles');
+});

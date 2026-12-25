@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, click, fill, frames, problems, see, sessionCookie, startApp } from './server.mjs';
+import { api, click, fill, frames, problems, see, sessionCookie, shoot, startApp } from './server.mjs';
 
 const ANNA = { email: 'anna.accountant@ledger.example', password: 'ledger-accountant-1' };
 
@@ -194,12 +194,48 @@ test('S15 workbench: ignore with i, a line nobody matched says so, restore from 
   await page.key('i');
   await page.wait(`!document.getElementById('reconcile-line-${none.id}')`, 'the ignored line leaves the list');
   assert.equal((await lines('ignored')).length, 1);
+  await see(page, 'Line ignored');
+  await shoot(page, 'reconcile-ignored');
+  // u undoes what was done last: the line is back, and the match made before it stands (ledger-1-2, 2-8).
+  const matched = (await savings()).matchedCount;
+  await page.key('u');
+  await page.wait(`!!document.getElementById('reconcile-line-${none.id}')`, 'the line is back after u');
+  assert.equal((await lines('ignored')).length, 0);
+  assert.equal((await savings()).matchedCount, matched, 'no match was undone');
+  await page.click(`#reconcile-line-${none.id}`);
+  await page.key('i');
+  await page.wait(`!document.getElementById('reconcile-line-${none.id}')`, 'ignored again');
   await page.evaluate(`Array.from(document.querySelectorAll('input[type=radio]')).find(i => i.labels[0]?.textContent.trim() === 'Ignored').click()`);
   await frames(page);
   await page.wait(`!!document.getElementById('reconcile-line-${none.id}')`, 'the ignored list');
   await page.click(`#reconcile-line-${none.id}`);
+  // At this width the details are below the list, and choosing a line brings them into view.
+  await page.wait(`document.activeElement?.id === 'reconcile-detail'`, 'the details of the line');
+  assert.equal((await page.evaluate('document.body.innerText')).split('Line ignored').length, 2, 'one message about the line, not a pile');
+  await shoot(page, 'reconcile-restore');
   await click(page, 'button', 'Restore');
   await page.wait(`!document.getElementById('reconcile-line-${none.id}')`, 'the restored line leaves the ignored list');
   assert.equal((await lines('ignored')).length, 0);
   assert.deepEqual(problems(page, /401|409|Failed to load resource/), []);
+});
+
+test('ledger-1-1: a refused match names its cause; ledger-1-17: the difference of a split is money', { timeout: 60000 * 3 }, async () => {
+  // A line dated before the invoice it carries the KID of: the suggestion is there, the server refuses it.
+  const young = await issue(made.e1.customerId, 77_700, 'Senere faktura');
+  await importCsv(['date,text,amount,reference,kid', `2026-12-02,Betalt for tidlig,${money(young.gross)},,${young.kid}`].join('\n') + '\n')
+    .then(staged => api(app.url, cookie, 'POST', `/api/bank/imports/${staged.id}/commit`, {}));
+  const line = (await lines('open')).find(l => l.description.includes('for tidlig'));
+  await signInAt('/bank/reconcile/2');
+  await page.wait(`!!document.getElementById('reconcile-line-${line.id}')`, 'the line');
+  await page.click(`#reconcile-line-${line.id}`);
+  await page.wait(`document.getElementById('reconcile-accept-1')`, 'the suggestion');
+  await page.key('m');
+  await see(page, 'The payment cannot be dated before the invoice.');
+  await shoot(page, 'reconcile-refused');
+  assert.equal(await page.evaluate(`document.body.innerText.includes('Some fields need attention')`), false);
+
+  await page.key('s');
+  await page.wait(`!!document.getElementById('reconcile-split-difference')`, 'the split');
+  await see(page, 'Difference from the bank line: NOK\u00a0971.25');
+  await shoot(page, 'reconcile-split');
 });

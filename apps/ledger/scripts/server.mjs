@@ -150,6 +150,13 @@ export async function checkPage(page) {
   })()`);
 }
 
+// A picture of the window for a person to look at, only when LEDGER_SHOTS names a folder.
+export async function shoot(page, name) {
+  if (!process.env.LEDGER_SHOTS) return;
+  const picture = await page.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(path.join(process.env.LEDGER_SHOTS, `${name}.png`), Buffer.from(picture.data, 'base64'));
+}
+
 // Console errors and exceptions seen so far, as text, minus those the case caused (allow).
 export function problems(page, allow) {
   const text = item => JSON.stringify(item);

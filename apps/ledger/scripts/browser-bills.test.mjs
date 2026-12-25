@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, checkPage, click, fill, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { api, checkPage, click, fill, frames, see, sessionCookie, shoot as picture, signIn, startApp } from './server.mjs';
 
 const KARI = { email: 'kari.controller@ledger.example', password: 'ledger-controller-1' };
 const ANNA = { email: 'anna.accountant@ledger.example', password: 'ledger-accountant-1' };
@@ -59,7 +59,9 @@ test('a submitted bill is listed, opened and approved by someone other than its 
   await page.wait(`!!document.getElementById('bill-facts') && !!document.getElementById('bill-approve')`, 'facts and Approve');
   assert.deepEqual(await checkPage(page), [], 'the bill page is clean');
   await page.click('#bill-approve');
-  await see(page, 'Approved');
+  await see(page, 'The bill is approved and posted.');
+  await page.wait(`document.activeElement?.id === 'bill-done'`, 'the focus is on what happened (ledger-2-10)');
+  await picture(page, 'bill-approved');
   const done = (await api(app.url, anna, 'GET', `/api/bills/${billId}`)).body;
   assert.equal(done.status, 'approved');
   assert.ok(done.entryId, 'posted to the journal');
@@ -289,4 +291,39 @@ test('the same screens in Norwegian', { timeout: 120000 }, async () => {
   } finally {
     await other.close();
   }
+});
+
+test('ledger-1-8: the due date follows the payment days of the supplier, until it is typed', { timeout: 120000 }, async () => {
+  const short = (await api(app.url, anna, 'GET', '/api/suppliers?pageSize=100')).body.items.find(s => s.paymentDays === 14 && s.active);
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, app.url, ANNA, 'Dashboard');
+  await open('/bills/new', 'New bill');
+  await page.wait(`!!document.getElementById('bill-form')`, 'the form');
+  await pick('Supplier', '', short.number);
+  // The form starts at the day of this machine, not of the server's clock, so the days between are compared.
+  const between = `(() => { const at = text => [...document.querySelectorAll('#bill-form label')].find(l => l.textContent.startsWith(text)).control.value;
+    return (Date.parse(at('Due date')) - Date.parse(at('Bill date'))) / 864e5; })()`;
+  await page.wait(`Math.round(${between}) === 14`, 'due 14 days after the bill');
+  await picture(page, 'bill-due');
+});
+
+test('ledger-2-1: the notification of a rejected bill says who and why', { timeout: 120000 }, async () => {
+  const supplier = (await api(app.url, anna, 'GET', '/api/suppliers?pageSize=1&sort=name')).body.items[0];
+  const account = (await api(app.url, anna, 'GET', '/api/accounts?kind=expense&postable=true&active=true&pageSize=1&sort=code')).body.items[0];
+  const made = (await api(app.url, anna, 'POST', '/api/bills', { supplierId: supplier.id, supplierRef: 'BT-REJ', billDate: '2026-12-10', dueDate: '2026-12-30', lines: [{ description: 'Chairs', accountId: account.id, vatCode: '1', net: 80000 }] })).body;
+  assert.equal((await api(app.url, anna, 'POST', `/api/bills/${made.id}/submit`, {})).status, 200);
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, app.url, KARI, 'Dashboard');
+  await open(`/bills/${made.id}`, made.number);
+  await click(page, 'button', 'Reject');
+  await page.wait(`!!document.getElementById('bill-reason')`, 'the dialog');
+  await fill(page, 'Reason', 'Wrong supplier');
+  await page.click('#bill-dialog-confirm');
+  await see(page, 'The bill is rejected.');
+  await page.wait(`document.activeElement?.id === 'bill-done'`, 'the focus after the dialog');
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, app.url, ANNA, 'Dashboard');
+  await open('/notifications', 'Notifications');
+  await see(page, `${made.number} was rejected by Kari Hansen: Wrong supplier`);
+  await picture(page, 'bill-rejected-note');
 });

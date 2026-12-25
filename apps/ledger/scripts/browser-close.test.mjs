@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, checkPage, click, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { api, checkPage, click, fill, frames, problems, see, sessionCookie, shoot, signIn, startApp } from './server.mjs';
 
 const KARI = { email: 'kari.controller@ledger.example', password: 'ledger-controller-1' };
 const ANNA = { email: 'anna.accountant@ledger.example', password: 'ledger-accountant-1' };
@@ -78,7 +78,7 @@ test('J8 the checklist of last month has one failing item, the link opens the ro
   await page.wait(`document.body.innerText.includes('Awaiting approval')`, 'the request is in');
 
   await signInAs(KARI);
-  await page.wait(`document.getElementById('dashboard-for-you')?.innerText.includes('periods wait for your approval')`, 'For you names the close');
+  await page.wait(`document.getElementById('dashboard-for-you')?.innerText.includes('1 period waits for your approval')`, 'For you names the close');
   assert.equal(await page.evaluate(`document.querySelector('#dashboard-for-you a[href^="/periods/"]')?.getAttribute('href')`), `/periods/${nov.id}`, 'For you links the period');
   await open(`/periods/${nov.id}`, 'Period 2026-11');
   await page.wait(`!!document.getElementById('period-approve')`, 'the approve button');
@@ -88,4 +88,47 @@ test('J8 the checklist of last month has one failing item, the link opens the ro
   await page.evaluate(`[...document.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Approve close').pop().click()`);
   await page.wait(`document.body.innerText.includes('Totals unchanged since close')`, 'the closed period says the totals are unchanged');
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});
+
+const INGRID = { email: 'ingrid.admin@ledger.example', password: 'ledger-admin-1' };
+const flow = `document.getElementById('period-flow-card').innerText`;
+
+async function confirmWith(button, reason) {
+  await click(page, 'button', button);
+  await page.wait(`!!document.getElementById('period-reason')`, 'the dialog');
+  await fill(page, 'Reason', reason);
+  await page.click('#period-dialog-confirm');
+  await page.wait(`!document.getElementById('period-reason')`, 'the dialog closed');
+  await settled();
+}
+
+test('ledger-2-6: after a reopening the old approval is not shown as standing; after a rejection nobody is waited for', { timeout: 240000 }, async () => {
+  const cookie = await sessionCookie(app.url, ANNA);
+  const nov = (await api(app.url, cookie, 'GET', '/api/periods?pageSize=100')).body.items.find(p => p.label === '2026-11');
+  assert.equal(nov.status, 'closed', 'closed by the case before');
+  await signInAs(INGRID);
+  await open(`/periods/${nov.id}`, 'Period 2026-11');
+  await confirmWith('Reopen', 'Glemt bilag');
+  await see(page, 'Reopened: Glemt bilag');
+  assert.match(await page.evaluate(flow), /its earlier approval no longer counts/);
+  assert.doesNotMatch(await page.evaluate(flow), /Approved/);
+  await shoot(page, 'period-reopened');
+
+  assert.equal((await api(app.url, cookie, 'POST', `/api/periods/${nov.id}/request-close`, { note: '' })).status, 200);
+  await signInAs(KARI);
+  await open(`/periods/${nov.id}`, 'Period 2026-11');
+  await confirmWith('Reject', 'Bank not matched');
+  await see(page, 'Rejected: Bank not matched');
+  const text = await page.evaluate(flow);
+  assert.match(text, /Rejected/);
+  assert.match(text, /Bank not matched/);
+  assert.doesNotMatch(text, /Pending|In progress/);
+  await shoot(page, 'period-rejected');
+});
+
+test('ledger-1-14: only the next period can be asked for in the list', { timeout: 120000 }, async () => {
+  await signInAs(ANNA);
+  await open('/periods', 'Periods');
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('[id^="period-request-close-"]')].map(b => b.textContent.trim())`), ['Request close 2026-11']);
+  await shoot(page, 'periods');
 });

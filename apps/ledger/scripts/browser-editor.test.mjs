@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, click, fill, frames, problems, see, sessionCookie, startApp } from './server.mjs';
+import { api, click, fill, frames, problems, see, sessionCookie, shoot, startApp } from './server.mjs';
 
 const ANNA = { email: 'anna.accountant@ledger.example', password: 'ledger-accountant-1' };
 const SARA = { email: 'sara.sales@ledger.example', password: 'ledger-sales-1' };
@@ -152,12 +152,13 @@ test('S13 delete draft: a button and a dialog; the draft is gone, and Sara canno
   await clickInDialog('Delete');
   await page.wait(`location.pathname === '/invoices'`, 'the list after the delete');
   assert.equal((await api(app.url, cookie, 'GET', `/api/invoices/${mine.id}`)).status, 404, 'the draft is gone');
-  // Sara may see Anna's draft but the server refuses her delete, and the dialog says so.
+  // Sara may see Anna's draft, but is not offered to delete it (ledger-1-6), and the server refuses her.
   const annas = await draft();
   await signInAt(`/invoices/${annas.id}`, SARA);
-  await click(page, 'button', 'Delete draft');
-  await clickInDialog('Delete');
-  await page.wait(`document.querySelector('[role=dialog],[role=alertdialog],dialog')?.innerText.length > 40 && !document.body.innerText.includes('The draft is saved')`, 'the dialog stays open');
+  await see(page, 'Copy to new draft');
+  assert.equal(await page.evaluate(`document.body.innerText.includes('Delete draft')`), false, 'no Delete draft on another\'s draft');
+  const sara = await sessionCookie(app.url, SARA);
+  assert.equal((await api(app.url, sara, 'DELETE', `/api/invoices/${annas.id}`)).status, 403);
   assert.equal((await api(app.url, cookie, 'GET', `/api/invoices/${annas.id}`)).status, 200, 'the draft is still there');
 });
 
@@ -237,4 +238,87 @@ test('J11 Norwegian and dark: the editor and its totals card agree with the save
   } finally {
     await api(app.url, cookie, 'PUT', '/api/preferences', { locale: 'en', mode: 'light', density: 'comfortable' });
   }
+});
+
+const field = label => `(Array.from(document.querySelectorAll('input,select')).find(e => (e.getAttribute('aria-label') || '') === ${JSON.stringify(label)} || Array.from(e.labels || []).some(l => l.textContent.trim().replace(/\\s*\\*$/, '') === ${JSON.stringify(label)})))`;
+const shown = label => page.evaluate(`(() => { const e = ${field(label)}; return e?.value || e?.textContent.trim(); })()`);
+
+test('ledger-1-3: a new invoice from the page of a customer in euro is in euro', { timeout: 60000 * 3 }, async () => {
+  // The case before leaves Anna and this browser in Norwegian and dark.
+  await api(app.url, cookie, 'PUT', '/api/preferences', { locale: 'en', mode: 'light', density: 'normal' });
+  await page.send('Storage.clearDataForOrigin', { origin: app.url, storageTypes: 'local_storage' });
+  const customers = (await api(app.url, cookie, 'GET', '/api/customers?pageSize=100&active=true')).body.items;
+  const foreign = customers.find(c => c.currency === 'EUR' && c.active);
+  await signInAt(`/customers/${foreign.id}`);
+  await click(page, 'link', 'New invoice');
+  await page.wait(`location.pathname === '/invoices/new' && !!document.querySelector('#invoice-form')`, 'the editor');
+  await see(page, foreign.name);
+  await page.wait(`/EUR/.test(document.querySelector('#invoice-form').innerText + Array.from(document.querySelectorAll('#invoice-form input')).map(i => i.value).join(' '))`, 'the currency of the customer');
+  await shoot(page, 'editor-euro');
+  await fill(page, 'Line 1, Description', 'Consulting');
+  await fill(page, 'Line 1, Unit price', '100');
+  await click(page, 'button', 'Save draft');
+  await page.wait(`/^\\/invoices\\/\\d+$/.test(location.pathname)`, 'the draft page');
+  const saved = (await api(app.url, cookie, 'GET', '/api' + await page.evaluate('location.pathname'))).body;
+  assert.equal(saved.currency, 'EUR');
+  assert.equal(saved.customerId, foreign.id);
+});
+
+test('ledger-1-5: a decimal quantity stays as typed and is refused in words', { timeout: 60000 * 3 }, async () => {
+  const customer = await norwegianCustomer();
+  await signInAt('/invoices/new');
+  await page.wait(`!!document.querySelector('#invoice-form')`, 'the editor');
+  await pick('Customer', customer.name.slice(0, 12), customer.name);
+  await fill(page, 'Line 1, Description', 'Consulting');
+  await fill(page, 'Line 1, Unit price', '8400');
+  await fill(page, 'Line 1, Quantity', '2.5');
+  await page.key('Tab');
+  await frames(page);
+  assert.equal(await shown('Line 1, Quantity'), '2.5');
+  await click(page, 'button', 'Save draft');
+  await see(page, 'Use a whole number.');
+  await shoot(page, 'editor-quantity');
+  assert.equal(await page.evaluate('location.pathname'), '/invoices/new');
+});
+
+test('ledger-1-6, 1-1: sales is told on the page that a draft is another\'s, and why an own draft in a closed month is not issued', { timeout: 60000 * 4 }, async () => {
+  const customer = await norwegianCustomer();
+  const body = { customerId: customer.id, issueDate: '2026-12-10', currency: 'NOK', lines: [{ description: 'Vare', quantity: 1, unitPrice: 10000, vatBp: 2500 }] };
+  const others = (await api(app.url, cookie, 'POST', '/api/invoices', body)).body;
+  const sara = await sessionCookie(app.url, SARA);
+  const own = (await api(app.url, sara, 'POST', '/api/invoices', { ...body, issueDate: '2026-10-10' })).body;
+  await signInAt(`/invoices/${others.id}`, SARA);
+  await page.wait(`!!document.getElementById('invoice-edit')`, 'Edit');
+  for (const id of ['invoice-edit', 'invoice-issue']) assert.equal(await page.evaluate(`document.getElementById('${id}').getAttribute('aria-disabled')`), 'true', id);
+  assert.equal(await page.evaluate(`!!document.getElementById('invoice-delete')`), false, 'no Delete draft');
+  await page.evaluate(`document.getElementById('invoice-edit').focus()`);
+  await see(page, 'only their own drafts');
+  await shoot(page, 'invoice-others-draft');
+  await visit(`/invoices/${others.id}/edit`);
+  await page.wait(`!!document.getElementById('invoice-not-yours')`, 'the edit address says it too');
+
+  await visit(`/invoices/${own.id}`);
+  await click(page, 'button', 'Issue invoice');
+  await click(page, 'button', 'Post and issue');
+  await see(page, 'The period 2026-10 is closed.');
+  await shoot(page, 'invoice-closed-month');
+  const words = await page.evaluate('document.body.innerText');
+  assert.doesNotMatch(words, /Some fields need attention|\bvalidation\b|notYours/);
+});
+
+test('ledger-2-5: the company\'s invoice terms are the suggestion for a new customer and a new invoice', { timeout: 60000 * 3 }, async () => {
+  const admin = await sessionCookie(app.url, { email: 'ingrid.admin@ledger.example', password: 'ledger-admin-1' });
+  const company = (await api(app.url, admin, 'GET', '/api/company')).body;
+  const body = Object.fromEntries(['name', 'orgNo', 'address', 'postalCode', 'city', 'bankAccountNo', 'iban', 'billApprovalThreshold', 'reminderFee', 'reminderFeeMax', 'version'].map(k => [k, company[k]]));
+  const saved = await api(app.url, admin, 'PUT', '/api/company', { ...body, invoiceTermsDays: 14 });
+  assert.equal(saved.status, 200, saved.text);
+  await signInAt('/customers/new');
+  await page.wait(`Array.from(document.querySelectorAll('input')).some(i => i.value === '14')`, '14 days on the new customer');
+  await visit('/invoices/new');
+  // The form starts at the day of this machine, not of the server's clock, so the days between are compared.
+  const between = `(() => { const at = text => [...document.querySelectorAll('#invoice-form label')].find(l => l.textContent.startsWith(text)).control.value;
+    return (Date.parse(at('Due date')) - Date.parse(at('Invoice date'))) / 864e5; })()`;
+  await page.wait(`!!document.querySelector('#invoice-form')`, 'the editor');
+  await page.wait(`Math.round(${between}) === 14`, 'due 14 days after the issue');
+  await shoot(page, 'editor-terms');
 });

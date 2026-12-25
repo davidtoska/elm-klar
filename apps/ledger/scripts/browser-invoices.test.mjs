@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, click, fill, frames, problems, see, sessionCookie, startApp } from './server.mjs';
+import { api, click, fill, frames, problems, see, sessionCookie, shoot, startApp } from './server.mjs';
 
 const ANNA = { email: 'anna.accountant@ledger.example', password: 'ledger-accountant-1' };
 
@@ -209,4 +209,18 @@ test('RB invoice list: choosing a status asks again, and clearing it asks again'
   await page.wait(`!location.search.includes('status=draft')`, 'the filter is gone');
   await page.wait(`Array.from(document.querySelectorAll('tbody tr')).some(r => !/Draft/.test(r.textContent))`, 'other invoices are back');
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});
+
+test('ledger-1-4, 1-20: the printed terms are those of the invoice, and the VAT heading stands once', { timeout: 60000 * 3 }, async () => {
+  const customer = await firstCustomer();
+  const draft = (await api(app.url, cookie, 'POST', '/api/invoices', { customerId: customer.id, issueDate: '2026-12-10', dueDate: '2026-12-17', currency: 'NOK',
+    lines: [{ description: 'Vare', quantity: 1, unitPrice: 100000, vatBp: 2500 }] })).body;
+  assert.equal((await api(app.url, cookie, 'POST', `/api/invoices/${draft.id}/issue`, {})).status, 200);
+  await signInAt(`/print/invoice/${draft.id}`);
+  await page.wait(`/INV-/.test(document.body.innerText)`, 'the document');
+  const text = await page.evaluate('document.body.innerText');
+  assert.match(text, /\b7 (days|dager)\b/i);
+  assert.doesNotMatch(text, /\b30 (days|dager)\b/i);
+  assert.equal(text.match(/VAT per rate|Mva per sats/gi)?.length, 1);
+  await shoot(page, 'print');
 });

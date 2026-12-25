@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, checkPage, frames, problems, signIn, sessionCookie, startApp } from './server.mjs';
+import { api, checkPage, frames, problems, signIn, sessionCookie, shoot, startApp } from './server.mjs';
 
 const KARI = { email: 'kari.controller@ledger.example', password: 'ledger-controller-1' };
 
@@ -76,6 +76,28 @@ test('C14 narrow: 390 px, no route scrolls sideways outside a table and every pa
   assert.deepEqual(cut, [], 'every choice can be read');
   assert.deepEqual(bad, [], 'every route passes the page checks');
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});
+
+test('ledger-1-19, 2-7: at 390 px a tapped bank line brings its suggestion into view, and a button leads back', { timeout: 60000 * 2 }, async () => {
+  await signedIn();
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  try {
+    await visit('/bank/reconcile/1');
+    const first = (await api(app.url, cookie, 'GET', '/api/bank/transactions?account=1&status=open&pageSize=50&sort=date&dir=asc')).body.items.find(l => l.kid);
+    await page.click(`#reconcile-line-${first.id}`);
+    await page.wait(`!!document.getElementById('reconcile-accept-1')`, 'the suggestion');
+    const top = `document.getElementById('reconcile-accept-1').getBoundingClientRect()`;
+    await page.wait(`${top}.top >= 0 && ${top}.bottom <= innerHeight`, 'Accept inside the window');
+    assert.equal(await page.evaluate(`document.activeElement.id`), 'reconcile-detail', 'the details have the focus');
+    await shoot(page, 'narrow-reconcile-detail');
+    await page.click('#reconcile-back');
+    const row = `document.getElementById('reconcile-line-${first.id}').getBoundingClientRect()`;
+    await page.wait(`document.activeElement.id === 'reconcile-line-${first.id}' && ${row}.top >= 0 && ${row}.bottom <= innerHeight`, 'back at the line');
+    await shoot(page, 'narrow-reconcile-back');
+  } finally {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+    await new Promise(done => setTimeout(done, 500));
+  }
 });
 
 test('C9 Norwegian sweep: the same routes in Norwegian have their own headings and are clean', { timeout: 60000 * 5 }, async () => {

@@ -96,3 +96,36 @@ for (const [role, person] of Object.entries(ROLES)) {
     assert.deepEqual(problems(page, /401/), [], 'no refused request and no error behind a page');
   });
 }
+
+test('ledger-1-7: the auditor\'s keys on the reconciliation do nothing, and the page does not promise them', { timeout: 120000 }, async () => {
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, app.url, ROLES.auditor);
+  await page.wait(`!document.querySelector('#sign-in') && ${settled}`, 'the shell');
+  await page.send('Page.navigate', { url: app.url + '/bank/reconcile/1' });
+  await page.wait(`location.pathname === '/bank/reconcile/1' && ${settled} && !!document.querySelector('[id^="reconcile-line-"]')`, 'the lines');
+  const id = await page.evaluate(`document.querySelector('[id^="reconcile-line-"]').id`);
+  await page.click('#' + id);
+  await frames(page);
+  const before = await page.evaluate('document.body.innerText');
+  assert.doesNotMatch(before, /i ignores|m accepts/i);
+  for (const key of ['m', 'i', 'c', 's', 'f', 'u']) await page.key(key);
+  await new Promise(done => setTimeout(done, 400));
+  assert.equal(await page.evaluate(`!!document.querySelector('[role=dialog]')`), false, 'no dialog');
+  assert.doesNotMatch(await page.evaluate('document.body.innerText'), /That did not work/);
+  assert.equal(await page.evaluate(`!!document.getElementById('${id}')`), true, 'the line is still open');
+  await shoot('auditor-reconcile');
+  await page.key('j');
+  await page.wait(`document.activeElement?.id?.startsWith('reconcile-line-') && document.activeElement.id !== '${id}'`, 'j still moves');
+  assert.deepEqual(problems(page, /401/), [], 'nothing was sent and refused');
+});
+
+test('ledger-1-15: sales reads an issued invoice with no link to the journal', { timeout: 120000 }, async () => {
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, app.url, ROLES.sales);
+  await page.wait(`!document.querySelector('#sign-in') && ${settled}`, 'the shell');
+  const cookie = await sessionCookie(app.url, ROLES.sales);
+  const issued = (await api(app.url, cookie, 'GET', '/api/invoices?status=issued&kind=invoice')).body.items[0];
+  await page.send('Page.navigate', { url: app.url + '/invoices/' + issued.id });
+  await page.wait(`document.querySelector('h1')?.textContent.trim() === ${JSON.stringify(issued.number)} && ${settled}`, 'the invoice');
+  assert.equal(await page.evaluate(`document.querySelectorAll('a[href^="/journal"]').length`), 0);
+});
