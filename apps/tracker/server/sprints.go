@@ -43,8 +43,8 @@ const sprintColumns = `s.id,s.project,p.key,s.name,s.goal,s.state,s.start_date,s
  s.version
 `
 
-const sprintTables = `sprints s JOIN projects p ON p.id=s.project`
-const sprintSelect = `SELECT ` + sprintColumns + ` FROM ` + sprintTables + ` `
+const sprintJoins = `JOIN projects p ON p.id=s.project`
+const sprintSelect = `SELECT ` + sprintColumns + ` FROM sprints s ` + sprintJoins + ` `
 
 func scanSprint(sc interface{ Scan(...any) error }) (SprintRow, error) {
 	var r SprintRow
@@ -56,19 +56,20 @@ func scanSprint(sc interface{ Scan(...any) error }) (SprintRow, error) {
 
 func (s *Server) listSprints(c *Ctx) (any, error) {
 	w := &where{}
-	w.scopeProjects(c, "p")
+	vis, args := visibleProjects(c, "v")
+	w.add("s.project IN (SELECT v.id FROM projects v WHERE "+vis+")", args...)
 	if v, ok := projectID(c.DB, c.Param("project")); ok {
 		w.add("s.project=?", v)
 	}
 	w.in("s.state", csv(c, "state"))
 	// Active first, then planned, then closed; the newest start first (the negated julian day
 	// turns the one ascending direction of a sort key into a descending date), the newest id first.
-	l := klar.List{Columns: "s.id", From: sprintTables, Sort: "state", Key: "-s.id",
+	l := klar.List{Columns: sprintColumns, From: "sprints s", Joins: sprintJoins, Sort: "state", Key: "-s.id", PageSize: listPageSize,
 		Sorts: map[string]string{"state": "CASE s.state WHEN 'active' THEN 0 WHEN 'planned' THEN 1 ELSE 2 END, -julianday(s.start_date)"}}
 	w.into(&l)
-	page, err := pagedWide(c, &l, sprintSelect+`WHERE s.id IN `, func(rows *sql.Rows) (int64, any, error) {
+	page, err := c.Page(&l, func(rows *sql.Rows) (any, error) {
 		r, err := scanSprint(rows)
-		return r.ID, &r, err
+		return &r, err
 	})
 	if err != nil {
 		return nil, err
@@ -298,7 +299,8 @@ func (s *Server) closeSprint(c *Ctx) (any, error) {
 	var in struct {
 		MoveOpenTo *int64 `json:"moveOpenTo"`
 	}
-	// KLAR-GO GAP: a handler cannot see whether the request had a body; Content-Length does.
+	// KLAR-GO GAP: moveOpenTo is optional, and so is the body. Ctx.Decode refuses an empty body and a
+	// handler cannot ask whether there was one, so the Content-Length says it.
 	if c.R.ContentLength != 0 {
 		if err = c.Decode(&in); err != nil {
 			return nil, err

@@ -298,12 +298,12 @@ formView settings model =
         , FormLayout.section (Copy.sprintSection l)
             (Copy.sprintSectionHint l)
             [ FormLayout.grid 2
-                [ Form.select v fields.project projectOptions [ Select.label (Copy.project l), Select.disabled editing, Select.settings settings ]
-                , Form.textInput v fields.name [ TextInput.label (Copy.name l), TextInput.autofocus ]
-                , FormLayout.fullRow (Form.textArea v fields.goal [ TextArea.label (Copy.goal l), TextArea.rows 3 ])
-                , Form.datePicker v fields.startDate [ DatePicker.label (Copy.startDate l), DatePicker.settings settings ]
-                , Form.datePicker v fields.endDate [ DatePicker.label (Copy.endDate l), DatePicker.settings settings ]
-                , Form.numberInput v fields.capacity [ NumberInput.label (Copy.capacity l), NumberInput.settings settings ]
+                [ Form.select v fields.project projectOptions [ Select.disabled editing, Select.settings settings ]
+                , Form.textInput v fields.name [ TextInput.autofocus ]
+                , FormLayout.fullRow (Form.textArea v fields.goal [ TextArea.rows 3 ])
+                , Form.datePicker v fields.startDate [ DatePicker.settings settings ]
+                , Form.datePicker v fields.endDate [ DatePicker.settings settings ]
+                , Form.numberInput v fields.capacity [ NumberInput.settings settings ]
                 ]
             ]
         , FormLayout.unsavedFlag [] (Form.isDirty model.form)

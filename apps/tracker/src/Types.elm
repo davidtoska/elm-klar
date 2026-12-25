@@ -178,7 +178,7 @@ shortcutsOf model =
         { palette = OpenPalette, help = OpenHelp, create = OpenQuick, search = FocusSearch, undo = UndoNewest, go = GoTarget }
         ++ (case ( model.route, model.pages.workspace ) of
                 ( WorkspaceRoute _, Just page ) ->
-                    Workspace.shortcuts WorkspaceMsg (localeOf model) page
+                    List.map (Shortcut.map WorkspaceMsg) (Workspace.shortcuts (localeOf model) page)
 
                 _ ->
                     []

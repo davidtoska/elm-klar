@@ -50,9 +50,9 @@ func (s *Server) listComments(c *Ctx) (any, error) {
 		return nil, err
 	}
 	l := klar.List{Columns: commentColumns, From: `comments c JOIN users u ON u.id=c.author`,
-		Sorts: map[string]string{"created": "c.id"}, Sort: "created", Key: "c.id"}
+		Sorts: map[string]string{"created": "c.id"}, Sort: "created", Key: "c.id", PageSize: listPageSize}
 	l.Where("c.issue=?", id)
-	return paged(c, &l, func(rows *sql.Rows) (any, error) { return scanComment(c, rows) })
+	return c.Page(&l, func(rows *sql.Rows) (any, error) { return scanComment(c, rows) })
 }
 
 func checkBody(c *Ctx, in string) (string, error) {

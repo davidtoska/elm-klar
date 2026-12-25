@@ -128,6 +128,32 @@ test('JE2 triage with keys only: priority, assignee and label, then accept, clos
   assert.deepEqual(problems(page, /status of (401|422)/), []);
 });
 
+test('E2 on a narrow queue: a and l show the issue and open its control, and a saved label is there', { timeout: 150000 }, async () => {
+  await page.send('Network.clearBrowserCookies');
+  const cookie = await apiSignIn(server.url, people.mia);
+  const [first] = (await queueOf(cookie)).items;
+  await signIn(page, server.url, people.mia);
+  try {
+    await page.setViewport(390, 844);
+    for (const [letter, id] of [['a', 'triage-assignee'], ['l', 'triage-labels']]) {
+      await goto(page, `${server.url}/triage`);
+      await page.wait(`!!document.querySelector('#triage-queue-item-${first.id}')`, 'the oldest issue');
+      assert.equal(await page.evaluate(`!!document.querySelector('#triage-accept')?.getClientRects().length`), false, 'the list is shown, not the issue');
+      await page.evaluate(`document.querySelector('#triage-queue-item-${first.id}').focus()`);
+      await onRow(first.id);
+      await key(letter);
+      await page.wait(`document.activeElement.id.startsWith('${id}') && document.activeElement.getClientRects().length > 0 && Array.from(document.querySelectorAll('[role=option]')).some(o => o.getClientRects().length)`, `${letter} opens ${id}`);
+    }
+    await key('ArrowDown');
+    await key('Enter');
+    await key('Escape');
+    await until('a label changed', async () => (await issueOf(cookie, first.id)).labels.length !== first.labels.length);
+  } finally {
+    await page.resetViewport();
+  }
+  assert.deepEqual(problems(page, /status of (401|403|422)/), []);
+});
+
 test('E2 triage: a viewer has no entry and no page, and the API refuses', { timeout: 120000 }, async () => {
   await page.send('Network.clearBrowserCookies');
   await signIn(page, server.url, people.vera);

@@ -29,7 +29,7 @@ func (s *Server) listTrash(c *Ctx) (any, error) {
 		Columns: `i.id,p.key||'-'||i.number,p.key,i.type,i.title,COALESCE(w.name,i.status),i.deleted_at,COALESCE(u.name,'')`,
 		From:    `issues i JOIN projects p ON p.id=i.project LEFT JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status LEFT JOIN users u ON u.id=i.deleted_by`,
 		Sorts:   map[string]string{"key": issueSorts["key"], "title": issueSorts["title"], "deleted": "i.deleted_at", "by": "u.name COLLATE NOCASE"},
-		Sort:    "deleted", Desc: true, Key: "i.id",
+		Sort:    "deleted", Desc: true, Key: "i.id", PageSize: listPageSize,
 	}
 	w := &where{}
 	w.add(`i.deleted_at<>''`)
@@ -37,7 +37,7 @@ func (s *Server) listTrash(c *Ctx) (any, error) {
 	w.in("p.key", csv(c, "project"))
 	w.into(l)
 	l.Search(c.Param("q"), "i.title", "p.key||'-'||i.number")
-	return paged(c, l, func(rows *sql.Rows) (any, error) {
+	return c.Page(l, func(rows *sql.Rows) (any, error) {
 		var r TrashRow
 		err := rows.Scan(&r.ID, &r.Key, &r.ProjectKey, &r.Type, &r.Title, &r.StatusName, &r.DeletedAt, &r.DeletedBy)
 		return r, err

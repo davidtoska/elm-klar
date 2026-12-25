@@ -89,7 +89,8 @@ func permissionsOf(role string) []string {
 }
 
 // requireAny is the check inside a handler for a route that allows more than one permission
-// (KLAR-GO GAP: App.Route takes one permission; such a route is registered with klar.SignedIn).
+// (KLAR-GO GAP: App.Route takes one permission, so such a route is registered with klar.SignedIn, and
+// App.Routes tells a walk over the routes nothing of what it needs).
 func requireAny(c *Ctx, permissions ...string) error {
 	for _, p := range permissions {
 		if c.User.Can(p) {

@@ -356,11 +356,6 @@ func (s *Server) bulkRun(c *Ctx, write bool) (any, error) {
 		}
 		op, _ = r.LastInsertId()
 	}
-	unprepare, err := prepareAll(c)
-	if err != nil {
-		return nil, err
-	}
-	defer unprepare()
 	projects := map[int64]*bulkProject{}
 	var skips skipper
 	var done []bulkChange

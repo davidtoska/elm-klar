@@ -10,7 +10,8 @@ module Page.Roadmap exposing
 progress, the projected finish the server computed and how far that is from the due date. A row
 opens to the epic's issues, and the due date is edited in place.
 
-KLAR GAP: bars over quarters need a horizontal timeline component; this is a grouped table, and the
+KLAR GAP: Klar has no component that draws bars over quarters on a horizontal time axis (`TimeGrid` ends
+at a month, `Timeline` is a list of events, `Chart.bar` has no start), so this is a grouped table, and the
 schedule beside it draws the spans in a month.
 
 -}

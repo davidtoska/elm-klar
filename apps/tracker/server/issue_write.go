@@ -456,7 +456,8 @@ func conflict(c *Ctx, id int64, fields []string) error {
 	p := c.Fail(409, "conflict", "Someone else changed this issue. Review the current version and apply your change again.", "Noen andre har endret denne saken. Se gjennom den nåværende versjonen og gjør endringen på nytt.")
 	p.Fields["version"] = c.Say("The issue changed after you opened it.", "Saken ble endret etter at du åpnet den.")
 	p.Current = cur
-	return withChangedFields(c, p, fields)
+	p.Extra = map[string]any{"changedFields": fields}
+	return p
 }
 
 func (s *Server) updateIssue(c *Ctx) (any, error) {

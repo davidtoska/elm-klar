@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"klar-tracker/public"
@@ -29,6 +28,9 @@ type Actor struct {
 	Email     string `json:"email"`
 	Role      string `json:"role"`
 	Workspace int64  `json:"workspaceId"`
+	// Locale is the language stored in the preferences, "" when the person never chose one. The
+	// client reads it in the preferences of the session.
+	Locale string `json:"-"`
 }
 
 // Store is the database outside a request: seeding and tests.
@@ -47,9 +49,6 @@ type Server struct {
 // empty means the files compiled into the program.
 func newServer(database, publicDir string, demo bool) (*Server, error) {
 	s := &Server{demo: demo, now: time.Now}
-	if err := prepareOldSchema(database); err != nil {
-		return nil, err
-	}
 	var files fs.FS = public.Files
 	if publicDir != "" {
 		files = os.DirFS(publicDir)
@@ -61,14 +60,11 @@ func newServer(database, publicDir string, demo bool) (*Server, error) {
 		Files:       files,
 		Now:         func() time.Time { return s.now() },
 		LoadUser:    loadUser,
+		Language:    func(c *Ctx) string { return c.User.Locale },
 		Credentials: credentials,
 		Session:     func(c *Ctx) (any, error) { return s.sessionBody(c.DB, c.User) },
 	})
 	if err != nil {
-		return nil, err
-	}
-	if err = warmPool(app.DB()); err != nil {
-		app.Close()
 		return nil, err
 	}
 	s.app, s.store = app, &Store{app.DB()}
@@ -76,12 +72,7 @@ func newServer(database, publicDir string, demo bool) (*Server, error) {
 	return s, nil
 }
 
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, "/api/") {
-		s.storedLocale(r)
-	}
-	serveWithExtras(s.app, w, r)
-}
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.app.ServeHTTP(w, r) }
 
 // realNow is the default clock: main replaces it with the --clock one under --demo.
 func realNow() time.Time { return time.Now() }

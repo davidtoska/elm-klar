@@ -248,7 +248,7 @@ toolbar settings model =
         [ Button.iconOnly [ Button.id (model.prefix ++ "-previous"), Button.onClick Previous, Button.settings settings ] Icon.chevronLeft (T.previousMonth l)
         , Button.iconOnly [ Button.id (model.prefix ++ "-next"), Button.onClick Next, Button.settings settings ] Icon.chevronRight (T.nextMonth l)
         , Button.view [ Button.id (model.prefix ++ "-today"), Button.onClick Today, Button.settings settings ] (T.today l)
-        , Text.heading (T.monthTitle l (Date.month middle) (Date.year middle))
+        , Text.heading (Format.monthYear l middle)
         ]
 
 

@@ -598,10 +598,10 @@ generalTab settings model d =
             , FormLayout.section (CopyProject.projectSection l)
                 (T.generalHint l)
                 [ FormLayout.grid 2
-                    [ Form.textInput v fields.name [ TextInput.label (Copy.name l) ]
-                    , Form.select v fields.visibility visibilities [ Select.label (T.visibility l), Select.settings settings ]
-                    , FormLayout.fullRow (Form.textArea v fields.description [ TextArea.label (Copy.description l), TextArea.rows 4 ])
-                    , Form.select v fields.lead leads [ Select.label (CopyProject.lead l), Select.clearable, Select.placeholder (CopyProject.noLead l), Select.settings settings ]
+                    [ Form.textInput v fields.name []
+                    , Form.select v fields.visibility visibilities [ Select.settings settings ]
+                    , FormLayout.fullRow (Form.textArea v fields.description [ TextArea.rows 4 ])
+                    , Form.select v fields.lead leads [ Select.clearable, Select.placeholder (CopyProject.noLead l), Select.settings settings ]
                     ]
                 ]
             , FormLayout.unsavedFlag [] (Form.isDirty model.form)

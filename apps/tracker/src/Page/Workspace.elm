@@ -114,18 +114,20 @@ isDirty ctx model =
 
 {-| The keys of the page itself.
 -}
-shortcuts : (Msg -> msg) -> Locale -> Model -> List (Shortcut.Shortcut msg)
-shortcuts toMsg l model =
+shortcuts : Locale -> Model -> List (Shortcut.Shortcut Msg)
+shortcuts l model =
     case model of
         TriagePage page ->
-            Triage.shortcuts (TriageMsg >> toMsg) l page
+            List.map (Shortcut.map TriageMsg) (Triage.shortcuts l page)
 
         _ ->
             []
 
 
-view : Context -> WorkspaceTarget -> Model -> Html Msg
-view ctx target model =
+{-| `keys` are the shortcuts of the whole application, for the queue that binds keys of its own.
+-}
+view : Context -> List (Shortcut.Shortcut any) -> WorkspaceTarget -> Model -> Html Msg
+view ctx keys target model =
     case model of
         FlowPage page ->
             Flow.view ctx.settings page |> Html.map FlowMsg
@@ -137,7 +139,7 @@ view ctx target model =
             Trash.view ctx page |> Html.map TrashMsg
 
         TriagePage page ->
-            Triage.view ctx page |> Html.map TriageMsg
+            Triage.view ctx keys page |> Html.map TriageMsg
 
         ImportPage page ->
             Import.view ctx page |> Html.map ImportMsg

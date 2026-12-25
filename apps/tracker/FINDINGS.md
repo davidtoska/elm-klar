@@ -211,6 +211,8 @@ Non-test server Go: 7 649 lines before, 7 138 after (`http.go`, `messages.go` go
 Tables: `klar_sessions`, `klar_idempotency`, `klar_audit` and `schema_migrations` belong to klar. Migration 11 `klar_tables` copies audit rows (request method and path go into `detail`), sessions and stored answers, then drops `audit_log`, `sessions`, `idempotency`. Migrations 1-10 keep their numbers.
 Audit actions are klar's now: `auth.login`, `auth.logout`, `auth.failed`, `request.write`; `auth.switch` stays. Sign-out needs an Idempotency-Key (klar's rule); `Main.elm` sends one.
 
+As it was then; what is left today is in "The library after three rounds" at the end.
+
 KLAR-GO GAP list (all in `server/klar_gaps.go` unless noted, marked `// KLAR-GO GAP:`):
 - `Problem` has no extension fields: `changedFields` (409 conflict) and `failures` (bulk 422) are added by a response writer around klar.
 - An old `schema_migrations(version, applied_at)` table (no `name`) is not adopted; renamed to `migrations` before Open (`prepareOldSchema`).
@@ -413,3 +415,27 @@ The gaps the plan expected (section 8), and what the application does instead. T
 | A disabled event with a reason in `StateMachine` | the app omits the transition and shows an `Alert` with the reason (WIP, open children) |
 | Server problems on single `DataGrid` cells (E6) | column rules mark cells; server problems per row through `saves` |
 | Clipboard | read-only `TextInput` in a modal |
+
+## The library after three rounds (25 Dec 2026)
+
+Every marker in the code was read against the library of today. The entries above are left as they were written; this is what holds now.
+
+Answered, and the workaround is gone:
+
+- klar-go: `App.Serve` serves the wrapped handler (`serve.go`), `Config.Language` gives the stored language (`storedLocale`), `Problem.Extra` carries `changedFields`, `List.PageSize` (`paged`), `List.Joins` (`pagedWide`), prepared statements in a change (`prepared.go`), the page cache and four idle connections (`connections.go`), and the adoption of an old `schema_migrations` (`prepareOldSchema`). `node scripts/perf.mjs` at the full seed is within every budget: a bulk change of 4 314 issues 560 to 710 ms (1 829 before) on a quiet machine, 1 801 ms on a busy one.
+- `Chart.stacked` on areas: the flow report gives each state its own value, in the tooltip and the table too.
+- `Format.monthYear`, `Shortcut.map`, `Grid.width`, `WorkQueue.appShortcuts` and `focusSelected`; the narrow queue shows the list or the issue, so the queue is no longer drawn eight at a time.
+- The 20 control labels that `Klar.Form` ignored are gone; the labels are declared with `Spec.label`, and the project wizard's form is one constant.
+- `UploadQueue` hides an empty queue, and a long transition name wraps in `StateMachine`.
+
+Still missing, each with its marker:
+
+- KLAR GAP: no component draws bars over quarters on a horizontal time axis (`Page/Roadmap.elm`), and `Kanban` has no swimlanes (E8).
+- KLAR GAP: `Grid.rejected` on an optional cell cannot be answered by leaving the cell empty: the problem stays as long as the cell holds the value that was sent, and for "Nobody Known" as assignee that value is empty. `Page/Import/Grid.elm` keeps `setCells`; the footer therefore says "Changed 2 cells" before anyone has typed, and Mod+Z takes the texts out.
+- KLAR-GO GAP: a route takes one permission (`requireAny`); nothing refuses a query parameter that no code reads (`validateList`); `Fields` takes both languages when added (`invalid`); `klar_audit` has no method and path; a handler cannot see that an optional body was left out (closing a sprint).
+
+Found:
+
+- LIBRARY, bug: `Select.open` loses the keys that follow the shortcut. It focuses the field, then the search box, then sets the active option, one frame after another. Measured with `p`, an arrow and Enter on an issue: the list was ready 35 to 93 ms after `p`. With 20 or 40 ms between the keys the choice was lost four to six times in six, with 60 ms or more never. With the processor slowed to a quarter it was lost even at 250 ms, most times. The arrow goes nowhere and Enter closes the list, so the person believes the value was changed. This is C11's old flake: a quick person on a slow machine meets it, so it is not only the test. The case waits for the active option; the app cannot mend it.
+- APPLICATION, fixed: on a narrow queue (a phone, or a window zoomed in) `a` and `l` opened the assignee and the labels inside the hidden issue, and nothing was seen. The issue is shown first now. Browser case "E2 on a narrow queue". The app has to measure the control to know that the pane is hidden: WANTED from `WorkQueue`, a `focusDetail` that takes the id of a control, or a way to ask which pane is shown.
+- Left alone: `Api.Failure.details` reads a field `failures` that the server no longer sends, so it is always empty. Taking it away changes a type that `ApiTest.elm` builds.

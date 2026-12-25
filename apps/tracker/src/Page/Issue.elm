@@ -7,7 +7,7 @@ module Page.Issue exposing
     , isDirty
     , moveMsg
     , overlays
-    , shortcutHints
+    , pageKeys
     , subscriptions
     , undoMsg
     , update
@@ -150,9 +150,9 @@ commands model =
 
 {-| The keys of this page for the help sheet.
 -}
-shortcutHints : Locale -> List { group : String, label : String, keys : Shortcut.Keys }
-shortcutHints l =
-    List.map (\s -> { group = Shortcut.groupOf s, label = Shortcut.labelOf s, keys = Shortcut.keysOf s }) (pageShortcuts l)
+pageKeys : Locale -> List (Shortcut.Shortcut Msg)
+pageKeys =
+    pageShortcuts
 
 
 {-| The newest change of this issue, undone (the root's Ctrl+Z).

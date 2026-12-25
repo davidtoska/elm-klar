@@ -9,9 +9,9 @@ import (
 // The lists themselves are klar's (klar.List, Ctx.Page). What stays here is the rule of a list
 // that klar has none for: which filter parameters it takes, and with which values.
 //
-// KLAR-GO GAP: Ctx.Page refuses a bad page, pageSize, sort or dir, but not a parameter the
-// list does not know or a filter value outside its set; validateList does, so a typo in a
-// filter is a 422 and not an unfiltered list.
+// KLAR-GO GAP: Ctx.Page refuses a bad page, pageSize, sort or dir, and Ctx.Values, Ints, Date and
+// Bool a bad value of a parameter the handler reads, but nothing refuses a parameter that no code
+// reads. validateList does, so a typo in the name of a filter is a 422 and not an unfiltered list.
 
 // listRule declares what a list accepts: its filters. A filter with a nil value list takes
 // any text (checked by valid, when there is one); one with values takes only those (several,
@@ -86,8 +86,9 @@ func contains(list []string, v string) bool {
 	return false
 }
 
-// where collects SQL conditions and their arguments for a query that is not a list (a
-// summary, a board column, a report). KLAR-GO GAP: a condition builder outside klar.List.
+// where collects SQL conditions and their arguments for a query that is not a list (a summary, a
+// board column, a report). It is no klar.List read with Ctx.Filter, because a where also stands inside
+// the condition of another query and is used where there is no request (wip.go).
 type where struct {
 	parts []string
 	args  []any

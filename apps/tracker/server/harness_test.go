@@ -49,15 +49,13 @@ const (
 
 func init() { klar.PasswordRounds = 1000 }
 
-// problemBody is the error body as the client reads it, with the two fields beyond klar.Problem
-// that the application adds (see klar_gaps.go).
+// problemBody is the error body as the client reads it, with the member a conflict adds (Problem.Extra).
 type problemBody struct {
 	Code          string            `json:"code"`
 	Message       string            `json:"message"`
 	Fields        map[string]string `json:"fields"`
 	Current       any               `json:"current"`
 	ChangedFields []string          `json:"changedFields"`
-	Failures      []BulkFailure     `json:"failures"`
 }
 
 // The seed is built once per binary and size into a template file; each test gets a copy.

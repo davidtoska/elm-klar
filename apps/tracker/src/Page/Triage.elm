@@ -54,7 +54,6 @@ import Ui
 type alias Model =
     { data : Remote Queue
     , queue : WorkQueue.State
-    , shown : Int
     , people : List User
     , suggested : Remote (List Issue)
     , priority : Select.State String
@@ -75,13 +74,14 @@ type Msg
     | SuggestedGot Int (Result Failure (List Issue))
     | QueueMsg WorkQueue.Msg
     | Reload
-    | More
     | SetPriority String Int
     | PriorityMsg (Select.Msg String)
     | AssigneeMsg (Select.Msg Int)
-    | OpenAssignee
+    | Open Control
+    | Measured Control (Result Dom.Error Dom.Element)
+    | Revealing Control WorkQueue.Msg
+    | Revealed Control WorkQueue.Msg
     | LabelsMsg (MultiSelect.Msg String)
-    | OpenLabels
     | Patched Int (Result Failure ( Api.IssueDetail, List String ))
     | Accept Int
     | CloseAs Int String
@@ -92,7 +92,13 @@ type Msg
     | Decline
     | Done Int Action (Result Failure Api.IssueDetail)
     | DismissProblem
-    | Focused
+
+
+{-| The controls of the issue that a letter opens.
+-}
+type Control
+    = Assignee
+    | Labels
 
 
 type Action
@@ -101,29 +107,20 @@ type Action
     | Declined
 
 
-{-| The letters of the page. They are shortcuts of the application, not `WorkQueue.onKey`: a key of the
-list also takes the last key of a sequence, so "g d" (go to the dashboard) would close the issue.
-KLAR GAP: `WorkQueue.onKey` does not know that a sequence is under way.
+{-| The letters of the page. They are shortcuts of the application and not `WorkQueue.onKey`, since they
+work from the issue as well as from the list, and the help sheet names them.
 -}
-shortcuts : (Msg -> msg) -> Locale -> Model -> List (Shortcut.Shortcut msg)
-shortcuts toMsg l model =
+shortcuts : Locale -> Model -> List (Shortcut.Shortcut Msg)
+shortcuts l model =
     if Modal.isOpen model.modal || current model == Nothing then
         []
 
     else
-        [ Shortcut.shortcut (Shortcut.char 'a') (T.title l) (T.assignKey l) (toMsg OpenAssignee)
-        , Shortcut.shortcut (Shortcut.char 'l') (T.title l) (T.labelsKey l) (toMsg OpenLabels)
-        , Shortcut.shortcut (Shortcut.char 'd') (T.title l) (T.closeFirst l) (toMsg CloseAsFirst)
-        , Shortcut.shortcut (Shortcut.char 'x') (T.title l) (D.decline l) (toMsg AskDecline)
+        [ Shortcut.shortcut (Shortcut.char 'a') (T.title l) (T.assignKey l) (Open Assignee)
+        , Shortcut.shortcut (Shortcut.char 'l') (T.title l) (T.labelsKey l) (Open Labels)
+        , Shortcut.shortcut (Shortcut.char 'd') (T.title l) (T.closeFirst l) CloseAsFirst
+        , Shortcut.shortcut (Shortcut.char 'x') (T.title l) (D.decline l) AskDecline
         ]
-
-
-{-| How many issues the list draws at first and adds at a time: on a phone the issue itself is under
-the list, so the list must be short.
--}
-step : Int
-step =
-    8
 
 
 queueId : String
@@ -135,7 +132,6 @@ init : Context -> ( Model, Cmd Msg )
 init ctx =
     ( { data = Remote.Loading
       , queue = WorkQueue.init queueId
-      , shown = step
       , people = []
       , suggested = Remote.NotAsked
       , priority = Select.init "triage-priority"
@@ -192,16 +188,6 @@ controls issue model =
     }
 
 
-focusRow : Maybe Int -> Cmd Msg
-focusRow id =
-    case id of
-        Just row ->
-            Task.attempt (\_ -> Focused) (Dom.focus (queueId ++ "-item-" ++ String.fromInt row))
-
-        Nothing ->
-            Cmd.none
-
-
 expired : Failure -> List Out
 expired failure =
     if failure.status == 401 then
@@ -253,18 +239,6 @@ act id action model =
         ( { model | busy = True, problem = Nothing, reasonProblem = Nothing, keys = keys }
         , Api.Issues.triage id name extra writeKey (Done id action)
         )
-
-
-{-| The place of an issue in the list, so that the next one is always drawn.
--}
-position : Maybe Int -> Model -> Int
-position id model =
-    items model
-        |> List.indexedMap (\index item -> ( Just item.issue.id, index + 1 ))
-        |> List.filter (\( key, _ ) -> key == id)
-        |> List.head
-        |> Maybe.map Tuple.second
-        |> Maybe.withDefault 0
 
 
 {-| The row that takes the place of the one that leaves: the next, or the last before it.
@@ -354,9 +328,6 @@ update ctx msg model =
         Reload ->
             quiet ( { model | data = Remote.refresh model.data }, Wire.queue Got )
 
-        More ->
-            quiet ( { model | shown = model.shown + step }, Cmd.none )
-
         SetPriority priority _ ->
             quiet (save ( "priority", E.string priority ) { model | priority = Select.setValue (Just priority) model.priority })
 
@@ -391,12 +362,40 @@ update ctx msg model =
             else
                 quiet ( next, Cmd.map AssigneeMsg cmd )
 
-        OpenAssignee ->
+        Open control ->
             let
-                ( assignee, cmd ) =
-                    Select.open model.assignee
+                ( next, cmd ) =
+                    open control model
             in
-            quiet ( { model | assignee = assignee }, Cmd.map AssigneeMsg cmd )
+            quiet ( next, Cmd.batch [ cmd, Task.attempt (Measured control) (Dom.getElement (controlId control)) ] )
+
+        Measured control (Ok { element }) ->
+            -- A narrow queue shows the list or the issue: the issue comes first, then the control in it.
+            if element.width == 0 then
+                quiet ( model, Cmd.map (Revealing control) (WorkQueue.focusDetail model.queue) )
+
+            else
+                quiet ( model, Cmd.none )
+
+        Measured _ (Err _) ->
+            quiet ( model, Cmd.none )
+
+        Revealing control inner ->
+            let
+                ( queue, cmd ) =
+                    WorkQueue.update inner model.queue
+            in
+            quiet ( { model | queue = queue }, Cmd.map (Revealed control) cmd )
+
+        Revealed control inner ->
+            let
+                ( queue, cmd ) =
+                    WorkQueue.update inner model.queue
+
+                ( next, openCmd ) =
+                    open control { model | queue = queue }
+            in
+            quiet ( next, Cmd.batch [ Cmd.map QueueMsg cmd, openCmd ] )
 
         LabelsMsg inner ->
             let
@@ -415,13 +414,6 @@ update ctx msg model =
 
             else
                 quiet ( next, Cmd.map LabelsMsg cmd )
-
-        OpenLabels ->
-            let
-                ( labels, cmd ) =
-                    MultiSelect.open model.labels
-            in
-            quiet ( { model | labels = labels }, Cmd.map LabelsMsg cmd )
 
         Patched id (Ok ( detail, _ )) ->
             let
@@ -519,7 +511,7 @@ update ctx msg model =
                         ( model.modal, Cmd.none )
 
                 ( moved, ask ) =
-                    select nextId { model | shown = max step (model.shown - 1) |> max (position nextId model), busy = False, modal = modal, keys = Api.keyDone model.keys, data = Remote.map without model.data }
+                    select nextId { model | busy = False, modal = modal, keys = Api.keyDone model.keys, data = Remote.map without model.data }
 
                 -- More waited than the server sends at once.
                 more =
@@ -530,7 +522,7 @@ update ctx msg model =
                         Cmd.none
             in
             ( moved
-            , Cmd.batch [ Cmd.map ModalMsg modalCmd, ask, focusRow nextId, more ]
+            , Cmd.batch [ Cmd.map ModalMsg modalCmd, ask, Cmd.map QueueMsg (WorkQueue.focusSelected moved.queue), more ]
             , [ Notify
                     (case action of
                         Accepted ->
@@ -558,8 +550,27 @@ update ctx msg model =
         DismissProblem ->
             quiet ( { model | problem = Nothing }, Cmd.none )
 
-        Focused ->
-            quiet ( model, Cmd.none )
+
+open : Control -> Model -> ( Model, Cmd Msg )
+open control model =
+    case control of
+        Assignee ->
+            Select.open model.assignee
+                |> Tuple.mapBoth (\assignee -> { model | assignee = assignee }) (Cmd.map AssigneeMsg)
+
+        Labels ->
+            MultiSelect.open model.labels
+                |> Tuple.mapBoth (\labels -> { model | labels = labels }) (Cmd.map LabelsMsg)
+
+
+controlId : Control -> String
+controlId control =
+    case control of
+        Assignee ->
+            "triage-assignee"
+
+        Labels ->
+            "triage-labels"
 
 
 with : Cmd Msg -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )
@@ -609,8 +620,11 @@ priorities =
     [ ( '1', "urgent" ), ( '2', "high" ), ( '3', "medium" ), ( '4', "low" ) ]
 
 
-view : Context -> Model -> Html Msg
-view ctx model =
+{-| `keys` are the shortcuts of the whole application: a key of the list gives way to the ones that continue a
+sequence of theirs, and to no other.
+-}
+view : Context -> List (Shortcut.Shortcut any) -> Model -> Html Msg
+view ctx keys model =
     let
         l =
             Settings.locale ctx.settings
@@ -643,16 +657,16 @@ view ctx model =
 
                           else
                             Html.text ""
-                        , queueView ctx model
+                        , queueView ctx keys model
                         ]
 
             Nothing ->
-                queueView ctx model
+                queueView ctx keys model
         ]
 
 
-queueView : Context -> Model -> Html Msg
-queueView ctx model =
+queueView : Context -> List (Shortcut.Shortcut any) -> Model -> Html Msg
+queueView ctx keys model =
     let
         l =
             Settings.locale ctx.settings
@@ -674,11 +688,10 @@ queueView ctx model =
             ({ keys = Shortcut.enter, label = D.accept l, onPress = Accept }
                 :: List.map (\( key, name ) -> { keys = Shortcut.char key, label = T.priorityKey l (Copy.priorityName l name), onPress = SetPriority name }) priorities
             )
-        , WorkQueue.onLoadMore More
-        , WorkQueue.totalCount (List.length (items model))
+        , WorkQueue.appShortcuts keys
         ]
         { label = T.queueLabel l
-        , items = Remote.map (.items >> List.take model.shown) model.data
+        , items = Remote.map .items model.data
         , ids = Ids.int
         , id = .issue >> .id
         , title = \item -> item.issue.key ++ " · " ++ item.issue.title

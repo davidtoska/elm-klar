@@ -165,7 +165,7 @@ func seedDemo(store *Store, today time.Time, cfg seedConfig) error {
 	if s.err == nil {
 		s.finish()
 	}
-	s.exec(pageCache)
+	s.exec(`PRAGMA cache_size=-32768`) // klar's own size again: the connection goes back to the pool
 	if s.err != nil {
 		return s.err
 	}
@@ -175,7 +175,7 @@ func seedDemo(store *Store, today time.Time, cfg seedConfig) error {
 // quickWrites makes the transaction fit for half a million rows: all of it stays in memory until
 // the commit, and the search index and the indexes of the largest tables are built once at the end
 // instead of row by row.
-// The function it returns puts both back.
+// The function it returns builds them again.
 func (s *seeder) quickWrites() (restore func()) {
 	s.exec(`PRAGMA cache_size=-262144`)
 	rows, err := s.tx.Query(`SELECT name,sql FROM sqlite_master WHERE (type='trigger' AND name LIKE '%\_fts\_%' ESCAPE '\')

@@ -267,10 +267,7 @@ stats settings model =
         ]
 
 
-{-| The cumulative flow: each line is the sum of the states below it.
-
-KLAR GAP: `Chart.stacked` stacks bars only, so the lines are summed here and named after their sum.
-
+{-| The cumulative flow: the states stacked, the finished issues at the bottom.
 -}
 flowCard : Settings -> Model -> Html Msg
 flowCard settings model =
@@ -282,13 +279,13 @@ flowCard settings model =
         [ Layout.stack [ Layout.gap 2 ]
             [ Text.muted (T.flowChartHint l)
             , Chart.lineRemote
-                [ Chart.id "flow-chart", Chart.ariaLabel (T.flowChart l), Chart.legend, Chart.area, Chart.pointsOnHover, Chart.height 280, Chart.onRetry Reload, Chart.settings settings ]
+                [ Chart.id "flow-chart", Chart.ariaLabel (T.flowChart l), Chart.legend, Chart.area, Chart.stacked, Chart.pointsOnHover, Chart.height 280, Chart.onRetry Reload, Chart.settings settings ]
                 (Remote.map
                     (\flow ->
                         Chart.byDate (List.filterMap (.date >> Date.fromIso) flow.days)
-                            [ Chart.series (T.lineAll l) (List.map (\d -> toFloat (d.todo + d.doing + d.done)) flow.days)
-                            , Chart.series (T.lineStarted l) (List.map (\d -> toFloat (d.doing + d.done)) flow.days)
-                            , Chart.series (T.lineDone l) (List.map (.done >> toFloat) flow.days)
+                            [ Chart.series (T.done l) (List.map (.done >> toFloat) flow.days)
+                            , Chart.series (T.inProgress l) (List.map (.doing >> toFloat) flow.days)
+                            , Chart.series (T.toDo l) (List.map (.todo >> toFloat) flow.days)
                             ]
                     )
                     model.flow

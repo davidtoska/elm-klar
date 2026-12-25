@@ -78,7 +78,7 @@ func TestDefaultListsUseIndexes(t *testing.T) {
 		"triage":             `SELECT ` + issueColumns + ` FROM ` + issueTables + ` WHERE i.deleted_at = '' AND i.triaged_at='' AND i.project IN (1,2) ORDER BY i.created_at, i.id LIMIT 100`,
 		"backlog":            `SELECT i.id FROM issues i WHERE i.project=1 AND i.deleted_at='' AND i.triaged_at<>'' ORDER BY i.rank LIMIT 2000`,
 		"activity":           `SELECT a.id FROM activity a WHERE a.issue NOT IN (SELECT i.id FROM issues i WHERE i.deleted_at<>'') ORDER BY a.at DESC, a.id DESC LIMIT 50`,
-		"issue activity":     `SELECT ` + activityColumns + ` FROM ` + activityTables + ` WHERE a.issue=1 ORDER BY a.at DESC, a.id DESC LIMIT 50`,
+		"issue activity":     `SELECT ` + activityColumns + ` FROM activity a ` + activityJoins + ` WHERE a.issue=1 ORDER BY a.at DESC, a.id DESC LIMIT 50`,
 		"comments":           `SELECT ` + commentColumns + ` FROM comments c JOIN users u ON u.id=c.author WHERE c.issue=1 ORDER BY c.id LIMIT 50`,
 		"notifications":      `SELECT n.id FROM notifications n WHERE n.user=4 ORDER BY n.id DESC LIMIT 200`,
 		"trash":              `SELECT i.id FROM issues i JOIN projects p ON p.id=i.project WHERE i.deleted_at<>'' ORDER BY i.deleted_at DESC, i.id DESC LIMIT 50`,

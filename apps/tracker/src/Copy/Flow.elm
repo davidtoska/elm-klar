@@ -55,21 +55,21 @@ flowChart l =
 
 flowChartHint : Locale -> String
 flowChartHint l =
-    pick l "Each line holds the ones below it. The gap between two lines is the number of issues in that state." "Hver linje omfatter linjene under. Avstanden mellom to linjer er antallet saker i den tilstanden."
+    pick l "The height of a colour is the number of issues in that state, and the top edge is all issues." "Høyden på en farge er antallet saker i den tilstanden, og den øverste kanten er alle sakene."
 
 
-lineAll : Locale -> String
-lineAll l =
-    pick l "All issues" "Alle saker"
+toDo : Locale -> String
+toDo l =
+    pick l "To do" "Å gjøre"
 
 
-lineStarted : Locale -> String
-lineStarted l =
-    pick l "In progress or done" "Under arbeid eller ferdig"
+inProgress : Locale -> String
+inProgress l =
+    pick l "In progress" "Under arbeid"
 
 
-lineDone : Locale -> String
-lineDone l =
+done : Locale -> String
+done l =
     pick l "Done" "Ferdig"
 
 

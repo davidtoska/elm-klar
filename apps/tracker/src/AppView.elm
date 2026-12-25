@@ -188,7 +188,7 @@ pageView ctx model =
             pageOr pages.velocity (ReportVelocity.view ctx.settings >> Html.map VelocityMsg)
 
         WorkspaceRoute target ->
-            pageOr pages.workspace (Workspace.view ctx target >> Html.map WorkspaceMsg)
+            pageOr pages.workspace (Workspace.view ctx (shortcutsOf model) target >> Html.map WorkspaceMsg)
 
         AdminRoute tab ->
             pageOr pages.admin (Admin.view ctx tab >> Html.map AdminMsg)
@@ -230,7 +230,7 @@ overlaysOf ctx model =
     LeaveGuard.view GuardMsg [ LeaveGuard.settings ctx.settings ] model.guard
         :: Overlay.map QuickMsg (QuickCreate.overlay ctx model.quick)
         :: Overlay.map PaletteMsg (Palette.overlay ctx (paletteInput model) model.palette)
-        :: ShortcutHelp.view HelpMsg [ ShortcutHelp.title (CopyFrame.commandsHelp (localeOf model)), ShortcutHelp.settings ctx.settings, ShortcutHelp.extra (issueKeys model) ] (shortcutsOf model) model.help
+        :: ShortcutHelp.view HelpMsg [ ShortcutHelp.title (CopyFrame.commandsHelp (localeOf model)), ShortcutHelp.settings ctx.settings ] (shortcutsOf model ++ pageKeys model) model.help
         :: pageOverlays ctx model
 
 
@@ -329,19 +329,19 @@ paletteInput model =
     }
 
 
-{-| The keys of the issue page, for the help sheet only while an issue is open.
+{-| The keys the open page listens for itself, for the help sheet.
 -}
-issueKeys : Model -> List { group : String, label : String, keys : Shortcut.Keys }
-issueKeys model =
+pageKeys : Model -> List (Shortcut.Shortcut Msg)
+pageKeys model =
     case model.route of
         IssueRoute _ ->
-            Issue.shortcutHints (localeOf model)
+            List.map (Shortcut.map IssueMsg) (Issue.pageKeys (localeOf model))
 
         BacklogRoute ->
-            Issues.shortcutHints (localeOf model)
+            List.map (Shortcut.map IssuesMsg) (Issues.pageKeys (localeOf model))
 
         MyRoute _ ->
-            Issues.shortcutHints (localeOf model)
+            List.map (Shortcut.map MyMsg) (Issues.pageKeys (localeOf model))
 
         _ ->
             []

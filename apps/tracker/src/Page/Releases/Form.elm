@@ -99,9 +99,9 @@ view settings { toMsg, save } extra state =
         , FormLayout.section (T.release l)
             (T.sectionHint l)
             [ Layout.stack [ Layout.gap 4 ]
-                ([ Form.textInput v fields.name [ TextInput.label (Copy.name l), TextInput.autofocus ]
-                 , Form.datePicker v fields.targetDate [ DatePicker.label (T.targetDate l), DatePicker.settings settings ]
-                 , Form.markdownEditor v fields.notes [ MarkdownEditor.label (T.notes l), MarkdownEditor.settings settings ]
+                ([ Form.textInput v fields.name [ TextInput.autofocus ]
+                 , Form.datePicker v fields.targetDate [ DatePicker.settings settings ]
+                 , Form.markdownEditor v fields.notes [ MarkdownEditor.settings settings ]
                  ]
                     ++ extra
                 )

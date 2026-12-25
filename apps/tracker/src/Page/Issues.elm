@@ -3,8 +3,8 @@ module Page.Issues exposing
     , init
     , initFor
     , overlays
+    , pageKeys
     , refreshMsg
-    , shortcutHints
     , subscriptions
     , undoMsg
     , update
@@ -610,9 +610,11 @@ subscriptions =
     Types.subscriptions
 
 
-shortcutHints : Locale -> List { group : String, label : String, keys : Shortcut.Keys }
-shortcutHints =
-    Types.shortcutHints
+{-| The keys of this page for the help sheet.
+-}
+pageKeys : Locale -> List (Shortcut.Shortcut Msg)
+pageKeys =
+    pageShortcuts
 
 
 {-| The live poll names a change: the list asks again and keeps its rows meanwhile.

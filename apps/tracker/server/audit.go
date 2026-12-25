@@ -41,7 +41,7 @@ func auditList(c *Ctx) *klar.List {
 	l := &klar.List{
 		Columns: `a.id,a.at,a.user_id,COALESCE(u.name,a.user_name),` + auditMethod + `,` + auditPath + `,a.action,a.entity,a.entity_id,a.summary,a.idempotency_key,CASE WHEN json_valid(a.detail) THEN a.detail ELSE '{}' END`,
 		From:    `klar_audit a LEFT JOIN users u ON u.id=a.user_id`,
-		Sorts:   auditSorts, Sort: "at", Desc: true, Key: "a.id",
+		Sorts:   auditSorts, Sort: "at", Desc: true, Key: "a.id", PageSize: listPageSize,
 	}
 	klar.In(l, "a.entity", csv(c, "entity"))
 	klar.In(l, "a.action", csv(c, "action"))
@@ -73,7 +73,7 @@ func scanAudit(rows *sql.Rows) (AuditRow, error) {
 }
 
 func (s *Server) listAudit(c *Ctx) (any, error) {
-	return paged(c, auditList(c), func(rows *sql.Rows) (any, error) { return scanAudit(rows) })
+	return c.Page(auditList(c), func(rows *sql.Rows) (any, error) { return scanAudit(rows) })
 }
 
 // exportAudit answers GET /api/audit/export.csv: every row the list's filters match, in the list's

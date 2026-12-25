@@ -34,17 +34,17 @@ attributes ctx preview rows =
     , Grid.rowId Ids.int .line
     , Grid.remote (Remote.Loaded rows)
     , Grid.columns
-        [ Grid.text (column "title") { header = head "title", get = .title, set = \v r -> { r | title = v } } |> Grid.required |> Grid.pinned
-        , Grid.computed (column "line") { header = T.line l, get = .line >> String.fromInt }
-        , Grid.choice Ids.string (column "type") { header = head "type", options = List.map (\k -> Select.option k (Copy.issueType l k)) [ "epic", "story", "task", "bug" ], get = .kind, set = \v r -> { r | kind = v } } |> Grid.required
-        , Grid.choice Ids.string (column "priority") { header = head "priority", options = List.map (\p -> Select.option p (Copy.priorityName l p)) [ "low", "medium", "high", "urgent" ], get = .priority, set = \v r -> { r | priority = v } } |> Grid.required
-        , Grid.choice Ids.string (column "status") { header = head "status", options = List.map (\s -> Select.option s.key s.name) preview.statuses, get = .status, set = \v r -> { r | status = v } }
-        , Grid.number (column "estimate") { header = head "estimate", get = .estimate >> Maybe.map toFloat, set = \v r -> { r | estimate = Maybe.map round v } } |> Grid.whole |> Grid.range 0 100
-        , Grid.choice Ids.int (column "assigneeId") { header = head "assigneeId", options = List.map (\p -> Select.option p.id p.name) preview.people, get = .assignee, set = \v r -> { r | assignee = v } }
+        [ Grid.text (column "title") { header = head "title", get = .title, set = \v r -> { r | title = v } } |> Grid.required |> Grid.pinned |> Grid.width 240
+        , Grid.computed (column "line") { header = T.line l, get = .line >> String.fromInt } |> Grid.width 84
+        , Grid.choice Ids.string (column "type") { header = head "type", options = List.map (\k -> Select.option k (Copy.issueType l k)) [ "epic", "story", "task", "bug" ], get = .kind, set = \v r -> { r | kind = v } } |> Grid.required |> Grid.width 104
+        , Grid.choice Ids.string (column "priority") { header = head "priority", options = List.map (\p -> Select.option p (Copy.priorityName l p)) [ "low", "medium", "high", "urgent" ], get = .priority, set = \v r -> { r | priority = v } } |> Grid.required |> Grid.width 112
+        , Grid.choice Ids.string (column "status") { header = head "status", options = List.map (\s -> Select.option s.key s.name) preview.statuses, get = .status, set = \v r -> { r | status = v } } |> Grid.width 128
+        , Grid.number (column "estimate") { header = head "estimate", get = .estimate >> Maybe.map toFloat, set = \v r -> { r | estimate = Maybe.map round v } } |> Grid.whole |> Grid.range 0 100 |> Grid.width 96
+        , Grid.choice Ids.int (column "assigneeId") { header = head "assigneeId", options = List.map (\p -> Select.option p.id p.name) preview.people, get = .assignee, set = \v r -> { r | assignee = v } } |> Grid.width 144
         , Grid.text (column "labels") { header = head "labels", get = .labels, set = \v r -> { r | labels = v } }
-        , Grid.date (column "startDate") { header = head "startDate", get = .startDate, set = \v r -> { r | startDate = v } }
-        , Grid.date (column "dueDate") { header = head "dueDate", get = .dueDate, set = \v r -> { r | dueDate = v } }
-        , Grid.computed (column "sameAs") { header = T.sameAs l, get = .sameAs }
+        , Grid.date (column "startDate") { header = head "startDate", get = .startDate, set = \v r -> { r | startDate = v } } |> Grid.width 120
+        , Grid.date (column "dueDate") { header = head "dueDate", get = .dueDate, set = \v r -> { r | dueDate = v } } |> Grid.width 120
+        , Grid.computed (column "sameAs") { header = T.sameAs l, get = .sameAs } |> Grid.width 128
         ]
     ]
         ++ (if List.length rows > 100 then
@@ -56,6 +56,12 @@ attributes ctx preview rows =
 
 
 {-| A new grid over the preview's rows, with the unread texts in their cells and the server's problems.
+
+KLAR GAP: the documented way for an import is an empty cell with the text quoted in a `Grid.rejected` problem,
+but that problem stays as long as the cell is empty, and an empty assignee, estimate, status or date is a
+right answer here. `setCells` puts the text in the cell, so that deleting it answers the problem; the price is
+that the footer counts the texts as changed cells and that Mod+Z takes them out.
+
 -}
 begin : Context -> Preview -> Grid.State Int
 begin ctx preview =

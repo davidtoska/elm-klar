@@ -12,7 +12,6 @@ module Page.Issues.Types exposing
     , presetOf
     , refreshMsg
     , scopeOf
-    , shortcutHints
     , subscriptions
     , toastWith
     , today
@@ -278,11 +277,6 @@ pageShortcuts l =
     , Shortcut.shortcut (Shortcut.char 'p') (Copy.editSelected l) (TextB.keyHelp l (Copy.priority l)) (OpenBulk "priority")
     , Shortcut.shortcut (Shortcut.char 'l') (Copy.editSelected l) (TextB.keyHelp l (Copy.labelsLabel l)) (OpenBulk "labels")
     ]
-
-
-shortcutHints : Locale -> List { group : String, label : String, keys : Shortcut.Keys }
-shortcutHints l =
-    List.map (\s -> { group = Shortcut.groupOf s, label = Shortcut.labelOf s, keys = Shortcut.keysOf s }) (pageShortcuts l)
 
 
 subscriptions : Context -> Model -> Sub Msg

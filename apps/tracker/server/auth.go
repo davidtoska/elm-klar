@@ -23,7 +23,8 @@ func credentials(db DB, email string) (int64, string, error) {
 // loadUser is the signed-in person of a request; a deactivated account is signed out.
 func loadUser(db DB, id int64) (*Actor, error) {
 	var a Actor
-	err := db.QueryRow(`SELECT id,name,email,role,workspace FROM users WHERE id=? AND active=1`, id).Scan(&a.ID, &a.Name, &a.Email, &a.Role, &a.Workspace)
+	err := db.QueryRow(`SELECT u.id,u.name,u.email,u.role,u.workspace,COALESCE(json_extract(p.json,'$.locale'),'') FROM users u LEFT JOIN preferences p ON p.user=u.id WHERE u.id=? AND u.active=1`, id).
+		Scan(&a.ID, &a.Name, &a.Email, &a.Role, &a.Workspace, &a.Locale)
 	if err != nil {
 		return nil, err
 	}

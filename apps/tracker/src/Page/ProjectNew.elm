@@ -75,26 +75,30 @@ type alias Values =
     }
 
 
-form : Locale -> Form.Form Step Fields Values
-form l =
+form : Form.Form Step Fields Values
+form =
     Spec.define "project" Fields Values
         |> Spec.step Basics W.basics
-        |> Spec.with (Spec.text (Copy.key l) |> Spec.required |> Spec.rules [ Validate.minLength 2, Validate.maxLength 6 ])
-        |> Spec.with (Spec.text (Copy.name l) |> Spec.required |> Spec.rules [ Validate.maxLength 80 ])
-        |> Spec.with (Spec.text (Copy.description l) |> Spec.rules [ Validate.maxLength 2000 ])
-        |> Spec.with (Spec.choice Ids.string (W.visibility l) |> Spec.required)
+        |> Spec.with (Spec.text "Key" |> Spec.label Copy.key |> Spec.required |> Spec.rules [ Validate.minLength 2, Validate.maxLength 6 ])
+        |> Spec.with (Spec.text "Name" |> Spec.label Copy.name |> Spec.required |> Spec.rules [ Validate.maxLength 80 ])
+        |> Spec.with (Spec.text "Description" |> Spec.label Copy.description |> Spec.rules [ Validate.maxLength 2000 ])
+        |> Spec.with (Spec.choice Ids.string "Visibility" |> Spec.label W.visibility |> Spec.required)
         |> Spec.step TemplateStep W.templateStep
-        |> Spec.with (Spec.choice Ids.string (W.template l) |> Spec.required)
+        |> Spec.with (Spec.choice Ids.string "Template" |> Spec.label W.template |> Spec.required)
         |> Spec.step Members W.membersStep
-        |> Spec.with (Spec.choices Ids.int (W.membersStep l))
-        |> Spec.with (Spec.choice Ids.int (CopyProject.lead l) |> Spec.serverKey "leadId")
+        |> Spec.with (Spec.choices Ids.int "Members" |> Spec.label W.membersStep)
+        |> Spec.with (Spec.choice Ids.int "Lead" |> Spec.label CopyProject.lead |> Spec.serverKey "leadId")
         |> Spec.step Review W.review
         |> Spec.build
 
 
+fields : Fields
+fields =
+    Form.fields form
+
+
 type alias Model =
-    { locale : Locale
-    , form : Form.State Step
+    { form : Form.State Step
     , users : Remote (List (Select.Option Int))
     , templates : Remote (List Template)
     , status : FormLayout.Status
@@ -116,20 +120,9 @@ type Msg
 
 init : Context -> ( Model, Cmd Msg )
 init ctx =
-    let
-        l =
-            Settings.locale ctx.settings
-
-        f =
-            form l
-
-        fields =
-            Form.fields f
-    in
-    load
-        { locale = l
-        , form =
-            Form.init f
+    load ctx
+        { form =
+            Form.init form
                 |> Form.set fields.visibility (Just "workspace")
                 |> Form.set fields.template (Just "scrum")
         , users = Remote.NotAsked
@@ -139,30 +132,28 @@ init ctx =
         }
 
 
-load : Model -> ( Model, Cmd Msg )
-load model =
+load : Context -> Model -> ( Model, Cmd Msg )
+load ctx model =
     ( { model | users = Remote.refresh model.users, templates = Remote.refresh model.templates }
     , Cmd.batch
         [ Api.get "users" Api.usersDecoder GotUsers
-        , Api.sendIn (Locale.toCode model.locale) { method = "GET", path = "workflow-templates", body = Nothing, key = Nothing } Flow.templatesDecoder GotTemplates
+        , Api.sendIn (languageOf ctx) { method = "GET", path = "workflow-templates", body = Nothing, key = Nothing } Flow.templatesDecoder GotTemplates
         ]
     )
 
 
-update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
-update _ msg model =
-    let
-        f =
-            form model.locale
+languageOf : Context -> String
+languageOf ctx =
+    Locale.toCode (Settings.locale ctx.settings)
 
-        fields =
-            Form.fields f
-    in
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
+update ctx msg model =
     case msg of
         Reload ->
             let
                 ( next, cmd ) =
-                    load model
+                    load ctx model
             in
             ( next, cmd, Nothing )
 
@@ -182,7 +173,7 @@ update _ msg model =
         FormMsg inner ->
             let
                 ( state, cmd ) =
-                    Form.update f inner model.form
+                    Form.update form inner model.form
 
                 key =
                     String.toUpper (String.trim (Form.get fields.key state))
@@ -197,7 +188,7 @@ update _ msg model =
                 ( { model | form = state }, Cmd.map FormMsg cmd, Nothing )
 
         KeyAnswered key (Ok False) ->
-            ( { model | form = Form.answered fields.key key (Err (W.keyTaken model.locale)) model.form }, Cmd.none, Nothing )
+            ( { model | form = Form.answered fields.key key (Err (W.keyTaken (Settings.locale ctx.settings))) model.form }, Cmd.none, Nothing )
 
         KeyAnswered key _ ->
             -- A failed question is no refusal: the save asks the server again.
@@ -206,14 +197,14 @@ update _ msg model =
         Previous ->
             let
                 ( state, cmd ) =
-                    Form.back f model.form
+                    Form.back form model.form
             in
             ( { model | form = state }, Cmd.map FormMsg cmd, Nothing )
 
         GoTo step ->
             let
                 ( state, cmd ) =
-                    Form.goTo f step model.form
+                    Form.goTo form step model.form
             in
             ( { model | form = state }, Cmd.map FormMsg cmd, Nothing )
 
@@ -224,7 +215,7 @@ update _ msg model =
             else
                 let
                     next =
-                        Form.advance f model.form
+                        Form.advance form model.form
                 in
                 case next.submit of
                     Nothing ->
@@ -241,7 +232,7 @@ update _ msg model =
                         ( { model | form = next.state, keys = keys, status = FormLayout.Submitting }
                         , Cmd.batch
                             [ Cmd.map FormMsg next.cmd
-                            , Api.sendIn (Locale.toCode model.locale) { method = "POST", path = "projects", body = Just body, key = Just key } Api.projectDetailDecoder Replied
+                            , Api.sendIn (languageOf ctx) { method = "POST", path = "projects", body = Just body, key = Just key } Api.projectDetailDecoder Replied
                             ]
                         , Nothing
                         )
@@ -253,7 +244,7 @@ update _ msg model =
             if failure.status == 422 && not (Dict.isEmpty failure.fields) then
                 let
                     ( state, cmd ) =
-                        Form.rejected (List.map (problemOf f) (Dict.toList failure.fields)) f model.form
+                        Form.rejected (List.map problemOf (Dict.toList failure.fields)) form model.form
                 in
                 ( { model | form = state, status = FormLayout.Idle }, Cmd.map FormMsg cmd, Nothing )
 
@@ -268,12 +259,9 @@ update _ msg model =
                 )
 
 
-problemOf : Form.Form Step Fields Values -> ( String, String ) -> Form.Problem Step
-problemOf f ( field, message ) =
+problemOf : ( String, String ) -> Form.Problem Step
+problemOf ( field, message ) =
     let
-        fields =
-            Form.fields f
-
         at domId step =
             { field = domId, label = field, message = message, step = Just step }
     in
@@ -338,19 +326,13 @@ view ctx model =
             ctx.settings
 
         l =
-            model.locale
-
-        f =
-            form l
-
-        fields =
-            Form.fields f
+            Settings.locale settings
 
         v =
-            Form.bind l FormMsg f model.form
+            Form.bind l FormMsg form model.form
 
         step =
-            Form.currentStep f model.form
+            Form.currentStep form model.form
 
         isReview =
             step == Just Review
@@ -364,10 +346,10 @@ view ctx model =
                 (case step of
                     Just Basics ->
                         [ FormLayout.grid 2
-                            [ Form.textInput v fields.key [ TextInput.label (Copy.key l), TextInput.hint (CopyProject.keyHint l) ]
-                            , Form.textInput v fields.name [ TextInput.label (Copy.name l) ]
-                            , FormLayout.fullRow (Form.textArea v fields.description [ TextArea.label (Copy.description l), TextArea.rows 3 ])
-                            , Form.segmented v fields.visibility (visibilities l) [ SegmentedControl.label (W.visibility l), SegmentedControl.settings settings ]
+                            [ Form.textInput v fields.key [ TextInput.hint (CopyProject.keyHint l) ]
+                            , Form.textInput v fields.name []
+                            , FormLayout.fullRow (Form.textArea v fields.description [ TextArea.rows 3 ])
+                            , Form.segmented v fields.visibility (visibilities l) [ SegmentedControl.settings settings ]
                             ]
                         ]
 
@@ -378,18 +360,18 @@ view ctx model =
                                 [ Form.radio v
                                     fields.template
                                     (List.map (\t -> Select.option t.key t.name |> Select.withDescription t.description) list)
-                                    [ Radio.label (W.template l), Radio.hint (W.templateHint l) ]
+                                    [ Radio.hint (W.templateHint l) ]
                                 , preview settings (Form.get fields.template model.form) list
                                 ]
                             )
 
                     Just Members ->
-                        [ Form.transfer v fields.members model.users [ Transfer.label (W.membersStep l), Transfer.hint (W.membersHint l), Transfer.onRetry Reload, Transfer.settings settings ]
-                        , Form.select v fields.lead model.users [ Select.label (CopyProject.lead l), Select.clearable, Select.placeholder (CopyProject.noLead l), Select.settings settings ]
+                        [ Form.transfer v fields.members model.users [ Transfer.hint (W.membersHint l), Transfer.onRetry Reload, Transfer.settings settings ]
+                        , Form.select v fields.lead model.users [ Select.clearable, Select.placeholder (CopyProject.noLead l), Select.settings settings ]
                         ]
 
                     _ ->
-                        [ reviewList ctx model fields ]
+                        [ reviewList ctx model ]
                 )
             , FormLayout.actions
                 [ FormLayout.status [ FormLayout.onRetry Next ] model.status
@@ -443,11 +425,11 @@ allArrows t =
     List.map (\tr -> { from = tr.from, to = tr.to, event = Workflow.MoveTo tr.to, label = tr.name }) t.flow.transitions
 
 
-reviewList : Context -> Model -> Fields -> Html Msg
-reviewList ctx model fields =
+reviewList : Context -> Model -> Html Msg
+reviewList ctx model =
     let
         l =
-            model.locale
+            Settings.locale ctx.settings
 
         nameOf id =
             Remote.toMaybe model.users

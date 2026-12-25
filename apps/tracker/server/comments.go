@@ -24,7 +24,7 @@ type ActivityRow struct {
 }
 
 const activityColumns = `a.id,a.issue,p.key||'-'||i.number,i.title,a.actor,u.name,a.kind,a.field,a.old_value,a.new_value,a.at`
-const activityTables = `activity a JOIN issues i ON i.id=a.issue JOIN projects p ON p.id=i.project JOIN users u ON u.id=a.actor`
+const activityJoins = `JOIN issues i ON i.id=a.issue JOIN projects p ON p.id=i.project JOIN users u ON u.id=a.actor`
 
 func scanActivity(rows *sql.Rows) (any, error) {
 	var r ActivityRow
@@ -34,7 +34,7 @@ func scanActivity(rows *sql.Rows) (any, error) {
 
 // activityList is the activity of the issues a where lets through, newest first.
 func activityList() klar.List {
-	return klar.List{Columns: activityColumns, From: activityTables, Sorts: map[string]string{"at": "a.at"}, Sort: "at", Desc: true, Key: "a.id"}
+	return klar.List{Columns: activityColumns, From: "activity a", Joins: activityJoins, Sorts: map[string]string{"at": "a.at"}, Sort: "at", Desc: true, Key: "a.id", PageSize: listPageSize}
 }
 
 func (s *Server) issueActivity(c *Ctx) (any, error) {
@@ -47,7 +47,7 @@ func (s *Server) issueActivity(c *Ctx) (any, error) {
 	}
 	l := activityList()
 	l.Where("a.issue=?", id)
-	return paged(c, &l, scanActivity)
+	return c.Page(&l, scanActivity)
 }
 
 // workspaceActivity is the feed of the whole workspace, newest first. It needs report.read, which
@@ -72,10 +72,6 @@ func (s *Server) workspaceActivity(c *Ctx) (any, error) {
 	}
 	w.in("a.kind", csv(c, "kind"))
 	l := activityList()
-	l.Columns, l.From = "a.id", "activity a"
 	w.into(&l)
-	return pagedWide(c, &l, `SELECT `+activityColumns+` FROM `+activityTables+` WHERE a.id IN `, func(rows *sql.Rows) (int64, any, error) {
-		r, err := scanActivity(rows)
-		return r.(ActivityRow).ID, r, err
-	})
+	return c.Page(&l, scanActivity)
 }

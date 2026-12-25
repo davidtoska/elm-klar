@@ -169,19 +169,6 @@ allChildren l n =
     pick l "Show all " "Vis alle " ++ String.fromInt n ++ pick l " issues" " sakene"
 
 
-monthTitle : Locale -> Int -> Int -> String
-monthTitle l month year =
-    let
-        names =
-            if pick l "en" "nb" == "nb" then
-                [ "Januar", "Februar", "Mars", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Desember" ]
-
-            else
-                [ "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" ]
-    in
-    (List.drop (month - 1) names |> List.head |> Maybe.withDefault "") ++ " " ++ String.fromInt year
-
-
 truncatedEpics : Locale -> String
 truncatedEpics l =
     pick l "Only the first 60 epics are shown." "Bare de første 60 epicene vises."
