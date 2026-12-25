@@ -12,6 +12,7 @@ import Context exposing (Context)
 import Copy.Allocation as T
 import Date.Text
 import Html exposing (Html)
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Form as Form
@@ -92,6 +93,7 @@ type Msg
     | Send
     | Answered (Result Failure Outcome)
     | Dismiss
+    | NoOp
 
 
 type Out
@@ -254,7 +256,10 @@ update env msg model =
                             )
 
         Dismiss ->
-            ( { model | sent = Nothing }, Cmd.none, Stay )
+            ( { model | sent = Nothing }, Klar.focus "harbor-content" NoOp, Stay )
+
+        NoOp ->
+            ( model, Cmd.none, Stay )
 
 
 {-| What the page says after a transfer is sent.

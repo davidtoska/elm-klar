@@ -56,7 +56,7 @@ overlays ctx model =
         , Modal.onRequestClose CloseDialog
         , Modal.footerStart
             (if moving then
-                [ button [ Button.danger, Button.id "booking-cancel", Button.disabled model.busy, Button.onClick CancelBooking ] (T.cancelBooking locale) ]
+                [ button [ Button.danger, Button.id "booking-cancel", Button.ariaDisabled model.busy, Button.onClick CancelBooking ] (T.cancelBooking locale) ]
 
              else
                 []

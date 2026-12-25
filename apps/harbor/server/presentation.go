@@ -75,6 +75,9 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 	if kind == "customers" && a.Role == "customer" {
 		visible.Data["accountManager"] = memberName(s.store.db, a.Org, str(record.Data, "accountManager"))
 	}
+	if kind == "proposals" && str(record.Data, "evidence") != "" { // the source by its name
+		visible.Data["evidence"] = titleOf(s.store.db, a.Org, str(record.Data, "evidence"), str(record.Data, "evidence"))
+	}
 	facts, sections := s.presentation(a, visible)
 	if kind == "work-items" {
 		facts = append(facts, s.bookedFacts(record)...)
@@ -303,6 +306,10 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 		case "due":
 			// The order's own day is no answer: a change needs a later one, and nothing is bought for a day that has passed.
 			if r.Kind == "orders" && (action.ID == "change" || contains([]string{"rfq", "purchase"}, action.ID) && f.Value < todayString()) {
+				f.Value = ""
+			}
+			// A delay has a day after the promised one, and nothing is promised for a day that has passed.
+			if contains([]string{"delay", "report-delay"}, action.ID) || contains([]string{"acknowledge", "retry-delivery"}, action.ID) && f.Value < todayString() {
 				f.Value = ""
 			}
 		}

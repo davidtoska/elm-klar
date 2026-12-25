@@ -7,7 +7,7 @@ is disabled with a tooltip when the batch is in a warehouse outside the person's
 -}
 
 import Api.Records exposing (Action)
-import Api.Stock exposing (Batch)
+import Api.Stock as Stock exposing (Batch)
 import Command
 import Context exposing (Context)
 import Copy
@@ -127,7 +127,7 @@ body config ctx batch =
     , Stat.row
         [ Stat.view [ Stat.id "batch-on-hand", Stat.label (S.onHand locale), Stat.int batch.onHand, Stat.settings settings ]
         , Stat.view [ Stat.id "batch-reserved", Stat.label (S.reserved locale), Stat.int batch.reserved, Stat.settings settings ]
-        , Stat.view [ Stat.id "batch-available", Stat.label (S.available locale), Stat.int (batch.onHand - batch.reserved), Stat.settings settings ]
+        , Stat.view [ Stat.id "batch-available", Stat.label (S.available locale), Stat.int (Stock.free batch), Stat.settings settings ]
         ]
     , Card.view [ Card.title (S.batch locale), Card.id "batch-facts" ]
         [ DescriptionList.view [ DescriptionList.columns 3, DescriptionList.settings settings ]

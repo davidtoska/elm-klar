@@ -86,7 +86,7 @@ func (o Operation) definition(r Record) (Record, error) {
 		if e != nil {
 			return r, e
 		}
-		return o.add("workflow-runs", "Run · "+r.Title, "running", r.ID, "", "", Object{"definition": r.ID, "definitionRevision": r.Revision, "version": num(r.Data, "version"), "nodes": objects(r.Data, "nodes"), "edges": objects(r.Data, "edges"), "target": target.ID, "targetRevision": target.Revision, "index": 0, "attempt": 1, "steps": []Object{}, "visits": Object{}})
+		return o.add("workflow-runs", joined(titleRun, r.Title), "running", r.ID, "", "", Object{"definition": r.ID, "definitionRevision": r.Revision, "version": num(r.Data, "version"), "nodes": objects(r.Data, "nodes"), "edges": objects(r.Data, "edges"), "target": target.ID, "targetRevision": target.Revision, "index": 0, "attempt": 1, "steps": []Object{}, "visits": Object{}})
 	}
 	return r, o.save(&r)
 }
@@ -112,7 +112,7 @@ func (o Operation) run(r Record) (Record, error) {
 		}
 		node := nodes[index]
 		if str(node, "kind") == "review" && str(node, "role") != o.actor.Role {
-			return r, fail(403, "reviewRole", say("This step requires the published review role: ", "Trinnet krever den publiserte kontrollrollen ")+str(node, "role"))
+			return r, fail(403, "reviewRole", say("This step requires the published review role: ", "Trinnet krever den publiserte kontrollrollen ")+codeName(str(node, "role")))
 		}
 		if str(node, "kind") == "wait" {
 			deadline, e := time.Parse(time.RFC3339Nano, str(r.Data, "readyAt"))

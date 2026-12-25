@@ -38,7 +38,7 @@ module Copy.Receiving exposing
     , unknownCode
     )
 
-import Copy exposing (pick)
+import Copy exposing (counted, pick)
 import Klar.Locale exposing (Locale)
 
 
@@ -102,7 +102,7 @@ pickOne locale =
 
 expectedNow : Locale -> Int -> String
 expectedNow locale n =
-    pick locale (String.fromInt n ++ " units open") (String.fromInt n ++ " enheter åpne")
+    pick locale (counted n "unit" "units" ++ " open") (counted n "enhet åpen" "enheter åpne")
 
 
 grid : Locale -> String

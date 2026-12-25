@@ -167,9 +167,9 @@ func (g *gen) work() {
 			}
 			edges = append(edges, next)
 		}
-		g.put(t.ID, "workflow-definitions", t.ID+" · "+t.Title, "draft", "", "", "", Object{"nodes": nodes, "edges": edges, "version": 1, "notes": "Template scaffold: configure domain bindings and review roles before publishing."})
+		g.put(t.ID, "workflow-definitions", t.ID+" · "+t.Title, "draft", "", "", "", Object{"nodes": nodes, "edges": edges, "version": 1, "notes": say("A template to start from. Choose what each step does and who reviews it before you publish.", "En mal å begynne med. Velg hva hvert trinn gjør, og hvem som kontrollerer det, før du publiserer.")})
 	}
-	g.put("connector-supplier", "connectors", "Simulated supplier outbox", "healthy", "", "", "", Object{"configuration": 1, "notes": "Local delivery only. Queued messages retain their configuration version."})
+	g.put("connector-supplier", "connectors", say("Simulated supplier outbox", "Simulert utboks til leverandører"), "healthy", "", "", "", Object{"configuration": 1, "notes": say("Local delivery only. Queued messages retain their configuration version.", "Leveres bare lokalt. Meldinger i kø beholder sin versjon av oppsettet.")})
 	g.put("notification-welcome", "notifications", "Start with the twelve-location request", "unread", g.id("request-beacon"), "", "", Object{"owner": "morgan", "notes": "Prepare the quotation, ask Noor to review it, then accept as Riley in the customer portal."})
 }
 

@@ -31,6 +31,9 @@ independent first-time builder trial.
 - The server answered with the language of the request as if it were the person's own, and the sign-in request carried the language of the person before. A default must say that it is one.
 - A form that is filled in from the record can be filled in with a value the server always refuses: the day a price list started, the day an order already has.
 - Library: a `Toast` that is hovered when its page is left stays for ever. `hovered` is cleared by the mouse leaving the toast, and that event does not come when the toast is taken out of the page. Harbor dismisses the toasts of a page when another is entered.
+- The repair of a focus fault in one form does not repair the shared one. The action form, which draws most of the actions, still used a native `disabled` while it sent, and only a refusal without a field showed it: with a field the error summary takes the focus.
+- The same act by two roles had two rules. The supplier's own report of a delay was checked, the buyer's was not, and the simulation used the unchecked one.
+- A hint is a promise too: "a batch, a SKU or an EAN" was tested with an EAN only.
 
 ## Confirmed application findings
 

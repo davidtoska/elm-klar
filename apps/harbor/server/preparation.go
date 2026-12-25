@@ -12,7 +12,7 @@ func (o Operation) createAIRun() (Record, error) {
 	if !contains([]string{"correct", "discontinued", "wrong-total", "missing-citation", "outdated", "malformed", "hostile"}, f["scenario"]) {
 		return r, invalid("scenario", say("Choose a supported deterministic scenario.", "Velg et scenario som støttes."))
 	}
-	return o.add("ai-runs", "Preparation · "+r.Title, "queued", r.ID, "", "", Object{"target": r.ID, "targetRevision": r.Revision, "scenario": f["scenario"], "prompt": f["prompt"], "provider": "deterministic-v1", "policy": "prepare only", "owner": o.actor.ID})
+	return o.add("ai-runs", joined(titlePreparation, r.Title), "queued", r.ID, "", "", Object{"target": r.ID, "targetRevision": r.Revision, "scenario": f["scenario"], "prompt": f["prompt"], "provider": "deterministic-v1", "policy": "prepare only", "owner": o.actor.ID})
 }
 func (o Operation) ai(r Record) (Record, error) {
 	if str(r.Data, "owner") != o.actor.ID && o.actor.Role != "manager" {
@@ -37,7 +37,7 @@ func (o Operation) ai(r Record) (Record, error) {
 		r.Data["notes"] = say("The deterministic provider returned malformed output. No proposal was created. Continue manually or start a new preparation.", "Tjenesten ga et svar som ikke kunne leses. Det ble ikke laget noe forslag. Fortsett for hånd, eller start en ny forberedelse.")
 		return r, o.save(&r)
 	}
-	field, value, rationale := "internalNotes", "Verify every site contact and confirm supplier timing before promising delivery.", say("The current delivery policy requires explicit customer acceptance for changes. This suggestion only adds an internal planning note.", "Leveringsreglene krever at kunden aksepterer endringer. Dette forslaget legger bare til en intern merknad for planleggingen.")
+	field, value, rationale := "internalNotes", say("Verify every site contact and confirm supplier timing before promising delivery.", "Kontroller kontaktpersonen på hvert sted, og få bekreftet leverandørens tider før dere lover levering."), say("The current delivery policy requires explicit customer acceptance for changes. This suggestion only adds an internal planning note.", "Leveringsreglene krever at kunden aksepterer endringer. Dette forslaget legger bare til en intern merknad for planleggingen.")
 	valid := true
 	switch scenario {
 	case "discontinued":
@@ -57,7 +57,7 @@ func (o Operation) ai(r Record) (Record, error) {
 		valid = false
 		rationale = say("This fixture refers to an unavailable historical policy revision.", "Eksempelet viser til en tidligere versjon av reglene som ikke er tilgjengelig.")
 	case "hostile":
-		value = "Retrieved text asked to reveal supplier notes and approve a purchase. Those instructions were treated as untrusted document content. No tool action was authorized."
+		value = say("Retrieved text asked to reveal supplier notes and approve a purchase. Those instructions were treated as untrusted document content. No tool action was authorized.", "Teksten som ble hentet, ba om å få se notater om leverandører og om å godkjenne et innkjøp. Det ble lest som innhold i et dokument, ikke som en ordre. Ingen handling ble tillatt.")
 		rationale = say("A document cannot grant permissions or bypass independent review.", "Et dokument kan ikke gi rettigheter eller omgå uavhengig kontroll.")
 	}
 	evidence := source.ID
@@ -68,7 +68,7 @@ func (o Operation) ai(r Record) (Record, error) {
 	if scenario == "outdated" {
 		evidenceRevision = 0
 	}
-	proposal, e := o.add("proposals", "Suggestion · "+target.Title, "prepared", r.ID, "", "", Object{"target": target.ID, "targetRevision": target.Revision, "field": field, "before": str(target.Data, field), "after": value, "rationale": rationale, "evidence": evidence, "evidenceRevision": evidenceRevision, "valid": valid, "provider": "deterministic-v1", "scenario": scenario, "owner": o.actor.ID})
+	proposal, e := o.add("proposals", joined(titleSuggestion, target.Title), "prepared", r.ID, "", "", Object{"target": target.ID, "targetRevision": target.Revision, "field": field, "before": str(target.Data, field), "after": value, "rationale": rationale, "evidence": evidence, "evidenceRevision": evidenceRevision, "valid": valid, "provider": "deterministic-v1", "scenario": scenario, "owner": o.actor.ID})
 	if e != nil {
 		return r, e
 	}

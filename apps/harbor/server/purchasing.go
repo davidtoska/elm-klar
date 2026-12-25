@@ -60,14 +60,14 @@ func (o Operation) purchase(r Record) (Record, error) {
 			return r, e
 		}
 	case "acknowledge":
-		due, e := dateValue(f, "due")
+		due, e := comingDate(f, "due")
 		if e != nil {
 			return r, e
 		}
 		r.Status = "acknowledged"
 		r.Data["acknowledgedDue"] = due
 	case "delay":
-		due, e := dateValue(f, "due")
+		_, due, e := o.laterDay(r)
 		if e != nil {
 			return r, e
 		}

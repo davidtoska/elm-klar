@@ -326,5 +326,5 @@ func (o Operation) splitHold(r Record) (Record, error) {
 }
 
 func offerSummary(r Record) string {
-	return sayf("%d units · %s · due %s", "%d enheter · %s · levering %s", num(r.Data, "quantity"), humanAmount(num(r.Data, "total"), str(r.Data, "currency")), str(r.Data, "due"))
+	return sayf("%s · %s · due %s", "%s · %s · levering %s", unitsOf(num(r.Data, "quantity")), humanAmount(num(r.Data, "total"), str(r.Data, "currency")), str(r.Data, "due"))
 }

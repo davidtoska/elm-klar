@@ -181,7 +181,7 @@ func (g *gen) supply() {
 			if invoiceDay.Before(g.today.AddDate(0, 0, -60)) {
 				invoiceStatus, paid = "settled", billed+shipping
 			}
-			g.put(fmt.Sprintf("invoice-s%03d", invoices), "invoices", fmt.Sprintf("Supplier invoice · SINV-%d", 5000+invoices), invoiceStatus, g.id(local), "", supplier.id, Object{"reference": fmt.Sprintf("SINV-%d", 5000+invoices), "direction": "supplier", "purchase": g.id(local),
+			g.put(fmt.Sprintf("invoice-s%03d", invoices), "invoices", joined(titleBill, fmt.Sprintf("SINV-%d", 5000+invoices)), invoiceStatus, g.id(local), "", supplier.id, Object{"reference": fmt.Sprintf("SINV-%d", 5000+invoices), "direction": "supplier", "purchase": g.id(local),
 				"total": billed + shipping, "currency": currency, "issued": issued, "due": invoiceDay.AddDate(0, 0, 30).Format("2006-01-02"), "paid": paid, "price": billed})
 			ref := fmt.Sprintf("SINV-%d", 5000+invoices)
 			g.event(issued, 14, "priya", "match", g.id(fmt.Sprintf("invoice-s%03d", invoices)), "invoices", ref, "Matched "+ref, "issued", "matched")

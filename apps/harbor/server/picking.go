@@ -194,7 +194,7 @@ func (o Operation) packPicks(r Record, order Record) (Record, error) {
 	case sum > q:
 		return r, invalid("picks", say("The picks are above the shipment quantity.", "Plukket er større enn antallet i forsendelsen."))
 	case sum < q && f["short"] != "backorder":
-		return r, fail(409, "shortPick", sayf("%d of %d units picked. Choose to backorder the rest or wait for the goods.", "%d av %d enheter er plukket. Velg om resten skal bli en ny levering eller vente på varene.", sum, q))
+		return r, fail(409, "shortPick", sayf("%d of %s picked. Choose to backorder the rest or wait for the goods.", "%d av %s er plukket. Velg om resten skal bli en ny levering eller vente på varene.", sum, unitsOf(q)))
 	case sum < q && strings.TrimSpace(f["reason"]) == "":
 		return r, invalid("reason", say("Say why fewer units were picked.", "Si hvorfor færre enheter ble plukket."))
 	case sum == 0:
@@ -302,7 +302,7 @@ func executeGroup(tx DB, a Actor, number string, c Command) (Outcome, error) {
 		return out, fail(409, "transition", say("Every shipment of this delivery is cancelled.", "Alle forsendelsene i denne leveringen er avbestilt."))
 	}
 	out.Command, out.Records = c.ID, &ids
-	out.Message = sayf("Delivery %s: %d shipments saved.", "Levering %s: %d forsendelser lagret.", deliveryNumber(tx, list[0]), len(ids))
+	out.Message = sayf("Delivery %s: %s saved.", "Levering %s: %s lagret.", deliveryNumber(tx, list[0]), oneOrMany(len(ids), say("1 shipment", "1 forsendelse"), sayf("%d shipments", "%d forsendelser", len(ids))))
 	return out, nil
 }
 

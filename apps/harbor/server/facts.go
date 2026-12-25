@@ -71,6 +71,8 @@ func (s *Server) dataFacts(r Record) []Fact {
 			v = siteName(s.store.db, r.Org, r.Customer, v)
 		case "resource":
 			v = s.resourceName(r.Org, v)
+		case "field":
+			v = firstNonEmpty(proposedFields[v], v)
 		case "visibility":
 			v = firstNonEmpty(visibilityNames[v], v)
 		default:
@@ -100,8 +102,14 @@ func (s *Server) cellName(r Record, key, value string) string {
 		return batchNumber(s.store.db, r.Org, value)
 	case "actor":
 		return memberName(s.store.db, r.Org, value)
-	case "kind", "role":
+	case "role":
 		return codeName(value)
+	case "kind":
+		return firstNonEmpty(stepKinds[value], value)
+	case "action":
+		return firstNonEmpty(stepActions[value], value)
+	case "label":
+		return stepLabel(value)
 	}
 	return strings.TrimSpace(value)
 }

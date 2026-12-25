@@ -118,7 +118,7 @@ func (o Operation) shipment(r Record) (Record, error) {
 		r.Status = "delivery failed"
 		r.Data["failureEvidence"] = f["reason"]
 	case "retry-delivery":
-		due, e := dateValue(f, "due")
+		due, e := comingDate(f, "due")
 		if e != nil {
 			return r, e
 		}

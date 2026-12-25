@@ -58,9 +58,10 @@ view settings state editor =
               else
                 Html.text ""
             , FormLayout.actions
-                [ Button.view [ Button.primary, Button.submit, Button.loading (busy && not state.uncertain), Button.disabled busy, Button.settings settings ] (Copy.reviewAndSubmit locale)
-                , Button.view [ Button.secondary, Button.onClick SaveDraft, Button.disabled busy, Button.settings settings ] (Copy.saveDraft locale)
-                , Button.view [ Button.ghost, Button.onClick CloseEditor, Button.disabled busy, Button.settings settings ] (Copy.cancelEditing locale)
+                -- ariaDisabled: a natively disabled button drops the focus, and a refusal without a field gives it to nothing else.
+                [ Button.view [ Button.primary, Button.submit, Button.loading (busy && not state.uncertain), Button.ariaDisabled busy, Button.settings settings ] (Copy.reviewAndSubmit locale)
+                , Button.view [ Button.secondary, Button.onClick SaveDraft, Button.ariaDisabled busy, Button.settings settings ] (Copy.saveDraft locale)
+                , Button.view [ Button.ghost, Button.onClick CloseEditor, Button.ariaDisabled busy, Button.settings settings ] (Copy.cancelEditing locale)
                 , FormLayout.unsavedFlag [ FormLayout.settings settings ] editor.dirty
                 ]
             ]

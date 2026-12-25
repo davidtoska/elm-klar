@@ -86,10 +86,19 @@ func (t *ticker) step(org string) (string, error) {
 	case "accept":
 		return kind, t.act(org, "quotations", "status='sent'", "accept", reasonOnly("Accepted by the customer."))
 	default:
-		return kind, t.act(org, "purchases", "status IN ('placed','acknowledged') AND parent!=''", "delay", func(Record) map[string]string {
-			return map[string]string{"due": soon, "reason": "The factory is short of parts."}
+		return kind, t.act(org, "purchases", "status IN ('placed','acknowledged') AND parent!=''", "delay", func(r Record) map[string]string {
+			return map[string]string{"due": max(soon, nextDay(promisedDay(r))), "reason": "The factory is short of parts."}
 		})
 	}
+}
+
+// nextDay is the day after one written as 2026-12-24.
+func nextDay(day string) string {
+	t, e := time.Parse("2006-01-02", day)
+	if e != nil {
+		return ""
+	}
+	return t.AddDate(0, 0, 1).Format("2006-01-02")
 }
 
 func reasonOnly(reason string) func(Record) map[string]string {

@@ -197,7 +197,9 @@ change locale =
 
 included : Locale -> Int -> Int -> String
 included locale taken all =
-    pick locale (String.fromInt taken ++ " of " ++ String.fromInt all ++ " rows are imported") (String.fromInt taken ++ " av " ++ String.fromInt all ++ " rader importeres")
+    pick locale
+        (String.fromInt taken ++ " of " ++ String.fromInt all ++ plural all " row" " rows" ++ plural taken " is imported" " are imported")
+        (String.fromInt taken ++ " av " ++ String.fromInt all ++ plural all " rad" " rader" ++ " importeres")
 
 
 noneIncluded : Locale -> String

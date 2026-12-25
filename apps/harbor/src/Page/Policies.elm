@@ -195,6 +195,7 @@ update ctx scope msg model =
                 ( False, Just form, Just policies ) ->
                     case PolicyForm.check ctx policies form of
                         Err ( wrong, cmd ) ->
+                            -- The form moves the focus to the first thing that is wrong.
                             ( { model | form = Just wrong }, Cmd.map FormMsg cmd, Stay )
 
                         Ok fields ->
@@ -314,7 +315,11 @@ answered ctx scope fromDialog result model =
                         failure
             in
             if fromDialog then
-                ( { model | form = Maybe.map (PolicyForm.failed ctx.locale said) model.form }, load scope, leave failure )
+                let
+                    failed =
+                        Maybe.map (PolicyForm.failed ctx.locale said) model.form
+                in
+                ( { model | form = failed }, Cmd.batch [ load scope, failed |> Maybe.map (PolicyForm.focusWrong >> Cmd.map FormMsg) |> Maybe.withDefault Cmd.none ], leave failure )
 
             else
                 -- The list is drawn again as the server has it.

@@ -385,5 +385,5 @@ func checkFields(fields []Field, values map[string]string) error {
 			return invalid(k, m)
 		}
 	}
-	return &Problem{Status: 422, Code: "validation", Message: sayf("Correct the %d fields marked below.", "Rett de %d feltene som er merket nedenfor.", len(problems)), Fields: problems}
+	return &Problem{Status: 422, Code: "validation", Message: correctFields(len(problems)), Fields: problems}
 }

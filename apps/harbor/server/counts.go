@@ -240,7 +240,7 @@ func (o Operation) submitCount(r Record, lines []countLine) (Record, error) {
 		}
 	}
 	if missing > 0 {
-		return r, fail(409, "notCounted", sayf("%d lines are not counted yet. Write 0 where the bin is empty.", "%d linjer er ikke talt ennå. Skriv 0 der hyllen er tom.", missing))
+		return r, fail(409, "notCounted", oneOrMany(missing, say("1 line is not counted yet. Write 0 if the bin is empty.", "1 linje er ikke talt ennå. Skriv 0 hvis hyllen er tom."), sayf("%d lines are not counted yet. Write 0 where the bin is empty.", "%d linjer er ikke talt ennå. Skriv 0 der hyllen er tom.", missing)))
 	}
 	for _, l := range lines {
 		var ledger int64
@@ -320,7 +320,7 @@ func (o Operation) approveCount(r Record, lines []countLine) (Record, error) {
 			return r, e
 		}
 		if balance+*l.Variance < reserved {
-			return r, fail(409, "reservedGoods", sayf("%s %s in bin %s: %d units are reserved for orders, and fewer are left. Put the batch on hold or move the reservations first.", "%s %s på hylleplass %s: %d enheter er reservert til ordrer, og det er færre igjen. Sperr partiet eller flytt reservasjonene først.", l.SKU, l.Title, l.Bin, reserved))
+			return r, fail(409, "reservedGoods", sayf("%s %s in bin %s: %s reserved for orders, and fewer are left. Put the batch on hold or move the reservations first.", "%s %s på hylleplass %s: %s er reservert til ordrer, og det er færre igjen. Sperr partiet eller flytt reservasjonene først.", l.SKU, l.Title, l.Bin, oneOrMany(reserved, say("1 unit is", "1 enhet"), sayf("%d units are", "%d enheter", reserved))))
 		}
 		if e = o.movement("count", l.Batch, r.ID, *l.Variance, "Cycle count "+r.numberIn(o.db)); e != nil {
 			return r, e

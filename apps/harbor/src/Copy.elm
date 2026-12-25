@@ -6,6 +6,7 @@ module Copy exposing
     , checkOutcome
     , comfortable
     , compact
+    , counted
     , demoUsers
     , describe
     , description
@@ -49,6 +50,20 @@ import Klar.Locale as Locale exposing (Locale)
 pick : Locale -> String -> String -> String
 pick locale en nb =
     Locale.pick locale { en = en, nb = nb }
+
+
+{-| A number with its noun: "1 order", "3 orders".
+-}
+counted : Int -> String -> String -> String
+counted n one many =
+    String.fromInt n
+        ++ " "
+        ++ (if n == 1 then
+                one
+
+            else
+                many
+           )
 
 
 {-| The name of a record kind (and of the two home screens).

@@ -59,7 +59,7 @@ func (o Operation) supplierInvoice() (Record, error) {
 	} else if m.Received > 0 {
 		data["variance"] = m.kind()
 	}
-	return o.add("invoices", "Supplier invoice · "+f["reference"], status, p.ID, "", p.Supplier, data)
+	return o.add("invoices", joined(titleBill, f["reference"]), status, p.ID, "", p.Supplier, data)
 }
 
 // amountOf reads an amount above zero in minor units; a refusal names the limit as money.

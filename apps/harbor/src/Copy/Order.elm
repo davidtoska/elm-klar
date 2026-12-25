@@ -27,7 +27,7 @@ module Copy.Order exposing
 and the lifecycle side panel); `Copy.Sales` keeps the earlier ones.
 -}
 
-import Copy exposing (pick)
+import Copy exposing (counted, pick)
 import Klar.Locale exposing (Locale)
 
 
@@ -54,8 +54,8 @@ covered locale =
 shortBy : Locale -> Int -> String -> String -> String
 shortBy locale units earliest due =
     pick locale
-        (String.fromInt units ++ " units are not in stock or on a purchase in time. " ++ earliestEn earliest due)
-        (String.fromInt units ++ " enheter er verken på lager eller på et innkjøp i tide. " ++ earliestNb earliest due)
+        (counted units "unit is" "units are" ++ " not in stock or on a purchase in time. " ++ earliestEn earliest due)
+        (counted units "enhet" "enheter" ++ " er verken på lager eller på et innkjøp i tide. " ++ earliestNb earliest due)
 
 
 earliestEn : String -> String -> String

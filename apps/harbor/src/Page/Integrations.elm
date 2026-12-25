@@ -13,6 +13,7 @@ import Copy.Sales
 import Date.Text
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -75,6 +76,7 @@ type Msg
     | AmountMsg MoneyInput.Msg
     | FreightMsg MoneyInput.Msg
     | SaveLimits
+    | NoOp
     | LimitsSaved (Result Failure Limits)
     | ToastMsg Toast.Msg
 
@@ -285,6 +287,9 @@ update ctx scope msg model =
         SaveLimits ->
             save ctx scope model
 
+        NoOp ->
+            ( model, Cmd.none, Stay )
+
         LimitsSaved result ->
             case result of
                 Ok limits ->
@@ -311,7 +316,7 @@ update ctx scope msg model =
                         getLimits scope
 
                       else
-                        Cmd.none
+                        focusWrong (Dict.keys failure.fields)
                     , leave failure
                     )
 
@@ -362,10 +367,21 @@ save ctx scope model =
             )
 
         ( False, _, _ ) ->
-            ( { model | form = setErrors (Dict.fromList errors) form }, Cmd.none, Stay )
+            ( { model | form = setErrors (Dict.fromList errors) form }, focusWrong (List.map Tuple.first errors), Stay )
 
         _ ->
             ( model, Cmd.none, Stay )
+
+
+{-| The focus on the first limit with an error, in the order of the form.
+-}
+focusWrong : List String -> Cmd Msg
+focusWrong wrong =
+    [ ( "pricePercentBp", "limit-percent" ), ( "amountMinor", "limit-amount" ), ( "freightMinor", "limit-freight" ) ]
+        |> List.filter (\( key, _ ) -> List.member key wrong)
+        |> List.head
+        |> Maybe.map (\( _, id ) -> Klar.focus id NoOp)
+        |> Maybe.withDefault Cmd.none
 
 
 

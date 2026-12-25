@@ -152,7 +152,7 @@ detailView ctx config route blocked detail =
             Button.view [ Button.secondary, Button.settings settings, Button.newTab, Button.href (Link.internal ("/api/v1/" ++ config.scope ("files/" ++ detail.record.id))), Button.icon Icon.download ] (T.download locale)
 
           else if detail.record.kind /= "attachments" && config.canUpload then
-            Button.view [ Button.secondary, Button.settings settings, Button.onClick config.chooseFile, Button.icon Icon.paperclip, Button.loading config.uploading, Button.disabled (blocked || config.uploading) ] (T.upload locale)
+            Button.view [ Button.secondary, Button.settings settings, Button.onClick config.chooseFile, Button.icon Icon.paperclip, Button.loading config.uploading, Button.disabled blocked ] (T.upload locale)
 
           else
             Html.text ""

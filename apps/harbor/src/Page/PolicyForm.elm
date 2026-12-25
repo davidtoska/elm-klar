@@ -1,4 +1,4 @@
-module Page.PolicyForm exposing (Model, Msg, check, failed, init, isChanged, update, view)
+module Page.PolicyForm exposing (Model, Msg, check, failed, focusWrong, init, isChanged, update, view)
 
 {-| The editor of one approval policy (H32): what it applies to, who decides, and the rule in a
 `RuleBuilder`. The number of documents the rule would have caught comes from the server, asked for
@@ -13,6 +13,7 @@ import Copy.Policies as T
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
@@ -52,6 +53,7 @@ type Msg
     | CountDue Int
     | CountCame Int (Result Failure ( Int, Int ))
     | RetryCount
+    | NoOp
 
 
 init : Context -> (String -> String) -> Policies -> Maybe Policy -> ( Model, Cmd Msg )
@@ -101,7 +103,7 @@ update : Context -> (String -> String) -> Policies -> Msg -> Model -> ( Model, C
 update ctx scope policies msg model =
     case msg of
         TitleTyped title ->
-            ( { model | title = title }, Cmd.none )
+            ( { model | title = title, errors = Dict.remove "title" model.errors }, Cmd.none )
 
         TargetChosen target ->
             -- Another target has other facts, so the conditions start again.
@@ -150,6 +152,9 @@ update ctx scope policies msg model =
         RetryCount ->
             ( { model | count = Remote.Loading }, getCount ctx scope policies model )
 
+        NoOp ->
+            ( model, Cmd.none )
+
 
 recount : Model -> ( Model, Cmd Msg )
 recount model =
@@ -161,7 +166,7 @@ recount model =
 
 
 {-| The fields of `create` or `edit`; or the form with its errors, and the focus on the first
-condition that is not complete.
+field that is wrong, or on the first condition that is not complete.
 -}
 check : Context -> Policies -> Model -> Result ( Model, Cmd Msg ) (List ( String, String ))
 check ctx policies model =
@@ -189,14 +194,32 @@ check ctx policies model =
             ]
 
     else
+        let
+            marked =
+                { model | errors = Dict.fromList errors, rules = RuleBuilder.showIssues model.rules }
+        in
         Err
-            ( { model | errors = Dict.fromList errors, rules = RuleBuilder.showIssues model.rules }
-            , if List.isEmpty issues then
-                Cmd.none
+            ( marked
+            , if List.map Tuple.first errors == [ "rule" ] then
+                RuleBuilder.focusIssue fields model.rules |> Cmd.map RulesMsg
 
               else
-                RuleBuilder.focusIssue fields model.rules |> Cmd.map RulesMsg
+                focusWrong marked
             )
+
+
+{-| The focus on the first field with an error, in the order of the form.
+-}
+focusWrong : Model -> Cmd Msg
+focusWrong model =
+    if Dict.member "title" model.errors then
+        Klar.focus "policy-title" NoOp
+
+    else if Dict.member "role" model.errors then
+        Klar.focus "policy-role" NoOp
+
+    else
+        Cmd.none
 
 
 wrong : Bool -> String -> String -> Maybe ( String, String )

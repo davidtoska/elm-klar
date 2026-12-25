@@ -286,7 +286,7 @@ update locked ctx scope msg model =
             ConfirmDialog.update inner model.dialog |> (\( dialog, cmd ) -> ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, Stay ))
 
         DismissResults ->
-            ( { model | results = [], done = Nothing }, Cmd.none, Stay )
+            ( { model | results = [], done = Nothing }, focusQueue model, Stay )
 
         OpenItem id ->
             ( model, Cmd.none, find id model |> Maybe.map (\item -> Open (Route.href (Route.forRecord ctx.user.actor.org item.kind item.id))) |> Maybe.withDefault Stay )

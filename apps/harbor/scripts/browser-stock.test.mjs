@@ -65,7 +65,8 @@ test('A hold shows the affected orders before it is confirmed, and the levels ro
   await harborSignIn(page, server.url, people.jamie, `/#/harbor/stock/${batch.id}`);
   await page.wait('!!document.querySelector("#batch-affected")', 'the affected notice');
   const notice = await page.evaluate('document.querySelector("#batch-affected").innerText');
-  assert.ok(notice.includes(`${batch.view.affected.orders} orders`) && notice.includes(`${batch.view.affected.units} reserved units`), notice);
+  const counted = (n, one) => n === 1 ? `1 ${one}` : `${n} ${one}s`;
+  assert.ok(notice.includes(`affects ${counted(batch.view.affected.orders, 'order')}, ${counted(batch.view.affected.units, 'reserved unit')} and `), notice);
   assert.ok(await page.evaluate('document.querySelectorAll("#batch-reservations-table [role=row], #batch-reservations tbody tr").length') > 0, 'the reservations are listed');
   await page.click('#action-hold');
   await page.wait('!!document.querySelector("#command-form")', 'the hold dialog');

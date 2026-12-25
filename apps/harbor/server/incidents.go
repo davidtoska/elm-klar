@@ -97,7 +97,7 @@ func (o Operation) changeIncident(r Record) (Record, error) {
 			}
 		}
 		if still > 0 {
-			return r, fail(409, "batchesHeld", sayf("%d batches are still on hold for this incident. Release them first.", "%d partier er fortsatt sperret av dette avviket. Frigi dem først.", still))
+			return r, fail(409, "batchesHeld", oneOrMany(still, say("1 batch is still on hold for this incident. Release it first.", "1 parti er fortsatt sperret av dette avviket. Frigi det først."), sayf("%d batches are still on hold for this incident. Release them first.", "%d partier er fortsatt sperret av dette avviket. Frigi dem først.", still)))
 		}
 		r.Status = "resolved"
 		r.Data["resolution"] = f["reason"]

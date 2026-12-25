@@ -50,7 +50,7 @@ module Copy.Stock exposing
 {-| The texts of the stock screens (H16): levels, batch and ledger.
 -}
 
-import Copy exposing (pick)
+import Copy exposing (counted, pick)
 import Klar.Locale exposing (Locale)
 
 
@@ -301,8 +301,8 @@ shipmentsAffected locale =
 affectedHold : Locale -> Int -> Int -> Int -> String
 affectedHold locale orders units shipments =
     pick locale
-        ("A hold affects " ++ String.fromInt orders ++ " orders, " ++ String.fromInt units ++ " reserved units and " ++ String.fromInt shipments ++ " deliveries that have not left.")
-        ("En sperre berører " ++ String.fromInt orders ++ " ordrer, " ++ String.fromInt units ++ " reserverte enheter og " ++ String.fromInt shipments ++ " leveringer som ikke har reist.")
+        ("A hold affects " ++ counted orders "order" "orders" ++ ", " ++ counted units "reserved unit" "reserved units" ++ " and " ++ counted shipments "delivery that has not left." "deliveries that have not left.")
+        ("En sperre berører " ++ counted orders "ordre" "ordrer" ++ ", " ++ counted units "reservert enhet" "reserverte enheter" ++ " og " ++ counted shipments "levering som ikke har reist." "leveringer som ikke har reist.")
 
 
 notInScope : Locale -> String -> String

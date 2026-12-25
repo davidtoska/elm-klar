@@ -503,7 +503,7 @@ submit ctx scope check name model =
         ( False, Just form ) ->
             case check ctx form of
                 Err wrong ->
-                    ( { model | form = Just wrong }, Cmd.none, Stay )
+                    ( { model | form = Just wrong }, Cmd.map FormMsg (ScheduleForm.focusWrong wrong), Stay )
 
                 Ok fields ->
                     let
@@ -589,13 +589,17 @@ decided ctx scope sent result model =
                         failure
             in
             if sent.dialog then
+                let
+                    failed =
+                        Maybe.map (ScheduleForm.failed ctx.locale said) model.form
+                in
                 signedOutOr failure
-                    ( { model | busy = False, form = Maybe.map (ScheduleForm.failed ctx.locale said) model.form }
+                    ( { model | busy = False, form = failed }
                     , if stale then
                         refetch model
 
                       else
-                        Cmd.none
+                        failed |> Maybe.map (ScheduleForm.focusWrong >> Cmd.map FormMsg) |> Maybe.withDefault Cmd.none
                     , Stay
                     )
 

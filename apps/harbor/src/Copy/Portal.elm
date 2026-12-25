@@ -68,7 +68,7 @@ module Copy.Portal exposing
 {-| Texts of the requests screens (staff) and the customer portal (H15).
 -}
 
-import Copy exposing (pick)
+import Copy exposing (counted, pick)
 import Klar.Locale exposing (Locale)
 
 
@@ -243,7 +243,7 @@ gross locale =
 
 paymentTerms : Locale -> Int -> String
 paymentTerms locale days =
-    pick locale ("Payment terms: " ++ String.fromInt days ++ " days") ("Betalingsbetingelser: " ++ String.fromInt days ++ " dager")
+    pick locale ("Payment terms: " ++ counted days "day" "days") ("Betalingsbetingelser: " ++ counted days "dag" "dager")
 
 
 remark : Locale -> String
@@ -427,10 +427,10 @@ event : Locale -> String -> String -> Int -> String
 event locale code number units =
     case code of
         "dispatched" ->
-            pick locale "Sent: " "Sendt: " ++ number ++ ", " ++ String.fromInt units ++ pick locale " units" " enheter"
+            pick locale "Sent: " "Sendt: " ++ number ++ ", " ++ pick locale (counted units "unit" "units") (counted units "enhet" "enheter")
 
         "delivered" ->
-            pick locale "Delivered: " "Levert: " ++ number ++ ", " ++ String.fromInt units ++ pick locale " units" " enheter"
+            pick locale "Delivered: " "Levert: " ++ number ++ ", " ++ pick locale (counted units "unit" "units") (counted units "enhet" "enheter")
 
         _ ->
             pick locale "Order placed" "Ordren er lagt inn"

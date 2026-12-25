@@ -1,6 +1,6 @@
 module Copy.Delivery exposing (..)
 
-import Copy exposing (pick)
+import Copy exposing (counted, pick)
 import Klar.Locale exposing (Locale)
 
 
@@ -58,7 +58,9 @@ delivery locale =
 
 lines : Locale -> Int -> Int -> String
 lines locale n units =
-    String.fromInt n ++ pick locale " lines, " " linjer, " ++ String.fromInt units ++ pick locale " units" " enheter"
+    pick locale
+        (counted n "line" "lines" ++ ", " ++ counted units "unit" "units")
+        (counted n "linje" "linjer" ++ ", " ++ counted units "enhet" "enheter")
 
 
 heldBadge : Locale -> String
@@ -286,8 +288,8 @@ evidence locale =
 shortPick : Locale -> Int -> Int -> String
 shortPick locale got wanted =
     pick locale
-        (String.fromInt got ++ " of " ++ String.fromInt wanted ++ " units picked. Plan the rest as a new delivery, or pick the full quantity.")
-        (String.fromInt got ++ " av " ++ String.fromInt wanted ++ " enheter plukket. Planlegg resten som ny leveranse, eller plukk hele mengden.")
+        (String.fromInt got ++ " of " ++ counted wanted "unit" "units" ++ " picked. Plan the rest as a new delivery, or pick the full quantity.")
+        (String.fromInt got ++ " av " ++ counted wanted "enhet" "enheter" ++ " plukket. Planlegg resten som ny leveranse, eller plukk hele mengden.")
 
 
 backorder : Locale -> String

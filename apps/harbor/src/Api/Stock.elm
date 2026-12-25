@@ -5,6 +5,7 @@ module Api.Stock exposing
     , Reservation
     , Shipment
     , batchDecoder
+    , free
     , levelDecoder
     , movementDecoder
     )
@@ -114,6 +115,17 @@ type alias Batch =
     , reservations : List Reservation
     , shipments : List Shipment
     }
+
+
+{-| What can still be promised from a batch: nothing while it is on hold, as on the product page.
+-}
+free : Batch -> Int
+free batch =
+    if batch.status == "available" then
+        batch.onHand - batch.reserved
+
+    else
+        0
 
 
 batchDecoder : Decoder Batch

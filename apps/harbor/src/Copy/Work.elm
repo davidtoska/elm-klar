@@ -3,6 +3,7 @@ module Copy.Work exposing (..)
 {-| The words of My work and of the discussion on an order or an offer (H26).
 -}
 
+import Copy exposing (counted)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -208,8 +209,8 @@ oneKind locale =
 approveAsk : Locale -> Int -> String -> String
 approveAsk locale count total =
     pick locale
-        ("Approve " ++ String.fromInt count ++ " items, " ++ total ++ " in total? Each is approved for itself: one that somebody changed meanwhile is refused and stays.")
-        ("Godkjenne " ++ String.fromInt count ++ " saker, " ++ total ++ " til sammen? Hver sak godkjennes for seg: en som noen har endret i mellomtiden, avvises og blir stående.")
+        ("Approve " ++ counted count "item" "items" ++ ", " ++ total ++ " in total? Each is approved for itself: one that somebody changed meanwhile is refused and stays.")
+        ("Godkjenne " ++ counted count "sak" "saker" ++ ", " ++ total ++ " til sammen? Hver sak godkjennes for seg: en som noen har endret i mellomtiden, avvises og blir stående.")
 
 
 results : Locale -> { done : Int, refused : Int } -> String

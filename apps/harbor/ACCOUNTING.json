@@ -104,7 +104,7 @@
     {
       "file": "src/Api/Stock.elm",
       "bucket": "boundary adapters",
-      "lines": 164
+      "lines": 173
     },
     {
       "file": "src/Api/Supply.elm",
@@ -179,7 +179,7 @@
     {
       "file": "src/Copy/Delivery.elm",
       "bucket": "declarative UI",
-      "lines": 259
+      "lines": 261
     },
     {
       "file": "src/Copy/Failure.elm",
@@ -199,7 +199,7 @@
     {
       "file": "src/Copy/Import.elm",
       "bucket": "declarative UI",
-      "lines": 161
+      "lines": 163
     },
     {
       "file": "src/Copy/Invoice.elm",
@@ -304,7 +304,7 @@
     {
       "file": "src/Copy/Supply.elm",
       "bucket": "declarative UI",
-      "lines": 309
+      "lines": 312
     },
     {
       "file": "src/Copy/Vendor.elm",
@@ -314,12 +314,12 @@
     {
       "file": "src/Copy/Work.elm",
       "bucket": "declarative UI",
-      "lines": 171
+      "lines": 172
     },
     {
       "file": "src/Copy.elm",
       "bucket": "declarative UI",
-      "lines": 328
+      "lines": 340
     },
     {
       "file": "src/Date/Text.elm",
@@ -449,7 +449,7 @@
     {
       "file": "src/Page/Integrations.elm",
       "bucket": "declarative UI",
-      "lines": 442
+      "lines": 455
     },
     {
       "file": "src/Page/Invoice.elm",
@@ -519,12 +519,12 @@
     {
       "file": "src/Page/Policies.elm",
       "bucket": "declarative UI",
-      "lines": 366
+      "lines": 370
     },
     {
       "file": "src/Page/PolicyForm.elm",
       "bucket": "declarative UI",
-      "lines": 248
+      "lines": 266
     },
     {
       "file": "src/Page/Portal.elm",
@@ -704,12 +704,12 @@
     {
       "file": "src/Page/Schedule.elm",
       "bucket": "declarative UI",
-      "lines": 486
+      "lines": 490
     },
     {
       "file": "src/Page/ScheduleForm.elm",
       "bucket": "declarative UI",
-      "lines": 280
+      "lines": 293
     },
     {
       "file": "src/Page/ScheduleModel.elm",
@@ -734,7 +734,7 @@
     {
       "file": "src/Page/Shipment.elm",
       "bucket": "declarative UI",
-      "lines": 464
+      "lines": 467
     },
     {
       "file": "src/Page/ShipmentBoard.elm",
@@ -774,7 +774,7 @@
     {
       "file": "src/Page/TransferForm.elm",
       "bucket": "declarative UI",
-      "lines": 291
+      "lines": 295
     },
     {
       "file": "src/Page/Vendor.elm",
@@ -1044,7 +1044,7 @@
     {
       "file": "server/facts.go",
       "bucket": "domain logic",
-      "lines": 92
+      "lines": 100
     },
     {
       "file": "server/files.go",
@@ -1109,7 +1109,7 @@
     {
       "file": "server/language.go",
       "bucket": "boundary adapters",
-      "lines": 143
+      "lines": 173
     },
     {
       "file": "server/language_test.go",
@@ -1119,7 +1119,7 @@
     {
       "file": "server/lastfindings_test.go",
       "bucket": "tests and fixtures",
-      "lines": 145
+      "lines": 237
     },
     {
       "file": "server/lean.go",
@@ -1179,7 +1179,7 @@
     {
       "file": "server/naming.go",
       "bucket": "domain logic",
-      "lines": 51
+      "lines": 57
     },
     {
       "file": "server/notifications.go",
@@ -1279,7 +1279,7 @@
     {
       "file": "server/presentation.go",
       "bucket": "domain logic",
-      "lines": 437
+      "lines": 443
     },
     {
       "file": "server/priceimport.go",
@@ -1579,7 +1579,7 @@
     {
       "file": "server/supplierportal.go",
       "bucket": "domain logic",
-      "lines": 184
+      "lines": 190
     },
     {
       "file": "server/supplierportal_test.go",
@@ -1594,7 +1594,7 @@
     {
       "file": "server/ticker.go",
       "bucket": "domain logic",
-      "lines": 188
+      "lines": 195
     },
     {
       "file": "server/ticker_test.go",
@@ -1699,7 +1699,7 @@
     {
       "file": "scripts/browser-lastround.test.mjs",
       "bucket": "tests and fixtures",
-      "lines": 259
+      "lines": 382
     },
     {
       "file": "scripts/browser-live.test.mjs",
@@ -1764,7 +1764,7 @@
     {
       "file": "scripts/browser-schedule.test.mjs",
       "bucket": "tests and fixtures",
-      "lines": 190
+      "lines": 195
     },
     {
       "file": "scripts/browser-sourcing.test.mjs",
@@ -1774,7 +1774,7 @@
     {
       "file": "scripts/browser-stock.test.mjs",
       "bucket": "tests and fixtures",
-      "lines": 105
+      "lines": 106
     },
     {
       "file": "scripts/browser-supplier.test.mjs",
@@ -1833,18 +1833,18 @@
     }
   ],
   "totals": {
-    "boundary adapters": 7245,
+    "boundary adapters": 7284,
     "lifecycle glue and application types": 6121,
-    "declarative UI": 31503,
-    "domain logic": 16353,
-    "tests and fixtures": 17574,
+    "declarative UI": 31582,
+    "domain logic": 16386,
+    "tests and fixtures": 17795,
     "build and verification tooling": 329
   },
   "sourceHashes": {
     "klar": "77f79791d9f9ad2eb5ec725ed34d677038866f6d97739fb9831d4ad59590c95f",
     "publicDocs": "17b7d8011b0ea2c75d2c5377fa5d325b2072630c944717a1fabbf7b8949940e1",
     "spec": "1e586e7a9cc5ff17687b983d0966e32444d67076b04b5d1ad2ff39c8be17d11d",
-    "app": "5a9d1a8a5e1f47134cc39a75a50ced48f9e3d1114fd12f9aa390d10d7b59127a"
+    "app": "3f76a172b45e18f42a12f8ccb65d7ee7937aec2c247db4695d9ac8e5180b1ef1"
   },
   "environment": {
     "platform": "win32",
@@ -1854,6 +1854,6 @@
     "memoryGiB": 16,
     "node": "v24.14.0"
   },
-  "bundleBytes": 8250244,
+  "bundleBytes": 8255491,
   "limits": "This is implementation accounting, not a preregistered independent builder trial or a standard-profile performance result."
 }

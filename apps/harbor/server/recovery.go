@@ -308,7 +308,7 @@ func (o Operation) reviewRecovery(order Record) (Record, error) {
 	var last Record
 	for _, d := range decisions {
 		s := current[d.ID]
-		last, e = o.add("proposals", "Recovery suggestion · "+s.Subject, "rejected", order.ID, "", "", Object{"target": order.ID, "targetRevision": order.Revision, "recovery": order.ID + "/" + s.ID, "refusal": s.Refusal,
+		last, e = o.add("proposals", joined(titleRecovery, s.Subject), "rejected", order.ID, "", "", Object{"target": order.ID, "targetRevision": order.Revision, "recovery": order.ID + "/" + s.ID, "refusal": s.Refusal,
 			"before": s.Before, "after": s.Subject, "evidence": s.Sources[0].ID, "decision": d.Reason, "provider": "rules-v1", "valid": false, "owner": o.actor.ID})
 		if e != nil {
 			return order, e

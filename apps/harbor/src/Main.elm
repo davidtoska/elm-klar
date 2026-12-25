@@ -504,7 +504,8 @@ update msg model =
             persistPreferences { model | settings = Settings.withDensity density model.settings }
 
         DismissNotice ->
-            ( { model | notice = Nothing }, Cmd.none )
+            -- The button that was pressed goes away with the message.
+            ( { model | notice = Nothing }, Klar.focus "harbor-content" NoOp )
 
         ChooseFile ->
             ( model, File.Select.file [] FileChosen )

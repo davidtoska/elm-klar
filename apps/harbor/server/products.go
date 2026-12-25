@@ -189,7 +189,7 @@ func (o Operation) productData(self string, data Object) error {
 			return invalid(k, m)
 		}
 	default:
-		return &Problem{Status: 422, Code: "validation", Message: sayf("Correct the %d fields marked below.", "Rett de %d feltene som er merket nedenfor.", len(problems)), Fields: problems}
+		return &Problem{Status: 422, Code: "validation", Message: correctFields(len(problems)), Fields: problems}
 	}
 	data["sku"], data["category"], data["currency"], data["ean"] = sku, path, f["currency"], ean
 	return nil

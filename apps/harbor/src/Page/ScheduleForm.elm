@@ -1,4 +1,4 @@
-module Page.ScheduleForm exposing (Model, Msg, Target(..), cancel, check, failed, init, jobId, update, view)
+module Page.ScheduleForm exposing (Model, Msg, Target(..), cancel, check, failed, focusWrong, init, jobId, update, view)
 
 {-| The "Schedule work item" dialog (H29), the way to a booking without a gesture: the work, the team
 or van, the start on the wall clock, and how long. `check` gives the fields of the command, or the
@@ -12,6 +12,7 @@ import Context exposing (Context)
 import Copy.Schedule as T
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Klar
 import Klar.Alert as Alert
 import Klar.Date as Date
 import Klar.DateTimePicker as DateTimePicker
@@ -56,6 +57,7 @@ type Msg
     | HoursMsg NumberInput.Msg
     | SecondChosen Bool
     | ReasonTyped String
+    | NoOp
 
 
 init : Time.Zone -> Target -> { job : Maybe String, resource : Maybe String, start : Maybe Time.Posix, hours : Float } -> Model
@@ -125,6 +127,9 @@ update jobs msg model =
 
         ReasonTyped reason ->
             ( { model | reason = reason }, Cmd.none )
+
+        NoOp ->
+            ( model, Cmd.none )
 
 
 {-| The fields of `book` or `rebook`, or the form with what is wrong.
@@ -213,6 +218,17 @@ cancel ctx model =
 
     else
         Ok [ ( "reason", String.trim model.reason ) ]
+
+
+{-| The focus on the first field with an error, in the order of the form.
+-}
+focusWrong : Model -> Cmd Msg
+focusWrong model =
+    [ ( "job", "booking-job" ), ( "resource", "booking-resource" ), ( "start", "booking-start-date" ), ( "end", "booking-hours" ), ( "reason", "booking-reason" ) ]
+        |> List.filter (\( key, _ ) -> Dict.member key model.errors)
+        |> List.head
+        |> Maybe.map (\( _, id ) -> Klar.focus id NoOp)
+        |> Maybe.withDefault Cmd.none
 
 
 {-| The server's refusal, at its field when it names one of these.

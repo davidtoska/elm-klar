@@ -432,7 +432,7 @@ func (g *gen) supplierInvoicesToMatch() {
 			total += num(l, "quantity") * num(l, "price")
 		}
 		data["total"] = total
-		g.put(fmt.Sprintf("invoice-open-s%03d", i), "invoices", "Supplier invoice · "+ref, "issued", c.id, "", c.supplier, data)
+		g.put(fmt.Sprintf("invoice-open-s%03d", i), "invoices", joined(titleBill, ref), "issued", c.id, "", c.supplier, data)
 	}
 }
 

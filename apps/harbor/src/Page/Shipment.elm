@@ -114,10 +114,13 @@ lines detail =
         |> Maybe.withDefault []
 
 
+{-| A line answers to the number of its batch, which the page shows and the label carries, to the whole title and to the codes of the product.
+-}
 lineDecoder : List String -> Decoder PickLine
 lineDecoder codes =
-    D.map5 (\batch title bin toPick held -> PickLine batch title bin (title :: codes) toPick held)
+    D.map6 (\batch number title bin toPick held -> PickLine batch title bin (number :: title :: codes) toPick held)
         (D.field "batch" D.string)
+        (D.oneOf [ D.field "batchNumber" D.string, D.field "batch" D.string ])
         (D.oneOf [ D.field "batchTitle" D.string, D.field "batch" D.string ])
         (D.oneOf [ D.field "bin" D.string, D.succeed "" ])
         (D.field "toPick" D.int)

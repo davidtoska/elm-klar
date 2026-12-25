@@ -44,6 +44,24 @@ func sayf(en, nb string, args ...any) string {
 	return say(in("en", en), in("nb", nb))
 }
 
+// oneOrMany is the text for one, or the one for any other number.
+func oneOrMany[N int | int64](n N, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// unitsOf is "1 unit" or "3 units".
+func unitsOf(n int64) string {
+	return oneOrMany(n, say("1 unit", "1 enhet"), sayf("%d units", "%d enheter", n))
+}
+
+// correctFields heads a refusal of several fields; one is told in the singular.
+func correctFields(n int) string {
+	return oneOrMany(n, say("Correct the field marked below.", "Rett feltet som er merket nedenfor."), sayf("Correct the %d fields marked below.", "Rett de %d feltene som er merket nedenfor.", n))
+}
+
 // inLanguage keeps one language ("nb" or "en") of every text with both.
 func inLanguage(s, language string) string {
 	return string(pickLanguage([]byte(s), []byte(sayOpen), []byte(sayMiddle), []byte(sayEnd), language))
@@ -149,8 +167,34 @@ var codeNames = map[string]string{
 	"not invoiced": say("Not invoiced", "Ikke fakturert"), "invoiced": say("Invoiced", "Fakturert"), "partially settled": say("Partly paid", "Delvis betalt"),
 	"settled": say("Settled", "Oppgjort"), "credited": say("Credited", "Kreditert"), "available": say("Available", "Tilgjengelig"), "quarantined": say("Quarantined", "I karantene"),
 	"customer-approved schedule change": say("New day accepted by the customer", "Ny dag godtatt av kunden"), "supplier delay": say("Supplier delay", "Forsinket leverandør"),
+	"prepare only":     say("Only prepares, a person decides", "Forbereder bare, et menneske avgjør"),
+	"deterministic-v1": say("Local demo service", "Lokal demotjeneste"), "rules-v1": say("The rules of the application", "Reglene i appen"),
+
 	"shortage": say("Shortage", "Mangler varer"), "delivery failed": say("Delivery failed", "Levering mislyktes"), "none": say("None", "Ingen"),
 }
+
+// stepKinds and stepActions are the words of a process step: what kind it is, and what it does to the record.
+var stepKinds = map[string]string{
+	"input": say("Start", "Start"), "ai": say("AI task", "KI-oppgave"), "review": say("Review", "Kontroll"), "action": say("Action", "Handling"),
+	"decision": say("Decision", "Valg"), "wait": say("Wait", "Venting"), "output": say("Result", "Resultat"),
+}
+
+var stepActions = map[string]string{
+	"record-evidence": say("Record evidence", "Skriv dokumentasjon"), "reserve": say("Reserve stock", "Reserver varer"), "place": say("Place the purchase", "Bestill innkjøpet"),
+	"send": say("Send", "Send"), "match": say("Match the invoice", "Avstem fakturaen"),
+}
+
+// stepLabel is the name of a step. The templates name a step by its place and kind ("3 · review"); a name a person wrote stays.
+func stepLabel(label string) string {
+	place, kind, found := strings.Cut(label, between)
+	if name := stepKinds[kind]; found && name != "" {
+		return place + between + name
+	}
+	return label
+}
+
+// proposedFields are the fields a suggestion may name.
+var proposedFields = map[string]string{"internalNotes": say("Internal note", "Intern merknad"), "product": say("Product", "Produkt"), "total": say("Total", "Sum")}
 
 // codeName is the word of a code in both languages, and the code itself when it has none.
 func codeName(code string) string {

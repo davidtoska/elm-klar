@@ -93,7 +93,7 @@ func (o Operation) receiveLines(r Record) (Record, error) {
 		case in.Damaged < 0 || in.Damaged > in.Received:
 			problems[lineKey(n, "damaged")] = say("Damaged units are part of the received units.", "De skadde enhetene er en del av de mottatte.")
 		case in.Received-open > overTolerance(open) && strings.TrimSpace(f["reason"]) == "":
-			problems[lineKey(n, "received")] = sayf("%d units are above the open %d by more than the tolerance: a manager's reason is needed.", "%d enheter er over de åpne %d med mer enn toleransen: en leder må gi en begrunnelse.", in.Received-open, open)
+			problems[lineKey(n, "received")] = sayf("%s above the open %d by more than the tolerance: a manager's reason is needed.", "%s over de åpne %d med mer enn toleransen: en leder må gi en begrunnelse.", oneOrMany(in.Received-open, say("1 unit is", "1 enhet er"), sayf("%d units are", "%d enheter er", in.Received-open)), open)
 		}
 		if in.Received > open {
 			over = true

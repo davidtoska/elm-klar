@@ -60,7 +60,7 @@ test('J28: a file with an ambiguous price, a row left out, and the prices change
   await shots(page, 'import-2-columns');
   await next(page);
   await see(page, '2.090 can be read in two ways. Choose the number format.');
-  await see(page, '1 of 2 rows are wrong. Nothing was changed.');
+  await see(page, '1 of 2 rows is wrong. Nothing was changed.');
   assert.equal(await page.evaluate('document.querySelector("#import-next").disabled'), true, 'no way past a wrong row');
   await shots(page, 'import-3-problem');
 
@@ -75,7 +75,7 @@ test('J28: a file with an ambiguous price, a row left out, and the prices change
   await shots(page, 'import-4-review');
   await page.evaluate(`(box => { box.id = box.id || 'arm-box'; })(${box(arm.title)})`);
   await page.click(`[id="${await page.evaluate(`${box(arm.title)}.id`)}"]`);
-  await see(page, '1 of 2 rows are imported');
+  await see(page, '1 of 2 rows is imported');
   await next(page);
   await see(page, 'Rows left out');
   await shots(page, 'import-5-commit');
@@ -108,7 +108,7 @@ test('an import that needs an approval is finished by another person, and a role
   await next(page);
   await see(page, '1 price can be changed.');
   await next(page);
-  await see(page, '1 of 1 rows are imported');
+  await see(page, '1 of 1 row is imported');
   await next(page);
   await see(page, 'Another person must finish this import');
   assert.equal(await page.evaluate('document.querySelector("#import-next").disabled'), true);

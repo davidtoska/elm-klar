@@ -152,15 +152,25 @@ func (s *Server) portalPurchase(r *http.Request, a Actor, id string) (any, error
 		"due": view["due"], "asked": str(purchase.Data, "due"), "delays": delays, "actions": s.portalActions(r, a, purchase)}, nil
 }
 
+// promisedDay is the day the goods of a purchase are promised for now.
+func promisedDay(r Record) string {
+	return firstString(r.Data, "revisedDue", "acknowledgedDue", "due")
+}
+
+// laterDay reads the new day of a delay, whoever registers it: after the promised one, and not passed.
+func (o Operation) laterDay(r Record) (promised, due string, e error) {
+	promised = promisedDay(r)
+	if due, e = dateValue(o.command.Fields, "due"); e == nil && (due <= promised || due < todayString()) {
+		e = invalid("due", say("Give a day after the promised one (", "Oppgi en dag etter den som ble lovet (")+promised+say(") that has not passed.", "), og som ikke har passert."))
+	}
+	return promised, due, e
+}
+
 // reportDelay moves the promised day of a purchase, flags the order it serves and gives the buyer a task.
 func (o Operation) reportDelay(r Record) (Record, error) {
-	due, e := dateValue(o.command.Fields, "due")
+	promised, due, e := o.laterDay(r)
 	if e != nil {
 		return r, e
-	}
-	promised := firstString(r.Data, "revisedDue", "acknowledgedDue", "due")
-	if due <= promised || due < todayString() {
-		return r, invalid("due", say("Give a day after the promised one (", "Oppgi en dag etter den som ble lovet (")+promised+say(") that has not passed.", "), og som ikke har passert."))
 	}
 	reason := o.command.Fields["reason"]
 	r.Data["delays"] = append(objects(r.Data, "delays"), Object{"from": promised, "to": due, "reason": reason, "at": now(), "by": o.actor.ID})
@@ -206,7 +216,7 @@ func (o Operation) delayTask(r Record, promised, due, reason string) error {
 		open[0].Data["due"], open[0].Data["notes"] = todayString(), notes
 		e = o.save(&open[0])
 	} else {
-		_, e = o.add("work-items", "Supplier delay · "+number, "ready", r.ID, "", r.Supplier, Object{"owner": buyer, "due": todayString(), "notes": notes, "delay": true, "purchase": r.ID, "dependencies": []string{}})
+		_, e = o.add("work-items", joined(titleLate, number), "ready", r.ID, "", r.Supplier, Object{"owner": buyer, "due": todayString(), "notes": notes, "delay": true, "purchase": r.ID, "dependencies": []string{}})
 	}
 	if e != nil {
 		return e

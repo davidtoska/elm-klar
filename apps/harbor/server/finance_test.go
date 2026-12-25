@@ -74,7 +74,7 @@ func TestJ02DisruptionQuantitiesDatesAndHeldGoods(t *testing.T) {
 	s, _ := testStore(t)
 	order := approvedOrder(t, s)
 	purchase := placedPurchase(t, s, order)
-	purchase = command(t, s, "lin", purchase, "delay", fields("due", "2026-11-20", "reason", "North cannot meet the original date"))
+	purchase = command(t, s, "lin", purchase, "delay", fields("due", nextDay(promisedDay(purchase)), "reason", "North cannot meet the original date"))
 	command(t, s, "lin", purchase, "cancel-remainder", fields("reason", "Replace the unreceived forty units"))
 	held := command(t, s, "jamie", record(t, s, "harbor-batch-000"), "split-hold", fields("quantity", "5", "reason", "Five original units failed inspection"))
 	// Checkpoint adds the specified five-unit eligible transfer supply.

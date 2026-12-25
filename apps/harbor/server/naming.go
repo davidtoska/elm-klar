@@ -28,6 +28,12 @@ var (
 	titleInstall     = say("Install", "Monter")
 	titleDelivery    = say("Delivery", "Levering")
 	titleProject     = say("Installation", "Montering")
+	titlePreparation = say("Preparation", "Forberedelse")
+	titleSuggestion  = say("Suggestion", "Forslag")
+	titleRecovery    = say("Recovery suggestion", "Forslag til gjenoppretting")
+	titleRun         = say("Run", "Kjøring")
+	titleLate        = say("Supplier delay", "Forsinket leverandør")
+	titleBill        = say("Supplier invoice", "Leverandørfaktura")
 )
 
 // joined puts the parts that say something behind each other.

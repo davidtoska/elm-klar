@@ -56,10 +56,10 @@ Jamie decides on a return line by line; an order with something missing has a *R
 | Screens with an address of their own | 55, all of the plan | 24+ |
 | Elm | 53 393 lines in 175 modules | 8 000+ |
 | Go | 24 988 lines and 10 842 lines of tests | 6 000+ / 2 000+ |
-| Go tests | 258; 83 % of the statements with `-short` (measured after H36); every route is asked for | 60+, 70 % |
+| Go tests | 261; 83 % of the statements with `-short` (measured after H36); every route is asked for | 60+, 70 % |
 | `go test -short` | 26 to 51 s while other builds ran | 20 s on an idle machine |
-| elm-test | 90 | 15+ |
-| Browser cases | 141 in 32 files | 22+ |
+| elm-test | 95 | 15+ |
+| Browser cases | 146 in 32 files | 22+ |
 | Seed, full | about 198 000 rows, `movements` 63 079, 6.6 s, under 80 MB | 120 000+, largest 50 000+, 15 s |
 | Roles and demo users | 12 roles, 16 hand-written permissions and one per action, 13 demo users in Harbor Supply and one in Cove | 4+, 12+, 6+ |
 | Forms on `Klar.Form` | 13, four of them with rows, a new return in three steps, the price import in five | 4, one with rows, one with steps |
@@ -132,6 +132,15 @@ The check after it (harbor-f2):
 - `server/summary.go`: the sentences the application writes in the trail are translated when they are read. A person's own reason is shown as written.
 - A save button that a good save switches off is `Button.ariaDisabled`, so it keeps the focus.
 - A toast goes with its page (`Pages.withoutToasts`).
+
+The third look (harbor-f3):
+
+- A pick counts a scan of the batch number itself, beside the SKU and the EAN (`Page/Shipment.elm`).
+- The buttons of the action form are `Button.ariaDisabled` while a command runs: a refusal that names no field leaves the focus on the button. The policy, limits and booking forms give it to the first field that is wrong (`focusWrong`), and a message that is closed gives it to the page.
+- A delay needs a day after the promised one that has not passed, whoever registers it (`laterDay`, `server/supplierportal.go`); the form starts without a day. A supplier's confirmation and a new try at a delivery refuse a day that has passed.
+- `Api.Stock.free`: nothing of a batch on hold is available.
+- A sentence with a count is made with `Copy.counted` in the client and `oneOrMany` or `unitsOf` on the server.
+- Steps, actions and fields of a process or a suggestion have words in `server/language.go`. They are put in when the page is read, not in the stored nodes: those travel as JSON inside JSON, where the marks of `say` would be escaped twice.
 
 ## Speed and hardening (H35)
 

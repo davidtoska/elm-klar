@@ -6,7 +6,7 @@ import path from 'node:path';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { startHarbor, users, harborSignIn, signOut, see, problems, apiLogin, getApi, command } from './lib-harbor.mjs';
 
-// What the last round of the role test found on the pages (harbor-f1-1 … f1-12, harbor-f2-1 … f2-8): a refusal is seen and has the
+// What the last round of the role test found on the pages (harbor-f1-1 … f1-12, harbor-f2-1 … f2-8, harbor-f3-1 … f3-7): a refusal is seen and has the
 // focus, the focus stays with the work, nobody waits for a step no one was told of, and the words fit the reader.
 let server;
 before(async () => { server = await startHarbor(); });
@@ -282,5 +282,141 @@ test('A receipt toast that is left while the pointer is on it does not cover Pos
   await page.evaluate('history.forward()');
   await page.wait('!!document.querySelector("#receiving-post")', 'the page again');
   assert.equal(await page.evaluate('document.querySelector(".klar-toast") === null'), true);
+  assert.deepEqual(problems(page, QUIET), []);
+}));
+
+// Another case may have left a person with Norwegian.
+const english = async page => {
+  if (await page.evaluate('document.documentElement.lang') === 'nb') await page.click('button', 'English');
+  await page.wait('document.documentElement.lang === "en"', 'English');
+};
+
+// harbor-f3-1. The number in the Batch column is the code on the shelf.
+test('Picking counts a unit when the number of the batch is typed', { timeout: 200000 }, () => withPage(async page => {
+  const session = await apiLogin(server.url, ingrid);
+  const planned = ok(await getApi(server.url, session, 'shipments?status=planned&pageSize=100')).items;
+  let chosen;
+  for (const { id } of planned) {
+    if ((await command(server.url, session, 'shipments', id, 'start-pick')).status !== 200) continue; // nothing reserved, or another warehouse
+    const line = ok(await getApi(server.url, session, 'shipments/' + id)).record.data.pickLines.find(l => l.toPick > 0 && !l.held);
+    if (line) { chosen = { id, line }; break; }
+  }
+  assert.ok(chosen, 'a shipment with something to pick');
+  await harborSignIn(page, server.url, ingrid, '/#/harbor/shipments/' + chosen.id);
+  await page.wait('!!document.querySelector("#shipment-scan")', 'the picking');
+  assert.match(chosen.line.batchNumber, /^LOT-\d+$/);
+  await page.click('#shipment-scan');
+  await typed(page, chosen.line.batchNumber);
+  await page.key('Enter');
+  await see(page, 'Counted 1 of ' + chosen.line.batchNumber);
+  await focusOn(page, 'shipment-scan');
+  assert.deepEqual(problems(page, QUIET), []);
+}));
+
+// harbor-f3-2 and harbor-f3-7. The button that was pressed keeps the focus, and one batch is one.
+test('An action the server refuses without naming a field keeps the focus', { timeout: 200000 }, () => withPage(async page => {
+  const refused = async text => {
+    await page.click('button', 'Review and submit');
+    await page.wait('!!document.querySelector("#command-form--status [role=alert]") && document.querySelector("#command-form--status").innerText.includes(' + JSON.stringify(text) + ')', text);
+    await new Promise(done => setTimeout(done, 500));
+    assert.deepEqual(await page.evaluate('[document.activeElement.tagName, document.activeElement.innerText.trim(), document.activeElement.type]'), ['BUTTON', 'Review and submit', 'submit'], text);
+  };
+  const seller = await apiLogin(server.url, users.morgan);
+  const customer = ok(await getApi(server.url, seller, 'customers?q=Nordlys&pageSize=5')).items[0].id;
+  const due = new Date(Date.now() + 40 * 86400000).toISOString().slice(0, 10);
+  const order = ok(await command(server.url, seller, 'orders', '', 'create', { customer, due })).record;
+  await harborSignIn(page, server.url, users.morgan, '/#/harbor/orders/' + order);
+  for (const [action, text] of [['copy', 'This order has no lines to copy.'], ['confirm', 'Add at least one line.']]) {
+    await page.click('#action-' + action);
+    await page.wait('!!document.querySelector("#command-form")', 'the form');
+    await refused(text);
+    await page.click('button', 'Cancel editing');
+    await page.wait('!document.querySelector("#command-form")', 'the form closed');
+  }
+  await signOut(page);
+  const quality = await apiLogin(server.url, jamie);
+  ok(await command(server.url, quality, 'incidents', 'harbor-incident-demo', 'hold-batch', { batch: 'harbor-batch-003', reason: 'Wet' }));
+  await harborSignIn(page, server.url, jamie, '/#/harbor/incidents/harbor-incident-demo');
+  await english(page);
+  await page.click('#action-resolve');
+  await page.text('#field-reason', 'Done');
+  await refused('1 batch is still on hold for this incident. Release it first.');
+  await page.evaluate('location.hash = "#/harbor/stock/harbor-batch-003"');
+  if (await page.evaluate('!!document.querySelector("#leave-harbor-stay")')) await page.click('button', 'Leave');
+  // harbor-f3-4.
+  await page.wait('/^Available\\s+0$/.test(document.querySelector("#batch-available")?.innerText.trim() ?? "")', 'nothing of a held batch is available');
+  assert.deepEqual(problems(page, /status of (401|409|422)/), []);
+}));
+
+// harbor-f3-3.
+test('A supplier delay for a day that is not later is refused at the day', { timeout: 200000 }, () => withPage(async page => {
+  const buyer = await apiLogin(server.url, lin);
+  const purchase = ok(await getApi(server.url, buyer, 'purchases?status=placed,acknowledged&pageSize=5')).items[0].id;
+  const before = ok(await getApi(server.url, buyer, 'purchases/' + purchase)).record;
+  await harborSignIn(page, server.url, lin, '/#/harbor/purchases/' + purchase);
+  await page.click('#action-delay');
+  await page.wait('document.querySelector("#field-due")?.value === ""', 'no day is filled in');
+  await page.text('#field-due', new Date(Date.now() - 20 * 86400000).toISOString().slice(0, 10));
+  await page.key('Tab');
+  await page.text('#field-reason', 'Short of parts');
+  await page.click('button', 'Review and submit');
+  await focusOn(page, 'command-form--summary');
+  await see(page, 'Give a day after the promised one');
+  const after = ok(await getApi(server.url, buyer, 'purchases/' + purchase)).record;
+  assert.deepEqual([after.status, after.revision], [before.status, before.revision]);
+  assert.deepEqual(problems(page, QUIET), []);
+}));
+
+// harbor-f3-5, and the same fault in the other forms and messages.
+test('A form with errors gives the focus to the first one, and a message that is closed gives it to the page', { timeout: 200000 }, () => withPage(async page => {
+  await harborSignIn(page, server.url, drew, '/#/harbor/policies');
+  await page.click('#policy-new');
+  await page.wait('!!document.querySelector("#policy-title")', 'the dialog');
+  await page.click('#policy-save');
+  await focusOn(page, 'policy-title');
+  await typed(page, 'QA');
+  await page.click('#policy-save');
+  await focusOn(page, 'policy-role');
+  await page.click('[role=dialog] button', 'Cancel');
+  await page.wait('!document.querySelector("#policy-title")', 'the dialog closed');
+  await page.evaluate('location.hash = "#/harbor/outbox"');
+  await page.wait('!!document.querySelector("#limit-amount")', 'the limits');
+  await page.text('#limit-amount', '20000');
+  await page.key('Tab');
+  await page.click('#limits-save');
+  await focusOn(page, 'limit-amount');
+  await page.text('#limit-amount', '750');
+  await page.key('Tab');
+  await page.click('#limits-save');
+  await see(page, 'saved');
+  await signOut(page);
+  await harborSignIn(page, server.url, jamie, '/#/harbor/stock/harbor-batch-005');
+  await english(page);
+  await page.click('#action-hold');
+  await page.text('#field-reason', 'Wet');
+  await page.click('button', 'Review and submit');
+  await see(page, 'Saved: ');
+  await page.click('main button[aria-label="Close"]');
+  await focusOn(page, 'harbor-content');
+  assert.deepEqual(problems(page, QUIET), []);
+}));
+
+// harbor-f3-6 and harbor-f3-7.
+test('Processes, preparations and one chosen suggestion read as Norwegian', { timeout: 200000 }, () => withPage(async page => {
+  const norwegian = async () => { if (await page.evaluate('document.documentElement.lang') !== 'nb') await page.click('button', 'Norsk'); await page.wait('document.documentElement.lang === "nb"', 'Norwegian'); };
+  await harborSignIn(page, server.url, taylor, '/#/harbor/workflow-definitions/harbor-W02');
+  await norwegian();
+  await see(page, 'Låste prosesstrinn');
+  await see(page, 'En mal å begynne med');
+  assert.doesNotMatch(await page.evaluate('document.querySelector("main").innerText'), /record-evidence|\b(input|review|output)\b/);
+  await page.click('button[aria-label="Kontomeny"]');
+  await page.click('[role=menuitem]', 'Logg ut');
+  await page.wait('!!document.querySelector("#sign-in")', 'the sign-in page');
+  await harborSignIn(page, server.url, lin, '/#/harbor/replenishment');
+  await norwegian();
+  await page.wait('!!document.querySelector("main tbody input[type=checkbox]")', 'the suggestions');
+  await page.click('main tbody input[type=checkbox]');
+  await page.click('#replenishment-create');
+  await see(page, 'Det valgte forslaget blir et innkjøpsutkast.');
   assert.deepEqual(problems(page, QUIET), []);
 }));

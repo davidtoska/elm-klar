@@ -121,7 +121,11 @@ plural n =
 
 confirmMessage : Locale -> Int -> String
 confirmMessage locale lineCount =
-    pick locale ("The " ++ String.fromInt lineCount ++ " selected suggestion" ++ plural lineCount ++ " become draft purchases. Nothing is sent to a supplier.") ("De " ++ String.fromInt lineCount ++ " valgte forslagene blir innkjøpsutkast. Ingenting sendes til leverandør.")
+    if lineCount == 1 then
+        pick locale "The selected suggestion becomes a draft purchase. Nothing is sent to a supplier." "Det valgte forslaget blir et innkjøpsutkast. Ingenting sendes til leverandør."
+
+    else
+        pick locale ("The " ++ String.fromInt lineCount ++ " selected suggestions become draft purchases. Nothing is sent to a supplier.") ("De " ++ String.fromInt lineCount ++ " valgte forslagene blir innkjøpsutkast. Ingenting sendes til leverandør.")
 
 
 confirmConsequence : Locale -> String -> Int -> String -> String

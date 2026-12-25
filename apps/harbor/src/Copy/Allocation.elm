@@ -3,7 +3,7 @@ module Copy.Allocation exposing (..)
 {-| The texts of transfers and of who gets the stock (H39).
 -}
 
-import Copy exposing (pick)
+import Copy exposing (counted, pick)
 import Klar.Locale exposing (Locale)
 
 
@@ -170,12 +170,12 @@ changeTitle locale number =
 changeIntro : Locale -> { a | reserved : Int, movable : Int } -> String
 changeIntro locale claim =
     if claim.reserved == claim.movable then
-        pick locale (String.fromInt claim.reserved ++ " units are reserved for this order.") (String.fromInt claim.reserved ++ " enheter er reservert for denne ordren.")
+        pick locale (counted claim.reserved "unit is" "units are" ++ " reserved for this order.") (counted claim.reserved "enhet" "enheter" ++ " er reservert for denne ordren.")
 
     else
         pick locale
-            (String.fromInt claim.reserved ++ " units are reserved for this order, and planned deliveries count on " ++ String.fromInt (claim.reserved - claim.movable) ++ " of them.")
-            (String.fromInt claim.reserved ++ " enheter er reservert for denne ordren, og planlagte leveranser regner med " ++ String.fromInt (claim.reserved - claim.movable) ++ " av dem.")
+            (counted claim.reserved "unit is" "units are" ++ " reserved for this order, and planned deliveries count on " ++ String.fromInt (claim.reserved - claim.movable) ++ " of them.")
+            (counted claim.reserved "enhet" "enheter" ++ " er reservert for denne ordren, og planlagte leveranser regner med " ++ String.fromInt (claim.reserved - claim.movable) ++ " av dem.")
 
 
 whereTo : Locale -> String

@@ -348,7 +348,7 @@ func (o Operation) adjustPrices(r Record) (Record, error) {
 		lines[i].Next = next
 	}
 	if below > 0 {
-		return r, invalid("value", sayf("%d products would be priced below cost, the first is %s. Adjust them by themselves, or by less.", "%d produkter ville fått en pris under kostpris, det første er %s. Juster dem for seg, eller juster mindre.", below, first))
+		return r, invalid("value", oneOrMany(below, sayf("1 product would be priced below cost: %s. Adjust it by itself, or by less.", "1 produkt ville fått en pris under kostpris: %s. Juster det for seg, eller juster mindre.", first), sayf("%d products would be priced below cost, the first is %s. Adjust them by themselves, or by less.", "%d produkter ville fått en pris under kostpris, det første er %s. Juster dem for seg, eller juster mindre.", below, first)))
 	}
 	for _, l := range lines {
 		if e = o.writePrice(r, l, l.Next); e != nil {

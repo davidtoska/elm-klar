@@ -250,7 +250,7 @@ FROM reorder o JOIN records p ON p.id=o.product LEFT JOIN records sp ON sp.id=o.
 		}
 		ids = append(ids, r.ID)
 	}
-	return Outcome{Record: ids[0], Kind: "purchases", Revision: 1, Records: &ids, Message: sayf("Created %d draft purchases.", "Opprettet %d innkjøpsutkast.", len(ids)), Command: o.command.ID}, nil
+	return Outcome{Record: ids[0], Kind: "purchases", Revision: 1, Records: &ids, Message: oneOrMany(len(ids), say("Created 1 draft purchase.", "Opprettet 1 innkjøpsutkast."), sayf("Created %d draft purchases.", "Opprettet %d innkjøpsutkast.", len(ids))), Command: o.command.ID}, nil
 }
 
 // purchaseData is the data of a draft purchase with these lines: totals, the latest line date and,

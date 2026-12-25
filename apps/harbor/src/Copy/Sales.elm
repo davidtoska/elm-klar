@@ -90,7 +90,7 @@ module Copy.Sales exposing
 Norwegian, as `Copy.pick` takes them.
 -}
 
-import Copy exposing (pick)
+import Copy exposing (counted, pick)
 import Klar.Locale exposing (Locale)
 
 
@@ -558,8 +558,8 @@ currentMargin locale =
 costChanged : Locale -> Int -> String
 costChanged locale n =
     pick locale
-        (String.fromInt n ++ " lines have a cost that changed since the quotation.")
-        (String.fromInt n ++ " linjer har fått ny kost siden tilbudet.")
+        (counted n "line has" "lines have" ++ " a cost that changed since the quotation.")
+        (counted n "linje" "linjer" ++ " har fått ny kost siden tilbudet.")
 
 
 noDocuments : Locale -> String

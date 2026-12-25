@@ -203,7 +203,7 @@ func (o Operation) prepareImport() (Record, error) {
 		plan = append(plan, Object{"row": row, "target": p.ID, "sku": sku, "title": p.Title, "revision": p.Revision, "before": num(p.Data, "price"), "after": price, "currency": currency})
 	}
 	if wrong > 0 {
-		return Record{}, &Problem{Status: 422, Code: "validation", Message: sayf("%d of %d rows are wrong. Nothing was changed.", "%d av %d rader er feil. Ingenting er endret.", wrong, rows), Fields: problems}
+		return Record{}, &Problem{Status: 422, Code: "validation", Message: sayf("%d of %s %s wrong. Nothing was changed.", "%d av %s %s feil. Ingenting er endret.", wrong, oneOrMany(rows, say("1 row", "1 rad"), sayf("%d rows", "%d rader", rows)), oneOrMany(wrong, say("is", "er"), say("are", "er"))), Fields: problems}
 	}
 	if len(plan) == 0 {
 		return Record{}, invalid("csv", say("No row changes a price.", "Ingen rad endrer en pris."))
