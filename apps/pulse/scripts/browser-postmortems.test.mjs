@@ -250,6 +250,12 @@ test('J11 the editor inserts the timeline and saves an action item, warns before
 
   // A row without its values is refused on the fields; filled in, it is saved.
   await press('Add action item', '#postmortem-form');
+  // The focus goes to the first field of the new row, and after a removal to a row or the add button (QA 1-13).
+  await page.wait('/^Action item 1, *What should be done/.test(document.activeElement?.labels?.[0]?.textContent.trim() ?? "")', 'the focus in the new row');
+  await press('Add action item', '#postmortem-form');
+  await page.wait('/^Action item 2, /.test(document.activeElement?.labels?.[0]?.textContent.trim() ?? "")', 'the focus in the second row');
+  await page.click('#postmortem-form button[aria-label="Remove action item 2"]');
+  await page.wait('document.activeElement !== document.body && !!document.activeElement.closest("#postmortem-form")', 'the focus still in the form');
   await page.click('#postmortem-save');
   await page.wait('document.querySelectorAll("#postmortem-form [aria-invalid=true]").length > 0', 'the fields to be refused');
   assert.equal(await page.evaluate('location.pathname'), `/postmortems/${own}/edit`);

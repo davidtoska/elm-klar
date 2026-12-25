@@ -40,18 +40,19 @@ import Route
 -- THE DECLARATION
 
 
-{-| One action item. `key` is the id of an item the server has; the row shows no control for it.
+{-| One action item. `key` is the id of an item the server has; the row shows no control for it, so it is declared last:
+a row that is added or removed gives the focus to the first declared field.
 -}
 type alias Item =
-    { key : Maybe String, title : String, owner : Int, due : Date, priority : String }
+    { title : String, owner : Int, due : Date, priority : String, key : Maybe String }
 
 
 type alias ItemFields =
-    { key : Form.Field String
-    , title : Form.Field String
+    { title : Form.Field String
     , owner : Form.Field (Maybe Int)
     , due : Form.Field (Maybe Date)
     , priority : Form.Field (Maybe String)
+    , key : Form.Field String
     }
 
 
@@ -69,11 +70,11 @@ type alias Values =
 itemForm : Form.Form () ItemFields Item
 itemForm =
     Spec.define "item" ItemFields Item
-        |> Spec.with (Spec.text "Key" |> Spec.serverKey "id")
         |> Spec.with (Spec.text "Action item" |> Spec.label Copy.whatLabel |> Spec.required |> Spec.rules [ Validate.minLength 3, Validate.maxLength 200 ] |> Spec.serverKey "title")
         |> Spec.with (Spec.choice Ids.int "Owner" |> Spec.label Copy.ownerColumn |> Spec.required |> Spec.serverKey "ownerId")
         |> Spec.with (Spec.date "Due" |> Spec.label Copy.dueColumn |> Spec.required |> Spec.serverKey "due")
         |> Spec.with (Spec.choice Ids.string "Priority" |> Spec.label Copy.priorityColumn |> Spec.initial (Just "medium") |> Spec.required |> Spec.serverKey "priority")
+        |> Spec.with (Spec.text "Key" |> Spec.serverKey "id")
         |> Spec.build
 
 
