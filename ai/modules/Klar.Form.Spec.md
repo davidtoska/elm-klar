@@ -1066,7 +1066,8 @@ After `required` the rule sees a plain `Float`: `Spec.required |> Spec.rule (\n 
 whole : Spec (Maybe Float) o -> Spec (Maybe Float) o
 ```
 
-A whole number: no decimals, shown and checked.
+A whole number. A number with decimals stays as it was typed, with the
+problem "Must be a whole number": it is never rounded to another number.
 
 ### `minDate`
 

@@ -111,6 +111,9 @@ row : List (Attribute msg) -> List (Html msg) -> Html msg
 Lays the children out next to each other, centered vertically unless you say
 otherwise. Add `wrap` to let them continue on the next line.
 
+Each child must be an element. A bare `Text.text` is not: two of them side by side run
+together with no gap. Write `Text.secondary "Closed"`, `Text.paragraph "Closed"` or the like.
+
     Layout.row [ Layout.gap 2 ] [ Button.view [] "Cancel", Button.view [ Button.primary ] "Save" ]
 
 ### `grid`

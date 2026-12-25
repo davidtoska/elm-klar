@@ -47,10 +47,9 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
 - The string passed to `init` is a DOM id, unique on the page. Keep DOM ids and table column ids as named values.
 - Domain ids are your own types, shared through one `Klar.Ids` per type. Use `Ids.make`, `Ids.list`, `Ids.string` or `Ids.int` as appropriate.
 - Put `Klar.stylesheetFor model.settings` once in the view (`Klar.stylesheet`: default settings).
-  Use `Klar.Layout`, `Klar.Text` and typed themes; no own CSS, class names, style strings or
-  copied components. A lone `Button` in a `Layout.stack` stretches: put it in `Layout.row []`.
-  Two `Text.text` side by side in a row or stack are drawn as one word, whatever the gap: use `Text.paragraph`,
-  `Text.secondary` or `Text.strong` for each.
+  Use `Klar.Layout`, `Klar.Text` and typed themes; no own CSS, class names, style strings or copied components. A lone
+  `Button` in a `Layout.stack` stretches: put it in `Layout.row []`. Two `Text.text` side by side in a row or stack run together
+  as one word, whatever the gap: use `Text.paragraph`, `Text.secondary` or `Text.strong` for each.
 - A picture from your own server is `Html.img [ Attr.src url, Attr.alt "The damaged crate", Attr.width 1600, Attr.height 900 ] []`
   in a `Card` or a `Layout.stack [ Layout.width 320 ]`: it shrinks to its box and keeps its shape (there is no image component, and no need for `Markdown`). A file being uploaded: `UploadQueue.withPreview`.
 - Dates are `Klar.Date`, money `Klar.Money`, presentation `Klar.Format`. Read the language, time zone and current time into `Settings`; pass
@@ -61,8 +60,7 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
 ## Requests, forms and overlays
 
 - Keep backend data as `Remote a` and pass it to the component's remote API.
-  Start a request with `Remote.refresh`; finish with `Remote.settle old result`
-  (or `Remote.refreshWith old result at` when recording the answer's time).
+  Start a request with `Remote.refresh`; finish with `Remote.settle old result` (or `Remote.refreshWith old result at` when recording the answer's time).
   `Remote.Kept` preserves data during refresh and after a failed refresh.
   Never replace retained data with `Remote.fromResult` or separate stale/loading flags.
 - Klar sends no requests. Map transport failures to `Remote.Problem` once at the

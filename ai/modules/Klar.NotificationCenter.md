@@ -185,7 +185,7 @@ onReadAll : (List id -> msg) -> Attribute id msg
 ```
 
 Adds "Mark loaded as read", sending only the ids of loaded unread items.
-The action is disabled when there are none.
+The action is inactive when there are none, and keeps the focus of whoever pressed it.
 
 ### `onLoadMore`
 

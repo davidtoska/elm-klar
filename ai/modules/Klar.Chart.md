@@ -894,7 +894,8 @@ whole date. `categories`, `dates` and `times` replace each other.
 
 A line, vertical bar or `combo` chart puts dates that are not evenly spaced at their
 place in time, with ticks by day, week, month, quarter or year, and a dashed line over
-a gap where no data is. The text alternative and the table still list every
+a gap where no data is. The labels are short ("10 Jul"); when the dates span more than a
+year, they have the year. The text alternative and the table still list every
 value, in the order given.
 
     Chart.line [ Chart.dates (List.map .day model.sales) ]

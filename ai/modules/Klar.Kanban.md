@@ -649,6 +649,9 @@ disabled : Bool -> Attribute cardId msg
 ```
 
 Prevents new moves and confirmation. Existing cards remain readable. Defaults to `False`.
+The help line above the board then says that cards cannot be moved now, instead of how to
+move them. The move buttons stay, unavailable, so nothing jumps on a board that is disabled
+only while a save runs.
 
 ### `headingLevel`
 

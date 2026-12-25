@@ -198,7 +198,9 @@ Compares two texts line by line, with the shortest set of changes.
 compared with the same file with Unix line endings has no changes (the viewer
 mentions that the line endings differ). A last line without a line end is told
 apart from one with: adding the final newline of a file is a change, as `git`
-sees it. An empty text has no lines.
+sees it. A changed last line without one says "No newline at end of file". For texts that
+are not files (a comment, a rule from a form), give both a last line end:
+`Diff.lines [] (old ++ "\n") (new ++ "\n")`. An empty text has no lines.
 
 Inside a changed line, the changed words are marked (a changed number is marked
 digit by digit, and a letter is never cut from its accent).
