@@ -53,7 +53,7 @@ type alias Model =
     , changesTable : Table.State Int
     , change : ChangePlan.Model
     , trial : Trial.Model
-    , ending : Ask.State String
+    , ending : Ask.State { date : String, pending : Maybe String }
     , keys : Api.Keys
     , busy : Bool
     }
@@ -73,7 +73,7 @@ type Msg
     | TrialMsg Trial.Msg
     | OpenChange Subscription
     | OpenTrial
-    | AskEnd String
+    | AskEnd { date : String, pending : Maybe String }
     | EndMsg Ask.Msg
     | Send String String
     | Wrote String (Result Api.Failure ())
@@ -201,13 +201,13 @@ update context msg model =
             Trial.open context model.tenant model.trial
                 |> (\( next, cmd ) -> ( { model | trial = next }, Cmd.map TrialMsg cmd, [] ))
 
-        AskEnd date ->
-            Ask.open "billing-cancel" date model.ending
+        AskEnd about ->
+            Ask.open "billing-cancel" about model.ending
                 |> (\( ending, cmd ) -> ( { model | ending = ending }, Cmd.map EndMsg cmd, [] ))
 
         EndMsg inner ->
             case Ask.update inner model.ending of
-                ( ending, cmd, Just date ) ->
+                ( ending, cmd, Just { date } ) ->
                     let
                         ( next, sent, out ) =
                             update context (Send "/subscription/cancel" (ChangeTexts.endingText (Settings.locale context.settings) date)) { model | ending = ending }
@@ -405,7 +405,7 @@ subscriptionActions context model =
                     [ button "billing-resume" (ChangeTexts.resume locale) [] (Send "/subscription/resume" (ChangeTexts.resumeDone locale)) ]
 
                   else if open && may context True then
-                    [ button "billing-cancel" (ChangeTexts.cancelAtEnd locale) [ Button.danger ] (AskEnd (Format.date locale subscription.periodEnd)) ]
+                    [ button "billing-cancel" (ChangeTexts.cancelAtEnd locale) [ Button.danger ] (AskEnd { date = Format.date locale subscription.periodEnd, pending = Maybe.map .planName subscription.pending }) ]
 
                   else
                     []
@@ -504,7 +504,7 @@ subscriptionCard context subscription =
         [ DescriptionList.view [ DescriptionList.columns 3, DescriptionList.settings context.settings ]
             ([ DescriptionList.text (Texts.plan locale) subscription.planName
              , DescriptionList.text (Texts.interval locale) (Texts.intervalName locale subscription.interval)
-             , DescriptionList.text (Texts.seats locale) (String.fromInt subscription.seats)
+             , DescriptionList.text (Texts.seats locale) (Format.int locale subscription.seats)
              , DescriptionList.text (Texts.price locale)
                 (case subscription.customPrice of
                     Just custom ->
@@ -649,7 +649,7 @@ changesCard context model subscription =
                     , Table.text (Table.columnId "user") (Texts.colUser locale) .userName [ Table.width 180, Table.unsortable ]
                     ]
                 , Table.remote (Remote.Loaded subscription.changes)
-                , Table.rowId Ids.int (\c -> Time.posixToMillis c.at)
+                , Table.rowId Ids.int .id
                 ]
                 model.changesTable
         ]

@@ -107,6 +107,7 @@ module Copy.Invoices exposing
 -}
 
 import Copy.Count exposing (counted)
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -744,8 +745,8 @@ runBilling locale =
 runResult : Locale -> Int -> Int -> Int -> String
 runResult locale created skipped applied =
     pick locale
-        (counted locale created "faktura opprettet" "fakturaer opprettet" ++ ", " ++ String.fromInt skipped ++ " hoppet over, " ++ counted locale applied "planlagt endring gjennomført" "planlagte endringer gjennomført" ++ ".")
-        (counted locale created "invoice created" "invoices created" ++ ", " ++ String.fromInt skipped ++ " skipped, " ++ counted locale applied "scheduled change applied" "scheduled changes applied" ++ ".")
+        (counted locale created "faktura opprettet" "fakturaer opprettet" ++ ", " ++ Format.int locale skipped ++ " hoppet over, " ++ counted locale applied "planlagt endring gjennomført" "planlagte endringer gjennomført" ++ ".")
+        (counted locale created "invoice created" "invoices created" ++ ", " ++ Format.int locale skipped ++ " skipped, " ++ counted locale applied "scheduled change applied" "scheduled changes applied" ++ ".")
 
 
 filterDunning : Locale -> String

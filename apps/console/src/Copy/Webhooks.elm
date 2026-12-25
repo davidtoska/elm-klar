@@ -46,6 +46,7 @@ module Copy.Webhooks exposing
     , urlLabel
     )
 
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -70,8 +71,8 @@ listIntro locale =
 limitLine : Locale -> Int -> Int -> String
 limitLine locale used limit =
     Locale.pick locale
-        { nb = String.fromInt used ++ " av " ++ String.fromInt limit ++ " endepunkter"
-        , en = String.fromInt used ++ " of " ++ String.fromInt limit ++ " endpoints"
+        { nb = Format.int locale used ++ " av " ++ Format.int locale limit ++ " endepunkter"
+        , en = Format.int locale used ++ " of " ++ Format.int locale limit ++ " endpoints"
         }
 
 
@@ -118,13 +119,13 @@ eventsCount locale n =
                 "1 hendelsestype"
 
             else
-                String.fromInt n ++ " hendelsestyper"
+                Format.int locale n ++ " hendelsestyper"
         , en =
             if n == 1 then
                 "1 event type"
 
             else
-                String.fromInt n ++ " event types"
+                Format.int locale n ++ " event types"
         }
 
 

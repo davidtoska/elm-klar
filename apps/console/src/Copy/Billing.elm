@@ -63,6 +63,7 @@ module Copy.Billing exposing
 -}
 
 import Copy.Count exposing (counted)
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -232,7 +233,7 @@ calcTitle locale =
 
 calcIntro : Locale -> Int -> String -> String
 calcIntro locale quantity metric =
-    pick locale ("Hva koster " ++ String.fromInt quantity ++ " " ++ metric ++ " i måneden?") ("What does " ++ String.fromInt quantity ++ " " ++ metric ++ " cost per month?")
+    pick locale ("Hva koster " ++ Format.int locale quantity ++ " " ++ metric ++ " i måneden?") ("What does " ++ Format.int locale quantity ++ " " ++ metric ++ " cost per month?")
 
 
 calcPlan : Locale -> String

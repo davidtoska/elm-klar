@@ -23,6 +23,7 @@ module Api.Flags exposing
     , newFlagBody
     , optionsDecoder
     , rowDecoder
+    , serveDecoder
     )
 
 {-| Flags: the list (`GET /api/flags`), one flag with both environments, an evaluation for one tenant

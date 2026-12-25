@@ -119,7 +119,7 @@ stayOn locale n version =
         pick locale ("1 abonnement blir på versjon " ++ String.fromInt version) ("1 subscription stays on version " ++ String.fromInt version)
 
     else
-        pick locale (String.fromInt n ++ " abonnement blir på versjon " ++ String.fromInt version) (String.fromInt n ++ " subscriptions stay on version " ++ String.fromInt version)
+        pick locale (Format.int locale n ++ " abonnement blir på versjon " ++ String.fromInt version) (Format.int locale n ++ " subscriptions stay on version " ++ String.fromInt version)
 
 
 noStragglers : Locale -> String

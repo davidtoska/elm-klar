@@ -350,7 +350,8 @@ type alias Pending =
 
 
 type alias SubscriptionChange =
-    { at : Time.Posix
+    { id : Int
+    , at : Time.Posix
     , kind : String
     , fromPlan : String
     , toPlan : String
@@ -421,6 +422,7 @@ pendingDecoder =
 changeDecoder : Decoder SubscriptionChange
 changeDecoder =
     Decode.succeed SubscriptionChange
+        |> andMap (Decode.field "id" Decode.int)
         |> andMap (Decode.field "at" Json.momentOr)
         |> andMap (Decode.field "kind" Decode.string)
         |> andMap (Decode.field "fromPlan" Decode.string)
@@ -600,6 +602,7 @@ type alias Preview =
     , vat : Money
     , total : Money
     , vatNote : String
+    , usage : Money
     }
 
 
@@ -623,6 +626,7 @@ previewDecoder =
                     |> andMap (amount currency "vatMinor")
                     |> andMap (amount currency "totalMinor")
                     |> andMap (Decode.field "vatNote" Decode.string)
+                    |> andMap (amount currency "usageMinor")
             )
 
 

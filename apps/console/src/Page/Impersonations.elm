@@ -21,6 +21,7 @@ import Klar.DescriptionList as DescriptionList
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
+import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -368,7 +369,7 @@ detailBody context detail =
                     else
                         Settings.dateTime context.settings s.endsAt ++ " - " ++ Texts.endReasonName locale s.endReason
             )
-        , DescriptionList.text (Texts.colWrites locale) (String.fromInt s.writes)
+        , DescriptionList.text (Texts.colWrites locale) (Format.int locale s.writes)
         ]
     , Card.view [ Card.title (Texts.auditTitle locale) ]
         [ if List.isEmpty detail.audit then

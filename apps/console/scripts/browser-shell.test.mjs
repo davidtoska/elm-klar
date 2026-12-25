@@ -221,9 +221,10 @@ test('the bell counts unread, shows a support session after the next poll, and m
   await press('Mark loaded as read');
   await see(page, '0 unread · 13 loaded');
   assert.equal((await api(app.url, kari, 'GET', '/api/notifications')).body.unread, 0, 'the server holds the read state');
+  // The pressed button is disabled now. Klar moves the focus to the drawer a moment later, and an Escape
+  // before that reaches nothing (FINDINGS.md, a library matter).
+  await page.wait(`document.activeElement.closest('[role=dialog]') !== null`, 'the focus back in the inbox');
   await page.key('Escape');
-  await frames(page);
-  if (await page.evaluate(`!!${DIALOG}`)) await page.key('Escape');
   await page.wait(`!${DIALOG}`, 'the inbox to close');
 });
 

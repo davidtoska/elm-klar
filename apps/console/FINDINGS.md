@@ -273,3 +273,17 @@ Library and server library, not worked around further:
 - `Klar.Kanban.disabled True` keeps the line "Choose a move button. Arrow keys choose a stage ..." above a board on which nothing can be moved, and there is no way to
   leave the move buttons out.
 - klar-go's 403 for a missing permission carries the raw code in its sentence ("It needs flag.write."), `klar-go/ctx.go`. `Api.plainRefusal` replaces it here.
+
+## After the recheck (25 Dec)
+
+- **Restore** used to start a period on the day of the restore and skip its invoice when the old one still covered that day, so the rest was free. The invoiced
+  period now goes on to its own end. A scheduled change is kept then, since its date still comes.
+- **Usage after a plan change**: the plan said when usage is billed, not with which plan. It is the plan the usage was used on; in the month of the change the
+  one that included the most, per metric. It is the choice that never surprises the customer, and it costs the seller at most one month of the larger allowance.
+- **The end and a scheduled change** cannot both come. The end drops the change, the question says so, and resuming does not bring it back.
+- **Bulk Deactivate** asks; bulk Set role does not, since it takes nobody's access away for good and is undone the same way.
+- **The audit filter "Done by"** chose the kind of user and is now called Kind, like the column. A filter on a person is not built: the search field finds names.
+- **A difference between two versions of a flag** is written by `Flag.Words` with `Klar.Diff.fields`. `Diff.encoded` is right for a developer, not for a reader.
+
+Library: in an open `Klar.Drawer`, a button that is disabled by its own press (Mark loaded as read) leaves the focus on the page until the guard moves it to the
+drawer. An `Escape` in between is lost. The case in `browser-shell.test.mjs` pressed twice to get past it and was red on a fast run; it now waits for the focus and presses once.

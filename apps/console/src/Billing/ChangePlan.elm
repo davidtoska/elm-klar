@@ -383,7 +383,7 @@ previewView context model =
                     , fields =
                         [ Compare.text (Texts.fieldPlan locale) (.plan >> capital)
                         , Compare.text (Texts.fieldInterval locale) (\c -> InvoiceTexts.intervalName locale c.interval)
-                        , Compare.text (Texts.fieldSeats locale) (.seats >> String.fromInt)
+                        , Compare.text (Texts.fieldSeats locale) (.seats >> Format.int locale)
                         , Compare.text (Texts.fieldPeriodPrice locale) (.price >> money)
                         ]
                     }
@@ -402,6 +402,21 @@ previewView context model =
                                ]
                         )
                 , Text.strong (Texts.totalLine locale (money preview.total))
+                , if preview.effect == "scheduled" && preview.planKey /= current.planKey then
+                    Text.paragraph
+                        (Texts.usageAfter locale
+                            { plan = preview.planName
+                            , extra =
+                                if Money.isZero preview.usage then
+                                    Nothing
+
+                                else
+                                    Just (money preview.usage)
+                            }
+                        )
+
+                  else
+                    Html.text ""
                 ]
 
         _ ->

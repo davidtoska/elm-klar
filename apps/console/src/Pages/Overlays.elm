@@ -51,6 +51,9 @@ overlays context route model =
         Overview _ ->
             List.map (Overlay.map OverviewMsg) (Page.TenantOverview.overlays context model.overview)
 
+        Members _ ->
+            List.map (Overlay.map MembersMsg) (Page.Members.overlays context model.members)
+
         Member _ _ ->
             List.map (Overlay.map MemberMsg) (Page.Member.overlays context model.member)
 

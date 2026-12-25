@@ -8,6 +8,7 @@ of them, and for a person who may change the environment the form that pins one 
 import Api
 import Api.FlagExtras as Extras exposing (Override)
 import Api.Flags as Flags
+import Browser.Dom
 import Context exposing (Context, Out(..))
 import Copy.FlagExtras as Texts
 import Dict exposing (Dict)
@@ -27,6 +28,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Task
 import Url.Builder
 
 
@@ -62,6 +64,7 @@ type Msg
     | Remove Int
     | Removed (Result Api.Failure ())
     | Retry
+    | Focused
 
 
 type Event
@@ -141,6 +144,11 @@ commentOk model =
     not (needsComment model) || String.length (String.trim model.comment) >= 5
 
 
+focus : String -> Cmd Msg
+focus id =
+    Task.attempt (\_ -> Focused) (Browser.Dom.focus id)
+
+
 fail : Api.Failure -> ( Maybe String, List Event )
 fail failure =
     if failure.status == 401 then
@@ -166,6 +174,9 @@ update context msg model =
                     fail failure
             in
             ( { model | items = Remote.settle model.items (Err (Api.toProblem failure)) }, Cmd.none, events )
+
+        Focused ->
+            ( model, Cmd.none, [] )
 
         Retry ->
             ( { model | items = Remote.refresh model.items }, fetch context model, [] )
@@ -243,7 +254,7 @@ update context msg model =
                         ( model, Cmd.none, [] )
 
                     else if not (commentOk model) then
-                        ( { model | showProblems = True }, Cmd.none, [] )
+                        ( { model | showProblems = True }, focus ("flag-" ++ model.env ++ "-override-comment"), [] )
 
                     else
                         let
@@ -267,7 +278,7 @@ update context msg model =
                         )
 
                 _ ->
-                    ( { model | showProblems = True }, Cmd.none, [] )
+                    ( { model | showProblems = True }, focus ("flag-" ++ model.env ++ "-override-tenant"), [] )
 
         Added name result ->
             let
@@ -374,6 +385,13 @@ view context mayEdit model =
         id =
             "flag-" ++ model.env ++ "-override"
 
+        problem wrong text =
+            if model.showProblems && wrong then
+                Just text
+
+            else
+                Nothing
+
         pinned =
             model.variations |> List.map (\v -> Select.option v.key v.name)
 
@@ -383,6 +401,8 @@ view context mayEdit model =
                     [ Select.serverSearch
                     , Select.remote model.options
                     , Select.label (Texts.overrideTenantLabel locale)
+                    , Select.required
+                    , Select.errorMaybe (problem (Select.value model.tenant == Nothing) (Texts.chooseTenant locale))
                     , Select.settings context.settings
                     ]
                     model.tenant
@@ -407,7 +427,9 @@ view context mayEdit model =
                                 , TextInput.id (id ++ "-comment")
                                 , TextInput.value model.comment
                                 , TextInput.onInput CommentChanged
+                                , TextInput.required
                                 , TextInput.hint (Texts.commentHint locale)
+                                , TextInput.errorMaybe (problem (not (commentOk model)) (Texts.commentError locale))
                                 , TextInput.settings context.settings
                                 ]
                             ]
@@ -421,13 +443,15 @@ view context mayEdit model =
 
                             Nothing ->
                                 Html.text ""
-                       , Button.view
-                            [ Button.primary
-                            , Button.id (id ++ "-add")
-                            , Button.onClick Add
-                            , Button.settings context.settings
+                       , Layout.row [ Layout.gap 2 ]
+                            [ Button.view
+                                [ Button.primary
+                                , Button.id (id ++ "-add")
+                                , Button.onClick Add
+                                , Button.settings context.settings
+                                ]
+                                (Texts.addOverride locale)
                             ]
-                            (Texts.addOverride locale)
                        ]
                 )
     in

@@ -67,6 +67,7 @@ module Copy.Keys exposing
 -}
 
 import Copy.Count exposing (counted)
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -87,7 +88,7 @@ listIntro locale =
 
 limitLine : Locale -> Int -> Int -> String
 limitLine locale active limit =
-    pick locale (String.fromInt active ++ " av " ++ String.fromInt limit ++ " aktive nøkler") (String.fromInt active ++ " of " ++ String.fromInt limit ++ " active keys")
+    pick locale (Format.int locale active ++ " av " ++ Format.int locale limit ++ " aktive nøkler") (Format.int locale active ++ " of " ++ Format.int locale limit ++ " active keys")
 
 
 emptyTitle : Locale -> String

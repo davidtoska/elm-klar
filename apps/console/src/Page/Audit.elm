@@ -232,7 +232,7 @@ fields locale =
         .entity
         |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
     , Rule.choiceField "actor"
-        (Texts.filterActor locale)
+        (Texts.colActor locale)
         (List.map (\value -> { value = value, label = Texts.actorName locale value }) [ "user", "staff", "system" ])
         .actorKind
         |> Rule.withOperators [ Rule.Is ]

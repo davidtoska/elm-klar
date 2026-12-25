@@ -40,7 +40,7 @@ module Copy.Change exposing
     , previewTitle
     , reasonLabel
     , restore
-    , restored
+    , restoreBilling
     , resume
     , resumeDone
     , seatsHint
@@ -48,6 +48,7 @@ module Copy.Change exposing
     , targetColumn
     , totalLine
     , trialLimit
+    , usageAfter
     )
 
 {-| The words of S20: the Change plan dialog, the scheduled-change alert, cancel and resume, the
@@ -55,6 +56,7 @@ extended trial and the page of a closed organisation. Norwegian first, as in `Co
 -}
 
 import Copy.Count exposing (counted)
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -138,6 +140,25 @@ previewMoved locale =
     pick locale "Prisen har endret seg. Sjekk den nye summen og bekreft på nytt." "The price changed. Check the new total and confirm again."
 
 
+{-| How usage is priced around a scheduled change of plan, and what a month's usage as of late would cost
+on the new plan (Nothing when it would cost nothing extra).
+-}
+usageAfter : Locale -> { plan : String, extra : Maybe String } -> String
+usageAfter locale { plan, extra } =
+    pick locale
+        "Bruk faktureres i tillegg, måneden etter. Måneden planen endres i, regnes med det den største av de to planene inkluderer."
+        "Usage is billed in addition, a month later. The month the plan changes in is priced with what the larger of the two plans includes."
+        ++ (case extra of
+                Just amount ->
+                    pick locale
+                        (" Deretter ville bruk som i forrige måned og hittil i denne koste opptil " ++ amount ++ " i måneden på " ++ plan ++ ", før MVA.")
+                        (" After that, usage like that of last month and this month so far would cost up to " ++ amount ++ " per month on " ++ plan ++ ", before VAT.")
+
+                Nothing ->
+                    ""
+           )
+
+
 totalLine : Locale -> String -> String
 totalLine locale amount =
     pick locale ("Å betale nå: " ++ amount) ("To pay now: " ++ amount)
@@ -183,8 +204,8 @@ cancelAtEnd locale =
     pick locale "Avslutt ved periodens slutt" "Cancel at period end"
 
 
-endQuestion : Locale -> String -> { question : String, message : String, consequences : List String, confirm : String }
-endQuestion locale date =
+endQuestion : Locale -> { date : String, pending : Maybe String } -> { question : String, message : String, consequences : List String, confirm : String }
+endQuestion locale { date, pending } =
     { question = pick locale "Avslutte abonnementet?" "Cancel the subscription?"
     , message =
         pick locale
@@ -195,6 +216,13 @@ endQuestion locale date =
         , pick locale "Deretter stenges organisasjonen: medlemmene kan ikke lenger bruke Console, og API-nøklene slutter å virke." "After it the organisation is closed: its members can no longer use Console, and its API keys stop working."
         , pick locale "Det kommer ingen flere fakturaer." "No more invoices are issued."
         ]
+            ++ (case pending of
+                    Just plan ->
+                        [ pick locale ("Den planlagte endringen til " ++ plan ++ " faller bort, også om abonnementet gjenopptas.") ("The scheduled change to " ++ plan ++ " is dropped, also if the subscription is resumed.") ]
+
+                    Nothing ->
+                        []
+               )
     , confirm = cancelAtEnd locale
     }
 
@@ -288,9 +316,11 @@ restore locale =
     pick locale "Gjenopprett organisasjonen" "Restore organisation"
 
 
-restored : Locale -> String
-restored locale =
-    pick locale "Organisasjonen er gjenopprettet. En ny periode starter i dag." "The organisation is restored. A new period starts today."
+restoreBilling : Locale -> String
+restoreBilling locale =
+    pick locale
+        "Når du gjenoppretter organisasjonen, fortsetter perioden som allerede er fakturert, til den er over. Er den over, starter en ny periode i dag, og den faktureres med en gang."
+        "When you restore the organisation, the period that is already invoiced goes on until it ends. If it has ended, a new period starts today and is invoiced at once."
 
 
 noRestoreRight : Locale -> String
@@ -306,8 +336,8 @@ bulkExtend locale =
 bulkExtended : Locale -> Int -> Int -> String
 bulkExtended locale extended skipped =
     pick locale
-        (counted locale extended "prøveperiode forlenget" "prøveperioder forlenget" ++ ", " ++ String.fromInt skipped ++ " hoppet over (ikke i prøve eller ved grensen).")
-        (counted locale extended "trial extended" "trials extended" ++ ", " ++ String.fromInt skipped ++ " skipped (not in trial, or at the limit).")
+        (counted locale extended "prøveperiode forlenget" "prøveperioder forlenget" ++ ", " ++ Format.int locale skipped ++ " hoppet over (ikke i prøve eller ved grensen).")
+        (counted locale extended "trial extended" "trials extended" ++ ", " ++ Format.int locale skipped ++ " skipped (not in trial, or at the limit).")
 
 
 noneEnds : Locale -> String -> String
@@ -331,7 +361,7 @@ changeLine locale c =
             pick locale (counted locale n "brukerplass" "brukerplasser") (counted locale n "seat" "seats")
 
         seatChange =
-            pick locale "brukerplasser fra " "seats from " ++ String.fromInt c.fromSeats ++ pick locale " til " " to " ++ String.fromInt c.toSeats
+            pick locale "brukerplasser fra " "seats from " ++ Format.int locale c.fromSeats ++ pick locale " til " " to " ++ Format.int locale c.toSeats
 
         planChange =
             pick locale "Plan fra " "Plan from " ++ c.fromPlan ++ pick locale " til " " to " ++ c.toPlan
@@ -347,13 +377,26 @@ changeLine locale c =
                 planChange
 
             else if c.fromSeats /= c.toSeats then
-                pick locale "Brukerplasser fra " "Seats from " ++ String.fromInt c.fromSeats ++ pick locale " til " " to " ++ String.fromInt c.toSeats
+                pick locale "Brukerplasser fra " "Seats from " ++ Format.int locale c.fromSeats ++ pick locale " til " " to " ++ Format.int locale c.toSeats
 
             else
                 c.toPlan ++ ", " ++ seatWord c.toSeats
     in
-    if c.kind == "scheduled" then
-        pick locale "Planlagt: " "Scheduled: " ++ change
+    case c.kind of
+        "scheduled" ->
+            pick locale "Planlagt: " "Scheduled: " ++ change
 
-    else
-        change
+        "cancelChange" ->
+            pick locale "Planlagt endring avbrutt: " "Scheduled change cancelled: " ++ change
+
+        "cancel" ->
+            pick locale "Avsluttes ved periodens slutt" "Cancelled at the end of the period"
+
+        "resume" ->
+            pick locale "Gjenopptatt" "Resumed"
+
+        "trialEnded" ->
+            pick locale "Prøveperioden sluttet: " "The trial ended: " ++ planChange
+
+        _ ->
+            change

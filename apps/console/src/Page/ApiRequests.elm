@@ -16,6 +16,7 @@ import Klar.DescriptionList as DescriptionList
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
+import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.JsonViewer as JsonViewer
 import Klar.Layout as Layout
@@ -252,7 +253,7 @@ columns locale =
     , Table.text (Table.columnId "path") (Texts.colPath locale) (\r -> r.method ++ " " ++ r.path) [ Table.minWidth 200 ]
     , Table.badge (Table.columnId "status") (Texts.colStatus locale) (\r -> ( statusTone r.status, String.fromInt r.status ++ refusalSuffix r )) [ Table.width 200 ]
     , Table.text (Table.columnId "key") (Texts.colKey locale) (\r -> r.keyName ++ " (" ++ r.keyPrefix ++ ")") [ Table.width 260, Table.unsortable ]
-    , Table.text (Table.columnId "duration") (Texts.colDuration locale) (\r -> String.fromInt r.durationMs) [ Table.width 130 ]
+    , Table.text (Table.columnId "duration") (Texts.colDuration locale) (\r -> Format.int locale r.durationMs) [ Table.width 130 ]
     , Table.text (Table.columnId "ip") (Texts.colIp locale) .ip [ Table.width 140, Table.unsortable ]
     ]
 
@@ -298,7 +299,7 @@ detailBody context viewer detail =
         , DescriptionList.text (Texts.colTime locale) (Settings.dateTime context.settings row.at)
         , DescriptionList.text (Texts.colKey locale) (row.keyName ++ " (" ++ row.keyPrefix ++ ")")
         , DescriptionList.text (Texts.colIp locale) row.ip
-        , DescriptionList.text (Texts.colDuration locale) (String.fromInt row.durationMs)
+        , DescriptionList.text (Texts.colDuration locale) (Format.int locale row.durationMs)
         ]
     , Text.strong (Texts.jsonLabel locale)
     , JsonViewer.view ViewerMsg [ JsonViewer.ariaLabel (Texts.jsonLabel locale), JsonViewer.settings context.settings ] viewer detail.json

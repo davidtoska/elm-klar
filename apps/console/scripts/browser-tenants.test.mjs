@@ -311,6 +311,13 @@ test('Members bulk bar: Set role and Deactivate act on the ticked members, the l
   await pick();
   await see(page, '3 selected');
   await press('Deactivate');
+  assert.match(await go.dialog(), /Deactivate 3 members\?/, 'it is asked first, with the number');
+  await page.key('Escape');
+  await go.noDialog();
+  assert.ok((await list()).filter(m => others.some(o => o.id === m.id)).every(m => m.active), 'Escape changes nobody');
+  await see(page, '3 selected');
+  await press('Deactivate');
+  await pressInDialog('Deactivate');
   await see(page, '2 of 3 members changed');
   now = await list();
   assert.equal(now.find(m => m.id === kari.id).active, true, 'the last Owner is still active');
@@ -360,4 +367,28 @@ test('console-1-1: two notes on two tenants in one page load are both written', 
     const saved = (await go.api(cookie, 'GET', `/api/tenants/${tenant.id}/notes`)).text;
     assert.ok(saved.includes(text), `${text} is saved`);
   }
+});
+
+test('console-r-3: a tenant that waits for deletion is restored from its page', { timeout: 300000 }, async () => {
+  const waiting = (await go.api(cookie, 'GET', '/api/tenants?status=pendingDeletion&pageSize=1')).body.items[0];
+  await go.as('astrid');
+  await go.open(`/tenants/${waiting.id}`);
+  assert.doesNotMatch(await go.main(), /Terminal/);
+  await go.id('tenant-transition');
+  assert.match(await go.dialog(), new RegExp(`Restore ${waiting.name.replace(/[^\w ]/g, '.')}`));
+  await go.press('Restore');
+  await go.noDialog();
+  await page.wait(`!document.getElementById('tenant-transition')`, 'an active tenant');
+  assert.equal((await go.api(cookie, 'GET', `/api/tenants/${waiting.id}`)).body.status, 'active');
+});
+
+test('console-r-9: a member without a bulk action has no boxes to tick', { timeout: 300000 }, async () => {
+  const nordlys = (await go.api(cookie, 'GET', '/api/tenants?q=nordlys&pageSize=5')).body.items.find(t => t.slug === 'nordlys').id;
+  const boxes = `[document.querySelectorAll('main tbody tr').length > 1, document.querySelectorAll('main table input[type=checkbox]').length]`;
+  await go.as('emma');
+  await go.open(`/tenants/${nordlys}/members`);
+  assert.deepEqual(await page.evaluate(boxes), [true, 0]);
+  await go.as('kari');
+  await go.open(`/tenants/${nordlys}/members`);
+  assert.ok((await page.evaluate(boxes))[1] > 1, 'the Owner has them');
 });

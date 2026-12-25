@@ -18,7 +18,6 @@ module Copy.Audit exposing
     , emptyTitle
     , entityName
     , exportCsv
-    , filterActor
     , filterBehalf
     , filterDate
     , filterEntity
@@ -83,11 +82,6 @@ filterDate locale =
 filterEntity : Locale -> String
 filterEntity locale =
     Locale.pick locale { nb = "Enhet", en = "Entity" }
-
-
-filterActor : Locale -> String
-filterActor locale =
-    Locale.pick locale { nb = "Utført av", en = "Done by" }
 
 
 filterBehalf : Locale -> String

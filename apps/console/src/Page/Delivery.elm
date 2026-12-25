@@ -18,6 +18,7 @@ import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.CodeBlock as CodeBlock
 import Klar.DescriptionList as DescriptionList
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.JsonViewer as JsonViewer
 import Klar.Layout as Layout
@@ -485,7 +486,7 @@ responsePanel context attempt =
                          else
                             String.fromInt a.statusCode
                         )
-                    , DescriptionList.text (Texts.colDuration locale) (String.fromInt a.durationMs)
+                    , DescriptionList.text (Texts.colDuration locale) (Format.int locale a.durationMs)
                     , DescriptionList.text (Texts.colTime locale) (Settings.dateTime context.settings a.at)
                     ]
                 , if String.isEmpty a.responseBody then

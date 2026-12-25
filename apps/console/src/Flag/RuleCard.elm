@@ -3,7 +3,7 @@ module Flag.RuleCard exposing (overlays, view)
 {-| The targeting editor on screen (S14): the master switch, the rules as cards in a `Sortable` list
 (each a name, a `RuleBuilder` with the server's match count, and what it serves), the default rule,
 the off variation, and the save bar with what the change does to exposure, the comment, undo and
-redo. A stale save shows the conflict: the other person's comment and a JSON diff against the draft.
+redo. A stale save shows the conflict: the other person's comment and how the draft differs, in words.
 
 The shape follows the targeting editors of LaunchDarkly and Unleash: rules read top to bottom as
 "if … serve …", the default rule closes the list, the switch is apart from the draft, and the save
@@ -19,8 +19,8 @@ import Copy.Rollouts as RolloutTexts
 import Dict
 import Flag.Draft as Draft exposing (Serve(..), Target(..))
 import Flag.Editor as Editor exposing (Model, Msg(..))
+import Flag.Words as Words
 import Html exposing (Html)
-import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -33,6 +33,7 @@ import Klar.Link as Link
 import Klar.Overlay exposing (Overlay)
 import Klar.Progress as Progress
 import Klar.Remote as Remote
+import Klar.Rule as Rule
 import Klar.RuleBuilder as RuleBuilder
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings
@@ -341,20 +342,15 @@ conflictView context model =
     case model.conflict of
         Just theirs ->
             let
-                theirsDraft =
-                    { offVariation = theirs.offVariation
-                    , fallthrough =
-                        case theirs.fallthrough.variation of
-                            Just v ->
-                                One v
+                draft =
+                    History.present model.history
 
-                            Nothing ->
-                                Rollout theirs.fallthrough.rollout
-                    , rules = List.map (\r -> { key = 0, id = r.id, name = r.name, rule = r.rule, serve = Draft.serveOfApi r.serve }) theirs.rules
+                mine =
+                    { enabled = model.enabled
+                    , offVariation = draft.offVariation
+                    , fallthrough = Draft.serveToApi draft.fallthrough
+                    , rules = List.map (\r -> { id = r.id, name = r.name, rule = Rule.settled fields r.rule, serve = Draft.serveToApi r.serve }) draft.rules
                     }
-
-                asJson draft enabled =
-                    Encode.object (( "enabled", Encode.bool enabled ) :: Draft.encodeDraft fields draft)
             in
             Alert.viewWith
                 [ Alert.tone Theme.Warning
@@ -368,7 +364,7 @@ conflictView context model =
                 ]
                 [ Text.paragraph (Texts.conflictWho locale { by = theirs.last.by, n = theirs.last.n, comment = theirs.last.comment })
                 , Diff.viewStatic [ Diff.ariaLabel (Texts.conflictTitle locale), Diff.settings context.settings ]
-                    (Diff.json [] (asJson theirsDraft theirs.enabled) (asJson (History.present model.history) model.enabled))
+                    (Words.diff { locale = locale, fields = fields, variations = model.variations } (Just (Words.ofEnv theirs)) mine)
                 ]
 
         Nothing ->

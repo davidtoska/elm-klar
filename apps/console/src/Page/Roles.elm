@@ -19,6 +19,7 @@ import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -762,7 +763,7 @@ roleLinks context model =
                             , Button.href (Link.internal (Route.href (Route.TenantRole model.tenantId r.id)))
                             , Button.settings context.settings
                             ]
-                            (Copy.tenantRoleName (Settings.locale context.settings) r.name ++ " (" ++ String.fromInt r.members ++ ")")
+                            (Copy.tenantRoleName (Settings.locale context.settings) r.name ++ " (" ++ Format.int (Settings.locale context.settings) r.members ++ ")")
                     )
                     matrix.roles
                 )

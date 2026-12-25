@@ -58,6 +58,7 @@ The texts of the Endpoint page that are only its own are in `Copy.Endpoint`.
 -}
 
 import Copy.Count exposing (counted)
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -283,7 +284,7 @@ attemptLine locale a =
                 String.fromInt a.code
            )
         ++ ", "
-        ++ String.fromInt a.ms
+        ++ Format.int locale a.ms
         ++ " ms"
 
 
@@ -317,8 +318,8 @@ resendTitle locale n =
 resendMessage : Locale -> Int -> String
 resendMessage locale cap =
     Locale.pick locale
-        { nb = "Hver levering får ett nytt forsøk nå. Leveringer til et avslått endepunkt eller en ikke-aktiv organisasjon hoppes over. Høyst " ++ String.fromInt cap ++ " om gangen."
-        , en = "Each delivery gets one more attempt now. Deliveries to a disabled endpoint or an inactive organisation are skipped. At most " ++ String.fromInt cap ++ " at a time."
+        { nb = "Hver levering får ett nytt forsøk nå. Leveringer til et avslått endepunkt eller en ikke-aktiv organisasjon hoppes over. Høyst " ++ Format.int locale cap ++ " om gangen."
+        , en = "Each delivery gets one more attempt now. Deliveries to a disabled endpoint or an inactive organisation are skipped. At most " ++ Format.int locale cap ++ " at a time."
         }
 
 
@@ -336,9 +337,9 @@ bulkDone : Locale -> { total : Int, delivered : Int, retrying : Int, failed : In
 bulkDone locale r =
     Locale.pick locale
         { nb =
-            "Sendte " ++ String.fromInt r.total ++ " på nytt: " ++ String.fromInt r.delivered ++ " levert, " ++ String.fromInt r.retrying ++ " prøver igjen, " ++ String.fromInt r.failed ++ " mislyktes, " ++ String.fromInt r.skipped ++ " hoppet over."
+            "Sendte " ++ Format.int locale r.total ++ " på nytt: " ++ Format.int locale r.delivered ++ " levert, " ++ Format.int locale r.retrying ++ " prøver igjen, " ++ Format.int locale r.failed ++ " mislyktes, " ++ Format.int locale r.skipped ++ " hoppet over."
         , en =
-            "Resent " ++ String.fromInt r.total ++ ": " ++ String.fromInt r.delivered ++ " delivered, " ++ String.fromInt r.retrying ++ " retrying, " ++ String.fromInt r.failed ++ " failed, " ++ String.fromInt r.skipped ++ " skipped."
+            "Resent " ++ Format.int locale r.total ++ ": " ++ Format.int locale r.delivered ++ " delivered, " ++ Format.int locale r.retrying ++ " retrying, " ++ Format.int locale r.failed ++ " failed, " ++ Format.int locale r.skipped ++ " skipped."
         }
 
 

@@ -45,6 +45,7 @@ type pendingChange struct {
 }
 
 type changeItem struct {
+	ID       int64  `json:"id"`
 	At       *int64 `json:"at"`
 	Kind     string `json:"kind"`
 	FromPlan string `json:"fromPlan"`
@@ -85,7 +86,7 @@ FROM subscriptions s JOIN plans p ON p.id=s.plan_id LEFT JOIN plans pp ON pp.id=
 		return nil, err
 	}
 	changes := []changeItem{}
-	rows, err := c.DB.Query(`SELECT c.at,c.kind,COALESCE(f.name,c.from_plan),COALESCE(t.name,c.to_plan),c.from_seats,c.to_seats,c.user_name FROM subscription_changes c
+	rows, err := c.DB.Query(`SELECT c.id,c.at,c.kind,COALESCE(f.name,c.from_plan),COALESCE(t.name,c.to_plan),c.from_seats,c.to_seats,c.user_name FROM subscription_changes c
 LEFT JOIN plans f ON f.key=c.from_plan LEFT JOIN plans t ON t.key=c.to_plan WHERE c.subscription_id=? ORDER BY c.at DESC,c.id DESC LIMIT 20`, id.Int64)
 	if err != nil {
 		return nil, err
@@ -94,7 +95,7 @@ LEFT JOIN plans f ON f.key=c.from_plan LEFT JOIN plans t ON t.key=c.to_plan WHER
 	for rows.Next() {
 		var ch changeItem
 		var at string
-		if err := rows.Scan(&at, &ch.Kind, &ch.FromPlan, &ch.ToPlan, &ch.FromSeat, &ch.ToSeat, &ch.UserName); err != nil {
+		if err := rows.Scan(&ch.ID, &at, &ch.Kind, &ch.FromPlan, &ch.ToPlan, &ch.FromSeat, &ch.ToSeat, &ch.UserName); err != nil {
 			return nil, err
 		}
 		ch.At = moment(at)
@@ -164,13 +165,13 @@ func getUpcoming(c *Ctx) (any, error) {
 	if t := today(c.Now()); start.Before(t) {
 		start = t
 	}
-	month, usage, err := arrearsUsage(c.DB, c.Tenant(), start)
+	terms, _ := s.termsAt(bk, start)
+	end := periodAfter(start, terms.Interval)
+	d, err := periodDraft(c.DB, bk, s, terms, start, end, true)
 	if err != nil {
 		return nil, err
 	}
-	terms, _ := s.termsAt(bk, start)
-	end := periodAfter(start, terms.Interval)
-	return invoiceBody(priceInvoice(bk, terms, start, end, month, usage, s.Balance), s.Currency, dayOf(start), dayOf(end), dayOf(start)), nil
+	return invoiceBody(d, s.Currency, dayOf(start), dayOf(end), dayOf(start)), nil
 }
 
 // estimateTenant: POST /api/tenants/estimate (platform, tenant.create). The first invoice of a new

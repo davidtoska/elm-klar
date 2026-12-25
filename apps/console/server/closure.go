@@ -39,8 +39,8 @@ func closureAudit(c *Ctx) (any, error) {
 	return exportTenantAudit(c)
 }
 
-// restoreTenant: POST T/restore (billing.cancel). The organisation is active again and a new
-// period starts today.
+// restoreTenant: POST T/restore (billing.cancel). The organisation is active again, in the period that is
+// already paid for or in a new one (startPeriod).
 func restoreTenant(c *Ctx) (any, error) {
 	if err := requireClosed(c); err != nil {
 		return nil, c.Fail(409, "cannotRestore", "Only a closed organisation can be restored.", "Bare en stengt organisasjon kan gjenopprettes.")

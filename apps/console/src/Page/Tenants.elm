@@ -523,16 +523,17 @@ view context model =
                 ]
                 model.list
             , ServerList.viewTable ListMsg
-                [ Table.ariaLabel (Texts.tableLabel locale)
-                , Table.settings context.settings
-                , Table.columns (columns locale)
-                , Table.rowId Ids.int .id
-                , Table.searchable
-                , Table.searchPlaceholder (Texts.searchPlaceholder locale)
-                , Table.pageSizes [ 25, 50, 100 ]
-                , Table.bulkActions (bulkActions context model)
-                , Table.onRowClick (\t -> OpenTenant t.id)
-                ]
+                ([ Table.ariaLabel (Texts.tableLabel locale)
+                 , Table.settings context.settings
+                 , Table.columns (columns locale)
+                 , Table.rowId Ids.int .id
+                 , Table.searchable
+                 , Table.searchPlaceholder (Texts.searchPlaceholder locale)
+                 , Table.pageSizes [ 25, 50, 100 ]
+                 , Table.onRowClick (\t -> OpenTenant t.id)
+                 ]
+                    ++ Ui.bulkActions (bulkActions context model)
+                )
                 model.list
             ]
     }

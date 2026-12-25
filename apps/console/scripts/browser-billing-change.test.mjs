@@ -135,6 +135,7 @@ test('J16 a member of a closed organisation reaches one page, with downloads and
   const [type, text] = await page.evaluate(`fetch(${JSON.stringify(href)}).then(async r => [r.headers.get('content-type'), await r.text()])`);
   assert.match(type, /^text\/csv/);
   assert.ok(text.split('\n').length > 2, 'the file has members');
+  await see(page, 'the period that is already invoiced goes on until it ends');
   await click(page, 'button', 'Restore organisation');
   await page.wait(`!document.body.innerText.includes('Organisation closed') && !!document.querySelector('h1')`, 'the product again');
   const tenant = (await api(app.url, astrid, 'GET', `/api/tenants/${nordlys.id}`)).body;
@@ -207,4 +208,58 @@ test('console-1-4, 2-1, 2-7: the upcoming invoice follows a scheduled change, an
   await go.open(`/tenants/${nordlys.id}/billing`);
   await go.id('billing-resume');
   await see(page, 'Amount due');
+});
+
+test('console-r-1: closing and restoring an organisation gives no free days: the invoiced period goes on', { timeout: 300000 }, async () => {
+  const state = async () => { const s = await subscription(); return [s.periodStart, s.periodEnd, s.status, await invoiceCount()]; };
+  // J15 leaves the organisation suspended.
+  await api(app.url, astrid, 'POST', `/api/tenants/${nordlys.id}/transition`, { event: 'reactivate' });
+  const before = await state();
+  await go.as('astrid');
+  await go.open(`/tenants/${nordlys.id}`);
+  await go.id('tenant-lifecycle-action-trigger');
+  await page.wait(`!!document.getElementById('tenant-lifecycle-action-popup')`, 'the menu');
+  await page.key('ArrowDown');
+  await page.key('Enter');
+  await go.dialog();
+  await go.id('transition-reason');
+  await page.send('Input.insertText', { text: 'Customer asked to close' });
+  await go.clickOn(`Array.from(document.querySelectorAll('[role=dialog] input,[role=alertdialog] input')).pop()`, 'the field for the name');
+  await page.send('Input.insertText', { text: 'nordlys' });
+  await go.press('Cancel tenant');
+  await go.noDialog();
+  await go.id('tenant-transition');
+  assert.match(await go.dialog(), /already invoiced goes on until it ends/);
+  await go.press('Restore');
+  await go.noDialog();
+  await page.wait(`!document.getElementById('tenant-transition')`, 'an active tenant');
+  assert.deepEqual(await state(), before);
+});
+
+test('console-r-2, r-6: usage is priced with the plan it was used on, the dialog says what comes later, and the end drops the change', { timeout: 300000 }, async () => {
+  const usage = async () => (await api(app.url, jonas, 'GET', `/api/tenants/${nordlys.id}/billing/upcoming`)).body.lines.filter(l => l.kind === 'usage');
+  await go.as('jonas');
+  await go.open(`/tenants/${nordlys.id}/billing`);
+  const before = await usage();
+  await go.id('billing-change-plan');
+  await go.dialog();
+  await chooseInDialog('change-plan-plan', 'Starter');
+  await page.wait(`!!document.getElementById('change-plan-confirm') && !document.getElementById('change-plan-confirm').disabled`, 'the price');
+  assert.match(await go.dialog(), /priced with what the larger of the two plans includes[^]*would cost up to NOK\s[\d,.]+ per month on Starter/);
+  await go.id('change-plan-confirm');
+  await go.noDialog();
+  await see(page, 'Changes to Starter');
+  assert.deepEqual(await usage(), before, 'the usage of the old plan costs what it did');
+  await go.id('billing-cancel');
+  assert.match(await go.dialog(), /The scheduled change to Starter is dropped/);
+  await go.press('Cancel at period end');
+  await go.noDialog();
+  await page.wait(`!!document.getElementById('billing-resume')`, 'the end');
+  await go.quiet();
+  const text = await go.main();
+  assert.doesNotMatch(text, /Changes to Starter/, 'the change that will not come is gone');
+  assert.match(text, /Cancelled at the end of the period/);
+  assert.match(text, /Scheduled change cancelled: Plan from \w+ to Starter/);
+  await go.id('billing-resume');
+  await page.wait(`!!document.getElementById('billing-cancel')`, 'resumed');
 });

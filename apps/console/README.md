@@ -171,10 +171,10 @@ Measured 24 Dec 2026. The machine was at 90 to 100 % load from other work the wh
 | Full seed | 15 s idle, 80 MB | 79.6 MB; 25 s on the loaded machine (26 s of CPU; it was 99 s before the seed fix); idle time not measured |
 | Small seed | under 1 s, 600 rows | 0.2 s; the largest table has 512 members |
 | Roles, permissions, demo users | 4+, 12+, 6+ | 10 and custom, 23 + 31, 8 |
-| Go test functions, coverage | 60+, 70 % | 172, 83.3 % |
+| Go test functions, coverage | 60+, 70 % | 187, 83.3 % (24 Dec) |
 | `go test ./server -short` | 20 s idle, 60 s loaded | 27 to 60 s loaded (154 s once, with the machine out of CPU); idle not measured |
-| elm-test cases | 15+ | 129 |
-| Browser | 22+ cases, each file under 4 min | 131 cases in 28 files, all green one file at a time; the longest file 172 s |
+| elm-test cases | 15+ | 162 |
+| Browser | 22+ cases, each file under 4 min | 150 cases in 28 files, all green one file at a time; the longest file 172 s |
 | klar-lint | 0 and 0 | 0 and 0 (2 findings verified by hand) |
 | Largest Elm module, Go file | 800, 600 | 795, 564 |
 | `main.js` | 3.5 MB | 6.8 MB, over: Klar itself is most of it (the app uses 93 of its modules) |

@@ -35,6 +35,7 @@ module Copy.Tenants exposing
 {-| The texts of the Tenants list.
 -}
 
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -207,6 +208,6 @@ tagMissing locale =
 bulkDone : Locale -> { changed : Int, total : Int } -> String
 bulkDone locale { changed, total } =
     Locale.pick locale
-        { nb = "Endret " ++ String.fromInt changed ++ " av " ++ String.fromInt total ++ " kunder."
-        , en = "Changed " ++ String.fromInt changed ++ " of " ++ String.fromInt total ++ " tenants."
+        { nb = "Endret " ++ Format.int locale changed ++ " av " ++ Format.int locale total ++ " kunder."
+        , en = "Changed " ++ Format.int locale changed ++ " of " ++ Format.int locale total ++ " tenants."
         }

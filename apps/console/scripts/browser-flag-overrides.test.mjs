@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
+import { driver } from './drive.mjs';
 import { api, checkPage, click, fill, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
 
 const MARTE = { email: 'marte@fjordbase.example', password: 'console-engineer-1' };
@@ -14,6 +15,8 @@ const FLAG = '/api/flags/new-export-pipeline/environments/production';
 let app;
 let page;
 let cookie;
+
+const go = driver(() => ({ page, app }));
 
 before(async () => {
   app = await startApp({ name: 'console' });
@@ -111,4 +114,41 @@ test('J18 Features: a member sees customer flags only; staff add an override and
   assert.equal(await page.evaluate('window.__same'), true, 'no reload');
   const tried = (await api(app.url, cookie, 'GET', `/api/flags/sso-saml/environments/production/evaluate?tenant=${nordlys}`)).body;
   assert.equal(tried.evaluation.reason, 'override', '"Try it" now answers override');
+});
+
+test('console-r-5: Add override says what is missing and moves to it', { timeout: 300000 }, async () => {
+  await as(MARTE, 'Home');
+  await open('/flags/new-export-pipeline', 'New export pipeline');
+  await go.press('Add override');
+  await page.wait(`document.activeElement.id === 'flag-production-override-tenant'`, 'the focus on the tenant');
+  await see(page, 'Write a comment of at least 5 characters.');
+  assert.deepEqual(await page.evaluate(`['flag-production-override-tenant', 'flag-production-override-comment'].map(id => document.getElementById(id).getAttribute('aria-invalid'))`), ['true', 'true']);
+  assert.ok(await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Add override').getBoundingClientRect().width < 200`), 'the button has its own width');
+});
+
+test('console-r-8: a conflict and the history are in words, not in paths and JSON', { timeout: 300000 }, async () => {
+  await as(MARTE, 'Home');
+  await open('/flags/new-export-pipeline', 'New export pipeline');
+  await go.press('History');
+  await go.clickOn(`Array.from(document.querySelectorAll('summary')).find(e => e.textContent.includes('Inspect changes'))`, 'the changes of the newest version');
+  await go.quiet();
+  const codes = /fallthrough|rollout\[|rules\[|"operator"/;
+  assert.match(await go.main(), /Everyone else gets|Rule \d+/);
+  assert.doesNotMatch(await go.main(), codes);
+  // Marte edits; another person saves first.
+  await open('/flags/new-export-pipeline', 'New export pipeline');
+  await go.id('flag-production-add-rule');
+  const env = (await api(app.url, cookie, 'GET', FLAG)).body;
+  const rules = env.rules.map(({ id, name, rule, serve }) => ({ id, name, rule, serve }));
+  const split = { rollout: [{ variation: 'on', weight: 35 }, { variation: 'off', weight: 65 }] };
+  const other = await api(app.url, cookie, 'PUT', FLAG, { version: env.version, enabled: env.enabled, offVariation: env.offVariation, fallthrough: split, rules, comment: 'Another person was first' });
+  assert.equal(other.status, 200, other.text);
+  await go.id('flag-production-comment');
+  await page.send('Input.insertText', { text: 'My own change' });
+  await go.id('flag-production-save');
+  await page.wait(`!!document.getElementById('flag-production-conflict')`, 'the conflict');
+  const conflict = await page.evaluate(`document.getElementById('flag-production-conflict').innerText`);
+  assert.match(conflict, /Everyone else gets[^]*On 35 %, Off 65 %/);
+  assert.match(conflict, /Every tenant/);
+  assert.doesNotMatch(conflict, codes);
 });

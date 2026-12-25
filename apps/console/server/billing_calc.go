@@ -79,6 +79,7 @@ type subTerms struct {
 	CustomMinor *int64
 	Country     string
 	VatID       string
+	UsagePlans  []usagePlan // the plans of the usage month; empty is the plan above
 }
 
 // priceRow is one plan price of a version and currency.
@@ -224,8 +225,7 @@ func priceInvoice(b *books, t subTerms, start, end time.Time, usageMonth string,
 	}
 	for _, metric := range usageMetrics {
 		q, ok := usage[metric]
-		inc := b.included[bookKey(t.PlanID, metric)]
-		tiers := b.tiers[bookKey(t.PlanID, t.Version, metric, t.Currency)]
+		inc, tiers := b.usageTerms(t, metric)
 		if !ok || len(tiers) == 0 || q <= inc {
 			continue
 		}

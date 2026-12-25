@@ -27,6 +27,7 @@ module Copy.Endpoint exposing
     , testType
     )
 
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -167,7 +168,7 @@ testBusy locale =
 testResult : Locale -> { code : Int, ms : Int, error : String } -> String
 testResult locale r =
     if r.code == 0 then
-        Locale.pick locale { nb = "Ingen svar: " ++ r.error ++ " etter " ++ String.fromInt r.ms ++ " ms.", en = "No answer: " ++ r.error ++ " after " ++ String.fromInt r.ms ++ " ms." }
+        Locale.pick locale { nb = "Ingen svar: " ++ r.error ++ " etter " ++ Format.int locale r.ms ++ " ms.", en = "No answer: " ++ r.error ++ " after " ++ Format.int locale r.ms ++ " ms." }
 
     else
-        Locale.pick locale { nb = "Mottakeren svarte " ++ String.fromInt r.code ++ " på " ++ String.fromInt r.ms ++ " ms.", en = "The receiver answered " ++ String.fromInt r.code ++ " in " ++ String.fromInt r.ms ++ " ms." }
+        Locale.pick locale { nb = "Mottakeren svarte " ++ String.fromInt r.code ++ " på " ++ Format.int locale r.ms ++ " ms.", en = "The receiver answered " ++ String.fromInt r.code ++ " in " ++ Format.int locale r.ms ++ " ms." }

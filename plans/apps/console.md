@@ -406,10 +406,13 @@ Later migrations, one per slice that names it:
   the slug typed, or the sweep when a period ends with `cancel_at_period_end`),
   `cancelled → pendingDeletion` 30 days after `closed_at` (`delete_after` = +30 more
   days; nothing is ever deleted), `cancelled|pendingDeletion → active` (`restore`: staff,
-  or an Owner through `POST T/restore`; a new period starts today).
+  or an Owner through `POST T/restore`; the period goes on when an invoice covers
+  today, otherwise a new period starts today and is invoiced at once, so that every day
+  from the restore on is on one invoice).
   What members can do: `suspended`: sign in, read everything, Billing works, every other
   tenant write is 409 `tenantSuspended`, `/v1` answers 403, deliveries stay `pending`.
-  `cancel_at_period_end` before the period ends: everything works, Billing shows "Ends on
+  `cancel_at_period_end` before the period ends: a scheduled plan change is dropped and
+  none can be scheduled, everything works, Billing shows "Ends on
   <date>" and Resume. `cancelled`/`pendingDeletion` (closed): members reach one page,
   Organisation closed (section 4), everything else is 409 `tenantClosed`, `/v1` is 403.
 - Invitation: `pending → accepted | expired (7 days) | revoked`; `revoked → pending`
@@ -458,6 +461,10 @@ Later migrations, one per slice that names it:
   sum (or for `storage_gb` the maximum) of that month's `usage_daily` rows: the ticker
   and `/v1` update both in one transaction (`TestUsageMonthlyEqualsDaily`). The upcoming
   invoice shows the current month's usage to date.
+  A month's usage is priced with the plan that applied in it; when the plan changed in
+  the month, per metric with the plan of that month that included the most. A lower plan
+  therefore never makes usage expensive that the old plan included; the change dialog
+  says what a month's usage would cost on the new plan after that.
 - Usage price: graduated tiers over the quantity above `included`:
   `amount_minor = round_half_away(Σ tier_units × unit_price_micro / 10 000)` for a
   two-decimal currency. One Go function `priceUsage` and the same function in Elm
@@ -1608,7 +1615,7 @@ Rules for every slice:
   Must not touch: Members and Invitations writes (S5, S6).
   Cut first: remove-tag; the quick pills; `FormsTest` is not part of this slice.
 
-- [x] S5 db21f2c + f660edd (B14 orchestrator: bulk-bar case and Link.serverFile done; browser 19/19 + 7/7, elm-test 22; bulk Deactivate has no confirm dialog, toast only) (orchestrator: build, elm-test 22, go -short ok, browser 19/19 + 6/6; left: Members bulk-bar browser case, Link.serverFile for the export links; B14 L17: both done, browser-tenants 7/7) B14 L8 lane: done, wizard (4 steps, slug check, plan cards, accept link), member page (role Select + Undo toast, sessions, trail, dialogs), bulk setRole/deactivate + CSV on Members, 5 Go tests + C5 + member case, C6 fixed (unresolved of 2), C7 race fixed in TenantEdit; left: no browser case for the Members bulk UI, Link.serverFile not yet used. New-tenant wizard and the member page. Model: sonnet. Needs: S4.
+- [x] S5 db21f2c + f660edd (B14 orchestrator: bulk-bar case and Link.serverFile done; browser 19/19 + 7/7, elm-test 22; bulk Deactivate has no confirm dialog, toast only; since 25 Dec it asks first, with the number of members) (orchestrator: build, elm-test 22, go -short ok, browser 19/19 + 6/6; left: Members bulk-bar browser case, Link.serverFile for the export links; B14 L17: both done, browser-tenants 7/7) B14 L8 lane: done, wizard (4 steps, slug check, plan cards, accept link), member page (role Select + Undo toast, sessions, trail, dialogs), bulk setRole/deactivate + CSV on Members, 5 Go tests + C5 + member case, C6 fixed (unresolved of 2), C7 race fixed in TenantEdit; left: no browser case for the Members bulk UI, Link.serverFile not yet used. New-tenant wizard and the member page. Model: sonnet. Needs: S4.
   Goal: staff can create a tenant; a member can be opened and managed.
   Server: `POST /api/tenants` (tenant + owner invitation, atomic; plan price from
   `plan_prices`; VAT id table; NOK for Norway), slug-available, member

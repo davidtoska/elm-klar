@@ -74,27 +74,6 @@ func periodAfter(start time.Time, interval string) time.Time {
 	return addMonths(start, 1)
 }
 
-// arrearsUsage is the usage a period invoice that starts on this day carries: the calendar month
-// before it, by metric.
-func arrearsUsage(db DB, tenant int64, start time.Time) (month string, usage map[string]int64, err error) {
-	month = addMonths(time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, time.UTC), -1).Format("2006-01")
-	usage = map[string]int64{}
-	rows, err := db.Query(`SELECT metric,quantity FROM usage_monthly WHERE tenant_id=? AND month=?`, tenant, month)
-	if err != nil {
-		return "", nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var m string
-		var q int64
-		if err := rows.Scan(&m, &q); err != nil {
-			return "", nil, err
-		}
-		usage[m] = q
-	}
-	return month, usage, rows.Err()
-}
-
 func billRun(db DB, now time.Time, through string) (*runResult, error) {
 	res := &runResult{Invoices: []int64{}}
 	for round := 0; round < 24; round++ {
@@ -199,16 +178,16 @@ func billSub(db DB, bk *books, now time.Time, s dueSub, res *runResult) error {
 	}
 	terms, applied := s.termsAt(bk, start)
 	end := periodAfter(start, terms.Interval)
-	um, usage, err := arrearsUsage(db, s.Tenant, start)
-	if err != nil {
-		return err
-	}
 	var exists int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM invoices WHERE subscription_id=? AND kind='invoice' AND reason='period' AND period_start=?`, s.ID, dayOf(start)).Scan(&exists); err != nil {
 		return err
 	}
 	if exists == 0 {
-		id, _, err := issuePeriodInvoice(db, now, s, priceInvoice(bk, terms, start, end, um, usage, s.Balance), start, end)
+		d, err := periodDraft(db, bk, s, terms, start, end, true)
+		if err != nil {
+			return err
+		}
+		id, _, err := issuePeriodInvoice(db, now, s, d, start, end)
 		if err != nil {
 			return err
 		}
@@ -230,7 +209,7 @@ func billSub(db DB, bk *books, now time.Time, s dueSub, res *runResult) error {
 			return err
 		}
 		if _, err := db.Exec(`INSERT INTO subscription_changes(subscription_id,at,kind,from_plan,to_plan,from_seats,to_seats,user_name) VALUES(?,?,'applied',?,?,?,?,'System')`,
-			s.ID, stamp(now), s.PlanKey, terms.PlanKey, s.Seats, terms.Seats); err != nil {
+			s.ID, stamp(start), s.PlanKey, terms.PlanKey, s.Seats, terms.Seats); err != nil {
 			return err
 		}
 		res.Applied++
@@ -244,43 +223,48 @@ func billSub(db DB, bk *books, now time.Time, s dueSub, res *runResult) error {
 	return applySubscription(db, s.Tenant, now)
 }
 
-// startPeriod makes a subscription active with a period that starts today, and bills it in advance: a
-// closed organisation that is restored, and a trial that staff activate. An invoice that already
-// covers today is not issued again, and usage goes on it only when no period invoice has been
-// issued since that month ended.
+// startPeriod makes a subscription active again, or for the first time: a closed organisation that is
+// restored, and a trial that staff activate. A period that is already invoiced and covers today goes on
+// to its own end, with the change scheduled for that day, so that no day is given away and none is
+// billed twice. Otherwise a period starts today and is billed in advance; usage goes on that invoice
+// only when no period invoice has been issued since the month ended. An invoice that is void, or
+// credited in full, covers nothing.
 func startPeriod(db DB, now time.Time, tenant int64) error {
 	subs, err := readSubs(db, `s.tenant_id=?`, tenant)
 	if err != nil || len(subs) == 0 {
 		return err
 	}
 	s, start := subs[0], today(now)
+	const billedPeriods = ` FROM invoices WHERE subscription_id=? AND kind='invoice' AND reason='period' AND status<>'void' AND (total_minor=0 OR credited_minor<total_minor)`
+	var from, to string
+	err = db.QueryRow(`SELECT period_start,period_end`+billedPeriods+` AND period_start<=? AND period_end>? ORDER BY period_end DESC LIMIT 1`, s.ID, dayOf(start), dayOf(start)).Scan(&from, &to)
+	if err == nil {
+		_, err = db.Exec(`UPDATE subscriptions SET status='active',period_start=?,period_end=?,cancel_at_period_end=0,version=version+1 WHERE id=?`, from, to, s.ID)
+		return err
+	}
+	if err != sql.ErrNoRows {
+		return err
+	}
 	end := periodAfter(start, s.Interval)
 	if _, err := db.Exec(`UPDATE subscriptions SET status='active',period_start=?,period_end=?,cancel_at_period_end=0,pending_plan_id=NULL,pending_seats=NULL,pending_interval=NULL,pending_from=NULL,version=version+1 WHERE id=?`,
 		dayOf(start), dayOf(end), s.ID); err != nil {
 		return err
 	}
-	var covered, billed int
-	if err := db.QueryRow(`SELECT COALESCE(SUM(period_start<=? AND period_end>?),0),COALESCE(SUM(issued_on>=?),0) FROM invoices WHERE subscription_id=? AND kind='invoice' AND reason='period' AND status<>'void'`,
-		dayOf(start), dayOf(start), dayOf(monthStart(start)), s.ID).Scan(&covered, &billed); err != nil {
+	var billed int
+	if err := db.QueryRow(`SELECT COUNT(*)`+billedPeriods+` AND issued_on>=?`, s.ID, dayOf(monthStart(start))).Scan(&billed); err != nil {
 		return err
-	}
-	if covered > 0 {
-		return nil
 	}
 	bk, err := loadBooks(db)
 	if err != nil {
 		return err
 	}
-	month, usage, err := arrearsUsage(db, tenant, start)
+	s.PPlan = sql.NullInt64{}
+	terms, _ := s.termsAt(bk, start)
+	d, err := periodDraft(db, bk, s, terms, start, end, billed == 0)
 	if err != nil {
 		return err
 	}
-	if billed > 0 {
-		usage = nil
-	}
-	s.PPlan = sql.NullInt64{}
-	terms, _ := s.termsAt(bk, start)
-	_, _, err = issuePeriodInvoice(db, now, s, priceInvoice(bk, terms, start, end, month, usage, s.Balance), start, end)
+	_, _, err = issuePeriodInvoice(db, now, s, d, start, end)
 	return err
 }
 
@@ -432,7 +416,7 @@ func endTrial(db DB, now time.Time, tenant, sub int64, method string, ends time.
 		if _, err := db.Exec(`UPDATE tenants SET status='active',trial_ends_at=NULL,seats=(SELECT seats FROM subscriptions WHERE id=?),version=version+1 WHERE id=?`, sub, tenant); err != nil {
 			return err
 		}
-		if _, err := db.Exec(`INSERT INTO subscription_changes(subscription_id,at,kind,from_plan,to_plan,from_seats,to_seats,user_name) VALUES(?,?,'applied',(SELECT plan_key FROM tenants WHERE id=?),'free',0,0,'System')`, sub, stamp(now), tenant); err != nil {
+		if _, err := db.Exec(`INSERT INTO subscription_changes(subscription_id,at,kind,from_plan,to_plan,from_seats,to_seats,user_name) VALUES(?,?,'trialEnded',(SELECT plan_key FROM tenants WHERE id=?),'free',0,0,'System')`, sub, stamp(now), tenant); err != nil {
 			return err
 		}
 		if _, err := db.Exec(`UPDATE tenants SET plan_key='free' WHERE id=?`, tenant); err != nil {

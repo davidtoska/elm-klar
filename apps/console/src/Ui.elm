@@ -1,4 +1,4 @@
-module Ui exposing (changes, frame, pageHeader, statusTone, trail)
+module Ui exposing (bulkActions, changes, frame, pageHeader, statusTone, trail)
 
 {-| Small helpers the page modules share: the page frame and the status tones. Nothing here
 knows a screen.
@@ -11,6 +11,7 @@ import Klar.Diff as Diff
 import Klar.Layout as Layout
 import Klar.PageHeader as PageHeader
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
@@ -61,6 +62,18 @@ pageHeader config =
                     [ PageHeader.actions config.actions ]
                )
         )
+
+
+{-| The bulk bar of a table, for those who may do something with it: a table without an action has no
+boxes to tick.
+-}
+bulkActions : List (Html msg) -> List (Table.Attribute id row msg)
+bulkActions actions =
+    if List.isEmpty actions then
+        []
+
+    else
+        [ Table.bulkActions actions ]
 
 
 {-| The frame of a page: the header, then the body.

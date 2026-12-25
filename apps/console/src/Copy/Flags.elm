@@ -70,6 +70,7 @@ module Copy.Flags exposing
 -}
 
 import Copy.Count exposing (counted)
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -370,8 +371,8 @@ ruleLine locale n name =
 ruleMatches : Locale -> Int -> Int -> String
 ruleMatches locale count total =
     pick locale
-        (String.fromInt count ++ " av " ++ String.fromInt total ++ " kunder passer")
-        (String.fromInt count ++ " of " ++ String.fromInt total ++ " tenants match")
+        (Format.int locale count ++ " av " ++ Format.int locale total ++ " kunder passer")
+        (Format.int locale count ++ " of " ++ Format.int locale total ++ " tenants match")
 
 
 ruleServes : Locale -> String -> String
@@ -392,8 +393,8 @@ exposureLabel locale =
 exposureLine : Locale -> String -> Int -> Int -> String
 exposureLine locale name count total =
     pick locale
-        (name ++ ": " ++ String.fromInt count ++ " av " ++ String.fromInt total ++ " kunder")
-        (name ++ ": " ++ String.fromInt count ++ " of " ++ String.fromInt total ++ " tenants")
+        (name ++ ": " ++ Format.int locale count ++ " av " ++ Format.int locale total ++ " kunder")
+        (name ++ ": " ++ Format.int locale count ++ " of " ++ Format.int locale total ++ " tenants")
 
 
 

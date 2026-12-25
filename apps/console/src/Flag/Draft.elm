@@ -1,4 +1,4 @@
-module Flag.Draft exposing (Draft, RuleDraft, Serve(..), Target(..), encodeDraft, mapRule, serveAt, serveOfApi, serveProblem, setServe, settledText, splitsOk)
+module Flag.Draft exposing (Draft, RuleDraft, Serve(..), Target(..), encodeDraft, mapRule, serveAt, serveOfApi, serveProblem, serveToApi, setServe, settledText, splitsOk)
 
 {-| The draft of a flag environment as plain data (S14): the off variation, the ordered rules (a local
 key that stays with the rule, the server id, a name, the conditions, what it serves) and the default
@@ -41,6 +41,16 @@ serveOfApi serve =
 
         Nothing ->
             Rollout serve.rollout
+
+
+serveToApi : Serve -> Flags.Serve
+serveToApi serve =
+    case serve of
+        One v ->
+            { variation = Just v, rollout = [] }
+
+        Rollout weights ->
+            { variation = Nothing, rollout = weights }
 
 
 serveProblem : Serve -> Maybe Split.Problem

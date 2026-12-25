@@ -3,6 +3,7 @@ module Copy.Members exposing
     , actionMessage
     , actionQuestion
     , bulkAction
+    , bulkDeactivateQuestion
     , bulkDone
     , bulkRoleLabel
     , deactivate
@@ -25,6 +26,8 @@ module Copy.Members exposing
 (COMMON 1.13).
 -}
 
+import Copy.Count exposing (counted)
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -155,17 +158,34 @@ bulkRoleLabel locale =
     Locale.pick locale { nb = "Rolle for valgte medlemmer", en = "Role for the chosen members" }
 
 
+bulkDeactivateQuestion : Locale -> Int -> { question : String, message : String, consequences : List String, confirm : String }
+bulkDeactivateQuestion locale count =
+    let
+        members =
+            Locale.pick locale { nb = counted locale count "medlem" "medlemmer", en = counted locale count "member" "members" }
+    in
+    { question = Locale.pick locale { nb = "Deaktivere " ++ members ++ "?", en = "Deactivate " ++ members ++ "?" }
+    , message =
+        Locale.pick locale
+            { nb = Format.plural locale count { one = "Medlemmet logges ut", other = "Medlemmene logges ut" } ++ " og kan ikke logge inn før de reaktiveres, hver på sin medlemsside."
+            , en = Format.plural locale count { one = "The member is signed out", other = "The members are signed out" } ++ " and cannot sign in until reactivated, each on their own page."
+            }
+    , consequences = [ Locale.pick locale { nb = "Den siste eieren og du selv hoppes over.", en = "The last Owner and yourself are skipped." } ]
+    , confirm = deactivate locale
+    }
+
+
 bulkDone : Locale -> { changed : Int, total : Int, skipped : Int } -> String
 bulkDone locale result =
     let
         base =
             Locale.pick locale
-                { nb = String.fromInt result.changed ++ " av " ++ String.fromInt result.total ++ " medlemmer endret."
-                , en = String.fromInt result.changed ++ " of " ++ String.fromInt result.total ++ " members changed."
+                { nb = Format.int locale result.changed ++ " av " ++ Format.int locale result.total ++ " medlemmer endret."
+                , en = Format.int locale result.changed ++ " of " ++ Format.int locale result.total ++ " members changed."
                 }
     in
     if result.skipped > 0 then
-        base ++ " " ++ Locale.pick locale { nb = String.fromInt result.skipped ++ " hoppet over (siste eier eller deg selv).", en = String.fromInt result.skipped ++ " skipped (the last Owner or yourself)." }
+        base ++ " " ++ Locale.pick locale { nb = Format.int locale result.skipped ++ " hoppet over (siste eier eller deg selv).", en = Format.int locale result.skipped ++ " skipped (the last Owner or yourself)." }
 
     else
         base

@@ -2,6 +2,7 @@ module Copy.FlagExtras exposing
     ( addOverride
     , addedToast
     , availableOn
+    , chooseTenant
     , colBucket
     , colBy
     , colFlag
@@ -10,7 +11,9 @@ module Copy.FlagExtras exposing
     , colRemove
     , colTenant
     , colVariation
+    , colVersion
     , colWhen
+    , commentError
     , commentHint
     , commentLabel
     , compareEmpty
@@ -77,6 +80,11 @@ addOverride locale =
     pick locale "Legg til unntak" "Add override"
 
 
+chooseTenant : Locale -> String
+chooseTenant locale =
+    pick locale "Velg en kunde." "Choose a tenant."
+
+
 removeOverride : Locale -> String -> String
 removeOverride locale tenant =
     pick locale ("Fjern unntaket for " ++ tenant) ("Remove the override of " ++ tenant)
@@ -117,6 +125,11 @@ reasonLabel locale =
     pick locale "Begrunnelse" "Reason"
 
 
+commentError : Locale -> String
+commentError locale =
+    pick locale "Skriv en kommentar på minst 5 tegn." "Write a comment of at least 5 characters."
+
+
 commentHint : Locale -> String
 commentHint locale =
     pick locale "Produksjon krever en kommentar på minst 5 tegn." "Production needs a comment of at least 5 characters."
@@ -140,6 +153,11 @@ colNote =
 colBy : Locale -> String
 colBy locale =
     pick locale "Satt av" "Set by"
+
+
+colVersion : Locale -> String
+colVersion locale =
+    pick locale "Versjon" "Version"
 
 
 colWhen : Locale -> String

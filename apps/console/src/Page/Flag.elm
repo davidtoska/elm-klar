@@ -498,7 +498,7 @@ ensureExtras context detail model =
                     else
                         let
                             ( h, hc ) =
-                                History.enter context (History.init { flagKey = detail.key, env = env })
+                                History.enter context (History.init { flagKey = detail.key, env = env, variations = detail.variations })
                         in
                         ( { withOverrides | histories = Dict.insert name h withOverrides.histories }, Cmd.map (HistoryMsg env) hc )
             in

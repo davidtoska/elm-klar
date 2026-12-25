@@ -61,8 +61,8 @@ healthRows context health =
             Format.percent locale 1 share
     in
     [ DescriptionList.text (Texts.tenantsLabel locale) (Format.int locale health.tenants)
-    , DescriptionList.text (Texts.errorShare locale) (percent health.errorShare ++ " (" ++ String.fromInt health.errors ++ "/" ++ String.fromInt health.requests ++ ")")
-    , DescriptionList.text (Texts.failureShare locale) (percent health.failureShare ++ " (" ++ String.fromInt health.failures ++ "/" ++ String.fromInt health.deliveries ++ ")")
+    , DescriptionList.text (Texts.errorShare locale) (percent health.errorShare ++ " (" ++ Format.int locale health.errors ++ "/" ++ Format.int locale health.requests ++ ")")
+    , DescriptionList.text (Texts.failureShare locale) (percent health.failureShare ++ " (" ++ Format.int locale health.failures ++ "/" ++ Format.int locale health.deliveries ++ ")")
     ]
 
 

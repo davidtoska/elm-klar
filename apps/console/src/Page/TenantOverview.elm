@@ -26,6 +26,7 @@ import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DescriptionList as DescriptionList
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -128,6 +129,9 @@ eventsFrom status =
             [ "reactivate" ]
 
         "cancelled" ->
+            [ "restore" ]
+
+        "pendingDeletion" ->
             [ "restore" ]
 
         _ ->
@@ -313,7 +317,7 @@ lifecycleOf locale current =
         , { id = "active", label = name "active", terminal = False }
         , { id = "suspended", label = name "suspended", terminal = False }
         , { id = "cancelled", label = name "cancelled", terminal = False }
-        , { id = "pendingDeletion", label = name "pendingDeletion", terminal = True }
+        , { id = "pendingDeletion", label = name "pendingDeletion", terminal = False }
         ]
     , transitions =
         [ move "trial" "active" "activate"
@@ -323,6 +327,7 @@ lifecycleOf locale current =
         , move "active" "cancelled" "cancel"
         , move "cancelled" "active" "restore"
         , move "cancelled" "pendingDeletion" "delete"
+        , move "pendingDeletion" "active" "restore"
         ]
     , current = current
     }
@@ -423,7 +428,7 @@ body context model tenant =
     in
     suspended
         ++ [ Stat.row
-                ([ Stat.view [ Stat.label (Texts.statActiveMembers locale), Stat.int tenant.activeMembers, Stat.caption (String.fromInt tenant.members ++ " " ++ String.toLower (Copy.members locale)), Stat.settings context.settings ]
+                ([ Stat.view [ Stat.label (Texts.statActiveMembers locale), Stat.int tenant.activeMembers, Stat.caption (Format.int locale tenant.members ++ " " ++ String.toLower (Copy.members locale)), Stat.settings context.settings ]
                  , Stat.view [ Stat.label (Texts.statMrr locale), Stat.money tenant.mrr, Stat.settings context.settings ]
                  , Stat.view [ Stat.label (Texts.statPending locale), Stat.int tenant.pendingInvitations, Stat.settings context.settings ]
                  ]
@@ -441,7 +446,7 @@ body context model tenant =
                     , DescriptionList.html (Texts.colStatus locale) (Badge.status (Ui.statusTone tenant.status) (Copy.statusName locale tenant.status))
                     , DescriptionList.text (Texts.factPlan locale) (Copy.planName locale tenant.planKey)
                     , DescriptionList.text (Texts.factCountry locale) (Copy.country locale tenant.country)
-                    , DescriptionList.text (Texts.factSeats locale) (String.fromInt tenant.seats)
+                    , DescriptionList.text (Texts.factSeats locale) (Format.int locale tenant.seats)
                     , DescriptionList.text (Texts.factOrgNumber locale) tenant.orgNumber
                     , DescriptionList.text (Texts.factVatId locale) tenant.vatId
                     , DescriptionList.text (Texts.factBillingEmail locale) tenant.billingEmail

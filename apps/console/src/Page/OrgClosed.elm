@@ -206,7 +206,10 @@ view context model =
                                             []
                                         )
                                    , if Context.can context "billing.cancel" then
-                                        Button.view [ Button.primary, Button.id "closed-restore", Button.loading model.busy, Button.onClick Restore, Button.settings context.settings ] (Texts.restore locale)
+                                        Layout.stack [ Layout.gap 2, Layout.alignStart ]
+                                            [ Text.paragraph (Texts.restoreBilling locale)
+                                            , Button.view [ Button.primary, Button.id "closed-restore", Button.loading model.busy, Button.onClick Restore, Button.settings context.settings ] (Texts.restore locale)
+                                            ]
 
                                      else
                                         Text.caption (Texts.noRestoreRight locale)

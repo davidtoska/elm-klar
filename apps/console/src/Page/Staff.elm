@@ -9,6 +9,7 @@ import Api
 import Api.Admin as Admin exposing (Staff, StaffData)
 import Context exposing (Context, Out(..))
 import Copy.Admin as Texts
+import Copy.Roles as RoleTexts
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as Encode
@@ -417,7 +418,7 @@ matrixOf context data =
     PermissionMatrix.matrix
         { roles = List.map (\r -> PermissionMatrix.role r.role (Texts.roleName locale r.role) |> PermissionMatrix.locked (Texts.lockedRole locale)) data.roles
         , roleKey = identity
-        , permissions = List.map (\p -> PermissionMatrix.permission p p |> PermissionMatrix.inGroup (Texts.groupLabel locale (group p))) data.permissions
+        , permissions = List.map (\p -> PermissionMatrix.permission p (RoleTexts.permissionLabel locale p) |> PermissionMatrix.inGroup (Texts.groupLabel locale (group p))) data.permissions
         , permissionKey = identity
         , cell =
             \role permission ->

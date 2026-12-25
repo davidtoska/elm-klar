@@ -1,7 +1,7 @@
 module Flag.History exposing (Event(..), Model, Msg, compare, enter, init, overlays, update, view)
 
 {-| The history of one flag environment (S15): every saved version as an `AuditLog` entry with the
-JSON diff against the version before, a table with "Revert to this", and the comparison of the two
+difference from the version before in words, a table with "Revert to this", and the comparison of the two
 environments. A revert makes a new version equal to the chosen one; the dialog asks the comment
 production needs.
 -}
@@ -11,6 +11,8 @@ import Api.FlagExtras as Extras exposing (Version)
 import Api.Flags as Flags exposing (Env)
 import Context exposing (Context, Out(..))
 import Copy.FlagExtras as Texts
+import Flag.Fields as Fields
+import Flag.Words as Words
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.AuditLog as AuditLog
@@ -20,9 +22,11 @@ import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Diff as Diff
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
+import Klar.Rule as Rule
 import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Text as Text
@@ -34,6 +38,7 @@ import Url.Builder
 type alias Model =
     { flagKey : String
     , env : String
+    , variations : List Flags.Variation
     , versions : Remote (List Version)
     , table : Table.State Int
     , dialog : ConfirmDialog.State
@@ -61,10 +66,11 @@ type Event
     | Stored Env
 
 
-init : { flagKey : String, env : String } -> Model
+init : { flagKey : String, env : String, variations : List Flags.Variation } -> Model
 init config =
     { flagKey = config.flagKey
     , env = config.env
+    , variations = config.variations
     , versions = Remote.NotAsked
     , table = Table.init ("flag-" ++ config.env ++ "-versions")
     , dialog = ConfirmDialog.init ("flag-" ++ config.env ++ "-revert-dialog")
@@ -219,7 +225,7 @@ columns context mayEdit =
         locale =
             Settings.locale context.settings
     in
-    [ Table.text (Table.columnId "n") "n" (.n >> String.fromInt) [ Table.width 70 ]
+    [ Table.text (Table.columnId "n") (Texts.colVersion locale) (.n >> String.fromInt) [ Table.width 100 ]
     , Table.text (Table.columnId "by") (Texts.colBy locale) .by [ Table.width 150 ]
     , Table.dateTime (Table.columnId "at") (Texts.colWhen locale) .at [ Table.width 170 ]
     , Table.text (Table.columnId "comment") (Texts.commentLabel locale) .comment [ Table.minWidth 200 ]
@@ -249,8 +255,17 @@ columns context mayEdit =
            )
 
 
-entries : Context -> List Version -> List (AuditLog.Entry Int)
-entries context versions =
+words : Context -> Model -> { locale : Locale, fields : List (Rule.Field ()), variations : List Flags.Variation }
+words context model =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    { locale = locale, fields = Fields.fields locale, variations = model.variations }
+
+
+entries : Context -> Model -> List Version -> List (AuditLog.Entry Int)
+entries context model versions =
     let
         locale =
             Settings.locale context.settings
@@ -261,7 +276,7 @@ entries context versions =
     List.map2
         (\v before ->
             AuditLog.entry { id = v.n, actor = v.by, action = Texts.versionAction locale v.n v.comment, at = v.at }
-                |> AuditLog.withDiff (Diff.json [] (Maybe.map .snapshot before |> Maybe.withDefault (Encode.object [])) v.snapshot)
+                |> AuditLog.withDiff (Words.encodedDiff (words context model) (Maybe.map .snapshot before) v.snapshot)
         )
         versions
         (older ++ [ Nothing ])
@@ -289,7 +304,7 @@ view context mayEdit model =
                     , AuditLog.view [ AuditLog.id ("flag-" ++ model.env ++ "-log"), AuditLog.settings context.settings ]
                         { label = Texts.historyLabel locale model.env
                         , ids = Ids.int
-                        , entries = Remote.Loaded (entries context versions)
+                        , entries = Remote.Loaded (entries context model versions)
                         }
                     ]
                 ]
@@ -297,7 +312,7 @@ view context mayEdit model =
         )
 
 
-{-| The two environments side by side: the newest snapshot of each, as a JSON diff from production to staging.
+{-| The two environments side by side: the newest snapshot of each, from production to staging in words.
 -}
 compare : Context -> Model -> Model -> Html msg
 compare context production staging =
@@ -313,7 +328,7 @@ compare context production staging =
             ( Just p, Just s ) ->
                 let
                     diff =
-                        Diff.json [] p s
+                        Words.encodedDiff (words context production) (Just p) s
                 in
                 if Diff.isEmpty diff then
                     [ Text.paragraph (Texts.compareEmpty locale) ]

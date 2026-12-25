@@ -244,6 +244,7 @@ func TestTenantClosedRules(t *testing.T) {
 	if r := kari.send("POST", ts.tenantPath("nordlys", "restore"), nil); r.code != 409 || r.obj(t)["code"] != "cannotRestore" {
 		t.Fatalf("restore of an active tenant: %d %s", r.code, r.body)
 	}
+	period := ts.period("nordlys")
 	if r := astrid.send("POST", fmt.Sprintf("/api/tenants/%d/transition", id), map[string]any{"event": "cancel", "reason": "Customer asked to close", "confirm": "nordlys"}); r.code != 200 {
 		t.Fatalf("close: %d %s", r.code, r.body)
 	}
@@ -271,9 +272,9 @@ func TestTenantClosedRules(t *testing.T) {
 		t.Fatalf("restore: %d %s", r.code, r.body)
 	}
 	if ts.oneText(`SELECT status FROM tenants WHERE id=?`, id) != "active" ||
-		ts.oneText(`SELECT period_start FROM subscriptions WHERE tenant_id=?`, id) != dayOf(testToday) ||
+		strings.Join(strings.Fields(ts.period("nordlys"))[:2], " ") != strings.Join(strings.Fields(period)[:2], " ") ||
 		ts.oneText(`SELECT status FROM subscriptions WHERE tenant_id=?`, id) != "active" {
-		t.Fatal("after restore the tenant is not active with a period starting today")
+		t.Fatal("after restore the tenant is not active in the period that is invoiced")
 	}
 	if r := kari.get(ts.tenantPath("nordlys", "members")); r.code != 200 {
 		t.Fatalf("members after restore: %d", r.code)

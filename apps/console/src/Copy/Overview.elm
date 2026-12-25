@@ -54,6 +54,7 @@ module Copy.Overview exposing
 {-| The texts of the dashboard, the tenant overview and the Members list.
 -}
 
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -73,8 +74,8 @@ tileActiveTenants locale =
 tileActiveCaption : Locale -> Int -> String
 tileActiveCaption locale total =
     Locale.pick locale
-        { nb = "av " ++ String.fromInt total ++ " kunder totalt"
-        , en = "of " ++ String.fromInt total ++ " tenants in all"
+        { nb = "av " ++ Format.int locale total ++ " kunder totalt"
+        , en = "of " ++ Format.int locale total ++ " tenants in all"
         }
 
 
@@ -86,8 +87,8 @@ tileTrials locale =
 tileTrialsCaption : Locale -> Int -> String
 tileTrialsCaption locale total =
     Locale.pick locale
-        { nb = "innen 7 dager, av " ++ String.fromInt total ++ " prøveperioder"
-        , en = "within 7 days, of " ++ String.fromInt total ++ " trials"
+        { nb = "innen 7 dager, av " ++ Format.int locale total ++ " prøveperioder"
+        , en = "within 7 days, of " ++ Format.int locale total ++ " trials"
         }
 
 
@@ -99,8 +100,8 @@ tileMembers locale =
 tileMembersCaption : Locale -> Int -> String
 tileMembersCaption locale total =
     Locale.pick locale
-        { nb = "av " ++ String.fromInt total ++ " medlemmer totalt"
-        , en = "of " ++ String.fromInt total ++ " members in all"
+        { nb = "av " ++ Format.int locale total ++ " medlemmer totalt"
+        , en = "of " ++ Format.int locale total ++ " members in all"
         }
 
 
@@ -112,8 +113,8 @@ tileInvitations locale =
 tileInvitationsCaption : Locale -> Int -> String
 tileInvitationsCaption locale old =
     Locale.pick locale
-        { nb = String.fromInt old ++ " har ventet i over 3 dager"
-        , en = String.fromInt old ++ " waiting for more than 3 days"
+        { nb = Format.int locale old ++ " har ventet i over 3 dager"
+        , en = Format.int locale old ++ " waiting for more than 3 days"
         }
 
 
@@ -363,6 +364,12 @@ transitionMessage locale event =
 
         "cancel" ->
             Locale.pick locale { nb = "Abonnementet avsluttes, og dataene slettes etter 60 dager.", en = "The subscription ends, and the data is deleted after 60 days." }
+
+        "restore" ->
+            Locale.pick locale
+                { nb = "Organisasjonen blir aktiv igjen. En periode som allerede er fakturert, fortsetter til den er over. Ellers starter en ny periode i dag, og den faktureres med en gang."
+                , en = "The tenant becomes active again. A period that is already invoiced goes on until it ends. Otherwise a new period starts today and is invoiced at once."
+                }
 
         _ ->
             Locale.pick locale { nb = "Organisasjonen blir aktiv igjen.", en = "The tenant becomes active again." }

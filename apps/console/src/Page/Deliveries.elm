@@ -594,18 +594,19 @@ viewTable context model =
                     ]
                     model.list
                , ServerList.viewTable ListMsg
-                    [ Table.ariaLabel (Texts.tableLabel locale)
-                    , Table.settings context.settings
-                    , Table.columns (columns context model)
-                    , Table.rowId Ids.int .rowId
-                    , Table.searchable
-                    , Table.searchPlaceholder (Texts.searchPlaceholder locale)
-                    , Table.pageSizes [ 25, 50, 100 ]
-                    , Table.bulkActions (bulkActions context model)
-                    , Table.expandedRow (expanded context model)
-                    , Table.onRowClick Open
-                    , Table.emptyState [ EmptyState.title (Texts.emptyTitle locale), EmptyState.description (Texts.emptyText locale) ]
-                    ]
+                    ([ Table.ariaLabel (Texts.tableLabel locale)
+                     , Table.settings context.settings
+                     , Table.columns (columns context model)
+                     , Table.rowId Ids.int .rowId
+                     , Table.searchable
+                     , Table.searchPlaceholder (Texts.searchPlaceholder locale)
+                     , Table.pageSizes [ 25, 50, 100 ]
+                     , Table.expandedRow (expanded context model)
+                     , Table.onRowClick Open
+                     , Table.emptyState [ EmptyState.title (Texts.emptyTitle locale), EmptyState.description (Texts.emptyText locale) ]
+                     ]
+                        ++ Ui.bulkActions (bulkActions context model)
+                    )
                     model.list
                ]
         )

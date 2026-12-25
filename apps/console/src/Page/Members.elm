@@ -1,4 +1,4 @@
-module Page.Members exposing (Model, Msg, enter, init, update, view)
+module Page.Members exposing (Model, Msg, enter, init, overlays, update, view)
 
 {-| The members of one tenant: a `ServerList` whose query lives in the address, with a filter bar
 on status and second factor. A row opens the member page; the bulk bar sets a role or deactivates
@@ -10,6 +10,7 @@ import Api
 import Api.Json as Json
 import Api.Member as MemberApi
 import Api.Members as Members exposing (Member)
+import Ask
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Members as MemberTexts
@@ -23,6 +24,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
+import Klar.Overlay exposing (Overlay)
 import Klar.Rule as Rule
 import Klar.Select as Select
 import Klar.ServerList as ServerList
@@ -41,6 +43,7 @@ type alias Model =
     , asked : Maybe ServerList.Request
     , roles : List MemberApi.Role
     , role : Select.State Int
+    , ending : Ask.State Int
     , busy : Bool
     , bulks : Int
     }
@@ -53,6 +56,8 @@ type Msg
     | GotRoles Int (Result Api.Failure (List MemberApi.Role))
     | RoleMsg (Select.Msg Int)
     | Bulk String
+    | AskDeactivate Int
+    | EndMsg Ask.Msg
     | BulkDone (Result Api.Failure { changed : Int, total : Int, skipped : Int })
 
 
@@ -63,7 +68,7 @@ fresh =
 
 init : Model
 init =
-    { tenantId = 0, list = fresh, shown = Nothing, asked = Nothing, roles = [], role = Select.init "members-bulk-role", busy = False, bulks = 0 }
+    { tenantId = 0, list = fresh, shown = Nothing, asked = Nothing, roles = [], role = Select.init "members-bulk-role", ending = Ask.init "members-deactivate-dialog", busy = False, bulks = 0 }
 
 
 {-| The route was entered, or its address changed. A list of another tenant starts again; the
@@ -141,6 +146,22 @@ update context msg model =
 
         Bulk action ->
             bulk context action model
+
+        AskDeactivate count ->
+            Ask.open "members-bulk-deactivate" count model.ending
+                |> (\( ending, cmd ) -> ( { model | ending = ending }, Cmd.map EndMsg cmd, [] ))
+
+        EndMsg inner ->
+            case Ask.update inner model.ending of
+                ( ending, cmd, Just _ ) ->
+                    let
+                        ( next, sent, out ) =
+                            bulk context "deactivate" { model | ending = ending }
+                    in
+                    ( next, Cmd.batch [ Cmd.map EndMsg cmd, sent ], out )
+
+                ( ending, cmd, Nothing ) ->
+                    ( { model | ending = ending }, Cmd.map EndMsg cmd, [] )
 
         BulkDone (Ok result) ->
             let
@@ -281,6 +302,28 @@ matching locale request =
         |> List.filter (\( _, value ) -> value /= "")
 
 
+{-| How many members the bulk bar is about.
+-}
+chosenCount : Model -> Int
+chosenCount model =
+    case ServerList.target Ids.int model.list of
+        Just (ServerList.Picked ids) ->
+            List.length ids
+
+        Just (ServerList.Matching { except }) ->
+            Maybe.withDefault 0 (ServerList.total model.list) - List.length except
+
+        Nothing ->
+            0
+
+
+{-| The question before the chosen members are deactivated, for `AppShell.overlays`.
+-}
+overlays : Context -> Model -> List (Overlay Msg)
+overlays context model =
+    Ask.overlay context.settings EndMsg (MemberTexts.bulkDeactivateQuestion (Settings.locale context.settings)) model.ending
+
+
 bulkActions : Context -> Model -> List (Html Msg)
 bulkActions context model =
     let
@@ -316,7 +359,7 @@ bulkActions context model =
                     , Button.secondary
                     , Button.id "members-bulk-deactivate"
                     , Button.disabled model.busy
-                    , Button.onClick (Bulk "deactivate")
+                    , Button.onClick (AskDeactivate (chosenCount model))
                     , Button.settings context.settings
                     ]
                     (MemberTexts.bulkAction locale "deactivate")
@@ -469,16 +512,17 @@ view context model =
                 ]
                 model.list
             , ServerList.viewTable ListMsg
-                [ Table.ariaLabel (Texts.membersTableLabel locale)
-                , Table.settings context.settings
-                , Table.columns (columns context.settings)
-                , Table.rowId Ids.int .id
-                , Table.searchable
-                , Table.onRowClick Open
-                , Table.bulkActions (bulkActions context model)
-                , Table.searchPlaceholder (Texts.searchMembers locale)
-                , Table.pageSizes [ 25, 50, 100 ]
-                ]
+                ([ Table.ariaLabel (Texts.membersTableLabel locale)
+                 , Table.settings context.settings
+                 , Table.columns (columns context.settings)
+                 , Table.rowId Ids.int .id
+                 , Table.searchable
+                 , Table.onRowClick Open
+                 , Table.searchPlaceholder (Texts.searchMembers locale)
+                 , Table.pageSizes [ 25, 50, 100 ]
+                 ]
+                    ++ Ui.bulkActions (bulkActions context model)
+                )
                 model.list
             ]
     }

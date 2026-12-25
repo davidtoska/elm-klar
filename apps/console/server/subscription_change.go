@@ -20,15 +20,17 @@ type subState struct {
 	Custom                                                    *int64
 	Balance                                                   int64
 	CancelAtEnd                                               bool
+	PendingPlan                                               string
+	PendingSeats                                              int
 }
 
 func loadSubState(c *Ctx) (*subState, error) {
 	var s subState
 	var custom sql.NullInt64
 	var cancel int
-	err := c.DB.QueryRow(`SELECT s.id,s.plan_id,p.key,p.name,s.interval,s.currency,s.status,s.period_start,s.period_end,s.seats,s.price_version,s.custom_price_minor,s.cancel_at_period_end,
-t.country,t.vat_id,t.credit_balance_minor FROM subscriptions s JOIN plans p ON p.id=s.plan_id JOIN tenants t ON t.id=s.tenant_id WHERE s.tenant_id=?`, c.Tenant()).
-		Scan(&s.ID, &s.PlanID, &s.PlanKey, &s.PlanName, &s.Interval, &s.Currency, &s.Status, &s.Start, &s.End, &s.Seats, &s.Version, &custom, &cancel, &s.Country, &s.VatID, &s.Balance)
+	err := c.DB.QueryRow(`SELECT s.id,s.plan_id,p.key,p.name,s.interval,s.currency,s.status,s.period_start,s.period_end,s.seats,s.price_version,s.custom_price_minor,s.cancel_at_period_end,COALESCE(pp.key,''),COALESCE(s.pending_seats,0),
+t.country,t.vat_id,t.credit_balance_minor FROM subscriptions s JOIN plans p ON p.id=s.plan_id JOIN tenants t ON t.id=s.tenant_id LEFT JOIN plans pp ON pp.id=s.pending_plan_id WHERE s.tenant_id=?`, c.Tenant()).
+		Scan(&s.ID, &s.PlanID, &s.PlanKey, &s.PlanName, &s.Interval, &s.Currency, &s.Status, &s.Start, &s.End, &s.Seats, &s.Version, &custom, &cancel, &s.PendingPlan, &s.PendingSeats, &s.Country, &s.VatID, &s.Balance)
 	if err == sql.ErrNoRows {
 		return nil, c.NotFound()
 	}
@@ -56,6 +58,7 @@ type changePreview struct {
 	Vat         int64     `json:"vatMinor"`
 	Total       int64     `json:"totalMinor"`
 	VatNote     string    `json:"vatNote"`
+	UsageMinor  int64     `json:"usageMinor"` // a month's usage on the new plan, when that plan comes later (usageCost)
 	planID      int64
 	version     int
 	language    string
@@ -137,8 +140,15 @@ func previewChange(c *Ctx, st *subState, in changeIn) (*changePreview, error) {
 			invLine{Kind: "credit", Desc: lineText(lang, "credit", st.PlanName, span), Quantity: 1, UnitMicro: -credit * 10000, Amount: -credit, From: dayOf(now), To: st.End},
 			invLine{Kind: "proration", Desc: lineText(lang, "proration", planName, in.Seats, span), Quantity: 1, UnitMicro: charge * 10000, Amount: charge, From: dayOf(now), To: st.End})
 		p.Net = net
+	case st.CancelAtEnd:
+		return nil, c.Invalid("planKey", "The subscription ends when this change would start. Resume the subscription first.", "Abonnementet avsluttes når denne endringen ville startet. Gjenoppta abonnementet først.")
 	default:
 		p.Effect, p.EffectiveOn = "scheduled", st.End
+		if planID != st.PlanID {
+			if p.UsageMinor, err = usageCost(c.DB, bk, c.Tenant(), newTerms, now); err != nil {
+				return nil, err
+			}
+		}
 	}
 	p.VatBp, p.Vat, p.VatNote, p.language = vatFor(st.Country, st.VatID, p.Net)
 	p.Total = p.Net + p.Vat
@@ -219,8 +229,7 @@ func changeSubscription(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if _, err := c.DB.Exec(`INSERT INTO subscription_changes(subscription_id,at,kind,from_plan,to_plan,from_seats,to_seats,user_name) VALUES(?,?,?,?,?,?,?,?)`,
-		st.ID, stamp(now), kind, st.PlanKey, p.PlanKey, st.Seats, p.Seats, c.User.Name); err != nil {
+	if err := c.logChange(st, kind, p.PlanKey, p.Seats); err != nil {
 		return nil, err
 	}
 	summary := c.User.Name + map[string]string{"plan": " changed the plan to ", "seats": " changed the seats of ", "scheduled": " scheduled a change to "}[kind] +
@@ -230,6 +239,25 @@ func changeSubscription(c *Ctx) (any, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// logChange adds a line to "Subscription changes".
+func (c *Ctx) logChange(st *subState, kind, toPlan string, toSeats int) error {
+	_, err := c.DB.Exec(`INSERT INTO subscription_changes(subscription_id,at,kind,from_plan,to_plan,from_seats,to_seats,user_name) VALUES(?,?,?,?,?,?,?,?)`,
+		st.ID, stamp(c.Now()), kind, st.PlanKey, toPlan, st.Seats, toSeats, c.User.Name)
+	return err
+}
+
+// dropPending takes the scheduled change off the subscription and says so in its history. It answers
+// false when there was none.
+func (c *Ctx) dropPending(st *subState) (bool, error) {
+	if st.PendingPlan == "" {
+		return false, nil
+	}
+	if _, err := c.DB.Exec(`UPDATE subscriptions SET pending_plan_id=NULL,pending_seats=NULL,pending_interval=NULL,pending_from=NULL,version=version+1 WHERE id=?`, st.ID); err != nil {
+		return false, err
+	}
+	return true, c.logChange(st, "cancelChange", st.PendingPlan, st.PendingSeats)
 }
 
 // insertChangeInvoice books the proration invoice of an upgrade that applies now.
@@ -264,11 +292,11 @@ func cancelPendingChange(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := c.DB.Exec(`UPDATE subscriptions SET pending_plan_id=NULL,pending_seats=NULL,pending_interval=NULL,pending_from=NULL,version=version+1 WHERE id=? AND pending_plan_id IS NOT NULL`, st.ID)
+	dropped, err := c.dropPending(st)
 	if err != nil {
 		return nil, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if !dropped {
 		return nil, c.Fail(409, "noPendingChange", "There is no scheduled change to cancel.", "Det er ingen planlagt endring å avbryte.")
 	}
 	if err := c.audit("subscription.cancelChange", "subscription", st.ID, c.User.Name+" cancelled the scheduled change", nil); err != nil {
@@ -277,7 +305,8 @@ func cancelPendingChange(c *Ctx) (any, error) {
 	return getSubscription(c)
 }
 
-// setCancelAtEnd: POST T/subscription/cancel and /resume (billing.cancel).
+// setCancelAtEnd: POST T/subscription/cancel and /resume (billing.cancel). A subscription that ends has
+// no next period, so the end takes the change scheduled for it away; resuming does not bring it back.
 func setCancelAtEnd(c *Ctx, on bool) (any, error) {
 	st, err := loadSubState(c)
 	if err != nil {
@@ -286,12 +315,18 @@ func setCancelAtEnd(c *Ctx, on bool) (any, error) {
 	if st.Status == "cancelled" || st.CancelAtEnd == on {
 		return nil, c.Fail(409, "invalidTransition", "The subscription is already in that state.", "Abonnementet er allerede i den tilstanden.")
 	}
-	flag := 0
+	flag, kind := 0, "resume"
 	action, text := "subscription.resume", " resumed the subscription"
 	if on {
-		flag, action, text = 1, "subscription.cancel", " cancelled the subscription at period end"
+		flag, kind, action, text = 1, "cancel", "subscription.cancel", " cancelled the subscription at period end"
+		if _, err := c.dropPending(st); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := c.DB.Exec(`UPDATE subscriptions SET cancel_at_period_end=?,version=version+1 WHERE id=?`, flag, st.ID); err != nil {
+		return nil, err
+	}
+	if err := c.logChange(st, kind, st.PlanKey, st.Seats); err != nil {
 		return nil, err
 	}
 	if err := c.audit(action, "subscription", st.ID, c.User.Name+text, map[string]any{"periodEnd": st.End}); err != nil {

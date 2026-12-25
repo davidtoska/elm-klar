@@ -46,6 +46,7 @@ module Copy.Security exposing
 {-| Texts of the Security screen (41), the second-factor page and the password form (E2).
 -}
 
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -87,8 +88,8 @@ gracedays locale =
 impact : Locale -> Int -> Int -> String
 impact locale without total =
     pick locale
-        (String.fromInt without ++ " av " ++ String.fromInt total ++ " medlemmer må sette opp tostegsinnlogging.")
-        (String.fromInt without ++ " of " ++ String.fromInt total ++ " members must set up two-step sign-in.")
+        (Format.int locale without ++ " av " ++ Format.int locale total ++ " medlemmer må sette opp tostegsinnlogging.")
+        (Format.int locale without ++ " of " ++ Format.int locale total ++ " members must set up two-step sign-in.")
 
 
 {-| Shown before the rule is saved, to a person who has no second factor.
