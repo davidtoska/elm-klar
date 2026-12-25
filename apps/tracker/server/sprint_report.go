@@ -65,7 +65,7 @@ func buildReport(c *Ctx, id int64) (*SprintReport, error) {
 	}
 	r := &SprintReport{Sprint: sp, Today: today(c), Days: []ReportDay{}, Items: []ReportItem{}, Capacity: []ReportCapacity{}}
 	_ = c.DB.QueryRow(`SELECT name FROM projects WHERE id=?`, sp.ProjectID).Scan(&r.Project)
-	r.CanManage = sp.State != "closed" && requireProject(c, "sprint.manage", sp.ProjectID) == nil
+	r.CanManage = sp.State != "closed" && !sp.Archived && requireProject(c, "sprint.manage", sp.ProjectID) == nil
 	closed := sp.State == "closed"
 	// planned sprints have no frozen rows yet: their issues are read live. A row removed without an
 	// outcome was taken out before the start (older data keeps some): it was never in the sprint.

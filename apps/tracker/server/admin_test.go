@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -218,5 +219,42 @@ func TestAuditNamesStatusAndSkipsTheRememberedProject(t *testing.T) {
 	expect(t, a.send(member, "PATCH", fmt.Sprintf("/api/issues/%d", id), map[string]any{"version": version, "set": map[string]any{"status": "in_progress"}}), 200)
 	if a.count(`SELECT count(*) FROM klar_audit WHERE entity='issue' AND entity_id=? AND json_extract(detail,'$.changes.status.from')='To do' AND json_extract(detail,'$.changes.status.to')='In progress'`, id) != 1 {
 		t.Fatal("the detail of the edit names the statuses")
+	}
+}
+
+// The audit log is stored in English and read in the reader's language: the list, its search and the CSV.
+func TestAuditInNorwegian(t *testing.T) {
+	a := newApp(t, 300)
+	admin := a.admin()
+	id := int64(a.count(`SELECT min(id) FROM issues WHERE deleted_at=''`))
+	key := a.keyOf(id)
+	expect(t, a.send(admin, "POST", fmt.Sprintf("/api/issues/%d/comments", id), map[string]any{"body": "For the log"}), 201)
+	for lang, want := range map[string]string{"en": "Commented on " + key, "nb": "Kommenterte " + key} {
+		r := httptestGet(a, admin, "/api/audit?q="+url.QueryEscape(want), lang)
+		if !strings.Contains(string(r.Raw), `"summary":"`+want+`"`) {
+			t.Fatalf("%s: %s", lang, r.Raw)
+		}
+		if csv := httptestGet(a, admin, "/api/audit/export.csv", lang); !strings.Contains(string(csv.Raw), want) {
+			t.Fatalf("the CSV in %s lacks %q", lang, want)
+		}
+	}
+	for _, s := range []struct{ entity, en, nb string }{
+		{"user", "Created the user Kåre Østby as member", "Opprettet brukeren Kåre Østby som medlem"},
+		{"sprint", "Closed API Sprint 8: 10 of 13 points, 3 issues carried", "Avsluttet API Sprint 8: 10 av 13 poeng, 3 saker flyttet videre"},
+		{"preferences", "Changed preferences", "Endret innstillinger"},
+		{"issue", "WEB-256: priority medium -> low", "WEB-256: prioritet middels -> lav"},
+		{"issue", "API-40: sprint - -> API Sprint 9", "API-40: sprint ingen -> API Sprint 9"},
+		{"issue", "Created WEB-9 Costs $2 to run", "Opprettet WEB-9 Costs $2 to run"},
+		{"issue", "Moved WEB-3 into In review over its WIP limit: Late, to be out", "Flyttet WEB-3 til In review over WIP-grensen: Late, to be out"},
+		{"issue", "Bulk changed 1 issues", "Masseendret 1 sak"},
+		{"attachment", "Deleted label from print.pdf from WEB-1", "Slettet label from print.pdf fra WEB-1"},
+		{"release", "Released 2.4 and moved 0 open issue(s)", "Ga ut 2.4 og flyttet 0 åpne saker"},
+	} {
+		if nb, ok := auditNb(s.entity, s.en); !ok || nb != s.nb {
+			t.Errorf("%q became %q, want %q", s.en, nb, s.nb)
+		}
+	}
+	if nb, ok := auditNb("issue", "Something nobody has written a rule for"); ok || nb != "Something nobody has written a rule for" {
+		t.Errorf("an unknown sentence became %q, %v", nb, ok)
 	}
 }

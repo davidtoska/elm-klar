@@ -353,8 +353,9 @@ Invariants and state machines (each enforced in the write transaction, each with
   without the transition and WIP checks (and restores `closed_at`, `resolution`,
   `started_at` as they were), writes an activity row of kind `undone`, and bumps the
   version. Otherwise 409 `undoExpired`.
-- Archived project: every write to an issue, sprint or workflow of an archived project
-  is 409 `projectArchived`. Its issues are left out of Home tiles, triage and pickers,
+- Archived project: every write to an issue (with its comments, files, relations and
+  triage), sprint, release or workflow of an archived project is 409 `projectArchived`;
+  watching an issue is the person's own and still works. Its issues are left out of Home tiles, triage and pickers,
   and are in All issues only when the filter names the project or `archived=1` is set.
 - Estimates are whole points 0-100 with `has_estimate`: JSON `estimate` is a number or
   `null` ("not estimated"; `WEB-4` is a real 0-point issue). Point sums count `null` as

@@ -21,6 +21,7 @@ import Klar.Menu as Menu
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
+import Klar.Toast as Toast
 import Live
 import LiveGlue
 import Navigation exposing (Entry)
@@ -105,6 +106,7 @@ init flags url key =
       , listKeys = []
       , listReturn = ""
       , notice = Nothing
+      , refusals = Toast.init "refusals"
       , guard = LeaveGuard.initAt "leave-guard" key Route.parse url
       , draft = Nothing
       , quick = QuickCreate.init (seedOf flags ++ "-quick")
@@ -258,7 +260,7 @@ update msg model =
                 ( next, Cmd.batch [ cmd, Nav.replaceUrl model.key (Route.href (Navigation.home session)) ] )
 
         SwitchedUser (Err failure) ->
-            ( { model | notice = Just failure.message }, Cmd.none )
+            Driver.sayRefused failure.message model
 
         IssuesMsg inner ->
             step .issues (\p s -> { s | issues = Just p }) IssuesMsg Issues.update inner model
@@ -484,6 +486,9 @@ update msg model =
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none )
+
+        RefusalMsg inner ->
+            Toast.update inner model.refusals |> (\( refusals, cmd ) -> ( { model | refusals = refusals }, Cmd.map RefusalMsg cmd ))
 
         Tick now ->
             ( { model | settings = Settings.withNow now model.settings }, Cmd.none )

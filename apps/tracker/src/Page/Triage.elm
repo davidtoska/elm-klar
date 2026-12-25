@@ -23,6 +23,7 @@ import Copy.Triage as T
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
@@ -87,6 +88,7 @@ type Msg
     | Decline
     | Done Int Action (Result Failure Api.IssueDetail)
     | DismissProblem
+    | Focused
 
 
 {-| The controls of the issue that a letter opens.
@@ -504,7 +506,7 @@ update ctx msg model =
 
         Done _ Declined (Err failure) ->
             if failure.status == 422 then
-                ( { model | busy = False, keys = Api.keyDone model.keys, reasonProblem = Just (Dict.get "comment" failure.fields |> Maybe.withDefault failure.message) }, Cmd.none, [] )
+                ( { model | busy = False, keys = Api.keyDone model.keys, reasonProblem = Just (Dict.get "comment" failure.fields |> Maybe.withDefault failure.message) }, Klar.focus "triage-reason" Focused, [] )
 
             else
                 refused failure { model | reasonProblem = Just failure.message }
@@ -514,6 +516,9 @@ update ctx msg model =
 
         DismissProblem ->
             quiet ( { model | problem = Nothing }, Cmd.none )
+
+        Focused ->
+            quiet ( model, Cmd.none )
 
 
 open : Control -> Model -> ( Model, Cmd Msg )

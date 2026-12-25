@@ -25,7 +25,18 @@ func pathProject(c *Ctx) (int64, error) {
 	return 0, c.NotFound()
 }
 
-// requireWritable is the projectArchived rule: nothing in an archived project changes.
+// requireIssueWritable is requireWritable for the project of an issue.
+func requireIssueWritable(c *Ctx, issue int64) error {
+	var project int64
+	if err := c.DB.QueryRow(`SELECT project FROM issues WHERE id=?`, issue).Scan(&project); err != nil {
+		return errMissing
+	}
+	return requireWritable(c, project)
+}
+
+// requireWritable is the projectArchived rule: nothing in an archived project changes. Every handler
+// that writes to an issue, a sprint, a release or a project asks it (TestArchivedProjectIsReadOnly calls
+// them all). What a person keeps for themselves, such as watching an issue, is not part of the project.
 func requireWritable(c *Ctx, project int64) error {
 	var archived int
 	if c.DB.QueryRow(`SELECT archived FROM projects WHERE id=?`, project).Scan(&archived) == nil && archived == 1 {

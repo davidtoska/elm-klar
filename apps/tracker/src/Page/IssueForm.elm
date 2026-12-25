@@ -21,6 +21,7 @@ import Api.Releases exposing (Release)
 import Context exposing (Context)
 import Copy
 import Copy.IssueForm as CopyForm
+import Copy.IssuePage as IP
 import Copy.Releases as CopyReleases
 import Dict
 import Html exposing (Html)
@@ -321,12 +322,9 @@ update ctx msg model =
 
                     next =
                         fresh |> Form.set fields.project project |> Form.markClean
-
-                    ( focusState, focusCmd ) =
-                        ( next, Form.focus fields.title |> Cmd.map FormMsg )
                 in
-                ( { model | form = focusState, keys = Api.keyDone model.keys }
-                , Cmd.batch [ Cmd.map FormMsg cmd, focusCmd ]
+                ( { model | form = next, keys = Api.keyDone model.keys }
+                , Cmd.map FormMsg (Cmd.batch [ cmd, Form.focus fields.title ])
                 , Just (SavedAnother detail)
                 )
 
@@ -615,14 +613,15 @@ view ctx model =
                             RemoteView.view
                                 [ RemoteView.id "issue-form-record", RemoteView.onRetry Reload, RemoteView.settings settings ]
                                 model.record
-                                (\_ -> [ formView ctx model ])
+                                (\record ->
+                                    if record.archived then
+                                        [ Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (IP.archivedBanner l) ]
+
+                                    else
+                                        [ formView ctx model ]
+                                )
                )
         )
-
-
-intOption : Int -> String -> Select.Option Int
-intOption id label =
-    Select.option id label
 
 
 formView : Context -> Model -> Html Msg
@@ -691,20 +690,20 @@ editorView ctx model =
             not (ctx.can "issue.edit")
 
         projects =
-            Remote.map (List.map (\p -> intOption p.id (p.key ++ " · " ++ p.name))) model.projects
+            Remote.map (List.map (\p -> Select.option p.id (p.key ++ " · " ++ p.name))) model.projects
 
         users =
-            Remote.map (List.map (\u -> intOption u.id u.name)) model.users
+            Remote.map (List.map (\u -> Select.option u.id u.name)) model.users
 
         sprints =
-            Remote.map (List.map (\s -> intOption s.id (s.name ++ " (" ++ s.state ++ ")"))) model.sprints
+            Remote.map (List.map (\s -> Select.option s.id (s.name ++ " (" ++ s.state ++ ")"))) model.sprints
 
         -- A release that is out takes no issues; the record's own stays as its option.
         releases =
-            Remote.map (List.filter Api.Releases.planned >> List.map (\x -> intOption x.id x.name)) model.releases
+            Remote.map (List.filter Api.Releases.planned >> List.map (\x -> Select.option x.id x.name)) model.releases
 
         epics =
-            Remote.map (List.map (\e -> intOption e.id (e.key ++ " " ++ e.title))) model.epics
+            Remote.map (List.map (\e -> Select.option e.id (e.key ++ " " ++ e.title))) model.epics
 
         labels =
             Remote.map (List.map (\label -> Select.option label.name label.name)) model.labels

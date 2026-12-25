@@ -100,15 +100,6 @@ func attachmentName(in string) string {
 	return name
 }
 
-func requireOpenProject(c *Ctx, project int64) error {
-	var archived int
-	_ = c.DB.QueryRow(`SELECT archived FROM projects WHERE id=?`, project).Scan(&archived)
-	if archived == 1 {
-		return c.Fail(409, "projectArchived", "The project is archived. Nothing in it can change.", "Prosjektet er arkivert. Ingenting i det kan endres.")
-	}
-	return nil
-}
-
 func (s *Server) addAttachment(c *Ctx) (any, error) {
 	id, err := c.PathID("id")
 	if err != nil {
@@ -121,7 +112,7 @@ func (s *Server) addAttachment(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = requireOpenProject(c, rec.Project); err != nil {
+	if err = requireWritable(c, rec.Project); err != nil {
 		return nil, err
 	}
 	var file klar.Part
@@ -211,7 +202,7 @@ func (s *Server) deleteAttachment(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = requireOpenProject(c, rec.Project); err != nil {
+	if err = requireWritable(c, rec.Project); err != nil {
 		return nil, err
 	}
 	if _, err = c.DB.Exec(`UPDATE attachments SET deleted_at=?,bytes=x'' WHERE id=?`, stamp(c.Now()), r.ID); err != nil {

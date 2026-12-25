@@ -53,13 +53,13 @@ issueTable ctx model =
             (\issue ->
                 -- A real link: Ctrl+click or the middle button opens the issue in a new tab.
                 Menu.link (Text.openIssue l) (Link.internal ("/issues/" ++ issue.key))
-                    :: (if ctx.can "issue.edit" then
+                    :: (if ctx.can "issue.edit" && not issue.archived then
                             [ Menu.item (Text.assignToMe l) (AssignMe issue) ]
 
                         else
                             []
                        )
-                    ++ (if ctx.can "issue.delete" then
+                    ++ (if ctx.can "issue.delete" && not issue.archived then
                             [ Menu.item (TextB.rowDelete l) (DeleteIssue issue) ]
 
                         else

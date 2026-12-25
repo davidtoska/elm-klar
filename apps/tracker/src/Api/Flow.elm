@@ -53,7 +53,7 @@ type alias Aging =
 
 
 type alias Trashed =
-    { id : Int, key : String, projectKey : String, kind : String, title : String, statusName : String, deletedAt : Time.Posix, deletedBy : String }
+    { id : Int, key : String, projectKey : String, kind : String, title : String, statusName : String, deletedAt : Time.Posix, deletedBy : String, archived : Bool }
 
 
 flowDecoder : Decoder Flow
@@ -121,4 +121,5 @@ trashPageDecoder =
             |> andMap (D.field "statusName" D.string)
             |> andMap (D.field "deletedAt" momentDecoder)
             |> andMap (D.field "deletedBy" D.string)
+            |> andMap (D.field "archived" D.bool)
         )

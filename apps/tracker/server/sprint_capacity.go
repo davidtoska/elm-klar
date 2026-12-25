@@ -29,6 +29,9 @@ func (s *Server) putCapacity(c *Ctx) (any, error) {
 	if err = requireProject(c, "sprint.manage", cur.ProjectID); err != nil {
 		return nil, err
 	}
+	if err = requireWritable(c, cur.ProjectID); err != nil {
+		return nil, err
+	}
 	if cur.State == "closed" {
 		return nil, c.Fail(409, "sprintClosed", "A closed sprint cannot be changed.", "En avsluttet sprint kan ikke endres.")
 	}

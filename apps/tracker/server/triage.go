@@ -27,11 +27,12 @@ type TriageQueue struct {
 }
 
 // inTriage limits a where to the open issues nobody has triaged in the projects the person belongs to
-// or leads; someone who belongs to none sees those of every visible project.
+// or leads; someone who belongs to none sees those of every visible project. An archived project has
+// nothing to triage: nothing in it can change.
 func inTriage(c *Ctx) (func(w *where), []string, error) {
 	ids, keys, err := myProjects(c, false)
 	return func(w *where) {
-		w.add("i.triaged_at=''")
+		w.add("i.triaged_at='' AND p.archived=0")
 		if len(ids) > 0 {
 			cond, args := inProjects(ids)
 			w.add(cond, args...)

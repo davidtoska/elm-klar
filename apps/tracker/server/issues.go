@@ -47,9 +47,10 @@ type IssueRow struct {
 	Version        int      `json:"version"`
 	CreatedAt      Moment   `json:"createdAt"`
 	UpdatedAt      Moment   `json:"updatedAt"`
+	Archived       bool     `json:"archived"` // of the project: the issue can be read, not changed
 }
 
-const issueColumns = `i.id,p.key||'-'||i.number,i.project,p.key,i.number,i.type,i.title,i.status,COALESCE(ws.name,i.status),COALESCE(ws.category,'todo'),i.priority,i.estimate,i.has_estimate,i.assignee,COALESCE(u.name,''),i.sprint,COALESCE(sp.name,''),i.parent,CASE WHEN pa.id IS NULL THEN '' ELSE p.key||'-'||pa.number END,COALESCE((SELECT group_concat(l.name,',') FROM issue_labels il JOIN labels l ON l.id=il.label WHERE il.issue=i.id),''),i.start_date,i.due_date,i.version,i.created_at,i.updated_at`
+const issueColumns = `i.id,p.key||'-'||i.number,i.project,p.key,i.number,i.type,i.title,i.status,COALESCE(ws.name,i.status),COALESCE(ws.category,'todo'),i.priority,i.estimate,i.has_estimate,i.assignee,COALESCE(u.name,''),i.sprint,COALESCE(sp.name,''),i.parent,CASE WHEN pa.id IS NULL THEN '' ELSE p.key||'-'||pa.number END,COALESCE((SELECT group_concat(l.name,',') FROM issue_labels il JOIN labels l ON l.id=il.label WHERE il.issue=i.id),''),i.start_date,i.due_date,i.version,i.created_at,i.updated_at,p.archived`
 
 const issueTables = `issues i JOIN projects p ON p.id=i.project LEFT JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=i.status LEFT JOIN users u ON u.id=i.assignee LEFT JOIN sprints sp ON sp.id=i.sprint LEFT JOIN issues pa ON pa.id=i.parent`
 
@@ -64,7 +65,7 @@ func scanIssueWith(rows *sql.Rows, extra ...any) (IssueRow, error) {
 	var assignee, sprint, parent sql.NullInt64
 	var priority int
 	var labels string
-	if err := rows.Scan(append([]any{&r.ID, &r.Key, &r.ProjectID, &r.ProjectKey, &r.Number, &r.Type, &r.Title, &r.Status, &r.StatusName, &r.StatusCategory, &priority, &r.Estimate, &r.Estimated, &assignee, &r.AssigneeName, &sprint, &r.SprintName, &parent, &r.ParentKey, &labels, &r.StartDate, &r.DueDate, &r.Version, &r.CreatedAt, &r.UpdatedAt}, extra...)...); err != nil {
+	if err := rows.Scan(append([]any{&r.ID, &r.Key, &r.ProjectID, &r.ProjectKey, &r.Number, &r.Type, &r.Title, &r.Status, &r.StatusName, &r.StatusCategory, &priority, &r.Estimate, &r.Estimated, &assignee, &r.AssigneeName, &sprint, &r.SprintName, &parent, &r.ParentKey, &labels, &r.StartDate, &r.DueDate, &r.Version, &r.CreatedAt, &r.UpdatedAt, &r.Archived}, extra...)...); err != nil {
 		return r, err
 	}
 	r.Priority = priorityNames[priority]
@@ -166,7 +167,6 @@ type IssueDetail struct {
 
 	DescriptionLinked string           `json:"descriptionLinked"`
 	WorkflowMode      string           `json:"workflowMode"`
-	Archived          bool             `json:"archived"`
 	Transitions       []TransitionInfo `json:"transitions"`
 	Watchers          []PersonRef      `json:"watchers"`
 	Blocked           bool             `json:"blocked"`

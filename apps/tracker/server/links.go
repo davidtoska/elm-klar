@@ -122,6 +122,9 @@ func (s *Server) addLink(c *Ctx) (any, error) {
 	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
+	if err = requireIssueWritable(c, id); err != nil {
+		return nil, err
+	}
 	source, kind := id, in.Kind
 	target, err := resolveIssue(c, in.Target)
 	if err != nil {
@@ -194,6 +197,9 @@ func (s *Server) deleteLink(c *Ctx) (any, error) {
 	if err = c.DB.QueryRow(`SELECT source,target,kind FROM issue_links WHERE id=? AND ? IN (source,target)`, lid, id).Scan(&src, &tgt, &kind); err != nil || requireIssueVisible(c, src) != nil {
 		return nil, errMissing
 	}
+	if err = requireIssueWritable(c, id); err != nil {
+		return nil, err
+	}
 	if _, err = c.DB.Exec(`DELETE FROM issue_links WHERE id=?`, lid); err != nil {
 		return nil, err
 	}
@@ -251,6 +257,9 @@ func (s *Server) triage(c *Ctx) (any, error) {
 		Comment string `json:"comment"`
 	}
 	if err = c.Decode(&in); err != nil {
+		return nil, err
+	}
+	if err = requireIssueWritable(c, id); err != nil {
 		return nil, err
 	}
 	var triaged string

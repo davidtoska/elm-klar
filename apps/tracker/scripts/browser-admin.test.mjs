@@ -176,3 +176,49 @@ test('demoting the last administrator is an error on the role (tracker-2-19)', {
   assert.notEqual(await page.evaluate('document.querySelector("#user-name").getAttribute("aria-invalid")'), 'true');
   assert.deepEqual(problems(page, /status of 40[139]|status of 422|Failed to load resource/), []);
 });
+
+test('a new user with faults moves the keyboard to a summary that leads to the fields (tracker-f3-4)', { timeout: 240000 }, async () => {
+  await freshSession();
+  await signIn(page, server.url, people.ada);
+  await ready('/admin/users');
+  await page.click('#new-user');
+  await page.wait('!!document.querySelector("#user-name")', 'the form');
+  await page.click('#user-save');
+  await page.wait('document.activeElement.id === "user-form--summary"', 'the focus on the summary');
+  assert.equal(await page.evaluate('document.activeElement.querySelectorAll("li").length'), 2, 'the name and the address');
+  await page.click('#user-form--summary li a, #user-form--summary li button');
+  await page.wait('document.activeElement.id === "user-name"', 'the first line to lead to the name');
+  await page.text('#user-name', 'Summary Test');
+  await page.click('#user-save');
+  await page.wait('document.activeElement.id === "user-form--summary" && document.activeElement.querySelectorAll("li").length === 1', 'the address alone');
+  assert.deepEqual(problems(page, /status of 40[13]|status of 422|Failed to load resource/), []);
+});
+
+test('the audit log and its CSV tell what was done in Norwegian (tracker-f3-3)', { timeout: 240000 }, async () => {
+  const ada = await apiSignIn(server.url, people.ada);
+  const issue = (await api(server.url, ada, 'GET', '/api/issues?project=WEB&pageSize=1&sort=key&dir=asc')).body.items[0];
+  assert.equal((await api(server.url, ada, 'POST', `/api/issues/${issue.id}/comments`, { body: 'For the log' })).status, 201);
+  await freshSession();
+  await signIn(page, server.url, people.ada);
+  await page.click('button', 'Norsk');
+  await see(page, 'Logg ut');
+  try {
+    await ready('/admin/audit');
+    await see(page, `Kommenterte ${issue.key}`);
+    assert.equal(await page.evaluate('/Commented on|Changed preferences|signed in/.test(document.body.innerText)'), false);
+    // The search finds what the person reads.
+    await page.text('#audit-search', `Kommenterte ${issue.key}`);
+    await page.wait('document.querySelectorAll("#audit-scroll tbody tr, tbody tr").length > 0 && !document.body.innerText.includes("logget inn")', 'the found rows');
+    await page.click('td', `Kommenterte ${issue.key}`);
+    await page.wait('document.querySelector("[role=dialog]")?.textContent.includes("Kommenterte")', 'the drawer');
+    const csv = await page.evaluate('fetch(document.querySelector("#audit-csv").href).then(r => r.text())');
+    assert.match(csv, new RegExp(`Kommenterte ${issue.key}`));
+    assert.doesNotMatch(csv, /Commented on/);
+  } finally {
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await page.wait('!document.querySelector("[role=dialog]")', 'the drawer to close');
+    await page.click('button', 'English');
+    await see(page, 'Sign out');
+  }
+  assert.deepEqual(problems(page, refusals), []);
+});

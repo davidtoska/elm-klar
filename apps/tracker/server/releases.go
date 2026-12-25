@@ -27,6 +27,7 @@ type ReleaseRow struct {
 	DoneIssues int    `json:"doneCount"`
 	Points     int    `json:"points"`
 	DonePoints int    `json:"donePoints"`
+	Archived   bool   `json:"archived"` // of the project: the release can be read, not changed
 }
 
 // ReleaseDetail adds the issues, at most maxReleaseIssues of them.
@@ -43,14 +44,14 @@ const (
 )
 
 const releaseSelect = `SELECT r.id,r.project,p.key,r.name,r.state,r.target_date,r.released_at,r.notes,r.version,
- count(i.id),COALESCE(SUM(CASE WHEN w.category='done' THEN 1 ELSE 0 END),0),COALESCE(SUM(i.estimate),0),COALESCE(SUM(CASE WHEN w.category='done' THEN i.estimate ELSE 0 END),0)
+ count(i.id),COALESCE(SUM(CASE WHEN w.category='done' THEN 1 ELSE 0 END),0),COALESCE(SUM(i.estimate),0),COALESCE(SUM(CASE WHEN w.category='done' THEN i.estimate ELSE 0 END),0),p.archived
  FROM releases r JOIN projects p ON p.id=r.project
  LEFT JOIN issues i ON i.release=r.id AND i.deleted_at=''
  LEFT JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status `
 
 func scanRelease(sc interface{ Scan(...any) error }) (*ReleaseRow, error) {
 	var r ReleaseRow
-	err := sc.Scan(&r.ID, &r.ProjectID, &r.ProjectKey, &r.Name, &r.State, &r.TargetDate, &r.ReleasedAt, &r.Notes, &r.Version, &r.Issues, &r.DoneIssues, &r.Points, &r.DonePoints)
+	err := sc.Scan(&r.ID, &r.ProjectID, &r.ProjectKey, &r.Name, &r.State, &r.TargetDate, &r.ReleasedAt, &r.Notes, &r.Version, &r.Issues, &r.DoneIssues, &r.Points, &r.DonePoints, &r.Archived)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errMissing
 	}

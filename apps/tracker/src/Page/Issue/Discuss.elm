@@ -359,7 +359,7 @@ view ctx model detail =
                          else
                             []
                         )
-                            ++ (if c.authorId == ctx.me || ctx.can "audit.read" then
+                            ++ (if not detail.archived && (c.authorId == ctx.me || ctx.can "audit.read") then
                                     [ Button.view
                                         [ Button.id ("comment-delete-" ++ String.fromInt id)
                                         , Button.small

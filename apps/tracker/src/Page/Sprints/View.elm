@@ -55,6 +55,13 @@ manages =
     Context.leads "sprint.manage"
 
 
+{-| Nothing in an archived project changes.
+-}
+mayChange : Context -> Sprint -> Bool
+mayChange ctx sprint =
+    manages ctx sprint.projectId && not sprint.archived
+
+
 view : Context -> Model -> Html Msg
 view ctx model =
     case model.target of
@@ -156,7 +163,7 @@ listView ctx model =
             , Table.rowActions
                 (\s ->
                     Menu.link (Copy.openReport l) (Link.internal ("/sprints/" ++ String.fromInt s.id))
-                        :: (if manages ctx s.projectId && s.state /= "closed" then
+                        :: (if mayChange ctx s && s.state /= "closed" then
                                 [ Menu.item (Copy.edit l) (OpenForm (Just s)) ]
 
                             else
@@ -191,7 +198,7 @@ detailView ctx model =
             Remote.toMaybe model.sprint |> Maybe.map .name |> Maybe.withDefault (Copy.sprints l)
 
         actions =
-            case ( Maybe.map (.projectId >> manages ctx) (Remote.toMaybe model.sprint) |> Maybe.withDefault False, Remote.toMaybe model.sprint ) of
+            case ( Maybe.map (mayChange ctx) (Remote.toMaybe model.sprint) |> Maybe.withDefault False, Remote.toMaybe model.sprint ) of
                 ( True, Just sprint ) ->
                     List.filterMap identity
                         [ if sprint.state == "closed" then
@@ -234,7 +241,7 @@ detailBody ctx model sprint =
             Settings.locale settings
 
         editable =
-            manages ctx sprint.projectId && sprint.state /= "closed"
+            mayChange ctx sprint && sprint.state /= "closed"
 
         planned =
             sprint.issueCount

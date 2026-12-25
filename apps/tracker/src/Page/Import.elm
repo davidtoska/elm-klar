@@ -147,6 +147,10 @@ update ctx msg model =
 
         ReadFile ->
             readFile { model | submitted = True, problem = Nothing }
+                |> focusing
+                    [ ( Select.value model.project == Nothing, "import-project" )
+                    , ( List.isEmpty (FileDrop.chosen model.drop), "import-file" )
+                    ]
 
         GotPreview (Ok preview) ->
             ( { model
@@ -177,6 +181,7 @@ update ctx msg model =
 
         ToReview ->
             toReview { model | submitted = True, problem = Nothing }
+                |> focusing [ ( not (Dict.member "title" (mappingOf model)), "import-map-title" ) ]
 
         Remapped (Ok preview) ->
             ( { model | busy = False, preview = Just preview, rows = preview.rows, grid = Review.begin ctx preview, onlyProblems = False, step = Rows, submitted = False, keys = Api.keyDone model.keys }
@@ -307,6 +312,18 @@ failed failure model =
     , Cmd.none
     , expired (Err failure)
     )
+
+
+{-| The first field that is missing takes the focus.
+-}
+focusing : List ( Bool, String ) -> ( Model, Cmd Msg, List Out ) -> ( Model, Cmd Msg, List Out )
+focusing fields ( model, cmd, outs ) =
+    case List.filter Tuple.first fields of
+        ( _, id ) :: _ ->
+            ( model, Cmd.batch [ cmd, Klar.focus id NoOp ], outs )
+
+        [] ->
+            ( model, cmd, outs )
 
 
 readFile : Model -> ( Model, Cmd Msg, List Out )

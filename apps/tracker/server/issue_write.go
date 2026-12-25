@@ -493,6 +493,12 @@ func (s *Server) updateIssue(c *Ctx) (any, error) {
 			return nil, c.Require("issue.edit")
 		}
 	}
+	if err = requireIssueVisible(c, id); err != nil {
+		return nil, err
+	}
+	if err = requireWritable(c, before.Project); err != nil {
+		return nil, err
+	}
 	if !p.Version.Set || p.Version.Null {
 		return nil, c.Invalid("version", "Send the version you edited.", "Send versjonen du redigerte.")
 	}

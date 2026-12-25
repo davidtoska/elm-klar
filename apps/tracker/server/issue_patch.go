@@ -138,10 +138,8 @@ func (s *Server) patchIssue(c *Ctx) (any, error) {
 			return nil, c.Require("issue.edit")
 		}
 	}
-	var archived int
-	_ = c.DB.QueryRow(`SELECT archived FROM projects WHERE id=?`, before.Project).Scan(&archived)
-	if archived == 1 {
-		return nil, c.Fail(409, "projectArchived", "The project is archived. Nothing in it can change.", "Prosjektet er arkivert. Ingenting i det kan endres.")
+	if err = requireWritable(c, before.Project); err != nil {
+		return nil, err
 	}
 	if in.Undo != nil {
 		return s.undoChange(c, before, *in.Undo)
@@ -385,7 +383,7 @@ func fillDetail(db DB, d *IssueDetail) error {
 		return err
 	}
 	d.Untriaged = triaged == ""
-	if err = db.QueryRow(`SELECT workflow_mode,archived FROM projects WHERE id=?`, d.ProjectID).Scan(&d.WorkflowMode, &d.Archived); err != nil {
+	if err = db.QueryRow(`SELECT workflow_mode FROM projects WHERE id=?`, d.ProjectID).Scan(&d.WorkflowMode); err != nil {
 		return err
 	}
 	if d.Transitions, err = transitionsOf(db, d.ProjectID); err != nil {

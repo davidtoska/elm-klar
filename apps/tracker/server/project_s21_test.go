@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -116,14 +117,81 @@ func TestArchivedProjectIsReadOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// What the project holds when it is archived: a comment, a file, a relation, a bulk change that could
+	// still be undone, an issue in the trash, one that waits for triage, a planned sprint and a release.
+	ids := []int64{}
+	rows, err := a.store.db.Query(`SELECT i.id FROM issues i WHERE project=2 AND deleted_at='' AND type='task' AND NOT EXISTS(SELECT 1 FROM issues c WHERE c.parent=i.id) ORDER BY id LIMIT 5`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	issue, waiting, trashed, other, bulk := ids[0], ids[1], ids[2], ids[3], ids[4]
+	made := func(r reply, status int) int64 {
+		t.Helper()
+		expect(t, r, status)
+		return int64(r.obj(t)["id"].(float64))
+	}
+	comment := made(a.send(admin, "POST", fmt.Sprintf("/api/issues/%d/comments", issue), map[string]any{"body": "Before"}), 201)
+	expect(t, a.send(admin, "POST", fmt.Sprintf("/api/issues/%d/links", issue), map[string]any{"kind": "relates", "target": fmt.Sprint(other)}), 201)
+	link := a.count(`SELECT max(id) FROM issue_links`)
+	expect(t, a.send(admin, "DELETE", fmt.Sprintf("/api/issues/%d", trashed), nil), 204)
+	if _, err = a.store.db.Exec(`UPDATE issues SET priority=1 WHERE id=?`, bulk); err != nil {
+		t.Fatal(err)
+	}
+	undo := a.send(admin, "POST", "/api/issues/bulk", map[string]any{"target": map[string]any{"ids": []int64{bulk}}, "set": map[string]any{"priority": "urgent"}})
+	expect(t, undo, 200)
+	operation := int64(undo.obj(t)["operationId"].(float64))
+	sprint := made(a.send(admin, "POST", "/api/sprints", map[string]any{"projectId": 2, "name": "Late sprint", "startDate": "2027-03-01", "endDate": "2027-03-14"}), 201)
+	release := made(a.send(admin, "POST", "/api/releases", map[string]any{"projectId": 2, "name": "9.9"}), 201)
+	if _, err = a.store.db.Exec(`UPDATE issues SET triaged_at='' WHERE id=?`, waiting); err != nil {
+		t.Fatal(err)
+	}
 	expect(t, a.send(admin, "PUT", "/api/projects/API", map[string]any{"archived": true}), 200)
-	issue := a.count(`SELECT id FROM issues WHERE project=2 AND deleted_at='' LIMIT 1`)
+	version := a.count(`SELECT version FROM issues WHERE id=?`, issue)
+	state := func() string {
+		var s string
+		if err := a.store.db.QueryRow(`SELECT (SELECT group_concat(id||':'||version||':'||title||':'||rank||':'||deleted_at||':'||triaged_at||':'||comment_count) FROM issues WHERE project=2)
+ ||(SELECT group_concat(id||':'||version||':'||state||':'||capacity) FROM sprints WHERE project=2)||(SELECT group_concat(id||':'||version||':'||state) FROM releases WHERE project=2)
+ ||(SELECT group_concat(id||':'||version||':'||body||':'||deleted_at) FROM comments)||(SELECT count(*) FROM issue_links)`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	before := state()
+	at := func(format string, id int64) string { return fmt.Sprintf(format, id) }
 	for _, c := range []struct {
 		method, path string
 		body         any
 	}{
 		{"POST", "/api/issues", map[string]any{"projectId": 2, "title": "New in archived"}},
 		{"PATCH", fmt.Sprintf("/api/issues/%d", issue), map[string]any{"set": map[string]any{"title": "Changed"}, "version": 1}},
+		{"PUT", at("/api/issues/%d", issue), map[string]any{"title": "Changed", "version": version}},
+		{"DELETE", at("/api/issues/%d", issue), nil},
+		{"POST", at("/api/issues/%d/restore", trashed), nil},
+		{"DELETE", at("/api/trash/%d", trashed), nil},
+		{"POST", at("/api/issues/%d/comments", issue), map[string]any{"body": "After"}},
+		{"PUT", at("/api/comments/%d", comment), map[string]any{"body": "After", "version": 1}},
+		{"DELETE", at("/api/comments/%d", comment), nil},
+		{"POST", at("/api/issues/%d/links", issue), map[string]any{"kind": "relates", "target": fmt.Sprint(bulk)}},
+		{"DELETE", at("/api/issues/%d/links/", issue) + fmt.Sprint(link), nil},
+		{"POST", at("/api/issues/%d/triage", waiting), map[string]any{"action": "accept"}},
+		{"POST", at("/api/issues/%d/rank", issue), map[string]any{"before": other}},
+		{"POST", "/api/board/move", map[string]any{"issue": issue, "version": version, "status": "done"}},
+		{"PUT", at("/api/sprints/%d", sprint), map[string]any{"name": "Later", "version": 1}},
+		{"PUT", at("/api/sprints/%d/capacity", sprint), map[string]any{"members": []any{}}},
+		{"POST", at("/api/sprints/%d/start", sprint), map[string]any{}},
+		{"POST", at("/api/sprints/%d/close", sprint), map[string]any{}},
+		{"PUT", at("/api/releases/%d", release), map[string]any{"name": "9.8", "version": 1}},
+		{"POST", at("/api/releases/%d/release", release), map[string]any{"version": 1}},
+		{"POST", "/api/releases", map[string]any{"projectId": 2, "name": "10"}},
+		{"PUT", "/api/projects/API/members", map[string]any{"userIds": []int64{}}},
 		{"POST", "/api/sprints", map[string]any{"projectId": 2, "name": "S", "startDate": "2027-03-01", "endDate": "2027-03-14"}},
 		{"PUT", "/api/projects/API/workflow", map[string]any{"statuses": []any{}}},
 		{"POST", "/api/projects/API/labels", map[string]any{"name": "late", "color": "#112233"}},
@@ -135,6 +203,31 @@ func TestArchivedProjectIsReadOnly(t *testing.T) {
 			t.Fatalf("%s %s: %s", c.method, c.path, r.Raw)
 		}
 	}
+	// Undo of a bulk change skips the issue and says why, as the bulk change itself does.
+	undone := a.send(admin, "POST", at("/api/bulk/%d/undo", operation), nil)
+	expect(t, undone, 200)
+	if undone.obj(t)["undone"].(float64) != 0 || !strings.Contains(string(undone.Raw), "projectArchived") {
+		t.Fatalf("undo: %s", undone.Raw)
+	}
+	if after := state(); after != before {
+		t.Fatalf("the archived project changed:\n%s\n%s", before, after)
+	}
+	// The client reads from each row that nothing can be changed.
+	for _, path := range []string{at("/api/issues/%d", issue), at("/api/sprints/%d", sprint), at("/api/releases/%d", release)} {
+		if a.get(admin, path).obj(t)["archived"] != true {
+			t.Fatalf("%s does not say archived", path)
+		}
+	}
+	for _, path := range []string{"/api/issues?project=API&pageSize=1", "/api/trash?project=API&pageSize=1"} {
+		if r := a.get(admin, path); !strings.Contains(string(r.Raw), `"archived":true`) {
+			t.Fatalf("%s: %s", path, r.Raw)
+		}
+	}
+	if q := a.get(admin, "/api/triage"); strings.Contains(string(q.Raw), `"projectKey":"API"`) {
+		t.Fatalf("an archived project waits for triage: %s", q.Raw)
+	}
+	// Watching is the person's own.
+	expect(t, a.send(admin, "PUT", at("/api/issues/%d/watch", issue), nil), 200)
 	// Unarchiving is allowed and opens the project again.
 	expect(t, a.send(admin, "PUT", "/api/projects/API", map[string]any{"archived": false}), 200)
 	expect(t, a.send(admin, "POST", "/api/issues", map[string]any{"projectId": 2, "title": "Back again"}), 201)

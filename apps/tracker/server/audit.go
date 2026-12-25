@@ -48,7 +48,7 @@ func auditList(c *Ctx) *klar.List {
 	if v := c.Param("user"); v != "" {
 		l.Where("a.user_id=?", v)
 	}
-	l.Search(c.Param("q"), "a.summary")
+	l.Search(c.Param("q"), c.Say("a.summary", "audit_nb(a.entity,a.summary)"))
 	if v := c.Param("from"); v != "" {
 		l.Where("a.at>=?", v)
 	}
@@ -58,7 +58,8 @@ func auditList(c *Ctx) *klar.List {
 	return l
 }
 
-func scanAudit(rows *sql.Rows) (AuditRow, error) {
+// scanAudit reads a row with its sentence in the reader's language (audit_text.go).
+func scanAudit(c *Ctx, rows *sql.Rows) (AuditRow, error) {
 	var r AuditRow
 	var user sql.NullInt64
 	var detail string
@@ -69,11 +70,13 @@ func scanAudit(rows *sql.Rows) (AuditRow, error) {
 		r.UserID = &user.Int64
 	}
 	r.Detail = json.RawMessage(detail)
+	nb, _ := auditNb(r.Entity, r.Summary)
+	r.Summary = c.Say(r.Summary, nb)
 	return r, nil
 }
 
 func (s *Server) listAudit(c *Ctx) (any, error) {
-	return c.Page(auditList(c), func(rows *sql.Rows) (any, error) { return scanAudit(rows) })
+	return c.Page(auditList(c), func(rows *sql.Rows) (any, error) { return scanAudit(c, rows) })
 }
 
 // exportAudit answers GET /api/audit/export.csv: every row the list's filters match, in the list's
@@ -81,7 +84,7 @@ func (s *Server) listAudit(c *Ctx) (any, error) {
 func (s *Server) exportAudit(c *Ctx) (any, error) {
 	rows := []AuditRow{}
 	total, err := c.All(auditList(c), maxExportRows, func(r *sql.Rows) error {
-		row, err := scanAudit(r)
+		row, err := scanAudit(c, r)
 		rows = append(rows, row)
 		return err
 	})

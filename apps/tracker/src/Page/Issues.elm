@@ -437,7 +437,7 @@ update ctx msg model =
             ( { reloaded | toasts = toasts }, Cmd.batch [ request, Cmd.map ToastMsg toastCmd ], outs )
 
         UndoneBulk (Err failure) ->
-            undoFailed ctx model failure
+            refuse ctx failure model
 
         Restored (Ok _) ->
             let
@@ -447,7 +447,7 @@ update ctx msg model =
             ( reloaded, request, outs )
 
         Restored (Err failure) ->
-            undoFailed ctx model failure
+            refuse ctx failure model
 
         DeleteIssue issue ->
             ( { model | seq = model.seq + 1 }
@@ -472,11 +472,7 @@ update ctx msg model =
             )
 
         Deleted _ (Err failure) ->
-            if failure.status == 401 then
-                ( model, Cmd.none, [ SessionEnded ] )
-
-            else
-                ( model, Cmd.none, [ Notify failure.message ] )
+            refuse ctx failure model
 
         OpenIssue issue ->
             ( model, Cmd.none, [ Go (IssueRoute issue.key) ] )
@@ -505,14 +501,7 @@ update ctx msg model =
             )
 
         Assigned (Err failure) ->
-            ( model
-            , Cmd.none
-            , if failure.status == 401 then
-                [ SessionEnded ]
-
-              else
-                [ Notify failure.message ]
-            )
+            refuse ctx failure model
 
         ClearParent ->
             follow ctx model (ServerList.setParams [] model.list)
@@ -544,14 +533,8 @@ update ctx msg model =
 
                 Err failure ->
                     -- A refused change (a name taken, a view someone else owns): say why and show the server's views.
-                    ( { model | views = Remote.refresh model.views }
-                    , Api.get (Views.listPath (scopeOf model.kind)) Views.listDecoder ViewsReply
-                    , if failure.status == 401 then
-                        [ SessionEnded ]
-
-                      else
-                        [ Notify failure.message ]
-                    )
+                    refuse ctx failure { model | views = Remote.refresh model.views }
+                        |> (\( next, cmd, outs ) -> ( next, Cmd.batch [ cmd, Api.get (Views.listPath (scopeOf model.kind)) Views.listDecoder ViewsReply ], outs ))
 
         NoFocus ->
             ( model, Cmd.none, [] )
@@ -613,13 +596,27 @@ overlays ctx model =
     ]
 
 
-undoFailed : Context -> Model -> Failure -> ( Model, Cmd Msg, List Out )
-undoFailed ctx model failure =
+{-| A change the server refused: a red toast, in view wherever the list is scrolled. After a 409 the rows are old
+(someone changed the issue or archived its project), so the list asks again.
+-}
+refuse : Context -> Failure -> Model -> ( Model, Cmd Msg, List Out )
+refuse ctx failure model =
     if failure.status == 401 then
         ( model, Cmd.none, [ SessionEnded ] )
 
     else
-        ( model, Cmd.none, [ Notify failure.message ] )
+        let
+            ( asked, request, outs ) =
+                if failure.status == 409 then
+                    refreshed ctx model
+
+                else
+                    ( model, Cmd.none, [] )
+
+            ( toasts, cmd ) =
+                Toast.push [ Toast.tone Theme.Danger, Toast.key "refusal", Toast.message failure.message, Toast.settings ctx.settings ] asked.toasts
+        in
+        ( { asked | toasts = toasts }, Cmd.batch [ request, Cmd.map ToastMsg cmd ], outs )
 
 
 {-| The keys of a selection (s, a, p, l open the bulk edit): they join the root's one list while the page is shown.

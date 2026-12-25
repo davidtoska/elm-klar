@@ -94,7 +94,7 @@ func narrowLabels(c *Ctx, labels []LabelRow) {
 // narrowSprint leaves a customer the name and the dates of a sprint, not its goal and numbers.
 func narrowSprint(c *Ctx, r *SprintRow) {
 	if c.User.Role == roleGuest {
-		*r = SprintRow{ID: r.ID, ProjectID: r.ProjectID, ProjectKey: r.ProjectKey, Name: r.Name, State: r.State, StartDate: r.StartDate, EndDate: r.EndDate, CreatedAt: r.CreatedAt, Spark: []int{}, Version: r.Version}
+		*r = SprintRow{ID: r.ID, ProjectID: r.ProjectID, ProjectKey: r.ProjectKey, Name: r.Name, State: r.State, StartDate: r.StartDate, EndDate: r.EndDate, CreatedAt: r.CreatedAt, Spark: []int{}, Version: r.Version, Archived: r.Archived}
 	}
 }
 

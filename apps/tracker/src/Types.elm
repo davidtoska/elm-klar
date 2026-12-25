@@ -31,6 +31,7 @@ import Klar.Menu as Menu
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
+import Klar.Toast as Toast
 import Live
 import Navigation exposing (Entry)
 import Page.Account as Account
@@ -80,6 +81,7 @@ type alias Model =
     , listKeys : List String
     , listReturn : String
     , notice : Maybe String
+    , refusals : Toast.State Msg
     , guard : LeaveGuard.Guard () Route
     , draft : Maybe ( String, E.Value )
     , quick : QuickCreate.Model
@@ -140,6 +142,7 @@ type Msg
     | RefreshAnyway
     | PreferencesSaved (Result Failure D.Value)
     | DismissNotice
+    | RefusalMsg Toast.Msg
     | Tick Time.Posix
 
 

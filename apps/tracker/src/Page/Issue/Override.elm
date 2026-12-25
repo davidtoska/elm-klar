@@ -10,6 +10,7 @@ import Api.Issues
 import Context exposing (Context, Out)
 import Copy.Board as T
 import Dict
+import Klar
 import Klar.Button as Button
 import Klar.Layout as Layout
 import Klar.Modal as Modal
@@ -77,7 +78,7 @@ update ctx msg model =
             case ( model.wipAsk, Remote.toMaybe model.detail ) of
                 ( Just a, Just d ) ->
                     if String.length (String.trim a.text) < 3 then
-                        ( { model | wipAsk = Just { a | problem = Just (T.reasonShort l) } }, Cmd.none )
+                        ( { model | wipAsk = Just { a | problem = Just (T.reasonShort l) } }, Klar.focus "issue-wip-reason" NoFocus )
 
                     else
                         let

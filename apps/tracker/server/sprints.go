@@ -33,6 +33,7 @@ type SprintRow struct {
 	Completed  int    `json:"completedPoints"`
 	Spark      []int  `json:"spark"`
 	Version    int    `json:"version"`
+	Archived   bool   `json:"archived"` // of the project: the sprint can be read, not changed
 }
 
 const sprintColumns = `s.id,s.project,p.key,s.name,s.goal,s.state,s.start_date,s.end_date,s.capacity,s.created_at,s.committed_points,s.committed_issues,s.completed_points,
@@ -40,7 +41,7 @@ const sprintColumns = `s.id,s.project,p.key,s.name,s.goal,s.state,s.start_date,s
  (SELECT COALESCE(sum(i.estimate),0) FROM issues i WHERE i.sprint=s.id AND i.deleted_at = ''),
  (SELECT COALESCE(sum(i.estimate),0) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.sprint=s.id AND i.deleted_at = '' AND w.category='done'),
  (SELECT count(*) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.sprint=s.id AND i.deleted_at = '' AND w.category='done'),
- s.version
+ s.version,p.archived
 `
 
 const sprintJoins = `JOIN projects p ON p.id=s.project`
@@ -48,7 +49,7 @@ const sprintSelect = `SELECT ` + sprintColumns + ` FROM sprints s ` + sprintJoin
 
 func scanSprint(sc interface{ Scan(...any) error }) (SprintRow, error) {
 	var r SprintRow
-	err := sc.Scan(&r.ID, &r.ProjectID, &r.ProjectKey, &r.Name, &r.Goal, &r.State, &r.StartDate, &r.EndDate, &r.Capacity, &r.CreatedAt, &r.Committed, &r.CommittedN, &r.Completed, &r.Issues, &r.Points, &r.DonePoints, &r.DoneIssues, &r.Version)
+	err := sc.Scan(&r.ID, &r.ProjectID, &r.ProjectKey, &r.Name, &r.Goal, &r.State, &r.StartDate, &r.EndDate, &r.Capacity, &r.CreatedAt, &r.Committed, &r.CommittedN, &r.Completed, &r.Issues, &r.Points, &r.DonePoints, &r.DoneIssues, &r.Version, &r.Archived)
 	r.Overcommit = r.Capacity > 0 && r.Points > r.Capacity
 	r.Spark = []int{}
 	return r, err
@@ -218,6 +219,9 @@ func (s *Server) updateSprint(c *Ctx) (any, error) {
 	if err = requireProject(c, "sprint.manage", cur.ProjectID); err != nil {
 		return nil, err
 	}
+	if err = requireWritable(c, cur.ProjectID); err != nil {
+		return nil, err
+	}
 	if cur.State == "closed" {
 		return nil, c.Fail(409, "sprintClosed", "A closed sprint cannot be changed.", "En avsluttet sprint kan ikke endres.")
 	}
@@ -256,6 +260,9 @@ func (s *Server) startSprint(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if err = requireProject(c, "sprint.manage", cur.ProjectID); err != nil {
+		return nil, err
+	}
+	if err = requireWritable(c, cur.ProjectID); err != nil {
 		return nil, err
 	}
 	if cur.State != "planned" {
@@ -312,6 +319,9 @@ func (s *Server) closeSprint(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if err = requireProject(c, "sprint.manage", cur.ProjectID); err != nil {
+		return nil, err
+	}
+	if err = requireWritable(c, cur.ProjectID); err != nil {
 		return nil, err
 	}
 	if cur.State != "active" {

@@ -178,6 +178,9 @@ func (s *Server) rankIssue(c *Ctx) (any, error) {
 	if err = requireIssueVisible(c, id); err != nil {
 		return nil, err
 	}
+	if err = requireIssueWritable(c, id); err != nil {
+		return nil, err
+	}
 	if !in.valid() {
 		return nil, c.Invalid("before", "Send either before or after.", "Send enten before eller after.")
 	}
@@ -231,10 +234,8 @@ func (s *Server) moveCard(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var archived int
-	_ = c.DB.QueryRow(`SELECT archived FROM projects WHERE id=?`, before.Project).Scan(&archived)
-	if archived == 1 {
-		return nil, c.Fail(409, "projectArchived", "The project is archived. Nothing in it can change.", "Prosjektet er arkivert. Ingenting i det kan endres.")
+	if err = requireWritable(c, before.Project); err != nil {
+		return nil, err
 	}
 	if in.Version != before.Version {
 		return nil, conflict(c, in.Issue, nil)

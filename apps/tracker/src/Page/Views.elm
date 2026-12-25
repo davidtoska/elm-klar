@@ -97,7 +97,7 @@ ended failure =
         [ SessionEnded ]
 
     else
-        [ Notify failure.message ]
+        [ Refused failure.message ]
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )

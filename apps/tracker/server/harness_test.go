@@ -156,9 +156,32 @@ func newApp(t *testing.T, issues int) *app {
 		if srv.store.db.QueryRow(`SELECT summary FROM klar_audit WHERE action='request.write' LIMIT 1`).Scan(&forgot) == nil {
 			t.Errorf("%s wrote no audit row of its own", forgot)
 		}
+		untranslated(t, srv)
 		srv.app.Close()
 	})
 	return &app{t: t, store: srv.store, h: srv}
+}
+
+// untranslated fails for an audit sentence that a Norwegian reader would get in English (audit_text.go).
+func untranslated(t *testing.T, srv *Server) {
+	rows, err := srv.store.db.Query(`SELECT DISTINCT entity,summary FROM klar_audit`)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer rows.Close()
+	shown := 0
+	for rows.Next() && shown < 10 {
+		var entity, summary string
+		if err = rows.Scan(&entity, &summary); err != nil {
+			t.Error(err)
+			return
+		}
+		if _, ok := auditNb(entity, summary); !ok {
+			shown++
+			t.Errorf("the audit sentence %q of %q has no Norwegian (sentenceRules)", summary, entity)
+		}
+	}
 }
 
 // newFreshApp seeds a database of its own, for a test about the seed itself.

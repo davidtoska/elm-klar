@@ -30,6 +30,7 @@ type alias Release =
     , doneCount : Int
     , points : Int
     , donePoints : Int
+    , archived : Bool
     }
 
 
@@ -63,6 +64,7 @@ releaseDecoder =
         |> andMap (D.field "doneCount" D.int)
         |> andMap (D.field "points" D.int)
         |> andMap (D.field "donePoints" D.int)
+        |> andMap (D.field "archived" D.bool)
 
 
 listDecoder : Decoder (List Release)

@@ -106,7 +106,7 @@ update ctx msg model =
                     )
 
                 ( Just _, _, Nothing ) ->
-                    ( { model | linkProblem = Just (D.noTarget (Settings.locale ctx.settings)) }, Cmd.none, [] )
+                    ( { model | linkProblem = Just (D.noTarget (Settings.locale ctx.settings)) }, Klar.focus "issue-link-target" NoFocus, [] )
 
                 _ ->
                     ( model, Cmd.none, [] )
@@ -221,7 +221,7 @@ update ctx msg model =
                     |> (\( m, c ) -> ( m, c, [] ))
 
         Restored _ (Err failure) ->
-            ( model, Cmd.none, [ Context.Notify failure.message ] )
+            ( model, Cmd.none, endedBy failure ++ [ Context.Refused failure.message ] )
 
         TriageDone generation (Ok detail) ->
             if generation /= model.generation then
@@ -249,7 +249,7 @@ update ctx msg model =
                             |> List.head
                             |> Maybe.withDefault failure.message
                 in
-                ( { model | triaging = Maybe.map (\t -> { t | busy = False, problem = Just message }) model.triaging }, Cmd.none, endedBy failure )
+                ( { model | triaging = Maybe.map (\t -> { t | busy = False, problem = Just message }) model.triaging }, Klar.focus "triage-text" NoFocus, endedBy failure )
 
         ChildTableMsg inner ->
             let
@@ -358,7 +358,11 @@ banner ctx model detail =
     if detail.deleted then
         Layout.stack [ Layout.gap 2 ]
             [ Alert.view [ Alert.tone Theme.Danger, Alert.id "deleted-banner", Alert.settings ctx.settings ] (Bulk.restoreBanner l)
-            , Button.view [ Button.id "restore-issue", Button.primary, Button.onClick RestoreIssue, Button.settings ctx.settings ] (Bulk.restoreIssue l)
+            , if detail.archived then
+                Html.text ""
+
+              else
+                Button.view [ Button.id "restore-issue", Button.primary, Button.onClick RestoreIssue, Button.settings ctx.settings ] (Bulk.restoreIssue l)
             ]
 
     else if detail.untriaged && canEdit ctx detail then

@@ -270,13 +270,18 @@ view ctx model =
                 ]
             , Table.rowActions
                 (\row ->
-                    Menu.item (T.restore l) (Restore row)
-                        :: (if ctx.can "user.manage" then
-                                [ Menu.item (T.purge l) (AskPurge row) |> Menu.danger ]
+                    if row.archived then
+                        -- Nothing in an archived project changes: it stays in the trash as it is.
+                        []
 
-                            else
-                                []
-                           )
+                    else
+                        Menu.item (T.restore l) (Restore row)
+                            :: (if ctx.can "user.manage" then
+                                    [ Menu.item (T.purge l) (AskPurge row) |> Menu.danger ]
+
+                                else
+                                    []
+                               )
                 )
             , Table.searchable
             , Table.searchPlaceholder (T.searchTrash l)

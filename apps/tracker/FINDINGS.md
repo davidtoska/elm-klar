@@ -59,6 +59,17 @@ From the final test of the same day:
   page that had the focus is given up by definition; `Main` sends `goToContent` there too. Without that line: write a comment on
   WEB-16, open WEB-12 with Ctrl+K, "Leave": WEB-12 opens with its title 1339 px above the window (tracker-f2-1).
 
+From the third final test of the same day, all four in the app and fixed there:
+
+- A rule that each handler has to remember is forgotten: 15 of the writes of an archived project had no check, the issue form's
+  `PUT` among them. The Go test now lists every write, and the client reads `archived` from the row (tracker-f3-1).
+- One way out for "say this to the person" made a refusal look like a success. `Context.Out` has `Notify` and `Refused`; a refusal
+  is a `Toast` with `Theme.Danger`, which is in view however far the page is scrolled (tracker-f3-2).
+- `c.Audit` takes one text, so the log was English for a Norwegian reader. The app translates the stored sentence when it is read
+  (`server/audit_text.go`), also those klar-go writes itself, such as "signed in" (tracker-f3-3).
+- A form wired by hand instead of with `Klar.Form` leaves the focus on the button after a refused save, unless the page sends
+  `FormLayout.focusSummary` or `Klar.focus` itself (tracker-f3-4).
+
 ## Open
 
 1. **Icon names cannot be searched from the module reference.** I guessed `Icon.listChecks`

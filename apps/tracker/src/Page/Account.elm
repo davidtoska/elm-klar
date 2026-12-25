@@ -21,6 +21,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -67,6 +68,7 @@ type Msg
     | Switched String Bool
     | SwitchAnswered String (Result Failure (Dict String Bool))
     | Reload
+    | Focused
 
 
 init : String -> Maybe E.Value -> ( Model, Cmd Msg )
@@ -220,8 +222,15 @@ update ctx msg model =
                 let
                     ( next, outs ) =
                         failed failure model
+
+                    -- The first field with a fault takes the focus.
+                    first =
+                        List.filter (\field -> Dict.member field next.errors) [ "name", "title", "color" ] |> List.head
                 in
-                ( next, Cmd.none, outs )
+                ( next, first |> Maybe.map (\field -> Klar.focus ("profile-" ++ field) Focused) |> Maybe.withDefault Cmd.none, outs )
+
+        Focused ->
+            ( model, Cmd.none, [] )
 
         Switched kind on ->
             let

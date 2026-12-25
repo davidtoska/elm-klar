@@ -126,7 +126,7 @@ headerActions ctx model =
                  else
                     IP.watch l
                 )
-            , if ctx.can "issue.edit" then
+            , if canEdit ctx d then
                 Button.view [ Button.id "edit-issue", Button.href (Link.internal ("/issues/" ++ model.issueKey ++ "/edit")), Button.settings ctx.settings ] (Copy.edit l)
 
               else

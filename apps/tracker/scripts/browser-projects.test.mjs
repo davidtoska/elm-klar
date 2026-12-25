@@ -387,3 +387,85 @@ test('Cancel of the question about a member with open issues gives the keyboard 
   await enterThen('project-unassign-dialog-cancel', `member-remove-${busy}`, 'after Cancel');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+// The issue list with one issue found by its key, and the names in the menu of its row.
+async function findRow(key) {
+  await goto(page, server.url + '/issues');
+  await ready();
+  await page.text('#issues-search', key);
+  await page.wait(`(() => { const rows = document.querySelectorAll('#issues-scroll tbody tr'); return rows.length === 1 && rows[0].textContent.includes('${key}'); })()`, `the row of ${key}`);
+}
+
+async function openRowMenu() {
+  await page.click(`[id="${await page.evaluate("document.querySelector('[id^=issues-rowmenu-][id$=-trigger]').id")}"]`);
+  await page.wait('!!document.querySelector("[role=menuitem]")', 'the row menu');
+  return page.evaluate('Array.from(document.querySelectorAll("[role=menuitem]")).map(e => e.textContent.trim())');
+}
+
+async function archiveApi(cookie, archived) {
+  const answer = await api(server.url, cookie, 'PUT', '/api/projects/API', { archived });
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+}
+
+test('an issue of an archived project has no Edit, no form and no change in its row menu (tracker-f3-1, f3-2)', { timeout: 300000 }, async () => {
+  const ada = await apiSignIn(server.url, people.ada);
+  const mia = await apiSignIn(server.url, people.mia);
+  const issue = (await api(server.url, ada, 'GET', '/api/issue-keys/API-2')).body;
+  assert.equal((await api(server.url, mia, 'POST', `/api/issues/${issue.id}/comments`, { body: 'Written before the archive' })).status, 201);
+  await archiveApi(ada, true);
+  try {
+    await signedInAs(people.mia);
+    await goto(page, server.url + '/issues/API-2');
+    await ready();
+    await see(page, 'This project is archived. The issue can be read, not changed.');
+    await see(page, 'Written before the archive');
+    assert.equal(await page.evaluate('!!document.querySelector("#edit-issue, [id^=comment-edit-], [id^=comment-delete-]")'), false, 'no Edit, and none on her own comment');
+    // The address of the form says why there is none.
+    await goto(page, server.url + '/issues/API-2/edit');
+    await ready();
+    await see(page, 'This project is archived. The issue can be read, not changed.');
+    assert.equal(await page.evaluate('!!document.querySelector("#issue-save")'), false, 'no form');
+    const refused = await api(server.url, mia, 'PUT', `/api/issues/${issue.id}`, { title: 'Changed all the same', version: issue.version });
+    assert.deepEqual([refused.status, refused.body.code], [409, 'projectArchived']);
+
+    await signedInAs(people.ada);
+    await findRow('API-3');
+    assert.deepEqual(await openRowMenu(), ['Open'], 'nothing that changes it');
+  } finally {
+    await archiveApi(ada, false);
+  }
+  await findRow('API-3');
+  assert.deepEqual(await openRowMenu(), ['Open', 'Assign to me', 'Delete'], 'all of it again when the project is back');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('a refused change from the row menu is an error in view, not a success (tracker-f3-2)', { timeout: 300000 }, async () => {
+  const ada = await apiSignIn(server.url, people.ada);
+  await signedInAs(people.ada);
+  await page.setViewport(1280, 700);
+  try {
+    for (const action of ['Delete', 'Assign to me']) {
+      await goto(page, server.url + '/issues?project=API');
+      await ready();
+      await findRow('API-3');
+      // Archived by someone else while the list is open; the list is scrolled down.
+      await archiveApi(ada, true);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 700, y: 400, deltaX: 0, deltaY: 400 });
+      await openRowMenu();
+      await page.click('[role=menuitem]', action);
+      await see(page, 'The project is archived. Nothing in it can change.');
+      const shown = await page.evaluate(`(() => {
+        const hits = Array.from(document.querySelectorAll('[class*=toast], .klar-alert')).filter(e => e.textContent.includes('Nothing in it can change'));
+        const last = hits.pop();
+        const box = last.getBoundingClientRect();
+        return { success: !!document.querySelector('.klar-alert--success'), inView: box.height > 0 && box.top >= 0 && box.bottom <= innerHeight };
+      })()`);
+      assert.deepEqual(shown, { success: false, inView: true }, action);
+      await archiveApi(ada, false);
+    }
+  } finally {
+    await api(server.url, ada, 'PUT', '/api/projects/API', { archived: false });
+    await page.setViewport(1280, 900);
+  }
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});

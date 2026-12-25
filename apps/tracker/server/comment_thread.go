@@ -105,6 +105,9 @@ func (s *Server) addComment(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = requireWritable(c, rec.Project); err != nil {
+		return nil, err
+	}
 	body, err := checkBody(c, in.Body)
 	if err != nil {
 		return nil, err
@@ -200,6 +203,9 @@ func (s *Server) editComment(c *Ctx) (any, error) {
 	if author != c.User.ID || removed {
 		return nil, c.Fail(403, "forbidden", "Only the author may edit a comment.", "Bare forfatteren kan redigere en kommentar.")
 	}
+	if err = requireIssueWritable(c, issue); err != nil {
+		return nil, err
+	}
 	body, err := checkBody(c, in.Body)
 	if err != nil {
 		return nil, err
@@ -223,6 +229,9 @@ func (s *Server) deleteComment(c *Ctx) (any, error) {
 	}
 	if author != c.User.ID && c.User.Role != roleAdmin {
 		return nil, c.Fail(403, "forbidden", "Only the author or an admin may delete a comment.", "Bare forfatteren eller en admin kan slette en kommentar.")
+	}
+	if err = requireIssueWritable(c, issue); err != nil {
+		return nil, err
 	}
 	if v := c.Param("version"); v != "" {
 		if n, _ := strconv.Atoi(v); n != version {

@@ -27,6 +27,7 @@ import Klar.ShortcutHelp as ShortcutHelp
 import Klar.SideNav as SideNav
 import Klar.Spinner as Spinner
 import Klar.Theme as Theme
+import Klar.Toast as Toast
 import Live
 import Navigation
 import Page.Account as Account
@@ -285,6 +286,7 @@ overlaysOf : Context -> Model -> List (Overlay Msg)
 overlaysOf ctx model =
     LeaveGuard.view GuardMsg [ LeaveGuard.settings ctx.settings ] model.guard
         :: refreshQuestion model
+        :: Toast.view RefusalMsg [ Toast.settings ctx.settings ] model.refusals
         :: Overlay.map PaletteMsg (Palette.overlay ctx (paletteInput model) model.palette)
         :: ShortcutHelp.view HelpMsg [ ShortcutHelp.title (CopyFrame.commandsHelp (localeOf model)), ShortcutHelp.settings ctx.settings ] (shortcutsOf model) model.help
         :: List.map (Overlay.map QuickMsg) (QuickCreate.overlays ctx model.quick)

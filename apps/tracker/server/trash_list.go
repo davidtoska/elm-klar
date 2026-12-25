@@ -22,11 +22,12 @@ type TrashRow struct {
 	StatusName string `json:"statusName"`
 	DeletedAt  Moment `json:"deletedAt"`
 	DeletedBy  string `json:"deletedBy"`
+	Archived   bool   `json:"archived"` // of the project: the issue can be neither restored nor deleted for good
 }
 
 func (s *Server) listTrash(c *Ctx) (any, error) {
 	l := &klar.List{
-		Columns: `i.id,p.key||'-'||i.number,p.key,i.type,i.title,COALESCE(w.name,i.status),i.deleted_at,COALESCE(u.name,'')`,
+		Columns: `i.id,p.key||'-'||i.number,p.key,i.type,i.title,COALESCE(w.name,i.status),i.deleted_at,COALESCE(u.name,''),p.archived`,
 		From:    `issues i JOIN projects p ON p.id=i.project LEFT JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status LEFT JOIN users u ON u.id=i.deleted_by`,
 		Sorts:   map[string]string{"key": issueSorts["key"], "title": issueSorts["title"], "deleted": "i.deleted_at", "by": "u.name COLLATE NOCASE"},
 		Sort:    "deleted", Desc: true, Key: "i.id", PageSize: listPageSize,
@@ -39,7 +40,7 @@ func (s *Server) listTrash(c *Ctx) (any, error) {
 	l.Search(c.Param("q"), "i.title", "p.key||'-'||i.number")
 	return c.Page(l, func(rows *sql.Rows) (any, error) {
 		var r TrashRow
-		err := rows.Scan(&r.ID, &r.Key, &r.ProjectKey, &r.Type, &r.Title, &r.StatusName, &r.DeletedAt, &r.DeletedBy)
+		err := rows.Scan(&r.ID, &r.Key, &r.ProjectKey, &r.Type, &r.Title, &r.StatusName, &r.DeletedAt, &r.DeletedBy, &r.Archived)
 		return r, err
 	})
 }
@@ -56,6 +57,9 @@ func (s *Server) purgeIssue(c *Ctx) (any, error) {
 	}
 	rec, err := loadIssue(c.DB, id)
 	if err != nil {
+		return nil, err
+	}
+	if err = requireWritable(c, rec.Project); err != nil {
 		return nil, err
 	}
 	var children int

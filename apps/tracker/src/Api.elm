@@ -120,6 +120,7 @@ type alias Issue =
     , sprintId : Maybe Int
     , parentId : Maybe Int
     , estimated : Bool
+    , archived : Bool
     }
 
 
@@ -240,6 +241,7 @@ type alias Sprint =
     , completedPoints : Int
     , spark : List Int
     , version : Int
+    , archived : Bool
     }
 
 
@@ -332,6 +334,7 @@ issueDecoder =
         |> andMap (D.field "sprintId" (D.nullable D.int))
         |> andMap (D.field "parentId" (D.nullable D.int))
         |> andMap (D.field "estimated" D.bool)
+        |> andMap (D.field "archived" D.bool)
 
 
 {-| The server has no such record for this person: the address is wrong, or names what they may not see.
@@ -514,6 +517,7 @@ sprintDecoder =
         |> andMap (D.field "completedPoints" D.int)
         |> andMap (D.maybe (D.field "spark" (D.list D.int)) |> D.map (Maybe.withDefault []))
         |> andMap (D.field "version" D.int)
+        |> andMap (D.field "archived" D.bool)
 
 
 sprintPageDecoder : Decoder (Page Sprint)

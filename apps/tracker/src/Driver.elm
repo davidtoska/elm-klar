@@ -13,6 +13,7 @@ module Driver exposing
     , listReturnAfter
     , loadViews
     , refused
+    , sayRefused
     , step
     , storeProject
     , trackProject
@@ -32,6 +33,8 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
+import Klar.Theme as Theme
+import Klar.Toast as Toast
 import Live
 import Navigation exposing (Entry(..))
 import Page.Account as Account
@@ -301,6 +304,9 @@ carryOut requests model =
                 Notify text ->
                     ( { m | notice = Just text }, cmd )
 
+                Refused text ->
+                    sayRefused text m |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
+
                 Go route ->
                     ( m, Cmd.batch [ cmd, Nav.pushUrl m.key (Route.href route) ] )
 
@@ -354,6 +360,18 @@ carryOut requests model =
         )
         ( model, Cmd.none )
         requests
+
+
+{-| Say why something was refused, in view wherever the page is scrolled. The success that stands above the page
+is older than the refusal and goes.
+-}
+sayRefused : String -> Model -> ( Model, Cmd Msg )
+sayRefused text model =
+    let
+        ( refusals, cmd ) =
+            Toast.push [ Toast.tone Theme.Danger, Toast.key "refusal", Toast.message text, Toast.settings model.settings ] model.refusals
+    in
+    ( { model | refusals = refusals, notice = Nothing }, Cmd.map RefusalMsg cmd )
 
 
 {-| The cookie is gone or was refused: show the sign-in page on the same address, so that

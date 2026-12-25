@@ -119,7 +119,7 @@ func TestSimulateSparesFixtures(t *testing.T) {
 	// An issue a real session changed a moment ago is left alone.
 	a2 := newApp(t, 330)
 	now := a2.srv().now()
-	if _, err := a2.store.db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,idempotency_key) SELECT ?,NULL,'Test','update','issue',id,'real','real-key' FROM issues`, stamp(now)); err != nil {
+	if _, err := a2.store.db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,idempotency_key) SELECT ?,NULL,'Test','update','issue',id,'Updated WEB-1','real-key' FROM issues`, stamp(now)); err != nil {
 		t.Fatal(err)
 	}
 	last := a2.count(`SELECT max(id) FROM issues`)

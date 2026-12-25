@@ -23,6 +23,7 @@ import Discard
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -99,6 +100,7 @@ type Msg
     | Marked (Result Failure Detail)
     | Reload
     | PrintNow
+    | NoOp
 
 
 init : Context -> Int -> ( Model, Cmd Msg )
@@ -323,7 +325,7 @@ update ctx msg model =
             case Remote.toMaybe model.detail of
                 Just d ->
                     if openCount d.release > 0 && Select.value model.moveTo == Nothing then
-                        ( { model | moveProblem = True }, Cmd.none, Nothing )
+                        ( { model | moveProblem = True }, Klar.focus "release-move-to" NoOp, Nothing )
 
                     else
                         let
@@ -366,6 +368,9 @@ update ctx msg model =
             in
             ( { loaded | marking = False, markFailure = Just failure }, reload, expired (Err failure) )
 
+        NoOp ->
+            ( model, Cmd.none, Nothing )
+
         PrintNow ->
             -- Main prints: the port is its own.
             ( model, Cmd.none, Nothing )
@@ -385,11 +390,11 @@ openCount r =
     r.issueCount - r.doneCount
 
 
-{-| `release.manage` in the projects the person leads; an admin everywhere.
+{-| `release.manage` in the projects the person leads; an admin everywhere. Nothing in an archived project changes.
 -}
 manages : Context -> Release -> Bool
 manages ctx r =
-    ctx.can "release.manage" && (ctx.can "project.create" || List.member r.projectId ctx.leadOf)
+    not r.archived && ctx.can "release.manage" && (ctx.can "project.create" || List.member r.projectId ctx.leadOf)
 
 
 withoutEvent : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, Maybe Event )

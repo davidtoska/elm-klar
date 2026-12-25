@@ -20,10 +20,12 @@ import Dict exposing (Dict)
 import Discard
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
+import Klar.Form.Layout as FormLayout
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Menu as Menu
@@ -82,6 +84,8 @@ type Msg
     | Unassign Bool
     | ConfirmDeactivate
     | Switched (Result Failure User)
+    | FocusField String
+    | NoOp
 
 
 roleIds : List String
@@ -347,7 +351,13 @@ update ctx msg model =
             )
 
         Saved _ (Err failure) ->
-            ( { model | busy = False, errors = problemFields failure }, Cmd.none, expired (Err failure) )
+            ( { model | busy = False, errors = problemFields failure }, FormLayout.focusSummary formId NoOp, expired (Err failure) )
+
+        FocusField id ->
+            ( model, Klar.focus id NoOp, [] )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
 
         Toggle user on ->
             if on then
@@ -409,10 +419,28 @@ update ctx msg model =
             ( loaded, Cmd.batch [ Cmd.map ConfirmMsg confirmCmd, cmd ], [ Notify (Text.userSaved l user.name) ] )
 
         Switched (Err failure) ->
-            ( { model | confirm = ConfirmDialog.setFailed (Api.failureProblem failure) model.confirm, keys = Api.keyDone model.keys }
-            , Cmd.none
-            , expired (Err failure)
-            )
+            if ConfirmDialog.isOpen model.confirm || failure.status == 401 then
+                ( { model | confirm = ConfirmDialog.setFailed (Api.failureProblem failure) model.confirm, keys = Api.keyDone model.keys }
+                , Cmd.none
+                , expired (Err failure)
+                )
+
+            else
+                -- Switched on again, which asks nothing: there is no dialog to say it in.
+                ( { model | keys = Api.keyDone model.keys }, Cmd.none, [ Refused failure.message ] )
+
+
+formId : String
+formId =
+    "user-form"
+
+
+{-| The faults of the form in the order of its fields, each with the field that has it.
+-}
+problems : Model -> List { field : String, message : String }
+problems model =
+    [ "name", "email", "title", "role" ]
+        |> List.filterMap (\name -> Dict.get name model.errors |> Maybe.map (\message -> { field = "user-" ++ name, message = message }))
 
 
 problemFields : Failure -> Dict String String
@@ -527,7 +555,14 @@ overlays ctx model =
             Text.editUser l
         )
         [ Layout.stack [ Layout.gap 3 ]
-            ([ TextInput.view [ TextInput.label (Copy.name l), TextInput.id "user-name", TextInput.value model.name, TextInput.onInput Name, TextInput.settings ctx.settings, TextInput.required, TextInput.errorMaybe (Dict.get "name" model.errors) ]
+            ([ FormLayout.errorSummary
+                [ FormLayout.id formId
+                , FormLayout.labels [ ( "user-name", Copy.name l ), ( "user-email", Copy.email l ), ( "user-title", Text.titleLabel l ), ( "user-role", Text.roleLabel l ) ]
+                , FormLayout.onFocusField FocusField
+                , FormLayout.settings ctx.settings
+                ]
+                (problems model)
+             , TextInput.view [ TextInput.label (Copy.name l), TextInput.id "user-name", TextInput.value model.name, TextInput.onInput Name, TextInput.settings ctx.settings, TextInput.required, TextInput.errorMaybe (Dict.get "name" model.errors) ]
              ]
                 ++ (if model.editing == Nothing then
                         [ TextInput.view [ TextInput.label (Copy.email l), TextInput.id "user-email", TextInput.email, TextInput.value model.email, TextInput.onInput Email, TextInput.settings ctx.settings, TextInput.required, TextInput.errorMaybe (Dict.get "email" model.errors), TextInput.hint (Text.noPasswordHint l) ] ]

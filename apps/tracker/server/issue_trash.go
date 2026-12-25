@@ -28,10 +28,8 @@ func (s *Server) deleteIssue(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var archived int
-	_ = c.DB.QueryRow(`SELECT archived FROM projects WHERE id=?`, rec.Project).Scan(&archived)
-	if archived == 1 {
-		return nil, c.Fail(409, "projectArchived", "The project is archived. Nothing in it can change.", "Prosjektet er arkivert. Ingenting i det kan endres.")
+	if err = requireWritable(c, rec.Project); err != nil {
+		return nil, err
 	}
 	var children int
 	_ = c.DB.QueryRow(`SELECT count(*) FROM issues WHERE parent=? AND deleted_at=''`, id).Scan(&children)
@@ -93,6 +91,9 @@ func (s *Server) restoreIssue(c *Ctx) (any, error) {
 	}
 	if !mayRestore(c, t) {
 		return nil, c.Require("trash.restore")
+	}
+	if err = requireWritable(c, t.project); err != nil {
+		return nil, err
 	}
 	// A child does not come back under an epic that is itself deleted.
 	var epic string
@@ -166,6 +167,10 @@ func (s *Server) undoBulk(c *Ctx) (any, error) {
 	res := &undoResult{Skipped: []bulkSkip{}, OperationID: id}
 	var skips skipper
 	for _, ch := range list {
+		if err = requireIssueWritable(c, ch.ID); err != nil && err != errMissing {
+			skips.add("projectArchived", ch.Key)
+			continue
+		}
 		if ch.Deleted != "" {
 			var now string
 			if c.DB.QueryRow(`SELECT deleted_at FROM issues WHERE id=?`, ch.ID).Scan(&now) != nil || now != ch.Deleted {

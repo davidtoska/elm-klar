@@ -31,6 +31,7 @@ import CopyReports as Text
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Accordion as Accordion
 import Klar.Alert as Alert
 import Klar.Badge as Badge
@@ -102,6 +103,7 @@ type Msg
     | AskInput String
     | AskModalMsg Modal.Msg
     | AskSubmit
+    | Focused
     | Resized
 
 
@@ -579,6 +581,9 @@ update ctx msg model =
                 _ ->
                     ( model, Cmd.none, Nothing )
 
+        Focused ->
+            ( model, Cmd.none, Nothing )
+
         AskInput text ->
             ( { model | ask = Maybe.map (\a -> { a | text = text, problem = Nothing }) model.ask }, Cmd.none, Nothing )
 
@@ -610,7 +615,7 @@ update ctx msg model =
             case ( model.ask, model.pending, Remote.toMaybe model.data ) of
                 ( Just ask, Just change, Just data ) ->
                     if String.length (String.trim ask.text) < 3 then
-                        ( { model | ask = Just { ask | problem = Just (T.reasonShort l) } }, Cmd.none, Nothing )
+                        ( { model | ask = Just { ask | problem = Just (T.reasonShort l) } }, Klar.focus "board-override-reason" Focused, Nothing )
 
                     else
                         case Kanban.applyMove cardIds columnIds .id change (columnsOf model.lane data) of
