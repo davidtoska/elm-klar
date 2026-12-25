@@ -1,6 +1,7 @@
 module Page.NoAccess exposing (view)
 
-{-| An address the role may not open: the page names the permission it needs.
+{-| An address the role may not open: the page says which right it needs, in the words
+of the table of rights.
 -}
 
 import Context exposing (Context)

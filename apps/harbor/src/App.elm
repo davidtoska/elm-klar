@@ -81,6 +81,7 @@ type alias Model =
     , command : Command.State
     , generation : Int
     , notice : Maybe ( Theme.Tone, String )
+    , noticeFor : Maybe Route
     , uploading : Bool
     , customers : Customers.Model
     , query : String
@@ -504,7 +505,7 @@ quotationMsg inner model =
 
 authenticationFailure : Failure -> Model -> Model
 authenticationFailure failure model =
-    if failure.status == 401 || failure.status == 403 then
+    if Api.endsSession failure then
         { model
             | session = Remote.Failed (Api.failureProblem failure)
             , previousActor = currentActor model |> Maybe.map Just |> Maybe.withDefault model.previousActor
@@ -518,8 +519,8 @@ authenticationFailure failure model =
         model
 
 
-{-| A reply for the current generation: a 401 or 403 ends the session, and the data is
-settled unless the session ended.
+{-| A reply for the current generation: `Api.endsSession` decides whether the person is signed out, and
+the data is settled unless the session ended.
 -}
 settleReply : Int -> Result Failure a -> Model -> (Remote a -> Model -> Model) -> (Result Failure a -> Remote a) -> ( Model, Cmd Msg )
 settleReply generation result model set settled =

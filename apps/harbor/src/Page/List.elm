@@ -67,7 +67,7 @@ view ctx config route page table =
             , Table.settings settings
             , Table.onRetry config.refresh
             , Table.onRefresh config.refresh
-            , Table.emptyState [ EmptyState.title (Copy.noMatching locale), EmptyState.description (T.tryAnother locale) ]
+            , Table.emptyState [ EmptyState.title (Copy.noMatching locale), EmptyState.description (T.tryAnother locale ((Remote.toMaybe page |> Maybe.andThen .create) /= Nothing)) ]
             , Table.toolbarActions
                 ((Remote.toMaybe page
                     |> Maybe.andThen .create
@@ -89,7 +89,7 @@ view ctx config route page table =
                         )
                     |> Maybe.withDefault []
                  )
-                    ++ [ if not (List.isEmpty filters) then
+                    ++ [ if not (List.isEmpty filters) || not (ctx.can "export.csv") then
                             Html.text ""
 
                          else

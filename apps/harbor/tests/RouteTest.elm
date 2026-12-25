@@ -63,10 +63,14 @@ suite =
                 [ "/harbor/stock/batches/b-1", "/harbor/stock/movements", "/harbor/stock" ]
                     |> List.map (\fragment -> Route.parse (url fragment))
                     |> Expect.equal [ Route "harbor" (Item "stock" "b-1"), Route "harbor" (Kind "movements"), Route "harbor" (Kind "stock") ]
-        , test "replenishment and purchases need the supply area (H17)" <|
+        , test "purchases need the supply area (H17), and replenishment a right no supplier has" <|
             \_ ->
                 List.map Route.permission [ Route "harbor" (Kind "replenishment"), Route "harbor" (Item "purchases" "p-1") ]
-                    |> Expect.equal [ Just "supply.read", Just "supply.read" ]
+                    |> Expect.equal [ Just "replenishment.read", Just "supply.read" ]
+        , test "the pages that make or change a record need the right to do it (harbor-1-16)" <|
+            \_ ->
+                List.map (\page -> Route.permission (Route "harbor" page)) [ Item "customers" "new", Item "products" "new", Edit "customers" "c-1", Edit "products" "p-1" ]
+                    |> Expect.equal [ Just "customers.create", Just "products.create", Just "customers.edit", Just "products.edit" ]
         , test "the title follows the route and the language" <|
             \_ ->
                 ( Route.title Locale.en (Route "harbor" (Kind "orders")), Route.title Locale.nb (Route "harbor" (Kind "orders")), Route.title Locale.en (Route "harbor" Settings) )

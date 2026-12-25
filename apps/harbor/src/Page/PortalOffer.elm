@@ -61,6 +61,7 @@ type alias Offer =
     , gross : Int
     , actions : List Action
     , changes : List Change
+    , asked : Maybe String
     }
 
 
@@ -84,6 +85,7 @@ decoder =
         |> andMap (D.field "gross" D.int)
         |> andMap (D.field "actions" (D.list Api.Records.actionDecoder))
         |> andMap (D.field "changes" (D.list (D.map3 Change (D.field "label" D.string) (D.field "before" D.string) (D.field "after" D.string))))
+        |> andMap (D.maybe (D.field "asked" D.string))
 
 
 lineDecoder : Decoder Line
@@ -117,11 +119,17 @@ view ctx config offer =
     in
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
-            [ PageHeader.title (Remote.toMaybe offer |> Maybe.map (\o -> o.number ++ " · " ++ o.title) |> Maybe.withDefault (Copy.kind locale "quotations"))
-            , PageHeader.backLink { href = Route.href (Route.forKind ctx.user.actor.org "portal"), label = P.back locale }
-            , PageHeader.subtitle (P.offerIntro locale)
-            , PageHeader.actions (Remote.toMaybe offer |> Maybe.map (\o -> List.map (actionButton ctx config) o.actions) |> Maybe.withDefault [])
-            ]
+            ([ PageHeader.title (Remote.toMaybe offer |> Maybe.map (\o -> Page.Portal.numbered o.number o.title) |> Maybe.withDefault (Copy.kind locale "quotations"))
+             , PageHeader.backLink { href = Route.href (Route.forKind ctx.user.actor.org "portal"), label = P.back locale }
+             , PageHeader.actions (Remote.toMaybe offer |> Maybe.map (\o -> List.map (actionButton ctx config) o.actions) |> Maybe.withDefault [])
+             ]
+                ++ (if (Remote.toMaybe offer |> Maybe.andThen .asked) == Nothing then
+                        [ PageHeader.subtitle (P.offerIntro locale) ]
+
+                    else
+                        []
+                   )
+            )
         , config.editor
         , Layout.stack [] (RemoteView.view [ RemoteView.id "portal-offer", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] offer (body ctx config))
         ]
@@ -149,6 +157,22 @@ body ctx config offer =
 
         cash =
             money ctx offer.currency
+    in
+    case offer.asked of
+        Just text ->
+            [ Alert.view [ Alert.tone Theme.Info, Alert.id "portal-withdrawn", Alert.title (P.withdrawnTitle locale), Alert.settings ctx.settings ] (P.changeAsked locale)
+            , Card.view [ Card.title (P.youAsked locale) ] [ Text.paragraph text ]
+            ]
+
+        Nothing ->
+            offerBody ctx config offer cash
+
+
+offerBody : Context -> Config msg -> Offer -> (Int -> String) -> List (Html msg)
+offerBody ctx config offer cash =
+    let
+        locale =
+            ctx.locale
     in
     [ Layout.row [ Layout.gap 3, Layout.wrap ]
         [ Badge.status (Ui.statusTone offer.status) (Copy.state locale ++ ": " ++ Status.name locale offer.status)

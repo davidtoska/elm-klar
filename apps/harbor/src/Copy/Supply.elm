@@ -15,6 +15,7 @@ module Copy.Supply exposing
     , currency
     , damaged
     , demand
+    , drafted
     , due
     , emptyTitle
     , expected
@@ -200,6 +201,13 @@ incoming locale =
 point : Locale -> String
 point locale =
     pick locale "Reorder point" "Bestillingspunkt"
+
+
+{-| What is on purchases not placed yet: drafts, and purchases waiting for approval.
+-}
+drafted : Locale -> String
+drafted locale =
+    pick locale "In drafts" "I utkast"
 
 
 projected : Locale -> String

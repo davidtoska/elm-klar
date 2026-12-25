@@ -78,7 +78,6 @@ view ctx config route command page detail table =
                  else
                     title
                 )
-             , PageHeader.subtitle (Copy.description locale kind)
              , PageHeader.actions
                 (Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick config.refresh, Button.settings settings ] (Copy.refresh locale)
                     :: (if kind == "credits" && Route.record route /= "" then
@@ -89,6 +88,13 @@ view ctx config route command page detail table =
                        )
                 )
              ]
+                ++ (case Copy.describe (Context.outside ctx) locale kind of
+                        "" ->
+                            []
+
+                        text ->
+                            [ PageHeader.subtitle text ]
+                   )
                 ++ (if Route.record route == "" then
                         []
 
@@ -141,7 +147,6 @@ detailView ctx config route blocked detail =
     in
     [ Layout.row [ Layout.gap 3, Layout.wrap ]
         [ Badge.status (Ui.statusTone detail.record.status) (Status.name locale detail.record.status)
-        , Text.mono detail.record.id
         , Text.caption (T.revisionOf locale detail.record.revision)
         , if detail.record.kind == "attachments" && detail.record.status == "attached" then
             Button.view [ Button.secondary, Button.settings settings, Button.newTab, Button.href (Link.internal ("/api/v1/" ++ config.scope ("files/" ++ detail.record.id))), Button.icon Icon.download ] (T.download locale)
@@ -213,8 +218,17 @@ detailView ctx config route blocked detail =
 
       else
         Card.view [ Card.title (Copy.evidenceHistory locale), Card.subtitle (T.historyNote locale) ]
-            (List.map (\event -> Layout.stack [ Layout.gap 1 ] [ Layout.row [ Layout.gap 3, Layout.wrap ] [ Text.strong (event.actor ++ " · " ++ event.action), Text.caption (T.revisionOf locale event.revision ++ " · " ++ Date.Text.moment settings event.at) ], Text.paragraph event.summary, Text.caption (T.command locale event.command), Layout.divider ]) detail.history)
+            (List.map (\event -> Layout.stack [ Layout.gap 1 ] [ Layout.row [ Layout.gap 3, Layout.wrap ] [ Text.strong (who event ++ " · " ++ event.action), Text.caption (T.revisionOf locale event.revision ++ " · " ++ Date.Text.moment settings event.at) ], Text.paragraph event.summary, Text.caption (T.command locale event.command), Layout.divider ]) detail.history)
     ]
+
+
+who : Api.Records.Event -> String
+who event =
+    if event.actorName == "" then
+        event.actor
+
+    else
+        event.actorName
 
 
 sectionView : Settings -> Config msg -> Int -> Api.Records.Section -> Html msg
@@ -223,7 +237,7 @@ sectionView settings config index section =
         [ Table.view (\_ -> config.noOp)
             [ Table.rowId Ids.int Tuple.first
             , Table.remote (Remote.Loaded (List.indexedMap Tuple.pair section.rows))
-            , Table.columns (List.indexedMap (\column label -> Table.text (Table.columnId (String.fromInt column)) label (Tuple.second >> List.drop column >> List.head >> Maybe.withDefault "") [ Table.unsortable, Table.wrap ]) section.columns)
+            , Table.columns (List.indexedMap (\column label -> Table.text (Table.columnId (String.fromInt column)) label (Tuple.second >> List.drop column >> List.head >> Maybe.withDefault "" >> Date.Text.either settings) [ Table.unsortable, Table.wrap ]) section.columns)
             , Table.ariaLabel section.title
             , Table.unpaged
             , Table.maxHeight 520

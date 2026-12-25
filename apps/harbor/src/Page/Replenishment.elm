@@ -16,6 +16,7 @@ import Copy.Supply as T
 import Date.Text
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -53,6 +54,7 @@ type Msg
     | Cancel
     | Created (Result Failure (List String))
     | Retry
+    | NoOp
 
 
 type Out
@@ -99,7 +101,7 @@ update scope keySeed msg model =
         Loaded result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 || failure.status == 403 then
+                    if Api.endsSession failure then
                         ( model, Cmd.none, SignedOut failure )
 
                     else
@@ -107,6 +109,9 @@ update scope keySeed msg model =
 
                 Ok rows ->
                     ( { model | rows = Remote.settle model.rows (Ok rows) }, Cmd.none, Stay )
+
+        NoOp ->
+            ( model, Cmd.none, Stay )
 
         Retry ->
             ( { model | rows = Remote.Loading }, load scope model.query, Stay )
@@ -156,7 +161,7 @@ update scope keySeed msg model =
                             ConfirmDialog.close model.dialog
                     in
                     ( { model | dialog = dialog, table = Table.init "replenishment", created = Just (List.length records), rows = Remote.refresh model.rows }
-                    , Cmd.batch [ Cmd.map DialogMsg cmd, load scope model.query ]
+                    , Cmd.batch [ Cmd.map DialogMsg cmd, Klar.focus "replenishment-created" NoOp, load scope model.query ]
                     , Stay
                     )
 
@@ -299,6 +304,7 @@ table config ctx model org rows =
             , int "available" (T.available locale) .available
             , int "demand" (T.demand locale) .demand
             , int "incoming" (T.incoming locale) .incoming
+            , int "drafted" (T.drafted locale) .drafted
             , int "point" (T.point locale) .point
             , int "projected" (T.projected locale) .projected
             , Table.int (Table.columnId "quantity") (T.suggested locale) .quantity [ Table.width 100, Table.footerSum ]

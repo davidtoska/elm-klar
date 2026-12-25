@@ -1,5 +1,6 @@
 module Copy.Approval exposing
-    ( compareWith
+    ( approvedBy
+    , compareWith
     , fieldLine
     , fieldLines
     , fieldNote
@@ -9,13 +10,17 @@ module Copy.Approval exposing
     , fieldTotal
     , fieldValidUntil
     , firstRevision
+    , lineText
     , noRevisions
+    , notStarted
     , onlySeats
     , preparerCannot
     , preview
+    , returnedBy
     , revisionLabel
     , revisionsLabel
     , revisionsTab
+    , stepToCome
     , title
     )
 
@@ -29,6 +34,48 @@ import Klar.Locale exposing (Locale)
 title : Locale -> String
 title locale =
     pick locale "Approval" "Godkjenning"
+
+
+notStarted : Locale -> String
+notStarted locale =
+    pick locale "Not started" "Ikke startet"
+
+
+{-| A step of a flow nobody has asked for yet: "1. Every quotation: Noor or Taylor".
+-}
+stepToCome : Locale -> Int -> String -> Bool -> List String -> String
+stepToCome locale n name everyone people =
+    let
+        word =
+            if everyone then
+                pick locale " and " " og "
+
+            else
+                pick locale " or " " eller "
+    in
+    String.fromInt n ++ ". " ++ name ++ " – " ++ String.join word people
+
+
+approvedBy : Locale -> String -> String
+approvedBy locale name =
+    pick locale "Approved by " "Godkjent av " ++ name ++ "."
+
+
+returnedBy : Locale -> String -> String -> String
+returnedBy locale name when =
+    let
+        who =
+            if name == "" then
+                pick locale "Sent back" "Sendt tilbake"
+
+            else
+                pick locale "Sent back by " "Sendt tilbake av " ++ name
+    in
+    if when == "" then
+        who
+
+    else
+        who ++ ", " ++ when
 
 
 preview : Locale -> String
@@ -88,7 +135,7 @@ fieldTitle locale =
 
 fieldTotal : Locale -> String
 fieldTotal locale =
-    pick locale "Total (minor units)" "Sum (minste enhet)"
+    pick locale "Total" "Sum"
 
 
 fieldValidUntil : Locale -> String
@@ -109,6 +156,23 @@ fieldNote locale =
 fieldLines : Locale -> String
 fieldLines locale =
     pick locale "Number of lines" "Antall linjer"
+
+
+{-| "Dock Pro × 28 à NOK 3,880.00, 5 % off".
+-}
+lineText : Locale -> String -> Int -> String -> String -> String
+lineText locale product units price discount =
+    product
+        ++ " × "
+        ++ String.fromInt units
+        ++ pick locale " at " " à "
+        ++ price
+        ++ (if discount == "" then
+                ""
+
+            else
+                ", " ++ discount ++ pick locale " % off" " % rabatt"
+           )
 
 
 fieldLine : Locale -> Int -> String

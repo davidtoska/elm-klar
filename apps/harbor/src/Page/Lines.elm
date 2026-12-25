@@ -680,7 +680,7 @@ view ctx config model =
                 Grid.onRemove (RemoveLine >> config.toMsg) :: attrs
 
              else
-                readOnlyGrid ctx config.currency model
+                readOnlyGrid ctx config.sites config.currency model
             )
             model.grid
         , priceSources ctx rows
@@ -745,14 +745,17 @@ formatMoney ctx currency minor =
     Money.fromMinor currency minor |> Maybe.map (Money.toAmountString ctx.locale) |> Maybe.withDefault ""
 
 
-readOnlyGrid : Context -> Money.Currency -> Model -> List (Grid.Attribute String Row msg)
-readOnlyGrid ctx currency model =
+readOnlyGrid : Context -> List { id : String, name : String } -> Money.Currency -> Model -> List (Grid.Attribute String Row msg)
+readOnlyGrid ctx sites currency model =
     [ Grid.ariaLabel (T.lines ctx.locale)
     , Grid.settings ctx.settings
     , Grid.remote (Remote.Loaded model.rows)
     , Grid.columns
         [ Grid.computed (Grid.columnId "product") { header = T.product ctx.locale, get = .productTitle }
+        , Grid.computed siteColumn { header = T.site ctx.locale, get = .site >> Maybe.withDefault "" >> shown ctx sites currency "site" }
         , Grid.computed quantityColumn { header = Q.quantity ctx.locale, get = .quantity >> Maybe.map (round >> String.fromInt) >> Maybe.withDefault "" }
+        , Grid.computed priceColumn { header = Q.unitPrice ctx.locale, get = .price >> Maybe.map (formatMoney ctx currency) >> Maybe.withDefault "" }
+        , Grid.computed discountColumn { header = Q.discount ctx.locale, get = .discount >> Maybe.map String.fromFloat >> Maybe.withDefault "" }
         , Grid.computed (Grid.columnId "net") { header = T.net ctx.locale, get = \r -> Maybe.map (Lines.net >> formatMoney ctx currency) (amounts r) |> Maybe.withDefault "" }
         ]
     ]

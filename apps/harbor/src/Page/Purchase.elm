@@ -157,6 +157,7 @@ body config ctx purchase =
           else
             Html.text ""
         ]
+    , Approval.returnedAlert ctx purchase.returned
     , Stepper.view
         [ Stepper.current (stepIndex purchase.status), Stepper.ariaLabel (T.purchaseFacts locale), Stepper.settings settings ]
         (List.map (T.stepLabel locale >> Stepper.step) stateOrder)

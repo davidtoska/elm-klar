@@ -257,6 +257,21 @@ confirmPicked locale =
     pick locale "Confirm picked quantity" "Bekreft plukket mengde"
 
 
+evidenceOptional : Locale -> String
+evidenceOptional locale =
+    pick locale "Note (optional)" "Merknad (valgfritt)"
+
+
+history : Locale -> String
+history locale =
+    pick locale "History" "Historikk"
+
+
+whyShort : Locale -> String
+whyShort locale =
+    pick locale "Write why fewer units were picked." "Skriv hvorfor færre enheter ble plukket."
+
+
 batch : Locale -> String
 batch locale =
     pick locale "Batch" "Parti"

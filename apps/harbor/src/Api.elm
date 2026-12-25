@@ -1,4 +1,4 @@
-module Api exposing (Actor, DemoUser, Failure, User, actorDecoder, change, command, demoUsersDecoder, failureProblem, get, listUrl, message, post, request, scoped, scrollUrl, toSubmission, upload, userDecoder)
+module Api exposing (Actor, DemoUser, Failure, User, actorDecoder, change, command, demoUsersDecoder, endsSession, failureProblem, get, listUrl, message, post, request, scoped, scrollUrl, toSubmission, upload, userDecoder)
 
 {-| Transport: the scoped paths, the Idempotency-Key of a change, `Failure` and its problem. The record,
 action and detail types live in `Api.Records`.
@@ -220,6 +220,16 @@ sendWith headers method path body decoder toMsg =
         }
 
 
+{-| Whether the answer says that the session is over: nobody is signed in, or the person's access to the
+workspace was taken away or changed. Any other 403 refuses one request, and the person stays.
+-}
+endsSession : Failure -> Bool
+endsSession failure =
+    failure.status == 401 || (failure.status == 403 && List.member failure.code [ "revoked", "sessionChanged" ])
+
+
+{-| The failure for a page. The code is for programs, so it is not shown.
+-}
 failureProblem : Failure -> Remote.Problem
 failureProblem failure =
     Remote.problem
@@ -248,7 +258,6 @@ failureProblem failure =
             _ ->
                 Remote.server
         )
-        |> Remote.withCode failure.code
         |> (if failure.message == "" then
                 identity
 

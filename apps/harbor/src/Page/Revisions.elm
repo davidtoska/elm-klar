@@ -12,6 +12,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Approval as A
 import Copy.Status as Status
+import Date.Text
 import Dict
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
@@ -20,7 +21,8 @@ import Klar.Date as Date
 import Klar.Diff as Diff
 import Klar.EmptyState as EmptyState
 import Klar.Layout as Layout
-import Klar.Locale exposing (Locale)
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Money as Money
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
@@ -282,14 +284,14 @@ fieldsOf locale before after =
 
         lineEntry n id =
             { label = A.fieldLine locale n
-            , before = before |> Maybe.andThen (lines >> lookup id) |> Maybe.map describe
-            , after = lines after |> lookup id |> Maybe.map describe
+            , before = before |> Maybe.andThen (\b -> lines b |> lookup id |> Maybe.map (describe locale b))
+            , after = lines after |> lookup id |> Maybe.map (describe locale after)
             }
     in
     [ pair (A.fieldStatus locale) (.status >> Status.name locale)
     , pair (A.fieldTitle locale) .title
-    , pair (A.fieldTotal locale) (number "total")
-    , pair (A.fieldValidUntil locale) (text "validUntil")
+    , pair (A.fieldTotal locale) (\r -> money locale r (int "total" r))
+    , pair (A.fieldValidUntil locale) (text "validUntil" >> Date.Text.short locale)
     , pair (A.fieldPaymentTerms locale) (number "paymentTerms")
     , pair (A.fieldNote locale) (text "note")
     , pair (A.fieldLines locale) (lineList >> List.length >> String.fromInt)
@@ -306,9 +308,32 @@ lookup id lines =
     lines |> List.filter (\( i, _ ) -> i == id) |> List.head |> Maybe.map Tuple.second
 
 
-describe : Line -> String
-describe l =
-    l.product ++ " × " ++ String.fromInt l.quantity ++ " @ " ++ String.fromInt l.price ++ " − " ++ String.fromInt l.discount ++ " bp"
+describe : Locale -> Record -> Line -> String
+describe locale record l =
+    A.lineText locale
+        l.product
+        l.quantity
+        (money locale record l.price)
+        (if l.discount == 0 then
+            ""
+
+         else
+            String.replace "." (Locale.decimalSeparator locale) (String.fromFloat (toFloat l.discount / 100))
+        )
+
+
+money : Locale -> Record -> Int -> String
+money locale record minor =
+    let
+        currency =
+            Money.currency (text "currency" record) |> Maybe.withDefault Money.nok
+    in
+    Money.fromMinor currency minor |> Maybe.map (Money.toString locale) |> Maybe.withDefault ""
+
+
+int : String -> Record -> Int
+int key record =
+    Dict.get key record.data |> Maybe.andThen (D.decodeValue D.int >> Result.toMaybe) |> Maybe.withDefault 0
 
 
 lineList : Record -> List Line
@@ -319,7 +344,7 @@ lineList record =
                 (D.list
                     (D.map5 Line
                         (D.field "id" D.string)
-                        (D.field "product" D.string)
+                        (D.oneOf [ D.field "productTitle" D.string, D.field "product" D.string ])
                         (D.field "quantity" D.int)
                         (D.field "price" D.int)
                         (D.oneOf [ D.field "discount" D.int, D.succeed 0 ])

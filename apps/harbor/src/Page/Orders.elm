@@ -52,6 +52,7 @@ type alias Row =
     , date : String
     , amount : Money
     , risk : Risk
+    , financial : String
     }
 
 
@@ -323,7 +324,7 @@ answerDecoder =
 
 rowDecoder : Decoder Row
 rowDecoder =
-    D.map8 Row
+    D.map8 (\id number title status flags date amount ( risk, financial ) -> Row id number title status flags date amount risk financial)
         (D.field "id" D.string)
         (D.field "number" D.string)
         (D.field "title" D.string)
@@ -331,7 +332,7 @@ rowDecoder =
         (D.field "flags" (D.list D.string))
         (D.field "date" D.string)
         (D.field "amount" (Money.minorDecoder Money.nok))
-        (D.map3 Risk (D.field "short" D.int) (D.field "shortBy" D.string) (D.field "late" D.bool))
+        (D.map2 Tuple.pair (D.map3 Risk (D.field "short" D.int) (D.field "shortBy" D.string) (D.field "late" D.bool)) (D.field "financial" D.string))
 
 
 {-| The reasons in words, for the list of the orders at risk.
@@ -356,13 +357,6 @@ whyAtRisk locale row =
     ]
         |> List.filterMap identity
         |> String.join ", "
-
-
-{-| The financial state from the flags: `fin:invoiced`, `fin:settled` or not invoiced.
--}
-financialOf : Row -> String
-financialOf row =
-    row.flags |> List.filter (String.startsWith "fin:") |> List.head |> Maybe.map (String.dropLeft 4) |> Maybe.withDefault "not invoiced"
 
 
 exceptionOf : Row -> String
@@ -424,7 +418,7 @@ view ctx config model =
                         [ Table.text (Table.columnId "why") (R.why locale) (whyAtRisk locale) [ Table.unsortable, Table.minWidth 160, Table.wrap ] ]
 
                     else
-                        [ Table.status (Table.columnId "financial") (T.financial locale) (\r -> ( Theme.Neutral, Status.name locale (financialOf r) )) [ Table.unsortable, Table.width 120 ]
+                        [ Table.status (Table.columnId "financial") (T.financial locale) (\r -> ( Theme.Neutral, Status.name locale r.financial )) [ Table.unsortable, Table.width 120 ]
                         , Table.status (Table.columnId "exception") (T.exception locale) (\r -> ( exceptionTone (exceptionOf r), Status.name locale (exceptionOf r) )) [ Table.unsortable, Table.width 110 ]
                         ]
                    )

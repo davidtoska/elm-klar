@@ -281,7 +281,7 @@ update ctx scope msg model =
         MoveReply number target (Ok _) ->
             let
                 ( toast, toastCmd ) =
-                    Toast.push [ Toast.message (T.moved ctx.locale number target), Toast.tone Theme.Success, Toast.settings ctx.settings ] model.toast
+                    Toast.push [ Toast.message (T.moved ctx.locale (numberOf number model) target), Toast.tone Theme.Success, Toast.settings ctx.settings ] model.toast
             in
             ( { model | busy = False, toast = toast }, Cmd.batch [ Cmd.map ToastMsg toastCmd, load scope model ], Stay )
 
@@ -486,6 +486,13 @@ card ctx config model g =
         ]
 
 
+{-| What people call a delivery; its key can be the id of its only shipment.
+-}
+numberOf : String -> Model -> String
+numberOf key model =
+    Remote.toMaybe model.board |> Maybe.map .groups |> Maybe.withDefault [] |> List.filter (\g -> g.delivery == key) |> List.head |> Maybe.map .number |> Maybe.withDefault key
+
+
 pickTable : Context -> { toMsg : Msg -> msg } -> List PickRow -> Html msg
 pickTable ctx config rows =
     let
@@ -500,7 +507,7 @@ pickTable ctx config rows =
             , Table.text (Table.columnId "product") (T.product locale) (\r -> r.sku ++ " · " ++ r.productTitle) [ Table.minWidth 200, Table.unsortable ]
             , Table.text (Table.columnId "delivery") (T.delivery locale) (\r -> r.delivery ++ " · " ++ r.orderTitle) [ Table.minWidth 160, Table.unsortable ]
             , Table.text (Table.columnId "site") (T.site locale) .site [ Table.width 110, Table.unsortable ]
-            , Table.text (Table.columnId "batch") (T.quantity locale) .batch [ Table.width 160, Table.unsortable ]
+            , Table.text (Table.columnId "batch") (T.batch locale) .batchNumber [ Table.width 160, Table.unsortable ]
             , Table.text (Table.columnId "toPick") (T.toPick locale) (.toPick >> String.fromInt) [ Table.alignRight, Table.width 90, Table.unsortable ]
             ]
         , Table.rowId Ids.string .id

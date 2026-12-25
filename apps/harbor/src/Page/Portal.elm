@@ -1,4 +1,4 @@
-module Page.Portal exposing (Card, Home, andMap, decoder, money, view)
+module Page.Portal exposing (Card, Home, andMap, cardDecoder, changeFields, decoder, money, numbered, section, view)
 
 {-| Screen 26, Portal home (H15): what waits for this customer, from `P/portal`. Offers to answer
 first, then orders on their way, each a card that links to its own page. A supplier sees requests to
@@ -39,6 +39,9 @@ type alias Card =
     , date : String
     , ordered : Int
     , delivered : Int
+    , quantity : Int
+    , before : String
+    , reason : String
     }
 
 
@@ -55,22 +58,25 @@ decoder : Decoder Home
 decoder =
     D.map2 Home
         (D.field "customerName" D.string)
-        (D.field "cards"
-            (D.list
-                (D.succeed Card
-                    |> andMap (D.field "kind" D.string)
-                    |> andMap (D.field "id" D.string)
-                    |> andMap (D.field "number" D.string)
-                    |> andMap (D.field "title" D.string)
-                    |> andMap (D.field "status" D.string)
-                    |> andMap (D.field "total" D.int)
-                    |> andMap (D.field "currency" D.string)
-                    |> andMap (D.field "date" D.string)
-                    |> andMap (D.oneOf [ D.field "ordered" D.int, D.succeed 0 ])
-                    |> andMap (D.oneOf [ D.field "delivered" D.int, D.succeed 0 ])
-                )
-            )
-        )
+        (D.field "cards" (D.list cardDecoder))
+
+
+cardDecoder : Decoder Card
+cardDecoder =
+    D.succeed Card
+        |> andMap (D.field "kind" D.string)
+        |> andMap (D.field "id" D.string)
+        |> andMap (D.field "number" D.string)
+        |> andMap (D.field "title" D.string)
+        |> andMap (D.field "status" D.string)
+        |> andMap (D.field "total" D.int)
+        |> andMap (D.field "currency" D.string)
+        |> andMap (D.field "date" D.string)
+        |> andMap (D.oneOf [ D.field "ordered" D.int, D.succeed 0 ])
+        |> andMap (D.oneOf [ D.field "delivered" D.int, D.succeed 0 ])
+        |> andMap (D.oneOf [ D.field "quantity" D.int, D.succeed 0 ])
+        |> andMap (D.oneOf [ D.field "before" D.string, D.succeed "" ])
+        |> andMap (D.oneOf [ D.field "reason" D.string, D.succeed "" ])
 
 
 {-| "228 000,00 NOK": minor units of the document's currency, in the person's formatting.
@@ -118,6 +124,9 @@ body ctx org home =
 
         orders =
             List.filter (\c -> c.kind == "order") home.cards
+
+        changes =
+            List.filter (\c -> c.kind == "change") home.cards
     in
     if List.isEmpty home.cards then
         [ EmptyState.view
@@ -147,6 +156,7 @@ body ctx org home =
 
     else
         [ Text.caption home.customerName
+        , section ctx org "portal-delivery-changes" (P.deliveryChanges locale) changes (changeFields ctx)
         , section ctx org "portal-offers" (P.offersTitle locale) offers (offerFields ctx)
         , section ctx org "portal-orders" (P.ordersTitle locale) orders (orderFields ctx)
         ]
@@ -165,7 +175,7 @@ section ctx org id title cards fields =
                 , items = Remote.Loaded cards
                 , ids = Ids.string
                 , id = .id
-                , title = \c -> [ c.number, c.title ] |> List.filter ((/=) "") |> String.join " · "
+                , title = \c -> numbered c.number c.title
                 , fields = fields
                 }
             ]
@@ -181,6 +191,9 @@ target org card =
 
                 "order" ->
                     Route org (Route.PortalOrder card.id)
+
+                "change" ->
+                    Route.forRecord org "order-changes" card.id
 
                 "request" ->
                     Route.forRecord org "rfqs" card.id
@@ -214,6 +227,17 @@ purchaseFields ctx =
     ]
 
 
+{-| A new delivery day the seller asks for: how much, from which day to which, and why.
+-}
+changeFields : Context -> List (CardList.Field Card msg)
+changeFields ctx =
+    [ CardList.field (P.quantity ctx.locale) (\c -> Html.text (String.fromInt c.quantity))
+    , CardList.field (P.newDay ctx.locale) (\c -> Html.text (P.insteadOf ctx.locale (Date.Text.short ctx.locale c.date) (Date.Text.short ctx.locale c.before)))
+    , CardList.field (P.reason ctx.locale) (\c -> Html.text c.reason)
+    , CardList.field (P.status ctx.locale) (\c -> Badge.status (Ui.statusTone c.status) (P.waitsForAnswer ctx.locale))
+    ]
+
+
 offerFields : Context -> List (CardList.Field Card msg)
 offerFields ctx =
     [ CardList.field (P.total ctx.locale) (\c -> Html.text (money ctx c.currency c.total))
@@ -228,3 +252,17 @@ orderFields ctx =
     , CardList.field (P.due ctx.locale) (\c -> Html.text (Date.Text.short ctx.locale c.date))
     , CardList.field (P.status ctx.locale) (\c -> Badge.status (Ui.statusTone c.status) (Status.name ctx.locale c.status ++ " · " ++ P.deliveredOf ctx.locale c.delivered c.ordered))
     ]
+
+
+{-| A title with its number first, once: most titles begin with the number already.
+-}
+numbered : String -> String -> String
+numbered number title =
+    if number == "" || String.startsWith number title then
+        title
+
+    else if title == "" then
+        number
+
+    else
+        number ++ " · " ++ title

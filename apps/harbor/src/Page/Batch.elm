@@ -134,7 +134,7 @@ body config ctx batch =
             [ DescriptionList.html (S.product locale) (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.forRecord org "products" batch.product))) batch.productTitle)
             , DescriptionList.text (S.warehouse locale) batch.warehouseTitle
             , DescriptionList.text (S.bin locale) batch.bin
-            , DescriptionList.text (S.received locale) batch.received
+            , DescriptionList.text (S.received locale) (Date.Text.short locale batch.received)
             ]
         ]
     , Card.view [ Card.title (S.reservations locale), Card.id "batch-reservations" ]

@@ -169,7 +169,7 @@ accountPanel ctx detail customer =
                 , DescriptionList.text (T.segment locale) (T.segmentName locale customer.segment)
                 , DescriptionList.text (T.email locale) customer.email
                 , DescriptionList.text (T.paymentTerms locale) (String.fromInt customer.paymentTerms)
-                , DescriptionList.text (T.manager locale) customer.accountManager
+                , DescriptionList.text (T.manager locale) (detail.credit |> Maybe.map .accountManager |> Maybe.withDefault customer.accountManager)
                 ]
             ]
         , detail.credit |> Maybe.map (creditCard ctx.settings locale) |> Maybe.withDefault (Html.text "")

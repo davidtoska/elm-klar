@@ -47,7 +47,7 @@ type alias Detail =
 {-| The customer block of `view` (H10): exposure against the credit limit, in NOK minor units.
 -}
 type alias Credit =
-    { exposure : Int, creditLimit : Int, overLimit : Bool, openOrders : Int, overdueInvoices : Int }
+    { exposure : Int, creditLimit : Int, overLimit : Bool, openOrders : Int, overdueInvoices : Int, accountManager : String }
 
 
 type alias Outcome =
@@ -164,7 +164,7 @@ eventDecoder =
 
 creditDecoder : Decoder Credit
 creditDecoder =
-    D.map5 Credit (D.field "exposure" D.int) (D.field "creditLimit" D.int) (D.field "overLimit" D.bool) (D.field "openOrders" D.int) (D.field "overdueInvoices" D.int)
+    D.map6 Credit (D.field "exposure" D.int) (D.field "creditLimit" D.int) (D.field "overLimit" D.bool) (D.field "openOrders" D.int) (D.field "overdueInvoices" D.int) (D.field "accountManagerName" D.string)
 
 
 outcomeDecoder : Decoder Outcome

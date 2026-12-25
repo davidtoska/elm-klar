@@ -46,6 +46,7 @@ type alias Site =
     , delivered : Int
     , lines : List { product : String, quantity : Int, delivered : Int }
     , shipments : List Shipment
+    , late : List { quantity : Int, due : String }
     }
 
 
@@ -61,6 +62,7 @@ type alias Order =
     , delivered : Int
     , sites : List Site
     , events : List Event
+    , changes : List Page.Portal.Card
     }
 
 
@@ -84,6 +86,7 @@ decoder =
         |> andMap (D.field "delivered" D.int)
         |> andMap (D.field "sites" (D.list siteDecoder))
         |> andMap (D.field "events" (D.list (D.map4 Event (D.field "at" D.string) (D.field "code" D.string) (D.field "number" D.string) (D.field "quantity" D.int))))
+        |> andMap (D.field "changes" (D.list Page.Portal.cardDecoder))
 
 
 siteDecoder : Decoder Site
@@ -95,6 +98,7 @@ siteDecoder =
         |> andMap (D.field "delivered" D.int)
         |> andMap (D.field "lines" (D.list (D.map3 (\p q d -> { product = p, quantity = q, delivered = d }) (D.field "product" D.string) (D.field "quantity" D.int) (D.field "delivered" D.int))))
         |> andMap (D.field "shipments" (D.list (D.map4 Shipment (D.field "number" D.string) (D.field "status" D.string) (D.field "quantity" D.int) (D.field "due" D.string))))
+        |> andMap (D.field "late" (D.list (D.map2 (\quantity due -> { quantity = quantity, due = due }) (D.field "quantity" D.int) (D.field "due" D.string))))
 
 
 view : Context -> { refresh : msg, noOp : msg, discussion : Html msg } -> Remote Order -> Html msg
@@ -136,6 +140,7 @@ body ctx config order =
         , Text.caption (P.due locale ++ ": " ++ Date.Text.short locale order.due)
         , Text.caption (P.total locale ++ ": " ++ money ctx order.currency order.total)
         ]
+    , Page.Portal.section ctx ctx.user.actor.org "portal-delivery-changes" (P.deliveryChanges locale) order.changes (Page.Portal.changeFields ctx)
     , Progress.view [ Progress.label (P.deliveredOf locale order.delivered order.ordered), Progress.outOf order.delivered (max 1 order.ordered), Progress.showValue, Progress.settings ctx.settings ]
     , history ctx order.events
     , Text.heading (P.sitesTitle locale)
@@ -179,6 +184,7 @@ siteCard ctx config site =
             , Progress.showValue
             , Progress.settings ctx.settings
             ]
+        , Layout.stack [ Layout.gap 1 ] (List.map (\l -> Text.strong (P.newDayFor locale l.quantity (Date.Text.short locale l.due))) site.late)
         , Layout.stack [ Layout.gap 1 ] (List.map (\l -> Text.caption (l.product ++ ": " ++ P.deliveredOf locale l.delivered l.quantity)) site.lines)
         , if List.isEmpty site.shipments then
             Text.caption (P.noShipments locale)

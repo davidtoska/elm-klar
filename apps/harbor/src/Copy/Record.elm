@@ -1,4 +1,4 @@
-module Copy.Record exposing (command, download, historyNote, noAction, noRelated, noteTitle, outcomeText, outcomeUnknown, reviewing, revisionOf, summary, tryAnother, upload)
+module Copy.Record exposing (choosePurchase, command, download, historyNote, invoiceLinesHint, invoicePrice, invoiceQuantity, noAction, noRelated, noteTitle, outcomeText, outcomeUnknown, revisionOf, summary, tryAnother, upload)
 
 {-| Texts of the generic list and record page and of the action form they share.
 -}
@@ -11,9 +11,13 @@ pick locale en nb =
     Locale.pick locale { en = en, nb = nb }
 
 
-tryAnother : Locale -> String
-tryAnother locale =
-    pick locale "Try another search, or create the first record when your role permits it." "Prøv et annet søk, eller opprett den første posten hvis rollen din kan det."
+tryAnother : Locale -> Bool -> String
+tryAnother locale canCreate =
+    if canCreate then
+        pick locale "Try another search, or create the first one." "Prøv et annet søk, eller opprett den første."
+
+    else
+        pick locale "What comes is shown here. If you searched, try another word." "Det som kommer, vises her. Har du søkt, kan du prøve et annet ord."
 
 
 download : Locale -> String
@@ -66,11 +70,24 @@ command locale id =
     pick locale "Command " "Kommando " ++ id
 
 
-reviewing : Locale -> Int -> String
-reviewing locale n =
-    pick locale
-        ("Reviewing revision " ++ String.fromInt n ++ ". Changes are committed only after the service accepts this command.")
-        ("Du ser på revisjon " ++ String.fromInt n ++ ". Ingenting er endret før serveren har godtatt handlingen.")
+choosePurchase : Locale -> String
+choosePurchase locale =
+    pick locale "Choose the purchase first; its lines come here." "Velg innkjøpet først; linjene kommer her."
+
+
+invoiceLinesHint : Locale -> String
+invoiceLinesHint locale =
+    pick locale "Filled in with what is received and not yet invoiced, at the price of the purchase. Write what stands on the invoice; 0 leaves a line out." "Fylt ut med det som er mottatt og ikke fakturert, til prisen i innkjøpet. Skriv det som står på fakturaen; 0 utelater linjen."
+
+
+invoiceQuantity : Locale -> String -> Int -> String
+invoiceQuantity locale product received =
+    pick locale (product ++ ", quantity (" ++ String.fromInt received ++ " received)") (product ++ ", antall (" ++ String.fromInt received ++ " mottatt)")
+
+
+invoicePrice : Locale -> String -> String
+invoicePrice locale product =
+    pick locale (product ++ ", unit price") (product ++ ", enhetspris")
 
 
 {-| The heading of a long text kept on a record, by its key.

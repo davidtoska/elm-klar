@@ -89,7 +89,55 @@ noAccessBody locale =
 
 needsPermission : Locale -> String -> String
 needsPermission locale permission =
-    pick locale ("It needs the permission " ++ permission ++ ".") ("Den krever tilgangen " ++ permission ++ ".")
+    let
+        needs english norwegian =
+            pick locale ("It needs the right “" ++ english ++ "”.") ("Den krever rettigheten «" ++ norwegian ++ "».")
+    in
+    case permission of
+        "sales.read" ->
+            needs "See customers, quotations and orders" "Se kunder, tilbud og ordrer"
+
+        "supply.read" ->
+            needs "See suppliers, and purchases with their prices" "Se leverandører, og innkjøp med prisene"
+
+        "replenishment.read" ->
+            needs "See replenishment and all offers" "Se etterfylling og alle tilbud"
+
+        "stock.read" ->
+            needs "See stock and its ledger" "Se lager og lagerbevegelser"
+
+        "delivery.read" ->
+            needs "See deliveries, projects and work" "Se leveringer, prosjekter og arbeid"
+
+        "finance.read" ->
+            needs "See invoices, credits and payments" "Se fakturaer, kreditnotaer og betalinger"
+
+        "quality.read" ->
+            needs "See returns and incidents" "Se returer og avvik"
+
+        "margin.read" ->
+            needs "See the cost of products, and margins" "Se kost på produkter, og marginer"
+
+        "reports.read" ->
+            needs "See reports" "Se rapporter"
+
+        "audit.read" ->
+            needs "See the audit log" "Se revisjonsloggen"
+
+        "admin.people" ->
+            needs "Administer people" "Administrere personer"
+
+        "admin.policies" ->
+            needs "Administer approval policies" "Administrere godkjenningsregler"
+
+        "admin.integrations" ->
+            needs "Administer integrations and imports" "Administrere integrasjoner og import"
+
+        "portal" ->
+            pick locale "The portal is for customers and suppliers." "Portalen er for kunder og leverandører."
+
+        _ ->
+            pick locale "Only the roles that do this work open it." "Bare rollene som gjør dette arbeidet, åpner den."
 
 
 languageTitle : Locale -> String

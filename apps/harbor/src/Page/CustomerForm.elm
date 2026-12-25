@@ -3,8 +3,8 @@ module Page.CustomerForm exposing (Exit(..), Model, Msg, Site, Values, fill, for
 {-| Screen 5, the customer form (H10): `#/{org}/customers/new` and `#/{org}/customers/{id}/edit`.
 The pattern later forms copy: one `Form.Spec` declaration (masks for the organisation number
 and the postcodes, money for the credit limit, the sites as `rows`), `fill` loads a record and
-is checked by `Form.Check.roundTrip` (tests/CustomerFormTest.elm), a save is two commands
-(`create` or `edit`, then `set-sites`), a 422 lands on its field (`sites.0.postcode` included),
+is checked by `Form.Check.roundTrip` (tests/CustomerFormTest.elm), a save is one command
+(`create` or `edit`, the sites with it), so nothing is saved when a site is refused; a 422 lands on its field (`sites.0.postcode` included),
 and a 409 keeps the edits and shows a `ConflictResolver` against the server's version. Main
 holds the `LeaveGuard` and asks `isDirty` after every step.
 -}
@@ -38,22 +38,22 @@ import Route
 
 
 type alias SiteFields =
-    { id : Form.Field String
-    , name : Form.Field String
+    { name : Form.Field String
     , address : Form.Field String
     , postcode : Form.Field (Maybe String)
     , contact : Form.Field String
     , access : Form.Field String
+    , id : Form.Field String
     }
 
 
 type alias Site =
-    { id : Maybe String
-    , name : String
+    { name : String
     , address : Maybe String
     , postcode : Maybe String
     , contact : Maybe String
     , access : String
+    , id : Maybe String
     }
 
 
@@ -64,7 +64,7 @@ type alias Fields =
     , email : Form.Field String
     , paymentTerms : Form.Field (Maybe Float)
     , creditLimit : Form.Field (Maybe Money)
-    , accountManager : Form.Field String
+    , accountManager : Form.Field (Maybe String)
     , sites : Form.Field (Form.Rows SiteFields)
     }
 
@@ -86,15 +86,17 @@ labelled text =
     Spec.label text
 
 
+{-| The id is not drawn, so it stands last: a new row takes the focus to its first declared field.
+-}
 siteForm : Locale -> Form.Form () SiteFields Site
 siteForm locale =
     Spec.define "site" SiteFields Site
-        |> Spec.with (Spec.text "Id" |> Spec.serverKey "id")
         |> Spec.with (Spec.text "Site name" |> labelled T.siteName |> Spec.serverKey "name" |> Spec.required)
         |> Spec.with (Spec.text "Address" |> labelled T.address |> Spec.serverKey "address")
         |> Spec.with (Spec.masked MaskedInput.norwegianPostalCode "Postcode" |> labelled T.postcode |> Spec.serverKey "postcode")
         |> Spec.with (Spec.text "Site contact" |> labelled T.contact |> Spec.serverKey "contact")
         |> Spec.with (Spec.text "Access window" |> labelled T.access |> Spec.serverKey "access" |> Spec.initial (T.usualAccess locale) |> Spec.required)
+        |> Spec.with (Spec.text "Id" |> Spec.serverKey "id")
         |> Spec.build
 
 
@@ -107,7 +109,7 @@ form locale =
         |> Spec.with (Spec.text "Contact email" |> labelled T.email |> Spec.serverKey "email")
         |> Spec.with (Spec.number "Payment terms" |> labelled T.paymentTerms |> Spec.serverKey "paymentTerms" |> Spec.whole |> Spec.range 0 120)
         |> Spec.with (Spec.money Money.nok "Credit limit" |> labelled T.creditLimit |> Spec.serverKey "creditLimit")
-        |> Spec.with (Spec.text "Account manager" |> labelled T.manager |> Spec.serverKey "accountManager")
+        |> Spec.with (Spec.choice Ids.string "Account manager" |> labelled T.manager |> Spec.serverKey "accountManager")
         |> Spec.with (Spec.rows { label = "Delivery sites", item = T.site } (siteForm locale) |> labelled T.sites |> Spec.serverKey "sites")
         |> Spec.build
 
@@ -128,7 +130,7 @@ fill values state =
         |> Form.set fields.email (Maybe.withDefault "" values.email)
         |> Form.set fields.paymentTerms values.paymentTerms
         |> Form.set fields.creditLimit values.creditLimit
-        |> Form.set fields.accountManager (Maybe.withDefault "" values.accountManager)
+        |> Form.set fields.accountManager values.accountManager
         |> Form.fillRows fields.sites fillSite values.sites
 
 
@@ -170,6 +172,7 @@ type alias Model =
     , form : Form.State ()
     , base : Remote Customer
     , latest : Remote Customer
+    , colleagues : Remote (List { id : String, label : String })
     , conflict : ConflictResolver.State
     , pending : Maybe { ticket : Submission.Ticket, values : Values }
     , sequence : Int
@@ -181,7 +184,8 @@ type Msg
     = FormMsg Form.Msg
     | Loaded (Result Failure Detail)
     | Save
-    | Saved Bool (Result Failure Outcome)
+    | Saved (Result Failure Outcome)
+    | GotColleagues (Result Failure (List { id : String, label : String }))
     | GotLatest (Result Failure Detail)
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( FieldId, Maybe String ))
@@ -249,16 +253,20 @@ init scope visit id =
             else
                 Remote.Loading
       , latest = Remote.NotAsked
+      , colleagues = Remote.Loading
       , conflict = ConflictResolver.init "customer-conflict"
       , pending = Nothing
       , sequence = 0
       , revision = 0
       }
-    , if id == "" then
-        Cmd.none
+    , Cmd.batch
+        [ Sales.getColleagues scope GotColleagues
+        , if id == "" then
+            Cmd.none
 
-      else
-        Sales.getCustomer scope id Loaded
+          else
+            Sales.getCustomer scope id Loaded
+        ]
     )
 
 
@@ -296,7 +304,7 @@ update ctx scope msg model =
                     , Cmd.batch
                         [ Cmd.map FormMsg attempt.cmd
                         , Sales.send scope
-                            { key = commandKey ctx model "account"
+                            { key = commandKey ctx model
                             , id = model.id
                             , revision = model.revision
                             , action =
@@ -305,9 +313,9 @@ update ctx scope msg model =
 
                                 else
                                     "edit"
-                            , fields = accountFields request.values
+                            , fields = wireFields request.values
                             }
-                            (Saved False)
+                            Saved
                         ]
                     , Nothing
                     )
@@ -315,29 +323,18 @@ update ctx scope msg model =
                 Nothing ->
                     ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Nothing )
 
-        Saved sitesDone result ->
-            case ( model.pending, result ) of
-                ( Just request, Ok outcome ) ->
-                    if sitesDone then
-                        finish ctx { model | revision = outcome.revision, sequence = model.sequence + 1 } (Ok outcome) |> (\( m, cmd ) -> ( m, cmd, Just (SavedCustomer outcome.record) ))
+        GotColleagues result ->
+            ( { model | colleagues = Remote.settle model.colleagues (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
 
-                    else
-                        ( { model | id = outcome.record, revision = outcome.revision }
-                        , Sales.send scope
-                            { key = commandKey ctx { model | id = outcome.record } "sites"
-                            , id = outcome.record
-                            , revision = outcome.revision
-                            , action = "set-sites"
-                            , fields = [ ( "sites", E.encode 0 (E.list encodeSite request.values.sites) ) ]
-                            }
-                            (Saved True)
-                        , Nothing
-                        )
+        Saved result ->
+            case ( model.pending, result ) of
+                ( Just _, Ok outcome ) ->
+                    finish ctx { model | revision = outcome.revision, sequence = model.sequence + 1 } (Ok outcome) |> (\( m, cmd ) -> ( m, cmd, Just (SavedCustomer outcome.record) ))
 
                 ( Just _, Err failure ) ->
                     let
                         ( next, cmd ) =
-                            -- A lost answer keeps the command keys, so Try again sends the same commands.
+                            -- A lost answer keeps the command key, so Try again sends the same command.
                             finish ctx
                                 (if failure.status == 0 then
                                     model
@@ -371,9 +368,9 @@ update ctx scope msg model =
                     ( model, Cmd.none, Nothing )
 
 
-commandKey : Context -> Model -> String -> String
-commandKey ctx model part =
-    String.join "-" [ ctx.keySeed, "customer", String.fromInt model.visit, model.id, String.fromInt model.sequence, part ]
+commandKey : Context -> Model -> String
+commandKey ctx model =
+    String.join "-" [ ctx.keySeed, "customer", String.fromInt model.visit, model.id, String.fromInt model.sequence ]
 
 
 finish : Context -> Model -> Result Failure Outcome -> ( Model, Cmd Msg )
@@ -410,8 +407,8 @@ unauthenticated failure =
         Nothing
 
 
-accountFields : Values -> List ( String, String )
-accountFields values =
+wireFields : Values -> List ( String, String )
+wireFields values =
     [ ( "title", values.title )
     , ( "orgNumber", values.orgNumber )
     , ( "segment", Maybe.withDefault "" values.segment )
@@ -419,6 +416,7 @@ accountFields values =
     , ( "paymentTerms", values.paymentTerms |> Maybe.map (round >> String.fromInt) |> Maybe.withDefault "" )
     , ( "creditLimit", values.creditLimit |> Maybe.map (Money.toMinor >> String.fromInt) |> Maybe.withDefault "0" )
     , ( "accountManager", Maybe.withDefault "" values.accountManager )
+    , ( "sites", E.encode 0 (E.list encodeSite values.sites) )
     ]
 
 
@@ -455,8 +453,18 @@ conflictFields locale model theirs =
     , ConflictResolver.field EmailField (T.email locale) (versions model theirs .email (get fields.email))
     , ConflictResolver.fieldWith String.fromInt TermsField (T.paymentTerms locale) (termsVersions model theirs)
     , ConflictResolver.fieldWith (minorText locale) LimitField (T.creditLimit locale) (limitVersions model theirs)
-    , ConflictResolver.field ManagerField (T.manager locale) (versions model theirs .accountManager (get fields.accountManager))
+    , ConflictResolver.field ManagerField (T.manager locale) (versions model theirs (.accountManager >> colleagueName model) (get fields.accountManager |> Maybe.withDefault "" |> colleagueName model))
     ]
+
+
+managerVersions : Model -> Customer -> { base : Maybe String, yours : Maybe String, theirs : Maybe String }
+managerVersions model theirs =
+    versions model theirs .accountManager (Form.get fields.accountManager model.form |> Maybe.withDefault "")
+
+
+colleagueName : Model -> String -> String
+colleagueName model id =
+    Remote.toMaybe model.colleagues |> Maybe.withDefault [] |> List.filter (\c -> c.id == id) |> List.head |> Maybe.map .label |> Maybe.withDefault id
 
 
 termsVersions : Model -> Customer -> { base : Maybe Int, yours : Maybe Int, theirs : Maybe Int }
@@ -503,7 +511,7 @@ applyChoice locale model theirs ( id, chosen ) state =
             Form.set fields.creditLimit (typed (minorText locale) limitVersions |> Maybe.andThen (Money.fromMinor Money.nok)) state
 
         ManagerField ->
-            Form.set fields.accountManager text state
+            Form.set fields.accountManager (typed (colleagueName model) managerVersions) state
 
 
 
@@ -579,13 +587,13 @@ formView ctx toMsg back model =
                 , Form.textInput v fields.email []
                 , Form.numberInput v fields.paymentTerms []
                 , Form.moneyInput v fields.creditLimit []
-                , Form.textInput v fields.accountManager []
+                , Form.select v fields.accountManager (Remote.map (List.map (\c -> Select.option c.id c.label)) model.colleagues) [ Select.valueText (colleagueName model) ]
                 ]
             ]
         , FormLayout.section (T.sites locale)
             (T.accessHint locale)
             (List.indexedMap (siteView ctx v) (Form.rowFields fields.sites model.form)
-                ++ [ Form.addRow v fields.sites [ Button.id "customer-add-site" ] (T.addSite locale) ]
+                ++ [ Form.addRow v fields.sites [] (T.addSite locale) ]
             )
         , FormLayout.actions
             [ Submission.view [ FormLayout.onRetry (toMsg Save), FormLayout.settings ctx.settings ] (Form.submission model.form)

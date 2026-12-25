@@ -1,11 +1,13 @@
 module Copy exposing
-    ( area
+    ( all
+    , area
     , auditLog
     , cancelEditing
     , checkOutcome
     , comfortable
     , compact
     , demoUsers
+    , describe
     , description
     , email
     , evidenceHistory
@@ -277,8 +279,45 @@ description locale name =
         "imports" ->
             pick locale "Prepare and inspect a price change plan before committing every accepted row together." "Forbered og kontroller en prisendringsplan før alle godkjente rader bokføres samlet."
 
+        "notifications" ->
+            pick locale "What has happened with what you are responsible for." "Det som har skjedd med det du har ansvar for."
+
+        "order-changes" ->
+            pick locale "New delivery days for a part of an order. Commercial and planning approve them, and then the customer." "Nye leveringsdager for en del av en ordre. Kommersiell og planlegging godkjenner dem, og så kunden."
+
         _ ->
             pick locale "Shared operational records with explicit responsibility, revisions and evidence." "Felles driftsposter med tydelig ansvar, revisjoner og dokumentasjon."
+
+
+{-| The intro of a page: for the people of the organisation, or for a customer or supplier who sees
+only what concerns them.
+-}
+describe : Bool -> Locale -> String -> String
+describe outside locale name =
+    if not outside then
+        description locale name
+
+    else
+        case name of
+            "requests" ->
+                pick locale "What you have asked us for, and how far it has come." "Det du har bedt oss om, og hvor langt det er kommet."
+
+            "purchases" ->
+                pick locale "What has been ordered from you." "Det som er bestilt fra deg."
+
+            "notifications" ->
+                pick locale "What has happened with your orders and offers." "Det som har skjedd med ordrene og tilbudene dine."
+
+            "order-changes" ->
+                pick locale "A new delivery day for a part of your order. Accept it, or reject it and say why." "En ny leveringsdag for en del av ordren din. Godta den, eller avslå og si hvorfor."
+
+            _ ->
+                ""
+
+
+all : Locale -> String
+all locale =
+    pick locale "All" "Alle"
 
 
 refresh : Locale -> String

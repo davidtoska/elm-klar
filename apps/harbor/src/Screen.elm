@@ -120,6 +120,14 @@ allowedScreen user route =
                 page
 
         -- The portal answers customers and suppliers only; staff who follow such a link keep their session.
+        -- A customer's own offers and orders have pages in the portal; the staff pages hold what a customer may not see.
+        own staff page =
+            if user.actor.role == "customer" then
+                page
+
+            else
+                staff
+
         portal page =
             if List.member user.actor.role [ "customer", "supplier" ] then
                 page
@@ -183,10 +191,10 @@ allowedScreen user route =
             ShowCustomers
 
         Route.Kind "orders" ->
-            ShowOrders
+            own ShowOrders ShowPortal
 
         Route.Kind "quotations" ->
-            ShowQuotations
+            own ShowQuotations ShowPortal
 
         Route.Kind "requests" ->
             ShowRequests
@@ -292,10 +300,10 @@ allowedScreen user route =
             ShowCustomer
 
         Route.Item "orders" _ ->
-            ShowOrder
+            own ShowOrder ShowPortalOrder
 
         Route.Item "quotations" _ ->
-            ShowQuotation
+            own ShowQuotation ShowPortalOffer
 
         Route.Item "requests" _ ->
             ShowRequest

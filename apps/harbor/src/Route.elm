@@ -538,6 +538,12 @@ permission route =
         Kind name ->
             areaPermission name
 
+        Item "customers" "new" ->
+            Just "customers.create"
+
+        Item "products" "new" ->
+            Just "products.create"
+
         Item "suppliers" "new" ->
             Just "suppliers.create"
 
@@ -550,13 +556,10 @@ permission route =
         Item "imports" "prices" ->
             Just "imports.create"
 
-        Edit "suppliers" _ ->
-            Just "suppliers.edit"
+        Edit name _ ->
+            Just (name ++ ".edit")
 
         Item name _ ->
-            areaPermission name
-
-        Edit name _ ->
             areaPermission name
 
         _ ->
@@ -568,8 +571,11 @@ areaPermission name =
     if List.member name [ "customers", "requests", "quotations", "orders", "order-changes" ] then
         Just "sales.read"
 
-    else if List.member name [ "suppliers", "purchases", "replenishment", "rfqs", "offers" ] then
+    else if List.member name [ "suppliers", "purchases", "rfqs", "offers" ] then
         Just "supply.read"
+
+    else if name == "replenishment" then
+        Just "replenishment.read"
 
     else if List.member name [ "stock", "movements", "warehouses", "receipts", "receiving", "transfers", "counts" ] then
         Just "stock.read"

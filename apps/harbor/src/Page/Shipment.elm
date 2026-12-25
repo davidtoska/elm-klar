@@ -11,6 +11,7 @@ import Api exposing (Failure)
 import Api.Records exposing (Detail, Outcome)
 import Context exposing (Context)
 import Copy.Delivery as T
+import Date.Text
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
@@ -18,6 +19,7 @@ import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
+import Klar.Card as Card
 import Klar.Checkbox as Checkbox
 import Klar.DescriptionList as DescriptionList
 import Klar.Ids as Ids
@@ -30,6 +32,7 @@ import Klar.Table as Table
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.Customer
 import Route
 import Scan
 
@@ -115,6 +118,23 @@ lineDecoder codes =
         (D.oneOf [ D.field "held" D.bool, D.succeed False ])
 
 
+{-| What was picked from each batch, once it is confirmed; a batch nothing was taken from has 0.
+-}
+confirmed : Detail -> Dict String Int
+confirmed detail =
+    let
+        picks =
+            Dict.get "picks" detail.record.data
+                |> Maybe.andThen (D.decodeValue (D.list (D.map2 Tuple.pair (D.field "batch" D.string) (D.field "quantity" D.int))) >> Result.toMaybe)
+                |> Maybe.withDefault []
+    in
+    if List.isEmpty picks then
+        Dict.empty
+
+    else
+        List.foldl (\( batch, n ) -> Dict.insert batch n) (lines detail |> List.map (\l -> ( l.batch, 0 )) |> Dict.fromList) picks
+
+
 quantityOf : Detail -> Int
 quantityOf detail =
     Dict.get "quantity" detail.record.data |> Maybe.andThen (D.decodeValue D.int >> Result.toMaybe) |> Maybe.withDefault 0
@@ -137,7 +157,7 @@ update ctx scope msg model =
                 | detail = Remote.Loaded detail
                 , typed =
                     if fresh then
-                        lines detail |> List.map (\l -> ( l.batch, String.fromInt l.toPick )) |> Dict.fromList
+                        lines detail |> List.map (\l -> ( l.batch, String.fromInt (Dict.get l.batch (confirmed detail) |> Maybe.withDefault l.toPick) )) |> Dict.fromList
 
                     else
                         model.typed
@@ -190,19 +210,23 @@ update ctx scope msg model =
                         encoded =
                             E.encode 0 (E.list (\( b, q ) -> E.object [ ( "batch", E.string b ), ( "quantity", E.int q ) ]) picks)
                     in
-                    send ctx
-                        scope
-                        model
-                        "pack"
-                        (( "reason", model.reason )
-                            :: ( "picks", encoded )
-                            :: (if model.backorder then
-                                    [ ( "short", "backorder" ) ]
+                    if isShort model detail && String.trim model.reason == "" then
+                        ( { model | problem = Just (T.whyShort ctx.locale) }, Klar.focus "shipment-reason" NoOp, Stay )
 
-                                else
-                                    []
-                               )
-                        )
+                    else
+                        send ctx
+                            scope
+                            model
+                            "pack"
+                            (( "reason", model.reason )
+                                :: ( "picks", encoded )
+                                :: (if model.backorder then
+                                        [ ( "short", "backorder" ) ]
+
+                                    else
+                                        []
+                                   )
+                            )
 
                 Nothing ->
                     ( model, Cmd.none, Stay )
@@ -224,6 +248,11 @@ update ctx scope msg model =
 
         NoOp ->
             ( model, Cmd.none, Stay )
+
+
+isShort : Model -> Detail -> Bool
+isShort model detail =
+    (picked model (lines detail) |> List.map Tuple.second |> List.sum) < quantityOf detail
 
 
 {-| The first scan that fits starts the count from zero; the quantities stand as planned until then.
@@ -309,9 +338,10 @@ view ctx config model =
                 (\detail ->
                     [ DescriptionList.view [ DescriptionList.settings ctx.settings ]
                         (DescriptionList.text (T.stateLabel locale) (T.column locale detail.record.status)
-                            :: List.map (\f -> DescriptionList.text f.label f.value) detail.facts
+                            :: List.map (\f -> DescriptionList.text f.label (Date.Text.either ctx.settings f.value)) detail.facts
                         )
                     , content ctx config model detail
+                    , Card.view [ Card.title (T.history locale), Card.id "shipment-history" ] [ Page.Customer.historyPanel ctx (T.history locale) detail.history ]
                     ]
                 )
         )
@@ -361,12 +391,18 @@ content ctx config model detail =
                         Html.text ""
                 , pickTable ctx config model rows
                 , TextArea.view
-                    [ TextArea.id "shipment-reason"
-                    , TextArea.label (T.evidence locale)
-                    , TextArea.value model.reason
-                    , TextArea.onInput (Reason >> config.toMsg)
-                    , TextArea.settings ctx.settings
-                    ]
+                    ((if sum < total then
+                        [ TextArea.required, TextArea.label (T.evidence locale) ]
+
+                      else
+                        [ TextArea.label (T.evidenceOptional locale) ]
+                     )
+                        ++ [ TextArea.id "shipment-reason"
+                           , TextArea.value model.reason
+                           , TextArea.onInput (Reason >> config.toMsg)
+                           , TextArea.settings ctx.settings
+                           ]
+                    )
                 , if sum < total then
                     Layout.stack [ Layout.gap 2 ]
                         [ Alert.view [ Alert.tone Theme.Warning, Alert.id "shipment-short", Alert.settings ctx.settings ] (T.shortPick locale sum total)
@@ -376,7 +412,7 @@ content ctx config model detail =
                   else
                     Html.text ""
                 , problemView ctx model
-                , Button.view [ Button.primary, Button.id "shipment-pack", Button.disabled (model.busy || String.trim model.reason == ""), Button.onClick (config.toMsg Pack), Button.settings ctx.settings ] (T.confirmPicked locale)
+                , Button.view [ Button.primary, Button.id "shipment-pack", Button.disabled model.busy, Button.onClick (config.toMsg Pack), Button.settings ctx.settings ] (T.confirmPicked locale)
                 ]
 
         _ ->

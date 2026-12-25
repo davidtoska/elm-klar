@@ -45,6 +45,7 @@ type alias PickRow =
     , productTitle : String
     , sku : String
     , batch : String
+    , batchNumber : String
     , toPick : Int
     , held : Bool
     }
@@ -99,6 +100,7 @@ pickRow =
         |> andMap (text "productTitle")
         |> andMap (text "sku")
         |> andMap (D.field "batch" D.string)
+        |> andMap (D.field "batchNumber" D.string)
         |> andMap (D.field "toPick" D.int)
         |> andMap (D.oneOf [ D.field "held" D.bool, D.succeed False ])
 

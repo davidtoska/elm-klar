@@ -57,9 +57,15 @@ type Msg
     | ClearFilters
 
 
-statuses : List String
-statuses =
-    [ "received", "qualified", "clarification needed", "quoted" ]
+{-| The states to filter by; how a request is qualified is the seller's own work.
+-}
+statuses : Context -> List String
+statuses ctx =
+    if Context.outside ctx then
+        [ "received", "clarification needed", "quoted" ]
+
+    else
+        [ "received", "qualified", "clarification needed", "quoted" ]
 
 
 init : Model
@@ -186,7 +192,7 @@ view ctx config model =
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (Copy.kind locale "requests")
-            , PageHeader.subtitle (Copy.description locale "requests")
+            , PageHeader.subtitle (Copy.describe (Context.outside ctx) locale "requests")
             , PageHeader.actions
                 (case model.create of
                     Just action ->
@@ -200,7 +206,7 @@ view ctx config model =
         , SegmentedControl.view
             [ SegmentedControl.id "requests-status"
             , SegmentedControl.label (P.status locale)
-            , SegmentedControl.options (SegmentedControl.option "" (Copy.kind locale "requests") :: List.map (\s -> SegmentedControl.option s (Status.name locale s)) statuses)
+            , SegmentedControl.options (SegmentedControl.option "" (Copy.all locale) :: List.map (\s -> SegmentedControl.option s (Status.name locale s)) (statuses ctx))
             , SegmentedControl.selected (statusOf (ServerList.params model.list))
             , SegmentedControl.onChange (SetStatus >> config.toMsg)
             , SegmentedControl.settings settings

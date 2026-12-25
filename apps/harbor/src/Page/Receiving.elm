@@ -15,7 +15,7 @@ import Api.Records exposing (Outcome)
 import Context exposing (Context)
 import Copy.Receiving as T
 import Date.Text
-import Dict
+import Dict exposing (Dict)
 import File exposing (File)
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -39,29 +39,8 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Klar.UploadQueue as UploadQueue
+import Page.ReceivingParts exposing (Desk, Row, Up, UpState(..), postedRows, rowsOf, scanNote, successorOf, toUpload)
 import Scan
-
-
-type alias Row =
-    { id : String
-    , title : String
-    , sku : String
-    , ean : String
-    , expected : Int
-    , received : Maybe Float
-    , damaged : Maybe Float
-    , bin : String
-    }
-
-
-type UpState
-    = Sending
-    | Staged String
-    | UpFailed Failure
-
-
-type alias Up =
-    { id : Int, file : File, info : UploadQueue.FileInfo, state : UpState }
 
 
 type alias Model =
@@ -84,6 +63,7 @@ type alias Model =
     , notice : Maybe String
     , successor : Maybe String
     , toast : Toast.State Msg
+    , desks : Dict String Desk
     }
 
 
@@ -137,6 +117,7 @@ init =
     , notice = Nothing
     , successor = Nothing
     , toast = Toast.init "receiving-toast"
+    , desks = Dict.empty
     }
 
 
@@ -202,11 +183,6 @@ current ctx model =
     List.map (\r -> Dict.get r.id changed |> Maybe.withDefault r) model.rows
 
 
-rowsOf : Item -> List Row
-rowsOf item =
-    List.map (\l -> { id = l.id, title = l.title, sku = l.sku, ean = l.ean, expected = l.expected, received = Nothing, damaged = Nothing, bin = "" }) item.lines
-
-
 itemOf : Model -> Maybe Item
 itemOf model =
     model.selected |> Maybe.andThen (\id -> List.filter (\i -> i.id == id) (itemsOf model) |> List.head)
@@ -215,6 +191,45 @@ itemOf model =
 itemsOf : Model -> List Item
 itemsOf model =
     Remote.toMaybe model.items |> Maybe.withDefault []
+
+
+{-| Puts what is typed aside and takes up what was typed for the chosen purchase.
+-}
+choose : String -> Model -> Model
+choose id model =
+    if model.selected == Just id then
+        model
+
+    else
+        let
+            kept =
+                case itemOf model of
+                    Just item ->
+                        { model | desks = Dict.insert item.id { revision = item.revision, rows = model.rows, grid = model.grid, counts = model.counts, bin = model.bin, note = model.note, uploads = model.uploads } model.desks }
+
+                    Nothing ->
+                        model
+
+            next =
+                select id kept
+        in
+        case ( Dict.get id model.desks, itemOf next ) of
+            ( Just desk, Just item ) ->
+                if desk.revision == item.revision then
+                    { next | rows = desk.rows, grid = desk.grid, counts = desk.counts, bin = desk.bin, note = desk.note, uploads = desk.uploads }
+
+                else
+                    next
+
+            _ ->
+                next
+
+
+{-| After a posting nothing typed for that purchase is left.
+-}
+forget : Model -> Model
+forget model =
+    { model | desks = model.selected |> Maybe.map (\id -> Dict.remove id model.desks) |> Maybe.withDefault model.desks }
 
 
 select : String -> Model -> Model
@@ -240,29 +255,6 @@ select id model =
             { model | selected = Nothing, rows = [] }
 
 
-{-| The item after this one in the list (else the one before): what is selected once this one is
-posted.
--}
-successorOf : String -> List Item -> Maybe String
-successorOf id items =
-    let
-        ids =
-            List.map .id items
-
-        after =
-            ids |> List.drop 1 |> List.map2 Tuple.pair ids |> List.filter (\( a, _ ) -> a == id) |> List.map Tuple.second |> List.head
-
-        before =
-            List.map2 Tuple.pair ids (List.drop 1 ids) |> List.filter (\( _, b ) -> b == id) |> List.map Tuple.first |> List.head
-    in
-    case after of
-        Just next ->
-            Just next
-
-        Nothing ->
-            before
-
-
 itemFocus : String -> Cmd Msg
 itemFocus id =
     Klar.focus ("receiving-item-" ++ id) NoOp
@@ -274,7 +266,7 @@ update ctx scope msg model =
         Loaded result ->
             case result of
                 Err failure ->
-                    if failure.status == 401 || failure.status == 403 then
+                    if Api.endsSession failure then
                         ( model, Cmd.none, SignedOut failure )
 
                     else
@@ -296,7 +288,7 @@ update ctx scope msg model =
                     case wanted |> Maybe.andThen (\id -> List.filter (\i -> i.id == id) items |> List.head) of
                         Just item ->
                             if model.successor /= Nothing || itemOf settled == Nothing then
-                                ( select item.id { settled | successor = Nothing }, itemFocus item.id, Stay )
+                                ( choose item.id { settled | successor = Nothing }, itemFocus item.id, Stay )
 
                             else
                                 ( settled, Cmd.none, Stay )
@@ -304,7 +296,7 @@ update ctx scope msg model =
                         Nothing ->
                             case ( model.successor, items ) of
                                 ( Just _, first :: _ ) ->
-                                    ( select first.id { settled | successor = Nothing }, itemFocus first.id, Stay )
+                                    ( choose first.id { settled | successor = Nothing }, itemFocus first.id, Stay )
 
                                 _ ->
                                     ( { settled | successor = Nothing, selected = Maybe.andThen (\id -> List.filter (\i -> i.id == id) items |> List.head |> Maybe.map .id) model.selected }, Cmd.none, Stay )
@@ -313,7 +305,7 @@ update ctx scope msg model =
             ( { model | items = Remote.Loading }, load scope, Stay )
 
         Choose id ->
-            ( select id model, Cmd.none, Stay )
+            ( choose id model, Cmd.none, Stay )
 
         GridMsg inner ->
             Grid.update inner model.grid |> (\( grid, cmd ) -> ( { model | grid = grid }, Cmd.map GridMsg cmd, Stay ))
@@ -402,10 +394,13 @@ update ctx scope msg model =
             case result of
                 Ok _ ->
                     let
+                        forgotten =
+                            forget model
+
                         ( toast, toastCmd ) =
                             Toast.push [ Toast.message (T.posted ctx.locale title), Toast.tone Theme.Success, Toast.settings ctx.settings ] model.toast
                     in
-                    ( { model | busy = False, toast = toast, items = Remote.refresh model.items, successor = model.selected |> Maybe.andThen (\id -> successorOf id (itemsOf model)), selected = Nothing, rows = [] }
+                    ( { forgotten | busy = False, toast = toast, items = Remote.refresh model.items, successor = model.selected |> Maybe.andThen (\id -> successorOf id (itemsOf model)), selected = Nothing, rows = [] }
                     , Cmd.batch [ Cmd.map ToastMsg toastCmd, load scope ]
                     , Stay
                     )
@@ -432,10 +427,13 @@ update ctx scope msg model =
             case result of
                 Ok _ ->
                     let
+                        forgotten =
+                            forget model
+
                         ( toast, toastCmd ) =
                             Toast.push [ Toast.message (T.transferReceived ctx.locale title), Toast.tone Theme.Success, Toast.settings ctx.settings ] model.toast
                     in
-                    ( { model | busy = False, toast = toast, items = Remote.refresh model.items, successor = model.selected |> Maybe.andThen (\id -> successorOf id (itemsOf model)), selected = Nothing, rows = [] }
+                    ( { forgotten | busy = False, toast = toast, items = Remote.refresh model.items, successor = model.selected |> Maybe.andThen (\id -> successorOf id (itemsOf model)), selected = Nothing, rows = [] }
                     , Cmd.batch [ Cmd.map ToastMsg toastCmd, load scope ]
                     , Stay
                     )
@@ -473,8 +471,8 @@ failed ctx model failure =
 
 setUpload : Int -> (Up -> Up) -> Model -> Model
 setUpload n change model =
-    { model
-        | uploads =
+    let
+        changed =
             List.map
                 (\u ->
                     if u.id == n then
@@ -483,8 +481,8 @@ setUpload n change model =
                     else
                         u
                 )
-                model.uploads
-    }
+    in
+    { model | uploads = changed model.uploads, desks = Dict.map (\_ desk -> { desk | uploads = changed desk.uploads }) model.desks }
 
 
 stage : Context -> (String -> String) -> Model -> Up -> Cmd Msg
@@ -495,13 +493,6 @@ stage ctx scope model up =
 
         Nothing ->
             Cmd.none
-
-
-postedRows : List Row -> List Posted
-postedRows rows =
-    rows
-        |> List.filter (\r -> Maybe.withDefault 0 r.received > 0)
-        |> List.map (\r -> { line = r.id, received = round (Maybe.withDefault 0 r.received), damaged = round (Maybe.withDefault 0 r.damaged), bin = r.bin })
 
 
 post : Context -> (String -> String) -> Model -> ( Model, Cmd Msg, Out )
@@ -538,39 +529,6 @@ post ctx scope model =
 
         Nothing ->
             ( model, Cmd.none, Stay )
-
-
-scanNote : Context -> String -> List Row -> Scan.Outcome -> ( Theme.Tone, String )
-scanNote ctx code rows outcome =
-    let
-        titleOf id =
-            List.filter (\r -> r.id == id) rows |> List.head |> Maybe.map .title |> Maybe.withDefault id
-    in
-    case outcome of
-        Scan.Added id ->
-            ( Theme.Success, T.scanned ctx.locale (titleOf id) )
-
-        Scan.Unknown ->
-            ( Theme.Warning, T.unknownCode ctx.locale code )
-
-        Scan.OverQuantity id ->
-            ( Theme.Warning, T.overCode ctx.locale (titleOf id) )
-
-
-toUpload : Up -> UploadQueue.Upload Int
-toUpload up =
-    UploadQueue.upload { id = up.id, file = up.info }
-        |> UploadQueue.withStatus
-            (case up.state of
-                Sending ->
-                    UploadQueue.transferring { sent = 0, total = Nothing }
-
-                Staged _ ->
-                    UploadQueue.completed
-
-                UpFailed failure ->
-                    UploadQueue.failed (Api.failureProblem failure)
-            )
 
 
 overlays : Context -> (Msg -> msg) -> Model -> List (Overlay.Overlay msg)

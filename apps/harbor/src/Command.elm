@@ -26,8 +26,10 @@ through `Out`.
 -}
 
 import Api exposing (Failure)
-import Api.Records exposing (Action, Outcome)
+import Api.Records exposing (Action, Field, Outcome)
+import Api.Supply as Supply
 import Copy.Failure
+import Copy.Record
 import Dict exposing (Dict)
 import Json.Decode as D
 import Json.Encode as E
@@ -58,7 +60,15 @@ type alias Editor =
     , submission : Submission.State
     , recovered : Maybe { fields : Dict String String, revision : Int }
     , selectedNode : Maybe String
+    , lines : List InvoiceLine
     }
+
+
+{-| A line of the purchase an invoice is registered on. What is typed for it is in the editor's fields as
+`lines.<n>.quantity` and `lines.<n>.price`, the names the server's problems carry.
+-}
+type alias InvoiceLine =
+    { id : String, quantity : Field, price : Field }
 
 
 type alias Pending =
@@ -99,6 +109,7 @@ type Msg
     | Edit String String
     | Choice String (Select.Msg String)
     | Typed String TypedField.Msg
+    | PurchaseFound Int Bool (Result Failure Supply.Purchase)
     | Found String String (Result Failure (List { value : String, label : String }))
     | SubmissionMsg Submission.Msg
     | Submit
@@ -225,6 +236,7 @@ update env msg state =
                     , submission = Submission.init "command-form"
                     , recovered = Nothing
                     , selectedNode = Nothing
+                    , lines = []
                     }
             in
             ( { state | editor = Just editor, sequence = session }
@@ -280,6 +292,13 @@ update env msg state =
                             else
                                 ( next, Cmd.none, [] )
 
+                        purchase =
+                            if key == "purchase" && Select.value select /= Select.value previous then
+                                Select.value select |> Maybe.map (readPurchase env editor False) |> Maybe.withDefault Cmd.none
+
+                            else
+                                Cmd.none
+
                         search =
                             case lookupKind editor key of
                                 Just kind ->
@@ -292,7 +311,22 @@ update env msg state =
                                 Nothing ->
                                     Cmd.none
                     in
-                    ( edited, Cmd.batch [ Cmd.map (Choice key) cmd, search ], outs )
+                    ( edited, Cmd.batch [ Cmd.map (Choice key) cmd, search, purchase ], outs )
+
+        PurchaseFound session keep result ->
+            case ( state.editor, result ) of
+                ( Just editor, Ok purchase ) ->
+                    if editor.session == session && (keep || Dict.get "purchase" editor.fields == Just purchase.id) then
+                        ( { state | editor = Just (withLines env keep purchase editor) }, Cmd.none, [] )
+
+                    else
+                        ( state, Cmd.none, [] )
+
+                ( _, Err failure ) ->
+                    ( state, Cmd.none, [ AuthFailure failure ] )
+
+                _ ->
+                    ( state, Cmd.none, [] )
 
         Found key query result ->
             case ( state.editor, result ) of
@@ -409,7 +443,7 @@ update env msg state =
                 Just editor ->
                     case editor.recovered of
                         Just saved ->
-                            ( { state | editor = Just { editor | fields = saved.fields, revision = saved.revision, selects = selectStates editor.action saved.fields, controls = controlStates env.zone editor.action saved.fields, dirty = True, version = editor.version + 1, recovered = Nothing } }, Cmd.none, [ Dirty True ] )
+                            ( { state | editor = Just { editor | fields = saved.fields, revision = saved.revision, selects = selectStates editor.action saved.fields, controls = controlStates env.zone editor.action saved.fields, dirty = True, version = editor.version + 1, recovered = Nothing } }, Dict.get "purchase" saved.fields |> Maybe.map (readPurchase env editor True) |> Maybe.withDefault Cmd.none, [ Dirty True ] )
 
                         Nothing ->
                             ( state, Cmd.none, [] )
@@ -466,6 +500,91 @@ update env msg state =
 
         NoOp ->
             ( state, Cmd.none, [] )
+
+
+{-| The lines of the chosen purchase, asked for when the form registers an invoice by line.
+-}
+readPurchase : Env -> Editor -> Bool -> String -> Cmd Msg
+readPurchase env editor keep id =
+    if id /= "" && List.any (\field -> field.type_ == "invoiceLines") editor.action.fields then
+        Api.get (env.scope ("purchases/" ++ id)) Supply.purchaseDecoder (PurchaseFound editor.session keep)
+
+    else
+        Cmd.none
+
+
+{-| What is received and not yet invoiced, at the price of the purchase, as the start of every line;
+`keep` leaves what a saved draft holds.
+-}
+withLines : Env -> Bool -> Supply.Purchase -> Editor -> Editor
+withLines env keep purchase editor =
+    let
+        lineOf index line =
+            let
+                field name type_ label value =
+                    { key = "lines." ++ String.fromInt index ++ "." ++ name, label = label, hint = "", value = value, required = False, multiline = False, options = [], type_ = type_, currency = purchase.currency, lookupKind = "" }
+
+                product =
+                    if line.title == "" then
+                        line.sku
+
+                    else
+                        line.title
+            in
+            { id = line.id
+            , quantity = field "quantity" "quantity" (Copy.Record.invoiceQuantity env.locale product line.received) (String.fromInt (max 0 (line.received - line.invoiced)))
+            , price = field "price" "money" (Copy.Record.invoicePrice env.locale product) (String.fromInt line.cost)
+            }
+
+        lines =
+            List.indexedMap lineOf purchase.lines
+
+        fields =
+            List.concatMap (\line -> [ line.quantity, line.price ]) lines
+                |> List.map
+                    (\field ->
+                        ( field
+                        , if keep then
+                            Dict.get field.key editor.fields |> Maybe.withDefault field.value
+
+                          else
+                            field.value
+                        )
+                    )
+
+        others =
+            Dict.filter (\key _ -> not (String.startsWith "lines." key))
+    in
+    { editor
+        | lines = lines
+        , fields = List.foldl (\( field, value ) -> Dict.insert field.key value) (others editor.fields) fields
+        , controls = List.foldl (\( field, value ) -> TypedField.init env.zone field value |> Maybe.map (Dict.insert field.key) |> Maybe.withDefault identity) (others editor.controls) fields
+    }
+
+
+{-| The fields as the server reads them: the typed lines as one `lines` value.
+-}
+wireFields : Editor -> Dict String String
+wireFields editor =
+    if List.isEmpty editor.lines then
+        editor.fields
+
+    else
+        let
+            number key ifEmpty =
+                case Dict.get key editor.fields |> Maybe.withDefault "" |> String.trim of
+                    "" ->
+                        ifEmpty
+
+                    typed ->
+                        String.toInt typed |> Maybe.withDefault -1
+
+            line l =
+                E.object [ ( "purchaseLine", E.string l.id ), ( "quantity", E.int (number l.quantity.key 0) ), ( "price", E.int (number l.price.key -1) ) ]
+        in
+        editor.fields
+            |> Dict.filter (\key _ -> not (String.startsWith "lines." key))
+            |> Dict.insert "lines" (E.encode 0 (E.list line editor.lines))
 
 
 selectStates : Action -> Dict String String -> Dict String (Select.State String)
@@ -547,7 +666,7 @@ submit env state =
                 attempt =
                     Submission.begin
                         (if List.isEmpty problems then
-                            Ok editor.fields
+                            Ok (wireFields editor)
 
                          else
                             Err problems

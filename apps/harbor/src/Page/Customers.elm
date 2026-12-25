@@ -16,6 +16,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Sales as T
 import Copy.Status as Status
+import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Button as Button
@@ -283,7 +284,7 @@ view ctx config model =
             , Table.status (Table.columnId "status") (Copy.state locale) (\r -> ( Ui.statusTone r.status, Status.name locale r.status )) [ Table.width 110 ]
             , Table.int (Table.columnId "openOrders") (T.openOrders locale) .openOrders [ Table.unsortable, Table.alignRight, Table.width 110 ]
             , Table.money (Table.columnId "balanceDue") (T.balanceDue locale) .balanceDue [ Table.unsortable ]
-            , Table.text (Table.columnId "lastOrder") (T.lastOrder locale) .lastOrder [ Table.unsortable, Table.width 120 ]
+            , Table.text (Table.columnId "lastOrder") (T.lastOrder locale) (.lastOrder >> Date.Text.short locale) [ Table.unsortable, Table.width 120 ]
             ]
     in
     Layout.stack [ Layout.gap 4 ]

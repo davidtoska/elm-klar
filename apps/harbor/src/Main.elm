@@ -85,6 +85,7 @@ init flags url key =
       , command = Command.init
       , generation = 0
       , notice = Nothing
+      , noticeFor = Nothing
       , uploading = False
       , customers = Customers.init
       , query = Route.query url
@@ -275,6 +276,14 @@ update msg model =
                                                 , page = Remote.NotAsked
                                                 , detail = Remote.NotAsked
                                                 , customerForm = Nothing
+                                                , notice =
+                                                    -- A message is about the page it came on, or the one its command opened.
+                                                    if next.noticeFor == Just route then
+                                                        next.notice
+
+                                                    else
+                                                        Nothing
+                                                , noticeFor = Nothing
                                                 , guard = LeaveGuard.setDirty "customer-form" False next.guard
                                                 , order = App.onSameRoute route model .order Page.Order.init
                                                 , quotation = App.onSameRoute route model .quotation Page.Quotation.init
@@ -518,7 +527,7 @@ update msg model =
             else
                 case result of
                     Ok outcome ->
-                        ( { model | uploading = False, notice = Just ( Theme.Info, outcome.message ) }, Nav.pushUrl model.key (Route.href (Route.forRecord model.route.org outcome.kind outcome.record)) )
+                        ( { model | uploading = False, notice = Just ( Theme.Info, outcome.message ), noticeFor = Just (Route.forRecord model.route.org outcome.kind outcome.record) }, Nav.pushUrl model.key (Route.href (Route.forRecord model.route.org outcome.kind outcome.record)) )
 
                     Err failure ->
                         ( authenticationFailure failure { model | uploading = False, notice = Just ( Theme.Warning, Api.message (Settings.locale model.settings) failure ) }, Cmd.none )
@@ -755,7 +764,7 @@ applyOut out ( model, cmds ) =
             ( { model | guard = LeaveGuard.setDirty "editor" dirty model.guard }, cmds )
 
         Command.Notify notice ->
-            ( { model | notice = notice }, cmds )
+            ( { model | notice = notice, noticeFor = Nothing }, cmds )
 
         Command.AuthFailure failure ->
             ( authenticationFailure failure model, cmds )
@@ -764,10 +773,14 @@ applyOut out ( model, cmds ) =
             refresh model |> Tuple.mapSecond (\cmd -> cmd :: cmds)
 
         Command.Go kind record ->
+            let
+                opened =
+                    App.recordRoute model kind record
+            in
             PagesUpdate.afterCommand
                 (currentUser model |> Maybe.map (\user -> screenOf user model.route) |> Maybe.withDefault ShowHome)
-                (Nav.pushUrl model.key (Route.href (App.recordRoute model kind record)))
-                model
+                (Nav.pushUrl model.key (Route.href opened))
+                { model | noticeFor = Just opened }
                 |> Tuple.mapSecond (\cmd -> Klar.focus "harbor-content" NoOp :: cmd :: cmds)
 
         Command.Close ->

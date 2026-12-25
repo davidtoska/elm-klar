@@ -19,6 +19,7 @@ import Command
 import Context exposing (Context)
 import Copy
 import Copy.Order as O
+import Copy.Portal
 import Copy.Quotation as Q
 import Copy.Recovery
 import Copy.Sales as T
@@ -38,6 +39,7 @@ import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
@@ -70,6 +72,9 @@ type alias Line =
     , currentCost : Int
     , due : String
     , availability : Availability.Line
+    , siteName : String
+    , lateQuantity : Int
+    , revisedDue : String
     }
 
 
@@ -291,6 +296,9 @@ lineDecoder =
         |> field "currentCost" D.int
         |> field "due" D.string
         |> field "availability" Availability.decoder
+        |> field "siteName" D.string
+        |> field "lateQuantity" D.int
+        |> field "revisedDue" D.string
 
 
 field : String -> Decoder a -> Decoder (a -> b) -> Decoder b
@@ -423,10 +431,8 @@ body ctx config model ( detail, order ) =
         , Stepper.step (Copy.kind locale "shipments") |> Stepper.withCount order.chain.shipments
         , Stepper.step (Copy.kind locale "invoices") |> Stepper.withCount order.chain.invoices
         ]
-    , Layout.row [ Layout.gap 6, Layout.wrap, Layout.alignStart ]
-        [ Layout.stack [ Layout.grow, Layout.width 720 ] [ tabsView ctx config model detail order ]
-        , Layout.stack [ Layout.width 300 ] [ lifecyclePanel ctx config detail order ]
-        ]
+    , tabsView ctx config model detail order
+    , lifecyclePanel ctx config detail order
     , Html.text (T.revision locale detail.record.revision)
     ]
 
@@ -526,14 +532,15 @@ linesPanel ctx config model order =
          , Table.rowLabel .productTitle
          , Table.remote (Remote.Loaded order.lines)
          , Table.columns
-            [ Table.int (Table.columnId "position") "#" .position [ Table.width 60 ]
-            , Table.text (Table.columnId "product") (T.product locale) .productTitle [ Table.minWidth 200 ]
-            , Table.text (Table.columnId "site") (T.site locale) .site [ Table.width 100 ]
-            , Table.int (Table.columnId "quantity") (T.ordered locale) .quantity [ Table.footerSum, Table.width 100 ]
-            , Table.int (Table.columnId "reserved") (T.reserved locale) .reserved [ Table.footerSum, Table.width 100 ]
-            , Table.int (Table.columnId "delivered") (T.delivered locale) .delivered [ Table.footerSum, Table.width 100 ]
-            , Table.text (Table.columnId "availability") (T.availability locale) (.availability >> Availability.label locale) [ Table.minWidth 200 ]
-            , Table.money (Table.columnId "net") (T.net locale) (money .net) [ Table.footerSum ]
+            [ Table.int (Table.columnId "position") "#" .position [ Table.width 45 ]
+            , Table.text (Table.columnId "product") (T.product locale) .productTitle [ Table.minWidth 150 ]
+            , Table.text (Table.columnId "site") (T.site locale) (\l -> firstOf l.siteName l.site) [ Table.width 160 ]
+            , Table.int (Table.columnId "quantity") (T.ordered locale) .quantity [ Table.footerSum, Table.width 90 ]
+            , Table.int (Table.columnId "reserved") (T.reserved locale) .reserved [ Table.footerSum, Table.width 90 ]
+            , Table.int (Table.columnId "delivered") (T.delivered locale) .delivered [ Table.footerSum, Table.width 90 ]
+            , Table.text (Table.columnId "availability") (T.availability locale) (.availability >> Availability.label locale) [ Table.minWidth 150, Table.wrap ]
+            , Table.text (Table.columnId "due") (Copy.Portal.due locale) (deliveryDay locale) [ Table.width 120, Table.wrap ]
+            , Table.money (Table.columnId "net") (T.net locale) (money .net) [ Table.footerSum, Table.width 140 ]
             ]
          , Table.groupBy (Table.columnId "site")
          , Table.rowTone
@@ -555,6 +562,29 @@ linesPanel ctx config model order =
                )
         )
         model.lines
+
+
+{-| The day the line is promised for, and the later day the customer accepted for a part of it.
+-}
+deliveryDay : Locale -> Line -> String
+deliveryDay locale line =
+    if line.lateQuantity == 0 || line.revisedDue == "" then
+        Date.Text.short locale line.due
+
+    else if line.lateQuantity >= line.quantity - line.delivered then
+        Date.Text.short locale line.revisedDue
+
+    else
+        Date.Text.short locale line.due ++ ", " ++ T.unitsOn locale line.lateQuantity (Date.Text.short locale line.revisedDue)
+
+
+firstOf : String -> String -> String
+firstOf a b =
+    if a == "" then
+        b
+
+    else
+        a
 
 
 documentsPanel : Context -> Config msg -> String -> OrderView -> Html msg

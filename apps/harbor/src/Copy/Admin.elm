@@ -91,6 +91,22 @@ fieldName locale path =
             String.join " · " (List.map (oneField locale) parts)
 
 
+{-| "reviewDueAt" as "review due at", for a field without a name of its own.
+-}
+inWords : String -> String
+inWords word =
+    String.toList word
+        |> List.concatMap
+            (\c ->
+                if Char.isUpper c then
+                    [ ' ', Char.toLower c ]
+
+                else
+                    [ c ]
+            )
+        |> String.fromList
+
+
 oneField : Locale -> String -> String
 oneField locale word =
     case word of
@@ -154,8 +170,212 @@ oneField locale word =
         "notes" ->
             pick locale "Notes" "Notater"
 
+        "amount" ->
+            pick locale "Amount" "Beløp"
+
+        "total" ->
+            pick locale "Total" "Sum"
+
+        "approval" ->
+            pick locale "Approval" "Godkjenning"
+
+        "reason" ->
+            pick locale "Reason" "Begrunnelse"
+
+        "reviewReason" ->
+            pick locale "Reason it came back" "Hvorfor den kom tilbake"
+
+        "returnedBy" ->
+            pick locale "Returned by" "Returnert av"
+
+        "returnedAt" ->
+            pick locale "Returned at" "Returnert"
+
+        "due" ->
+            pick locale "Delivery day" "Leveringsdag"
+
+        "requested" ->
+            pick locale "Requested day" "Ønsket dag"
+
+        "requestedDate" ->
+            pick locale "Requested day" "Ønsket dag"
+
+        "proposedDate" ->
+            pick locale "New delivery day" "Ny leveringsdag"
+
+        "revisedDue" ->
+            pick locale "New delivery day" "Ny leveringsdag"
+
+        "lateQuantity" ->
+            pick locale "Units with a new day" "Enheter med ny dag"
+
+        "validUntil" ->
+            pick locale "Valid until" "Gyldig til"
+
+        "currency" ->
+            pick locale "Currency" "Valuta"
+
+        "customer" ->
+            pick locale "Customer" "Kunde"
+
+        "supplier" ->
+            pick locale "Supplier" "Leverandør"
+
+        "product" ->
+            pick locale "Product" "Produkt"
+
+        "warehouse" ->
+            pick locale "Warehouse" "Lager"
+
+        "invoice" ->
+            pick locale "Invoice" "Faktura"
+
+        "order" ->
+            pick locale "Order" "Ordre"
+
+        "purchase" ->
+            pick locale "Purchase" "Innkjøp"
+
+        "quotation" ->
+            pick locale "Quotation" "Tilbud"
+
+        "request" ->
+            pick locale "Request" "Forespørsel"
+
+        "batch" ->
+            pick locale "Batch" "Parti"
+
+        "received" ->
+            pick locale "Received" "Mottatt"
+
+        "reserved" ->
+            pick locale "Reserved" "Reservert"
+
+        "delivered" ->
+            pick locale "Delivered" "Levert"
+
+        "picked" ->
+            pick locale "Picked" "Plukket"
+
+        "picks" ->
+            pick locale "Picked by batch" "Plukket per parti"
+
+        "damaged" ->
+            pick locale "Damaged" "Skadet"
+
+        "cost" ->
+            pick locale "Cost" "Kostpris"
+
+        "discount" ->
+            pick locale "Discount" "Rabatt"
+
+        "discountBp" ->
+            pick locale "Discount" "Rabatt"
+
+        "paid" ->
+            pick locale "Paid" "Betalt"
+
+        "net" ->
+            pick locale "Net" "Netto"
+
+        "gross" ->
+            pick locale "Gross" "Brutto"
+
+        "vatTotal" ->
+            pick locale "VAT" "Mva."
+
+        "shipping" ->
+            pick locale "Freight" "Frakt"
+
+        "exception" ->
+            pick locale "Exception" "Avvik"
+
+        "financial" ->
+            pick locale "Financial" "Økonomi"
+
+        "requestedBy" ->
+            pick locale "Requested by" "Bedt om av"
+
+        "submittedBy" ->
+            pick locale "Sent for review by" "Sendt til kontroll av"
+
+        "approvedBy" ->
+            pick locale "Approved by" "Godkjent av"
+
+        "approvedAt" ->
+            pick locale "Approved at" "Godkjent"
+
+        "accountManager" ->
+            pick locale "Account manager" "Kundeansvarlig"
+
+        "severity" ->
+            pick locale "Severity" "Alvorlighet"
+
+        "resource" ->
+            pick locale "Team" "Lag"
+
+        "start" ->
+            pick locale "Start" "Start"
+
+        "end" ->
+            pick locale "End" "Slutt"
+
+        "evidence" ->
+            pick locale "Evidence" "Dokumentasjon"
+
+        "name" ->
+            pick locale "Name" "Navn"
+
+        "phone" ->
+            pick locale "Phone" "Telefon"
+
+        "segment" ->
+            pick locale "Segment" "Segment"
+
+        "terms" ->
+            pick locale "Payment terms" "Betalingsbetingelser"
+
+        "bin" ->
+            pick locale "Bin" "Plass"
+
+        "disposition" ->
+            pick locale "Decision on the goods" "Avgjørelse om varene"
+
+        "decision" ->
+            pick locale "Decision" "Avgjørelse"
+
+        "issued" ->
+            pick locale "Issued" "Utstedt"
+
+        "note" ->
+            pick locale "Note" "Merknad"
+
+        "mentions" ->
+            pick locale "Mentioned" "Nevnt"
+
+        "target" ->
+            pick locale "Applies to" "Gjelder"
+
+        "enabled" ->
+            pick locale "In use" "I bruk"
+
+        "description" ->
+            pick locale "Description" "Beskrivelse"
+
+        "line" ->
+            pick locale "Line" "Linje"
+
+        "progress" ->
+            pick locale "Progress" "Framdrift"
+
+        "dependencies" ->
+            pick locale "Depends on" "Avhenger av"
+
+        "files" ->
+            pick locale "Files" "Filer"
+
         _ ->
-            word
+            inWords word
 
 
 people : Locale -> String

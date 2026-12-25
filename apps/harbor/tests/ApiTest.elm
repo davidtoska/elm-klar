@@ -58,14 +58,22 @@ suite =
             , test "a 429 is a problem of the whole form" <|
                 \_ ->
                     Api.toSubmission Locale.en (failure 429 "tooManyRequests" []) |> Expect.equal (problemOf (failure 429 "tooManyRequests" []))
-            , test "a 500 keeps the server's code and message in the problem" <|
+            , test "a 500 keeps the server's message in the problem; the code is for programs and is not shown" <|
                 \_ ->
                     case Api.toSubmission Locale.en (failure 500 "server" []) of
                         Submission.Failed problem ->
-                            Expect.equal (Just "server") (Remote.code problem)
+                            Expect.equal ( Just "Message server", Nothing ) ( Remote.detail Locale.en problem, Remote.code problem )
 
                         Submission.Rejected _ ->
                             Expect.fail "a 500 has no fields"
+            ]
+        , describe "endsSession"
+            [ test "nobody is signed in" <|
+                \_ -> Api.endsSession (failure 401 "unauthenticated" []) |> Expect.equal True
+            , test "the access was taken away" <|
+                \_ -> Api.endsSession (failure 403 "revoked" []) |> Expect.equal True
+            , test "a refused command leaves the person signed in" <|
+                \_ -> Api.endsSession (failure 403 "forbidden" []) |> Expect.equal False
             ]
         , describe "listUrl"
             [ test "the first page of a kind with the default sort" <|

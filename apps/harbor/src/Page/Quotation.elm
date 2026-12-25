@@ -50,6 +50,7 @@ type alias QuoteView =
     , availability : List Availability.Line
     , approval : Approval
     , changeRequest : Maybe { text : String, byName : String }
+    , returned : Maybe Approval.Returned
     }
 
 
@@ -190,6 +191,7 @@ viewDecoder =
         |> andMap (D.field "lines" (D.list (D.field "availability" Availability.decoder)))
         |> andMap (D.field "approval" Approval.decoder)
         |> andMap (D.oneOf [ D.field "changeRequest" (D.nullable (D.map2 (\t n -> { text = t, byName = n }) (D.field "text" D.string) (D.field "byName" D.string))), D.succeed Nothing ])
+        |> andMap Approval.returnedDecoder
 
 
 type alias Config msg =
@@ -259,6 +261,7 @@ body ctx config model ( detail, quote ) =
 
         Nothing ->
             Html.text ""
+    , Approval.returnedAlert ctx quote.returned
     , if quote.editable && List.member quote.status [ "in review", "approved" ] then
         Alert.view [ Alert.tone Theme.Warning, Alert.id "quotation-returns-to-draft", Alert.title (Q.returnsToDraftTitle locale), Alert.settings ctx.settings ] (Q.returnsToDraft locale)
 
@@ -267,7 +270,7 @@ body ctx config model ( detail, quote ) =
 
       else
         Html.text ""
-    , if List.isEmpty quote.availability then
+    , if List.isEmpty quote.availability || List.member quote.status [ "accepted", "declined", "expired", "superseded" ] then
         Html.text ""
 
       else
@@ -283,7 +286,7 @@ body ctx config model ( detail, quote ) =
             , Alert.settings ctx.settings
             ]
             (Availability.summary locale quote.availability)
-    , if List.isEmpty quote.approval.steps && quote.approval.problem == "" then
+    , if List.isEmpty quote.approval.steps && quote.approval.problem == "" && quote.approval.approvedBy == "" then
         Html.text ""
 
       else

@@ -298,14 +298,19 @@ view ctx config model =
                 ([ Table.text (Table.columnId "number") (T.number locale) .number [ Table.width 110 ]
                  , Table.link (Table.columnId "title") (S.product locale) { text = .title, target = \r -> Link.internal (Route.href (Route.forRecord org "products" r.product)) } [ Table.minWidth 220 ]
                  , Table.text (Table.columnId "warehouse") (S.warehouse locale) .warehouseTitle [ Table.width 130 ]
+                 , Table.custom (Table.columnId "available") (S.available locale) availableCell [ Table.alignRight, Table.width 150 ]
                  , count "onHand" (S.onHand locale) .onHand
                  , count "held" (S.held locale) .held
                  , count "reserved" (S.reserved locale) .reserved
-                 , Table.custom (Table.columnId "available") (S.available locale) availableCell [ Table.alignRight, Table.width 150 ]
                  , count "incoming" (S.incoming locale) .incoming
-                 , Table.money (Table.columnId "value") (S.value locale) .value [ Table.width 130 ]
-                 , Table.custom (Table.columnId "below") "" reorderNote [ Table.unsortable, Table.width 170 ]
                  ]
+                    ++ (if ctx.can "margin.read" then
+                            [ Table.money (Table.columnId "value") (S.value locale) .value [ Table.width 130 ] ]
+
+                        else
+                            []
+                       )
+                    ++ [ Table.custom (Table.columnId "below") "" reorderNote [ Table.unsortable, Table.width 170 ] ]
                     ++ (if ctx.can "products.transfer" then
                             [ Table.actions (Table.columnId "transfer") (A.transfer locale) transfer [ Table.width 120, Table.pinnedEnd ] ]
 

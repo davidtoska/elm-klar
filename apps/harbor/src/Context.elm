@@ -1,4 +1,4 @@
-module Context exposing (Context, init)
+module Context exposing (Context, init, outside)
 
 {-| What every page gets (COMMON 1.15): the settings, the language, the signed-in person, a
 `can` that answers for a permission name from the session, and the seed of the command ids.
@@ -16,6 +16,13 @@ type alias Context =
     , can : String -> Bool
     , keySeed : String
     }
+
+
+{-| Whether the person is a customer or a supplier, who sees only what concerns them.
+-}
+outside : Context -> Bool
+outside ctx =
+    List.member ctx.user.actor.role [ "customer", "supplier" ]
 
 
 init : Settings -> User -> String -> Context

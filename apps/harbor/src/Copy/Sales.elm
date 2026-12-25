@@ -79,6 +79,7 @@ module Copy.Sales exposing
     , site
     , siteName
     , sites
+    , unitsOn
     , usualAccess
     , vat
     )
@@ -173,6 +174,9 @@ segmentName locale code =
 
         "export" ->
             pick locale "Export" "Eksport"
+
+        "partner" ->
+            pick locale "Partner" "Partner"
 
         _ ->
             code
@@ -508,6 +512,13 @@ availability locale =
 net : Locale -> String
 net locale =
     pick locale "Net" "Netto"
+
+
+{-| "5 on 27 Jan 2027": the part of a line that has a later day.
+-}
+unitsOn : Locale -> Int -> String -> String
+unitsOn locale units day =
+    String.fromInt units ++ pick locale " on " " den " ++ day
 
 
 vat : Locale -> String

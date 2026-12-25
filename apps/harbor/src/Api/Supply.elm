@@ -31,6 +31,7 @@ type alias Suggestion =
     , incoming : Int
     , point : Int
     , projected : Int
+    , drafted : Int
     , quantity : Int
     , supplier : String
     , supplierTitle : String
@@ -59,6 +60,7 @@ suggestionDecoder =
         |> andMap (D.field "incoming" D.int)
         |> andMap (D.field "point" D.int)
         |> andMap (D.field "projected" D.int)
+        |> andMap (D.field "drafted" D.int)
         |> andMap (D.field "quantity" D.int)
         |> andMap (D.field "supplier" D.string)
         |> andMap (D.field "supplierTitle" D.string)
@@ -125,6 +127,7 @@ type alias Purchase =
     , receipts : List Record
     , invoices : List Record
     , history : List Event
+    , returned : Maybe Approval.Returned
     }
 
 
@@ -173,6 +176,7 @@ purchaseDecoder =
         |> andMap (related "receipts")
         |> andMap (related "invoices")
         |> andMap (D.oneOf [ D.field "history" (D.list Api.Records.eventDecoder), D.succeed [] ])
+        |> andMap (D.field "view" Approval.returnedDecoder)
 
 
 andMap : Decoder a -> Decoder (a -> b) -> Decoder b

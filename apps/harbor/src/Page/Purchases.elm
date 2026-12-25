@@ -71,9 +71,15 @@ type Msg
     | Dismiss
 
 
-statuses : List String
-statuses =
-    [ "draft", "awaiting approval", "approved", "placed", "partially received", "received" ]
+{-| The states to filter by; a supplier sees a purchase from the day it is placed.
+-}
+statuses : Context -> List String
+statuses ctx =
+    if Context.outside ctx then
+        [ "placed", "partially received", "received" ]
+
+    else
+        [ "draft", "awaiting approval", "approved", "placed", "partially received", "received" ]
 
 
 init : Model
@@ -302,12 +308,12 @@ view ctx config model =
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (Copy.kind locale "purchases")
-            , PageHeader.subtitle (Copy.description locale "purchases")
+            , PageHeader.subtitle (Copy.describe (Context.outside ctx) locale "purchases")
             ]
         , SegmentedControl.view
             [ SegmentedControl.id "purchases-status"
             , SegmentedControl.label (T.statusLabel locale)
-            , SegmentedControl.options (SegmentedControl.option "" (Copy.kind locale "purchases") :: List.map (\s -> SegmentedControl.option s (T.stepLabel locale s)) statuses)
+            , SegmentedControl.options (SegmentedControl.option "" (Copy.all locale) :: List.map (\s -> SegmentedControl.option s (T.stepLabel locale s)) (statuses ctx))
             , SegmentedControl.selected (statusOf (ServerList.params model.list))
             , SegmentedControl.onChange (SetStatus >> config.toMsg)
             , SegmentedControl.settings settings
@@ -315,15 +321,8 @@ view ctx config model =
         , Narrowed.note ctx "purchases" (Route.listHref org "purchases" "") (List.filter (\( name, _ ) -> name /= "status") (ServerList.params model.list))
         , Maybe.map (placedView ctx config.toMsg) model.placed |> Maybe.withDefault (Html.text "")
         , ServerList.viewTable (ListMsg >> config.toMsg)
-            [ Table.bulkActions
-                (if ctx.can "purchases.place" then
-                    [ Button.view [ Button.small, Button.id "purchases-place", Button.onClick (config.toMsg Ask), Button.settings settings ] (T.place locale) ]
-
-                 else
-                    []
-                )
-            , if ctx.can "purchases.place" then
-                Table.selectable
+            [ if ctx.can "purchases.place" then
+                Table.bulkActions [ Button.view [ Button.small, Button.id "purchases-place", Button.onClick (config.toMsg Ask), Button.settings settings ] (T.place locale) ]
 
               else
                 Table.rowLabel .title

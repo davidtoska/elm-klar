@@ -1,4 +1,4 @@
-module Api.Sales exposing (Customer, Site, customerOf, getCustomer, send)
+module Api.Sales exposing (Customer, Site, customerOf, getColleagues, getCustomer, send)
 
 {-| The customer as the form and the detail page read it (H10): typed from the `data` of the
 detail answer, and the commands that write it. Later typed kinds copy this file.
@@ -73,6 +73,13 @@ siteDecoder =
             D.oneOf [ D.field key D.string, D.succeed "" ]
     in
     D.map6 Site (text "id") (text "name") (text "address") (text "postcode") (text "contact") (text "access")
+
+
+{-| The people of the organisation who may be made responsible for something.
+-}
+getColleagues : (String -> String) -> (Result Failure (List { id : String, label : String }) -> msg) -> Cmd msg
+getColleagues scope toMsg =
+    Api.get (scope "lookup/colleagues") (D.field "items" (D.list (D.map2 (\id label -> { id = id, label = label }) (D.field "id" D.string) (D.field "label" D.string)))) toMsg
 
 
 getCustomer : (String -> String) -> String -> (Result Failure Detail -> msg) -> Cmd msg

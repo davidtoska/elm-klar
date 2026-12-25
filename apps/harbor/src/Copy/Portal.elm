@@ -8,6 +8,7 @@ module Copy.Portal exposing
     , changesTitle
     , customerFact
     , deliveredOf
+    , deliveryChanges
     , discount
     , due
     , emptyHint
@@ -16,7 +17,10 @@ module Copy.Portal exposing
     , gross
     , happened
     , homeIntro
+    , insteadOf
     , net
+    , newDay
+    , newDayFor
     , noChanges
     , noRequests
     , noShipments
@@ -36,6 +40,7 @@ module Copy.Portal exposing
     , product
     , quantity
     , quotationFact
+    , reason
     , remark
     , requestFacts
     , requestIntro
@@ -49,7 +54,10 @@ module Copy.Portal exposing
     , total
     , validUntil
     , vat
+    , waitsForAnswer
+    , withdrawnTitle
     , workflowNotPrepared
+    , youAsked
     )
 
 {-| Texts of the requests screens (staff) and the customer portal (H15).
@@ -61,7 +69,7 @@ import Klar.Locale exposing (Locale)
 
 homeIntro : Locale -> String
 homeIntro locale =
-    pick locale "What waits for you: offers to answer and orders on their way." "Det som venter på deg: tilbud å svare på og ordrer på vei."
+    pick locale "What waits for you: offers and new delivery days to answer, and orders on their way." "Det som venter på deg: tilbud og nye leveringsdager å svare på, og ordrer på vei."
 
 
 emptyTitle : Locale -> String
@@ -72,6 +80,50 @@ emptyTitle locale =
 emptyHint : Locale -> String
 emptyHint locale =
     pick locale "New offers and orders appear here as soon as they are shared with you." "Nye tilbud og ordrer vises her så snart de er delt med deg."
+
+
+deliveryChanges : Locale -> String
+deliveryChanges locale =
+    pick locale "New delivery days for your answer" "Nye leveringsdager til besvarelse"
+
+
+newDay : Locale -> String
+newDay locale =
+    pick locale "New delivery day" "Ny leveringsdag"
+
+
+insteadOf : Locale -> String -> String -> String
+insteadOf locale after before =
+    if before == "" then
+        after
+
+    else
+        pick locale (after ++ ", instead of " ++ before) (after ++ ", i stedet for " ++ before)
+
+
+newDayFor : Locale -> Int -> String -> String
+newDayFor locale units day =
+    pick locale ("New delivery day " ++ day ++ " for " ++ String.fromInt units) ("Ny leveringsdag " ++ day ++ " for " ++ String.fromInt units)
+
+
+reason : Locale -> String
+reason locale =
+    pick locale "Reason" "Begrunnelse"
+
+
+waitsForAnswer : Locale -> String
+waitsForAnswer locale =
+    pick locale "Waits for your answer" "Venter på svaret ditt"
+
+
+withdrawnTitle : Locale -> String
+withdrawnTitle locale =
+    pick locale "This offer is withdrawn while your change is considered" "Tilbudet er trukket tilbake mens endringen din blir vurdert"
+
+
+youAsked : Locale -> String
+youAsked locale =
+    pick locale "You asked for" "Du ba om"
 
 
 offersTitle : Locale -> String
@@ -217,7 +269,7 @@ changeLabel locale key =
 
 changeAsked : Locale -> String
 changeAsked locale =
-    pick locale "Your request was sent. The offer is back with the preparer and you will get a new revision." "Forespørselen din er sendt. Tilbudet er tilbake hos den som lagde det, og du får en ny revisjon."
+    pick locale "Your request was sent. The seller has the offer again, and you will get a new one to answer." "Forespørselen din er sendt. Selgeren har tilbudet igjen, og du får et nytt å svare på."
 
 
 orderOf : Locale -> String -> String

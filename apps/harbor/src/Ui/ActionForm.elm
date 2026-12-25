@@ -20,6 +20,7 @@ import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
+import Klar.Layout as Layout
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
@@ -42,16 +43,15 @@ view settings state editor =
     Card.view [ Card.accent Theme.Primary ]
         [ Html.h2 [ Attr.id "action-heading", Attr.tabindex -1 ] [ Html.text editor.action.label ]
         , Text.paragraph editor.action.description
-        , Text.caption (T.reviewing locale editor.revision)
         , if editor.recovered == Nothing then
             Html.text ""
 
           else
             Button.view [ Button.secondary, Button.onClick RecoverDraft, Button.settings settings ] (Copy.recoverDraft locale)
         , FormLayout.view [ FormLayout.id "command-form", FormLayout.onSubmit Submit, FormLayout.settings settings ]
-            [ FormLayout.errorSummary [ FormLayout.id "command-form", FormLayout.settings settings, FormLayout.labels (List.map (\field -> ( field.key, field.label )) editor.action.fields), FormLayout.onFocusField FocusField ] (Submission.problems editor.submission)
+            [ FormLayout.errorSummary [ FormLayout.id "command-form", FormLayout.settings settings, FormLayout.labels (labels editor), FormLayout.onFocusField FocusField ] (Submission.problems editor.submission)
             , FormLayout.grid 2 (List.map (fieldView settings editor) editor.action.fields)
-            , Submission.view [ FormLayout.settings settings, FormLayout.onRetry Submit, FormLayout.labels (List.map (\field -> ( field.key, field.label )) editor.action.fields), FormLayout.onFocusField FocusField ] editor.submission
+            , Submission.view [ FormLayout.settings settings, FormLayout.onRetry Submit, FormLayout.labels (labels editor), FormLayout.onFocusField FocusField ] editor.submission
             , if state.uncertain then
                 Alert.view [ Alert.tone Theme.Warning, Alert.settings settings, Alert.title (T.outcomeUnknown locale), Alert.actions [ Button.view [ Button.primary, Button.onClick Reconcile, Button.settings settings ] (Copy.checkOutcome locale), Button.view [ Button.secondary, Button.onClick RetryCommand, Button.settings settings ] (Copy.retryCommand locale) ] ] (T.outcomeText locale)
 
@@ -67,6 +67,13 @@ view settings state editor =
         ]
 
 
+{-| The fields by name for the error summary, the lines of an invoice included.
+-}
+labels : Editor -> List ( String, String )
+labels editor =
+    List.map (\field -> ( field.key, field.label )) (editor.action.fields ++ List.concatMap (\line -> [ line.quantity, line.price ]) editor.lines)
+
+
 fieldView : Settings -> Editor -> Field -> Html Msg
 fieldView settings editor field =
     let
@@ -78,6 +85,13 @@ fieldView settings editor field =
 
         locale =
             Settings.locale settings
+
+        required attribute =
+            if field.required then
+                [ attribute ]
+
+            else
+                []
     in
     if field.key == "edges" then
         Html.text ""
@@ -86,9 +100,25 @@ fieldView settings editor field =
         FormLayout.fullRow
             (Process.view { selected = editor.selectedNode, onSelect = ProcessSelected, onChange = ProcessChanged, onAdd = ProcessAdded, locale = locale } value (Dict.get "edges" editor.fields |> Maybe.withDefault ""))
 
-    else if not (List.isEmpty field.options) then
+    else if field.type_ == "invoiceLines" then
+        FormLayout.fullRow
+            (Layout.stack [ Layout.gap 2 ]
+                [ Html.h3 [] [ Html.text field.label ]
+                , Text.caption
+                    (if List.isEmpty editor.lines then
+                        T.choosePurchase locale
+
+                     else
+                        T.invoiceLinesHint locale
+                    )
+                , FormLayout.grid 2 (List.concatMap (\line -> [ fieldView settings editor line.quantity, fieldView settings editor line.price ]) editor.lines)
+                ]
+            )
+
+    else if not (List.isEmpty field.options) || field.type_ == "lookup" then
         Select.view (Choice field.key)
-            ([ Select.label field.label, Select.hint field.hint, Select.options (List.map (\option -> Select.option option.value option.label) (Dict.get field.key editor.found |> Maybe.withDefault field.options)), Select.errorMaybe problem, Select.settings (Settings.withLocale locale Settings.default), Select.valueText identity ]
+            ([ Select.label field.label, Select.hint field.hint, Select.options (List.map (\option -> Select.option option.value option.label) (Dict.get field.key editor.found |> Maybe.withDefault field.options)), Select.errorMaybe problem, Select.settings (Settings.withLocale locale Settings.default), Select.valueText (optionLabel editor field) ]
+                ++ required Select.required
                 ++ (if field.type_ == "lookup" then
                         [ Select.serverSearch ]
 
@@ -108,7 +138,19 @@ fieldView settings editor field =
             |> Maybe.withDefault (Html.text "")
 
     else if field.multiline then
-        FormLayout.fullRow (TextArea.view [ TextArea.id ("field-" ++ field.key), TextArea.label field.label, TextArea.hint field.hint, TextArea.value value, TextArea.onInput (Edit field.key), TextArea.errorMaybe problem, TextArea.rows 5, TextArea.settings (Settings.withLocale locale Settings.default) ])
+        FormLayout.fullRow (TextArea.view (required TextArea.required ++ [ TextArea.id ("field-" ++ field.key), TextArea.label field.label, TextArea.hint field.hint, TextArea.value value, TextArea.onInput (Edit field.key), TextArea.errorMaybe problem, TextArea.rows 5, TextArea.settings (Settings.withLocale locale Settings.default) ]))
 
     else
-        TextInput.view [ TextInput.id ("field-" ++ field.key), TextInput.label field.label, TextInput.hint field.hint, TextInput.value value, TextInput.onInput (Edit field.key), TextInput.errorMaybe problem, TextInput.settings (Settings.withLocale locale Settings.default) ]
+        TextInput.view (required TextInput.required ++ [ TextInput.id ("field-" ++ field.key), TextInput.label field.label, TextInput.hint field.hint, TextInput.value value, TextInput.onInput (Edit field.key), TextInput.errorMaybe problem, TextInput.settings (Settings.withLocale locale Settings.default) ])
+
+
+{-| The name of a chosen record: from the last search, or from the field itself.
+-}
+optionLabel : Editor -> Field -> String -> String
+optionLabel editor field value =
+    (Dict.get field.key editor.found |> Maybe.withDefault [])
+        ++ field.options
+        |> List.filter (\option -> option.value == value)
+        |> List.head
+        |> Maybe.map .label
+        |> Maybe.withDefault value
