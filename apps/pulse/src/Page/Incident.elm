@@ -1,4 +1,4 @@
-module Page.Incident exposing (Model, Msg, carryDraft, init, shortcuts, subscriptions, update, view)
+module Page.Incident exposing (Model, Msg, carryDraft, init, isDirty, shortcuts, subscriptions, update, view)
 
 {-| Screen 16: one incident, as far as reading and responding. The header with the clock since it opened,
 the timeline (newest first, "Load more"), the note composer, the state machine with its three events
@@ -171,10 +171,17 @@ loadMetric ctx d =
 carryDraft : Model -> Model -> Model
 carryDraft old new =
     if old.number == new.number then
-        { new | note = MarkdownEditor.setValue (MarkdownEditor.value old.note) new.note }
+        { new | note = MarkdownEditor.setValue (MarkdownEditor.value old.note) new.note, publicUpdate = PublicUpdate.carryDraft old.publicUpdate new.publicUpdate }
 
     else
         new
+
+
+{-| A note or a public update that is written and not sent.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    not (String.isEmpty (String.trim (MarkdownEditor.value model.note))) || PublicUpdate.isDirty model.publicUpdate
 
 
 shortcuts : Context -> (Msg -> msg) -> List (Shortcut.Shortcut msg)
@@ -445,7 +452,7 @@ update ctx msg model =
             in
             ( { model | busy = False, confirm = confirm, force = Nothing, detail = Remote.Loaded detail, metric = Remote.refresh model.metric }
             , Cmd.batch [ Cmd.map ConfirmMsg cmd, loadEvents ctx model.number, loadMetric ctx detail ]
-            , [ Notify Theme.Success (Copy.done l (Status.actionName action) (Copy.label model.number)) ]
+            , [ Notify Theme.Success (Copy.done l (Status.actionName action) (Copy.label model.number)), PagesChanged ]
             )
 
         Done _ (Err failure) ->
@@ -457,7 +464,8 @@ update ctx msg model =
                     { model | busy = False, detail = Maybe.map Remote.Loaded current |> Maybe.withDefault model.detail }
             in
             if failure.status == 409 && failure.code == "alertStillFiring" then
-                ( { next | force = Just failure.message, confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, [] )
+                -- the same question with what is in the way, and Resolve anyway: not a failure beside it
+                ( { next | force = Just failure.message, confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm |> ConfirmDialog.clearFailure }, Cmd.none, [] )
 
             else if Api.endsSession failure then
                 ( next, Cmd.none, [ SessionEnded ] )
@@ -730,7 +738,7 @@ timeline ctx model d =
         , Timeline.onRetry Retry
         , Timeline.settings ctx.settings
         ]
-        (Remote.map (withSuspect l model d >> List.map (Events.view l)) model.events)
+        (Remote.map (withSuspect l model d >> List.map (Events.view ctx.settings)) model.events)
 
 
 {-| The deploy the server suspects is a row of the timeline too, at its own time, once the oldest events are in.

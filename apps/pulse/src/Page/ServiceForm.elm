@@ -38,6 +38,7 @@ import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Merge
 import Route
+import Teams
 import Url
 
 
@@ -220,7 +221,7 @@ init ctx editing =
 searchServices : Locale -> String -> Cmd Msg
 searchServices l q =
     Api.get l
-        ("/services?pageSize=20&sort=name&dir=asc&q=" ++ Url.percentEncode q)
+        (Catalogue.pickerUrl q)
         (Catalogue.answerDecoder Catalogue.serviceRowDecoder)
         (GotServices q)
 
@@ -505,8 +506,17 @@ view ctx model =
             (RemoteView.view [ RemoteView.id "service-form-load", RemoteView.onRetry Retry, RemoteView.settings ctx.settings ]
                 model.loaded
                 (\() ->
-                    case model.conflict of
-                        Just _ ->
+                    let
+                        refusal =
+                            model.base
+                                |> Maybe.andThen (.team >> Teams.byKey ctx)
+                                |> Maybe.andThen (\team -> onlyIf (not (Teams.owns ctx team.id)) (Teams.notYours ctx team.name))
+                    in
+                    case ( refusal, model.conflict ) of
+                        ( Just notice, _ ) ->
+                            [ notice ]
+
+                        ( Nothing, Just _ ) ->
                             [ Conflict.view ConflictMsg
                                 [ Conflict.onApply (\_ -> Merged), Conflict.settings ctx.settings ]
                                 { label = pick l "Someone else saved this service first. Choose what to keep." "Noen andre lagret denne tjenesten først. Velg hva som skal beholdes."
@@ -517,12 +527,21 @@ view ctx model =
                             , formView ctx model
                             ]
 
-                        Nothing ->
+                        ( Nothing, Nothing ) ->
                             [ formView ctx model ]
                 )
             )
     , overlays = []
     }
+
+
+onlyIf : Bool -> a -> Maybe a
+onlyIf yes value =
+    if yes then
+        Just value
+
+    else
+        Nothing
 
 
 formView : Context -> Model -> Html Msg

@@ -98,6 +98,7 @@ type Msg
     | LiveToggle
     | PagingMsg Paging.Msg
     | PublicMsg PublicStatus.Msg
+    | GotAccount (Result Api.Failure Session)
 
 
 main : Program D.Value Model Msg
@@ -217,6 +218,20 @@ update msg model =
 
         GotSession (Err _) ->
             signedOut model
+
+        GotAccount (Ok session) ->
+            -- the own account, saved in the administration: a new role may not open the list it came from
+            go
+                (if List.member "user.admin" session.permissions then
+                    Route.Users
+
+                 else
+                    Route.Home
+                )
+                ( { model | auth = SignedIn session }, Cmd.none )
+
+        GotAccount (Err _) ->
+            endSession model
 
         SignInMsg inner ->
             case model.auth of
@@ -530,6 +545,12 @@ carryOut out ( model, cmd ) =
 
         PrintPage ->
             ( model, Cmd.batch [ cmd, printPage () ] )
+
+        PagesChanged ->
+            ( model, Cmd.batch [ cmd, Cmd.map PagingMsg (Paging.load (Settings.locale model.settings)) ] )
+
+        AccountChanged ->
+            ( model, Cmd.batch [ cmd, Api.get (Settings.locale model.settings) "/session" Api.sessionDecoder GotAccount ] )
 
         SessionEnded ->
             endSession model |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])

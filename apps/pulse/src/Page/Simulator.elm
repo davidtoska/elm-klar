@@ -19,6 +19,7 @@ import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Icon as Icon
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
@@ -29,6 +30,7 @@ import Klar.Settings as Settings
 import Klar.Stepper as Stepper
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Route
 import Time
 import Ui
 
@@ -145,7 +147,8 @@ update ctx msg model =
             write ctx model "POST" "/simulator/step" (Just (E.object [ ( "steps", E.int 1 ), ( "seconds", E.int 60 ) ])) Stepped
 
         Stepped (Ok ()) ->
-            done [ Notify Theme.Info (Copy.stepped l) ]
+            -- the clock in the first card says it: a toast for each minute piles up over the page
+            done []
 
         Stepped (Err failure) ->
             failed failure
@@ -347,8 +350,8 @@ faults ctx sim =
         ]
 
 
-{-| The steps from deploy to page of the newest injected fault. The first step without a time is the
-current one; the alert, incident and page steps stay without a time until their slices exist.
+{-| The steps from deploy to page of the newest injected fault, each with its time and a link to what it made. The
+first step without a time is the current one.
 -}
 chain : Context -> Simulator -> Html Msg
 chain ctx sim =
@@ -362,6 +365,34 @@ chain ctx sim =
         step s =
             Stepper.step (Copy.chainStep l s.key)
                 |> Stepper.withDescription (s.at |> Maybe.map (Ui.timeText ctx.settings) |> Maybe.withDefault Copy.dash)
+                |> (case target s of
+                        Just route ->
+                            Stepper.withHref (Link.internal (Route.href route))
+
+                        Nothing ->
+                            identity
+                   )
+
+        target s =
+            case ( s.key, String.toInt s.ref ) of
+                ( "rulePending", Just id ) ->
+                    Just (Route.AlertRule id)
+
+                ( "ruleFiring", Just id ) ->
+                    Just (Route.AlertRule id)
+
+                ( "incident", Just number ) ->
+                    Just (Route.Incident number)
+
+                ( "page", Just number ) ->
+                    Just (Route.Incident number)
+
+                _ ->
+                    if String.isEmpty s.ref then
+                        Nothing
+
+                    else
+                        Just (Route.Service s.ref)
     in
     Card.view [ Card.title (Copy.chainHeading l), Card.headingLevel 2 ]
         [ if List.isEmpty sim.chain then

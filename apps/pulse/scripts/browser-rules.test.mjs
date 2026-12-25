@@ -123,7 +123,7 @@ test('S14 whitelist: neither builder offers an operator the server refuses', { t
   await page.click('#alert-rule-condition-n1-field');
   await page.wait('document.querySelectorAll("[role=option]").length > 0', 'the metrics');
   assert.equal((await options()).length, 9, JSON.stringify(await options())); // seven metrics and the two SLO burn rates (X12)
-  await page.click('[role=option]', 'Error rate');
+  await page.click('[role=option]', 'Error rate (%)');
 });
 
 test('S14 refusal: a scope that matches no service is refused by the server and shown at the scope builder', { timeout: 90000 }, async () => {

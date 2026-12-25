@@ -72,6 +72,8 @@ type userRow struct {
 	// LastSignIn is the moment of the person's latest sign-in, nil when they never signed in.
 	LastSignIn *int64     `json:"lastSignIn"`
 	Teams      []UserTeam `json:"teams"`
+	// Duties is filled for one person (GET /users/{id}): the schedules and policies that count on them.
+	Duties []dutyOut `json:"duties,omitempty"`
 }
 
 // listUsers is GET /users. With active=1 it is the picker everyone who reads services may ask for

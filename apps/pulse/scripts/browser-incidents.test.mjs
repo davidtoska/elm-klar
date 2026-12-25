@@ -5,13 +5,16 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { removeBuild, startPulse } from './server.mjs';
+import { steps } from './steps.mjs';
 
 let app;
 let page;
+let s;
 
 before(async () => {
   app = await startPulse();
   page = await browser({ waitMs: 20000 });
+  s = steps(app, page);
   // wide enough for the state machine; under 1200 px the incident page has plain buttons (see the Z2 case in browser-paging)
   await page.setViewport(1280, 900);
 });
@@ -80,6 +83,8 @@ test('J5 incident: a bad deploy opens an incident; `a` acknowledges it and the t
   await page.key('a');
   await see(`INC-${injected} acknowledged.`);
   await page.wait('document.body.innerText.includes("Current state: Acknowledged")', 'the machine in Acknowledged');
+  // the timeline is a request of its own and may come after the state
+  await page.wait('document.getElementById("incident-timeline").innerText.includes("Acknowledged")', 'the acknowledgement in the timeline');
   const text = await page.evaluate('document.getElementById("incident-timeline") ? document.getElementById("incident-timeline").innerText : document.body.innerText');
   const order = ['Opened', 'Alert', 'Paged', 'Acknowledged'].map(w => text.lastIndexOf(w));
   assert.ok(order.every(i => i >= 0) && order.every((v, i) => i === 0 || v < order[i - 1]), `opened, alert, page, ack from the bottom up: ${JSON.stringify(order)}`);
@@ -126,7 +131,7 @@ test('S18 views: a saved view survives sign-out and the shared ones cannot be de
   await open('/incidents');
   await see('INC-1011');
   const before = (await call('GET', '/saved-views/incidents')).body;
-  assert.deepEqual(before.filter(v => v.isLocked).map(v => v.name), ['Open incidents', 'Severe (SEV1-2)']);
+  assert.deepEqual(before.filter(v => v.locked).map(v => v.name), ['Open incidents', 'Severe (SEV1-2)']);
   // apply the shared view, then save the current filter under a name of our own
   await page.click('#incidents-views-trigger');
   await page.click('#incidents-views-item-0');
@@ -151,6 +156,9 @@ test('S18 views: a saved view survives sign-out and the shared ones cannot be de
   await page.click('#incidents-views-trigger');
   await see('Open incidents');
   await see('Severe (SEV1-2)');
+  // and a view that comes with the app has no Rename and no Delete (2-8)
+  assert.deepEqual(await page.evaluate('Array.from(document.querySelectorAll("[aria-label^=Rename], [aria-label^=Delete]")).map(b => b.getAttribute("aria-label")).filter(l => /Open incidents|Severe/.test(l))'), []);
+  await page.wait('document.body.innerText.includes("Locked") || !!document.querySelector("[title^=Locked], [aria-label*=Locked]")', 'the lock');
 });
 
 test('S18 bulk: acknowledging a picked incident says how many were done', { timeout: 120000 }, async () => {
@@ -297,4 +305,98 @@ test('S19 narrow: at 390 px the timeline comes first and the side cards sit in a
   } finally {
     await page.setViewport(1280, 900);
   }
+});
+
+test('QA 1-1, 2-1: the list of services counts the open incidents as the page of a service does', { timeout: 90000 }, async () => {
+  await aisha();
+  await open('/services?search=shipping');
+  await page.wait('Array.from(document.querySelectorAll("tbody tr")).some(r => r.innerText.includes("Shipping"))', 'Shipping in the list');
+  const column = await page.evaluate('Array.from(document.querySelectorAll("thead th")).findIndex(h => h.innerText.trim().startsWith("Open incidents"))');
+  assert.ok(column > 0, 'the column');
+  assert.equal(await page.evaluate(`Array.from(document.querySelectorAll("tbody tr")).find(r => r.innerText.includes("Shipping")).children[${column}].innerText.trim()`), '1');
+});
+
+test('QA 1-2, 2-5: a note that is being written is not lost: leaving asks, and Stay keeps the text', { timeout: 120000 }, async () => {
+  await aisha();
+  await open('/incidents/1011');
+  await see('Add a note');
+  await page.text('#incident-note', 'Half a thought about the labels');
+  await s.press('link', 'Services');
+  await see('Leave without saving?');
+  assert.equal(await where(), '/incidents/1011');
+  await s.press('button', 'Stay');
+  await s.gone('Leave without saving?');
+  assert.equal(await page.evaluate('document.getElementById("incident-note").value'), 'Half a thought about the labels');
+  await s.press('link', 'Services');
+  await s.press('button', 'Leave');
+  await page.wait('location.pathname === "/services"', 'the services');
+  // nothing written: nothing asked
+  await open('/incidents/1011');
+  await see('Add a note');
+  await s.press('link', 'Services');
+  await page.wait('location.pathname === "/services"', 'the services at once');
+});
+
+test('QA 1-3, 2-7: a note in Markdown is read as Markdown in the timeline', { timeout: 120000 }, async () => {
+  await aisha();
+  const made = await declare('QA markdown in the timeline', 'orders');
+  await open(`/incidents/${made.number}`);
+  await see('Add a note');
+  await page.text('#incident-note', 'We **found** it: see [the log](https://example.com/log)');
+  await page.click('#note-add');
+  await page.wait('document.getElementById("incident-timeline").innerText.includes("We found it: see the log")', 'the note without its marks');
+  assert.ok(!(await page.evaluate('document.getElementById("incident-timeline").innerText.includes("**")')), 'no raw marks');
+  await page.wait('Array.from(document.querySelectorAll("#incident-timeline strong")).some(e => e.textContent === "found") && !!document.querySelector("#incident-timeline a[href=\\"https://example.com/log\\"]")', 'the formatted note');
+});
+
+test('QA 1-3, 1-4, 1-5: a public update needs a text and, the first time, an impact; the public reads the formatting', { timeout: 150000 }, async () => {
+  await s.signIn('comms');
+  const { number } = (await call('POST', '/incidents', { title: 'QA payments are slow', severity: 'sev3', serviceKey: 'payments' })).body;
+  await open(`/incidents/${number}`);
+  await s.press('radio', 'Public update');
+  await see('Nothing is written yet.');
+  await page.click('#public-post');
+  await see('Write what the public should read.');
+  await see('Choose what customers notice: it is shown on the status page.');
+  assert.equal((await call('GET', '/status-posts?pageSize=50')).body.items.filter(p => p.incidentNumber === number).length, 0, 'nothing is published');
+  await page.text('#public-body', 'Labels are **delayed**. See [the page](https://example.com/help).');
+  await s.choose('Impact on customers', 'Degraded performance');
+  await page.wait('Array.from(document.querySelectorAll("strong")).some(e => e.textContent === "delayed")', 'the preview');
+  await page.click('#public-post');
+  await page.wait('document.getElementById("incident-timeline").innerText.includes("Labels are delayed. See the page.")', 'the update in the timeline');
+  await open('/status');
+  await see('Labels are delayed. See the page.');
+  assert.ok(await page.evaluate('Array.from(document.querySelectorAll("strong")).some(e => e.textContent === "delayed") && !!document.querySelector("a[href=\\"https://example.com/help\\"]")'), 'bold and the link');
+});
+
+test('QA 1-14, 2-2: bulk Resolve asks first, says why each was skipped, can resolve anyway, and a lead reopens', { timeout: 180000 }, async () => {
+  await marcus();
+  await open('/incidents?search=INC-1011');
+  await see('INC-1011');
+  await page.click('tbody tr input[type="checkbox"]');
+  await page.click('#bulk-resolve');
+  await see('Resolve the chosen incident?');
+  assert.notEqual((await call('GET', '/incidents/1011')).body.status, 'resolved', 'nothing is done before the answer');
+  await page.click(await s.mark('Array.from(document.querySelectorAll("[role=alertdialog] button")).find(b => /^Resolve/.test(b.innerText.trim()))', 'Resolve in the question'));
+  await see('0 resolved, 1 skipped');
+  await page.wait('document.getElementById("resolve-anyway") && document.getElementById("bulk-result").innerText.includes("INC-1011")', 'the skipped incident and the way on');
+  assert.match(await page.evaluate('document.getElementById("bulk-result").innerText'), /firing/);
+  await page.click('#resolve-anyway');
+  await page.wait('fetch("/api/incidents/1011").then(r => r.json()).then(i => i.status === "resolved")', 'INC-1011 resolved');
+  await open('/incidents/1011');
+  await page.click('#incident-menu-trigger');
+  await s.press('menuitem', 'Reopen ...');
+  await page.click(await s.mark('Array.from(document.querySelectorAll("[role=alertdialog] button")).find(b => b.innerText.trim() === "Reopen")', 'Reopen in the question'));
+  await page.wait('fetch("/api/incidents/1011").then(r => r.json()).then(i => i.status !== "resolved")', 'INC-1011 open again');
+});
+
+test('QA 1-10: a viewer reads why the states cannot be changed and meets no link to a page of others', { timeout: 90000 }, async () => {
+  await s.signIn('viewer');
+  await open('/incidents/1010');
+  await see('Needs permission incident.respond');
+  await see('Linked alerts');
+  assert.deepEqual(await page.evaluate('Array.from(document.querySelectorAll("main a[href]")).map(a => a.getAttribute("href")).filter(h => /^\\/(logs|alert-rules|alerts|errors)/.test(h))'), []);
+  await open('/slos/7');
+  await page.wait('!!document.getElementById("slo-budget")', 'the SLO');
+  assert.ok(!(await page.evaluate('!!document.getElementById("slo-alert")')), 'no burn-rate alert for a viewer');
 });

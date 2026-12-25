@@ -312,7 +312,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 	}{
 		{"Catalog reindex", "Reindexing the catalog database after the schema change.", "catalog-db", now.Add(-30 * h), now.Add(-26 * h), false},
 		{"Search index maintenance", "Planned rebuild of the search index.", "search", now.Add(20 * h), now.Add(22 * h), true},
-		{"Legacy batch window", "The nightly batch is being rewritten; its alerts are noise until Monday.", "legacy-batch,task-queue", now.Add(-1 * h), now.Add(5 * h), true},
+		{"Legacy batch window", "We are rewriting the nightly batch. Files for partners may arrive late.", "legacy-batch,task-queue", now.Add(-1 * h), now.Add(5 * h), true},
 		{"Card acquirer test window", "The acquirer ran certification tests against the sandbox.", "card-acquirer", now.Add(-7 * 24 * h), now.Add(-7*24*h + 2*h), false},
 	}
 	for _, s := range silences {

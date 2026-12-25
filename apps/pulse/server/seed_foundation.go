@@ -152,7 +152,7 @@ func allOf(conds ...map[string]any) map[string]any {
 }
 
 func sharedView(key, name, note string, rule map[string]any) map[string]any {
-	return map[string]any{"v": 1, "key": key, "name": name, "note": note, "rule": rule, "isShared": true, "isLocked": true, "isDefault": false}
+	return map[string]any{"v": 1, "key": key, "name": name, "note": note, "rule": rule, "isShared": true, "locked": true, "isDefault": false}
 }
 
 // seedSharedViews writes the two locked views of each list; every person sees them first.

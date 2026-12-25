@@ -195,11 +195,12 @@ test('S8 simulator: a scenario on a service starts a fault, a step moves the clo
   await pickOption('simulator-scenario', 'Error burst');
   await pickOption('simulator-service', 'Payments');
   await page.click('#run-scenario');
-  await page.wait('document.body.innerText.includes("Error burst") && document.body.innerText.includes("Payments")', 'the fault in the list');
+  await page.wait('!!document.querySelector("button[aria-label=\\"End Payments\\"]")', 'the fault in the list');
   const running = await page.evaluate('fetch("/api/simulator").then(r => r.json())');
   assert.equal(running.faults.length, before.faults.length + 1);
   await page.click('#step-clock');
-  await see('The clock moved one minute.');
+  await page.wait(`fetch('/api/simulator').then(r => r.json()).then(s => s.now === ${before.now + 60000})`, 'the clock a minute on');
+  await see('13:01');
   const after = await page.evaluate('fetch("/api/simulator").then(r => r.json())');
   assert.equal(after.now - before.now, 60000);
   await page.click('button[aria-label="End Payments"]');
@@ -230,4 +231,26 @@ test('C16 live: on the virtual clock the error-rate tile changes without a reloa
   } finally {
     await live.close();
   }
+});
+
+test('QA 1-12, 2-9: What happens next gets its times and links as they happen', { timeout: 120000 }, async () => {
+  await signInAs('aisha.rahman@brygga.example', 'pulse-engineer-1');
+  await open('/simulator');
+  await see('Run scenario');
+  await pickOption('simulator-scenario', 'Bad deploy');
+  await pickOption('simulator-service', 'Payments');
+  await page.click('#run-scenario');
+  const line = (words) => `Array.from(document.querySelectorAll('main ol li')).find(l => l.innerText.includes(${JSON.stringify(words)}))`;
+  await page.wait(`!!${line('Page sent')}`, 'the chain');
+  for (let i = 0; i < 12; i++) {
+    if (await page.evaluate(`/\\d\\d:\\d\\d/.test(${line('Page sent')}.innerText)`)) break;
+    const now = await page.evaluate('fetch("/api/simulator").then(r => r.json()).then(s => s.now)');
+    await page.click('#step-clock');
+    await page.wait(`fetch('/api/simulator').then(r => r.json()).then(s => s.now > ${now})`, 'the clock to move');
+    await new Promise((done) => setTimeout(done, 300));
+  }
+  for (const words of ['Rule pending', 'Rule firing', 'Incident opened', 'Page sent']) {
+    await page.wait(`/\\d\\d:\\d\\d/.test(${line(words)}.innerText)`, `the time of ${words}`);
+  }
+  assert.match(await page.evaluate(`${line('Incident opened')}.querySelector('a').getAttribute('href')`), /^\/incidents\/\d+$/);
 });

@@ -1,4 +1,4 @@
-module Teams exposing (conflict, ended, fetchPeople, first, notYours, options, owns, timeZones)
+module Teams exposing (byKey, conflict, ended, fetchPeople, first, notYours, options, ownedActions, owns, timeZones)
 
 {-| What the editors of a team's records share: which teams the person may write for (`ownsTeam` on the server), the
 people to choose from, and the two notices that stand above a form.
@@ -15,12 +15,31 @@ import Klar.Button as Button
 import Klar.Locale exposing (Locale)
 import Klar.Select as Select
 import Klar.Settings as Settings
+import Klar.Text as Text
 import Klar.Theme as Theme
 
 
 owns : Context -> Int -> Bool
 owns ctx teamId =
     ctx.user.role == "admin" || List.any (\t -> t.id == teamId) ctx.user.teams
+
+
+{-| The team a record names by its key.
+-}
+byKey : Context -> String -> Maybe { id : Int, name : String }
+byKey ctx key =
+    List.filter (\t -> t.key == key) ctx.teams |> List.head |> Maybe.map (\t -> { id = t.id, name = t.name })
+
+
+{-| The controls that change a team's record: open to the team; anyone else sees whose it is beside the disabled ones.
+-}
+ownedActions : Context -> { team | id : Int, name : String } -> (Bool -> List (Html msg)) -> List (Html msg)
+ownedActions ctx team controls =
+    if owns ctx team.id then
+        controls True
+
+    else
+        Text.text (Copy.ownedBy (Settings.locale ctx.settings) team.name) :: controls False
 
 
 options : Context -> List (Select.Option Int)

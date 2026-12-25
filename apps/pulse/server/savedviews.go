@@ -51,14 +51,14 @@ func (c *Ctx) allViews(list string) ([]map[string]any, error) {
 		return nil, err
 	}
 	for _, v := range shared {
-		v["isLocked"] = true
+		v["locked"] = true // the key SavedViews.decoder reads
 	}
 	own, err := readViews(c.DB, c.User.ID, list)
 	if err != nil {
 		return nil, err
 	}
 	for _, v := range own {
-		delete(v, "isLocked")
+		delete(v, "locked")
 	}
 	return append(shared, own...), nil
 }
@@ -80,7 +80,7 @@ func (s *Server) putSavedViews(c *Ctx) (any, error) {
 	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
-	// A shared view that comes back without its lock (SavedViews.encode does not write isLocked) is still the shared one.
+	// A shared view that comes back without its lock is still the shared one, by its key.
 	shared, err := readViews(c.DB, nil, list)
 	if err != nil {
 		return nil, err
@@ -94,7 +94,7 @@ func (s *Server) putSavedViews(c *Ctx) (any, error) {
 	fields := map[string]string{}
 	own := []map[string]any{}
 	for i, v := range in {
-		if locked, _ := v["isLocked"].(bool); locked {
+		if locked, _ := v["locked"].(bool); locked {
 			continue
 		}
 		if k, _ := v["key"].(string); sharedKeys[k] {

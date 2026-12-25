@@ -13,6 +13,7 @@ module Api exposing
     , listUrl
     , moment
     , send
+    , sentence
     , sessionDecoder
     , settle
     , toProblem
@@ -234,6 +235,17 @@ settle remote result =
                 ( Remote.settle remote (Err (toProblem failure)), False )
 
 
+{-| What the server says is wrong: about a field when it names one, since "Some fields need attention." says nothing
+where there is no form.
+-}
+sentence : Failure -> String
+sentence failure =
+    Dict.values failure.fields |> List.head |> Maybe.withDefault failure.message
+
+
+{-| What a person reads when a request failed: the server's sentence. Its code (`notYourTeam`) is for the program and
+stays out of the problem, since every component draws the code it holds.
+-}
 toProblem : Failure -> Remote.Problem
 toProblem failure =
     let
@@ -269,13 +281,13 @@ toProblem failure =
                 Remote.unknown
 
         problem =
-            Remote.problem kind |> Remote.withCode failure.code
+            Remote.problem kind
     in
-    if String.isEmpty failure.message then
+    if String.isEmpty (sentence failure) then
         problem
 
     else
-        Remote.withDetail failure.message problem
+        Remote.withDetail (sentence failure) problem
 
 
 {-| 422 with fields is `Rejected`, one entry per field; 422 without fields puts the message on no

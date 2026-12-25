@@ -29,7 +29,7 @@ type alias Slo =
     , name : String
     , serviceKey : String
     , serviceName : String
-    , teamId : Int
+    , team : { id : Int, name : String }
     , sli : String
     , latencyMs : Maybe Int
     , targetPpm : Int
@@ -84,7 +84,7 @@ decoder =
         |> andMap (D.field "name" D.string)
         |> andMap (D.field "serviceKey" D.string)
         |> andMap (D.field "serviceName" D.string)
-        |> andMap (D.at [ "team", "id" ] D.int)
+        |> andMap (D.field "team" (D.map2 (\id name -> { id = id, name = name }) (D.field "id" D.int) (D.field "name" D.string)))
         |> andMap (D.field "sli" D.string)
         |> andMap (D.field "latencyMs" (D.nullable D.int))
         |> andMap (D.field "targetPpm" D.int)

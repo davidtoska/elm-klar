@@ -231,7 +231,7 @@ type alias Fault =
 
 
 type alias Step =
-    { key : String, at : Maybe Time.Posix }
+    { key : String, at : Maybe Time.Posix, ref : String }
 
 
 type alias Simulator =
@@ -267,7 +267,7 @@ simulator locale toMsg =
                     )
                 )
             )
-            (D.field "chain" (D.list (D.map2 Step (D.field "key" D.string) (D.field "at" (nullable Api.moment)))))
+            (D.field "chain" (D.list (D.map3 Step (D.field "key" D.string) (D.field "at" (nullable Api.moment)) (D.field "ref" D.string))))
             (D.field "limit" D.int)
         )
         toMsg

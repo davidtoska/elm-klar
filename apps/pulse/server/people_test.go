@@ -74,7 +74,7 @@ func TestSavedViewsPerUser(t *testing.T) {
 	expect(t, x.send("engineer", "PUT", "/api/saved-views/logs", mine), 200)
 	var views []map[string]any
 	decodeBody(t, x.get("engineer", "/api/saved-views/logs"), &views)
-	if len(views) != 3 || views[0]["isLocked"] != true || views[1]["isLocked"] != true || views[2]["name"] != "My errors" {
+	if len(views) != 3 || views[0]["locked"] != true || views[1]["locked"] != true || views[2]["name"] != "My errors" || views[2]["locked"] != nil {
 		t.Fatalf("engineer sees %v", views)
 	}
 	decodeBody(t, x.get("admin", "/api/saved-views/logs"), &views)
@@ -107,19 +107,19 @@ func TestSavedViewsLockedSurvivePut(t *testing.T) {
 	}
 }
 
-// The client's SavedViews.encode does not write isLocked: a shared view that comes back by its key is not copied.
+// A shared view that comes back by its key without its lock is not copied.
 func TestSavedViewsSharedKeyComesBackUnlocked(t *testing.T) {
 	t.Parallel()
 	x := newTestServer(t)
 	var views []map[string]any
 	decodeBody(t, x.get("lead", "/api/saved-views/incidents"), &views)
 	for _, v := range views {
-		delete(v, "isLocked")
+		delete(v, "locked")
 	}
 	expect(t, x.send("lead", "PUT", "/api/saved-views/incidents", views), 200)
 	var after []map[string]any
 	decodeBody(t, x.get("lead", "/api/saved-views/incidents"), &after)
-	if len(after) != 2 || after[0]["isLocked"] != true || after[1]["isLocked"] != true {
+	if len(after) != 2 || after[0]["locked"] != true || after[1]["locked"] != true {
 		t.Fatalf("the shared views were copied: %v", after)
 	}
 }

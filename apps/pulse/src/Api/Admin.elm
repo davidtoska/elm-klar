@@ -1,6 +1,7 @@
 module Api.Admin exposing
     ( AuditChange
     , AuditRow
+    , Duty
     , Member
     , Permission
     , RoleRow
@@ -9,6 +10,7 @@ module Api.Admin exposing
     , UserRow
     , answerDecoder
     , auditDecoder
+    , dutiesDecoder
     , rolesDecoder
     , teamDecoder
     , teamsDecoder
@@ -116,6 +118,22 @@ userDecoder =
                     (D.oneOf [ D.field "lastSignIn" (D.nullable Api.moment), D.succeed Nothing ])
                     (D.field "teams" (D.list (D.map4 Api.UserTeam (D.field "id" D.int) (D.field "key" D.string) (D.field "name" D.string) (D.field "isLead" D.bool))))
             )
+
+
+{-| What counts on a person: a schedule (`now`: on call in it at this moment) or an escalation policy.
+-}
+type alias Duty =
+    { kind : String, name : String, now : Bool }
+
+
+{-| The duties in the answer to `GET /users/{id}`.
+-}
+dutiesDecoder : D.Decoder (List Duty)
+dutiesDecoder =
+    D.oneOf
+        [ D.field "duties" (D.list (D.map3 Duty (D.field "kind" D.string) (D.field "name" D.string) (D.field "now" D.bool)))
+        , D.succeed []
+        ]
 
 
 {-| The body of a create or an edit; the team rows carry the server's order.

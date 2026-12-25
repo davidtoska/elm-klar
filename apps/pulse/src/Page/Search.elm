@@ -179,7 +179,7 @@ section ctx query ( title, id, hits ) =
         [ ListItem.list [ ListItem.ariaLabel title, ListItem.listId id, ListItem.settings ctx.settings ]
             (List.map
                 (\hit ->
-                    ListItem.view [ ListItem.secondary hit.meta, ListItem.highlight query, ListItem.href (Route.href (Search.hitRoute hit)) ] hit.title
+                    ListItem.view [ ListItem.secondary (Search.hitDetail (Settings.locale ctx.settings) hit), ListItem.highlight query, ListItem.href (Route.href (Search.hitRoute hit)) ] hit.title
                 )
                 hits
             )

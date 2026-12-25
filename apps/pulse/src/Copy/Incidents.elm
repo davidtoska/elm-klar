@@ -13,6 +13,7 @@ module Copy.Incidents exposing
     , bulkTitle
     , cancel
     , chartHeading
+    , close
     , commander
     , commanderColumn
     , commanderShortcut
@@ -51,8 +52,11 @@ module Copy.Incidents exposing
     , openedColumn
     , pageDetail
     , pageResult
+    , pickedAsk
+    , pickedTitle
     , print
     , printShortcut
+    , resolveAllAnyway
     , resolveAnyway
     , resolveBody
     , resolveLabel
@@ -72,6 +76,7 @@ module Copy.Incidents exposing
     , shortcutGroup
     , similarHeading
     , similarResolved
+    , skippedLabel
     , stateHeading
     , statusColumn
     , statusName
@@ -326,10 +331,49 @@ bulkConfirm l action count =
         ++ String.fromInt count
 
 
-{-| "12 resolved, 3 skipped: alerts still firing".
+pickedTitle : Locale -> Int -> String
+pickedTitle l count =
+    if count == 1 then
+        pick l "Resolve the chosen incident?" "Løse den valgte hendelsen?"
+
+    else
+        pick l ("Resolve " ++ String.fromInt count ++ " chosen incidents?") ("Løse " ++ String.fromInt count ++ " valgte hendelser?")
+
+
+pickedAsk : Locale -> List String -> String
+pickedAsk l labels =
+    (if List.length labels > 6 then
+        ""
+
+     else
+        String.join ", " labels ++ ". "
+    )
+        ++ pick l "Paging stops. A lead can reopen an incident for 7 days." "Varslingen stopper. En leder kan gjenåpne en hendelse i 7 dager."
+
+
+resolveAllAnyway : Locale -> Int -> String
+resolveAllAnyway l count =
+    if count == 1 then
+        pick l "Resolve anyway" "Løs likevel"
+
+    else
+        pick l ("Resolve " ++ String.fromInt count ++ " anyway") ("Løs " ++ String.fromInt count ++ " likevel")
+
+
+close : Locale -> String
+close l =
+    pick l "Close" "Lukk"
+
+
+skippedLabel : Locale -> String
+skippedLabel l =
+    pick l "Skipped incidents" "Hendelser som ble hoppet over"
+
+
+{-| "12 resolved, 3 skipped"; the reason of each stands in the list below it.
 -}
-bulkResult : Locale -> String -> Int -> Int -> Maybe String -> String
-bulkResult l action doneCount skipped reason =
+bulkResult : Locale -> String -> Int -> Int -> String
+bulkResult l action doneCount skipped =
     let
         verb =
             if action == "assign" then
@@ -347,13 +391,6 @@ bulkResult l action doneCount skipped reason =
 
             else
                 pick l (", " ++ String.fromInt skipped ++ " skipped") (", " ++ String.fromInt skipped ++ " hoppet over")
-                    ++ (case reason of
-                            Just text ->
-                                ": " ++ text
-
-                            Nothing ->
-                                ""
-                       )
     in
     String.fromInt doneCount ++ " " ++ verb ++ skippedText
 
@@ -509,7 +546,33 @@ noPages l =
 
 pageDetail : Locale -> Int -> String -> String -> String
 pageDetail l level channel time =
-    pick l ("Level " ++ String.fromInt level ++ ", " ++ channel ++ ", " ++ time) ("Nivå " ++ String.fromInt level ++ ", " ++ channel ++ ", " ++ time)
+    -- level 0: a person added by hand, outside the escalation policy
+    (if level == 0 then
+        pick l "Added by hand" "Lagt til for hånd"
+
+     else
+        pick l "Level " "Nivå " ++ String.fromInt level
+    )
+        ++ ", "
+        ++ channelName l channel
+        ++ ", "
+        ++ time
+
+
+channelName : Locale -> String -> String
+channelName l channel =
+    case channel of
+        "push" ->
+            pick l "push" "push"
+
+        "sms" ->
+            pick l "text message" "SMS"
+
+        "phone" ->
+            pick l "phone call" "telefon"
+
+        other ->
+            other
 
 
 pageResult : Locale -> String -> Bool -> String
@@ -519,6 +582,9 @@ pageResult l result acked =
 
     else
         case result of
+            "sent" ->
+                pick l "Not acknowledged" "Ikke bekreftet"
+
             "skipped" ->
                 pick l "Skipped" "Hoppet over"
 

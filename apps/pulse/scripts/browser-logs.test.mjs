@@ -130,7 +130,8 @@ test('J2 logs: blocks, query, address, event, context and the 422', { timeout: 1
   // an unknown key is a 422 with its text, and the old lines stay
   await typeQuery('colour:red');
   await page.wait('document.getElementById("log-query-problem")', 'the 422 text');
-  assert.ok((await page.evaluate('document.getElementById("log-query-problem").innerText')).length > 20);
+  // it names the key and the ones there are (QA 1-9, 2-15)
+  assert.match(await page.evaluate('document.getElementById("log-query-problem").innerText'), /Unknown key: colour \(use service, level, host, status, trace\)/);
   assert.ok((await page.evaluate('document.querySelectorAll("tbody tr").length')) > 0, 'the old lines stay');
 });
 

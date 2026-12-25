@@ -1,7 +1,8 @@
 module Page.Users exposing (Model, Msg, init, update, urlChanged, view)
 
 {-| Administration: the people who can sign in. A `ServerList` with the role, state and team filters in
-`rule=`; Deactivate asks with `typeToConfirm` (the person's name) and ends their sessions on the server.
+`rule=`; Deactivate says which shifts lose their person, asks with `typeToConfirm` (the person's name) and ends their
+sessions on the server; Activate opens the account again.
 -}
 
 import Api
@@ -19,6 +20,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
@@ -32,6 +34,7 @@ type alias Model =
     { list : ServerList.State Int UserRow
     , confirm : ConfirmDialog.State
     , asking : Maybe UserRow
+    , duties : Remote (List Admin.Duty)
     , counter : Int
     }
 
@@ -44,6 +47,9 @@ type Msg
     | ConfirmMsg ConfirmDialog.Msg
     | Confirmed
     | Deactivated (Result Api.Failure UserRow)
+    | GotDuties Int (Result Api.Failure (List Admin.Duty))
+    | Activate UserRow
+    | Activated (Result Api.Failure UserRow)
 
 
 init : Context -> String -> ( Model, Cmd Msg, List Out )
@@ -62,7 +68,7 @@ init ctx query =
             else
                 asked
     in
-    follow ctx { list = base, confirm = ConfirmDialog.init "deactivate-dialog", asking = Nothing, counter = 0 } step
+    follow ctx { list = base, confirm = ConfirmDialog.init "deactivate-dialog", asking = Nothing, duties = Remote.NotAsked, counter = 0 } step
 
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
@@ -115,7 +121,37 @@ update ctx msg model =
                 ( confirm, cmd ) =
                     ConfirmDialog.open ("deactivate-user-" ++ String.fromInt row.id) model.confirm
             in
-            ( { model | asking = Just row, confirm = ConfirmDialog.clearFailure confirm }, Cmd.map ConfirmMsg cmd, [] )
+            ( { model | asking = Just row, duties = Remote.Loading, confirm = ConfirmDialog.clearFailure confirm }
+            , Cmd.batch [ Cmd.map ConfirmMsg cmd, Api.get l ("/users/" ++ String.fromInt row.id) Admin.dutiesDecoder (GotDuties row.id) ]
+            , []
+            )
+
+        GotDuties id result ->
+            if Maybe.map .id model.asking == Just id then
+                ( { model | duties = Remote.settle model.duties (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+
+            else
+                ( model, Cmd.none, [] )
+
+        Activate row ->
+            ( { model | counter = model.counter + 1 }
+            , Api.send l "POST" ("/users/" ++ String.fromInt row.id ++ "/activate") (ctx.keySeed ++ "-activate-" ++ String.fromInt model.counter) Nothing Admin.userDecoder Activated
+            , []
+            )
+
+        Activated (Ok done) ->
+            follow ctx model (ServerList.refresh model.list) |> (\( next, cmd, outs ) -> ( next, cmd, Notify Theme.Success (Copy.activatedToast l done.name) :: outs ))
+
+        Activated (Err failure) ->
+            ( model
+            , Cmd.none
+            , [ if Api.endsSession failure then
+                    SessionEnded
+
+                else
+                    Notify Theme.Danger failure.message
+              ]
+            )
 
         ConfirmMsg inner ->
             let
@@ -210,7 +246,17 @@ columns ctx =
     , Table.custom (id "actions")
         ""
         (\row ->
-            if row.active && row.id /= ctx.user.id then
+            if not row.active then
+                Button.view
+                    [ Button.small
+                    , Button.id ("activate-user-" ++ String.fromInt row.id)
+                    , Button.ariaLabel (Copy.activate l ++ " " ++ row.name)
+                    , Button.onClick (Activate row)
+                    , Button.settings ctx.settings
+                    ]
+                    (Copy.activate l)
+
+            else if row.id /= ctx.user.id then
                 Button.view
                     [ Button.small
                     , Button.secondary
@@ -263,6 +309,18 @@ view ctx model =
     , overlays =
         [ ConfirmDialog.view ConfirmMsg
             [ ConfirmDialog.message (Copy.deactivateBody l)
+            , ConfirmDialog.consequences
+                (List.map
+                    (\d ->
+                        if d.kind == "policy" then
+                            Copy.dutyPolicy l d.name
+
+                        else
+                            Copy.duty l d.now d.name
+                    )
+                    (Remote.withDefault [] model.duties)
+                )
+            , ConfirmDialog.confirmDisabled (model.duties == Remote.Loading)
             , ConfirmDialog.typeToConfirm name
             , ConfirmDialog.confirmLabel (Copy.deactivate l)
             , ConfirmDialog.cancelLabel (Copy.cancel l)

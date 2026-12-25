@@ -116,8 +116,13 @@ func bucketSums(ticks []float64, per int) (sum []float64, count []int) {
 	return
 }
 
-// step is the bucket size of a span and the tier it reads (the table of plan 5.1).
-func stepFor(span time.Duration) (step, tier int64) {
+// stepFor is the bucket size of a range and the tier it reads (the table of plan 5.1). Minute values are
+// kept for a day, so a short range that begins earlier reads the hours, which are kept for 90 days.
+func stepFor(since, until, now time.Time) (step, tier int64) {
+	span := until.Sub(since)
+	if span <= 24*time.Hour && since.Before(now.Add(-(retentionMinutes+10)*time.Minute)) {
+		return 3600, tierHour
+	}
 	switch {
 	case span <= time.Hour:
 		return 60, tierMinute
@@ -315,7 +320,7 @@ func (s *Server) queryMetrics(c *Ctx) (any, error) {
 		return nil, c.invalid(map[string]string{"services": c.Say("At most 60 series. Group the answer.", "Høyst 60 serier. Grupper svaret.")})
 	}
 
-	step, tier := stepFor(until.Sub(since))
+	step, tier := stepFor(since, until, c.Now())
 	n := int((until.Sub(since) + time.Duration(step)*time.Second - 1) / (time.Duration(step) * time.Second))
 	if n < 1 {
 		n = 1

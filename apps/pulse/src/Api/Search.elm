@@ -1,9 +1,12 @@
-module Api.Search exposing (Answer, Hit, Kind(..), hitRoute, request)
+module Api.Search exposing (Answer, Hit, Kind(..), hitDetail, hitRoute, request)
 
 {-| `GET /api/search?q=`: up to ten services, incidents, postmortems and alert rules; a list the role may not read is absent.
 -}
 
 import Api exposing (Failure)
+import Copy.Alerts as Alerts
+import Copy.Incidents as Incidents
+import Copy.Postmortems as Postmortems
 import Json.Decode as D
 import Klar.Locale exposing (Locale)
 import Route exposing (Route)
@@ -18,7 +21,7 @@ type Kind
 
 
 type alias Hit =
-    { kind : Kind, key : String, title : String, meta : String }
+    { kind : Kind, key : String, title : String, number : Int, severity : String, status : String, level : String }
 
 
 type alias Answer =
@@ -47,11 +50,38 @@ decoder =
 
 hitDecoder : D.Decoder Hit
 hitDecoder =
-    D.map4 Hit
+    let
+        code name =
+            D.oneOf [ D.field name D.string, D.succeed "" ]
+    in
+    D.map7 Hit
         (D.field "kind" D.string |> D.map kindFromCode)
         (D.field "key" D.string)
         (D.field "title" D.string)
-        (D.field "meta" D.string)
+        (D.oneOf [ D.field "number" D.int, D.succeed 0 ])
+        (code "severity")
+        (code "status")
+        (code "level")
+
+
+{-| What a hit is beside its title, in the words the rest of the app uses for its codes.
+-}
+hitDetail : Locale -> Hit -> String
+hitDetail l hit =
+    String.join " · "
+        (case hit.kind of
+            Service ->
+                [ hit.key ]
+
+            Incident ->
+                [ Incidents.label hit.number, Incidents.severityName l hit.severity, Incidents.statusName l hit.status ]
+
+            Rule ->
+                [ Alerts.levelName l hit.level ]
+
+            Postmortem ->
+                [ Incidents.label hit.number, Postmortems.statusName l hit.status ]
+        )
 
 
 kindFromCode : String -> Kind

@@ -1,7 +1,8 @@
-module Page.Teams exposing (Model, Msg, init, update, view)
+module Page.Teams exposing (Model, Msg, init, isDirty, update, view)
 
 {-| Administration: one team's members seen from the team, chosen with `Transfer`. A person who is
 already in the team keeps their lead mark; a person added is not a lead (the user form sets leads).
+Moves that are not saved are asked about before another team is shown; the shell asks before another page.
 -}
 
 import Api
@@ -14,6 +15,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Button as Button
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Overlay exposing (Overlay)
@@ -38,6 +40,8 @@ type alias Model =
     , saving : Bool
     , counter : Int
     , problem : Maybe String
+    , leave : ConfirmDialog.State
+    , next : Maybe Int
     }
 
 
@@ -46,6 +50,8 @@ type Msg
     | GotPeople (Result Api.Failure (List Person))
     | Retry
     | Choose Int
+    | LeaveMsg ConfirmDialog.Msg
+    | Leave
     | TransferMsg (Transfer.Msg Int)
     | Save
     | Saved (Result Api.Failure TeamRow)
@@ -60,10 +66,24 @@ init ctx =
       , saving = False
       , counter = 0
       , problem = Nothing
+      , leave = ConfirmDialog.init "team-leave"
+      , next = Nothing
       }
     , loadAll ctx
     , []
     )
+
+
+{-| The chosen members are not those the team has.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    case selectedTeam model of
+        Just team ->
+            List.sort (Transfer.values model.transfer) /= List.sort (List.map .userId team.members)
+
+        Nothing ->
+            False
 
 
 loadAll : Context -> Cmd Msg
@@ -98,7 +118,12 @@ update ctx msg model =
                     choose first.id next
 
                 ( Just id, Remote.Loaded _ ) ->
-                    choose id next
+                    if isDirty model then
+                        -- a second read (somebody saved first) keeps what is being chosen
+                        next
+
+                    else
+                        choose id next
 
                 _ ->
                     next
@@ -128,7 +153,35 @@ update ctx msg model =
             ( { model | teams = Remote.refresh model.teams, people = Remote.refresh model.people, problem = Nothing }, loadAll ctx, [] )
 
         Choose id ->
-            ( choose id { model | problem = Nothing }, Cmd.none, [] )
+            if model.selected == Just id then
+                ( model, Cmd.none, [] )
+
+            else if isDirty model then
+                let
+                    ( leave, cmd ) =
+                        ConfirmDialog.open (buttonId model id) model.leave
+                in
+                ( { model | leave = leave, next = Just id }, Cmd.map LeaveMsg cmd, [] )
+
+            else
+                ( choose id { model | problem = Nothing }, Cmd.none, [] )
+
+        LeaveMsg inner ->
+            let
+                ( leave, cmd ) =
+                    ConfirmDialog.update inner model.leave
+            in
+            ( { model | leave = leave }, Cmd.map LeaveMsg cmd, [] )
+
+        Leave ->
+            let
+                ( leave, cmd ) =
+                    ConfirmDialog.close model.leave
+
+                closed =
+                    { model | leave = leave, next = Nothing, problem = Nothing }
+            in
+            ( Maybe.map (\id -> choose id closed) model.next |> Maybe.withDefault closed, Cmd.map LeaveMsg cmd, [] )
 
         TransferMsg inner ->
             let
@@ -177,7 +230,7 @@ update ctx msg model =
                 ( model, Cmd.none, [ SessionEnded ] )
 
             else
-                ( { model | saving = False, problem = Just (problemText failure) }
+                ( { model | saving = False, problem = Just (Api.sentence failure) }
                 , if failure.code == "conflict" then
                     loadAll ctx
 
@@ -187,14 +240,14 @@ update ctx msg model =
                 )
 
 
-problemText : Api.Failure -> String
-problemText failure =
-    case List.head (List.sort (List.map Tuple.second (Dict.toList failure.fields))) of
-        Just first ->
-            first
-
-        Nothing ->
-            failure.message
+buttonId : Model -> Int -> String
+buttonId model id =
+    Remote.toMaybe model.teams
+        |> Maybe.withDefault []
+        |> List.filter (\t -> t.id == id)
+        |> List.head
+        |> Maybe.map (\t -> "team-" ++ t.key)
+        |> Maybe.withDefault "team-save"
 
 
 selectedTeam : Model -> Maybe TeamRow
@@ -268,7 +321,18 @@ view ctx model =
                     ]
                 )
             )
-    , overlays = []
+    , overlays =
+        [ ConfirmDialog.view LeaveMsg
+            [ ConfirmDialog.message (Copy.leaveTeamBody l)
+            , ConfirmDialog.confirmLabel (Copy.leaveTeam l)
+            , ConfirmDialog.cancelLabel (Copy.stay l)
+            , ConfirmDialog.tone Theme.Warning
+            , ConfirmDialog.onConfirm Leave
+            , ConfirmDialog.settings ctx.settings
+            ]
+            model.leave
+            (Copy.leaveTeamTitle l)
+        ]
     }
 
 

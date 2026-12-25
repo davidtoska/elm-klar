@@ -245,6 +245,7 @@ update ctx msg model =
                             , path = "/alerts/unack"
                             , body = E.object [ ( "eventIds", E.list E.int ids ) ]
                             }
+                   , PagesChanged
                    ]
             )
 
@@ -556,8 +557,15 @@ view ctx model =
                         [ { text = levelText l r, tone = Just (levelTone r) }
                         , { text = Ui.timeText ctx.settings r.at, tone = Nothing }
                         ]
+                            ++ (case r.incident |> Maybe.andThen .ackedBy of
+                                    -- who acknowledged it, which is not who commands it
+                                    Just name ->
+                                        [ { text = Copy.heldBy l name, tone = Nothing } ]
+
+                                    Nothing ->
+                                        []
+                               )
                     )
-                , WorkQueue.assignee (.incident >> Maybe.andThen .ackedBy)
                 , WorkQueue.onKey [ { keys = Shortcut.enter, label = Copy.open l, onPress = OpenRow } ]
                 , WorkQueue.searchable
                 , WorkQueue.onRetry Reload

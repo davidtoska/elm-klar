@@ -242,7 +242,7 @@ update ctx msg model =
                     Err failure ->
                         if failure.status == 422 then
                             -- the list says what is wrong with the search
-                            ( { model | facets = keep model.facets }, Cmd.none, [] )
+                            ( { model | facets = Remote.Loaded [] }, Cmd.none, [] )
 
                         else
                             settled (\r -> { model | facets = r }) model.facets result

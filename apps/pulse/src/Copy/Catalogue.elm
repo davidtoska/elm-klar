@@ -1,6 +1,10 @@
 module Copy.Catalogue exposing
     ( actionLabel
+    , archive
+    , archiveBody
+    , archiveTitle
     , archivedNote
+    , archivedToast
     , authorColumn
     , breadcrumbServices
     , critical
@@ -357,16 +361,38 @@ historyEmpty l =
     pick l "Nothing has been changed yet" "Ingenting er endret ennå"
 
 
+archive : Locale -> String
+archive l =
+    pick l "Archive" "Arkiver"
+
+
+archiveTitle : Locale -> String -> String
+archiveTitle l name =
+    pick l ("Archive " ++ name ++ "?") ("Arkivere " ++ name ++ "?")
+
+
+archiveBody : Locale -> String
+archiveBody l =
+    pick l "The service leaves the lists and its rules stop. Its history is kept. An archived service cannot be restored from the app." "Tjenesten forsvinner fra listene, og reglene for den stopper. Historikken blir værende. En arkivert tjeneste kan ikke hentes tilbake fra appen."
+
+
+archivedToast : Locale -> String
+archivedToast l =
+    pick l "The service is archived." "Tjenesten er arkivert."
+
+
+{-| What was done to the service, from the audit's code.
+-}
 actionLabel : Locale -> String -> String
 actionLabel l action =
     case action of
-        "create" ->
+        "service.create" ->
             pick l "Created" "Opprettet"
 
-        "update" ->
+        "service.update" ->
             pick l "Changed" "Endret"
 
-        "archive" ->
+        "service.archive" ->
             pick l "Archived" "Arkivert"
 
         other ->

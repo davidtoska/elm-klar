@@ -182,7 +182,7 @@ update ctx msg model =
                     , problem =
                         Just
                             (if failure.status == 422 then
-                                Refused failure.message
+                                Refused (Api.sentence failure)
 
                              else
                                 Unreachable

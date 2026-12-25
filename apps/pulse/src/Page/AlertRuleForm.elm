@@ -41,6 +41,7 @@ import Page.AlertRuleForm.Panel as Panel
 import Process
 import Route
 import Task
+import Teams
 import Ui.Rules as Rules
 import Url
 
@@ -500,6 +501,28 @@ view ctx model =
 
                 New ->
                     ( pick l "New alert rule" "Ny varselregel", { href = Route.href Route.AlertRules, label = Copy.backToRules l } )
+
+        body =
+            (case model.conflict of
+                Just _ ->
+                    [ Conflict.view ConflictMsg
+                        [ Conflict.onApply (\_ -> Merged), Conflict.settings ctx.settings ]
+                        { label = pick l "Someone else saved this rule first. Choose what to keep." "Noen andre lagret denne regelen først. Velg hva som skal beholdes."
+                        , ids = Ids.string
+                        , fields = Remote.Loaded (Merge.fields (compared l ctx model))
+                        }
+                        model.resolver
+                    ]
+
+                Nothing ->
+                    []
+            )
+                ++ [ Layout.grid [ Layout.columns 3, Layout.minColumn 280, Layout.gap 4, Layout.alignStart ]
+                        [ Layout.stack [ Layout.columnSpan 2 ] [ formView ctx model ]
+                        , Layout.stack []
+                            [ Panel.view ctx.settings { preview = model.preview, asked = model.asked /= Nothing, total = model.total, onRetry = RetryPreview } ]
+                        ]
+                   ]
     in
     { header =
         PageHeader.view
@@ -512,26 +535,17 @@ view ctx model =
             (RemoteView.view [ RemoteView.id "rule-form-load", RemoteView.onRetry Retry, RemoteView.settings ctx.settings ]
                 model.loaded
                 (\() ->
-                    (case model.conflict of
-                        Just _ ->
-                            [ Conflict.view ConflictMsg
-                                [ Conflict.onApply (\_ -> Merged), Conflict.settings ctx.settings ]
-                                { label = pick l "Someone else saved this rule first. Choose what to keep." "Noen andre lagret denne regelen først. Velg hva som skal beholdes."
-                                , ids = Ids.string
-                                , fields = Remote.Loaded (Merge.fields (compared l ctx model))
-                                }
-                                model.resolver
-                            ]
+                    -- a copy is a new rule; an edit is the owning team's
+                    case ( model.mode, model.base |> Maybe.andThen (.team >> Teams.byKey ctx) ) of
+                        ( Edit _, Just team ) ->
+                            if Teams.owns ctx team.id then
+                                body
 
-                        Nothing ->
-                            []
-                    )
-                        ++ [ Layout.grid [ Layout.columns 3, Layout.minColumn 280, Layout.gap 4, Layout.alignStart ]
-                                [ Layout.stack [ Layout.columnSpan 2 ] [ formView ctx model ]
-                                , Layout.stack []
-                                    [ Panel.view ctx.settings { preview = model.preview, asked = model.asked /= Nothing, total = model.total, onRetry = RetryPreview } ]
-                                ]
-                           ]
+                            else
+                                [ Teams.notYours ctx team.name ]
+
+                        _ ->
+                            body
                 )
             )
     , overlays = []

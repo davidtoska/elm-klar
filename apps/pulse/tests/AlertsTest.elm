@@ -27,8 +27,8 @@ suite =
                 case D.decodeString Alerts.ruleRowDecoder rule of
                     Ok row ->
                         Expect.all
-                            [ \r -> Expect.equal "Error rate > 5 (average over 1 min, at once, recovers after 2 min)" (Rules.describeCondition Locale.en r)
-                            , \r -> Expect.equal "Feilrate > 5 (snitt over 1 min, med en gang, friskmelder etter 2 min)" (Rules.describeCondition Locale.nb r)
+                            [ \r -> Expect.equal "Error rate (%) > 5 (average over 1 min, at once, recovers after 2 min)" (Rules.describeCondition Locale.en r)
+                            , \r -> Expect.equal "Feilrate (%) > 5 (snitt over 1 min, med en gang, friskmelder etter 2 min)" (Rules.describeCondition Locale.nb r)
                             , \r -> Expect.equal (Just ( "error_rate", 5 )) (Rules.firstThreshold r.condition)
                             , \r -> Expect.equal 3 r.version
                             ]

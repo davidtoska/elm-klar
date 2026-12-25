@@ -110,3 +110,20 @@ test('S20 gaps: the business-hours schedule shows the gap events and the alert',
   await page.evaluate('Array.from(document.querySelectorAll("[role=radio], [role=tab], button, label")).find(b => b.textContent.trim().startsWith("Month")).click()');
   await page.wait('document.querySelectorAll("[id^=schedule-grid-event-l]").length === 0 && document.querySelectorAll("[id^=schedule-grid-event-f-]").length > 0', 'the month of the final schedule');
 });
+
+test('QA 1-20, 2-10, 2-17: a schedule opens with today first, and a shift is shown whole', { timeout: 120000 }, async () => {
+  await marcus();
+  for (const width of [1280, 390]) {
+    await page.setViewport(width, 900);
+    await open(`/oncall/schedules/${payments}`);
+    await page.wait('!!document.getElementById("schedule-grid")', 'the grid');
+    const today = 'Array.from(document.querySelectorAll("#schedule-grid *")).find(e => e.children.length === 0 && e.textContent.trim() === "13" && e.getClientRects().length > 0)?.getBoundingClientRect()';
+    await page.wait(`(() => { const r = ${today}; return !!r && r.left >= 0 && r.right <= innerWidth; })()`, `today in view at ${width}`);
+  }
+  await page.setViewport(1280, 900);
+  await open('/oncall');
+  await see('My shifts');
+  const from = Date.parse('2026-12-13T12:00:00Z');
+  const mine = (await call('GET', `/oncall/mine?from=${from}&to=${from + 30 * 86400000}`)).body.items;
+  assert.ok(mine.length > 0 && mine.every(m => new Date(m.startsAt).getUTCMinutes() === 0 && m.startsAt !== from), JSON.stringify(mine.slice(0, 2)));
+});

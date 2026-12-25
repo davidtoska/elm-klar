@@ -126,7 +126,7 @@ init ctx id =
 
         grid =
             TimeGrid.init "schedule-grid"
-                |> TimeGrid.setSpan (TimeGrid.week Time.Mon)
+                |> TimeGrid.setSpan sevenDays
                 |> TimeGrid.showDate (Date.fromPosix zone (Signals.nowOf ctx.settings))
 
         model =
@@ -146,6 +146,14 @@ init ctx id =
     , Cmd.batch [ OnCall.fetchSchedule (Settings.locale ctx.settings) id GotSchedule, fetch ctx model ]
     , []
     )
+
+
+{-| Seven days from the one shown, so that today is the first column on a phone too: a week from Monday hides a Sunday.
+The grid is as tall as its hours: with its own scroll, the row of whole days with the shift of today would leave the view.
+-}
+sevenDays : TimeGrid.Span
+sevenDays =
+    TimeGrid.days 7
 
 
 range : Context -> TimeGrid.State -> { from : Time.Posix, to : Time.Posix }
@@ -266,7 +274,7 @@ update ctx msg model =
                                 TimeGrid.month Time.Mon
 
                              else
-                                TimeGrid.week Time.Mon
+                                sevenDays
                             )
                             model.grid
                 }
@@ -486,6 +494,9 @@ view ctx model =
 
         rangeAttrs =
             { from = visible.from, to = visible.to }
+
+        mine =
+            Remote.toMaybe model.schedule |> Maybe.map (.teamId >> Teams.owns ctx) |> Maybe.withDefault False
     in
     { header =
         PageHeader.view
@@ -493,13 +504,31 @@ view ctx model =
             , PageHeader.subtitle (Remote.toMaybe model.schedule |> Maybe.map (\s -> s.teamName ++ " · " ++ s.timeZone) |> Maybe.withDefault "")
             , PageHeader.backLink { href = Route.href Route.OnCall, label = Copy.back l }
             , PageHeader.actions
-                (editAction ctx model
-                    ++ (if ctx.can "oncall.override" then
-                            [ Button.view [ Button.primary, Button.id "new-override", Button.onClick OpenForm, Button.settings ctx.settings ] (named "New override" "Nytt vaktbytte" l) ]
+                (case Remote.toMaybe model.schedule of
+                    Just s ->
+                        if ctx.can "oncall.edit" || ctx.can "oncall.override" then
+                            Teams.ownedActions ctx
+                                { id = s.teamId, name = s.teamName }
+                                (\enabled ->
+                                    (if ctx.can "oncall.edit" then
+                                        [ Button.view [ Button.id "edit-schedule", Button.href (Link.internal (Route.href (Route.ScheduleEdit model.id))), Button.disabled (not enabled), Button.settings ctx.settings ] (Copy.edit l) ]
+
+                                     else
+                                        []
+                                    )
+                                        ++ (if ctx.can "oncall.override" then
+                                                [ Button.view [ Button.primary, Button.id "new-override", Button.disabled (not enabled), Button.onClick OpenForm, Button.settings ctx.settings ] (named "New override" "Nytt vaktbytte" l) ]
+
+                                            else
+                                                []
+                                           )
+                                )
 
                         else
                             []
-                       )
+
+                    Nothing ->
+                        []
                 )
             ]
     , body =
@@ -531,7 +560,7 @@ view ctx model =
                  , TimeGrid.remote Ids.string rangeAttrs (events ctx model)
                  , TimeGrid.slotMinutes 15
                  , TimeGrid.onRetry Retry
-                 , TimeGrid.readOnly (not (ctx.can "oncall.override"))
+                 , TimeGrid.readOnly (not (ctx.can "oncall.override" && mine))
                  ]
                     ++ (if model.view == Week then
                             [ TimeGrid.resources Shifts.columnIds (columnsOf l model) ]
@@ -552,29 +581,6 @@ view ctx model =
             ]
     , overlays = [ formDialog ctx model ]
     }
-
-
-{-| Edit, for a person who may edit schedules: open to the team that owns it; anyone else sees whose it is.
--}
-editAction : Context -> Model -> List (Html Msg)
-editAction ctx model =
-    let
-        l =
-            Settings.locale ctx.settings
-
-        edit owned =
-            Button.view [ Button.id "edit-schedule", Button.href (Link.internal (Route.href (Route.ScheduleEdit model.id))), Button.disabled (not owned), Button.settings ctx.settings ] (Copy.edit l)
-    in
-    case ( ctx.can "oncall.edit", Remote.toMaybe model.schedule ) of
-        ( True, Just s ) ->
-            if Teams.owns ctx s.teamId then
-                [ edit True ]
-
-            else
-                [ Text.text (Copy.ownedBy l s.teamName), edit False ]
-
-        _ ->
-            []
 
 
 tableColumns : Context -> List (Table.Column OnCall.Span Msg)

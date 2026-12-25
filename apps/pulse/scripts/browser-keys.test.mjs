@@ -85,6 +85,10 @@ test('C11 keys only: sign in, Ctrl+K to an incident, n and Ctrl+Enter save a not
   // no command matches the words, so the first option is the incident from the remote section
   await page.key('Enter');
   await page.wait(`location.pathname === "/incidents/${n}"`, 'the incident page');
+  // the palette holds the same words: the page is there when its note field is. The palette gives the focus back and the
+  // shell takes it to the page at about the same time, so wait until it stands still.
+  await page.wait('!!document.getElementById("incident-note") && !document.querySelector("[role=dialog]")', 'the incident page');
+  await page.wait('(() => { const e = document.activeElement; window.__rest = window.__at === e ? (window.__rest || 0) + 1 : 0; window.__at = e; return window.__rest >= 10; })()', 'the focus to stand still');
   await see('Keys only checkout fault');
   await page.key('n');
   await page.wait('document.activeElement && document.activeElement.tagName === "TEXTAREA"', 'the note field');

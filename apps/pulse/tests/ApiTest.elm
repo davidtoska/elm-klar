@@ -110,13 +110,13 @@ suite =
                             Expect.fail "expected Failed"
             ]
         , describe "toProblem"
-            [ test "401 is unauthorized and carries the code" <|
+            [ test "401 is unauthorized, and the code of the server is not on the screen" <|
                 \_ ->
                     let
                         problem =
                             Api.toProblem (failure 401 "unauthenticated" [])
                     in
-                    Expect.equal ( Remote.unauthorized, Just "unauthenticated" ) ( Remote.kind problem, Remote.code problem )
+                    Expect.equal ( Remote.unauthorized, Nothing ) ( Remote.kind problem, Remote.code problem )
             , test "0 is no network and -1 a timeout" <|
                 \_ ->
                     Expect.equal ( Remote.network, Remote.timeout ) ( Remote.kind (Api.toProblem (failure 0 "network" [])), Remote.kind (Api.toProblem (failure -1 "timeout" [])) )

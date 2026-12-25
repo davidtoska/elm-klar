@@ -37,6 +37,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Route
+import Teams
 import Time
 import TimeRange
 import Ui
@@ -204,9 +205,11 @@ view ctx model =
                             ]
                                 ++ (if ctx.can "alert.edit" then
                                         [ PageHeader.actions
-                                            [ Button.view [ Button.id "duplicate-rule", Button.href (Link.internal (Route.href Route.AlertRuleNew ++ "?from=" ++ String.fromInt d.row.id)), Button.settings ctx.settings ] (Copy.duplicateRule l)
-                                            , Button.view [ Button.primary, Button.id "edit-rule", Button.href (Link.internal (Route.href (Route.AlertRuleEdit d.row.id))), Button.settings ctx.settings ] (Copy.editRule l)
-                                            ]
+                                            (Button.view [ Button.id "duplicate-rule", Button.href (Link.internal (Route.href Route.AlertRuleNew ++ "?from=" ++ String.fromInt d.row.id)), Button.settings ctx.settings ] (Copy.duplicateRule l)
+                                                :: Teams.ownedActions ctx
+                                                    d.row.team
+                                                    (\owned -> [ Button.view [ Button.primary, Button.id "edit-rule", Button.disabled (not owned), Button.href (Link.internal (Route.href (Route.AlertRuleEdit d.row.id))), Button.settings ctx.settings ] (Copy.editRule l) ])
+                                            )
                                         ]
 
                                     else

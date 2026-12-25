@@ -353,13 +353,21 @@ update ctx msg model =
             else
                 let
                     step =
-                        ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list
+                        ServerList.update (ServerList.got request (Err problem)) model.list
+
+                    -- the notice above the chart says what is wrong with the search
+                    problem =
+                        if failure.status == 422 then
+                            Remote.problem Remote.validation
+
+                        else
+                            Api.toProblem failure
                 in
                 follow ctx
                     { model
                         | problem =
                             if failure.status == 422 then
-                                Just failure.message
+                                Just (Api.sentence failure)
 
                             else
                                 Nothing
@@ -390,8 +398,8 @@ update ctx msg model =
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else if failure.status == 422 then
-                            -- the list says why; the chart keeps what it drew
-                            ( model, Cmd.none, [] )
+                            -- the list says why; no chart of an earlier search stands beside it
+                            ( { model | hist = Remote.NotAsked }, Cmd.none, [] )
 
                         else
                             ( { model | hist = Remote.settle model.hist (Err (Api.toProblem failure)) }, Cmd.none, [] )
@@ -707,7 +715,11 @@ view ctx model =
 
                 Nothing ->
                     Html.text ""
-            , histogramView ctx model
+            , if model.problem == Nothing then
+                histogramView ctx model
+
+              else
+                Html.text ""
             , Layout.row [ Layout.gap 2, Layout.alignStart, Layout.wrap ]
                 [ SegmentedControl.view
                     [ SegmentedControl.id "log-mode"

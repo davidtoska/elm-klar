@@ -122,3 +122,35 @@ test('Z2 comms: reads the operation and edits the status page, changes nothing e
 test('Z2 the viewer: no logs, no errors, no alerts and no editor', { timeout: 200000 }, async () => {
   assert.ok(await sweep('viewer') > 15);
 });
+
+// QA 1-6, 1-7, 2-11: what another team owns is closed before the work, with the owner's name.
+test('QA the engineer meets closed controls on the records of another team, and the reason', { timeout: 200000 }, async () => {
+  await s.signIn('engineer');
+  const off = (id) => page.wait(`(() => { const b = document.getElementById(${JSON.stringify(id)}); return !!b && (b.disabled || b.getAttribute('aria-disabled') === 'true'); })()`, `${id} closed`);
+  const rules = (await s.call('GET', '/alert-rules?pageSize=50')).body.items;
+  const others = rules.find((r) => r.team.key === 'fulfilment');
+  const own = rules.find((r) => r.team.key === 'payments');
+  await arrive(`/alert-rules/${others.id}`);
+  await s.see('Owned by team Fulfilment');
+  await off('edit-rule');
+  await arrive(`/alert-rules/${own.id}`);
+  assert.ok(await page.evaluate('!document.getElementById("edit-rule").disabled'), 'the own rule is open');
+  await arrive('/alert-rules');
+  await page.wait(`!!document.getElementById('rule-switch-${others.id}-why')`, 'the reason of the switch');
+  assert.equal(await page.evaluate(`document.getElementById('rule-switch-${others.id}').disabled`), true);
+  await arrive('/slos/1');
+  await s.see('Owned by team Platform');
+  await off('slo-edit');
+  await off('slo-delete-open');
+  await arrive('/oncall/schedules/3');
+  await s.see('Owned by team Fulfilment');
+  await off('new-override');
+  await arrive('/incidents/1011');
+  await s.see('Owned by team Fulfilment');
+  await off('rollback-deploy');
+  for (const path of [`/alert-rules/${others.id}/edit`, '/services/search/edit', '/dashboards/5/edit']) {
+    await arrive(path);
+    await s.see('Only the engineers and leads of the team');
+  }
+  s.clean();
+});

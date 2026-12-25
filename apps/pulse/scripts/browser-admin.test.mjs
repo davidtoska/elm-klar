@@ -7,13 +7,16 @@ import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { removeBuild, startPulse } from './server.mjs';
+import { steps } from './steps.mjs';
 
 let app;
 let page;
+let s;
 
 before(async () => {
   app = await startPulse();
   page = await browser({ waitMs: 20000 });
+  s = steps(app, page);
   await open('/sign-in');
   const status = await call('POST', '/session', { email: 'ingrid.solberg@brygga.example', password: 'pulse-admin-1' }, 'admin-in');
   assert.equal(status.status, 200);
@@ -118,8 +121,8 @@ test('J10 people: create with two team rows, a team twice is refused on the seco
   await waitHeading('Audit log');
   await page.wait('document.querySelectorAll("tbody tr").length >= 3', 'the audit rows');
   const body = await text();
-  for (const action of ['user.create', 'user.update', 'user.deactivate']) assert.ok(body.includes(action), `${action} is in the log`);
-  await mark('Array.from(document.querySelectorAll("tbody tr")).find(r => r.innerText.includes("user.update"))');
+  for (const action of ['Created', 'Changed', 'Deactivated']) assert.ok(body.includes(action), `${action} is in the log`);
+  await mark('Array.from(document.querySelectorAll("tbody tr")).find(r => r.innerText.includes("Changed"))');
   await page.click('[data-t="1"]');
   await page.wait('!!document.querySelector("[role=dialog]")', 'the drawer');
   await page.wait('document.querySelector("[role=dialog]").innerText.includes("role")', 'the Diff names the role');
@@ -141,6 +144,7 @@ test('Last admin: demoting the only administrator is refused with a message on t
   await page.wait(`${control('Name')}?.value === "Ingrid Solberg"`, 'the loaded person');
   await choose('Role', 'Engineer');
   await page.click('#user-save');
+  await s.press('button', 'Give up the role');
   await see('This is the last admin.');
   assert.equal(await where(), `/admin/users/${ingrid.id}/edit`);
   assert.equal((await call('GET', `/users/${ingrid.id}`)).body.role, 'admin');
@@ -263,4 +267,74 @@ test('J19 reports: viewer, range in the address, table equals the chart, no Aler
   await page.wait(`location.pathname === "/alert-rules/${first.id}"`, 'the rule page');
   // 401: the case signs the viewer out while the page behind /sign-in is still loading
   assert.deepEqual(problems(/422|401/), []);
+});
+
+test('QA 2-6: members moved but not saved are asked about, for another team and for another page', { timeout: 120000 }, async () => {
+  await s.signIn('admin');
+  await open('/admin/teams');
+  await see('In the team');
+  const inTeam = () => page.evaluate('document.querySelectorAll("#team-members-group [role=listbox]")[1].innerText');
+  await page.click(await s.mark('document.querySelector("#team-members-available [role=option]")', 'a person outside the team'));
+  const before = await inTeam();
+  await page.click(await s.mark('Array.from(document.querySelectorAll("#team-members-group button")).find(b => !b.disabled)', 'the move button'));
+  await page.wait(`document.querySelectorAll("#team-members-group [role=listbox]")[1].innerText !== ${JSON.stringify(before)}`, 'the person in the team');
+  const moved = await inTeam();
+  await s.press('link', 'Services');
+  await see('Leave without saving?');
+  await s.press('button', 'Stay');
+  assert.equal(await inTeam(), moved, 'the move is still there');
+  await page.click(await s.mark('Array.from(document.querySelectorAll("main button, main [role=option], main a")).find(b => b.innerText.trim().startsWith("Platform"))', 'another team'));
+  await see('Leave without saving?');
+  await s.press('button', 'Leave');
+  await see('Members of Platform');
+});
+
+test('QA 2-3, 2-13: deactivating a person on call says which shifts are left empty, and the person can be activated again', { timeout: 120000 }, async () => {
+  await s.signIn('admin');
+  const user = (await call('GET', '/users?q=aisha&pageSize=10')).body.items[0];
+  await open('/admin/users?search=aisha');
+  await page.click(`#deactivate-user-${user.id}`);
+  await see('On call for Payments primary now');
+  await page.text(await s.mark('document.querySelector("[role=alertdialog] input")', 'the name'), user.name);
+  await page.click(await s.mark('Array.from(document.querySelectorAll("[role=alertdialog] button")).find(b => b.textContent.trim() === "Deactivate")', 'Deactivate'));
+  await see(`Deactivated ${user.name}.`);
+  const now = (await call('GET', '/oncall/now')).body.items.find((i) => i.name === 'Payments primary' || i.scheduleName === 'Payments primary');
+  assert.ok(!JSON.stringify(now.current ?? now.now ?? {}).includes(user.name), JSON.stringify(now));
+  await page.click(`#activate-user-${user.id}`);
+  await see(`Activated ${user.name}.`);
+  assert.equal((await call('GET', `/users/${user.id}`)).body.active, true);
+});
+
+test('QA 2-12: an administrator archives a service after a question; it leaves the list and its page says so', { timeout: 120000 }, async () => {
+  await s.signIn('admin');
+  const made = await call('POST', '/services', { key: 'qa-archive', name: 'QA archive', kind: 'service', tier: 3, teamKey: 'platform', description: '', runbookUrl: '', repo: '', language: '', tags: [], dependsOn: [] });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  await open('/services/qa-archive');
+  await page.click('#archive-service');
+  await see('Archive QA archive?');
+  await page.click(await s.mark('Array.from(document.querySelectorAll("[role=alertdialog] button")).find(b => b.textContent.trim() === "Archive")', 'Archive'));
+  await see('The service is archived.');
+  assert.equal((await call('GET', '/services?q=qa-archive')).body.total, 0);
+  await open('/services/qa-archive');
+  await see('This service is archived.');
+  assert.ok(!(await page.evaluate('!!document.getElementById("archive-service") || !!document.getElementById("edit-service")')));
+});
+
+test('QA 2-14: giving up the own administrator role is asked about, and leads to a page the person may open', { timeout: 120000 }, async () => {
+  await s.signIn('admin');
+  const marcus = (await call('GET', '/users?q=marcus&pageSize=10')).body.items[0];
+  const theirs = (await call('GET', `/users/${marcus.id}`)).body;
+  assert.equal((await call('PUT', `/users/${marcus.id}`, { name: theirs.name, email: theirs.email, role: 'admin', title: theirs.title, timeZone: theirs.timeZone, teams: theirs.teams.map((t) => ({ teamId: t.id, isLead: t.isLead })), version: theirs.version })).status, 200);
+  const me = (await call('GET', '/session')).body.user;
+  await open(`/admin/users/${me.id}/edit`);
+  await page.wait('!!document.getElementById("user-save")', 'the form');
+  await choose('Role', 'Viewer');
+  await page.click('#user-save');
+  await see('Give up your own administrator role?');
+  assert.equal((await call('GET', `/users/${me.id}`)).body.role, 'admin', 'nothing is saved before the answer');
+  await s.press('button', 'Give up the role');
+  await page.wait('location.pathname === "/"', 'the overview');
+  await waitHeading('Overview');
+  assert.ok(!(await text()).includes('No access'));
+  assert.ok(!(await text()).includes('Audit log'), 'the administration is gone from the menu');
 });

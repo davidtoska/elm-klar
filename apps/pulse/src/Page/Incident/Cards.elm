@@ -163,7 +163,11 @@ alertLine ctx a =
             Settings.locale ctx.settings
     in
     Layout.row [ Layout.gap 2, Layout.alignCenter, Layout.wrap ]
-        [ link ctx (Route.href (Route.AlertRule a.ruleId)) a.ruleName
+        [ if ctx.can "alert.read" then
+            link ctx (Route.href (Route.AlertRule a.ruleId)) a.ruleName
+
+          else
+            Text.text a.ruleName
         , Text.caption a.serviceName
         , Badge.view [ Badge.tone (tone a.state), Badge.dot, Badge.settings ctx.settings ] (Copy.alertState l a.state)
         ]
@@ -285,7 +289,11 @@ windowLinks ctx row =
     card ctx
         (Copy.windowHeading l)
         [ Layout.stack [ Layout.gap 1 ]
-            [ Html.a [ Html.Attributes.id "window-logs", Html.Attributes.href ("/logs" ++ Url.Builder.toQuery window) ] [ Text.text (Copy.logsInWindow l) ]
+            [ if ctx.can "logs.read" then
+                Html.a [ Html.Attributes.id "window-logs", Html.Attributes.href ("/logs" ++ Url.Builder.toQuery window) ] [ Text.text (Copy.logsInWindow l) ]
+
+              else
+                Html.text ""
             , Html.a [ Html.Attributes.id "window-metrics", Html.Attributes.href ("/services/" ++ row.service.key ++ Url.Builder.toQuery window) ] [ Text.text (Copy.metricsInWindow l) ]
             ]
         ]

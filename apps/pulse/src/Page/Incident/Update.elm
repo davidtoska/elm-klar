@@ -1,8 +1,9 @@
-module Page.Incident.Update exposing (Model, Msg, init, load, update, view)
+module Page.Incident.Update exposing (Model, Msg, carryDraft, init, isDirty, load, update, view)
 
 {-| The public update on screen 16 (plan 5.6): a `SegmentedControl` chooses between the internal note and
 an update for the status page. A public update asks for the page's status, offers four templates through a
-`Menu`, and shows what the public will read before it is posted.
+`Menu`, and shows what the public will read before it is posted. The first update also says the impact on customers:
+nobody else decides what the public reads.
 -}
 
 import Api
@@ -11,6 +12,7 @@ import Context exposing (Context, Out(..))
 import Copy.Status as Copy
 import Dict
 import Html exposing (Html)
+import Klar
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -38,6 +40,7 @@ type alias Model =
     , templates : Menu.State
     , post : Remote (Maybe Post)
     , posting : Bool
+    , tried : Bool
     , counter : Int
     }
 
@@ -52,6 +55,7 @@ type Msg
     | GotPost (Result Api.Failure (Maybe Post))
     | PostIt
     | Posted (Result Api.Failure Post)
+    | NoOp
 
 
 init : Model
@@ -63,8 +67,42 @@ init =
     , templates = Menu.init "public-templates"
     , post = Remote.Loading
     , posting = False
+    , tried = False
     , counter = 0
     }
+
+
+{-| A text that is written and not posted.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    not (String.isEmpty (bodyOf model))
+
+
+bodyOf : Model -> String
+bodyOf model =
+    String.trim (MarkdownEditor.value model.body)
+
+
+carryDraft : Model -> Model -> Model
+carryDraft old new =
+    if isDirty old then
+        { new | mode = old.mode, body = MarkdownEditor.setValue (MarkdownEditor.value old.body) new.body, impact = Select.setValue (Select.value old.impact) new.impact }
+
+    else
+        new
+
+
+{-| The first update of an incident needs an impact; the ones after it follow the post.
+-}
+needsImpact : Model -> Bool
+needsImpact model =
+    Remote.toMaybe model.post == Just Nothing
+
+
+impactMissing : Model -> Bool
+impactMissing model =
+    needsImpact model && Select.value model.impact == Nothing
 
 
 load : Context -> Int -> Cmd Msg
@@ -112,14 +150,23 @@ update ctx number msg model =
         GotPost (Err failure) ->
             ( { model | post = Remote.Failed (Api.toProblem failure) }, Cmd.none, { outs = endsOn failure, fetch = False } )
 
+        NoOp ->
+            ( model, Cmd.none, { outs = [], fetch = False } )
+
         PostIt ->
-            case ( Select.value model.state, String.trim (MarkdownEditor.value model.body) ) of
+            case ( Select.value model.state, bodyOf model ) of
                 ( Just state, text ) ->
-                    if model.posting || String.isEmpty text then
+                    if model.posting then
                         ( model, Cmd.none, { outs = [], fetch = False } )
 
+                    else if impactMissing model then
+                        ( { model | tried = True }, Klar.focus "public-impact" NoOp, { outs = [], fetch = False } )
+
+                    else if String.isEmpty text then
+                        ( { model | tried = True }, Cmd.map BodyMsg (MarkdownEditor.focus model.body), { outs = [], fetch = False } )
+
                     else
-                        ( { model | posting = True, counter = model.counter + 1 }
+                        ( { model | posting = True, tried = False, counter = model.counter + 1 }
                         , Status.postUpdate l (ctx.keySeed ++ "-public-" ++ String.fromInt model.counter) number { state = state, body = text, impact = Select.value model.impact } Posted
                         , { outs = [], fetch = False }
                         )
@@ -147,7 +194,7 @@ update ctx number msg model =
                         [ SessionEnded ]
 
                     else
-                        [ Notify Theme.Danger (Dict.values failure.fields |> List.head |> Maybe.withDefault failure.message) ]
+                        [ Notify Theme.Danger (Api.sentence failure) ]
               , fetch = False
               }
             )
@@ -193,6 +240,15 @@ tone state =
             Theme.Warning
 
 
+impactTone : String -> Theme.Tone
+impactTone impact =
+    if impact == "major" then
+        Theme.Danger
+
+    else
+        Theme.Warning
+
+
 {-| The composer. `note` is the internal note card, shown while the mode is Internal.
 -}
 view : Context -> (Msg -> msg) -> Model -> Html msg -> Html msg
@@ -235,7 +291,14 @@ publicCard ctx model =
             Remote.toMaybe model.post |> Maybe.andThen identity
 
         text =
-            String.trim (MarkdownEditor.value model.body)
+            bodyOf model
+
+        whenTried wrong message =
+            if model.tried && wrong then
+                Just message
+
+            else
+                Nothing
 
         states =
             List.map (\s -> Select.option s (Copy.stateName l s)) [ "investigating", "identified", "monitoring", "resolved" ]
@@ -248,12 +311,13 @@ publicCard ctx model =
             [ Html.small [] [ Html.text (Copy.publicModeHint l) ]
             , Layout.row [ Layout.gap 3, Layout.wrap, Layout.alignEnd ]
                 ([ Select.view StateMsg [ Select.label (Copy.stateLabel l), Select.options states, Select.settings ctx.settings ] model.state ]
-                    ++ (if existing == Nothing then
+                    ++ (if needsImpact model then
                             [ Select.view ImpactMsg
                                 [ Select.label (Copy.impactLabel l)
                                 , Select.options impacts
                                 , Select.placeholder (Copy.chosen l)
-                                , Select.clearable
+                                , Select.required
+                                , Select.errorMaybe (whenTried (impactMissing model) (Copy.impactRequired l))
                                 , Select.settings ctx.settings
                                 ]
                                 model.impact
@@ -276,6 +340,7 @@ publicCard ctx model =
                 , MarkdownEditor.placeholder (Copy.publicPlaceholder l)
                 , MarkdownEditor.rows 4
                 , MarkdownEditor.maxLength 2000
+                , MarkdownEditor.errorMaybe (whenTried (String.isEmpty text) (Copy.bodyRequired l))
                 , MarkdownEditor.settings ctx.settings
                 ]
                 model.body
@@ -309,9 +374,15 @@ preview ctx model text =
 
                     Nothing ->
                         Html.text ""
+                , case ( needsImpact model, Select.value model.impact ) of
+                    ( True, Just i ) ->
+                        Badge.view [ Badge.tone (impactTone i), Badge.outline, Badge.settings ctx.settings ] (Copy.impactName l i)
+
+                    _ ->
+                        Html.text ""
                 ]
             , if String.isEmpty text then
-                Html.small [] [ Html.text (Copy.publicPlaceholder l) ]
+                Html.small [] [ Html.text (Copy.previewEmpty l) ]
 
               else
                 Markdown.view [ Markdown.settings ctx.settings ] text

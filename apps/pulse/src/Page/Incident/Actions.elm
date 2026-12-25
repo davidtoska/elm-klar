@@ -12,6 +12,7 @@ import Api.Incidents as Incidents exposing (Detail)
 import Api.Postmortems as Postmortems
 import Context exposing (Context, Out(..))
 import Copy.Incidents exposing (label, severityName)
+import Copy.OnCall exposing (ownedBy)
 import Copy.Postmortems as Learn
 import Html exposing (Html)
 import Json.Decode as D
@@ -33,6 +34,9 @@ import Klar.Shortcut as Shortcut
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
+import Teams
+import Time
+import Ui.Signals as Signals
 import Url
 
 
@@ -52,6 +56,7 @@ type alias Model =
     , people : Remote (List (Select.Option Int))
     , busy : Bool
     , rollback : ConfirmDialog.State
+    , reopen : ConfirmDialog.State
     , counter : Int
     }
 
@@ -73,6 +78,10 @@ type Msg
     | ConfirmMsg ConfirmDialog.Msg
     | RollbackConfirmed Int
     | RolledBack (Result Api.Failure ())
+    | AskReopen
+    | ReopenMsg ConfirmDialog.Msg
+    | ReopenConfirmed
+    | Reopened (Result Api.Failure Detail)
     | StartPostmortem
     | Started (Result Api.Failure Postmortems.Detail)
 
@@ -87,6 +96,7 @@ init =
     , people = Remote.NotAsked
     , busy = False
     , rollback = ConfirmDialog.init "rollback-dialog"
+    , reopen = ConfirmDialog.init "reopen-dialog"
     , counter = 0
     }
 
@@ -281,7 +291,7 @@ update ctx d msg model =
             in
             case result of
                 Ok _ ->
-                    ( { model | busy = False, modal = modal }, Cmd.map ModalMsg cmd, ( [ Notify Theme.Success (pick l "Saved." "Lagret.") ], True ) )
+                    ( { model | busy = False, modal = modal }, Cmd.map ModalMsg cmd, ( [ Notify Theme.Success (pick l "Saved." "Lagret."), PagesChanged ], True ) )
 
                 Err failure ->
                     ( { model | busy = False }, Cmd.none, ( failed failure, True ) )
@@ -316,6 +326,31 @@ update ctx d msg model =
 
         RolledBack (Err failure) ->
             ( { model | busy = False, rollback = ConfirmDialog.setFailed (Api.toProblem failure) model.rollback }, Cmd.none, ( ifEnded (Api.endsSession failure), False ) )
+
+        AskReopen ->
+            ConfirmDialog.open (Menu.triggerId model.menu) model.reopen |> Tuple.mapBoth (\c -> { model | reopen = c }) (Cmd.map ReopenMsg) |> quiet
+
+        ReopenMsg inner ->
+            ConfirmDialog.update inner model.reopen |> Tuple.mapBoth (\c -> { model | reopen = c }) (Cmd.map ReopenMsg) |> quiet
+
+        ReopenConfirmed ->
+            ( { counted | reopen = ConfirmDialog.setBusy model.reopen }
+            , Incidents.transition l (ctx.keySeed ++ "-reopen-" ++ String.fromInt model.counter) d.row.number "reopen" False Reopened
+            , ( [], False )
+            )
+
+        Reopened (Ok _) ->
+            let
+                ( confirm, cmd ) =
+                    ConfirmDialog.close model.reopen
+            in
+            ( { model | busy = False, reopen = confirm }
+            , Cmd.map ReopenMsg cmd
+            , ( [ Notify Theme.Success (pick l (label d.row.number ++ " is open again.") (label d.row.number ++ " er åpen igjen.")), PagesChanged ], True )
+            )
+
+        Reopened (Err failure) ->
+            ( { model | busy = False, reopen = ConfirmDialog.setFailed (Api.toProblem failure) model.reopen }, Cmd.none, ( ifEnded (Api.endsSession failure), False ) )
 
         StartPostmortem ->
             if model.busy then
@@ -368,13 +403,42 @@ menu ctx d model =
             else
                 []
 
+        -- the server reopens for seven days, and never an incident that was merged into another
+        canReopen =
+            case d.row.resolvedAt of
+                Just at ->
+                    d.row.mergedInto == Nothing && Time.posixToMillis (Signals.nowOf ctx.settings) - Time.posixToMillis at <= 7 * 86400000
+
+                Nothing ->
+                    False
+
+        reopenItem =
+            if d.row.status /= "resolved" then
+                []
+
+            else if canReopen then
+                [ Menu.item (pick l "Reopen ..." "Gjenåpne ...") AskReopen ]
+
+            else
+                [ Menu.item (pick l "Reopen" "Gjenåpne") AskReopen
+                    |> Menu.withHint
+                        (if d.row.mergedInto == Nothing then
+                            pick l "within 7 days only" "bare innen 7 dager"
+
+                         else
+                            pick l "merged" "slått sammen"
+                        )
+                    |> Menu.disabledItem
+                ]
+
         manage =
             if ctx.can "incident.manage" then
-                [ Menu.separator
-                , Menu.item (pick l "Change severity" "Endre alvorlighet") (Open Severity) |> Menu.withShortcut (Shortcut.char 's')
-                , Menu.item (pick l "Assign commander" "Velg leder") (Open Commander) |> Menu.withShortcut (Shortcut.char 'c')
-                , Menu.item (pick l "Merge into ..." "Slå sammen med ...") (Open Merge) |> disabledUnless (d.row.status /= "resolved")
-                ]
+                [ Menu.separator ]
+                    ++ reopenItem
+                    ++ [ Menu.item (pick l "Change severity" "Endre alvorlighet") (Open Severity) |> Menu.withShortcut (Shortcut.char 's')
+                       , Menu.item (pick l "Assign commander" "Velg leder") (Open Commander) |> Menu.withShortcut (Shortcut.char 'c')
+                       , Menu.item (pick l "Merge into ..." "Slå sammen med ...") (Open Merge) |> disabledUnless (d.row.status /= "resolved")
+                       ]
 
             else
                 []
@@ -422,12 +486,25 @@ postmortemCard ctx d model =
                 Html.text ""
 
 
+{-| Roll back: open to the team that owns the service; anyone else sees whose it is.
+-}
 rollbackButton : Context -> Detail -> Html Msg
 rollbackButton ctx d =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        button owned =
+            Button.view [ Button.small, Button.id "rollback-deploy", Button.disabled (not owned), Button.onClick AskRollback, Button.settings ctx.settings ] (pick l "Roll back" "Rull tilbake")
+    in
     case d.suspect of
         Just s ->
             if ctx.can "service.edit" && not s.rolledBack then
-                Button.view [ Button.small, Button.id "rollback-deploy", Button.onClick AskRollback, Button.settings ctx.settings ] (pick (Settings.locale ctx.settings) "Roll back" "Rull tilbake")
+                if Teams.owns ctx s.teamId then
+                    button True
+
+                else
+                    Layout.row [ Layout.gap 2, Layout.alignCenter, Layout.wrap ] [ button False, Text.caption (ownedBy l s.teamName) ]
 
             else
                 Html.text ""
@@ -481,6 +558,15 @@ overlays ctx d model =
         model.modal
         title
         [ field ]
+    , ConfirmDialog.view ReopenMsg
+        [ ConfirmDialog.message (pick l "The incident is open again, and the people on call are responsible for it until it is resolved." "Hendelsen er åpen igjen, og de som har vakt, har ansvaret til den er løst.")
+        , ConfirmDialog.confirmLabel (pick l "Reopen" "Gjenåpne")
+        , ConfirmDialog.tone Theme.Warning
+        , ConfirmDialog.onConfirm ReopenConfirmed
+        , ConfirmDialog.settings ctx.settings
+        ]
+        model.reopen
+        (pick l ("Reopen " ++ label d.row.number ++ "?") ("Gjenåpne " ++ label d.row.number ++ "?"))
     , case d.suspect of
         Just s ->
             ConfirmDialog.view ConfirmMsg

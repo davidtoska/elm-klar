@@ -30,6 +30,7 @@ func (s *Server) routes() {
 	a.Route("POST /api/users", "user.admin", handle(s.createUser))
 	a.Route("PUT /api/users/{id}", "user.admin", handle(s.updateUser))
 	a.Route("POST /api/users/{id}/deactivate", "user.admin", handle(s.deactivateUser))
+	a.Route("POST /api/users/{id}/activate", "user.admin", handle(s.activateUser))
 	a.Route("PUT /api/teams/{id}/members", "team.admin", handle(s.putTeamMembers))
 	a.Route("GET /api/roles", "user.admin", handle(s.getRoles))
 	a.Route("GET /api/services", "service.read", handle(s.listServices))

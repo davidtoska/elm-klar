@@ -172,21 +172,21 @@ view ctx model =
             List.concat
                 [ if rolesOnCall then
                     [ ( "oncall"
-                      , ListItem.view [ ListItem.id "for-you-oncall" ]
-                            (case me.onCall of
-                                s :: _ ->
-                                    pick l "On call for " "Vakt for " ++ s.scheduleName ++ pick l " until " " til " ++ Ui.timeText ctx.settings s.endsAt
+                      , case me.onCall of
+                            s :: _ ->
+                                -- times stand on the second line, so that a phone shows them whole
+                                ListItem.view [ ListItem.id "for-you-oncall", ListItem.secondary (pick l "Until " "Til " ++ Ui.timeText ctx.settings s.endsAt) ]
+                                    (pick l "On call for " "Vakt for " ++ s.scheduleName)
 
-                                [] ->
-                                    pick l "Not on call now." "Ikke på vakt nå."
-                            )
+                            [] ->
+                                ListItem.view [ ListItem.id "for-you-oncall" ] (pick l "Not on call now." "Ikke på vakt nå.")
                       )
                     ]
                         ++ (case me.next of
                                 Just n ->
                                     [ ( "next-shift"
-                                      , ListItem.view [ ListItem.id "for-you-next-shift" ]
-                                            (pick l "Next shift: " "Neste vakt: " ++ n.scheduleName ++ pick l ", from " ", fra " ++ Ui.timeText ctx.settings n.startsAt ++ pick l " to " " til " ++ Ui.timeText ctx.settings n.endsAt)
+                                      , ListItem.view [ ListItem.id "for-you-next-shift", ListItem.secondary (Ui.timeText ctx.settings n.startsAt ++ " – " ++ Ui.timeText ctx.settings n.endsAt) ]
+                                            (pick l "Next shift: " "Neste vakt: " ++ n.scheduleName)
                                       )
                                     ]
 
@@ -200,7 +200,7 @@ view ctx model =
                 , List.map
                     (\r ->
                         ( "review-" ++ String.fromInt r.id
-                        , ListItem.view [ ListItem.href (Route.href (Route.Postmortem r.id)), ListItem.secondary (label r.number), ListItem.meta (pick l "Waits for your review" "Venter på din gjennomgang") ] r.title
+                        , ListItem.view [ ListItem.href (Route.href (Route.Postmortem r.id)), ListItem.secondary (label r.number ++ " · " ++ pick l "Waits for your review" "Venter på din gjennomgang") ] r.title
                         )
                     )
                     me.reviews
@@ -209,13 +209,16 @@ view ctx model =
                         ( "item-" ++ String.fromInt i.id
                         , ListItem.view
                             [ ListItem.href (Route.href (Route.Postmortem i.postmortemId))
-                            , ListItem.secondary (label i.number)
-                            , ListItem.meta
-                                (if i.overdue then
-                                    pick l "Action item, overdue since " "Tiltak, forfalt siden " ++ dueText ctx i.due
+                            , ListItem.secondary
+                                ((if i.overdue then
+                                    pick l "Action item, overdue since " "Tiltak, forfalt siden "
 
-                                 else
-                                    pick l "Action item, due " "Tiltak, frist " ++ dueText ctx i.due
+                                  else
+                                    pick l "Action item, due " "Tiltak, frist "
+                                 )
+                                    ++ dueText ctx i.due
+                                    ++ " · "
+                                    ++ label i.number
                                 )
                             ]
                             i.title

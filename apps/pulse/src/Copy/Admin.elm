@@ -1,6 +1,9 @@
 module Copy.Admin exposing
     ( actionColumn
     , actionFilter
+    , actionName
+    , activate
+    , activatedToast
     , activeBadge
     , actorFilter
     , addTeam
@@ -18,16 +21,22 @@ module Copy.Admin exposing
     , deactivated
     , deactivatedToast
     , drawerFacts
+    , duty
+    , dutyPolicy
     , edit
     , editTitle
     , emailColumn
     , emailLabel
     , entityFilter
+    , entityName
     , exportCsv
     , inactiveBadge
     , isLead
     , lastAdminHint
     , lastSignInColumn
+    , leaveTeam
+    , leaveTeamBody
+    , leaveTeamTitle
     , loadFailed
     , nameLabel
     , navAudit
@@ -39,6 +48,9 @@ module Copy.Admin exposing
     , newUser
     , noChanges
     , noMembers
+    , ownRoleBody
+    , ownRoleConfirm
+    , ownRoleTitle
     , peopleOf
     , permissionColumn
     , personColumn
@@ -59,6 +71,7 @@ module Copy.Admin exposing
     , sectionTeams
     , sectionTeamsHint
     , stateFilter
+    , stay
     , summaryColumn
     , teamColumn
     , teamFilter
@@ -314,7 +327,280 @@ confirmDeactivate l name =
 
 deactivateBody : Locale -> String
 deactivateBody l =
-    pick l "They are signed out everywhere and can no longer sign in. Type the name to confirm." "De logges ut overalt og kan ikke logge inn lenger. Skriv navnet for å bekrefte."
+    pick l "They are signed out everywhere and cannot sign in or be paged until an administrator activates the account again. Type the name to confirm." "De logges ut overalt og kan ikke logge inn eller varsles før en administrator aktiverer kontoen igjen. Skriv navnet for å bekrefte."
+
+
+{-| What a schedule loses, in the dialog.
+-}
+duty : Locale -> Bool -> String -> String
+duty l now schedule =
+    if now then
+        pick l ("On call for " ++ schedule ++ " now: nobody answers its pages until someone takes the shift.") ("Har vakt i " ++ schedule ++ " nå: ingen svarer på varslene før noen tar vakten.")
+
+    else
+        pick l ("Stands in the rotation of " ++ schedule ++ ": those shifts are empty.") ("Står i vaktrekken til " ++ schedule ++ ": de vaktene blir tomme.")
+
+
+dutyPolicy : Locale -> String -> String
+dutyPolicy l policy =
+    pick l ("Is a level of the escalation policy " ++ policy ++ ", which skips it.") ("Er et nivå i eskaleringsregelen " ++ policy ++ ", som hopper over det.")
+
+
+activate : Locale -> String
+activate l =
+    pick l "Activate" "Aktiver"
+
+
+activatedToast : Locale -> String -> String
+activatedToast l name =
+    pick l ("Activated " ++ name ++ ".") ("Aktiverte " ++ name ++ ".")
+
+
+ownRoleTitle : Locale -> String
+ownRoleTitle l =
+    pick l "Give up your own administrator role?" "Gi fra deg din egen administratorrolle?"
+
+
+ownRoleBody : Locale -> String
+ownRoleBody l =
+    pick l "You lose the administration at once, and only another administrator can give it back." "Du mister administrasjonen med en gang, og bare en annen administrator kan gi den tilbake."
+
+
+ownRoleConfirm : Locale -> String
+ownRoleConfirm l =
+    pick l "Give up the role" "Gi fra meg rollen"
+
+
+leaveTeamTitle : Locale -> String
+leaveTeamTitle l =
+    pick l "Leave without saving?" "Gå videre uten å lagre?"
+
+
+leaveTeamBody : Locale -> String
+leaveTeamBody l =
+    pick l "The members you moved are not saved." "Medlemmene du flyttet, er ikke lagret."
+
+
+leaveTeam : Locale -> String
+leaveTeam l =
+    pick l "Leave" "Gå videre"
+
+
+stay : Locale -> String
+stay l =
+    pick l "Stay" "Bli her"
+
+
+{-| An action of the audit log, from its code: the record is in the column beside it.
+-}
+actionName : Locale -> String -> String
+actionName l code =
+    case String.split "." code of
+        [ "auth", "login" ] ->
+            pick l "Signed in" "Logget inn"
+
+        [ "auth", "logout" ] ->
+            pick l "Signed out" "Logget ut"
+
+        [ "auth", "switch" ] ->
+            pick l "Switched person" "Byttet person"
+
+        [ "simulator", "step" ] ->
+            pick l "Moved the clock" "Stilte klokken frem"
+
+        [ "simulator", "scenario" ] ->
+            pick l "Started a scenario" "Startet et scenario"
+
+        [ "team", "members" ] ->
+            pick l "Changed the members" "Endret medlemmene"
+
+        [ "user", "profile" ] ->
+            pick l "Changed the profile" "Endret profilen"
+
+        [ "dashboard", "panel", "add" ] ->
+            pick l "Added a panel" "La til et panel"
+
+        [ "dashboard", "panel", "update" ] ->
+            pick l "Changed a panel" "Endret et panel"
+
+        parts ->
+            case List.reverse parts |> List.head |> Maybe.withDefault code of
+                "create" ->
+                    pick l "Created" "Opprettet"
+
+                "update" ->
+                    pick l "Changed" "Endret"
+
+                "delete" ->
+                    pick l "Deleted" "Slettet"
+
+                "archive" ->
+                    pick l "Archived" "Arkiverte"
+
+                "activate" ->
+                    pick l "Activated" "Aktiverte"
+
+                "deactivate" ->
+                    pick l "Deactivated" "Deaktiverte"
+
+                "enabled" ->
+                    pick l "Switched on or off" "Slo av eller på"
+
+                "end" ->
+                    pick l "Ended" "Avsluttet"
+
+                "bulk" ->
+                    pick l "Changed several" "Endret flere"
+
+                "firing" ->
+                    pick l "Started firing" "Slo ut"
+
+                "recovered" ->
+                    pick l "Recovered" "Gikk tilbake til normalen"
+
+                "record" ->
+                    pick l "Recorded" "Registrerte"
+
+                "start" ->
+                    pick l "Started" "Startet"
+
+                "comment" ->
+                    pick l "Commented" "Kommenterte"
+
+                "publish" ->
+                    pick l "Published" "Publiserte"
+
+                "requestReview" ->
+                    pick l "Asked for a review" "Ba om gjennomgang"
+
+                "review" ->
+                    pick l "Reviewed" "Gikk gjennom"
+
+                "ack" ->
+                    pick l "Acknowledged" "Bekreftet"
+
+                "unack" ->
+                    pick l "Took back the acknowledgement" "Tok tilbake bekreftelsen"
+
+                "rollback" ->
+                    pick l "Rolled back" "Rullet tilbake"
+
+                "csv" ->
+                    pick l "Exported" "Eksporterte"
+
+                "open" ->
+                    pick l "Opened" "Åpnet"
+
+                "declare" ->
+                    pick l "Declared" "Erklærte"
+
+                "escalate" ->
+                    pick l "Escalated" "Eskalerte"
+
+                "merge" ->
+                    pick l "Merged" "Slo sammen"
+
+                "mitigate" ->
+                    pick l "Marked as mitigated" "Merket som begrenset"
+
+                "note" ->
+                    pick l "Wrote a note" "Skrev et notat"
+
+                "resolve" ->
+                    pick l "Resolved" "Løste"
+
+                "reopen" ->
+                    pick l "Reopened" "Gjenåpnet"
+
+                "responder" ->
+                    pick l "Added a responder" "La til en ansvarlig"
+
+                "post" ->
+                    pick l "Published" "Publiserte"
+
+                _ ->
+                    code
+
+
+{-| A record type of the audit log, from its code.
+-}
+entityName : Locale -> String -> String
+entityName l code =
+    case code of
+        "actionItem" ->
+            pick l "Action item" "Tiltak"
+
+        "alert" ->
+            pick l "Alert" "Varsel"
+
+        "alertRule" ->
+            pick l "Alert rule" "Varselregel"
+
+        "user" ->
+            pick l "Person" "Person"
+
+        "session" ->
+            pick l "Session" "Økt"
+
+        "dashboard" ->
+            pick l "Dashboard" "Dashbord"
+
+        "deploy" ->
+            pick l "Deploy" "Utrulling"
+
+        "error" ->
+            pick l "Error" "Feil"
+
+        "incident" ->
+            pick l "Incident" "Hendelse"
+
+        "audit" ->
+            pick l "Audit log" "Revisjonslogg"
+
+        "log" ->
+            pick l "Logs" "Logger"
+
+        "report" ->
+            pick l "Report" "Rapport"
+
+        "service" ->
+            pick l "Service" "Tjeneste"
+
+        "schedule" ->
+            pick l "Schedule" "Vaktplan"
+
+        "policy" ->
+            pick l "Escalation policy" "Eskaleringsregel"
+
+        "savedView" ->
+            pick l "Saved view" "Lagret visning"
+
+        "silence" ->
+            pick l "Silence" "Demping"
+
+        "episode" ->
+            pick l "Simulated fault" "Simulert feil"
+
+        "simulator" ->
+            pick l "Simulator" "Simulator"
+
+        "slo" ->
+            pick l "SLO" "Tjenestemål"
+
+        "status_post" ->
+            pick l "Status post" "Statusmelding"
+
+        "statusPage" ->
+            pick l "Status page" "Statusside"
+
+        "team" ->
+            pick l "Team" "Team"
+
+        "postmortem" ->
+            pick l "Postmortem" "Etteranalyse"
+
+        other ->
+            other
 
 
 deactivatedToast : Locale -> String -> String

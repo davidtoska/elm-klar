@@ -16,6 +16,10 @@ import (
 const maxShiftRange = 62 * 24 * time.Hour
 const lookAhead = 62 * 24 * time.Hour
 
+// lookBack is how far behind a period the overrides are read, so a shift that began before it is cut where an
+// override that is over cut it.
+const lookBack = 366 * 24 * time.Hour
+
 type personOut struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
@@ -184,8 +188,9 @@ type mineItem struct {
 	spanOut
 }
 
+// mineSpans are the whole shifts of the signed-in person that touch [from, to).
 func (c *Ctx) mineSpans(from, to time.Time) ([]mineItem, error) {
-	scs, err := loadSchedules(c.DB, from)
+	scs, err := loadSchedules(c.DB, from.Add(-lookBack))
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +200,7 @@ func (c *Ctx) mineSpans(from, to time.Time) ([]mineItem, error) {
 	}
 	out := []mineItem{}
 	for _, sc := range scs {
-		for _, sp := range sc.final(from, to, true) {
+		for _, sp := range sc.whole(from, to) {
 			if sp.UserID == c.User.ID {
 				out = append(out, mineItem{sc.ID, sc.Name, names.span(sc, sp)})
 			}
@@ -395,7 +400,7 @@ func (s *Server) getShifts(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	sc, err := loadSchedule(c.DB, id, from)
+	sc, err := loadSchedule(c.DB, id, from.Add(-lookBack))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, c.NotFound()
 	}
@@ -417,7 +422,7 @@ func (s *Server) getShifts(c *Ctx) (any, error) {
 	if ans.Overrides, err = c.overridesBetween(id, from, to, names); err != nil {
 		return nil, err
 	}
-	final := sc.final(from, to, true)
+	final := sc.whole(from, to)
 	for _, sp := range final {
 		ans.Final = append(ans.Final, names.span(sc, sp))
 	}

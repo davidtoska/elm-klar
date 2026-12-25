@@ -41,8 +41,13 @@ func (c *Ctx) problem(err error, number int64) error {
 }
 
 func badTransition(o *incidentOut, verb string) error {
-	return &refused{"badTransition", incidentLabel(o.Number) + " is " + o.Status + ": it cannot be " + verb + ".",
-		incidentLabel(o.Number) + " er " + o.Status + ": den kan ikke " + map[string]string{"acknowledged": "bekreftes", "mitigated": "dempes", "resolved": "løses", "reopened": "gjenåpnes", "escalated": "eskaleres", "paged": "tilføres ansvarlige", "merged": "slås sammen"}[verb] + "."}
+	label := incidentLabel(o.Number)
+	status := map[string]string{"triggered": "utløst", "acknowledged": "bekreftet", "mitigated": "begrenset", "resolved": "løst"}[o.Status]
+	if o.Status == verb {
+		return &refused{"badTransition", label + " is already " + o.Status + ".", label + " er allerede " + status + "."}
+	}
+	return &refused{"badTransition", label + " is " + o.Status + " and cannot be " + verb + ".",
+		label + " er " + status + " og kan ikke " + map[string]string{"acknowledged": "bekreftes", "mitigated": "begrenses", "resolved": "løses", "reopened": "gjenåpnes", "escalated": "eskaleres", "paged": "tilføres ansvarlige", "merged": "slås sammen"}[verb] + "."}
 }
 
 func (c *Ctx) auditIncident(action string, o *incidentOut, summary string, detail any) error {
@@ -106,7 +111,10 @@ func (c *Ctx) applyResolve(o *incidentOut, force bool) error {
 			return err
 		}
 		if n > 0 {
-			return &refused{"alertStillFiring", fmt.Sprintf("%d linked alert(s) are still firing. Resolve anyway?", n), fmt.Sprintf("%d tilknyttede varsler utløses fortsatt. Løse likevel?", n)}
+			if n == 1 {
+				return &refused{"alertStillFiring", "1 linked alert is still firing.", "1 tilknyttet varsel utløses fortsatt."}
+			}
+			return &refused{"alertStillFiring", fmt.Sprintf("%d linked alerts are still firing.", n), fmt.Sprintf("%d tilknyttede varsler utløses fortsatt.", n)}
 		}
 	}
 	now := c.Now()

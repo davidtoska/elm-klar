@@ -29,6 +29,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.SloForm as SloForm
 import Route
+import Teams
 import Ui
 
 
@@ -242,16 +243,26 @@ headerActions ctx d =
         l =
             Settings.locale ctx.settings
     in
-    Button.view
-        [ Button.id "slo-alert"
-        , Button.href (Link.internal (Route.href Route.AlertRuleNew ++ "?service=" ++ d.slo.serviceKey ++ "&burn=1h"))
-        , Button.settings ctx.settings
+    (if ctx.can "alert.edit" then
+        [ Button.view
+            [ Button.id "slo-alert"
+            , Button.href (Link.internal (Route.href Route.AlertRuleNew ++ "?service=" ++ d.slo.serviceKey ++ "&burn=1h"))
+            , Button.settings ctx.settings
+            ]
+            (Copy.createAlert l)
         ]
-        (Copy.createAlert l)
-        :: (if ctx.can "slo.edit" then
-                [ Button.view [ Button.id "slo-delete-open", Button.danger, Button.onClick AskDelete, Button.settings ctx.settings ] (Copy.deleteLabel l)
-                , Button.view [ Button.primary, Button.id "slo-edit", Button.onClick Edit, Button.settings ctx.settings ] (Copy.editSlo l)
-                ]
+
+     else
+        []
+    )
+        ++ (if ctx.can "slo.edit" then
+                Teams.ownedActions ctx
+                    d.slo.team
+                    (\owned ->
+                        [ Button.view [ Button.id "slo-delete-open", Button.danger, Button.disabled (not owned), Button.onClick AskDelete, Button.settings ctx.settings ] (Copy.deleteLabel l)
+                        , Button.view [ Button.primary, Button.id "slo-edit", Button.disabled (not owned), Button.onClick Edit, Button.settings ctx.settings ] (Copy.editSlo l)
+                        ]
+                    )
 
             else
                 []

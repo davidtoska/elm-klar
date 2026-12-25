@@ -235,7 +235,7 @@ openSchedule l =
 
 notYours : Locale -> String -> String
 notYours l s =
-    pick l ("Only a lead of the team " ++ s ++ " or an administrator may change this.") ("Bare en leder i teamet " ++ s ++ " eller en administrator kan endre dette.")
+    pick l ("Only the engineers and leads of the team " ++ s ++ " or an administrator may change this.") ("Bare ingeniører og ledere i teamet " ++ s ++ " eller en administrator kan endre dette.")
 
 
 conflict : Locale -> String

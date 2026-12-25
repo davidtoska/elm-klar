@@ -54,7 +54,6 @@ module Copy.Observe exposing
     , stateHeading
     , stateLine
     , stepClock
-    , stepped
     , steppedHint
     , tileAlerts
     , tileErrorRate
@@ -408,11 +407,6 @@ scenarioStarted l name =
 stepClock : Locale -> String
 stepClock l =
     pick l "Advance one minute" "Still klokken ett minutt frem"
-
-
-stepped : Locale -> String
-stepped l =
-    pick l "The clock moved one minute." "Klokken er stilt ett minutt frem."
 
 
 steppedHint : Locale -> String

@@ -143,7 +143,7 @@ ORDER BY i.resolved_at DESC, i.id DESC LIMIT 1`, stamp(now.Add(-reopenByAlertWin
 }
 
 // alertRecovered writes the recovery into the timeline of every unresolved incident that has the pair's
-// alert, and says "All n alerts have recovered" when the last of them has.
+// alert, and says "All n alerts have recovered" when the last of several has.
 func alertRecovered(db DB, now time.Time, ruleID, serviceID int64) error {
 	rows, err := db.Query(`SELECT DISTINCT i.id FROM incidents i JOIN incident_alerts ia ON ia.incident_id=i.id JOIN alert_events e ON e.id=ia.alert_event_id
 WHERE i.status<>'resolved' AND e.rule_id=? AND e.service_id=?`, ruleID, serviceID)
@@ -178,11 +178,10 @@ WHERE i.status<>'resolved' AND e.rule_id=? AND e.service_id=?`, ruleID, serviceI
 		if err = db.QueryRow(`SELECT COUNT(DISTINCT e.rule_id||'/'||e.service_id) FROM incident_alerts ia JOIN alert_events e ON e.id=ia.alert_event_id WHERE ia.incident_id=?`, id).Scan(&total); err != nil {
 			return err
 		}
-		body := fmt.Sprintf("All %d alerts have recovered", total)
-		if total == 1 {
-			body = "The alert has recovered"
+		if total < 2 {
+			continue // the event above already says it
 		}
-		if _, err = addIncidentEvent(db, id, now, "recovered", nil, body, map[string]any{"all": true, "count": total}); err != nil {
+		if _, err = addIncidentEvent(db, id, now, "recovered", nil, fmt.Sprintf("All %d alerts have recovered", total), map[string]any{"all": true, "count": total}); err != nil {
 			return err
 		}
 	}

@@ -9,6 +9,7 @@ module Api.Catalogue exposing
     , TeamRef
     , answerDecoder
     , deployDecoder
+    , pickerUrl
     , serviceDecoder
     , serviceRowDecoder
     )
@@ -21,6 +22,7 @@ import Api
 import Json.Decode as D
 import Klar.ServerList as ServerList
 import Time
+import Url
 
 
 type alias TeamRef =
@@ -71,6 +73,7 @@ type alias ServiceDetail =
     , hosts : List Host
     , counts : Counts
     , trail : List Note
+    , archived : Bool
     }
 
 
@@ -112,6 +115,21 @@ serviceRowDecoder =
         |> andMap (D.field "version" D.int)
 
 
+{-| The twenty services a picker shows for what is typed: a name that begins with it before one that only holds it.
+-}
+pickerUrl : String -> String
+pickerUrl typed =
+    "/services?pageSize=20&sort="
+        ++ (if String.isEmpty (String.trim typed) then
+                "name"
+
+            else
+                "match"
+           )
+        ++ "&dir=asc&q="
+        ++ Url.percentEncode typed
+
+
 andMap : D.Decoder a -> D.Decoder (a -> b) -> D.Decoder b
 andMap value fn =
     D.map2 (\f v -> f v) fn value
@@ -134,6 +152,7 @@ serviceDecoder =
         |> andMap (D.field "hosts" (D.list hostDecoder))
         |> andMap (D.field "counts" countsDecoder)
         |> andMap (D.field "trail" (D.list noteDecoder))
+        |> andMap (D.field "archivedAt" (D.map ((/=) Nothing) (D.nullable D.int)))
 
 
 dependencyDecoder : D.Decoder Dependency

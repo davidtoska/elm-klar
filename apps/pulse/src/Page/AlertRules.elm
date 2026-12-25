@@ -9,6 +9,8 @@ import Api.Alerts as Alerts exposing (RuleRow)
 import Api.Catalogue as Catalogue
 import Context exposing (Context, Out(..))
 import Copy.Alerts as Copy
+import Copy.Catalogue exposing (needsPermission)
+import Copy.OnCall exposing (ownedBy)
 import Html exposing (Html)
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -25,7 +27,9 @@ import Klar.Settings as Settings
 import Klar.Switch as Switch
 import Klar.Table as Table
 import Klar.Theme as Theme
+import Klar.Tooltip as Tooltip
 import Route
+import Teams
 import Ui.Rules as Rules
 
 
@@ -192,15 +196,33 @@ columns ctx model =
     [ Table.custom (id "enabled")
         (Copy.enabledColumn l)
         (\row ->
-            Switch.view
-                [ Switch.checked row.enabled
-                , Switch.onCheck (Toggle row)
-                , Switch.ariaLabel (Copy.switchLabel l row.name)
-                , Switch.id ("rule-switch-" ++ String.fromInt row.id)
-                , Switch.loading (List.member row.id model.saving)
-                , Switch.disabled (not (ctx.can "alert.edit"))
-                , Switch.settings ctx.settings
-                ]
+            let
+                id_ =
+                    "rule-switch-" ++ String.fromInt row.id
+
+                switch refusal =
+                    Switch.view
+                        [ Switch.checked row.enabled
+                        , Switch.onCheck (Toggle row)
+                        , Switch.ariaLabel (Copy.switchLabel l row.name)
+                        , Switch.id id_
+                        , Switch.loading (List.member row.id model.saving)
+                        , Switch.disabled refusal
+                        , Switch.settings ctx.settings
+                        ]
+
+                refused why =
+                    -- a disabled switch takes no focus, so its place does and says why
+                    Tooltip.wrap [ Tooltip.focusable, Tooltip.id (id_ ++ "-why"), Tooltip.settings ctx.settings ] why (\attrs -> Html.span attrs [ switch True ])
+            in
+            if not (ctx.can "alert.edit") then
+                refused (needsPermission l "alert.edit")
+
+            else if Teams.owns ctx row.team.id then
+                switch False
+
+            else
+                refused (ownedBy l row.team.name)
         )
         [ Table.width 70 ]
     , Table.custom (id "name")

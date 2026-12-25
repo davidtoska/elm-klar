@@ -23,8 +23,8 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Text as Text
 import Klar.Theme as Theme
-import Klar.Timeline as Timeline
 import Time
 
 
@@ -236,21 +236,24 @@ when model p =
             Copy.sinceText (Settings.locale model.settings) (text p.startsAt)
 
 
+{-| The updates, newest first, each with its state, its day and time, and its Markdown as the composer previewed it.
+-}
 updates : Model -> Post -> Html Msg
 updates model p =
     let
         l =
             Settings.locale model.settings
+
+        update_ u =
+            Layout.stack [ Layout.gap 1 ]
+                [ Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignCenter ]
+                    [ Badge.view [ Badge.tone (tone u.state), Badge.dot, Badge.settings model.settings ] (Copy.stateName l u.state)
+                    , Text.caption (Settings.dateTime model.settings u.at)
+                    ]
+                , Markdown.view [ Markdown.headingOffset 3, Markdown.settings model.settings ] u.body
+                ]
     in
-    Timeline.view [ Timeline.ungrouped, Timeline.ariaLabel p.title, Timeline.headingLevel 4, Timeline.settings model.settings ]
-        (List.map
-            (\u ->
-                Timeline.event (String.fromInt (Time.posixToMillis u.at)) u.at (Copy.stateName l u.state)
-                    |> Timeline.withDescription u.body
-                    |> Timeline.withTone (tone u.state)
-            )
-            p.updates
-        )
+    Layout.stack [ Layout.gap 3 ] (List.map update_ p.updates)
 
 
 group : Model -> ( String, List Component ) -> Html Msg
@@ -302,7 +305,6 @@ days model page =
         [ Chart.heatmap
             [ Chart.id "status-days"
             , Chart.ariaLabel (Copy.daysAria l)
-            , Chart.hideLegend
             , Chart.thresholds
                 [ { upTo = 0, label = Copy.zoneName l 0, tone = Theme.Success }
                 , { upTo = 1, label = Copy.zoneName l 1, tone = Theme.Info }
@@ -345,6 +347,7 @@ pastView model posts =
                 (List.map
                     (\p ->
                         Accordion.section ids p.id p.title [ postView model p ]
+                            |> Accordion.withSubtitle (when model p)
                             |> Accordion.withBadge (Badge.view [ Badge.tone (tone p.state), Badge.settings model.settings ] (Copy.stateName l p.state))
                     )
                     posts

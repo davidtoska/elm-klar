@@ -42,6 +42,9 @@ type scheduleData struct {
 	Loc       *time.Location
 	Layers    []layerData
 	Overrides []overrideData
+	// Left holds the deactivated people and since when: nobody is paged for them, so from that moment their
+	// shifts are gaps. The zero time means it is not known when.
+	Left map[int64]time.Time
 }
 
 // span is one stretch of time with one person (UserID 0 means nobody) and where it comes from.
@@ -209,6 +212,55 @@ func clip(in []span, from, to time.Time) []span {
 	return out
 }
 
+func sameSource(a, b span) bool {
+	return a.UserID == b.UserID && a.LayerID == b.LayerID && a.OverrideID == b.OverrideID
+}
+
+// whole is final with the first and the last shift uncut: a shift that touches [from, to) keeps the time it
+// begins and ends, whatever period was asked for. A gap stays cut.
+func (sc *scheduleData) whole(from, to time.Time) []span {
+	out := sc.final(from, to, true)
+	if len(out) == 0 {
+		return out
+	}
+	if first := &out[0]; first.UserID != 0 && first.Start.Equal(from) {
+		if own := sc.shiftAt(*first, from); own.Start.Before(from) {
+			if before := sc.final(own.Start, from, true); len(before) > 0 && sameSource(before[len(before)-1], *first) {
+				first.Start = before[len(before)-1].Start
+			}
+		}
+	}
+	if last := &out[len(out)-1]; last.UserID != 0 && last.End.Equal(to) {
+		if own := sc.shiftAt(*last, to.Add(-time.Second)); own.End.After(to) {
+			if after := sc.final(to, own.End, true); len(after) > 0 && sameSource(after[0], *last) {
+				last.End = after[0].End
+			}
+		}
+	}
+	return out
+}
+
+// shiftAt is the layer's own shift, or the override, that a span at t comes from; the span itself when it
+// has none.
+func (sc *scheduleData) shiftAt(sp span, t time.Time) span {
+	for _, o := range sc.Overrides {
+		if o.ID == sp.OverrideID {
+			return span{Start: o.Start, End: o.End}
+		}
+	}
+	for _, l := range sc.Layers {
+		if l.ID != sp.LayerID {
+			continue
+		}
+		for _, s := range sc.layerSpans(l, t, t.Add(time.Second)) {
+			if !s.Start.After(t) && s.End.After(t) {
+				return s
+			}
+		}
+	}
+	return sp
+}
+
 // final is the schedule as it is: for [from, to) the person on call at every moment, with gaps as spans
 // whose UserID is 0. Neighbouring spans of one person and one source are joined. withOverrides false
 // leaves the overrides out (the schedule as the layers alone make it).
@@ -235,6 +287,11 @@ func (sc *scheduleData) final(from, to time.Time, withOverrides bool) []span {
 			}
 		}
 	}
+	for _, t := range sc.Left {
+		if t.After(from) && t.Before(to) {
+			cuts = append(cuts, t)
+		}
+	}
 	sort.Slice(cuts, func(i, j int) bool { return cuts[i].Before(cuts[j]) })
 	var out []span
 	for i := 0; i+1 < len(cuts); i++ {
@@ -258,7 +315,10 @@ func (sc *scheduleData) final(from, to time.Time, withOverrides bool) []span {
 				}
 			}
 		}
-		if n := len(out); n > 0 && out[n-1].UserID == cur.UserID && out[n-1].LayerID == cur.LayerID && out[n-1].OverrideID == cur.OverrideID {
+		if since, left := sc.Left[cur.UserID]; left && !a.Before(since) {
+			cur.UserID, cur.LayerID, cur.OverrideID = 0, 0, 0
+		}
+		if n := len(out); n > 0 && sameSource(out[n-1], cur) {
 			out[n-1].End = b
 			continue
 		}
@@ -325,6 +385,9 @@ func (sc *scheduleData) fill(db DB, since time.Time) error {
 		loc = time.UTC
 	}
 	sc.Loc = loc
+	if sc.Left, err = deactivated(db); err != nil {
+		return err
+	}
 	rows, err := db.Query(`SELECT id,position,name,rrule,period_days,handoff_minute,starts_on,COALESCE(ends_on,''),restrict_from,restrict_to FROM schedule_layers WHERE schedule_id=? ORDER BY position`, sc.ID)
 	if err != nil {
 		return err
@@ -373,6 +436,28 @@ func (sc *scheduleData) fill(db DB, since time.Time) error {
 		sc.Overrides = append(sc.Overrides, x)
 	}
 	return o.Err()
+}
+
+// deactivated is the people whose account is closed, and when it was (from the audit trail).
+func deactivated(db DB) (map[int64]time.Time, error) {
+	rows, err := db.Query(`SELECT u.id,COALESCE((SELECT MAX(a.at) FROM klar_audit a WHERE a.entity='user' AND a.entity_id=u.id AND a.action='user.deactivate'),'') FROM users u WHERE u.active=0`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]time.Time{}
+	for rows.Next() {
+		var id int64
+		var at string
+		if err = rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		out[id] = time.Time{}
+		if at != "" {
+			out[id] = parseStamp(at)
+		}
+	}
+	return out, rows.Err()
 }
 
 // loadSchedules reads every schedule (for "now" and "mine").

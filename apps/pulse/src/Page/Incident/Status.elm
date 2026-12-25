@@ -4,6 +4,7 @@ module Page.Incident.Status exposing (Action(..), actionName, card, eventId, mac
 -}
 
 import Context exposing (Context)
+import Copy.Catalogue exposing (needsPermission)
 import Copy.Incidents as Copy
 import Html exposing (Html)
 import Klar.Card as Card
@@ -73,11 +74,16 @@ card ctx config status =
     Card.view [ Card.title (Copy.stateHeading l), Card.headingLevel 2 ]
         [ Machine.view
             ([ Machine.id machineId, Machine.settings ctx.settings ]
-                ++ (if ctx.can "incident.respond" && not config.busy then
-                        [ Machine.onTransition config.onAction ]
+                ++ (if not (ctx.can "incident.respond") then
+                        -- the buttons are not enabled, and say why
+                        Machine.onTransition config.onAction
+                            :: List.map (\action -> Machine.notAllowed action (needsPermission l "incident.respond")) [ Ack, Mitigate, Resolve ]
+
+                    else if config.busy then
+                        []
 
                     else
-                        []
+                        [ Machine.onTransition config.onAction ]
                    )
             )
             (machine l status)

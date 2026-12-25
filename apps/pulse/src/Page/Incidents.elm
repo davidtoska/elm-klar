@@ -2,7 +2,8 @@ module Page.Incidents exposing (Model, Msg, init, update, urlChanged, view)
 
 {-| Screen 15: the incidents. A `ServerList` whose filter travels as `rule=`, saved views kept on the server (the
 two shared ones are locked), bulk acknowledge and resolve over picked rows or over everything the filter matches
-(which asks first, with the filter in words), and the server's CSV.
+(which asks first, with the filter in words, as resolving always does), what a bulk action skipped with the reason of
+each incident, and the server's CSV.
 -}
 
 import Api
@@ -21,6 +22,7 @@ import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.ListItem as ListItem
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
@@ -46,6 +48,7 @@ type alias Pending =
     , request : Incidents.BulkRequest
     , count : Int
     , words : String
+    , picked : Bool
     }
 
 
@@ -58,6 +61,8 @@ type alias Model =
     , modal : Modal.State
     , person : Select.State Int
     , people : Remote (List (Select.Option Int))
+    , result : Modal.State
+    , answer : Maybe ( String, Incidents.Bulk )
     }
 
 
@@ -77,6 +82,9 @@ type Msg
     | ConfirmMsg ConfirmDialog.Msg
     | Confirmed
     | BulkDone (Result Api.Failure Incidents.Bulk)
+    | ResultMsg Modal.Msg
+    | CloseResult
+    | ResolveAnyway (List Int)
 
 
 init : Context -> String -> ( Model, Cmd Msg, List Out )
@@ -96,7 +104,7 @@ init ctx query =
                 asked
 
         ( model, cmd, outs ) =
-            follow ctx { list = base, last = Nothing, confirm = ConfirmDialog.init "bulk-dialog", pending = Nothing, counter = 0, modal = Modal.init "bulk-assign-modal", person = Select.init "bulk-person", people = Remote.NotAsked } step
+            follow ctx { list = base, last = Nothing, confirm = ConfirmDialog.init "bulk-dialog", pending = Nothing, counter = 0, modal = Modal.init "bulk-assign-modal", person = Select.init "bulk-person", people = Remote.NotAsked, result = Modal.init "bulk-result", answer = Nothing } step
     in
     ( model, Cmd.batch [ cmd, loadViews ctx ], outs )
 
@@ -215,39 +223,44 @@ update ctx msg model =
                     ( model, Cmd.none, [] )
 
                 Just (ServerList.Picked numbers) ->
-                    send ctx model { action = action, numbers = numbers, matching = Nothing, commanderId = commanderId }
+                    let
+                        request =
+                            { action = action, numbers = numbers, matching = Nothing, commanderId = commanderId, force = False }
+                    in
+                    if action == "resolve" then
+                        askFirst model { action = action, request = request, count = List.length numbers, words = "", picked = True }
+
+                    else
+                        send ctx { model | pending = Nothing } request
 
                 Just (ServerList.Matching m) ->
                     let
                         count =
                             Maybe.withDefault 0 (ServerList.total model.list) - List.length m.except
-
-                        pending =
-                            { action = action
-                            , request =
-                                { action = action
-                                , commanderId = commanderId
-                                , numbers = []
-                                , matching =
-                                    Just
-                                        { q = m.query.search
-                                        , rule =
-                                            if Rule.isEmpty m.rule then
-                                                ""
-
-                                            else
-                                                E.encode 0 (Rule.encode m.rule)
-                                        , except = m.except
-                                        }
-                                }
-                            , count = count
-                            , words = Copy.matchWords l m.query.search (Rule.describe l (fields l ctx) m.rule)
-                            }
-
-                        ( confirm, cmd ) =
-                            ConfirmDialog.open ("bulk-" ++ action) model.confirm
                     in
-                    ( { model | confirm = confirm, pending = Just pending }, Cmd.map ConfirmMsg cmd, [] )
+                    askFirst model
+                        { action = action
+                        , request =
+                            { action = action
+                            , commanderId = commanderId
+                            , force = False
+                            , numbers = []
+                            , matching =
+                                Just
+                                    { q = m.query.search
+                                    , rule =
+                                        if Rule.isEmpty m.rule then
+                                            ""
+
+                                        else
+                                            E.encode 0 (Rule.encode m.rule)
+                                    , except = m.except
+                                    }
+                            }
+                        , count = count
+                        , words = Copy.matchWords l m.query.search (Rule.describe l (fields l ctx) m.rule)
+                        , picked = False
+                        }
 
         OpenAssign ->
             let
@@ -329,29 +342,52 @@ update ctx msg model =
                 ( next, listCmd, outs ) =
                     follow ctx { model | confirm = confirm, pending = Nothing } (ServerList.refresh cleared)
 
-                reason =
-                    List.head result.skipped |> Maybe.map .reason
+                ( shown, resultCmd ) =
+                    if List.isEmpty result.skipped then
+                        Modal.close model.result
+
+                    else
+                        Modal.open "incidents" model.result
             in
-            ( next
-            , Cmd.batch [ Cmd.map ConfirmMsg cmd, listCmd ]
-            , Notify (toneOf result) (Copy.bulkResult l action (List.length result.done) (List.length result.skipped) reason) :: outs
+            ( { next | result = shown, answer = Just ( action, result ) }
+            , Cmd.batch [ Cmd.map ConfirmMsg cmd, listCmd, Cmd.map ResultMsg resultCmd ]
+            , (if List.isEmpty result.skipped then
+                [ Notify Theme.Success (Copy.bulkResult l action (List.length result.done) 0) ]
+
+               else
+                []
+              )
+                ++ PagesChanged
+                :: outs
             )
 
         BulkDone (Err failure) ->
             if Api.endsSession failure then
                 ( model, Cmd.none, [ SessionEnded ] )
 
+            else if ConfirmDialog.isOpen model.confirm then
+                ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, [] )
+
             else
-                ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, [ Notify Theme.Danger failure.message ] )
+                ( { model | pending = Nothing }, Cmd.none, [ Notify Theme.Danger failure.message ] )
+
+        ResultMsg inner ->
+            Modal.update inner model.result |> (\( m, cmd ) -> ( { model | result = m }, Cmd.map ResultMsg cmd, [] ))
+
+        CloseResult ->
+            Modal.close model.result |> (\( m, cmd ) -> ( { model | result = m }, Cmd.map ResultMsg cmd, [] ))
+
+        ResolveAnyway numbers ->
+            send ctx { model | pending = Nothing } { action = "resolve", numbers = numbers, matching = Nothing, commanderId = Nothing, force = True }
 
 
-toneOf : Incidents.Bulk -> Theme.Tone
-toneOf result =
-    if List.isEmpty result.skipped then
-        Theme.Success
-
-    else
-        Theme.Warning
+askFirst : Model -> Pending -> ( Model, Cmd Msg, List Out )
+askFirst model pending =
+    let
+        ( confirm, cmd ) =
+            ConfirmDialog.open ("bulk-" ++ pending.action) model.confirm
+    in
+    ( { model | confirm = confirm, pending = Just pending }, Cmd.map ConfirmMsg cmd, [] )
 
 
 send : Context -> Model -> Incidents.BulkRequest -> ( Model, Cmd Msg, List Out )
@@ -369,7 +405,7 @@ pendingOf model request =
             p
 
         Nothing ->
-            { action = request.action, request = request, count = List.length request.numbers, words = "" }
+            { action = request.action, request = request, count = List.length request.numbers, words = "", picked = True }
 
 
 searchPeople : Locale -> String -> Cmd Msg
@@ -504,8 +540,46 @@ view ctx model =
                 ]
                 model.list
             ]
-    , overlays = [ dialog ctx model, assignModal ctx model ]
+    , overlays = [ dialog ctx model, assignModal ctx model, resultModal ctx model ]
     }
+
+
+{-| What was skipped and why, and the one refusal a person may overrule: resolve while an alert is firing.
+-}
+resultModal : Context -> Model -> Overlay Msg
+resultModal ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        ( action, result ) =
+            Maybe.withDefault ( "ack", { done = [], skipped = [] } ) model.answer
+
+        firing =
+            List.filter (\s -> s.code == "alertStillFiring") result.skipped |> List.map .number
+    in
+    Modal.view ResultMsg
+        [ Modal.footer
+            (Button.view [ Button.id "bulk-result-close", Button.onClick CloseResult, Button.settings ctx.settings ] (Copy.close l)
+                :: (if List.isEmpty firing then
+                        []
+
+                    else
+                        [ Button.view [ Button.id "resolve-anyway", Button.danger, Button.onClick (ResolveAnyway firing), Button.settings ctx.settings ] (Copy.resolveAllAnyway l (List.length firing)) ]
+                   )
+            )
+        , Modal.settings ctx.settings
+        ]
+        model.result
+        (Copy.bulkResult l action (List.length result.done) (List.length result.skipped))
+        [ ListItem.list [ ListItem.ariaLabel (Copy.skippedLabel l), ListItem.settings ctx.settings ]
+            (result.skipped
+                -- those that can be resolved anyway come first
+                |> List.partition (\s -> s.code == "alertStillFiring")
+                |> (\( open, rest ) -> open ++ rest)
+                |> List.map (\s -> ListItem.content [ ListItem.secondary s.reason ] (Copy.label s.number))
+            )
+        ]
 
 
 assignModal : Context -> Model -> Overlay Msg
@@ -538,16 +612,20 @@ dialog ctx model =
         l =
             Settings.locale ctx.settings
 
-        ( action, count, words ) =
-            case model.pending of
-                Just p ->
-                    ( p.action, p.count, p.words )
+        pending =
+            model.pending |> Maybe.withDefault { action = "ack", request = { action = "ack", numbers = [], matching = Nothing, commanderId = Nothing, force = False }, count = 0, words = "", picked = False }
 
-                Nothing ->
-                    ( "ack", 0, "" )
+        ( action, count ) =
+            ( pending.action, pending.count )
     in
     ConfirmDialog.view ConfirmMsg
-        [ ConfirmDialog.message (Copy.bulkAsk l action count words)
+        [ ConfirmDialog.message
+            (if pending.picked then
+                Copy.pickedAsk l (List.map Copy.label (List.sort pending.request.numbers))
+
+             else
+                Copy.bulkAsk l action count pending.words
+            )
         , ConfirmDialog.confirmLabel (Copy.bulkConfirm l action count)
         , ConfirmDialog.cancelLabel (Copy.cancel l)
         , ConfirmDialog.tone Theme.Warning
@@ -555,4 +633,9 @@ dialog ctx model =
         , ConfirmDialog.settings ctx.settings
         ]
         model.confirm
-        (Copy.bulkTitle l action)
+        (if pending.picked then
+            Copy.pickedTitle l count
+
+         else
+            Copy.bulkTitle l action
+        )

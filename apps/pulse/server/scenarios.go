@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"math/rand/v2"
 	"time"
 )
@@ -64,10 +65,76 @@ func scanFaults(rows *sql.Rows, now time.Time) ([]faultRow, error) {
 type chainStep struct {
 	Key string `json:"key"`
 	At  *int64 `json:"at"`
+	// Ref is what the step opens: a service key, a rule id or an incident number; "" for nothing yet.
+	Ref string `json:"ref"`
+}
+
+// chainOf is what has happened since a fault began, in order: the deploy, the fault, the first rule on its
+// service that waits and then fires, the incident that holds the alert, and the first page of that incident.
+func chainOf(db DB, f faultRow) ([]chainStep, error) {
+	var deploy, fault, pending, firing, incident, page chainStep
+	deploy.Key, fault.Key, pending.Key, firing.Key, incident.Key, page.Key = "deploy", "fault", "rulePending", "ruleFiring", "incident", "page"
+	at := func(s string) *int64 { ms := stampMillis(s); return &ms }
+	if f.DeployID != nil {
+		var when string
+		if err := db.QueryRow(`SELECT at FROM deploys WHERE id=?`, *f.DeployID).Scan(&when); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		} else if err == nil {
+			deploy.At, deploy.Ref = at(when), f.ServiceKey
+		}
+	}
+	out := func() ([]chainStep, error) {
+		return []chainStep{deploy, fault, pending, firing, incident, page}, nil
+	}
+	if f.Waiting {
+		return out()
+	}
+	fault.At, fault.Ref = &f.StartedAt, f.ServiceKey
+	start := stamp(time.UnixMilli(f.StartedAt))
+	var event, rule, forMinutes int64
+	var when string
+	err := db.QueryRow(`SELECT e.id,e.rule_id,e.at,r.for_minutes FROM alert_events e JOIN alert_rules r ON r.id=e.rule_id JOIN services s ON s.id=e.service_id
+WHERE s.key=? AND e.to_state='firing' AND e.at>=? ORDER BY e.at,(r.action='page') DESC,e.id LIMIT 1`, f.ServiceKey, start).Scan(&event, &rule, &when, &forMinutes)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = db.QueryRow(`SELECT a.rule_id,a.since FROM alert_states a JOIN services s ON s.id=a.service_id WHERE s.key=? AND a.state='pending' AND a.since>=? ORDER BY a.since,a.rule_id LIMIT 1`, f.ServiceKey, start).Scan(&rule, &when)
+		if errors.Is(err, sql.ErrNoRows) {
+			return out()
+		}
+		if err != nil {
+			return nil, err
+		}
+		pending.At, pending.Ref = at(when), fmtID(rule)
+		return out()
+	}
+	if err != nil {
+		return nil, err
+	}
+	firing.At, firing.Ref = at(when), fmtID(rule)
+	// A rule waits for its minutes before it fires; the wait itself is a state, not an event.
+	pending.At, pending.Ref = at(stamp(parseStamp(when).Add(-time.Duration(forMinutes)*time.Minute))), fmtID(rule)
+	var id, number int64
+	var opened string
+	err = db.QueryRow(`SELECT i.id,i.number,MAX(i.opened_at,e.at) FROM alert_events e JOIN incident_alerts ia ON ia.alert_event_id=e.id JOIN incidents i ON i.id=ia.incident_id JOIN services s ON s.id=e.service_id
+WHERE s.key=? AND e.to_state='firing' AND e.at>=? ORDER BY e.at,e.id LIMIT 1`, f.ServiceKey, start).Scan(&id, &number, &opened)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out()
+	}
+	if err != nil {
+		return nil, err
+	}
+	incident.At, incident.Ref = at(opened), fmtID(number)
+	var sent sql.NullString
+	if err = db.QueryRow(`SELECT MIN(sent_at) FROM pages WHERE incident_id=? AND sent_at>=?`, id, start).Scan(&sent); err != nil {
+		return nil, err
+	}
+	if sent.Valid {
+		page.At, page.Ref = at(sent.String), fmtID(number)
+	}
+	return out()
 }
 
 // getSimulator is GET /simulator: the ticker, the active faults and the chain of the newest
-// injected fault. The alert, incident and page steps stay empty until their slices exist.
+// injected fault.
 func (s *Server) getSimulator(c *Ctx) (any, error) {
 	now := c.Now()
 	rows, err := c.DB.Query(faultSelect+`WHERE e.ended_at IS NULL AND e.planned_end>? ORDER BY e.started_at DESC, e.id DESC`, stamp(now))
@@ -88,20 +155,9 @@ func (s *Server) getSimulator(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if len(newest) == 1 {
-		f := newest[0]
-		var deployAt *int64
-		if f.DeployID != nil {
-			var at string
-			if err = c.DB.QueryRow(`SELECT at FROM deploys WHERE id=?`, *f.DeployID).Scan(&at); err == nil {
-				ms := stampMillis(at)
-				deployAt = &ms
-			}
+		if chain, err = chainOf(c.DB, newest[0]); err != nil {
+			return nil, err
 		}
-		var faultAt *int64
-		if !f.Waiting {
-			faultAt = &f.StartedAt
-		}
-		chain = []chainStep{{"deploy", deployAt}, {"fault", faultAt}, {"rulePending", nil}, {"ruleFiring", nil}, {"incident", nil}, {"page", nil}}
 	}
 	names := []map[string]string{}
 	for _, n := range scenarioNames {

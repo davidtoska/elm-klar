@@ -149,7 +149,7 @@ timeline ctx model =
                 [ Html.td [] [ Html.text (Ui.timeText ctx.settings e.at) ]
                 , Html.td [] [ Html.text (Copy.kindName l e.kind) ]
                 , Html.td [] [ Html.text (Maybe.map .name e.actor |> Maybe.withDefault "") ]
-                , Html.td [] [ Html.text e.body ]
+                , Html.td [] [ Html.text (Ui.eventText e) ]
                 ]
     in
     Layout.stack [ Layout.gap 2 ]

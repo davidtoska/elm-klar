@@ -54,7 +54,7 @@ test('J13 a value is a chip and the count falls; the minus leaves out; a saved v
   await page.text(await s.mark('document.activeElement', 'the name of the view'), 'J13 payments');
   await page.key('Enter');
   await page.wait(`fetch('/api/saved-views/logs').then(r => r.json()).then(l => l.some(v => v.name === 'J13 payments'))`, 'the view on the server');
-  assert.deepEqual((await s.call('GET', '/saved-views/logs')).body.map((v) => [v.name, !!v.isLocked]), [['Errors and fatal', true], ['Payments warnings', true], ['J13 payments', false]]);
+  assert.deepEqual((await s.call('GET', '/saved-views/logs')).body.map((v) => [v.name, !!v.locked]), [['Errors and fatal', true], ['Payments warnings', true], ['J13 payments', false]]);
   // the same value again takes the chip away
   await pressValue('service', 'Payments');
   await page.wait(`document.querySelectorAll('#facet-service li, #facet-service [role=listitem]').length > 1`, 'all services again');

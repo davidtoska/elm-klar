@@ -84,6 +84,52 @@ func parseRule(raw string) (*ruleNode, error) {
 	return &n, nil
 }
 
+// ruleNumber reads a number a person typed: 2.5, and 2,5 as a Norwegian writes it.
+func ruleNumber(text string) (float64, error) {
+	return strconv.ParseFloat(strings.Replace(strings.TrimSpace(text), ",", ".", 1), 64)
+}
+
+// canonicalRule is the text of a checked rule as it is stored: its numbers with a point, the rest untouched.
+func canonicalRule(raw json.RawMessage, fields map[string]ruleField) string {
+	n, err := parseRule(string(raw))
+	if err != nil || !n.pointNumbers(fields) {
+		return compactJSON(raw)
+	}
+	b, err := json.Marshal(n.encoded())
+	if err != nil {
+		return compactJSON(raw)
+	}
+	return string(b)
+}
+
+// pointNumbers writes every number with a point and says whether one had a comma.
+func (n *ruleNode) pointNumbers(fields map[string]ruleField) bool {
+	changed := false
+	for _, ch := range n.Children {
+		changed = ch.pointNumbers(fields) || changed
+	}
+	if n.Type == "condition" && fields[n.Field].kind == kindNumber {
+		for i, v := range n.Values {
+			if p := strings.Replace(strings.TrimSpace(v), ",", ".", 1); p != v {
+				n.Values[i], changed = p, true
+			}
+		}
+	}
+	return changed
+}
+
+// encoded is the node with every key Klar.Rule.decoder reads, also the empty ones.
+func (n *ruleNode) encoded() map[string]any {
+	if n.Type == "condition" {
+		return map[string]any{"type": n.Type, "field": n.Field, "operator": n.Operator, "values": append([]string{}, n.Values...)}
+	}
+	children := []map[string]any{}
+	for _, ch := range n.Children {
+		children = append(children, ch.encoded())
+	}
+	return map[string]any{"type": n.Type, "combinator": n.Combinator, "not": n.Not, "children": children}
+}
+
 // validate returns the first problem it finds, or nil. Incomplete conditions (no operands yet) are
 // allowed in a draft only when allowIncomplete is true.
 func (n *ruleNode) validate(fields map[string]ruleField, allowIncomplete bool) *ruleProblem {
@@ -125,11 +171,11 @@ func (n *ruleNode) check(fields map[string]ruleField, allowIncomplete bool, dept
 			}
 		}
 		if !allowed {
-			return &ruleProblem{"The operator \"" + n.Operator + "\" does not fit the field \"" + n.Field + "\".", "Operatoren \"" + n.Operator + "\" passer ikke til feltet \"" + n.Field + "\"."}
+			return &ruleProblem{"The operator \"" + n.Operator + "\" does not fit its field.", "Operatoren \"" + n.Operator + "\" passer ikke til feltet sitt."}
 		}
 		lo, hi := operandCount(n.Operator)
 		if len(n.Values) > hi || (len(n.Values) < lo && !allowIncomplete) {
-			return &ruleProblem{"The condition on \"" + n.Field + "\" needs a value.", "Vilkåret på \"" + n.Field + "\" trenger en verdi."}
+			return &ruleProblem{"A condition needs a value.", "Et vilkår trenger en verdi."}
 		}
 		if len(n.Values) < lo {
 			return nil
@@ -137,8 +183,8 @@ func (n *ruleNode) check(fields map[string]ruleField, allowIncomplete bool, dept
 		for _, v := range n.Values {
 			switch f.kind {
 			case kindNumber:
-				if _, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err != nil {
-					return &ruleProblem{"\"" + v + "\" is not a number (field \"" + n.Field + "\").", "\"" + v + "\" er ikke et tall (felt \"" + n.Field + "\")."}
+				if _, err := ruleNumber(v); err != nil {
+					return &ruleProblem{"\"" + v + "\" is not a number.", "\"" + v + "\" er ikke et tall."}
 				}
 			case kindDate:
 				if strings.Contains(n.Operator, "Days") {
@@ -149,7 +195,7 @@ func (n *ruleNode) check(fields map[string]ruleField, allowIncomplete bool, dept
 					return &ruleProblem{"\"" + v + "\" is not a date (YYYY-MM-DD).", "\"" + v + "\" er ikke en dato (ÅÅÅÅ-MM-DD)."}
 				}
 			case kindChoice:
-				unknown := &ruleProblem{"\"" + v + "\" is not a known value of \"" + n.Field + "\".", "\"" + v + "\" er ikke en kjent verdi for \"" + n.Field + "\"."}
+				unknown := &ruleProblem{"\"" + v + "\" is not one of the values to choose from.", "\"" + v + "\" er ikke en av verdiene å velge mellom."}
 				if f.convert != nil {
 					if _, ok := f.convert(v); !ok {
 						return unknown
@@ -236,7 +282,7 @@ func (b *sqlBuilder) val(f ruleField, v string) any {
 	v = strings.TrimSpace(v)
 	switch f.kind {
 	case kindNumber:
-		x, _ := strconv.ParseFloat(v, 64)
+		x, _ := ruleNumber(v)
 		return x
 	case kindChoice:
 		if f.convert != nil {
@@ -395,7 +441,7 @@ func (n *ruleNode) run(fields map[string]ruleField, row map[string]any) (bool, b
 }
 
 func evalNumber(n *ruleNode, v float64, f ruleField) bool {
-	num := func(i int) float64 { x, _ := strconv.ParseFloat(strings.TrimSpace(n.Values[i]), 64); return x }
+	num := func(i int) float64 { x, _ := ruleNumber(n.Values[i]); return x }
 	switch n.Operator {
 	case "is":
 		return v == num(0)

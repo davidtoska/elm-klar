@@ -8,7 +8,8 @@ import (
 
 // Area 8 of the seed (plan 3.4): the status page of Brygga Commerce, 9 components in 3 groups linked to
 // services, 70 posts over the last 90 days (8 of them follow resolved incidents of area 7, 7 are completed
-// maintenance, one is a planned maintenance a day ahead) and no open post, so the public page starts calm.
+// maintenance, one is a planned maintenance a day ahead), and the maintenance of every silence of area 5 that
+// is on the status page and not over (plan 3.2). No incident is open for the public.
 
 type seedComponent struct {
 	group, name, description string
@@ -153,7 +154,39 @@ WHERE i.status='resolved' AND i.resolved_at IS NOT NULL AND i.number<1008 ORDER 
 	if err = setPostComponents(tx, id, []int64{compIDs[5]}); err != nil {
 		return err
 	}
-	_, err = tx.Exec(`INSERT INTO status_updates(post_id,at,state,body_md,author_id) VALUES(?,?,?,?,?)`, id, stamp(now), "scheduled",
-		"We upgrade the orders database. Order history is read only for about two hours.", sys)
-	return err
+	if _, err = tx.Exec(`INSERT INTO status_updates(post_id,at,state,body_md,author_id) VALUES(?,?,?,?,?)`, id, stamp(now), "scheduled",
+		"We upgrade the orders database. Order history is read only for about two hours.", sys); err != nil {
+		return err
+	}
+	return seedSilencePosts(tx, now)
+}
+
+// seedSilencePosts writes the maintenance posts the seeded silences would have made when they were created.
+func seedSilencePosts(tx *sql.Tx, now time.Time) error {
+	rows, err := tx.Query(`SELECT id,created_by,starts_at FROM silences WHERE on_status_page=1 AND status_post_id IS NULL AND ends_at>? ORDER BY id`, stamp(now))
+	if err != nil {
+		return err
+	}
+	type silence struct {
+		id, by int64
+		start  time.Time
+	}
+	var all []silence
+	for rows.Next() {
+		var s silence
+		var start string
+		if err = rows.Scan(&s.id, &s.by, &start); err != nil {
+			rows.Close()
+			return err
+		}
+		s.start = parseStamp(start)
+		all = append(all, s)
+	}
+	rows.Close()
+	for _, s := range all {
+		if err = syncMaintenance(tx, minTime(now, s.start), s.id, s.by); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }

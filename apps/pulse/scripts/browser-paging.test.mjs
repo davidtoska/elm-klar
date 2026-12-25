@@ -137,14 +137,18 @@ test('S19 declare: the review lists who is paged and two fast presses declare on
   await page.wait('location.pathname === "/incidents/new"', 'the wizard');
   await page.text(await fieldOf('Title'), 'S19 checkout is down for everyone');
   await page.evaluate('Array.from(document.querySelectorAll("input[type=radio]")).find(r => r.value === "sev2" || (r.closest("label") && r.closest("label").innerText.includes("SEV2"))).click()');
-  await page.text(await fieldOf('Service'), 'paym');
+  await page.text(await fieldOf('Service'), 'payments');
   await page.wait('Array.from(document.querySelectorAll("[role=option]")).some(o => o.innerText.includes("payments"))', 'the service hits');
-  await page.evaluate('Array.from(document.querySelectorAll("[role=option]")).find(o => o.innerText.includes("(payments)")).dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))');
-  await page.evaluate('Array.from(document.querySelectorAll("[role=option]")).find(o => o.innerText.includes("(payments)"))?.click()');
+  // the service of that name comes before those that only hold it, so Enter takes the right one (QA 2-4)
+  await page.wait('document.querySelector("[role=option]").innerText.includes("(payments)") && Array.from(document.querySelectorAll("[role=option]")).some(o => o.innerText.includes("(card-acquirer)"))', 'Payments first');
+  await page.key('Enter');
+  await page.wait('document.getElementById("declare-service").innerText.includes("(payments)")', 'Payments chosen');
   await page.click('#declare-next');
   await see('Customers are affected');
   await page.click('#declare-next');
   await see('Level 1:');
+  // the review repeats what is declared
+  for (const words of ['S19 checkout is down for everyone', 'SEV2', 'Payments']) await see(words);
   await page.evaluate('const b = document.getElementById("declare-next"); b.click(); b.click();');
   await page.wait('/^\\/incidents\\/\\d+$/.test(location.pathname)', 'the new incident');
   assert.equal(await count(), before + 1, 'one incident');
@@ -206,4 +210,24 @@ test('Z2 the overview keeps up: an incident declared meanwhile is listed at the 
   await page.setViewport(1024, 768);
   await page.click(`#${await page.evaluate(`Array.from(document.querySelectorAll('#incident-machine button')).find(b => b.innerText.startsWith('Acknowledge')).id`)}`);
   await see('Mark mitigated');
+});
+
+test('QA 1-15: an acknowledgement on the incident page takes the banner away at once', { timeout: 180000 }, async () => {
+  await aisha();
+  assert.equal((await call('POST', '/simulator/scenarios', { scenario: 'badDeploy', service: 'card-acquirer' })).status, 201);
+  let mine;
+  for (let i = 0; i < 20 && !mine; i++) {
+    await step(1);
+    mine = (await call('GET', '/overview/me')).body.pages[0]?.number;
+  }
+  assert.ok(mine, 'Aisha is paged');
+  await open(`/incidents/${mine}`);
+  await page.wait('!!document.getElementById("paged-banner")', 'the banner');
+  await see('Add a note');
+  await page.evaluate('document.activeElement?.blur()');
+  await page.key('a');
+  await page.wait(`fetch('/api/incidents/${mine}').then(r => r.json()).then(i => i.status === 'acknowledged')`, 'the acknowledgement');
+  const acknowledged = Date.now();
+  await page.wait('!document.getElementById("paged-banner") && !document.title.startsWith("(")', 'the banner gone');
+  assert.ok(Date.now() - acknowledged < 5000, 'without waiting for the next poll');
 });

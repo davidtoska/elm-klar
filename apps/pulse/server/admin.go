@@ -75,7 +75,55 @@ func (s *Server) getUser(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.loadUserRow(id)
+	u, err := c.loadUserRow(id)
+	if err != nil {
+		return nil, err
+	}
+	u.Duties, err = c.dutiesOf(id)
+	return u, err
+}
+
+// dutyOut is a schedule or an escalation policy that counts on a person; now says they are on call in it.
+type dutyOut struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	Now  bool   `json:"now"`
+}
+
+// dutiesOf is where a person stands in a rotation, has an override ahead, or is a level of a policy: what
+// loses its person when the account is closed.
+func (c *Ctx) dutiesOf(id int64) ([]dutyOut, error) {
+	now := c.Now()
+	scs, err := loadSchedules(c.DB, now)
+	if err != nil {
+		return nil, err
+	}
+	out := []dutyOut{}
+	for _, sc := range scs {
+		in := false
+		for _, l := range sc.Layers {
+			in = in || slices.Contains(l.Members, id)
+		}
+		for _, o := range sc.Overrides {
+			in = in || o.UserID == id
+		}
+		if in {
+			out = append(out, dutyOut{"schedule", sc.Name, sc.onCall(now).UserID == id})
+		}
+	}
+	rows, err := c.DB.Query(`SELECT DISTINCT p.name FROM escalation_levels l JOIN escalation_policies p ON p.id=l.policy_id WHERE l.user_id=? ORDER BY p.name`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		d := dutyOut{Kind: "policy"}
+		if err = rows.Scan(&d.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
 }
 
 // otherAdmins counts the active admins besides one person.
@@ -299,6 +347,29 @@ func (s *Server) deactivateUser(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if err = c.Audit("user.deactivate", "user", id, "Deactivated user "+u.Name, []klar.Change{{Field: "active", From: true, To: false}}); err != nil {
+		return nil, err
+	}
+	return c.loadUserRow(id)
+}
+
+// activateUser opens a closed account again, with the role, the teams and the password it had. The person
+// signs in anew: the old sessions stay ended.
+func (s *Server) activateUser(c *Ctx) (any, error) {
+	id, err := c.PathID("id")
+	if err != nil {
+		return nil, err
+	}
+	u, err := c.loadUserRow(id)
+	if err != nil {
+		return nil, err
+	}
+	if u.Active {
+		return nil, c.Fail(409, "active", "This person is already active.", "Denne personen er allerede aktiv.")
+	}
+	if _, err = c.DB.Exec(`UPDATE users SET active=1,version=version+1 WHERE id=?`, id); err != nil {
+		return nil, err
+	}
+	if err = c.Audit("user.activate", "user", id, "Activated user "+u.Name, []klar.Change{{Field: "active", From: false, To: true}}); err != nil {
 		return nil, err
 	}
 	return c.loadUserRow(id)

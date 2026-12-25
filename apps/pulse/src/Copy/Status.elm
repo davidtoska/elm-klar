@@ -1,11 +1,13 @@
 module Copy.Status exposing
     ( activeHeading
+    , bodyRequired
     , chosen
     , daysAria
     , daysHeading
     , failed
     , impactLabel
     , impactName
+    , impactRequired
     , internalNote
     , language
     , loadFailed
@@ -19,6 +21,7 @@ module Copy.Status exposing
     , postHeading
     , postedNote
     , posting
+    , previewEmpty
     , previewHeading
     , publicMode
     , publicModeHint
@@ -254,6 +257,21 @@ stateLabel l =
 impactLabel : Locale -> String
 impactLabel l =
     pick l "Impact on customers" "Påvirkning for kundene"
+
+
+impactRequired : Locale -> String
+impactRequired l =
+    pick l "Choose what customers notice: it is shown on the status page." "Velg hva kundene merker: det vises på statussiden."
+
+
+bodyRequired : Locale -> String
+bodyRequired l =
+    pick l "Write what the public should read." "Skriv det publikum skal lese."
+
+
+previewEmpty : Locale -> String
+previewEmpty l =
+    pick l "Nothing is written yet." "Ingenting er skrevet ennå."
 
 
 chosen : Locale -> String

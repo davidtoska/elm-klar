@@ -15,8 +15,8 @@ type teamRef struct {
 	ColorHex string `json:"colorHex"`
 }
 
-// serviceRow is one row of GET /services (plan 6.1). errorRate, p95, spark and openIncidents are
-// zeros until the slices that own them (S6 telemetry, S16 incidents) fill them in.
+// serviceRow is one row of GET /services (plan 6.1). errorRate, p95 and spark come from the metric
+// reader, openIncidents from the unresolved incidents that name the service.
 type serviceRow struct {
 	id            int64
 	Key           string    `json:"key"`
@@ -117,18 +117,27 @@ func scanServiceRow(rows interface{ Scan(...any) error }) (serviceRow, error) {
 	return r, err
 }
 
+// sortMatch ranks the answer to a typed search: the same name or key, one that starts with the text, one
+// that holds it, then the rest (the text stands in the description).
+const sortMatch = `CASE WHEN lower(s.name)=asked.text OR s.key=asked.text THEN 0 WHEN instr(lower(s.name),asked.text)=1 OR instr(s.key,asked.text)=1 THEN 1 WHEN instr(lower(s.name),asked.text)>0 OR instr(s.key,asked.text)>0 THEN 2 ELSE 3 END, s.name COLLATE NOCASE`
+
 // servicesList reads the request of the list and of its CSV export, which share every parameter.
 func (c *Ctx) servicesList() (*klar.List, error) {
 	from := serviceFrom
 	if sort := c.Param("sort"); strings.Contains(sort, "errorRate") || strings.Contains(sort, "p95") {
 		from += telemetryJoin(c.Now()) // it reads an hour of points per service: only for the sorts that need it
 	}
+	var fromArgs []any
+	if c.Param("sort") == "match" { // the service whose name or key fits q comes before one that only mentions it
+		from += " JOIN (SELECT ? AS text) asked"
+		fromArgs = append(fromArgs, strings.ToLower(strings.TrimSpace(c.Param("q"))))
+	}
 	l := &klar.List{
-		Columns: serviceColumns, From: from, Key: "s.id",
+		Columns: serviceColumns, From: from, FromArgs: fromArgs, Key: "s.id",
 		Sorts: map[string]string{
 			"name": "s.name COLLATE NOCASE", "key": "s.key", "tier": "s.tier", "kind": "s.kind", "team": "t.name COLLATE NOCASE",
 			"status":    "CASE COALESCE(st.status,'operational') WHEN 'outage' THEN 0 WHEN 'degraded' THEN 1 WHEN 'maintenance' THEN 2 ELSE 3 END",
-			"errorRate": sortErrorRate, "p95": sortP95,
+			"errorRate": sortErrorRate, "p95": sortP95, "match": sortMatch,
 		},
 		Sort: "name",
 	}
@@ -150,9 +159,14 @@ func (s *Server) listServices(c *Ctx) (any, error) {
 	if err = fillTags(c.DB, items); err != nil {
 		return nil, err
 	}
+	open, err := openIncidentCounts(c.DB)
+	if err != nil {
+		return nil, err
+	}
 	reader := &metricReader{db: c.DB, now: c.Now()}
 	for i, it := range items {
 		row := it.(serviceRow)
+		row.OpenIncidents = open[row.id]
 		if err = reader.summary(&row); err != nil {
 			return nil, err
 		}
@@ -191,16 +205,32 @@ func fillTags(db DB, items []any) error {
 	return rows.Err()
 }
 
-// openIncidentsOf counts the unresolved incidents that name the service. The incident tables arrive
-// with S16; until then nothing is open.
+// openIncidentsOf counts the unresolved incidents that name the service.
 func openIncidentsOf(db DB, serviceID int64) (int, error) {
-	var have int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN('incidents','incident_services')`).Scan(&have); err != nil || have < 2 {
-		return 0, err
+	open, err := openIncidentCounts(db)
+	return open[serviceID], err
+}
+
+// openIncidentCounts is, per service id, how many unresolved incidents name it: as the service they are
+// on, or as one of the services they touch.
+func openIncidentCounts(db DB) (map[int64]int, error) {
+	rows, err := db.Query(`SELECT service_id,COUNT(*) FROM (
+ SELECT id,service_id FROM incidents WHERE status<>'resolved'
+ UNION SELECT i.id,x.service_id FROM incidents i JOIN incident_services x ON x.incident_id=i.id WHERE i.status<>'resolved') GROUP BY service_id`)
+	if err != nil {
+		return nil, err
 	}
-	var n int
-	err := db.QueryRow(`SELECT COUNT(*) FROM incidents i WHERE i.status<>'resolved' AND (i.service_id=? OR EXISTS(SELECT 1 FROM incident_services x WHERE x.incident_id=i.id AND x.service_id=?))`, serviceID, serviceID).Scan(&n)
-	return n, err
+	defer rows.Close()
+	out := map[int64]int{}
+	for rows.Next() {
+		var id int64
+		var n int
+		if err = rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
 }
 
 func edgesOf(db DB, query string, id int64) ([]depRef, error) {

@@ -1,4 +1,4 @@
-module Ui exposing (clock, errorRateText, statusBadge, statusTone, tierBadge, timeText)
+module Ui exposing (clock, errorRateText, eventText, statusBadge, statusTone, tierBadge, timeText)
 
 {-| View helpers several pages share: status badges and numbers written for the person's language.
 -}
@@ -7,6 +7,7 @@ import Copy
 import Html exposing (Html)
 import Klar.Badge as Badge
 import Klar.Format as Format
+import Klar.Markdown as Markdown
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
 import Time
@@ -36,6 +37,17 @@ statusBadge settings status =
 tierBadge : Settings -> Int -> Html msg
 tierBadge settings tier =
     Badge.view [ Badge.tone Theme.Neutral, Badge.outline, Badge.settings settings ] (Copy.tierName (Settings.locale settings) tier)
+
+
+{-| The words of a timeline event on one line. A note and a public update are Markdown, whose marks are not words.
+-}
+eventText : { event | kind : String, body : String } -> String
+eventText event =
+    if List.member event.kind [ "note", "update" ] then
+        Markdown.plainText (Markdown.parse event.body)
+
+    else
+        event.body
 
 
 {-| The error rate is a percent number (0 to 100).

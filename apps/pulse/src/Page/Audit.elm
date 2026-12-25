@@ -146,11 +146,18 @@ fields ctx =
         |> Rule.withOperators [ Rule.Is, Rule.Contains ]
     , Rule.textField "action" (Copy.actionFilter l) .action
         |> Rule.withOperators [ Rule.Is, Rule.Contains, Rule.StartsWith ]
-    , Rule.textField "entity" (Copy.entityFilter l) .entity
+    , Rule.choiceField "entity" (Copy.entityFilter l) (List.map (\e -> { value = e, label = Copy.entityName l e }) entities) .entity
         |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
     , Rule.dateField "date" (Copy.dateFilter l) (.at >> Date.fromPosix Time.utc >> Just)
         |> Rule.withOperators [ Rule.Is, Rule.Before, Rule.After, Rule.Between, Rule.InLastDays ]
     ]
+
+
+{-| The record types the server writes to the log.
+-}
+entities : List String
+entities =
+    [ "actionItem", "alert", "alertRule", "dashboard", "deploy", "episode", "error", "incident", "log", "policy", "savedView", "schedule", "service", "silence", "simulator", "slo", "statusPage", "status_post", "team", "user" ]
 
 
 columns : Context -> List (Table.Column AuditRow Msg)
@@ -164,8 +171,8 @@ columns ctx =
     in
     [ Table.custom (id "at") (Copy.timeColumn l) (\row -> Html.text (Ui.timeText ctx.settings row.at)) [ Table.width 160, Table.sortNumber (.at >> Time.posixToMillis >> toFloat) ]
     , Table.text (id "user") (Copy.personColumn l) .userName [ Table.width 160 ]
-    , Table.text (id "action") (Copy.actionColumn l) .action [ Table.width 170 ]
-    , Table.text (id "entity") (Copy.recordColumn l) (\row -> String.trim (row.entity ++ " " ++ row.entityId)) [ Table.width 170 ]
+    , Table.text (id "action") (Copy.actionColumn l) (.action >> Copy.actionName l) [ Table.width 170 ]
+    , Table.text (id "entity") (Copy.recordColumn l) (\row -> String.trim (Copy.entityName l row.entity ++ " " ++ row.entityId)) [ Table.width 170 ]
     , Table.text (id "summary") (Copy.summaryColumn l) .summary [ Table.minWidth 220, Table.unsortable ]
     ]
 
@@ -230,8 +237,8 @@ sideDrawer ctx model =
                 [ Layout.stack [ Layout.gap 3 ]
                     [ DescriptionList.view [ DescriptionList.settings ctx.settings ]
                         [ DescriptionList.text (Copy.personColumn l) row.userName
-                        , DescriptionList.text (Copy.actionColumn l) row.action
-                        , DescriptionList.text (Copy.recordColumn l) (String.trim (row.entity ++ " " ++ row.entityId))
+                        , DescriptionList.text (Copy.actionColumn l) (Copy.actionName l row.action)
+                        , DescriptionList.text (Copy.recordColumn l) (String.trim (Copy.entityName l row.entity ++ " " ++ row.entityId))
                         ]
                     , if Diff.isEmpty diff then
                         Text.text (Copy.noChanges l)

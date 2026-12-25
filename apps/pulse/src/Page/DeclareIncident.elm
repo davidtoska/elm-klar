@@ -16,6 +16,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Button as Button
+import Klar.DescriptionList as DescriptionList
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
@@ -160,7 +161,7 @@ init ctx query =
 searchServices : Locale -> String -> String -> Cmd Msg
 searchServices l typed q =
     Api.get l
-        ("/services?pageSize=20&sort=name&dir=asc&q=" ++ Url.percentEncode q)
+        (Catalogue.pickerUrl q)
         (Catalogue.answerDecoder Catalogue.serviceRowDecoder |> D.map (.rows >> List.map (\r -> Select.option r.key (r.name ++ " (" ++ r.key ++ ")"))))
         (GotServices typed)
 
@@ -412,7 +413,8 @@ view ctx model =
                         ]
 
                     _ ->
-                        Text.paragraph (pick l "These people will be paged now, level by level, until somebody acknowledges." "Disse blir varslet nå, nivå for nivå, til noen kvitterer.")
+                        reviewed ctx model
+                            :: Text.paragraph (pick l "These people will be paged now, level by level, until somebody acknowledges." "Disse blir varslet nå, nivå for nivå, til noen kvitterer.")
                             :: RemoteView.view [ RemoteView.id "declare-people", RemoteView.onRetry RetryPeople, RemoteView.settings ctx.settings ]
                                 model.people
                                 (\levels ->
@@ -437,6 +439,38 @@ view ctx model =
             ]
     , overlays = []
     }
+
+
+{-| What is about to be declared, so that a wrong service is seen before people are paged.
+-}
+reviewed : Context -> Model -> Html Msg
+reviewed ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        summary =
+            String.trim (Form.get fields.summary model.form)
+    in
+    DescriptionList.view [ DescriptionList.settings ctx.settings ]
+        ([ DescriptionList.text (named "Title" "Tittel" l) (Form.get fields.title model.form)
+         , DescriptionList.text (named "Severity" "Alvorlighet" l) (Form.get fields.severity model.form |> Maybe.map (severityName l) |> Maybe.withDefault "")
+         , DescriptionList.text (named "Service" "Tjeneste" l) (Form.chosenOption fields.service model.form |> Maybe.map Select.optionLabel |> Maybe.withDefault (Maybe.withDefault "" model.chosen))
+         , DescriptionList.text (named "Customers are affected" "Kunder er berørt" l)
+            (if Form.get fields.customerImpact model.form then
+                pick l "Yes" "Ja"
+
+             else
+                pick l "No" "Nei"
+            )
+         ]
+            ++ (if String.isEmpty summary then
+                    []
+
+                else
+                    [ DescriptionList.text (named "Summary" "Sammendrag" l) summary ]
+               )
+        )
 
 
 levelStep : Locale -> Level -> Stepper.Step

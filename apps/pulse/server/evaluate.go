@@ -501,24 +501,29 @@ func (e *evaluator) deriveStatus(now time.Time) error {
 	for _, r := range e.rules {
 		level[r.id] = r.level
 	}
-	want := map[int64]string{}
+	want, began := map[int64]string{}, map[int64]string{}
+	set := func(id int64, status, since string) {
+		if want[id] != status || since < began[id] {
+			want[id], began[id] = status, since
+		}
+	}
 	for key, st := range e.states {
 		if st.state != "firing" {
 			continue
 		}
 		switch level[key[0]] {
 		case "critical":
-			want[key[1]] = "outage"
+			set(key[1], "outage", st.since)
 		case "warning":
 			if want[key[1]] != "outage" {
-				want[key[1]] = "degraded"
+				set(key[1], "degraded", st.since)
 			}
 		}
 	}
 	for _, s := range e.sil {
 		if s.onStatusPage && !now.Before(s.start) && now.Before(s.end) {
 			for id := range s.services {
-				want[id] = "maintenance"
+				set(id, "maintenance", stamp(s.start))
 			}
 		}
 	}
@@ -556,11 +561,16 @@ func (e *evaluator) deriveStatus(now time.Time) error {
 		if status == "" {
 			status = "operational"
 		}
-		if cur, ok := current[id]; ok && cur == status {
+		if cur, ok := current[id]; ok && cur == status && !(e.seeding && status != "operational") {
 			continue
 		}
+		since := stamp(now)
+		// The replay of the seed looks back over hours: a status began when its first alert fired.
+		if e.seeding && began[id] != "" {
+			since = began[id]
+		}
 		if _, err = e.db.Exec(`INSERT INTO service_status(service_id,status,since) VALUES(?,?,?)
-ON CONFLICT(service_id) DO UPDATE SET status=excluded.status,since=excluded.since`, id, status, stamp(now)); err != nil {
+ON CONFLICT(service_id) DO UPDATE SET status=excluded.status,since=excluded.since`, id, status, since); err != nil {
 			return err
 		}
 	}

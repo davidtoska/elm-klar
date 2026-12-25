@@ -38,7 +38,7 @@ incidents l =
 
 rules : Locale -> String
 rules l =
-    pick l "Alert rules" "Varslingsregler"
+    pick l "Alert rules" "Varselregler"
 
 
 emptyTitle : Locale -> String -> String

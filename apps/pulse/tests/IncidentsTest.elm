@@ -53,7 +53,7 @@ suite =
                     |> Expect.equal (Ok ( [ 1, 2 ], [ "Alerts are still firing." ] ))
         , test "the bulk toast says how many were done and why the rest were skipped" <|
             \_ ->
-                Expect.equal "12 resolved, 3 skipped: alerts still firing" (Copy.bulkResult Locale.en "resolve" 12 3 (Just "alerts still firing"))
+                Expect.equal "12 resolved, 3 skipped" (Copy.bulkResult Locale.en "resolve" 12 3)
         , test "an incident is written INC-number" <|
             \_ -> Expect.equal "INC-1000" (Copy.label 1000)
         ]

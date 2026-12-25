@@ -15,10 +15,34 @@ conditionFields : Locale -> List (Rule.Field ())
 conditionFields l =
     List.map
         (\metric ->
-            Rule.numberField metric (Alerts.metricName l metric) (\_ -> Nothing)
+            Rule.numberField metric (Alerts.metricName l metric ++ unitOf metric) (\_ -> Nothing)
                 |> Rule.withOperators [ Rule.LessThan, Rule.LessOrEqual, Rule.GreaterThan, Rule.GreaterOrEqual, Rule.Between ]
         )
         [ "error_rate", "latency_p50", "latency_p95", "requests", "cpu", "memory", "saturation", "burn_rate_1h", "burn_rate_6h" ]
+
+
+{-| The unit a threshold is written in: a rule holds the bare number.
+-}
+unitOf : String -> String
+unitOf metric =
+    case metric of
+        "latency_p50" ->
+            " (ms)"
+
+        "latency_p95" ->
+            " (ms)"
+
+        "requests" ->
+            ""
+
+        "burn_rate_1h" ->
+            ""
+
+        "burn_rate_6h" ->
+            ""
+
+        _ ->
+            " (%)"
 
 
 scopeFields : Locale -> List { key : String, name : String } -> List (Rule.Field ())

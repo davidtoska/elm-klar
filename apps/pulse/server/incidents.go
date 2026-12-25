@@ -185,6 +185,7 @@ type suspectOut struct {
 	ID            int64      `json:"id"`
 	ServiceKey    string     `json:"serviceKey"`
 	ServiceName   string     `json:"serviceName"`
+	Team          teamRef    `json:"team"` // who may roll it back
 	VersionTag    string     `json:"versionTag"`
 	CommitSha     string     `json:"commitSha"`
 	Author        *personOut `json:"author"`
@@ -276,11 +277,11 @@ func suspectDeployOf(db DB, o *incidentOut, serviceIDs []int64) (*suspectOut, er
 	var rb sql.NullString
 	var author int64
 	var authorName string
-	err := db.QueryRow(`SELECT d.id,s.key,s.name,d.version_tag,d.commit_sha,d.author_id,u.name,d.at,d.note,d.status,d.rolled_back_at
-FROM deploys d JOIN services s ON s.id=d.service_id JOIN users u ON u.id=d.author_id
+	err := db.QueryRow(`SELECT d.id,s.key,s.name,t.id,t.key,t.name,t.color_hex,d.version_tag,d.commit_sha,d.author_id,u.name,d.at,d.note,d.status,d.rolled_back_at
+FROM deploys d JOIN services s ON s.id=d.service_id JOIN teams t ON t.id=s.team_id JOIN users u ON u.id=d.author_id
 WHERE d.at>=? AND d.at<=? AND d.service_id IN (`+placeholders(len(serviceIDs))+`)
 ORDER BY (d.id=?) DESC, d.at DESC, d.id DESC LIMIT 1`, args...).
-		Scan(&d.ID, &d.ServiceKey, &d.ServiceName, &d.VersionTag, &d.CommitSha, &author, &authorName, &at, &d.Note, new(string), &rb)
+		Scan(&d.ID, &d.ServiceKey, &d.ServiceName, &d.Team.ID, &d.Team.Key, &d.Team.Name, &d.Team.ColorHex, &d.VersionTag, &d.CommitSha, &author, &authorName, &at, &d.Note, new(string), &rb)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

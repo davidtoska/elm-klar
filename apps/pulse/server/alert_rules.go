@@ -359,7 +359,7 @@ func (c *Ctx) checkAlertRule(b *alertRuleBody) (*alertChecked, error) {
 	if problem := c.checkRuleJSON(b.Condition, conditionFields, false); problem != "" {
 		f["condition"] = problem
 	} else {
-		out.cond = compactJSON(b.Condition)
+		out.cond = canonicalRule(b.Condition, conditionFields)
 	}
 	if len(f) > 0 {
 		return nil, c.invalid(f)

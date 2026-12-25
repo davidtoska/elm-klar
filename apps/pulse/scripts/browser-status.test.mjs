@@ -5,6 +5,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { removeBuild, startPulse } from './server.mjs';
+import { steps } from './steps.mjs';
 
 let app;
 let page;
@@ -48,7 +49,7 @@ const pressText = (selector, text) => page.evaluate(`(() => { const el = Array.f
 // The row of a component on the public page: its card line with the status badge.
 const componentLine = (name) => page.evaluate(`(() => { const s = Array.from(document.querySelectorAll('strong')).find(e => e.innerText.trim() === ${JSON.stringify(name)}); return s ? s.closest('div').parentElement.innerText : ''; })()`);
 
-async function publicUpdate(number, template, expectWords) {
+async function publicUpdate(number, template, expectWords, impact) {
   await open(`/incidents/${number}`);
   await see('Internal note');
   await pressText('label', 'Public update');
@@ -58,6 +59,7 @@ async function publicUpdate(number, template, expectWords) {
   await pressText('[role=menuitem]', template);
   await see('Preview: what the public sees');
   await page.wait(`document.getElementById("public-preview").innerText.includes(${JSON.stringify(expectWords)})`, "the preview shows the text");
+  if (impact) await steps(app, page).choose('Impact on customers', impact); // the first update must say it (QA 1-4)
   await page.click('#public-post');
   await see('The update is on the status page.');
 }
@@ -67,7 +69,7 @@ test('J9 public update: Identified from the template shows the component degrade
   const made = await call('POST', '/incidents', { title: 'J9 card payments slow', severity: 'sev3', serviceKey: 'payments' });
   assert.equal(made.status, 201, JSON.stringify(made.body));
   const number = made.body.number;
-  await publicUpdate(number, 'Identified', 'We have found the cause');
+  await publicUpdate(number, 'Identified', 'We have found the cause', 'Degraded performance');
 
   const posts = (await call('GET', `/status-posts?incident=${number}`)).body.items;
   assert.equal(posts.length, 1);
@@ -105,7 +107,10 @@ test('J9 public update: Identified from the template shows the component degrade
   await open('/status');
   await see('Card payments');
   assert.match(await componentLine('Card payments'), /Operational/);
-  await see('All systems operational');
+  // the seed has a maintenance under way (2-19), and nothing is out
+  await see('Planned maintenance is under way');
+  await see('Legacy batch window');
+  assert.ok(!(await page.evaluate('/outage|degraded/i.test(document.getElementById("status-overall").innerText)')), 'nothing is out');
 });
 
 test('S21 maintenance: a silence saved with "show on the status page" is planned maintenance on /status', { timeout: 90000 }, async () => {

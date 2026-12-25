@@ -21,7 +21,7 @@ import Klar.CommandPalette as CommandPalette
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
-import Klar.Locale as Locale
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
@@ -235,7 +235,7 @@ paletteSections ctx messages hits =
                 []
 
         found title pickList =
-            CommandPalette.remote title (Remote.map (pickList >> Maybe.withDefault [] >> List.map (hitItem messages)) hits)
+            CommandPalette.remote title (Remote.map (pickList >> Maybe.withDefault [] >> List.map (hitItem l messages)) hits)
 
         dark =
             Settings.mode ctx.settings == Theme.Dark
@@ -288,9 +288,9 @@ paletteSections ctx messages hits =
         ++ when "alert.read" [ found (Find.rules l) .rules ]
 
 
-hitItem : Messages msg -> Hit -> CommandPalette.Item msg
-hitItem messages hit =
-    CommandPalette.item hit.title (messages.go (Search.hitRoute hit)) |> CommandPalette.withDescription hit.meta
+hitItem : Locale -> Messages msg -> Hit -> CommandPalette.Item msg
+hitItem l messages hit =
+    CommandPalette.item hit.title (messages.go (Search.hitRoute hit)) |> CommandPalette.withDescription (Search.hitDetail l hit)
 
 
 type alias Parts msg =

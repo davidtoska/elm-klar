@@ -17,6 +17,7 @@ import Copy.Observe as Copy
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
+import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -24,7 +25,7 @@ import Klar.DescriptionList as DescriptionList
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -36,6 +37,7 @@ import Klar.Tag as Tag
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
+import Page.Service.Actions as Actions
 import Page.ServiceSlos as ServiceSlos
 import Route
 import Time
@@ -68,6 +70,7 @@ type alias Model =
     , recent : List Deploy
     , rules : Remote (List RuleRow)
     , slos : Remote (List Slos.Slo)
+    , actions : Actions.Model
     }
 
 
@@ -89,6 +92,7 @@ type Msg
     | RetryRules
     | GotSlos String (Result Api.Failure (List Slos.Slo))
     | RetrySlos
+    | ActionsMsg Actions.Msg
 
 
 tabName : Tab -> String
@@ -160,6 +164,7 @@ init ctx key query =
             , recent = []
             , rules = Remote.Loading
             , slos = Remote.Loading
+            , actions = Actions.init
             }
     in
     ( model
@@ -310,6 +315,9 @@ update ctx msg model =
         TogglePause ->
             ( { model | paused = not model.paused }, Cmd.none, [] )
 
+        ActionsMsg inner ->
+            Actions.update ctx inner model.actions |> (\( actions, cmd, outs ) -> ( { model | actions = actions }, Cmd.map ActionsMsg cmd, outs ))
+
         Tick _ ->
             if model.paused || List.any Remote.isRefreshing (Dict.values model.signals) then
                 ( model, Cmd.none, [] )
@@ -451,7 +459,7 @@ view ctx model =
                         Just d ->
                             [ PageHeader.subtitle d.row.key
                             , PageHeader.badges [ Ui.statusBadge ctx.settings d.row.status, Ui.tierBadge ctx.settings d.row.tier ]
-                            , PageHeader.actions (editAction ctx d)
+                            , PageHeader.actions (List.map (Html.map ActionsMsg) (Actions.view ctx d))
                             ]
 
                         Nothing ->
@@ -462,41 +470,18 @@ view ctx model =
         Layout.stack [ Layout.gap 4 ]
             (RemoteView.view [ RemoteView.id "service", RemoteView.onRetry Retry, RemoteView.settings ctx.settings ]
                 model.service
-                (\d -> [ facts ctx d, tabsView ctx model d ])
+                (\d ->
+                    (if d.archived then
+                        [ Alert.view [ Alert.tone Theme.Info, Alert.id "service-archived", Alert.settings ctx.settings ] (Copy.archivedNote l) ]
+
+                     else
+                        []
+                    )
+                        ++ [ facts ctx d, tabsView ctx model d ]
+                )
             )
-    , overlays = []
+    , overlays = Maybe.map (\d -> [ Overlay.map ActionsMsg (Actions.overlay ctx d model.actions) ]) detail |> Maybe.withDefault []
     }
-
-
-{-| Edit, for a person with `service.edit`: open to an administrator and to a member of the owning team;
-anyone else sees it disabled with the team that owns the service (the server answers 403 `notYourTeam`).
--}
-editAction : Context -> ServiceDetail -> List (Html Msg)
-editAction ctx d =
-    let
-        l =
-            Settings.locale ctx.settings
-
-        owns =
-            ctx.user.role == "admin" || List.any (\t -> t.key == d.row.team.key) ctx.user.teams
-
-        edit =
-            Button.view
-                [ Button.id "edit-service"
-                , Button.href (Link.internal (Route.href (Route.ServiceEdit d.row.key)))
-                , Button.disabled (not owns)
-                , Button.settings ctx.settings
-                ]
-                (Copy.editService l)
-    in
-    if not (ctx.can "service.edit") then
-        []
-
-    else if owns then
-        [ edit ]
-
-    else
-        [ Html.span [] [ Text.text (Copy.ownedBy l d.row.team.name) ], edit ]
 
 
 facts : Context -> ServiceDetail -> Html Msg
@@ -698,7 +683,7 @@ history ctx d =
         ]
         (List.map
             (\note ->
-                Timeline.event (String.fromInt note.id) note.at (Copy.actionLabel l note.action ++ ": " ++ note.summary)
+                Timeline.event (String.fromInt note.id) note.at (Copy.actionLabel l note.action)
                     |> Timeline.withAuthor note.userName
             )
             d.trail

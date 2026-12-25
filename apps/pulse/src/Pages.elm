@@ -549,6 +549,12 @@ isDirty page =
         PostmortemPage model ->
             Postmortem.isDirty model
 
+        IncidentPage model ->
+            Incident.isDirty model
+
+        TeamsPage model ->
+            Teams.isDirty model
+
         PostmortemFormPage model ->
             PostmortemForm.isDirty model
 

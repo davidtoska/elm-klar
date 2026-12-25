@@ -349,7 +349,9 @@ func (c *Ctx) policyNow(id int64, t time.Time) (*policyOut, error) {
 		l := &p.Levels[i]
 		switch {
 		case l.TargetKind == "user" && l.UserID != nil:
-			l.User = names.person(*l.UserID)
+			if l.Gap = !c.activeUser(*l.UserID); !l.Gap {
+				l.User = names.person(*l.UserID)
+			}
 		case l.ScheduleID != nil:
 			sc, err := loadSchedule(c.DB, *l.ScheduleID, t)
 			if err != nil {

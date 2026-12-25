@@ -16,6 +16,7 @@ import Json.Decode as D
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
@@ -146,6 +147,7 @@ type alias Model =
     , version : Int
     , counter : Int
     , theirs : Maybe UserRow
+    , ownRole : ConfirmDialog.State
     }
 
 
@@ -157,6 +159,8 @@ type Msg
     | Replied Submission.Ticket (Result Api.Failure UserRow)
     | UseTheirs
     | Cancel
+    | OwnRoleMsg ConfirmDialog.Msg
+    | OwnRoleConfirmed
 
 
 init : Context -> Maybe Int -> ( Model, Cmd Msg, List Out )
@@ -172,6 +176,7 @@ init ctx editing =
       , version = 0
       , counter = 0
       , theirs = Nothing
+      , ownRole = ConfirmDialog.init "own-role-dialog"
       }
     , Maybe.map (load ctx) editing |> Maybe.withDefault Cmd.none
     , []
@@ -217,20 +222,24 @@ update ctx msg model =
             ( { model | loaded = Remote.Loading }, Maybe.map (load ctx) model.editing |> Maybe.withDefault Cmd.none, [] )
 
         Save ->
-            let
-                attempt =
-                    Form.submit l form model.form
+            if givesUpAdmin ctx model then
+                ConfirmDialog.open "user-save" model.ownRole |> (\( c, cmd ) -> ( { model | ownRole = c }, Cmd.map OwnRoleMsg cmd, [] ))
 
-                key =
-                    ctx.keySeed ++ "-user-" ++ String.fromInt model.counter
+            else
+                save ctx model
+
+        OwnRoleMsg inner ->
+            ConfirmDialog.update inner model.ownRole |> (\( c, cmd ) -> ( { model | ownRole = c }, Cmd.map OwnRoleMsg cmd, [] ))
+
+        OwnRoleConfirmed ->
+            let
+                ( closed, cmd ) =
+                    ConfirmDialog.close model.ownRole
+
+                ( next, saveCmd, outs ) =
+                    save ctx { model | ownRole = closed }
             in
-            ( { model | form = attempt.state, counter = model.counter + 1 }
-            , Cmd.batch
-                [ Cmd.map FormMsg attempt.cmd
-                , Maybe.map (\request -> send ctx model key request.ticket request.values) attempt.request |> Maybe.withDefault Cmd.none
-                ]
-            , []
-            )
+            ( next, Cmd.batch [ Cmd.map OwnRoleMsg cmd, saveCmd ], outs )
 
         Replied ticket (Ok saved) ->
             let
@@ -239,7 +248,13 @@ update ctx msg model =
             in
             ( { model | form = state, version = saved.version, theirs = Nothing }
             , Cmd.map FormMsg cmd
-            , [ Notify Theme.Success (Copy.savedUser l saved.name), Go Route.Users ]
+            , [ Notify Theme.Success (Copy.savedUser l saved.name)
+              , if saved.id == ctx.user.id then
+                    AccountChanged
+
+                else
+                    Go Route.Users
+              ]
             )
 
         Replied ticket (Err failure) ->
@@ -275,6 +290,36 @@ failed failure ( model, cmd, outs ) =
 
     else
         ( model, cmd, outs )
+
+
+{-| An administrator who picks another role on the own account, in a form that would be sent.
+-}
+givesUpAdmin : Context -> Model -> Bool
+givesUpAdmin ctx model =
+    case ( model.editing == Just ctx.user.id && ctx.user.role == "admin", Form.toValues (Settings.locale ctx.settings) form model.form ) of
+        ( True, Ok values ) ->
+            values.role /= "admin"
+
+        _ ->
+            False
+
+
+save : Context -> Model -> ( Model, Cmd Msg, List Out )
+save ctx model =
+    let
+        attempt =
+            Form.submit (Settings.locale ctx.settings) form model.form
+
+        key =
+            ctx.keySeed ++ "-user-" ++ String.fromInt model.counter
+    in
+    ( { model | form = attempt.state, counter = model.counter + 1 }
+    , Cmd.batch
+        [ Cmd.map FormMsg attempt.cmd
+        , Maybe.map (\request -> send ctx model key request.ticket request.values) attempt.request |> Maybe.withDefault Cmd.none
+        ]
+    , []
+    )
 
 
 send : Context -> Model -> String -> Submission.Ticket -> Values -> Cmd Msg
@@ -334,7 +379,17 @@ view ctx model =
                 model.loaded
                 (\_ -> [ conflict ctx model, formView ctx model ])
             )
-    , overlays = []
+    , overlays =
+        [ ConfirmDialog.view OwnRoleMsg
+            [ ConfirmDialog.message (Copy.ownRoleBody l)
+            , ConfirmDialog.confirmLabel (Copy.ownRoleConfirm l)
+            , ConfirmDialog.tone Theme.Danger
+            , ConfirmDialog.onConfirm OwnRoleConfirmed
+            , ConfirmDialog.settings ctx.settings
+            ]
+            model.ownRole
+            (Copy.ownRoleTitle l)
+        ]
     }
 
 

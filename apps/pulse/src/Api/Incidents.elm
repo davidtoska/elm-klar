@@ -93,6 +93,8 @@ type alias Suspect =
     , at : Time.Posix
     , minutesBefore : Int
     , rolledBack : Bool
+    , teamId : Int
+    , teamName : String
     }
 
 
@@ -225,6 +227,8 @@ suspectDecoder =
         |> field "at" Api.moment
         |> field "minutesBefore" D.int
         |> field "rolledBack" D.bool
+        |> andMap (D.at [ "team", "id" ] D.int)
+        |> andMap (D.at [ "team", "name" ] D.string)
 
 
 runbookDecoder : D.Decoder Runbook
@@ -306,7 +310,7 @@ eventsPath number before =
            )
 
 
-{-| `ack`, `mitigate` or `resolve`; a transition takes no version (rule V). The server answers the incident, or 409
+{-| `ack`, `mitigate`, `resolve` or `reopen`; a transition takes no version (rule V). The server answers the incident, or 409
 with its sentence and the incident as it is now.
 -}
 transition : Locale -> String -> Int -> String -> Bool -> (Result Api.Failure Detail -> msg) -> Cmd msg
@@ -320,7 +324,7 @@ addNote l key number body =
 
 
 type alias BulkRequest =
-    { action : String, numbers : List Int, matching : Maybe { q : String, rule : String, except : List Int }, commanderId : Maybe Int }
+    { action : String, numbers : List Int, matching : Maybe { q : String, rule : String, except : List Int }, commanderId : Maybe Int, force : Bool }
 
 
 {-| A bulk action over picked numbers, or over everything the query matches except some.
@@ -339,6 +343,7 @@ bulk l key request =
         (Just
             (E.object
                 (( "action", E.string request.action )
+                    :: ( "force", E.bool request.force )
                     :: (case request.matching of
                             Just m ->
                                 [ ( "matching", E.bool True ), ( "q", E.string m.q ), ( "rule", E.string m.rule ), ( "except", E.list E.int m.except ) ]
