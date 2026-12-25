@@ -1,7 +1,8 @@
 module Context exposing (Context, Out(..), Undoable, Visitor, locale, mayWrite)
 
 {-| What every signed-in page is given, and what a page may ask of the shell. `eventMinutes` is how
-long a new event is: the person's own choice, shortened by "speedy meetings".
+long a new event is: the person's own choice, shortened by "speedy meetings". `page` is the page that is
+open: an answer may reach a page the person has left.
 
 `Out` is the small union of COMMON 1.15: a page never reaches into `Main`'s model, it
 returns what it wants done.
@@ -16,6 +17,7 @@ import Klar.Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
 import Occurrence exposing (Occurrence)
+import Route
 import Time
 
 
@@ -31,6 +33,7 @@ type alias Context =
     , permissions : List String
     , eventMinutes : Int
     , address : String
+    , page : Route.Page
     }
 
 

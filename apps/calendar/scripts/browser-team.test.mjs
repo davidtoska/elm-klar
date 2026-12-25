@@ -160,8 +160,24 @@ test('it opens at the working hours each time', { timeout: 90000 }, async () => 
   await as('ada@example.com', two, `${both} && ${top} > 100`);
   await page.click('a[href="#/people"]');
   await page.wait('location.hash.startsWith("#/people") && !document.querySelector("#team-grid")', 'another page');
-  await page.evaluate('history.back()');
+  // Inside the same page load, and at once: what the list of people asked for comes after it was left, and
+  // must not write its address over this one.
+  await page.evaluate(`location.hash = ${JSON.stringify('#/' + two)}`);
   await page.wait(`${both} && ${top} > 100`, 'the second time');
+  assert.deepEqual(problems(), []);
+});
+
+test('an answer that comes after a list is left does not lead back to it', { timeout: 90000 }, async () => {
+  await as('ada@example.com', two, both);
+  // Every answer takes 800 ms longer, so the choices of the list of people come when it is left.
+  await page.evaluate('(send => { XMLHttpRequest.prototype.send = function (...a) { setTimeout(() => send.apply(this, a), 800); }; })(XMLHttpRequest.prototype.send)');
+  await page.click('a[href="#/people"]');
+  await page.wait('location.hash.startsWith("#/people") && !document.querySelector("#team-grid")', 'the list of people');
+  await page.evaluate(`location.hash = ${JSON.stringify('#/' + two)}`);
+  await page.wait(both, 'the team day');
+  await page.evaluate('new Promise(done => setTimeout(done, 3000))');
+  assert.match(await page.evaluate('location.hash'), /^#\/team/, 'still the team day');
+  assert.equal(await page.evaluate('!!document.querySelector("#team-grid")'), true);
   assert.deepEqual(problems(), []);
 });
 

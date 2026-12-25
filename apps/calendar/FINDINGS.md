@@ -467,6 +467,12 @@ Two people drove the app as all seven demo users. What was wrong in the app, and
   button that was pressed.
 - The demo clock is a Monday, which hid that a week proposes its first day for a new event. The browser test runs on a Thursday.
 
+Found on the way, by the tests of the above:
+
+- A list writes its search in the address when it asks the server. When that came after the person had left, it led back to the list
+  (People, then Team at once). `Links.replace` writes an address only while its page is the open one.
+- A reminder at sign-in was made before the person's language and zone were known, and a toast keeps its words. It is asked for after them.
+
 Gaps in Klar that were met, not worked around:
 
 - `TimeGrid` with `maxHeight`: the row of all-day events scrolls away with the hours, so with `reveal` at 07:00 a public holiday is out of

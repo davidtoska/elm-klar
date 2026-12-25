@@ -37,6 +37,7 @@ import Klar.Table as Table
 import Klar.Theme as Theme
 import Links
 import Page.Admin.UserDialogs as Dialogs
+import Route
 import WriteKey
 
 
@@ -145,7 +146,8 @@ follow ctx key model step =
             Cmd.none
 
           else
-            Nav.replaceUrl key
+            Links.replace key
+                { open = ctx.page, own = Route.UsersPage }
                 (case ServerList.toQueryString step.state of
                     "" ->
                         "#/admin/users"

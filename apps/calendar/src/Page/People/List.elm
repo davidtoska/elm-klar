@@ -27,6 +27,7 @@ import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Links
+import Route
 import Time
 
 
@@ -141,7 +142,8 @@ follow ctx key model step =
             Cmd.none
 
           else
-            Nav.replaceUrl key
+            Links.replace key
+                { open = ctx.page, own = Route.PeoplePage }
                 (case ServerList.toQueryString step.state of
                     "" ->
                         "#/people"

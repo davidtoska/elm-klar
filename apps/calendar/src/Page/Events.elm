@@ -44,6 +44,7 @@ import Klar.SavedViews as SavedViews exposing (SavedView)
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Klar.Theme as Theme
+import Links
 import Page.Events.Cancel as Cancel
 import Route
 import Time
@@ -243,7 +244,7 @@ follow ctx key model step =
             Cmd.none
 
           else
-            Nav.replaceUrl key (addressOf step.state)
+            Links.replace key { open = ctx.page, own = Route.EventsPage } (addressOf step.state)
         ]
     , []
     )

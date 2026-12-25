@@ -252,6 +252,7 @@ contextFor user model =
     , permissions = model.permissions
     , eventMinutes = model.eventMinutes
     , address = model.address
+    , page = model.page
     }
 
 

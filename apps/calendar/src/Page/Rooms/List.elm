@@ -30,6 +30,7 @@ import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Links
+import Route
 import WriteKey
 
 
@@ -149,7 +150,8 @@ follow ctx key model step =
             Cmd.none
 
           else
-            Nav.replaceUrl key
+            Links.replace key
+                { open = ctx.page, own = Route.RoomListPage }
                 (case ServerList.toQueryString step.state of
                     "" ->
                         "#/rooms/list"

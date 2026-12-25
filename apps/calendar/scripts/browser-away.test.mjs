@@ -145,6 +145,14 @@ test('a reminder that is closed with the cross is read, and does not come back',
   await post('api/events', { title: 'Cross talk', start: '2026-12-14T11:30', end: '2026-12-14T12:00', zone: 'Europe/Oslo', reminderMinutes: 150 }, 201);
   await new Promise(done => setTimeout(done, 45000));
   await page.wait(`fetch('api/notifications?code=event.reminder').then(r => r.json()).then(r => r.items.some(i => i.data.title === 'Cross talk'))`, 'the server writes the reminder');
+  // In the person's language also on a machine that does not know it yet.
+  await language('nb');
+  await page.evaluate('localStorage.clear()');
+  await as('ada@example.com', 'workplace');
+  await page.wait(`/(Soon|Snart): Cross talk/.test(${text})`, 'the toast');
+  assert.match(await page.evaluate(text), /Snart: Cross talk/, 'in Norwegian');
+  await language('en');
+  await page.evaluate('localStorage.clear()');
   await as('ada@example.com', 'workplace');
   await page.wait(`${text}.includes('Soon: Cross talk')`, 'the toast');
   await press(`[...document.querySelectorAll('.klar-toast')].find(e => /Soon: Cross talk/.test(e.innerText))?.querySelector('button[aria-label]')`, 'the cross');

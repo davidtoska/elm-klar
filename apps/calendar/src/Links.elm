@@ -1,8 +1,9 @@
-module Links exposing (bookingPage, bookingPageEdit, bookingPages, event, managePage, meetWith, newBookingPage, newEventAt, newRoom, person, publicPage, publicPageHere, room, roomDisplay, roomEdit, roomPage, roomSign)
+module Links exposing (bookingPage, bookingPageEdit, bookingPages, event, managePage, meetWith, newBookingPage, newEventAt, newRoom, person, publicPage, publicPageHere, replace, room, roomDisplay, roomEdit, roomPage, roomSign)
 
 {-| The addresses that pages, the palette and the dashboard write themselves.
 -}
 
+import Browser.Navigation as Nav
 import Context exposing (Context)
 import Klar.Date as Date
 import Klar.Format as Format
@@ -16,6 +17,18 @@ import Url
 event : { a | calendarId : String, eventId : String, startMs : Int } -> String
 event at =
     Route.href (Route.EventDetail { calendarId = at.calendarId, eventId = at.eventId, at = Just at.startMs })
+
+
+{-| Writes the address of a page that keeps its search in it, while that page is the `open` one. An answer
+that comes after the person has left must not lead back to the page.
+-}
+replace : Nav.Key -> { open : Route.Page, own : Route.Page } -> String -> Cmd msg
+replace key pages address =
+    if pages.open == pages.own then
+        Nav.replaceUrl key address
+
+    else
+        Cmd.none
 
 
 {-| The page of a person.

@@ -99,11 +99,12 @@ pageSize =
     20
 
 
-{-| Somebody signed in: the point the changes are counted from, the bell and the reminders.
+{-| Somebody signed in: the point the changes are counted from, and the bell. The reminders are asked for
+(`remind`) when the person's language and zone are known: a toast keeps the words it was made with.
 -}
 start : Cmd Msg
 start =
-    Cmd.batch [ Changes.since Nothing GotChanges, Notifications.latest pageSize GotItems, remind ]
+    Cmd.batch [ Changes.since Nothing GotChanges, Notifications.latest pageSize GotItems ]
 
 
 remind : Cmd Msg

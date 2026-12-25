@@ -364,7 +364,7 @@ update msg model =
             ShortcutHelp.update inner model.keyHelp |> Tuple.mapBoth (\s -> { model | keyHelp = s }) (Cmd.map KeysMsg)
 
         SearchMsg inner ->
-            SearchPage.update model.key inner model.search |> Tuple.mapBoth (\s -> { model | search = s }) (Cmd.map SearchMsg)
+            SearchPage.update model.key model.page inner model.search |> Tuple.mapBoth (\s -> { model | search = s }) (Cmd.map SearchMsg)
 
         DashboardMsg inner ->
             withContext model (\ctx -> DashboardPage.update ctx inner model.dashboard |> lift (\s -> { model | dashboard = s }) DashboardMsg)
@@ -447,7 +447,7 @@ update msg model =
                     Decode.decodeValue Choices.decoder session.settings |> Result.map (\choices -> CalendarState.setChoices choices withZone) |> Result.withDefault withZone
             in
             ( withNavigation { model | settings = settings, role = session.role, permissions = session.permissions, calendar = withChoices }
-            , Cmd.batch [ cmd, Cmd.map CalendarMsg demoCmd, Cmd.map CalendarMsg zoneCmd ]
+            , Cmd.batch [ cmd, Cmd.map CalendarMsg demoCmd, Cmd.map CalendarMsg zoneCmd, Cmd.map NoticesMsg Notices.remind ]
             )
                 |> andThen (Session.adoptPersonal session.personal)
                 |> andThen

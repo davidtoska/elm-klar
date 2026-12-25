@@ -92,8 +92,8 @@ ask text model =
         ( { model | asked = text, hits = Remote.refresh model.hits }, Search.fetch text (Got text) )
 
 
-update : Nav.Key -> Msg -> Model -> ( Model, Cmd Msg )
-update key msg model =
+update : Nav.Key -> Route.Page -> Msg -> Model -> ( Model, Cmd Msg )
+update key open msg model =
     case msg of
         FieldMsg inner ->
             let
@@ -111,7 +111,7 @@ update key msg model =
 
             else
                 ask text next
-                    |> Tuple.mapSecond (\asked -> Cmd.batch [ Cmd.map FieldMsg cmd, asked, Nav.replaceUrl key (address text) ])
+                    |> Tuple.mapSecond (\asked -> Cmd.batch [ Cmd.map FieldMsg cmd, asked, Links.replace key { open = open, own = Route.SearchPage } (address text) ])
 
         Got text result ->
             if text == model.asked then
