@@ -564,7 +564,7 @@ formCard settings state =
             , Form.moneyInput bound f.mrr [ MoneyInput.settings settings ]
             , Form.select bound
                 f.manager
-                (Remote.map (List.map (\u -> Select.option u.id u.name)) state.managers)
+                (Remote.map (List.filter (\u -> u.active || Just u.id == Form.get f.manager state.form) >> List.map (\u -> Select.option u.id u.name)) state.managers)
                 [ Select.clearable, Select.onRetry RetryManagers, Select.settings settings ]
             , Form.textArea bound f.notes [ TextArea.minRows 4, TextArea.settings settings ]
             , FormLayout.actions

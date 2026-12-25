@@ -4,6 +4,7 @@ module Copy exposing (..)
 the locale, so a missing translation is a compile error, not an empty label.
 -}
 
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -15,6 +16,32 @@ appName =
 p : Locale -> String -> String -> String
 p locale nb en =
     Locale.pick locale { nb = nb, en = en }
+
+
+{-| The start of a longer text, cut between two words and with an ellipsis when it was cut.
+-}
+excerpt : Int -> String -> String
+excerpt limit text =
+    if String.length text <= limit then
+        text
+
+    else
+        let
+            start =
+                String.left limit text
+        in
+        (String.indexes " " start |> List.reverse |> List.head |> Maybe.map (\end -> String.left end start) |> Maybe.withDefault start) ++ " …"
+
+
+{-| A number with its noun: "1 rating", "2 ratings".
+-}
+counted : Locale -> Int -> { nb : ( String, String ), en : ( String, String ) } -> String
+counted l n words =
+    let
+        form ( one, other ) =
+            Format.int l n ++ " " ++ Format.plural l n { one = one, other = other }
+    in
+    p l (form words.nb) (form words.en)
 
 
 
@@ -346,7 +373,7 @@ noRelated l =
 
 customerTickets : Locale -> Int -> Int -> String
 customerTickets l total open =
-    p l (String.fromInt total ++ " saker, " ++ String.fromInt open ++ " åpne") (String.fromInt total ++ " tickets, " ++ String.fromInt open ++ " open")
+    counted l total { nb = ( "sak", "saker" ), en = ( "ticket", "tickets" ) } ++ ", " ++ String.fromInt open ++ p l " åpne" " open"
 
 
 history : Locale -> String

@@ -402,19 +402,19 @@ columns settings =
         id name =
             Table.columnId name
     in
-    [ Table.custom (id "name") (Copy.p l "Merke" "Tag") (\t -> Tag.view [ Tag.tone (tone t.color), Tag.settings settings ] t.name) [ Table.minWidth 180, Table.sortText .name ]
+    [ Table.text (id "name") (Copy.p l "Merke" "Tag") .name [ Table.cell (\t -> Tag.view [ Tag.tone (tone t.color), Tag.settings settings ] t.name), Table.minWidth 180 ]
     , Table.text (id "color") (Copy.p l "Farge" "Colour") (.color >> colorName l) []
     , Table.int (id "uses") (Copy.p l "Brukt på saker" "Used on tickets") .uses []
-    , Table.custom (id "status")
+    , Table.badge (id "status")
         (Copy.p l "Status" "Status")
         (\t ->
             if t.archived then
-                Badge.status Theme.Neutral (Copy.p l "Arkivert" "Archived")
+                ( Theme.Neutral, Copy.p l "Arkivert" "Archived" )
 
             else
-                Badge.status Theme.Success (Copy.p l "Aktiv" "Active")
+                ( Theme.Success, Copy.p l "Aktiv" "Active" )
         )
-        [ Table.sortWith (\a b -> compare (boolInt a.archived) (boolInt b.archived)) ]
+        [ Table.width 120 ]
     , Table.actions (id "row")
         (Copy.p l "Handlinger" "Actions")
         (\t ->
@@ -432,17 +432,8 @@ columns settings =
                     (Copy.p l "Arkiver" "Archive")
             ]
         )
-        []
+        [ Table.width 230 ]
     ]
-
-
-boolInt : Bool -> Int
-boolInt b =
-    if b then
-        1
-
-    else
-        0
 
 
 overlays : Settings -> State -> List (Overlay Msg)

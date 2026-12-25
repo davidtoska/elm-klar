@@ -185,7 +185,7 @@ overlays env shortcuts state =
     in
     [ CommandPalette.view PaletteMsg
         [ CommandPalette.sections (sections l env text state)
-        , CommandPalette.recent (List.map hitItem state.recent)
+        , CommandPalette.recent (List.map (hitItem l) state.recent)
         , CommandPalette.placeholder (Copy.p l "Søk eller skriv en kommando ..." "Search or type a command ...")
         , CommandPalette.ariaLabel (Copy.p l "Kommandopalett" "Command palette")
         , CommandPalette.settings env.settings
@@ -446,8 +446,8 @@ mergeItem l env =
             []
 
 
-hitItem : Hit -> CommandPalette.Item Msg
-hitItem hit =
+hitItem : Locale -> Hit -> CommandPalette.Item Msg
+hitItem l hit =
     let
         route =
             case hit.kind of
@@ -474,7 +474,13 @@ hitItem hit =
                 hit.title
     in
     CommandPalette.item label (Pick (Just hit) (GoTo route))
-        |> CommandPalette.withDescription hit.hint
+        |> CommandPalette.withDescription
+            (if hit.kind == "ticket" then
+                Copy.statusName l hit.hint
+
+             else
+                hit.hint
+            )
         |> CommandPalette.withId (hit.kind ++ "-" ++ String.fromInt hit.id)
         |> CommandPalette.withIcon
             (case hit.kind of
@@ -513,7 +519,7 @@ hitSections l hits =
                     Copy.p l "Organisasjoner" "Organisations"
 
         ofKind kind list =
-            List.filter (\h -> h.kind == kind) list |> List.map hitItem
+            List.filter (\h -> h.kind == kind) list |> List.map (hitItem l)
     in
     case hits of
         Remote.Loaded list ->

@@ -22,6 +22,7 @@ import Page.CustomerForm
 import Page.CustomerImport
 import Page.Customers
 import Page.Dashboard
+import Page.Help
 import Page.Inbox
 import Page.Kb
 import Page.Macro
@@ -63,6 +64,13 @@ enter route model0 =
                     Page.Survey.open (locale model) token model.survey
             in
             ( { model | survey = survey }, Cmd.map SurveyMsg cmd )
+
+        ( Help token, _ ) ->
+            let
+                ( help, cmd ) =
+                    Page.Help.open (locale model) token model.help
+            in
+            ( { model | help = help }, Cmd.map HelpMsg cmd )
 
         ( _, SignedIn user ) ->
             loadPage user model

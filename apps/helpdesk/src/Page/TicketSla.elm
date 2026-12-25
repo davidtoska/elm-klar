@@ -12,9 +12,9 @@ import Html exposing (Html)
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
 import Klar.Layout as Layout
-import Klar.Locale exposing (Locale)
 import Klar.Progress as Progress
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Text as Text
 import Klar.Theme as Theme
 import Sla
 import Time
@@ -68,16 +68,28 @@ view settings ticket =
                             Nothing ->
                                 []
                        )
+                    ++ (if sla.pausedMinutes > 0 || Sla.paused sla then
+                            [ DescriptionList.text (Copy.pausedFor l) (Sla.workingTime l sla.pausedMinutes) ]
+
+                        else
+                            []
+                       )
                 )
-            , clock settings l (Copy.clockName l "firstResponse") ticket.createdAt ticket.firstResponseDueAt ticket.firstRespondedAt
-            , clock settings l (Copy.clockName l "resolution") ticket.createdAt ticket.resolutionDueAt ticket.resolvedAt
+            , clock settings { name = Copy.clockName l "firstResponse", done = Copy.answeredAt l, open = Copy.notAnswered l, paused = False } ticket.createdAt ticket.firstResponseDueAt ticket.firstRespondedAt
+            , clock settings { name = Copy.clockName l "resolution", done = Copy.solvedAt l, open = Copy.notSolved l, paused = Sla.paused sla } ticket.createdAt ticket.resolutionDueAt ticket.resolvedAt
             ]
         ]
 
 
-clock : Settings -> Locale -> String -> Time.Posix -> Time.Posix -> Maybe Time.Posix -> Html msg
-clock settings l name start due stoppedAt =
+{-| One clock: a bar from the creation to the due time. While the clock waits for the customer
+the stored due time is not the one it will have, so the bar gives way to a sentence.
+-}
+clock : Settings -> { name : String, done : String, open : String, paused : Bool } -> Time.Posix -> Time.Posix -> Maybe Time.Posix -> Html msg
+clock settings words start due stoppedAt =
     let
+        l =
+            Settings.locale settings
+
         span =
             toFloat (Time.posixToMillis due - Time.posixToMillis start)
 
@@ -104,13 +116,13 @@ clock settings l name start due stoppedAt =
                 Nothing ->
                     0
 
-        words =
+        state =
             case stoppedAt of
                 Just at ->
-                    Copy.answeredAt l ++ " " ++ Fmt.dateTime settings at
+                    words.done ++ " " ++ Fmt.dateTime settings at
 
                 Nothing ->
-                    Copy.notAnswered l
+                    words.open
 
         tone =
             if percent >= 100 then
@@ -122,13 +134,18 @@ clock settings l name start due stoppedAt =
             else
                 Progress.tone Theme.Success
     in
-    Layout.stack [ Layout.gap 4 ]
-        [ Progress.view
-            [ Progress.label (name ++ ": " ++ Fmt.dateTime settings due)
+    if words.paused then
+        Layout.stack [ Layout.gap 1 ]
+            [ Text.strong (words.name ++ ": " ++ words.open)
+            , Text.muted (Copy.dueWhilePaused l)
+            ]
+
+    else
+        Progress.view
+            [ Progress.label (words.name ++ ": " ++ Copy.due l (Fmt.dateTime settings due))
             , Progress.value percent
-            , Progress.valueText words
+            , Progress.valueText state
             , Progress.showValue
             , tone
             , Progress.settings settings
             ]
-        ]

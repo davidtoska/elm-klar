@@ -1,7 +1,6 @@
 module Api.Automations exposing
     ( Action
     , Automation
-    , Change
     , DryRun
     , Options
     , actionKinds
@@ -19,6 +18,7 @@ module Api.Automations exposing
     , kindName
     , list
     , optionRequests
+    , replyText
     , summary
     , toWire
     , wireOperator
@@ -32,6 +32,7 @@ deep (`maxDepth 1`), so a rule is one group of conditions.
 -}
 
 import Api
+import Api.Changes as Changes exposing (Change)
 import Api.Tickets as Tickets
 import Copy
 import Copy.Customers
@@ -66,10 +67,6 @@ type alias Automation =
     }
 
 
-type alias Change =
-    { field : String, from : String, to : String }
-
-
 type alias DryRun =
     { total : Int
     , items : List { ticketId : Int, subject : String, outcome : String, detail : String, changes : List Change }
@@ -83,13 +80,14 @@ type alias Options =
     , tags : List ( String, String )
     , topics : List ( String, String )
     , users : List ( String, String )
+    , workers : List ( String, String )
     , macros : List ( String, String )
     }
 
 
 emptyOptions : Options
 emptyOptions =
-    { queues = [], tags = [], topics = [], users = [], macros = [] }
+    { queues = [], tags = [], topics = [], users = [], workers = [], macros = [] }
 
 
 {-| Every id and name of a list answer.
@@ -97,6 +95,21 @@ emptyOptions =
 pairs : Decoder (List ( String, String ))
 pairs =
     D.field "items" (D.list (D.map2 Tuple.pair (D.field "id" (D.map String.fromInt D.int)) (D.field "name" D.string)))
+
+
+{-| The colleagues who can have a ticket: a rule can assign to nobody else.
+-}
+workers : Decoder (List ( String, String ))
+workers =
+    D.field "items"
+        (D.list
+            (D.map3 (\id name queues -> ( List.isEmpty queues, ( String.fromInt id, name ) ))
+                (D.field "id" D.int)
+                (D.field "name" D.string)
+                (D.field "workQueues" (D.list D.int))
+            )
+        )
+        |> D.map (List.filter (not << Tuple.first) >> List.map Tuple.second)
 
 
 {-| The contact reasons (not the product areas) in the reader's language. An archived one is marked:
@@ -124,7 +137,7 @@ optionRequests : Locale -> (String -> Result Api.Failure (List ( String, String 
 optionRequests l toMsg =
     List.map
         (\( name, path, decoder ) -> Api.get l path decoder (toMsg name))
-        [ ( "queues", "/api/queues", pairs ), ( "tags", "/api/tags", pairs ), ( "topics", "/api/topics", reasons l ), ( "users", "/api/users", pairs ), ( "macros", "/api/macros", pairs ) ]
+        [ ( "queues", "/api/queues", pairs ), ( "tags", "/api/tags", pairs ), ( "topics", "/api/topics", reasons l ), ( "users", "/api/users", pairs ), ( "workers", "/api/users", workers ), ( "macros", "/api/macros", pairs ) ]
 
 
 {-| Puts one answer of `optionRequests` in the options.
@@ -143,6 +156,9 @@ withPair name found o =
 
         "users" ->
             { o | users = found }
+
+        "workers" ->
+            { o | workers = found }
 
         _ ->
             { o | macros = found }
@@ -200,7 +216,7 @@ decodeDryRun =
                     (D.field "subject" D.string)
                     (D.field "outcome" D.string)
                     (D.field "detail" D.string)
-                    (D.field "changes" (D.list (D.map3 Change (D.field "field" D.string) (D.field "from" D.string) (D.field "to" D.string))))
+                    (D.field "changes" Changes.list)
                 )
             )
         )
@@ -437,7 +453,7 @@ actionValueChoices l o kind =
             o.tags
 
         "assignTo" ->
-            o.users
+            o.workers
 
         "addFollower" ->
             o.users
@@ -502,6 +518,31 @@ actionName l kind =
             Copy.p l "Varsle" "Notify"
 
 
+{-| A reply that the rule holds itself, "English text||Norsk tekst" for the two languages the
+customer can have: each language by its name, and the places it fills in words.
+-}
+replyText : Locale -> String -> String
+replyText l stored =
+    let
+        quoted text =
+            "«" ++ List.foldl (\( code, words ) -> String.replace code ("[" ++ words ++ "]")) (String.trim text) places ++ "»"
+
+        places =
+            [ ( "{{customer.firstName}}", Copy.p l "fornavn" "first name" )
+            , ( "{{customer.name}}", Copy.p l "kundens navn" "customer's name" )
+            , ( "{{ticket.id}}", Copy.p l "saksnummer" "ticket number" )
+            , ( "{{ticket.subject}}", Copy.p l "emne" "subject" )
+            , ( "{{agent.name}}", Copy.p l "agentens navn" "agent's name" )
+            ]
+    in
+    case String.split "||" stored of
+        [ en, nb ] ->
+            Copy.p l "på engelsk: " "in English: " ++ quoted en ++ Copy.p l ", på norsk: " ", in Norwegian: " ++ quoted nb
+
+        _ ->
+            quoted stored
+
+
 {-| One line for the list and the review: "Set priority Urgent, Notify the leads".
 -}
 summary : Locale -> Options -> List Action -> String
@@ -510,12 +551,19 @@ summary l o actions =
         |> List.map
             (\a ->
                 let
+                    written =
+                        if a.kind == "sendReply" && String.toInt a.value == Nothing then
+                            replyText l a.value
+
+                        else
+                            a.value
+
                     label =
                         actionValueChoices l o a.kind
                             |> List.filter (\( v, _ ) -> v == a.value)
                             |> List.head
                             |> Maybe.map Tuple.second
-                            |> Maybe.withDefault a.value
+                            |> Maybe.withDefault written
                 in
                 if String.isEmpty label || a.kind == "unassign" then
                     actionName l a.kind

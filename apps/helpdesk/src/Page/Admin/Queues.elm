@@ -380,7 +380,7 @@ columns settings =
                 (Copy.p l "Rediger" "Edit")
             ]
         )
-        []
+        [ Table.width 120 ]
     ]
 
 

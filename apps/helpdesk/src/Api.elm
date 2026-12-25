@@ -31,6 +31,7 @@ messages come back in the language the screen shows. The tickets are in `Api.Tic
 the people in `Api.Session`.
 -}
 
+import Copy.Names as Names
 import Dict exposing (Dict)
 import Http
 import Json.Decode as D exposing (Decoder)
@@ -241,7 +242,7 @@ upload l key tracker path parts decoder receive =
         , headers = [ Http.header "Accept-Language" (Locale.toCode l), Http.header "Idempotency-Key" key ]
         , url = path
         , body = Http.multipartBody parts
-        , expect = Http.expectStringResponse receive (resolve decoder)
+        , expect = Http.expectStringResponse receive (resolve l decoder)
         , timeout = Just 120000
         , tracker = Just tracker
         }
@@ -274,7 +275,7 @@ send l method headers path body decoder receive =
         , headers = Http.header "Accept-Language" (Locale.toCode l) :: headers
         , url = path
         , body = body
-        , expect = Http.expectStringResponse receive (resolve decoder)
+        , expect = Http.expectStringResponse receive (resolve l decoder)
         , timeout = Just 15000
         , tracker = Nothing
         }
@@ -286,7 +287,16 @@ failure kind status code text fields =
     , code = code
     , message = text
     , fields = fields
-    , problem = Remote.problem kind |> Remote.withDetail text |> Remote.withCode code
+    , problem =
+        Remote.problem kind
+            |> Remote.withDetail text
+            |> (if status >= 500 then
+                    -- What a person reads aloud to support; "notFound" says nothing the text does not.
+                    Remote.withCode code
+
+                else
+                    identity
+               )
     }
 
 
@@ -377,17 +387,32 @@ listUrl path fields filterIds extra request =
         )
 
 
-resolve : Decoder a -> Http.Response String -> Result Failure a
-resolve decoder response =
+{-| A refusal names the permission the role lacks by its code; the reader gets its name.
+-}
+permissionInWords : Locale -> Int -> String -> String
+permissionInWords l status text =
+    if status == 403 then
+        List.foldl (\code -> String.replace (" " ++ code ++ ".") (Locale.pick l { nb = " «" ++ Names.permission l code ++ "».", en = " \"" ++ Names.permission l code ++ "\"." })) text Names.permissions
+
+    else
+        text
+
+
+resolve : Locale -> Decoder a -> Http.Response String -> Result Failure a
+resolve l decoder response =
+    let
+        say nb en =
+            Locale.pick l { nb = nb, en = en }
+    in
     case response of
         Http.BadUrl_ _ ->
-            Err (failure Remote.unknown 0 "badUrl" "The request address is invalid." Dict.empty)
+            Err (failure Remote.unknown 0 "badUrl" (say "Adressen til forespørselen er ugyldig." "The request address is invalid.") Dict.empty)
 
         Http.Timeout_ ->
-            Err (failure Remote.timeout 0 "timeout" "The server took too long to answer." Dict.empty)
+            Err (failure Remote.timeout 0 "timeout" (say "Tjeneren brukte for lang tid på å svare." "The server took too long to answer.") Dict.empty)
 
         Http.NetworkError_ ->
-            Err (failure Remote.network 0 "network" "Could not reach the Helpdesk server." Dict.empty)
+            Err (failure Remote.network 0 "network" (say "Fikk ikke kontakt med Helpdesk-tjeneren." "Could not reach the Helpdesk server.") Dict.empty)
 
         Http.BadStatus_ metadata body ->
             let
@@ -399,7 +424,7 @@ resolve decoder response =
                             (D.oneOf [ D.field "fields" (D.dict D.string), D.succeed Dict.empty ])
                         )
                         body
-                        |> Result.withDefault ( "unknown", "The server could not do that.", Dict.empty )
+                        |> Result.withDefault ( "unknown", say "Tjeneren kunne ikke gjøre det." "The server could not do that.", Dict.empty )
 
                 ( code, text, fields ) =
                     parsed
@@ -427,7 +452,7 @@ resolve decoder response =
                         _ ->
                             Remote.server
             in
-            Err (withBody body (failure kind metadata.statusCode code text fields))
+            Err (withBody body (failure kind metadata.statusCode code (permissionInWords l metadata.statusCode text) fields))
 
         Http.GoodStatus_ metadata body ->
             D.decodeString decoder
@@ -437,4 +462,4 @@ resolve decoder response =
                  else
                     body
                 )
-                |> Result.mapError (\_ -> failure Remote.unknown 0 "badReply" "The server sent an unexpected reply." Dict.empty)
+                |> Result.mapError (\_ -> failure Remote.unknown 0 "badReply" (say "Tjeneren sendte et uventet svar." "The server sent an unexpected reply.") Dict.empty)

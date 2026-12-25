@@ -743,7 +743,7 @@ review settings options state =
         , when =
             Automations.kindName l d.kind
                 ++ (if d.kind == "trigger" then
-                        ": " ++ d.event
+                        ": " ++ Names.eventName l d.event
 
                     else
                         ""

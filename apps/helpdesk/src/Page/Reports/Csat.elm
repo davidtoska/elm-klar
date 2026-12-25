@@ -110,7 +110,7 @@ view settings state =
                          else
                             percent r.score.good
                         )
-                    , Stat.caption (Copy.p l (String.fromInt r.score.ratings ++ " vurderinger") (String.fromInt r.score.ratings ++ " ratings"))
+                    , Stat.caption (Copy.counted l r.score.ratings { nb = ( "vurdering", "vurderinger" ), en = ( "rating", "ratings" ) })
                     ]
                 )
             , stat "stat-csat-rate"

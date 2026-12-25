@@ -5,6 +5,7 @@ they wrote, and the choice between reading it first and sending the reply anyway
 -}
 
 import Api.Tickets as Api
+import Copy
 import Copy.Collision
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -33,7 +34,7 @@ view settings events messages =
                                 ""
                            )
                     )
-                , Text.paragraph (String.left 400 message.body)
+                , Text.paragraph (Copy.excerpt 400 message.body)
                 ]
     in
     Alert.viewWith

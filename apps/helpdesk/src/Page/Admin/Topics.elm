@@ -595,19 +595,18 @@ statusColumn settings =
             else
                 active
     in
-    Table.custom (Table.columnId "status")
+    Table.badge (Table.columnId "status")
         (Copy.p l "Status" "Status")
         (\t ->
-            Badge.status
-                (if t.offered then
-                    Theme.Success
+            ( if t.offered then
+                Theme.Success
 
-                 else
-                    Theme.Neutral
-                )
-                (text t)
+              else
+                Theme.Neutral
+            , text t
+            )
         )
-        [ Table.sortText text, Table.width 140 ]
+        [ Table.width 140 ]
 
 
 actionColumn : Settings -> (Topic -> Editing) -> Table.Column Topic Msg

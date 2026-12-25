@@ -7,6 +7,7 @@ openList and openWizard are theirs, and their messages are wrapped here.
 -}
 
 import Api
+import Api.Changes as Changes exposing (Change)
 import Api.Session as Api
 import Copy
 import Fmt
@@ -39,16 +40,13 @@ import Page.Automation
 import Page.Automations
 import Route
 import Time
+import Trail
 
 
 type Out
     = Stay
     | Expired
     | Navigate Route.Route
-
-
-type alias Change =
-    { field : String, from : String, to : String }
 
 
 type alias Run =
@@ -92,11 +90,6 @@ init =
     }
 
 
-change : Decoder Change
-change =
-    D.map3 Change (D.field "field" D.string) (D.field "from" D.string) (D.field "to" D.string)
-
-
 run : Decoder Run
 run =
     D.map8 Run
@@ -107,7 +100,7 @@ run =
         (D.field "at" Api.moment)
         (D.field "outcome" D.string)
         (D.field "detail" D.string)
-        (D.field "changes" (D.list change))
+        (D.field "changes" Changes.list)
 
 
 open : Locale -> State -> ( State, Cmd Msg, Out )
@@ -349,24 +342,7 @@ overlays settings state =
                   else
                     Diff.viewStatic [ Diff.ariaLabel (Copy.p l "Endringer" "Changes"), Diff.showUnchangedFields, Diff.settings settings ]
                         (Diff.fields
-                            (List.map
-                                (\c ->
-                                    { label = c.field
-                                    , before = nonEmpty c.from
-                                    , after = nonEmpty c.to
-                                    }
-                                )
-                                r.changes
-                            )
+                            (Trail.fields settings r.changes)
                         )
                 ]
             ]
-
-
-nonEmpty : String -> Maybe String
-nonEmpty text =
-    if String.isEmpty text then
-        Nothing
-
-    else
-        Just text

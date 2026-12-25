@@ -9,6 +9,7 @@ import Api
 import Api.Session as Api
 import Api.Tickets as Tickets
 import Copy
+import Copy.Session
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -233,7 +234,7 @@ update settings seed msg state =
             ( { state | name = value, errors = Dict.remove "name" state.errors, key = Nothing }, Cmd.none, Stay )
 
         Query value ->
-            ( { state | query = value, errors = Dict.remove "query" state.errors, key = Nothing }, Cmd.none, Stay )
+            ( { state | query = value, errors = Dict.remove "params" state.errors, key = Nothing }, Cmd.none, Stay )
 
         Shared value ->
             ( { state | shared = value, errors = Dict.remove "shared" state.errors, key = Nothing }, Cmd.none, Stay )
@@ -346,7 +347,7 @@ update settings seed msg state =
                 ( { state
                     | pinning = Nothing
                     , views = Remote.refresh state.views
-                    , pinProblem = Maybe.map (\key -> ( key, Dict.get "pinned" error.fields |> Maybe.withDefault error.message )) state.pinning
+                    , pinProblem = Maybe.map (\key -> ( key, Dict.get "pinned" error.fields |> orElse (Dict.get "params" error.fields) |> Maybe.withDefault error.message )) state.pinning
                   }
                 , load settings
                 , Stay
@@ -356,11 +357,23 @@ update settings seed msg state =
             ( { state | notice = Nothing }, Cmd.none, Stay )
 
 
+orElse : Maybe a -> Maybe a -> Maybe a
+orElse other first =
+    if first == Nothing then
+        other
+
+    else
+        first
+
+
 view : Settings -> Api.User -> State -> Html Msg
 view settings user state =
     let
         l =
             Settings.locale settings
+
+        may permission =
+            List.member permission user.permissions
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
@@ -370,39 +383,43 @@ view settings user state =
         , state.notice
             |> Maybe.map (\( tone, text ) -> Alert.view [ Alert.tone tone, Alert.onDismiss DismissNotice, Alert.settings settings ] text)
             |> Maybe.withDefault (Html.text "")
-        , Card.view [ Card.title (Copy.p l "Ny visning" "New view"), Card.headingLevel 2 ]
-            [ Layout.stack [ Layout.gap 3 ]
-                [ state.message |> Maybe.map (Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.p l "Visningen ble ikke lagret" "The view was not saved"), Alert.settings settings ]) |> Maybe.withDefault (Html.text "")
-                , TextInput.view
-                    [ TextInput.id "view-name"
-                    , TextInput.label (Copy.p l "Navn" "Name")
-                    , TextInput.value state.name
-                    , TextInput.onInput Name
-                    , TextInput.onEnter Create
-                    , TextInput.required
-                    , TextInput.errorMaybe (Dict.get "name" state.errors)
-                    , TextInput.settings settings
-                    ]
-                , TextInput.view
-                    [ TextInput.id "view-query"
-                    , TextInput.label (Copy.p l "Filter (adressen til saksvisningen)" "Filter (the ticket list's query)")
-                    , TextInput.hint (Copy.p l "For eksempel status=open&assignee=me" "For example status=open&assignee=me")
-                    , TextInput.value state.query
-                    , TextInput.onInput Query
-                    , TextInput.verbatim
-                    , TextInput.errorMaybe (Dict.get "query" state.errors)
-                    , TextInput.settings settings
-                    ]
-                , if user.role == "agent" then
-                    Html.text ""
+        , if not (may "view.save") then
+            Text.muted (Copy.p l "Rollen din kan åpne lagrede visninger, men ikke lage dem. " "Your role can open saved views, but not make them. " ++ Copy.Session.needsPermission l "view.save")
 
-                  else
-                    Checkbox.view [ Checkbox.id "view-shared", Checkbox.label (Copy.p l "Del med alle" "Share with everyone"), Checkbox.checked state.shared, Checkbox.onCheck Shared ]
-                , Dict.get "shared" state.errors |> Maybe.map (Alert.view [ Alert.tone Theme.Danger, Alert.settings settings ]) |> Maybe.withDefault (Html.text "")
-                , Layout.row [ Layout.gap 2 ]
-                    [ Button.view [ Button.primary, Button.id "view-save", Button.icon Icon.plus, Button.onClick Create, Button.loading state.pending, Button.settings settings ] (Copy.p l "Lagre visning" "Save view") ]
+          else
+            Card.view [ Card.title (Copy.p l "Ny visning" "New view"), Card.headingLevel 2, Card.id "view-new" ]
+                [ Layout.stack [ Layout.gap 3 ]
+                    [ state.message |> Maybe.map (Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.p l "Visningen ble ikke lagret" "The view was not saved"), Alert.settings settings ]) |> Maybe.withDefault (Html.text "")
+                    , TextInput.view
+                        [ TextInput.id "view-name"
+                        , TextInput.label (Copy.p l "Navn" "Name")
+                        , TextInput.value state.name
+                        , TextInput.onInput Name
+                        , TextInput.onEnter Create
+                        , TextInput.required
+                        , TextInput.errorMaybe (Dict.get "name" state.errors)
+                        , TextInput.settings settings
+                        ]
+                    , TextInput.view
+                        [ TextInput.id "view-query"
+                        , TextInput.label (Copy.p l "Filter (adressen til saksvisningen)" "Filter (the ticket list's query)")
+                        , TextInput.hint (Copy.p l "For eksempel status=open&assignee=me" "For example status=open&assignee=me")
+                        , TextInput.value state.query
+                        , TextInput.onInput Query
+                        , TextInput.verbatim
+                        , TextInput.errorMaybe (Dict.get "params" state.errors)
+                        , TextInput.settings settings
+                        ]
+                    , if not (may "view.share") then
+                        Html.text ""
+
+                      else
+                        Checkbox.view [ Checkbox.id "view-shared", Checkbox.label (Copy.p l "Del med alle" "Share with everyone"), Checkbox.checked state.shared, Checkbox.onCheck Shared ]
+                    , Dict.get "shared" state.errors |> Maybe.map (Alert.view [ Alert.tone Theme.Danger, Alert.settings settings ]) |> Maybe.withDefault (Html.text "")
+                    , Layout.row [ Layout.gap 2 ]
+                        [ Button.view [ Button.primary, Button.id "view-save", Button.icon Icon.plus, Button.onClick Create, Button.loading state.pending, Button.settings settings ] (Copy.p l "Lagre visning" "Save view") ]
+                    ]
                 ]
-            ]
         , Layout.stack [ Layout.gap 3, Layout.id "views-body" ]
             (RemoteView.view
                 [ RemoteView.onRetry Retry, RemoteView.id "views-region", RemoteView.loadingLabel (Copy.p l "Laster visninger" "Loading views"), RemoteView.settings settings ]
@@ -434,7 +451,7 @@ card settings user state view_ =
             Saved.systemName l view_.key view_.name
 
         mayDelete =
-            view_.mine && user.id > 0
+            view_.mine && List.member "view.save" user.permissions
     in
     Card.view
         ([ Card.title shown, Card.headingLevel 2 ]
@@ -453,7 +470,7 @@ card settings user state view_ =
                  else
                     Rule.describe l fs (Fields.ruleOfParams fs view_.query)
                 )
-            , if view_.mine && user.role /= "observer" then
+            , if view_.mine && List.member "view.save" user.permissions then
                 Switch.view
                     [ Switch.id ("view-pin-" ++ id)
                     , Switch.label (Copy.p l "Fest i innboksen" "Pin to inbox")

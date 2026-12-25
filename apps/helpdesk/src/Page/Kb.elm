@@ -11,6 +11,7 @@ import Api
 import Api.Kb as Kb
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Names as Names
 import Fmt
 import Html exposing (Html)
 import Klar.Badge as Badge
@@ -524,10 +525,10 @@ row settings text article =
               else
                 Copy.p l ("Lenket i " ++ String.fromInt article.linkedTickets ++ " saker") ("Linked in " ++ String.fromInt article.linkedTickets ++ " tickets") ++ " · "
              )
-                ++ String.left 140 (plain article.summary)
+                ++ Copy.excerpt 140 (plain article.summary)
             )
         , ListItem.trailing
-            [ Badge.status (Kb.statusTone article.status) (Page.Article.statusLabel l article.status)
+            [ Badge.status (Kb.statusTone article.status) (Names.articleStatus l article.status)
             , Badge.status Theme.Neutral (String.toUpper article.locale)
             ]
         , ListItem.highlight text

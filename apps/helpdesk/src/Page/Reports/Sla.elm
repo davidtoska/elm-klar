@@ -132,7 +132,7 @@ view settings state =
             Settings.locale settings
     in
     Layout.stack [ Layout.gap 4, Layout.id "report-sla" ]
-        [ Layout.grid [ Layout.columns 3, Layout.gap 4 ]
+        [ Layout.grid [ Layout.columns 3, Layout.minColumn 220, Layout.gap 4 ]
             [ stat settings state "stat-sla-total" (Copy.p l "Overholdt SLA" "SLA met") .total
             , clockStat settings state "stat-sla-first" (Copy.p l "Første svar i tide" "First response on time") .firstResponse
             , clockStat settings state "stat-sla-resolution" (Copy.p l "Løsning i tide" "Resolved in time") .resolution

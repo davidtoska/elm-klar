@@ -18,8 +18,8 @@ import Copy
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Button as Button
-import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
@@ -31,6 +31,7 @@ import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Klar.WorkQueue as WorkQueue
 import Page.Inbox.Row as Row
+import Page.Inbox.Zero as Zero
 import Route exposing (Route(..))
 import Route.Inbox
 import Task
@@ -457,7 +458,7 @@ update context msg state =
                 ( state, Cmd.none, Nothing )
 
             else if ticket.status /= before.status || ticket.assigneeId /= before.assigneeId then
-                ( keyed, Api.write l "PUT" key ("/api/tickets/" ++ String.fromInt id) (body ticket before) Api.detail Undone, Nothing )
+                ( keyed, Api.write l "PUT" key ("/api/tickets/" ++ String.fromInt id) (change ticket before) Api.detail Undone, Nothing )
 
             else
                 -- a snooze: clear it
@@ -544,18 +545,9 @@ freshKey context state =
     ( context.keySeed ++ "-i" ++ String.fromInt (state.writes + 1), { state | writes = state.writes + 1 } )
 
 
-body : Api.Ticket -> { a | status : String, assigneeId : Maybe Int, waitingOn : String } -> E.Value
-body ticket wanted =
-    E.object
-        [ ( "subject", E.string ticket.subject )
-        , ( "status", E.string wanted.status )
-        , ( "priority", E.string ticket.priority )
-        , ( "queueId", E.int ticket.queueId )
-        , ( "assigneeId", Maybe.map E.int wanted.assigneeId |> Maybe.withDefault E.null )
-        , ( "tags", E.list (.id >> E.int) ticket.tags )
-        , ( "version", E.int ticket.version )
-        , ( "waitingOn", E.string wanted.waitingOn )
-        ]
+change : Api.Ticket -> { a | status : String, assigneeId : Maybe Int, waitingOn : String } -> E.Value
+change ticket wanted =
+    Api.change ticket { assignee = wanted.assigneeId, status = wanted.status, waitingOn = Just wanted.waitingOn }
 
 
 write : Context -> State -> Api.Ticket -> { status : String, assigneeId : Maybe Int, waitingOn : String } -> ( State, Cmd Msg, Maybe Out )
@@ -565,7 +557,7 @@ write context state ticket wanted =
             freshKey context state
     in
     ( { keyed | busy = True }
-    , Api.write (Context.locale context) "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) (body ticket wanted) Api.detail (Changed (beforeOf ticket))
+    , Api.write (Context.locale context) "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) (change ticket wanted) Api.detail (Changed (beforeOf ticket))
     , Nothing
     )
 
@@ -685,7 +677,19 @@ changed context before detail state =
     , Cmd.batch
         [ toastCmd
         , fetchCounts l
-        , focusQueue toasted.queue
+        , if loaded moved == [] then
+            -- The row and its reply box are gone: the way on has the focus.
+            Klar.focus
+                (if isZero moved then
+                    Zero.takeNextId
+
+                 else
+                    "inbox-take-next"
+                )
+                Focused
+
+          else
+            focusQueue toasted.queue
         , -- only the server knows whether the ticket still matches a saved view
           if Route.Inbox.isSaved state.view then
             fetchPages l state.view state.page
@@ -720,11 +724,25 @@ overlays settings state =
     [ Toast.view ToastMsg [ Toast.settings settings ] state.toasts ]
 
 
+{-| Nothing left to answer: "Inbox zero". A saved or a snoozed view that is empty says so in the
+queue itself.
+-}
+isZero : State -> Bool
+isZero state =
+    Remote.toMaybe state.items == Just [] && state.view /= "snoozed" && not (Route.Inbox.isSaved state.view)
+
+
 {-| `pane` draws the selected ticket (Main's ticket state, through `Page.Ticket.pane`).
 -}
-view : (Msg -> msg) -> Settings -> State -> (Inbox.Item -> Html msg) -> Html msg
-view toMsg settings state pane =
+view : (Msg -> msg) -> Context -> State -> (Inbox.Item -> Html msg) -> Html msg
+view toMsg context state pane =
     let
+        settings =
+            context.settings
+
+        mayTake =
+            context.can "ticket.assignSelf"
+
         l =
             Settings.locale settings
 
@@ -741,13 +759,8 @@ view toMsg settings state pane =
                 identity
 
         queue () =
-            if Remote.toMaybe state.items == Just [] && state.view /= "snoozed" && not (Route.Inbox.isSaved state.view) then
-                EmptyState.view
-                    [ EmptyState.title (Copy.p l "Innboksen er tom" "Inbox zero")
-                    , EmptyState.description (Copy.p l "Ta neste sak fra køene dine." "Take the next ticket from your queues.")
-                    , EmptyState.actions [ Button.view [ Button.primary, Button.id "inbox-take-next-empty", Button.onClick (toMsg TakeNext), Button.settings settings ] (Copy.p l "Ta neste (x)" "Take next (x)") ]
-                    , EmptyState.settings settings
-                    ]
+            if isZero state then
+                Zero.view settings (toMsg TakeNext) mayTake
 
             else
                 WorkQueue.view (QueueMsg >> toMsg)
@@ -770,8 +783,12 @@ view toMsg settings state pane =
                     state.queue
     in
     Layout.stack [ Layout.gap 4 ]
-        [ Layout.row [ Layout.gap 2, Layout.justifyEnd ]
-            [ Button.view [ Button.secondary, Button.id "inbox-take-next", Button.onClick (toMsg TakeNext), Button.loading state.busy, Button.settings settings ] (Copy.p l "Ta neste (x)" "Take next (x)") ]
+        [ if mayTake then
+            Layout.row [ Layout.gap 2, Layout.justifyEnd ]
+                [ Button.view [ Button.secondary, Button.id "inbox-take-next", Button.onClick (toMsg TakeNext), Button.loading state.busy, Button.settings settings ] (Copy.p l "Ta neste (x)" "Take next (x)") ]
+
+          else
+            Html.text ""
         , Tabs.view (TabsMsg >> toMsg)
             [ Tabs.ariaLabel (Copy.p l "Innboksvisninger" "Inbox views")
             , Tabs.tabs (List.map (\key -> Tabs.tab key (viewName l state key) |> withKnownCount key |> Tabs.withPanel queue) (tabKeys state))

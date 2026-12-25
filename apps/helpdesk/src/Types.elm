@@ -25,6 +25,7 @@ import Page.CustomerForm
 import Page.CustomerImport
 import Page.Customers
 import Page.Dashboard
+import Page.Help
 import Page.Inbox
 import Page.Kb
 import Page.Macros
@@ -117,6 +118,7 @@ type alias Model =
     , shifts : Page.Shifts.State
     , guard : LeaveGuard.Guard Source Route
     , survey : Page.Survey.State
+    , help : Page.Help.State
     , notice : Maybe ( Theme.Tone, String )
     , live : Live.State
     , pageSeed : String
@@ -163,6 +165,7 @@ type Msg
     | SearchMsg Page.Search.Msg
     | KbMsg Page.Kb.Msg
     | SurveyMsg Page.Survey.Msg
+    | HelpMsg Page.Help.Msg
     | SettingsMsg Page.Settings.Msg
     | PaletteMsg Palette.Msg
     | OpenPalette

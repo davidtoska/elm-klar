@@ -1,4 +1,4 @@
-module Ui exposing (slaCell, slaChip)
+module Ui exposing (slaCell, slaChip, slaColumn)
 
 {-| View helpers several pages share. The SLA chip is one badge everywhere: words first,
 the tone only helps.
@@ -7,6 +7,7 @@ the tone only helps.
 import Api.Tickets as Api
 import Html exposing (Html)
 import Klar.Badge as Badge
+import Klar.Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Tone)
 import Sla
@@ -21,12 +22,24 @@ slaChip settings ticket =
     Badge.status tone ("SLA: " ++ text)
 
 
-{-| The tone and the words of a ticket's chip, for a table cell.
+{-| The tone and the words of a ticket's chip.
 -}
 slaCell : Settings -> Api.Ticket -> ( Tone, String )
-slaCell settings ticket =
+slaCell =
+    worded Sla.chip
+
+
+{-| The same for a table column that is named "SLA (working time)".
+-}
+slaColumn : Settings -> Api.Ticket -> ( Tone, String )
+slaColumn =
+    worded Sla.cell
+
+
+worded : (Locale -> Int -> Sla.Sla -> Sla.Chip) -> Settings -> Api.Ticket -> ( Tone, String )
+worded chipOf settings ticket =
     let
         chip =
-            Sla.chip (Settings.locale settings) (Sla.elapsedSince (Settings.now settings) ticket.slaInfo) ticket.slaInfo
+            chipOf (Settings.locale settings) (Sla.elapsedSince (Settings.now settings) ticket.slaInfo) ticket.slaInfo
     in
     ( chip.tone, chip.text )

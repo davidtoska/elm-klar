@@ -25,31 +25,32 @@ import Types exposing (Model, Msg(..), Session(..))
 
 forModel : Model -> List (Shortcut Msg)
 forModel model =
-    forRoute (Settings.locale model.settings)
-        model.route
-        (case model.session of
-            SignedIn user ->
-                user.singleKeys
+    let
+        ( single, works ) =
+            case model.session of
+                SignedIn user ->
+                    ( user.singleKeys, List.member "ticket.update" user.permissions )
 
-            _ ->
-                True
-        )
+                _ ->
+                    ( True, False )
+    in
+    forRoute (Settings.locale model.settings) model.route { single = single, works = works }
 
 
 {-| The keys of every page at once, for `ShortcutTest`: the inbox has them all.
 -}
 all : List (Shortcut Msg)
 all =
-    forRoute Locale.en (Inbox "needsReply" Nothing) True
+    forRoute Locale.en (Inbox "needsReply" Nothing) { single = True, works = True }
 
 
 {-| With single-key shortcuts off (WCAG 2.1.4) only `Mod+K` and Escape stay; sequences and
-letters go.
+letters go. Someone who only reads tickets (`works` False) has no keys that change one.
 -}
-forRoute : Locale -> Route -> Bool -> List (Shortcut Msg)
-forRoute l route single =
+forRoute : Locale -> Route -> { single : Bool, works : Bool } -> List (Shortcut Msg)
+forRoute l route { single, works } =
     if single then
-        characterKeys l route ++ otherKeys l route
+        characterKeys l route works ++ otherKeys l route
 
     else
         otherKeys l route
@@ -80,8 +81,8 @@ otherKeys l route =
            )
 
 
-characterKeys : Locale -> Route -> List (Shortcut Msg)
-characterKeys l route =
+characterKeys : Locale -> Route -> Bool -> List (Shortcut Msg)
+characterKeys l route works =
     let
         key c =
             Shortcut.char c
@@ -128,18 +129,28 @@ characterKeys l route =
         assistGroup =
             Copy.p l "Assistent" "Assistant"
 
+        only keys =
+            if works then
+                keys
+
+            else
+                []
+
         ticketKeys =
-            [ Shortcut.shortcut (key 'a') inboxGroup (Copy.p l "Tildel meg" "Assign to me") (TicketMsg Page.Ticket.AssignToMe)
-            , Shortcut.shortcut (key 'u') inboxGroup (Copy.p l "Fjern tildeling" "Unassign") (TicketMsg Page.Ticket.Unassign)
-            , Shortcut.shortcut (key 'p') inboxGroup (Copy.p l "Sett på vent" "Set pending") (TicketMsg (Page.Ticket.SetPending "customer"))
-            , Shortcut.shortcut (key 's') inboxGroup (Copy.p l "Løs" "Solve") (TicketMsg (Page.Ticket.SetStatus "solved"))
-            , Shortcut.shortcut (key 'z') inboxGroup (Copy.p l "Utsett ett døgn" "Snooze for a day") (TicketMsg Page.Ticket.SnoozeDay)
-            , triage 'x' (Copy.p l "Ta neste" "Take next") Inbox.TakeNext
-            , tags
-            , macro
-            , article
-            ]
-                ++ assist
+            only <|
+                [ Shortcut.shortcut (key 'a') inboxGroup (Copy.p l "Tildel meg" "Assign to me") (TicketMsg Page.Ticket.AssignToMe)
+                , Shortcut.shortcut (key 'u') inboxGroup (Copy.p l "Fjern tildeling" "Unassign") (TicketMsg Page.Ticket.Unassign)
+                , Shortcut.shortcut (key 'p') inboxGroup (Copy.p l "Sett på vent" "Set pending") (TicketMsg (Page.Ticket.SetPending "customer"))
+                , Shortcut.shortcut (key 's') inboxGroup (Copy.p l "Løs" "Solve") (TicketMsg (Page.Ticket.SetStatus "solved"))
+                , Shortcut.shortcut (key 'z') inboxGroup (Copy.p l "Utsett ett døgn" "Snooze for a day") (TicketMsg Page.Ticket.SnoozeDay)
+                , Shortcut.shortcut (key 'r') ticketGroup (Copy.p l "Svar" "Reply") (TicketMsg (Page.Ticket.Write False))
+                , Shortcut.shortcut (key 'n') ticketGroup (Copy.p l "Internt notat" "Internal note") (TicketMsg (Page.Ticket.Write True))
+                , triage 'x' (Copy.p l "Ta neste" "Take next") Inbox.TakeNext
+                , tags
+                , macro
+                , article
+                ]
+                    ++ assist
     in
     global
         ++ (case route of
@@ -152,19 +163,22 @@ characterKeys l route =
                 Inbox _ _ ->
                     [ triage 'j' (Copy.p l "Neste sak" "Next ticket") (Inbox.Move 1)
                     , triage 'k' (Copy.p l "Forrige sak" "Previous ticket") (Inbox.Move -1)
-                    , triage 'a' (Copy.p l "Tildel meg" "Assign to me") Inbox.Assign
-                    , triage 'u' (Copy.p l "Fjern tildeling" "Unassign") Inbox.Unassign
-                    , Shortcut.shortcut (key 'r') inboxGroup (Copy.p l "Svar" "Reply") (InboxMsg (Inbox.Reply False))
-                    , Shortcut.shortcut (key 'n') inboxGroup (Copy.p l "Internt notat" "Internal note") (InboxMsg (Inbox.Reply True))
-                    , macro
-                    , article
-                    , tags
-                    , triage 'p' (Copy.p l "Sett på vent" "Set pending") Inbox.Pending
-                    , triage 's' (Copy.p l "Løs" "Solve") Inbox.Solve
-                    , triage 'z' (Copy.p l "Utsett ett døgn" "Snooze for a day") Inbox.Snooze
-                    , triage 'x' (Copy.p l "Ta neste" "Take next") Inbox.TakeNext
                     ]
-                        ++ assist
+                        ++ only
+                            ([ triage 'a' (Copy.p l "Tildel meg" "Assign to me") Inbox.Assign
+                             , triage 'u' (Copy.p l "Fjern tildeling" "Unassign") Inbox.Unassign
+                             , Shortcut.shortcut (key 'r') inboxGroup (Copy.p l "Svar" "Reply") (InboxMsg (Inbox.Reply False))
+                             , Shortcut.shortcut (key 'n') inboxGroup (Copy.p l "Internt notat" "Internal note") (InboxMsg (Inbox.Reply True))
+                             , macro
+                             , article
+                             , tags
+                             , triage 'p' (Copy.p l "Sett på vent" "Set pending") Inbox.Pending
+                             , triage 's' (Copy.p l "Løs" "Solve") Inbox.Solve
+                             , triage 'z' (Copy.p l "Utsett ett døgn" "Snooze for a day") Inbox.Snooze
+                             , triage 'x' (Copy.p l "Ta neste" "Take next") Inbox.TakeNext
+                             ]
+                                ++ assist
+                            )
 
                 _ ->
                     []

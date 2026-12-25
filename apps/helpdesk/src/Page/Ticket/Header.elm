@@ -1,4 +1,4 @@
-module Page.Ticket.Header exposing (actions, blockedReason, mode, nextStatus)
+module Page.Ticket.Header exposing (actions, blockedReason, focusAfter, mode, nextStatus, refusal)
 
 {-| The action row of the ticket's header (print, take, pending, solve, reopen) and the reason
 a person may not change the ticket. The page gives the messages; the buttons are here.
@@ -24,8 +24,15 @@ import Route exposing (Route(..))
 {-| Why this person may not change the ticket, or Nothing: the server's `allowed.update`.
 -}
 blockedReason : Api.Detail -> Maybe String
-blockedReason detail =
-    case Dict.get "update" detail.allowed of
+blockedReason =
+    refusal "update"
+
+
+{-| Why this person may not do the thing on this ticket, or Nothing: the server's `allowed`.
+-}
+refusal : String -> Api.Detail -> Maybe String
+refusal what detail =
+    case Dict.get what detail.allowed of
         Just allow ->
             if allow.ok then
                 Nothing
@@ -59,7 +66,10 @@ actions context msgs detail =
             blockedReason detail
 
         locked =
-            case reason of
+            unless reason
+
+        unless why =
+            case why of
                 Just text ->
                     [ Button.disabled True, Button.title text ]
 
@@ -76,7 +86,7 @@ actions context msgs detail =
         Html.text ""
 
       else
-        Button.view ([ Button.secondary, Button.id "assign-me", Button.icon Icon.users, Button.onClick msgs.assign, Button.settings settings ] ++ locked) (Copy.assignToMe l)
+        Button.view ([ Button.secondary, Button.id "assign-me", Button.icon Icon.users, Button.onClick msgs.assign, Button.settings settings ] ++ unless (refusal "assignSelf" detail)) (Copy.assignToMe l)
     , if finished then
         Html.text ""
 
@@ -88,8 +98,12 @@ actions context msgs detail =
             [ Button.view ([ Button.secondary, Button.id "pending-customer", Button.onClick (msgs.pending "customer"), Button.settings settings ] ++ locked) (Copy.Sla.pendingCustomer l)
             , Button.view ([ Button.secondary, Button.id "pending-vendor", Button.onClick (msgs.pending "vendor"), Button.settings settings ] ++ locked) (Copy.Sla.pendingVendor l)
             ]
-    , if finished then
-        Button.view ([ Button.secondary, Button.id "reopen", Button.onClick (msgs.status "open"), Button.settings settings ] ++ locked) (Copy.reopen l)
+    , if ticket.mergedInto /= Nothing then
+        -- The ticket lives on in the other one, which the alert below links to.
+        Html.text ""
+
+      else if finished then
+        Button.view ([ Button.secondary, Button.id "reopen", Button.onClick (msgs.status "open"), Button.settings settings ] ++ unless (refusal "reopen" detail)) (Copy.reopen l)
 
       else
         Button.view
@@ -115,6 +129,21 @@ nextStatus ticket =
 
     else
         ticket.status
+
+
+{-| Where the focus goes when the pressed button of the row gave way to another one: the
+button that undoes the step, or the next one to take.
+-}
+focusAfter : Api.Ticket -> String
+focusAfter ticket =
+    if ticket.status == "solved" || ticket.status == "closed" then
+        "reopen"
+
+    else if ticket.status == "pending" then
+        "back-to-open"
+
+    else
+        "pending-customer"
 
 
 {-| The presence mode: replying while the reply box has text, else viewing.

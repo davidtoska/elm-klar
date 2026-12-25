@@ -21,6 +21,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Text as Text
 import Page.Dashboard exposing (ticketsRoute)
+import Sla
 
 
 type alias State =
@@ -146,7 +147,7 @@ results settings state =
             , Table.int (id "solved") (Copy.p l "Løst" "Solved") .solved []
             , Table.text (id "first")
                 (Copy.p l "Første svar (median)" "First response (median)")
-                (.firstResponse >> Maybe.map (\minutes -> Format.duration l (minutes * 60000)) >> Maybe.withDefault "–")
+                (.firstResponse >> Maybe.map (Sla.workingTime l) >> Maybe.withDefault "–")
                 [ Table.sortMaybeNumber (.firstResponse >> Maybe.map toFloat), Table.minWidth 150 ]
             , Table.text (id "oneTouch") (Copy.p l "Løst med ett svar" "Solved with one reply") (share .solved .oneTouch) [ Table.sortNumber .oneTouch ]
             , Table.text (id "reopened") (Copy.p l "Gjenåpnet" "Reopened") (share .solved .reopened) [ Table.sortNumber .reopened ]

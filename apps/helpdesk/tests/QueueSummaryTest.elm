@@ -28,7 +28,7 @@ row r =
     "snoozedUntilAt":null,
     "sla":{"state":\""""
         ++ r.state
-        ++ """","clock":"resolution","dueAt":null,"remainingMinutes":-180,"running":true,"planName":"Standard","calendarName":"Norway","asOf":1000,"resumesAt":null}}"""
+        ++ """","clock":"resolution","dueAt":null,"remainingMinutes":-180,"running":true,"planName":"Standard","calendarName":"Norway","asOf":1000,"resumesAt":null,"pausedMinutes":0}}"""
 
 
 summary : Locale.Locale -> { awaiting : String, hasDraft : Bool, state : String } -> String

@@ -263,7 +263,13 @@ view settings user state =
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (Copy.p l "Automatiseringer" "Automations")
-            , PageHeader.subtitle (Copy.p l "Reglene kjører i denne rekkefølgen. Dra i håndtaket eller bruk pilene for å endre den." "The rules run in this order. Drag the handle or use the arrows to change it.")
+            , PageHeader.subtitle
+                (if canWrite then
+                    Copy.p l "Reglene kjører i denne rekkefølgen. Dra i håndtaket eller bruk pilene for å endre den." "The rules run in this order. Drag the handle or use the arrows to change it."
+
+                 else
+                    Copy.p l "Reglene kjører i denne rekkefølgen. Rollen din kan lese dem, ikke endre dem." "The rules run in this order. Your role can read them, not change them."
+                )
             , PageHeader.actions
                 [ Button.view [ Button.secondary, Button.id "automation-runs-link", Button.href (Link.internal (Route.href Route.AutomationRuns)), Button.settings settings ] (Copy.p l "Kjøringer" "Run log")
                 , if canWrite then
@@ -306,15 +312,18 @@ view settings user state =
                             [ EmptyState.view [ EmptyState.title (Copy.p l "Ingen regler her ennå" "No rules here yet"), EmptyState.settings settings ] ]
 
                         mine ->
-                            [ Sortable.view SortMsg
-                                [ Sortable.ariaLabel (Copy.p l "Rekkefølge på reglene" "Order of the rules")
-                                , Sortable.moveButtons
-                                , Sortable.disabled (not canWrite)
-                                , Sortable.settings settings
+                            if canWrite then
+                                [ Sortable.view SortMsg
+                                    [ Sortable.ariaLabel (Copy.p l "Rekkefølge på reglene" "Order of the rules")
+                                    , Sortable.moveButtons
+                                    , Sortable.settings settings
+                                    ]
+                                    state.sortable
+                                    (List.map (\r -> Sortable.item ids r.id r.name (ruleCard settings canWrite state r)) mine)
                                 ]
-                                state.sortable
-                                (List.map (\r -> Sortable.item ids r.id r.name (ruleCard settings canWrite state r)) mine)
-                            ]
+
+                            else
+                                List.map (ruleCard settings canWrite state) mine
                 )
             )
         ]
@@ -336,15 +345,31 @@ ruleCard settings canWrite state r =
     Card.view [ Card.title r.name, Card.headingLevel 3 ]
         [ Layout.stack [ Layout.gap 6 ]
             [ Layout.row [ Layout.gap 3, Layout.wrap, Layout.alignCenter ]
-                [ Switch.view
-                    [ Switch.ariaLabel (Copy.p l "Aktiv: " "Active: " ++ r.name)
-                    , Switch.checked r.active
-                    , Switch.onCheck (Toggle r)
-                    , Switch.loading (state.busy == Just r.id)
-                    , Switch.disabled (not canWrite)
-                    , Switch.id ("rule-active-" ++ String.fromInt r.id)
-                    , Switch.settings settings
-                    ]
+                [ if not canWrite then
+                    -- A switch says "press me"; the reader gets the fact.
+                    Badge.status
+                        (if r.active then
+                            Theme.Success
+
+                         else
+                            Theme.Neutral
+                        )
+                        (if r.active then
+                            Copy.p l "Aktiv" "Active"
+
+                         else
+                            Copy.p l "Slått av" "Switched off"
+                        )
+
+                  else
+                    Switch.view
+                        [ Switch.ariaLabel (Copy.p l "Aktiv: " "Active: " ++ r.name)
+                        , Switch.checked r.active
+                        , Switch.onCheck (Toggle r)
+                        , Switch.loading (state.busy == Just r.id)
+                        , Switch.id ("rule-active-" ++ String.fromInt r.id)
+                        , Switch.settings settings
+                        ]
                 , Badge.status Theme.Neutral
                     (if r.kind == "time" then
                         Copy.p l "Hver time" "Hourly"
@@ -360,6 +385,6 @@ ruleCard settings canWrite state r =
                 ]
             , Text.paragraph (Copy.p l "Når: " "When: " ++ sentence)
             , Text.paragraph (Copy.p l "Gjør: " "Does: " ++ Automations.summary l state.options r.actions)
-            , Text.paragraph (String.fromInt r.runCount ++ Copy.p l " kjøringer" " runs" ++ Copy.p l ", sist " ", last " ++ (r.lastRunAt |> Maybe.map (Fmt.dateTime settings) |> Maybe.withDefault "–"))
+            , Text.paragraph (Copy.counted l r.runCount { nb = ( "kjøring", "kjøringer" ), en = ( "run", "runs" ) } ++ Copy.p l ", sist " ", last " ++ (r.lastRunAt |> Maybe.map (Fmt.dateTime settings) |> Maybe.withDefault "–"))
             ]
         ]

@@ -17,6 +17,21 @@ pendingVendor l =
     p l "Venter på leverandør" "Pending: vendor"
 
 
+{-| Whom a pending ticket waits for.
+-}
+waitingName : Locale -> String -> String
+waitingName l code =
+    case code of
+        "customer" ->
+            p l "Kunden" "The customer"
+
+        "vendor" ->
+            p l "Leverandøren" "The vendor"
+
+        other ->
+            other
+
+
 backToOpen : Locale -> String
 backToOpen l =
     p l "Sett til åpen" "Set to open"
@@ -72,7 +87,7 @@ resumesAt l =
 
 remaining : Locale -> String
 remaining l =
-    p l "Igjen (arbeidstid)" "Left (business time)"
+    p l "Igjen (arbeidstid)" "Left (working time)"
 
 
 answeredAt : Locale -> String
@@ -83,3 +98,30 @@ answeredAt l =
 notAnswered : Locale -> String
 notAnswered l =
     p l "Ikke besvart" "Not answered"
+
+
+solvedAt : Locale -> String
+solvedAt l =
+    p l "Løst" "Solved"
+
+
+notSolved : Locale -> String
+notSolved l =
+    p l "Ikke løst" "Not solved"
+
+
+due : Locale -> String -> String
+due l at =
+    p l ("Frist " ++ at) ("Due " ++ at)
+
+
+{-| A clock that waits for the customer: its due time will move.
+-}
+dueWhilePaused : Locale -> String
+dueWhilePaused l =
+    p l "Pauset. Fristen flyttes med ventetiden når saken åpnes igjen." "Paused. The due time moves by the time waited when the ticket opens again."
+
+
+pausedFor : Locale -> String
+pausedFor l =
+    p l "Ventet på kunden (arbeidstid)" "Waited for the customer (working time)"

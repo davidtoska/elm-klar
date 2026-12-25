@@ -282,7 +282,17 @@ columns settings state =
     , Table.text (id "actions") (Copy.p l "Handlinger" "Actions") (\m -> Macros.actionSummary l state.tags m.actions) []
     , Table.int (id "used") (Copy.p l "Brukt" "Used") .usageCount []
     , Table.custom (id "active") (Copy.p l "Aktiv" "Active") (activeSwitch settings) [ Table.sortWith (\a b -> compare (boolInt a.active) (boolInt b.active)) ]
-    , Table.actions (id "row") (Copy.p l "Slett" "Delete") (deleteControls settings state) []
+    , Table.actions (id "row")
+        (Copy.p l "Slett" "Delete")
+        (deleteControls settings state)
+        [ Table.width
+            (if state.confirming == Nothing then
+                120
+
+             else
+                240
+            )
+        ]
     ]
 
 

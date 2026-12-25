@@ -1,4 +1,4 @@
-module Api.Kb exposing (Article, Category, Detail, LinkedTicket, Person, Revision, Revisions, article, articleUrl, articles, categories, detail, linkedIn, may, reviewUrl, revisions, statusTone)
+module Api.Kb exposing (Article, Category, Detail, LinkedTicket, Person, Public, Revision, Revisions, article, articleUrl, articles, categories, detail, linkedIn, may, public, publicUrl, reviewUrl, revisions, statusTone)
 
 {-| The knowledge base: `GET /api/kb/categories`, `GET /api/kb/articles`,
 `GET /api/kb/articles/{id}` with what the reader may do, and the revisions.
@@ -7,6 +7,7 @@ module Api.Kb exposing (Article, Category, Detail, LinkedTicket, Person, Revisio
 import Api
 import Dict exposing (Dict)
 import Json.Decode as D exposing (Decoder)
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Theme as Theme exposing (Tone)
 import Time
 import Url
@@ -23,7 +24,7 @@ type alias Category =
 
 
 {-| One article. `summary` is the start of the text in a list, `body` the whole text on
-the article page.
+the article page. `shareUrl` is the address a customer opens, empty until it is published.
 -}
 type alias Article =
     { id : Int
@@ -44,7 +45,27 @@ type alias Article =
     , updatedAt : Time.Posix
     , version : Int
     , linkedTickets : Int
+    , shareUrl : String
     }
+
+
+{-| What a customer sees of a published article, by its public address.
+-}
+type alias Public =
+    { title : String, body : String, language : Locale }
+
+
+public : Decoder Public
+public =
+    D.map3 Public
+        (D.field "title" D.string)
+        (D.field "body" D.string)
+        (D.field "locale" D.string |> D.map (Locale.fromCode >> Maybe.withDefault Locale.en))
+
+
+publicUrl : String -> String
+publicUrl token =
+    "/api/help/" ++ Url.percentEncode token
 
 
 field : String -> Decoder a -> Decoder (a -> b) -> Decoder b
@@ -89,6 +110,7 @@ article =
         |> field "updatedAt" Api.moment
         |> field "version" D.int
         |> field "linkedTickets" D.int
+        |> field "shareUrl" D.string
 
 
 {-| The article page's answer: the article, what the reader may do (`edit`, `submit`,

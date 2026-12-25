@@ -280,7 +280,7 @@ versions context state =
              , Table.text (id "note") (Copy.p l "Merknad" "Note") .note [ Table.minWidth 200 ]
              ]
                 ++ (if Maybe.map .canRestore answer == Just True then
-                        [ Table.actions (id "restore") (Copy.p l "Gjenopprett" "Restore") restore [] ]
+                        [ Table.actions (id "restore") (Copy.p l "Gjenopprett" "Restore") restore [ Table.width 140 ] ]
 
                     else
                         []

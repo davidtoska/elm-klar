@@ -46,7 +46,7 @@ type alias Counts =
 
 
 type alias Compliance =
-    { percent : Float, answered : Int, target : Int }
+    { percent : Float, counted : Int, target : Int }
 
 
 type alias Csat =
@@ -102,7 +102,7 @@ counts =
 
 compliance : Decoder Compliance
 compliance =
-    D.map3 Compliance (D.field "percent" D.float) (D.field "answered" D.int) (D.field "target" D.int)
+    D.map3 Compliance (D.field "percent" D.float) (D.field "counted" D.int) (D.field "target" D.int)
 
 
 csat : Decoder Csat

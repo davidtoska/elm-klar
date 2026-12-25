@@ -4,6 +4,7 @@ module Copy.Session exposing (..)
 -}
 
 import Copy exposing (p)
+import Copy.Names as Names
 import Klar.Locale exposing (Locale)
 
 
@@ -88,7 +89,7 @@ roleName l role =
 -}
 needsPermission : Locale -> String -> String
 needsPermission l permission =
-    p l ("Krever tilgangen " ++ permission ++ ".") ("Needs the permission " ++ permission ++ ".")
+    p l ("Krever tillatelsen «" ++ Names.permission l permission ++ "».") ("Needs the permission \"" ++ Names.permission l permission ++ "\".")
 
 
 {-| The reason a control is disabled: the ticket's queue is not one of the person's.
@@ -105,4 +106,4 @@ noAccessTitle l =
 
 noAccessText : Locale -> String -> String
 noAccessText l permission =
-    p l ("Denne siden krever tilgangen " ++ permission ++ ", som rollen din ikke har.") ("This page needs the permission " ++ permission ++ ", which your role does not have.")
+    p l ("Denne siden krever tilgangen " ++ Names.permission l permission ++ ", som rollen din ikke har.") ("This page needs the permission " ++ Names.permission l permission ++ ", which your role does not have.")

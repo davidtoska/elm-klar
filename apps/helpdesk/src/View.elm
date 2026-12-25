@@ -38,6 +38,7 @@ import Page.CustomerForm
 import Page.CustomerImport
 import Page.Customers
 import Page.Dashboard
+import Page.Help
 import Page.Inbox
 import Page.Kb
 import Page.Macros
@@ -240,6 +241,12 @@ view model =
             -- the customer's page: no shell, in the customer's language
             { title = Route.title (Page.Survey.language model.settings model.survey) model.route ++ " - " ++ Copy.appName
             , body = [ Klar.stylesheetFor model.settings, Page.Survey.view model.settings model.survey |> Html.map SurveyMsg ]
+            }
+
+        Help _ ->
+            -- the customer's page of an article: no shell, in the article's language
+            { title = Page.Help.title model.settings model.help ++ " - " ++ Copy.appName
+            , body = [ Klar.stylesheetFor model.settings, Page.Help.view model.settings model.help |> Html.map HelpMsg ]
             }
 
         _ ->
@@ -480,7 +487,7 @@ allowedPage model user =
         Inbox _ _ ->
             Layout.stack [ Layout.gap 4 ]
                 [ Text.headingAt 1 (Route.title (locale model) model.route)
-                , Page.Inbox.view InboxMsg model.settings model.inbox (\_ -> Page.Ticket.pane (context model user) model.ticket |> Html.map TicketMsg)
+                , Page.Inbox.view InboxMsg (context model user) model.inbox (\_ -> Page.Ticket.pane (context model user) model.ticket |> Html.map TicketMsg)
                 ]
 
         Macros ->
@@ -557,7 +564,7 @@ allowedPage model user =
             Page.Dashboard.view (context model user) model.dashboard |> Html.map DashboardMsg
 
         NewTicket ->
-            Page.TicketNew.view model.settings model.newTicket |> Html.map NewTicketMsg
+            Page.TicketNew.view (context model user) model.newTicket |> Html.map NewTicketMsg
 
         CustomerNew ->
             Page.CustomerForm.view model.settings { canBlock = canDo model "customer.block", dialog = False } model.customerForm |> Html.map CustomerFormMsg
@@ -609,6 +616,9 @@ allowedPage model user =
 
         Survey _ ->
             Page.Survey.view model.settings model.survey |> Html.map SurveyMsg
+
+        Help _ ->
+            Page.Help.view model.settings model.help |> Html.map HelpMsg
 
         CustomerImport ->
             Page.CustomerImport.view model.settings model.customerImport |> Html.map CustomerImportMsg

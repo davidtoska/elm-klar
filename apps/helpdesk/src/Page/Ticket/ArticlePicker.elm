@@ -1,8 +1,8 @@
 module Page.Ticket.ArticlePicker exposing (Msg, State, init, markdown, openMsg, update, view)
 
 {-| "Insert article" in the reply box (key `i`): search the published articles and put a
-link to the chosen one in the reply. The composer tells the server which articles a reply
-links by reading the addresses in its text (`Api.Kb.linkedIn`).
+link to the chosen one in the reply: the address a customer can open (`shareUrl`). The server
+reads from the text which articles a reply links.
 -}
 
 import Api
@@ -52,9 +52,9 @@ openMsg =
 
 {-| The link that goes into the reply. Brackets in a title would end the link text early.
 -}
-markdown : { a | id : Int, title : String } -> String
+markdown : { a | shareUrl : String, title : String } -> String
 markdown article =
-    "[" ++ (article.title |> String.replace "[" "(" |> String.replace "]" ")") ++ "](" ++ Route.href (Route.KbArticle article.id) ++ ")"
+    "[" ++ (article.title |> String.replace "[" "(" |> String.replace "]" ")") ++ "](" ++ article.shareUrl ++ ")"
 
 
 fetch : Context -> String -> Cmd Msg

@@ -1,4 +1,4 @@
-module Page.Article exposing (Msg, State, init, open, statusLabel, update, view)
+module Page.Article exposing (Msg, State, init, open, update, view)
 
 {-| One knowledge-base article (screen 14): the text as Markdown, a contents list built
 from `Markdown.headings` whose links scroll the content to the heading, the status, the
@@ -11,6 +11,7 @@ import Api
 import Api.Kb as Kb
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Names as Names
 import Dict
 import Fmt
 import Html exposing (Html)
@@ -294,7 +295,7 @@ articleHeader context categories state detail =
     PageHeader.view
         [ PageHeader.title article.title
         , PageHeader.breadcrumbs (Breadcrumbs.viewStatic [ Breadcrumbs.items (crumbs l categories article), Breadcrumbs.ariaLabel (Copy.p l "Brødsmulesti" "Breadcrumb"), Breadcrumbs.settings settings ])
-        , PageHeader.badges [ Badge.status (Kb.statusTone article.status) (statusLabel l article.status) ]
+        , PageHeader.badges [ Badge.status (Kb.statusTone article.status) (Names.articleStatus l article.status) ]
         , PageHeader.meta
             [ PageHeader.metaItem (Copy.p l "Innholdsspråk" "Content language")
                 (if article.locale == "nb" then
@@ -562,19 +563,3 @@ flow context state detail =
         (ApprovalFlow.flow
             [ ApprovalFlow.step (Copy.p l "Redaktørens vurdering" "Editor's review") ApprovalFlow.any (ApprovalFlow.approver reviewer ApprovalFlow.pending) deputy ]
         )
-
-
-statusLabel : Locale -> String -> String
-statusLabel l status =
-    case status of
-        "published" ->
-            Copy.p l "Publisert" "Published"
-
-        "review" ->
-            Copy.p l "Til vurdering" "In review"
-
-        "archived" ->
-            Copy.p l "Arkivert" "Archived"
-
-        _ ->
-            Copy.p l "Utkast" "Draft"

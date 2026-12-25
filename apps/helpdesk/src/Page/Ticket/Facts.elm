@@ -9,8 +9,10 @@ import Api.Session as Api
 import Api.Tickets as Api
 import Copy
 import Copy.Names as Names
+import Copy.NewTicket
 import Copy.Properties as Props
 import Copy.Session as Copy
+import Copy.Sla
 import Fmt
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -25,6 +27,7 @@ import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Route exposing (Route(..))
+import Trail
 
 
 details : Settings -> Api.Ticket -> Html msg
@@ -35,16 +38,23 @@ details settings ticket =
     in
     Card.view [ Card.title (Copy.details l), Card.headingLevel 2 ]
         [ DescriptionList.view [ DescriptionList.settings settings ]
-            [ DescriptionList.text (Copy.channel l) ticket.channel
+            [ DescriptionList.text (Copy.channel l) (Copy.NewTicket.channelName l ticket.channel)
             , DescriptionList.text (Copy.firstResponse l)
                 (case ticket.firstRespondedAt of
                     Just at ->
-                        Fmt.dateTime settings at
+                        Copy.Sla.answeredAt l ++ " " ++ Fmt.dateTime settings at
 
                     Nothing ->
-                        Fmt.due settings ticket.firstResponseDueAt
+                        Copy.Sla.due l (Fmt.dateTime settings ticket.firstResponseDueAt)
                 )
-            , DescriptionList.text (Copy.resolution l) (Fmt.dateTime settings ticket.resolutionDueAt)
+            , DescriptionList.text (Copy.resolution l)
+                (case ticket.resolvedAt of
+                    Just at ->
+                        Copy.Sla.solvedAt l ++ " " ++ Fmt.dateTime settings at
+
+                    Nothing ->
+                        Copy.Sla.due l (Fmt.dateTime settings ticket.resolutionDueAt)
+                )
             , DescriptionList.text (Copy.createdAt l) (Fmt.dateTime settings ticket.createdAt)
             , DescriptionList.text (Copy.updatedAt l) (Fmt.dateTime settings ticket.updatedAt)
             ]
@@ -83,11 +93,12 @@ history settings detail =
 
         entry index h =
             AuditLog.entry { id = index, actor = Names.actor l h.actor, action = Names.action l h.action, at = h.at }
-                |> (if String.isEmpty h.detail then
-                        identity
+                |> (case Trail.sentence settings h of
+                        "" ->
+                            identity
 
-                    else
-                        AuditLog.withDetail h.detail
+                        said ->
+                            AuditLog.withDetail said
                    )
     in
     AuditLog.view [ AuditLog.id "ticket-history", AuditLog.settings settings ]

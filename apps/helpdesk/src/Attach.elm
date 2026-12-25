@@ -129,7 +129,7 @@ isOpen state =
 
 hasFiles : State -> Bool
 hasFiles state =
-    not (List.isEmpty state.entries)
+    not (List.isEmpty state.entries && List.isEmpty (UploadQueue.files state.queue))
 
 
 {-| The server's ids of the uploaded files, in the order they were added.
@@ -139,7 +139,8 @@ ids state =
     List.filterMap .stored state.entries
 
 
-{-| Why the form cannot be sent yet: a file on its way, or one that failed.
+{-| Why the form cannot be sent yet: a file on its way, one that failed, or one that was chosen
+together with a refused file and still waits for the person to add it.
 -}
 blocker : Locale -> State -> Maybe String
 blocker l state =
@@ -148,6 +149,9 @@ blocker l state =
 
     else if List.any (\e -> e.stored == Nothing) state.entries then
         Just (Copy.stillUploading l)
+
+    else if not (List.isEmpty (UploadQueue.files state.queue)) then
+        Just (Copy.notAdded l { waiting = List.map .name (UploadQueue.files state.queue), refused = List.map (Tuple.first >> .name) (UploadQueue.rejected state.queue) })
 
     else
         Nothing

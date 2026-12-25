@@ -12,6 +12,7 @@ import Api
 import Api.Session as Api
 import Api.Tickets as Api
 import Attach
+import Context exposing (Context)
 import Copy
 import Copy.CustomerForm as Text
 import Copy.NewTicket
@@ -293,8 +294,16 @@ update l seed msg state =
     case msg of
         FormMsg inner ->
             let
-                ( next, cmd ) =
+                ( edited, cmd ) =
                     Form.update (form l) inner state.form
+
+                next =
+                    -- Another queue may have other people: the assignee must work in it.
+                    if Form.get f.queue edited /= Form.get f.queue state.form && not (staysAssigned f edited state) then
+                        Form.set f.assignee Nothing edited
+
+                    else
+                        edited
 
                 query =
                     Form.query f.customer next
@@ -320,7 +329,7 @@ update l seed msg state =
                 in
                 case attempt.request of
                     Nothing ->
-                        ( { state | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Stay )
+                        ( { state | form = attempt.state, another = False }, Cmd.map FormMsg attempt.cmd, Stay )
 
                     Just request ->
                         let
@@ -357,7 +366,7 @@ update l seed msg state =
                             , preview = Remote.NotAsked
                             , previewKey = ""
                           }
-                        , Cmd.map FormMsg cmd
+                        , Cmd.map FormMsg (Cmd.batch [ cmd, Form.focus f.subject ])
                         , Stay
                         )
 
@@ -484,6 +493,16 @@ update l seed msg state =
             ( { next | form = state.form, files = state.files }, cmd, Stay )
 
 
+staysAssigned : Fields -> Form.State () -> State -> Bool
+staysAssigned f edited state =
+    case ( Form.get f.assignee edited, Remote.toMaybe state.users ) of
+        ( Just id, Just people ) ->
+            List.any (\u -> u.id == id && Options.mayTake (Form.get f.queue edited) u) people
+
+        _ ->
+            True
+
+
 customerOption : Api.Customer -> Select.Option Int
 customerOption c =
     Select.option c.id c.name |> Select.withDescription (c.email ++ " · " ++ c.org)
@@ -532,9 +551,15 @@ encode files values =
 -- VIEW
 
 
-view : Settings -> State -> Html Msg
-view settings state =
+view : Context -> State -> Html Msg
+view context state =
     let
+        settings =
+            context.settings
+
+        me =
+            { me = context.user.id, others = context.can "ticket.assignAny" }
+
         l =
             Settings.locale settings
 
@@ -586,7 +611,7 @@ view settings state =
                         [ Form.select bound f.channel (Remote.Loaded (Options.channels l)) [ Select.settings settings ]
                         , Form.select bound f.priority (Remote.Loaded (Options.priorities l)) [ Select.settings settings ]
                         , Form.select bound f.queue (Options.queues state.queues) [ Select.onRetry Retry, Select.settings settings ]
-                        , Form.select bound f.assignee (Options.users state.users) [ Select.clearable, Select.onRetry Retry, Select.settings settings ]
+                        , Form.select bound f.assignee (Options.assignees me (Form.get f.queue state.form) state.users) [ Select.clearable, Select.onRetry Retry, Select.settings settings ]
                         ]
                     , Form.multiSelect bound f.tags (Options.tags state.tags) [ MultiSelect.settings settings ]
                     , Form.textArea bound f.body [ TextArea.minRows 6, TextArea.hint (Copy.NewTicket.bodyHint l), TextArea.settings settings ]

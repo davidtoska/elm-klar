@@ -13,6 +13,7 @@ import Klar.Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
+import Trail
 
 
 view :
@@ -24,9 +25,6 @@ view settings r =
         l =
             Settings.locale settings
 
-        change c =
-            c.field ++ ": " ++ c.from ++ " -> " ++ c.to
-
         outcome it =
             if List.isEmpty it.changes then
                 if String.isEmpty it.detail then
@@ -36,7 +34,7 @@ view settings r =
                     it.detail
 
             else
-                String.join "; " (List.map change it.changes)
+                Trail.changes settings it.changes
     in
     Layout.stack [ Layout.gap 3, Layout.id "automation-review" ]
         [ DescriptionList.view [ DescriptionList.settings settings ]
@@ -51,7 +49,7 @@ view settings r =
                 [ RemoteView.onRetry r.retry, RemoteView.id "dry-run-region", RemoteView.loadingLabel (Copy.p l "Prøvekjører" "Running the rule"), RemoteView.settings settings ]
                 r.dry
                 (\dry ->
-                    Text.paragraph (String.fromInt dry.total ++ Copy.p l " saker passer nå. Ingenting er endret." " tickets match now. Nothing has been changed.")
+                    Text.paragraph (Copy.counted l dry.total { nb = ( "sak passer nå", "saker passer nå" ), en = ( "ticket matches now", "tickets match now" ) } ++ Copy.p l ". Ingenting er endret." ". Nothing has been changed.")
                         :: (if List.isEmpty dry.items then
                                 []
 

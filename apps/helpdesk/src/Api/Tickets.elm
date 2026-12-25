@@ -17,6 +17,7 @@ module Api.Tickets exposing
     , Tag
     , Ticket
     , Topic
+    , change
     , detail
     , draftSaved
     , macro
@@ -36,8 +37,10 @@ conversation, and what a ticket refers to (tags, queues, macros).
 
 import Api exposing (Customer, Failure, maybeMoment, moment)
 import Api.Attachments as Attachments exposing (Attachment)
+import Api.Changes as Changes exposing (Change)
 import Dict exposing (Dict)
 import Json.Decode as D exposing (Decoder)
+import Json.Encode as E
 import Klar.Remote as Remote
 import Sla exposing (Sla)
 import Time
@@ -111,7 +114,7 @@ brief =
 
 
 type alias History =
-    { at : Time.Posix, actor : String, action : String, detail : String }
+    { at : Time.Posix, actor : String, action : String, summary : String, changes : List Change }
 
 
 type alias Detail =
@@ -261,7 +264,7 @@ detail =
         |> field "related" (D.list brief)
         |> field "orgRelated" (D.list brief)
         |> field "followers" (D.list (D.map2 Follower (D.field "id" D.int) (D.field "name" D.string)))
-        |> field "history" (D.list (D.map4 History (D.field "at" moment) (D.field "user" D.string) (D.field "action" D.string) (D.field "summary" D.string)))
+        |> field "history" (D.list (D.map5 History (D.field "at" moment) (D.field "user" D.string) (D.field "action" D.string) (D.field "summary" D.string) (D.field "detail" Changes.decoder)))
         |> field "earlier" D.int
         |> field "allowed" (D.dict (D.map2 Allow (D.field "ok" D.bool) (D.field "reason" D.string)))
         |> field "draft" (D.nullable draft)
@@ -357,3 +360,27 @@ newActivityOf error =
 newActivity : Decoder NewActivity
 newActivity =
     D.map2 NewActivity (D.field "messages" (D.list message)) (D.field "lastMessageId" D.int)
+
+
+{-| The body of a change of who has the ticket, its status and whom it waits for: the rest stays
+as it is.
+-}
+change : Ticket -> { assignee : Maybe Int, status : String, waitingOn : Maybe String } -> E.Value
+change t wanted =
+    E.object
+        ([ ( "subject", E.string t.subject )
+         , ( "status", E.string wanted.status )
+         , ( "priority", E.string t.priority )
+         , ( "queueId", E.int t.queueId )
+         , ( "assigneeId", Maybe.map E.int wanted.assignee |> Maybe.withDefault E.null )
+         , ( "tags", E.list (.id >> E.int) t.tags )
+         , ( "version", E.int t.version )
+         ]
+            ++ (case wanted.waitingOn of
+                    Just whom ->
+                        [ ( "waitingOn", E.string whom ) ]
+
+                    Nothing ->
+                        []
+               )
+        )

@@ -126,7 +126,7 @@ view settings state =
                 ]
     in
     Layout.stack [ Layout.gap 4, Layout.id "report-volume" ]
-        [ Layout.grid [ Layout.columns 3, Layout.gap 4 ]
+        [ Layout.grid [ Layout.columns 3, Layout.minColumn 220, Layout.gap 4 ]
             [ count "stat-created" (Copy.p l "Opprettet" "Created") .created
             , count "stat-solved" (Copy.p l "Løst" "Solved") .solved
             , count "stat-backlog" (Copy.p l "Restanse ved slutten" "Backlog at the end") .backlog
@@ -142,7 +142,7 @@ view settings state =
             , Text.paragraph (Copy.p l "Kontaktårsaker med saker i perioden der ingen svar lenket til en artikkel. Uten en publisert artikkel mangler den; med en blir den ikke brukt." "Contact reasons with tickets in the period where no reply linked an article. With no published article one is missing; with one, it is not used.")
             , gapTable settings state
             ]
-        , Layout.grid [ Layout.columns 2, Layout.gap 4 ]
+        , Layout.grid [ Layout.columns 2, Layout.minColumn 280, Layout.gap 4 ]
             [ Layout.stack [ Layout.gap 2, Layout.id "volume-channels-section" ]
                 [ Text.headingAt 2 (Copy.p l "Per kanal" "By channel")
                 , channelTable settings state

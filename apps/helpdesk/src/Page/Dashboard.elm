@@ -467,7 +467,7 @@ complianceCard settings state =
         l =
             Settings.locale settings
     in
-    Card.view [ Card.title (Copy.p l "Første svar i tide, 7 dager" "First response on time, 7 days"), Card.id "card-compliance" ]
+    Card.view [ Card.title (Copy.p l "Første svar i tide, 7 dager" "First response on time, 7 days"), Card.subtitle (Copy.p l "Av sakene som er besvart eller over fristen" "Of the tickets answered or past due"), Card.id "card-compliance" ]
         [ Chart.gaugeRemote
             [ Chart.id "chart-compliance"
             , Chart.ariaLabel (Copy.p l "Første svar i tide" "First response on time")
@@ -484,8 +484,8 @@ complianceCard settings state =
             ]
             (Remote.map
                 (\c ->
-                    -- Nothing answered is no measurement, not 0 %.
-                    if c.answered == 0 then
+                    -- Nothing answered or overdue is no measurement, not 0 %.
+                    if c.counted == 0 then
                         0 / 0
 
                     else
@@ -625,7 +625,7 @@ dueList settings state =
             ( String.fromInt item.id
             , ListItem.view
                 [ ListItem.id ("due-" ++ String.fromInt item.id)
-                , ListItem.secondary (item.queue ++ " · " ++ Fmt.due settings item.dueAt)
+                , ListItem.secondary (item.queue ++ " · " ++ Copy.p l "Frist " "Due " ++ Fmt.dateTime settings item.dueAt)
                 , ListItem.accent
                     (if item.breached then
                         Theme.Danger

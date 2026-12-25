@@ -22,6 +22,8 @@ type alias User =
     , zone : Time.Zone
     , queues : List Member
     , singleKeys : Bool
+    , workQueues : List Int
+    , active : Bool
     , signature : String
     , availability : String
     , notificationsOff : List String
@@ -47,7 +49,7 @@ type alias DemoUser =
 -}
 user : Decoder User
 user =
-    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [], preferences = Nothing, zone = Time.utc, queues = [], singleKeys = True, signature = "", availability = "online", notificationsOff = [], servedAt = 0 })
+    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [], preferences = Nothing, zone = Time.utc, queues = [], singleKeys = True, workQueues = [], active = True, signature = "", availability = "online", notificationsOff = [], servedAt = 0 })
         (D.field "id" D.int)
         (D.field "email" D.string)
         (D.field "name" D.string)
@@ -59,9 +61,12 @@ demoUsers =
     D.field "items" (D.list (D.map5 DemoUser (D.field "id" D.int) (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string) (D.field "password" D.string)))
 
 
+{-| The colleagues, the deactivated ones too: an old ticket names them. `workQueues` are the queues a person can have a ticket in; an
+observer has none.
+-}
 users : Decoder (List User)
 users =
-    D.field "items" (D.list user)
+    D.field "items" (D.list (D.map3 (\queues active u -> { u | workQueues = queues, active = active }) (D.field "workQueues" (D.list D.int)) (D.field "active" D.bool) user))
 
 
 {-| The answer of `GET /api/session` (and sign-in): the user, the permissions, the

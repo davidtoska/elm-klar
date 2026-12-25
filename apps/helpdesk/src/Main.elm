@@ -31,6 +31,7 @@ import Page.CustomerForm
 import Page.CustomerImport
 import Page.Customers
 import Page.Dashboard
+import Page.Help
 import Page.Inbox
 import Page.Kb
 import Page.Macros
@@ -95,6 +96,14 @@ init flags url key =
 
                 _ ->
                     ( Page.Survey.init, Cmd.none )
+
+        ( help, helpCmd ) =
+            case route of
+                Help token ->
+                    Page.Help.open (Settings.locale settings) token Page.Help.init
+
+                _ ->
+                    ( Page.Help.init, Cmd.none )
     in
     ( { key = key
       , route = route
@@ -134,6 +143,7 @@ init flags url key =
       , shifts = Page.Shifts.init Locale.en
       , guard = LeaveGuard.initAt "leave-dialog" key Route.fromUrl url
       , survey = survey
+      , help = help
       , notice = Nothing
       , live = Live.init
       , pageSeed = flags.seed
@@ -143,6 +153,7 @@ init flags url key =
         [ Api.get (Settings.locale settings) "/api/session" Session.session GotSession
         , Api.get (Settings.locale settings) "/api/demo-users" Session.demoUsers GotDemoUsers
         , Cmd.map SurveyMsg surveyCmd
+        , Cmd.map HelpMsg helpCmd
         , Task.map2 Clock Time.here Time.now |> Task.perform identity
         ]
     )
@@ -178,7 +189,8 @@ signedIn : Session.User -> Model -> ( Model, Cmd Msg )
 signedIn user model =
     let
         next =
-            { model | session = SignedIn user, settings = withUser user model.settings |> Settings.withZone user.zone }
+            -- The page opens on the server's day: `ServerClock` comes only after it has asked.
+            { model | session = SignedIn user, settings = withUser user model.settings |> Settings.withZone user.zone |> Settings.withNow (Time.millisToPosix user.servedAt) }
 
         ( entered, cmd ) =
             if model.route == SignIn then
@@ -195,6 +207,21 @@ signedIn user model =
 keepLocally : Settings.Settings -> Cmd msg
 keepLocally settings =
     savePreferences (E.encode 0 (Settings.encodePreferences settings))
+
+
+{-| The query of the open list.
+-}
+listQuery : Route -> String
+listQuery route =
+    case route of
+        Customers q ->
+            q
+
+        Organisations q ->
+            q
+
+        _ ->
+            ""
 
 
 {-| Run a page's update with the context of the signed-in user.
@@ -408,13 +435,13 @@ update msg model =
                 )
 
         CustomersMsg inner ->
-            fromCustomers (Page.Customers.update l (Route.listQuery model.route) inner model.customers) model
+            fromCustomers (Page.Customers.update l (listQuery model.route) inner model.customers) model
 
         CustomerMsg inner ->
             fromCustomer (Page.Customer.update l (seed model) inner model.customer) model
 
         OrganisationsMsg inner ->
-            fromOrganisations (Page.Organisations.update l (Route.listQuery model.route) inner model.organisations) model
+            fromOrganisations (Page.Organisations.update l (listQuery model.route) inner model.organisations) model
 
         OrganisationMsg inner ->
             withContext model (\ctx -> fromOrganisation (Page.Organisation.update ctx inner model.organisation) model)
@@ -521,6 +548,13 @@ update msg model =
                     Page.Survey.update model.settings (seed model) inner model.survey
             in
             ( { model | survey = survey }, Cmd.map SurveyMsg cmd )
+
+        HelpMsg inner ->
+            let
+                ( help, cmd ) =
+                    Page.Help.update l inner model.help
+            in
+            ( { model | help = help }, Cmd.map HelpMsg cmd )
 
         SettingsMsg inner ->
             fromSettings (Page.Settings.update l (seed model) inner model.settingsPage) model

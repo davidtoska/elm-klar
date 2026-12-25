@@ -4,7 +4,9 @@ module Page.Ticket.Properties exposing (Msg, Out(..), State, focusTags, init, lo
 changes (with an Undo toast), the inline conflict alert, the customer, organisation and
 rating cards, and the content of the History and Related tabs.
 
-A save is one `PUT /tickets/{id}` with the ticket's `version`. A 409 keeps what the
+A save is one `PUT /tickets/{id}` with the ticket's `version`. The fields stay open while it is
+on its way, so the focus stays where it is and a list of tags can take several: what is chosen
+meanwhile goes in the next save, when the answer is here (`settled`). A 409 keeps what the
 person chose, asks the page to load the current ticket and offers both choices.
 
 -}
@@ -12,6 +14,7 @@ person chose, asks the page to load the current ticket and offers both choices.
 import Api
 import Api.Session as Api
 import Api.Tickets as Api
+import Context exposing (Context)
 import Copy
 import Copy.Properties as Props
 import Copy.Session as Copy
@@ -19,28 +22,29 @@ import Copy.Topic
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Cascader as Cascader
 import Klar.Form as Form
-import Klar.Form.Spec as Spec
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.MultiSelect as MultiSelect
 import Klar.Overlay as Overlay exposing (Overlay)
-import Klar.Picking as Picking
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
-import Klar.StateMachine as Machine
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Options
 import Page.Ticket.Facts as Facts
+import Page.Ticket.Header as Header
 import Page.Ticket.Rating as Rating
+import Page.Ticket.StatusFlow as StatusFlow
+import Page.Ticket.Wanted as Wanted exposing (Fields, Values, Wanted, encode, fields, form, keepOwnStatus, unlessStatusMoved, wantedOf)
 
 
 type Out
@@ -50,58 +54,21 @@ type Out
     | Refetch
 
 
-{-| What a save asks for: the fields a person can change on the page.
+{-| What the save on its way carries: the fields of the form are compared with it when the
+answer comes. `moved` is True when a button of the status flow was pressed.
 -}
-type alias Wanted =
-    { status : String
-    , waitingOn : String
-    , priority : String
-    , queue : Int
-    , assignee : Maybe Int
-    , tags : List Int
-    , topic : Maybe Int
-    }
+type alias Sent =
+    { wanted : Wanted, followers : List Int, moved : Bool }
 
 
-type alias Fields =
-    { priority : Form.Field (Maybe String)
-    , queue : Form.Field (Maybe Int)
-    , assignee : Form.Field (Maybe Int)
-    , tags : Form.Field (List Int)
-    , followers : Form.Field (List Int)
-    }
-
-
-type alias Values =
-    { priority : String
-    , queue : Int
-    , assignee : Maybe Int
-    , tags : List Int
-    , followers : List Int
-    }
-
-
-form : Locale -> Form.Form () Fields Values
-form l =
-    Spec.define "ticket-props" Fields Values
-        |> Spec.with (Spec.choice Ids.string (Copy.priority l) |> Spec.required |> Spec.serverKey "priority")
-        |> Spec.with (Spec.choice Ids.int (Copy.queue l) |> Spec.required |> Spec.serverKey "queueId")
-        |> Spec.with (Spec.choice Ids.int (Copy.assigneeLabel l) |> Spec.serverKey "assigneeId")
-        |> Spec.with (Spec.choices Ids.int (Copy.tags l) |> Spec.serverKey "tags")
-        |> Spec.with (Spec.choices Ids.int (Props.followers l) |> Spec.serverKey "userIds")
-        |> Spec.build
-
-
-fields : Locale -> Fields
-fields l =
-    Form.fields (form l)
-
-
+{-| `next` is the status chosen while a save was on its way.
+-}
 type alias State =
     { form : Form.State ()
     , ticket : Maybe Api.Ticket
     , followers : List Int
-    , busy : Bool
+    , sent : Maybe Sent
+    , next : Maybe String
     , conflict : Maybe Wanted
     , error : Maybe String
     , cascade : Cascader.State Int
@@ -134,6 +101,7 @@ type Msg
     | GotTopics (Result Api.Failure (List Api.Topic))
     | Retry
     | FocusTags
+    | Focused
 
 
 init : Locale -> State
@@ -141,7 +109,8 @@ init l =
     { form = Form.init (form l)
     , ticket = Nothing
     , followers = []
-    , busy = False
+    , sent = Nothing
+    , next = Nothing
     , conflict = Nothing
     , error = Nothing
     , cascade = Cascader.init "ticket-topic"
@@ -168,7 +137,8 @@ open l state =
         , ticket = Nothing
         , conflict = Nothing
         , error = Nothing
-        , busy = False
+        , sent = Nothing
+        , next = Nothing
       }
     , Cmd.batch
         [ Api.get l "/api/queues" Api.queue GotQueues
@@ -179,20 +149,8 @@ open l state =
     )
 
 
-wantedOf : Api.Ticket -> Wanted
-wantedOf ticket =
-    { status = ticket.status
-    , waitingOn = ticket.waitingOn
-    , priority = ticket.priority
-    , queue = ticket.queueId
-    , assignee = ticket.assigneeId
-    , tags = List.map .id ticket.tags |> List.sort
-    , topic = ticket.topicId
-    }
-
-
 {-| A ticket arrived (loaded, saved or fetched after a conflict). The form takes its
-values, except while a conflict waits for the person's choice.
+values, except while a conflict waits for the person's choice or a save is on its way.
 -}
 load : Locale -> Api.Detail -> State -> ( State, Cmd Msg )
 load l detail state =
@@ -204,17 +162,15 @@ load l detail state =
             { state
                 | ticket = Just detail.ticket
                 , followers = List.map .id detail.followers |> List.sort
-                , busy = False
                 , rating = rating
             }
 
         next =
-            case state.conflict of
-                Just _ ->
-                    base
+            if quiet state then
+                base
 
-                Nothing ->
-                    refill l base
+            else
+                refill l base
     in
     ( next, Cmd.map RatingMsg ratingCmd )
 
@@ -228,44 +184,165 @@ refill l state =
             state
 
         Just ticket ->
-            let
-                f =
-                    fields l
-
-                filled =
-                    Form.init (form l)
-                        |> Form.setOption f.priority (Select.option ticket.priority (Copy.priorityName l ticket.priority))
-                        |> Form.setOption f.queue (Select.option ticket.queueId ticket.queue)
-                        |> setAssignee f ticket
-                        |> Form.set f.tags (List.map .id ticket.tags)
-                        |> Form.set f.followers state.followers
-                        |> Form.markClean
-            in
-            syncTopic { state | form = filled, conflict = Nothing }
+            fill l (wantedOf ticket) state.followers ticket { state | conflict = Nothing }
 
 
-setAssignee : Fields -> Api.Ticket -> Form.State () -> Form.State ()
-setAssignee f ticket formState =
-    case ( ticket.assigneeId, ticket.assignee ) of
-        ( Just id, Just name ) ->
-            Form.setOption f.assignee (Select.option id name) formState
+{-| Put these values in the fields. A field that has its value already is left alone, so an open
+list stays open and the focus stays in it. The names of the ticket's own values come with it.
+-}
+fill : Locale -> Wanted -> List Int -> Api.Ticket -> State -> State
+fill l wanted followers ticket state =
+    let
+        f =
+            fields l
 
-        _ ->
-            formState
+        put field same choose value formState =
+            if same (Form.get field formState) value then
+                formState
+
+            else
+                choose field value formState
+
+        option own name field value =
+            if value == own then
+                name |> Maybe.map2 Select.option value |> Maybe.map (Form.setOption field) |> Maybe.withDefault (Form.set field value)
+
+            else
+                Form.set field value
+
+        sameSet a b =
+            List.sort a == List.sort b
+    in
+    syncTopic wanted.topic
+        { state
+            | form =
+                state.form
+                    |> put f.priority (==) (option (Just ticket.priority) (Just (Copy.priorityName l ticket.priority))) (Just wanted.priority)
+                    |> put f.queue (==) (option (Just ticket.queueId) (Just ticket.queue)) (Just wanted.queue)
+                    |> put f.assignee (==) (option ticket.assigneeId ticket.assignee) wanted.assignee
+                    |> put f.tags sameSet Form.set wanted.tags
+                    |> put f.followers sameSet Form.set followers
+                    |> Form.markClean
+        }
 
 
-syncTopic : State -> State
-syncTopic state =
-    case ( Maybe.andThen .topicId state.ticket, Remote.toMaybe state.topics ) of
+syncTopic : Maybe Int -> State -> State
+syncTopic topic state =
+    case ( topic, Remote.toMaybe state.topics ) of
         ( Just id, Just all ) ->
             let
                 parent =
                     all |> List.filter (\t -> t.id == id) |> List.head |> Maybe.andThen .parentId
             in
-            { state | cascade = Cascader.setValue Ids.int (List.filterMap identity [ parent, Just id ]) state.cascade }
+            if chosenTopic state == topic then
+                state
+
+            else
+                { state | cascade = Cascader.setValue Ids.int (List.filterMap identity [ parent, Just id ]) state.cascade }
 
         _ ->
             { state | cascade = Cascader.clear state.cascade }
+
+
+chosenTopic : State -> Maybe Int
+chosenTopic state =
+    Cascader.value state.cascade |> Maybe.andThen (List.reverse >> List.head)
+
+
+{-| What the fields say now, on top of a base for the rest.
+-}
+chosen : Locale -> State -> Wanted -> Wanted
+chosen l state base =
+    let
+        f =
+            fields l
+    in
+    { base
+        | priority = Form.get f.priority state.form |> Maybe.withDefault base.priority
+        , queue = Form.get f.queue state.form |> Maybe.withDefault base.queue
+        , assignee = Form.get f.assignee state.form
+        , tags = Form.get f.tags state.form |> List.sort
+        , topic =
+            case chosenTopic state of
+                Nothing ->
+                    base.topic
+
+                found ->
+                    found
+    }
+
+
+chosenFollowers : Locale -> State -> List Int
+chosenFollowers l state =
+    Form.get (fields l).followers state.form |> List.sort
+
+
+{-| The fields the person changed after the save went out keep the person's value, the others
+take `base`.
+-}
+keepLater : Locale -> State -> Sent -> Wanted -> Wanted
+keepLater l state sent base =
+    Wanted.keepLater { sent = sent.wanted, now = chosen l state sent.wanted } base
+
+
+{-| A save was answered: the ticket is the server's, and what was chosen meanwhile is saved
+now.
+-}
+settled : Locale -> String -> Api.Detail -> State -> ( State, Cmd Msg )
+settled l seed detail state =
+    let
+        ticket =
+            detail.ticket
+
+        server =
+            wantedOf ticket
+
+        ids =
+            List.map .id detail.followers |> List.sort
+
+        sent =
+            state.sent |> Maybe.withDefault { wanted = server, followers = ids, moved = False }
+
+        kept =
+            keepLater l state sent server
+
+        merged =
+            case state.next of
+                Just status ->
+                    { kept | status = status, waitingOn = "" }
+
+                Nothing ->
+                    kept
+
+        followers =
+            if chosenFollowers l state == sent.followers then
+                ids
+
+            else
+                chosenFollowers l state
+
+        base =
+            fill l merged followers ticket { state | ticket = Just ticket, followers = ids, sent = Nothing, next = Nothing, error = Nothing, conflict = Nothing }
+
+        focus =
+            -- The pressed button of the status flow is gone: the flow itself takes the focus.
+            if sent.moved then
+                Klar.focus StatusFlow.id Focused
+
+            else
+                Cmd.none
+
+        ( next, cmd, _ ) =
+            if merged /= server then
+                save l seed (Just server) merged ticket base
+
+            else if followers /= ids then
+                saveFollowers l seed followers ticket base
+
+            else
+                ( base, Cmd.none, Stay )
+    in
+    ( next, Cmd.batch [ focus, cmd ] )
 
 
 
@@ -285,40 +362,19 @@ update l seed msg state =
                 changed =
                     { state | form = next }
 
-                mapped =
-                    Cmd.map FormMsg cmd
-
-                f =
-                    fields l
+                followers =
+                    chosenFollowers l changed
             in
-            case ( state.ticket, quiet state ) of
-                ( Just ticket, Nothing ) ->
-                    let
-                        base =
-                            wantedOf ticket
+            saveChanges l seed changed
+                |> Maybe.withDefault
+                    (case ( state.ticket, quiet state || followers == state.followers ) of
+                        ( Just ticket, False ) ->
+                            saveFollowers l seed followers ticket changed
 
-                        wanted =
-                            { base
-                                | priority = Form.get f.priority next |> Maybe.withDefault base.priority
-                                , queue = Form.get f.queue next |> Maybe.withDefault base.queue
-                                , assignee = Form.get f.assignee next
-                                , tags = Form.get f.tags next |> List.sort
-                            }
-
-                        followers =
-                            Form.get f.followers next |> List.sort
-                    in
-                    if wanted /= base then
-                        save l seed (Just base) wanted ticket changed |> withCmd mapped
-
-                    else if followers /= state.followers then
-                        saveFollowers l seed followers ticket.id changed |> withCmd mapped
-
-                    else
-                        ( changed, mapped, Stay )
-
-                _ ->
-                    ( changed, mapped, Stay )
+                        _ ->
+                            ( changed, Cmd.none, Stay )
+                    )
+                |> withCmd (Cmd.map FormMsg cmd)
 
         CascadeMsg inner ->
             let
@@ -327,41 +383,30 @@ update l seed msg state =
 
                 changed =
                     { state | cascade = cascade }
-
-                mapped =
-                    Cmd.map CascadeMsg cmd
-
-                chosen =
-                    Cascader.value cascade |> Maybe.andThen (List.reverse >> List.head)
             in
-            case ( state.ticket, quiet state ) of
-                ( Just ticket, Nothing ) ->
-                    if chosen /= Nothing && chosen /= ticket.topicId then
-                        let
-                            base =
-                                wantedOf ticket
-                        in
-                        save l seed (Just base) { base | topic = chosen } ticket changed |> withCmd mapped
-
-                    else
-                        ( changed, mapped, Stay )
-
-                _ ->
-                    ( changed, mapped, Stay )
+            saveChanges l seed changed
+                |> Maybe.withDefault ( changed, Cmd.none, Stay )
+                |> withCmd (Cmd.map CascadeMsg cmd)
 
         FocusTags ->
             ( state, Form.focus (fields l).tags |> Cmd.map FormMsg, Stay )
 
+        Focused ->
+            ( state, Cmd.none, Stay )
+
         StatusEvent target ->
-            case state.ticket of
-                Just ticket ->
+            case ( state.ticket, state.sent ) of
+                ( Just ticket, Nothing ) ->
                     let
                         base =
                             wantedOf ticket
                     in
-                    save l seed (Just base) { base | status = target, waitingOn = "" } ticket state
+                    save l seed (Just base) { base | status = target, waitingOn = "" } ticket state |> moved
 
-                Nothing ->
+                ( Just _, Just _ ) ->
+                    ( { state | next = Just target }, Cmd.none, Stay )
+
+                _ ->
                     ( state, Cmd.none, Stay )
 
         Saved old wanted (Ok detail) ->
@@ -380,11 +425,14 @@ update l seed msg state =
 
                         Nothing ->
                             ( state.toasts, Cmd.none )
+
+                ( next, cmd ) =
+                    settled l seed detail { state | toasts = toasts }
             in
-            ( { state | busy = False, error = Nothing, conflict = Nothing, toasts = toasts }, Cmd.map ToastMsg toastCmd, Updated detail )
+            ( next, Cmd.batch [ Cmd.map ToastMsg toastCmd, cmd ], Updated detail )
 
         Saved old wanted (Err error) ->
-            failed (Maybe.map (keepOwnStatus wanted) old |> Maybe.withDefault wanted) error state
+            failed l (Maybe.map (keepOwnStatus wanted) old |> Maybe.withDefault wanted) error state
 
         FollowersSaved old (Ok detail) ->
             let
@@ -397,15 +445,18 @@ update l seed msg state =
                         , Toast.key "ticket-follower-undo"
                         ]
                         state.toasts
+
+                ( next, cmd ) =
+                    settled l seed detail { state | toasts = toasts }
             in
-            ( { state | busy = False, error = Nothing, toasts = toasts }, Cmd.map ToastMsg toastCmd, Updated detail )
+            ( next, Cmd.batch [ Cmd.map ToastMsg toastCmd, cmd ], Updated detail )
 
         FollowersSaved _ (Err error) ->
             if Remote.kind error.problem == Remote.unauthorized then
                 ( state, Cmd.none, Expired )
 
             else
-                ( { state | busy = False, error = Just error.message }, Cmd.none, Refetch )
+                ( { state | sent = Nothing, next = Nothing, error = Just error.message }, Cmd.none, Refetch )
 
         Undo wanted ->
             case state.ticket of
@@ -418,7 +469,7 @@ update l seed msg state =
         UndoFollowers old ->
             case state.ticket of
                 Just ticket ->
-                    saveFollowers l seed old ticket.id state
+                    saveFollowers l seed old ticket state
 
                 Nothing ->
                     ( state, Cmd.none, Stay )
@@ -470,7 +521,7 @@ update l seed msg state =
         GotTopics result ->
             case result of
                 Ok _ ->
-                    settle (\v -> syncTopic { state | topics = v state.topics }) result
+                    settle (\v -> syncTopic (Maybe.andThen .topicId state.ticket) { state | topics = v state.topics }) result
 
                 Err _ ->
                     settle (\v -> { state | topics = v state.topics }) result
@@ -483,39 +534,39 @@ update l seed msg state =
             ( { next | form = state.form, ticket = state.ticket }, cmd, Stay )
 
 
-{-| A change that did not move the status must not carry the old status back later: the
-server may have opened a new ticket meanwhile. An empty status means "the ticket's own".
+{-| What stops a change from saving now: a conflict waiting for a choice, or a save on its way.
 -}
-unlessStatusMoved : Wanted -> Wanted -> Wanted
-unlessStatusMoved wanted before =
-    if wanted.status == before.status then
-        { before | status = "", waitingOn = "" }
-
-    else
-        before
-
-
-{-| The change as asked, without a status the person did not move.
--}
-keepOwnStatus : Wanted -> Wanted -> Wanted
-keepOwnStatus wanted before =
-    if wanted.status == before.status then
-        { wanted | status = "", waitingOn = "" }
-
-    else
-        wanted
-
-
-{-| What stops a change from saving: a conflict waiting for a choice, or a save on its way
-(the select sends more than one message for one choice).
--}
-quiet : State -> Maybe ()
+quiet : State -> Bool
 quiet state =
-    if state.busy then
-        Just ()
+    state.sent /= Nothing || state.conflict /= Nothing
 
-    else
-        Maybe.map (\_ -> ()) state.conflict
+
+{-| Save what the fields say, when it is not what the ticket has and nothing stops it.
+-}
+saveChanges : Locale -> String -> State -> Maybe ( State, Cmd Msg, Out )
+saveChanges l seed state =
+    case ( state.ticket, quiet state ) of
+        ( Just ticket, False ) ->
+            let
+                base =
+                    wantedOf ticket
+
+                wanted =
+                    chosen l state base
+            in
+            if wanted == base then
+                Nothing
+
+            else
+                Just (save l seed (Just base) wanted ticket state)
+
+        _ ->
+            Nothing
+
+
+moved : ( State, Cmd Msg, Out ) -> ( State, Cmd Msg, Out )
+moved ( state, cmd, out ) =
+    ( { state | sent = Maybe.map (\sent -> { sent | moved = True }) state.sent }, cmd, out )
 
 
 withCmd : Cmd Msg -> ( State, Cmd Msg, Out ) -> ( State, Cmd Msg, Out )
@@ -523,17 +574,24 @@ withCmd extra ( state, cmd, out ) =
     ( state, Cmd.batch [ extra, cmd ], out )
 
 
-failed : Wanted -> Api.Failure -> State -> ( State, Cmd Msg, Out )
-failed wanted error state =
+failed : Locale -> Wanted -> Api.Failure -> State -> ( State, Cmd Msg, Out )
+failed l wanted error state =
     if Remote.kind error.problem == Remote.unauthorized then
         ( state, Cmd.none, Expired )
 
     else if error.status == 409 && error.code == "conflict" then
-        ( { state | busy = False, conflict = Just wanted }, Cmd.none, Refetch )
+        ( { state
+            | sent = Nothing
+            , next = Nothing
+            , conflict = Just (Maybe.map (\sent -> keepLater l state sent wanted) state.sent |> Maybe.withDefault wanted)
+          }
+        , Cmd.none
+        , Refetch
+        )
 
     else
         -- A refused move says why on the field it concerns: show that sentence.
-        ( { state | busy = False, error = Just (List.head (List.filter (not << String.isEmpty) (List.map Tuple.second (dictPairs error))) |> Maybe.withDefault error.message) }
+        ( { state | sent = Nothing, next = Nothing, error = Just (List.head (List.filter (not << String.isEmpty) (List.map Tuple.second (dictPairs error))) |> Maybe.withDefault error.message) }
         , Cmd.none
         , Refetch
         )
@@ -575,50 +633,31 @@ save l seed old asked ticket state =
 
         key =
             seed ++ "-p" ++ String.fromInt (state.writes + 1)
+
+        -- An undo asks for something else than the fields say: they follow, or the answer would
+        -- take what they said for a later choice (`keepLater`).
+        shown =
+            fill l wanted (chosenFollowers l state) ticket state
     in
-    ( { state | busy = True, error = Nothing, writes = state.writes + 1 }
+    ( { shown | sent = Just { wanted = wanted, followers = chosenFollowers l state, moved = False }, error = Nothing, writes = state.writes + 1 }
     , Api.write l "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) (encode ticket wanted) Api.detail (Saved old wanted)
     , Stay
     )
 
 
-saveFollowers : Locale -> String -> List Int -> Int -> State -> ( State, Cmd Msg, Out )
-saveFollowers l seed ids ticketId state =
+saveFollowers : Locale -> String -> List Int -> Api.Ticket -> State -> ( State, Cmd Msg, Out )
+saveFollowers l seed ids ticket state =
     let
         key =
             seed ++ "-p" ++ String.fromInt (state.writes + 1)
+
+        shown =
+            fill l (chosen l state (wantedOf ticket)) ids ticket state
     in
-    ( { state | busy = True, error = Nothing, writes = state.writes + 1 }
-    , Api.write l "POST" key ("/api/tickets/" ++ String.fromInt ticketId ++ "/followers") (E.object [ ( "userIds", E.list E.int ids ) ]) Api.detail (FollowersSaved state.followers)
+    ( { shown | sent = Just { wanted = chosen l state (wantedOf ticket), followers = ids, moved = False }, error = Nothing, writes = state.writes + 1 }
+    , Api.write l "POST" key ("/api/tickets/" ++ String.fromInt ticket.id ++ "/followers") (E.object [ ( "userIds", E.list E.int ids ) ]) Api.detail (FollowersSaved state.followers)
     , Stay
     )
-
-
-encode : Api.Ticket -> Wanted -> E.Value
-encode ticket wanted =
-    E.object
-        [ ( "subject", E.string ticket.subject )
-        , ( "status", E.string wanted.status )
-        , ( "waitingOn"
-          , if wanted.status == "pending" then
-                E.string
-                    (if wanted.waitingOn == "" then
-                        "customer"
-
-                     else
-                        wanted.waitingOn
-                    )
-
-            else
-                E.string ""
-          )
-        , ( "priority", E.string wanted.priority )
-        , ( "queueId", E.int wanted.queue )
-        , ( "assigneeId", Maybe.map E.int wanted.assignee |> Maybe.withDefault E.null )
-        , ( "tags", E.list E.int wanted.tags )
-        , ( "topicId", Maybe.map E.int wanted.topic |> Maybe.withDefault E.null )
-        , ( "version", E.int ticket.version )
-        ]
 
 
 
@@ -632,41 +671,23 @@ overlays settings state =
     [ Toast.view ToastMsg [ Toast.settings settings ] state.toasts ]
 
 
-type Event
-    = Move String
-
-
-statusMachine : Locale -> String -> Machine.Machine String Event
-statusMachine l current =
-    let
-        state id =
-            { id = id, label = Copy.statusName l id, terminal = id == "closed" }
-
-        move from to =
-            { from = from, to = to, event = Move to, label = Props.moveTo l from to }
-    in
-    { states = List.map state [ "new", "open", "pending", "solved", "closed" ]
-    , transitions =
-        [ move "new" "open"
-        , move "open" "pending"
-        , move "open" "solved"
-        , move "pending" "open"
-        , move "pending" "solved"
-        , move "solved" "open"
-        , move "solved" "closed"
-        ]
-    , current = current
-    }
-
-
 {-| The side column: properties, customer, organisation, rating and the plain facts.
 `blocked` is the reason the person may not change the ticket, when they may not.
 -}
-sidebar : Settings -> Maybe String -> State -> Api.Detail -> Html Msg
-sidebar settings blocked state detail =
+sidebar : Context -> State -> Api.Detail -> Html Msg
+sidebar context state detail =
     let
+        settings =
+            context.settings
+
         l =
             Settings.locale settings
+
+        blocked =
+            Header.blockedReason detail
+
+        fixed =
+            Header.refusal "assign" detail
 
         ticket =
             detail.ticket
@@ -675,7 +696,13 @@ sidebar settings blocked state detail =
             detail.customer
 
         locked =
-            blocked /= Nothing || state.busy
+            blocked /= Nothing
+
+        me =
+            { me = context.user.id, others = context.can "ticket.assignAny" }
+
+        assignable =
+            Options.assignees me (Form.get f.queue state.form) state.users
 
         f =
             fields l
@@ -726,28 +753,30 @@ sidebar settings blocked state detail =
 
                   else
                     Html.text ""
-                , Machine.view
-                    ([ Machine.id "ticket-status", Machine.settings settings ]
-                        ++ (if locked then
-                                []
-
-                            else
-                                [ Machine.onTransition (\(Move to) -> StatusEvent to) ]
-                           )
-                    )
-                    (statusMachine l ticket.status)
+                , StatusFlow.view settings StatusEvent locked ticket.status
                 , Form.select bound f.priority (Remote.Loaded (Options.priorities l)) [ Select.disabled locked, Select.settings settings ]
                 , Form.select bound f.queue (Options.queues state.queues) [ Select.disabled locked, Select.onRetry Retry, Select.settings settings ]
-                , Form.select bound f.assignee (Options.users state.users) [ Select.disabled locked, Select.clearable, Select.onRetry Retry, Select.settings settings ]
+                , Form.select bound
+                    f.assignee
+                    assignable
+                    ([ Select.disabled (locked || fixed /= Nothing), Select.clearable, Select.onRetry Retry, Select.settings settings ]
+                        ++ (case ( blocked, fixed ) of
+                                ( Nothing, Just reason ) ->
+                                    [ Select.hint reason ]
+
+                                _ ->
+                                    []
+                           )
+                    )
                 , Cascader.view CascadeMsg
                     [ Cascader.label (Copy.Topic.reason l)
-                    , Cascader.remote (Remote.map (topicNodes l ticket.topicId) state.topics)
+                    , Cascader.remote (Remote.map (Options.topicNodes l ticket.topicId) state.topics)
                     , Cascader.disabled locked
                     , Cascader.settings settings
                     ]
                     state.cascade
                 , Form.multiSelect bound f.tags (Options.tags state.tags) [ MultiSelect.disabled locked, MultiSelect.settings settings ]
-                , Form.multiSelect bound f.followers (Options.users state.users) [ MultiSelect.disabled locked, MultiSelect.settings settings ]
+                , Form.multiSelect bound f.followers (Options.followers state.followers state.users) [ MultiSelect.disabled locked, MultiSelect.settings settings ]
                 ]
             ]
         , Facts.details settings ticket
@@ -757,21 +786,7 @@ sidebar settings blocked state detail =
         ]
 
 
-topicNodes : Locale -> Maybe Int -> List Api.Topic -> List (Picking.Node Int)
-topicNodes l chosen all =
-    let
-        reasons area =
-            List.filter (\t -> t.parentId == Just area.id && (t.offered || Just t.id == chosen)) all
-
-        branch area =
-            Picking.branch Ids.int area.id (Copy.Topic.name l area) (List.map (\t -> Picking.leaf Ids.int t.id (Copy.Topic.name l t)) (reasons area))
-    in
-    all
-        |> List.filter (\t -> t.parentId == Nothing && not (List.isEmpty (reasons t)))
-        |> List.map branch
-
-
-{-| `l`: the focus goes to the tags field.
+{-| The key `l`: the focus goes to the tags field.
 -}
 focusTags : Msg
 focusTags =

@@ -12,6 +12,7 @@ import Api.Tickets as Api
 import Context exposing (Context)
 import Copy
 import Copy.Session as Copy
+import Fmt
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D
@@ -29,6 +30,7 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
+import Page.Ticket.Header as Header
 import Route exposing (Route(..))
 import Url.Builder as Builder
 
@@ -242,7 +244,7 @@ update context detail msg state =
             in
             ( { state
                 | confirm = confirm
-                , notice = Just ( Theme.Success, Copy.p l (String.fromInt done.count ++ " hendelser er løst.") (String.fromInt done.count ++ " incidents solved.") )
+                , notice = Just ( Theme.Success, Copy.counted l done.count { nb = ( "hendelse er løst.", "hendelser er løst." ), en = ( "incident solved.", "incidents solved." ) } )
               }
             , Cmd.map ConfirmMsg cmd
             , Updated done.detail
@@ -267,45 +269,37 @@ overlays settings state =
         l =
             Settings.locale settings
 
-        n =
-            String.fromInt state.count
+        incidents =
+            Copy.counted l state.count { nb = ( "hendelse", "hendelser" ), en = ( "incident", "incidents" ) }
     in
     [ ConfirmDialog.view ConfirmMsg
         [ ConfirmDialog.message (Copy.p l "Hver hendelse får svaret med kundens eget navn og settes til løst." "Each incident gets the reply with its own customer's name and is set to solved.")
         , ConfirmDialog.consequences
-            [ Copy.p l (n ++ " kunder får et offentlig svar.") (n ++ " customers receive a public reply.")
+            [ Copy.counted l state.count { nb = ( "kunde får et offentlig svar.", "kunder får et offentlig svar." ), en = ( "customer receives a public reply.", "customers receive a public reply." ) }
             , Copy.p l "Dette kan ikke angres samlet." "This cannot be undone as a group."
             ]
-        , ConfirmDialog.confirmLabel (Copy.p l ("Løs " ++ n ++ " hendelser") ("Solve " ++ n ++ " incidents"))
+        , ConfirmDialog.confirmLabel (Copy.p l "Løs " "Solve " ++ incidents)
         , ConfirmDialog.cancelLabel (Copy.p l "Avbryt" "Cancel")
         , ConfirmDialog.onConfirm Confirmed
         , ConfirmDialog.onCancel Cancelled
         , ConfirmDialog.settings settings
         ]
         state.confirm
-        (Copy.p l ("Løs " ++ n ++ " knyttede hendelser?") ("Solve the " ++ n ++ " linked incidents?"))
+        (if state.count == 1 then
+            Copy.p l "Løs den knyttede hendelsen?" "Solve the linked incident?"
+
+         else
+            Copy.p l ("Løs " ++ String.fromInt state.count ++ " knyttede hendelser?") ("Solve the " ++ String.fromInt state.count ++ " linked incidents?")
+        )
     ]
 
 
-ticketLink : Api.Brief -> Html msg
-ticketLink b =
+ticketLink : Locale -> Api.Brief -> Html msg
+ticketLink l b =
     Layout.row [ Layout.gap 2, Layout.alignBaseline ]
         [ Html.a [ Attr.href (Route.href (Ticket b.id)) ] [ Html.text ("#" ++ String.fromInt b.id ++ " " ++ b.subject) ]
-        , Badge.status (statusTone b.status) b.status
+        , Badge.status (Fmt.statusTone b.status) (Copy.statusName l b.status)
         ]
-
-
-statusTone : String -> Theme.Tone
-statusTone status =
-    case status of
-        "solved" ->
-            Theme.Success
-
-        "closed" ->
-            Theme.Neutral
-
-        _ ->
-            Theme.Info
 
 
 {-| The cards above the other tickets of the Related tab: the problem of an incident, the
@@ -340,8 +334,8 @@ view context detail state =
                     (case detail.problem of
                         Just problem ->
                             [ Layout.row [ Layout.gap 3, Layout.alignBaseline, Layout.wrap ]
-                                ([ ticketLink problem ]
-                                    ++ (if context.can "ticket.update" then
+                                ([ ticketLink l problem ]
+                                    ++ (if Header.blockedReason detail == Nothing then
                                             [ Button.view [ Button.id "unlink-problem", Button.ghost, Button.onClick Unlink, Button.settings settings ] (Copy.p l "Fjern kobling" "Unlink") ]
 
                                         else
@@ -351,7 +345,7 @@ view context detail state =
                             ]
 
                         Nothing ->
-                            [ if context.can "ticket.update" then
+                            [ if Header.blockedReason detail == Nothing then
                                 Select.view SelectMsg
                                     [ Select.label (Copy.p l "Knytt til problem" "Link to problem")
                                     , Select.serverSearch
@@ -379,7 +373,7 @@ view context detail state =
                             [ Text.muted (Copy.p l "Ingen aktive hendelser er knyttet til dette problemet." "No active incidents are linked to this problem.") ]
 
                           else
-                            List.map ticketLink detail.incidents
+                            List.map (ticketLink l) detail.incidents
                          )
                             ++ (if context.can "ticket.bulk" && detail.incidentCount > 0 && ticket.status /= "closed" then
                                     [ TextArea.view
@@ -393,7 +387,12 @@ view context detail state =
                                         ]
                                     , Layout.row [ Layout.gap 2 ]
                                         [ Button.view [ Button.id "solve-incidents-button", Button.primary, Button.onClick (Ask detail.incidentCount), Button.settings settings ]
-                                            (Copy.p l ("Løs de " ++ String.fromInt detail.incidentCount ++ " knyttede hendelsene ...") ("Solve the " ++ String.fromInt detail.incidentCount ++ " linked incidents ..."))
+                                            (if detail.incidentCount == 1 then
+                                                Copy.p l "Løs den knyttede hendelsen ..." "Solve the linked incident ..."
+
+                                             else
+                                                Copy.p l ("Løs de " ++ String.fromInt detail.incidentCount ++ " knyttede hendelsene ...") ("Solve the " ++ String.fromInt detail.incidentCount ++ " linked incidents ...")
+                                            )
                                         ]
                                     ]
 
@@ -412,10 +411,10 @@ view context detail state =
                 [ Card.view [ Card.title (Copy.p l "Oppfølging" "Follow-ups"), Card.headingLevel 2, Card.id "follow-up-card" ]
                     [ Layout.stack [ Layout.gap 2 ]
                         (List.map
-                            (\b -> Layout.stack [ Layout.gap 1 ] [ Text.caption (Copy.p l "Oppfølging av" "Follow-up to"), ticketLink b ])
+                            (\b -> Layout.stack [ Layout.gap 1 ] [ Text.caption (Copy.p l "Oppfølging av" "Follow-up to"), ticketLink l b ])
                             (Maybe.map List.singleton detail.followUpOf |> Maybe.withDefault [])
                             ++ List.map
-                                (\b -> Layout.stack [ Layout.gap 1 ] [ Text.caption (Copy.p l "Oppfølgingssak" "Follow-up ticket"), ticketLink b ])
+                                (\b -> Layout.stack [ Layout.gap 1 ] [ Text.caption (Copy.p l "Oppfølgingssak" "Follow-up ticket"), ticketLink l b ])
                                 detail.followUps
                         )
                     ]

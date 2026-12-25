@@ -113,7 +113,7 @@ moveTo : Locale -> String -> String -> String
 moveTo l from to =
     case ( from, to ) of
         ( "new", "open" ) ->
-            p l "Åpne" "Open"
+            p l "Sett til åpen" "Set to open"
 
         ( _, "open" ) ->
             p l "Gjenåpne" "Reopen"

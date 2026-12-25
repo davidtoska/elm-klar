@@ -444,7 +444,7 @@ compare context state source target =
             , text (Copy.p l "Merker" "Tags") (\t -> List.map .name t.tags |> String.join ", ")
             , Compare.text (Copy.p l "Meldinger" "Messages") (.messages >> String.fromInt)
             , text (Copy.p l "Opprettet" "Created") (.createdAt >> Fmt.dateTime settings)
-            , text (Copy.p l "SLA" "SLA") .sla
+            , text (Copy.p l "SLA" "SLA") (.sla >> Copy.slaName l)
             ]
         }
         rows

@@ -1,4 +1,4 @@
-module Copy.Names exposing (action, actions, actor, availabilities, availability, entities, entity, eventName, events, field, fields, permission, permissionGroup, permissionGroups, permissions, systemView, systemViews, ticketType, types)
+module Copy.Names exposing (action, actions, actor, articleStatus, availabilities, availability, entities, entity, eventName, events, field, fields, permission, permissionGroup, permissionGroups, permissions, systemView, systemViews, ticketType, types)
 
 {-| Codes the server sends, in the person's words: every list holds the codes in use and the
 function beside it answers the code itself for one it does not know (`CopyTest` holds
@@ -56,6 +56,20 @@ eventNameNames =
         , ( "sla.breached", { nb = "SLA brutt", en = "SLA breached" } )
         , ( "csat.received", { nb = "Vurdering mottatt", en = "Rating received" } )
         ]
+
+
+{-| Where an article is on its way to the readers.
+-}
+articleStatus : Locale -> String -> String
+articleStatus =
+    name
+        (Dict.fromList
+            [ ( "draft", { nb = "Utkast", en = "Draft" } )
+            , ( "review", { nb = "Til vurdering", en = "In review" } )
+            , ( "published", { nb = "Publisert", en = "Published" } )
+            , ( "archived", { nb = "Arkivert", en = "Archived" } )
+            ]
+        )
 
 
 {-| The kind of a ticket.
@@ -125,7 +139,7 @@ entityNames =
         , ( "macro", { nb = "Makro", en = "Macro" } )
         , ( "organisation", { nb = "Organisasjon", en = "Organisation" } )
         , ( "queue", { nb = "Kø", en = "Queue" } )
-        , ( "sla", { nb = "SLA-avtale", en = "SLA plan" } )
+        , ( "sla_plan", { nb = "SLA-avtale", en = "SLA plan" } )
         , ( "tag", { nb = "Merke", en = "Tag" } )
         , ( "topic", { nb = "Kontaktårsak", en = "Contact reason" } )
         , ( "ticket", { nb = "Sak", en = "Ticket" } )
@@ -246,26 +260,38 @@ fieldNames =
     Dict.fromList
         [ ( "accountManager", { nb = "Kundeansvarlig", en = "Account manager" } )
         , ( "active", { nb = "Aktiv", en = "Active" } )
+        , ( "assignee", { nb = "Ansvarlig", en = "Assignee" } )
         , ( "assigneeId", { nb = "Ansvarlig", en = "Assignee" } )
         , ( "blocked", { nb = "Blokkert", en = "Blocked" } )
         , ( "calendar", { nb = "Åpningstider", en = "Business hours" } )
+        , ( "channel", { nb = "Kanal", en = "Channel" } )
+        , ( "domain", { nb = "Domene", en = "Domain" } )
         , ( "email", { nb = "E-post", en = "Email" } )
+        , ( "follower", { nb = "Følger", en = "Follower" } )
         , ( "holidays", { nb = "Fridager", en = "Holidays" } )
         , ( "hours", { nb = "Åpningstider", en = "Hours" } )
         , ( "matchPlan", { nb = "Gjelder abonnement", en = "Applies to plan" } )
         , ( "matchQueue", { nb = "Gjelder kø", en = "Applies to queue" } )
         , ( "mrrMinor", { nb = "MRR (øre)", en = "MRR (minor units)" } )
         , ( "name", { nb = "Navn", en = "Name" } )
+        , ( "note", { nb = "Internt notat", en = "Internal note" } )
+        , ( "notify", { nb = "Varslet", en = "Notified" } )
         , ( "order", { nb = "Rekkefølge", en = "Order" } )
         , ( "plan", { nb = "Abonnement", en = "Plan" } )
         , ( "priority", { nb = "Prioritet", en = "Priority" } )
+        , ( "queue", { nb = "Kø", en = "Queue" } )
         , ( "queueId", { nb = "Kø", en = "Queue" } )
+        , ( "reply", { nb = "Svar", en = "Reply" } )
         , ( "rule", { nb = "Regel", en = "Rule" } )
         , ( "snoozedUntil", { nb = "Utsatt til", en = "Snoozed until" } )
         , ( "status", { nb = "Status", en = "Status" } )
         , ( "subject", { nb = "Emne", en = "Subject" } )
+        , ( "tag", { nb = "Merke", en = "Tag" } )
+        , ( "tags", { nb = "Merker", en = "Tags" } )
         , ( "title", { nb = "Tittel", en = "Title" } )
+        , ( "topic", { nb = "Kontaktårsak", en = "Contact reason" } )
         , ( "topicId", { nb = "Kontaktårsak", en = "Contact reason" } )
+        , ( "type", { nb = "Type", en = "Type" } )
         , ( "waitingOn", { nb = "Venter på", en = "Waiting on" } )
         ]
 

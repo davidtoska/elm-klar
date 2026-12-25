@@ -236,7 +236,7 @@ view settings canWrite state =
             ([ PageHeader.title title
              , PageHeader.backLink { href = Route.href (Route.Customers ""), label = Copy.backToCustomers l }
              , PageHeader.actions
-                (if canWrite then
+                (if canWrite && not (Remote.isFailed state.detail) then
                     [ Html.a [ Attr.id "customer-edit", Attr.href (Route.href (Route.CustomerEdit state.id)) ] [ Html.text (Text.editCustomer l) ] ]
 
                  else
@@ -291,7 +291,7 @@ statRow settings d =
             ([ Stat.label (Copy.p l "Kundetilfredshet" "CSAT"), Stat.id "customer-stat-csat", Stat.settings settings ]
                 ++ (case d.csatAverage of
                         Just avg ->
-                            [ Stat.decimal 1 avg, Stat.unit "/ 5", Stat.caption (Copy.p l (String.fromInt d.csatCount ++ " vurderinger") (String.fromInt d.csatCount ++ " ratings")) ]
+                            [ Stat.decimal 1 avg, Stat.unit "/ 5", Stat.caption (Copy.counted l d.csatCount { nb = ( "vurdering", "vurderinger" ), en = ( "rating", "ratings" ) }) ]
 
                         Nothing ->
                             [ Stat.value "–", Stat.caption (Copy.p l "Ingen vurderinger" "No ratings") ]

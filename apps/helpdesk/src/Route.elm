@@ -1,4 +1,4 @@
-module Route exposing (Route(..), back, fromUrl, href, key, listQuery, permission, title)
+module Route exposing (Route(..), back, fromUrl, href, key, permission, title)
 
 {-| The pages of the application. A route is a path (`/tickets/12`); the server answers
 `index.html` for every path that is not a file or `/api/`. The ticket list keeps its filters, sort and page in the
@@ -61,6 +61,7 @@ type Route
     | ReportAgents String
     | Shifts String
     | Survey String
+    | Help String
     | NotFound
 
 
@@ -218,6 +219,9 @@ fromUrl url =
 
         [ "survey", token ] ->
             Survey token
+
+        [ "help", token ] ->
+            Help token
 
         [ "reports", "sla" ] ->
             ReportSla query
@@ -485,26 +489,11 @@ href route =
         Survey token ->
             "/survey/" ++ token
 
+        Help token ->
+            "/help/" ++ token
+
         NotFound ->
             "/"
-
-
-{-| The query part of the address of a list page.
--}
-listQuery : Route -> String
-listQuery route =
-    case route of
-        Customers q ->
-            q
-
-        Organisations q ->
-            q
-
-        Tickets q ->
-            q
-
-        _ ->
-            ""
 
 
 {-| The menu entry a route belongs to: a ticket and the list are both "Tickets".
@@ -787,6 +776,9 @@ title locale route =
 
         Survey _ ->
             Locale.pick locale { nb = "Hvordan gjorde vi det?", en = "How did we do?" }
+
+        Help _ ->
+            Locale.pick locale { nb = "Hjelpeartikkel", en = "Help article" }
 
         NotFound ->
             Locale.pick locale { nb = "Fant ikke siden", en = "Page not found" }

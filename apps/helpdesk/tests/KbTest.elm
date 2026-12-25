@@ -12,13 +12,13 @@ import Test exposing (Test, describe, test)
 suite : Test
 suite =
     describe "articles in a reply"
-        [ test "the picker's link is found again, and brackets in the title do not break it" <|
+        [ test "the picker's link is the address a customer can open, and brackets in the title do not break it" <|
             \_ ->
                 let
                     text =
-                        ArticlePicker.markdown { id = 12, title = "Export [CSV]" }
+                        ArticlePicker.markdown { shareUrl = "https://help.example/help/a1B2", title = "Export [CSV]" }
                 in
-                Expect.equal ( "[Export (CSV)](/kb/12)", [ 12 ] ) ( text, Kb.linkedIn text )
+                Expect.equal "[Export (CSV)](https://help.example/help/a1B2)" text
         , test "each article counts once, in the order of the text" <|
             \_ ->
                 Kb.linkedIn "See [a](/kb/7), https://help.example/kb/3#steps and again /kb/7."

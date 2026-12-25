@@ -18,6 +18,7 @@ import Copy.Session as Copy
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
@@ -66,6 +67,7 @@ type alias State =
     , notice : Maybe ( Theme.Tone, String )
     , writes : Int
     , presence : List Api.Presence
+    , pressed : Bool
     }
 
 
@@ -74,6 +76,7 @@ type Msg
     | GotMacros (Result Api.Failure (List Api.Macro))
     | Retry
     | Dismiss
+    | Press Msg
     | AssignToMe
     | Unassign
     | SnoozeDay
@@ -112,6 +115,7 @@ init l =
     , notice = Nothing
     , writes = 0
     , presence = []
+    , pressed = False
     }
 
 
@@ -370,6 +374,10 @@ step context msg state =
         Dismiss ->
             stay { state | notice = Nothing }
 
+        Press inner ->
+            -- A button of the header: it gives way to another one, which then takes the focus.
+            step context inner { state | pressed = True }
+
         AssignToMe ->
             current (\detail -> changeTicket context state detail.ticket { assignee = Just context.user.id, status = Header.nextStatus detail.ticket, waitingOn = Nothing })
 
@@ -399,20 +407,27 @@ step context msg state =
             if id == state.id then
                 let
                     ( next, cmd ) =
-                        loaded l detail { state | notice = Nothing }
+                        loaded l detail { state | notice = Nothing, pressed = False }
+
+                    focus =
+                        if state.pressed then
+                            Klar.focus (Header.focusAfter detail.ticket) Focused
+
+                        else
+                            Cmd.none
                 in
-                ( next, cmd, Nothing )
+                ( next, Cmd.batch [ cmd, focus ], Nothing )
 
             else
                 stay state
 
         Changed id (Err error) ->
             if error.status == 409 && error.code == "conflict" then
-                ( { state | notice = Just ( Theme.Warning, Copy.conflict l ) }, fetch l id, Nothing )
+                ( { state | pressed = False, notice = Just ( Theme.Warning, Copy.conflict l ) }, fetch l id, Nothing )
 
             else
                 -- A refused move (replyFirst) says why on the status field: show that sentence.
-                stay { state | notice = Just ( Theme.Danger, Dict.get "status" error.fields |> Maybe.withDefault error.message ) }
+                stay { state | pressed = False, notice = Just ( Theme.Danger, Dict.get "status" error.fields |> Maybe.withDefault error.message ) }
 
         ConversationMsg inner ->
             let
@@ -431,7 +446,7 @@ step context msg state =
         Write internal ->
             let
                 ( next, cmd, out ) =
-                    step context (ComposerMsg (Composer.SetInternal internal)) state
+                    step context (ComposerMsg (Composer.SetInternal internal)) { state | tabs = Tabs.setActive ConversationTab state.tabs }
             in
             if Remote.isLoading state.detail then
                 -- `r` or `n` before the ticket is here: its own reply box takes the key
@@ -620,27 +635,8 @@ changeTicket context state ticket wanted =
     let
         ( key, keyed ) =
             freshKey context state
-
-        body =
-            E.object
-                ([ ( "subject", E.string ticket.subject )
-                 , ( "status", E.string wanted.status )
-                 , ( "priority", E.string ticket.priority )
-                 , ( "queueId", E.int ticket.queueId )
-                 , ( "assigneeId", Maybe.map E.int wanted.assignee |> Maybe.withDefault E.null )
-                 , ( "tags", E.list (.id >> E.int) ticket.tags )
-                 , ( "version", E.int ticket.version )
-                 ]
-                    ++ (case wanted.waitingOn of
-                            Just whom ->
-                                [ ( "waitingOn", E.string whom ) ]
-
-                            Nothing ->
-                                []
-                       )
-                )
     in
-    ( keyed, Api.write (Context.locale context) "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) body Api.detail (Changed ticket.id), Nothing )
+    ( keyed, Api.write (Context.locale context) "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) (Api.change ticket wanted) Api.detail (Changed ticket.id), Nothing )
 
 
 {-| `listQuery` is the ticket list's query, for the back link.
@@ -676,7 +672,7 @@ ticketView context route listQuery state =
              ]
                 ++ (case Remote.toMaybe state.detail of
                         Just detail ->
-                            [ PageHeader.badges (Banner.badges context.settings detail.ticket), PageHeader.actions (Header.actions context { assign = AssignToMe, pending = SetPending, status = SetStatus } detail) ]
+                            [ PageHeader.badges (Banner.badges context.settings detail.ticket), PageHeader.actions (Header.actions context { assign = Press AssignToMe, pending = Press << SetPending, status = Press << SetStatus } detail) ]
 
                         Nothing ->
                             []
@@ -742,7 +738,7 @@ content context state detail =
                 state.tabs
             ]
         , Layout.stack [ Layout.gap 4, Layout.width 340 ]
-            [ Assistant.side { settings = settings, allowed = context.can "assist.use", name = context.user.name, toMsg = AssistantMsg, detail = detail, details = Properties.sidebar settings (Header.blockedReason detail) state.properties detail |> Html.map PropertiesMsg } state.assistant ]
+            [ Assistant.side { settings = settings, allowed = context.can "assist.use", name = context.user.name, toMsg = AssistantMsg, detail = detail, details = Properties.sidebar context state.properties detail |> Html.map PropertiesMsg } state.assistant ]
         ]
     ]
 
@@ -764,7 +760,7 @@ pane context state =
             , Conversation.view settings ConversationMsg state.conversation
             , replyBox settings state detail
             , Assistant.hint settings detail.ticket state.assistant |> Html.map AssistantMsg
-            , Properties.sidebar settings (Header.blockedReason detail) state.properties detail |> Html.map PropertiesMsg
+            , Properties.sidebar context state.properties detail |> Html.map PropertiesMsg
             ]
     in
     Layout.stack [ Layout.gap 4 ]

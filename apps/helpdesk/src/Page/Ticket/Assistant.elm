@@ -16,7 +16,8 @@ import Api
 import Api.Assist as Api
 import Api.Tickets as Api
 import Context exposing (Context)
-import Copy.Assist as Copy
+import Copy exposing (priorityName, statusName)
+import Copy.Assist as Assist
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
@@ -167,7 +168,7 @@ update context msg state =
                 ( state, Cmd.none, Leave Context.SessionEnded )
 
             else if error.code == "stale" then
-                ( { state | saving = False, error = Just (Copy.staleAfterSave l) }, Cmd.none, Refetch )
+                ( { state | saving = False, error = Just (Assist.staleAfterSave l) }, Cmd.none, Refetch )
 
             else
                 ( { state | saving = False, error = Just error.message }, Cmd.none, Stay )
@@ -313,13 +314,13 @@ sideTabs cfg state =
                 |> Maybe.withDefault 0
 
         assistant =
-            Tabs.tab AssistantTab (Copy.assistantTab l)
+            Tabs.tab AssistantTab (Assist.assistantTab l)
                 |> Tabs.withPanel (\() -> Html.map cfg.toMsg (panel cfg.settings cfg.name cfg.detail state))
     in
     Tabs.view (TabsMsg >> cfg.toMsg)
-        [ Tabs.ariaLabel (Copy.sideTabs l)
+        [ Tabs.ariaLabel (Assist.sideTabs l)
         , Tabs.tabs
-            [ Tabs.tab DetailsTab (Copy.detailsTab l) |> Tabs.withPanel (\() -> cfg.details)
+            [ Tabs.tab DetailsTab (Assist.detailsTab l) |> Tabs.withPanel (\() -> cfg.details)
             , if count > 0 then
                 Tabs.withCount count assistant
 
@@ -350,20 +351,20 @@ panel settings name detail state =
             ]
     in
     Layout.stack [ Layout.gap 3 ]
-        (Alert.view [ Alert.tone Theme.Info, Alert.id "assist-banner", Alert.settings settings ] (Copy.banner l)
+        (Alert.view [ Alert.tone Theme.Info, Alert.id "assist-banner", Alert.settings settings ] (Assist.banner l)
             :: (case state.error of
                     Just text ->
                         [ Alert.view [ Alert.tone Theme.Danger, Alert.id "assist-error", Alert.settings settings ] text ]
 
                     Nothing ->
                         if state.saved then
-                            [ Alert.view [ Alert.tone Theme.Success, Alert.id "assist-saved", Alert.polite, Alert.settings settings ] (Copy.applied l) ]
+                            [ Alert.view [ Alert.tone Theme.Success, Alert.id "assist-saved", Alert.polite, Alert.settings settings ] (Assist.applied l) ]
 
                         else
                             []
                )
             ++ RemoteView.view [ RemoteView.onRetry Generate, RemoteView.id "assist-region", RemoteView.settings settings ] state.answer content
-            ++ [ Text.caption (Copy.chatHint l)
+            ++ [ Text.caption (Assist.chatHint l)
                , Html.map ChatMsg
                     (Chat.view
                         { settings = settings
@@ -387,31 +388,31 @@ proposals settings state answer waiting stale =
     in
     if stale then
         Layout.stack [ Layout.gap 2 ]
-            [ Alert.view [ Alert.tone Theme.Warning, Alert.id "assist-stale", Alert.settings settings ] (Copy.stale l)
-            , button "assist-generate" (Copy.generateAgain l) [ Button.primary, Button.disabled state.saving ]
+            [ Alert.view [ Alert.tone Theme.Warning, Alert.id "assist-stale", Alert.settings settings ] (Assist.stale l)
+            , button "assist-generate" (Assist.generateAgain l) [ Button.primary, Button.disabled state.saving ]
             ]
 
     else if List.isEmpty waiting then
         Layout.stack [ Layout.gap 2 ]
             [ Text.caption
                 (if List.isEmpty answer.items then
-                    Copy.nothing l
+                    Assist.nothing l
 
                  else
-                    Copy.nothingToSay l
+                    Assist.nothingToSay l
                 )
-            , button "assist-generate" (Copy.generate l) [ Button.primary ]
+            , button "assist-generate" (Assist.generate l) [ Button.primary ]
             ]
 
     else
         Layout.stack [ Layout.gap 2 ]
             [ Layout.row [ Layout.gap 2 ]
-                [ Button.view [ Button.id "assist-approve-all", Button.secondary, Button.disabled state.saving, Button.onClick ApproveAll, Button.settings settings ] (Copy.approveAll l)
-                , button "assist-generate" (Copy.generateAgain l) [ Button.secondary, Button.disabled state.saving ]
+                [ Button.view [ Button.id "assist-approve-all", Button.secondary, Button.disabled state.saving, Button.onClick ApproveAll, Button.settings settings ] (Assist.approveAll l)
+                , button "assist-generate" (Assist.generateAgain l) [ Button.secondary, Button.disabled state.saving ]
                 ]
             , Review.view ReviewMsg
                 [ Review.onSubmit Save, Review.saving state.saving, Review.errorMaybe Nothing, Review.onRetry Generate, Review.settings settings ]
-                { label = Copy.reviewLabel l, ids = Ids.int, proposals = Remote.Loaded (List.map (toProposal l) waiting) }
+                { label = Assist.reviewLabel l, ids = Ids.int, proposals = Remote.Loaded (List.map (toProposal l) waiting) }
                 state.review
             ]
 
@@ -421,24 +422,35 @@ toProposal l s =
     Review.proposal
         { id = s.id
         , revision = String.fromInt s.revision
-        , title = Copy.kind l s.kind
-        , before = s.before
-        , after = s.after
+        , title = Assist.kind l s.kind
+        , before = inWords l s.kind s.before
+        , after = inWords l s.kind s.after
         , rationale = s.rationale
         , sources = List.map (toSource l) s.sources
         }
 
 
+{-| A priority comes as its code, everything else as text.
+-}
+inWords : Locale -> String -> String -> String
+inWords l kind text =
+    if kind == "priority" then
+        priorityName l text
+
+    else
+        text
+
+
 toSource : Locale -> Api.Source -> Review.Source
 toSource l s =
     if s.kind == "macro" then
-        Review.source { label = Copy.macroSource l s.title, url = "", excerpt = "" }
+        Review.source { label = Assist.macroSource l s.title, url = "", excerpt = "" }
 
     else if s.kind == "article" then
-        Review.source { label = Copy.articleSource l s.title, url = Route.href (KbArticle s.id), excerpt = s.excerpt }
+        Review.source { label = Assist.articleSource l s.title, url = Route.href (KbArticle s.id), excerpt = s.excerpt }
 
     else
-        Review.source { label = Copy.ticketSource l s.id s.title, url = Route.href (Ticket s.id), excerpt = s.excerpt }
+        Review.source { label = Assist.ticketSource l s.id s.title, url = Route.href (Ticket s.id), excerpt = statusName l s.excerpt }
 
 
 {-| What was decided before: one line each.
@@ -452,10 +464,10 @@ history settings answer =
         line s =
             case ( s.decidedBy, s.approved ) of
                 ( Just who, Just True ) ->
-                    Just (Text.caption (Copy.approvedBy l who (Copy.kind l s.kind ++ ": " ++ s.after)))
+                    Just (Text.caption (Assist.approvedBy l who (Assist.kind l s.kind ++ ": " ++ inWords l s.kind s.after)))
 
                 ( Just who, _ ) ->
-                    Just (Text.caption (Copy.rejectedBy l who (Copy.kind l s.kind ++ ": " ++ s.after) s.reason))
+                    Just (Text.caption (Assist.rejectedBy l who (Assist.kind l s.kind ++ ": " ++ inWords l s.kind s.after) s.reason))
 
                 _ ->
                     Nothing
@@ -467,7 +479,7 @@ history settings answer =
         Html.text ""
 
     else
-        Layout.stack [ Layout.gap 1 ] (Text.strong (Copy.history l) :: lines)
+        Layout.stack [ Layout.gap 1 ] (Text.strong (Assist.history l) :: lines)
 
 
 {-| The inbox's one line for an unassigned ticket: what the assistant would propose, and a
@@ -486,8 +498,8 @@ hint settings ticket state =
 
             else
                 Layout.row [ Layout.gap 2, Layout.wrap ]
-                    [ Text.caption (Copy.hintLine l answer.hint)
-                    , Link.view [ Link.id "assist-hint-link", Link.settings settings ] (Link.internal (Route.href (TicketAssist ticket.id))) (Copy.openAssistant l)
+                    [ Text.caption (Assist.hintLine l answer.hint)
+                    , Link.view [ Link.id "assist-hint-link", Link.settings settings ] (Link.internal (Route.href (TicketAssist ticket.id))) (Assist.openAssistant l)
                     ]
 
         _ ->

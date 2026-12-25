@@ -5,13 +5,13 @@ through `ServerList`; the log is not kept in the address.
 -}
 
 import Api
+import Api.Changes as Changes exposing (Change)
 import Api.Session as Api
 import Copy
 import Copy.Names as Names
 import Fmt
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
-import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -35,6 +35,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Time
+import Trail
 import Url.Builder as Builder
 
 
@@ -50,8 +51,8 @@ type alias Entry =
     , action : String
     , entity : String
     , entityId : Int
-    , detail : String
-    , changes : List ( String, Maybe String, Maybe String )
+    , summary : String
+    , changes : List Change
     }
 
 
@@ -88,23 +89,7 @@ entry =
         (D.field "entity" D.string)
         (D.field "entityId" D.int)
         (D.field "summary" D.string)
-        (D.field "detail" D.string |> D.map (D.decodeString changesDecoder >> Result.withDefault []))
-
-
-{-| The `{"changes":[{field, from, to}]}` the server stored with an edit.
--}
-changesDecoder : Decoder (List ( String, Maybe String, Maybe String ))
-changesDecoder =
-    let
-        text value =
-            case D.decodeValue (D.nullable D.string) value of
-                Ok shown ->
-                    shown
-
-                Err _ ->
-                    Just (E.encode 0 value)
-    in
-    D.field "changes" (D.list (D.map3 (\field from to -> ( field, text from, text to )) (D.field "field" D.string) (D.field "from" D.value) (D.field "to" D.value)))
+        (D.field "detail" Changes.decoder)
 
 
 open : Locale -> State -> ( State, Cmd Msg, Out )
@@ -297,7 +282,7 @@ columns settings =
     , Table.text (id "actor") (Copy.p l "Hvem" "Actor") (.actor >> Names.actor l) [ Table.width 170 ]
     , Table.text (id "action") (Copy.p l "Handling" "Action") (.action >> Names.action l) [ Table.width 200 ]
     , Table.text (id "entity") (Copy.p l "Objekt" "Entity") (\e -> Names.entity l e.entity ++ " #" ++ String.fromInt e.entityId) [ Table.width 150 ]
-    , Table.text (id "detail") (Copy.p l "Detaljer" "Detail") .detail [ Table.minWidth 240, Table.unsortable ]
+    , Table.text (id "detail") (Copy.p l "Detaljer" "Detail") (Trail.sentence settings) [ Table.minWidth 240, Table.unsortable ]
     ]
 
 
@@ -321,15 +306,22 @@ overlays settings state =
                 state.drawer
                 (Names.action l e.action)
                 [ DescriptionList.view [ DescriptionList.settings settings ]
-                    [ DescriptionList.text (Copy.p l "Hvem" "Actor") (Names.actor l e.actor)
-                    , DescriptionList.text (Copy.p l "Objekt" "Entity") (Names.entity l e.entity ++ " #" ++ String.fromInt e.entityId)
-                    , DescriptionList.text (Copy.p l "Sammendrag" "Summary") e.detail
-                    ]
+                    ([ DescriptionList.text (Copy.p l "Hvem" "Actor") (Names.actor l e.actor)
+                     , DescriptionList.text (Copy.p l "Objekt" "Entity") (Names.entity l e.entity ++ " #" ++ String.fromInt e.entityId)
+                     ]
+                        ++ (case Trail.summary l e.action e.summary of
+                                "" ->
+                                    []
+
+                                text ->
+                                    [ DescriptionList.text (Copy.p l "Sammendrag" "Summary") text ]
+                           )
+                    )
                 , if List.isEmpty e.changes then
                     Text.paragraph (Copy.p l "Oppføringen har ingen feltendringer." "This entry has no field changes.")
 
                   else
                     Diff.viewStatic [ Diff.ariaLabel (Copy.p l "Endringer" "Changes"), Diff.showUnchangedFields, Diff.settings settings ]
-                        (Diff.fields (List.map (\( field, from, to ) -> { label = Names.field l field, before = from, after = to }) e.changes))
+                        (Diff.fields (Trail.fields settings e.changes))
                 ]
             ]
