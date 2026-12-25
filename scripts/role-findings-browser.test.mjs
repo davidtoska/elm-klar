@@ -431,6 +431,7 @@ test('what the role test found', { timeout: 400000 }, async t => {
       assert.ok(under && !/all-day/.test(under), 'under the row: ' + under);
       // up with the arrows: the slot is never under the row
       await b.evaluate(`document.querySelector('#grid-grid [role=gridcell][data-column="0"][data-minute="600"]').focus()`);
+      await b.wait(`document.activeElement.tabIndex === 0`, 'the slot to be the Tab stop, which takes the keys');
       for (let minute = 570; minute >= 360; minute -= 30) {
         await b.key('ArrowUp');
         await b.wait(`document.activeElement.id.endsWith('-${minute}')`, `the focus on minute ${minute}`);
