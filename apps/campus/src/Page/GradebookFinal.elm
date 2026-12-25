@@ -92,7 +92,10 @@ refresh context model =
 
 isDirty : Model -> Bool
 isDirty model =
-    model.dirty || List.any (\c -> not (List.isEmpty c.columns)) (Grid.changes (attributes Nothing model) model.grid)
+    -- typed text that is no mark is not among the changes, and would be lost all the same
+    model.dirty
+        || List.any (\c -> not (List.isEmpty c.columns)) (Grid.changes (attributes Nothing model) model.grid)
+        || not (Grid.canSave (attributes Nothing model) model.grid)
 
 
 save : Msg
@@ -250,6 +253,7 @@ canSubmit context model =
         && List.isEmpty (needReason rows)
         && List.isEmpty (withoutMark rows)
         && not (List.isEmpty rows)
+        && Grid.canSave (attributes (Just context) model) model.grid
 
 
 

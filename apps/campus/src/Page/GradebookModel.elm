@@ -14,6 +14,7 @@ import Json.Encode as Encode
 import Klar.ConflictResolver as ConflictResolver
 import Klar.DataGrid as Grid
 import Klar.Ids as Ids
+import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.Splitter as Splitter
@@ -21,6 +22,7 @@ import Klar.Tabs as Tabs
 import Page.GradebookConflict as Conflict exposing (Conflict)
 import Page.GradebookFinal as Final
 import Page.TimetableLesson exposing (text)
+import Plural
 import Scoring
 import Ui exposing (Effect(..))
 
@@ -32,6 +34,7 @@ type alias Model =
     , grid : Grid.State Int
     , filter : Maybe Int
     , unsaved : Int
+    , invalid : Int
     , busy : Bool
     , changed : Bool
     , failure : Maybe String
@@ -262,7 +265,61 @@ unsavedKeys context model =
 
 refresh : Context -> Model -> Model
 refresh context model =
-    { model | unsaved = List.length (unsavedKeys context model) }
+    { model | unsaved = List.length (unsavedKeys context model), invalid = List.length (invalidKeys context model) }
+
+
+{-| The cells with typed text that is no score ("75" of 60, "abc"): the grid keeps the text and its changes do
+not have it, so it is counted here. A cell the panel edited too is among the unsaved ones already.
+-}
+invalidKeys : Context -> Model -> List ( Int, Int )
+invalidKeys context model =
+    let
+        counted =
+            unsavedKeys context model
+    in
+    Grid.problems (attributes context model) model.grid
+        |> List.filterMap (\p -> assessmentOf p.column |> Maybe.map (\aid -> ( p.id, aid )))
+        |> List.filter (\key -> not (List.member key counted))
+
+
+{-| Something would be lost by leaving the grid or changing its columns.
+-}
+hasTyped : Model -> Bool
+hasTyped model =
+    model.unsaved + model.invalid > 0
+
+
+{-| The status line under the filter. What cannot be saved is said first: it must not read as saved.
+-}
+statusText : Locale -> { unsaved : Int, invalid : Int, average : String } -> String
+statusText locale found =
+    let
+        cannot =
+            Plural.count locale found.invalid { nb = ( "celle kan ikke lagres før den er rettet.", "celler kan ikke lagres før de er rettet." ), en = ( "cell cannot be saved until it is corrected.", "cells cannot be saved until they are corrected." ) }
+
+        saves =
+            Plural.count locale found.unsaved { nb = ( "ulagret celle", "ulagrede celler" ), en = ( "unsaved cell", "unsaved cells" ) }
+                ++ text locale ". Klassesnitt etter lagring: " ". Class average after save: "
+                ++ (if String.isEmpty found.average then
+                        "–"
+
+                    else
+                        found.average
+                   )
+                ++ "."
+    in
+    case ( found.invalid > 0, found.unsaved > 0 ) of
+        ( True, True ) ->
+            cannot ++ " " ++ saves
+
+        ( True, False ) ->
+            cannot
+
+        ( False, True ) ->
+            saves
+
+        ( False, False ) ->
+            text locale "Ingen ulagrede celler." "No unsaved cells."
 
 
 {-| A cell with the panel's flag and comment written over it; a missing or excused score has no points.

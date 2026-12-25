@@ -5,6 +5,10 @@ module Page.TimetableGestureState exposing
     , Model
     , Msg(..)
     , Scope(..)
+    , Slot(..)
+    , addLength
+    , lengthOf
+    , slotOf
     )
 
 {-| The state and messages of the gesture path (S11), apart from `Page.TimetableGesture` so the
@@ -19,6 +23,7 @@ import Klar.Modal as Modal
 import Klar.Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.TimeGrid as TimeGrid
+import Timetable
 
 
 type Scope
@@ -87,3 +92,64 @@ type Msg
     | GotPeriods (Result Api.Failure (List Period))
     | SectionMsg (Select.Msg Int)
     | GotFound String (Result Api.Failure (List (Select.Option Int)))
+
+
+{-| How many periods a gesture covers: the lesson's own length when its duration is unchanged,
+else the periods from the one at its start to the one its end falls in. 0 when the end is not
+the end of a period; the server refuses a length it cannot use.
+-}
+lengthOf : List Period -> Draft -> Int
+lengthOf periods draft =
+    if draft.endsMin - draft.startsMin == draft.lesson.endsMin - draft.lesson.startsMin then
+        draft.lesson.length
+
+    else
+        case ( Timetable.periodFor periods draft.startsMin, List.filter (\p -> p.endsMin == draft.endsMin) periods |> List.head ) of
+            ( Just first, Just last ) ->
+                last.number - first.number + 1
+
+            _ ->
+                0
+
+
+{-| One period, or the periods from the slot's start to the end of the period its end falls in.
+-}
+addLength : List Period -> Adding -> Int
+addLength periods adding =
+    case ( Timetable.periodFor periods adding.startsMin, List.filter (\p -> p.endsMin == adding.endsMin) periods |> List.head ) of
+        ( Just first, Just last ) ->
+            max 1 (last.number - first.number + 1)
+
+        _ ->
+            1
+
+
+{-| The time a lesson will get from where it was dropped or pressed: the server puts it in the period of
+its start, so the dialog says that period and not the quarter of an hour under the pointer.
+-}
+type Slot
+    = Fits Int Int
+    | NotAPeriod
+    | NotWholePeriods
+
+
+{-| The slot for a start, an end and a number of periods. Until the bell schedule is known the time
+stands as it was given.
+-}
+slotOf : List Period -> { startsMin : Int, endsMin : Int, length : Int } -> Slot
+slotOf periods given =
+    if List.isEmpty periods then
+        Fits given.startsMin given.endsMin
+
+    else
+        case Timetable.periodFor periods given.startsMin of
+            Nothing ->
+                NotAPeriod
+
+            Just first ->
+                case ( given.length > 0, List.filter (\p -> p.number == first.number + given.length - 1) periods ) of
+                    ( True, last :: _ ) ->
+                        Fits first.startsMin last.endsMin
+
+                    _ ->
+                        NotWholePeriods

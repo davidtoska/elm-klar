@@ -1,4 +1,4 @@
-module Page.TimetableWeek exposing (Model, Msg, Outcome, focusEvent, init, lessonOf, reload, replace, sync, update, view)
+module Page.TimetableWeek exposing (Model, Msg, Outcome, focusEvent, init, lessonOf, reload, replace, restart, sync, update, view)
 
 {-| The "Week" view of the timetable (S9): the school week of one teacher, one room or one
 homeroom group on a read-only `TimeGrid.workWeek`. A kind `Select` and a subject `Select` choose
@@ -71,6 +71,13 @@ lessonOf id model =
 replace : Lesson -> Model -> Model
 replace lesson model =
     { model | plan = WeekPlan.replace lesson model.plan }
+
+
+{-| See `WeekPlan.restart`.
+-}
+restart : Model -> Model
+restart model =
+    { model | plan = WeekPlan.restart model.plan }
 
 
 {-| The focus back on a lesson of the grid.

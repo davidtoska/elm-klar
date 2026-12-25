@@ -1,4 +1,4 @@
-module Page.TimetableDay exposing (Config, view)
+module Page.TimetableDay exposing (Config, emptyGrid, view)
 
 {-| The day by room of the timetable (S8): the building and rooms to show, then the calendar and
 the grid. On a phone the grid has no room columns (one day of the building) and the lessons
@@ -19,6 +19,16 @@ import Klar.Settings as Settings
 import Klar.TimeGrid as TimeGrid
 import Page.TimetableLesson as Lesson exposing (text)
 import Timetable
+
+
+{-| The grid on an ISO date, before anything has been done in it. The page starts it over when a move is over:
+what the live region said of the drop ("Moved to ...") does not stand after the lesson went back.
+-}
+emptyGrid : String -> TimeGrid.State
+emptyGrid date =
+    TimeGrid.init "timetable"
+        |> TimeGrid.setSpan TimeGrid.day
+        |> (Date.fromIso date |> Maybe.map TimeGrid.showDate |> Maybe.withDefault identity)
 
 
 type alias Config msg =

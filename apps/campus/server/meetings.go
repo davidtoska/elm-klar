@@ -164,6 +164,9 @@ func (c *Ctx) planSeries(in *meetingIn, old *meetingRow) (*seriesPlan, error) {
 	if err = f.Err(); err != nil {
 		return nil, err
 	}
+	if err = c.refuseCancelledSection(p.section); err != nil {
+		return nil, err
+	}
 	_ = c.DB.QueryRow(`SELECT staff_id FROM section_teachers WHERE section_id=? ORDER BY role='primary' DESC,staff_id LIMIT 1`, p.section).Scan(&p.teacher)
 	return p, nil
 }

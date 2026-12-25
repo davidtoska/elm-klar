@@ -123,6 +123,13 @@ apply effect ( model, cmd ) =
             in
             ( { model | chrome = chrome }, Cmd.batch [ cmd, Cmd.map ChromeMsg notice ] )
 
+        Caution title body ->
+            let
+                ( chrome, notice ) =
+                    Chrome.caution title body model.chrome
+            in
+            ( { model | chrome = chrome }, Cmd.batch [ cmd, Cmd.map ChromeMsg notice ] )
+
         ClearNotices ->
             ( { model | chrome = Chrome.clearToasts model.chrome }, cmd )
 

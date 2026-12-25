@@ -104,7 +104,7 @@ never touches.
    Mathematics 10-2 shows its mark distribution beside last term's. Approve; the next
    section is selected.
 6. Ctrl+K, "timetable", Enter. Day by room, building B. Drag Mathematics 10-2 at 10:45 down
-   to 12:00. It springs back; the alert lists "Ingrid Solberg teaches Physics 11-1 then"
+   to 12:00, Save. The dialog lists "Ingrid Solberg teaches Physics 11-1 then"
    and "14 students have Spanish 10-1 then", and offers free slots as buttons, the first
    "Today 13:45 in B204". Choose it: "This lesson only", saved.
 7. Sections, term "Term 2 2026/27" (enrolment is open for it), Chemistry 11-1: 24 of 24,
@@ -589,8 +589,8 @@ that makes the screen; "+" a slice that adds to it.
    (`donutRemote`). Administrator: the same plus users and audit counts. Bursar (S30):
    receivable per currency, overdue over 30 days, collected this month against last
    (`Stat.moneyChange`), drafts not issued. Every tile has `Stat.onClick` to the filtered
-   list. A list "Waiting for you" (counts with links) replaces any feed of latest
-   changes. Teacher "My day": the lessons of today in order, own and covered, with room,
+   list. The tiles are what waits for the person (counts with links); there is no feed of
+   latest changes and no separate list. Teacher "My day": the lessons of today in order, own and covered, with room,
    register state and a "Take register" link; on a day without lessons the latest school
    day's lessons with "Register outstanding" where it is; "To grade" (assessments past
    due with ungraded scores); returned sections; and for a homeroom teacher a "My
@@ -836,9 +836,11 @@ feature.
   a `pending` event and opens a `Modal` with a `Radio` ("This lesson only" / "Every week
   from") and a `DatePicker` shown for the second choice (default the lesson's date), one
   Save button. `ConfirmDialog` is not used here: it has one confirm action. On refusal
-  the event springs back, focus returns to it (`TimeGrid.focusEvent`) and an `Alert`
-  above the grid lists every clash and up to 8 suggested slots as buttons; choosing one
-  runs the same move. Nothing is silently adjusted. Clicking an empty slot offers "Add a
+  the dialog stays open with an `Alert` that lists every clash and up to 8 suggested slots
+  as buttons; choosing one runs the same move. Cancel puts the event back and the focus on
+  it (`TimeGrid.focusEvent`). (Changed 25 Dec: the alert stood above the grid, outside the
+  window for every slot after noon.) The dialog names the period the lesson will get, and
+  Save is off for a time that is no period. Nothing is silently adjusted. Clicking an empty slot offers "Add a
   lesson" for a section chosen with `Select.serverSearch` (a new weekly meeting from that
   date, or a single extra lesson). Resizing to two periods makes a double lesson on an
   allowed pair with the second period free; any other length is refused.
@@ -948,6 +950,13 @@ feature.
   student is not `active`). `level` and `prerequisite` can be overridden with
   `enrolment.override` and a reason, stored on the row and in the history; the others
   cannot. Capacity is never overridden: the registrar raises the capacity instead.
+- Section status (`server/section_status.go`). Planned to open or cancelled, open to closed or
+  cancelled; closed and cancelled have no way back, and any other step is 409
+  `invalidTransition`. The page asks first, with the numbers of the section. Closing empties
+  the waiting list; the roster and the lessons stay. Cancelling also drops the enrolled
+  students (events with the reason, the block is free) and cancels every lesson that has no
+  register; lessons with a register stay. A cancelled section takes no new or restored lesson
+  (409 `sectionCancelled`), and a section that has ended takes no new capacity.
 - Promotion. Dropping an enrolled student, or raising capacity, promotes waiting students
   in position order while places remain, re-checking `clash` for each: a student who now
   clashes is skipped with an event `skipped` that says why, and keeps the position. One
@@ -1137,7 +1146,7 @@ Core:
 | POST, PUT | `/api/courses`, `/api/courses/{id}` | course.write | no / yes | unique code; prerequisite rows; no cycle (422 on the row) | S5 |
 | POST, PUT | `/api/rooms`, `/api/rooms/{id}` | course.write | no / yes | unique code; capacity >= 1 | S5 |
 | GET | `/api/search?q` | signed in staff | | students, guardians, staff, courses, sections (extensions add invoices, applications): 8 each, by permission, limited rows per `studentView` | S5 |
-| PUT | `/api/sections/{id}` | section.write | yes | capacity >= enrolled count; a raise promotes; status; teachers | S6 |
+| PUT | `/api/sections/{id}` | section.write | yes | capacity >= enrolled count; a raise promotes; status (steps and consequences in 5.4); teachers | S6 |
 | GET | `/api/sections/{id}/roster`, `/eligible` | section.read | | enrolled + waiting (the medical marker by permission); eligible students with verdict hints | S6 |
 | POST | `/api/sections/{id}/roster/check` | enrolment.write | query | `add`, `remove` id lists -> verdict per student | S6 |
 | PUT | `/api/sections/{id}/roster` | enrolment.write | yes | applies add/remove with `version`; overrides need enrolment.override + reason | S6 |

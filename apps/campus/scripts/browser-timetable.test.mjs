@@ -179,8 +179,13 @@ test('a refused gesture springs back: the lesson is where it was, the alert name
   await see(page, 'The room is taken then by');
   const same = (await api(server.url, marte, 'GET', `/api/timetable?from=${day}&to=${day}`)).body.lessons.find((l) => l.id === a.id);
   assert.deepEqual([same.date, same.period, same.room], [a.date, a.period, a.room]);
+  // campus-f1-2: the refusal is read in the dialog, and Cancel puts the lesson back
+  assert.ok(await page.evaluate('!!document.querySelector("#gesture-clashes").closest("[role=dialog]")'), 'the clash stands in the dialog');
+  await page.click('#gesture-cancel');
+  await page.wait('!document.querySelector("#gesture-save")', 'the dialog to close');
   await page.wait(`document.activeElement?.id === ${JSON.stringify(event.slice(1))}`, 'the focus back on the event');
   assert.ok(!(await page.evaluate(`document.querySelector(${JSON.stringify(event)}).innerText`)).includes(pair.other.room), 'the event is back in its own room');
+  assert.doesNotMatch(await page.evaluate('[...document.querySelectorAll("[aria-live], [role=status]")].map((e) => e.innerText).join(" ")'), /Moved to/, 'nothing says that the lesson was moved');
   assert.deepEqual(problems(page, expected), []);
 });
 
@@ -237,5 +242,89 @@ test('Add a lesson from an empty slot: Enter on a slot opens the dialog, a secti
   await page.wait('!!document.querySelector("#gesture-clashes") || document.querySelectorAll("[id^=timetable-event-]").length > 0', 'the answer');
   assert.equal((await page.evaluate('!!document.querySelector("#gesture-clashes")')), false, 'the extra lesson has no clash');
   assert.equal((await lessonsOf()).filter((l) => l.section === 'Mathematics 10-2').length, before + 1, 'one more lesson of the section that day');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+const press = async (from, to) => {
+  const mouse = (type, at, buttons) => page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', buttons, clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...from });
+  await mouse('mousePressed', from, 1);
+  await frames();
+  await mouse('mouseMoved', to, 1);
+  await frames();
+  await mouse('mouseReleased', to, 0);
+  await frames();
+};
+
+// Presses the empty quarter that starts so many minutes after midnight, in the room column of two lessons that give the scale.
+const pressSlot = async ([first, second], minutes) => {
+  const at = await page.evaluate(`(() => {
+    const event = (id) => document.querySelector('#timetable-event-' + id);
+    event(${first.id}).scrollIntoView({ block: 'start' });
+    const a = event(${first.id}).getBoundingClientRect();
+    const b = event(${second.id}).getBoundingClientRect();
+    return { x: a.x + a.width / 2, y: a.top + (${minutes} + 7 - ${first.startsMin}) * (b.top - a.top) / ${second.startsMin - first.startsMin} };
+  })()`);
+  await press(at, { x: at.x, y: at.y + 1 });
+};
+
+// The focus comes back to the grid after the dialog has closed, and may scroll it: a press before that would land elsewhere.
+const leaveDialog = async () => {
+  await page.click('#gesture-cancel');
+  await page.wait('!document.querySelector("#gesture-save") && document.activeElement?.id === "timetable"', 'the dialog to close and the focus back on the grid');
+};
+
+test('campus-f1-2 and f1-5: a pressed afternoon slot names the period the lesson gets, a refusal stays in the dialog inside the window, and a time between the periods cannot be saved', { timeout: 150000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const day = '2026-12-15';
+  const lessonsOf = async () => (await api(server.url, astrid, 'GET', `/api/timetable?from=${day}&to=${day}`)).body.lessons;
+  const before = await lessonsOf();
+  const above = before.filter((l) => l.room === 'B113' && l.section === 'English 11-1').sort((a, b) => a.startsMin - b.startsMin);
+  assert.equal(above.length, 2, 'two lessons in B113 before noon');
+  assert.ok(!before.some((l) => l.room === 'B113' && l.startsMin >= 720), 'B113 is empty in the afternoon');
+  await page.setViewport(1280, 800);
+  await signIn(page, server.url, people.astrid, `/timetable?date=${day}&building=B`);
+  await page.wait(`!!document.querySelector("#timetable-event-${above[0].id}")`, 'the grid');
+
+  await pressSlot(above, 750);
+  await page.wait('!!document.querySelector("#gesture-slot")', 'the dialog');
+  assert.match(await page.evaluate('document.querySelector("#gesture-slot").innerText'), /12:00–12:45, B113/);
+  await page.click('#timetable-gesture-section');
+  await page.send('Input.insertText', { text: 'Drama 9-1' });
+  await page.click('[role=option]', 'Drama 9-1');
+  await page.click('#gesture-save');
+  await page.wait('!!document.querySelector("[role=dialog] #gesture-clashes")', 'the refusal in the dialog');
+  const seen = await page.evaluate('(() => { const r = document.querySelector("#gesture-clashes").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()');
+  assert.ok(seen, 'the refusal is inside the window');
+  assert.equal((await lessonsOf()).length, before.length, 'no lesson was made');
+  await leaveDialog();
+
+  await pressSlot(above, 765);
+  await page.wait('!!document.querySelector("#gesture-slot")', 'the dialog');
+  assert.match(await page.evaluate('document.querySelector("#gesture-slot").innerText'), /12:45–13:30, B113/);
+  await leaveDialog();
+
+  await pressSlot(above, 690);
+  await page.wait('!!document.querySelector("#gesture-unusable")', 'the reason the slot cannot be used');
+  assert.ok(await page.evaluate('document.querySelector("#gesture-save").disabled'), 'Save is off');
+  await leaveDialog();
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('campus-f1-3: on a phone the week stands under the calendar over the full width', { timeout: 90000 }, async () => {
+  await signIn(page, server.url, people.marte, '/timetable?view=week&date=2026-12-15');
+  try {
+    for (const width of [390, 600]) {
+      await page.setViewport(width, 844);
+      await page.wait(`(() => {
+        const grid = document.querySelector('#timetable-week')?.getBoundingClientRect();
+        const calendar = document.querySelector('#timetable-date')?.getBoundingClientRect();
+        return !!grid && !!calendar && grid.width > innerWidth - 60 && grid.top >= calendar.bottom;
+      })()`, `the week under the calendar at ${width} px`);
+      assert.deepEqual(await checkPage(page), []);
+    }
+  } finally {
+    await page.setViewport(1280, 800);
+  }
   assert.deepEqual(problems(page, expected), []);
 });

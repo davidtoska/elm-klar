@@ -91,15 +91,15 @@ func (s *Server) sectionGet(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var name, block, code, title, termName, status, gradeStatus, gradeNote, groupName, roomCode string
+	var name, block, code, title, termName, termStatus, status, gradeStatus, gradeNote, groupName, roomCode string
 	var course, term, capacity, enrolled, waiting, version int64
 	var year int
 	var group, room sql.NullInt64
-	err = c.DB.QueryRow(`SELECT s.name,s.block,s.course_id,c.code,c.title,c.year_level,s.term_id,t.name,s.group_id,COALESCE(g.name,''),
+	err = c.DB.QueryRow(`SELECT s.name,s.block,s.course_id,c.code,c.title,c.year_level,s.term_id,t.name,t.status,s.group_id,COALESCE(g.name,''),
 		s.capacity,s.enrolled_count,s.waitlist_count,s.status,s.grade_status,s.grade_note,s.room_id,COALESCE(r.code,''),s.version
 		FROM sections s JOIN courses c ON c.id=s.course_id JOIN terms t ON t.id=s.term_id
 		LEFT JOIN groups g ON g.id=s.group_id LEFT JOIN rooms r ON r.id=s.room_id WHERE s.id=?`, id).
-		Scan(&name, &block, &course, &code, &title, &year, &term, &termName, &group, &groupName,
+		Scan(&name, &block, &course, &code, &title, &year, &term, &termName, &termStatus, &group, &groupName,
 			&capacity, &enrolled, &waiting, &status, &gradeStatus, &gradeNote, &room, &roomCode, &version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, c.NotFound()
@@ -116,8 +116,12 @@ func (s *Server) sectionGet(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	open, err := openLessons(c.DB, id)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{"id": id, "name": name, "block": block, "courseId": course, "courseCode": code, "courseTitle": title,
-		"yearLevel": year, "termId": term, "term": termName, "meetings": meetings, "groupId": nullInt(group), "group": groupName,
+		"openLessons": open, "termStatus": termStatus, "yearLevel": year, "termId": term, "term": termName, "meetings": meetings, "groupId": nullInt(group), "group": groupName,
 		"capacity": capacity, "enrolled": enrolled, "waiting": waiting, "status": status, "gradeStatus": gradeStatus,
 		"gradeNote": gradeNote, "roomId": nullInt(room), "room": roomCode, "version": version, "teachers": teachers,
 		"teaches": c.teachesSection(id)}, nil

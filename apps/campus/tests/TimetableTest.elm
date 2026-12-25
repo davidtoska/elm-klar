@@ -3,6 +3,7 @@ module TimetableTest exposing (suite)
 import Api.Timetable exposing (Lesson, Period)
 import Expect
 import Json.Decode as Decode
+import Page.TimetableGestureState as Gesture
 import Test exposing (Test, describe, test)
 import Time
 import Timetable
@@ -121,6 +122,16 @@ suite =
                     ( Timetable.weekEvent oslo (lesson "2026-10-27") /= Nothing
                     , Timetable.weekEvent oslo (lesson "27.10.2026") /= Nothing
                     )
+        , test "a gesture names the period the lesson gets, not the quarter pressed (campus-f1-5)" <|
+            \_ ->
+                [ { startsMin = 610, endsMin = 625, length = 1 }
+                , { startsMin = 590, endsMin = 605, length = 1 }
+                , { startsMin = 700, endsMin = 715, length = 1 }
+                , { startsMin = 600, endsMin = 620, length = 0 }
+                , { startsMin = 600, endsMin = 900, length = 9 }
+                ]
+                    |> List.map (Gesture.slotOf periods)
+                    |> Expect.equal [ Gesture.Fits 600 645, Gesture.Fits 600 645, Gesture.NotAPeriod, Gesture.NotWholePeriods, Gesture.NotWholePeriods ]
         , test "the clash report decodes clashes whose room, teacher and count may be missing" <|
             \_ ->
                 Decode.decodeString Api.Timetable.clashReportDecoder

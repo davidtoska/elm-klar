@@ -262,6 +262,7 @@ test('J12 absence log: the rows on screen equal the API total; "Mark excused" on
   await page.evaluate(`document.querySelector('input[type=checkbox][aria-label*="all" i]').click()`);
   await page.click('#log-excuse');
   await see(page, 'Write a reason');
+  assert.deepEqual(await page.evaluate('[document.activeElement?.id, document.activeElement?.getAttribute("aria-invalid"), !!document.querySelector(".klar-toast--success")]'), ['log-reason', 'true', false], 'the error stands on the field, which has the focus, and nothing is told as a success');
   await page.text('#log-reason', 'Office decision');
   await page.click('#log-excuse');
   await see(page, `Mark ${total} as excused?`);

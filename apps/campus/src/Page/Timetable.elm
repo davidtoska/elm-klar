@@ -91,7 +91,7 @@ stepKey =
 
 init : String -> Model
 init seed =
-    { grid = TimeGrid.init "timetable" |> TimeGrid.setSpan TimeGrid.day
+    { grid = Day.emptyGrid ""
     , calendar = Calendar.init "timetable-date"
     , buildings = Select.init "timetable-building"
     , date = ""
@@ -517,14 +517,21 @@ update context msg model =
                         Nothing ->
                             model
 
-                ( week, weekCmd ) =
-                    if out.series && model.mode == "week" then
-                        Week.reload context model.week
+                settled =
+                    if model.gesture.draft /= Nothing && out.settled /= Nothing then
+                        { withSaved | gesture = out.model, grid = Day.emptyGrid model.date, week = Week.restart withSaved.week }
 
                     else
-                        ( withSaved.week, Cmd.none )
+                        { withSaved | gesture = out.model }
+
+                ( week, weekCmd ) =
+                    if out.series && model.mode == "week" then
+                        Week.reload context settled.week
+
+                    else
+                        ( settled.week, Cmd.none )
             in
-            ( { withSaved | gesture = out.model, week = week }
+            ( { settled | week = week }
             , Cmd.batch
                 [ Cmd.map GestureMsg out.cmd
                 , Cmd.map WeekMsg weekCmd
@@ -533,9 +540,9 @@ update context msg model =
 
                   else
                     Cmd.none
-                , out.settled |> Maybe.map (focusLesson withSaved) |> Maybe.withDefault Cmd.none
+                , out.settled |> Maybe.map (focusLesson settled) |> Maybe.withDefault Cmd.none
                 ]
-            , NoEffect
+            , Gesture.effect context model.gesture out.model
             )
 
         CloseLesson ->
@@ -726,11 +733,19 @@ calendarView context model =
 -}
 weekBody : Context -> Model -> Html Msg
 weekBody context model =
-    Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignStart ]
-        [ calendarView context model
-        , Layout.stack [ Layout.gap 2, Layout.grow ]
-            [ Html.map WeekMsg (Week.view context model.rooms { writable = Context.can context "timetable.write", pending = Gesture.pending model.gesture } model.week) ]
-        ]
+    let
+        week =
+            Html.map WeekMsg (Week.view context model.rooms { writable = Context.can context "timetable.write", pending = Gesture.pending model.gesture } model.week)
+    in
+    if context.narrow then
+        -- beside the calendar the five days would have no room on a phone
+        Layout.stack [ Layout.gap 3 ] [ calendarView context model, week ]
+
+    else
+        Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignStart ]
+            [ calendarView context model
+            , Layout.stack [ Layout.gap 2, Layout.grow ] [ week ]
+            ]
 
 
 dayItems : Context -> Model -> List (Html Msg)

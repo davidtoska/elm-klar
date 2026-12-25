@@ -132,7 +132,7 @@
   the save (checked first), not for words already on screen.
 
 - Gestures (B20, S11): `TimeGrid.change` is read in `Page.Timetable` (day) and `WeekPlan` (week, through `Outcome.changed`); the draft is
-  `Timetable.pendingEvent`, which replaces the lesson's own event until the dialog is answered. The refusal puts the draft away, which
+  `Timetable.pendingEvent`, which replaces the lesson's own event until the dialog is answered. Cancel puts the draft away (a refusal stays in the dialog), which
   springs the event back, and `TimeGrid.focusEvent` returns the focus; the browser case reads the focus after a refused and after a saved move.
   Space is not in the browser helper's key table, so `browser-timetable` sends it with `Input.dispatchKeyEvent` (key " ", code "Space").
 - `Modal` + `Radio`: `Radio` options are indexed by position in the DOM (`input[name=gesture-scope]`, value "0", "1"), not by their value,
@@ -334,3 +334,17 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - After a term is closed its enrolments are `completed`: registers, the portal and the timetable read `enrolled` and `completed`, so
   the last lessons of a term that is closed early still work.
 - The browser cases are in `scripts/browser-recheck.test.mjs`, the server's in `server/recheck_test.go`.
+
+## After the last tester (25 Dec, campus-f1-1 to f1-8)
+
+- A step with no way back asks first, and the question has the numbers of the record. The server does what the question says in one
+  write: a cancelled section left six students enrolled and its lessons in the timetable. "Terminal" on a `StateMachine` is no question.
+- An answer belongs where the person looks. The refusal of a gesture stood above a grid that is taller than the window; it stands in
+  the dialog now, and the dialog stays open. The answer of a series change still stands above the grid, so it also gives a toast.
+- `TimeGrid` says "Moved to ..." when the event is dropped, before the application has asked or saved, and has no way to take it back. The
+  page starts the grid's state over when a move ends (`TimetableDay.emptyGrid`, `WeekPlan.restart`): the public API has only `init` for it.
+- `DataGrid.changes` leaves out a cell whose text cannot be saved. "Is something unsaved" must also ask `problems` or `canSave`: the scores,
+  the final grades and the register all missed it, and leaving threw the text away.
+- `Ui.Notice` is a success. What was not done is `Ui.Caution`, and a missing field is an error on the field with the focus in it.
+- A seed for a term that has not started must not use the term's first day as "when it happened".
+- The browser cases are in the timetable, enrolment, grades and teaching files; the server's in `server/section_status_test.go`.

@@ -1,4 +1,4 @@
-module WeekPlan exposing (Model, Msg, Outcome, focusEvent, init, lessonOf, reload, replace, set, setToday, update, view, viewWith)
+module WeekPlan exposing (Model, Msg, Outcome, focusEvent, init, lessonOf, reload, replace, restart, set, setToday, update, view, viewWith)
 
 {-| A read-only school week on a `TimeGrid.workWeek`: the lessons of one teacher, room,
 homeroom group or student (S9). The timetable's "Week" view, the staff page and the student
@@ -49,6 +49,19 @@ init id =
     , asked = Nothing
     , query = ""
     , from = ""
+    }
+
+
+{-| The grid from the start on the same week, when a move is over: what its live region said of the drop
+("Moved to ...") does not stand after the lesson went back or somewhere else.
+-}
+restart : Model -> Model
+restart model =
+    { model
+        | grid =
+            TimeGrid.init model.id
+                |> TimeGrid.setSpan TimeGrid.workWeek
+                |> (Date.fromIso model.from |> Maybe.map TimeGrid.showDate |> Maybe.withDefault identity)
     }
 
 

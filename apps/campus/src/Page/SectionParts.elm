@@ -106,6 +106,12 @@ eventText locale e =
                 "dropped" ->
                     say "meldt av" "dropped" locale
 
+                "moved" ->
+                    say "byttet gruppe" "changed section" locale
+
+                "withdrawn" ->
+                    say "meldt ut av skolen" "withdrawn from the school" locale
+
                 "override" ->
                     say "regel overstyrt" "rule overridden" locale
 

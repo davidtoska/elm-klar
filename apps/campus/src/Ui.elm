@@ -41,6 +41,8 @@ type Effect
     | ReplaceUrl String
     | GoToAnnounce String String String
     | Notice String String
+      -- something was not done: never in the green of a success
+    | Caution String String
     | UndoNotice String String Int
     | ClearNotices
 

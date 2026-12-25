@@ -118,19 +118,7 @@ scoresView context model =
                 |> Scoring.percentText locale
 
         status =
-            if model.unsaved == 0 then
-                tx "Ingen ulagrede celler." "No unsaved cells."
-
-            else
-                Plural.count locale model.unsaved { nb = ( "ulagret celle", "ulagrede celler" ), en = ( "unsaved cell", "unsaved cells" ) }
-                    ++ tx ". Klassesnitt etter lagring: " ". Class average after save: "
-                    ++ (if String.isEmpty average then
-                            "–"
-
-                        else
-                            average
-                       )
-                    ++ "."
+            statusText locale { unsaved = model.unsaved, invalid = model.invalid, average = average }
     in
     Layout.stack [ Layout.gap 4 ]
         [ case book of
@@ -289,10 +277,13 @@ filterControl context model book =
                 )
             , SegmentedControl.selected model.filter
             , SegmentedControl.onChange Filter
-            , SegmentedControl.disabled (model.unsaved > 0)
+            , SegmentedControl.disabled (hasTyped model)
             , SegmentedControl.settings context.settings
             ]
-        , if model.unsaved > 0 then
+        , if model.invalid > 0 then
+            Text.secondary (text locale "Rett cellene først for å bytte kategori." "Correct the cells first to change category.")
+
+          else if model.unsaved > 0 then
             Text.secondary (text locale "Lagre først for å bytte kategori." "Save first to change category.")
 
           else

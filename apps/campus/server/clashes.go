@@ -37,7 +37,7 @@ type slotOf struct {
 // made here and not in SQL: a self-join of the meetings took over a second at the full seed.
 func overlaps(db DB, term int64) ([][2]slotOf, error) {
 	rows, err := db.Query(`SELECT m.section_id,COALESCE(m.room_id,0),m.weekday,p.number,p.number+m.length,m.effective_from,COALESCE(m.effective_to,'9999-12-31')
-		FROM meetings m JOIN sections s ON s.id=m.section_id JOIN periods p ON p.id=m.period_id WHERE s.term_id=? ORDER BY m.id`, term)
+		FROM meetings m JOIN sections s ON s.id=m.section_id JOIN periods p ON p.id=m.period_id WHERE s.term_id=? AND s.status<>'cancelled' ORDER BY m.id`, term)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +197,7 @@ func termClashes(c *Ctx, term int64) ([]clash, error) {
 	}
 	caps, err := c.DB.Query(`SELECT DISTINCT s.id,r.id,s.enrolled_count,r.capacity,COALESCE(co.requires_room_type,''),r.type
 		FROM meetings m JOIN sections s ON s.id=m.section_id JOIN courses co ON co.id=s.course_id JOIN rooms r ON r.id=m.room_id
-		WHERE s.term_id=? AND (s.enrolled_count>r.capacity OR (co.requires_room_type IS NOT NULL AND co.requires_room_type<>r.type)) ORDER BY s.id`, term)
+		WHERE s.term_id=? AND s.status<>'cancelled' AND (s.enrolled_count>r.capacity OR (co.requires_room_type IS NOT NULL AND co.requires_room_type<>r.type)) ORDER BY s.id`, term)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +247,7 @@ func (s *Server) clashReport(c *Ctx) (any, error) {
 		return nil, err
 	}
 	load, err := rowsToList(c.DB, `SELECT st.id,st.first_name||' '||st.last_name,COALESCE(SUM(m.length),0),st.max_weekly_lessons
-		FROM staff st JOIN section_teachers t ON t.staff_id=st.id JOIN sections s ON s.id=t.section_id AND s.term_id=?
+		FROM staff st JOIN section_teachers t ON t.staff_id=st.id JOIN sections s ON s.id=t.section_id AND s.term_id=? AND s.status<>'cancelled'
 		LEFT JOIN meetings m ON m.section_id=s.id GROUP BY st.id
 		ORDER BY (COALESCE(SUM(m.length),0)>st.max_weekly_lessons) DESC, COALESCE(SUM(m.length),0)*1.0/st.max_weekly_lessons DESC, st.id`,
 		[]string{"staffId", "name", "lessons", "max"}, term)

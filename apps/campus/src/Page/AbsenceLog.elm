@@ -16,6 +16,7 @@ import Html exposing (Html)
 import Html.Attributes as Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
@@ -59,6 +60,7 @@ type alias Model =
     , views : SavedViews.State
     , viewsAsked : Bool
     , reason : String
+    , reasonMissing : Bool
     , pending : Maybe Pending
     , confirm : ConfirmDialog.State
     , counter : Int
@@ -94,6 +96,7 @@ type Msg
     | GotViews (Result Api.Failure (Maybe (List SavedViews.SavedView)))
     | ViewsSaved (Result Api.Failure (Maybe (List SavedViews.SavedView)))
     | ReasonInput String
+    | ReasonFocused
     | Ask
     | GotCount Target (Result Api.Failure ( Int, Int ))
     | ConfirmMsg ConfirmDialog.Msg
@@ -117,6 +120,7 @@ init =
     , views = SavedViews.init "log-views"
     , viewsAsked = False
     , reason = ""
+    , reasonMissing = False
     , pending = Nothing
     , confirm = ConfirmDialog.init "log-excuse-dialog"
     , counter = 0
@@ -427,18 +431,14 @@ update context msg model =
             ( model, Cmd.none, resultEffect result )
 
         ReasonInput reason ->
-            ( { model | reason = reason }, Cmd.none, NoEffect )
+            ( { model | reason = reason, reasonMissing = False }, Cmd.none, NoEffect )
+
+        ReasonFocused ->
+            ( model, Cmd.none, NoEffect )
 
         Ask ->
-            let
-                locale =
-                    Settings.locale context.settings
-            in
             if String.isEmpty (String.trim model.reason) then
-                ( model
-                , Cmd.none
-                , Notice (text locale "Fravær" "Absence") (text locale "Skriv en grunn før du markerer som dokumentert." "Write a reason before marking as excused.")
-                )
+                ( { model | reasonMissing = True }, Klar.focus "log-reason" ReasonFocused, NoEffect )
 
             else
                 case ServerList.target Ids.int model.list of
@@ -457,12 +457,12 @@ update context msg model =
                     Settings.locale context.settings
             in
             if count == 0 then
-                ( model, Cmd.none, Notice (text locale "Fravær" "Absence") (text locale "Ingen fravær eller forsentkomminger å endre." "No absent or late marks to change.") )
+                ( model, Cmd.none, Caution (text locale "Fravær" "Absence") (text locale "Ingen fravær eller forsentkomminger å endre." "No absent or late marks to change.") )
 
             else if count > limit then
                 ( model
                 , Cmd.none
-                , Notice (text locale "Fravær" "Absence")
+                , Caution (text locale "Fravær" "Absence")
                     (Plural.count locale count { nb = ( "rad", "rader" ), en = ( "row", "rows" ) } ++ text locale " treffer. Snevre inn filteret til høyst " " match. Narrow the filter to at most " ++ String.fromInt limit ++ ".")
                 )
 
@@ -610,7 +610,7 @@ failed context failure =
         Unauthorized
 
     else
-        Notice (text (Settings.locale context.settings) "Kunne ikke telle" "Could not count") failure.message
+        Caution (text (Settings.locale context.settings) "Kunne ikke telle" "Could not count") failure.message
 
 
 saveViews : Context -> Model -> Cmd Msg
@@ -769,7 +769,7 @@ view context model =
                  , Table.emptyState [ EmptyState.title (tx "Ingen fravær i perioden." "No absence in this period.") ]
                  ]
                     ++ (if office then
-                            [ Table.selectable, Table.bulkActions (Parts.bulkButtons settings { reason = model.reason, onReason = ReasonInput, onAsk = Ask }) ]
+                            [ Table.selectable, Table.bulkActions (Parts.bulkButtons settings { reason = model.reason, missing = model.reasonMissing, onReason = ReasonInput, onAsk = Ask }) ]
 
                         else
                             []

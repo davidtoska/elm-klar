@@ -22,7 +22,7 @@ typeLimit =
     500
 
 
-bulkButtons : Settings.Settings -> { reason : String, onReason : String -> msg, onAsk : msg } -> List (Html msg)
+bulkButtons : Settings.Settings -> { reason : String, missing : Bool, onReason : String -> msg, onAsk : msg } -> List (Html msg)
 bulkButtons settings config =
     let
         locale =
@@ -34,6 +34,13 @@ bulkButtons settings config =
             , TextInput.label (text locale "Grunn" "Reason")
             , TextInput.value config.reason
             , TextInput.onInput config.onReason
+            , TextInput.errorMaybe
+                (if config.missing then
+                    Just (text locale "Skriv en grunn før du markerer som dokumentert." "Write a reason before marking as excused.")
+
+                 else
+                    Nothing
+                )
             , TextInput.maxLength 200
             , TextInput.size Theme.Small
             , TextInput.settings settings

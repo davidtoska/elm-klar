@@ -222,7 +222,12 @@ canSave settings model =
 
 refresh : Context -> Model -> Model
 refresh context model =
-    { model | unsaved = model.dirty || not (List.isEmpty (Grid.changes (attributes context.settings model) model.grid)) }
+    let
+        attrs =
+            attributes context.settings model
+    in
+    -- typed text that is no status is not among the changes, and would be lost all the same
+    { model | unsaved = model.dirty || not (List.isEmpty (Grid.changes attrs model.grid)) || not (Grid.canSave attrs model.grid) }
 
 
 {-| The Status of the first student, so the first key typed is a status code.

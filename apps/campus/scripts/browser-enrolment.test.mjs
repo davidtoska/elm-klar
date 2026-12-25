@@ -3,7 +3,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, goto, signIn, signOut, checkPage, problems, englishBrowser } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, toast, goto, signIn, signOut, checkPage, problems, englishBrowser } from './server.mjs';
 
 let server;
 let page;
@@ -158,5 +158,41 @@ test('campus-2-2, 2-20 and 2-28: the bursar has no chronic-absence filter and a 
   await see(page, 'does not exist');
   assert.equal(await page.evaluate('!!document.querySelector("[role=tab]")'), false);
   assert.equal(await page.evaluate('document.querySelector("main").innerText.includes("notFound")'), false);
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('campus-f1-1: cancelling a running section asks with its numbers, Keep leaves it alone, and cancelling frees the students and the timetable', { timeout: 150000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const day = '2026-12-15';
+  const lesson = (await api(server.url, marte, 'GET', `/api/timetable?from=${day}&to=${day}`)).body.lessons.find((l) => l.section === 'English 11-1');
+  const sectionOf = async () => (await api(server.url, marte, 'GET', `/api/sections/${lesson.sectionId}`)).body;
+  const before = await sectionOf();
+  assert.ok(before.enrolled > 1 && before.openLessons > 1, 'a section with students and lessons');
+  const cancelButton = () => page.click('#section-status-event-3');
+  await signIn(page, server.url, people.marte, `/sections/${lesson.sectionId}`);
+  await see(page, 'Change capacity');
+  await cancelButton();
+  await page.wait('document.activeElement?.id === "section-status-dialog-cancel"', 'the question');
+  const question = await page.evaluate('document.querySelector("#section-status-dialog").innerText');
+  assert.match(question, /Cancel English 11-1\?/);
+  assert.match(question, new RegExp(`${before.enrolled} students are taken off the roster`));
+  assert.match(question, new RegExp(`${before.openLessons} lessons without a register are cancelled`));
+  assert.match(question, /cannot be opened again/);
+  await page.click('#section-status-dialog-cancel');
+  await page.wait('!document.querySelector("#section-status-dialog-cancel")?.getClientRects().length', 'the question to close');
+  assert.equal((await sectionOf()).status, 'open');
+
+  await cancelButton();
+  await page.wait('document.activeElement?.id === "section-status-dialog-cancel"', 'the question again');
+  await page.click('#section-status-dialog button', 'Cancel section');
+  await toast(page, 'Section cancelled');
+  await see(page, 'Nobody is enrolled');
+  assert.equal(await page.evaluate('!!document.querySelector("#section-roster-edit, #section-capacity-edit")'), false, 'nothing offers a change of a cancelled section');
+  const after = await sectionOf();
+  assert.deepEqual([after.status, after.enrolled, after.openLessons], ['cancelled', 0, 0]);
+  assert.deepEqual(await checkPage(page), []);
+
+  await goto(page, `${server.url}/timetable?date=${day}&building=${lesson.building}`);
+  await page.wait(`document.querySelector('#timetable-event-${lesson.id}')?.getAttribute('aria-label')?.includes('cancelled')`, 'the lesson cancelled in the timetable');
   assert.deepEqual(problems(page, expected), []);
 });

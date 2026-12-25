@@ -62,6 +62,7 @@ type alias Section =
     , courseTitle : String
     , yearLevel : Int
     , term : String
+    , termStatus : String
     , group : String
     , capacity : Int
     , enrolled : Int
@@ -71,6 +72,7 @@ type alias Section =
     , version : Int
     , teachers : List Teacher
     , meetings : List Meeting
+    , openLessons : Int
     }
 
 
@@ -259,6 +261,7 @@ sectionDecoder =
         |> req "courseTitle" Decode.string
         |> req "yearLevel" Decode.int
         |> req "term" Decode.string
+        |> req "termStatus" Decode.string
         |> req "group" Decode.string
         |> req "capacity" Decode.int
         |> req "enrolled" Decode.int
@@ -276,6 +279,7 @@ sectionDecoder =
                 )
             )
         |> req "meetings" (Decode.list Api.Timetable.meetingDecoder)
+        |> req "openLessons" Decode.int
 
 
 rosterRowDecoder : Decoder RosterRow

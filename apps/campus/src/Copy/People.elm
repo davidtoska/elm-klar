@@ -52,8 +52,6 @@ module Copy.People exposing
     , tileSections
     , tileSectionsFull
     , tileStudents
-    , waitingForYou
-    , waitingNothing
     , yearLabel
     , yearShort
     )
@@ -244,16 +242,6 @@ tileSections locale =
 tileSectionsFull : Locale -> String
 tileSectionsFull locale =
     Locale.pick locale { nb = "Fulle grupper", en = "Sections full" }
-
-
-waitingForYou : Locale -> String
-waitingForYou locale =
-    Locale.pick locale { nb = "Venter på deg", en = "Waiting for you" }
-
-
-waitingNothing : Locale -> String
-waitingNothing locale =
-    Locale.pick locale { nb = "Ingenting venter på deg ennå.", en = "Nothing is waiting for you yet." }
 
 
 teacherSections : Locale -> String

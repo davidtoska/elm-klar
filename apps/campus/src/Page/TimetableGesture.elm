@@ -5,6 +5,7 @@ module Page.TimetableGesture exposing
     , alerts
     , begin
     , beginAdd
+    , effect
     , init
     , loadPeriods
     , modal
@@ -15,9 +16,9 @@ module Page.TimetableGesture exposing
 {-| The gesture path of a timetable change (S11, 5.2): a lesson dragged or moved with the keyboard
 on the grid. The finished gesture is a `TimeGrid.Change`; this module draws it as a pending draft,
 asks in a `Modal` whether it is for "This lesson only" or "Every week from" a date, and saves it
-(`PATCH /api/lessons/{id}` or `PATCH /api/meetings/{id}`). A refusal puts the lesson back (the
-draft goes), lists every clash above the grid with the slots the server suggests, and the page
-puts the focus back on the event. Nothing is adjusted silently.
+(`PATCH /api/lessons/{id}` or `PATCH /api/meetings/{id}`). A refusal stays in the dialog, with every
+clash and the slots the server suggests; Cancel puts the lesson back (the draft goes) and the focus
+on the event. Nothing is adjusted silently.
 -}
 
 import Api
@@ -37,7 +38,7 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.TimeGrid as TimeGrid
 import Page.TimetableChange as Change
-import Page.TimetableGestureState as State exposing (Adding, Asked, Draft, Msg(..), Scope(..))
+import Page.TimetableGestureState as State exposing (Asked, Draft, Msg(..), Scope(..))
 import Page.TimetableGestureView as View
 import Page.TimetableLesson exposing (text)
 import Timetable
@@ -96,6 +97,23 @@ loadPeriods context model =
 pending : Model -> Maybe ( Int, TimeGrid.Event Int )
 pending model =
     model.draft |> Maybe.map (\d -> ( d.lesson.id, Timetable.pendingEvent d.lesson d.room d.when ))
+
+
+{-| A notice when this update brought the answer of a series change: the whole answer stands above the
+grid, which may be outside the window.
+-}
+effect : Context -> Model -> Model -> Ui.Effect
+effect context before after =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    if before.notice /= after.notice && after.notice /= Nothing then
+        Ui.Notice (text locale "Serien er endret" "The series is changed")
+            (text locale "Hva som ble endret, står over timeplanen." "What changed is written above the timetable.")
+
+    else
+        Ui.NoEffect
 
 
 {-| A finished gesture on a lesson: draw it as a draft and ask which lessons it is for. A drop
@@ -163,27 +181,9 @@ weekdayOf date =
     Date.fromIso date |> Maybe.map Date.weekday |> Maybe.withDefault 1
 
 
-{-| How many periods a gesture covers: the lesson's own length when its duration is unchanged,
-else the periods from the one at its start to the one its end falls in. 0 when the end is not
-the end of a period; the server refuses a length it cannot use.
--}
-lengthOf : List Period -> Draft -> Int
-lengthOf periods draft =
-    if draft.endsMin - draft.startsMin == draft.lesson.endsMin - draft.lesson.startsMin then
-        draft.lesson.length
-
-    else
-        case ( Timetable.periodFor periods draft.startsMin, List.filter (\p -> p.endsMin == draft.endsMin) periods |> List.head ) of
-            ( Just first, Just last ) ->
-                last.number - first.number + 1
-
-            _ ->
-                0
-
-
 fieldsOf : List Room -> List Period -> Scope -> Draft -> List ( String, Encode.Value )
 fieldsOf rooms periods scope draft =
-    [ ( "startsMin", Encode.int draft.startsMin ), ( "length", Encode.int (lengthOf periods draft) ) ]
+    [ ( "startsMin", Encode.int draft.startsMin ), ( "length", Encode.int (State.lengthOf periods draft) ) ]
         ++ roomField rooms draft.lesson.room draft.room
         ++ (case scope of
                 ThisLesson ->
@@ -317,18 +317,6 @@ beginAdd context opener change model =
             Outcome model Cmd.none Nothing False Nothing
 
 
-{-| One period, or the periods from the slot's start to the end of the period its end falls in.
--}
-addLength : List Period -> Adding -> Int
-addLength periods adding =
-    case ( Timetable.periodFor periods adding.startsMin, List.filter (\p -> p.endsMin == adding.endsMin) periods |> List.head ) of
-        ( Just first, Just last ) ->
-            max 1 (last.number - first.number + 1)
-
-        _ ->
-            1
-
-
 update : Context -> List Room -> Msg -> Model -> Outcome
 update context rooms msg model =
     let
@@ -353,7 +341,7 @@ update context rooms msg model =
             Outcome { model | dialog = dialog } (Cmd.map DialogMsg cmd) Nothing False Nothing
 
         ChooseScope scope ->
-            quiet { model | scope = scope, error = Nothing }
+            quiet { model | scope = scope, error = Nothing, refusal = Nothing }
 
         FromMsg inner ->
             let
@@ -374,6 +362,10 @@ update context rooms msg model =
                     False
                     Nothing
 
+            else if Select.value sections /= Select.value model.sections then
+                -- what was refused was about the section chosen before
+                Outcome { model | sections = sections, error = Nothing, refusal = Nothing } (Cmd.map SectionMsg cmd) Nothing False Nothing
+
             else
                 Outcome { model | sections = sections } (Cmd.map SectionMsg cmd) Nothing False Nothing
 
@@ -385,7 +377,7 @@ update context rooms msg model =
                 quiet { model | found = Result.withDefault [] result |> Remote.Loaded }
 
         Cancel ->
-            settle model Cmd.none (model.draft |> Maybe.map (.lesson >> .id) |> Maybe.withDefault 0)
+            settle { model | error = Nothing, refusal = Nothing, reason = "" } Cmd.none (model.draft |> Maybe.map (.lesson >> .id) |> Maybe.withDefault 0)
 
         Save ->
             if model.busy then
@@ -434,7 +426,7 @@ update context rooms msg model =
                                         model.scope == Series
 
                                     common =
-                                        [ ( "sectionId", Encode.int section ), ( "startsMin", Encode.int a.startsMin ), ( "length", Encode.int (addLength model.periods a) ) ]
+                                        [ ( "sectionId", Encode.int section ), ( "startsMin", Encode.int a.startsMin ), ( "length", Encode.int (State.addLength model.periods a) ) ]
                                             ++ roomField rooms "" a.room
 
                                     asked =
@@ -531,24 +523,23 @@ askedId model =
     model.asking |> Maybe.map .lessonId |> Maybe.withDefault 0
 
 
+{-| The dialog stays open with the reason in it. When the answer is not a clash (somebody else changed the
+lesson, say) the lessons are read again too.
+-}
 refused : Context -> Model -> Api.Failure -> Outcome
 refused context model failure =
     let
-        id =
-            askedId model
-
-        keys =
-            Api.settleKey (Err failure) model.keys
+        settled =
+            { model | keys = Api.settleKey (Err failure) model.keys, busy = False }
     in
     case ( Change.clashOf failure, model.asking ) of
         ( Just verdict, Just asked ) ->
-            settle { model | keys = keys, refusal = Just ( asked, verdict ) } Cmd.none id
+            Outcome { settled | refusal = Just ( asked, verdict ) } Cmd.none Nothing False Nothing
 
         _ ->
-            settle
-                { model
-                    | keys = keys
-                    , error =
+            Outcome
+                { settled
+                    | error =
                         Just
                             (if String.isEmpty failure.message then
                                 text (Settings.locale context.settings) "Kunne ikke lagre." "Could not save."
@@ -558,7 +549,9 @@ refused context model failure =
                             )
                 }
                 Cmd.none
-                id
+                Nothing
+                True
+                Nothing
 
 
 modal : Context -> Model -> Overlay Msg

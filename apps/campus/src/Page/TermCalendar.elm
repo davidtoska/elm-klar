@@ -468,7 +468,7 @@ update context msg model =
                         ( next, reloadCmd ) =
                             reload context closed
                     in
-                    ( next, Cmd.batch [ cmd, reloadCmd ], Notice (text locale "Hendelsen er flyttet eller slettet av noen andre" "Someone else moved or removed this event") "" )
+                    ( next, Cmd.batch [ cmd, reloadCmd ], Caution (text locale "Hendelsen er flyttet eller slettet av noen andre" "Someone else moved or removed this event") "" )
 
                 Err failure ->
                     ( { model | latest = Remote.settle model.latest (Err (Api.toProblem failure)) }, Cmd.none, unauthorized failure )

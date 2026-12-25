@@ -544,8 +544,6 @@ view context model =
         , Html.map ChartsMsg (Charts.view context model.charts)
         , StartDay.view context RetryMyDay model.myDay
         , mineCard context model
-        , Card.view [ Card.title (People.waitingForYou locale), Card.headingLevel 2 ]
-            [ Text.secondary (People.waitingNothing locale) ]
         ]
 
 

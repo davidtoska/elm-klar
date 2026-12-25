@@ -1,4 +1,4 @@
-module Chrome exposing (Command(..), Env, Msg, State, announce, announceExcused, bell, clearToasts, focusShell, forPerson, init, listen, overlays, saved, start, subscription, update)
+module Chrome exposing (Command(..), Env, Msg, State, announce, announceExcused, bell, caution, clearToasts, focusShell, forPerson, init, listen, overlays, saved, start, subscription, update)
 
 {-| The parts of the frame that belong to no page: the command palette, the shortcut sheet, the
 toasts and the global shortcuts. Main owns one `State`, passes the settings and permissions in an
@@ -239,10 +239,22 @@ clearToasts state =
 {-| A success toast for something the person did on a page, with a title of the page's own.
 -}
 announce : String -> String -> State -> ( State, Cmd Msg )
-announce title body state =
+announce =
+    announceIn Theme.Success
+
+
+{-| A warning toast for something that was not done, or that someone else did meanwhile.
+-}
+caution : String -> String -> State -> ( State, Cmd Msg )
+caution =
+    announceIn Theme.Warning
+
+
+announceIn : Theme.Tone -> String -> String -> State -> ( State, Cmd Msg )
+announceIn tone title body state =
     let
         ( toasts, cmd ) =
-            Toast.push [ Toast.tone Theme.Success, Toast.title title, Toast.message body ] state.toasts
+            Toast.push [ Toast.tone tone, Toast.title title, Toast.message body ] state.toasts
     in
     ( { state | toasts = toasts }, Cmd.map ToastMsg cmd )
 

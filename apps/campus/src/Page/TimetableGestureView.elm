@@ -1,11 +1,13 @@
 module Page.TimetableGestureView exposing (alerts, modal)
 
-{-| The modal and the alerts of the gesture path (S11): what is asked and what was refused.
+{-| The modal and the alert of the gesture path (S11): what is asked and what was refused in the modal,
+and the answer of a series change above the grid.
 -}
 
 import Api.Timetable exposing (Verdict)
 import Context exposing (Context)
 import Html exposing (Html)
+import Html.Attributes
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.DatePicker as DatePicker
@@ -17,8 +19,8 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
-import Page.TimetableGestureState exposing (Model, Msg(..), Scope(..))
-import Page.TimetableLesson exposing (text)
+import Page.TimetableGestureState as State exposing (Model, Msg(..), Scope(..), Slot(..))
+import Page.TimetableLesson exposing (longDate, text)
 import Plural
 import Timetable
 
@@ -46,29 +48,59 @@ modal context model =
                 _ ->
                     tx "Flytt time" "Move lesson"
 
-        slotText date from to room =
-            date
-                ++ " "
-                ++ Timetable.clock from
-                ++ "–"
-                ++ Timetable.clock to
-                ++ (if String.isEmpty room then
-                        ""
-
-                    else
-                        ", " ++ room
-                   )
-
-        summary =
+        slot =
             case ( model.draft, model.adding ) of
                 ( Just d, _ ) ->
-                    slotText d.date d.startsMin d.endsMin d.room
+                    Just ( d.date, d.room, State.slotOf model.periods { startsMin = d.startsMin, endsMin = d.endsMin, length = State.lengthOf model.periods d } )
 
                 ( Nothing, Just a ) ->
-                    slotText a.date a.startsMin a.endsMin a.room
+                    Just ( a.date, a.room, State.slotOf model.periods { startsMin = a.startsMin, endsMin = a.endsMin, length = State.addLength model.periods a } )
 
                 _ ->
-                    ""
+                    Nothing
+
+        summary =
+            case slot of
+                Just ( date, room, Fits from to ) ->
+                    Html.p [ Html.Attributes.id "gesture-slot" ]
+                        [ Html.text
+                            (longDate locale date
+                                ++ ", "
+                                ++ Timetable.clock from
+                                ++ "–"
+                                ++ Timetable.clock to
+                                ++ (if String.isEmpty room then
+                                        ""
+
+                                    else
+                                        ", " ++ room
+                                   )
+                            )
+                        ]
+
+                Just ( _, _, NotAPeriod ) ->
+                    unusable
+                        (tx "Det klokkeslettet er ikke en time. Timene begynner " "That time is not a lesson period. The periods start at "
+                            ++ String.join ", " (List.map (.startsMin >> Timetable.clock) model.periods)
+                            ++ "."
+                        )
+
+                Just ( _, _, NotWholePeriods ) ->
+                    unusable (tx "En time varer en eller to hele skoletimer." "A lesson lasts one or two whole periods.")
+
+                Nothing ->
+                    Html.text ""
+
+        unusable message =
+            Alert.view [ Alert.id "gesture-unusable", Alert.tone Theme.Warning, Alert.settings settings ] message
+
+        usable =
+            case slot of
+                Just ( _, _, Fits _ _ ) ->
+                    True
+
+                _ ->
+                    False
 
         adding =
             model.adding /= Nothing
@@ -100,13 +132,25 @@ modal context model =
         , Modal.onRequestClose Cancel
         , Modal.footer
             [ Button.view [ Button.id "gesture-cancel", Button.ghost, Button.onClick Cancel, Button.settings settings ] (tx "Avbryt" "Cancel")
-            , Button.view [ Button.id "gesture-save", Button.primary, Button.loading model.busy, Button.onClick Save, Button.settings settings ] (tx "Lagre" "Save")
+            , Button.view [ Button.id "gesture-save", Button.primary, Button.loading model.busy, Button.disabled (not usable), Button.onClick Save, Button.settings settings ] (tx "Lagre" "Save")
             ]
         ]
         model.dialog
         title
         [ Layout.stack [ Layout.gap 3 ]
-            [ Html.p [] [ Html.text summary ]
+            [ summary
+            , case model.refusal of
+                Just ( _, verdict ) ->
+                    refusalView settings model verdict
+
+                Nothing ->
+                    Html.text ""
+            , case model.error of
+                Just message ->
+                    Alert.view [ Alert.id "gesture-error", Alert.tone Theme.Danger, Alert.settings settings ] message
+
+                Nothing ->
+                    Html.text ""
             , if adding then
                 Select.view SectionMsg
                     [ Select.label (tx "Gruppe" "Section")
@@ -132,17 +176,11 @@ modal context model =
 
               else
                 Html.text ""
-            , case model.error of
-                Just message ->
-                    Alert.view [ Alert.id "gesture-modal-error", Alert.tone Theme.Danger, Alert.settings settings ] message
-
-                Nothing ->
-                    Html.text ""
             ]
         ]
 
 
-{-| The refusal, the error or the answer of a series change, above the grid.
+{-| The answer of a series change, above the grid.
 -}
 alerts : Context -> Model -> Html Msg
 alerts context model =
@@ -153,43 +191,29 @@ alerts context model =
         tx nb en =
             text (Settings.locale settings) nb en
     in
-    Layout.stack [ Layout.gap 2 ]
-        [ case model.error of
-            Just message ->
-                Alert.view [ Alert.id "gesture-error", Alert.tone Theme.Danger, Alert.onDismiss Dismiss, Alert.settings settings ] message
+    case model.notice of
+        Just answer ->
+            Alert.view
+                [ Alert.id "gesture-notice"
+                , Alert.tone Theme.Success
+                , Alert.onDismiss Dismiss
+                , Alert.title (tx "Serien er endret" "The series is changed")
+                , Alert.settings settings
+                ]
+                (Plural.count (Settings.locale settings) answer.generated { nb = ( "time er laget, ", "timer er laget, " ), en = ( "lesson made, ", "lessons made, " ) }
+                    ++ String.fromInt answer.removed
+                    ++ tx " fjernet." " removed."
+                    ++ (if List.isEmpty answer.kept then
+                            ""
 
-            Nothing ->
-                Html.text ""
-        , case model.refusal of
-            Just ( _, verdict ) ->
-                refusalView settings model verdict
+                        else
+                            tx " Beholdt uendret: " " Kept as they were: "
+                                ++ String.join ", " (List.map (\k -> k.date ++ " (" ++ k.reason ++ ")") answer.kept)
+                       )
+                )
 
-            Nothing ->
-                Html.text ""
-        , case model.notice of
-            Just answer ->
-                Alert.view
-                    [ Alert.id "gesture-notice"
-                    , Alert.tone Theme.Success
-                    , Alert.onDismiss Dismiss
-                    , Alert.title (tx "Serien er endret" "The series is changed")
-                    , Alert.settings settings
-                    ]
-                    (Plural.count (Settings.locale settings) answer.generated { nb = ( "time er laget, ", "timer er laget, " ), en = ( "lesson made, ", "lessons made, " ) }
-                        ++ String.fromInt answer.removed
-                        ++ tx " fjernet." " removed."
-                        ++ (if List.isEmpty answer.kept then
-                                ""
-
-                            else
-                                tx " Beholdt uendret: " " Kept as they were: "
-                                    ++ String.join ", " (List.map (\k -> k.date ++ " (" ++ k.reason ++ ")") answer.kept)
-                           )
-                    )
-
-            Nothing ->
-                Html.text ""
-        ]
+        Nothing ->
+            Html.text ""
 
 
 refusalView : Settings.Settings -> Model -> Verdict -> Html Msg
@@ -205,7 +229,6 @@ refusalView settings model verdict =
         [ Alert.view
             [ Alert.id "gesture-clashes"
             , Alert.tone Theme.Danger
-            , Alert.onDismiss Dismiss
             , Alert.title (tx "Dette kolliderer med timeplanen" "This clashes with the timetable")
             , Alert.settings settings
             ]

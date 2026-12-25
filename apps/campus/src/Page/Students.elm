@@ -300,7 +300,7 @@ update context msg model =
                     ( model, Cmd.none, GoTo (Route.href Route.MessageNew ++ "?students=" ++ String.join "," (List.map String.fromInt ids)) )
 
                 _ ->
-                    ( model, Cmd.none, Notice (Copy.students (Settings.locale context.settings)) (Locale.pick (Settings.locale context.settings) { nb = "En melding går til elevene du huker av i listen, ikke til alle som passer. Send til trinn, klasser eller grupper fra Meldinger.", en = "A message goes to the students you tick in the list, not to all matching. Send to years, groups or sections from Messages." }) )
+                    ( model, Cmd.none, Caution (Copy.students (Settings.locale context.settings)) (Locale.pick (Settings.locale context.settings) { nb = "En melding går til elevene du huker av i listen, ikke til alle som passer. Send til trinn, klasser eller grupper fra Meldinger.", en = "A message goes to the students you tick in the list, not to all matching. Send to years, groups or sections from Messages." }) )
 
         GotCount opener action target (Ok count) ->
             askConfirm context opener action target count model
@@ -383,7 +383,7 @@ failed context failure =
         Unauthorized
 
     else
-        Notice (People.bulkFailed (Settings.locale context.settings)) failure.message
+        Caution (People.bulkFailed (Settings.locale context.settings)) failure.message
 
 
 saveViews : Context -> Model -> Cmd Msg

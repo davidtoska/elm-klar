@@ -12,7 +12,7 @@ func (c *Ctx) toGrade(today string, term int64) ([]map[string]any, error) {
 		FROM assessments a JOIN sections s ON s.id=a.section_id
 		WHERE s.term_id=? AND a.published=1 AND a.due_on IS NOT NULL AND a.due_on<=?
 		AND a.section_id IN (SELECT section_id FROM section_teachers WHERE staff_id=?)
-		AND s.grade_status IN ('open','returned')
+		AND s.status<>'cancelled' AND s.grade_status IN ('open','returned')
 		AND (SELECT count(*) FROM enrollments e WHERE e.section_id=a.section_id AND e.status='enrolled'
 			AND NOT EXISTS (SELECT 1 FROM scores sc WHERE sc.assessment_id=a.id AND sc.student_id=e.student_id AND (sc.points_x10 IS NOT NULL OR sc.flag IN ('excused','missing'))))>0
 		ORDER BY a.due_on,a.id LIMIT 20`, term, today, c.User.StaffID)

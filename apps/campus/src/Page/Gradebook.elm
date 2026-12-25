@@ -37,6 +37,7 @@ init context nonce id =
       , grid = Grid.init "gradebook-grid"
       , filter = Nothing
       , unsaved = 0
+      , invalid = 0
       , busy = False
       , changed = False
       , failure = Nothing
@@ -63,7 +64,7 @@ load context id =
 -}
 isDirty : Model -> Bool
 isDirty model =
-    model.unsaved > 0 || (model.finalSeen && Final.isDirty model.final)
+    hasTyped model || (model.finalSeen && Final.isDirty model.final)
 
 
 save : Msg
@@ -145,7 +146,7 @@ step context msg model =
             ( { model | failure = Nothing }, Cmd.none, NoEffect )
 
         Filter category ->
-            if model.unsaved > 0 then
+            if hasTyped model then
                 ( model, Cmd.none, NoEffect )
 
             else

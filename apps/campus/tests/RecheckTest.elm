@@ -7,7 +7,9 @@ import Api.FinalGrades as Final
 import Api.Followups as Followups
 import Expect
 import Json.Decode as Decode
+import Klar.Locale as Locale
 import Page.GradebookFinal as Page
+import Page.GradebookModel as Gradebook
 import Test exposing (Test, describe, test)
 
 
@@ -46,4 +48,14 @@ suite =
                     )
         , test "a row without a mark starts with the suggestion while the teacher can save it, never with the office" <|
             \_ -> Expect.equal ( Ok [ "4" ], Ok [ "" ] ) ( marks True, marks False )
+        , test "a cell that cannot be saved is named in the status line, never as nothing unsaved (campus-f1-4)" <|
+            \_ ->
+                [ ( 0, 0 ), ( 1, 0 ), ( 0, 1 ), ( 2, 2 ) ]
+                    |> List.map (\( unsaved, invalid ) -> Gradebook.statusText Locale.en { unsaved = unsaved, invalid = invalid, average = "61 %" })
+                    |> Expect.equal
+                        [ "No unsaved cells."
+                        , "1 unsaved cell. Class average after save: 61 %."
+                        , "1 cell cannot be saved until it is corrected."
+                        , "2 cells cannot be saved until they are corrected. 2 unsaved cells. Class average after save: 61 %."
+                        ]
         ]

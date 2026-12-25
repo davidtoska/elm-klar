@@ -29,18 +29,18 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.NumberInput as NumberInput
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Sortable as Sortable
-import Klar.StateMachine as Machine
 import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Page.SectionMeetings
-import Page.SectionParts as SectionParts exposing (fillBar, machine, orDash, say, statusName)
+import Page.SectionParts as SectionParts exposing (fillBar, orDash, say, statusName)
+import Page.SectionStatus as SectionStatus
 import Query
 import Route
 import Ui exposing (Effect(..))
@@ -66,7 +66,7 @@ type alias Model =
     , waitingTable : Table.State Int
     , drawer : Drawer.State
     , form : Form.State ()
-    , statusFailure : Maybe String
+    , status : SectionStatus.Model
     , dropDialog : ConfirmDialog.State
     , dropping : Maybe RosterRow
     , sortable : Sortable.State Int
@@ -88,8 +88,7 @@ type Msg
     | FormMsg Form.Msg
     | Save
     | Saved Submission.Ticket (Result Api.Failure Section)
-    | StatusEvent String
-    | StatusSaved (Result Api.Failure Section)
+    | StatusMsg SectionStatus.Msg
     | AskDrop String RosterRow
     | DropMsg ConfirmDialog.Msg
     | ConfirmDrop
@@ -124,7 +123,7 @@ init context nonce query id =
         , waitingTable = Table.init "section-waiting"
         , drawer = Drawer.init "section-drawer"
         , form = Form.init capacityForm
-        , statusFailure = Nothing
+        , status = SectionStatus.init nonce
         , dropDialog = ConfirmDialog.init "section-drop-dialog"
         , dropping = Nothing
         , sortable = Sortable.init "section-waiting-order"
@@ -158,19 +157,6 @@ loadRoster context id =
 saving : Model -> Bool
 saving model =
     Submission.status (Form.submission model.form) == FormLayout.Submitting
-
-
-put : Context -> String -> Section -> Int -> String -> (Result Api.Failure Section -> Msg) -> Cmd Msg
-put context key s capacity status toMsg =
-    Api.request
-        { language = Context.language context.settings
-        , method = "PUT"
-        , path = "/api/sections/" ++ String.fromInt s.id
-        , key = key
-        , body = Just (Encode.object [ ( "version", Encode.int s.version ), ( "capacity", Encode.int capacity ), ( "status", Encode.string status ) ])
-        , decoder = Api.Sections.sectionDecoder
-        , toMsg = toMsg
-        }
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -284,7 +270,7 @@ update context msg model =
                         ( { model | form = attempt.state, keys = keys }
                         , Cmd.batch
                             [ Cmd.map FormMsg attempt.cmd
-                            , attempt.request |> Maybe.map (\r -> put context key s r.values s.status (Saved r.ticket)) |> Maybe.withDefault Cmd.none
+                            , attempt.request |> Maybe.map (\r -> SectionStatus.put context key s r.values s.status (Saved r.ticket)) |> Maybe.withDefault Cmd.none
                             ]
                         , NoEffect
                         )
@@ -477,32 +463,31 @@ update context msg model =
                         NoEffect
                     )
 
-        StatusEvent status ->
-            case Remote.toMaybe model.section of
-                Just s ->
-                    let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
-                    in
-                    ( { model | keys = keys, statusFailure = Nothing }, put context key s s.capacity status StatusSaved, NoEffect )
+        StatusMsg inner ->
+            let
+                out =
+                    SectionStatus.update context inner (Remote.toMaybe model.section) model.status
+            in
+            ( { model
+                | status = out.model
+                , section = out.section |> Maybe.map Remote.Loaded |> Maybe.withDefault model.section
+                , roster =
+                    if out.reload then
+                        Remote.refresh model.roster
 
-                Nothing ->
-                    ( model, Cmd.none, NoEffect )
+                    else
+                        model.roster
+              }
+            , Cmd.batch
+                [ Cmd.map StatusMsg out.cmd
+                , if out.reload then
+                    Cmd.batch [ load context model.id, loadRoster context model.id ]
 
-        StatusSaved result ->
-            case result of
-                Ok s ->
-                    ( { model | section = Remote.Loaded s, keys = Api.settleKey result model.keys }, Cmd.none, NoEffect )
-
-                Err failure ->
-                    ( { model | statusFailure = Just failure.message, keys = Api.settleKey result model.keys }
-                    , load context model.id
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
-                    )
+                  else
+                    Cmd.none
+                ]
+            , out.effect
+            )
 
 
 view : Context -> Model -> Html Msg
@@ -523,7 +508,7 @@ view context model =
             , subtitle = loaded |> Maybe.map (\s -> s.courseCode ++ " " ++ s.courseTitle ++ " · " ++ s.term) |> Maybe.withDefault ""
             , back = Just ( Route.href Route.Sections, say "Undervisningsgrupper" "Sections" locale )
             , actions =
-                (if Context.can context "enrolment.write" && loaded /= Nothing then
+                (if Context.can context "enrolment.write" && (loaded |> Maybe.map SectionStatus.takesStudents |> Maybe.withDefault False) then
                     [ Button.view
                         [ Button.secondary
                         , Button.icon Icon.edit
@@ -537,7 +522,7 @@ view context model =
                  else
                     []
                 )
-                    ++ (if Context.can context "section.write" && loaded /= Nothing then
+                    ++ (if Context.can context "section.write" && (loaded |> Maybe.map (\s -> not (SectionStatus.hasEnded s) && s.termStatus /= "closed") |> Maybe.withDefault False) then
                             [ Button.view
                                 [ Button.secondary
                                 , Button.icon Icon.edit
@@ -585,27 +570,7 @@ overview context model s =
                 ]
             ]
         ]
-    , Card.view [ Card.title (say "Status" "Status" locale), Card.headingLevel 2 ]
-        [ Layout.stack [ Layout.gap 2 ]
-            [ Machine.view
-                (Machine.settings settings
-                    :: Machine.id "section-status"
-                    :: (if Context.can context "section.write" then
-                            [ Machine.onTransition StatusEvent ]
-
-                        else
-                            []
-                       )
-                )
-                (machine locale s)
-            , case model.statusFailure of
-                Just message ->
-                    Alert.view [ Alert.tone Theme.Danger, Alert.settings settings ] message
-
-                Nothing ->
-                    Html.text ""
-            ]
-        ]
+    , Html.map StatusMsg (SectionStatus.view context s model.status)
     , Tabs.view TabsMsg
         [ Tabs.ariaLabel (say "Undervisningsgruppe" "Section" locale)
         , Tabs.settings settings
@@ -670,7 +635,7 @@ orderEditor context model =
     in
     case model.roster of
         Remote.Loaded roster ->
-            if Context.can context "enrolment.write" && List.length roster.waiting > 1 then
+            if roster.acceptsChanges && Context.can context "enrolment.write" && List.length roster.waiting > 1 then
                 Card.view [ Card.title (say "Endre rekkefølgen" "Change the order" locale), Card.headingLevel 3 ]
                     [ Layout.stack [ Layout.gap 2 ]
                         [ case model.orderFailure of
@@ -768,6 +733,7 @@ overlays context model =
             saving model
     in
     [ dropDialog context model
+    , Overlay.map StatusMsg (SectionStatus.overlay context (Remote.toMaybe model.section) model.status)
     , Drawer.view DrawerMsg
         [ Drawer.onRequestClose CloseCapacity
         , Drawer.busy busy

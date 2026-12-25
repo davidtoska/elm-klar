@@ -220,6 +220,11 @@ func (c *Ctx) decide(p *lessonPlan, reason string) error {
 	if !p.checks {
 		return nil
 	}
+	if p.status != "cancelled" {
+		if err := c.refuseCancelledSection(p.cur.SectionID); err != nil {
+			return err
+		}
+	}
 	list, err := c.findClashes(p.move())
 	if err != nil {
 		return err

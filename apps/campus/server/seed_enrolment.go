@@ -72,7 +72,7 @@ func (sd *seeder) enrolments() {
 	rows.Close()
 	small := sd.size.name == "small"
 	for _, term := range sd.terms {
-		at := formatMoment(time.Date(term.start.Year(), term.start.Month(), term.start.Day(), 9, 0, 0, 0, schoolZone))
+		at := formatMoment(enrolledOn(term.start, sd.today))
 		// who the students were in that term: a year younger last year, same group letter
 		shift := 0
 		if !term.latest {
@@ -223,6 +223,15 @@ func (sd *seeder) fixtureF4(list []seedSection, who []seedStudent, busy map[int6
 		busy[s.id][drama.block] = true
 	}
 	return drama
+}
+
+// enrolledOn is when a term's students were enrolled: 09:00 on its first day, and for a term that has not
+// started three weeks before today, when its enrolment opened.
+func enrolledOn(start, today time.Time) time.Time {
+	if !start.Before(today) {
+		start = today.AddDate(0, 0, -21)
+	}
+	return time.Date(start.Year(), start.Month(), start.Day(), 9, 0, 0, 0, schoolZone)
 }
 
 func (sd *seeder) isFixtureSection(sec seedSection, term termSpec) bool {

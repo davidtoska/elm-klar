@@ -211,7 +211,7 @@ func (s *Server) myDay(c *Ctx) (any, error) {
 	returned := []map[string]any{}
 	if c.User.Role == roleTeacher {
 		rows, err := c.DB.Query(`SELECT s.id,s.name,s.grade_note FROM sections s JOIN terms t ON t.id=s.term_id
-			WHERE t.status='grading' AND s.grade_status='returned' AND s.id IN (SELECT section_id FROM section_teachers WHERE staff_id=?) ORDER BY s.name`, c.User.StaffID)
+			WHERE t.status='grading' AND s.status<>'cancelled' AND s.grade_status='returned' AND s.id IN (SELECT section_id FROM section_teachers WHERE staff_id=?) ORDER BY s.name`, c.User.StaffID)
 		if err != nil {
 			return nil, err
 		}

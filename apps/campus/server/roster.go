@@ -19,7 +19,7 @@ type sectionIn struct {
 }
 
 // sectionUpdate is PUT /api/sections/{id}: capacity (never under the enrolled count; a raise
-// promotes from the waiting list) and status.
+// promotes from the waiting list) and status (section_status.go: the steps and what they carry with them).
 func (s *Server) sectionUpdate(c *Ctx) (any, error) {
 	id, err := c.PathID("id")
 	if err != nil {
@@ -55,6 +55,11 @@ func (s *Server) sectionUpdate(c *Ctx) (any, error) {
 	if err = v.Err(); err != nil {
 		return nil, err
 	}
+	if in.Version == f.version {
+		if err = c.checkSectionStep(f, in); err != nil {
+			return nil, err
+		}
+	}
 	res, err := c.DB.Exec(`UPDATE sections SET capacity=?,status=?,version=version+1 WHERE id=? AND version=?`, in.Capacity, in.Status, id, in.Version)
 	if err != nil {
 		return nil, err
@@ -64,7 +69,11 @@ func (s *Server) sectionUpdate(c *Ctx) (any, error) {
 		return nil, conflictOf(c, "section", current)
 	}
 	var promotions []promoted
-	if in.Capacity > f.capacity {
+	if in.Status != f.status && sectionEnded(in.Status) {
+		if err = c.endSection(f, in.Status); err != nil {
+			return nil, err
+		}
+	} else if in.Capacity > f.capacity {
 		if promotions, err = c.promote(id); err != nil {
 			return nil, err
 		}

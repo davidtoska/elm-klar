@@ -166,6 +166,26 @@ test('campus-1-9 and 2-17: the report card gives the mark 1 no credits, as the t
 
 // ---- J10 first part: final grades and Submit (S17)
 
+test('campus-f1-4: a typed score that cannot be saved counts as unsaved in the status line, and leaving asks', { timeout: 120000 }, async () => {
+  const ingrid = await apiSignIn(server.url, people.ingrid);
+  const book = (await api(server.url, ingrid, 'GET', '/api/gradebooks')).body.items.find((g) => g.name === 'Mathematics 10-2');
+  assert.ok(book, 'a gradebook that is open');
+  await signIn(page, server.url, people.ingrid, `/gradebook/${book.id}`);
+  await page.wait('document.querySelectorAll("#gradebook-grid [role=row]").length > 2', 'the grid');
+  const column = await page.evaluate(`(() => { const cells = [...document.querySelectorAll('#gradebook-grid [role=row]')[1].querySelectorAll('[role=gridcell]')]; return cells.findIndex((c, i) => i > 0 && c.getAttribute('aria-readonly') !== 'true'); })()`);
+  await clickGradeCell(1, column);
+  for (const c of '999') await typeKey(c);
+  await page.key('Enter');
+  await see(page, '1 cell cannot be saved until it is corrected.');
+  assert.ok(!(await page.evaluate('document.querySelector("#gradebook-status").innerText')).includes('No unsaved cells'));
+  await clickByText('nav a', 'Rooms');
+  await see(page, 'Leave without saving?');
+  assert.equal(await page.evaluate('location.pathname'), `/gradebook/${book.id}`);
+  await clickByText('[role=alertdialog] button, [role=dialog] button', 'Leave');
+  await page.wait('location.pathname === "/rooms"', 'the rooms');
+  assert.deepEqual(problems(page, expected), []);
+});
+
 test('J10 final grades: Yusuf Farah\'s suggestion is IV with his absence share; a mark that differs without a reason disables Submit and names the row; Submit makes the Scores tab read-only', { timeout: 180000 }, async () => {
   const astrid = await apiSignIn(server.url, people.astrid);
   const sections = (await api(server.url, astrid, 'GET', '/api/gradebooks')).body.items.filter((r) => r.name.startsWith('Physics 11'));
