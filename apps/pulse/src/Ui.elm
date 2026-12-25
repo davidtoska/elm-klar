@@ -1,4 +1,4 @@
-module Ui exposing (clock, errorRateText, eventText, statusBadge, statusTone, tierBadge, timeText)
+module Ui exposing (clock, errorRateText, eventText, neighbour, statusBadge, statusTone, tierBadge, timeText)
 
 {-| View helpers several pages share: status badges and numbers written for the person's language.
 -}
@@ -11,6 +11,25 @@ import Klar.Markdown as Markdown
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
 import Time
+
+
+{-| The row that takes the focus when the row with this key goes away: the next one, or the one before the last.
+-}
+neighbour : (a -> key) -> key -> List a -> Maybe a
+neighbour toKey key rows =
+    case rows of
+        a :: b :: rest ->
+            if toKey a == key then
+                Just b
+
+            else if toKey b == key then
+                Just (List.head rest |> Maybe.withDefault a)
+
+            else
+                neighbour toKey key (b :: rest)
+
+        _ ->
+            Nothing
 
 
 statusTone : String -> Theme.Tone

@@ -9,6 +9,9 @@ module Copy.Alerts exposing
     , conditionEmpty
     , conflictToggled
     , createSilence
+    , deleteRule
+    , deleteRuleBody
+    , deleteRuleTitle
     , duplicateRule
     , editRule
     , editSilence
@@ -40,6 +43,7 @@ module Copy.Alerts exposing
     , nowhere
     , offBadge
     , ruleColumn
+    , ruleDeleted
     , ruleNotFound
     , ruleSentence
     , rulesAria
@@ -105,6 +109,28 @@ newRule l =
 editRule : Locale -> String
 editRule l =
     pick l "Edit" "Endre"
+
+
+deleteRule : Locale -> String
+deleteRule l =
+    pick l "Delete" "Slett"
+
+
+deleteRuleTitle : Locale -> String -> String
+deleteRuleTitle l name =
+    pick l ("Delete " ++ name ++ "?") ("Slette " ++ name ++ "?")
+
+
+deleteRuleBody : Locale -> String
+deleteRuleBody l =
+    pick l
+        "The rule stops watching, and its events go with it. Incidents it opened stay, but no longer show its alerts. This cannot be undone. To pause the rule, switch it off in the list."
+        "Regelen slutter å følge med, og hendelsesloggen dens forsvinner. Hendelser den har åpnet, blir stående, men viser ikke lenger varslene. Dette kan ikke angres. Vil du bare stanse regelen en stund, kan du slå den av i listen."
+
+
+ruleDeleted : Locale -> String -> String
+ruleDeleted l name =
+    pick l ("Deleted " ++ name ++ ".") ("Slettet " ++ name ++ ".")
 
 
 duplicateRule : Locale -> String

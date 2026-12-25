@@ -14,6 +14,7 @@ import Copy.StatusEditor as Copy
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -43,6 +44,7 @@ import Page.StatusEditor.Component as Component
 import Page.StatusEditor.Posts as Posts
 import Route
 import StatusDraft exposing (Draft, Part)
+import Ui
 
 
 
@@ -99,6 +101,7 @@ type Msg
     | KeepMine
     | PreviewMsg PublicStatus.Msg
     | PostsMsg Posts.Msg
+    | Focused
 
 
 init : Context -> ( Model, Cmd Msg, List Out )
@@ -349,7 +352,11 @@ update ctx msg model =
             applyPart ctx model
 
         Remove key ->
-            ( record (Copy.didRemove l) (StatusDraft.remove key) model, Cmd.none, [] )
+            -- the button that was pressed goes away with its row
+            ( record (Copy.didRemove l) (StatusDraft.remove key) model
+            , focus (Ui.neighbour .key key (List.concatMap Tuple.second (StatusDraft.groups draft)) |> Maybe.map (.key >> editId) |> Maybe.withDefault "add-component")
+            , []
+            )
 
         Undo ->
             ( { model | history = History.undo model.history, problems = [] } |> sync, Cmd.none, [] )
@@ -398,7 +405,7 @@ update ctx msg model =
                         ( { stopped | problems = refusals sent failure }, Cmd.none, [] )
 
         UseTheirs ->
-            ( Maybe.map (\page -> load page model) model.theirs |> Maybe.withDefault model, Cmd.none, [] )
+            ( Maybe.map (\page -> load page model) model.theirs |> Maybe.withDefault model, focus "status-title", [] )
 
         KeepMine ->
             case model.theirs of
@@ -408,6 +415,7 @@ update ctx msg model =
                             List.map .id page.components
                     in
                     save ctx { model | page = Remote.Loaded page, version = page.version, theirs = Nothing, ids = Dict.filter (\_ id -> List.member id alive) model.ids }
+                        |> (\( next, cmd, outs ) -> ( next, Cmd.batch [ cmd, focus "status-title" ], outs ))
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -432,6 +440,14 @@ update ctx msg model =
 
                 Posts.Posted ->
                     ( next, Cmd.batch [ Cmd.map PostsMsg cmd, Status.getEditorPage l Refreshed ], [ Notify Theme.Success (Copy.published l) ] )
+
+        Focused ->
+            ( model, Cmd.none, [] )
+
+
+focus : String -> Cmd Msg
+focus id =
+    Klar.focus id Focused
 
 
 ended : Api.Failure -> List Out
@@ -574,7 +590,7 @@ view ctx model =
                     , Button.id "status-page-save"
                     , Button.onClick Save
                     , Button.loading model.saving
-                    , Button.disabled (not (isDirty model))
+                    , Button.ariaDisabled (not (isDirty model))
                     , Button.settings ctx.settings
                     ]
                     (Copy.save l)

@@ -1,4 +1,4 @@
-module Teams exposing (byKey, conflict, ended, fetchPeople, first, notYours, options, ownedActions, owns, timeZones)
+module Teams exposing (byKey, conflict, ended, fetchPeople, first, firstKey, keyOptions, notYours, options, ownedActions, owns, startKey, timeZones)
 
 {-| What the editors of a team's records share: which teams the person may write for (`ownsTeam` on the server), the
 people to choose from, and the two notices that stand above a form.
@@ -45,6 +45,30 @@ ownedActions ctx team controls =
 options : Context -> List (Select.Option Int)
 options ctx =
     List.filter (\t -> owns ctx t.id) ctx.teams |> List.map (\t -> Select.option t.id t.name)
+
+
+{-| `options` for a record that names its team by the key.
+-}
+keyOptions : Context -> List (Select.Option String)
+keyOptions ctx =
+    List.filter (\t -> owns ctx t.id) ctx.teams |> List.map (\t -> Select.option t.key t.name)
+
+
+firstKey : Context -> Maybe String
+firstKey ctx =
+    List.head ctx.user.teams |> Maybe.map .key
+
+
+{-| The team a copy starts with: the one of the record it is copied from, or the person's own first team when the
+person may not write for that one.
+-}
+startKey : Context -> String -> Maybe String
+startKey ctx key =
+    if byKey ctx key |> Maybe.map (.id >> owns ctx) |> Maybe.withDefault False then
+        Just key
+
+    else
+        firstKey ctx
 
 
 first : Context -> Maybe Int

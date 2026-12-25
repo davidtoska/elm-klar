@@ -261,7 +261,7 @@ update ctx msg model =
             )
 
         UseTheirs ->
-            ( Maybe.map (\d -> put d model) model.theirs |> Maybe.withDefault model, Cmd.none, [] )
+            ( Maybe.map (\d -> put d model) model.theirs |> Maybe.withDefault model, Form.focus fields.rootCause |> Cmd.map FormMsg, [] )
 
         Cancel ->
             ( model, Cmd.none, [ Go (Route.Postmortem model.id) ] )

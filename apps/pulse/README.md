@@ -282,7 +282,7 @@ The seed runs the evaluator minute by minute over the replayed span, so with the
 | `GET /api/services/{key}/dependencies?direction=down\|up&depth=1-5`, `/impact`, `/deploys` | `service.read` |
 | `GET /api/alerts`, `/alert-rules` (`?service=<key>`), `/alert-rules/{id}`, `/alert-rules/{id}/events`, `/silences` (S11) | `alert.read` (not the viewer) |
 | `POST /api/alerts/{eventId}/ack`, `POST /api/alerts/unack` | `alert.ack` |
-| `POST /api/alert-rules`, `PUT`, `PATCH .../enabled`, `DELETE /api/alert-rules/{id}` | `alert.edit` and the rule's team |
+| `POST /api/alert-rules`, `PUT`, `PATCH .../enabled`, `DELETE /api/alert-rules/{id}` (Delete on the rule's page, behind a question) | `alert.edit` and the rule's team |
 | `POST /api/silences`, `PUT /api/silences/{id}`, `POST /api/silences/{id}/end` | `alert.silence` |
 | `GET /api/metrics/query` (S6: `metric`, `services=a,b` or `rule=`, `groupBy`, `agg`, `since`, `until` in ms, `compare=off\|day\|week`), `GET /api/metrics/matrix?hours=1-48` | `metrics.read` |
 
@@ -307,7 +307,7 @@ Start with `npm start` and open http://127.0.0.1:8806. About five minutes; steps
    the address changes and a dashed second series appears.
 3. **Alert rules**, open "Payments error rate": the rule in words and its state per service. **Edit** shows how often
    it would have fired in the last 24 hours. Go back without saving.
-4. **Simulator**: Scenario "Bad deploy", Service "Payments", **Run scenario**. "What happens next" fills in as it happens.
+4. **Simulator**: Scenario "Bad deploy", Service "Payments", **Run scenario**. "What happens next" fills in as it happens: a step says "Happened" or "Not yet", and a scenario without a deploy has no step for one.
 5. **Logs**: type `timeout level:error`, Enter; **Add filter**, Service, Payments. Press a line for the event as JSON,
    then the tab Context for the lines around it.
 6. After about a minute and a half to two minutes the red banner says "You are being paged" and the tab title starts with "(1) Paged".

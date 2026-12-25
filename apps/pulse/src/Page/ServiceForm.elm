@@ -188,12 +188,11 @@ init ctx editing =
     in
     ( { editing = editing
       , form =
-            case ( editing, ctx.user.teams ) of
-                ( Nothing, first :: _ ) ->
-                    Form.set fields.team (Just first.key) blank |> Form.markClean
+            if editing == Nothing then
+                Form.set fields.team (Teams.firstKey ctx) blank |> Form.markClean
 
-                _ ->
-                    blank
+            else
+                blank
       , loaded =
             if editing == Nothing then
                 Remote.Loaded ()
@@ -556,9 +555,6 @@ formView ctx model =
         saving =
             Submission.status (Form.submission model.form) == FormLayout.Submitting
 
-        teams =
-            List.map (\t -> Select.option t.key t.name) ctx.teams
-
         kinds =
             List.map (\k -> Select.option k (Copy.kindName l k)) [ "service", "datastore", "queue", "external" ]
 
@@ -574,7 +570,7 @@ formView ctx model =
                 , Form.textInput v fields.name []
                 , Form.select v fields.kind (Remote.Loaded kinds) []
                 , Form.select v fields.tier (Remote.Loaded tiers) []
-                , Form.select v fields.team (Remote.Loaded teams) []
+                , Form.select v fields.team (Remote.Loaded (Teams.keyOptions ctx)) []
                 , Form.textInput v fields.language []
                 , FormLayout.fullRow (Form.textArea v fields.description [ TextArea.rows 3 ])
                 ]

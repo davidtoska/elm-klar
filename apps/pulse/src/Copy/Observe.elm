@@ -16,6 +16,7 @@ module Copy.Observe exposing
     , fromLabel
     , goToOverview
     , goToSimulator
+    , happened
     , incompleteRange
     , lastAnswer
     , liveMark
@@ -24,6 +25,7 @@ module Copy.Observe exposing
     , navOverview
     , navSimulator
     , noChanges
+    , notYet
     , overviewDeploysAria
     , overviewLead
     , overviewTab
@@ -473,6 +475,16 @@ chainHeading l =
 chainEmpty : Locale -> String
 chainEmpty l =
     pick l "Run a scenario and the steps from deploy to page appear here." "Kjør et scenario, så vises stegene fra utrulling til varsling her."
+
+
+happened : Locale -> String
+happened l =
+    pick l "Happened" "Har skjedd"
+
+
+notYet : Locale -> String
+notYet l =
+    pick l "Not yet" "Ikke ennå"
 
 
 chainStep : Locale -> String -> String

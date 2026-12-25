@@ -203,8 +203,14 @@ test('S8 simulator: a scenario on a service starts a fault, a step moves the clo
   await see('13:01');
   const after = await page.evaluate('fetch("/api/simulator").then(r => r.json())');
   assert.equal(after.now - before.now, 60000);
+  // pulse-f2-4: a fault no deploy caused has no step for one, and only what has happened says so
+  const steps = await page.evaluate(`Array.from(document.querySelectorAll('main [aria-label="What happens next"] > li')).map(l => l.innerText)`);
+  assert.equal(steps.length, 5, JSON.stringify(steps));
+  assert.ok(/Fault active/.test(steps[0]) && /Happened/.test(steps[0]) && /Page sent/.test(steps[4]), JSON.stringify(steps));
+  assert.ok(steps.every((step) => /Happened/.test(step) === /\d\d:\d\d/.test(step) && /Happened/.test(step) !== /Not yet/.test(step)), JSON.stringify(steps));
   await page.click('button[aria-label="End Payments"]');
   await page.wait('!document.querySelector("button[aria-label=\\"End Payments\\"]")', 'the fault gone from the list');
+  await page.wait('document.activeElement?.id.startsWith("end-fault-")', 'the focus on the next fault');
   assert.equal((await page.evaluate('fetch("/api/simulator").then(r => r.json())')).faults.length, before.faults.length);
 });
 
@@ -240,7 +246,7 @@ test('QA 1-12, 2-9: What happens next gets its times and links as they happen', 
   await pickOption('simulator-scenario', 'Bad deploy');
   await pickOption('simulator-service', 'Payments');
   await page.click('#run-scenario');
-  const line = (words) => `Array.from(document.querySelectorAll('main ol li')).find(l => l.innerText.includes(${JSON.stringify(words)}))`;
+  const line = (words) => `Array.from(document.querySelectorAll('main [aria-label="What happens next"] > li')).find(l => l.innerText.includes(${JSON.stringify(words)}))`;
   await page.wait(`!!${line('Page sent')}`, 'the chain');
   for (let i = 0; i < 12; i++) {
     if (await page.evaluate(`/\\d\\d:\\d\\d/.test(${line('Page sent')}.innerText)`)) break;
@@ -252,5 +258,7 @@ test('QA 1-12, 2-9: What happens next gets its times and links as they happen', 
   for (const words of ['Rule pending', 'Rule firing', 'Incident opened', 'Page sent']) {
     await page.wait(`/\\d\\d:\\d\\d/.test(${line(words)}.innerText)`, `the time of ${words}`);
   }
+  // pulse-f2-4: what has happened says so, also with a link
+  assert.deepEqual(await page.evaluate(`Array.from(document.querySelectorAll('main [aria-label="What happens next"] > li')).map(l => /Happened/.test(l.innerText))`), [true, true, true, true, true, true]);
   assert.match(await page.evaluate(`${line('Incident opened')}.querySelector('a').getAttribute('href')`), /^\/incidents\/\d+$/);
 });

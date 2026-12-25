@@ -131,6 +131,7 @@ test('X15 a policy: a schedule, then a person; edited; a save over someone else\
   await page.click('#policy-save');
   await page.wait('!!document.getElementById("use-theirs")', 'the conflict');
   await page.click('#use-theirs');
+  await page.wait('document.activeElement?.id === "policy-name"', 'the focus in the form when the choice is gone');
   await page.wait(`Array.from(document.querySelectorAll('input')).some(i => i.value === '7')`, 'the other version');
   await s.fill('Name', 'Payments by night');
   await page.click('#policy-save');

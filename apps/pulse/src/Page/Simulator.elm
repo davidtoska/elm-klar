@@ -14,12 +14,12 @@ import Copy.Observe as Copy
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Icon as Icon
 import Klar.Layout as Layout
-import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
@@ -27,7 +27,6 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings
-import Klar.Stepper as Stepper
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
@@ -55,7 +54,8 @@ type Msg
     | Step
     | Stepped (Result Api.Failure ())
     | EndFault Int
-    | Ended (Result Api.Failure ())
+    | Ended Int (Result Api.Failure ())
+    | Focused
     | Refresh Time.Posix
     | Retry
 
@@ -154,13 +154,21 @@ update ctx msg model =
             failed failure
 
         EndFault id ->
-            write ctx model "POST" ("/simulator/faults/" ++ String.fromInt id ++ "/end") Nothing Ended
+            write ctx model "POST" ("/simulator/faults/" ++ String.fromInt id ++ "/end") Nothing (Ended id)
 
-        Ended (Ok ()) ->
-            done [ Notify Theme.Success (Copy.faultEnded l) ]
+        Ended id (Ok ()) ->
+            -- the button that was pressed goes away with its row
+            let
+                next =
+                    Remote.toMaybe model.sim |> Maybe.andThen (.faults >> Ui.neighbour .id id) |> Maybe.map (.id >> endId) |> Maybe.withDefault "simulator-scenario"
+            in
+            ( { model | busy = False }, Cmd.batch [ fetchSim ctx, Klar.focus next Focused ], [ Notify Theme.Success (Copy.faultEnded l) ] )
 
-        Ended (Err failure) ->
+        Ended _ (Err failure) ->
             failed failure
+
+        Focused ->
+            ( model, Cmd.none, [] )
 
         Refresh _ ->
             if model.busy then
@@ -171,6 +179,11 @@ update ctx msg model =
 
         Retry ->
             ( { model | sim = Remote.refresh model.sim }, Cmd.batch [ fetchSim ctx, fetchServices ctx ], [] )
+
+
+endId : Int -> String
+endId id =
+    "end-fault-" ++ String.fromInt id
 
 
 pieceOf : Api.Failure -> String
@@ -331,6 +344,7 @@ faults ctx sim =
                     , Button.view
                         [ Button.small
                         , Button.secondary
+                        , Button.id (endId f.id)
                         , Button.ariaLabel (Copy.endFault l ++ " " ++ f.serviceName)
                         , Button.onClick (EndFault f.id)
                         , Button.settings ctx.settings
@@ -350,8 +364,9 @@ faults ctx sim =
         ]
 
 
-{-| The steps from deploy to page of the newest injected fault, each with its time and a link to what it made. The
-first step without a time is the current one.
+{-| The steps from deploy to page of the newest injected fault: which have happened, when, and a link to what each
+made. The server leaves the deploy out for a fault that has none. `Klar.Stepper` does not fit: a step with a link is
+never drawn as completed there, and neither is the last one.
 -}
 chain : Context -> Simulator -> Html Msg
 chain ctx sim =
@@ -359,19 +374,26 @@ chain ctx sim =
         l =
             Settings.locale ctx.settings
 
-        reached =
-            sim.chain |> List.filter (\s -> s.at /= Nothing) |> List.length
-
         step s =
-            Stepper.step (Copy.chainStep l s.key)
-                |> Stepper.withDescription (s.at |> Maybe.map (Ui.timeText ctx.settings) |> Maybe.withDefault Copy.dash)
-                |> (case target s of
-                        Just route ->
-                            Stepper.withHref (Link.internal (Route.href route))
+            let
+                ( icon, tone, word ) =
+                    if s.at == Nothing then
+                        ( Icon.circle, Theme.Neutral, Copy.notYet l )
 
-                        Nothing ->
-                            identity
-                   )
+                    else
+                        ( Icon.checkCircle, Theme.Success, Copy.happened l )
+            in
+            ( s.key
+            , ListItem.view
+                (List.filterMap identity
+                    [ Just (ListItem.icon icon)
+                    , Maybe.map (Ui.timeText ctx.settings >> ListItem.secondary) s.at
+                    , Maybe.map (Route.href >> ListItem.href) (target s)
+                    , Just (ListItem.trailing [ Badge.view [ Badge.tone tone, Badge.settings ctx.settings ] word ])
+                    ]
+                )
+                (Copy.chainStep l s.key)
+            )
 
         target s =
             case ( s.key, String.toInt s.ref ) of
@@ -399,11 +421,5 @@ chain ctx sim =
             Text.muted (Copy.chainEmpty l)
 
           else
-            Stepper.view
-                [ Stepper.ariaLabel (Copy.chainHeading l)
-                , Stepper.vertical
-                , Stepper.current reached
-                , Stepper.settings ctx.settings
-                ]
-                (List.map step sim.chain)
+            ListItem.keyedList [ ListItem.ariaLabel (Copy.chainHeading l) ] (List.map step sim.chain)
         ]

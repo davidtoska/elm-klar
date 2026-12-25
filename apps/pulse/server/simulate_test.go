@@ -223,6 +223,10 @@ func TestScenarioErrorBurstAndBadDeploy(t *testing.T) {
 	if len(m["faults"].([]any)) == 0 || len(m["chain"].([]any)) != 6 {
 		t.Fatalf("simulator: %v", m)
 	}
+	// a fault that no deploy caused has no step for one
+	if first := asMap(t, burst.get("engineer", "/api/simulator"))["chain"].([]any); len(first) != 5 || first[0].(map[string]any)["key"] != "fault" {
+		t.Fatalf("error burst: %v", first)
+	}
 	expect(t, bad.send("engineer", "POST", "/api/simulator/scenarios", map[string]string{"scenario": "nope", "service": "payments"}), 422)
 	expect(t, bad.send("engineer", "POST", "/api/simulator/scenarios", map[string]string{"scenario": "errorBurst", "service": "search"}), 201)
 	expect(t, bad.send("engineer", "POST", "/api/simulator/scenarios", map[string]string{"scenario": "errorBurst", "service": "orders"}), 409)

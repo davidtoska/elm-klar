@@ -120,14 +120,13 @@ init ctx editing query =
     in
     ( { mode = mode
       , form =
-            case ( source, ctx.user.teams ) of
-                ( Nothing, first :: _ ) ->
-                    Form.set fields.team (Just first.key) blank
-                        |> burnPrefill (Settings.locale ctx.settings) query
-                        |> Form.markClean
+            if source == Nothing then
+                Form.set fields.team (Teams.firstKey ctx) blank
+                    |> burnPrefill (Settings.locale ctx.settings) query
+                    |> Form.markClean
 
-                _ ->
-                    blank
+            else
+                blank
       , loaded =
             if source == Nothing then
                 Remote.Loaded ()
@@ -276,22 +275,23 @@ update ctx msg model =
                 Ok d ->
                     let
                         values =
+                            fromDetail d
+
+                        filled =
                             case model.mode of
                                 Duplicate _ ->
-                                    let
-                                        v =
-                                            fromDetail d
-                                    in
-                                    { v | name = pick l ("Copy of " ++ v.name) ("Kopi av " ++ v.name) }
+                                    -- a copy is the person's own rule: it starts with a team they may write for
+                                    fill { values | name = pick l ("Copy of " ++ values.name) ("Kopi av " ++ values.name) }
+                                        >> Form.set fields.team (Teams.startKey ctx values.team)
 
                                 _ ->
-                                    fromDetail d
+                                    fill values
                     in
                     -- a loaded rule asks its preview at once: nobody is typing
                     schedule
                         ( { model
                             | loaded = Remote.Loaded ()
-                            , form = Form.init form |> fill values |> Form.markClean
+                            , form = Form.init form |> filled |> Form.markClean
                             , version = d.row.version
                             , base = Just values
                           }
@@ -589,7 +589,7 @@ formView ctx model =
             (pick l "The name people see when it fires, the team that owns it and how loud it is." "Navnet folk ser når den utløses, teamet som eier den og hvor høyt den roper.")
             [ FormLayout.grid 2
                 [ FormLayout.fullRow (Form.textInput v fields.name [])
-                , Form.select v fields.team (Remote.Loaded (List.map (\t -> Select.option t.key t.name) ctx.teams)) []
+                , Form.select v fields.team (Remote.Loaded (Teams.keyOptions ctx)) []
                 , Form.segmented v fields.level (options (List.map (\k -> ( k, Copy.levelName l k )) [ "critical", "warning", "info" ])) []
                 , FormLayout.fullRow (Form.textArea v fields.description [ TextArea.rows 2 ])
                 ]

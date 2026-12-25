@@ -66,6 +66,8 @@ test('J17 SLOs: the list shows budgets and burn rates, a row opens its meter and
   await page.text(await fieldOf('Name'), 'J17 checkout availability');
   await page.click(await fieldOf('Service'));
   await page.wait('Array.from(document.querySelectorAll("[role=option]")).some(o => o.innerText.includes("Payments"))', 'the service options');
+  // an SLO is its service's team's: the services of other teams are not offered (pulse-f2-1)
+  assert.deepEqual(await page.evaluate('Array.from(document.querySelectorAll("[role=option]")).map(o => o.innerText.trim())'), ['Card acquirer (card-acquirer)', 'Invoicing (invoicing)', 'Payments (payments)']);
   await page.evaluate('Array.from(document.querySelectorAll("[role=option]")).find(o => o.innerText.includes("Payments")).click()');
   await page.click('#slo-save');
   await see('Created J17 checkout availability');

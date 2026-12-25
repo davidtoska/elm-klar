@@ -24,6 +24,7 @@ import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Settings as Settings
+import Teams
 
 
 type alias Fields =
@@ -156,7 +157,8 @@ loadServices ctx =
     Api.get (Settings.locale ctx.settings)
         "/services?pageSize=200&sort=name&dir=asc"
         (Catalogue.answerDecoder Catalogue.serviceRowDecoder
-            |> D.map (.rows >> List.map (\r -> ( r.key, r.name ++ " (" ++ r.key ++ ")" )))
+            -- an SLO is the service's team's: only the services the person may write for
+            |> D.map (.rows >> List.filter (.team >> .id >> Teams.owns ctx) >> List.map (\r -> ( r.key, r.name ++ " (" ++ r.key ++ ")" )))
         )
         GotServices
 

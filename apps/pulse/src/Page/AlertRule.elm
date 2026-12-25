@@ -2,7 +2,7 @@ module Page.AlertRule exposing (Model, Msg, init, update, view)
 
 {-| Screen 12: one alert rule. The sentence, the state per service, the metric against its threshold
 (a dashed line), the recent events, the runbook, the rule as JSON and the history of changes with what
-changed. A rule that does not exist is a Not found state in the page, not a blank.
+changed. The owning team edits it, and deletes it after a question. A rule that does not exist is a Not found state in the page, not a blank.
 -}
 
 import Api
@@ -19,6 +19,7 @@ import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Chart as Chart
 import Klar.CodeBlock as CodeBlock
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DescriptionList as DescriptionList
 import Klar.Diff as Diff
 import Klar.Ids as Ids
@@ -51,6 +52,8 @@ type alias Model =
     , events : Remote (List Event)
     , metric : Remote Query
     , states : Table.State String
+    , confirm : ConfirmDialog.State
+    , counter : Int
     }
 
 
@@ -60,11 +63,15 @@ type Msg
     | GotMetric Int (Result Api.Failure Query)
     | Retry
     | StatesMsg Table.Msg
+    | AskDelete
+    | ConfirmMsg ConfirmDialog.Msg
+    | DeleteConfirmed
+    | Deleted (Result Api.Failure ())
 
 
 init : Context -> Int -> ( Model, Cmd Msg, List Out )
 init ctx id =
-    ( { id = id, rule = Remote.Loading, events = Remote.Loading, metric = Remote.NotAsked, states = Table.init "rule-states" }
+    ( { id = id, rule = Remote.Loading, events = Remote.Loading, metric = Remote.NotAsked, states = Table.init "rule-states", confirm = ConfirmDialog.init "rule-delete", counter = 0 }
     , Cmd.batch [ loadRule ctx id, loadEvents ctx id ]
     , []
     )
@@ -160,6 +167,36 @@ update ctx msg model =
             in
             ( { model | states = states }, Cmd.map StatesMsg cmd, [] )
 
+        AskDelete ->
+            ConfirmDialog.open "rule-delete-open" model.confirm |> (\( confirm, cmd ) -> ( { model | confirm = confirm }, Cmd.map ConfirmMsg cmd, [] ))
+
+        ConfirmMsg inner ->
+            ConfirmDialog.update inner model.confirm |> (\( confirm, cmd ) -> ( { model | confirm = confirm }, Cmd.map ConfirmMsg cmd, [] ))
+
+        DeleteConfirmed ->
+            ( { model | confirm = ConfirmDialog.setBusy model.confirm, counter = model.counter + 1 }
+            , Alerts.deleteRule (Settings.locale ctx.settings) (ctx.keySeed ++ "-rule-delete-" ++ String.fromInt model.counter) model.id Deleted
+            , []
+            )
+
+        Deleted (Ok ()) ->
+            let
+                ( confirm, cmd ) =
+                    ConfirmDialog.close model.confirm
+            in
+            ( { model | confirm = confirm }
+            , Cmd.map ConfirmMsg cmd
+            , [ Notify Theme.Success (Copy.ruleDeleted (Settings.locale ctx.settings) (nameOf ctx model)), Go Route.AlertRules ]
+            )
+
+        Deleted (Err failure) ->
+            ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, Teams.ended failure )
+
+
+nameOf : Context -> Model -> String
+nameOf ctx model =
+    Remote.toMaybe model.rule |> Maybe.map (.row >> .name) |> Maybe.withDefault (Copy.navRules (Settings.locale ctx.settings))
+
 
 onlyIf : Bool -> a -> List a
 onlyIf yes value =
@@ -175,13 +212,10 @@ view ctx model =
     let
         l =
             Settings.locale ctx.settings
-
-        title =
-            Remote.toMaybe model.rule |> Maybe.map (.row >> .name) |> Maybe.withDefault (Copy.navRules l)
     in
     { header =
         PageHeader.view
-            ([ PageHeader.title title
+            ([ PageHeader.title (nameOf ctx model)
              , PageHeader.backLink { href = Route.href Route.AlertRules, label = Copy.backToRules l }
              ]
                 ++ (case Remote.toMaybe model.rule of
@@ -212,7 +246,11 @@ view ctx model =
                                             (Button.view [ Button.id "duplicate-rule", Button.href (Link.internal (Route.href Route.AlertRuleNew ++ "?from=" ++ String.fromInt d.row.id)), Button.settings ctx.settings ] (Copy.duplicateRule l)
                                                 :: Teams.ownedActions ctx
                                                     d.row.team
-                                                    (\owned -> [ Button.view [ Button.primary, Button.id "edit-rule", Button.disabled (not owned), Button.href (Link.internal (Route.href (Route.AlertRuleEdit d.row.id))), Button.settings ctx.settings ] (Copy.editRule l) ])
+                                                    (\owned ->
+                                                        [ Button.view [ Button.danger, Button.id "rule-delete-open", Button.disabled (not owned), Button.onClick AskDelete, Button.settings ctx.settings ] (Copy.deleteRule l)
+                                                        , Button.view [ Button.primary, Button.id "edit-rule", Button.disabled (not owned), Button.href (Link.internal (Route.href (Route.AlertRuleEdit d.row.id))), Button.settings ctx.settings ] (Copy.editRule l)
+                                                        ]
+                                                    )
                                             )
                                         ]
 
@@ -230,7 +268,18 @@ view ctx model =
                 model.rule
                 (\d -> sections ctx model d)
             )
-    , overlays = []
+    , overlays =
+        [ ConfirmDialog.view ConfirmMsg
+            [ ConfirmDialog.message (Copy.deleteRuleBody l)
+            , ConfirmDialog.confirmLabel (Copy.deleteRule l)
+            , ConfirmDialog.cancelLabel (Copy.cancel l)
+            , ConfirmDialog.tone Theme.Danger
+            , ConfirmDialog.onConfirm DeleteConfirmed
+            , ConfirmDialog.settings ctx.settings
+            ]
+            model.confirm
+            (Copy.deleteRuleTitle l (nameOf ctx model))
+        ]
     }
 
 

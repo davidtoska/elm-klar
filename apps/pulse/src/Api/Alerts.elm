@@ -8,6 +8,7 @@ module Api.Alerts exposing
     , RuleState
     , Silence
     , SilenceDraft
+    , deleteRule
     , endSilence
     , eventDecoder
     , preview
@@ -299,6 +300,13 @@ type alias RuleBody =
     , incidentSeverity : Maybe String
     , runbookMd : String
     }
+
+
+{-| 409 `inUse` while a silence that has not ended names the rule.
+-}
+deleteRule : Locale -> String -> Int -> (Result Api.Failure () -> msg) -> Cmd msg
+deleteRule locale key id toMsg =
+    Api.send locale "DELETE" ("/alert-rules/" ++ String.fromInt id) key Nothing (D.succeed ()) toMsg
 
 
 saveRule : Locale -> String -> Maybe ( Int, Int ) -> RuleBody -> (Result Api.Failure RuleDetail -> msg) -> Cmd msg

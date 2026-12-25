@@ -168,3 +168,33 @@ test('X13 a viewer stars and explores but does not save; another team\'s dashboa
   assert.equal(await page.evaluate(`!!document.querySelector('#dashboard-save')`), false);
   s.clean();
 });
+
+test('pulse-f2-2, f2-3: on a phone the title of a panel has the width of its row; after Remove the focus is on the next row', { timeout: 120000 }, async () => {
+  await s.signIn('admin');
+  const id = (await boards()).find((d) => d.title === 'Payments').id;
+  const focused = (what, text) => page.wait(`(${what})`, text);
+  try {
+    await page.setViewport(390, 844, { mobile: true });
+    await s.open(`/dashboards/${id}/edit`);
+    await page.wait('document.querySelectorAll("input[id^=panel-title-]").length > 2', 'the panels');
+    const widths = await page.evaluate('Array.from(document.querySelectorAll("input[id^=panel-title-]")).map(e => Math.round(e.getBoundingClientRect().width))');
+    assert.ok(widths.every((w) => w >= 180), `the titles are ${widths} px wide`);
+    assert.equal(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+  } finally {
+    await page.setViewport(1280, 900);
+  }
+  const ids = () => page.evaluate('Array.from(document.querySelectorAll("input[id^=panel-title-]")).map(e => e.id)');
+  const remove = async (i) => {
+    await page.evaluate(`Array.from(document.querySelectorAll('main button[aria-label^="Remove "]'))[${i}].focus()`);
+    await page.key('Enter');
+  };
+  let rows = await ids();
+  await remove(0);
+  await focused(`document.activeElement.id === "${rows[1]}"`, 'the title of the next panel');
+  rows = await ids();
+  await remove(rows.length - 1);
+  await focused(`document.activeElement.id === "${rows[rows.length - 2]}"`, 'the title of the last panel left');
+  for (let left = rows.length - 1; left > 0; left--) await remove(0).then(() => page.wait(`document.querySelectorAll("input[id^=panel-title-]").length === ${left - 1}`, 'the row to leave'));
+  await focused('document.activeElement.id === "open-explorer"', 'the way to a new panel');
+  s.clean();
+});

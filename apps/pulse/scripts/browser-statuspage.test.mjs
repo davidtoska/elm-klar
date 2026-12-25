@@ -168,3 +168,32 @@ test('J14d who may edit: lead and admin come in, engineer and viewer do not, on 
   }
   s.clean(/status-page/);
 });
+
+test('pulse-f2-3 the focus: after Remove on the next component or on Add, after Save still on Save', { timeout: 120000 }, async () => {
+  await s.signIn('comms');
+  await s.open('/status-page');
+  await page.wait('!!document.querySelector("[id^=edit-component-]")', 'the components');
+  const rows = await page.evaluate('Array.from(document.querySelectorAll("[id^=edit-component-]")).map(e => e.id)');
+  const remove = async (i) => {
+    await page.evaluate(`Array.from(document.querySelectorAll('main [id^=edit-component-]'))[${i}].nextElementSibling.focus()`);
+    assert.match(await page.evaluate('document.activeElement.getAttribute("aria-label")'), /^Remove /);
+    await page.key('Enter');
+  };
+  await remove(1);
+  await page.wait(`document.activeElement.id === "${rows[2]}"`, 'the next component');
+  await remove(rows.length - 2);
+  await page.wait(`document.activeElement.id === "${rows[rows.length - 2]}"`, 'the last component left');
+  for (let left = rows.length - 2; left > 0; left--) {
+    await remove(0);
+    await page.wait(`document.querySelectorAll("[id^=edit-component-]").length === ${left - 1}`, 'the row to leave');
+  }
+  await page.wait('document.activeElement.id === "add-component"', 'Add component');
+  await s.open('/status-page');
+  await s.fill('Title', 'Focus stays');
+  await page.evaluate('document.getElementById("status-page-save").focus()');
+  await page.key('Enter');
+  await s.see('The status page is saved.');
+  await page.wait('document.getElementById("status-page-save").getAttribute("aria-disabled") === "true"', 'nothing left to save');
+  assert.equal(await page.evaluate('document.activeElement.id'), 'status-page-save');
+  s.clean();
+});

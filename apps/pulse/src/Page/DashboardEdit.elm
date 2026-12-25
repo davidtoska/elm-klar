@@ -12,6 +12,7 @@ import Copy.Dashboards as Copy
 import Explore
 import Html exposing (Html)
 import Json.Decode as D
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -37,6 +38,7 @@ import Klar.Theme as Theme
 import Page.Dashboard.Board as Board
 import Route
 import Teams
+import Ui
 
 
 type alias Draft =
@@ -84,6 +86,7 @@ type Msg
     | ConfirmMsg ConfirmDialog.Msg
     | DeleteConfirmed
     | Deleted (Result Api.Failure ())
+    | Focused
 
 
 init : Context -> Int -> ( Model, Cmd Msg, List Out )
@@ -190,7 +193,9 @@ update ctx msg model =
             record ctx [ History.label (Copy.didSpan l) ] (changePanel id (\p -> { p | span = span })) model
 
         Remove id ->
+            -- the button that was pressed goes away with its row
             record ctx [ History.label (Copy.didRemove l) ] (\d -> { d | panels = List.filter (\p -> p.id /= id) d.panels }) model
+                |> andFocus (Ui.neighbour .id id (History.present model.history).panels |> Maybe.map (.id >> titleId) |> Maybe.withDefault "open-explorer")
 
         OrderMsg inner ->
             let
@@ -259,7 +264,7 @@ update ctx msg model =
         UseTheirs ->
             case model.theirs of
                 Just dashboard ->
-                    load ctx dashboard model
+                    load ctx dashboard model |> andFocus "dashboard-title"
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -267,7 +272,7 @@ update ctx msg model =
         KeepMine ->
             case model.theirs of
                 Just dashboard ->
-                    save ctx { model | version = dashboard.version, theirs = Nothing }
+                    save ctx { model | version = dashboard.version, theirs = Nothing } |> andFocus "dashboard-title"
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -293,6 +298,19 @@ update ctx msg model =
 
         Deleted (Err failure) ->
             ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, Teams.ended failure )
+
+        Focused ->
+            ( model, Cmd.none, [] )
+
+
+andFocus : String -> ( Model, Cmd Msg, List Out ) -> ( Model, Cmd Msg, List Out )
+andFocus id ( model, cmd, outs ) =
+    ( model, Cmd.batch [ cmd, Klar.focus id Focused ], outs )
+
+
+titleId : Int -> String
+titleId panelId =
+    "panel-title-" ++ String.fromInt panelId
 
 
 save : Context -> Model -> ( Model, Cmd Msg, List Out )
@@ -458,7 +476,7 @@ editor ctx model =
                 ]
             ]
         ]
-    , Card.view [ Card.title (Copy.panels l), Card.headingLevel 2, Card.actions [ Button.view [ Button.small, Button.icon Icon.plus, Button.href (Link.internal (Route.href Route.Explore)), Button.settings ctx.settings ] (Copy.openExplorer l) ] ]
+    , Card.view [ Card.title (Copy.panels l), Card.headingLevel 2, Card.actions [ Button.view [ Button.small, Button.id "open-explorer", Button.icon Icon.plus, Button.href (Link.internal (Route.href Route.Explore)), Button.settings ctx.settings ] (Copy.openExplorer l) ] ]
         [ Sortable.view OrderMsg
             [ Sortable.ariaLabel (Copy.panelsAria l), Sortable.moveButtons, Sortable.emptyText (Copy.empty l), Sortable.settings ctx.settings ]
             model.order
@@ -484,10 +502,11 @@ panelRow ctx dashboardId panel =
         address =
             Route.href Route.Explore ++ "?" ++ Explore.params (Explore.toParams q ++ [ ( "dashboard", String.fromInt dashboardId ), ( "panel", id ) ])
     in
-    Layout.row [ Layout.gap 3, Layout.wrap, Layout.alignCenter ]
-        [ Layout.stack [ Layout.gap 1, Layout.grow ]
+    -- beside each other where both fit, otherwise the title has the width of the row
+    Layout.grid [ Layout.columns 2, Layout.minColumn 280, Layout.gap 3, Layout.alignCenter ]
+        [ Layout.stack [ Layout.gap 1 ]
             [ TextInput.view
-                [ TextInput.id ("panel-title-" ++ id)
+                [ TextInput.id (titleId panel.id)
                 , TextInput.label (Copy.panelTitle l)
                 , TextInput.value panel.title
                 , TextInput.onInput (PanelTyped panel.id)
@@ -496,15 +515,17 @@ panelRow ctx dashboardId panel =
                 ]
             , Text.caption (Copy.metricName l q.metric ++ " · " ++ Copy.kindName l q.kind ++ " · " ++ Copy.groupName l (Explore.groupOf q))
             ]
-        , SegmentedControl.view
-            [ SegmentedControl.id ("panel-span-" ++ id)
-            , SegmentedControl.label (Copy.width l panel.title)
-            , SegmentedControl.labelHidden
-            , SegmentedControl.options (List.map (\n -> SegmentedControl.option n (Copy.columns l n)) [ 1, 2, 3 ])
-            , SegmentedControl.selected panel.span
-            , SegmentedControl.onChange (SetSpan panel.id)
-            , SegmentedControl.settings ctx.settings
+        , Layout.row [ Layout.gap 3, Layout.wrap, Layout.alignCenter ]
+            [ SegmentedControl.view
+                [ SegmentedControl.id ("panel-span-" ++ id)
+                , SegmentedControl.label (Copy.width l panel.title)
+                , SegmentedControl.labelHidden
+                , SegmentedControl.options (List.map (\n -> SegmentedControl.option n (Copy.columns l n)) [ 1, 2, 3 ])
+                , SegmentedControl.selected panel.span
+                , SegmentedControl.onChange (SetSpan panel.id)
+                , SegmentedControl.settings ctx.settings
+                ]
+            , Button.view [ Button.small, Button.href (Link.internal address), Button.ariaLabel (Copy.editQueryOf l panel.title), Button.settings ctx.settings ] (Copy.editQuery l)
+            , Button.iconOnly [ Button.ghost, Button.small, Button.onClick (Remove panel.id) ] Icon.trash (Copy.remove l panel.title)
             ]
-        , Button.view [ Button.small, Button.href (Link.internal address), Button.ariaLabel (Copy.editQueryOf l panel.title), Button.settings ctx.settings ] (Copy.editQuery l)
-        , Button.iconOnly [ Button.ghost, Button.small, Button.onClick (Remove panel.id) ] Icon.trash (Copy.remove l panel.title)
         ]

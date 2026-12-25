@@ -447,7 +447,7 @@ update ctx msg model =
             )
 
         UseTheirs ->
-            ( Maybe.map (\d -> put d model) model.theirs |> Maybe.withDefault model, Cmd.none, [] )
+            ( Maybe.map (\d -> put d model) model.theirs |> Maybe.withDefault model, Form.focus fields.name |> Cmd.map FormMsg, [] )
 
         Cancel ->
             ( model, Cmd.none, [ Go (Maybe.map Route.Schedule model.editing |> Maybe.withDefault Route.OnCall) ] )

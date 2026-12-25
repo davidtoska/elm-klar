@@ -118,6 +118,7 @@ test('J4 silence: silence payments for an hour, run the scenario and step: the s
   await see('Alerts for these services can page again at once.');
   await page.click('[role=alertdialog] button, dialog button', 'End now');
   await see('ended.');
+  await page.wait('document.activeElement?.id === "new-silence"', 'the focus on New silence: End now went away with the row');
   const errs = page.errors.filter(e => !/favicon|api\/session|alert-rules\/999999|status of 409/.test(JSON.stringify(e)));
   assert.equal(errs.length, 0, JSON.stringify(errs));
   assert.ok((await where()).startsWith('/silences'));

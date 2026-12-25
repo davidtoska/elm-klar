@@ -280,6 +280,7 @@ test('J11 the editor inserts the timeline and saves an action item, warns before
   await page.click('#postmortem-save');
   await page.wait('!!document.getElementById("postmortem-use-theirs")', 'the conflict');
   await page.click('#postmortem-use-theirs');
+  await page.wait('!!document.activeElement?.closest("#postmortem-form")', 'the focus in the form when the choice is gone');
   await page.wait('document.querySelector("#postmortem-form textarea").value === "Saved from the other window."', 'their text');
   await page.click('#postmortem-save');
   await see('Postmortem saved.');

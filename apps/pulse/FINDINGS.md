@@ -338,3 +338,18 @@ For Klar:
 - KLAR GAP, `klar-lint`: `text-run-together` does not see `Text.text a :: List.map line gaps`, where `line` gives a `Text.text`. It said ok to the code of f1-2.
 - KLAR GAP, `Form.Layout.unsavedFlag []` and `Submission.view []` are English without a word when the application has another language, while the fields of the same form follow `Form.bind`. A lint warning, or versions that take the `Form.View`, would do.
 - KLAR GAP, `RecurrencePicker` offers "Does not repeat" also when the field is `required`, and then refuses it as "Required". A required field could leave the choice out.
+
+## Second final test of 25 Dec 2026
+
+Another fresh tester found five things (pulse-f2-1 to pulse-f2-5). All were real, and all are fixed:
+
+- f2-1 the rule and the service form offered every team, and the server refused at Save. The choice comes from `Teams.keyOptions` now, and a copy of another team's rule starts with the person's own team (`Teams.startKey`). The SLO form had the same fault one step away: it offered the services of every team. The tests had always saved with the team that was filled in.
+- f2-2 the title of a panel was 14 px wide at 390 px: `Layout.grow` in a wrapping row shrinks to nothing before the row wraps. A grid with `minColumn` puts the controls under the title. The narrow test looked for sideways scroll only.
+- f2-3 a button that goes away with its row took the focus with it. Remove in the two editors gives it to the next row, or to the way to add one (`Ui.neighbour`). The same was wrong for End in the simulator, End now of a silence, "Use their version" and "Save mine" in five editors, and Save of the status page, which was `disabled` while it had the focus (`ariaDisabled` now).
+- f2-4 `Klar.Stepper` never draws a step with a link as completed (its documentation says so), nor the last step. The steps are a list now, each with "Happened" or "Not yet". The server leaves the deploy out for a fault without one.
+- f2-5 a rule is deleted on its page, behind a question. One that a live silence names is refused, and the dialog says why.
+
+For Klar:
+
+- KLAR GAP, `Stepper`: a list of steps that have all happened cannot be drawn. `current` past the end is moved back to the last step, which stays "current", and a step with `withHref` is never completed. A `completed` on the step would do.
+- KLAR GAP, `Layout.row [ wrap ]` with a `grow` child: the child is squeezed to its smallest width before the row wraps, although `wrap` is described as "continue on a new line when they do not fit instead of being squeezed". A least width for `grow`, or a sentence that points to `grid` with `minColumn`, would do.

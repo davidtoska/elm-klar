@@ -183,3 +183,68 @@ test('S14 conflict: a rule changed meanwhile keeps the typed values of both side
   assert.deepEqual([saved.name, saved.description, saved.forMinutes, saved.condition.children[0].values], ['Payments error rate, mine', 'Theirs', 9, ['7']]);
   assert.deepEqual(saved.scope, before.scope);
 });
+
+test('pulse-f2-1: the team of a rule, a copy and a service is one the person may write for', { timeout: 120000 }, async () => {
+  const theirs = async (role) => {
+    await open('/sign-in');
+    const mail = { engineer: 'aisha.rahman', lead: 'marcus.lindqvist', admin: 'ingrid.solberg' }[role];
+    assert.equal((await call('POST', '/session', { email: `${mail}@brygga.example`, password: `pulse-${role}-1` })).status, 200);
+  };
+  const teams = async (id) => {
+    await page.click('#' + id);
+    await page.wait('document.querySelectorAll("[role=option]").length > 0', `the options of ${id}`);
+    const found = await options();
+    await page.key('Escape');
+    return found;
+  };
+  page.errors.length = 0; // the refused save of the case above
+  await engineer();
+  const foreign = await ruleNamed('Tier 1 error rate');
+  assert.equal(foreign.team.key, 'platform');
+  for (const role of ['engineer', 'lead']) {
+    await theirs(role);
+    await open('/services/new');
+    await page.wait('document.querySelector("#service-team")?.textContent.trim() === "Payments"', 'the own team');
+    assert.deepEqual(await teams('service-team'), ['Payments']);
+    await open(`/alert-rules/${foreign.id}`);
+    await page.click('#duplicate-rule');
+    await page.wait('document.querySelector("#alert-rule-name")?.value === "Copy of Tier 1 error rate"', 'the copied name');
+    assert.equal(await page.evaluate('document.querySelector("#alert-rule-team").textContent.trim()'), 'Payments');
+    assert.deepEqual(await teams('alert-rule-team'), ['Payments']);
+    await page.click('#rule-save');
+    await page.wait(`/^\\/alert-rules\\/\\d+$/.test(location.pathname)`, 'the copy, saved at once');
+    assert.equal((await call('GET', `/alert-rules/${await page.evaluate('location.pathname.split("/").pop()')}`)).body.team.key, 'payments');
+  }
+  // an admin may write for every team, so a copy keeps the team
+  await theirs('admin');
+  await open(`/alert-rules/new?from=${foreign.id}`);
+  await page.wait('document.querySelector("#alert-rule-team")?.textContent.trim() === "Platform"', 'the team of the original');
+  assert.equal((await teams('alert-rule-team')).length, 6);
+  assert.deepEqual(noise(), []);
+});
+
+test('pulse-f2-5: the owning team deletes a rule after a question; one a silence names is refused in the dialog', { timeout: 90000 }, async () => {
+  await engineer();
+  const mine = await ruleNamed('Copy of Tier 1 error rate');
+  const silence = (await call('POST', '/silences', { name: 'f2-5', scope: mine.scope, startsAt: Date.parse('2026-12-13T12:00:00Z'), endsAt: Date.parse('2026-12-13T14:00:00Z'), reason: '', onStatusPage: false, ruleId: mine.id })).body;
+  const confirm = async () => {
+    await page.click('#rule-delete-open');
+    await see('Delete Copy of Tier 1 error rate?');
+    await page.click('[role=alertdialog] button', 'Delete');
+  };
+  await open(`/alert-rules/${mine.id}`);
+  await confirm();
+  await see('A silence that has not ended names this rule.');
+  assert.equal((await call('GET', `/alert-rules/${mine.id}`)).status, 200);
+  assert.ok(silence.id);
+  assert.equal((await call('POST', `/silences/${silence.id}/end`, {})).status, 200);
+  await open(`/alert-rules/${mine.id}`);
+  await confirm();
+  await page.wait('location.pathname === "/alert-rules"', 'the list');
+  await see('Deleted Copy of Tier 1 error rate.');
+  assert.equal((await call('GET', `/alert-rules/${mine.id}`)).status, 404);
+  // another team's rule: the button is there, off, beside whose it is
+  await open(`/alert-rules/${(await ruleNamed('Tier 1 error rate')).id}`);
+  await see('Owned by team Platform');
+  assert.equal(await page.evaluate('document.querySelector("#rule-delete-open").disabled'), true);
+});

@@ -11,6 +11,7 @@ import Api.Catalogue as Catalogue
 import Context exposing (Context, Out(..))
 import Copy.Alerts as Copy
 import Html exposing (Html)
+import Klar
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DateTimePicker as DateTimePicker
@@ -107,6 +108,7 @@ type Msg
     | ConfirmMsg ConfirmDialog.Msg
     | EndConfirmed
     | Ended (Result Api.Failure Silence)
+    | Focused
 
 
 init : Context -> String -> ( Model, Cmd Msg, List Out )
@@ -452,7 +454,7 @@ update ctx msg model =
                 ( next, listCmd, outs ) =
                     follow ctx { model | confirm = confirm, ending = Nothing } (ServerList.refresh model.list)
             in
-            ( next, Cmd.batch [ Cmd.map ConfirmMsg cmd, listCmd ], Notify Theme.Success (Copy.silenceEnded l ended.name) :: outs )
+            ( next, Cmd.batch [ Cmd.map ConfirmMsg cmd, listCmd, Klar.focus "new-silence" Focused ], Notify Theme.Success (Copy.silenceEnded l ended.name) :: outs )
 
         Ended (Err failure) ->
             if Api.endsSession failure then
@@ -460,6 +462,9 @@ update ctx msg model =
 
             else
                 ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, [] )
+
+        Focused ->
+            ( model, Cmd.none, [] )
 
 
 draft : Context -> Maybe Silence -> Rule.Rule -> Values -> Alerts.SilenceDraft

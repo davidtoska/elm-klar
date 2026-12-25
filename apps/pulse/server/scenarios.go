@@ -71,6 +71,7 @@ type chainStep struct {
 
 // chainOf is what has happened since a fault began, in order: the deploy, the fault, the first rule on its
 // service that waits and then fires, the incident that holds the alert, and the first page of that incident.
+// A fault that no deploy caused has no step for one: it would wait for something that never comes.
 func chainOf(db DB, f faultRow) ([]chainStep, error) {
 	var deploy, fault, pending, firing, incident, page chainStep
 	deploy.Key, fault.Key, pending.Key, firing.Key, incident.Key, page.Key = "deploy", "fault", "rulePending", "ruleFiring", "incident", "page"
@@ -84,7 +85,11 @@ func chainOf(db DB, f faultRow) ([]chainStep, error) {
 		}
 	}
 	out := func() ([]chainStep, error) {
-		return []chainStep{deploy, fault, pending, firing, incident, page}, nil
+		steps := []chainStep{deploy, fault, pending, firing, incident, page}
+		if f.DeployID == nil {
+			steps = steps[1:]
+		}
+		return steps, nil
 	}
 	if f.Waiting {
 		return out()
