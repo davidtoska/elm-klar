@@ -36,6 +36,7 @@ import Klar.Validate as Validate
 import Page.PayRound as PayRound
 import Route
 import Ui
+import Ui.Discard as Discard
 import Ui.Pay as Frame
 import Ui.Round
 
@@ -73,7 +74,7 @@ type Model
 
 
 type alias ListModel =
-    { rounds : Remote Rounds, modal : Modal.State, form : Form.State (), writes : Api.Writes }
+    { rounds : Remote Rounds, modal : Modal.State, discard : Discard.State, form : Form.State (), writes : Api.Writes }
 
 
 type Msg
@@ -81,7 +82,7 @@ type Msg
     | Got (Result Failure Rounds)
     | Retry
     | Open
-    | Close
+    | DiscardMsg Discard.Msg
     | ModalMsg Modal.Msg
     | FormMsg Form.Msg
     | Save
@@ -95,7 +96,7 @@ init ctx id query =
             PayRound.init ctx round query |> Tuple.mapBoth Sheet (Cmd.map SheetMsg)
 
         Nothing ->
-            ( List { rounds = Remote.Loading, modal = Modal.init "new-round-dialog", form = Form.init form, writes = Api.noWrites }, load ctx )
+            ( List { rounds = Remote.Loading, modal = Modal.init "new-round-dialog", discard = Discard.init "new-round-discard", form = Form.init form, writes = Api.noWrites }, load ctx )
 
 
 load : Context -> Cmd Msg
@@ -158,12 +159,12 @@ updateList ctx msg model =
             in
             ( { model | modal = modal, form = Form.init form }, Cmd.map ModalMsg cmd, [] )
 
-        Close ->
+        DiscardMsg inner ->
             let
-                ( modal, cmd ) =
-                    Modal.close model.modal
+                next =
+                    Discard.update { toModal = ModalMsg, toDiscard = DiscardMsg } (Discard.ofForm model.form) inner model.modal model.discard
             in
-            ( { model | modal = modal }, Cmd.map ModalMsg cmd, [] )
+            ( { model | modal = next.modal, discard = next.discard }, next.cmd, [] )
 
         ModalMsg inner ->
             let
@@ -272,7 +273,7 @@ overlays ctx model =
             List.map (Overlay.map SheetMsg) (PayRound.overlays ctx inner)
 
         List list ->
-            [ dialog ctx list ]
+            [ dialog ctx list, Discard.view ctx DiscardMsg list.discard ]
 
 
 dialog : Context -> ListModel -> Overlay Msg
@@ -288,7 +289,7 @@ dialog ctx model =
             Submission.status (Form.submission model.form) == FormLayout.Submitting
     in
     Modal.view ModalMsg
-        [ Modal.small, Modal.busy saving, Modal.settings ctx.settings ]
+        [ Modal.small, Modal.busy saving, Modal.onRequestClose (DiscardMsg Discard.request), Modal.settings ctx.settings ]
         model.modal
         (t "Nytt lønnsoppgjør" "New pay round")
         [ FormLayout.view [ FormLayout.id "round", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings ctx.settings ]
@@ -299,7 +300,7 @@ dialog ctx model =
             , Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
             , FormLayout.actions
                 [ Layout.spacer
-                , Button.view [ Button.secondary, Button.onClick Close, Button.settings ctx.settings ] (t "Avbryt" "Cancel")
+                , Button.view [ Button.secondary, Button.onClick (DiscardMsg Discard.request), Button.settings ctx.settings ] (t "Avbryt" "Cancel")
                 , Button.view [ Button.primary, Button.submit, Button.id "round-create", Button.loading saving, Button.settings ctx.settings ] (t "Åpne lønnsoppgjøret" "Open the round")
                 ]
             ]

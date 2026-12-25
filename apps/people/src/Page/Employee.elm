@@ -526,8 +526,8 @@ header ctx model =
 -}
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
-    (Terminate.overlay ctx model.records model.terminate |> Klar.Overlay.map TerminateMsg)
-        :: (Scheduled.overlay ctx model.id model.scheduled |> Klar.Overlay.map ScheduledMsg)
+    List.map (Klar.Overlay.map TerminateMsg) (Terminate.overlays ctx model.records model.terminate)
+        ++ (Scheduled.overlay ctx model.id model.scheduled |> Klar.Overlay.map ScheduledMsg)
         :: List.map (Klar.Overlay.map ReviewsMsg) (ReviewsTab.overlays ctx model.reviews)
         ++ List.map (Klar.Overlay.map DocumentsMsg) (DocumentsTab.overlays ctx model.documents)
 
@@ -696,7 +696,7 @@ overview ctx model detail =
                     Text.muted (t C.noContacts)
 
                 Just contacts ->
-                    list ctx (List.map (\c -> DescriptionList.text (c.name ++ " (" ++ Labels.relation (Ui.lang ctx) c.relation ++ ")") c.phone) contacts)
+                    list ctx (List.map (\c -> DescriptionList.text (Labels.contact c.name (Labels.relation (Ui.lang ctx) c.relation)) c.phone) contacts)
             ]
         ]
     , Text.caption (t C.datedFacts)

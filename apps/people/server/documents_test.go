@@ -145,6 +145,10 @@ func TestDocumentScopes(t *testing.T) {
 	if got := r.hr.get(fmt.Sprintf("/api/documents/%d/content", docID(kept))); got.status != 404 {
 		t.Fatalf("a deleted document answers %d", got.status)
 	}
+	// An empty file is told apart from no file.
+	if got := r.employee.upload("/api/employees/20/documents", "a.pdf", nil, form); got.status != 422 || fieldOf(got, "file") != "The file is empty." {
+		t.Fatalf("an empty file: %d %s", got.status, got.raw)
+	}
 	// Search: HR finds a document by its title, a stranger does not.
 	found := func(c *client) int { return len(c.get("/api/search?q=reference+check").body["documents"].([]any)) }
 	if found(r.hr) == 0 || found(r.employee) != 0 || found(r.manager) != 0 {

@@ -55,6 +55,7 @@ type alias Task =
     , dueDate : String
     , kind : String
     , param : String
+    , paramNb : String
     , status : String
     , doneByName : String
     , doneAt : Maybe Time.Posix
@@ -145,6 +146,7 @@ taskDecoder =
         |> andMap (D.field "dueDate" D.string)
         |> andMap (D.field "kind" D.string)
         |> andMap (D.field "param" D.string)
+        |> andMap (D.field "paramNb" D.string)
         |> andMap (D.field "status" D.string)
         |> andMap (D.field "doneByName" D.string)
         |> andMap (D.field "doneAt" (D.nullable Api.moment))

@@ -4,7 +4,8 @@ module Page.DocumentDialogs exposing (Model, Msg, Out(..), Target, askDelete, in
 Documents tab of a record and the certificate card of a leave request each hold one model.
 
   - Upload: files go to an `UploadQueue`; "Upload" sends each one as a request of its own with
-    its progress, so one refused file leaves the others alone. The fields hold for every file
+    its progress, so one refused file leaves the others alone. An empty file is marked when it is
+    chosen and never sent. The fields hold for every file
     of the queue. When all files are in, the dialog closes and the page asks again (`Changed`).
   - `Target` fixes the person (a record, a leave request) or leaves the choice to a person
     field, and names the sick leave a certificate belongs to.
@@ -252,7 +253,7 @@ update ctx msg model =
         Added files ->
             stay
                 ( { model
-                    | entries = model.entries ++ List.indexedMap (\i file -> { id = model.nextId + i, file = file, status = UploadQueue.pending, sending = False, done = False, ticket = 0, writes = Api.noWrites }) files
+                    | entries = model.entries ++ List.indexedMap (\i file -> { id = model.nextId + i, file = file, status = statusOf ctx file, sending = False, done = False, ticket = 0, writes = Api.noWrites }) files
                     , nextId = model.nextId + List.length files
                     , queue = UploadQueue.clear model.queue
                     , errors = Dict.remove "file" model.errors
@@ -261,7 +262,7 @@ update ctx msg model =
                 )
 
         UploadAll ->
-            sendAll ctx (\e -> not e.sending && not e.done) model
+            sendAll ctx (\e -> not e.sending && not e.done && not (isEmpty e.file)) model
 
         Retry id ->
             sendAll ctx (\e -> e.id == id) model
@@ -392,6 +393,20 @@ current id ticket change =
         )
 
 
+isEmpty : File -> Bool
+isEmpty file =
+    File.size file == 0
+
+
+statusOf : Context -> File -> UploadQueue.Status
+statusOf ctx file =
+    if isEmpty file then
+        UploadQueue.failed (Remote.problem Remote.validation |> Remote.withTitle (Ui.pick ctx "Filen er tom" "The file is empty") |> Remote.withDetail "")
+
+    else
+        UploadQueue.pending
+
+
 personOf : Model -> Maybe Int
 personOf model =
     case model.target.employee of
@@ -413,6 +428,10 @@ sendAll ctx wanted model =
             , ( "category", Select.value model.category == Nothing, t "Velg en kategori." "Choose a category." )
             , ( "expiresOn", not (DatePicker.isValid model.expires), t "Skriv inn en gyldig dato." "Enter a valid date." )
             , ( "file", List.isEmpty model.entries, t "Velg en fil først." "Choose a file first." )
+            , ( "file"
+              , not (List.isEmpty model.entries) && List.all (\e -> e.done || isEmpty e.file) model.entries
+              , t "Filen er tom. Velg en annen." "The file is empty. Choose another one."
+              )
             ]
                 |> List.filter (\( _, wrong, _ ) -> wrong)
                 |> List.map (\( field, _, text ) -> ( field, text ))

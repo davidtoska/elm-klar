@@ -32,6 +32,8 @@ before(async () => {
   fs.writeFileSync(files.certificate, 'Forklift certificate, Maja Lunde, 2026\n');
   files.big = path.join(folder, 'scan.pdf');
   fs.writeFileSync(files.big, Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(6 * 1024 * 1024)]));
+  files.empty = path.join(folder, 'empty.pdf');
+  fs.writeFileSync(files.empty, '');
   files.fake = path.join(folder, 'page.pdf');
   fs.writeFileSync(files.fake, '<html><script>1</script></html>');
   server = await startApp();
@@ -166,6 +168,14 @@ test('a file of 6 MiB is refused before it is sent and by the server; a file tha
   const answer = await fetch(`${server.url}/api/employees/20/documents`, { method: 'POST', headers: { Cookie: cookies.employee, 'Idempotency-Key': 'too-big-1' }, body: form });
   assert.ok([413, 422].includes(answer.status), `the server refuses it: ${answer.status}`);
   await click(page, 'button', 'Clear selection');
+  await frames(page);
+  // An empty file is marked when it is chosen, is never sent and does not stop the others.
+  await page.setFileInputFiles(input, [files.empty]);
+  await see(page, 'The file is empty');
+  await page.click('#document-upload-send');
+  await see(page, 'The file is empty. Choose another one.');
+  assert.equal(await uploads(), 0, 'an empty file is not sent');
+  await page.click('button', 'Remove');
   await frames(page);
   await page.setFileInputFiles(input, [files.fake]);
   await see(page, 'page.pdf');

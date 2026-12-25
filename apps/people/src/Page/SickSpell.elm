@@ -13,6 +13,7 @@ import Copy.Leave as C
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -79,6 +80,7 @@ type Msg
     | Done Int
     | Completed (Result Failure ())
     | DismissNotice
+    | NoOp
 
 
 type Out
@@ -202,13 +204,16 @@ update ctx msg model =
             in
             case result of
                 Ok () ->
-                    ( next, Cmd.none, Changed )
+                    ( next, Klar.focus "follow-ups" NoOp, Changed )
 
                 Err failure ->
                     ( { next | notice = Just failure.message }, Cmd.none, endOf result )
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, Stay )
+
+        NoOp ->
+            ( model, Cmd.none, Stay )
 
 
 endOf : Result Failure a -> Out
@@ -246,7 +251,7 @@ card ctx model request spell =
                         []
 
                     else
-                        [ ListItem.list [ ListItem.ariaLabel (t "Oppfølging" "Follow-ups") ] (List.map (followUp ctx model) spell.followUps) ]
+                        [ Ui.landing "follow-ups" [ ListItem.list [ ListItem.ariaLabel (t "Oppfølging" "Follow-ups") ] (List.map (followUp ctx model) spell.followUps) ] ]
                    )
                 ++ (if spell.canReturn then
                         [ Layout.row [] [ Button.view [ Button.primary, Button.id "back-at-work", Button.icon Icon.check, Button.onClick (Open request), Button.settings ctx.settings ] (t "Tilbake på jobb" "Back at work") ] ]
@@ -358,6 +363,7 @@ overlay ctx id model =
             [ Form.summary v
             , Form.datePicker v fields.lastDay [ DatePicker.settings ctx.settings ]
             , Text.muted (t "Fraværet avsluttes denne dagen, og åpne oppfølginger faller bort." "The absence ends on this day, and open follow-ups are dropped.")
+            , Submission.view [ FormLayout.onRetry (Save id), FormLayout.settings ctx.settings ] (Form.submission model.form)
             , FormLayout.actions
                 [ Layout.spacer
                 , Button.view [ Button.secondary, Button.id "return-cancel", Button.onClick Cancel, Button.settings ctx.settings ] (t "Avbryt" "Cancel")

@@ -37,6 +37,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Money as Money
 import Klar.NumberInput as NumberInput
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
@@ -550,6 +551,18 @@ review ctx model currency =
         number field =
             Form.get field model.form |> Maybe.map (round >> String.fromInt)
 
+        -- written as on the record afterwards, so a digit too many is seen here
+        salary =
+            Form.get fields.salary model.form
+                |> Maybe.map
+                    (\n ->
+                        currency
+                            |> Maybe.andThen Money.currency
+                            |> Maybe.andThen (\cur -> Money.fromMinor cur (round (n * 100)))
+                            |> Maybe.map (Money.toString lang)
+                            |> Maybe.withDefault (Format.int lang (round n))
+                    )
+
         departments =
             Remote.toMaybe model.departments |> Maybe.withDefault []
 
@@ -590,7 +603,7 @@ review ctx model currency =
             ]
         , section (words "Lønn" "Pay" lang)
             Pay
-            [ DescriptionList.maybe (Copy.salary lang) (number fields.salary |> Maybe.map (\n -> n ++ " " ++ Maybe.withDefault "" currency))
+            [ DescriptionList.maybe (Copy.salary lang) salary
             , DescriptionList.maybe (Copy.bonus lang) (number fields.bonus |> Maybe.map (\n -> n ++ " %"))
             ]
         , Text.muted (words "Vi oppretter ansatt, stillingspost, lønnspost og feriegrunnlag i ett steg." "Saving creates the person, the job and pay records and the vacation grant in one step." lang)

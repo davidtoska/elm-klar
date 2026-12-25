@@ -105,6 +105,8 @@ test('J9 Bulk reassign: select all matching, change manager from next month; the
   await page.wait('document.querySelector("#bulk-manager")', 'the bulk actions');
   await page.click('#bulk-manager');
   await page.wait('document.querySelector("#directory-bulk-manager")', 'the dialog');
+  await page.wait('document.querySelector("[aria-modal=true]")?.contains(document.activeElement)', 'the focus in the dialog');
+  assert.deepEqual(await page.evaluate('Array.from(document.querySelectorAll("[id]")).map(e => e.id).filter((x, i, all) => all.indexOf(x) !== i)'), [], 'one element for each id');
   await page.click('#directory-bulk-manager');
   await page.send('Input.insertText', { text: target.lastName });
   await page.wait(`Array.from(document.querySelectorAll('[role=option]')).some(o => o.textContent.includes(${JSON.stringify(targetName)}))`, 'the new manager among the options');

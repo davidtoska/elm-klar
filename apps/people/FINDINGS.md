@@ -290,6 +290,13 @@ S11b (absence calendar, deputy, CSV). Notes:
   long name pushed the page sideways at 390 px; the approvers are a `DescriptionList`, which breaks it. (4) The error summary
   names a row of `Spec.rows` by its number only; the message of the server names the competency instead. (5) klar-go's
   `Ctx.Require` puts the key of the permission in its text; `Copy.Permission.inWords` puts the name in its place.
+- **A fresh tester (25 Dec 2026).** 11 findings, all real, all fixed. The faults that stood in more than one place: a form in a
+  dialog drew `Form.summary` but not `Submission.view`, so a 403 or a lost connection was silent (balances, policies, days off,
+  end employment, back at work, accounts, departments); a drawer with typed changes closed without a question (now `Ui.Discard`);
+  a button that goes away with what it did left the focus on the page body (`Ui.landing` and `Klar.focus`). On Klar, still open:
+  (1) a toast lies over the decision buttons in the detail of a `WorkQueue` in a narrow window; only a row of form actions lifts
+  it, so the Inbox says what it did in an `Alert` above the queue. (2) The bulk bar of a `Table` with the id `x` takes the id
+  `x-bulk` without saying so; our dialog had the same id and opened without the focus, and no check of the library says it.
 - **The Process tab** drew a read-only `WorkflowBuilder` (with its disabled palette) above the stages, so the process stood there
   twice. The builder is gone, the tab is only for those who run checklists, and each stage names who works on it.
 

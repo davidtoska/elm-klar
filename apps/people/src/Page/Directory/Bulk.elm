@@ -61,7 +61,7 @@ type alias Submit =
 init : State
 init =
     { kind = Manager
-    , modal = Modal.init "directory-bulk"
+    , modal = Modal.init "directory-bulk-dialog"
     , manager = Select.init "directory-bulk-manager"
     , options = Remote.NotAsked
     , department = Select.init "directory-bulk-department"

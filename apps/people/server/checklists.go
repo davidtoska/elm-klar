@@ -190,6 +190,7 @@ type taskView struct {
 	DueDate      string `json:"dueDate"`
 	Kind         string `json:"kind"`
 	Param        string `json:"param"`
+	ParamNB      string `json:"paramNb"`
 	Status       string `json:"status"`
 	DoneByName   string `json:"doneByName"`
 	DoneAt       Moment `json:"doneAt"`
@@ -308,7 +309,7 @@ func (s *Server) runDetail(q *req, db DB, id int64) (any, error) {
 			trows.Close()
 			return nil, err
 		}
-		t.DoneAt = Moment(at)
+		t.DoneAt, t.ParamNB = Moment(at), paramNB(t.Param)
 		t.Overdue = t.Status == "open" && t.DueDate < today
 		t.CanAct = r.status == "running" && t.Status == "open" && (manage || (t.AssigneeID != 0 && t.AssigneeID == me))
 		if t.Status == "open" {

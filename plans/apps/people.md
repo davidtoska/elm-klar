@@ -759,7 +759,7 @@ server. `Table.exportCsv` stays for "what is on screen".
 |---|---|---|---|---|
 | 1 | `/sign-in` | Sign in | S4a | `Overlay.host`, `Settings.scope`, `Card`, `Form.Layout`, `Form.Submission`, `TextInput`, `PasswordInput`, `ListItem` (demo users), `SegmentedControl` (language) |
 | 2 | `/` | Home | S13a | `Layout.grid`, `Stat`, `Chart` (line, bar, donut), `Card`, `Table` (my team), `Timeline` (latest activity), `ListItem`, `Alert.stale`, `Avatar`, `Progress` |
-| 3 | `/inbox` | Inbox | S11a | `WorkQueue`, `ApprovalFlow`, `ConfirmDialog`, `Shortcut`, `Badge`, `Calendar`, `CommentThread`, `Toast.action` (Undo) |
+| 3 | `/inbox` | Inbox | S11a | `WorkQueue`, `ApprovalFlow`, `ConfirmDialog`, `Shortcut`, `Badge`, `Calendar`, `CommentThread`, `Alert.actions` (Undo) |
 | 4 | `/people` | Directory | S4b; bulk, views, CSV in S8b | `ServerList` (table, filter bar, saved views), `Table.bulkActions`, `Avatar`, `Tag` (manager filter), `Modal`, `TreeSelect`, `Button` (CSV) |
 | 5 | `/people/new` | New hire (wizard) | S18a | `Form` with `Spec.step`, `Form.stepper`, `Form.stepBody`, `Select.serverSearch`, `TreeSelect`, `MoneyInput`, `DatePicker`, `MaskedInput`, `DescriptionList` (review step), `LeaveGuard` |
 | 6 | `/people/:id` and `/people/:id/:tab` | Employee record | S6 | `PageHeader.tabs`, `Breadcrumbs` (manager chain), `Tabs`, `RemoteView`, `DescriptionList`, `Card`, `Badge`, `Progress`, `Table`, `AuditLog`, `Avatar`, `Tooltip`, `Menu`; `Chart.line` (pay over time, S21) |
@@ -820,8 +820,8 @@ Per screen (S = states beyond the common four; K = keys; N = what makes a practi
    `Calendar` with count marks), the `CommentThread`, and the action buttons. S: empty =
    "Nothing waits for you" with a link to the absence calendar. K: `j`/`k`, `a` approve,
    `x` reject (dialog asks why), `u` undo my last decision, `e` open the record; after a
-   decision the next item is selected (`WorkQueue.setSelected`) and a `Toast` with
-   `Toast.action "Undo"` appears. N: reject needs a reason, approve does not; a question
+   decision the next item is selected (`WorkQueue.setSelected`) and an `Alert` with
+   "Undo" stands above the queue (a toast lay over the buttons on a phone). N: reject needs a reason, approve does not; a question
    keeps the item pending.
 4. **Directory.** Columns: name with avatar, employee number, title, department, location,
    manager, state badge, hire date. Filters in the bar: state, department (with
@@ -1112,7 +1112,7 @@ column is the slice that adds the route.
 | POST `/employees/bulk/manager`, `/employees/bulk/department` W | `org.manage` | `{target: {ids} or {matching: query, except}, effectiveFrom, ...}`; at most 500; all or nothing; answers the count | S8b |
 | GET `/employees/export.csv` | `export.csv` | same parameters as the list; public and employment columns only | S8b |
 | GET `/saved-views?list=`, PUT `/saved-views?list=` W | session | the JSON of `SavedViews.encode`; shared views need `org.manage` | S11a |
-| GET `/leave/types`, GET `/leave/balances/me?year=`, GET `/leave/ledger?employee=&year=` | `leave.request` scoped | | S9a |
+| GET `/leave/types`, GET `/leave/ledger?employee=&year=` (`directory.view`), GET `/leave/balances/me?year=` (`leave.request`) | scoped | | S9a |
 | GET `/leave/preview` | `leave.request` | runs `checkLeave`; answers facts, `projected` and `fields` problems with status 200 | S9a |
 | GET `/leave/requests` | scoped by `leave.viewTeam` / `leave.viewAll` / own | filters `status`, `type`, `department`, `waitingFor=me`, `certificate=missing`, `from`/`to` on the first day; sorts `start`, `created`, `person`, `days` | S9a |
 | GET `/leave/requests/{id}` | scoped | with steps, approvers, comments, trail | S9a; steps S9b |
@@ -1297,7 +1297,7 @@ Modules another app is the main showcase of, and the aspect People adds to them:
 | Module | Where (screen numbers) |
 |---|---|
 | `AppShell`, `SideNav`, `PageHeader`, `Breadcrumbs`, `Menu`, `Avatar` | frame, every screen |
-| `CommandPalette`, `Shortcut`, `ShortcutHelp`, `Kbd`, `Toast`, `Overlay` | frame; `Toast.action` on 3 |
+| `CommandPalette`, `Shortcut`, `ShortcutHelp`, `Kbd`, `Toast`, `Overlay` | frame |
 | `NotificationCenter`, `Popover`, `Indicator`, `Badge` | bell (`Indicator.count` on the icon button); `Badge` on 15 |
 | `Settings`, `Locale`, `Theme`, `Layout`, `Card`, `Text`, `Icon`, `Button`, `Link`, `Tooltip` | everywhere |
 | `Remote`, `RemoteView`, `Format`, `Date`, `Ids`, `Search` | everywhere; `Search.highlight` on 34 |

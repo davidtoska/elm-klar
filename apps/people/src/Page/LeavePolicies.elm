@@ -39,7 +39,9 @@ import Klar.Tabs as Tabs
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.LeavePolicies.Forms as F
+import Page.LeavePolicies.Words exposing (countries, countryName, countryRank, methodLabel, nonEmpty, yesNo)
 import Ui
+import Ui.Discard as Discard
 import Ui.Leave
 
 
@@ -78,6 +80,7 @@ type alias Model =
     , typeCode : String
     , onlyDifferences : Bool
     , drawer : Drawer.State
+    , policyDiscard : Discard.State
     , editing : Maybe Policy
     , policyForm : Form.State ()
     , holidays : Remote (List Holiday)
@@ -85,6 +88,7 @@ type alias Model =
     , year : Maybe Int
     , holidayTable : Table.State String
     , holidayModal : Modal.State
+    , holidayDiscard : Discard.State
     , holidayForm : Form.State ()
     , confirm : ConfirmDialog.State
     , removing : Maybe Holiday
@@ -104,7 +108,7 @@ type Msg
     | PolicyFormMsg Form.Msg
     | SavePolicy
     | PolicySaved Submission.Ticket (Result Failure Admin.PolicyAnswer)
-    | CancelPolicy
+    | PolicyDiscardMsg Discard.Msg
     | GotHolidays (Result Failure ( Int, List Holiday ))
     | ReloadHolidays
     | CountryPicked String
@@ -115,37 +119,13 @@ type Msg
     | HolidayFormMsg Form.Msg
     | SaveHoliday
     | HolidaySaved Submission.Ticket (Result Failure Admin.HolidayAdded)
-    | CancelHoliday
+    | HolidayDiscardMsg Discard.Msg
     | AskRemove Holiday
     | ConfirmMsg ConfirmDialog.Msg
     | DoRemove
     | CancelRemove
     | Removed (Result Failure ())
     | DismissNotice
-
-
-countries : List String
-countries =
-    [ "NO", "SE", "GB", "DK" ]
-
-
-countryName : Context -> String -> String
-countryName ctx code =
-    case code of
-        "NO" ->
-            Ui.pick ctx "Norge" "Norway"
-
-        "SE" ->
-            Ui.pick ctx "Sverige" "Sweden"
-
-        "GB" ->
-            Ui.pick ctx "Storbritannia" "United Kingdom"
-
-        "DK" ->
-            Ui.pick ctx "Danmark" "Denmark"
-
-        other ->
-            other
 
 
 init : Context -> ( Model, Cmd Msg )
@@ -155,6 +135,7 @@ init ctx =
       , typeCode = "vacation"
       , onlyDifferences = False
       , drawer = Drawer.init "policy-drawer"
+      , policyDiscard = Discard.init "policy-discard"
       , editing = Nothing
       , policyForm = Form.init F.policyForm
       , holidays = Remote.Loading
@@ -162,6 +143,7 @@ init ctx =
       , year = Nothing
       , holidayTable = Table.init "holidays"
       , holidayModal = Modal.init "holiday-dialog"
+      , holidayDiscard = Discard.init "holiday-discard"
       , holidayForm = Form.init F.holidayForm
       , confirm = ConfirmDialog.init "holiday-remove-dialog"
       , removing = Nothing
@@ -228,12 +210,12 @@ update ctx msg model =
             in
             ( { model | policyForm = state }, Cmd.map PolicyFormMsg cmd, False )
 
-        CancelPolicy ->
+        PolicyDiscardMsg inner ->
             let
-                ( drawer, cmd ) =
-                    Drawer.close model.drawer
+                next =
+                    Discard.update { toModal = DrawerMsg, toDiscard = PolicyDiscardMsg } (Discard.ofForm model.policyForm) inner model.drawer model.policyDiscard
             in
-            ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, False )
+            ( { model | drawer = next.modal, policyDiscard = next.discard }, next.cmd, False )
 
         SavePolicy ->
             case model.editing of
@@ -336,7 +318,7 @@ update ctx msg model =
                     Modal.open "add-holiday" model.holidayModal
 
                 state =
-                    Form.init F.holidayForm |> Form.set F.holidayFields.country (Just model.country)
+                    Form.init F.holidayForm |> Form.set F.holidayFields.country (Just model.country) |> Form.markClean
             in
             ( { model | holidayModal = modal, holidayForm = state, notice = Nothing }, Cmd.map HolidayModalMsg cmd, False )
 
@@ -354,12 +336,12 @@ update ctx msg model =
             in
             ( { model | holidayForm = state }, Cmd.map HolidayFormMsg cmd, False )
 
-        CancelHoliday ->
+        HolidayDiscardMsg inner ->
             let
-                ( modal, cmd ) =
-                    Modal.close model.holidayModal
+                next =
+                    Discard.update { toModal = HolidayModalMsg, toDiscard = HolidayDiscardMsg } (Discard.ofForm model.holidayForm) inner model.holidayModal model.holidayDiscard
             in
-            ( { model | holidayModal = modal }, Cmd.map HolidayModalMsg cmd, False )
+            ( { model | holidayModal = next.modal, holidayDiscard = next.discard }, next.cmd, False )
 
         SaveHoliday ->
             if Submission.status (Form.submission model.holidayForm) == FormLayout.Submitting then
@@ -601,29 +583,6 @@ policiesView ctx model =
         )
 
 
-countryRank : String -> Int
-countryRank code =
-    countries |> List.indexedMap Tuple.pair |> List.filter (\( _, c ) -> c == code) |> List.head |> Maybe.map Tuple.first |> Maybe.withDefault 9
-
-
-nonEmpty : String -> Maybe String
-nonEmpty s =
-    if s == "" then
-        Nothing
-
-    else
-        Just s
-
-
-yesNo : Context -> Bool -> String
-yesNo ctx b =
-    if b then
-        Ui.pick ctx "Ja" "Yes"
-
-    else
-        Ui.pick ctx "Nei" "No"
-
-
 holidaysView : Context -> Model -> Html Msg
 holidaysView ctx model =
     let
@@ -710,7 +669,7 @@ overlays ctx model =
             Remote.Loaded (List.map (\c -> Select.option c (countryName ctx c)) countries)
     in
     [ Drawer.view DrawerMsg
-        [ Drawer.medium, Drawer.right, Drawer.settings ctx.settings ]
+        [ Drawer.medium, Drawer.right, Drawer.onRequestClose (PolicyDiscardMsg Discard.request), Drawer.settings ctx.settings ]
         model.drawer
         title
         [ FormLayout.view [ FormLayout.id "policy", FormLayout.onSubmit SavePolicy, FormLayout.saving savingPolicy, FormLayout.settings ctx.settings ]
@@ -724,15 +683,17 @@ overlays ctx model =
             , number fields.notice
             , number fields.maxDays
             , number fields.negative
+            , Submission.view [ FormLayout.onRetry SavePolicy, FormLayout.settings ctx.settings ] (Form.submission model.policyForm)
             , FormLayout.actions
                 [ Layout.spacer
-                , Button.view [ Button.secondary, Button.id "policy-cancel", Button.onClick CancelPolicy, Button.settings ctx.settings ] (t "Avbryt" "Cancel")
+                , Button.view [ Button.secondary, Button.id "policy-cancel", Button.onClick (PolicyDiscardMsg Discard.request), Button.settings ctx.settings ] (t "Avbryt" "Cancel")
                 , Button.view [ Button.primary, Button.submit, Button.icon Icon.check, Button.id "policy-save", Button.loading savingPolicy, Button.settings ctx.settings ] (t "Lagre" "Save")
                 ]
             ]
         ]
+    , Discard.view ctx PolicyDiscardMsg model.policyDiscard
     , Modal.view HolidayModalMsg
-        [ Modal.medium, Modal.busy savingHoliday, Modal.settings ctx.settings ]
+        [ Modal.medium, Modal.busy savingHoliday, Modal.onRequestClose (HolidayDiscardMsg Discard.request), Modal.settings ctx.settings ]
         model.holidayModal
         (t "Legg til fridag for selskapet" "Add company day off")
         [ FormLayout.view [ FormLayout.id "holiday", FormLayout.onSubmit SaveHoliday, FormLayout.saving savingHoliday, FormLayout.settings ctx.settings ]
@@ -740,13 +701,15 @@ overlays ctx model =
             , Form.select holidayView F.holidayFields.country countryOptions [ Select.settings ctx.settings ]
             , Form.datePicker holidayView F.holidayFields.day []
             , Form.textInput holidayView F.holidayFields.name [ TextInput.settings ctx.settings ]
+            , Submission.view [ FormLayout.onRetry SaveHoliday, FormLayout.settings ctx.settings ] (Form.submission model.holidayForm)
             , FormLayout.actions
                 [ Layout.spacer
-                , Button.view [ Button.secondary, Button.id "holiday-cancel", Button.onClick CancelHoliday, Button.settings ctx.settings ] (t "Avbryt" "Cancel")
+                , Button.view [ Button.secondary, Button.id "holiday-cancel", Button.onClick (HolidayDiscardMsg Discard.request), Button.settings ctx.settings ] (t "Avbryt" "Cancel")
                 , Button.view [ Button.primary, Button.submit, Button.icon Icon.check, Button.id "holiday-save", Button.loading savingHoliday, Button.settings ctx.settings ] (t "Legg til" "Add")
                 ]
             ]
         ]
+    , Discard.view ctx HolidayDiscardMsg model.holidayDiscard
     , ConfirmDialog.view ConfirmMsg
         [ ConfirmDialog.tone Theme.Danger
         , ConfirmDialog.message (t "Fridagen forsvinner fra kalenderen. Fravær som allerede har fått dagen tilbake, får den ikke igjen." "The day leaves the calendar. Leave that already got the day back does not lose it again.")
@@ -758,19 +721,3 @@ overlays ctx model =
         model.confirm
         (t "Fjerne " "Remove " ++ (model.removing |> Maybe.map (.day >> Ui.day ctx) |> Maybe.withDefault "") ++ "?")
     ]
-
-
-methodLabel : Context -> String -> String
-methodLabel ctx method =
-    case method of
-        "grant" ->
-            Ui.pick ctx "Tildeles 1. januar" "Granted on 1 January"
-
-        "monthly" ->
-            Ui.pick ctx "Opptjenes hver måned" "Accrued every month"
-
-        "none" ->
-            Ui.pick ctx "Ingen saldo" "No balance"
-
-        other ->
-            other

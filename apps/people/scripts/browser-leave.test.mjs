@@ -48,6 +48,41 @@ async function request(cookie, from, to) {
   return made.body.id;
 }
 
+test('On a phone the message of a decision leaves the buttons of the next request free, and Undo is above them', { timeout: 180000 }, async () => {
+  const mine = await sessionCookie(server.url, employee.email, employee.password);
+  await request(mine, '2027-03-01', '2027-03-02');
+  await request(mine, '2027-03-08', '2027-03-09');
+  await signOutAndIn(manager);
+  const under = `['inbox-approve', 'inbox-reject', 'inbox-open'].filter(id => { const e = document.getElementById(id), r = e.getBoundingClientRect(); return !e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })`;
+  const line = month => `Array.from(document.querySelectorAll('[id^=inbox-queue-item-leave-]')).find(e => e.innerText.includes('${month}'))`;
+  try {
+    for (const [height, first, next] of [[844, '2027-03-01', '2027-03-08'], [700, '2027-03-08', '2027-03-01']]) {
+      await page.setViewport(390, height, { mobile: true });
+      await page.navigate(server.url + '/inbox');
+      await page.wait(`!!(${line(first)}) && !!(${line(next)})`, 'both requests');
+      await page.click('#' + await page.evaluate(`(${line(first)}).id`));
+      await page.click('#inbox-approve');
+      await see(page, 'Approved.');
+      await page.wait(`!(${line(first)}) && !!(${line(next)})`, 'the queue without the decided line');
+      await page.click('#' + await page.evaluate(`(${line(next)}).id`));
+      await page.wait('document.querySelector("#inbox-approve")?.getBoundingClientRect().height > 0', 'the buttons of the next request');
+      await page.evaluate('document.querySelector("#inbox-approve").scrollIntoView({ block: "end" })');
+      assert.deepEqual(await page.evaluate(under), [], `nothing lies over the buttons at 390 x ${height}`);
+      assert.ok(await page.evaluate('document.querySelector("#inbox-undo").getBoundingClientRect().bottom < document.querySelector("#inbox-approve").getBoundingClientRect().top - 40'), 'Undo is not where Approve was');
+      await page.click('#inbox-undo');
+      await see(page, 'Decision undone.');
+      await page.wait(`!!(${line(first)})`, 'the line is back');
+    }
+  } finally {
+    await page.setViewport(1280, 860);
+  }
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, allowed), []);
+  // The case below counts its own requests.
+  const theirs = (await api(server.url, mine, 'GET', '/api/leave/requests?status=pending&pageSize=100')).body.items.filter(r => /^2027-03-0[18]$/.test(r.startDate) && r.employeeId === 20);
+  for (const r of theirs) assert.ok((await api(server.url, mine, 'POST', `/api/leave/requests/${r.id}/cancel`, {})).status < 300);
+});
+
 test('J3 and J6: the manager approves with a, takes it back with u, rejects only with a reason', { timeout: 180000 }, async () => {
   const mine = await sessionCookie(server.url, employee.email, employee.password);
   const theirs = await sessionCookie(server.url, manager.email, manager.password);

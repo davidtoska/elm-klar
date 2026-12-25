@@ -11,6 +11,7 @@ import Context exposing (Context)
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -32,6 +33,7 @@ type Msg
     | Withdraw Int
     | Withdrawn (Result Failure ())
     | DismissNotice
+    | NoOp
 
 
 init : Model
@@ -92,12 +94,15 @@ update ctx employee msg model =
                             Just ( Theme.Success, Ui.pick ctx "Endringen er trukket tilbake." "The change is withdrawn." )
                 , items = Remote.refresh model.items
               }
-            , load ctx employee
+            , Cmd.batch [ load ctx employee, Klar.focus "pending-said" NoOp ]
             , Ui.expired result
             )
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, False )
+
+        NoOp ->
+            ( model, Cmd.none, False )
 
 
 {-| One card for each request of the kinds wanted.
@@ -108,7 +113,7 @@ view ctx kinds model =
         notice =
             case model.notice of
                 Just ( tone, text ) ->
-                    [ Alert.view [ Alert.tone tone, Alert.id "pending-notice", Alert.polite, Alert.onDismiss DismissNotice, Alert.settings ctx.settings ] text ]
+                    [ Ui.landing "pending-said" [ Alert.view [ Alert.tone tone, Alert.id "pending-notice", Alert.polite, Alert.onDismiss DismissNotice, Alert.settings ctx.settings ] text ] ]
 
                 Nothing ->
                     []

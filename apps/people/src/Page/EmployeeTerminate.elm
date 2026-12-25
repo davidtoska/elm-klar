@@ -1,4 +1,4 @@
-module Page.EmployeeTerminate exposing (Model, Msg, Out(..), init, open, overlay, update)
+module Page.EmployeeTerminate exposing (Model, Msg, Out(..), init, open, overlays, update)
 
 {-| The terminate dialog of the record: last day, reason and, for a person with direct
 reports, the successor who takes them over. What the server will cancel is listed before
@@ -31,6 +31,7 @@ import Klar.Select as Select
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Ui
+import Ui.Discard as Discard
 
 
 type alias Fields =
@@ -72,6 +73,7 @@ fields =
 type alias Model =
     { id : Int
     , modal : Modal.State
+    , discard : Discard.State
     , form : Form.State ()
     , managers : Remote (List (Select.Option String))
     , writes : Api.Writes
@@ -84,7 +86,7 @@ type Msg
     | Save
     | Replied Submission.Ticket (Result Failure ())
     | GotOptions String (Result Failure (List Api.Employee.EmployeeOption))
-    | Cancel
+    | DiscardMsg Discard.Msg
 
 
 type Out
@@ -97,6 +99,7 @@ init : Int -> Model
 init id =
     { id = id
     , modal = Modal.init "terminate-dialog"
+    , discard = Discard.init "terminate-discard"
     , form = Form.init form
     , managers = Remote.NotAsked
     , writes = Api.noWrites
@@ -132,12 +135,12 @@ update ctx msg model =
             in
             ( { model | modal = modal }, Cmd.map ModalMsg cmd, Stay )
 
-        Cancel ->
+        DiscardMsg inner ->
             let
-                ( modal, cmd ) =
-                    Modal.close model.modal
+                next =
+                    Discard.update { toModal = ModalMsg, toDiscard = DiscardMsg } (Discard.ofForm model.form) inner model.modal model.discard
             in
-            ( { model | modal = modal }, Cmd.map ModalMsg cmd, Stay )
+            ( { model | modal = next.modal, discard = next.discard }, next.cmd, Stay )
 
         FormMsg inner ->
             let
@@ -249,8 +252,8 @@ body v =
         )
 
 
-overlay : Context -> Remote Records -> Model -> Overlay Msg
-overlay ctx records model =
+overlays : Context -> Remote Records -> Model -> List (Overlay Msg)
+overlays ctx records model =
     let
         v =
             Form.bind (Ui.lang ctx) FormMsg form model.form
@@ -267,9 +270,10 @@ overlay ctx records model =
                 Nothing ->
                     []
     in
-    Modal.view ModalMsg
+    [ Modal.view ModalMsg
         [ Modal.medium
         , Modal.busy saving
+        , Modal.onRequestClose (DiscardMsg Discard.request)
         , Modal.settings ctx.settings
         ]
         model.modal
@@ -291,10 +295,13 @@ overlay ctx records model =
                             List.map Text.muted scheduled
                        )
                 )
+            , Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
             , FormLayout.actions
                 [ Layout.spacer
-                , Button.view [ Button.secondary, Button.id "terminate-cancel", Button.onClick Cancel, Button.settings ctx.settings ] (Ui.t ctx C.cancelEdit)
+                , Button.view [ Button.secondary, Button.id "terminate-cancel", Button.onClick (DiscardMsg Discard.request), Button.settings ctx.settings ] (Ui.t ctx C.cancelEdit)
                 , Button.view [ Button.danger, Button.submit, Button.icon Icon.check, Button.id "terminate-save", Button.loading saving, Button.settings ctx.settings ] (Ui.t ctx C.endEmployment)
                 ]
             ]
         ]
+    , Discard.view ctx DiscardMsg model.discard
+    ]

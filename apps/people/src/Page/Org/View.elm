@@ -43,6 +43,7 @@ import Page.Org.Nodes exposing (NodeId(..), ancestors, departmentNodes, nodeIds,
 import Page.Org.State exposing (Mode(..), Model, Msg(..))
 import Route
 import Ui
+import Ui.Discard as Discard
 
 
 view : Context -> Model -> Html Msg
@@ -382,7 +383,7 @@ overlays ctx model =
                     []
     in
     [ Modal.view FormModalMsg
-        [ Modal.medium, Modal.busy saving, Modal.settings ctx.settings ]
+        [ Modal.medium, Modal.busy saving, Modal.onRequestClose (FormDiscardMsg Discard.request), Modal.settings ctx.settings ]
         model.formModal
         title
         [ FormLayout.view [ FormLayout.id "department", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings ctx.settings ]
@@ -392,13 +393,15 @@ overlays ctx model =
             , Form.numberInput v fields.coverage [ NumberInput.settings ctx.settings ]
             , Form.select v fields.partner model.partnerOptions [ Select.serverSearch, Select.searchPlaceholder (pick "Søk etter ansatt" "Search employees"), Select.settings ctx.settings ]
             , Form.select v fields.head model.headOptions [ Select.serverSearch, Select.searchPlaceholder (pick "Søk etter ansatt" "Search employees"), Select.clearable, Select.settings ctx.settings ]
+            , Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
             , FormLayout.actions
                 [ Layout.spacer
-                , Button.view [ Button.secondary, Button.id "department-cancel", Button.onClick CancelForm, Button.settings ctx.settings ] (pick "Avbryt" "Cancel")
+                , Button.view [ Button.secondary, Button.id "department-cancel", Button.onClick (FormDiscardMsg Discard.request), Button.settings ctx.settings ] (pick "Avbryt" "Cancel")
                 , Button.view [ Button.primary, Button.submit, Button.icon Icon.check, Button.id "department-save", Button.loading saving, Button.settings ctx.settings ] (pick "Lagre" "Save")
                 ]
             ]
         ]
+    , Discard.view ctx FormDiscardMsg model.formDiscard
     , Modal.view MoveModalMsg
         [ Modal.medium, Modal.busy model.moving, Modal.settings ctx.settings ]
         model.moveModal

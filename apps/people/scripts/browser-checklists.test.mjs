@@ -65,8 +65,10 @@ test('J11 Checklist: a Fill in task refuses a tick and completes itself; the sta
 
   // The last task of the stage: accept the handbook.
   await page.click(`#task-read-${handbook.id}`);
+  await see(page, 'I have read the employee handbook and accept it.');
   await page.click(`#task-accept-${handbook.id}`);
   await page.wait('document.querySelector("#tasks-active-wait")', 'the wait is the active stage in the Tasks tab');
+  assert.equal(await page.evaluate('document.activeElement?.id.startsWith("task-")'), true, 'the focus is still in the list');
   await signOutIn(hr);
   await page.navigate(server.url + `/checklists/${run.id}`);
   await page.click('[role=tab]', 'Process');
@@ -75,6 +77,34 @@ test('J11 Checklist: a Fill in task refuses a tick and completes itself; the sta
   assert.equal(await stageStatus('before'), 'done');
   assert.ok(!/operator/.test(await page.evaluate('document.querySelector("main").innerText')), 'the owners in the words of the app');
   assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, allowed), []);
+});
+
+test('Focus goes to the next task when one is done, skipped or accepted, and the text to accept is Norwegian in Norwegian', { timeout: 200000 }, async () => {
+  const focused = async (id, why) => page.wait(`document.activeElement?.id === ${JSON.stringify(id)}`, why).catch(async e => { throw Error(`${e.message}: focus is on ${await page.evaluate('document.activeElement?.id || document.activeElement?.tagName')}`); });
+  const hrCookie = await sessionCookie(server.url, hr.email, hr.password);
+  const people = (await api(server.url, hrCookie, 'GET', '/api/checklists?status=running&pageSize=50')).body.items;
+  let detail;
+  for (const row of people) {
+    const d = (await api(server.url, hrCookie, 'GET', `/api/checklists/${row.id}`)).body;
+    if (['details', 'acknowledge', 'tick'].every(kind => d.tasks.some(t => t.kind === kind && t.status === 'open' && t.canAct))) { detail = d; break; }
+  }
+  assert.ok(detail, 'a run with a form, a text and a tick open');
+  const [bank, handbook, laptop] = detail.tasks.filter(t => t.status === 'open');
+  await signOutIn(hr);
+  await page.navigate(server.url + `/checklists/${detail.id}`);
+  await page.click('#task-skip-' + handbook.id);
+  await page.wait('document.activeElement?.id === "checklist-skip-reason"', 'the reason');
+  await page.send('Input.insertText', { text: 'On paper' });
+  await page.click('[aria-modal=true] button', 'Skip');
+  await page.wait(`document.querySelector('#task-${handbook.id}[data-status="skipped"]')`, 'skipped');
+  await focused('task-done-' + laptop.id, 'the button of the task after the skipped one');
+  await page.key('Enter');
+  await page.wait(`document.querySelector('#task-${laptop.id}[data-status="done"]')`, 'done');
+  await focused('task-fill-' + bank.id, 'the button of the task that is left');
+  assert.deepEqual(await checkPage(page), []);
+  const texts = detail.tasks.filter(t => t.kind === 'acknowledge');
+  for (const t of texts) assert.equal(t.paramNb, 'Jeg har lest personalhåndboken og godtar den.');
   assert.deepEqual(problems(page, allowed), []);
 });
 

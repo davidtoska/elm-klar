@@ -39,6 +39,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Ui
+import Ui.Discard as Discard
 
 
 type alias Model =
@@ -47,11 +48,13 @@ type alias Model =
     , table : Table.State Int
     , titles : Dict Int InlineEdit.State
     , drawer : Drawer.State
+    , drawerDiscard : Discard.State
     , open : Maybe Int
     , progress : Int
     , status : String
     , note : String
     , modal : Modal.State
+    , discard : Discard.State
     , title : String
     , description : String
     , due : DatePicker.State
@@ -69,6 +72,7 @@ type Msg
     | TitleSaved Int (Result Failure Goal)
     | OpenGoal Goal
     | DrawerMsg Drawer.Msg
+    | DrawerDiscardMsg Discard.Msg
     | ProgressChanged Float
     | StatusChosen String
     | NoteChanged String
@@ -76,7 +80,7 @@ type Msg
     | UpdateSaved (Result Failure Goal)
     | OpenNew
     | ModalMsg Modal.Msg
-    | CloseNew
+    | DiscardMsg Discard.Msg
     | NewTitle String
     | NewDescription String
     | DueMsg DatePicker.Msg
@@ -91,11 +95,13 @@ init employee =
     , table = Table.init "goals" |> Table.setPageSize 10
     , titles = Dict.empty
     , drawer = Drawer.init "goal-drawer"
+    , drawerDiscard = Discard.init "goal-drawer-discard"
     , open = Nothing
     , progress = 0
     , status = "open"
     , note = ""
     , modal = Modal.init "goal-dialog"
+    , discard = Discard.init "goal-discard"
     , title = ""
     , description = ""
     , due = DatePicker.init "goal-due"
@@ -184,6 +190,16 @@ update ctx msg model =
         DrawerMsg inner ->
             Drawer.update inner model.drawer |> (\( drawer, cmd ) -> ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, False ))
 
+        DrawerDiscardMsg inner ->
+            let
+                changed =
+                    opened model |> Maybe.map (\g -> model.note /= "" || model.progress /= g.progress || model.status /= g.status) |> Maybe.withDefault False
+
+                next =
+                    Discard.update { toModal = DrawerMsg, toDiscard = DrawerDiscardMsg } { dirty = changed, saving = model.sending } inner model.drawer model.drawerDiscard
+            in
+            ( { model | drawer = next.modal, drawerDiscard = next.discard }, next.cmd, False )
+
         ProgressChanged value ->
             ( { model | progress = round value }, Cmd.none, False )
 
@@ -231,8 +247,15 @@ update ctx msg model =
         ModalMsg inner ->
             Modal.update inner model.modal |> (\( modal, cmd ) -> ( { model | modal = modal }, Cmd.map ModalMsg cmd, False ))
 
-        CloseNew ->
-            Modal.close model.modal |> (\( modal, cmd ) -> ( { model | modal = modal }, Cmd.map ModalMsg cmd, False ))
+        DiscardMsg inner ->
+            let
+                typed =
+                    model.title /= "" || model.description /= "" || DatePicker.value model.due /= Nothing
+
+                next =
+                    Discard.update { toModal = ModalMsg, toDiscard = DiscardMsg } { dirty = typed, saving = model.sending } inner model.modal model.discard
+            in
+            ( { model | modal = next.modal, discard = next.discard }, next.cmd, False )
 
         NewTitle text ->
             ( { model | title = text, errors = Dict.remove "title" model.errors }, Cmd.none, False )
@@ -298,6 +321,13 @@ send ctx method path body toMsg model =
             Api.keyFor ctx.keySeed (method ++ path) body model.writes
     in
     ( { model | writes = writes }, Api.send (Ui.lang ctx) method path key body Goal.decoder toMsg )
+
+
+{-| The goal in the drawer.
+-}
+opened : Model -> Maybe Goal
+opened model =
+    Remote.toMaybe model.goals |> Maybe.withDefault [] |> List.filter (\g -> Just g.id == model.open) |> List.head
 
 
 put : Goal -> Model -> Model
@@ -459,8 +489,8 @@ overlays ctx model =
         t =
             Ui.pick ctx
 
-        opened =
-            Remote.toMaybe model.goals |> Maybe.withDefault [] |> List.filter (\g -> Just g.id == model.open) |> List.head
+        shown =
+            opened model
 
         general =
             case Dict.get "" model.errors of
@@ -471,15 +501,17 @@ overlays ctx model =
                     []
     in
     [ Drawer.view DrawerMsg
-        [ Drawer.medium, Drawer.settings ctx.settings ]
+        [ Drawer.medium, Drawer.onRequestClose (DrawerDiscardMsg Discard.request), Drawer.settings ctx.settings ]
         model.drawer
-        (opened |> Maybe.map .title |> Maybe.withDefault (t "Mål" "Goal"))
-        (opened |> Maybe.map (\g -> [ Layout.stack [ Layout.gap 5 ] (general ++ drawerBody ctx model g) ]) |> Maybe.withDefault [])
+        (shown |> Maybe.map .title |> Maybe.withDefault (t "Mål" "Goal"))
+        (shown |> Maybe.map (\g -> [ Layout.stack [ Layout.gap 5 ] (general ++ drawerBody ctx model g) ]) |> Maybe.withDefault [])
+    , Discard.view ctx DrawerDiscardMsg model.drawerDiscard
     , Modal.view ModalMsg
         [ Modal.medium
+        , Modal.onRequestClose (DiscardMsg Discard.request)
         , Modal.settings ctx.settings
         , Modal.footer
-            [ Button.view [ Button.secondary, Button.id "goal-new-cancel", Button.onClick CloseNew, Button.settings ctx.settings ] (t "Avbryt" "Cancel")
+            [ Button.view [ Button.secondary, Button.id "goal-new-cancel", Button.onClick (DiscardMsg Discard.request), Button.settings ctx.settings ] (t "Avbryt" "Cancel")
             , Button.view [ Button.primary, Button.id "goal-new-save", Button.loading model.sending, Button.onClick Create, Button.settings ctx.settings ] (t "Legg til målet" "Add the goal")
             ]
         ]
@@ -513,6 +545,7 @@ overlays ctx model =
                    ]
             )
         ]
+    , Discard.view ctx DiscardMsg model.discard
     ]
 
 

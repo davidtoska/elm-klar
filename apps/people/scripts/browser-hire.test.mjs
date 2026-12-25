@@ -69,6 +69,7 @@ test('J10 New hire: a duplicate email returns to step 1, then the wizard creates
   await next();
   await page.wait('document.querySelector("#hire-save")', 'the review step');
   await see(page, 'Nora Hansen');
+  await page.wait('/NOK\\s700,000[.]00/.test(document.body.innerText)', 'the salary written as an amount');
   await page.click('#hire-save');
   await page.wait(`!!${controlOf('First name')}`, 'back on step 1 with the message');
   await see(page, 'Another employee already uses this email address.');

@@ -38,6 +38,7 @@ import Klar.Table as Table
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Ui
+import Ui.Discard as Discard
 import Url.Builder
 
 
@@ -87,6 +88,7 @@ type alias Model =
     , accounts : Remote (Page Account)
     , generation : Int
     , modal : Modal.State
+    , discard : Discard.State
     , mode : Mode
     , form : Form.State ()
     , options : Remote (List (Select.Option String))
@@ -108,7 +110,7 @@ type Msg
     | GotOptions String (Result Failure (List EmployeeOption))
     | Save
     | Replied Submission.Ticket (Result Failure (Maybe Admin.Created))
-    | Cancel
+    | DiscardMsg Discard.Msg
     | DismissCreated
     | AskReset Account
     | ResetMsg ConfirmDialog.Msg
@@ -129,6 +131,7 @@ init ctx =
         , accounts = Remote.Loading
         , generation = 0
         , modal = Modal.init "account-dialog"
+        , discard = Discard.init "account-discard"
         , mode = Create
         , form = Form.init form
         , options = Remote.NotAsked
@@ -323,6 +326,7 @@ update ctx msg model =
                     Form.init form
                         |> Form.set fields.role (Just account.role)
                         |> Form.set fields.active account.active
+                        |> Form.markClean
             in
             ( { model | modal = modal, mode = Change account, form = state, created = Nothing }, Cmd.map ModalMsg cmd, False )
 
@@ -333,12 +337,12 @@ update ctx msg model =
             in
             ( { model | modal = modal }, Cmd.map ModalMsg cmd, False )
 
-        Cancel ->
+        DiscardMsg inner ->
             let
-                ( modal, cmd ) =
-                    Modal.close model.modal
+                next =
+                    Discard.update { toModal = ModalMsg, toDiscard = DiscardMsg } (Discard.ofForm model.form) inner model.modal model.discard
             in
-            ( { model | modal = modal }, Cmd.map ModalMsg cmd, False )
+            ( { model | modal = next.modal, discard = next.discard }, next.cmd, False )
 
         FormMsg inner ->
             let
@@ -606,7 +610,7 @@ overlays ctx model =
                     False
     in
     [ Modal.view ModalMsg
-        [ Modal.medium, Modal.busy saving, Modal.settings ctx.settings ]
+        [ Modal.medium, Modal.busy saving, Modal.onRequestClose (DiscardMsg Discard.request), Modal.settings ctx.settings ]
         model.modal
         title
         [ FormLayout.view [ FormLayout.id "account", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings ctx.settings ]
@@ -626,14 +630,16 @@ overlays ctx model =
                     else
                         [ Form.switch v fields.active [ Switch.disabled own, Switch.settings ctx.settings ] ]
                    )
-                ++ [ FormLayout.actions
+                ++ [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
+                   , FormLayout.actions
                         [ Layout.spacer
-                        , Button.view [ Button.secondary, Button.id "account-cancel", Button.onClick Cancel, Button.settings ctx.settings ] (t A.cancel)
+                        , Button.view [ Button.secondary, Button.id "account-cancel", Button.onClick (DiscardMsg Discard.request), Button.settings ctx.settings ] (t A.cancel)
                         , Button.view [ Button.primary, Button.submit, Button.icon Icon.check, Button.id "account-save", Button.loading saving, Button.settings ctx.settings ] (t A.save)
                         ]
                    ]
             )
         ]
+    , Discard.view ctx DiscardMsg model.discard
     , ConfirmDialog.view ResetMsg
         [ ConfirmDialog.tone Theme.Warning
         , ConfirmDialog.message (model.resetting |> Maybe.map (\a -> a.name ++ ", " ++ a.email) |> Maybe.withDefault "")

@@ -13,6 +13,7 @@ import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -46,6 +47,7 @@ type alias Model =
     , skipId : Maybe Int
     , skipText : String
     , busy : Bool
+    , acted : Maybe Int
     }
 
 
@@ -64,6 +66,7 @@ type Msg
     | CloseSkip
     | Decide String
     | DismissNotice
+    | NoOp
 
 
 init : Context -> Int -> ( Model, Cmd Msg )
@@ -78,6 +81,7 @@ init ctx id =
       , skipId = Nothing
       , skipText = ""
       , busy = False
+      , acted = Nothing
       }
     , load ctx id
     )
@@ -123,7 +127,7 @@ update ctx msg model =
                             ConfirmDialog.close model.skipDialog
                     in
                     ( { model | detail = Remote.Loaded detail, writes = writes, busy = False, reading = Nothing, skipDialog = dialog, skipId = Nothing }
-                    , Cmd.map SkipDialogMsg cmd
+                    , Cmd.batch [ Cmd.map SkipDialogMsg cmd, Klar.focus (nextFocus ctx detail model.acted) NoOp ]
                     , [ InboxStale ]
                     )
 
@@ -154,13 +158,13 @@ update ctx msg model =
             ( { model | detail = Remote.refresh model.detail }, load ctx model.id, [] )
 
         MarkDone id ->
-            write ctx ("done" ++ String.fromInt id) ("/api/checklist-tasks/" ++ String.fromInt id ++ "/done") (E.object []) model
+            write ctx ("done" ++ String.fromInt id) ("/api/checklist-tasks/" ++ String.fromInt id ++ "/done") (E.object []) { model | acted = Just id }
 
         Read id ->
             ( { model | reading = Just id }, Cmd.none, [] )
 
         Accept id ->
-            write ctx ("ack" ++ String.fromInt id) ("/api/checklist-tasks/" ++ String.fromInt id ++ "/acknowledge") (E.object []) model
+            write ctx ("ack" ++ String.fromInt id) ("/api/checklist-tasks/" ++ String.fromInt id ++ "/acknowledge") (E.object []) { model | acted = Just id }
 
         OpenSkip id ->
             let
@@ -182,7 +186,7 @@ update ctx msg model =
         ConfirmSkip ->
             case model.skipId of
                 Just id ->
-                    write ctx ("skip" ++ String.fromInt id) ("/api/checklist-tasks/" ++ String.fromInt id ++ "/skip") (E.object [ ( "note", E.string (String.trim model.skipText) ) ]) { model | skipDialog = ConfirmDialog.setBusy model.skipDialog }
+                    write ctx ("skip" ++ String.fromInt id) ("/api/checklist-tasks/" ++ String.fromInt id ++ "/skip") (E.object [ ( "note", E.string (String.trim model.skipText) ) ]) { model | acted = Just id, skipDialog = ConfirmDialog.setBusy model.skipDialog }
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -199,10 +203,64 @@ update ctx msg model =
                 ( { model | skipDialog = dialog, skipId = Nothing }, Cmd.map SkipDialogMsg cmd, [] )
 
         Decide label ->
-            write ctx ("decide" ++ label) ("/api/checklists/" ++ String.fromInt model.id ++ "/decision") (E.object [ ( "label", E.string label ) ]) model
+            write ctx ("decide" ++ label) ("/api/checklists/" ++ String.fromInt model.id ++ "/decision") (E.object [ ( "label", E.string label ) ]) { model | acted = Nothing }
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, [] )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
+
+
+{-| Where the focus goes when a task is done and its buttons are gone: the first button of the
+next task of the list that the person can do, else the task that was done.
+-}
+nextFocus : Context -> Detail -> Maybe Int -> String
+nextFocus ctx detail acted =
+    let
+        drawn =
+            detail.definition.nodes |> List.concatMap (\node -> List.filter (\task -> task.nodeId == node.id) detail.tasks)
+
+        after tasks =
+            case tasks of
+                [] ->
+                    []
+
+                task :: rest ->
+                    if Just task.id == acted then
+                        rest
+
+                    else
+                        after rest
+    in
+    case List.filter (\task -> task.canAct && task.status == "open") (after drawn ++ drawn) of
+        task :: _ ->
+            firstButton ctx task
+
+        [] ->
+            acted |> Maybe.map (\id -> "task-" ++ String.fromInt id) |> Maybe.withDefault "checklist-open-employee"
+
+
+firstButton : Context -> Task -> String
+firstButton ctx task =
+    (case task.kind of
+        "details" ->
+            "task-fill-"
+
+        "acknowledge" ->
+            if task.assigneeId == ctx.user.employeeId then
+                "task-read-"
+
+            else
+                "task-skip-"
+
+        "document" ->
+            "task-upload-"
+
+        _ ->
+            "task-done-"
+    )
+        ++ String.fromInt task.id
 
 
 expiredOut : Result Failure a -> List Out
@@ -352,7 +410,7 @@ decisionCard ctx model detail =
                     , Layout.row [ Layout.gap 2 ]
                         (List.map
                             (\label ->
-                                Button.view [ Button.primary, Button.id ("decide-" ++ label), Button.loading model.busy, Button.onClick (Decide label), Button.settings ctx.settings ] label
+                                Button.view [ Button.primary, Button.id ("decide-" ++ label), Button.loading model.busy, Button.onClick (Decide label), Button.settings ctx.settings ] (Texts.exitLabel ctx label)
                             )
                             detail.exits
                         )
@@ -471,7 +529,7 @@ taskRow ctx model detail task =
             else
                 ""
     in
-    Html.div [ Attr.id ("task-" ++ String.fromInt task.id), Attr.attribute "data-status" task.status ]
+    Html.div [ Attr.id ("task-" ++ String.fromInt task.id), Attr.tabindex -1, Attr.attribute "data-status" task.status ]
         [ ListItem.view
             [ ListItem.secondary (what ++ " · " ++ who ++ " · " ++ t "Frist " "Due " ++ Ui.day ctx task.dueDate ++ extra)
             , ListItem.trailing state
@@ -486,7 +544,7 @@ taskRow ctx model detail task =
         , if model.reading == Just task.id && task.kind == "acknowledge" then
             Card.view [ Card.id ("task-text-" ++ String.fromInt task.id) ]
                 [ Layout.stack [ Layout.gap 3 ]
-                    [ Text.paragraph task.param
+                    [ Text.paragraph (Ui.pick ctx task.paramNb task.param)
                     , Button.view [ Button.primary, Button.id ("task-accept-" ++ String.fromInt task.id), Button.loading model.busy, Button.onClick (Accept task.id), Button.settings ctx.settings ] (t "Godta" "Accept")
                     ]
                 ]

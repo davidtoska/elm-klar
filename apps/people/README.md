@@ -198,6 +198,8 @@ The files to copy from when an application needs the same kind of page:
 - `src/Main.elm` and `src/Pages.elm`: `LeaveGuard` (dirty mark from `Pages.isDirty` after each page
   message, the page dropped on "Leave"), `AppShell.pageKey` from `Pages.key`, and a draft kept through
   a 401 (`Pages.init` keeps the same edit page after the new sign-in).
+- `src/Ui/Discard.elm`: "Discard the changes?" before a dialog or a drawer with typed changes closes
+  (X, Escape, the backdrop and Cancel). `LeaveGuard` asks only when the address changes.
 - `tests/FormsTest.elm` (`Form.Check.roundTrip`), `tests/AccessTest.elm` (what a decoder gives per access).
 - Browser: `C6 Conflict`, `C7 One write`, `S6 Contacts`, `S6 Record` in `scripts/browser.test.mjs`.
 

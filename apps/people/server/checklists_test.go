@@ -98,6 +98,10 @@ func TestStageCompletesWhenTasksDone(t *testing.T) {
 	if d["activeNode"] != "before" {
 		t.Fatalf("active node %v", d["activeNode"])
 	}
+	// The text to accept is there in both languages.
+	if h := taskOf(d, "handbook"); h["param"] == h["paramNb"] || h["paramNb"] != "Jeg har lest personalhåndboken og godtar den." {
+		t.Fatalf("the handbook in Norwegian: %v", h["paramNb"])
+	}
 	bank, ack, laptop := taskOf(d, "bank"), taskOf(d, "handbook"), taskOf(d, "laptop")
 	// A self-completing task refuses a manual tick with the reason.
 	got := nh.write("POST", fmt.Sprintf("/api/checklist-tasks/%d/done", int64(bank["id"].(float64))), map[string]any{})

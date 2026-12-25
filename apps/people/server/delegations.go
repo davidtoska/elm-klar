@@ -43,10 +43,11 @@ func (s *Server) loadDelegations(db DB, me int64, where string, args ...any) ([]
 	return out, rows.Err()
 }
 
-// listDelegations answers the deputies the user has named and the ones they are.
+// listDelegations answers the deputies the user has named and the ones they are, those of
+// today and those ahead. A period that is over stays in the table and in the audit trail.
 func (s *Server) listDelegations(q *req, db DB) (any, error) {
 	me := q.user.EmployeeID
-	return s.loadDelegations(db, me, ` WHERE d.manager_id=? OR d.delegate_id=? ORDER BY d.to_date DESC,d.id DESC`, me, me)
+	return s.loadDelegations(db, me, ` WHERE (d.manager_id=? OR d.delegate_id=?) AND d.to_date>=? ORDER BY d.from_date,d.id`, me, me, s.today())
 }
 
 type delegationInput struct {
@@ -115,7 +116,7 @@ func (s *Server) deleteDelegation(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.loadDelegations(db, q.user.EmployeeID, ` WHERE d.id=? AND d.manager_id=?`, id, q.user.EmployeeID)
+	list, err := s.loadDelegations(db, q.user.EmployeeID, ` WHERE d.id=? AND d.manager_id=? AND d.to_date>=?`, id, q.user.EmployeeID, s.today())
 	if err != nil {
 		return nil, err
 	}

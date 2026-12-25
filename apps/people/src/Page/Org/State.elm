@@ -23,6 +23,7 @@ import Klar.Tree as Tree
 import Klar.TreeSelect as TreeSelect
 import Page.Org.Form exposing (FormMode, Which)
 import Page.Org.Nodes exposing (NodeId)
+import Ui.Discard as Discard
 
 
 type Mode
@@ -46,6 +47,7 @@ type alias Model =
     , memberTable : Table.State Int
     , notice : Maybe ( Theme.Tone, String )
     , formModal : Modal.State
+    , formDiscard : Discard.State
     , formMode : FormMode
     , form : Form.State ()
     , headOptions : Remote (List (Select.Option String))
@@ -81,7 +83,7 @@ type Msg
     | GotOptions Which String (Result Failure (List EmployeeOption))
     | Save
     | Replied Submission.Ticket (Result Failure Dept)
-    | CancelForm
+    | FormDiscardMsg Discard.Msg
     | OpenMove
     | MoveModalMsg Modal.Msg
     | MoveSelectMsg (TreeSelect.Msg Int)

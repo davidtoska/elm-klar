@@ -21,6 +21,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.ApprovalFlow as ApprovalFlow
 import Klar.AuditLog as AuditLog
@@ -100,6 +101,7 @@ type Msg
     | Wrote Done (Result Failure ())
     | Reload
     | DismissNotice
+    | NoOp
     | AttachCertificate Int
     | Download Int
     | DocumentsMsg Dialogs.Msg
@@ -268,7 +270,8 @@ update ctx msg model =
             in
             case result of
                 Ok () ->
-                    ( Tuple.first dialogs, Cmd.batch [ Tuple.second dialogs, load ctx model.id ], False )
+                    -- the button that was pressed goes with the state it changed
+                    ( Tuple.first dialogs, Cmd.batch [ Tuple.second dialogs, load ctx model.id, Klar.focus "leave-status" NoOp ], False )
 
                 Err _ ->
                     ( Tuple.first dialogs, Tuple.second dialogs, Ui.expired result )
@@ -278,6 +281,9 @@ update ctx msg model =
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, False )
+
+        NoOp ->
+            ( model, Cmd.none, False )
 
         AttachCertificate employeeId ->
             let

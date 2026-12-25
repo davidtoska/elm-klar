@@ -3,7 +3,8 @@ module Page.Inbox exposing (Model, Msg, init, overlays, refresh, update, view)
 {-| The Inbox (screen 3): what waits for the signed-in person, one request at a time in a
 `WorkQueue`. On the selected line `a` approves (or marks a follow-up as done), `x` rejects
 (a reason is required; a follow-up has no such key), `u` takes the last one back and `e` opens it; the next line is selected after a
-decision, and the toast that follows has an Undo. The keys work only while the queue has
+decision. What was done stands above the queue with an Undo, and not in a toast: on a phone a
+toast lies over the buttons of the next request. The keys work only while the queue has
 focus and are listed under it.
 -}
 
@@ -12,8 +13,10 @@ import Api.Inbox as Inbox exposing (Item)
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
+import Html.Attributes as Attr
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -28,7 +31,6 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Shortcut as Shortcut
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
-import Klar.Toast as Toast
 import Klar.WorkQueue as WorkQueue
 import Page.Deputy as Deputy
 import Palette
@@ -45,7 +47,7 @@ type alias Model =
     , rejectText : String
     , rejectId : Maybe String
     , note : String
-    , toasts : Toast.State Msg
+    , said : Maybe ( Kind, Item )
     , busy : Bool
     , notice : Maybe String
     , lastDecided : Maybe Item
@@ -68,7 +70,8 @@ type Msg
     | UndoLast
     | Wrote Kind Item (Result Failure ())
     | Open String
-    | ToastMsg Toast.Msg
+    | DismissSaid
+    | NoOp
     | Reload
     | DismissNotice
 
@@ -89,7 +92,7 @@ init ctx =
       , rejectText = ""
       , rejectId = Nothing
       , note = ""
-      , toasts = Toast.init "inbox-toasts"
+      , said = Nothing
       , busy = False
       , notice = Nothing
       , lastDecided = Nothing
@@ -147,7 +150,10 @@ update ctx msg model =
                             WorkQueue.setSelected Ids.string target model.queue
                     in
                     ( { loaded | selectNext = Nothing, refocus = False, queue = queue }
-                    , if model.refocus then
+                    , if model.refocus && List.isEmpty items then
+                        Klar.focus saidId NoOp
+
+                      else if model.refocus then
                         Cmd.map QueueMsg (WorkQueue.focusSelected queue)
 
                       else
@@ -232,11 +238,11 @@ update ctx msg model =
                 ( { model | rejectDialog = dialog }, Cmd.map RejectDialogMsg cmd, [] )
 
         UndoLast ->
-            case model.lastDecided |> Maybe.andThen (\item -> Inbox.revokePath item |> Maybe.map (Tuple.pair item)) of
-                Just ( item, url ) ->
+            case ( model.busy, model.lastDecided |> Maybe.andThen (\item -> Inbox.revokePath item |> Maybe.map (Tuple.pair item)) ) of
+                ( False, Just ( item, url ) ) ->
                     write ctx Undone item url (E.object []) { model | lastDecided = Nothing, selectNext = Just item.key }
 
-                Nothing ->
+                _ ->
                     ( model, Cmd.none, [] )
 
         Wrote kind item result ->
@@ -249,12 +255,9 @@ update ctx msg model =
                     let
                         ( dialog, dialogCmd ) =
                             ConfirmDialog.close model.rejectDialog
-
-                        ( toasts, toastCmd ) =
-                            toast ctx kind item model.toasts
                     in
-                    ( { model | writes = writes, rejectDialog = dialog, toasts = toasts, lastDecided = lastOf kind item, notice = Nothing, note = "", refocus = True }
-                    , Cmd.batch [ Cmd.map RejectDialogMsg dialogCmd, Cmd.map ToastMsg toastCmd, load ctx ]
+                    ( { model | writes = writes, rejectDialog = dialog, said = Just ( kind, item ), lastDecided = lastOf kind item, notice = Nothing, note = "", refocus = True }
+                    , Cmd.batch [ Cmd.map RejectDialogMsg dialogCmd, load ctx ]
                     , []
                     )
 
@@ -263,6 +266,7 @@ update ctx msg model =
                         | writes = writes
                         , busy = False
                         , selectNext = Nothing
+                        , said = Nothing
                         , rejectDialog =
                             if kind == Rejected then
                                 ConfirmDialog.setFailed (Api.toProblem failure) model.rejectDialog
@@ -283,12 +287,11 @@ update ctx msg model =
         Open key ->
             ( model, itemOf key model |> Maybe.map (Ui.Inbox.route >> Route.href >> Nav.pushUrl ctx.key) |> Maybe.withDefault Cmd.none, [] )
 
-        ToastMsg inner ->
-            let
-                ( toasts, cmd ) =
-                    Toast.update inner model.toasts
-            in
-            ( { model | toasts = toasts }, Cmd.map ToastMsg cmd, [] )
+        DismissSaid ->
+            ( { model | said = Nothing }, Cmd.map QueueMsg (WorkQueue.focusSelected model.queue), [] )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
 
         Reload ->
             ( { model | items = Remote.Loading }, load ctx, [] )
@@ -320,46 +323,65 @@ lastOf kind item =
         Just item
 
 
-toast : Context -> Kind -> Item -> Toast.State Msg -> ( Toast.State Msg, Cmd Toast.Msg )
-toast ctx kind item toasts =
-    let
-        undo =
-            if Inbox.revokePath item == Nothing then
-                []
+saidId : String
+saidId =
+    "inbox-said"
 
-            else
-                [ Toast.action (Ui.pick ctx "Angre" "Undo") UndoLast ]
-    in
+
+{-| What the last decision did, with the way back. The region stays on the page, so a screen
+reader hears the text that comes into it.
+-}
+saidView : Context -> Model -> Html Msg
+saidView ctx model =
+    Html.div [ Attr.id saidId, Attr.tabindex -1, Attr.attribute "aria-live" "polite" ]
+        (case model.said of
+            Just ( kind, item ) ->
+                [ Alert.view
+                    ([ Alert.tone
+                        (if kind == Approved || kind == Completed then
+                            Theme.Success
+
+                         else
+                            Theme.Info
+                        )
+                     , Alert.polite
+                     , Alert.compact
+                     , Alert.onDismiss DismissSaid
+                     , Alert.settings ctx.settings
+                     ]
+                        ++ (if (kind == Approved || kind == Completed) && Inbox.revokePath item /= Nothing then
+                                [ Alert.actions [ Button.view [ Button.secondary, Button.small, Button.id "inbox-undo", Button.icon Icon.undo, Button.loading model.busy, Button.onClick UndoLast, Button.settings ctx.settings ] (Ui.pick ctx "Angre" "Undo") ] ]
+
+                            else
+                                []
+                           )
+                    )
+                    (saidText ctx kind item ++ " " ++ Ui.Inbox.title ctx item)
+                ]
+
+            Nothing ->
+                []
+        )
+
+
+saidText : Context -> Kind -> Item -> String
+saidText ctx kind item =
     case kind of
         Approved ->
-            Toast.push
-                ([ Toast.tone Theme.Success
-                 , Toast.message (Ui.pick ctx "Godkjent." "Approved.")
-                 , Toast.settings ctx.settings
-                 ]
-                    ++ undo
-                )
-                toasts
+            Ui.pick ctx "Godkjent." "Approved."
 
         Completed ->
-            Toast.push ([ Toast.tone Theme.Success, Toast.message (Ui.pick ctx "Oppfølgingen er merket som gjort." "The follow-up is marked as done."), Toast.settings ctx.settings ] ++ undo) toasts
+            Ui.pick ctx "Oppfølgingen er merket som gjort." "The follow-up is marked as done."
 
         Rejected ->
-            Toast.push [ Toast.tone Theme.Info, Toast.message (Ui.pick ctx "Avslått." "Rejected."), Toast.settings ctx.settings ] toasts
+            Ui.pick ctx "Avslått." "Rejected."
 
         Undone ->
-            Toast.push
-                [ Toast.tone Theme.Info
-                , Toast.message
-                    (if Ui.Inbox.isDecision item then
-                        Ui.pick ctx "Avgjørelsen er trukket tilbake." "Decision undone."
+            if Ui.Inbox.isDecision item then
+                Ui.pick ctx "Avgjørelsen er trukket tilbake." "Decision undone."
 
-                     else
-                        Ui.pick ctx "Oppfølgingen er åpen igjen." "The follow-up is open again."
-                    )
-                , Toast.settings ctx.settings
-                ]
-                toasts
+            else
+                Ui.pick ctx "Oppfølgingen er åpen igjen." "The follow-up is open again."
 
 
 {-| The decision is sent now and the line after the decided one is selected when the
@@ -419,7 +441,7 @@ view ctx model =
                     Nothing ->
                         []
                )
-            ++ [ queueList ctx model ]
+            ++ [ saidView ctx model, queueList ctx model ]
         )
 
 
@@ -546,5 +568,4 @@ overlays ctx model =
         ]
         model.rejectDialog
         (Ui.pick ctx "Avslå?" "Reject the request?")
-    , Toast.view ToastMsg [ Toast.settings ctx.settings ] model.toasts
     ]

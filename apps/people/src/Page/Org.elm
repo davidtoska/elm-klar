@@ -39,6 +39,7 @@ import Page.Org.State exposing (Mode(..), Model, Msg(..))
 import Page.Org.View as View
 import Route
 import Ui
+import Ui.Discard as Discard
 import Url.Builder
 
 
@@ -69,6 +70,7 @@ init ctx wanted =
       , memberTable = Table.init "org-members" |> Table.setPageSize 10
       , notice = Nothing
       , formModal = Modal.init "org-form-dialog"
+      , formDiscard = Discard.init "org-form-discard"
       , formMode = Create
       , form = Form.init form
       , headOptions = Remote.NotAsked
@@ -315,7 +317,7 @@ update ctx msg model =
                     Modal.open "org-new" model.formModal
 
                 state =
-                    Form.init form |> Form.set fields.coverage (Just 50)
+                    Form.init form |> Form.set fields.coverage (Just 50) |> Form.markClean
             in
             ( { model | formModal = modal, formMode = Create, form = state, headOptions = Remote.Loaded [], partnerOptions = Remote.Loaded [], notice = Nothing }
             , Cmd.batch [ Cmd.map FormModalMsg cmd, searchOptions ctx Partner "" ]
@@ -352,6 +354,7 @@ update ctx msg model =
                                      else
                                         Just (String.fromInt d.headId)
                                     )
+                                |> Form.markClean
                     in
                     ( { model
                         | formModal = modal
@@ -375,12 +378,12 @@ update ctx msg model =
             in
             ( { model | formModal = modal }, Cmd.map FormModalMsg cmd, False )
 
-        CancelForm ->
+        FormDiscardMsg inner ->
             let
-                ( modal, cmd ) =
-                    Modal.close model.formModal
+                next =
+                    Discard.update { toModal = FormModalMsg, toDiscard = FormDiscardMsg } (Discard.ofForm model.form) inner model.formModal model.formDiscard
             in
-            ( { model | formModal = modal }, Cmd.map FormModalMsg cmd, False )
+            ( { model | formModal = next.modal, formDiscard = next.discard }, next.cmd, False )
 
         FormMsg inner ->
             let

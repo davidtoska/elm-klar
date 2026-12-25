@@ -241,6 +241,10 @@ update ctx msg model =
                 in
                 ( { model | view = chosen, grid = grid, gridData = Remote.Loading }, fetchGrid ctx grid, False )
 
+            else if chosen == Matrix && Maybe.map (\cal -> ( cal.from, cal.to )) (Remote.toMaybe model.data) /= model.shown then
+                -- the month was changed in the Month view, which fetches for the grid only
+                ( { model | view = chosen, data = Remote.Loading }, fetch ctx model model.shown, False )
+
             else
                 ( { model | view = chosen }, Cmd.none, False )
 

@@ -13,6 +13,7 @@ import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -189,7 +190,7 @@ type alias Model =
     , source : Remote Review.Form
     , form : Form.State ()
     , writes : Api.Writes
-    , notice : Maybe String
+    , notice : Maybe ( Theme.Tone, String )
     , busy : Bool
     , goals : Remote (List Goal)
     }
@@ -203,6 +204,7 @@ type Msg
     | Replied Submission.Ticket (Result Failure Review.Form)
     | Acknowledge
     | Acknowledged (Result Failure ())
+    | NoOp
     | Reload
     | GotGoals (Result Failure (List Goal))
 
@@ -274,10 +276,11 @@ update ctx msg model =
                         , busy = False
                         , notice =
                             Just
-                                (if f.status == "submitted" then
+                                ( Theme.Success
+                                , if f.status == "submitted" then
                                     Ui.pick ctx "Skjemaet er levert." "The form was submitted."
 
-                                 else
+                                  else
                                     Ui.pick ctx "Utkastet er lagret." "The draft was saved."
                                 )
                       }
@@ -309,10 +312,16 @@ update ctx msg model =
         Acknowledged result ->
             case result of
                 Ok () ->
-                    ( { model | busy = False, writes = Api.settleWrite result model.writes, notice = Just (Ui.pick ctx "Du har bekreftet resultatet." "You acknowledged the result.") }, load ctx model.id, [] )
+                    ( { model | busy = False, writes = Api.settleWrite result model.writes, notice = Just ( Theme.Success, Ui.pick ctx "Du har bekreftet resultatet." "You acknowledged the result." ) }
+                    , Cmd.batch [ load ctx model.id, Klar.focus "review-said" NoOp ]
+                    , []
+                    )
 
                 Err failure ->
-                    ( { model | busy = False, writes = Api.settleWrite result model.writes, notice = Just failure.message }, Cmd.none, expired result )
+                    ( { model | busy = False, writes = Api.settleWrite result model.writes, notice = Just ( Theme.Danger, failure.message ) }, Cmd.none, expired result )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
 
 
 expired : Result Failure a -> List Out
@@ -391,8 +400,8 @@ page ctx model f =
             , PageHeader.actions [ Badge.status (Texts.formTone f.status) (Texts.formStatus ctx f.status) ]
             ]
          , case model.notice of
-            Just text ->
-                Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id "review-notice", Alert.settings ctx.settings ] text
+            Just ( tone, text ) ->
+                Ui.landing "review-said" [ Alert.view [ Alert.tone tone, Alert.polite, Alert.id "review-notice", Alert.settings ctx.settings ] text ]
 
             Nothing ->
                 Html.text ""

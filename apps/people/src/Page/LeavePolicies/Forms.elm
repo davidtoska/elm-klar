@@ -86,6 +86,7 @@ policyState p =
         |> Form.set policyFields.notice (Just (toFloat p.minNoticeDays))
         |> Form.set policyFields.maxDays (Just (toFloat p.maxDays))
         |> Form.set policyFields.negative (d p.negativeLimitC)
+        |> Form.markClean
 
 
 centi : Float -> E.Value

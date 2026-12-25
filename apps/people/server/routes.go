@@ -103,7 +103,7 @@ func (s *Server) routes() {
 
 	a.Route("GET /api/leave/types", "directory.view", h(s.leaveTypes))
 	a.Route("GET /api/leave/balances/me", "leave.request", h(s.myBalances))
-	a.Route("GET /api/leave/ledger", "leave.request", h(s.leaveLedger))
+	a.Route("GET /api/leave/ledger", "directory.view", h(s.leaveLedger))
 	a.Route("GET /api/employees/{id}/leave-balances", "directory.view", h(s.employeeLeaveBalances))
 	a.Route("GET /api/leave/preview", "leave.request", h(s.leavePreview))
 	a.Route("GET /api/leave/requests", "directory.view", h(s.listLeave))

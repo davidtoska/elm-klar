@@ -235,8 +235,10 @@ func (s *Server) uploadDocument(q *req, db DB) (any, error) {
 	}
 	mime := documentType(file.Filename, file.Body)
 	switch {
-	case len(file.Body) == 0:
+	case file.Filename == "":
 		fields["file"] = q.say("Choose a file.", "Velg en fil.")
+	case len(file.Body) == 0:
+		fields["file"] = q.say("The file is empty.", "Filen er tom.")
 	case len(file.Body) > maxDocument:
 		fields["file"] = q.say("The file is larger than 5 MB.", "Filen er større enn 5 MB.")
 	case mime == "":

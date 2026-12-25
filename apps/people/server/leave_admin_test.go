@@ -138,3 +138,24 @@ func TestNewHolidayReturnsDays(t *testing.T) {
 		t.Fatalf("delete: %d %s", del.status, del.raw)
 	}
 }
+
+// TestAuditorReadsTheLedger: who may see all leave reads the ledger behind a balance, without
+// the right to ask for leave; the adjustments stay with leave.manage.
+func TestAuditorReadsTheLedger(t *testing.T) {
+	_, r := setup(t)
+	auditor := r.as("auditor")
+	if got := auditor.get("/api/leave/ledger?employee=20"); got.status != 200 || len(items(got)) == 0 {
+		t.Fatalf("the ledger: %d %s", got.status, got.raw)
+	}
+	if got := r.employee.get("/api/leave/ledger?employee=21"); got.status != 403 {
+		t.Fatalf("someone else's ledger: %d", got.status)
+	}
+	for path, body := range map[string]any{
+		"/api/leave/adjustments":      map[string]any{"employeeId": 20, "type": "vacation", "amountC": 100, "note": "x"},
+		"/api/leave/adjustments/bulk": map[string]any{"employeeIds": []int{20}, "type": "vacation", "amountC": 100, "note": "x"},
+	} {
+		if got := auditor.write("POST", path, body); got.status != 403 {
+			t.Errorf("%s: %d", path, got.status)
+		}
+	}
+}

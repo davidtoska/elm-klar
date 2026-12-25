@@ -16,6 +16,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -74,6 +75,7 @@ type Msg
     | CloseApply
     | Apply
     | Applied (Result Failure Round.Applied)
+    | NoOp
 
 
 init : Context -> Int -> String -> ( Model, Cmd Msg )
@@ -299,6 +301,9 @@ update ctx msg model =
         Submitted result ->
             answered ctx (Ui.pick ctx "Lønnsoppgjøret er sendt til godkjenning." "The pay round is sent for approval.") (Result.map (\_ -> ()) result) model
 
+        NoOp ->
+            ( model, Cmd.none, [] )
+
         AskApply ->
             let
                 ( dialog, cmd ) =
@@ -393,7 +398,7 @@ answered ctx text result model =
     in
     case result of
         Ok () ->
-            ( { next | notice = Just ( Theme.Success, text ), data = Remote.refresh model.data }, load ctx next, [] )
+            ( { next | notice = Just ( Theme.Success, text ), data = Remote.refresh model.data }, Cmd.batch [ load ctx next, Klar.focus "round-said" NoOp ], [] )
 
         Err failure ->
             ( { next | notice = Just ( Theme.Danger, failure.message ) }, Cmd.none, ended failure )
@@ -450,7 +455,7 @@ view ctx model =
         (header ctx model
             :: (case model.notice of
                     Just ( tone, text ) ->
-                        Alert.view [ Alert.tone tone, Alert.id "round-notice", Alert.settings ctx.settings ] text
+                        Ui.landing "round-said" [ Alert.view [ Alert.tone tone, Alert.id "round-notice", Alert.settings ctx.settings ] text ]
 
                     Nothing ->
                         Html.text ""

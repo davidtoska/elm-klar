@@ -2,7 +2,8 @@ module Page.LeaveBalances exposing (Model, Msg, init, overlays, update, view)
 
 {-| Balances and ledger (screen 17): everyone's vacation and care balance in a `ServerList`,
 the ledger of one person in a drawer, an adjustment with a note (for one person or for the
-rows selected, all or nothing), the year-end totals and a CSV of the list.
+rows selected, all or nothing), the year-end totals and a CSV of the list. Adjusting and the
+totals are for `leave.manage`; everyone who may see all leave reads the rest.
 -}
 
 import Api exposing (Failure)
@@ -34,6 +35,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.LeaveBalances.Adjust as Adjust exposing (Target(..))
 import Ui
+import Ui.Discard as Discard
 
 
 type alias Model =
@@ -45,6 +47,7 @@ type alias Model =
     , ledger : Remote (List LedgerRow)
     , ledgerTable : Table.State Int
     , modal : Modal.State
+    , discard : Discard.State
     , form : Form.State ()
     , target : Target
     , notice : Maybe ( Theme.Tone, String )
@@ -66,7 +69,7 @@ type Msg
     | FormMsg Form.Msg
     | Save
     | Saved Submission.Ticket (Result Failure ())
-    | CancelAdjust
+    | DiscardMsg Discard.Msg
     | ExportCsv
     | DismissNotice
 
@@ -83,6 +86,7 @@ init ctx query =
             , ledger = Remote.NotAsked
             , ledgerTable = Table.init "ledger" |> Table.setPageSize 25
             , modal = Modal.init "adjust-dialog"
+            , discard = Discard.init "adjust-discard"
             , form = Form.init Adjust.form
             , target = Many []
             , notice = Nothing
@@ -97,7 +101,18 @@ init ctx query =
 
 fetchTotals : Context -> Cmd Msg
 fetchTotals ctx =
-    Api.get (Ui.lang ctx) "/api/leave/year-end-preview" Admin.yearTotalsDecoder GotTotals
+    if mayAdjust ctx then
+        Api.get (Ui.lang ctx) "/api/leave/year-end-preview" Admin.yearTotalsDecoder GotTotals
+
+    else
+        Cmd.none
+
+
+{-| Others who see the balances (an auditor) read only; the server refuses their writes too.
+-}
+mayAdjust : Context -> Bool
+mayAdjust ctx =
+    Ui.can ctx "leave.manage"
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -193,12 +208,12 @@ update ctx msg model =
             in
             ( { model | form = state }, Cmd.map FormMsg cmd, [] )
 
-        CancelAdjust ->
+        DiscardMsg inner ->
             let
-                ( modal, cmd ) =
-                    Modal.close model.modal
+                next =
+                    Discard.update { toModal = ModalMsg, toDiscard = DiscardMsg } (Discard.ofForm model.form) inner model.modal model.discard
             in
-            ( { model | modal = modal }, Cmd.map ModalMsg cmd, [] )
+            ( { model | modal = next.modal, discard = next.discard }, next.cmd, [] )
 
         Save ->
             if Submission.status (Form.submission model.form) == FormLayout.Submitting then
@@ -308,7 +323,7 @@ openAdjust model target =
                 Many _ ->
                     Modal.open "bulk-adjust" model.modal
     in
-    ( { model | modal = modal, target = target, form = Form.init Adjust.form |> Form.set Adjust.fields.code (Just "vacation"), notice = Nothing }
+    ( { model | modal = modal, target = target, form = Form.init Adjust.form |> Form.set Adjust.fields.code (Just "vacation") |> Form.markClean, notice = Nothing }
     , Cmd.map ModalMsg cmd
     , []
     )
@@ -388,26 +403,33 @@ view ctx model =
                 Html.text ""
         , yearEnd ctx model
         , ServerList.viewTable ListMsg
-            [ Table.rowId Ids.int .id
-            , Table.rowLabel .name
-            , Table.columns
+            ([ Table.rowId Ids.int .id
+             , Table.rowLabel .name
+             , Table.columns
                 [ Table.text (Table.columnId "person") (t "Person" "Person") .name [ Table.minWidth 200 ]
                 , Table.text (Table.columnId "number") (t "Nummer" "Number") .number []
                 , Table.text (Table.columnId "department") (t "Avdeling" "Department") .department [ Table.minWidth 160 ]
                 , Table.text (Table.columnId "vacation") (t "Ferie" "Vacation") (.vacationC >> days) [ Table.alignRight ]
                 , Table.text (Table.columnId "care") (t "Omsorg" "Care") (.careC >> days) [ Table.alignRight ]
                 ]
-            , Table.selectable
-            , Table.bulkActions
-                [ Button.view [ Button.small, Button.id "bulk-adjust", Button.icon Icon.edit, Button.onClick AdjustSelected, Button.settings ctx.settings ] (t "Juster valgte" "Adjust selected") ]
-            , Table.onRowClick Open
-            , Table.searchable
-            , Table.searchPlaceholder (t "Søk etter person" "Search by person")
-            , Table.pageSizes [ 25, 50, 100 ]
-            , Table.settings ctx.settings
-            , Table.ariaLabel (t "Saldo" "Balances")
-            , Table.emptyState [ EmptyState.title (t "Ingen personer" "No people") ]
-            ]
+             , Table.onRowClick Open
+             , Table.searchable
+             , Table.searchPlaceholder (t "Søk etter person" "Search by person")
+             , Table.pageSizes [ 25, 50, 100 ]
+             , Table.settings ctx.settings
+             , Table.ariaLabel (t "Saldo" "Balances")
+             , Table.emptyState [ EmptyState.title (t "Ingen personer" "No people") ]
+             ]
+                ++ (if mayAdjust ctx then
+                        [ Table.selectable
+                        , Table.bulkActions
+                            [ Button.view [ Button.small, Button.id "bulk-adjust", Button.icon Icon.edit, Button.onClick AdjustSelected, Button.settings ctx.settings ] (t "Juster valgte" "Adjust selected") ]
+                        ]
+
+                    else
+                        []
+                   )
+            )
             model.list
         ]
 
@@ -473,8 +495,12 @@ overlays ctx model =
         model.drawer
         (model.shown |> Maybe.map .name |> Maybe.withDefault "")
         [ Layout.stack [ Layout.gap 4 ]
-            [ Layout.row [ Layout.gap 2 ]
-                [ Button.view [ Button.primary, Button.small, Button.id "adjust-one", Button.icon Icon.edit, Button.onClick AdjustOne, Button.settings ctx.settings ] (t "Juster saldo" "Adjust balance") ]
+            [ if mayAdjust ctx then
+                Layout.row [ Layout.gap 2 ]
+                    [ Button.view [ Button.primary, Button.small, Button.id "adjust-one", Button.icon Icon.edit, Button.onClick AdjustOne, Button.settings ctx.settings ] (t "Juster saldo" "Adjust balance") ]
+
+              else
+                Html.text ""
             , Table.view LedgerTableMsg
                 [ Table.rowId Ids.int .id
                 , Table.rowLabel (\r -> r.effective ++ " " ++ C.ledgerKind lang r.kind)
@@ -495,7 +521,7 @@ overlays ctx model =
             ]
         ]
     , Modal.view ModalMsg
-        [ Modal.medium, Modal.busy saving, Modal.settings ctx.settings ]
+        [ Modal.medium, Modal.busy saving, Modal.onRequestClose (DiscardMsg Discard.request), Modal.settings ctx.settings ]
         model.modal
         (t "Juster saldo: " "Adjust balance: " ++ who)
         [ FormLayout.view [ FormLayout.id "adjustment", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings ctx.settings ]
@@ -503,11 +529,13 @@ overlays ctx model =
             , Form.select v Adjust.fields.code options [ Select.settings ctx.settings ]
             , Form.numberInput v Adjust.fields.amount [ NumberInput.settings ctx.settings ]
             , Form.textInput v Adjust.fields.note [ TextInput.settings ctx.settings ]
+            , Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
             , FormLayout.actions
                 [ Layout.spacer
-                , Button.view [ Button.secondary, Button.id "adjust-cancel", Button.onClick CancelAdjust, Button.settings ctx.settings ] (t "Avbryt" "Cancel")
+                , Button.view [ Button.secondary, Button.id "adjust-cancel", Button.onClick (DiscardMsg Discard.request), Button.settings ctx.settings ] (t "Avbryt" "Cancel")
                 , Button.view [ Button.primary, Button.submit, Button.icon Icon.check, Button.id "adjust-save", Button.loading saving, Button.settings ctx.settings ] (t "Lagre" "Save")
                 ]
             ]
         ]
+    , Discard.view ctx DiscardMsg model.discard
     ]

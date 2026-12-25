@@ -8,6 +8,8 @@ import { startApp, cleanBuild, fill, see, api, sessionCookie, signIn, checkPage,
 let server;
 let page;
 const hr = { email: 'hr@people.example', password: 'people-hr-1' };
+const admin = { email: 'admin@people.example', password: 'people-admin-1' };
+const auditor = { email: 'auditor@people.example', password: 'people-auditor-1' };
 const allowed = /status of (401|409|422)|[/]api[/](leave|holidays|inbox|audit)/;
 
 before(async () => {
@@ -95,6 +97,67 @@ test('J16c Policies: a negative cap is refused on its field; below the statutory
   assert.deepEqual(problems(page, allowed), []);
 });
 
+test('A save the server refuses says so in the dialog, and typed changes are not thrown away without a question', { timeout: 200000 }, async () => {
+  const boss = await sessionCookie(server.url, admin.email, admin.password);
+  const grant = async granted => assert.equal((await api(server.url, boss, 'PUT', '/api/roles/grants', { changes: [{ role: 'hr', permission: 'leave.manage', granted }] })).status, 200);
+  const said = async (save, dialog) => {
+    await page.click(save);
+    await page.wait(`/may not|no access/i.test(document.querySelector('${dialog}')?.innerText || '')`, 'the refusal in ' + dialog);
+    assert.ok(await page.evaluate(`!!document.querySelector('${save}')`), 'the dialog stays');
+  };
+  const question = '#policy-discard-cancel';
+  await page.navigate(`${server.url}/leave/policies`);
+  await page.click('#edit-policy-SE');
+  await page.wait('!!document.querySelector("#policy-carry-cap")', 'the drawer');
+  // Nothing changed: it closes at once.
+  await page.click('#policy-drawer-close');
+  await page.wait('!document.querySelector("#policy-carry-cap")', 'an unchanged drawer to close');
+  await page.click('#edit-policy-SE');
+  await page.wait('!!document.querySelector("#policy-carry-cap")', 'the drawer again');
+  const before = await page.evaluate('document.querySelector("#policy-carry-cap").value');
+  await fill(page, 'Largest carry-over', '14');
+  for (const leave of ['x', 'Escape', 'Cancel']) {
+    if (leave === 'x') await page.click('#policy-drawer-close');
+    else if (leave === 'Escape') await page.key('Escape');
+    else await page.click('#policy-cancel');
+    await page.wait(`!!document.querySelector('${question}')`, 'the question after ' + leave);
+    await see(page, 'Discard the changes?');
+    await page.click(question);
+    await page.wait(`!document.querySelector('${question}')`, 'the question to go');
+    await page.wait('document.activeElement?.id === "policy-drawer-close"', 'the focus back in the drawer');
+    assert.equal(await page.evaluate('document.querySelector("#policy-carry-cap").value'), '14', 'what was typed stands after ' + leave);
+  }
+  await grant(false);
+  try {
+    await said('#policy-save', '#policy-drawer');
+  } finally {
+    await grant(true);
+  }
+  await page.click('#policy-drawer-close');
+  await page.click('button', 'Discard');
+  await page.wait('!document.querySelector("#policy-carry-cap")', 'the drawer to close');
+  await page.wait('document.activeElement?.id === "edit-policy-SE"', 'the focus back on Edit');
+  await page.click('#edit-policy-SE');
+  await page.wait('!!document.querySelector("#policy-carry-cap")', 'the drawer a third time');
+  assert.equal(await page.evaluate('document.querySelector("#policy-carry-cap").value'), before, 'nothing was saved');
+
+  await page.navigate(`${server.url}/leave/balances`);
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  await openRowOf((await api(server.url, cookie, 'GET', '/api/leave/balances?pageSize=25')).body.items[0].name);
+  await page.click('#adjust-one');
+  await page.wait('!!document.querySelector("#adjust-save")', 'the adjustment dialog');
+  await fill(page, 'Days', '2');
+  await fill(page, 'Note', 'Refused');
+  await grant(false);
+  try {
+    await said('#adjust-save', '#adjust-dialog');
+  } finally {
+    await grant(true);
+  }
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, /status of (401|403|409|422)|[/]api[/](leave|holidays|inbox|audit)/), []);
+});
+
 test('J16d Company day off: the count of requests that got the day back is reported and the ledger has the reversal rows', { timeout: 150000 }, async () => {
   const cookie = await sessionCookie(server.url, hr.email, hr.password);
   // An approved vacation of a Norwegian employee, on its first working day.
@@ -123,4 +186,21 @@ test('J16d Company day off: the count of requests that got the day back is repor
   assert.equal(await reversals(), rows + 1, 'the ledger has the reversal row');
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, allowed), []);
+});
+
+test('The auditor reads the balances and the ledger of a person and is offered no adjustment', { timeout: 150000 }, async () => {
+  await page.navigate(server.url + '/');
+  await page.click('#sign-out');
+  await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
+  await signIn(page, server.url, auditor, 'Home');
+  const cookie = await sessionCookie(server.url, auditor.email, auditor.password);
+  const first = (await api(server.url, cookie, 'GET', '/api/leave/balances?pageSize=25')).body.items[0];
+  await page.navigate(`${server.url}/leave/balances`);
+  await openRowOf(first.name);
+  const rows = (await api(server.url, cookie, 'GET', `/api/leave/ledger?employee=${first.id}`)).body.items;
+  assert.ok(rows.length > 0, 'the ledger has rows');
+  await page.wait(`document.querySelectorAll('#ledger-drawer tbody tr').length === ${Math.min(rows.length, 25)}`, 'the rows of the ledger');
+  assert.deepEqual(await page.evaluate(`['#adjust-one', '#bulk-adjust', 'tbody input[type=checkbox]', 'thead input[type=checkbox]'].filter(s => document.querySelector(s))`), [], 'nothing to adjust with');
+  assert.equal((await api(server.url, cookie, 'POST', '/api/leave/adjustments', { employeeId: first.id, type: 'vacation', amountC: 100, note: 'x' })).status, 403, 'the server refuses it too');
+  assert.deepEqual(await checkPage(page), []);
 });

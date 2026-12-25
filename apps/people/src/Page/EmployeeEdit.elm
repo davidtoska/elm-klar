@@ -24,6 +24,7 @@ import Browser.Navigation as Nav
 import Context exposing (Context)
 import Copy
 import Copy.Employee as C
+import Copy.Labels as Labels
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
@@ -257,7 +258,7 @@ ofForm d state =
 contactsSummary : Snapshot -> String
 contactsSummary snap =
     snap.contacts
-        |> List.map (\( n, r, p ) -> n ++ " (" ++ r ++ ") " ++ p)
+        |> List.map (\( n, r, p ) -> Labels.contact n r ++ " " ++ p)
         |> String.join "\n"
 
 

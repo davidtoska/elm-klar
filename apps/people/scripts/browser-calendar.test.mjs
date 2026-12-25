@@ -214,6 +214,29 @@ test('The Month view of my team: one event per request, a click opens the drawer
   assert.deepEqual(await checkPage(page), []);
 });
 
+test('A month chosen in the Month view is the month of the Matrix too, one step ahead and then two back', { timeout: 180000 }, async () => {
+  await signOutAndIn(manager);
+  await openCalendar();
+  const boss = await sessionCookie(server.url, manager.email, manager.password);
+  // What the server says of a month, as "person day": the marks of the matrix are the same days.
+  const months = { 'July 2026': ['2026-07-01', '2026-07-31'], 'May 2026': ['2026-05-01', '2026-05-31'] };
+  for (const [button, presses, month] of [['#calendar-next', 1, 'July 2026'], ['#calendar-previous', 2, 'May 2026']]) {
+    await page.click('#calendar-view-1');
+    await page.wait('!document.querySelector("[data-absence]")', 'the Month view');
+    for (let i = 0; i < presses; i++) await page.click(button);
+    await page.wait(`document.body.innerText.includes(${JSON.stringify(month)})`, month);
+    await page.click('#calendar-view-0');
+    await page.wait('document.querySelector("[data-absence]") && !document.querySelector("[aria-busy=true]")', 'the matrix');
+    const [from, to] = months[month];
+    const shown = await page.evaluate('Array.from(new Set(Array.from(document.querySelectorAll("[data-absence]")).map(m => m.dataset.absence))).sort()');
+    assert.ok(shown.length > 0 && shown.every(d => d >= from && d <= to), `${month}: ${shown}`);
+    const cal = (await api(server.url, boss, 'GET', `/api/leave/calendar?scope=team&from=${from}&to=${to}`)).body;
+    const away = new Set(cal.absences.map(a => a.employeeId)).size;
+    assert.equal(await page.evaluate(`${marked}.length`), away, `the people who are away in ${month}`);
+  }
+  assert.deepEqual(await checkPage(page), []);
+});
+
 test('Speed: a matrix of up to 60 people x 31 days draws within a second of the data', { timeout: 300000 }, async () => {
   const big = await startApp({ seedSize: 'full' });
   const other = await browser({ waitMs: 30000 });

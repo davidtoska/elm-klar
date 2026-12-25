@@ -261,7 +261,8 @@ seed from an older version is left alone and the start says so: delete
   is shortened to yesterday by `leave.override` (audit `shorten`), so the ledger invariant holds without exception.
   Termination (S5) now cancels leave that starts after the last day (with reversals) and cuts leave that spans it.
 - Visibility: own leave, a manager above with `leave.viewTeam`, everyone with `leave.viewAll`; a request of someone outside
-  that is 404, a balance or ledger of someone outside that is 403.
+  that is 404, a balance or ledger of someone outside that is 403. Reading a ledger needs `directory.view`, not `leave.request`,
+  so the read-only auditor sees it; adjusting needs `leave.manage`, and the page offers it to nobody else.
 - Routes: `GET /leave/types`, `/leave/balances/me`, `/leave/ledger`, `/leave/preview`, `/leave/requests`, `/leave/requests/{id}`,
   `/employees/{id}/leave-balances`, `/holidays`; `POST /leave/requests`, `PUT /leave/requests/{id}` (`version`, 409 with
   `current`), `POST /leave/requests/{id}/cancel`. Old routes `/leave-requests...`, `/leave-balance`, `/leave-calendar` are gone.
@@ -358,7 +359,8 @@ change to Norwegian (the document language is set by `public/index.html`, no por
   are locked for users without `org.manage`. A person's default among the shared views is stored per user on the server (`meta` key `viewdefault:<user>:<list>`, the id of the shared
   view); the shared row is not changed, so one person's choice does not reach another, and an own default replaces it. The shared views come
   back with `default` set for the person who chose them.
-- `/inbox` is a `WorkQueue` with the keys a (approve), x (reject, a dialog with a required reason), u (Undo in a toast) and e; the next
+- `/inbox` is a `WorkQueue` with the keys a (approve), x (reject, a dialog with a required reason), u (undo) and e; what was done stands
+  above the queue with an Undo button, not in a toast, which would lie over the buttons of the next request on a phone; the next
   line is selected after a decision. `/leave/requests` is a `ServerList` with saved views; the bulk action approves the selected rows and
   shows one outcome line per row (a refused row does not undo the others: S9b answers 200 with a result per row).
 - Bulk approve after "Select all N matching" sends the query and the exceptions of `ServerList.target` as `matching`; the client gathers no ids.

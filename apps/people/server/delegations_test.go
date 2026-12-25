@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -68,5 +69,27 @@ func TestDeputyGetsWaitingRequests(t *testing.T) {
 	}
 	if statusOf(detailOf(t, r.employee, id)) != "approved" || len(approverIDs(t, r.employee, id)) != 2 {
 		t.Fatal("the deputy's decision must stay")
+	}
+}
+
+// TestEndedDeputyIsNotListed: a period that is over is not offered to be ended, and stays as
+// it was; the last day still counts. The clock stands on 2026-12-01.
+func TestEndedDeputyIsNotListed(t *testing.T) {
+	s, r := majaSetup(t)
+	exec(t, s, `DELETE FROM delegations`)
+	for id, to := range map[int]string{901: "2026-11-30", 902: "2026-12-01", 903: "2026-12-24"} {
+		exec(t, s, `INSERT INTO delegations(id,manager_id,delegate_id,from_date,to_date,created_at) VALUES(?,?,?,'2026-11-20',?,'2026-11-20T09:00:00Z')`, id, henrikID, kariID, to)
+	}
+	for who, c := range map[string]*client{"the manager": r.manager, "the deputy": r.hr} {
+		got := string(c.get("/api/delegations").raw)
+		if strings.Contains(got, `"id":901`) || !strings.Contains(got, `"id":902`) || !strings.Contains(got, `"id":903`) {
+			t.Errorf("%s sees %s", who, got)
+		}
+	}
+	if got := r.manager.write("DELETE", "/api/delegations/901", nil); got.status != 404 || count(s.db, `SELECT COUNT(*) FROM delegations`) != 3 {
+		t.Errorf("a period that is over was ended: %d", got.status)
+	}
+	if got := r.manager.write("DELETE", "/api/delegations/902", nil); got.status != 204 {
+		t.Errorf("the last day: %d %s", got.status, got.raw)
 	}
 }

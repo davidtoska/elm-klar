@@ -1,4 +1,4 @@
-module Ui.Checklist exposing (kindLabel, ownerLabel, stageOf, taskTitle)
+module Ui.Checklist exposing (exitLabel, kindLabel, ownerLabel, stageOf, taskTitle)
 
 {-| Texts the two checklist screens and the record share.
 -}
@@ -37,6 +37,24 @@ kindLabel ctx kind =
 
     else
         Ui.pick ctx "Opplæring" "Onboarding"
+
+
+{-| An outcome of a decision. The server knows it by its English name.
+-}
+exitLabel : Context -> String -> String
+exitLabel ctx label =
+    case label of
+        "Confirmed" ->
+            Ui.pick ctx "Bekreftet" "Confirmed"
+
+        "Extended" ->
+            Ui.pick ctx "Forlenget" "Extended"
+
+        "Ended" ->
+            Ui.pick ctx "Avsluttet" "Ended"
+
+        other ->
+            other
 
 
 stageOf : Context -> RunRow -> String

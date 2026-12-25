@@ -15,6 +15,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -50,6 +51,7 @@ type Msg
     | Saved (Result Failure Delegation)
     | End Int
     | Ended (Result Failure ())
+    | NoOp
 
 
 {-| Whether the person can have a deputy: only somebody who approves needs one.
@@ -187,10 +189,17 @@ update ctx msg model =
             ( { model | writes = writes }, Api.send (Ui.lang ctx) "DELETE" ("/api/delegations/" ++ String.fromInt id) key body (D.succeed ()) Ended, [] )
 
         Ended (Ok _) ->
-            ( model, loadDeputies ctx, [ Notify Theme.Success (Ui.pick ctx "Stedfortrederen er avsluttet." "The deputy is ended.") ] )
+            -- the row goes, and the button in it
+            ( model
+            , Cmd.batch [ loadDeputies ctx, Klar.focus "deputy-person" NoOp ]
+            , [ Notify Theme.Success (Ui.pick ctx "Stedfortrederen er avsluttet." "The deputy is ended.") ]
+            )
 
         Ended (Err failure) ->
             ( model, Cmd.none, [ Notify Theme.Danger failure.message ] )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
 
 
 ended : Result Failure a -> List Out
@@ -249,9 +258,9 @@ row ctx d =
         [ Alert.view [ Alert.tone (toneOf d), Alert.compact, Alert.id ("deputy-" ++ String.fromInt d.id), Alert.settings ctx.settings ]
             (d.delegateName
                 ++ ": "
-                ++ d.fromDate
+                ++ Ui.day ctx d.fromDate
                 ++ " - "
-                ++ d.toDate
+                ++ Ui.day ctx d.toDate
                 ++ (if d.active then
                         Ui.pick ctx " (gjelder nå)" " (active now)"
 

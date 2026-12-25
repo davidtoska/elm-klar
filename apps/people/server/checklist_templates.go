@@ -68,6 +68,16 @@ func onboardingDef() definition {
 	}
 }
 
+// paramNB is the text of an acknowledge task in Norwegian. The templates and the runs in the
+// database hold one text (migration 9), so it is found by the English one; a parameter that is
+// no text for people (the field of a details task) stays as it is.
+func paramNB(param string) string {
+	if param == "I have read the employee handbook and accept it." {
+		return "Jeg har lest personalhåndboken og godtar den."
+	}
+	return param
+}
+
 func onboardingItems(extra bool) map[string][]item {
 	before := []item{
 		{"contract", "Sign the employment contract", "Signer arbeidsavtalen", "employee", -7, "tick", ""},

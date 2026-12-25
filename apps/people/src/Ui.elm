@@ -6,6 +6,7 @@ module Ui exposing
     , day
     , expired
     , formatAmount
+    , landing
     , lang
     , month
     , monthShort
@@ -26,6 +27,7 @@ import Api exposing (Failure)
 import Context exposing (Context)
 import Copy.Permission as Permission
 import Html exposing (Html)
+import Html.Attributes as Attr
 import Klar.Badge as Badge
 import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
@@ -118,6 +120,14 @@ monthWith write iso =
 can : Context -> String -> Bool
 can ctx permission =
     ctx.can permission
+
+
+{-| A place that can take the focus (`Klar.focus id`) when the button that was pressed goes
+away with what it did, so a keyboard user goes on from there and not from the top of the page.
+-}
+landing : String -> List (Html msg) -> Html msg
+landing id =
+    Html.div [ Attr.id id, Attr.tabindex -1 ]
 
 
 settle : Remote a -> Result Failure a -> Remote a

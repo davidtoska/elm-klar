@@ -1,4 +1,4 @@
-module Copy.Labels exposing (employmentLabel, field, jobFamilies, jobFamily, leaveKindLabel, leaveStatusLabel, reasonLabel, relation, reviewStatusLabel, statusLabel)
+module Copy.Labels exposing (contact, employmentLabel, field, jobFamilies, jobFamily, leaveKindLabel, leaveStatusLabel, reasonLabel, relation, reviewStatusLabel, statusLabel)
 
 {-| Labels of the codes the server sends: server field names, statuses and kinds.
 -}
@@ -78,6 +78,17 @@ jobFamily locale code =
 
         other ->
             other
+
+
+{-| A contact with how they are related, which is optional: "Åse Østby (Mother)" or the name.
+-}
+contact : String -> String -> String
+contact name how =
+    if String.trim how == "" then
+        name
+
+    else
+        name ++ " (" ++ how ++ ")"
 
 
 {-| How an emergency contact is related. The form takes any text; the words the demo and most
