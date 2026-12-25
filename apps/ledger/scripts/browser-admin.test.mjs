@@ -274,3 +274,55 @@ test('ledger-r-5: Enter in a password field saves, and says what is wrong', { ti
   await page.wait(`!!document.getElementById('profile-password-saved')`, 'the password saved');
   await signInAs({ ...OLA, password: 'another-long-one-1' });
 });
+
+test('ledger-f3-2: the search and the filters of the audit log are in the address and survive a reload and Back', { timeout: 180000 }, async () => {
+  const vera = await sessionCookie(app.url, VERA);
+  const bill = (await api(app.url, vera, 'GET', '/api/audit?entity=bill&action=bill.submit&pageSize=1')).body.items[0].detail;
+  const only = (await api(app.url, vera, 'GET', `/api/audit?entity=bill&q=${bill}`)).body.total;
+  assert.ok(only > 0 && only < 25, `${only} rows of ${bill}`);
+  page.errors.length = 0; // the refusals the cases before this one asked for
+  await signInAs(VERA);
+  await open('/audit', 'Audit log');
+  const rows = `document.querySelectorAll('main table tbody tr').length`;
+  await page.wait(`${rows} === 25`, 'the first page');
+  await press(`document.getElementById('audit-entity')`);
+  await page.wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.trim() === 'Bill')`, 'the kinds');
+  await press(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === 'Bill')`);
+  await page.wait(`/entity=bill/.test(location.search)`, 'the kind in the address');
+  await press(`document.querySelector('main input[type=search], main input[placeholder^=Search]')`);
+  await page.send('Input.insertText', { text: bill });
+  await page.wait(`location.search.includes('search=${bill}') && ${rows} === ${only}`, 'the search in the address');
+  const shown = async what => {
+    await page.wait(`document.querySelector('h1')?.textContent.trim() === 'Audit log' && ${rows} === ${only}`, `the rows ${what}`);
+    await settled();
+    assert.equal(await page.evaluate(`document.querySelector('main input[type=search], main input[placeholder^=Search]').value`), bill, `the search ${what}`);
+    assert.equal(await page.evaluate(`document.getElementById('audit-entity').innerText.trim()`), 'Bill', `the kind ${what}`);
+  };
+  await page.send('Page.reload');
+  await shown('after a reload');
+  await click(page, 'link', 'Bills');
+  await page.wait(`document.querySelector('h1')?.textContent.trim() === 'Bills'`, 'another page');
+  await page.evaluate('history.back()');
+  await shown('after Back');
+  await shoot(page, 'audit-back');
+  // the menu opens the whole log again
+  await click(page, 'link', 'Audit log');
+  await page.wait(`!/entity=|search=/.test(location.search) && ${rows} === 25`, 'the whole log');
+  // one day alone, and a kind the server does not know
+  await open('/audit?from=2026-12-12&entity=nonsense', 'Audit log');
+  assert.match(await page.evaluate(`document.getElementById('audit-range-from').value`), /2026/);
+  assert.match(await page.evaluate(`document.getElementById('audit-export').getAttribute('href')`), /from=2026-12-12$/);
+  await page.wait(`${rows} > 0`, 'rows');
+  assert.deepEqual(problems(page, /401|403/), []);
+});
+
+test('ledger-f3-4: a change of the settings is said in words in the log', { timeout: 120000 }, async () => {
+  const vera = await sessionCookie(app.url, VERA);
+  assert.equal((await api(app.url, vera, 'PUT', '/api/preferences', { locale: 'nb', mode: 'dark', density: 'normal' })).status, 200);
+  await signInAs(VERA, 'Dashbord');
+  await open('/audit?search=user.preferences', 'Revisjonslogg');
+  await see(page, 'Språk: Norsk, Utseende: Mørk, Tetthet: Normal');
+  assert.equal(await page.evaluate(`document.body.innerText.includes('{"')`), false, 'no JSON');
+  await shoot(page, 'audit-preferences');
+  assert.equal((await api(app.url, vera, 'PUT', '/api/preferences', { locale: 'en', mode: 'light', density: 'normal' })).status, 200);
+});

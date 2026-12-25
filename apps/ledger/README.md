@@ -217,7 +217,7 @@ upper bounds. `node scripts/perf.mjs` prints the whole table.
 | --- | --- | --- |
 | Go tests; coverage; `-short` | 142; 70 %; 20 s idle | 234; 78.6 % (S34); 21 to 45 s |
 | Every API route called by a test | all | 165 of 165 answered, not only refused (`TestEveryRouteIsHitByATest`, `klartest.Hits`); each also as each of the five roles (`TestEveryRouteForEveryRole`) |
-| elm-test; browser cases | 35; 37 | 217; 156 in 26 files |
+| elm-test; browser cases | 35; 37 | 218; 161 in 26 files (one of them a `todo` that waits for the library) |
 | Lines of code | 30 000 | Elm 45 700, Go 24 500 of which 7 400 tests |
 | Full seed | 15 s, 80 MB | 11 to 13 s with the machine half busy, up to 25 s when other builds fill it; 51.1 MB |
 | Start on an existing database | 2 s | 0.15 s |

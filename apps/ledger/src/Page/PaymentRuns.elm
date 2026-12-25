@@ -1,4 +1,4 @@
-module Page.PaymentRuns exposing (Model, Msg, init, isDirty, overlays, update, view)
+module Page.PaymentRuns exposing (Model, Msg, enter, init, isDirty, overlays, update, view)
 
 {-| Pay bills (`/bills/pay`, S36): the approved bills that are in no run, ticked by whoever may
 register payments and put in a run with a day and an account; and the runs made before. The dialog
@@ -35,6 +35,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
+import Page.StatementKit as Kit
 import Route
 import Ui exposing (Effect(..))
 
@@ -103,6 +104,13 @@ init seed =
     )
 
 
+{-| The page is opened, or its address changed: the search of the bills is in it.
+-}
+enter : String -> Model -> Model
+enter query model =
+    { model | bills = ListKit.searchFrom query model.bills }
+
+
 load : Cmd Msg
 load =
     Cmd.batch
@@ -129,7 +137,13 @@ update settings msg model =
             ( { model | payable = Remote.refresh model.payable, runs = Remote.refresh model.runs }, load, NoEffect )
 
         BillsMsg inner ->
-            Table.update inner model.bills |> (\( table, cmd ) -> ( { model | bills = table }, Cmd.map BillsMsg cmd, NoEffect ))
+            Table.update inner model.bills
+                |> (\( table, cmd ) ->
+                        ( { model | bills = table }
+                        , Cmd.map BillsMsg cmd
+                        , ListKit.searchTo (\search -> Route.href Route.PaymentRuns ++ Kit.query [ ( "search", search ) ]) model.bills table
+                        )
+                   )
 
         RunsMsg inner ->
             Table.update inner model.runTable |> (\( table, cmd ) -> ( { model | runTable = table }, Cmd.map RunsMsg cmd, NoEffect ))

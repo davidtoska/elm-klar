@@ -77,6 +77,7 @@ Repairs after the closing slices:
 - [x] Q2 (25 Dec): the recheck found seven more (`ledger-r-1` to `ledger-r-7`: roles overwritten, imports that could not be resumed, five small ones); all fixed in the app. FINDINGS, "The recheck".
 - [x] Q3 (25 Dec): a fresh tester found four (`ledger-f1-1` to `ledger-f1-4`: conflict panels that left fields out, users overwritten, the budget comparison of a part of a month, focus in the split dialog); all fixed in the app. FINDINGS, "The final test".
 - [x] Q4 (25 Dec): another fresh tester found four (`ledger-f2-1` to `ledger-f2-4`: empty histories of customers and suppliers, a question before the form was checked, a budget message without its account, English texts of the server in Norwegian); all fixed in the app. FINDINGS, "The second final test".
+- [x] Q5 (25 Dec): a third fresh tester found four (`ledger-f3-1` to `ledger-f3-4`): the audit log outside the address, a cut Credit column and JSON in the log are fixed in the app, with the same faults elsewhere; the focused cell under the sticky column of `Klar.Budget` at 390 px belongs to the library and is open (a `todo` case in `browser-budget`). FINDINGS, "The third final test".
 
 Rules for the orchestrator:
 

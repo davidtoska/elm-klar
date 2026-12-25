@@ -349,7 +349,7 @@ columns settings locale =
                 ( Theme.Warning, Lists.reversed locale )
         )
         []
-    , Table.text (Table.columnId "author") (Lists.createdBy locale) .createdBy []
+    , Table.text (Table.columnId "author") (Lists.createdBy locale) .createdBy [ Table.width 150 ]
     ]
 
 

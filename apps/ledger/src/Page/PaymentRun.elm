@@ -254,9 +254,9 @@ columns settings run =
     , Table.text (Table.columnId "supplier") (B.supplier locale) .supplierName [ Table.minWidth 190 ]
     , Table.money (Table.columnId "amount") (P.amount locale) .amount []
     , Table.badge (Table.columnId "state") (Lists.status locale) (\i -> ( tone (stateOf i), P.itemState locale (stateOf i) )) [ Table.width 150 ]
-    , Table.text (Table.columnId "account") (P.toAccount locale) .account [ Table.minWidth 150 ]
-    , Table.text (Table.columnId "kid") (B.kid locale) .kid [ Table.minWidth 110 ]
-    , Table.text (Table.columnId "ref") (B.supplierRef locale) .supplierRef [ Table.minWidth 130 ]
+    , Table.text (Table.columnId "account") (P.toAccount locale) .account [ Table.width 150 ]
+    , Table.text (Table.columnId "kid") (B.kid locale) .kid [ Table.width 150 ]
+    , Table.text (Table.columnId "ref") (B.supplierRef locale) .supplierRef [ Table.width 130 ]
     ]
 
 

@@ -1,4 +1,4 @@
-module Page.ListKit exposing (answered, follow, followRule, frame, link, newButton, queryOfView)
+module Page.ListKit exposing (answered, follow, followRule, frame, link, newButton, queryOfView, searchFrom, searchTo)
 
 {-| What the four list screens share: asking the server for a page and writing the list's
 query into the address (`/journal?sort=-date&page=2`), and the page frame.
@@ -112,6 +112,48 @@ queryOf params list =
         "?" ++ joined
 
 
+{-| The search of a table whose rows are all here, from the address (`search=`, as a server list
+writes it). A table that shows it already is left as it is.
+-}
+searchFrom : String -> Table.State id -> Table.State id
+searchFrom query table =
+    let
+        wanted =
+            pairs query |> List.filter (\( name, _ ) -> name == "search") |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
+    in
+    if wanted == (Table.query table).search then
+        table
+
+    else
+        Table.setSearch wanted table
+
+
+{-| Writes the address when a step of such a table changed its search.
+-}
+searchTo : (String -> String) -> Table.State id -> Table.State id -> Effect
+searchTo address before after =
+    if (Table.query after).search == (Table.query before).search then
+        NoEffect
+
+    else
+        ReplaceUrl (address (Table.query after).search)
+
+
+pairs : String -> List ( String, String )
+pairs text =
+    text
+        |> String.split "&"
+        |> List.filterMap
+            (\part ->
+                case String.split "=" part of
+                    [ name, value ] ->
+                        Url.percentDecode value |> Maybe.map (Tuple.pair name)
+
+                    _ ->
+                        Nothing
+            )
+
+
 {-| The step an answer of the server leads to; `Nothing` for a 401, which ends the session.
 -}
 answered :
@@ -173,16 +215,7 @@ queryOfView active list =
             ServerList.mapTable (Table.setQuery { query | page = 1 }) list
                 |> .state
                 |> ServerList.toQueryString
-                |> String.split "&"
-                |> List.filterMap
-                    (\part ->
-                        case String.split "=" part of
-                            [ name, value ] ->
-                                Url.percentDecode value |> Maybe.map (Tuple.pair name)
-
-                            _ ->
-                                Nothing
-                    )
+                |> pairs
 
         Nothing ->
             []

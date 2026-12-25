@@ -343,8 +343,8 @@ columns settings =
         locale =
             Settings.locale settings
     in
-    [ Table.text (Table.columnId "number") (Lists.number locale) .number [ Table.width 130, Table.cell (\i -> ListKit.link settings (Route.InvoiceDetail i.id) i.number) ]
-    , Table.text (Table.columnId "customer") (Lists.customer locale) .customerName [ Table.minWidth 200 ]
+    [ Table.text (Table.columnId "number") (Lists.number locale) .number [ Table.width 115, Table.cell (\i -> ListKit.link settings (Route.InvoiceDetail i.id) i.number) ]
+    , Table.text (Table.columnId "customer") (Lists.customer locale) .customerName [ Table.minWidth 170 ]
     , Table.text (Table.columnId "dueDate") (Lists.due locale) (.dueDate >> Ui.date settings) [ Table.width 130 ]
     , Table.int (Table.columnId "late") (R.daysLate locale) .daysLate [ Table.unsortable ]
     , Table.money (Table.columnId "outstanding") (Lists.outstanding locale) .outstanding []

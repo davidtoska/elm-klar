@@ -20,6 +20,10 @@ suite =
                     [ "JE-000550 reversal", "INV-000012 level 2", "2026: 57 lines", "5 rows", "Sara Dahl signed in", "JE-000551 reversal of an old rent", "Buy 3 rows now" ]
                     |> Expect.equal
                         [ "JE-000550 reversering", "INV-000012 nivå 2", "2026: 57 linjer", "5 rader", "Sara Dahl logget inn", "JE-000551 reversal of an old rent", "Buy 3 rows now" ]
+        , test "ledger-f3-4: a change of the settings is said in the words of the settings page" <|
+            \_ ->
+                List.map (Trail.detail Locale.nb) [ "Language: Norwegian, Appearance: Dark, Density: Normal", "Appearance: Follow the system", "header row 3", "Language: Klingon" ]
+                    |> Expect.equal [ "Språk: Norsk, Utseende: Mørk, Tetthet: Normal", "Utseende: Følg systemet", "overskriftsrad 3", "Language: Klingon" ]
         , test "in English only the amounts change" <|
             \_ ->
                 Trail.detail Locale.en "INV-000001 credited by CN-000002: 1000.50" |> Expect.equal "INV-000001 credited by CN-000002: 1,000.50"

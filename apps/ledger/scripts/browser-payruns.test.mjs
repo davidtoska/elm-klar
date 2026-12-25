@@ -76,6 +76,29 @@ async function createRun(numbers) {
   await frames(page);
 }
 
+test('ledger-f3-2: the search of the bills to pay and of the aged balances survives a reload and Back', { timeout: 240000 }, async () => {
+  const bill = (await payable())[0].number;
+  const customer = (await get('/api/reports/aged?side=receivables')).items[0].partyName;
+  for (const [address, heading, scope, name] of [['/bills/pay', 'Pay bills', '#payable-card', bill], ['/reports/aged', 'Aged balances', 'main', customer]]) {
+    const box = `document.querySelector('${scope} input[type=search], ${scope} input[placeholder^=Search]')`;
+    const rows = `[...${box}.closest('.klar-table').querySelectorAll('tbody tr')].map(r => r.innerText)`;
+    const only = `${box}?.value === ${JSON.stringify(name)} && ${rows}.length > 0 && ${rows}.every(r => r.includes(${JSON.stringify(name)}))`;
+    await open(address, heading);
+    const all = await page.evaluate(`${rows}.length`);
+    await page.evaluate(`${box}.focus()`);
+    await page.send('Input.insertText', { text: name });
+    await page.wait(`new URLSearchParams(location.search).get('search') === ${JSON.stringify(name)} && ${only}`, `the search in the address of ${address}`);
+    assert.ok(await page.evaluate(`document.activeElement === ${box}`), 'the search keeps the focus');
+    assert.ok(await page.evaluate(`${rows}.length`) < all, 'fewer rows');
+    await page.send('Page.reload');
+    await page.wait(only, 'the search after a reload');
+    await click(page, 'link', 'Suppliers');
+    await page.wait(`document.querySelector('h1')?.textContent.trim() === 'Suppliers'`, 'another page');
+    await page.evaluate('history.back()');
+    await page.wait(only, 'the search after Back');
+  }
+});
+
 test('two bills are put in a run from the list of bills, and the bank file has them', { timeout: 240000 }, async () => {
   const before = await payable();
   assert.ok(before.length >= 3, `${before.length} bills to pay in the seed`);

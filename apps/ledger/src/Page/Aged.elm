@@ -1,4 +1,4 @@
-module Page.Aged exposing (Model, Msg, init, overlays, update, view)
+module Page.Aged exposing (Model, Msg, enter, overlays, update, view)
 
 {-| Aged balances (`/reports/aged?side=receivables&at=2026-12-13`): what customers owe, or what is
 owed to suppliers, by age at a date. The total is the balance of the control account on that
@@ -30,6 +30,7 @@ import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Theme as Theme
+import Page.ListKit as ListKit
 import Page.StatementKit as Kit
 import Route
 import Ui exposing (Effect(..))
@@ -75,8 +76,11 @@ type Msg
     | DocsMsg Table.Msg
 
 
-init : String -> ( Model, Cmd Msg )
-init query =
+{-| The page is opened, or its address changed. A new side or day is a new report; another search
+is the same one.
+-}
+enter : String -> Maybe Model -> ( Model, Cmd Msg )
+enter query before =
     let
         params =
             Kit.pairs query
@@ -91,17 +95,32 @@ init query =
         at =
             params |> List.filter (\( name, value ) -> name == "at" && Date.fromIso value /= Nothing) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
     in
-    ( { side = side
-      , at = at
-      , report = Remote.refresh Remote.NotAsked
-      , table = Table.init "aged"
-      , date = DatePicker.init "aged-date"
-      , drawer = Drawer.init "aged-drawer"
-      , cell = Nothing
-      , docs = Table.init "aged-docs"
-      }
-    , load side at
-    )
+    case
+        before
+            |> Maybe.andThen
+                (\model ->
+                    if model.side == side && model.at == at then
+                        Just model
+
+                    else
+                        Nothing
+                )
+    of
+        Just model ->
+            ( { model | table = ListKit.searchFrom query model.table }, Cmd.none )
+
+        Nothing ->
+            ( { side = side
+              , at = at
+              , report = Remote.refresh Remote.NotAsked
+              , table = ListKit.searchFrom query (Table.init "aged")
+              , date = DatePicker.init "aged-date"
+              , drawer = Drawer.init "aged-drawer"
+              , cell = Nothing
+              , docs = Table.init "aged-docs"
+              }
+            , load side at
+            )
 
 
 load : String -> String -> Cmd Msg
@@ -109,9 +128,14 @@ load side at =
     Ui.get ("/api/reports/aged" ++ Kit.query [ ( "side", side ), ( "at", at ) ]) Api.Reminders.agedDecoder Got
 
 
-address : String -> String -> String
-address side at =
-    Route.href Route.Aged ++ Kit.query [ ( "side", side ), ( "at", at ) ]
+address : String -> String -> String -> String
+address side at search =
+    Route.href Route.Aged ++ Kit.query [ ( "side", side ), ( "at", at ), ( "search", search ) ]
+
+
+searchOf : Model -> String
+searchOf model =
+    (Table.query model.table).search
 
 
 {-| The day the figures are for: the server's when the address names none.
@@ -141,7 +165,7 @@ update msg model =
             ( { model | report = Remote.refresh model.report }, load model.side model.at, NoEffect )
 
         SideChosen side ->
-            ( model, Cmd.none, GoTo (address side (shownAt model)) )
+            ( model, Cmd.none, GoTo (address side (shownAt model) "") )
 
         DateMsg inner ->
             let
@@ -154,14 +178,17 @@ update msg model =
             ( { model | date = date }
             , Cmd.map DateMsg cmd
             , if picked /= "" && picked /= shownAt model then
-                GoTo (address model.side picked)
+                GoTo (address model.side picked (searchOf model))
 
               else
                 NoEffect
             )
 
         TableMsg inner ->
-            Table.update inner model.table |> (\( table, cmd ) -> ( { model | table = table }, Cmd.map TableMsg cmd, NoEffect ))
+            Table.update inner model.table
+                |> (\( table, cmd ) ->
+                        ( { model | table = table }, Cmd.map TableMsg cmd, ListKit.searchTo (address model.side model.at) model.table table )
+                   )
 
         Open opener cell ->
             Drawer.open opener model.drawer |> (\( drawer, cmd ) -> ( { model | drawer = drawer, cell = Just cell }, Cmd.map DrawerMsg cmd, NoEffect ))

@@ -4,6 +4,7 @@ module Copy.Trail exposing (action, detail, entities, entity)
 what its search and its filter use.
 -}
 
+import Copy.Shell as Shell
 import Dict exposing (Dict)
 import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
@@ -96,30 +97,54 @@ fixed locale text =
 
         counted word =
             Dict.get word countedWords |> Maybe.map (Locale.pick locale) |> Maybe.withDefault word
+
+        parts =
+            String.split ", " text
     in
-    case String.split " " text of
-        [ number, "reversal" ] ->
-            number ++ " " ++ pick "reversal" "reversering"
+    if List.all (\part -> Dict.member part preferences) parts then
+        parts |> List.filterMap (\part -> Dict.get part preferences) |> List.map ((|>) locale) |> String.join ", "
 
-        [ number, "level", level ] ->
-            String.join " " [ number, pick "level" "nivå", level ]
+    else
+        case String.split " " text of
+            [ "header", "row", number ] ->
+                pick "header row " "overskriftsrad " ++ number
 
-        [ count, word ] ->
-            if String.toInt count == Nothing then
-                text
+            [ number, "reversal" ] ->
+                number ++ " " ++ pick "reversal" "reversering"
 
-            else
-                count ++ " " ++ counted word
+            [ number, "level", level ] ->
+                String.join " " [ number, pick "level" "nivå", level ]
 
-        [ year, count, word ] ->
-            if String.endsWith ":" year && String.toInt count /= Nothing then
-                String.join " " [ year, count, counted word ]
+            [ count, word ] ->
+                if String.toInt count == Nothing then
+                    text
 
-            else
+                else
+                    count ++ " " ++ counted word
+
+            [ year, count, word ] ->
+                if String.endsWith ":" year && String.toInt count /= Nothing then
+                    String.join " " [ year, count, counted word ]
+
+                else
+                    signIn pick ending text
+
+            _ ->
                 signIn pick ending text
 
-        _ ->
-            signIn pick ending text
+
+{-| What the log says about a change of the settings, in the words of the settings page. The key is
+the English text the server writes (`Preferences.words`).
+-}
+preferences : Dict String (Locale -> String)
+preferences =
+    [ ( Shell.language, [ Shell.english, Shell.norwegian ] )
+    , ( Shell.appearance, [ Shell.modeLight, Shell.modeDark, Shell.modeSystem ] )
+    , ( Shell.density, [ Shell.densityCompact, Shell.densityNormal, Shell.densityComfortable ] )
+    ]
+        |> List.concatMap (\( setting, choices ) -> List.map (\choice locale -> setting locale ++ ": " ++ choice locale) choices)
+        |> List.map (\words -> ( words Locale.en, words ))
+        |> Dict.fromList
 
 
 signIn : (String -> String -> String) -> (String -> String -> Maybe String) -> String -> String

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"time"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -34,6 +35,13 @@ func scanAudit(r *sql.Rows) (AuditRow, error) {
 	var a AuditRow
 	var raw string
 	err := r.Scan(&a.ID, &a.At, &a.UserID, &a.UserName, &a.Action, &a.Entity, &a.EntityID, &a.Detail, &raw)
+	if a.Action == "user.preferences" && strings.HasPrefix(a.Detail, "{") {
+		// a row from before the log wrote words here holds the JSON of the choices
+		var p Preferences
+		if json.Unmarshal([]byte(a.Detail), &p) == nil {
+			a.Detail = p.words()
+		}
+	}
 	a.Changes = []auditChange{}
 	var d struct {
 		Changes []auditChange `json:"changes"`

@@ -491,7 +491,15 @@ openRoute permissions seed settings query route model =
             Page.BalanceSheet.init query |> open BalanceSheetPage BalanceSheetMsg
 
         Route.Audit ->
-            Page.Audit.init |> open AuditPage AuditMsg
+            (case model.page of
+                AuditPage page ->
+                    page
+
+                _ ->
+                    Page.Audit.init
+            )
+                |> Page.Audit.enter settings query
+                |> embedIn AuditPage AuditMsg fresh
 
         Route.Profile ->
             Page.Profile.init seed |> open ProfilePage ProfileMsg

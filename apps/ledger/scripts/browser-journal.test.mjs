@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, byRole, click, fill, frames, problems, see, sessionCookie, startApp } from './server.mjs';
+import { api, byRole, click, fill, frames, problems, see, sessionCookie, shoot, startApp } from './server.mjs';
 
 const HASH = process.env.LEDGER_HASH === '1';
 const route = path => (HASH ? '/#' + path : path);
@@ -323,4 +323,34 @@ test('S7 journal saved view: the page size and the filters come back when the vi
   await click(page, 'button', 'RB manuelle 50');
   await page.wait(`decodeURIComponent(location.search).includes('manual') && location.search.includes('size=50')`, 'the view applied: filters and page size');
   assert.deepEqual(problems(page, /401|403|422|Failed to load resource/), []);
+});
+
+test('ledger-f3-3: at 1280 px debit and credit of an entry are readable without scrolling the lines', { timeout: 180000 }, async () => {
+  const accounts = (await api(app.url, cookie, 'GET', '/api/accounts?pageSize=200')).body.items;
+  const id = code => accounts.find(a => a.code === code).id;
+  const post = async currency => {
+    const made = await api(app.url, cookie, 'POST', '/api/journal', { date: '2026-12-10', memo: 'Lines with a memo', currency, ...(currency === 'NOK' ? {} : { ratePpm: 11650000 }),
+      lines: [{ accountId: id('6900'), debit: 123456789, credit: 0, memo: 'A memo of a line that is rather long' }, { accountId: id('1920'), debit: 0, credit: 123456789, memo: '' }] });
+    assert.equal(made.status, 201, made.text);
+    return made.body.id;
+  };
+  const entries = (await api(app.url, cookie, 'GET', '/api/journal?pageSize=200')).body.items;
+  const seeded = [entries.find(e => e.source === 'invoice' && e.currency === 'NOK'), entries.find(e => e.source === 'invoice' && e.currency !== 'NOK')];
+  const cases = [...seeded.map(e => [e.id, false]), [await post('NOK'), true], [await post('EUR'), true]];
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  try {
+    for (const [entry, memo] of cases) {
+      await signInAsOn(KARI, `/journal/${entry}`, { grid: false });
+      await settled();
+      const lines = await page.evaluate(`(() => { const t = document.querySelector('main table[aria-label=Lines]') || [...document.querySelectorAll('main table')][0];
+        let box = t.parentElement; while (!/auto|scroll/.test(getComputedStyle(box).overflowX)) box = box.parentElement;
+        return { heads: [...t.querySelectorAll('thead th')].map(h => h.innerText.trim()), wide: box.scrollWidth, room: box.clientWidth }; })()`);
+      assert.ok(lines.wide <= lines.room, `/journal/${entry}: ${JSON.stringify(lines)}`);
+      assert.ok(lines.heads.includes('Debit') && lines.heads.includes('Credit'), lines.heads.join());
+      assert.equal(lines.heads.includes('Memo'), memo, 'the memo has a column when a line has one');
+      await shoot(page, `entry-lines-${entry}`);
+    }
+  } finally {
+    await page.send('Emulation.clearDeviceMetricsOverride');
+  }
 });

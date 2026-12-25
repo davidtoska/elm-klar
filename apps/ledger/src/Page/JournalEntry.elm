@@ -269,18 +269,37 @@ update settings msg model =
 -- VIEW
 
 
-lineColumns : Settings -> Bool -> List (Table.Column Api.Journal.EntryLine Msg)
-lineColumns settings foreign =
+{-| The amounts are what the table is for, so all its columns fit beside the menu at 1280 px: only
+the account shares the space that is left (columns that share get equal parts), and the memo has a
+column when a line has one.
+-}
+lineColumns : Settings -> Bool -> List Api.Journal.EntryLine -> List (Table.Column Api.Journal.EntryLine Msg)
+lineColumns settings foreign lines =
     let
         locale =
             Settings.locale settings
+
+        memos =
+            List.any (\l -> l.memo /= "") lines
+
+        ( accountWidth, memoWidth ) =
+            if foreign && memos then
+                ( 170, 110 )
+
+            else
+                ( 240, 200 )
     in
-    [ Table.text (Table.columnId "account") (Words.account locale) (accountText locale) [ Table.minWidth 320, Table.unsortable, Table.cell (accountCell settings) ]
-    , Table.text (Table.columnId "memo") (Words.memo locale) (Ui.memo locale) [ Table.minWidth 160, Table.unsortable ]
-    , Table.text (Table.columnId "vat") (Words.vatCode locale) .vatCode [ Table.width 90, Table.unsortable ]
-    , Table.money (Table.columnId "debit") (Words.debit locale) .debit [ Table.unsortable, Table.footerSum ]
-    , Table.money (Table.columnId "credit") (Words.credit locale) .credit [ Table.unsortable, Table.footerSum ]
-    ]
+    [ Table.text (Table.columnId "account") (Words.account locale) (accountText locale) [ Table.minWidth accountWidth, Table.unsortable, Table.cell (accountCell settings) ] ]
+        ++ (if memos then
+                [ Table.text (Table.columnId "memo") (Words.memo locale) (Ui.memo locale) [ Table.width memoWidth, Table.unsortable ] ]
+
+            else
+                []
+           )
+        ++ [ Table.text (Table.columnId "vat") (Words.vatCode locale) .vatCode [ Table.width 90, Table.unsortable ]
+           , Table.money (Table.columnId "debit") (Words.debit locale) .debit [ Table.unsortable, Table.footerSum ]
+           , Table.money (Table.columnId "credit") (Words.credit locale) .credit [ Table.unsortable, Table.footerSum ]
+           ]
         ++ (if foreign then
                 [ Table.money (Table.columnId "baseDebit") (Words.debitBase locale) .baseDebit [ Table.unsortable, Table.footerSum ]
                 , Table.money (Table.columnId "baseCredit") (Words.creditBase locale) .baseCredit [ Table.unsortable, Table.footerSum ]
@@ -360,7 +379,7 @@ view settings permissions model =
             [ Table.view TableMsg
                 [ Table.ariaLabel (Words.lines locale)
                 , Table.settings settings
-                , Table.columns (lineColumns settings foreign)
+                , Table.columns (lineColumns settings foreign (entry |> Maybe.map .lines |> Maybe.withDefault []))
                 , Table.rowId Ids.int .id
                 , Table.remote (Remote.map .lines model.entry)
                 , Table.onRetry Reload

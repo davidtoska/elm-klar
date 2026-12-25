@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -368,7 +367,7 @@ func putImportMapping(c *Ctx) (any, error) {
 	if err := c.stageImport(id, accountID, content, in); err != nil {
 		return nil, err
 	}
-	if err := c.audit("bank.mapping", "bank_import", id, strconv.Itoa(in.HeaderRow)); err != nil {
+	if err := c.audit("bank.mapping", "bank_import", id, fmt.Sprintf("header row %d", in.HeaderRow+1)); err != nil {
 		return nil, err
 	}
 	return c.importBody(id)

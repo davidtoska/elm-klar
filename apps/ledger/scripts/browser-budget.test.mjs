@@ -123,3 +123,26 @@ test('as Vera the sheets have no inputs', { timeout: 120000 }, async () => {
   assert.equal(await page.evaluate(`document.querySelectorAll('main table input').length`), 0);
   assert.equal(await page.evaluate(`!!document.getElementById('budget-save')`), false);
 });
+
+// The fault is in the library (FINDINGS, "The third final test"): .klar-budget__scroll has no scroll-padding for its
+// sticky column. The case runs and is reported as todo until the library has it; then the option goes.
+test('ledger-f3-1: at 390 px a cell the keyboard comes to is not under the account column', { timeout: 120000, todo: 'Klar.Budget needs scroll-padding for its sticky column' }, async () => {
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, app.url, KARI, 'Dashboard');
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  try {
+    await open('/budget/2026');
+    await page.click('#budget-income-r0-c1');
+    const covered = [];
+    for (const shift of [0, 0, 0, 0, 0, 8, 8, 8, 8, 8]) {
+      await page.key('Tab', shift);
+      await frames(page);
+      const hidden = await page.evaluate(`(() => { const e = document.activeElement, r = e.getBoundingClientRect(), y = r.y + r.height / 2;
+        const free = x => e.contains(document.elementFromPoint(x, y)); return free(r.left + 3) && free(r.right - 3) ? null : e.getAttribute('aria-label') || e.id; })()`);
+      if (hidden) covered.push(`${shift ? 'back' : 'forward'}: ${hidden}`);
+    }
+    assert.deepEqual(covered, []);
+  } finally {
+    await page.send('Emulation.clearDeviceMetricsOverride');
+  }
+});

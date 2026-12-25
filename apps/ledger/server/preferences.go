@@ -1,6 +1,9 @@
 package main
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // Preferences are the object Settings.encodePreferences writes (COMMON 1.14), stored per
 // user. Only the nine tokens are accepted; a missing key keeps the client's own value.
@@ -8,6 +11,21 @@ type Preferences struct {
 	Locale  string `json:"locale,omitempty"`
 	Mode    string `json:"mode,omitempty"`
 	Density string `json:"density,omitempty"`
+}
+
+// words is what the audit log says about the choices, in the words of the settings page. The
+// client has the Norwegian (Copy.Trail).
+func (p Preferences) words() string {
+	parts := []string{}
+	add := func(setting, value string, names map[string]string) {
+		if name := names[value]; name != "" {
+			parts = append(parts, setting+": "+name)
+		}
+	}
+	add("Language", p.Locale, map[string]string{"en": "English", "nb": "Norwegian"})
+	add("Appearance", p.Mode, map[string]string{"light": "Light", "dark": "Dark", "system": "Follow the system"})
+	add("Density", p.Density, map[string]string{"compact": "Compact", "normal": "Normal", "comfortable": "Comfortable"})
+	return strings.Join(parts, ", ")
 }
 
 // preferencesOf is the stored object of a user, or nil when there is none (the client then
@@ -54,7 +72,7 @@ func putPreferences(c *Ctx) (any, error) {
 	if _, err := c.db.Exec(`INSERT INTO preferences(user_id,json) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET json=excluded.json`, c.user.ID, string(text)); err != nil {
 		return nil, err
 	}
-	if err := c.audit("user.preferences", "user", c.user.ID, string(text)); err != nil {
+	if err := c.audit("user.preferences", "user", c.user.ID, in.words()); err != nil {
 		return nil, err
 	}
 	return in, nil

@@ -1,12 +1,12 @@
-module Page.Audit exposing (Model, Msg, init, overlays, update, view)
+module Page.Audit exposing (Model, Msg, enter, init, overlays, update, view)
 
 {-| The audit log (controllers only): a server-paged, sorted table with a search over action,
 user and detail, an object-type filter and a date range. The server refuses everyone else
-with a 403, which the table shows as its failure state.
+with a 403, which the table shows as its failure state. The search, the filters, the sort and the
+page stand in the address (`/audit?search=BL-000041&entity=bill`), as in the other lists.
 -}
 
 import Api
-import Api.Json
 import Api.Reports
 import Copy
 import Copy.Reports as Reports
@@ -27,12 +27,15 @@ import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
+import Page.ListKit as ListKit
+import Route
 import Ui exposing (Effect(..))
 import Url.Builder
 
 
 type alias Model =
     { list : ServerList.State Int Api.Reports.AuditRow
+    , asked : Bool
     , entity : Select.State String
     , range : DateRangePicker.State
     , drawer : Drawer.State
@@ -49,14 +52,96 @@ type Msg
     | DrawerMsg Drawer.Msg
 
 
-init : ( Model, Cmd Msg )
+{-| Nothing is asked until `enter`.
+-}
+init : Model
 init =
+    { list = (ServerList.init "audit" []).state |> ServerList.setParamNames [ "entity", "from", "to" ]
+    , asked = False
+    , entity = Select.init "audit-entity"
+    , range = DateRangePicker.init "audit-range"
+    , drawer = Drawer.init "audit-drawer"
+    , opened = Nothing
+    }
+
+
+{-| The page is opened, or its address changed: the list and the controls read what it says. The
+address the list wrote itself says what they show already, so nothing is asked twice and nothing
+that is being typed is thrown away.
+-}
+enter : Settings -> String -> Model -> ( Model, Cmd Msg, Effect )
+enter settings query model =
     let
+        read =
+            ServerList.fromQueryString query model.list
+
+        -- a value the server does not know is left out, as in the other lists
+        cleaned =
+            ServerList.setParams (List.filter known (ServerList.params read.state)) read.state
+
         step =
-            ServerList.init "audit" []
+            if List.isEmpty cleaned.requests then
+                { read | state = cleaned.state }
+
+            else
+                { cleaned | cmd = Cmd.batch [ read.cmd, cleaned.cmd ] }
     in
-    follow { list = step.state, entity = Select.init "audit-entity", range = DateRangePicker.init "audit-range", drawer = Drawer.init "audit-drawer", opened = Nothing }
-        { step | state = ServerList.setParamNames [ "entity", "from", "to" ] step.state }
+    follow (showFilters settings step.state model)
+        (if List.isEmpty step.requests && not model.asked then
+            ServerList.refresh step.state
+
+         else
+            step
+        )
+
+
+known : ( String, String ) -> Bool
+known ( name, value ) =
+    if name == "entity" then
+        List.member value Copy.Trail.entities
+
+    else
+        Date.fromIso value /= Nothing
+
+
+{-| The controls show the filters of the list; one that does already is left as it is.
+-}
+showFilters : Settings -> ServerList.State Int Api.Reports.AuditRow -> Model -> Model
+showFilters settings list model =
+    let
+        valueOf name pairs =
+            pairs |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
+
+        wanted name =
+            valueOf name (ServerList.params list)
+
+        differs name =
+            wanted name /= valueOf name (filters model)
+    in
+    { model
+        | entity =
+            if differs "entity" then
+                Select.setValue
+                    (if wanted "entity" == "" then
+                        Nothing
+
+                     else
+                        Just (wanted "entity")
+                    )
+                    model.entity
+
+            else
+                model.entity
+        , range =
+            if differs "from" || differs "to" then
+                -- as text, since one of the two days may stand alone
+                DateRangePicker.clear model.range
+                    |> DateRangePicker.setText { from = wanted "from", to = wanted "to" }
+                    |> DateRangePicker.setLimits [ DateRangePicker.settings settings ]
+
+            else
+                model.range
+    }
 
 
 filters : Model -> List ( String, String )
@@ -67,57 +152,45 @@ filters model =
     ]
 
 
-follow : Model -> ServerList.Step Int Api.Reports.AuditRow -> ( Model, Cmd Msg )
+{-| `followRule`, since the list writes its own parameters into the address.
+-}
+follow : Model -> ServerList.Step Int Api.Reports.AuditRow -> ( Model, Cmd Msg, Effect )
 follow model step =
     let
-        next =
-            { model | list = step.state }
+        ( list, cmd, effect ) =
+            ListKit.followRule
+                { path = "audit"
+                , route = Route.Audit
+                , params = ServerList.params step.state
+                , decoder = Api.Reports.auditRowDecoder
+                , toList = ListMsg
+                , toAnswer = Answer
+                }
+                step
     in
-    ( next
-    , Cmd.batch
-        (Cmd.map ListMsg step.cmd
-            :: List.map
-                (\request ->
-                    Api.request
-                        { method = "GET"
-                        , path = Api.listUrlWith "audit" request.params request
-                        , key = ""
-                        , body = Nothing
-                        , decoder = Api.Json.answer Api.Reports.auditRowDecoder
-                        , toMsg = Answer request
-                        }
-                )
-                step.requests
-        )
-    )
+    ( { model | list = list, asked = model.asked || not (List.isEmpty step.requests) }, cmd, effect )
 
 
 {-| A changed filter asks again from the first page.
 -}
 restart : Model -> ( Model, Cmd Msg, Effect )
 restart model =
-    let
-        ( next, cmd ) =
-            follow model (ServerList.setParams (filters model) model.list)
-    in
-    ( next, cmd, NoEffect )
+    follow model (ServerList.setParams (filters model) model.list)
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, Effect )
 update msg model =
     case msg of
         ListMsg inner ->
-            plain (follow model (ServerList.update inner model.list))
+            follow model (ServerList.update inner model.list)
 
-        Answer request (Err failure) ->
-            if failure.status == 401 then
-                ( model, Cmd.none, Unauthorized )
+        Answer request result ->
+            case ListKit.answered request result model.list of
+                Just step ->
+                    follow model step
 
-            else
-                plain (follow model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list))
-
-        Answer request (Ok answer) ->
-            plain (follow model (ServerList.update (ServerList.got request (Ok answer)) model.list))
+                Nothing ->
+                    ( model, Cmd.none, Unauthorized )
 
         Open row ->
             let
@@ -161,11 +234,6 @@ filtered before next cmd =
                 restart next
         in
         ( restarted, Cmd.batch [ cmd, restartCmd ], effect )
-
-
-plain : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, Effect )
-plain ( model, cmd ) =
-    ( model, cmd, NoEffect )
 
 
 

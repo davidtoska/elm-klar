@@ -78,7 +78,15 @@ enter settings seed query route before =
             Page.BankRules.enter seed query |> (\( page, cmd ) -> ( BankRules page, Cmd.map BankRulesMsg cmd, NoEffect ))
 
         Route.Aged ->
-            Page.Aged.init query |> (\( page, cmd ) -> ( Aged page, Cmd.map AgedMsg cmd, NoEffect ))
+            Page.Aged.enter query
+                (case before of
+                    Just (Aged page) ->
+                        Just page
+
+                    _ ->
+                        Nothing
+                )
+                |> (\( page, cmd ) -> ( Aged page, Cmd.map AgedMsg cmd, NoEffect ))
 
         Route.Reminders ->
             (case before of
@@ -95,7 +103,14 @@ enter settings seed query route before =
             Page.CreditNote.init seed settings id |> (\( page, cmd ) -> ( CreditNote page, Cmd.map CreditNoteMsg cmd, NoEffect ))
 
         Route.PaymentRuns ->
-            Page.PaymentRuns.init seed |> (\( page, cmd ) -> ( PaymentRuns page, Cmd.map PaymentRunsMsg cmd, NoEffect ))
+            (case before of
+                Just (PaymentRuns page) ->
+                    ( page, Cmd.none )
+
+                _ ->
+                    Page.PaymentRuns.init seed
+            )
+                |> (\( page, cmd ) -> ( PaymentRuns (Page.PaymentRuns.enter query page), Cmd.map PaymentRunsMsg cmd, NoEffect ))
 
         Route.PaymentRun id ->
             Page.PaymentRun.init seed id |> (\( page, cmd ) -> ( PaymentRun page, Cmd.map PaymentRunMsg cmd, NoEffect ))

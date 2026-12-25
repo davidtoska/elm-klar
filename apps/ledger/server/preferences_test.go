@@ -47,6 +47,35 @@ func TestPreferencesPerUser(t *testing.T) {
 	}
 }
 
+// ledger-f3-4: the log says what was chosen in words, also for a row that holds the JSON written before.
+func TestThePreferencesInTheLogAreWords(t *testing.T) {
+	h := newHarness(t, 10)
+	if r := h.send("accountant", "PUT", "/api/preferences", map[string]any{"locale": "nb", "mode": "dark", "density": "normal"}); r.status != 200 {
+		t.Fatalf("save: %d %v", r.status, r.body)
+	}
+	const want = "Language: Norwegian, Appearance: Dark, Density: Normal"
+	newest := func() string {
+		t.Helper()
+		rows := h.get("auditor", "/api/audit?action=user.preferences").items()
+		if len(rows) != 1 {
+			t.Fatalf("%d rows, want 1", len(rows))
+		}
+		return rows[0]["detail"].(string)
+	}
+	if got := newest(); got != want {
+		t.Fatalf("detail %q, want %q", got, want)
+	}
+	if _, err := h.store.db.Exec(`UPDATE klar_audit SET summary=? WHERE action='user.preferences'`, `{"locale":"nb","mode":"dark","density":"normal"}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := newest(); got != want {
+		t.Fatalf("an old row: %q, want %q", got, want)
+	}
+	if csv := h.call(h.as("auditor"), "GET", "/api/audit/export.csv?action=user.preferences", nil, ""); !strings.Contains(csv.raw, want) {
+		t.Fatalf("the CSV file: %s", csv.raw)
+	}
+}
+
 // ledger-f1-3: a read has no language but the browser's, so the chosen one answers for it.
 func TestARefusedReadIsInTheChosenLanguage(t *testing.T) {
 	h := newHarness(t, 10)

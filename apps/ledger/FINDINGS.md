@@ -389,3 +389,28 @@ Four findings (`ledger-f2-1` to `ledger-f2-4`), all in the app and all fixed. Th
   are recognised by the number that follows them and answered in Norwegian beside the stored text (`server/memo.go`). The
   lists, the CSV files and the search use the same table. The log's own short texts ("57 lines", "signed in") are in `Copy.Trail`.
   The text of a bank line and the demo company's own notes ("Payroll tax 2026-12") are what someone wrote, and stay.
+
+### The third final test (25 December 2026)
+
+Four findings (`ledger-f3-1` to `ledger-f3-4`): one belongs to the library and is open, three are in the app and fixed.
+
+- **Open, library: `Klar.Budget` hides the focused cell under its sticky column** (`ledger-f3-1`). `/budget/2026` as Kari at 390 px,
+  Q1 of line 1, Tab five times and Shift+Tab five times: Q3 and Q1 have the focus at x 17 to 137 while the account column ends at
+  x 161, so nothing of them shows; Q4 and Q2 are partly covered, and Q3 also going forward. `css/Budget.css` makes the first cell sticky,
+  but `.klar-budget__scroll` has no scroll padding, as `Table`, `Access` and `TimeGrid` have. Tried in the page:
+  `scroll-padding-inline-start: 9rem` (the least width of that cell below 768 px; it is 12rem above) leaves every cell clear both ways.
+  Above 768 px the result column is sticky at the other end, so it needs `scroll-padding-inline-end: 11rem` as well (read, not tried).
+  An application has no way to say it. The case in `browser-budget` runs as `todo` until the library has it.
+- **A list that asked the server without the address** (`ledger-f3-2`). `Page.Audit` had its own `follow` from before
+  `ListKit` and dropped the address. It uses `ListKit.followRule` now, and `enter` puts the search, the kind and the days back; a kind the server does
+  not know is left out. The same was lost in the two client tables with a search, the bills to pay and the aged balances (there also
+  when another day was chosen): `ListKit.searchFrom` and `searchTo`.
+- **Two columns that share the space get equal parts** (`ledger-f3-3`), so `minWidth 320` on the account gave the memo 320 as well. One column
+  shares now and the others have a width; the memo has a column when a line has one. An entry in a foreign currency, with four amounts, fits too;
+  when it also has memos the account is 170 px and a long name is cut. All tables were measured at 1280 px in both languages: the
+  same was mended for the reminders, "Posted by" in the journal and the bills of a payment run. The journal, the customers, a payment run,
+  the periods and the bank imports are still wider than the page: they have more columns than it holds, their amounts and names
+  stand in the part that shows, and the actions are pinned.
+- **JSON in the log** (`ledger-f3-4`). The server writes "Language: Norwegian, Appearance: Dark, Density: Normal" and reads the older rows so too, in the
+  list and in the CSV file; `Copy.Trail` says it with the words of the settings page. The mapping of a bank file was logged as a bare number and
+  says "header row 3" now.
