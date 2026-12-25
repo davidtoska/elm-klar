@@ -88,6 +88,7 @@ type alias Model =
     , removing : Ask.State Domain
     , errors : Dict String String
     , busy : Bool
+    , next : { domains : Maybe String, sessions : Maybe String }
     , keys : Api.Keys
     }
 
@@ -132,6 +133,7 @@ init =
     , removing = Ask.init "security-domain-dialog"
     , errors = Dict.empty
     , busy = False
+    , next = { domains = Nothing, sessions = Nothing }
     , keys = Api.initKeys
     }
 
@@ -315,13 +317,13 @@ update context msg model =
             ( model, Cmd.none, [] )
 
         GotDomains (Ok list) ->
-            ( { model | domains = list }, Cmd.none, [] )
+            moveFocus model.next.domains { model | domains = list, next = { domains = Nothing, sessions = model.next.sessions } }
 
         GotDomains (Err _) ->
             ( model, Cmd.none, [] )
 
         GotSessions (Ok list) ->
-            ( { model | sessions = list }, Cmd.none, [] )
+            moveFocus model.next.sessions { model | sessions = list, next = { domains = model.next.domains, sessions = Nothing } }
 
         GotSessions (Err _) ->
             ( model, Cmd.none, [] )
@@ -415,7 +417,7 @@ update context msg model =
                 ( removing, cmd, Just domain ) ->
                     let
                         ( next, sent ) =
-                            write context { model | removing = removing } "DELETE" ("domains/" ++ String.fromInt domain.id) Nothing (Decode.succeed ()) Acted
+                            write context { model | removing = removing, next = { domains = Just "security-new-domain", sessions = Nothing } } "DELETE" ("domains/" ++ String.fromInt domain.id) Nothing (Decode.succeed ()) Acted
                     in
                     ( next, Cmd.batch [ Cmd.map RemoveMsg cmd, sent ], [] )
 
@@ -425,7 +427,7 @@ update context msg model =
         Revoke id ->
             let
                 ( next, cmd ) =
-                    write context model "DELETE" ("sessions/" ++ id) Nothing (Decode.succeed ()) Acted
+                    write context { model | next = { domains = Nothing, sessions = Just (sessionAfter id model.sessions) } } "DELETE" ("sessions/" ++ id) Nothing (Decode.succeed ()) Acted
             in
             ( next, cmd, [] )
 
@@ -443,7 +445,50 @@ update context msg model =
                         settled =
                             settle result model
                     in
-                    ( { settled | errors = failure.fields }, Cmd.none, failed failure )
+                    ( { settled | errors = failure.fields, next = init.next }, Cmd.none, failed failure )
+
+
+{-| The rows are drawn again without the one that was removed, and its button went with the focus: on to this element.
+-}
+moveFocus : Maybe String -> Model -> ( Model, Cmd Msg, List Out )
+moveFocus target model =
+    ( model, Cmd.none, Maybe.map (FocusOn >> List.singleton) target |> Maybe.withDefault [] )
+
+
+{-| Where the focus goes when a session is ended: the button of the one after it, else of the one before, else the card.
+-}
+sessionAfter : String -> List Live -> String
+sessionAfter id sessions =
+    let
+        others =
+            List.filter (\s -> not s.current) sessions |> List.map .id
+
+        after list =
+            case list of
+                first :: second :: rest ->
+                    if first == id then
+                        Just second
+
+                    else
+                        after (second :: rest)
+
+                _ ->
+                    Nothing
+    in
+    case ( after others, after (List.reverse others) ) of
+        ( Just next, _ ) ->
+            endId next
+
+        ( Nothing, Just previous ) ->
+            endId previous
+
+        ( Nothing, Nothing ) ->
+            "security-sessions-card"
+
+
+endId : String -> String
+endId id =
+    "session-end-" ++ id
 
 
 numberField : Context -> String -> String -> String -> Bool -> (String -> Msg) -> Model -> Html Msg
@@ -612,13 +657,15 @@ content context model _ =
         ++ sections context model enabled
         ++ [ Card.view [ Card.title (Texts.domainsTitle locale) ]
                 [ Layout.stack [ Layout.gap 3, Layout.id "security-domains" ]
-                    ((if List.isEmpty model.domains then
-                        [ Text.caption (Texts.noDomains locale) ]
+                    -- the domains in a stack of their own: the form under them keeps its place, and the focus, when one is added
+                    (Layout.stack [ Layout.gap 3 ]
+                        (if List.isEmpty model.domains then
+                            [ Text.caption (Texts.noDomains locale) ]
 
-                      else
-                        List.map (domainRow context model manage) model.domains
-                     )
-                        ++ (if manage then
+                         else
+                            List.map (domainRow context model manage) model.domains
+                        )
+                        :: (if manage then
                                 [ Layout.row [ Layout.gap 2 ]
                                     [ TextInput.view
                                         [ TextInput.id "security-new-domain"
@@ -637,7 +684,7 @@ content context model _ =
                            )
                     )
                 ]
-           , Card.view [ Card.title (Texts.sessionsTitle locale) ]
+           , Card.view [ Card.title (Texts.sessionsTitle locale), Card.id "security-sessions-card" ]
                 [ Layout.stack [ Layout.gap 2, Layout.id "security-sessions" ]
                     (if List.isEmpty model.sessions then
                         [ Text.caption (Texts.noSessions locale) ]
@@ -651,7 +698,7 @@ content context model _ =
                                                 [ Badge.view [ Badge.tone Theme.Info, Badge.settings context.settings ] (Texts.thisSession locale) ]
 
                                             else if Context.canInTenant context "session.revoke" then
-                                                [ Button.view [ Button.secondary, Button.onClick (Revoke s.id), Button.settings context.settings ] (Texts.revoke locale) ]
+                                                [ Button.view [ Button.secondary, Button.id (endId s.id), Button.onClick (Revoke s.id), Button.settings context.settings ] (Texts.revoke locale) ]
 
                                             else
                                                 []

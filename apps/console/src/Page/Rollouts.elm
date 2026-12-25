@@ -572,7 +572,7 @@ drawerButtons context model rollout =
             Settings.locale context.settings
 
         button id attrs label =
-            Button.view ([ Button.id id, Button.disabled model.acting, Button.settings context.settings ] ++ attrs) label
+            Button.view ([ Button.id id, Button.ariaDisabled model.acting, Button.settings context.settings ] ++ attrs) label
 
         lastStage =
             rollout.stage >= List.length rollout.stages - 1

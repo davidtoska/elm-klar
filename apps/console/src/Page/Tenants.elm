@@ -196,7 +196,8 @@ update context msg model =
                 ( next, cmd, out ) =
                     follow context { model | bulkBusy = False, tag = "" } (ServerList.refresh cleared)
             in
-            ( next, cmd, Notify Theme.Success (Texts.bulkDone locale result) :: out )
+            -- the bulk bar goes, and what had the focus in it
+            ( next, Cmd.batch [ cmd, Cmd.map ListMsg (ServerList.focus next.list) ], Notify Theme.Success (Texts.bulkDone locale result) :: out )
 
         BulkDone (Err failure) ->
             if failure.status == 401 then

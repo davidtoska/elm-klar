@@ -10,25 +10,29 @@ import (
 // keySeed is one key of the anchors, relative to today.
 type keySeed struct {
 	name, env, scopes, status string
+	age                       time.Duration // since it was made
 	usedAgo                   time.Duration // 0: never used
 	expiresIn                 time.Duration // 0: never expires
 	grace                     time.Duration // a rotating key: what is left of the overlap
 	ips                       string
 }
 
+const keyDay = 24 * time.Hour
+
+// The active "Billing export" replaced the rotating one four hours ago: 20 of the 24 hours of overlap are left.
 var nordlysKeys = []keySeed{
-	{"Production API", "live", "documents.read,documents.write,events.read", "active", 3 * time.Minute, 0, 0, ""},
-	{"Reporting dashboard", "live", "usage.read,documents.read", "active", 2 * time.Hour, 0, 0, "203.0.113.0/24"},
-	{"Webhook relay", "live", "webhooks.manage,events.read", "active", 26 * time.Hour, 0, 0, ""},
-	{"CI pipeline", "test", "documents.write", "active", 5 * time.Hour, 0, 0, ""},
-	{"Staging sync", "test", "documents.read,documents.write,events.read", "active", 49 * time.Hour, 0, 0, ""},
-	{"Partner integration", "live", "documents.read", "active", 20 * time.Hour, 6 * 24 * time.Hour, 0, "198.51.100.17/32,198.51.100.18/32"},
-	{"Backfill job", "live", "documents.write", "active", 0, 0, 0, ""},
-	{"Billing export", "live", "usage.read", "active", 90 * time.Minute, 0, 0, ""},
-	{"Billing export", "live", "usage.read", "rotating", 4 * time.Hour, 0, 20 * time.Hour, ""},
-	{"Old mobile app", "live", "documents.read", "revoked", 40 * 24 * time.Hour, 0, 0, ""},
-	{"Leaked test key", "test", "documents.read,events.read", "revoked", 12 * 24 * time.Hour, 0, 0, ""},
-	{"Summer campaign", "live", "documents.read", "expired", 30 * 24 * time.Hour, -5 * 24 * time.Hour, 0, ""},
+	{"Production API", "live", "documents.read,documents.write,events.read", "active", 180 * keyDay, 3 * time.Minute, 0, 0, ""},
+	{"Reporting dashboard", "live", "usage.read,documents.read", "active", 150 * keyDay, 2 * time.Hour, 0, 0, "203.0.113.0/24"},
+	{"Webhook relay", "live", "webhooks.manage,events.read", "active", 130 * keyDay, 26 * time.Hour, 0, 0, ""},
+	{"CI pipeline", "test", "documents.write", "active", 120 * keyDay, 5 * time.Hour, 0, 0, ""},
+	{"Staging sync", "test", "documents.read,documents.write,events.read", "active", 100 * keyDay, 49 * time.Hour, 0, 0, ""},
+	{"Partner integration", "live", "documents.read", "active", 84 * keyDay, 20 * time.Hour, 6 * 24 * time.Hour, 0, "198.51.100.17/32,198.51.100.18/32"},
+	{"Backfill job", "live", "documents.write", "active", 77 * keyDay, 0, 0, 0, ""},
+	{"Billing export", "live", "usage.read", "active", 4 * time.Hour, 90 * time.Minute, 0, 0, ""},
+	{"Billing export", "live", "usage.read", "rotating", 72 * keyDay, 4 * time.Hour, 0, 20 * time.Hour, ""},
+	{"Old mobile app", "live", "documents.read", "revoked", 68 * keyDay, 40 * keyDay, 0, 0, ""},
+	{"Leaked test key", "test", "documents.read,events.read", "revoked", 60 * keyDay, 12 * keyDay, 0, 0, ""},
+	{"Summer campaign", "live", "documents.read", "expired", 50 * keyDay, 30 * keyDay, -5 * keyDay, 0, ""},
 }
 
 var keyWords = []string{"Production API", "Reporting", "Webhook relay", "CI pipeline", "Staging sync", "Partner", "Backfill job", "Mobile app",
@@ -49,27 +53,39 @@ func seedKeys(store *Store, today time.Time, size seedSize) error {
 			slug    string
 			creator int64
 			name    string
+			since   time.Time
 		}
 		var tenants []tenant
-		rows, err := tx.Query(`SELECT t.id,t.slug,u.id,u.name FROM tenants t JOIN (SELECT tenant_id,MIN(id) AS id FROM users WHERE kind='member' AND active=1 GROUP BY tenant_id) m ON m.tenant_id=t.id JOIN users u ON u.id=m.id
+		rows, err := tx.Query(`SELECT t.id,t.slug,u.id,u.name,u.since FROM tenants t ` + oldest + `
 WHERE t.status IN ('active','trial') ORDER BY t.id`)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
 			var t tenant
-			if err := rows.Scan(&t.id, &t.slug, &t.creator, &t.name); err != nil {
+			var since string
+			if err := rows.Scan(&t.id, &t.slug, &t.creator, &t.name, &since); err != nil {
 				_ = rows.Close()
 				return err
 			}
+			t.since, _ = time.Parse(time.RFC3339, since)
 			tenants = append(tenants, t)
 		}
 		_ = rows.Close()
 		rng := areaRand(11)
 		prefixes := map[string]bool{}
 		n := 0
-		insert := func(t tenant, k keySeed, age time.Duration, audited bool) error {
+		insert := func(t tenant, k keySeed, audited bool) error {
 			n++
+			// made after its maker came, expired after that, and used in between
+			age, ended := within(k.age, today.Sub(t.since)), time.Duration(0)
+			if k.expiresIn < 0 {
+				ended = within(-k.expiresIn, age)
+				k.expiresIn = -ended
+			}
+			if k.usedAgo > 0 {
+				k.usedAgo = ended + within(k.usedAgo-min(ended, k.usedAgo), age-ended)
+			}
 			var prefix string
 			for {
 				head := make([]byte, 8)
@@ -96,13 +112,9 @@ WHERE t.status IN ('active','trial') ORDER BY t.id`)
 			if k.status == "revoked" {
 				revoked = stamp(today.Add(-k.usedAgo / 2))
 			}
-			status := k.status
-			if status == "expired" {
-				status = "expired"
-			}
 			secret := seedToken("key", n)
 			res, err := tx.Exec(`INSERT INTO api_keys(tenant_id,name,env,prefix,last4,secret_hash,scopes,ip_allowlist,status,created_by,created_at,expires_at,last_used_at,last_used_ip,grace_ends_at,revoked_at)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.id, k.name, k.env, prefix, secret[len(secret)-4:], secret, k.scopes, k.ips, status, t.creator,
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.id, k.name, k.env, prefix, secret[len(secret)-4:], secret, k.scopes, k.ips, k.status, t.creator,
 				stamp(today.Add(-age)), exp, used, ip, grace, revoked)
 			if err != nil {
 				return err
@@ -126,8 +138,8 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.id, k.name, k.env, prefix, secret[le
 		if err := tx.QueryRow(`SELECT id,name FROM users WHERE email='ola@nordlys.example'`).Scan(&nordlys.creator, &nordlys.name); err != nil {
 			return err
 		}
-		for i, k := range nordlysKeys {
-			if err := insert(nordlys, k, time.Duration(60-i*4)*24*time.Hour, true); err != nil {
+		for _, k := range nordlysKeys {
+			if err := insert(nordlys, k, true); err != nil {
 				return err
 			}
 		}
@@ -154,7 +166,9 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.id, k.name, k.env, prefix, secret[le
 			return k
 		}
 		for i := 0; i < 40; i++ {
-			if err := insert(big, generic(big, i), time.Duration(20+rng.IntN(300))*24*time.Hour, i < 6); err != nil {
+			k := generic(big, i)
+			k.age = time.Duration(20+rng.IntN(300)) * keyDay
+			if err := insert(big, k, i < 6); err != nil {
 				return err
 			}
 		}
@@ -166,7 +180,9 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.id, k.name, k.env, prefix, secret[le
 		}
 		for i := n; i < size.keys && len(others) > 0; i++ {
 			t := others[rng.IntN(len(others))]
-			if err := insert(t, generic(t, i), time.Duration(5+rng.IntN(400))*24*time.Hour, false); err != nil {
+			k := generic(t, i)
+			k.age = time.Duration(5+rng.IntN(400)) * keyDay
+			if err := insert(t, k, false); err != nil {
 				return err
 			}
 		}

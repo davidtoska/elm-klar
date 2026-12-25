@@ -235,7 +235,8 @@ update context msg model =
                             follow context settled (ServerList.refresh settled.list)
                     in
                     ( next
-                    , cmd
+                    , -- a revoked invitation has no menu: its button goes, with the focus
+                      Cmd.batch [ cmd, Cmd.map ListMsg (ServerList.focus next.list) ]
                     , NotifyUndoInvitation (Texts.revoked locale invitation.email) { tenantId = model.tenantId, invitationId = invitation.id } :: out
                     )
 

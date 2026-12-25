@@ -151,6 +151,8 @@ test('Revoke shows Undo and Undo restores the invitation; Resend opens the link 
   assert.equal((await list('&q=undo.me')).items[0].status, 'revoked');
   await press('Undo');
   await see(page, 'The invitation was restored');
+  // the toast can come before the list is read again: until then the row is revoked, with no menu, and the first menu is another row's
+  await page.wait(`!!Array.from(document.querySelectorAll('table tbody tr')).find(r => r.textContent.includes('undo.me'))?.querySelector('button[aria-haspopup]')`, 'the row to have its menu again');
   assert.equal((await list('&q=undo.me')).items[0].status, 'pending');
   await openRowMenu();
   await press('Resend');
@@ -174,3 +176,14 @@ async function openRowMenu() {
   await page.evaluate(`${target}.click()`);
   await frames(page);
 }
+
+test('console-f2-5: an error under the email leaves the role beside it where it is', { timeout: 240000 }, async () => {
+  await signedInAsKari();
+  await open(`/tenants/${tenantId}/invitations/new`);
+  await settled('Invite members');
+  await typeEmail(0, 'feil');
+  await press('Send invitations');
+  await see(page, 'Invalid email address');
+  const tops = await page.evaluate(`[document.querySelector('input[id^=invite-invitations-][id$=-email]').closest('.klar-input'), document.querySelector('button[id^=invite-invitations-][id$=-role]')].map(e => Math.round(e.getBoundingClientRect().top))`);
+  assert.ok(Math.abs(tops[0] - tops[1]) <= 2, `the two fields are level: ${tops}`);
+});

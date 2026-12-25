@@ -311,7 +311,7 @@ variationsLabel locale =
 
 variationsHint : Locale -> String
 variationsHint locale =
-    pick locale "Nøkler atskilt med komma, 2 til 6." "Keys separated by commas, 2 to 6."
+    pick locale "2 til 6 nøkler atskilt med komma. Bruk a-z, 0-9 og bindestrek." "2 to 6 keys separated by commas. Use a-z, 0-9 and dashes."
 
 
 createdToast : Locale -> String -> String

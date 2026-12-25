@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, checkPage, click, fill, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { api, checkPage, click, fill, focusSeen, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
 
 const MARTE = { email: 'marte@fjordbase.example', password: 'console-engineer-1' };
 const SINDRE = { email: 'sindre@fjordbase.example', password: 'console-viewer-1' };
@@ -148,4 +148,29 @@ test('the New flag dialog refuses a taken key while typing and creates a free on
   const again = await api(app.url, cookie, 'POST', '/api/flags', { key: 'j7-browser-flag', name: 'Again', audience: 'internal', kind: 'boolean' });
   assert.equal(again.status, 422);
   assert.ok(again.body.fields.key);
+});
+
+test('console-f2-1: a variation key the server refuses is marked at the field, with the reason and the focus', { timeout: 240000 }, async () => {
+  await signedInAs(MARTE, 'Marte Nilsen');
+  await open('/flags');
+  await settled('Flags');
+  await click(page, 'button', 'New flag');
+  await page.wait(`!!document.querySelector('[role=dialog] #new-flag-key')`, 'the dialog');
+  await fill(page, 'Key', 'f2-text-flag');
+  await see(page, 'The key is free.');
+  await fill(page, 'Name', 'Text flag');
+  await click(page, 'combobox', 'Kind');
+  await click(page, 'option', 'Text');
+  await see(page, 'Use a-z, 0-9 and dashes.');
+  const field = `document.getElementById('new-flag-variations')`;
+  for (const [typed, reason] of [['Dark Blue, light', 'up to 30 characters.'], ['rød, grønn', 'up to 30 characters.'], ['red, red', 'Each variation needs its own key.']]) {
+    await fill(page, 'Variations', typed);
+    await click(page, 'button', 'Create flag');
+    await page.wait(`${field}.getAttribute('aria-invalid') === 'true'`, `the mark for ${typed}`);
+    await see(page, reason);
+    await focusSeen(page, 'new-flag-variations');
+  }
+  await fill(page, 'Variations', 'red, light-blue');
+  await click(page, 'button', 'Create flag');
+  await settled('Text flag');
 });

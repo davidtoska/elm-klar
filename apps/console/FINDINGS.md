@@ -305,3 +305,27 @@ Library, not worked around:
   of 150). The focus goes back to a button in the sticky end cell, and `css/Table.css` gives the frame `scroll-padding-inline-end` as wide as that cell, so
   the browser takes the button for covered and scrolls. With the padding off the table stays. Tried in the running app and right on all four pages:
   `.klar-table__td--menu button { scroll-margin-inline-end: calc(-1 * var(--_menu-w, 0px)) }`; cells pinned at the end need the same with `--_pin-end-w`.
+
+## After a second fresh tester (25 Dec)
+
+Seven findings (console-f1-1 again, console-f2-1 to f2-6). The first is the library fault above and still stands. The other six are the application's and are mended:
+
+- **An error of one value** (`variations.0.key`, `ipAllowlist.0`) stands at the field that holds all the values. `Api.fieldUnder` finds it for a form written by hand,
+  and `Api.toSubmission` renames `name.0` to `name` for `Klar.Form`. The allowed addresses of an API key had the same fault. A refusal that has no field on
+  the screen is a toast with the server's own reason.
+- **Event types** are explained by the server in English. `Copy.EventTypes` has the Norwegian texts; a new type on the server needs a line there, and
+  `browser-webhooks.test.mjs` is red until it has one.
+- **Before sign-in** the pages follow the device (`Theme.System`), as the default does after it.
+- **The focus when a row goes**: an action that removes the element with the focus sends it on (`Table.focus`, `ServerList.focus` or `FocusOn`), and a button that
+  waits is `Button.ariaDisabled`, which keeps the focus, not `Button.disabled`. The same fault was in bulk tags, revoked invitations, domains and sessions of
+  Security, a member's sessions, the subscription's end and resume, overrides, rules and tiers.
+- **Fields beside each other** are lined up at the top (`Layout.alignStart`), and the button of the row at the bottom, so an error moves no other field. The rows of the
+  invitation form are laid out by the page, not by `Klar.Form`, so this was not the library's.
+- **The seed** keeps every pair of times in order: nothing is used, paid, revoked or answered before it exists. `seed_order_test.go` holds the list of pairs. A new
+  table with times needs a line there.
+
+Library, not worked around:
+
+- `Klar.Modal.close` in the same update as a focus that is sent somewhere else: its documentation says that focus outside the dialog stays there. When the opener is
+  gone, the dialog's own way back can run some 10 ms after the other focus and move it to the start of the page. Seen in three of five removals of a domain on
+  Security, where the focus is sent to the domain field when the new list comes. The focus is not lost, only further away.

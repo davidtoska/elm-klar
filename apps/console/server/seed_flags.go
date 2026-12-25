@@ -266,6 +266,11 @@ func seedFlags(store *Store, today time.Time, size seedSize) error {
 		for _, f := range flags {
 			keys = append(keys, f.key)
 		}
+		at, err := tx.Prepare(`UPDATE flag_overrides SET at=MAX(at,(SELECT created_at FROM flags WHERE id=flag_id),(SELECT created_at FROM tenants WHERE id=tenant_id)) WHERE flag_id=? AND tenant_id=?`)
+		if err != nil {
+			return err
+		}
+		defer at.Close()
 		for i := 0; i < overrides*3 && len(seen) < overrides; i++ {
 			fid, tid := ids[keys[1+rng.IntN(len(keys)-1)]], tenantIDs[rng.IntN(len(tenantIDs))]
 			if seen[[2]int64{fid, tid}] {
@@ -276,6 +281,10 @@ func seedFlags(store *Store, today time.Time, size seedSize) error {
 			if _, err := tx.Exec(`INSERT INTO flag_overrides(flag_id,env,tenant_id,variation,note,by_name,at) VALUES(?,?,?,?,?,?,?)`,
 				fid, "production", tid, []string{"on", "off"}[rng.IntN(2)], []string{"Pilot customer", "Support request 4812", "Asked for early access", "Keeps hitting a bug"}[rng.IntN(4)],
 				who.name, stamp(today.Add(-time.Duration(1+rng.IntN(120))*24*time.Hour))); err != nil {
+				return err
+			}
+			// pinned after both the flag and the organisation were there
+			if _, err := at.Exec(fid, tid); err != nil {
 				return err
 			}
 		}

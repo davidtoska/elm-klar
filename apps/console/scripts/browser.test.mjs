@@ -561,3 +561,47 @@ test('C15 CSV: the export link carries the list query and answers text/csv with 
   assert.equal(text.split('\n').filter(line => line.trim() !== '').length, total + 1, 'a header and one line per tenant');
 });
 
+
+test('console-f2-3: the pages before sign-in follow the device into the dark', { timeout: 180000 }, async () => {
+  const lightness = `(() => { const c = getComputedStyle(document.querySelector('.klar-overlay-host') || document.body).backgroundColor.match(/[\\d.]+/g).map(Number); return (c[0] + c[1] + c[2]) / 3; })()`;
+  try {
+    for (const mode of ['dark', 'light']) {
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] });
+      for (const path of ['/', '/invite/nope', '/sso/nordlys']) {
+        await page.send('Network.clearBrowserCookies');
+        await open(path);
+        await page.wait(`document.querySelector('h1,h2')`, `a heading at ${path}`);
+        await page.wait(`${lightness} ${mode === 'dark' ? '< 100' : '> 200'}`, `${path} is ${mode}`);
+      }
+    }
+  } finally {
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  }
+});
+
+test('console-f2-4: the focus stays by the list when its row goes: an own session and a bulk Deactivate', { timeout: 180000 }, async () => {
+  await sessionCookie(app.url, INGRID); // a second session to end
+  await signedInAs(INGRID, 'Ingrid Solberg');
+  await visit('/settings/profile');
+  await settled('Profile');
+  const menu = `Array.from(document.querySelectorAll('[id^=own-sessions-rowmenu-][id$=-trigger]')).pop()`;
+  await page.wait(`!!${menu}`, 'the menu of a session');
+  await page.evaluate(`(() => { const e = ${menu}; e.focus(); e.click(); })()`);
+  await page.wait(`!!document.querySelector('[role=menuitem]')`, 'the menu');
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=menuitem]')).find(e => e.textContent.trim() === 'End').click()`);
+  await see(page, 'The session was ended.');
+  await focusSeen(page, 'own-sessions-scroll');
+
+  await visit('/tenants/2/members');
+  await settled('Members');
+  for (const n of [1, 2]) {
+    await page.evaluate(`Array.from(document.querySelectorAll('main tbody input[type=checkbox]:not(:disabled)'))[${n}].click()`);
+    await frames(page);
+  }
+  await press('Deactivate');
+  const confirm = `Array.from(document.querySelectorAll('[role=dialog] button,[role=alertdialog] button')).filter(e => e.getBoundingClientRect().width > 0 && e.textContent.trim().startsWith('Deactivate')).pop()`;
+  await page.wait(`!!${confirm}`, 'the question');
+  await page.evaluate(`(() => { const e = ${confirm}; e.focus(); e.click(); })()`);
+  await see(page, 'members changed');
+  await focusSeen(page, 'members-scroll');
+});

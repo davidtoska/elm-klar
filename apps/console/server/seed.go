@@ -81,6 +81,25 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	return ensureIndexes(store.db)
 }
 
+// within keeps a drawn age inside a life, so that nothing is older than what it belongs to. An age
+// that fits is left alone; a longer one lands somewhere inside, not on the first day with the others.
+func within(age, life time.Duration) time.Duration {
+	if age <= life {
+		return age
+	}
+	if life <= 0 {
+		return 0
+	}
+	if rest := age % life; rest > 0 {
+		return rest
+	}
+	return life / 2
+}
+
+// oldest is the first active member of every organisation (the one who created it), with the
+// date from which that person can have made something.
+const oldest = `JOIN (SELECT tenant_id,id,name,MIN(created_at) AS since FROM users WHERE kind='member' AND active=1 GROUP BY tenant_id) u ON u.tenant_id=t.id`
+
 // inTx runs f in one transaction.
 func inTx(store *Store, f func(tx *sql.Tx) error) error {
 	tx, err := store.db.Begin()

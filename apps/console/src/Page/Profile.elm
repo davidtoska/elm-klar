@@ -174,7 +174,8 @@ update context msg model =
             case result of
                 Ok () ->
                     ( { model | keys = keys, sessions = Remote.refresh model.sessions }
-                    , fetchSessions context
+                    , -- the row goes, and its menu button with the focus
+                      Cmd.batch [ fetchSessions context, Cmd.map TableMsg (Table.focus model.table) ]
                     , [ Notify Theme.Success (Texts.revoked locale) ]
                     )
 

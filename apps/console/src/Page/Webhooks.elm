@@ -10,6 +10,7 @@ import Api
 import Api.Webhooks as Hooks exposing (Endpoint, EventType)
 import Ask
 import Context exposing (Context, Out(..))
+import Copy.EventTypes as EventTypes
 import Copy.Webhooks as Texts
 import Dict
 import Html exposing (Html)
@@ -24,6 +25,7 @@ import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Overlay exposing (Overlay)
 import Klar.Radio as Radio
@@ -200,8 +202,8 @@ groupId name =
     "group:" ++ name
 
 
-nodes : List EventType -> List (Tree.Node String)
-nodes types =
+nodes : Locale -> List EventType -> List (Tree.Node String)
+nodes locale types =
     let
         groups =
             List.foldl
@@ -219,9 +221,9 @@ nodes types =
         (\g ->
             Tree.branch Ids.string
                 (groupId g)
-                g
+                (EventTypes.groupName locale g)
                 (List.filter (\t -> t.group == g) types
-                    |> List.map (\t -> Tree.leaf Ids.string t.key t.key |> Tree.withDescription t.description)
+                    |> List.map (\t -> Tree.leaf Ids.string t.key t.key |> Tree.withDescription (EventTypes.description locale t))
                 )
         )
         groups
@@ -236,8 +238,8 @@ chosenTypes model =
         Tree.checkedIds Ids.string model.tree |> List.filter (\id -> not (String.startsWith "group:" id))
 
 
-openForm : Maybe Endpoint -> Model -> ( Model, Cmd Msg )
-openForm editing model =
+openForm : Locale -> Maybe Endpoint -> Model -> ( Model, Cmd Msg )
+openForm locale editing model =
     let
         ( drawer, cmd ) =
             case editing of
@@ -257,7 +259,7 @@ openForm editing model =
 
         tree =
             Tree.init "webhook-types"
-                |> Tree.expandAll (nodes model.types)
+                |> Tree.expandAll (nodes locale model.types)
                 |> Tree.setCheckedIds Ids.string (Maybe.map .eventTypes editing |> Maybe.withDefault [])
     in
     ( { model
@@ -327,10 +329,10 @@ update context msg model =
                 |> (\( table, cmd ) -> ( { model | table = table }, Cmd.map TableMsg cmd, [] ))
 
         New ->
-            openForm Nothing model |> (\( next, cmd ) -> ( next, cmd, [] ))
+            openForm (Settings.locale context.settings) Nothing model |> (\( next, cmd ) -> ( next, cmd, [] ))
 
         Edit endpoint ->
-            openForm (Just endpoint) model |> (\( next, cmd ) -> ( next, cmd, [] ))
+            openForm (Settings.locale context.settings) (Just endpoint) model |> (\( next, cmd ) -> ( next, cmd, [] ))
 
         DrawerMsg inner ->
             Drawer.update inner model.drawer
@@ -715,7 +717,7 @@ formDrawer context model =
                         [ Tree.view TreeMsg
                             [ Tree.ariaLabel (Texts.typesLabel locale), Tree.checkboxes, Tree.compact, Tree.maxHeight 280, Tree.settings context.settings ]
                             model.tree
-                            (nodes model.types)
+                            (nodes locale model.types)
                         , case field "eventTypes" of
                             Just message ->
                                 Alert.view [ Alert.tone Theme.Danger, Alert.id "webhook-types-error", Alert.settings context.settings ] message

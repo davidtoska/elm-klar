@@ -2,6 +2,7 @@ module Api exposing
     ( Failure
     , Keys
     , fieldMessage
+    , fieldUnder
     , fingerprint
     , initKeys
     , listUrl
@@ -52,6 +53,36 @@ fieldMessage name failure =
     Dict.get name failure.fields
 
 
+{-| What the server says about a field, or about the first of its parts that is wrong: a field with several values
+is refused as `variations.2.key`, and stands in the form as one box.
+-}
+fieldUnder : String -> Dict String String -> Maybe String
+fieldUnder name fields =
+    case Dict.get name fields of
+        Just message ->
+            Just message
+
+        Nothing ->
+            Dict.filter (\key _ -> String.startsWith (name ++ ".") key) fields |> Dict.values |> List.head
+
+
+{-| A list of plain values is one field in a form (the addresses of a key), and the server names the value that is wrong:
+`ipAllowlist.0` is the field `ipAllowlist`. The fields of a row (`invitations.0.email`) keep their names.
+-}
+fieldOfValue : String -> String
+fieldOfValue field =
+    case String.split "." field of
+        [ name, index ] ->
+            if String.toInt index == Nothing then
+                field
+
+            else
+                name
+
+        _ ->
+            field
+
+
 {-| The 422 of a form becomes the Klar submission error with the server's field names (a 422
 without fields is one message on the form); every other failure is a transport problem.
 -}
@@ -63,6 +94,7 @@ toSubmission failure =
     else if failure.status == 422 then
         Submission.Rejected
             (failure.fields
+                |> Dict.foldr (\field -> Dict.insert (fieldOfValue field)) Dict.empty
                 |> Dict.toList
                 |> List.map (\( field, message ) -> { field = field, message = message })
             )

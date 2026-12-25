@@ -130,15 +130,15 @@ openList context query list =
 
 
 {-| The toast of a 422 whose fields the form does not show (these are the ones it shows): without it
-the dialog would stay open and say nothing.
+the dialog would stay open and say nothing. It says what is wrong with the first of them, not only that something is.
 -}
 unshown : List String -> Api.Failure -> List Out
 unshown shown failure =
-    if List.any (\name -> Dict.member name failure.fields) shown then
+    if List.any (\name -> Api.fieldUnder name failure.fields /= Nothing) shown then
         []
 
     else
-        [ Notify Theme.Danger failure.message ]
+        [ Notify Theme.Danger (Dict.values failure.fields |> List.head |> Maybe.withDefault failure.message) ]
 
 
 {-| What follows a refused save: the focus on the first field with an error, in the order they stand on the
@@ -146,7 +146,7 @@ screen (the name the server gives it, the id of its control), or the toast of `u
 -}
 refused : List ( String, String ) -> Api.Failure -> List Out
 refused fields failure =
-    case List.filter (\( name, _ ) -> Dict.member name failure.fields) fields of
+    case List.filter (\( name, _ ) -> Api.fieldUnder name failure.fields /= Nothing) fields of
         ( _, id ) :: _ ->
             [ FocusOn id ]
 

@@ -118,3 +118,25 @@ test('console-2-13: Escape in a started endpoint form asks, and keeps what was t
   await page.wait(`!document.getElementById('webhook-leave-dialog')?.getBoundingClientRect().width`, 'back in the form');
   assert.equal(await page.evaluate(`document.querySelector('[role=dialog] input').value`), 'https://kept.example/hook');
 });
+
+test('console-f2-2: the event types are explained in Norwegian on the Norwegian page, every one', { timeout: 300000 }, async () => {
+  const types = (await api(app.url, cookie, 'GET', '/api/event-types')).body.items;
+  assert.ok(types.length > 10, 'the types of the API');
+  const preferences = { mode: 'system', density: 'normal', theme: 'klar', zone: 'browser' };
+  assert.equal((await api(app.url, cookie, 'PUT', '/api/preferences', { ...preferences, locale: 'nb' })).status, 200);
+  try {
+    await open(`/tenants/${nordlys}/webhooks`, 'Webhook-endepunkter');
+    await click(page, 'button', 'Nytt endepunkt');
+    await click(page, 'checkbox', 'Alle hendelsestyper');
+    await see(page, 'Et dokument ble opprettet.');
+    const text = await page.evaluate(`document.querySelector('[role=dialog]').innerText`);
+    for (const type of types) {
+      assert.ok(text.includes(type.key), `${type.key} is in the tree`);
+      assert.ok(!text.includes(type.description), `${type.key} has a Norwegian text in Copy.EventTypes`);
+    }
+    for (const group of new Set(types.map(type => type.group)))
+      assert.ok(!text.split('\n').includes(group), `the group ${group} has a Norwegian name`);
+  } finally {
+    await api(app.url, cookie, 'PUT', '/api/preferences', { ...preferences, locale: 'en' });
+  }
+});

@@ -19,12 +19,15 @@ func seedRequests(store *Store, today time.Time, size seedSize) error {
 		type key struct {
 			id, tenant int64
 			status     string
+			from, to   string // the time in which it was used, or refused
 			ips        []string
 			scopes     []string
 			weight     int
 		}
-		rows, err := tx.Query(`SELECT k.id,k.tenant_id,k.status,k.ip_allowlist,k.scopes,t.slug FROM api_keys k JOIN tenants t ON t.id=k.tenant_id
-WHERE t.status IN ('active','trial') ORDER BY k.id`)
+		rows, err := tx.Query(`SELECT k.id,k.tenant_id,k.status,k.ip_allowlist,k.scopes,t.slug,
+CASE WHEN k.status IN ('active','rotating') THEN k.created_at ELSE COALESCE(k.revoked_at,k.expires_at) END,
+CASE WHEN k.status IN ('active','rotating') THEN COALESCE(k.last_used_at,'') ELSE '9999' END
+FROM api_keys k JOIN tenants t ON t.id=k.tenant_id WHERE t.status IN ('active','trial') ORDER BY k.id`)
 		if err != nil {
 			return err
 		}
@@ -33,7 +36,7 @@ WHERE t.status IN ('active','trial') ORDER BY k.id`)
 		for rows.Next() {
 			var k key
 			var slug, ips, scopes string
-			if err := rows.Scan(&k.id, &k.tenant, &k.status, &ips, &scopes, &slug); err != nil {
+			if err := rows.Scan(&k.id, &k.tenant, &k.status, &ips, &scopes, &slug, &k.from, &k.to); err != nil {
 				_ = rows.Close()
 				return err
 			}
@@ -57,13 +60,19 @@ WHERE t.status IN ('active','trial') ORDER BY k.id`)
 			return nil
 		}
 		rng := areaRand(12)
-		pick := func() key {
-			n := rng.IntN(total)
-			for _, k := range good {
-				if n < k.weight {
-					return k
+		// a key that was in use then; the first of all, Nordlys's own, always was
+		pick := func(at string) key {
+			for try := 0; try < 40; try++ {
+				n := rng.IntN(total)
+				for _, k := range good {
+					if n < k.weight {
+						if k.from <= at && at <= k.to {
+							return k
+						}
+						break
+					}
+					n -= k.weight
 				}
-				n -= k.weight
 			}
 			return good[0]
 		}
@@ -73,7 +82,7 @@ WHERE t.status IN ('active','trial') ORDER BY k.id`)
 		}
 		defer ins.Close()
 		start := today.AddDate(0, 0, -6)
-		minutes := 6 * 24 * 60
+		minutes := 6*24*60 - 5 // up to the last use of the key that is always in use
 		for i := 0; i < size.requests; i++ {
 			// rejection sampling for the working-hour peaks: weekdays 08-17 UTC count four times a night
 			var at time.Time
@@ -87,7 +96,7 @@ WHERE t.status IN ('active','trial') ORDER BY k.id`)
 					break
 				}
 			}
-			k, code, status := pick(), "", 200
+			k, code, status := pick(stamp(at)), "", 200
 			path := "/v1/documents"
 			if rng.IntN(100) < 30 {
 				path = "/v1/whoami"
@@ -98,10 +107,11 @@ WHERE t.status IN ('active','trial') ORDER BY k.id`)
 			}
 			switch r := rng.IntN(100); {
 			case r < 2 && len(bad) > 0:
-				k = bad[rng.IntN(len(bad))]
-				status, code = 401, "keyRevoked"
-				if k.status == "expired" {
-					code = "keyExpired"
+				if refused := bad[rng.IntN(len(bad))]; refused.from <= stamp(at) {
+					k, status, code = refused, 401, "keyRevoked"
+					if k.status == "expired" {
+						code = "keyExpired"
+					}
 				}
 			case r < 3:
 				status, code = 403, "insufficientScope"

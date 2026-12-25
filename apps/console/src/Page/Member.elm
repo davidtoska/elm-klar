@@ -469,7 +469,7 @@ actions context model detail =
             Button.view
                 [ Button.secondary
                 , Button.id id
-                , Button.disabled disabled
+                , Button.ariaDisabled disabled
                 , Button.onClick (Ask id action)
                 , Button.settings context.settings
                 ]

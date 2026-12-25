@@ -376,8 +376,11 @@ formView context model =
 
         row position fieldsOfRow =
             Layout.row [ Layout.gap 2, Layout.alignEnd ]
-                [ Layout.stack [ Layout.grow ] [ Form.textInput v fieldsOfRow.email [] ]
-                , Form.select v fieldsOfRow.role roleOptions []
+                [ -- the fields are lined up at the top, so an error under one leaves the other where it is
+                  Layout.row [ Layout.gap 2, Layout.alignStart, Layout.grow ]
+                    [ Layout.stack [ Layout.grow ] [ Form.textInput v fieldsOfRow.email [] ]
+                    , Form.select v fieldsOfRow.role roleOptions []
+                    ]
                 , Form.removeRow v f.invitations position []
                 ]
     in

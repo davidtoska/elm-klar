@@ -1,13 +1,15 @@
 module Flags exposing (Flags, decode)
 
-{-| What `boot.js` hands to `Main.init`: a seed for the idempotency keys, the stored language
-and the stored preferences. Anything missing or malformed falls back to the defaults.
+{-| What `boot.js` hands to `Main.init`: a seed for the idempotency keys, the language of the browser
+and the stored preferences. Anything missing or malformed falls back to the defaults; a person who has not
+chosen a mode gets the one of the device, on the pages before the sign-in too.
 -}
 
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Locale as Locale
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Theme as Theme
 
 
 type alias Flags =
@@ -23,6 +25,7 @@ decode raw =
 
         fallback =
             Settings.default
+                |> Settings.withMode Theme.System
                 |> Settings.withLocale (Locale.fromCode flags.language |> Maybe.withDefault Locale.en)
     in
     { seed = flags.seed

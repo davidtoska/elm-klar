@@ -383,14 +383,15 @@ view context model =
 
 subscriptionActions : Context -> Model -> List (Html Msg)
 subscriptionActions context model =
-    case model.subscription of
-        Remote.Loaded subscription ->
+    -- the buttons stay while the page is read again: one of them has the focus
+    case Remote.toMaybe model.subscription of
+        Just subscription ->
             let
                 locale =
                     Settings.locale context.settings
 
                 button id label attrs msg =
-                    Button.view ([ Button.secondary, Button.id id, Button.disabled model.busy, Button.onClick msg, Button.settings context.settings ] ++ attrs) label
+                    Button.view ([ Button.secondary, Button.id id, Button.ariaDisabled (model.busy || Remote.isRefreshing model.subscription), Button.onClick msg, Button.settings context.settings ] ++ attrs) label
 
                 open =
                     subscription.status /= "cancelled"
@@ -433,7 +434,7 @@ subscriptionActions context model =
                     []
                 ]
 
-        _ ->
+        Nothing ->
             []
 
 

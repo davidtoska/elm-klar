@@ -45,11 +45,15 @@ type epSeed struct {
 	// lastFail, and it was switched off at disabledAt.
 	disabledAt, failFrom, lastFail time.Time
 	failAs                         string
+	created                        time.Time
 }
 
 // behaviourAt says how the receiver of ep answered an event made at created; "" when no delivery
-// was made (the endpoint was already off).
+// was made (the endpoint was not there yet, or already off).
 func (e *epSeed) behaviourAt(created time.Time) string {
+	if created.Before(e.created) {
+		return ""
+	}
 	if e.disabledAt.IsZero() {
 		return e.behaviour
 	}
@@ -214,19 +218,22 @@ func seedWebhooks(store *Store, today time.Time, size seedSize) error {
 		type tenant struct {
 			id, creator int64
 			slug, name  string
+			since       time.Time
 		}
 		var tenants []tenant
-		rows, err := tx.Query(`SELECT t.id,t.slug,u.id,u.name FROM tenants t JOIN (SELECT tenant_id,MIN(id) AS id FROM users WHERE kind='member' AND active=1 GROUP BY tenant_id) m ON m.tenant_id=t.id JOIN users u ON u.id=m.id
+		rows, err := tx.Query(`SELECT t.id,t.slug,u.id,u.name,u.since FROM tenants t ` + oldest + `
 WHERE t.status IN ('active','trial') ORDER BY t.id`)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
 			var t tenant
-			if err := rows.Scan(&t.id, &t.slug, &t.creator, &t.name); err != nil {
+			var since string
+			if err := rows.Scan(&t.id, &t.slug, &t.creator, &t.name, &since); err != nil {
 				_ = rows.Close()
 				return err
 			}
+			t.since, _ = time.Parse(time.RFC3339, since)
 			tenants = append(tenants, t)
 		}
 		_ = rows.Close()
@@ -235,7 +242,8 @@ WHERE t.status IN ('active','trial') ORDER BY t.id`)
 		creators := map[int64]tenant{}
 		add := func(t tenant, url, types, behaviour string, age int) (*epSeed, error) {
 			e := &epSeed{tenant: t.id, url: url, types: types, status: "enabled", secret: seedSecret(rng), behaviour: behaviour}
-			created := today.Add(-time.Duration(age) * 24 * time.Hour)
+			created := today.Add(-within(time.Duration(age)*24*time.Hour, today.Sub(t.since)))
+			e.created = created
 			res, err := tx.Exec(`INSERT INTO webhook_endpoints(tenant_id,url,description,event_types,status,secret,secret_last4,sim_behaviour,created_at) VALUES(?,?,?,?,'enabled',?,?,?,?)`,
 				t.id, url, "", types, e.secret, e.secret[len(e.secret)-4:], behaviour, stamp(created))
 			if err != nil {
@@ -386,14 +394,16 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`); err != nil {
 			list := strings.Split(e.types, ",")
 			return list[rng.IntN(len(list))]
 		}
-		when := func(from, span time.Duration) time.Time {
-			return today.Add(-from - time.Duration(rng.Int64N(int64(span))))
+		// a moment since the endpoint was made
+		when := func(e *epSeed) time.Time {
+			back := time.Hour + time.Duration(rng.Int64N(int64(30*day)))
+			return today.Add(-within(back, today.Sub(e.created)))
 		}
 		n := 0
 		// the anchors: Hafslund's endpoint has 240 deliveries; the disabled one has its failing run
 		if bigEp != nil {
 			for i := 0; i < 240; i++ {
-				if err := m.emit(big.id, typeOf(bigEp), when(time.Hour, 30*day), []*epSeed{bigEp}); err != nil {
+				if err := m.emit(big.id, typeOf(bigEp), when(bigEp), []*epSeed{bigEp}); err != nil {
 					return err
 				}
 				n++
@@ -410,7 +420,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`); err != nil {
 			if e == bigEp {
 				continue
 			}
-			created := when(time.Hour, 30*day)
+			created := when(e)
 			if err := m.emit(e.tenant, typeOf(e), created, m.byTenant[e.tenant]); err != nil {
 				return err
 			}

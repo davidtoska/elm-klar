@@ -394,7 +394,8 @@ update context msg model =
             plain { model | tiers = Dict.update (tierKey model) (\old -> Just (Maybe.withDefault [] old ++ [ { upTo = "", unit = "0" } ])) model.tiers }
 
         RemoveTier index ->
-            plain { model | tiers = Dict.update (tierKey model) (Maybe.map (List.indexedMap Tuple.pair >> List.filter (\( i, _ ) -> i /= index) >> List.map Tuple.second)) model.tiers }
+            -- the pressed button goes, and would take the focus with it
+            ( { model | tiers = Dict.update (tierKey model) (Maybe.map (\rows -> List.take index rows ++ List.drop (index + 1) rows)) model.tiers }, Cmd.none, [ FocusOn "planedit-tier-add" ] )
 
         MetricMsg inner ->
             Select.update inner model.tierMetric |> (\( next, cmd ) -> ( { model | tierMetric = next }, Cmd.map MetricMsg cmd, [] ))

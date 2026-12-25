@@ -495,7 +495,7 @@ view context model =
     { header = Ui.pageHeader { title = Texts.usageTitle locale, subtitle = Texts.usageIntro locale, actions = exportAction }
     , body =
         Layout.stack [ Layout.gap 4 ]
-            [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
+            [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignStart ]
                 [ DateRangePicker.view PickerMsg
                     ([ DateRangePicker.label (Texts.rangeLabel locale), DateRangePicker.settings context.settings ]
                         ++ (case model.rangeError of

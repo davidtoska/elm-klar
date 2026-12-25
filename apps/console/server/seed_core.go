@@ -331,6 +331,10 @@ func (g *gen) createdAt(t *tenantSeed) {
 			break
 		}
 	}
+	if f, ok := forcedBilling[t.slug]; ok {
+		// a customer since the first of its invoices
+		t.created = notAfter(t.created, addMonths(g.today.AddDate(0, 0, -f.ago), -f.months).Add(8*time.Hour))
+	}
 	switch {
 	case t.status == "trial":
 		t.created = g.at(t.trialEnds.AddDate(0, 0, -30))
@@ -345,6 +349,9 @@ func (g *gen) createdAt(t *tenantSeed) {
 		t.activity = *t.suspendedAt
 	} else {
 		t.activity = g.at(g.day(g.rng.IntN(6)))
+	}
+	if t.activity.Before(t.created) {
+		t.activity = t.created
 	}
 }
 

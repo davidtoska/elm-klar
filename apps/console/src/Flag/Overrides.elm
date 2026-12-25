@@ -328,7 +328,11 @@ update context msg model =
             in
             case result of
                 Ok () ->
-                    ( { model | busy = False, keys = keys }, fetch context model, [ Tell (Notify Theme.Success (Texts.removedToast locale)), Changed ] )
+                    -- the row goes, and its button with the focus
+                    ( { model | busy = False, keys = keys }
+                    , Cmd.batch [ fetch context model, Cmd.map TableMsg (Table.focus model.table) ]
+                    , [ Tell (Notify Theme.Success (Texts.removedToast locale)), Changed ]
+                    )
 
                 Err failure ->
                     let

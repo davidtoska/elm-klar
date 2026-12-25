@@ -7,6 +7,7 @@ Norwegian (console-2-11), and of the round after them the field that takes the f
 interval (console-f1-6) and the payment method (console-f1-10).
 -}
 
+import Api
 import Api.Billing as Billing
 import Api.Session exposing (Session)
 import Billing.TenantScope as TenantScope
@@ -17,6 +18,7 @@ import Copy.Invoices as Invoices
 import Dict
 import Expect
 import Json.Encode as Encode
+import Klar.Form.Submission as Submission
 import Klar.Locale as Locale
 import Klar.Money as Money
 import Klar.Rule as Rule
@@ -73,7 +75,33 @@ pendings next =
 suite : Test
 suite =
     describe "Corrections"
-        [ describe "the unit price is written like the amount beside it"
+        [ describe "the error of one value stands at the field that holds them all (console-f2-1)"
+            [ test "a part of the field answers for it" <|
+                \_ ->
+                    Dict.fromList [ ( "key", "taken" ), ( "variations.1.key", "letters" ) ]
+                        |> Api.fieldUnder "variations"
+                        |> Expect.equal (Just "letters")
+            , test "its own message is first, and a field that only starts alike does not answer" <|
+                \_ ->
+                    ( Api.fieldUnder "variations" (Dict.fromList [ ( "variations", "two to six" ), ( "variations.0.key", "letters" ) ])
+                    , Api.fieldUnder "variations" (Dict.fromList [ ( "variationsNote", "too long" ) ])
+                    )
+                        |> Expect.equal ( Just "two to six", Nothing )
+            , test "a wrong value of a list is the list's own field in a form, the field of a row keeps its name" <|
+                \_ ->
+                    { status = 422
+                    , code = "invalid"
+                    , message = "Some fields need attention."
+                    , fields = Dict.fromList [ ( "ipAllowlist.0", "first" ), ( "ipAllowlist.2", "third" ), ( "invitations.1.email", "taken" ) ]
+                    , current = Nothing
+                    }
+                        |> Api.toSubmission
+                        |> Expect.equal
+                            (Submission.Rejected
+                                [ { field = "invitations.1.email", message = "taken" }, { field = "ipAllowlist", message = "first" } ]
+                            )
+            ]
+        , describe "the unit price is written like the amount beside it"
             [ test "a credit keeps its decimals" <|
                 \_ -> english -5219100000 |> Expect.equal "−NOK 5,219.10"
             , test "71 øre below zero are 71 øre" <|

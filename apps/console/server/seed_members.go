@@ -70,13 +70,13 @@ func buildPeople(g *gen, all []*tenantSeed) *peopleSet {
 		if d.Kind == "staff" {
 			seen := g.at(g.day(rng.IntN(3)))
 			add(person{kind: "staff", staffRole: d.Role, email: d.Email, name: d.Name, hash: klar.HashPassword(d.Password),
-				active: true, mfa: "totp", seen: &seen, created: g.at(g.day(500 + rng.IntN(200)))})
+				active: true, mfa: "totp", seen: &seen, created: g.at(g.day(900 + rng.IntN(200)))})
 		}
 	}
 	for _, s := range staffExtra {
 		seen := g.at(g.day(rng.IntN(30)))
 		add(person{kind: "staff", staffRole: s.Role, email: s.Email, name: s.Name, active: s.Name != "Nora Vik", mfa: "none",
-			seen: &seen, created: g.at(g.day(300 + rng.IntN(400)))})
+			seen: &seen, created: g.at(g.day(900 + rng.IntN(400)))})
 	}
 	nextRole := int64(6)
 	for _, t := range all {
@@ -123,6 +123,11 @@ func buildMembers(g *gen, ps *peopleSet, t *tenantSeed, add func(person) int, de
 	made := 0
 	member := func(name, email string, role int64, active bool, hash string) {
 		created := t.created.Add(time.Duration(rng.Float64() * float64(span) * 0.95))
+		if made == 0 {
+			created = t.created // whoever came first made the organisation
+		} else if t.slug == "nordlys" && made <= len(demo) {
+			created = t.created.AddDate(0, 0, made) // the demo users were there from the first weeks
+		}
 		var seen *time.Time
 		if active && rng.IntN(100) < 92 {
 			s := end.Add(-time.Duration(rng.IntN(60*24*60)) * time.Minute)

@@ -539,7 +539,9 @@ update context msg model =
             )
 
         RemoveRule key ->
-            plain (record context [ History.label (Locale.pick locale { nb = "Fjernet regel", en = "Removed a rule" }) ] (\d -> { d | rules = List.filter (\r -> r.key /= key) d.rules }) model)
+            -- the card goes, and its button with the focus
+            record context [ History.label (Locale.pick locale { nb = "Fjernet regel", en = "Removed a rule" }) ] (\d -> { d | rules = List.filter (\r -> r.key /= key) d.rules }) model
+                |> (\( next, cmd ) -> ( next, cmd, [ Tell (FocusOn ("flag-" ++ model.env ++ "-add-rule")) ] ))
 
         SortMsg inner ->
             let

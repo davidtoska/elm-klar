@@ -360,7 +360,7 @@ manageButtons context model detail =
             invoice.kind == "invoice" && (invoice.status == "open" || invoice.status == "uncollectible")
 
         button id label attrs msg =
-            Button.view ([ Button.secondary, Button.id id, Button.disabled model.busy, Button.onClick msg, Button.settings context.settings ] ++ attrs) label
+            Button.view ([ Button.secondary, Button.id id, Button.ariaDisabled model.busy, Button.onClick msg, Button.settings context.settings ] ++ attrs) label
     in
     if context.user.kind /= "staff" || not (Context.can context "invoice.manage") then
         []

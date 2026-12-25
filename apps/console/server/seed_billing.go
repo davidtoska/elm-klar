@@ -173,6 +173,7 @@ func seedBilling(store *Store, today time.Time, size seedSize) error {
 		for i, t := range tenants {
 			subID := int64(i + 1)
 			created, _ := time.Parse(time.RFC3339, t.created)
+			signedUp := created
 			created = time.Date(created.Year(), created.Month(), created.Day(), 0, 0, 0, 0, time.UTC)
 			pid := planID[t.plan]
 			interval := "month"
@@ -360,7 +361,7 @@ func seedBilling(store *Store, today time.Time, size seedSize) error {
 				}
 			}
 			// history of changes
-			changes = append(changes, changeRow{subID, created.Add(9 * time.Hour), "create", "", t.plan, 0, t.seats, "System"})
+			changes = append(changes, changeRow{subID, signedUp, "create", "", t.plan, 0, t.seats, "System"})
 			if t.seats > 3 && rng.IntN(100) < 60 {
 				at := created.AddDate(0, 0, 20+rng.IntN(300))
 				if at.Before(today) {

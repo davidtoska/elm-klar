@@ -531,7 +531,7 @@ overlays context model =
                             , TextInput.hint (Texts.variationsHint locale)
                             , TextInput.value model.newVariations
                             , TextInput.onInput VariationsInput
-                            , TextInput.errorMaybe (Dict.get "variations" model.errors)
+                            , TextInput.errorMaybe (Api.fieldUnder "variations" model.errors)
                             , TextInput.settings context.settings
                             ]
                         ]

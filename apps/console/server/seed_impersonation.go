@@ -18,6 +18,7 @@ var supportReasons = []string{
 type supportPerson struct {
 	id, tenantID int64
 	name         string
+	since        time.Time
 }
 
 // seedImpersonations writes the past support sessions and their audit rows (section 3, S8).
@@ -44,17 +45,19 @@ func seedImpersonations(store *Store, today time.Time, size seedSize) error {
 		}
 		_ = rows.Close()
 		var members []supportPerson
-		rows, err = tx.Query(`SELECT u.id,u.tenant_id,u.name FROM users u JOIN tenants t ON t.id=u.tenant_id
+		rows, err = tx.Query(`SELECT u.id,u.tenant_id,u.name,u.created_at FROM users u JOIN tenants t ON t.id=u.tenant_id
 WHERE u.kind='member' AND u.active=1 AND t.status IN ('active','trial') ORDER BY u.id`)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
 			var p supportPerson
-			if err := rows.Scan(&p.id, &p.tenantID, &p.name); err != nil {
+			var since string
+			if err := rows.Scan(&p.id, &p.tenantID, &p.name, &since); err != nil {
 				_ = rows.Close()
 				return err
 			}
+			p.since, _ = time.Parse(time.RFC3339, since)
 			members = append(members, p)
 		}
 		_ = rows.Close()
@@ -106,7 +109,7 @@ WHERE u.kind='member' AND u.active=1 AND t.status IN ('active','trial') ORDER BY
 			}
 			end := []string{"stopped", "stopped", "stopped", "expired", "signedOut"}[rng.IntN(5)]
 			list = append(list, plan{s, m, fmt.Sprintf(supportReasons[rng.IntN(len(supportReasons))], 3000+rng.IntN(2500)), mode,
-				time.Duration(12+rng.IntN(60*24*24)) * time.Minute, []int{15, 30, 60}[rng.IntN(3)], end, writes})
+				within(time.Duration(12+rng.IntN(60*24*24))*time.Minute, today.Sub(m.since)), []int{15, 30, 60}[rng.IntN(3)], end, writes})
 		}
 		for _, p := range list {
 			started := today.Add(-p.back)
