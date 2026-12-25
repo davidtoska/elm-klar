@@ -124,6 +124,28 @@ test('Bob names Cleo; she plans and answers for him under both names; he ends it
   problems(/api\/invitations/);
 });
 
+test('an event of the quick dialog says who made it, for whom', { timeout: 120000 }, async () => {
+  await as('frida@example.com', '');
+  await page.wait('!!document.querySelector("#create-event")', 'the calendar');
+  await page.click('#create-event');
+  await page.wait('document.activeElement?.id === "event-title"', 'the dialog');
+  await page.text('#event-title', 'Dana plan E5');
+  await choose('#event-calendar', 'Dana Solberg');
+  await page.click('[role=dialog] button', 'Save');
+  await page.wait("fetch('api/events?q=Dana%20plan%20E5').then(r => r.json()).then(d => d.total === 1)", 'stored');
+  const made = (await get('api/events?q=Dana%20plan%20E5')).items[0];
+  assert.equal(made.calendarId, 'dana@example.com');
+  await as('dana@example.com', `event/dana@example.com/${made.eventId}`);
+  await page.click('[role=tab]', 'History');
+  await shows('Frida Nilsen for Dana Solberg');
+  await shows('Created the event');
+  // The log is searched by the event's id: a title is not searched, since the event may be private.
+  await as('ada@example.com', `audit?search=${made.eventId}`);
+  await page.wait('/Frida Nilsen[^]*Created/.test(document.querySelector("main table")?.innerText || "")', 'the log has the event');
+  assert.doesNotMatch(await page.evaluate('document.querySelector("main table").innerText'), /POST \//, 'in words, not as a request');
+  assert.deepEqual(problems(), []);
+});
+
 test('Frida keeps the calendar of Dana; an auditor names nobody; Norwegian on a phone', { timeout: 180000 }, async () => {
   await as('evan@example.com', 'settings');
   await shows('Nobody keeps your calendar for you.');

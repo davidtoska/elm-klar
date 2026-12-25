@@ -155,6 +155,16 @@ test('a colleague is laid over the calendar, follows the period, and goes again'
   assert.deepEqual(problems(), []);
 });
 
+test('it opens at the working hours each time', { timeout: 90000 }, async () => {
+  const top = `(() => { const e = [...document.querySelectorAll('#team-grid, #team-grid *')].find(e => e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY)); return e ? e.scrollTop : -1; })()`;
+  await as('ada@example.com', two, `${both} && ${top} > 100`);
+  await page.click('a[href="#/people"]');
+  await page.wait('location.hash.startsWith("#/people") && !document.querySelector("#team-grid")', 'another page');
+  await page.evaluate('history.back()');
+  await page.wait(`${both} && ${top} > 100`, 'the second time');
+  assert.deepEqual(problems(), []);
+});
+
 test('g t opens it; a reader sees hours without names; Norwegian on a phone', { timeout: 180000 }, async () => {
   await send('POST', 'auth/demo', { email: 'ada@example.com' }, 200);
   await send('POST', 'api/events', { title: 'Hidden from Evan', start: `${day}T14:00`, end: `${day}T15:00`, zone: 'Europe/Oslo' }, 201);

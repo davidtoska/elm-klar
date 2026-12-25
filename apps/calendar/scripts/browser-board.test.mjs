@@ -138,6 +138,7 @@ test('J15: facilities approve with a, decline with x and approve in another room
   await page.wait(`${text}.includes('Strategy day has ${room.name}. 1 overlapping request was declined.')`, 'approved');
   await page.wait(`!${text}.includes('Overlapping ask')`, 'the declined request has left the queue');
   await page.wait(`[...document.querySelectorAll('h2,h3')].some(h => h.textContent.trim() === 'Painted room')`, 'the next request opens');
+  await page.wait('document.activeElement?.id.startsWith("room-queue-item-") && document.activeElement.innerText.includes("Painted room")', 'and its row has the focus');
   await openRow('Painted room');
   await page.key('x');
   await page.wait('document.activeElement?.id === "request-reason"', 'the reason has the focus');
@@ -146,6 +147,7 @@ test('J15: facilities approve with a, decline with x and approve in another room
   await page.text('#request-reason', 'The room is being painted');
   await page.click('#request-decline-send');
   await page.wait(`${text}.includes('The request for Painted room was declined.')`, 'declined');
+  await page.wait('document.activeElement?.id.startsWith("room-queue-item-")', 'the focus is on the next request');
   await openRow('Goes elsewhere');
   await page.key('m');
   await page.wait('!!document.querySelector("#request-other-room")', 'the other rooms');
@@ -163,6 +165,28 @@ test('J15: facilities approve with a, decline with x and approve in another room
   assert.deepEqual(await reply(refused), [`${room.name} declined`]);
   assert.deepEqual(await reply(moved), [`${other} accepted`]);
   await page.wait(`${text}.includes('approved the room for Strategy day')`, 'Cleo is told');
+
+  // The page of the event says how it stands with the room, and why.
+  const pending = await ask('Waits for a room', '2027-05-11T17:00', '2027-05-11T18:00');
+  const main = 'document.querySelector("main").innerText';
+  await as('cleo@example.com', `event/cleo@example.com/${pending}`);
+  await page.wait(`${main}.includes('${room.name}') && /waiting for approval/i.test(${main})`, 'the room waits');
+  await as('cleo@example.com', `event/cleo@example.com/${refused}`);
+  await page.wait(`/declined/i.test(${main}) && ${main}.includes('The room is being painted') && !/No room on this date/.test(${main})`, 'the refusal with its reason');
+  await page.click('[role=tab]', 'History');
+  await page.wait(`${main}.includes('Declined ${room.name}: The room is being painted')`, 'and in the history');
+  assert.deepEqual(problems(), []);
+});
+
+test('the board opens at the working hours each time', { timeout: 90000 }, async () => {
+  await as('ada@example.com', 'rooms');
+  const top = `(() => { const e = [...document.querySelectorAll('#rooms-grid, #rooms-grid *')].find(e => e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY)); return e ? e.scrollTop : -1; })()`;
+  await page.wait(`${top} > 100`, 'the first time');
+  await page.click('a[href="#/people"]');
+  await page.wait('location.hash.startsWith("#/people") && !document.querySelector("#rooms-grid")', 'another page');
+  await page.click('a[href="#/rooms"]');
+  await page.wait('!!document.querySelector("#rooms-grid")', 'the rooms again');
+  await page.wait(`${top} > 100`, 'the second time');
   assert.deepEqual(problems(), []);
 });
 

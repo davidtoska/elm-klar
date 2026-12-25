@@ -294,6 +294,24 @@ test('calendars: off the list and on again, a new one with its page, and deletin
   assert.deepEqual(problems(), []);
 });
 
+test('an auditor answers, makes and imports nothing, on the screen and on the server', { timeout: 90000 }, async () => {
+  await open('evan@example.com', '');
+  await page.wait('!!document.querySelector("#calendar-grid .klar-time-grid__event")', 'the week');
+  for (const id of ['create-event', 'create-event-side', 'new-calendar']) assert.equal(await page.evaluate(`!!document.querySelector('#${id}')`), false, id);
+  assert.equal(await page.evaluate(`!!document.querySelector('nav a[href="#/import"]')`), false, 'no import in the navigation');
+  await page.evaluate('document.querySelector("#calendar-grid .klar-time-grid__event").scrollIntoView({ block: "center" })');
+  await page.evaluate('document.querySelector("#calendar-grid .klar-time-grid__event").focus()');
+  await page.key('Enter');
+  await page.wait('!!document.querySelector("[role=dialog]")', 'the details');
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('[role=dialog] button, [role=dialog] label')].some(b => /^(Yes|Maybe|No|Edit|Delete|Remove.*)$/.test(b.textContent.trim()))`), false, 'nothing to answer or change');
+  await page.key('Escape');
+  await load('import');
+  await page.wait('document.querySelector("main").innerText.includes("import.run")', 'No access');
+  const refused = await page.evaluate(`fetch('calendar/v3/calendars', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ summary: 'Audit plan' }) }).then(r => r.status)`);
+  assert.equal(refused, 403);
+  problems();
+});
+
 test('an auditor reads the list of calendars and changes nothing on it', { timeout: 60000 }, async () => {
   await open('evan@example.com', 'calendars');
   await page.wait('!!document.querySelector("#calendar-row-evan-example-com")', 'his own');

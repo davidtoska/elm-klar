@@ -681,7 +681,7 @@ test('C4 events list: search, sort, filter, page 2, reload; the count equals the
   await page.click('#events-sort-title');
   await page.wait(`location.hash.includes('sort=title')`, 'the sort in the address');
   const sorted = (await eventsApi('q=N8b&sort=title')).items.map(i => i.title);
-  await page.wait(`document.querySelector('${eventRows} td:nth-child(4)')?.textContent.trim() === ${JSON.stringify(sorted[0])}`, 'the first row by title');
+  await page.wait(`document.querySelector('${eventRows} td:nth-child(3)')?.textContent.trim() === ${JSON.stringify(sorted[0])}`, 'the first row by title');
   await page.text('#events-search', '');
   await page.wait(`!location.hash.includes('search=')`, 'the search cleared');
 
@@ -692,7 +692,7 @@ test('C4 events list: search, sort, filter, page 2, reload; the count equals the
   await page.wait(`location.hash.includes('page=2')`, 'page 2 in the address');
   await page.wait(`document.querySelectorAll('${eventRows}').length > 0`, 'rows on page 2');
   const second = (await eventsApi('sort=title&page=2')).items.map(i => i.title);
-  await page.wait(`document.querySelector('${eventRows} td:nth-child(4)')?.textContent.trim() === ${JSON.stringify(second[0])}`, 'the first row of page 2');
+  await page.wait(`document.querySelector('${eventRows} td:nth-child(3)')?.textContent.trim() === ${JSON.stringify(second[0])}`, 'the first row of page 2');
   const before = await firstCells();
   await page.evaluate('location.reload()');
   await page.wait(`(document.querySelector('${eventRows} td:nth-child(2)')?.textContent.trim() || '') !== ''`, 'rows after the reload');
@@ -763,7 +763,7 @@ test('N8c event page: reached from the list, the rule and the guests are drawn, 
   assert.ok(await page.evaluate('document.body.innerText.includes("The agenda is short.")'), 'the description as Markdown');
   assert.deepEqual(await checkPage(), [], 'event page checks');
   await page.click('[role=tab]', 'History');
-  await page.wait('document.body.innerText.includes("Nothing has been changed on this event.")', 'the empty history');
+  await page.wait('/Ada Lovelace/.test(document.querySelector("main").innerText) && document.querySelector("main").innerText.includes("Created the event")', 'the history begins with who made it');
   await page.evaluate('history.back()');
   await page.wait('location.hash.startsWith("#/events") && location.hash.includes("search=N8c") && document.querySelectorAll(\'' + eventRows + '\').length > 0', 'the list with its query after Back');
 

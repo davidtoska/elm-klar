@@ -80,6 +80,11 @@ test('the links: the conflicts of the saved view, the next meeting, a free time,
   await page.click('#stat-conflicts a, a#stat-conflicts');
   await page.wait(`${heading} === 'Events' && new RegExp('(^|\\\\s)${conflicts} match').test(document.querySelector('main').innerText)`, 'the same number in the events list');
   await load('dashboard');
+  await page.wait(`Number(${number('stat-no-room')}) > 1`, 'meetings without a room');
+  const without = await page.evaluate(number('stat-no-room'));
+  await page.click('#stat-no-room a, a#stat-no-room');
+  await page.wait(`${heading} === 'Events' && new RegExp('(^|\\\\s)${without} match').test(document.querySelector('main').innerText)`, 'the list shows those meetings');
+  await load('dashboard');
   await page.wait(`!!document.querySelector('#dashboard-next a')`, 'the next meetings');
   await page.click('#dashboard-next a');
   await page.wait(`location.hash.startsWith('#/event/') && ${heading} === 'Event'`, 'the meeting');

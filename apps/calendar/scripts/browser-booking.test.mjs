@@ -65,6 +65,10 @@ test('X1: the wizard makes a booking page, and a taken address goes back to its 
   await shows('Required');
   await fill('booking-title', '30 min Intro!');
   assert.equal(await value('booking-address'), '30-min-intro', 'the address follows the title');
+  await fill('booking-address', 'Bob Intro!');
+  await page.click('#booking-next');
+  await shows('Use 3 to 40 small letters (a to z), digits and hyphens.');
+  assert.ok(await page.evaluate(there('#booking-address')), 'the first step says it');
   await fill('booking-address', 'bob-intro');
   await fill('booking-title', 'Harbour tour');
   assert.equal(await value('booking-address'), 'bob-intro', 'until somebody writes one');

@@ -156,6 +156,19 @@ test('a role changed by two administrators: 409, then saved; the log shows the d
   assert.deepEqual(problems(), []);
 });
 
+test('an address of a record that is not there has one sentence and a way back', { timeout: 90000 }, async () => {
+  for (const [hash, back] of [['rooms/nope', '#/rooms/list'], ['people/nobody', '#/people'], ['booking-pages/999', '#/booking-pages'], ['booking-pages/999/edit', '#/booking-pages'], ['rooms/nope/edit', '#/rooms/list']]) {
+    await load(hash);
+    await page.wait('!!document.querySelector("#status-list")', `${hash}: the way back`);
+    const words = await page.evaluate(main);
+    assert.equal(words.split("We couldn't find that").length, 2, `${hash}: said once: ${words}`);
+    assert.doesNotMatch(words, /notFound|404/);
+    assert.equal(await page.evaluate('document.querySelector("#status-list").getAttribute("href")'), back);
+    assert.equal(await page.evaluate('document.querySelectorAll("h1").length'), 1);
+  }
+  problems();
+});
+
 test('J18 offboarding: the counts, the meetings to the manager, and no way in afterwards', { timeout: 120000 }, async () => {
   await load('admin/users?search=bob%20hansen');
   await menu('Bob Hansen', 'Deactivate');
@@ -174,6 +187,10 @@ test('J18 offboarding: the counts, the meetings to the manager, and no way in af
   await page.wait(`!document.querySelector("#leave-person-form") && /Bob Hansen is deactivated/.test(document.body.innerText)`, 'done');
   const after = (await get(`${person('bob@example.com')}/offboard`)).item;
   assert.deepEqual([after.person.active, after.meetings], [false, 0]);
+  await load('booking-pages?search=bob');
+  await page.wait('/Closed: the owner is not active/.test(document.querySelector("main table")?.innerText || "")', 'his booking page is said to be closed');
+  assert.equal(await page.evaluate('!!document.querySelector("#booking-active-bob-intro")'), false, 'and has no switch');
+  await load('admin/users?search=bob%20hansen');
   const mine = await get(`${person(plan.manager.email)}/offboard`);
   assert.ok(mine.item.meetings >= plan.meetings, 'the manager organises them');
   assert.deepEqual(problems(), []);

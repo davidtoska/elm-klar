@@ -90,6 +90,24 @@ test('J9: the clash is seen beside the invitation, m answers with a note, and th
   assert.deepEqual(problems(), []);
 });
 
+test('with a search, the next invitation is one that the search shows', { timeout: 120000 }, async () => {
+  await as('bob@example.com', 'invitations');
+  await invite('Findable one', '2027-01-25T10:00', '2027-01-25T10:30');
+  await invite('Findable two', '2027-01-26T10:00', '2027-01-26T10:30');
+  await as('cleo@example.com', 'invitations');
+  await page.wait(`${text}.includes('Findable two')`, 'the invitations');
+  await page.text('#invitation-queue input[type=search], #invitation-queue-search', 'findable');
+  await page.wait("document.querySelectorAll('[id^=\"invitation-queue-item-\"]').length === 2", 'two of them');
+  await openRow('Findable one');
+  await detailShows('Findable one');
+  await page.click('#invitation-accepted');
+  await detailShows('Findable two');
+  await page.click('#invitation-accepted');
+  await page.wait(`${text}.includes('You answered yes to Findable two.')`, 'the second answer');
+  await detailShows('Findable two');
+  assert.deepEqual(problems(), []);
+});
+
 test('three invitations are accepted together in one request', { timeout: 120000 }, async () => {
   await as('bob@example.com', 'invitations');
   const ids = [];

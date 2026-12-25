@@ -158,6 +158,43 @@ const sound = async label => {
   assert.deepEqual(await paleTexts(), [], `${label}: contrast`);
 };
 
+test('the new event dialog on a phone shows its dates, and what is typed is not lost with Escape', { timeout: 180000 }, async () => {
+  await page.setViewport(390, 844, { mobile: true });
+  await open('ada@example.com', '', { locale: 'en', mode: 'light', density: 'normal' });
+  await page.wait('!!document.querySelector("#create-event")', 'the calendar');
+  await page.click('#create-event');
+  await page.wait('!!document.querySelector("#event-start-date")', 'the dialog');
+  for (const id of ['event-start-date', 'event-end-date']) {
+    const width = await page.evaluate(`document.querySelector('#${id}').clientWidth`);
+    assert.ok(width >= 90, `${id} is ${width} px wide`);
+  }
+  await page.setViewport(1280, 900);
+  await page.text('#event-title', 'Half written');
+  await page.key('Escape');
+  await page.wait('/Discard what you have written/.test(document.querySelector("[role=alertdialog]")?.innerText || "")', 'the question');
+  await page.click('[role=alertdialog] button', 'Keep editing');
+  await page.wait('!document.querySelector("[role=alertdialog]") && document.querySelector("#event-title")?.value === "Half written"', 'the text is there');
+  await page.key('Escape');
+  await page.click('[role=alertdialog] button', 'Discard');
+  await page.wait('!document.querySelector("#event-title")', 'closed');
+  await page.click('#create-event');
+  await page.wait('document.querySelector("#event-title")?.value === ""', 'an empty one');
+  await page.key('Escape');
+  await page.wait('!document.querySelector("#event-title")', 'which closes at once');
+
+  await load('admin/users');
+  await page.wait('!!document.querySelector("#person-new, #users-new, #new-person")', 'users and roles');
+  await page.click('#person-new, #users-new, #new-person');
+  await page.wait('!!document.querySelector("[role=dialog] input")', 'the new person');
+  await page.click('[role=dialog] input');
+  await page.send('Input.insertText', { text: 'Nina Berg' });
+  await page.key('Escape');
+  await page.wait('/Discard what you have written/.test(document.querySelector("[role=alertdialog]")?.innerText || "")', 'the question again');
+  await page.click('[role=alertdialog] button', 'Discard');
+  await page.wait('!document.querySelector("[role=dialog]")', 'closed');
+  assert.deepEqual(problems(), []);
+});
+
 test('K2 Norwegian on a dark page: an event with keys (J1), an invitation answered with a note (J9)', { timeout: 180000 }, async () => {
   await page.setViewport(1280, 900);
   await open('cleo@example.com', 'week/2026-12-14', dark);

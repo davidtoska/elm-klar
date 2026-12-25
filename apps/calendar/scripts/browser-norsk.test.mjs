@@ -82,8 +82,70 @@ test('C9 the workplace: roles, statuses and dates by their Norwegian names, and 
   await page.click('#work-title');
   await page.text('#work-title', 'C9 uten ansvarlig');
   await page.click('button', 'Opprett oppgave');
-  await says('Skriv en tittel (høyst 160 tegn) og velg en ansatt som kan utføre arbeid.', 'the message of the server');
-  assert.equal(problems().filter(e => !/400/.test(e.text || '')).length, 0);
+  // What is missing stands at its field, and the first one has the focus.
+  await page.wait('document.activeElement?.id === "work-project"', 'the first field that is empty');
+  for (const words of ['Velg hvem som skal utføre oppgaven.', 'Velg en frist.']) await says(words);
+  assert.equal(await page.evaluate('document.querySelectorAll("#work-data [aria-invalid=true]").length'), 3);
+  await page.send('Input.insertText', { text: 'Operatoins' });
+  await says('Prosjektet finnes ikke ennå. Et nytt blir laget: Operatoins');
+  assert.equal(await page.evaluate('document.documentElement.lang'), 'nb', 'the document is read in Norwegian');
+  assert.deepEqual(problems(), []);
+});
+
+test('the approval of a task: opened in sight, not sent, sent, refused with a reason that stays, in Norwegian', { timeout: 240000 }, async () => {
+  await open('bob@example.com', 'workplace');
+  const made = await page.evaluate(`fetch('api/workplace/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'nb-task-1' }, body: JSON.stringify({ title: 'Lager i Bergen', project: 'Operations', assignee: 'cleo@example.com', due: '2026-12-20', priority: 'normal', checklist: 'Tell' }) }).then(r => r.json())`);
+  assert.ok(made.id, JSON.stringify(made));
+  const inSight = `(e => !!e && e.getBoundingClientRect().top >= 0 && e.getBoundingClientRect().top < innerHeight - 100)(document.querySelector('[id^="work-task-"]'))`;
+  // Among 25 rows: the first one's task comes into view.
+  await page.click('[role=tab]', 'Oppgaver');
+  await page.wait('document.querySelectorAll("#work-tasks tbody tr").length === 25', 'a full page of tasks');
+  const button = await page.evaluate(`(() => { const b = document.querySelector('[id^="work-open-"]').getBoundingClientRect(); const t = document.querySelector('#work-tasks').getBoundingClientRect(); return b.right <= Math.min(t.right, innerWidth) + 1; })()`);
+  assert.ok(button, 'the whole button is in the frame of the table');
+  await page.click('[id^="work-open-"]');
+  await page.wait(`${inSight} && document.activeElement?.id.startsWith('work-task-')`, 'the task is in sight and has the focus');
+  await page.click('[id^="work-task-"] button', 'Lukk detaljer');
+  await page.wait('document.activeElement?.id.startsWith("work-open-")', 'back on its row');
+
+  const show = async (email, tab = 'Oppgaver') => {
+    await open(email, 'workplace');
+    await page.click('[role=tab]', tab);
+    await page.text('#work-search', made.id);
+    await page.key('Enter');
+    await page.wait(`document.querySelectorAll('#work-tasks tbody tr').length === 1 && !!document.getElementById('work-open-${made.id}')`, 'the task');
+    await page.click(`[id="work-open-${made.id}"]`);
+    await page.wait(`!!document.getElementById('approval-${made.id}')`, 'open');
+  };
+  const flow = `document.getElementById('approval-${made.id}').innerText`;
+  const card = `document.getElementById('work-task-${made.id}').innerText`;
+  await show('cleo@example.com');
+  assert.equal((await page.evaluate(flow)).trim(), 'Ikke sendt til godkjenning ennå.');
+  await page.click(`[id="work-check-${made.id}-0"]`);
+  await page.wait(`[...document.querySelectorAll('#work-data button')].some(b => b.textContent.trim() === 'Be om godkjenning' && b.getAttribute('aria-disabled') !== 'true')`, 'ready');
+  await page.click('#work-data button', 'Be om godkjenning');
+  await page.wait(`!/Ikke sendt/.test(${flow})`, 'sent');
+  assert.match(await page.evaluate(flow), /steg 1 av 2/, 'the flow in Norwegian');
+  assert.doesNotMatch(await page.evaluate(flow), /Pending|In progress|Waiting for|Not asked|\bstep\b/, 'no English');
+
+  await show('bob@example.com', 'Godkjenninger');
+  await page.click(`[id="approval-${made.id}"] button`, 'Avvis');
+  await page.wait(`document.activeElement?.id === 'work-comment-${made.id}' && ${card}.includes('Skriv hvorfor du avviser oppgaven.')`, 'the reason is asked for at its field');
+  await page.send('Input.insertText', { text: 'Kjølelageret mangler' });
+  await page.click(`[id="approval-${made.id}"] button`, 'Avvis');
+  await page.wait(`fetch('api/workplace?q=${made.id}').then(r => r.json()).then(d => d.tasks[0].status === 'rejected')`, 'refused');
+
+  await show('cleo@example.com');
+  await page.wait(`${card}.includes('Kjølelageret mangler')`, 'the reason');
+  await page.click('#work-data button', 'Åpne igjen for endringer');
+  await page.wait(`${flow}.trim() === 'Ikke sendt til godkjenning ennå.' && ${card}.includes('Avvist av bob@example.com') && ${card}.includes('Kjølelageret mangler')`, 'the reason stays until the task is approved');
+
+  // Changed elsewhere: the words of the server, without its status code.
+  await page.evaluate(`fetch('api/workplace?q=${made.id}').then(r => r.json()).then(d => fetch('api/workplace/tasks/${made.id}', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: d.tasks[0].version, action: 'comment', comment: 'Fra en annen fane' }) }))`);
+  await page.text(`[id="work-comment-${made.id}"]`, 'Min kommentar');
+  await page.click('#work-data button', 'Legg til kommentar');
+  await page.wait(`${card}.includes('Oppgaven ble endret et annet sted.')`, 'the refusal of the server, in the task');
+  assert.doesNotMatch(await page.evaluate(card), /409/);
+  assert.equal(problems().filter(e => !/409/.test(e.text || '')).length, 0);
 });
 
 test('C9 the connections and a shared calendar', { timeout: 150000 }, async () => {
