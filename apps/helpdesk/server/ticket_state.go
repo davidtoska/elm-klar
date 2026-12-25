@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // The ticket state machine (plan section 3). new -> open | pending | solved; open <->
@@ -91,6 +93,14 @@ func customerMessageTo(db DB, now time.Time, id int64, body string) (int64, erro
 		return followUp(db, now, t, body)
 	}
 	return id, customerMessageOpen(db, now, t, body)
+}
+
+// reopening is what a customer's message changes on a ticket that is not closed.
+func reopening(t Ticket) []klar.Change {
+	if t.Status != "pending" && t.Status != "solved" {
+		return nil
+	}
+	return changesOf([][3]string{{"status", t.Status, "open"}, {"waitingOn", t.WaitingOn, ""}})
 }
 
 // customerMessageOpen is the message on a ticket that is not closed.

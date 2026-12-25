@@ -1,19 +1,24 @@
-module Page.Kb exposing (Msg, State, init, isDirty, keepDraft, openArticle, openEdit, openHistory, openList, overlays, update, view, viewArticle, viewEdit, viewHistory)
+module Page.Kb exposing (Msg, State, init, isDirty, keepDraft, openArticle, openEdit, openHistory, openList, overlays, resized, update, view, viewArticle, viewEdit, viewHistory)
 
 {-| The knowledge base (screen 13): a `Splitter` with the category `Tree` (counts, filter
 box) beside the article list of the selected category, and a search over title, keywords
-and text that the server does. The article page (screen 14) is `Page.Article`; its state
+and text that the server does. Where the two do not fit side by side the search comes first and
+the tree is folded between it and the articles. The article page (screen 14) is `Page.Article`; its state
 lives here so the two share the categories, as do those of the form (`Page.ArticleEdit`),
 the history (`Page.ArticleHistory`) and the category dialog (`Page.KbCategory`).
 -}
 
 import Api
 import Api.Kb as Kb
+import Browser.Dom as Dom
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Names as Names
 import Fmt
 import Html exposing (Html)
+import Html.Keyed as Keyed
+import Klar
+import Klar.Accordion as Accordion
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -39,12 +44,15 @@ import Page.ArticleEdit
 import Page.ArticleHistory
 import Page.KbCategory
 import Route
+import Task
 
 
 type alias State =
     { categories : Remote (List Kb.Category)
     , tree : Tree.State Int
     , split : Splitter.State
+    , narrow : Bool
+    , folded : Accordion.State String
     , input : SearchInput.State
     , text : String
     , selected : Maybe Int
@@ -63,6 +71,10 @@ type Msg
     | GotList Int String Int (Result Api.Failure (Api.Page Kb.Article))
     | TreeMsg Tree.Msg
     | SplitMsg Splitter.Msg
+    | Resized
+    | Sized (Result Dom.Error Dom.Element)
+    | FoldMsg (Accordion.Msg String)
+    | Focused
     | InputMsg SearchInput.Msg
     | GoToPage Int
     | Retry
@@ -79,6 +91,8 @@ init l =
     { categories = Remote.NotAsked
     , tree = Tree.init "kb-tree"
     , split = Splitter.init "kb-split" [ Splitter.percent 30, Splitter.percent 70 ]
+    , narrow = False
+    , folded = Accordion.init "kb-categories"
     , input = SearchInput.init "kb-search"
     , text = ""
     , selected = Nothing
@@ -117,6 +131,31 @@ loadCategories l state =
         ( { state | categories = Remote.Loading }, Api.get l "/api/kb/categories" Kb.categories GotCategories )
 
 
+{-| The window has another size.
+-}
+resized : Msg
+resized =
+    Resized
+
+
+{-| Is there room for the tree beside the articles? It is the page that is measured, not the window,
+since the menu takes its part of it.
+-}
+measure : Cmd Msg
+measure =
+    Task.attempt Sized (Dom.getElement pageId)
+
+
+pageId : String
+pageId =
+    "kb-page"
+
+
+listId : String
+listId =
+    "kb-articles"
+
+
 {-| The list screen, for `/kb` and `/kb/category/:id`.
 -}
 openList : Context -> Maybe Int -> State -> ( State, Cmd Msg )
@@ -139,6 +178,7 @@ openList context selected state0 =
     ( { next | list = Remote.Loading }
     , Cmd.batch
         [ catCmd
+        , measure
         , fetch l selected next.text 1
         , if context.can "kb.publish" then
             Api.get l Kb.reviewUrl Kb.articles GotWaiting
@@ -199,7 +239,7 @@ update context msg state =
     in
     case msg of
         GotCategories (Ok list) ->
-            ( { state | categories = Remote.Loaded list, tree = Tree.expandAll (nodes l list) state.tree }, Cmd.none, Nothing )
+            ( { state | categories = Remote.Loaded list, tree = Tree.expandAll (nodes l list) state.tree }, measure, Nothing )
 
         GotCategories (Err error) ->
             ( { state | categories = Remote.settle state.categories (Err error.problem) }, Cmd.none, expired error )
@@ -224,8 +264,17 @@ update context msg state =
                 chosen =
                     Tree.selectedId Ids.int tree
             in
-            ( { state | tree = tree }
-            , Cmd.map TreeMsg cmd
+            ( if chosen /= state.selected then
+                { state | tree = tree, folded = Accordion.collapseAll state.folded }
+
+              else
+                { state | tree = tree }
+            , if state.narrow && chosen /= state.selected then
+                -- The tree folds, and the articles of the category have the focus.
+                Cmd.batch [ Cmd.map TreeMsg cmd, Klar.focus listId Focused ]
+
+              else
+                Cmd.map TreeMsg cmd
             , if chosen /= state.selected then
                 Just (Go (Route.Kb chosen))
 
@@ -239,6 +288,25 @@ update context msg state =
                     Splitter.update inner state.split
             in
             ( { state | split = split }, Cmd.map SplitMsg cmd, Nothing )
+
+        Resized ->
+            ( state, measure, Nothing )
+
+        Sized (Ok found) ->
+            ( { state | narrow = found.element.width < 900 }, Cmd.none, Nothing )
+
+        Sized (Err _) ->
+            ( state, Cmd.none, Nothing )
+
+        FoldMsg inner ->
+            let
+                ( folded, cmd ) =
+                    Accordion.update inner state.folded
+            in
+            ( { state | folded = folded }, Cmd.map FoldMsg cmd, Nothing )
+
+        Focused ->
+            ( state, Cmd.none, Nothing )
 
         InputMsg inner ->
             let
@@ -362,20 +430,57 @@ view context state =
         l =
             Settings.locale settings
     in
-    Layout.stack [ Layout.gap 4 ]
+    Layout.stack [ Layout.gap 4, Layout.id pageId ]
         [ PageHeader.view
             [ PageHeader.title (Copy.p l "Kunnskapsbase" "Knowledge base")
             , PageHeader.subtitle (Copy.p l "Artikler som hjelper kunder og kolleger. Søk i tittel, nøkkelord og tekst." "Articles that help customers and colleagues. Search title, keywords and text.")
             , PageHeader.actions (actions context state)
             ]
         , waitingFor settings state
-        , Splitter.view SplitMsg
-            [ Splitter.height 640, Splitter.stackBelow 900, Splitter.settings settings ]
-            state.split
-            [ Splitter.pane (Copy.p l "Kategorier" "Categories") (treeView settings state) |> Splitter.minPixels 220
-            , Splitter.pane (Copy.p l "Artikler" "Articles") (listView settings state) |> Splitter.minPixels 320
+        , -- Keyed: an element of the one arrangement must not live on in the other, with its id.
+          Keyed.node "div"
+            []
+            [ if state.narrow then
+                ( "narrow"
+                , Layout.stack [ Layout.gap 3 ]
+                    [ searchBox settings state
+                    , foldedTree settings state
+                    , articleList settings state
+                    ]
+                )
+
+              else
+                ( "wide"
+                , Splitter.view SplitMsg
+                    [ Splitter.height 640, Splitter.stackBelow 900, Splitter.settings settings ]
+                    state.split
+                    [ Splitter.pane (Copy.p l "Kategorier" "Categories") (treeView settings state) |> Splitter.minPixels 220
+                    , Splitter.pane (Copy.p l "Artikler" "Articles") (Layout.stack [ Layout.gap 3 ] [ searchBox settings state, articleList settings state ]) |> Splitter.minPixels 320
+                    ]
+                )
             ]
         ]
+
+
+{-| The categories behind one line, which names the one that is chosen.
+-}
+foldedTree : Settings -> State -> Html Msg
+foldedTree settings state =
+    let
+        l =
+            Settings.locale settings
+
+        chosen =
+            Remote.withDefault [] state.categories
+                |> List.filter (\c -> Just c.id == state.selected)
+                |> List.head
+                |> Maybe.map (\c -> Copy.p l c.nameNb c.name)
+                |> Maybe.withDefault (Copy.p l "Alle" "All")
+    in
+    Accordion.view FoldMsg
+        [ Accordion.bordered, Accordion.small, Accordion.headingLevel 2, Accordion.settings settings ]
+        state.folded
+        [ Accordion.section Ids.string "tree" (Copy.p l "Kategorier" "Categories") [ treeView settings state ] |> Accordion.withSubtitle chosen ]
 
 
 {-| New article for those who write; for those who publish also the categories: a new one, or
@@ -469,41 +574,49 @@ treeView settings state =
         )
 
 
-listView : Settings -> State -> Html Msg
-listView settings state =
+searchBox : Settings -> State -> Html Msg
+searchBox settings state =
+    let
+        l =
+            Settings.locale settings
+    in
+    SearchInput.view InputMsg
+        [ SearchInput.label (Copy.p l "Søk i artikler" "Search articles")
+        , SearchInput.labelHidden
+        , SearchInput.placeholder (Copy.p l "Søk i artikler" "Search articles")
+        , SearchInput.busy (Remote.isLoading state.list)
+        , SearchInput.settings settings
+        ]
+        state.input
+
+
+articleList : Settings -> State -> Html Msg
+articleList settings state =
     let
         l =
             Settings.locale settings
     in
     Layout.stack [ Layout.gap 3 ]
-        (SearchInput.view InputMsg
-            [ SearchInput.label (Copy.p l "Søk i artikler" "Search articles")
-            , SearchInput.labelHidden
-            , SearchInput.placeholder (Copy.p l "Søk i artikler" "Search articles")
-            , SearchInput.busy (Remote.isLoading state.list)
-            , SearchInput.settings settings
-            ]
-            state.input
-            :: RemoteView.view
-                [ RemoteView.onRetry Retry, RemoteView.loadingLabel (Copy.p l "Henter artikler" "Loading articles"), RemoteView.settings settings ]
-                state.list
-                (\answer ->
-                    if List.isEmpty answer.items then
-                        [ EmptyState.view
-                            [ EmptyState.title (Copy.p l "Ingen artikler" "No articles")
-                            , EmptyState.description (Copy.p l "Prøv en annen kategori eller et annet søk." "Try another category or another search.")
-                            , EmptyState.icon Icon.search
-                            , EmptyState.settings settings
-                            ]
+        (RemoteView.view
+            [ RemoteView.id listId, RemoteView.onRetry Retry, RemoteView.loadingLabel (Copy.p l "Henter artikler" "Loading articles"), RemoteView.settings settings ]
+            state.list
+            (\answer ->
+                if List.isEmpty answer.items then
+                    [ EmptyState.view
+                        [ EmptyState.title (Copy.p l "Ingen artikler" "No articles")
+                        , EmptyState.description (Copy.p l "Prøv en annen kategori eller et annet søk." "Try another category or another search.")
+                        , EmptyState.icon Icon.search
+                        , EmptyState.settings settings
                         ]
+                    ]
 
-                    else
-                        [ ListItem.list [ ListItem.ariaLabel (Copy.p l "Artikler" "Articles") ] (List.map (row settings state.text) answer.items)
-                        , Pagination.view
-                            [ Pagination.onPage GoToPage, Pagination.ariaLabel (Copy.p l "Artikler" "Articles"), Pagination.id "kb-pager", Pagination.settings settings ]
-                            { page = answer.page, pageSize = answer.pageSize, total = answer.total }
-                        ]
-                )
+                else
+                    [ ListItem.list [ ListItem.ariaLabel (Copy.p l "Artikler" "Articles") ] (List.map (row settings state.text) answer.items)
+                    , Pagination.view
+                        [ Pagination.onPage GoToPage, Pagination.ariaLabel (Copy.p l "Artikler" "Articles"), Pagination.id "kb-pager", Pagination.settings settings ]
+                        { page = answer.page, pageSize = answer.pageSize, total = answer.total }
+                    ]
+            )
         )
 
 

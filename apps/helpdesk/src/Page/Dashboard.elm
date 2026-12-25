@@ -526,7 +526,7 @@ flowCard settings state =
             ]
             (Remote.map
                 (\days ->
-                    Chart.byCategory (List.map (.day >> String.dropLeft 5) days)
+                    Chart.byCategory (List.map (.day >> Fmt.day l) days)
                         [ Chart.series (Copy.p l "Opprettet" "Created") (List.map (.created >> toFloat) days) |> Chart.asBars
                         , Chart.series (Copy.p l "Løst" "Solved") (List.map (.solved >> toFloat) days) |> Chart.asBars
                         , Chart.series (Copy.p l "Restanse" "Backlog") (List.map (.backlog >> toFloat) days) |> Chart.secondaryAxis

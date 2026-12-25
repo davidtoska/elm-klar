@@ -17,6 +17,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -48,7 +49,8 @@ type alias State =
 
 
 type Msg
-    = SelectMsg (Select.Msg Int)
+    = Focused
+    | SelectMsg (Select.Msg Int)
     | GotOptions String (Result Api.Failure (Api.Page Api.Ticket))
     | Unlink
     | Linked (Result Api.Failure Api.Detail)
@@ -130,6 +132,9 @@ update context detail msg state =
             ( s, Cmd.none, ifExpired error )
     in
     case msg of
+        Focused ->
+            ( state, Cmd.none, Stay )
+
         SelectMsg inner ->
             let
                 ( next, cmd ) =
@@ -202,7 +207,17 @@ update context detail msg state =
             ( { state | writes = state.writes + 1, notice = Nothing }, link E.null, Stay )
 
         Linked (Ok next) ->
-            ( { state | select = Select.init "link-problem", options = Remote.NotAsked, search = "", notice = Nothing }, Cmd.none, Updated next )
+            ( { state | select = Select.init "link-problem", options = Remote.NotAsked, search = "", notice = Nothing }
+            , Klar.focus
+                (if next.problem == Nothing then
+                    "link-problem"
+
+                 else
+                    "unlink-problem"
+                )
+                Focused
+            , Updated next
+            )
 
         Linked (Err error) ->
             failed error { state | select = Select.init "link-problem", notice = Just ( Theme.Danger, error.message ) }

@@ -137,6 +137,17 @@ func TestShiftWrites(t *testing.T) {
 			t.Errorf("%s: %d %s", name, status, body)
 		}
 	}
+	// The message says where the other shift is, with the date when it starts on another day.
+	_, body = lead.write("POST", "/api/shifts", shiftBody(3, 1, at(3, 5), at(3, 9)))
+	var queue string
+	if err := e.store.db.QueryRow(`SELECT name FROM queues WHERE id=2`).Scan(&queue); err != nil {
+		t.Fatal(err)
+	}
+	from, to := fromMillis(at(2, 22)).In(osloZone), fromMillis(at(3, 6)).In(osloZone)
+	want := "This person has another shift at that time: " + queue + ", " + from.Format("2006-01-02 15:04") + "–" + to.Format("15:04") + "."
+	if said := fieldsOf(t, body)["agentId"]; said != want {
+		t.Errorf("the clash says %q, want %q", said, want)
+	}
 	// Back to back is no overlap.
 	if status, body = lead.write("POST", "/api/shifts", shiftBody(2, 1, at(3, 6), at(3, 8))); status != 201 {
 		t.Fatalf("back to back: %d %s", status, body)
@@ -147,6 +158,10 @@ func TestShiftWrites(t *testing.T) {
 	}
 	if status, _ = lead.write("POST", "/api/shifts", shiftBody(6, 4, at(5, 8), at(5, 9))); status != 404 {
 		t.Fatalf("a shift in a hidden queue: %d", status)
+	}
+	_, body = lead.write("POST", "/api/shifts", map[string]any{"queueId": 2, "agentId": 4, "startsAt": millis("2026-12-10T09:00:00Z"), "endsAt": millis("2026-12-10T10:00:00Z")})
+	if said := fieldsOf(t, body)["agentId"]; said != "This person has another shift at that time: a restricted queue, 09:00–13:00." {
+		t.Errorf("a clash with a hidden shift says %q", said)
 	}
 	if status, _ = lead.write("DELETE", "/api/shifts/900", nil); status != 404 {
 		t.Fatalf("deleting a hidden shift: %d", status)

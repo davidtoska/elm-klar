@@ -706,6 +706,9 @@ subscriptions model =
             Inbox _ (Just _) ->
                 ticketSubscriptions model
 
+            Kb _ ->
+                Browser.Events.onResize (\_ _ -> KbMsg Page.Kb.resized)
+
             _ ->
                 Sub.none
         ]

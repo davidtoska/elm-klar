@@ -14,6 +14,7 @@ import Copy.Names as Names
 import Fmt
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -55,7 +56,8 @@ type alias State =
 
 
 type Msg
-    = GotRules (Result Api.Failure (List Automation))
+    = Focused
+    | GotRules (Result Api.Failure (List Automation))
     | GotPairs String (Result Api.Failure (List ( String, String )))
     | SetTab String
     | SortMsg Sortable.Msg
@@ -109,6 +111,9 @@ inTab tab =
 update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )
 update l seed msg state =
     case msg of
+        Focused ->
+            ( state, Cmd.none, Stay )
+
         GotRules (Ok rules) ->
             ( { state | rules = Remote.settle state.rules (Ok rules) }, Cmd.none, Stay )
 
@@ -163,7 +168,7 @@ update l seed msg state =
             case state.undo of
                 Just previous ->
                     ( { state | undo = Nothing, writes = state.writes + 1, rules = Remote.map (reorderTo state.tab previous) state.rules }
-                    , saveOrder l seed (state.writes + 1) previous
+                    , Cmd.batch [ saveOrder l seed (state.writes + 1) previous, Klar.focus "rules-region" Focused ]
                     , Stay
                     )
 

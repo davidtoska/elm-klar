@@ -215,7 +215,7 @@ func solveIncidents(c *Ctx) (any, error) {
 			text, _ = pickBody(macro, c.customerLanguage(t.CustomerID))
 		}
 		body := fillMacro(text, c.macroValuesFor(t))
-		if err = c.addMessage(t, body, false, "solved", "", p.TopicID, "web", in.MacroID); err != nil {
+		if _, err = c.addMessage(t, body, false, "solved", "", p.TopicID, "web", in.MacroID); err != nil {
 			return nil, err
 		}
 		if err = c.event(n, "problemSolved", strconv.FormatInt(id, 10), ""); err != nil {

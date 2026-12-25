@@ -61,8 +61,8 @@ const options = () => page.evaluate('Array.from(document.querySelectorAll("[role
 async function choose(label, words) {
   await page.wait(`!!${control(label)}`, label);
   await page.evaluate(`(() => { const c = ${control(label)}; c.focus(); c.click(); })()`);
-  await page.wait(words ? `!!${option(words)}` : '!!document.querySelector("[role=option]")', words ?? 'the choices');
-  await page.evaluate(`${words ? option(words) : 'document.querySelector("[role=option]")'}.click()`);
+  // Found and pressed in one step: the list is drawn again when its answer comes.
+  await page.wait(`(o => !!o && (o.click(), true))(${words ? option(words) : 'document.querySelector("[role=option]")'})`, words ?? 'the choices');
 }
 
 async function makeTicket(cookie, subject, more = {}) {
@@ -71,7 +71,7 @@ async function makeTicket(cookie, subject, more = {}) {
   return made.body.ticket.id;
 }
 
-test('helpdesk-1-1: a good file that waits beside a refused one stops the reply and the new ticket', { timeout: 120000 }, async () => {
+test('helpdesk-1-1: a good file chosen with a refused one goes with the reply and the new ticket', { timeout: 120000 }, async () => {
   const cookie = await openAs('agent', '/');
   const id = await makeTicket(cookie, 'Mixed files');
   await open(`/tickets/${id}`);
@@ -79,19 +79,10 @@ test('helpdesk-1-1: a good file that waits beside a refused one stops the reply 
   await page.send('Input.insertText', { text: 'Here is the export.' });
   await page.click('#attach-files');
   await page.setFileInputFiles('#composer input[type=file]', [file['good.csv'], file['bad.exe']]);
-  await has('good.csv', '#composer');
+  // The library adds the good file by itself and leaves the refused one with its reason.
+  await has('File type not allowed', '#composer');
+  await page.wait('!!document.querySelector("#composer button[id$=-remove]") && /completed|uploaded|complete/i.test(document.querySelector("#reply-files").innerText)', 'the upload of the good file');
   await page.evaluate('document.querySelector("#reply-body").focus()');
-  await page.key('Enter', 2);
-  await has('Not added yet: good.csv. Remove bad.exe and press "Add file to queue"', '#composer');
-  assert.equal(await page.evaluate('document.querySelector("#reply-body").value'), 'Here is the export.', 'the text is still there');
-  assert.equal((await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.messages.length, 1, 'nothing was sent');
-  const add = `Array.from(document.querySelectorAll('#composer button')).find(b => b.innerText.trim() === 'Add file to queue')`;
-  await page.click('#reply-files-choose-remove-1');
-  await page.wait(`!!${add} && !${add}.disabled && ${add}.getAttribute('aria-disabled') !== 'true'`, 'the button the message names');
-  await page.evaluate(`${add}.click()`);
-  await page.wait('!!document.querySelector("#composer button[id$=-remove]") && !document.querySelector("#composer").innerText.includes("Not added yet")', 'the file in the list and the message gone');
-  await page.evaluate('document.querySelector("#reply-body").focus()');
-  await page.wait('/completed|uploaded|complete/i.test(document.querySelector("#reply-files").innerText)', 'the upload');
   await page.key('Enter', 2);
   await page.wait('document.querySelector("#reply-body").value === ""', 'the reply is sent');
   assert.deepEqual((await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.messages.at(-1).attachments.map(f => f.name), ['good.csv']);
@@ -105,9 +96,11 @@ test('helpdesk-1-1: a good file that waits beside a refused one stops the reply 
   await fill(page, 'Description', 'See the file.');
   await page.setFileInputFiles('#new-ticket-form input[type=file]', [file['good.csv'], file['bad.exe']]);
   await has('good.csv', '#new-ticket-form');
+  await page.wait('/completed|uploaded|complete/i.test(document.querySelector("#new-ticket-form").innerText)', 'the upload of the good file');
   await page.click('#new-ticket-submit');
-  await has('Not added yet: good.csv', '#new-ticket-form');
-  assert.equal(await page.evaluate('location.pathname'), '/tickets/new');
+  await page.wait('/^\\/tickets\\/\\d+$/.test(location.pathname)', 'the new ticket');
+  const created = await page.evaluate('location.pathname.split("/").pop()');
+  assert.deepEqual((await api(server.url, cookie, 'GET', `/api/tickets/${created}`)).body.messages[0].attachments.map(f => f.name), ['good.csv']);
 });
 
 test('helpdesk-1-2: the article in a reply has an address the customer can open, in the language of the article', { timeout: 120000 }, async () => {
@@ -519,4 +512,167 @@ test('helpdesk-r-7, r-9: the queues fit the page, and the assignee has one name 
   await openAs('lead', '/tickets/1', 'nb');
   await page.wait(`!!${control('Ansvarlig')}`, 'the field Ansvarlig');
   assert.equal(await page.evaluate(`!!${control('Tildelt')}`), false);
+});
+
+// ---- the fresh tester's round (helpdesk-f1-*) ----
+
+const until = async (check, what) => {
+  for (let i = 0; i < 80; i++) {
+    if (await check()) return;
+    await new Promise(done => setTimeout(done, 100));
+  }
+  assert.fail('timed out: ' + what);
+};
+const viaKeys = async selector => {
+  await page.wait(`!!document.querySelector(${JSON.stringify(selector)})`, selector);
+  await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+  await page.key('Enter');
+};
+
+test('helpdesk-f1-1: Keep my change writes only the field I changed, and the question names theirs', { timeout: 120000 }, async () => {
+  const cookie = await openAs('lead', '/');
+  const admin = await sessionCookie(server.url, 'admin@helpdesk.test', 'helpdesk-admin-1');
+  const ticket = async id => (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.ticket;
+  const leon = (await api(server.url, admin, 'GET', '/api/users')).body.items.find(u => u.name === 'Leon Berg').id;
+  const id = await makeTicket(cookie, 'Two change different fields', { tags: [2] });
+  await open(`/tickets/${id}`);
+  await page.wait(`${control('Priority')}?.innerText.includes('Normal')`, 'the priority');
+  await page.evaluate(`(() => { const c = ${control('Priority')}; c.focus(); c.click(); })()`);
+  await page.wait(`!!${option('Urgent')}`, 'the priorities');
+  await changeTicket(admin, id, { assigneeId: leon, tags: [1, 2] });
+  await page.evaluate(`${option('Urgent')}.click()`);
+  await focused('conflict-keep', 'the question');
+  const question = await text('#ticket-conflict');
+  assert.ok(question.includes('Leon Berg') && question.includes('Assignee') && question.includes('Tags'), question);
+  await page.key('Enter');
+  await until(async () => (await ticket(id)).priority === 'urgent', 'my priority');
+  let now = await ticket(id);
+  assert.equal(now.assigneeId, leon, 'their assignee stays');
+  assert.deepEqual(now.tags.map(t => t.id).sort(), [1, 2], 'their tag stays');
+  await open(`/tickets/${id}`);
+  await showTab('History');
+  await has('Priority: Normal → Urgent', '#ticket-history');
+  assert.ok(!(await text('#ticket-history')).includes('Leon Berg → none'));
+
+  // Undo takes back my change only, also when somebody has saved since.
+  await choose('Priority', 'Low');
+  await until(async () => (await ticket(id)).priority === 'low', 'low');
+  await changeTicket(admin, id, { tags: [1] });
+  const undo = "Array.from(document.querySelectorAll('button')).find(b => b.innerText.trim() === 'Undo')";
+  await page.wait(`!!${undo}`, 'Undo');
+  await page.evaluate(`${undo}.click()`);
+  await until(async () => {
+    if (await page.evaluate("!!document.querySelector('#conflict-keep')")) await page.click('#conflict-keep');
+    return (await ticket(id)).priority === 'urgent';
+  }, 'the priority is back');
+  now = await ticket(id);
+  assert.deepEqual([now.assigneeId, now.tags.map(t => t.id)], [leon, [1]], 'the rest is as they left it');
+});
+
+test('helpdesk-f1-2: the history says what a reply did to the status', { timeout: 120000 }, async () => {
+  for (const [who, choice, line] of [['agent', 'Send and solve', 'Status: New → Solved'], ['jonas', 'Send and set pending', 'Status: New → Pending']]) {
+    const cookie = await openAs(who, '/');
+    const id = await makeTicket(cookie, 'Answered and moved');
+    if (choice === 'Send and solve') {
+      const topicId = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=100')).body.items.find(t => t.topicId)?.topicId;
+      assert.ok(topicId, 'a contact reason');
+      await changeTicket(cookie, id, { topicId });
+    }
+    await open(`/tickets/${id}`);
+    await page.wait('!!document.querySelector("#reply-body")', 'the reply box');
+    await page.click('#reply-body');
+    await page.send('Input.insertText', { text: 'Here is the answer.' });
+    await page.evaluate("Array.from(document.querySelectorAll('#composer [aria-haspopup=menu]')).at(-1).click()");
+    const item = `Array.from(document.querySelectorAll('[role=menuitem], [role=menuitemradio]')).find(m => m.innerText.trim().startsWith(${JSON.stringify(choice)}))`;
+    await page.wait(`!!${item}`, choice);
+    await page.evaluate(`${item}.click()`);
+    await until(async () => (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.ticket.status !== 'new', 'the reply is sent');
+    await open(`/tickets/${id}`);
+    await showTab('History');
+    await has(line, '#ticket-history');
+  }
+});
+
+test('helpdesk-f1-3: on a phone the articles come first and the categories are folded', { timeout: 90000 }, async () => {
+  await page.setViewport(390, 844, { mobile: true });
+  await openAs('editor', '/kb');
+  await page.wait('!!document.querySelector("#kb-articles a") && !!document.querySelector("#kb-categories-header-tree")', 'the articles');
+  assert.ok(await inWindow('#kb-search') && await inWindow('#kb-articles a'), 'search and the first article are on the first screen');
+  assert.deepEqual(await checkPage(page), []);
+  await page.click('#kb-categories-header-tree');
+  await page.wait('Array.from(document.querySelectorAll("[role=treeitem]")).some(t => t.getClientRects().length)', 'the tree');
+  await page.click('[role=treeitem] [role=treeitem]');
+  await focused('kb-articles', 'the focus on the articles');
+  assert.equal(await page.evaluate('document.querySelector("#kb-categories-header-tree").getAttribute("aria-expanded")'), 'false');
+  await page.setViewport(1280, 900, { mobile: false });
+  await page.wait('!document.querySelector("#kb-categories-header-tree")', 'the wide page');
+});
+
+test('helpdesk-f1-4: the days of the charts are in the language of the page', { timeout: 90000 }, async () => {
+  for (const [route, chart] of [['/', '#chart-flow'], ['/reports/volume', '#chart-volume'], ['/reports/csat', '#chart-csat']]) {
+    await openAs('admin', route, 'nb');
+    await page.wait(`/\\d\\. (nov|des)|\\d\\d-\\d\\d/.test(document.querySelector('${chart}')?.textContent)`, chart);
+    const words = await page.evaluate(`document.querySelector('${chart}').textContent`);
+    assert.match(words, /\d\. (nov|des)\./, route);
+    assert.doesNotMatch(words, /\b1[12]-\d\d\b/, route);
+  }
+});
+
+test('helpdesk-f1-5: a condition without a value does not change the count', { timeout: 90000 }, async () => {
+  await openAs('lead', '/automations/new');
+  await page.wait('!!document.querySelector("#automation-form")', 'the wizard');
+  await fill(page, 'Name', 'Not finished');
+  await choose('Kind of rule', 'Trigger');
+  // The closed list gives the focus back, which would close the next one if it opened before.
+  await page.wait(`!document.querySelector('[role=option]') && document.activeElement === ${control('Kind of rule')}`, 'the focus back on Kind of rule');
+  await choose('Event', 'Ticket created');
+  await page.click('#automation-next');
+  const count = async () => /\d+ match(es)?/.exec(await text('main'))?.[0];
+  await until(count, 'the count');
+  const first = await count();
+  assert.notEqual(first, '0 matches');
+  await page.click('#automation-conditions-n0-add-rule');
+  await page.wait('!!document.querySelector("#automation-conditions-n1-field")', 'the condition');
+  await new Promise(done => setTimeout(done, 1200));
+  assert.equal(await count(), first);
+});
+
+test('helpdesk-f1-7: the focus stays on the page when the pressed button goes away', { timeout: 150000 }, async () => {
+  await openAs('editor', '/kb/2');
+  await viaKeys('#article-archive');
+  await focused('article-reopen', 'Reopen as a draft');
+  await page.key('Enter');
+  await focused('article-edit', 'Edit');
+  const lead = await openAs('lead', '/macros');
+  await page.wait('!!document.querySelector("[id^=macro-delete-]")', 'the macros');
+  const macro = await page.evaluate('document.querySelector("[id^=macro-delete-]").id.split("-").pop()');
+  await viaKeys('#macro-delete-' + macro);
+  await focused('macro-confirm-' + macro, 'Confirm delete');
+  await viaKeys('#macro-keep-' + macro);
+  await focused('macro-delete-' + macro, 'Delete again');
+  const found = (await api(server.url, lead, 'GET', '/api/tickets?pageSize=100&problem=linked')).body.items;
+  const incident = found.find(t => !['closed', 'merged'].includes(t.status));
+  assert.ok(incident, 'a linked incident');
+  await open(`/tickets/${incident.id}`);
+  await showTab('Related');
+  await viaKeys('#unlink-problem');
+  await focused('link-problem', 'Link to problem');
+  await openAs('admin', '/sla/calendar/3');
+  await viaKeys('[id^=sla-period-remove-]');
+  await focused('sla-period-add-1', 'Add a period');
+  await viaKeys('[id^=sla-holiday-remove-]');
+  await page.wait('/^sla-(holiday-remove-|calendar-save)/.test(document.activeElement.id)', 'the next holiday');
+});
+
+test('helpdesk-f1-2: a reply that cannot solve the ticket says what is missing', { timeout: 60000 }, async () => {
+  const cookie = await openAs('agent', '/');
+  const id = await makeTicket(cookie, 'No contact reason');
+  await open(`/tickets/${id}`);
+  await page.wait('!!document.querySelector("#reply-body")', 'the reply box');
+  await page.click('#reply-body');
+  await page.send('Input.insertText', { text: 'Here is the answer.' });
+  await page.click('#send-reply-trigger');
+  await page.click('[role=menuitem]', 'Send and solve');
+  await has('Choose a contact reason before solving.', '#composer');
+  assert.equal(await page.evaluate('document.querySelector("#reply-body").value'), 'Here is the answer.');
 });

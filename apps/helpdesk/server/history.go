@@ -15,6 +15,29 @@ import (
 // eventFields are the kinds of ticket event the History tab shows as a change of a field.
 var eventFields = map[string]string{"status": "status", "priority": "priority", "queue": "queueId", "assignee": "assigneeId", "topic": "topicId", "tag.add": "tags", "tag.remove": "tags"}
 
+// changesOf are the changes for an audit row: of {field, before, after}, those that differ.
+func changesOf(fields [][3]string) []klar.Change {
+	var out []klar.Change
+	for _, f := range fields {
+		if f[1] != f[2] {
+			out = append(out, klar.Change{Field: f[0], From: f[1], To: f[2]})
+		}
+	}
+	return out
+}
+
+// withoutEvents leaves out the changes that ticketTrail reads from the ticket's events when
+// they have a cause: the audit row would say them twice.
+func withoutEvents(changes []klar.Change) []klar.Change {
+	var out []klar.Change
+	for _, ch := range changes {
+		if ch.Field != "status" && ch.Field != "assigneeId" {
+			out = append(out, ch)
+		}
+	}
+	return out
+}
+
 type changeNames struct {
 	c    *Ctx
 	seen map[string]string

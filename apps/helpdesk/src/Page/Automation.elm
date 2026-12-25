@@ -240,6 +240,14 @@ fill l a state =
         |> Form.markClean
 
 
+{-| The conditions that have their value. The builder's sentence leaves the others out, so the
+number of tickets does too.
+-}
+settled : Locale -> State -> Form.State Step -> Rule.Rule
+settled l state =
+    Form.get (fields l).conditions >> Rule.settled (Automations.fields l (Remote.withDefault Automations.emptyOptions state.options))
+
+
 {-| What the form holds now, read without checking it.
 -}
 draft : Locale -> Form.State Step -> { name : String, description : String, kind : String, event : String, active : Bool, actions : List Automations.Action, rule : Rule.Rule }
@@ -272,18 +280,14 @@ draft l state =
     }
 
 
-previewBody : Locale -> Form.State Step -> E.Value
-previewBody l state =
-    let
-        d =
-            draft l state
-    in
-    Automations.encode d d.rule 0
+previewBody : Locale -> State -> Form.State Step -> E.Value
+previewBody l state next =
+    Automations.encode (draft l next) (settled l state next) 0
 
 
-countCmd : Locale -> Int -> Form.State Step -> Cmd Msg
-countCmd l seq state =
-    Api.write l "POST" "" "/api/automations/match-count" (previewBody l state) Automations.decodeCount (GotCount seq)
+countCmd : Locale -> Int -> State -> Form.State Step -> Cmd Msg
+countCmd l seq state next =
+    Api.write l "POST" "" "/api/automations/match-count" (previewBody l state next) Automations.decodeCount (GotCount seq)
 
 
 expired : Api.Failure -> Out
@@ -311,7 +315,7 @@ update l seed msg state =
                     resetValues l state.form updated
 
                 changed =
-                    Form.get f.conditions moved /= Form.get f.conditions state.form
+                    settled l state moved /= settled l state state.form
 
                 counting =
                     Form.currentStep (form l) moved == Just Conditions && changed
@@ -332,7 +336,7 @@ update l seed msg state =
                     else
                         state.count
               }
-            , Cmd.batch [ Cmd.map FormMsg cmd, countIf counting l (state.countSeq + 1) moved ]
+            , Cmd.batch [ Cmd.map FormMsg cmd, countIf counting l (state.countSeq + 1) state moved ]
             , Stay
             )
 
@@ -377,7 +381,7 @@ update l seed msg state =
                       }
                     , Cmd.batch
                         [ Cmd.map FormMsg next.cmd
-                        , countIf (entering && step == Just Conditions) l (state.countSeq + 1) next.state
+                        , countIf (entering && step == Just Conditions) l (state.countSeq + 1) state next.state
                         , if entering && step == Just Review then
                             dryCmd l seed state next.state
 
@@ -388,7 +392,7 @@ update l seed msg state =
                     )
 
         CountRetry ->
-            ( { state | count = Remote.refresh state.count, countSeq = state.countSeq + 1 }, countCmd l (state.countSeq + 1) state.form, Stay )
+            ( { state | count = Remote.refresh state.count, countSeq = state.countSeq + 1 }, countCmd l (state.countSeq + 1) state state.form, Stay )
 
         GotCount seq (Ok n) ->
             if seq == state.countSeq then
@@ -480,10 +484,10 @@ resetValues l before after =
         (Form.rowFields (fields l).actions after)
 
 
-countIf : Bool -> Locale -> Int -> Form.State Step -> Cmd Msg
-countIf yes l seq state =
+countIf : Bool -> Locale -> Int -> State -> Form.State Step -> Cmd Msg
+countIf yes l seq state next =
     if yes then
-        countCmd l seq state
+        countCmd l seq state next
 
     else
         Cmd.none
@@ -491,7 +495,7 @@ countIf yes l seq state =
 
 dryCmd : Locale -> String -> State -> Form.State Step -> Cmd Msg
 dryCmd l seed state next =
-    Api.write l "POST" (seed ++ "-dry-" ++ String.fromInt (state.countSeq + 1)) "/api/automations/dry-run" (previewBody l next) Automations.decodeDryRun GotDry
+    Api.write l "POST" (seed ++ "-dry-" ++ String.fromInt (state.countSeq + 1)) "/api/automations/dry-run" (previewBody l state next) Automations.decodeDryRun GotDry
 
 
 save : Locale -> String -> { a | state : Form.State Step, cmd : Cmd Form.Msg } -> State -> ( State, Cmd Msg, Out )

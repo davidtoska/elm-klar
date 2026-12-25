@@ -35,10 +35,11 @@ type messageInput struct {
 
 // addMessage appends an agent message and applies its effect on the ticket: the
 // first public reply stops the first-response clock, a new ticket becomes open,
-// an unassigned ticket goes to the author, and an optional status is applied.
-func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn string, topicID *int64, via string, macroID *int64) error {
+// an unassigned ticket goes to the author, and an optional status is applied. It answers what
+// the message changed, for the audit row of the request.
+func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn string, topicID *int64, via string, macroID *int64) ([]klar.Change, error) {
 	if t.Status == "closed" {
-		return c.Fail(409, "ticketClosed", "A closed ticket cannot take new messages. Reopen it first.", "En lukket sak kan ikke få nye meldinger. Gjenåpne den først.")
+		return nil, c.Fail(409, "ticketClosed", "A closed ticket cannot take new messages. Reopen it first.", "En lukket sak kan ikke få nye meldinger. Gjenåpne den først.")
 	}
 	now := stamp(c.Now())
 	next := t.Status
@@ -63,44 +64,50 @@ func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn
 	}
 	waiting, err := c.checkMove(t, next, waitingOn, !internal || hasPublicAgentMessage(c.DB, t.ID), assignID, topic)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err = c.saveTopic(t.ID, t.TopicID, topic); err != nil {
-		return err
+		return nil, err
 	}
 	if _, err = c.DB.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at,via,macro_id) VALUES(?,?,?,?,?,?,?,?,?)`,
 		t.ID, "agent", c.User.ID, c.User.Name, boolInt(internal), body, now, via, macroID); err != nil {
-		return err
+		return nil, err
 	}
 	if !internal {
 		if _, err = c.DB.Exec(`UPDATE tickets SET last_agent_message_at=?,first_responded_at=COALESCE(first_responded_at,?) WHERE id=?`, now, now, t.ID); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if _, err = c.DB.Exec(`UPDATE tickets SET assignee_id=?,updated_at=?,version=version+1 WHERE id=?`, assignee, now, t.ID); err != nil {
-		return err
+		return nil, err
 	}
 	env, err := loadSlaEnv(c.DB)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err = applySLA(c.DB, env, t.ID, c.Now(), slaChange{move: true, status: next, waitingOn: waiting, who: userActor(c.User), cause: c.cause}); err != nil {
-		return err
+		return nil, err
 	}
 	if idText(t.AssigneeID) != idText(assignID) {
 		if err = c.event(t.ID, "assignee", idText(t.AssigneeID), idText(assignID)); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if !internal && t.FirstRespondedAt == nil {
 		if err = c.event(t.ID, "sla.met", "", "firstResponse"); err != nil {
-			return err
+			return nil, err
 		}
 	}
+	changes := changesOf([][3]string{
+		{"status", t.Status, next},
+		{"waitingOn", t.WaitingOn, waiting},
+		{"assigneeId", idText(t.AssigneeID), idText(assignID)},
+		{"topicId", idText(t.TopicID), idText(topic)},
+	})
 	if internal {
-		return nil
+		return changes, nil
 	}
-	return runTriggers(c.DB, c.Now(), "message.agent", t.ID, lastMessageID(c.DB, t.ID))
+	return changes, runTriggers(c.DB, c.Now(), "message.agent", t.ID, lastMessageID(c.DB, t.ID))
 }
 
 func boolInt(b bool) int {
@@ -179,8 +186,12 @@ func postMessage(c *Ctx) (any, error) {
 	if in.TopicID, err = c.topicFor(t.TopicID, in.TopicID); err != nil {
 		return nil, err
 	}
-	if err = c.addMessage(t, in.Body, in.Internal, in.Status, in.WaitingOn, in.TopicID, via, in.MacroID); err != nil {
+	changes, err := c.addMessage(t, in.Body, in.Internal, in.Status, in.WaitingOn, in.TopicID, via, in.MacroID)
+	if err != nil {
 		return nil, err
+	}
+	if c.cause != "" {
+		changes = withoutEvents(changes) // the trail shows the events of a macro by themselves
 	}
 	if len(in.AttachmentIDs) > 0 {
 		var mine int64
@@ -216,7 +227,7 @@ func postMessage(c *Ctx) (any, error) {
 	if n := len(in.AttachmentIDs); n > 0 {
 		summary += fmt.Sprintf(", %d files", n)
 	}
-	if err = c.Audit(action, "ticket", id, summary, nil); err != nil {
+	if err = c.Audit(action, "ticket", id, summary, changes); err != nil {
 		return nil, err
 	}
 	d, err := getDetail(c, id)

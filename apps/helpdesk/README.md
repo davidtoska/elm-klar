@@ -97,9 +97,9 @@ Section 11 of the plan, measured 24 December 2026. The machine was running other
 | Seed | 30 000 tickets, 102 000 messages, 80 MB, 15 s (25 s accepted) | 30 000, 118 520, 67 MB; **11.3 s with other builds running** (24 December; it was 28 to 42 s before the seeding connection got a page cache) |
 | Wire format | milliseconds in `...At` fields | `TestMomentsAreMillis` walks every GET route |
 | Roles | 5 roles, 35 permissions, 7 demo users | the same; `TestEveryWriteNeedsItsPermission`, `TestRestrictedQueueNeverLeaks` |
-| Go tests | 95 functions, 70 % coverage, `-short` under 20 s idle | 223 functions, 80.6 % (measured after X5); `-short` takes 22 to 34 s with other builds running and **was not measured alone** |
+| Go tests | 95 functions, 70 % coverage, `-short` under 20 s idle | 242 functions, 80.6 % (measured after X5); `-short` takes 22 to 34 s with other builds running and **was not measured alone** |
 | elm-test | 35 | 120 |
-| Browser | 43 cases | 133 cases in 29 files; the time of all files together was not measured |
+| Browser | 43 cases | 167 cases in 32 files; the time of all files together was not measured |
 | Demo script | all 8 steps | all 8, in one sitting: `browser-tour.test.mjs` |
 | Speed | COMMON 2.6 | every budget holds but the seed time and the size of `main.js`; see "Speed" |
 | Lint and format | clean | klar-lint, elm-format, gofmt, go vet and check-text say nothing |
@@ -155,7 +155,7 @@ S34 (articles): `POST /api/kb/articles`, `PUT /api/kb/articles/{id}`, `POST /api
 
 S22 (automations): `GET /api/automations`, `GET /api/automations/{id}` (`automation.read`), `POST /api/automations` (validated; `automation.write`), `PUT /api/automations/{id}` with `{active, version}` (the switch; 409 `conflict` on a stale version), `GET /api/automation-runs` (paged, newest first; filters `automation`, `ticket`, `outcome`, `q`, `from`, `to`; each run has `changes: [{field, from, to}]`); `POST /api/tickets/bulk` takes action `roundRobin`. The engine, its hooks and the eleven seeded rules are described in SPEC.md. Browser: `scripts/browser-automations.test.mjs` (J11, J12, order). S29: `PUT /api/automations/{id}` with a full rule, `DELETE /api/automations/{id}`, `PUT /api/automations/order {ids}`, `POST /api/automations/match-count`, `POST /api/automations/dry-run`; screens `/automations` (list, `Sortable`), `/automations/new` and `/automations/:id` (wizard), the run log at `/automations/runs`.
 
-S15 (properties): `GET /api/tickets/{id}` also carries `followers` (`id`, `name`) and `orgRelated` (the newest five tickets of the organisation from other customers, as far as I may see them); `POST /api/tickets/{id}/followers` `{userIds}` (`ticket.update`, queue membership; active colleagues only, else 422 on `userIds`) replaces the followers and writes one audit row. Each property is saved on change through `PUT /api/tickets/{id}` with `version`; a stale save is 409 `conflict` with `current`. The agent-entered rating route (`POST /api/tickets/{id}/csat`) is gone: the rating is read-only on the ticket.
+S15 (properties): `GET /api/tickets/{id}` also carries `followers` (`id`, `name`) and `orgRelated` (the newest five tickets of the organisation from other customers, as far as I may see them); `POST /api/tickets/{id}/followers` `{userIds, from?}`: with `from` (the list the person saw) only the difference is written, so a follower somebody else added stays (`ticket.update`, queue membership; active colleagues only, else 422 on `userIds`) replaces the followers and writes one audit row. Each property is saved on change through `PUT /api/tickets/{id}` with `version`; a stale save is 409 `conflict` with `current`. The agent-entered rating route (`POST /api/tickets/{id}/csat`) is gone: the rating is read-only on the ticket.
 
 S16 (collision): `GET /api/tickets/{id}/presence?mode=viewing|replying` (`ticket.read`) records me for 30 s in memory and lists the others (`userId`, `name`, `mode`, `draftAt`); `POST /api/tickets/{id}/messages` takes `lastMessageId` and `force` and answers 409 `newActivity` with `current: { messages, lastMessageId }`; with `--demo`: `POST /api/demo/customer-reply` `{ticketId}` and `POST /api/demo/presence` `{ticketId,userId,mode,seconds}` (`demo.simulate`), and `GET /api/demo-users` carries `id`. Without `--demo` these answer 404.
 S14 (conversation): `GET /api/tickets/{id}` holds the last 50 messages (`via`, `macroId`), `earlier` (how many before them), `allowed` (`reply`, `note`, `macro`, `update`: `ok` and the `reason` when not) and my `draft`; `GET /api/tickets/{id}/messages?before=<id>` the 50 before; `POST /api/tickets/{id}/messages` takes `status`, `waitingOn`, `topicId`, `macroId` (the macro's status, priority, tag and assignment apply with the reply) and deletes my draft; `PUT /api/tickets/{id}/draft` (`ticket.reply`, body up to 20 000, empty deletes); `POST /api/tickets/{id}/macros/{macro}` with `{"preview": true}` answers the rendered body, its language, the customer's language and the changes, and writes nothing.
@@ -184,7 +184,7 @@ Oslo `zone`. A scheduler goroutine sweeps the clocks every minute (also without 
     npm run verify        # Elm build, the Go tests, then browser.test.mjs
     node scripts/perf.mjs # the budgets, at the full seed
 
-`scripts/browser-qa.test.mjs` holds what two testers found on 25 December in all roles, by their ids (`helpdesk-1-*`, `helpdesk-2-*`), and the recheck after it (`helpdesk-r-*`).
+`scripts/browser-qa.test.mjs` holds what two testers found on 25 December in all roles, by their ids (`helpdesk-1-*`, `helpdesk-2-*`), the recheck after it (`helpdesk-r-*`), and what a fresh tester found then (`helpdesk-f1-*`).
 
 The Go tests cover sign-in and roles, paging, sorting and filtering, validation per field, idempotent writes, version conflicts,
 the SLA clocks, the rules of automation, the audit row of every write, migrations, and the size and determinism of the seed.
@@ -282,7 +282,7 @@ Migration 20: `tickets.problem_id` and `follow_up_of` (and a link of older datab
 
 Newer slices describe themselves in SPEC.md and in the sections above.
 
-S15 (properties): the ticket page has a properties column where status, priority, type, queue, assignee, tags and followers are each saved as they change, with Undo in a toast and, on a version conflict, an inline choice between keeping mine and taking the current value; customer and organisation cards; History (the audit trail) and Related (same customer, same organisation) tabs; the rating is shown read-only.
+S15 (properties): the ticket page has a properties column where status, priority, type, queue, assignee, tags and followers are each saved as they change, with Undo in a toast and, on a version conflict, an inline choice, which names what the other person changed, between keeping mine (only the fields I changed go on top) and taking the current value; customer and organisation cards; History (the audit trail) and Related (same customer, same organisation) tabs; the rating is shown read-only.
 
 S16 (collision): a banner names who else is on the ticket and who has a draft; a reply sent after new activity opens a review state with the new messages above the kept draft (Review, Send anyway); the demo menu can put Jonas on a ticket or make the customer reply.
 

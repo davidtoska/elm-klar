@@ -13,6 +13,7 @@ import Copy.Names as Names
 import Html exposing (Html)
 import Html.Attributes
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -83,7 +84,8 @@ type alias State =
 
 
 type Msg
-    = FormMsg Form.Msg
+    = Focused
+    | FormMsg Form.Msg
     | Save
     | Saved Submission.Ticket (Result Api.Failure Admin.Saved)
     | GotPerson Int (Result Api.Failure Admin.Person)
@@ -147,6 +149,9 @@ fill l p state =
 update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Bool )
 update l seed msg state =
     case msg of
+        Focused ->
+            ( state, Cmd.none, False )
+
         FormMsg inner ->
             let
                 ( next, cmd ) =
@@ -258,7 +263,17 @@ update l seed msg state =
                     else
                         Just (returned l saved.unassigned)
               }
-            , Cmd.map ConfirmMsg cmd
+            , Cmd.batch
+                [ Cmd.map ConfirmMsg cmd
+                , Klar.focus
+                    (if saved.person.active then
+                        "user-deactivate"
+
+                     else
+                        "user-reactivate"
+                    )
+                    Focused
+                ]
             , False
             )
 

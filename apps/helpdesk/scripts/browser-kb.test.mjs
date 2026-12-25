@@ -35,6 +35,7 @@ async function openAs(user, route) {
 
 test('KB1 Browse and read: the tree has counts, the list matches the API, search narrows it, the article has a contents list that scrolls', { timeout: 150000 }, async () => {
   page.errors.length = 0;
+  await page.setViewport(1280, 900, { mobile: false }); // the tree stands open on a wide page only
   const cookie = await sessionCookie(server.url, OBSERVER.email, OBSERVER.password);
   const all = (await api(server.url, cookie, 'GET', '/api/kb/articles?pageSize=100')).body;
   assert.ok(all.items.every(a => a.status === 'published'), 'an observer reads published articles only');

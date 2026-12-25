@@ -50,10 +50,39 @@ func orgRelated(c *Ctx, t Ticket) ([]Brief, error) {
 
 type followersInput struct {
 	UserIDs []int64 `json:"userIds"`
+	// From is the list the person changed. Only what differs from it is written, so a follower
+	// that a colleague added meanwhile stays. Without it the list is the whole set.
+	From *[]int64 `json:"from"`
 }
 
-// setFollowers makes the listed active users the ticket's followers (the whole set, so a
-// repeat is harmless). It does not change the ticket's version.
+// wanted is the list to write on top of the followers as they are now.
+func (in followersInput) wanted(now []Follower) []int64 {
+	if in.From == nil {
+		return in.UserIDs
+	}
+	seen, asked := map[int64]bool{}, map[int64]bool{}
+	for _, u := range *in.From {
+		seen[u] = true
+	}
+	for _, u := range in.UserIDs {
+		asked[u] = true
+	}
+	out := []int64{}
+	for _, f := range now {
+		if asked[f.ID] || !seen[f.ID] {
+			out = append(out, f.ID)
+		}
+	}
+	for _, u := range in.UserIDs {
+		if !seen[u] {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// setFollowers makes the listed active users the ticket's followers (a repeat is harmless).
+// It does not change the ticket's version.
 func setFollowers(c *Ctx) (any, error) {
 	id, err := c.PathID("id")
 	if err != nil {
@@ -70,9 +99,13 @@ func setFollowers(c *Ctx) (any, error) {
 	if err = c.requireMember(t.QueueID); err != nil {
 		return nil, err
 	}
+	before, err := followersOf(c.DB, id)
+	if err != nil {
+		return nil, err
+	}
 	seen := map[int64]bool{}
 	var keep []int64
-	for _, u := range in.UserIDs {
+	for _, u := range in.wanted(before) {
 		if seen[u] {
 			continue
 		}
@@ -84,10 +117,6 @@ func setFollowers(c *Ctx) (any, error) {
 			return nil, c.Invalid("userIds", "Choose colleagues who may see the ticket.", "Velg kolleger som kan se saken.")
 		}
 		keep = append(keep, u)
-	}
-	before, err := followersOf(c.DB, id)
-	if err != nil {
-		return nil, err
 	}
 	if _, err = c.DB.Exec(`DELETE FROM ticket_followers WHERE ticket_id=?`, id); err != nil {
 		return nil, err

@@ -45,7 +45,7 @@ import Page.Ticket.Header as Header
 import Page.Ticket.Rating as Rating
 import Page.Ticket.Refused as Refused
 import Page.Ticket.StatusFlow as StatusFlow
-import Page.Ticket.Wanted as Wanted exposing (Fields, Values, Wanted, encode, fields, form, keepOwnStatus, unlessStatusMoved, wantedOf)
+import Page.Ticket.Wanted as Wanted exposing (Fields, Values, Wanted, encode, fields, form, unlessStatusMoved, wantedOf)
 
 
 type Out
@@ -56,10 +56,11 @@ type Out
 
 
 {-| What the save on its way carries: the fields of the form are compared with it when the
-answer comes. `moved` is True when a button of the status flow was pressed.
+answer comes. `moved` is True when a button of the status flow was pressed; `before` is the ticket
+the change was made from.
 -}
 type alias Sent =
-    { wanted : Wanted, followers : List Int, moved : Bool, version : Int }
+    { wanted : Wanted, followers : List Int, moved : Bool, before : Api.Ticket }
 
 
 {-| `next` is the status chosen while a save was on its way.
@@ -88,9 +89,9 @@ type Msg
     | CascadeMsg (Cascader.Msg Int)
     | StatusEvent String
     | Saved (Maybe Wanted) Wanted (Result Api.Failure Api.Detail)
-    | FollowersSaved (List Int) (Result Api.Failure Api.Detail)
-    | Undo Wanted
-    | UndoFollowers (List Int)
+    | FollowersSaved { from : List Int, to : List Int } (Result Api.Failure Api.Detail)
+    | Undo { before : Wanted, mine : Wanted }
+    | UndoFollowers { from : List Int, to : List Int }
     | KeepMine
     | TakeTheirs
     | DismissError
@@ -125,7 +126,8 @@ init l =
     }
 
 
-{-| The page of a ticket opens: the choices are requested again.
+{-| The page of a ticket opens: the choices are requested again. An Undo is of the ticket that was
+changed, so it does not follow to another one.
 -}
 open : Locale -> State -> ( State, Cmd Msg )
 open l state =
@@ -140,6 +142,7 @@ open l state =
         , error = Nothing
         , sent = Nothing
         , next = Nothing
+        , toasts = state.toasts |> Toast.dismiss "ticket-prop-undo" |> Toast.dismiss "ticket-follower-undo"
       }
     , Cmd.batch
         [ Api.get l "/api/queues" Api.queue GotQueues
@@ -302,7 +305,7 @@ settled l seed detail state =
             List.map .id detail.followers |> List.sort
 
         sent =
-            state.sent |> Maybe.withDefault { wanted = server, followers = ids, moved = False, version = ticket.version }
+            state.sent |> Maybe.withDefault { wanted = server, followers = ids, moved = False, before = ticket }
 
         kept =
             keepLater l state sent server
@@ -338,7 +341,7 @@ settled l seed detail state =
                 save l seed (Just server) merged ticket base
 
             else if followers /= ids then
-                saveFollowers l seed followers ticket base
+                saveFollowers l seed { from = sent.followers, to = followers } ticket base
 
             else
                 ( base, Cmd.none, Stay )
@@ -370,7 +373,7 @@ update l seed msg state =
                 |> Maybe.withDefault
                     (case ( state.ticket, quiet state || followers == state.followers ) of
                         ( Just ticket, False ) ->
-                            saveFollowers l seed followers ticket changed
+                            saveFollowers l seed { from = state.followers, to = followers } ticket changed
 
                         _ ->
                             ( changed, Cmd.none, Stay )
@@ -418,7 +421,7 @@ update l seed msg state =
                             Toast.push
                                 [ Toast.tone Theme.Success
                                 , Toast.message (Props.saved l)
-                                , Toast.action (Props.undo l) (Undo (unlessStatusMoved wanted before))
+                                , Toast.action (Props.undo l) (Undo { before = wantedOf detail.ticket, mine = unlessStatusMoved wanted before })
                                 , Toast.duration 15000
                                 , Toast.key "ticket-prop-undo"
                                 ]
@@ -432,16 +435,16 @@ update l seed msg state =
             in
             ( next, Cmd.batch [ Cmd.map ToastMsg toastCmd, cmd ], Updated detail )
 
-        Saved old wanted (Err error) ->
-            failed l (Maybe.map (keepOwnStatus wanted) old |> Maybe.withDefault wanted) error state
+        Saved _ _ (Err error) ->
+            failed l error state
 
-        FollowersSaved old (Ok detail) ->
+        FollowersSaved { from, to } (Ok detail) ->
             let
                 ( toasts, toastCmd ) =
                     Toast.push
                         [ Toast.tone Theme.Success
                         , Toast.message (Props.followersSaved l)
-                        , Toast.action (Props.undo l) (UndoFollowers old)
+                        , Toast.action (Props.undo l) (UndoFollowers { from = to, to = from })
                         , Toast.duration 15000
                         , Toast.key "ticket-follower-undo"
                         ]
@@ -459,18 +462,18 @@ update l seed msg state =
             else
                 ( { state | sent = Nothing, next = Nothing, error = Just error.message }, Refused.showError Focused, Refetch )
 
-        Undo wanted ->
+        Undo back ->
             case state.ticket of
                 Just ticket ->
-                    save l seed Nothing wanted ticket state
+                    save l seed Nothing (Wanted.onTop back (wantedOf ticket)) ticket state
 
                 Nothing ->
                     ( state, Cmd.none, Stay )
 
-        UndoFollowers old ->
+        UndoFollowers back ->
             case state.ticket of
                 Just ticket ->
-                    saveFollowers l seed old ticket state
+                    saveFollowers l seed back ticket state
 
                 Nothing ->
                     ( state, Cmd.none, Stay )
@@ -478,7 +481,7 @@ update l seed msg state =
         KeepMine ->
             case ( state.ticket, state.conflict ) of
                 ( Just ticket, Just refused ) ->
-                    save l seed Nothing refused.wanted ticket { state | conflict = Nothing } |> withCmd toFlow
+                    save l seed Nothing (Refused.onTop ticket refused) ticket { state | conflict = Nothing } |> withCmd toFlow
 
                 _ ->
                     ( state, Cmd.none, Stay )
@@ -582,15 +585,19 @@ withCmd extra ( state, cmd, out ) =
     ( state, Cmd.batch [ extra, cmd ], out )
 
 
-failed : Locale -> Wanted -> Api.Failure -> State -> ( State, Cmd Msg, Out )
-failed l wanted error state =
+failed : Locale -> Api.Failure -> State -> ( State, Cmd Msg, Out )
+failed l error state =
     if Remote.kind error.problem == Remote.unauthorized then
         ( state, Cmd.none, Expired )
 
     else if error.status == 409 && error.code == "conflict" then
         let
             refused =
-                Maybe.map (\sent -> { wanted = keepLater l state sent wanted, version = sent.version }) state.sent
+                Maybe.map (\sent -> { wanted = keepLater l state sent sent.wanted |> pressed, before = sent.before }) state.sent
+
+            pressed wanted =
+                -- a button of the status flow that was pressed while the save was on its way
+                state.next |> Maybe.map (\status -> { wanted | status = status, waitingOn = "" }) |> Maybe.withDefault wanted
         in
         ( { state | sent = Nothing, next = Nothing, conflict = refused }
         , Refused.whenReady Focused refused { before = Nothing, now = state.ticket }
@@ -599,15 +606,10 @@ failed l wanted error state =
 
     else
         -- A refused move says why on the field it concerns: show that sentence.
-        ( { state | sent = Nothing, next = Nothing, error = Just (List.head (List.filter (not << String.isEmpty) (List.map Tuple.second (dictPairs error))) |> Maybe.withDefault error.message) }
+        ( { state | sent = Nothing, next = Nothing, error = Just (List.head (List.filter (not << String.isEmpty) (Dict.values error.fields)) |> Maybe.withDefault error.message) }
         , Refused.showError Focused
         , Refetch
         )
-
-
-dictPairs : Api.Failure -> List ( String, String )
-dictPairs error =
-    Dict.toList error.fields
 
 
 settle : ((Remote a -> Remote a) -> State) -> Result Api.Failure a -> ( State, Cmd Msg, Out )
@@ -647,23 +649,25 @@ save l seed old asked ticket state =
         shown =
             fill l wanted (chosenFollowers l state) ticket state
     in
-    ( { shown | sent = Just { wanted = wanted, followers = chosenFollowers l state, moved = False, version = ticket.version }, error = Nothing, writes = state.writes + 1 }
+    ( { shown | sent = Just { wanted = wanted, followers = chosenFollowers l state, moved = False, before = ticket }, error = Nothing, writes = state.writes + 1 }
     , Api.write l "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) (encode ticket wanted) Api.detail (Saved old wanted)
     , Stay
     )
 
 
-saveFollowers : Locale -> String -> List Int -> Api.Ticket -> State -> ( State, Cmd Msg, Out )
-saveFollowers l seed ids ticket state =
+{-| `from` is the list the change was made from: a colleague's follower that is not in it stays.
+-}
+saveFollowers : Locale -> String -> { from : List Int, to : List Int } -> Api.Ticket -> State -> ( State, Cmd Msg, Out )
+saveFollowers l seed list ticket state =
     let
         key =
             seed ++ "-p" ++ String.fromInt (state.writes + 1)
 
         shown =
-            fill l (chosen l state (wantedOf ticket)) ids ticket state
+            fill l (chosen l state (wantedOf ticket)) list.to ticket state
     in
-    ( { shown | sent = Just { wanted = chosen l state (wantedOf ticket), followers = ids, moved = False, version = ticket.version }, error = Nothing, writes = state.writes + 1 }
-    , Api.write l "POST" key ("/api/tickets/" ++ String.fromInt ticket.id ++ "/followers") (E.object [ ( "userIds", E.list E.int ids ) ]) Api.detail (FollowersSaved state.followers)
+    ( { shown | sent = Just { wanted = chosen l state (wantedOf ticket), followers = list.to, moved = False, before = ticket }, error = Nothing, writes = state.writes + 1 }
+    , Api.write l "POST" key ("/api/tickets/" ++ String.fromInt ticket.id ++ "/followers") (E.object [ ( "userIds", E.list E.int list.to ), ( "from", E.list E.int list.from ) ]) Api.detail (FollowersSaved list)
     , Stay
     )
 
@@ -730,11 +734,12 @@ sidebar context state detail =
 
                     Nothing ->
                         Html.text ""
-                , if Refused.isReady state.conflict state.ticket then
-                    Refused.conflict settings { keep = KeepMine, theirs = TakeTheirs }
+                , case ( state.conflict, Refused.isReady state.conflict state.ticket ) of
+                    ( Just refused, True ) ->
+                        Refused.conflict settings { keep = KeepMine, theirs = TakeTheirs } refused ticket
 
-                  else
-                    Html.text ""
+                    _ ->
+                        Html.text ""
                 , case state.error of
                     Just text ->
                         Refused.error settings DismissError text

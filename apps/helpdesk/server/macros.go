@@ -53,7 +53,7 @@ func (c *Ctx) applyMacroTo(t Ticket, m Macro) error {
 	if m.SetStatus == "pending" {
 		waitingOn = "customer" // a macro answers the customer, so "pending" means waiting on them
 	}
-	if err := c.addMessage(t, body, m.Internal, m.SetStatus, waitingOn, nil, "macro", &m.ID); err != nil {
+	if _, err := c.addMessage(t, body, m.Internal, m.SetStatus, waitingOn, nil, "macro", &m.ID); err != nil {
 		return err
 	}
 	return c.macroActions(t, m)

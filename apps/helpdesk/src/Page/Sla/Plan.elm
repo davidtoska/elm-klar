@@ -15,6 +15,7 @@ import Copy.Customers
 import Copy.SlaAdmin as Copy
 import Dict
 import Html exposing (Html)
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -76,7 +77,8 @@ type alias State =
 
 
 type Msg
-    = FormMsg Form.Msg
+    = Focused
+    | FormMsg Form.Msg
     | GridMsg Grid.Msg
     | Save
     | Saved Submission.Ticket (List Target) (Result Api.Failure Plan)
@@ -164,6 +166,9 @@ update context msg state =
             gridAttributes context.settings state
     in
     case msg of
+        Focused ->
+            ( state, Cmd.none, Nothing )
+
         FormMsg inner ->
             let
                 ( next, cmd ) =
@@ -223,10 +228,14 @@ update context msg state =
                     )
 
         TakeTheirs plan ->
-            ( { init | base = Just plan, form = fillForm plan (Form.init form) |> Form.markClean, writes = state.writes }, Cmd.none, Nothing )
+            ( { init | base = Just plan, form = fillForm plan (Form.init form) |> Form.markClean, writes = state.writes }, Klar.focus "sla-plan-save" Focused, Nothing )
 
         KeepMine plan ->
-            save context (onTopOf plan state)
+            let
+                ( next, cmd, out ) =
+                    save context (onTopOf plan state)
+            in
+            ( next, Cmd.batch [ cmd, Klar.focus "sla-plan-save" Focused ], out )
 
 
 {-| My changes on top of the version someone else saved: a field I left alone takes theirs.

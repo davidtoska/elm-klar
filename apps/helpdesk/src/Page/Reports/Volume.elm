@@ -11,6 +11,7 @@ import Api.Reports as Report
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.NewTicket
+import Fmt
 import Html exposing (Html)
 import Klar.Chart as Chart
 import Klar.EmptyState as EmptyState
@@ -160,13 +161,6 @@ flowChart settings state =
     let
         l =
             Settings.locale settings
-
-        label granularity key =
-            if granularity == "month" then
-                key
-
-            else
-                String.dropLeft 5 key
     in
     Chart.comboRemote
         [ Chart.id "chart-volume"
@@ -177,7 +171,7 @@ flowChart settings state =
         ]
         (Remote.map
             (\r ->
-                Chart.byCategory (List.map (.key >> label r.granularity) r.buckets)
+                Chart.byCategory (List.map (.key >> Fmt.day l) r.buckets)
                     [ Chart.series (Copy.p l "Opprettet" "Created") (List.map (.created >> toFloat) r.buckets) |> Chart.asBars
                     , Chart.series (Copy.p l "Løst" "Solved") (List.map (.solved >> toFloat) r.buckets) |> Chart.asBars
                     , Chart.series (Copy.p l "Restanse" "Backlog") (List.map (.backlog >> toFloat) r.buckets) |> Chart.secondaryAxis

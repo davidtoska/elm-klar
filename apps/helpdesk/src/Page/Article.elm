@@ -17,6 +17,7 @@ import Fmt
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.ApprovalFlow as ApprovalFlow
 import Klar.Avatar as Avatar
@@ -61,6 +62,7 @@ type Msg
     | Submit
     | Move String
     | Moved String (Result Api.Failure Kb.Detail)
+    | Focused
 
 
 init : State
@@ -165,9 +167,12 @@ update context msg state =
 
         Moved status (Ok detail) ->
             ( loaded detail { state | busy = False, comment = "", reviewer = Select.clear state.reviewer }
-            , Cmd.none
+            , Klar.focus (wayOn detail) Focused
             , Just (Notify Theme.Success (movedText l status))
             )
+
+        Focused ->
+            ( state, Cmd.none, Nothing )
 
         Moved _ (Err error) ->
             let
@@ -180,6 +185,21 @@ update context msg state =
             else
                 -- The article changed meanwhile, or someone else decided: show it as it is now.
                 ( { state | busy = False, problem = Just error.message }, fetch l state.id, ended error )
+
+
+{-| The button that moved the article went away with the old status: the focus goes to what can be
+done with it now.
+-}
+wayOn : Kb.Detail -> String
+wayOn detail =
+    if Kb.may "reopen" detail then
+        "article-reopen"
+
+    else if Kb.may "edit" detail then
+        "article-edit"
+
+    else
+        "article-history"
 
 
 reviewing : State -> Bool

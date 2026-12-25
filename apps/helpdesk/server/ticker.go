@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // The ticker (COMMON 1.17, plan section 6): with --simulate, one goroutine makes the desk
@@ -198,13 +200,17 @@ func stepCustomerReply(db DB, now time.Time, rng *rand.Rand, anyone bool) error 
 	if err != nil || !ok {
 		return err
 	}
+	before, err := getTicket(db, id, now)
+	if err != nil {
+		return err
+	}
 	if err = customerMessage(db, now, id, "Thanks, but the problem is still there. Could you take another look?"); err != nil {
 		return err
 	}
 	if err = notifyTicket(db, now, id, 0, "customerReply", ""); err != nil {
 		return err
 	}
-	return systemAudit(db, now, "ticket.customerReply", id, "Customer replied")
+	return systemAudit(db, now, "ticket.customerReply", id, "Customer replied", reopening(before)...)
 }
 
 func stepTake(db DB, now time.Time, rng *rand.Rand, anyone bool) error {
@@ -229,22 +235,27 @@ func assignTo(db DB, now time.Time, id, user int64, name string) error {
 	return systemAudit(db, now, "ticket.take", id, name+" took the ticket")
 }
 
-// agentReply writes a public reply from a colleague and moves the ticket to `status`.
-func agentReply(db DB, now time.Time, id, user int64, name, status, waitingOn string) error {
+// agentReply writes a public reply from a colleague and moves the ticket to `status`. It answers
+// what that changed.
+func agentReply(db DB, now time.Time, id, user int64, name, status, waitingOn string) ([]klar.Change, error) {
+	before, err := getTicket(db, id, now)
+	if err != nil {
+		return nil, err
+	}
 	n := stamp(now)
 	if _, err := db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at,via) VALUES(?,?,?,?,?,?,?,?)`,
 		id, "agent", user, name, 0, "Thanks for writing. We have looked into this and here is what we found.", n, "web"); err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := db.Exec(`UPDATE tickets SET last_agent_message_at=?,first_responded_at=COALESCE(first_responded_at,?),assignee_id=COALESCE(assignee_id,?),updated_at=?,version=version+1 WHERE id=?`,
 		n, n, user, n, id); err != nil {
-		return err
+		return nil, err
 	}
 	env, err := loadSlaEnv(db)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return applySLA(db, env, id, now, slaChange{move: true, status: status, waitingOn: waitingOn, who: actor{id: user, name: name}})
+	return changesOf([][3]string{{"status", before.Status, status}, {"waitingOn", before.WaitingOn, waitingOn}}), applySLA(db, env, id, now, slaChange{move: true, status: status, waitingOn: waitingOn, who: actor{id: user, name: name}})
 }
 
 // owner picks the colleague who acts on a ticket: its assignee, or, as for a real reply to an
@@ -284,10 +295,11 @@ func stepReply(db DB, now time.Time, rng *rand.Rand, anyone bool) error {
 	if err != nil || !ok {
 		return err
 	}
-	if err = agentReply(db, now, id, user, name, "pending", "customer"); err != nil {
+	changes, err := agentReply(db, now, id, user, name, "pending", "customer")
+	if err != nil {
 		return err
 	}
-	return systemAudit(db, now, "ticket.reply", id, name+" replied")
+	return systemAudit(db, now, "ticket.reply", id, name+" replied", changes...)
 }
 
 func stepSolve(db DB, now time.Time, rng *rand.Rand, anyone bool) error {
@@ -299,10 +311,11 @@ func stepSolve(db DB, now time.Time, rng *rand.Rand, anyone bool) error {
 	if err != nil || !ok {
 		return err
 	}
-	if err = agentReply(db, now, id, user, name, "solved", ""); err != nil {
+	changes, err := agentReply(db, now, id, user, name, "solved", "")
+	if err != nil {
 		return err
 	}
-	return systemAudit(db, now, "ticket.solve", id, name+" solved the ticket")
+	return systemAudit(db, now, "ticket.solve", id, name+" solved the ticket", changes...)
 }
 
 func stepCsat(db DB, now time.Time, rng *rand.Rand, anyone bool) error {

@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // The scheduler (plan section 3): one goroutine that always runs, with or without
@@ -43,9 +46,18 @@ func (s *Server) sweepOnce() {
 	_ = tx.Commit()
 }
 
-func systemAudit(db DB, now time.Time, action string, ticket int64, summary string) error {
-	_, err := db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary) VALUES(?,NULL,'System',?,?,?,?)`,
-		stamp(now), action, "ticket", ticket, summary)
+// systemAudit is an audit row that no request wrote, with what it changed.
+func systemAudit(db DB, now time.Time, action string, ticket int64, summary string, changes ...klar.Change) error {
+	detail := "{}"
+	if len(changes) > 0 {
+		raw, err := json.Marshal(map[string]any{"changes": changes})
+		if err != nil {
+			return err
+		}
+		detail = string(raw)
+	}
+	_, err := db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail) VALUES(?,NULL,'System',?,?,?,?,?)`,
+		stamp(now), action, "ticket", ticket, summary, detail)
 	return err
 }
 

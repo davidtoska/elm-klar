@@ -15,6 +15,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -74,7 +75,8 @@ type alias State =
 
 
 type Msg
-    = GotNames (Result Api.Failure Option)
+    = Focused
+    | GotNames (Result Api.Failure Option)
     | Got (Result Api.Failure (List View))
     | Retry
     | Name String
@@ -182,6 +184,9 @@ update settings seed msg state =
             error.status == 401
     in
     case msg of
+        Focused ->
+            ( state, Cmd.none, Stay )
+
         GotNames (Ok found) ->
             let
                 options =
@@ -287,7 +292,10 @@ update settings seed msg state =
             ( { state | confirming = Just id }, Cmd.none, Stay )
 
         CancelDelete ->
-            ( { state | confirming = Nothing }, Cmd.none, Stay )
+            ( { state | confirming = Nothing }
+            , state.confirming |> Maybe.map (\id -> Klar.focus ("view-delete-" ++ id) Focused) |> Maybe.withDefault Cmd.none
+            , Stay
+            )
 
         Delete id ->
             let
@@ -301,7 +309,7 @@ update settings seed msg state =
 
         Deleted (Ok ()) ->
             ( { state | pending = False, confirming = Nothing, views = Remote.refresh state.views, notice = Just ( Theme.Success, Copy.p l "Visningen er slettet." "The view is deleted." ) }
-            , load settings
+            , Cmd.batch [ load settings, Klar.focus "views-region" Focused ]
             , PinsChanged
             )
 

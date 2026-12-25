@@ -541,7 +541,7 @@ afterFailure error state =
 
                     else
                         state.key
-                , error = Just (List.filterMap (\field -> Dict.get field error.fields) [ "body", "articleIds", "attachmentIds", "status" ] |> List.head |> Maybe.withDefault error.message)
+                , error = Just (List.filterMap (\field -> Dict.get field error.fields) [ "body", "articleIds", "attachmentIds", "status", "topic" ] |> List.head |> Maybe.withDefault error.message)
             }
 
 

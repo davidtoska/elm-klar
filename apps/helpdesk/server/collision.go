@@ -241,11 +241,15 @@ func demoCustomerReply(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	var changes []klar.Change
+	if landed == t.ID {
+		changes = reopening(t)
+	}
 	var id int64
 	if err = c.DB.QueryRow(`SELECT MAX(id) FROM messages WHERE ticket_id=?`, landed).Scan(&id); err != nil {
 		return nil, err
 	}
-	if err = c.Audit("demo.customerReply", "ticket", landed, "Simulated customer reply", nil); err != nil {
+	if err = c.Audit("demo.customerReply", "ticket", landed, "Simulated customer reply", changes); err != nil {
 		return nil, err
 	}
 	return map[string]any{"ticketId": landed, "messageId": id, "followUp": landed != t.ID}, nil

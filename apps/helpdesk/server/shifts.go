@@ -214,11 +214,33 @@ func (c *Ctx) checkShift(in *shiftInput, id int64) error {
 	}
 	if !exists(c.DB, `SELECT COUNT(*) FROM users u JOIN queue_members m ON m.user_id=u.id WHERE u.id=? AND m.queue_id=? AND u.active=1 AND u.role_name<>'observer'`, in.AgentID, in.QueueID) {
 		f.Add("agentId", "Choose an active member of the queue.", "Velg et aktivt medlem av køen.")
-	} else if exists(c.DB, `SELECT COUNT(*) FROM shifts WHERE agent_id=? AND id<>? AND starts_at<? AND ends_at>?`, in.AgentID, id, stamp(end), stamp(start)) {
-		// Not which queue: it may be one this lead cannot see.
-		f.Add("agentId", "This person has another shift at that time.", "Personen har en annen vakt på det tidspunktet.")
+	} else {
+		others, err := readShifts(c.DB, `s.agent_id=? AND s.id<>? AND s.starts_at<? AND s.ends_at>?`, in.AgentID, id, stamp(end), stamp(start))
+		if err != nil {
+			return err
+		}
+		if len(others) > 0 {
+			c.addClash(f, others[0], start)
+		}
 	}
 	return f.Err()
+}
+
+// addClash says which shift is in the way: its queue, unless this person may not see that one,
+// and its times, with the date when it starts on another day.
+func (c *Ctx) addClash(f *klar.Fields, other Shift, start time.Time) {
+	from, to := fromMillis(millis(string(other.StartsAt))).In(osloZone), fromMillis(millis(string(other.EndsAt))).In(osloZone)
+	times := from.Format("15:04") + "–" + to.Format("15:04")
+	en, nb := times, times
+	if from.Format("2006-01-02") != start.In(osloZone).Format("2006-01-02") {
+		en, nb = from.Format("2006-01-02 ")+times, from.Format("02.01.2006 ")+times
+	}
+	queueEn, queueNb := "a restricted queue", "en skjermet kø"
+	if c.queueVisible(other.QueueID) {
+		queueEn = c.queueName(other.QueueID)
+		queueNb = queueEn
+	}
+	f.Add("agentId", "This person has another shift at that time: "+queueEn+", "+en+".", "Personen har en annen vakt på det tidspunktet: "+queueNb+", "+nb+".")
 }
 
 func (c *Ctx) shift(id int64) (Shift, error) {

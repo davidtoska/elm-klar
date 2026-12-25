@@ -221,7 +221,7 @@ func (c *Ctx) applyProposals(t Ticket, todo []pendingSuggestion) error {
 		if err != nil {
 			return err
 		}
-		if err = c.addMessage(fresh, reply, false, "", "", nil, "assistant", nil); err != nil {
+		if _, err = c.addMessage(fresh, reply, false, "", "", nil, "assistant", nil); err != nil {
 			return err
 		}
 	}

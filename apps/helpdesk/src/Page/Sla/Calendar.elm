@@ -13,6 +13,7 @@ import Copy
 import Copy.SlaAdmin as Copy
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Calendar as Calendar
@@ -56,7 +57,8 @@ type alias State =
 
 
 type Msg
-    = OpenMsg Int TimePicker.Msg
+    = Focused
+    | OpenMsg Int TimePicker.Msg
     | CloseMsg Int TimePicker.Msg
     | AddPeriod Int
     | RemovePeriod Int
@@ -196,6 +198,9 @@ update context msg state0 =
             ( edited { state | rows = changed }, Cmd.batch commands, Nothing )
     in
     case msg of
+        Focused ->
+            ( state, Cmd.none, Nothing )
+
         OpenMsg key inner ->
             onRow key (\row -> TimePicker.update inner row.open |> Tuple.mapBoth (\open -> { row | open = open }) (Cmd.map (OpenMsg key)))
 
@@ -221,7 +226,12 @@ update context msg state0 =
             ( edited (addRow weekday (Just open) (Just close) state), Cmd.none, Nothing )
 
         RemovePeriod key ->
-            ( edited { state | rows = List.filter (\r -> r.key /= key) state.rows }, Cmd.none, Nothing )
+            ( edited { state | rows = List.filter (\r -> r.key /= key) state.rows }
+            , List.filter (\r -> r.key == key) state.rows
+                |> List.map (\r -> Klar.focus ("sla-period-add-" ++ String.fromInt r.weekday) Focused)
+                |> Cmd.batch
+            , Nothing
+            )
 
         PickerMsg inner ->
             let
@@ -262,7 +272,10 @@ update context msg state0 =
             )
 
         RemoveHoliday day ->
-            ( edited { state | holidays = List.filter (\h -> h.date /= day) state.holidays }, Cmd.none, Nothing )
+            ( edited { state | holidays = List.filter (\h -> h.date /= day) state.holidays }
+            , Klar.focus (afterHoliday day (shownHolidays state)) Focused
+            , Nothing
+            )
 
         Save ->
             save context state
@@ -279,13 +292,40 @@ update context msg state0 =
                 ( { state | busy = False }, Cmd.none, Just SessionEnded )
 
             else if error.status == 409 then
-                ( { state | busy = False, key = Nothing, conflict = Remote.extension "current" Sla.calendar error.problem }, Cmd.none, Nothing )
+                ( { state | busy = False, key = Nothing, conflict = Remote.extension "current" Sla.calendar error.problem }, Klar.focus "sla-calendar-theirs" Focused, Nothing )
 
             else
                 ( { state | busy = False, fields = error.fields, problem = Just error.message }, Cmd.none, Nothing )
 
         TakeTheirs calendar ->
-            ( fill context.settings calendar { init | writes = state.writes }, Cmd.none, Nothing )
+            ( fill context.settings calendar { init | writes = state.writes }, Klar.focus "sla-calendar-save" Focused, Nothing )
+
+
+{-| Where the focus goes when the row of a holiday goes away: the next row, else the one before,
+else the button that saves.
+-}
+afterHoliday : Date -> List Holiday -> String
+afterHoliday day holidays =
+    let
+        ( before, after ) =
+            List.filter (\h -> h.date /= day) holidays
+                |> List.partition (\h -> Date.toEpochDay h.date < Date.toEpochDay day)
+    in
+    List.head (after ++ List.reverse before)
+        |> Maybe.map (.date >> holidayRemoveId)
+        |> Maybe.withDefault "sla-calendar-save"
+
+
+holidayRemoveId : Date -> String
+holidayRemoveId day =
+    "sla-holiday-remove-" ++ Date.toIso day
+
+
+{-| The holidays of the year the calendar shows.
+-}
+shownHolidays : State -> List Holiday
+shownHolidays state =
+    List.filter (\h -> Date.year h.date == (Calendar.visibleMonth state.picker).year) state.holidays
 
 
 toggle : String -> Date -> List Holiday -> List Holiday
@@ -415,9 +455,6 @@ holidayTable settings state =
 
         year =
             (Calendar.visibleMonth state.picker).year
-
-        shown =
-            List.filter (\h -> Date.year h.date == year) state.holidays
     in
     Layout.stack [ Layout.gap 2, Layout.id "sla-holiday-list" ]
         [ Text.subheading (Copy.p l "Fridager i " "Holidays in " ++ String.fromInt year)
@@ -425,7 +462,7 @@ holidayTable settings state =
             [ Table.settings settings
             , Table.ariaLabel (Copy.p l "Fridager" "Holidays")
             , Table.rowId Ids.string (.date >> Date.toIso)
-            , Table.remote (Remote.Loaded shown)
+            , Table.remote (Remote.Loaded (shownHolidays state))
             , Table.emptyState [ EmptyState.title (Copy.p l "Ingen fridager dette året" "No holidays this year"), EmptyState.settings settings ]
             , Table.columns
                 [ Table.text (Table.columnId "date") (Copy.p l "Dato" "Date") (.date >> Format.dateLong l) [ Table.minWidth 200 ]
@@ -445,7 +482,7 @@ holidayTable settings state =
                     [ Table.minWidth 220 ]
                 , Table.actions (Table.columnId "remove")
                     (Copy.p l "Fjern" "Remove")
-                    (\h -> [ Button.iconOnly [ Button.ghost, Button.small, Button.onClick (RemoveHoliday h.date), Button.settings settings ] Icon.trash (Copy.p l "Fjern " "Remove " ++ Format.dateLong l h.date) ])
+                    (\h -> [ Button.iconOnly [ Button.ghost, Button.small, Button.id (holidayRemoveId h.date), Button.onClick (RemoveHoliday h.date), Button.settings settings ] Icon.trash (Copy.p l "Fjern " "Remove " ++ Format.dateLong l h.date) ])
                     []
                 ]
             ]

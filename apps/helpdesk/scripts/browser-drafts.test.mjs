@@ -71,7 +71,8 @@ test('Another ticket is opened right after typing: the text is saved, and is the
   // The ticket is opened for the second time: its next draft is a write of its own.
   await fill(page, 'Message', text + ' and more');
   await page.wait('/Draft saved \\d|could not/.test(document.body.innerText)', 'the draft is saved or refused');
-  assert.equal((await detail(a.id)).draft?.body, text + ' and more');
+  // The line may still tell of the first draft, so the server is asked until it has the second.
+  await until(async () => (await detail(a.id)).draft?.body, v => v === text + ' and more', 'the second draft');
   await page.key('Enter', 2);
   await until(async () => (await detail(a.id)).messages.at(-1).body, v => v === text + ' and more', 'the reply');
   assert.deepEqual(problems(page), []);

@@ -88,7 +88,7 @@ test('X3: a lead plans a shift in the dialog, the gaps follow, moves it by keybo
   await page.evaluate(`(() => { const i = document.querySelectorAll('#shift-form input'); const to = i[i.length - 1]; to.focus(); to.select(); })()`);
   await page.send('Input.insertText', { text: '17:30' });
   await page.click('#shift-save');
-  await see('This person has another shift at that time.');
+  await see('This person has another shift at that time: Onboarding, 17:00–18:00.');
   assert.equal((await shifts())[0].version, 2, 'nothing was changed');
   await page.click('#shift-delete');
   await see('Delete the shift of Ada Lindqvist?');

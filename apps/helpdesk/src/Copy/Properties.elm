@@ -34,7 +34,27 @@ undo l =
 
 conflictTitle : Locale -> String
 conflictTitle l =
-    p l "Noen andre endret saken mens du endret den. Den nyeste versjonen er hentet." "Someone else changed the ticket while you were changing it. The newest version is loaded."
+    p l "Noen andre endret saken mens du endret den" "Someone else changed the ticket while you were changing it"
+
+
+{-| What the others changed, and what "Keep my change" writes on top of it.
+-}
+conflictText : Locale -> { theirs : String, mine : String } -> String
+conflictText l { theirs, mine } =
+    (if theirs == "" then
+        p l "Den nyeste versjonen er hentet." "The newest version is loaded."
+
+     else
+        p l "Deres endring: " "Their change: " ++ theirs ++ "."
+    )
+        ++ (if mine == "" then
+                ""
+
+            else
+                p l
+                    (" «Behold min endring» lagrer bare det du endret (" ++ mine ++ ") oppå dette.")
+                    (" “Keep my change” saves only what you changed (" ++ mine ++ ") on top of that.")
+           )
 
 
 keepMine : Locale -> String

@@ -504,5 +504,20 @@ Left as they are:
 
 Library:
 
-- KLAR GAP: `UploadQueue.addImmediately` keeps the accepted files of a batch with one refused file in staging, and the add button is off until the refused one is removed. A form that asks only its own list of uploads sends without them. `Attach.blocker` asks `UploadQueue.files` and `rejected` and stops the save.
+- Answered (`e548911e`): `UploadQueue.addImmediately` kept the accepted files of a batch with one refused file in staging. They are added now, and the refused file stays with its reason. `Attach.blocker` still asks `UploadQueue.files`, which is empty in that mode.
 - KLAR-GO GAP: the 403 of `Permission` names the permission by its code and in English only ("Your role may not do this. It needs view.save."). `Api.permissionInWords` puts the name in its place.
+
+## A fresh tester (25 Dec 2026)
+
+Seven findings, `helpdesk-f1-1` to `f1-7`, all real; browser cases at the end of `browser-qa.test.mjs` (`f1-6` in `browser-shifts.test.mjs`), `WantedTest.elm`, and server cases in `history_test.go`, `tickets_test.go` and `shifts_test.go`.
+
+- A save sends all fields of the ticket, so "write mine on top" must know what the person saw. `Wanted.onTop` compares three versions and moves only the fields (and the single tags) the person changed. Undo had the same fault and uses the same function; the followers had it too (`from`). An Undo toast goes away with its ticket.
+- What a message does to the ticket (status, whom it waits for, assignee, contact reason) is in the audit row of the message. The same was missing for the customer's answer, the rules' and the demo's replies, and macros.
+- A button that goes away when it is pressed must say where the focus goes. Found and closed in the article, macros, saved views, the order of rules and SLA plans, SLA conflicts, periods and holidays, a reactivated user and an unlinked problem.
+- An unfinished condition is left out of both the text and the count (`settled` in `Page/Automation.elm`).
+- "Send and solve" without a contact reason said only "Some fields need attention."; the reply box shows the server's sentence.
+- The days of a chart are written by `Format.dateShort` ("10. nov."), as in the shift plan.
+
+Library:
+
+- KLAR GAP: `Splitter` sets its ids with `Html.Attributes.id`. When a page draws something else in its place (here: a list on a phone), Elm uses the elements again and leaves `id=""` on them, which counts as a duplicate id. `Page/Kb.elm` keys the two arrangements. `Internal.idAttr` exists for this.

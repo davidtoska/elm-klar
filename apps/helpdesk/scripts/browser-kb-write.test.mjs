@@ -239,6 +239,7 @@ test('Categories in Norwegian: an editor makes one; a taken name is a problem on
   await page.wait('Array.from(document.querySelectorAll("label")).some(l => l.textContent.trim().startsWith("Norsk"))', 'the language choice');
   await page.evaluate('Array.from(document.querySelectorAll("label")).find(l => l.textContent.trim().startsWith("Norsk")).click()');
   await page.wait('document.querySelector("h1")?.textContent.includes("Innstillinger")', 'Norwegian');
+  await page.setViewport(1280, 900, { mobile: false }); // the tree stands open on a wide page only
   await openAs(EDITOR, '/kb');
   await page.wait('!!document.querySelector("#new-category") && document.querySelector("#new-category").textContent.includes("Ny kategori")', 'the page in Norwegian');
   await page.click('#new-category');

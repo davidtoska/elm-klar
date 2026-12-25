@@ -15,6 +15,7 @@ import Copy.SlaAdmin as Copy
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -55,7 +56,8 @@ type alias State =
 
 
 type Msg
-    = GotPlans (Result Api.Failure (List Sla.Plan))
+    = Focused
+    | GotPlans (Result Api.Failure (List Sla.Plan))
     | GotCalendars (Result Api.Failure (List Sla.Calendar))
     | GotQueues (Result Api.Failure (List QueueInfo))
     | Retry
@@ -164,6 +166,9 @@ update context msg state =
             Context.locale context
     in
     case msg of
+        Focused ->
+            ( state, Cmd.none, Nothing )
+
         GotPlans result ->
             ( show context { state | plans = Remote.settle state.plans (Result.mapError .problem result) }, Cmd.none, ended result )
 
@@ -199,7 +204,7 @@ update context msg state =
         Undo ->
             case state.undo of
                 Just previous ->
-                    ( { state | undo = Nothing, writes = state.writes + 1 }, saveOrder context (state.writes + 1) previous, Nothing )
+                    ( { state | undo = Nothing, writes = state.writes + 1 }, Cmd.batch [ saveOrder context (state.writes + 1) previous, Klar.focus "sla-plans-region" Focused ], Nothing )
 
                 Nothing ->
                     ( state, Cmd.none, Nothing )

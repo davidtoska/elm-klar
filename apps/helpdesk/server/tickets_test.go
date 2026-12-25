@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	klar "github.com/davidtoska/elm-klar/klar-go"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -282,6 +283,27 @@ func TestFollowers(t *testing.T) {
 	}
 	if status, _ = c.write("POST", path, map[string]any{"userIds": []int{4}}); status != 422 {
 		t.Fatalf("inactive user: %d", status)
+	}
+	// A change of an older list leaves a follower that a colleague added meanwhile: I saw two,
+	// took one away and put another in; the colleague had put in a fourth.
+	set := func(body map[string]any) []int64 {
+		status, body2 := e.lead().write("POST", path, body)
+		if status != 200 {
+			t.Fatalf("followers %v: %d %s", body, status, body2)
+		}
+		var d Detail
+		decodeInto(t, body2, &d)
+		ids := []int64{}
+		for _, f := range d.Followers {
+			ids = append(ids, f.ID)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	set(map[string]any{"userIds": []int64{1, 2, 6}})
+	got := set(map[string]any{"from": []int64{1, 2}, "userIds": []int64{2, 3}})
+	if want := []int64{2, 3, 6}; !slices.Equal(got, want) {
+		t.Errorf("followers on top of a colleague's: %v, want %v", got, want)
 	}
 	if status, _ = c.write("POST", "/api/tickets/9999999/followers", map[string]any{"userIds": []int{}}); status != 404 {
 		t.Fatalf("unknown ticket: %d", status)

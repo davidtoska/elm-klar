@@ -14,6 +14,7 @@ import Copy
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
@@ -51,7 +52,8 @@ type alias State =
 
 
 type Msg
-    = Got (Result Api.Failure (List Macro))
+    = Focused
+    | Got (Result Api.Failure (List Macro))
     | GotTags (Result Api.Failure (List Tickets.Tag))
     | Retry
     | TableMsg Table.Msg
@@ -116,6 +118,9 @@ update settings seed msg state =
             seed ++ "-m" ++ String.fromInt (state.writes + 1)
     in
     case msg of
+        Focused ->
+            ( state, Cmd.none, Stay )
+
         Got (Ok macros) ->
             ( { state | macros = Remote.settle state.macros (Ok macros) }, Cmd.none, Stay )
 
@@ -154,7 +159,10 @@ update settings seed msg state =
             ( { state | confirming = Just id }, Cmd.none, Stay )
 
         CancelDelete ->
-            ( { state | confirming = Nothing }, Cmd.none, Stay )
+            ( { state | confirming = Nothing }
+            , state.confirming |> Maybe.map (\id -> Klar.focus ("macro-delete-" ++ String.fromInt id) Focused) |> Maybe.withDefault Cmd.none
+            , Stay
+            )
 
         Delete id ->
             ( { state | writes = state.writes + 1, pending = True }
@@ -164,7 +172,7 @@ update settings seed msg state =
 
         Deleted (Ok ()) ->
             ( { state | pending = False, confirming = Nothing, notice = Just ( Theme.Success, Copy.p l "Makroen er slettet." "The macro is deleted." ) }
-            , Api.get l "/api/macros" Macros.list Got
+            , Cmd.batch [ Api.get l "/api/macros" Macros.list Got, Klar.focus "macro-new" Focused ]
             , Stay
             )
 

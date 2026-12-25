@@ -1,4 +1,4 @@
-module Page.Ticket.Wanted exposing (Fields, Values, Wanted, encode, fields, form, keepLater, keepOwnStatus, unlessStatusMoved, wantedOf)
+module Page.Ticket.Wanted exposing (Fields, Values, Wanted, changed, encode, fields, form, keepLater, onTop, unlessStatusMoved, wantedOf)
 
 {-| What a save of the ticket's properties asks for, and the fields it comes from.
 -}
@@ -107,15 +107,74 @@ unlessStatusMoved wanted before =
         before
 
 
-{-| The change as asked, without a status the person did not move.
+{-| A change made from an older version, written on top of the newest one: only the fields that
+differ between `before` and `mine` are written, and of the tags only those that were added or
+taken away. The rest is somebody else's to say. An empty status means "the ticket's own".
 -}
-keepOwnStatus : Wanted -> Wanted -> Wanted
-keepOwnStatus wanted before =
-    if wanted.status == before.status then
-        { wanted | status = "", waitingOn = "" }
+onTop : { before : Wanted, mine : Wanted } -> Wanted -> Wanted
+onTop { before, mine } theirs =
+    let
+        pick field =
+            if field mine == field before then
+                field theirs
+
+            else
+                field mine
+
+        lacks list tag =
+            not (List.member tag list)
+
+        tags =
+            List.filter (\tag -> lacks before.tags tag || List.member tag mine.tags) theirs.tags
+                ++ List.filter (\tag -> lacks before.tags tag && lacks theirs.tags tag) mine.tags
+
+        moved =
+            movedStatus before mine
+    in
+    { status = when moved mine.status theirs.status
+    , waitingOn = when moved mine.waitingOn theirs.waitingOn
+    , priority = pick .priority
+    , queue = pick .queue
+    , assignee = pick .assignee
+    , tags = List.sort tags
+    , topic = pick .topic
+    }
+
+
+movedStatus : Wanted -> Wanted -> Bool
+movedStatus before mine =
+    mine.status /= "" && ( mine.status, mine.waitingOn ) /= ( before.status, before.waitingOn )
+
+
+when : Bool -> a -> a -> a
+when yes this other =
+    if yes then
+        this
 
     else
-        wanted
+        other
+
+
+{-| The fields that differ, by the names the server has for them.
+-}
+changed : Wanted -> Wanted -> List String
+changed before mine =
+    let
+        field name differs =
+            if differs then
+                Just name
+
+            else
+                Nothing
+    in
+    List.filterMap identity
+        [ field "status" (movedStatus before mine)
+        , field "priority" (before.priority /= mine.priority)
+        , field "queueId" (before.queue /= mine.queue)
+        , field "assigneeId" (before.assignee /= mine.assignee)
+        , field "topicId" (before.topic /= mine.topic)
+        , field "tags" (List.sort before.tags /= List.sort mine.tags)
+        ]
 
 
 encode : Api.Ticket -> Wanted -> E.Value

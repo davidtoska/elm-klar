@@ -192,13 +192,6 @@ trend settings state =
     let
         l =
             Settings.locale settings
-
-        label granularity key =
-            if granularity == "month" then
-                key
-
-            else
-                String.dropLeft 5 key
     in
     Chart.comboRemote
         [ Chart.id "chart-csat"
@@ -213,7 +206,7 @@ trend settings state =
         ]
         (Remote.map
             (\r ->
-                Chart.byCategory (List.map (.key >> label r.granularity) r.buckets)
+                Chart.byCategory (List.map (.key >> Fmt.day l) r.buckets)
                     [ Chart.series (Copy.p l "Vurderinger" "Ratings") (List.map (.ratings >> toFloat) r.buckets) |> Chart.asBars
                     , Chart.seriesMaybe (Copy.p l "Andel gode" "Good share")
                         (List.map
