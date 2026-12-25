@@ -177,6 +177,23 @@ test('J20 a day with registers is refused in the form, an event moves by the key
   assert.deepEqual(problems(page, expected), []);
 });
 
+test('campus-f2-2: after Cancel the live region no longer says where a moved event went', { timeout: 120000 }, async () => {
+  await signIn(page, server.url, people.astrid, '/calendar');
+  await settled();
+  const id = await page.evaluate('[...document.querySelectorAll("[id^=term-calendar-event-]")].find((e) => /Christmas holiday/.test(e.innerText + e.getAttribute("aria-label"))).id');
+  const said = '[...document.querySelectorAll("#term-calendar [aria-live], #term-calendar [role=status]")].some((e) => e.textContent.includes("Moved to"))';
+  await page.evaluate(`document.getElementById(${JSON.stringify(id)}).focus()`);
+  await page.key(' ');
+  await page.key('ArrowLeft');
+  await page.key('Enter');
+  await page.wait('!!document.querySelector("#event-form")', 'the form of the event');
+  await page.click('#event-dialog button', 'Cancel');
+  await formGone();
+  await page.wait(`!(${said})`, 'the text of the move to go');
+  await page.wait(`document.activeElement?.id === ${JSON.stringify(id)}`, 'the focus on the event');
+  assert.deepEqual(problems(page, expected), []);
+});
+
 test('J20 roles, a phone and Norwegian: a teacher reads an event and changes nothing, a guardian has no calendar', { timeout: 180000 }, async () => {
   await signIn(page, server.url, people.ingrid, '/calendar');
   await settled();

@@ -259,7 +259,8 @@ func (s *Server) auditList(c *Ctx) (any, error) {
 	if to != "" {
 		l.Where("substr(a.at,1,10)<=?", to)
 	}
-	c.searchPeople(l, "a.summary", "a.user_name")
+	// the search reads what the reader sees
+	c.searchPeople(l, c.Say("a.summary", "norwegian(a.action,a.summary)"), "a.user_name")
 	return c.Page(l, func(rows *sql.Rows) (any, error) {
 		var id int64
 		var user, entityID sql.NullInt64
@@ -268,7 +269,7 @@ func (s *Server) auditList(c *Ctx) (any, error) {
 			return nil, err
 		}
 		return map[string]any{"id": id, "at": at, "userId": nullInt(user), "user": name, "action": action, "entity": entity,
-			"entityId": nullInt(entityID), "summary": summary, "detail": rawJSON(detail)}, nil
+			"entityId": nullInt(entityID), "summary": c.stored(action, summary), "detail": rawJSON(detail)}, nil
 	})
 }
 

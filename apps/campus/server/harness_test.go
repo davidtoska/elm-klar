@@ -74,6 +74,7 @@ func newApp(t *testing.T, demo bool) *testApp {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { srv.app.Close() })
+	t.Cleanup(func() { everyAuditRowIsTranslated(t, srv.store) })
 	if err = seedDemo(srv.store, schoolToday(testNow), smallSeed); err != nil {
 		t.Fatal(err)
 	}
@@ -197,4 +198,24 @@ func tables(a *testApp) []string {
 		out = append(out, n)
 	}
 	return out
+}
+
+// everyAuditRowIsTranslated fails a test that left a sentence in the audit trail which sentences.go does
+// not know: somebody who reads Norwegian would get it in English.
+func everyAuditRowIsTranslated(t *testing.T, store *Store) {
+	rows, err := store.db.Query(`SELECT DISTINCT action,summary FROM klar_audit WHERE action NOT IN ('request.write','system.write') AND action NOT LIKE 'test%'`)
+	if err != nil {
+		return // the test closed or broke its own database
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var action, summary string
+		if err = rows.Scan(&action, &summary); err != nil {
+			t.Error(err)
+			return
+		}
+		if _, known := translateStored(1, action, summary); !known {
+			t.Errorf("%s: %q has no Norwegian in sentences.go", action, summary)
+		}
+	}
 }

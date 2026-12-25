@@ -196,3 +196,24 @@ test('campus-f1-1: cancelling a running section asks with its numbers, Keep leav
   await page.wait(`document.querySelector('#timetable-event-${lesson.id}')?.getAttribute('aria-label')?.includes('cancelled')`, 'the lesson cancelled in the timetable');
   assert.deepEqual(problems(page, expected), []);
 });
+
+test('campus-f2-1: a drop from a section nobody waits for closes the dialog and says so', { timeout: 120000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const rosterOf = async (id) => (await api(server.url, marte, 'GET', `/api/sections/${id}/roster`)).body;
+  const english = (await api(server.url, marte, 'GET', '/api/sections?q=English&pageSize=100')).body.items;
+  let id;
+  let before;
+  for (const section of english) {
+    before = await rosterOf(section.id);
+    if (section.status === 'open' && before.waiting.length === 0 && before.enrolled.length > 1) { id = section.id; break; }
+  }
+  assert.ok(id, 'an open section with students and nobody waiting');
+  await signIn(page, server.url, people.marte, `/sections/${id}`);
+  const student = before.enrolled[0];
+  await page.click(`#section-drop-${student.id}`);
+  await page.click('[role=alertdialog] button', 'Drop');
+  await see(page, `Dropped: ${student.firstName} ${student.lastName}`);
+  await page.wait('!document.querySelector("[role=alertdialog]")', 'the dialog to close');
+  assert.equal((await rosterOf(id)).enrolled.length, before.enrolled.length - 1);
+  assert.deepEqual(problems(page, expected), []);
+});

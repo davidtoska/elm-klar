@@ -88,6 +88,19 @@ type Msg
     | Offered (Result Api.Failure Int)
 
 
+boardWith : List String -> Kanban.State
+boardWith collapsed =
+    Kanban.init "admissions-board" |> Kanban.setCollapsedIds Ids.string collapsed
+
+
+{-| The board from the start when the drawer that a move opened has closed, or its live region would still say
+"move requested to Offered" of a card that stayed where it was.
+-}
+settledBoard : Kanban.State -> Kanban.State
+settledBoard kanban =
+    boardWith (Kanban.collapsedIds Ids.string kanban)
+
+
 init : String -> Model
 init nonce =
     { ranking = False
@@ -96,7 +109,7 @@ init nonce =
     , board = Remote.Loading
     , year = Select.init "admissions-year"
     , level = Select.init "admissions-level"
-    , kanban = Kanban.init "admissions-board" |> Kanban.setCollapsedIds Ids.string [ "declined", "withdrawn" ]
+    , kanban = boardWith [ "declined", "withdrawn" ]
     , before = Nothing
     , pending = Nothing
     , save = Remote.NotAsked
@@ -397,6 +410,12 @@ update context msg model =
                 changed
                 ( { model
                     | detail = detail
+                    , kanban =
+                        if Detail.asksForMove model.detail && not (Detail.asksForMove detail) then
+                            settledBoard model.kanban
+
+                        else
+                            model.kanban
                     , moved =
                         -- a move made in the drawer: the focus follows the card to its new stage
                         if model.detail.target /= Nothing && detail.target == Nothing && not model.ranking then

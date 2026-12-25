@@ -1,4 +1,4 @@
-module Page.AdmissionsDetail exposing (Model, Msg, init, open, overlay, update)
+module Page.AdmissionsDetail exposing (Model, Msg, asksForMove, init, open, overlay, update)
 
 {-| The drawer of one application, the same on the board and in the ranking: its data, the checklist of
 documents, its history, and, when the board asked for a move that needs more, the fields of that stage
@@ -57,6 +57,13 @@ type alias Model =
     , failure : Maybe String
     , keys : Api.Keys
     }
+
+
+{-| The drawer is open with the fields of a stage a card was moved to.
+-}
+asksForMove : Model -> Bool
+asksForMove model =
+    model.target /= Nothing && Drawer.isOpen model.drawer
 
 
 type Msg

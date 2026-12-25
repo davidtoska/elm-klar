@@ -268,7 +268,7 @@ type promoted struct {
 }
 
 // promote fills free places from the waiting list in position order. A student who now clashes
-// is skipped with an event and keeps the position (5.4).
+// is skipped with an event and keeps the position (5.4). The list is never nil: it goes into the answer.
 func (c *Ctx) promote(section int64) ([]promoted, error) {
 	f, err := loadSection(c.DB, section)
 	if err != nil {
@@ -276,7 +276,7 @@ func (c *Ctx) promote(section int64) ([]promoted, error) {
 	}
 	free := f.capacity - f.enrolled
 	if free <= 0 {
-		return nil, nil
+		return []promoted{}, nil
 	}
 	rows, err := c.DB.Query(`SELECT e.id,e.student_id,st.first_name||' '||st.last_name FROM enrollments e JOIN students st ON st.id=e.student_id
 		WHERE e.section_id=? AND e.status='waitlisted' ORDER BY e.waitlist_position, e.id`, section)
@@ -293,7 +293,7 @@ func (c *Ctx) promote(section int64) ([]promoted, error) {
 		waiting = append(waiting, p)
 	}
 	rows.Close()
-	var out []promoted
+	out := []promoted{}
 	for _, p := range waiting {
 		if free == 0 {
 			break

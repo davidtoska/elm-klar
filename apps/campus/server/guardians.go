@@ -102,7 +102,7 @@ func (s *Server) guardianGet(c *Ctx) (any, error) {
 			ch[k] = ch[k] == int64(1)
 		}
 	}
-	trail, err := trailOf(c.DB, "guardian", id)
+	trail, err := c.trailOf("guardian", id)
 	if err != nil {
 		return nil, err
 	}

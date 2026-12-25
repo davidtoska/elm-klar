@@ -20,6 +20,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
+import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Page.ListKit as ListKit
 import Route
@@ -263,7 +264,24 @@ results context model =
 group : Settings.Settings -> Locale -> SearchGroup -> Html Msg
 group settings locale g =
     Card.view [ Card.title (groupName locale g.kind), Card.headingLevel 2 ]
-        [ Html.ul [ Html.Attributes.id ("search-" ++ g.kind) ] (List.map (hit settings) g.items) ]
+        [ Layout.stack [ Layout.gap 2 ]
+            [ Html.ul [ Html.Attributes.id ("search-" ++ g.kind) ] (List.map (hit settings) g.items)
+            , if g.more then
+                Text.secondary (moreText locale (List.length g.items))
+
+              else
+                Html.text ""
+            ]
+        ]
+
+
+{-| The server cuts a long list: without this the first hits look like all of them.
+-}
+moreText : Locale -> Int -> String
+moreText locale shown =
+    text locale
+        ("Bare de " ++ String.fromInt shown ++ " første vises. Skriv mer for å finne resten.")
+        ("Only the first " ++ String.fromInt shown ++ " are shown. Type more to find the rest.")
 
 
 hit : Settings.Settings -> SearchHit -> Html Msg

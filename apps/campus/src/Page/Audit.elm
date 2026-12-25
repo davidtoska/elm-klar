@@ -416,7 +416,7 @@ overlays context model =
                                 (Diff.fields
                                     (List.map
                                         (\c ->
-                                            { label = c.field
+                                            { label = Words.fieldName locale c.field
                                             , before =
                                                 if c.from == "" then
                                                     Nothing

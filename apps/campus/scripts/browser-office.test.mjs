@@ -534,3 +534,40 @@ test('sections: on Term 2 Chemistry 11-1 is full with three waiting, Jonas Lie f
   assert.equal((await api(server.url, marte, 'GET', `/api/sections/${chem.id}`)).body.capacity, chem.capacity);
   assert.deepEqual(problems(page, expected), []);
 });
+
+test('campus-f2-3 to f2-6: the search names the term and says when it stops, the history and the audit log are Norwegian, a new user needs a password', { timeout: 180000 }, async () => {
+  await signIn(page, server.url, people.astrid, '/search?q=mathematics');
+  await see(page, 'Only the first 8 are shown');
+  const rows = await page.evaluate('[...document.querySelectorAll("#search-sections li")].map((e) => e.innerText)');
+  assert.equal(new Set(rows).size, rows.length, 'no two rows are the same');
+  assert.match(rows[0], /Term 1 2026\/27 - block/, 'the term of today first');
+
+  await goto(page, server.url + '/admin/users');
+  await page.click('#user-new');
+  await page.wait('!!document.querySelector("#user-save")', 'the form');
+  await page.click('#user-save');
+  await see(page, 'The form has 3 errors');
+  await page.click('#user-cancel');
+  await page.wait('!document.querySelector("#user-form")', 'the drawer to close');
+  // a blank password on an edit keeps the old one
+  await page.click('[id^=user-edit-]', 'Jonas Berg');
+  await page.wait('!!document.querySelector("#user-form")', 'the form of Jonas');
+  assert.ok(!(await page.evaluate('document.querySelector("#user-form input[type=password]").required || document.querySelector("#user-form input[type=password]").getAttribute("aria-required") === "true"')));
+  await page.click('#user-cancel');
+
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const speak = async (locale) => assert.equal((await api(server.url, astrid, 'PUT', '/api/preferences', { locale, mode: 'light', density: 'normal' })).status, 200);
+  await speak('nb');
+  try {
+    await signIn(page, server.url, people.astrid, '/students/6?tab=history');
+    await see(page, 'Elevopplysninger oppdatert');
+    await goto(page, server.url + '/audit');
+    await see(page, 'Astrid Lund logget inn');
+    assert.ok(!(await page.evaluate('/record updated|signed in/.test(document.querySelector("main").innerText)')), 'no English in the log');
+    await goto(page, server.url + '/search?q=farah');
+    await see(page, '12. trinn');
+  } finally {
+    await speak('en');
+  }
+  assert.deepEqual(problems(page, expected), []);
+});

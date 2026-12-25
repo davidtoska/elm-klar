@@ -101,7 +101,7 @@ init context nonce =
             Settings.today context.settings |> Maybe.withDefault (Date.fromEpochDay 20800)
 
         model =
-            { grid = TimeGrid.init "term-calendar" |> TimeGrid.setSpan (TimeGrid.month Time.Mon) |> TimeGrid.showDate today
+            { grid = monthGrid today
             , calendar = Calendar.init "term-months" |> Calendar.setMonths 3 |> Calendar.setToday today |> Calendar.showDate today
             , range = { from = today, to = today }
             , events = Remote.Loading
@@ -117,6 +117,13 @@ init context nonce =
             }
     in
     fetchIfMoved context model Cmd.none
+
+
+{-| The month of a date, with no move begun and nothing said in the live region.
+-}
+monthGrid : Date -> TimeGrid.State
+monthGrid day =
+    TimeGrid.init "term-calendar" |> TimeGrid.setSpan (TimeGrid.month Time.Mon) |> TimeGrid.showDate day
 
 
 {-| Read the events again when the month or the three months beside it show other days.
@@ -550,13 +557,16 @@ openWith editing form model =
     ( { model | modal = modal, editing = editing, form = form, asking = Nothing, latest = Remote.NotAsked, conflict = Conflict.reset model.conflict }, Cmd.map ModalMsg cmd )
 
 
+{-| The dialog closes and a move is over: the grid starts anew on the same month, or its live region would still
+say "Moved to ..." of an event that went back.
+-}
 close : Model -> ( Model, Cmd Msg )
 close model =
     let
         ( modal, cmd ) =
             Modal.close model.modal
     in
-    ( { model | modal = modal, latest = Remote.NotAsked }, Cmd.map ModalMsg cmd )
+    ( { model | modal = modal, latest = Remote.NotAsked, grid = monthGrid (middle model.grid) }, Cmd.map ModalMsg cmd )
 
 
 closeConfirm : Model -> ( Model, Cmd Msg )

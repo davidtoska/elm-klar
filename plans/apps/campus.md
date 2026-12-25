@@ -1145,7 +1145,7 @@ Core:
 | POST, PUT | `/api/staff`, `/api/staff/{id}` | staff.write | no / yes | unique number; `max_weekly_lessons` 1-35 | S5 |
 | POST, PUT | `/api/courses`, `/api/courses/{id}` | course.write | no / yes | unique code; prerequisite rows; no cycle (422 on the row) | S5 |
 | POST, PUT | `/api/rooms`, `/api/rooms/{id}` | course.write | no / yes | unique code; capacity >= 1 | S5 |
-| GET | `/api/search?q` | signed in staff | | students, guardians, staff, courses, sections (extensions add invoices, applications): 8 each, by permission, limited rows per `studentView` | S5 |
+| GET | `/api/search?q` | signed in staff | | students, guardians, staff, courses, sections (extensions add invoices, applications): 8 each and `more` when there are others, sections with their term and the term of today first, by permission, limited rows per `studentView` | S5 |
 | PUT | `/api/sections/{id}` | section.write | yes | capacity >= enrolled count; a raise promotes; status (steps and consequences in 5.4); teachers | S6 |
 | GET | `/api/sections/{id}/roster`, `/eligible` | section.read | | enrolled + waiting (the medical marker by permission); eligible students with verdict hints | S6 |
 | POST | `/api/sections/{id}/roster/check` | enrolment.write | query | `add`, `remove` id lists -> verdict per student | S6 |

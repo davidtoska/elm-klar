@@ -249,7 +249,7 @@ func (c *Ctx) invoiceParts(v invoice) (*invoiceParts, error) {
 	if err != nil {
 		return nil, err
 	}
-	trail, err := trailOf(c.DB, "invoice", id)
+	trail, err := c.trailOf("invoice", id)
 	if err != nil {
 		return nil, err
 	}

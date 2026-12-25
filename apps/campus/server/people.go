@@ -183,9 +183,9 @@ type auditRow struct {
 	Detail  string `json:"detail"`
 }
 
-// trailOf is the record's audit trail, at most 100 rows, newest first.
-func trailOf(db DB, entity string, id int64) ([]auditRow, error) {
-	rows, err := db.Query(`SELECT id,at,user_name,action,summary,detail FROM klar_audit WHERE entity=? AND entity_id=? ORDER BY at DESC, id DESC LIMIT 100`, entity, id)
+// trailOf is the record's audit trail in the language of the request, at most 100 rows, newest first.
+func (c *Ctx) trailOf(entity string, id int64) ([]auditRow, error) {
+	rows, err := c.DB.Query(`SELECT id,at,user_name,action,summary,detail FROM klar_audit WHERE entity=? AND entity_id=? ORDER BY at DESC, id DESC LIMIT 100`, entity, id)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +197,7 @@ func trailOf(db DB, entity string, id int64) ([]auditRow, error) {
 		if err = rows.Scan(&a.ID, &at, &a.User, &a.Action, &a.Summary, &a.Detail); err != nil {
 			return nil, err
 		}
-		a.At = millis(at)
+		a.At, a.Summary = millis(at), c.stored(a.Action, a.Summary)
 		out = append(out, a)
 	}
 	return out, rows.Err()
@@ -260,7 +260,7 @@ func (s *Server) studentGet(c *Ctx) (any, error) {
 		}
 	}
 	out["guardians"] = guardians
-	trail, err := trailOf(c.DB, "student", id)
+	trail, err := c.trailOf("student", id)
 	if err != nil {
 		return nil, err
 	}

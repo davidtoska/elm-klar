@@ -149,7 +149,7 @@ type alias SearchHit =
 
 
 type alias SearchGroup =
-    { kind : String, items : List SearchHit }
+    { kind : String, more : Bool, items : List SearchHit }
 
 
 str : String -> Decoder String
@@ -295,14 +295,15 @@ roomsDecoder =
     Decode.list roomDecoder
 
 
-{-| `{ q, groups : [ { kind, items : [ { id, label, detail, path } ] } ] }`.
+{-| `{ q, groups : [ { kind, more, items : [ { id, label, detail, path } ] } ] }`.
 -}
 searchDecoder : Decoder (List SearchGroup)
 searchDecoder =
     Decode.field "groups"
         (Decode.list
-            (Decode.map2 SearchGroup
+            (Decode.map3 SearchGroup
                 (Decode.field "kind" Decode.string)
+                (flag "more")
                 (Decode.field "items"
                     (Decode.list
                         (Decode.map4 SearchHit

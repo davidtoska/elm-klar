@@ -8,7 +8,8 @@ module Page.UsersSpec exposing
     )
 
 {-| The declaration of the user form (the drawer of screen 28): fields, labels in both languages,
-the client rules and how the values are sent. The password is required by the server on create only.
+the client rules and how the values are sent. A new user must have a password; on an edit
+a blank one keeps the password the user has.
 -}
 
 import Api.Admin exposing (User)
@@ -43,20 +44,42 @@ say nb en locale =
     Locale.pick locale { nb = nb, en = en }
 
 
-form : Form.Form () Fields Values
-form =
+{-| The form for the user being changed, or for a new one.
+-}
+form : Maybe User -> Form.Form () Fields Values
+form editing =
+    if editing == Nothing then
+        newForm
+
+    else
+        editForm
+
+
+newForm : Form.Form () Fields Values
+newForm =
+    declare True
+
+
+editForm : Form.Form () Fields Values
+editForm =
+    declare False
+
+
+declare : Bool -> Form.Form () Fields Values
+declare isNew =
     Spec.define "user" Fields Values
         |> Spec.with (Spec.text "name" |> Spec.label (say "Navn" "Name") |> Spec.required |> Spec.rules [ Validate.maxLength 120 ] |> Spec.serverKey "name")
         |> Spec.with (Spec.text "email" |> Spec.label (say "E-post" "Email") |> Spec.required |> Spec.rules [ Validate.email ] |> Spec.serverKey "email")
         |> Spec.with (Spec.choice Ids.string "role" |> Spec.label (say "Rolle" "Role") |> Spec.required |> Spec.serverKey "role")
         |> Spec.with (Spec.password "password" |> Spec.label (say "Passord (minst 12 tegn)" "Password (at least 12 characters)") |> Spec.rules [ Validate.minLength 12 ] |> Spec.serverKey "password")
         |> Spec.with (Spec.toggle "active" |> Spec.label (say "Aktiv" "Active") |> Spec.serverKey "active")
+        |> Spec.requiredWhen (\_ _ -> isNew) .password
         |> Spec.build
 
 
 fields : Fields
 fields =
-    Form.fields form
+    Form.fields newForm
 
 
 fill : User -> Form.State () -> Form.State ()

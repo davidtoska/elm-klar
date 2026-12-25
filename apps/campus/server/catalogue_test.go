@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-func (a *testApp) oneString(query string) string {
+func (a *testApp) oneString(query string, args ...any) string {
 	var s string
-	if err := a.store.db.QueryRow(query).Scan(&s); err != nil {
+	if err := a.store.db.QueryRow(query, args...).Scan(&s); err != nil {
 		a.t.Fatalf("%s: %v", query, err)
 	}
 	return s

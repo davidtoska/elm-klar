@@ -68,7 +68,7 @@ func (s *Server) sectionUpdate(c *Ctx) (any, error) {
 		current, _ := s.sectionGet(c)
 		return nil, conflictOf(c, "section", current)
 	}
-	var promotions []promoted
+	promotions := []promoted{}
 	if in.Status != f.status && sectionEnded(in.Status) {
 		if err = c.endSection(f, in.Status); err != nil {
 			return nil, err
@@ -93,9 +93,6 @@ func (s *Server) sectionUpdate(c *Ctx) (any, error) {
 		return nil, err
 	}
 	m := out.(map[string]any)
-	if promotions == nil {
-		promotions = []promoted{}
-	}
 	m["promoted"] = promotions
 	return m, nil
 }
@@ -167,6 +164,9 @@ func (s *Server) sectionRoster(c *Ctx) (any, error) {
 		if at, ok := e["at"].(string); ok {
 			e["at"] = millis(at)
 		}
+		kind, _ := e["kind"].(string)
+		note, _ := e["note"].(string)
+		e["note"] = c.stored(kind, note)
 	}
 	return map[string]any{"sectionId": id, "version": f.version, "capacity": f.capacity, "enrolled": enrolled, "waiting": waiting,
 		"events": events, "acceptsChanges": f.acceptsChanges()}, nil

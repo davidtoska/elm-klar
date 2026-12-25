@@ -348,3 +348,18 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - `Ui.Notice` is a success. What was not done is `Ui.Caution`, and a missing field is an error on the field with the focus in it.
 - A seed for a term that has not started must not use the term's first day as "when it happened".
 - The browser cases are in the timetable, enrolment, grades and teaching files; the server's in `server/section_status_test.go`.
+
+## After the second fresh tester (25 Dec, campus-f2-1 to f2-6)
+
+- A list in an answer is never nil in Go: `null` is not a list to the client, so a drop that was saved was told as a failure. `promote`
+  and `suggest` give an empty list themselves now, and no caller has to remember it. The preview of a withdrawal had the same fault.
+- What the server stores as a sentence (the audit trail, the bell, the notes of the enrolment events) is read by people of both
+  languages. `server/sentences.go` has each sentence in both and says it in the reader's language when it is read, so older rows are right
+  too, and the search of the audit log reads what the page shows. A new `Audit` needs its sentence there: `sentences_test.go` finds a
+  missing one in the source, and `newApp` in the tests finds a changed text. What a person typed stays as it was typed.
+- The values in the drawer of an audit entry (`setGroup`, `active`, an id) are still the stored ones; the names of the fields are words.
+- `TimeGrid`, `Kanban` and `Sortable` keep saying what a move did after the page has taken it back. The term calendar, the board of
+  admissions and the waiting list start the component's state over then, as the timetable does; the board keeps its collapsed columns.
+- A section has the same name every term, so a hit of the search has the term, and the term of today comes first. A list that stops at
+  eight says so (`more` in the answer).
+- The password of a new user is `Spec.requiredWhen`; an edit uses the same declaration without it.

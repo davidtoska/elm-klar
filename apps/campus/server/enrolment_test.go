@@ -183,6 +183,21 @@ func TestDropPromotesFirstWaiting(t *testing.T) {
 	}
 }
 
+// campus-f2-1: with nobody waiting the answer held null, which the client could not read.
+func TestDropWithoutWaitingListAnswersAnEmptyList(t *testing.T) {
+	a := newApp(t, true)
+	section := a.one(`SELECT s.id FROM sections s JOIN terms t ON t.id=s.term_id WHERE t.status='open' AND s.waitlist_count=0 AND s.enrolled_count>1 AND s.enrolled_count<=s.capacity ORDER BY s.id LIMIT 1`)
+	r := dropFirstEnrolled(a, rosterOf(a, section))
+	if list, ok := r.json()["promoted"].([]any); r.status != 200 || !ok || len(list) != 0 {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	student := a.one(`SELECT e.student_id FROM enrollments e WHERE e.section_id=? AND e.status='enrolled' ORDER BY e.id LIMIT 1`, section)
+	r = a.do("POST", fmt.Sprintf("/api/students/%d/withdraw/preview", student), map[string]any{}, opts{cookie: a.registrar()})
+	if _, ok := r.json()["promotions"].([]any); r.status != 200 || !ok {
+		t.Fatalf("the preview of a withdrawal: %d %s", r.status, r.body)
+	}
+}
+
 func TestPromotionSkipsClashing(t *testing.T) {
 	a := newApp(t, true)
 	sec, roster := chemistry(a)

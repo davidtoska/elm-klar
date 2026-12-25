@@ -112,9 +112,6 @@ func (s *Server) enrolmentMove(c *Ctx) (any, error) {
 		if promotions, err = c.promote(from.id); err != nil {
 			return nil, err
 		}
-		if promotions == nil {
-			promotions = []promoted{}
-		}
 	}
 	if err = c.Audit("enrolment.move", "section", to.id, "Moved from "+from.name+" to "+to.name, nil); err != nil {
 		return nil, err
@@ -136,7 +133,7 @@ type withdrawRow struct {
 }
 
 func (c *Ctx) planWithdrawal(id int64) (withdrawal, error) {
-	var w withdrawal
+	w := withdrawal{promotions: []promoted{}}
 	var first, last, status string
 	err := c.DB.QueryRow(`SELECT first_name,last_name,status FROM students WHERE id=?`, id).Scan(&first, &last, &status)
 	if errors.Is(err, sql.ErrNoRows) {

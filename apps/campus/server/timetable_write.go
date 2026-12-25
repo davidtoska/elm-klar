@@ -206,9 +206,7 @@ func (c *Ctx) clashProblem(p *lessonPlan, list []clash, withSuggestions bool) er
 		if err != nil {
 			return err
 		}
-		if sug != nil {
-			body["suggestions"] = sug
-		}
+		body["suggestions"] = sug
 	}
 	pr := c.Fail(409, "clash", "This change clashes with the timetable.", "Denne endringen kolliderer med timeplanen.")
 	pr.Current = body
@@ -345,9 +343,6 @@ func (s *Server) timetableCheck(c *Ctx) (any, error) {
 		if sug, err = c.suggest(p.move(), true, roomOnly(list)); err != nil {
 			return nil, err
 		}
-		if sug == nil {
-			sug = []suggestion{}
-		}
 	}
 	return map[string]any{"clashes": list, "suggestions": sug, "overridable": c.User.Can("timetable.override")}, nil
 }
@@ -376,9 +371,6 @@ func (s *Server) timetableSuggest(c *Ctx) (any, error) {
 	sug, err := c.suggest(p.move(), len(scope) == 0 || scope[0] == "week", false)
 	if err != nil {
 		return nil, err
-	}
-	if sug == nil {
-		sug = []suggestion{}
 	}
 	return map[string]any{"suggestions": sug}, nil
 }

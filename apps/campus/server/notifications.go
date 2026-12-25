@@ -60,7 +60,7 @@ func (s *Server) notificationsList(c *Ctx) (any, error) {
 		if err = rows.Scan(&id, &at, &kind, &title, &body, &link, &read); err != nil {
 			return nil, err
 		}
-		items = append(items, map[string]any{"id": id, "at": at, "kind": kind, "title": title, "body": body, "link": link, "read": read.Valid})
+		items = append(items, map[string]any{"id": id, "at": at, "kind": kind, "title": c.stored(kind, title), "body": c.stored(kind, body), "link": link, "read": read.Valid})
 	}
 	if err = rows.Err(); err != nil {
 		return nil, err

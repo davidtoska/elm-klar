@@ -72,7 +72,7 @@ init nonce =
 
 blank : Form.State ()
 blank =
-    Form.init Spec.form
+    Form.init (Spec.form Nothing)
         |> Form.set Spec.fields.role (Just "teacher")
         |> Form.set Spec.fields.active True
         |> Form.markClean
@@ -114,7 +114,7 @@ update context msg model =
                 ( drawer, cmd ) =
                     Drawer.open ("user-edit-" ++ String.fromInt user.id) (Drawer.setInitialFocus [ "user-name" ] model.drawer)
             in
-            ( { model | drawer = drawer, form = Form.init Spec.form |> Spec.fill user |> Form.markClean, editing = Just user }
+            ( { model | drawer = drawer, form = Form.init (Spec.form (Just user)) |> Spec.fill user |> Form.markClean, editing = Just user }
             , Cmd.map DrawerMsg cmd
             , NoEffect
             )
@@ -140,14 +140,14 @@ update context msg model =
         FormMsg inner ->
             let
                 ( form, cmd ) =
-                    Form.update Spec.form inner model.form
+                    Form.update (Spec.form model.editing) inner model.form
             in
             ( { model | form = form }, Cmd.map FormMsg cmd, NoEffect )
 
         Save ->
             let
                 attempt =
-                    Form.submit (Settings.locale context.settings) Spec.form model.form
+                    Form.submit (Settings.locale context.settings) (Spec.form model.editing) model.form
 
                 ( key, keys ) =
                     Api.takeKey model.keys
@@ -183,7 +183,7 @@ update context msg model =
         Saved ticket result ->
             let
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) Spec.form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> "") |> Result.mapError Api.submissionError) (Spec.form model.editing) model.form
 
                 settled =
                     { model | form = state, keys = Api.settleKey result model.keys }
@@ -246,7 +246,7 @@ columns settings locale =
                     Html.text u.name
 
                 else
-                    Button.view [ Button.ghost, Button.small, Button.onClick (OpenEdit u), Button.settings settings ] u.name
+                    Button.view [ Button.ghost, Button.small, Button.id ("user-edit-" ++ String.fromInt u.id), Button.onClick (OpenEdit u), Button.settings settings ] u.name
             )
         ]
     , Table.text (Table.columnId "email") (Words.colEmail locale) .email [ Table.minWidth 220 ]
@@ -351,7 +351,7 @@ viewForm context model =
             Settings.locale settings
 
         bound =
-            Form.bind locale FormMsg Spec.form model.form
+            Form.bind locale FormMsg (Spec.form model.editing) model.form
 
         f =
             Spec.fields

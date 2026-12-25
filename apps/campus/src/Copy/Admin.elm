@@ -18,6 +18,7 @@ module Copy.Admin exposing
     , deactivated
     , entityName
     , event
+    , fieldName
     , filterAction
     , filterEntity
     , filterFrom
@@ -45,6 +46,7 @@ module Copy.Admin exposing
 school (bruker, rolle, revisjonslogg) is fixed by the plan; a record of what was done is a "hendelse".
 -}
 
+import Copy.People as People
 import Klar.Locale as Locale exposing (Locale)
 import Plural
 
@@ -275,6 +277,99 @@ filterFrom locale =
 filterTo : Locale -> String
 filterTo locale =
     say locale "Til og med" "On or before"
+
+
+{-| The label of a field an entry changed; the fields of a person are named in `Copy.People`.
+-}
+fieldName : Locale -> String -> String
+fieldName locale field =
+    case field of
+        "name" ->
+            say locale "Navn" "Name"
+
+        "role" ->
+            say locale "Rolle" "Role"
+
+        "active" ->
+            say locale "Aktiv" "Active"
+
+        "staffId" ->
+            say locale "Ansatt" "Staff member"
+
+        "password" ->
+            say locale "Passord" "Password"
+
+        "code" ->
+            say locale "Kode" "Code"
+
+        "title" ->
+            say locale "Tittel" "Title"
+
+        "departmentId" ->
+            say locale "Avdeling" "Department"
+
+        "kind" ->
+            say locale "Type" "Kind"
+
+        "type" ->
+            say locale "Type" "Type"
+
+        "credits" ->
+            say locale "Fagpoeng" "Credits"
+
+        "weeklyLessons" ->
+            say locale "Timer per uke" "Lessons per week"
+
+        "maxWeeklyLessons" ->
+            say locale "Høyst timer per uke" "Most lessons per week"
+
+        "doubleLesson" ->
+            say locale "Dobbelttime" "Double lesson"
+
+        "requiresRoomType" ->
+            say locale "Krever romtype" "Needs room type"
+
+        "description" ->
+            say locale "Beskrivelse" "Description"
+
+        "building" ->
+            say locale "Bygg" "Building"
+
+        "floor" ->
+            say locale "Etasje" "Floor"
+
+        "capacity" ->
+            say locale "Plasser" "Capacity"
+
+        "amountMinor" ->
+            say locale "Beløp i øre" "Amount in cents"
+
+        "startsOn" ->
+            say locale "Første dag" "First day"
+
+        "endsOn" ->
+            say locale "Siste dag" "Last day"
+
+        "date" ->
+            say locale "Dato" "Date"
+
+        "period" ->
+            say locale "Time på dagen" "Period"
+
+        "length" ->
+            say locale "Lengde" "Length"
+
+        "room" ->
+            say locale "Rom" "Room"
+
+        "substitute" ->
+            say locale "Vikar" "Substitute"
+
+        "note" ->
+            say locale "Merknad" "Note"
+
+        other ->
+            People.fieldName locale other
 
 
 {-| What an entry is about, by the name of its `entity` column.
