@@ -14,6 +14,15 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 The API in this list differs from the pre-release that the example applications and the
 gallery first used. If you built against a source checkout, change these before 1.0.0:
 
+- `WorkQueue.showDetail` shows the detail pane of a narrow queue without moving the focus, for
+  an update that opens a form or a list in the detail itself.
+- `WorkflowBuilder.readOnly True` shows the facts of the selected step as text, not disabled
+  fields, and no inspector when nothing can be selected.
+- Delete on an empty `DataGrid` cell answers a problem that `rejected` put there.
+- `DatePicker.setValue` with the date the user has just typed keeps the text, so the `Enter`
+  that ends the typing does not open the calendar.
+- A picture in a `Layout.stack` is no longer stretched past its own size.
+- `klar.LikePattern` (klar-go) is the pattern of `List.Search` for a LIKE of your own.
 - `ConfirmDialog.setInitialFocus` starts the focus in a field of the question (the reason
   of a rejection).
 - `TimeGrid.keepInSight` marks the events a full group draws before the others.

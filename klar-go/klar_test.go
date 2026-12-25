@@ -607,6 +607,17 @@ func TestList(t *testing.T) {
 	}
 }
 
+// A LIKE of the application's own reads the text as Search does.
+func TestLikePattern(t *testing.T) {
+	h := newHarness(t)
+	for text, want := range map[string]int{"100%_": 1, "%": 1, "_": 1, `\`: 0, "": 5} {
+		var n int
+		if err := h.app.DB().QueryRow(`SELECT count(*) FROM orders WHERE number LIKE ? ESCAPE '\' OR customer LIKE ? ESCAPE '\'`, LikePattern(text), LikePattern(text)).Scan(&n); err != nil || n != want {
+			t.Errorf("%q finds %d rows, want %d (%v)", text, n, want, err)
+		}
+	}
+}
+
 func TestAll(t *testing.T) {
 	h := newHarness(t)
 	list := func(c *Ctx[*user]) List {

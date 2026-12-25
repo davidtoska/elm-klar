@@ -93,13 +93,23 @@ func (l *List) Where(condition string, args ...any) {
 	l.args = append(l.args, args...)
 }
 
+// LikePattern is the value that makes a LIKE of your own find the rows that contain the text,
+// with a % or _ in it read as itself. The SQL names the escape character:
+//
+//	c.DB.QueryContext(ctx, `SELECT id, name FROM customers WHERE name LIKE ? ESCAPE '\' LIMIT 20`, klar.LikePattern(q))
+//
+// A list needs only Search, which does this.
+func LikePattern(text string) string {
+	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text) + "%"
+}
+
 // Search keeps the rows where any of the columns contains the text. An empty text keeps
-// every row.
+// every row. For a query that is no list, see [LikePattern].
 func (l *List) Search(text string, columns ...string) {
 	if text == "" || len(columns) == 0 {
 		return
 	}
-	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text) + "%"
+	pattern := LikePattern(text)
 	parts := make([]string, len(columns))
 	args := make([]any, len(columns))
 	for i, col := range columns {
