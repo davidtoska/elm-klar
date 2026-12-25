@@ -35,11 +35,22 @@ overlays ctx model =
         orders =
             Remote.toMaybe model.day |> Maybe.map .total |> Maybe.withDefault 0
 
+        drafts =
+            Remote.toMaybe model.day |> Maybe.map (.routes >> List.filter (\route -> route.status == "draft") >> List.length) |> Maybe.withDefault 0
+
+        depotName =
+            Remote.toMaybe model.depots
+                |> Maybe.withDefault []
+                |> List.filter (\d -> Just d.id == currentDepot model)
+                |> List.head
+                |> Maybe.map .name
+                |> Maybe.withDefault ""
+
         word =
             Words.word ctx.locale
     in
     [ ConfirmDialog.view BuildMsg
-        [ ConfirmDialog.message (Words.buildMessage ctx.locale model.date orders)
+        [ ConfirmDialog.message (Words.buildMessage ctx.locale (Ui.dateText ctx.settings model.date) orders)
         , ConfirmDialog.consequences (Words.buildConsequences ctx.locale)
         , ConfirmDialog.confirmLabel (word "buildConfirm")
         , ConfirmDialog.onConfirm RunBuild
@@ -49,7 +60,8 @@ overlays ctx model =
         model.build
         (word "build")
     , ConfirmDialog.view PublishMsg
-        [ ConfirmDialog.message (word "publish")
+        [ ConfirmDialog.message (Words.publishMessage ctx.locale { day = Ui.dateText ctx.settings model.date, depot = depotName, drafts = drafts })
+        , ConfirmDialog.consequences (Words.publishConsequences ctx.locale)
         , ConfirmDialog.confirmLabel (word "publishConfirm")
         , ConfirmDialog.onConfirm RunPublish
         , ConfirmDialog.onCancel CancelDialogs

@@ -488,3 +488,20 @@ What they found, by cause. The ids are theirs.
   asks `src/Copy` for each, so a new code without a name fails there.
 - KLAR: `Diff.lines` of two texts that both lack a line end at the end marks "No newline at end of file" on both sides, and
   has no way to turn it off. For a list of short values it is not the right component anyway: the proposal is a list now (r-5).
+
+### A fresh tester (f1, 25 Dec 2026)
+
+- **A count that was asked for and never shown (f1-1).** A pickup of 1 of 3 parcels was an ordinary "Delivered". The driver's
+  stop, the tracking, the attempts, the route and the exception say "1 of 3 parcels collected" now, and `parcelsMissing` tells
+  dispatch. Looking for the same fault: a result recorded by a driver had no sentence in the tracking at all, only a seeded
+  one did ("2 of 3 parcels delivered", "Failed: ...", "Received by ..."). Both have it.
+- **A change without an audit row (f1-2).** klar-go writes `request.write` with the address when a handler writes no row. The
+  test harness fails on such a row now. It found two more: reading notifications, and a standing order with nothing to make.
+- **Codes in the values, not only in the sentences (f1-3).** `Copy.Change` has the words for every changed field: in the audit
+  log and in the history of a customer, a driver and a vehicle.
+- **Deletes at once (f1-5).** The shift asks first; so does removing an absence, which had the same fault.
+- **Focus after a refusal (f1-6).** `Ui.Refused` takes the names the server uses and the ids of the form. Also used by the
+  close-out, the resolution of an exception, the workshop days, a new attempt and the bulk change. A button that goes away with
+  what it did ("Seen", "Start the route", a sent report) gives the focus to what replaced it.
+- **The depot is not the role (f1-7), a question that says what will happen (f1-8), days as the reader writes them (f1-9: also in
+  the stored sentences of the log), room above the buttons of the run sheet (f1-10), rows named in the reader's language (f1-4).**

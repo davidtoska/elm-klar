@@ -54,6 +54,9 @@ type alias Attempt =
     , lateMin : Int
     , failureReason : String
     , recipient : String
+    , service : String
+    , parcels : Int
+    , parcelsDone : Int
     }
 
 
@@ -248,6 +251,9 @@ attemptDecoder =
         |> with "lateMin" D.int
         |> with "failureReason" D.string
         |> with "recipient" D.string
+        |> with "service" D.string
+        |> with "parcels" D.int
+        |> with "parcelsDone" D.int
 
 
 trackingDecoder : Decoder Tracking

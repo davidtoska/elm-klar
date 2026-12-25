@@ -17,7 +17,7 @@ type excRefs struct {
 }
 
 var exceptionKinds = []string{"failedDelivery", "addressProblem", "damaged", "refused", "lateRisk", "vehicleBreakdown",
-	"driverAbsent", "vehicleUnavailable", "missingProof", "cashDifference"}
+	"driverAbsent", "vehicleUnavailable", "missingProof", "cashDifference", "parcelsMissing"}
 
 func nullable(id int64) any {
 	if id == 0 {
@@ -86,7 +86,7 @@ func openException(db querier, kind string, refs excRefs, now time.Time) (id int
 	cutoffToday := localInstant(today, cutoff)
 	severity, due := "medium", cutoffToday
 	switch kind {
-	case "failedDelivery", "addressProblem", "damaged", "refused":
+	case "failedDelivery", "addressProblem", "damaged", "refused", "parcelsMissing":
 		if kind == "failedDelivery" && (priority == "critical" || priority == "express" || cooled) {
 			severity = "high"
 		}

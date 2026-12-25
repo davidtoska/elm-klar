@@ -21,6 +21,7 @@ var resolutionsByKind = map[string][]string{
 	"vehicleUnavailable": {"reassign", "rescue", "cancelRoute"},
 	"missingProof":       {"noted", "credit"},
 	"cashDifference":     {"noted", "credit"},
+	"parcelsMissing":     {"noted", "credit"},
 }
 
 type resolveIn struct {

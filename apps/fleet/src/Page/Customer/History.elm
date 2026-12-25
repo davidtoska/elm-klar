@@ -7,6 +7,8 @@ fields it changed as a `Diff` (one line per field: the field, then the value).
 import Api.Customers exposing (Change, TrailEntry)
 import Context exposing (Context)
 import Copy
+import Copy.Admin as Admin
+import Copy.Change as Change
 import Copy.Customers as Words
 import Copy.Trail as Trail
 import Html exposing (Html)
@@ -25,7 +27,15 @@ fieldName ctx field =
             Words.word ctx.locale "addressesSection"
 
         _ ->
-            Words.word ctx.locale field
+            let
+                name =
+                    Admin.field ctx.locale field
+            in
+            if name == field then
+                Words.word ctx.locale field
+
+            else
+                name
 
 
 entry : Context -> TrailEntry -> AuditLog.Entry Int
@@ -35,7 +45,7 @@ entry ctx e =
             AuditLog.entry { id = e.id, actor = e.userName, action = Trail.sentence ctx.locale e.summary, at = Time.millisToPosix e.at }
 
         side pick =
-            List.map (\c -> fieldName ctx c.field ++ ": " ++ pick c) e.changes |> String.join "\n"
+            List.map (\c -> fieldName ctx c.field ++ ": " ++ Change.value ctx.locale c.field (pick c)) e.changes |> String.join "\n"
     in
     if List.isEmpty e.changes then
         base

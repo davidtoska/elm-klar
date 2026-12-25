@@ -1,4 +1,4 @@
-module Ui.ReportProblem exposing (Model, Msg, failure, init, sent, update, view)
+module Ui.ReportProblem exposing (Model, Msg, failure, focus, init, sent, update, view)
 
 {-| "Report a problem" on a route that is out (plan 5.4, D2): a button that opens a small form in
 place, on the driver's run sheet and on the route page. The answer opens the breakdown exception.
@@ -24,6 +24,7 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Ui
+import Ui.Refused as Refused
 
 
 type alias Model =
@@ -78,6 +79,13 @@ failure msg =
             Nothing
 
 
+{-| Move the focus after an accepted report, when the page shows what became of it: the form is gone.
+-}
+focus : String -> Cmd Msg
+focus id =
+    Klar.focus id NoOp
+
+
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
@@ -85,7 +93,7 @@ update msg model =
             ( model, Cmd.none )
 
         Open ->
-            ( { model | open = True, problem = Nothing }, Klar.focus "problem-kind-0" NoOp )
+            ( { model | open = True, problem = Nothing }, Klar.focus "problem-kind" NoOp )
 
         Close ->
             ( { model | open = False, problem = Nothing }, Klar.focus "problem-open" NoOp )
@@ -116,7 +124,9 @@ update msg model =
             ( init (model.seed ++ "+") model.path, Cmd.none )
 
         Sent (Err f) ->
-            ( { model | busy = False, problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none )
+            ( { model | busy = False, problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt }
+            , Refused.focus [ ( "kind", "problem-kind" ), ( "note", "problem-note" ) ] NoOp f
+            )
 
 
 view : Context -> Model -> Html Msg

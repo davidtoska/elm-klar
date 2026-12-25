@@ -850,6 +850,7 @@ and keeps at most one open per kind and record:
 | `driverAbsent` | high | an absence is entered for a driver with a published or loading route | now + `exception_urgent_min` when the route is today, else today's cut-off |
 | `vehicleUnavailable` | medium | a work order is scheduled over a day on which the vehicle has a published route | today's cut-off |
 | `missingProof` | low | a proof file is deleted after the stop was completed | end of the next working day |
+| `parcelsMissing` | medium | a pickup is recorded with fewer parcels collected than ordered | as `failedDelivery` |
 | `cashDifference` (D1) | medium | cash handed in differs from cash collected | the next day's cut-off |
 
 Dispatcher side: a `WorkQueue` of open exceptions for the user's depots, most urgent first
@@ -863,7 +864,7 @@ and the resolutions of the kind:
 | `failedDelivery`, `refused`, `damaged`, `addressProblem` | `newAttempt` (date + window; order back to `new`, `attempts + 1`; refused with the reason when `max_attempts` stops of the order are recorded, failed or partly delivered, and the form then preselects the next one; the same choices are open for the rest of a partial delivery), `returnToSender` (order `returned`), `hold` (order `on_hold` with a note) |
 | `lateRisk` | `resequence` (a link to the sequence editor; the exception resolves itself when the stop's estimate is back inside its window, and also when the driver reaches the stop or the stop leaves the route, since there is then nothing to decide), `moveStop` (to another route of the day that can take it: `split` with one order), `informRecipient` (shows the generated delay message, records it in `order_messages`) |
 | `vehicleBreakdown`, `driverAbsent`, `vehicleUnavailable` | `reassign` (another driver and/or vehicle on the route, checked by the engine; on a route that is out it applies to the remaining stops), `cancelRoute` (draft or published only); D2 adds `rescue` (the Move stops dialog) |
-| `missingProof`, `cashDifference` | `noted` (note required), `credit` (note + amount; recorded on the order event) |
+| `missingProof`, `cashDifference`, `parcelsMissing` | `noted` (note required), `credit` (note + amount; recorded on the order event) |
 
 After a resolution the queue selects the next item (`WorkQueue.setSelected`). "Acknowledge all
 shown" above the queue acknowledges the low and medium items of the current filter in one

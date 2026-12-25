@@ -538,6 +538,9 @@ word locale key =
         "colWeight" ->
             pick locale "Vekt (kg)" "Weight (kg)"
 
+        "colCounted" ->
+            pick locale "Kolli talt" "Parcels counted"
+
         "colParcels" ->
             pick locale "Kolli" "Parcels"
 

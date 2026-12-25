@@ -14,6 +14,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Button as Button
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DateTimePicker as DateTimePicker
 import Klar.Drawer as Drawer
 import Klar.Layout as Layout
@@ -21,12 +22,15 @@ import Klar.NumberInput as NumberInput
 import Klar.Overlay as Overlay
 import Klar.Select as Select
 import Klar.Settings as Settings
+import Klar.Theme as Theme
 import Time
 import Ui
+import Ui.Refused as Refused
 
 
 type alias Model =
     { drawer : Drawer.State
+    , question : ConfirmDialog.State
     , editing : Maybe Shift
     , driver : Select.State Int
     , vehicle : Select.State Int
@@ -55,6 +59,10 @@ type Msg
     | Save
     | Cancel
     | Delete
+    | KeepShift
+    | QuestionMsg ConfirmDialog.Msg
+    | ConfirmDelete
+    | Focused
     | Saved (Result Failure Shift)
     | Deleted (Result Failure ())
 
@@ -72,6 +80,7 @@ type Out
 init : String -> Model
 init seed =
     { drawer = Drawer.init "shift-drawer" |> Drawer.setInitialFocus [ "shift-driver" ]
+    , question = ConfirmDialog.init "shift-delete-question"
     , editing = Nothing
     , driver = Select.init "shift-driver"
     , vehicle = Select.init "shift-vehicle"
@@ -248,7 +257,11 @@ update ctx msg model =
                     ( model, Cmd.none, Quiet )
 
                 ( Nothing, False ) ->
-                    ( { model | problem = Just (missing ctx model) }, Cmd.none, Quiet )
+                    let
+                        problem =
+                            missing ctx model
+                    in
+                    ( { model | problem = Just problem }, focusField model problem, Quiet )
 
                 ( Just value, False ) ->
                     let
@@ -268,10 +281,26 @@ update ctx msg model =
                     , Quiet
                     )
 
+        Focused ->
+            ( model, Cmd.none, Quiet )
+
         Delete ->
+            ConfirmDialog.open "shift-delete" model.question |> (\( q, c ) -> ( { model | question = q, problem = Nothing }, Cmd.map QuestionMsg c, Quiet ))
+
+        QuestionMsg inner ->
+            ConfirmDialog.update inner model.question |> (\( q, c ) -> ( { model | question = q }, Cmd.map QuestionMsg c, Quiet ))
+
+        KeepShift ->
+            if ConfirmDialog.isBusy model.question then
+                ( model, Cmd.none, Quiet )
+
+            else
+                ConfirmDialog.close model.question |> (\( q, c ) -> ( { model | question = q }, Cmd.map QuestionMsg c, Quiet ))
+
+        ConfirmDelete ->
             case model.editing of
                 Just shift ->
-                    ( { model | busy = True, problem = Nothing }
+                    ( { model | busy = True, question = ConfirmDialog.setBusy model.question }
                     , Api.send "DELETE" ("/api/shifts/" ++ String.fromInt shift.id ++ "?version=" ++ String.fromInt shift.version) (Just (model.seed ++ "-del-" ++ String.fromInt shift.id ++ "-" ++ String.fromInt shift.version)) Nothing (D.succeed ()) Deleted
                     , Quiet
                     )
@@ -287,17 +316,44 @@ update ctx msg model =
             ( { model | drawer = drawer, busy = False, attempt = Nothing }, Cmd.map DrawerMsg cmd, Stored shift )
 
         Saved (Err f) ->
-            ( { model | busy = False, problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none, Quiet )
+            ( { model | busy = False, problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt }, focusField model f, Quiet )
 
         Deleted (Ok ()) ->
             let
                 ( drawer, cmd ) =
                     Drawer.close model.drawer
+
+                ( question, asked ) =
+                    ConfirmDialog.close model.question
             in
-            ( { model | drawer = drawer, busy = False }, Cmd.map DrawerMsg cmd, Removed )
+            ( { model | drawer = drawer, question = question, busy = False }, Cmd.batch [ Cmd.map QuestionMsg asked, Cmd.map DrawerMsg cmd ], Removed )
 
         Deleted (Err f) ->
-            ( { model | busy = False, problem = Just f }, Cmd.none, Quiet )
+            ( { model | busy = False, question = ConfirmDialog.setFailed (Api.failureProblem f) model.question }, Cmd.none, Quiet )
+
+
+{-| The first field that is refused. A moment is a date and a time: the focus goes to the part that is
+missing, or to the date when both stand.
+-}
+focusField : Model -> Failure -> Cmd Msg
+focusField model =
+    let
+        part id state =
+            if DateTimePicker.date state /= Nothing && DateTimePicker.time state == Nothing then
+                id ++ "-time"
+
+            else
+                id ++ "-date"
+    in
+    Refused.focus
+        [ ( "driverId", "shift-driver" )
+        , ( "startsAt", part "shift-start" model.start )
+        , ( "endsAt", part "shift-end" model.end )
+        , ( "vehicleId", "shift-vehicle" )
+        , ( "kind", "shift-kind" )
+        , ( "breakMin", "shift-break" )
+        ]
+        Focused
 
 
 overlays : Context -> Model -> List (Overlay.Overlay Msg)
@@ -400,4 +456,19 @@ overlays ctx model =
                 model.break
             ]
         ]
+    , ConfirmDialog.view QuestionMsg
+        [ ConfirmDialog.tone Theme.Danger
+        , ConfirmDialog.message
+            (model.editing
+                |> Maybe.map (\s -> s.driverName ++ ", " ++ Settings.dateTime ctx.settings (Time.millisToPosix s.startsAt) ++ " - " ++ Settings.time ctx.settings (Time.millisToPosix s.endsAt))
+                |> Maybe.withDefault ""
+            )
+        , ConfirmDialog.consequences [ word "deleteBody" ]
+        , ConfirmDialog.confirmLabel (word "delete")
+        , ConfirmDialog.onConfirm ConfirmDelete
+        , ConfirmDialog.onCancel KeepShift
+        , ConfirmDialog.settings ctx.settings
+        ]
+        model.question
+        (word "deleteTitle")
     ]

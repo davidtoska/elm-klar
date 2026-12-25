@@ -162,6 +162,7 @@ func (s *Server) notificationRead(c *Ctx) (any, error) {
 	if err := c.decode(&in); err != nil {
 		return nil, err
 	}
+	c.NoAudit() // reading one's own notifications changes no record of the log
 	now := stamp(c.now())
 	if in.All {
 		if _, err := c.db.Exec("UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL", now, c.u.ID); err != nil {

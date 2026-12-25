@@ -226,6 +226,13 @@ view ctx model =
         ]
 
 
+{-| A day, or the Monday of a week, comes as 2026-12-17; every other row has a name already.
+-}
+named : Context -> { row | label : String } -> String
+named ctx row =
+    Ui.dateText ctx.settings row.label
+
+
 chart : Context -> Model -> Html Msg
 chart ctx model =
     let
@@ -236,7 +243,7 @@ chart ctx model =
             model.controls.frame
 
         data d =
-            Chart.byCategory (List.map .label d.rows)
+            Chart.byCategory (List.map (named ctx) d.rows)
                 [ Chart.seriesMaybe (word "rate") (List.map (.rate >> Maybe.map (\r -> r * 100)) d.rows) ]
 
         common =
@@ -275,9 +282,9 @@ rowsTable ctx model =
     Table.view TableMsg
         [ Table.remote (Remote.map .rows model.data)
         , Table.rowId Ids.string .key
-        , Table.rowLabel .label
+        , Table.rowLabel (named ctx)
         , Table.columns
-            [ Table.text (Table.columnId "label") (word "group") .label [ Table.minWidth 120, Table.footer (\_ -> word "total") ]
+            [ Table.text (Table.columnId "label") (word "group") (named ctx) [ Table.sortText .label, Table.minWidth 120, Table.footer (\_ -> word "total") ]
             , Table.text (Table.columnId "rate") (word "rate") (\r -> percent ctx r.rate) [ Table.width 115, Table.alignRight, Table.footer (\rows -> percent ctx (rateOf (total .onTime rows) (total .windowed rows))) ]
             , Table.int (Table.columnId "late") (word "late") .late [ Table.alignRight, Table.footerSum ]
             , Table.int (Table.columnId "lateMin") (word "lateMin") .lateMin [ Table.alignRight, Table.footerSum ]

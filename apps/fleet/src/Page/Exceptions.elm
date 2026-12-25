@@ -487,7 +487,7 @@ update ctx msg model =
                     finished ctx done detail answered
 
                 Err f ->
-                    quiet { answered | problem = Just f, form = Forms.setFields f.fields answered.form } Cmd.none
+                    quiet { answered | problem = Just f, form = Forms.setFields f.fields answered.form } (Forms.focus Focused f)
 
         Reload ->
             let

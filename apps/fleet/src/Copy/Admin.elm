@@ -663,5 +663,83 @@ field locale key =
         "skipped" ->
             pick locale "Hoppet over" "Skipped"
 
+        "language" ->
+            pick locale "Språk" "Language"
+
+        "orgNo" ->
+            pick locale "Organisasjonsnummer" "Organisation number"
+
+        "segment" ->
+            pick locale "Segment" "Segment"
+
+        "serviceClass" ->
+            pick locale "Tjenesteklasse" "Service class"
+
+        "contact" ->
+            pick locale "Kontakt" "Contact"
+
+        "invoiceRef" ->
+            pick locale "Fakturareferanse" "Invoice reference"
+
+        "capacityG" ->
+            pick locale "Nyttelast (g)" "Capacity (g)"
+
+        "capacityL" ->
+            pick locale "Volum (l)" "Volume (l)"
+
+        "minLicence" ->
+            pick locale "Krever førerkort" "Licence needed"
+
+        "rangeKm" ->
+            pick locale "Rekkevidde (km)" "Range (km)"
+
+        "tailLift" ->
+            pick locale "Løftelem" "Tail lift"
+
+        "kmMinor" ->
+            pick locale "Pris per km (øre)" "Price per km (øre)"
+
+        "dayMinor" ->
+            pick locale "Pris per dag (øre)" "Price per day (øre)"
+
+        "severity" ->
+            pick locale "Alvor" "Severity"
+
+        "defects" ->
+            pick locale "Feil" "Defects"
+
+        "action" ->
+            pick locale "Handling" "Action"
+
+        "value" ->
+            pick locale "Verdi" "Value"
+
+        "exceptions" ->
+            pick locale "Avvik åpnet" "Exceptions opened"
+
+        "userId" ->
+            pick locale "Bruker (id)" "User (id)"
+
+        "orderId" ->
+            pick locale "Ordre (id)" "Order (id)"
+
+        "toRouteId" ->
+            pick locale "Til rute (id)" "To route (id)"
+
+        "absenceId" ->
+            pick locale "Fravær (id)" "Absence (id)"
+
+        "codExpectedMinor" ->
+            pick locale "Kontanter forventet (øre)" "Cash expected (øre)"
+
+        "codHandedMinor" ->
+            pick locale "Kontanter levert (øre)" "Cash handed in (øre)"
+
+        "returnedParcels" ->
+            pick locale "Kolli i retur" "Parcels returned"
+
+        "missingParcels" ->
+            pick locale "Kolli som mangler" "Parcels missing"
+
         other ->
             other

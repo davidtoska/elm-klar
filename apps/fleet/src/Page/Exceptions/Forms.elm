@@ -1,4 +1,4 @@
-module Page.Exceptions.Forms exposing (Model, Msg, body, chosen, init, ready, reset, setFields, update, view)
+module Page.Exceptions.Forms exposing (Model, Msg, body, chosen, focus, init, ready, reset, setFields, update, view)
 
 {-| The resolution forms of the detail pane (plan 5.4): a `Radio` of the resolutions the record
 allows (an unavailable one says why) and, under it, the fields of the chosen one: a day and a
@@ -6,6 +6,7 @@ window for a new attempt, a note, the route that takes a stop, a driver and a ve
 change of crew, an amount for a credit.
 -}
 
+import Api exposing (Failure)
 import Api.Exceptions exposing (Crew, Detail)
 import Context exposing (Context)
 import Copy.Exceptions as Words
@@ -27,6 +28,7 @@ import Klar.TextInput as TextInput
 import Klar.TimePicker as TimePicker
 import Page.Exceptions.Rescue as Rescue
 import Ui
+import Ui.Refused as Refused
 
 
 type alias Model =
@@ -105,6 +107,23 @@ reset ctx detail =
 setFields : Dict String String -> Model -> Model
 setFields fields model =
     { model | fields = fields }
+
+
+{-| Where a refused resolution is put right.
+-}
+focus : msg -> Failure -> Cmd msg
+focus =
+    Refused.focus
+        [ ( "resolution", "exception-resolution" )
+        , ( "dueOn", "exception-day" )
+        , ( "windowFromMin", "exception-from" )
+        , ( "windowToMin", "exception-to" )
+        , ( "routeId", "exception-target" )
+        , ( "driverId", "exception-driver" )
+        , ( "vehicleId", "exception-vehicle" )
+        , ( "amountMinor", "exception-amount" )
+        , ( "note", "exception-note" )
+        ]
 
 
 chosen : Model -> Maybe String

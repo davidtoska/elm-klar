@@ -1,5 +1,6 @@
 module Copy.Driver exposing
     ( access
+    , countedParcels
     , doneText
     , failureReason
     , lateReason
@@ -115,6 +116,27 @@ outcome locale service value =
 
         _ ->
             value
+
+
+{-| How many parcels were counted at a recorded stop: at every pickup, and at a delivery of only some.
+Nothing when the stop holds no count of its own.
+-}
+countedParcels : Locale -> { a | service : String, status : String, parcels : Int, parcelsDone : Int } -> String
+countedParcels locale stop =
+    let
+        of_ norwegian english =
+            pick locale
+                (String.fromInt stop.parcelsDone ++ " av " ++ String.fromInt stop.parcels ++ " kolli " ++ norwegian)
+                (String.fromInt stop.parcelsDone ++ " of " ++ String.fromInt stop.parcels ++ " parcels " ++ english)
+    in
+    if stop.service == "pickup" && List.member stop.status [ "delivered", "partial" ] then
+        of_ "hentet" "collected"
+
+    else if stop.status == "partial" then
+        of_ "levert" "delivered"
+
+    else
+        ""
 
 
 {-| `word` where a pickup needs another one: the parcels are handed over to the driver.

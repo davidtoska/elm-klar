@@ -37,6 +37,7 @@ import Klar.Table as Table
 import Klar.Theme as Theme
 import Ui
 import Ui.Detail as Detail
+import Ui.Refused as Refused
 
 
 type alias Model =
@@ -279,7 +280,7 @@ update ctx msg model =
                     Klar.focus odometerId Focused
 
                   else
-                    Cmd.none
+                    Refused.focus [ ( "fromOn", "workorder-from" ), ( "toOn", "workorder-to" ) ] Focused f
                 )
 
 

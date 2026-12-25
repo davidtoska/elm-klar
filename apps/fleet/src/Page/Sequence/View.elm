@@ -100,18 +100,26 @@ hardCodes model =
 
 publishReason : Context -> List String -> Model -> Detail -> Maybe String
 publishReason ctx permissions model detail =
-    Words.publishBlocked ctx.locale
-        { status = detail.route.status
-        , dirty = Page.dirty model
-        , hard = List.map (RouteWords.violationName ctx.locale) (hardCodes model)
-        , canDispatch = List.member "route.dispatch" permissions
-        , crew = detail.route.driverId /= Nothing && detail.route.vehicleId /= Nothing
-        }
+    -- at another dispatcher's depot nothing can be changed, and the notice below the header says so
+    if not (Context.mayChange detail.route.depotId ctx) then
+        Nothing
+
+    else
+        Words.publishBlocked ctx.locale
+            { status = detail.route.status
+            , dirty = Page.dirty model
+            , hard = List.map (RouteWords.violationName ctx.locale) (hardCodes model)
+            , canDispatch = List.member "route.dispatch" permissions
+            , crew = detail.route.driverId /= Nothing && detail.route.vehicleId /= Nothing
+            }
 
 
 proposeReason : Context -> Model -> Detail -> Maybe String
 proposeReason ctx model detail =
-    if not (editable ctx detail) then
+    if not (Context.mayChange detail.route.depotId ctx) then
+        Nothing
+
+    else if not (editable ctx detail) then
         Just (Words.word ctx.locale "readOnly")
 
     else if Page.dirty model then
@@ -128,14 +136,17 @@ actions : Context -> List String -> Model -> Detail -> List (Html Msg)
 actions ctx permissions model detail =
     let
         reason =
-            publishReason ctx (Context.allowed detail.route.depotId permissions ctx) model detail
+            publishReason ctx permissions model detail
+
+        elsewhere =
+            not (Context.mayChange detail.route.depotId ctx)
     in
     [ History.controls [ History.settings ctx.settings, History.showShortcuts ] { onUndo = Undo, onRedo = Redo } model.history
     , Button.view
         [ Button.secondary
         , Button.id "sequence-propose"
         , Button.onClick Propose
-        , Button.ariaDisabled (proposeReason ctx model detail /= Nothing)
+        , Button.ariaDisabled (elsewhere || proposeReason ctx model detail /= Nothing)
         , Button.title (Maybe.withDefault "" (proposeReason ctx model detail))
         , Button.settings ctx.settings
         ]
@@ -157,7 +168,7 @@ actions ctx permissions model detail =
                 , Button.id "sequence-publish"
                 , Button.onClick Publish
                 , Button.loading (model.status == Publishing)
-                , Button.ariaDisabled (reason /= Nothing)
+                , Button.ariaDisabled (elsewhere || reason /= Nothing)
                 , Button.title (Maybe.withDefault "" reason)
                 , Button.settings ctx.settings
                 ]

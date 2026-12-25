@@ -66,6 +66,9 @@ kind locale code =
         "cashDifference" ->
             pick locale "Kontantdifferanse" "Cash difference"
 
+        "parcelsMissing" ->
+            pick locale "Kolli manglet ved henting" "Parcels missing at pickup"
+
         other ->
             other
 
@@ -245,6 +248,9 @@ word locale name =
 
         "depot" ->
             pick locale "Depot" "Depot"
+
+        "parcels" ->
+            pick locale "Kolli" "Parcels"
 
         "assigned" ->
             pick locale "Tildelt" "Assigned"

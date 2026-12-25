@@ -67,6 +67,7 @@ type alias Stop =
     , codMinor : Int
     , failureReason : String
     , lateMin : Int
+    , parcelsDone : Int
     , files : List Orders.File
     }
 
@@ -183,6 +184,7 @@ stopDecoder =
         |> with "codMinor" D.int
         |> with "failureReason" D.string
         |> with "lateMin" D.int
+        |> with "parcelsDone" D.int
         |> with "files" (D.list Orders.fileDecoder)
 
 

@@ -113,12 +113,14 @@ test('J14 breakdown: Ola reports it from the run sheet, Dana hands the remaining
   await page.click('#problem-open');
   await page.click('#problem-send');
   await see(page, 'Choose what has happened.');
+  await page.wait('document.activeElement.id === "problem-kind"', 'the focus in the choice that is missing');
   await press(page, 'label', /^The vehicle broke down$/);
   await page.text('#problem-note', 'J14 at Sinsen, the engine stopped');
   assert.deepEqual(await checkPage(page), []);
   await shot('d2-report-390');
   await page.click('#problem-send');
   await page.wait('!!document.querySelector("#problem-reported")', 'the reported problem on the run sheet');
+  await page.wait('document.activeElement.id === "problem-reported"', 'the focus on the notice: the form is gone');
   const number = (await mySheet(ola)).route.problem;
   assert.match(number, /^EX-/);
   assert.deepEqual(problems(page, refusals), []);

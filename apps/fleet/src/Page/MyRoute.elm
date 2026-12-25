@@ -118,7 +118,7 @@ body ctx config sheet =
         , case open of
             next :: later ->
                 List.concat
-                    [ [ Card.view [ Card.title (Words.word ctx.locale "next"), Card.headingLevel 2, Card.accent Theme.Primary, Card.id "next-stop" ] (nextCard ctx next) ]
+                    [ [ Card.view [ Card.title (Words.word ctx.locale "next"), Card.headingLevel 2, Card.accent Theme.Primary, Card.id "next-stop" ] (spaced (nextCard ctx next)) ]
                     , if List.isEmpty later then
                         []
 
@@ -193,11 +193,12 @@ notices ctx config route =
 
           else
             [ Card.view [ Card.title (word "changed"), Card.headingLevel 2, Card.accent Theme.Warning, Card.id "route-changed" ]
-                (List.map (ProblemWords.change ctx.locale >> Text.paragraph) route.changes
-                    ++ [ Button.view
-                            [ Button.primary, Button.id "route-seen", Button.loading config.seeing, Button.onClick config.onSeen, Button.settings ctx.settings ]
-                            (word "seen")
-                       ]
+                (spaced <|
+                    List.map (ProblemWords.change ctx.locale >> Text.paragraph) route.changes
+                        ++ [ Button.view
+                                [ Button.primary, Button.id "route-seen", Button.loading config.seeing, Button.onClick config.onSeen, Button.settings ctx.settings ]
+                                (word "seen")
+                           ]
                 )
             ]
         ]
@@ -217,18 +218,19 @@ beforeCard ctx config route =
                 (word "checkOpen")
     in
     Card.view [ Card.title (word "beforeYouLeave"), Card.headingLevel 2, Card.accent Theme.Primary, Card.id "before-route" ]
-        (case ( route.checkState, route.status ) of
-            ( "unsafe", _ ) ->
-                [ Alert.view [ Alert.tone Theme.Danger, Alert.settings ctx.settings ] (word "checkUnsafe") ]
+        (spaced <|
+            case ( route.checkState, route.status ) of
+                ( "unsafe", _ ) ->
+                    [ Alert.view [ Alert.tone Theme.Danger, Alert.settings ctx.settings ] (word "checkUnsafe") ]
 
-            ( "ok", "loading" ) ->
-                [ Text.paragraph (word "checkOk"), moveButton ctx config "out" "start" ]
+                ( "ok", "loading" ) ->
+                    [ Text.paragraph (word "checkOk"), moveButton ctx config "out" "start" ]
 
-            ( "ok", _ ) ->
-                [ Text.paragraph (word "checkOk"), Text.muted (word "waitLoading") ]
+                ( "ok", _ ) ->
+                    [ Text.paragraph (word "checkOk"), Text.muted (word "waitLoading") ]
 
-            _ ->
-                [ Text.paragraph (word "checkIntro"), checkButton [ Button.primary ] ]
+                _ ->
+                    [ Text.paragraph (word "checkIntro"), checkButton [ Button.primary ] ]
         )
 
 
@@ -241,16 +243,24 @@ afterCard ctx config route =
             CloseOutWords.word ctx.locale
     in
     Card.view [ Card.title (word "backAtDepot"), Card.headingLevel 2, Card.accent Theme.Primary, Card.id "after-route" ]
-        (if route.closedOut then
-            [ Text.paragraph (word "closedOut"), moveButton ctx config "completed" "complete" ]
+        (spaced <|
+            if route.closedOut then
+                [ Text.paragraph (word "closedOut"), moveButton ctx config "completed" "complete" ]
 
-         else
-            [ Text.paragraph (word "closeOutIntro")
-            , Button.view
-                [ Button.primary, Button.large, Button.block, Button.id "open-close-out", Button.href (Link.internal (Route.toPath Route.MyCloseOut)), Button.settings ctx.settings ]
-                (word "closeOutOpen")
-            ]
+            else
+                [ Text.paragraph (word "closeOutIntro")
+                , Button.view
+                    [ Button.primary, Button.large, Button.block, Button.id "open-close-out", Button.href (Link.internal (Route.toPath Route.MyCloseOut)), Button.settings ctx.settings ]
+                    (word "closeOutOpen")
+                ]
         )
+
+
+{-| The parts of a card with room between them: a button never touches the text or the link above it.
+-}
+spaced : List (Html msg) -> List (Html msg)
+spaced parts =
+    [ Layout.stack [ Layout.gap 3 ] parts ]
 
 
 moveButton : Context -> Config msg -> String -> String -> Html msg
@@ -283,7 +293,12 @@ row ctx stop =
         , ListItem.meta
             (if List.member stop.status [ "delivered", "partial", "failed" ] then
                 -- the result in words; the colour of the bar only repeats it
-                Words.outcome ctx.locale stop.service stop.status
+                case ( stop.parcelsDone < stop.parcels, stop.status, Words.countedParcels ctx.locale stop ) of
+                    ( True, "delivered", counted ) ->
+                        counted
+
+                    _ ->
+                        Words.outcome ctx.locale stop.service stop.status
 
              else
                 Clock.window stop.windowFromMin stop.windowToMin

@@ -43,6 +43,7 @@ type myStop struct {
 	Instructions  string        `json:"instructions"`
 	Service       string        `json:"service"`
 	Parcels       int           `json:"parcels"`
+	ParcelsDone   int           `json:"parcelsDone"`
 	WeightG       int           `json:"weightG"`
 	Cooled        bool          `json:"cooled"`
 	WindowFromMin int           `json:"windowFromMin"`
@@ -64,7 +65,7 @@ type myStop struct {
 const myStopColumns = `s.id,s.route_id,s.seq,s.version,s.status,s.attempt,o.id,o.number,o.customer_name,o.recipient_name,o.recipient_phone,
 	a.street,a.postal_code,a.city,a.access_note,o.instructions,o.service,` + restParcels + `,` + restWeight + `,o.cooled,o.window_from_min,o.window_to_min,
 	s.planned_arrival_at,s.eta_at,s.arrived_at,s.completed_at,o.pod_required,o.delivery_code IS NOT NULL,` + restCash + `,s.failure_reason,s.recipient,
-	s.cod_collected_minor,s.late_min`
+	s.cod_collected_minor,s.late_min,s.parcels_done`
 
 const myStopFrom = `stops s JOIN orders o ON o.id=s.order_id JOIN addresses a ON a.id=o.address_id`
 
@@ -74,7 +75,7 @@ func scanMyStop(row scanner) (myStop, error) {
 	var arrived, done sql.NullString
 	err := row.Scan(&m.ID, &m.RouteID, &m.Seq, &m.Version, &m.Status, &m.Attempt, &m.OrderID, &m.OrderNumber, &m.Customer, &m.Recipient, &m.Phone,
 		&m.Street, &m.PostalCode, &m.City, &m.AccessNote, &m.Instructions, &m.Service, &m.Parcels, &m.WeightG, &m.Cooled, &m.WindowFromMin, &m.WindowToMin,
-		&planned, &eta, &arrived, &done, &m.PodRequired, &m.CodeRequired, &m.CodMinor, &m.Failure, &m.Done, &m.CodCollected, &m.LateMin)
+		&planned, &eta, &arrived, &done, &m.PodRequired, &m.CodeRequired, &m.CodMinor, &m.Failure, &m.Done, &m.CodCollected, &m.LateMin, &m.ParcelsDone)
 	m.PlannedAt, m.EtaAt = millis(planned), millis(eta)
 	if arrived.Valid && arrived.String != "" {
 		v := millis(arrived.String)

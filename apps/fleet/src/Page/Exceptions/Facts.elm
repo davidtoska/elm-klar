@@ -7,6 +7,7 @@ clock, and the facts of the detail pane.
 import Api.Exceptions exposing (Detail, Row)
 import Context exposing (Context)
 import Copy
+import Copy.Driver as DriverWords
 import Copy.Exceptions as Words
 import Html exposing (Html)
 import Klar.DescriptionList as DescriptionList
@@ -100,9 +101,18 @@ facts ctx detail =
 
                 Nothing ->
                     []
+
+        counted =
+            Maybe.map (DriverWords.countedParcels locale) detail.stop |> Maybe.withDefault ""
     in
     DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ]
         (orderItems
+            ++ (if String.isEmpty counted then
+                    []
+
+                else
+                    [ DescriptionList.text (Words.word locale "parcels") counted ]
+               )
             ++ [ DescriptionList.maybe (Words.word locale "route") row.routeCode
                , DescriptionList.text (Words.word locale "depot") row.depotName
                , DescriptionList.text (Words.word locale "assigned") (Maybe.withDefault (Words.word locale "nobody") row.assignedName)

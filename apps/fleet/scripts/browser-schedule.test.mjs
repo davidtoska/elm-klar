@@ -101,6 +101,34 @@ test('J9 a shift made with the keys is saved from the drawer, then moved to anot
   assert.deepEqual(problems(page, /status of 401/), []);
 });
 
+test('fleet-f1-5, f1-6 a refused shift puts the focus in its field, and a shift is deleted only after a question', { timeout: 240000 }, async () => {
+  const fredrik = (await drivers()).find(d => d.name === 'Fredrik Ledig');
+  const start = Date.parse(dayAt(1) + 'T09:00:00Z');
+  const made = await api(server.url, cookie, 'POST', '/api/shifts', { driverId: fredrik.id, vehicleId: null, startsAt: start, endsAt: start + 4 * 3600000, kind: 'regular', breakMin: 0, note: '' });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const still = async () => (await shiftsOf(fredrik.id, dayAt(0), dayAt(7))).some(s => s.id === made.body.id);
+  await signIn(page, server.url, people.dana, '/schedule');
+  await gridReady();
+  await page.click('#schedule-next');
+  const event = '[id="schedule-grid-event-s' + made.body.id + '"]';
+  await page.wait('!!document.querySelector(' + JSON.stringify(event) + ')', 'the shift on its day');
+  await page.click(event);
+  await page.wait('!!document.querySelector("#shift-end-time")', 'the drawer');
+  await page.text('#shift-end-time', '25:99');
+  await page.key('Tab');
+  await page.click('#shift-save');
+  await page.wait('document.activeElement.id === "shift-end-time"', 'the focus in the time that is wrong');
+  await page.click('#shift-delete');
+  await see(page, 'Delete the shift?');
+  await page.click('#shift-delete-question-cancel');
+  await page.wait('document.activeElement.id === "shift-delete"', 'the focus back on the button');
+  assert.ok(await still(), 'Cancel deletes nothing');
+  await page.click('#shift-delete');
+  await page.click('#shift-delete-question-confirm');
+  await page.wait('!document.querySelector("#shift-delete")', 'the drawer to close');
+  assert.ok(!(await still()), 'the shift is gone');
+});
+
 test('J9 a stray click on an empty slot followed by Cancel creates nothing', { timeout: 180000 }, async () => {
   await signIn(page, server.url, people.dana, '/schedule');
   await gridReady();

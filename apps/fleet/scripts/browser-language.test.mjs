@@ -4,7 +4,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, goto, signIn, signOut, press, checkPage, problems } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, goto, signIn, signOut, press, checkPage, problems, switchTo, dayAt } from './server.mjs';
 
 let server;
 let page;
@@ -115,4 +115,43 @@ test('F31 the own password: two that differ, then a change that ends the other s
   await heading('Orders');
   assert.equal((await api(server.url, '', 'POST', '/api/session', { email: people.vera.email, password: people.vera.password })).status, 401);
   assert.deepEqual(problems(page, refusals), []);
+});
+
+test('fleet-f1-3, f1-4, f1-8, f1-9 rows, roles, the publish question and report days are Norwegian too', { timeout: 240000 }, async () => {
+  const ada = await apiSignIn(server.url, people.ada);
+  const vera = (await api(server.url, ada, 'GET', '/api/users?q=viewer&pageSize=50')).body.items.find(u => u.email === people.vera.email);
+  const made = await api(server.url, ada, 'PUT', '/api/users/' + vera.id, { email: vera.email, name: vera.name, role: 'mechanic', driverId: null, depotIds: [], version: vera.version });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const names = () => page.evaluate('Array.from(document.querySelectorAll("main *, [aria-live]")).map(e => (e.getAttribute("aria-label") ?? "") + " " + e.textContent.slice(0, 200)).join("|")');
+
+  await switchTo(page, server.url, people.mats, '/customers/2/edit');
+  if (await page.evaluate('document.documentElement.lang') !== 'nb') await page.click('#language-toggle');
+  await page.wait('!!document.querySelector("#customer-addresses-1-postal-code")', 'the customer form');
+  await page.text('#customer-addresses-1-postal-code', '9');
+  await page.click('#form-save');
+  await see(page, 'Adresse 1, Postnummer');
+  assert.equal((await names()).match(/address \d/i), null);
+
+  await goto(page, server.url + '/work-orders/new');
+  await press(page, 'button', /^(Leave|Forlat)/).catch(() => {});
+  await press(page, 'main button', /^Legg til linje/);
+  await page.click('#form-save');
+  await see(page, 'Linje 1, Beskrivelse');
+  assert.equal((await names()).match(/\bline \d/i), null);
+
+  await goto(page, server.url + '/reports/on-time');
+  await see(page, 'Punktlighet etter gruppe');
+  await page.wait('document.querySelectorAll("main table tbody tr").length > 3', 'the days');
+  assert.doesNotMatch(await page.evaluate('document.querySelector("main").innerText'), /\d{4}-\d\d-\d\d/);
+
+  await goto(page, server.url + '/plan/' + dayAt(1));
+  await page.click('#plan-publish');
+  await see(page, 'kontrolleres, og de gyldige publiseres');
+  await page.click('#plan-publish-dialog-cancel').catch(() => page.key('Escape'));
+
+  await goto(page, server.url + '/audit?entity=user');
+  // the newest rows are Mats' own sign-in and language: the edit is found by its action
+  const row = (await api(server.url, ada, 'GET', '/api/audit?entity=user&pageSize=50')).body.items.find(e => e.action === 'user.update');
+  await page.click('#audit-open-' + row.id);
+  await page.wait('/Leser[^]*Mekaniker/.test(document.querySelector("[role=dialog]")?.innerText ?? "")', 'the roles in words');
 });

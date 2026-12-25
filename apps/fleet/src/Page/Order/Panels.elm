@@ -159,13 +159,24 @@ tracking ctx detail =
         ]
         (List.indexedMap
             (\i e ->
-                Timeline.event (String.fromInt i) e.at (Words.trackingKind ctx.locale e.kind)
+                Timeline.event (String.fromInt i) e.at (trackingTitle ctx detail e.kind)
                     |> Timeline.withAuthor e.actor
                     |> Timeline.withDescription (Trail.sentence ctx.locale e.detail)
                     |> Timeline.withTone (trackingTone e.kind)
             )
             detail.tracking
         )
+
+
+{-| What a driver recorded is named after the service: a pickup is collected, not delivered.
+-}
+trackingTitle : Context -> Detail -> String -> String
+trackingTitle ctx detail kind =
+    if detail.service == "pickup" && List.member kind [ "delivered", "partial" ] then
+        DriverWords.outcome ctx.locale detail.service kind
+
+    else
+        Words.trackingKind ctx.locale kind
 
 
 trackingTone : String -> Theme.Tone
@@ -205,7 +216,19 @@ attempts ctx toMsg state detail =
                 (fact "route")
                 { text = .routeCode, target = \a -> Link.internal ("/routes/" ++ String.fromInt a.routeId) }
                 []
-            , Table.status (Table.columnId "outcome") (fact "outcome") (\a -> ( Ui.stopTone a.status, Copy.status ctx.locale a.status )) []
+            , Table.status (Table.columnId "outcome")
+                (fact "outcome")
+                (\a ->
+                    ( Ui.stopTone a.status
+                    , if a.service == "pickup" && List.member a.status [ "delivered", "partial", "failed" ] then
+                        DriverWords.outcome ctx.locale a.service a.status
+
+                      else
+                        Copy.status ctx.locale a.status
+                    )
+                )
+                []
+            , Table.text (Table.columnId "counted") (fact "counted") (DriverWords.countedParcels ctx.locale) []
             , Table.text (Table.columnId "reason") (fact "reason") (.failureReason >> DriverWords.failureReason ctx.locale) []
             , Table.int (Table.columnId "late") (fact "late") .lateMin [ Table.alignRight ]
             , Table.text (Table.columnId "recipient") (fact "recipient") .recipient []

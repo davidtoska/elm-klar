@@ -205,6 +205,9 @@ func (m *simulator) recordNext(now time.Time, rng *rand.Rand) (bool, error) {
 	if roll >= 96 || pod {
 		in = map[string]any{"version": version, "outcome": "failed", "reason": []string{"nobodyHome", "noAccess", "refused"}[rng.IntN(3)]}
 	}
+	if service == "pickup" && in["outcome"] == "delivered" { // the count is asked for at a pickup
+		in["parcelsDone"] = parcels
+	}
 	done, _, err := m.call("POST", fmt.Sprintf("/api/stops/%d/complete", id), in)
 	return done || status == "pending", err
 }

@@ -1,4 +1,4 @@
-module Copy.Plan exposing (addedMessage, amount, buildConsequences, buildMessage, publishedMessage, reason, routesMark, unplannedMark, word)
+module Copy.Plan exposing (addedMessage, amount, buildConsequences, buildMessage, publishConsequences, publishMessage, publishedMessage, reason, routesMark, unplannedMark, word)
 
 {-| The texts of the day plan (screen 10), in Norwegian and English.
 -}
@@ -233,6 +233,20 @@ buildConsequences : Locale -> List String
 buildConsequences locale =
     [ pick locale "Ledige biler og sjåfører med skift fylles, største bil først." "Free vehicles and drivers with a shift are filled, the largest vehicle first."
     , pick locale "Utkastene kan endres og slettes. Ingenting publiseres." "The drafts can be changed and deleted. Nothing is published."
+    ]
+
+
+publishMessage : Locale -> { day : String, depot : String, drafts : Int } -> String
+publishMessage locale plan =
+    pick locale
+        (count locale plan.drafts "ruteutkast" "ruteutkast" "" "" ++ " for " ++ plan.depot ++ " " ++ plan.day ++ " kontrolleres, og de gyldige publiseres.")
+        (count locale plan.drafts "" "" "draft route" "draft routes" ++ " of " ++ plan.depot ++ " on " ++ plan.day ++ " are checked, and the feasible ones are published.")
+
+
+publishConsequences : Locale -> List String
+publishConsequences locale =
+    [ pick locale "Et utkast uten sjåfør, kjøretøy eller stopp, eller som bryter en hard regel, blir stående som utkast. Du får se hvilke og hvorfor." "A draft without a driver, a vehicle or stops, or that breaks a hard rule, stays a draft. You are shown which and why."
+    , pick locale "Sjåførene får beskjed og ser rutene sine." "The drivers are told and see their routes."
     ]
 
 

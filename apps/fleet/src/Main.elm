@@ -42,6 +42,7 @@ import RoutePages
 import Task
 import Time
 import Types exposing (Model, Msg(..), adminEnv, context, customersEnv, driversEnv, navigation, paletteEnv, place, routesEnv, vehiclesEnv)
+import Ui.Refused as Refused
 import Url exposing (Url)
 import VehicleScreens
 import View
@@ -264,7 +265,9 @@ update msg model =
             signedIn user { model | signIn = PageSignIn.clearPassword model.signIn }
 
         SignedIn (Err failure) ->
-            ( { model | session = Remote.Failed (Api.failureProblem failure), signInFailure = Just failure }, Cmd.none )
+            ( { model | session = Remote.Failed (Api.failureProblem failure), signInFailure = Just failure }
+            , Refused.focus [ ( "email", "sign-in-email" ), ( "password", "sign-in-password" ) ] (SignInMsg PageSignIn.Focused) failure
+            )
 
         RequestSignOut ->
             ( { model | visits = model.visits + 1 }, Api.send "DELETE" "/api/session" (Just (model.seed ++ "-out-" ++ String.fromInt model.visits)) Nothing (D.succeed ()) SignedOut )

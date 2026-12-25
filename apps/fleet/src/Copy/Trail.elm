@@ -6,6 +6,7 @@ Norwegian and the names as they are. A sentence without a known phrase is shown 
 -}
 
 import Copy
+import Copy.Change as Change
 import Copy.Driver as Driver
 import Copy.Drivers as Drivers
 import Copy.Exceptions as Exceptions
@@ -14,8 +15,15 @@ import Klar.Locale as Locale exposing (Locale)
 
 
 sentence : Locale -> String -> String
-sentence locale text =
-    if locale /= Locale.nb then
+sentence locale stored =
+    let
+        text =
+            String.split " " stored |> List.map (Change.dateWord locale) |> String.join " "
+    in
+    if String.startsWith "Bulk " text then
+        bulk locale text
+
+    else if locale /= Locale.nb then
         String.words text |> List.foldl codeWord [] |> List.reverse |> String.join " "
 
     else
@@ -83,7 +91,7 @@ moved locale rest =
 -}
 codeName : Locale -> String -> String
 codeName locale code =
-    [ Routes.statusName, Routes.stopStatus, Exceptions.resolutionName, Driver.failureReason, Copy.status ]
+    [ Routes.statusName, Routes.stopStatus, Exceptions.resolutionName, Driver.failureReason, Copy.status, Copy.role ]
         |> List.map (\words -> words locale code)
         |> List.filter ((/=) code)
         |> List.head
@@ -114,6 +122,24 @@ absence locale text =
 
         _ ->
             Nothing
+
+
+{-| "Bulk setDueOn: 3 changed, 1 skipped" of the orders list.
+-}
+bulk : Locale -> String -> String
+bulk locale text =
+    case String.words text of
+        [ _, action, changed, _, skipped, _ ] ->
+            Copy.pick locale "Samlet endring, " "Bulk change, "
+                ++ Change.bulkAction locale (String.replace ":" "" action)
+                ++ ": "
+                ++ changed
+                ++ Copy.pick locale " endret, " " changed, "
+                ++ skipped
+                ++ Copy.pick locale " hoppet over" " skipped"
+
+        _ ->
+            text
 
 
 joined : String -> String
@@ -160,6 +186,9 @@ counted text =
         done :: "of" :: all :: "parcels" :: "delivered" :: [] ->
             String.join " " [ done, "av", all, "kolli levert" ]
 
+        done :: "of" :: all :: "parcels" :: "collected" :: [] ->
+            String.join " " [ done, "av", all, "kolli hentet" ]
+
         words ->
             case List.reverse words of
                 "in" :: "signed" :: name ->
@@ -177,7 +206,6 @@ phrases =
     [ ( "Created order ", "Opprettet ordre " )
     , ( "Edited order ", "Endret ordre " )
     , ( "Order ", "Ordre " )
-    , ( "Bulk ", "Samlet endring " )
     , ( "Created by ", "Opprettet av " )
     , ( "Edited by ", "Endret av " )
     , ( "Put on route ", "Satt på rute " )

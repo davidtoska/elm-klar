@@ -28,6 +28,7 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Ui
+import Ui.Refused as Refused
 
 
 type alias Model =
@@ -47,7 +48,8 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Failure CheckForm)
+    = Focused
+    | Got (Result Failure CheckForm)
     | Reload
     | Tick (List String)
     | OdometerMsg NumberInput.Msg
@@ -132,6 +134,9 @@ saved msg =
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
+        Focused ->
+            ( model, Cmd.none )
+
         Got result ->
             ( { model | form = Remote.settle model.form (Result.mapError Api.failureProblem result) }, Cmd.none )
 
@@ -182,7 +187,7 @@ update msg model =
                     else
                         Nothing
               }
-            , Cmd.none
+            , Refused.focus [ ( "items", "check-items" ), ( "odometerKm", "check-odometer" ), ( "severity", "check-severity" ), ( "defects", "check-defects" ) ] Focused f
             )
 
 

@@ -142,6 +142,12 @@ func startApp(t *testing.T, file string, demo bool) *testApp {
 	ts := httptest.NewServer(srv.app)
 	t.Cleanup(func() {
 		ts.Close()
+		// klar writes this row for a change whose handler wrote none: a person would read a code and an address
+		var n int
+		var which string
+		if err := srv.store.db.QueryRow("SELECT COUNT(*),COALESCE(MAX(summary),'') FROM klar_audit WHERE action='request.write' AND instr(summary,'/api/_test/')=0").Scan(&n, &which); err == nil && n > 0 {
+			t.Errorf("%d changes without an audit row of their own, such as %s", n, which)
+		}
 		srv.app.Close()
 	})
 	return &testApp{t: t, srv: srv, store: srv.store, url: ts.URL, file: file}

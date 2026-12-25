@@ -439,6 +439,9 @@ fact locale name =
         "outcome" ->
             t "Utfall" "Outcome"
 
+        "counted" ->
+            t "Kolli talt" "Parcels counted"
+
         "reason" ->
             t "Årsak" "Reason"
 
@@ -594,6 +597,9 @@ exceptionKind locale kind =
 
         "cashDifference" ->
             pick locale "Kontantdifferanse" "Cash difference"
+
+        "parcelsMissing" ->
+            pick locale "Kolli manglet ved henting" "Parcels missing at pickup"
 
         other ->
             other

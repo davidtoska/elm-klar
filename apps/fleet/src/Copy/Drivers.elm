@@ -215,6 +215,12 @@ word locale key =
         "chooseDays" ->
             pick locale "Velg første og siste dag i kalenderen." "Choose the first and the last day in the calendar."
 
+        "removeAbsenceTitle" ->
+            pick locale "Fjerne fraværet?" "Remove the absence?"
+
+        "removeAbsenceBody" ->
+            pick locale "Sjåføren kan settes opp igjen disse dagene. Skift som fraværet avlyste, kommer ikke tilbake." "The driver can be planned again on these days. Shifts the absence cancelled do not come back."
+
         "removeAbsence" ->
             pick locale "Fjern" "Remove"
 
@@ -391,7 +397,11 @@ confirmQuestion : Locale -> String -> Maybe ( String, String ) -> String
 confirmQuestion locale name range =
     case range of
         Just ( from, to ) ->
-            pick locale ("Registrere fravær for " ++ name ++ ", " ++ from ++ " til " ++ to ++ "?") ("Register absence for " ++ name ++ ", " ++ from ++ " to " ++ to ++ "?")
+            if from == to then
+                pick locale ("Registrere fravær for " ++ name ++ ", " ++ from ++ "?") ("Register absence for " ++ name ++ ", " ++ from ++ "?")
+
+            else
+                pick locale ("Registrere fravær for " ++ name ++ ", " ++ from ++ " til " ++ to ++ "?") ("Register absence for " ++ name ++ ", " ++ from ++ " to " ++ to ++ "?")
 
         Nothing ->
             name

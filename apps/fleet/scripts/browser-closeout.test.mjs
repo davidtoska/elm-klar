@@ -57,6 +57,7 @@ test('J15 the vehicle check: a clean one lets the route start, an unsafe defect 
   await page.click('#save-check');
   await see(page, 'Enter the odometer.');
   await see(page, 'Tick all the items, or describe the defect.');
+  await page.wait('document.activeElement.id === "check-items"', 'the focus in the first field with an error');
   assert.deepEqual(await checkPage(page), []);
   await shot('d1-check-errors-390');
   await press(page, 'label', /^All of it$/);

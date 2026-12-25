@@ -36,6 +36,7 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Ui
+import Ui.Refused as Refused
 
 
 type alias Model =
@@ -55,7 +56,8 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Failure Sheet)
+    = Focused
+    | Got (Result Failure Sheet)
     | Reload
     | OdometerMsg NumberInput.Msg
     | CashMsg MoneyInput.Msg
@@ -140,6 +142,9 @@ finished msg =
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
+        Focused ->
+            ( model, Cmd.none )
+
         Got result ->
             ( { model | sheet = Remote.settle model.sheet (Result.mapError Api.failureProblem result) }, Cmd.none )
 
@@ -171,7 +176,7 @@ update msg model =
             complete sheet { model | sheet = Remote.Loaded sheet, busy = False, attempt = Nothing }
 
         Saved (Err f) ->
-            ( refused f model, Cmd.none )
+            ( refused f model, Refused.focus [ ( "odometerKm", "close-odometer" ), ( "codHandedMinor", "close-cash" ), ( "returnedOrderIds", "close-returns" ), ( "note", "close-note" ) ] Focused f )
 
         Complete ->
             case ( model.busy, Remote.toMaybe model.sheet ) of

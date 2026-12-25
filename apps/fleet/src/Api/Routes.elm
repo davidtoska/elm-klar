@@ -82,6 +82,8 @@ type alias Stop =
     , parcels : Int
     , recipientName : String
     , recipientPhone : String
+    , service : String
+    , parcelsDone : Int
     }
 
 
@@ -281,6 +283,8 @@ stopDecoder =
         |> with "parcels" D.int
         |> with "recipientName" D.string
         |> with "recipientPhone" D.string
+        |> with "service" D.string
+        |> with "parcelsDone" D.int
 
 
 planDecoder : Decoder Plan

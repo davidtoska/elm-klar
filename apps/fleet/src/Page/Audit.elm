@@ -10,6 +10,7 @@ import Api.Admin as Admin exposing (AuditRow)
 import Context exposing (Context)
 import Copy
 import Copy.Admin as Words
+import Copy.Change as Change
 import Copy.Trail as Trail
 import Html exposing (Html)
 import Kinds
@@ -371,7 +372,7 @@ details ctx row =
          , DescriptionList.text (word "entity") (Words.entity ctx.locale row.entity)
          , DescriptionList.text (word "summary") (Trail.sentence ctx.locale row.summary)
          ]
-            ++ List.map (\( key, value ) -> DescriptionList.text (Words.field ctx.locale key) value) row.other
+            ++ List.map (\( key, value ) -> DescriptionList.text (Words.field ctx.locale key) (Change.value ctx.locale key value)) row.other
         )
     , Text.headingAt 3 (word "changes")
     , if List.isEmpty row.changes then
@@ -379,7 +380,7 @@ details ctx row =
 
       else
         Diff.viewStatic [ Diff.ariaLabel (word "changes"), Diff.settings ctx.settings ]
-            (Diff.fields (List.map (\c -> { label = Words.field ctx.locale c.field, before = c.from, after = c.to }) row.changes))
+            (Diff.fields (List.map (\c -> { label = Words.field ctx.locale c.field, before = Maybe.map (Change.value ctx.locale c.field) c.from, after = Maybe.map (Change.value ctx.locale c.field) c.to }) row.changes))
     , case recordPath row of
         Just path ->
             Layout.row [] [ Button.view [ Button.secondary, Button.id "audit-record", Button.href (Link.internal path), Button.settings ctx.settings ] (word "openRecord") ]

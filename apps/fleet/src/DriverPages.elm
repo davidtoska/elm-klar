@@ -51,6 +51,9 @@ type alias Model =
     , report : ReportProblem.Model
     , seeing : Bool
     , leaving : Bool
+
+    -- what takes the focus when the run sheet has been read again: the button that was pressed is gone
+    , focusNext : List String
     }
 
 
@@ -72,7 +75,7 @@ type Msg
 
 init : Model
 init =
-    { sheet = Remote.NotAsked, stop = Nothing, open = Nothing, flash = Nothing, visits = 0, seed = "", route = Route.MyRoute, check = Nothing, closeOut = Nothing, moving = False, problem = Nothing, attempt = Nothing, moves = 0, outbox = Outbox.init, report = ReportProblem.init "" "/api/my/route/problem", seeing = False, leaving = False }
+    { sheet = Remote.NotAsked, stop = Nothing, open = Nothing, flash = Nothing, visits = 0, seed = "", route = Route.MyRoute, check = Nothing, closeOut = Nothing, moving = False, problem = Nothing, attempt = Nothing, moves = 0, outbox = Outbox.init, report = ReportProblem.init "" "/api/my/route/problem", seeing = False, leaving = False, focusNext = [] }
 
 
 {-| Whether the open page holds something the person typed that is not sent: the shell asks before
@@ -208,23 +211,33 @@ update seed ctx msg model =
     ( { next | leaving = next.leaving || go /= Nothing }, cmd, go )
 
 
+{-| Of several ids the page shows one at most; an id that is not there is ignored.
+-}
+focusOn : List String -> Cmd Msg
+focusOn ids =
+    List.map (ReportProblem.focus >> Cmd.map ReportMsg) ids |> Cmd.batch
+
+
 step : String -> Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe String )
 step seed ctx msg model =
     case msg of
         Got (Ok answer) ->
             let
-                ( outbox, sending ) =
+                ( outbox, resend ) =
                     Outbox.flush model.outbox
 
+                sending =
+                    Cmd.batch [ Cmd.map OutboxMsg resend, focusOn model.focusNext ]
+
                 opened =
-                    openStop seed { model | outbox = outbox, sheet = Remote.Loaded (Maybe.map (Outbox.apply model.outbox) answer) }
+                    openStop seed { model | focusNext = [], outbox = outbox, sheet = Remote.Loaded (Maybe.map (Outbox.apply model.outbox) answer) }
             in
             case ( model.route, model.closeOut, answer ) of
                 ( Route.MyCloseOut, Nothing, Just sheet ) ->
-                    openCloseOut sheet.route.id opened |> (\( next, cmd ) -> ( next, Cmd.batch [ cmd, Cmd.map OutboxMsg sending ], Nothing ))
+                    openCloseOut sheet.route.id opened |> (\( next, cmd ) -> ( next, Cmd.batch [ cmd, sending ], Nothing ))
 
                 _ ->
-                    ( opened, Cmd.map OutboxMsg sending, Nothing )
+                    ( opened, sending, Nothing )
 
         Got (Err f) ->
             if f.status == 404 then
@@ -299,7 +312,7 @@ step seed ctx msg model =
                     ( model, Cmd.none, Nothing )
 
         Moved to (Ok ()) ->
-            ( { model | moving = False, attempt = Nothing, sheet = Remote.refresh model.sheet, flash = Just (CloseOutWords.moved ctx.locale to) }, load, Nothing )
+            ( { model | moving = False, attempt = Nothing, sheet = Remote.refresh model.sheet, flash = Just (CloseOutWords.moved ctx.locale to), focusNext = [ "stop-flash" ] }, load, Nothing )
 
         Moved _ (Err f) ->
             ( { model | moving = False, problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt, sheet = Remote.refresh model.sheet }, load, Nothing )
@@ -341,7 +354,7 @@ step seed ctx msg model =
                     ReportProblem.update inner model.report
             in
             if ReportProblem.sent inner then
-                ( { model | report = report, sheet = Remote.refresh model.sheet, flash = Nothing }, Cmd.batch [ Cmd.map ReportMsg cmd, load ], Nothing )
+                ( { model | report = report, sheet = Remote.refresh model.sheet, flash = Nothing, focusNext = [ "problem-reported" ] }, Cmd.batch [ Cmd.map ReportMsg cmd, load ], Nothing )
 
             else
                 ( { model | report = report }, Cmd.map ReportMsg cmd, Nothing )
@@ -363,7 +376,7 @@ step seed ctx msg model =
                     ( model, Cmd.none, Nothing )
 
         SeenAnswer (Ok ()) ->
-            ( { model | seeing = False, sheet = Remote.refresh model.sheet }, load, Nothing )
+            ( { model | seeing = False, sheet = Remote.refresh model.sheet, focusNext = [ "next-stop", "before-route", "after-route" ] }, load, Nothing )
 
         SeenAnswer (Err f) ->
             ( { model

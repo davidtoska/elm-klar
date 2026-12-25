@@ -112,6 +112,12 @@ word locale key =
         "save" ->
             pick locale "Lagre" "Save"
 
+        "deleteTitle" ->
+            pick locale "Slette vakten?" "Delete the shift?"
+
+        "deleteBody" ->
+            pick locale "Vakten forsvinner fra planen. Det kan ikke angres." "The shift leaves the schedule. It cannot be undone."
+
         "delete" ->
             pick locale "Slett vakt" "Delete shift"
 

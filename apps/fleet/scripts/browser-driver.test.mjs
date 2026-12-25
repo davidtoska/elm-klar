@@ -245,11 +245,26 @@ test('QA r-1 and r-2: a pickup says so and asks for the parcels collected, and t
   await page.wait('location.pathname === "/my-route"', 'the run sheet after the pickup');
   await see(page, `${made.body.number}: collected`);
   assert.equal((await mySheet(cookie)).stops.find(s => s.orderId === made.body.id).status, 'delivered');
+  // fleet-f1-1: two of three is said to the driver, on the order, on the route and to dispatch
+  const counted = '2 of 3 parcels collected';
+  await see(page, counted);
+  await goto(page, server.url + '/my-route/stops/' + (await mySheet(cookie)).stops.find(s => s.orderId === made.body.id).id);
+  await see(page, counted);
 
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await switchTo(page, server.url, people.dana, `/orders/${made.body.id}`);
   await press(page, '[role=tab]', /^Exceptions/);
   await see(page, 'The driver reached the stop');
+  await see(page, 'Parcels missing at pickup');
+  await press(page, '[role=tab]', /^Tracking/);
+  await see(page, counted);
+  await press(page, '[role=tab]', /^Attempts/);
+  await see(page, counted);
+  await goto(page, server.url + '/routes/' + sheet.route.id);
+  await page.wait(`/${counted}/.test(document.querySelector("#route-short")?.innerText ?? "")`, 'the missing parcels above the stops');
+  const missing = (await api(server.url, dana, 'GET', '/api/exceptions?kind=parcelsMissing&pageSize=10')).body.items.find(e => e.orderNumber === made.body.number);
+  await goto(page, server.url + '/exceptions/' + missing.id);
+  await see(page, counted);
   await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   assert.deepEqual(problems(page, refusals), []);
 });

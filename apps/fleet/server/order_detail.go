@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +26,9 @@ type orderAttempt struct {
 	LateMin       int    `json:"lateMin"`
 	FailureReason string `json:"failureReason"`
 	Recipient     string `json:"recipient"`
+	Service       string `json:"service"`
+	Parcels       int    `json:"parcels"` // what the attempt was to deliver or collect
+	ParcelsDone   int    `json:"parcelsDone"`
 }
 
 type trackingEntry struct {
@@ -78,6 +82,21 @@ type trailEntry struct {
 
 const trackingLimit = 100
 
+// outcomeText is what the tracking says under a recorded result, in the words of the seeded events.
+func (a orderAttempt) outcomeText() string {
+	switch {
+	case a.Status == "failed":
+		return "Failed: " + a.FailureReason
+	case a.Service == "pickup" && a.ParcelsDone > 0:
+		return fmt.Sprintf("%d of %d parcels collected", a.ParcelsDone, a.Parcels)
+	case a.Status == "partial":
+		return fmt.Sprintf("%d of %d parcels delivered", a.ParcelsDone, a.Parcels)
+	case a.Recipient != "":
+		return "Received by " + a.Recipient
+	}
+	return ""
+}
+
 // fillDetail adds the lists of the tabs to a detail. code is the order's delivery code, which a
 // message body may contain: without order.write it is masked as ****.
 func (c *Ctx) fillDetail(d *orderDetail, code string) error {
@@ -92,8 +111,8 @@ func (c *Ctx) fillDetail(d *orderDetail, code string) error {
 	d.AttemptList, d.Tracking, d.Files = []orderAttempt{}, []trackingEntry{}, []orderFile{}
 	d.Messages, d.Exceptions, d.Trail = []orderMessage{}, []orderException{}, []trailEntry{}
 
-	rows, err := c.db.Query(`SELECT s.id,s.attempt,s.route_id,r.code,s.status,s.planned_arrival_at,s.arrived_at,s.completed_at,s.on_time,s.late_min,s.failure_reason,s.recipient
-		FROM stops s JOIN routes r ON r.id=s.route_id WHERE s.order_id=? ORDER BY s.attempt,s.id`, id)
+	rows, err := c.db.Query(`SELECT s.id,s.attempt,s.route_id,r.code,s.status,s.planned_arrival_at,s.arrived_at,s.completed_at,s.on_time,s.late_min,s.failure_reason,s.recipient,o.service,`+restParcels+`,s.parcels_done
+		FROM stops s JOIN routes r ON r.id=s.route_id JOIN orders o ON o.id=s.order_id WHERE s.order_id=? ORDER BY s.attempt,s.id`, id)
 	if err != nil {
 		return err
 	}
@@ -102,13 +121,14 @@ func (c *Ctx) fillDetail(d *orderDetail, code string) error {
 		status   string
 		arrived  string
 		finished string
+		outcome  string
 	}
 	var times []stopTimes
 	for rows.Next() {
 		var a orderAttempt
 		var planned, arrived, completed sql.NullString
 		var onTime sql.NullInt64
-		if err := rows.Scan(&a.StopID, &a.Attempt, &a.RouteID, &a.RouteCode, &a.Status, &planned, &arrived, &completed, &onTime, &a.LateMin, &a.FailureReason, &a.Recipient); err != nil {
+		if err := rows.Scan(&a.StopID, &a.Attempt, &a.RouteID, &a.RouteCode, &a.Status, &planned, &arrived, &completed, &onTime, &a.LateMin, &a.FailureReason, &a.Recipient, &a.Service, &a.Parcels, &a.ParcelsDone); err != nil {
 			rows.Close()
 			return err
 		}
@@ -122,7 +142,7 @@ func (c *Ctx) fillDetail(d *orderDetail, code string) error {
 			a.OnTime = &b
 		}
 		d.AttemptList = append(d.AttemptList, a)
-		times = append(times, stopTimes{a.StopID, a.Status, arrived.String, completed.String})
+		times = append(times, stopTimes{a.StopID, a.Status, arrived.String, completed.String, a.outcomeText()})
 	}
 	rows.Close()
 
@@ -161,12 +181,12 @@ func (c *Ctx) fillDetail(d *orderDetail, code string) error {
 		d.Tracking = append(d.Tracking, e)
 	}
 	add(d.CreatedAt, "created", "System", "Order "+d.Number+" for "+d.Customer, 0)
-	for _, st := range times {
-		add(millis(st.arrived), "arrived", "Driver", "Arrived at "+d.City, st.id)
+	for _, st := range times { // the newest first, also when both are in the same second: the result before the arrival
 		switch st.status {
 		case "delivered", "partial", "failed":
-			add(millis(st.finished), st.status, "Driver", "", st.id)
+			add(millis(st.finished), st.status, "Driver", st.outcome, st.id)
 		}
+		add(millis(st.arrived), "arrived", "Driver", "Arrived at "+d.City, st.id)
 	}
 	sort.SliceStable(d.Tracking, func(i, j int) bool { return d.Tracking[i].At > d.Tracking[j].At })
 	if len(d.Tracking) > trackingLimit {

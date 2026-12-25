@@ -25,6 +25,14 @@ view ctx s =
                 Nothing ->
                     []
 
+        counted =
+            case Words.countedParcels ctx.locale s of
+                "" ->
+                    []
+
+                text ->
+                    [ Text.paragraph text ]
+
         reason =
             if String.isEmpty s.failureReason then
                 []
@@ -41,6 +49,7 @@ view ctx s =
     in
     Card.view [ Card.title (Words.outcome ctx.locale s.service s.status), Card.headingLevel 2, Card.id "stop-done" ]
         (completed
+            ++ counted
             ++ reason
             ++ [ Text.caption (Clock.window s.windowFromMin s.windowToMin)
                , ListItem.list [ ListItem.ariaLabel (Words.word ctx.locale "added"), ListItem.settings ctx.settings ] (List.map (\f -> ListItem.view [] f.filename) s.files)

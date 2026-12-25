@@ -293,7 +293,7 @@ overlays ctx model =
         ]
     , ConfirmDialog.view DialogMsg
         [ ConfirmDialog.tone Theme.Warning
-        , ConfirmDialog.message (Words.confirmQuestion ctx.locale model.driverName (chosen model))
+        , ConfirmDialog.message (Words.confirmQuestion ctx.locale model.driverName (chosen model |> Maybe.map (Tuple.mapBoth (Ui.dateText ctx.settings) (Ui.dateText ctx.settings))))
         , ConfirmDialog.consequences consequences
         , ConfirmDialog.confirmLabel (word "save")
         , ConfirmDialog.onConfirm Confirm

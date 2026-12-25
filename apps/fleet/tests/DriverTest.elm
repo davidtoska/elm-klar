@@ -21,7 +21,7 @@ stopJson id status =
         ++ ",\"orderNumber\":\"NF-1\",\"customer\":\"Apotek\",\"recipientName\":\"Hanne\",\"recipientPhone\":\"+47 400 00 000\",\"street\":\"Storgata 1\",\"postalCode\":\"0155\",\"city\":\"Oslo\""
         ++ ",\"accessNote\":\"\",\"instructions\":\"\",\"service\":\"delivery\",\"parcels\":2,\"weightG\":4000,\"cooled\":false,\"windowFromMin\":480,\"windowToMin\":600"
         ++ ",\"plannedArrivalAt\":0,\"etaAt\":1000,\"arrivedAt\":null,\"completedAt\":null,\"podRequired\":true,\"codeRequired\":true,\"codMinor\":125000"
-        ++ ",\"failureReason\":\"\",\"recipientDone\":\"\",\"codCollectedMinor\":0,\"lateMin\":0,\"files\":[]}"
+        ++ ",\"failureReason\":\"\",\"recipientDone\":\"\",\"codCollectedMinor\":0,\"lateMin\":0,\"parcelsDone\":0,\"files\":[]}"
 
 
 sheetJson : String
@@ -74,6 +74,20 @@ suite =
             \_ ->
                 List.concatMap (\locale -> List.map (\service -> Words.outcome locale service "delivered") [ "pickup", "delivery" ]) [ Locale.en, Locale.nb ]
                     |> Expect.equal [ "Collected", "Delivered", "Hentet", "Levert" ]
+        , test "a recorded stop says how many parcels were counted" <|
+            \_ ->
+                List.concatMap
+                    (\locale ->
+                        List.map (Words.countedParcels locale)
+                            [ { service = "pickup", status = "delivered", parcels = 3, parcelsDone = 1 }
+                            , { service = "delivery", status = "partial", parcels = 3, parcelsDone = 2 }
+                            , { service = "delivery", status = "delivered", parcels = 3, parcelsDone = 3 }
+                            , { service = "pickup", status = "pending", parcels = 3, parcelsDone = 0 }
+                            ]
+                    )
+                    [ Locale.en, Locale.nb ]
+                    |> Expect.equal
+                        [ "1 of 3 parcels collected", "2 of 3 parcels delivered", "", "", "1 av 3 kolli hentet", "2 av 3 kolli levert", "", "" ]
         , test "the parcels of a pickup are to collect" <|
             \_ ->
                 ( Words.weightText Locale.en "pickup" 3 "12 kg", Words.weightText Locale.en "delivery" 3 "12 kg" )

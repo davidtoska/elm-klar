@@ -212,7 +212,14 @@ changeDecoder : Decoder Change
 changeDecoder =
     let
         text =
-            D.oneOf [ D.string, D.map String.fromInt D.int ]
+            D.oneOf [ D.string, D.map String.fromInt D.int, D.map flag D.bool ]
+
+        flag on =
+            if on then
+                "true"
+
+            else
+                "false"
     in
     D.map3 Change (D.field "field" D.string) (D.field "from" text) (D.field "to" text)
 

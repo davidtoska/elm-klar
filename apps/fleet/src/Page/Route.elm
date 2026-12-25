@@ -13,6 +13,7 @@ import Api.Routes as Routes exposing (Detail, Stop)
 import Context exposing (Context)
 import Copy
 import Copy.CloseOut as CloseOutWords
+import Copy.Driver as DriverWords
 import Copy.Proposal as ProposalWords
 import Copy.Routes as Words
 import Copy.Trail as Trail
@@ -64,6 +65,7 @@ type alias Model =
     , move : MoveStops.Model
     , closeOut : Remote CloseOut.Sheet
     , report : ReportProblem.Model
+    , reported : Bool
     }
 
 
@@ -99,6 +101,7 @@ init seed id =
       , move = MoveStops.init seed "route-move"
       , closeOut = Remote.Loading
       , report = ReportProblem.init seed ("/api/routes/" ++ String.fromInt id ++ "/problem")
+      , reported = False
       }
     , loadAll id
     )
@@ -164,7 +167,13 @@ update ctx msg model =
                 ( model, Cmd.none )
 
             else
-                ( { model | detail = Remote.settle model.detail (Result.mapError Api.failureProblem result) }, Cmd.none )
+                ( { model | detail = Remote.settle model.detail (Result.mapError Api.failureProblem result), reported = False }
+                , if model.reported then
+                    Cmd.map ReportMsg (ReportProblem.focus "route-problem")
+
+                  else
+                    Cmd.none
+                )
 
         Reload ->
             ( { model | detail = Remote.refresh model.detail, closeOut = Remote.refresh model.closeOut }, loadAll model.id )
@@ -178,7 +187,7 @@ update ctx msg model =
                     ReportProblem.update inner model.report
             in
             if ReportProblem.sent inner then
-                ( { model | report = report, detail = Remote.refresh model.detail }, Cmd.batch [ Cmd.map ReportMsg cmd, load model.id ] )
+                ( { model | report = report, reported = True, detail = Remote.refresh model.detail }, Cmd.batch [ Cmd.map ReportMsg cmd, load model.id ] )
 
             else
                 ( { model | report = report }, Cmd.map ReportMsg cmd )
@@ -486,7 +495,7 @@ body ctx permissions model detail =
     , Detail.card ctx (word "factsTitle") [ facts ctx detail ]
     , Detail.card ctx (CloseOutWords.word ctx.locale "startAndEnd") (closeOut ctx permissions model detail)
     , Detail.card ctx (word "load") [ load_ ctx detail ]
-    , Detail.card ctx (word "stopsTitle") [ stopsTable ctx model detail ]
+    , Detail.card ctx (word "stopsTitle") [ Layout.stack [ Layout.gap 3 ] [ RouteNotices.short ctx detail.stops, stopsTable ctx model detail ] ]
     , Detail.card ctx (word "schematic") [ schematic ctx detail ]
     , Detail.card ctx (word "history") [ trail ctx detail ]
     ]
@@ -702,7 +711,7 @@ stopsTable ctx model detail =
                 { text = .orderNumber, target = \s -> Link.internal ("/orders/" ++ String.fromInt s.orderId) }
                 [ Table.width 105, Table.footer (\rows -> Words.stopCount ctx.locale (List.length rows)) ]
             , Table.text (Table.columnId "customer") (word "colCustomer") .customer [ Table.minWidth 140 ]
-            , Table.status (Table.columnId "status") (Copy.statusLabel ctx.locale) (\s -> ( Ui.stopTone s.status, Words.stopStatus ctx.locale s.status )) [ Table.width 135 ]
+            , Table.status (Table.columnId "status") (Copy.statusLabel ctx.locale) (\s -> ( Ui.stopTone s.status, stopResult ctx s )) [ Table.width 135 ]
             , Table.text (Table.columnId "window") (word "colWindow") (\s -> Ui.windowMinutes s.windowFromMin s.windowToMin) [ Table.width 115 ]
 
             -- the day is the route's own: the clock alone leaves room for the status and the delay
@@ -713,6 +722,7 @@ stopsTable ctx model detail =
             , Table.badge (Table.columnId "ontime") (word "colOnTime") (onTime ctx) []
             , Table.int (Table.columnId "weight") (word "colWeight") (.weightG >> Ui.kilos) [ Table.alignRight, Table.footerSum ]
             , Table.int (Table.columnId "parcels") (word "colParcels") .parcels [ Table.alignRight, Table.footerSum ]
+            , Table.text (Table.columnId "counted") (word "colCounted") (DriverWords.countedParcels ctx.locale) [ Table.minWidth 190 ]
             , Table.text (Table.columnId "city") (word "colCity") .city []
             ]
         , Table.ariaLabel (word "stopsTitle")
@@ -720,6 +730,17 @@ stopsTable ctx model detail =
         , Table.settings ctx.settings
         ]
         model.stops
+
+
+{-| A pickup is collected, not delivered.
+-}
+stopResult : Context -> Stop -> String
+stopResult ctx stop =
+    if stop.service == "pickup" && List.member stop.status [ "delivered", "partial", "failed" ] then
+        DriverWords.outcome ctx.locale stop.service stop.status
+
+    else
+        Words.stopStatus ctx.locale stop.status
 
 
 onTime : Context -> Stop -> ( Theme.Tone, String )

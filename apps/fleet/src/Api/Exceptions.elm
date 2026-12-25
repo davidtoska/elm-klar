@@ -63,7 +63,7 @@ type alias Order =
 
 
 type alias Stop =
-    { id : Int, seq : Int, status : String, failureReason : String, etaAt : Time.Posix }
+    { id : Int, seq : Int, status : String, failureReason : String, etaAt : Time.Posix, service : String, parcels : Int, parcelsDone : Int }
 
 
 type alias Option =
@@ -172,12 +172,15 @@ orderDecoder =
 
 stopDecoder : Decoder Stop
 stopDecoder =
-    D.map5 Stop
+    D.map8 Stop
         (D.field "id" D.int)
         (D.field "seq" D.int)
         (D.field "status" D.string)
         (D.field "failureReason" D.string)
         (D.field "etaAt" time)
+        (D.field "service" D.string)
+        (D.field "parcels" D.int)
+        (D.field "parcelsDone" D.int)
 
 
 optionDecoder : Decoder Option

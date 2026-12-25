@@ -107,7 +107,7 @@ form =
         |> Spec.with (Spec.text "Invoice reference" |> Spec.label (say "invoiceRef") |> Spec.rules [ Validate.maxLength 40 ] |> Spec.serverKey "invoiceRef")
         |> Spec.with (Spec.text "Note" |> Spec.label (say "note") |> Spec.rules [ Validate.maxLength 500 ] |> Spec.serverKey "note")
         |> Spec.with
-            (Spec.rows { label = "addresses", item = \_ -> "Address" } siteForm
+            (Spec.rows { label = "addresses", item = say "address" } siteForm
                 |> Spec.label (say "addressesSection")
                 |> Spec.atMost 30
                 |> Spec.serverKey "addresses"

@@ -33,6 +33,7 @@ import Klar.Theme as Theme
 import Page.Orders.Action as Action exposing (Action(..))
 import StatusRule
 import Ui
+import Ui.Refused as Refused
 
 
 type alias Pending =
@@ -68,6 +69,7 @@ type Msg
     | DueOnMsg DatePicker.Msg
     | PriorityMsg (Select.Msg String)
     | Dismiss
+    | Focused
 
 
 {-| What the module needs from Main: the page's key seed, the context, and the list whose
@@ -140,6 +142,9 @@ update env msg model =
         PriorityMsg inner ->
             Select.update inner model.priority |> (\( s, cmd ) -> ( { model | priority = s, fields = Dict.empty }, Cmd.map PriorityMsg cmd, False ))
 
+        Focused ->
+            ( model, Cmd.none, False )
+
         Dismiss ->
             ( { model | outcome = Nothing }, Cmd.none, False )
 
@@ -173,7 +178,17 @@ update env msg model =
                         | dialog = ConfirmDialog.setFailed (Api.failureProblem failure) answered.dialog
                         , fields = failure.fields
                       }
-                    , Cmd.none
+                    , Refused.focus
+                        [ ( "value"
+                          , if action == SetDueOn then
+                                "orders-bulk-day"
+
+                            else
+                                "orders-bulk-priority"
+                          )
+                        ]
+                        Focused
+                        failure
                     , False
                     )
 

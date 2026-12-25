@@ -293,6 +293,7 @@ func (s *Server) standingGenerate(c *Ctx) (any, error) {
 	if !cur.Active {
 		return nil, wrongState("The standing order is stopped.", "Den faste ordren er stoppet.")
 	}
+	c.NoAudit() // each order made writes its own row; when every date has one, nothing changed
 	return c.standingAnswer(id, nil)
 }
 

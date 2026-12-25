@@ -33,6 +33,9 @@ type excStop struct {
 	Status        string `json:"status"`
 	FailureReason string `json:"failureReason"`
 	EtaAt         int64  `json:"etaAt"`
+	Service       string `json:"service"`
+	Parcels       int    `json:"parcels"`
+	ParcelsDone   int    `json:"parcelsDone"`
 }
 
 type excRoute struct {
@@ -107,7 +110,8 @@ func (c *Ctx) exceptionDetailOf(id int64) (any, error) {
 	if rec.StopID != nil {
 		var st excStop
 		var eta string
-		if err := c.db.QueryRow("SELECT id,seq,status,failure_reason,eta_at FROM stops WHERE id=?", *rec.StopID).Scan(&st.ID, &st.Seq, &st.Status, &st.FailureReason, &eta); err != nil {
+		if err := c.db.QueryRow("SELECT s.id,s.seq,s.status,s.failure_reason,s.eta_at,o.service,"+restParcels+",s.parcels_done FROM stops s JOIN orders o ON o.id=s.order_id WHERE s.id=?", *rec.StopID).
+			Scan(&st.ID, &st.Seq, &st.Status, &st.FailureReason, &eta, &st.Service, &st.Parcels, &st.ParcelsDone); err != nil {
 			return nil, err
 		}
 		st.EtaAt = millis(eta)

@@ -297,6 +297,9 @@ func (s *Server) planPublish(c *Ctx) (any, error) {
 			map[string]any{"changes": []map[string]any{{"field": "status", "from": "draft", "to": "published"}}})
 		published = append(published, r.Code)
 	}
+	if len(published) == 0 {
+		c.NoAudit() // nothing changed for anybody: no row, instead of klar's own "request.write"
+	}
 	if err := recomputeStats(c.db, day, body.DepotID); err != nil {
 		return nil, err
 	}

@@ -8,7 +8,6 @@ still need the vehicle.
 -}
 
 import Api exposing (Failure)
-import Api.Customers exposing (TrailEntry)
 import Api.Vehicles as Vehicles exposing (Detail, Use)
 import Api.WorkOrders as WorkOrders
 import Context exposing (Context)
@@ -349,18 +348,11 @@ tabsView ctx canPlan model d =
             , panel Maintenance "tabMaintenance" [ plansPart ctx canPlan model d ] |> count (List.length d.plans)
             , panel Orders "tabOrders" [ ordersTable ctx model d ] |> count (List.length d.workOrders)
             , panel Use "tabUse" (usePart ctx model)
-            , panel History "tabHistory" [ History.view ctx (translated ctx d.trail) ]
+            , panel History "tabHistory" [ History.view ctx d.trail ]
             ]
         ]
         model.tabs
     ]
-
-
-{-| The names of the fields an edit changed, in the language of the page.
--}
-translated : Context -> List TrailEntry -> List TrailEntry
-translated ctx trail =
-    List.map (\e -> { e | changes = List.map (\c -> { c | field = Words.word ctx.locale c.field }) e.changes }) trail
 
 
 overview : Context -> Detail -> List (Html Msg)

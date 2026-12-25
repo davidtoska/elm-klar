@@ -42,6 +42,7 @@ import Page.Order.Panels as Panels
 import Ui
 import Ui.Detail as Detail
 import Ui.OrderStates as OrderStates
+import Ui.Refused as Refused
 
 
 type Tab
@@ -95,6 +96,7 @@ type Msg
     | FromMsg TimePicker.Msg
     | ToMsg TimePicker.Msg
     | NotesMsg Notes.Msg
+    | Focused
 
 
 init : String -> Int -> ( Model, Cmd Msg )
@@ -248,6 +250,9 @@ update ctx msg model =
             in
             ( { suggested | dialog = dialog, pending = Just action, fields = Dict.empty }, Cmd.map DialogMsg cmd )
 
+        Focused ->
+            ( model, Cmd.none )
+
         DueOnMsg inner ->
             DatePicker.update inner model.dueOn |> Tuple.mapBoth (\s -> { model | dueOn = s, fields = Dict.empty }) (Cmd.map DueOnMsg)
 
@@ -281,7 +286,9 @@ update ctx msg model =
                 Err problem ->
                     if ConfirmDialog.isBusy answered.dialog then
                         -- A refused day or window lands on its picker too (422 with fields).
-                        ( { answered | dialog = ConfirmDialog.setFailed (Api.failureProblem problem) answered.dialog, fields = problem.fields }, Cmd.none )
+                        ( { answered | dialog = ConfirmDialog.setFailed (Api.failureProblem problem) answered.dialog, fields = problem.fields }
+                        , Refused.focus [ ( "dueOn", "reattempt-day" ), ( "windowFromMin", "reattempt-from" ), ( "windowToMin", "reattempt-to" ) ] Focused problem
+                        )
 
                     else
                         let

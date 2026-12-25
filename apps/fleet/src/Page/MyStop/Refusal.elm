@@ -6,16 +6,14 @@ stays on its field.
 
 import Api exposing (Failure)
 import Dict exposing (Dict)
+import Ui.Refused as Refused
 
 
 {-| Where a refusal is put right: the first field it names, or the message above the form.
 -}
 fieldId : Failure -> String
 fieldId f =
-    [ ( "parcelsDone", "stop-parcels" ), ( "reason", "stop-reason" ), ( "note", "stop-note" ), ( "codCollectedMinor", "stop-cash" ), ( "lateReason", "stop-late" ), ( "deliveryCode", "stop-code" ) ]
-        |> List.filter (\( name, _ ) -> Dict.member name f.fields)
-        |> List.head
-        |> Maybe.map Tuple.second
+    Refused.field [ ( "parcelsDone", "stop-parcels" ), ( "reason", "stop-reason" ), ( "note", "stop-note" ), ( "codCollectedMinor", "stop-cash" ), ( "lateReason", "stop-late" ), ( "deliveryCode", "stop-code" ) ] f
         |> Maybe.withDefault "stop-problem"
 
 

@@ -32,7 +32,7 @@ func (sd *seeder) seedEvents() {
 	ev("planned", "COALESCE(r.published_at,r.created_at)", actor, "'Put on route '||r.code", "1=1")
 	ev("out", "r.started_at", "'System'", "'Route '||r.code||' left the depot'", "r.started_at IS NOT NULL")
 	ev("arrived", "s.arrived_at", "COALESCE((SELECT name FROM drivers WHERE id=s.driver_id),'Driver')", "'Arrived at '||o.city", "s.arrived_at IS NOT NULL")
-	ev("delivered", "s.completed_at", "COALESCE((SELECT name FROM drivers WHERE id=s.driver_id),'Driver')", "'Received by '||s.recipient", "s.status='delivered'")
+	ev("delivered", "s.completed_at", "COALESCE((SELECT name FROM drivers WHERE id=s.driver_id),'Driver')", "CASE o.service WHEN 'pickup' THEN s.parcels_done||' of '||o.parcels||' parcels collected' ELSE 'Received by '||s.recipient END", "s.status='delivered'")
 	ev("partial", "s.completed_at", "COALESCE((SELECT name FROM drivers WHERE id=s.driver_id),'Driver')", "s.parcels_done||' of '||o.parcels||' parcels delivered'", "s.status='partial'")
 	ev("failed", "s.completed_at", "COALESCE((SELECT name FROM drivers WHERE id=s.driver_id),'Driver')", "'Failed: '||s.failure_reason", "s.status='failed'")
 	ev("skipped", "r.created_at", actor, "'Taken off route '||r.code", "s.status='skipped'")

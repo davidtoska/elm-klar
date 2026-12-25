@@ -17,6 +17,7 @@ import Html exposing (Html)
 import Html.Attributes
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -54,6 +55,7 @@ type alias Model =
     , calendar : Calendar.State
     , absence : Absence.Model
     , dialog : ConfirmDialog.State
+    , removing : Maybe Absence
     , attempt : Ui.Attempt
     , seed : String
     , counter : Int
@@ -71,8 +73,10 @@ type Msg
     | CalendarMsg Calendar.Msg
     | AbsenceMsg Absence.Msg
     | OpenAbsence
+    | AskRemove Absence
     | RemoveAbsence Int
     | Removed (Result Failure ())
+    | Focused
     | Ask
     | CancelDialog
     | DialogMsg ConfirmDialog.Msg
@@ -89,6 +93,7 @@ open seed flash id =
       , calendar = Calendar.init "driver-absences"
       , absence = Absence.init seed
       , dialog = ConfirmDialog.init "driver-dialog"
+      , removing = Nothing
       , attempt = Nothing
       , seed = seed
       , counter = 0
@@ -182,23 +187,33 @@ update ctx msg model =
                 Nothing ->
                     ( next, Cmd.map AbsenceMsg cmd )
 
+        AskRemove absence ->
+            ConfirmDialog.open ("absence-remove-" ++ String.fromInt absence.id) model.dialog |> Tuple.mapBoth (\d -> { model | dialog = d, removing = Just absence, flash = Nothing }) (Cmd.map DialogMsg)
+
         RemoveAbsence id ->
             let
                 ( key, attempt ) =
                     Ui.attemptKey (model.seed ++ "-unabsent-" ++ String.fromInt model.counter) model.attempt (String.fromInt id)
             in
-            ( { model | counter = model.counter + 1, attempt = attempt, problem = Nothing }
+            ( { model | counter = model.counter + 1, attempt = attempt, problem = Nothing, dialog = ConfirmDialog.setBusy model.dialog }
             , Api.send "DELETE" ("/api/absences/" ++ String.fromInt id) (Just key) Nothing (D.succeed ()) Removed
             )
 
         Removed (Ok ()) ->
-            ( { model | flash = Just (Words.word ctx.locale "absenceRemoved"), attempt = Nothing, detail = Remote.refresh model.detail }, load model.id )
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.close model.dialog
+            in
+            ( { model | dialog = dialog, flash = Just (Words.word ctx.locale "absenceRemoved"), attempt = Nothing, detail = Remote.refresh model.detail }, Cmd.batch [ Cmd.map DialogMsg cmd, load model.id, Klar.focus "driver-flash" Focused ] )
+
+        Focused ->
+            ( model, Cmd.none )
 
         Removed (Err f) ->
-            ( { model | problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none )
+            ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem f) model.dialog, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none )
 
         Ask ->
-            ConfirmDialog.open "driver-deactivate" model.dialog |> Tuple.mapBoth (\d -> { model | dialog = d }) (Cmd.map DialogMsg)
+            ConfirmDialog.open "driver-deactivate" model.dialog |> Tuple.mapBoth (\d -> { model | dialog = d, removing = Nothing }) (Cmd.map DialogMsg)
 
         CancelDialog ->
             if ConfirmDialog.isBusy model.dialog then
@@ -243,19 +258,32 @@ overlays ctx model =
     let
         name =
             Remote.toMaybe model.detail |> Maybe.map (\d -> d.row.name) |> Maybe.withDefault ""
+
+        question =
+            case model.removing of
+                Just absence ->
+                    { title = "removeAbsenceTitle"
+                    , message = name ++ ", " ++ Words.kindName ctx.locale absence.kind ++ ", " ++ absenceDays ctx absence
+                    , body = "removeAbsenceBody"
+                    , confirm = "removeAbsence"
+                    , onConfirm = RemoveAbsence absence.id
+                    }
+
+                Nothing ->
+                    { title = "deactivateTitle", message = name, body = "deactivateBody", confirm = "deactivate", onConfirm = Confirm }
     in
     List.map (Overlay.map AbsenceMsg) (Absence.overlays ctx model.absence)
         ++ [ ConfirmDialog.view DialogMsg
                 [ ConfirmDialog.tone Theme.Danger
-                , ConfirmDialog.message name
-                , ConfirmDialog.consequences [ Words.word ctx.locale "deactivateBody" ]
-                , ConfirmDialog.confirmLabel (Words.word ctx.locale "deactivate")
-                , ConfirmDialog.onConfirm Confirm
+                , ConfirmDialog.message question.message
+                , ConfirmDialog.consequences [ Words.word ctx.locale question.body ]
+                , ConfirmDialog.confirmLabel (Words.word ctx.locale question.confirm)
+                , ConfirmDialog.onConfirm question.onConfirm
                 , ConfirmDialog.onCancel CancelDialog
                 , ConfirmDialog.settings ctx.settings
                 ]
                 model.dialog
-                (Words.word ctx.locale "deactivateTitle")
+                (Words.word ctx.locale question.title)
            ]
 
 
@@ -566,6 +594,17 @@ markers ctx d =
         d.absences
 
 
+{-| The days of an absence: one date when it is a single day.
+-}
+absenceDays : Context -> Absence -> String
+absenceDays ctx a =
+    if a.fromOn == a.toOn then
+        Ui.dateText ctx.settings a.fromOn
+
+    else
+        Ui.dateText ctx.settings a.fromOn ++ " - " ++ Ui.dateText ctx.settings a.toOn
+
+
 absencesPart : Context -> Bool -> Model -> Detail -> List (Html Msg)
 absencesPart ctx canAbsence model d =
     let
@@ -576,7 +615,7 @@ absencesPart ctx canAbsence model d =
         row a =
             Layout.row [ Layout.gap 3, Layout.alignCenter, Layout.wrap ]
                 [ Badge.view [ Badge.tone (Ui.driverTone (a.kind /= "sick")), Badge.settings ctx.settings ] (Words.kindName ctx.locale a.kind)
-                , Html.text (Ui.dateText ctx.settings a.fromOn ++ " - " ++ Ui.dateText ctx.settings a.toOn)
+                , Html.text (absenceDays ctx a)
                 , if a.note == "" then
                     Html.text ""
 
@@ -587,7 +626,7 @@ absencesPart ctx canAbsence model d =
                         [ Button.secondary
                         , Button.small
                         , Button.id ("absence-remove-" ++ String.fromInt a.id)
-                        , Button.onClick (RemoveAbsence a.id)
+                        , Button.onClick (AskRemove a)
                         , Button.settings ctx.settings
                         ]
                         (word "removeAbsence")

@@ -308,6 +308,11 @@ func (c *Ctx) recordOutcome(st stopRec, in completeIn, parcels, cash int) error 
 			return err
 		}
 	}
+	if in.Outcome == "delivered" && parcels < st.Parcels { // a pickup where fewer parcels stood ready than ordered
+		if _, _, err := openException(c.db, "parcelsMissing", excRefs{OrderID: st.OrderID, StopID: st.ID}, c.now()); err != nil {
+			return err
+		}
+	}
 	if _, err := c.db.Exec("UPDATE routes SET stops_done=(SELECT COUNT(*) FROM stops WHERE route_id=routes.id AND status NOT IN ('pending','arrived')),updated_at=? WHERE id=?", now, st.RouteID); err != nil {
 		return err
 	}
@@ -317,8 +322,11 @@ func (c *Ctx) recordOutcome(st stopRec, in completeIn, parcels, cash int) error 
 	if err := recomputeStats(c.db, st.Day, st.DepotID); err != nil {
 		return err
 	}
-	c.audit("stop."+in.Outcome, "stop", st.ID, fmt.Sprintf("Stop %s on route %s: %s", st.Number, st.RouteCode, in.Outcome),
-		map[string]any{"changes": []map[string]any{{"field": "status", "from": st.Status, "to": in.Outcome}}})
+	changes := []map[string]any{{"field": "status", "from": st.Status, "to": in.Outcome}}
+	if in.Outcome != "failed" && parcels < st.Parcels {
+		changes = append(changes, map[string]any{"field": "parcels", "from": st.Parcels, "to": parcels})
+	}
+	c.audit("stop."+in.Outcome, "stop", st.ID, fmt.Sprintf("Stop %s on route %s: %s", st.Number, st.RouteCode, in.Outcome), map[string]any{"changes": changes})
 	return nil
 }
 

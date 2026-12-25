@@ -1,11 +1,12 @@
-module Ui.RouteNotices exposing (view)
+module Ui.RouteNotices exposing (short, view)
 
 {-| What dispatch must know at the top of a route: a problem that was reported on it, and changes
-that the driver has not seen yet (D2).
+that the driver has not seen yet (D2). Above its stops: where parcels were missing.
 -}
 
-import Api.Routes exposing (Detail)
+import Api.Routes exposing (Detail, Stop)
 import Context exposing (Context)
+import Copy.Driver as DriverWords
 import Copy.Problem as Words
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -14,6 +15,23 @@ import Klar.Layout as Layout
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Ui
+
+
+{-| The recorded stops where fewer parcels were counted than ordered. The table says it too, but in a
+column that a narrow window hides.
+-}
+short : Context -> List Stop -> Html msg
+short ctx stops =
+    let
+        line stop =
+            DriverWords.stopTitle ctx.locale stop.seq ++ ", " ++ stop.orderNumber ++ ": " ++ DriverWords.countedParcels ctx.locale stop
+    in
+    case List.filter (\stop -> stop.parcelsDone < stop.parcels && DriverWords.countedParcels ctx.locale stop /= "") stops of
+        [] ->
+            Html.text ""
+
+        some ->
+            Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.compact, Alert.id "route-short", Alert.settings ctx.settings ] (List.map line some |> String.join ". ")
 
 
 view : Context -> Detail -> Html msg
