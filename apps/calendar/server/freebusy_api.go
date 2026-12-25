@@ -4,6 +4,7 @@ package main
 // GET api/suggestions (times when everybody can). Both stand on busyOf and schedule.go.
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
 	"sort"
@@ -347,10 +348,11 @@ func freeBusyRoute(c *Ctx) (any, error) {
 	return object{"zone": zone, "items": items, "total": total, "free": free, "withCalendar": known}, nil
 }
 
-// suggestRooms are the rooms a proposal of that length may use, the smallest that fits first.
-func suggestRooms(c *Ctx, heads int, length, from, to int64) ([]scheduleRoom, error) {
+// suggestRooms are the rooms a proposal of that length may use: at the caller's own site first, then
+// where most of the guests work, and the smallest that fits first.
+func suggestRooms(c *Ctx, people []schedulePerson, length, from, to int64) ([]scheduleRoom, error) {
 	site, seats, features := roomFilters(c)
-	rows, err := loadRooms(c.tx, site, max(seats, heads), features)
+	rows, err := loadRooms(c.tx, site, max(seats, len(people)), features)
 	if err != nil {
 		return nil, err
 	}
@@ -366,7 +368,16 @@ func suggestRooms(c *Ctx, heads int, length, from, to int64) ([]scheduleRoom, er
 			allowed = append(allowed, r)
 		}
 	}
-	sort.SliceStable(allowed, func(i, j int) bool { return allowed[i].Capacity < allowed[j].Capacity })
+	near := map[string]int{}
+	for _, p := range people {
+		near[p.Site]++
+		if p.Self {
+			near[p.Site] += len(people)
+		}
+	}
+	sort.SliceStable(allowed, func(i, j int) bool {
+		return cmp.Or(near[allowed[j].Site]-near[allowed[i].Site], allowed[i].Capacity-allowed[j].Capacity) < 0
+	})
 	skipCal, skipEvent := excludedEvent(c)
 	blocks, err := roomBlocks(c.tx, allowed, from, to, skipCal, skipEvent)
 	if err != nil {
@@ -415,7 +426,7 @@ func suggestionsRoute(c *Ctx) (any, error) {
 	}
 	in := suggestInput{People: people, From: from, To: to, Length: int64(minutes) * 60, Viewer: loc, NeedRoom: c.r.URL.Query().Get("room") == "1"}
 	if in.NeedRoom {
-		if in.Rooms, err = suggestRooms(c, len(people), in.Length, from, to); err != nil {
+		if in.Rooms, err = suggestRooms(c, people, in.Length, from, to); err != nil {
 			return nil, err
 		}
 	}

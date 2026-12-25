@@ -389,3 +389,51 @@ N14a (24 Dec 2026), free/busy and suggestions. Built: `server/schedule.go`, `ser
 - `go:embed` sees only files below its own package, and the launchers read the page from the app's root, so the package that embeds is the root of the module.
 - Embedded files have no time of change. Without an ETag of their own a browser reads 6 MB of main.js at every visit.
 - The other half of the slice contradicts itself: `TestLegacyWriteTouchesOnlyChangedRows` must pass unchanged, and it says that a read with an unchanged version reads none of users, calendars and preferences, while the slice wants every legacy handler to read them by SQL; `state_test.go` also names the type. Somebody has to choose between the cache and the deletion first.
+
+## N23, Against the bar (24 Dec 2026)
+
+What walking the demo script at the full size found, none of which any smaller test had seen:
+
+- A submenu that was open closed under the pointer when the answer of `api/session` arrived. `Klar.Menu` knows an open submenu by its
+  place in the list (its docs say so), and "Out of office..." was put in above it. The items that arrive late now stand below, and the item is
+  there, disabled, from the start. This was the browser case in `browser-keys` that failed now and then without a reason. A submenu known by its id or label would not close.
+- The bell was to move within a minute. A random colleague invited a random person, so for one given person it seldom did.
+- "Find a time" proposed the smallest free room of the whole company, in another city.
+- The organiser of a team's meeting read as the id of the calendar.
+- The small seed shows none of the last three. A demo script is worth running as a test, at the size it is shown at.
+
+New for the library:
+
+- KLAR GAP: `TimeGrid` puts the shortest events of a full group behind "+2", so a new half hour of one's own vanishes at once while other
+  teams' meetings stay. The order of the list does not matter. Wanted: an event attribute that says "keep in sight" (or a weight).
+- `Klar.Shortcut` does nothing while a checkbox has the focus (seen with `c` in the calendar list, which is all checkboxes). Its docs name text fields,
+  text areas, selects and editable elements. A checkbox takes no letters, so the shortcut could fire; else the docs should say it.
+- A toast with an action lies on the Save button at the bottom right of a page for 8 seconds, and stays while the pointer rests on it.
+- An event of 15 minutes in `TimeGrid` cuts its second line in half.
+
+The gaps that are still worked around in the code (`grep -rn "KLAR GAP" src`), and why each matters:
+
+| Where | Gap | Instead |
+| --- | --- | --- |
+| `Notices.elm` | `Popover.alignEnd` does not shift a panel that is wider than the room to its left | 290 px on a phone |
+| `Page/Booking/Wizard.elm` | `Spec.step` takes plain text, not `Locale -> String` | the form is made for a language |
+| `Page/People/HourRows.elm` | the same for `Spec.rows` and its `item` | the same |
+| `Page/EventEdit/FindTime.elm`, `Page/People/Detail.elm` | `TimeGrid.reveal` does nothing until the hours are drawn | asked again after 150 ms |
+| `Page/Calendar/View.elm` | an event cannot ask to stay in sight | the person turns calendars off |
+| `Page/Inbox.elm` | a `WorkQueue` row takes no checkbox | chosen in the pane |
+| `Page/Search.elm` | `AppShell` takes the focus after a page has focused its own field | asked again after 120 ms |
+| `Ui.elm` | a checkbox has no color of its own | a small square beside it |
+
+Closed since: `ListItem.contextMenu` exists, so a day of the agenda is one list again.
+
+## K1, moving to klar-go: what stands in the way (24 Dec 2026)
+
+Read from the code and docs of klar-go, not tried. Steps b to g would move sessions, permissions, idempotency, audit and migrations.
+
+- `klar.Open` opens the database itself: no own `*sql.DB`, so no registered functions (`fold`, used by an index) and no cache size (which halved the reports).
+- The session cookie always has the path "/". The frozen contract, and the website that mounts the app under `/calendar-app/`, need the prefix.
+- Routes exist only under `/api/`. `/auth/*` and `/calendar/v3/*` need the same session, and answer errors in Google's shape, which `Config.ErrorBody` cannot tell apart, because it is not given the request.
+- A migration is SQL only; three of the app's also fill their columns with Go.
+- A stored answer cannot leave a secret out (the address of a feed is shown once).
+- The check of `Origin` refuses the website's proxy.
+- Users are numbered; the app knows a person by address in every table.

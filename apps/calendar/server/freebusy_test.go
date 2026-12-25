@@ -179,3 +179,26 @@ func TestSuggestionsWithARoom(t *testing.T) {
 	bad, _ := p.h.call("GET", "/api/suggestions?minutes=1&zone=UTC&"+at10, p.olga, nil, 422)
 	check(t, obj(bad["fields"])["minutes"] != nil, "a length out of range names its field")
 }
+
+// TestSuggestedRoomIsNear: a room at the caller's own site comes before a smaller one elsewhere, and
+// after it the site where most of the guests are.
+func TestSuggestedRoomIsNear(t *testing.T) {
+	p := roomHost(t)
+	db := p.h.app.store.db
+	if _, err := db.Exec(`INSERT INTO sites(id,name,city,zone,country) VALUES('bergen','Bergen','Bergen','Europe/Oslo','NO'),('bodo','Bodø','Bodø','Europe/Oslo','NO');
+INSERT INTO resources(id,name,site_id,floor,capacity,features,policy,departments,max_minutes) VALUES
+('room-bodo@resource.example','Andøya','bodo',1,3,'','open','',0),('room-bergen@resource.example','Fløyen','bergen',1,4,'','open','',0)`); err != nil {
+		t.Fatal(err)
+	}
+	employee(p, "olga@example.org", "Europe/Oslo", "oslo", osloHours)
+	employee(p, "gus@example.org", "Europe/Oslo", "bergen", osloHours)
+	first := func(query string) any {
+		return objects(objects(suggestionsFor(p, "room=1&from=2027-03-10T00:00&to=2027-03-11T00:00"+query)["items"])[0]["rooms"])[0]["id"]
+	}
+	check(t, first("&seats=3&people=gus@example.org") == roomA || first("&seats=3&people=gus@example.org") == roomB, "Oslo first, where Olga works, though both others are smaller")
+	if _, err := db.Exec("UPDATE resources SET active=0 WHERE site_id='oslo'"); err != nil {
+		t.Fatal(err)
+	}
+	check(t, first("&seats=3&people=gus@example.org") == "room-bergen@resource.example", "then the site of the guest")
+	check(t, first("&seats=3") == "room-bodo@resource.example", "and else the smallest")
+}

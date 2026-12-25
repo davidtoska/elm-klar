@@ -70,6 +70,25 @@ WHERE a1.is_resource=1 AND a1.response='accepted' AND o1.busy=1 AND o2.busy=1 AN
 	}
 }
 
+// TestFirstStepInvitesWhoSignedIn: the demo script promises a new invitation within a minute.
+func TestFirstStepInvitesWhoSignedIn(t *testing.T) {
+	_, h, at := tickerHost(t)
+	h.app.now = func() time.Time { return at }
+	invited := func(email string) int {
+		return h.count("SELECT COUNT(*) FROM notifications WHERE recipient=? AND code='event.invited' AND created>=?", email, at.UTC().Format("2006-01-02T15:04:05.000Z"))
+	}
+	simulate(t, h, at, 1)
+	h.login("bob@example.com")
+	before := invited("bob@example.com")
+	check(t, simulate(t, h, at, 1)["invite"] == 1 && invited("bob@example.com") == max(before, 1), "the first step after a sign-in invites that person")
+	h.login("cleo@example.com")
+	simulate(t, h, at, 1)
+	check(t, invited("cleo@example.com") == 1, "and so for the next one")
+	at = at.Add(time.Minute)
+	simulate(t, h, at, 8)
+	check(t, invited("cleo@example.com") < 8, "after that the company goes on as before")
+}
+
 func TestTickerSparesFixtures(t *testing.T) {
 	s, h, at := tickerHost(t)
 	h.app.now = func() time.Time { return at }
