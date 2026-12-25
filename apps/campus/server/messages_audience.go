@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // An audience is a list of nodes: the whole school, a year level, a homeroom group or a section.
@@ -86,6 +87,24 @@ func (c *Ctx) resolveAudience(nodes []audienceNode) ([]audienceNode, error) {
 		out = append(out, n)
 	}
 	return out, nil
+}
+
+// audienceFor is the stored audience with its labels in the reader's language: they were written in the
+// language of the person who saved the message.
+func (c *Ctx) audienceFor(stored string) []audienceNode {
+	nodes := parseAudience(stored)
+	for i := range nodes {
+		n := &nodes[i]
+		switch n.Kind {
+		case "school":
+			n.Label = c.Say("Whole school", "Hele skolen")
+		case "year":
+			n.Label = fmt.Sprintf("%s %d", c.Say("Year", "Trinn"), n.ID)
+		case "group":
+			n.Label = c.Say("Group ", "Klasse ") + strings.TrimPrefix(strings.TrimPrefix(n.Label, "Group "), "Klasse ")
+		}
+	}
+	return nodes
 }
 
 func parseAudience(stored string) []audienceNode {

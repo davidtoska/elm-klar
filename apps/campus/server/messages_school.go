@@ -35,9 +35,9 @@ func scanMessage(row interface{ Scan(...any) error }) (messageRow, error) {
 	return m, err
 }
 
-func (m messageRow) json(withBody bool) map[string]any {
+func (m messageRow) json(c *Ctx, withBody bool) map[string]any {
 	out := map[string]any{"id": m.ID, "version": m.Version, "subject": m.Subject, "sender": m.Sender, "status": m.Status,
-		"audience": parseAudience(m.Audience), "createdAt": millis(m.CreatedAt), "recipientCount": m.Recipients, "readCount": m.Read}
+		"audience": c.audienceFor(m.Audience), "createdAt": millis(m.CreatedAt), "recipientCount": m.Recipients, "readCount": m.Read}
 	if m.SentAt != "" {
 		out["sentAt"] = millis(m.SentAt)
 	}
@@ -79,7 +79,7 @@ func (s *Server) messagesList(c *Ctx) (any, error) {
 	l.Search(c.Param("q"), "m.subject")
 	return c.Page(l, func(rows *sql.Rows) (any, error) {
 		m, err := scanMessage(rows)
-		return m.json(false), err
+		return m.json(c, false), err
 	})
 }
 
@@ -92,7 +92,7 @@ func (s *Server) messageGet(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.json(true), nil
+	return m.json(c, true), nil
 }
 
 func (s *Server) messageRecipients(c *Ctx) (any, error) {
@@ -176,7 +176,7 @@ func (s *Server) messageCreate(c *Ctx) (any, error) {
 	}
 	m, err := c.loadMessage(id)
 	c.Status = 201
-	return m.json(true), err
+	return m.json(c, true), err
 }
 
 func alreadySent(c *Ctx) error {
@@ -212,13 +212,13 @@ func (s *Server) messageUpdate(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, conflictOf(c, "message", before.json(true))
+		return nil, conflictOf(c, "message", before.json(c, true))
 	}
 	if err = c.Audit("message.update", "message", id, "Message draft changed: "+in.Subject, nil); err != nil {
 		return nil, err
 	}
 	m, err := c.loadMessage(id)
-	return m.json(true), err
+	return m.json(c, true), err
 }
 
 func (s *Server) messageSend(c *Ctx) (any, error) {
@@ -256,5 +256,5 @@ func (s *Server) messageSend(c *Ctx) (any, error) {
 		return nil, err
 	}
 	m, err = c.loadMessage(id)
-	return m.json(true), err
+	return m.json(c, true), err
 }

@@ -127,3 +127,16 @@ func TestRecipientsSnapshot(t *testing.T) {
 		t.Errorf("a guardian who did not receive it: %d", o.status)
 	}
 }
+
+// The label of an audience is stored in the sender's language and shown in the reader's.
+func TestAudienceLabelFollowsTheReader(t *testing.T) {
+	a := newApp(t, true)
+	id := a.one(`SELECT id FROM messages WHERE audience LIKE '%Klasse 10B%'`)
+	for lang, want := range map[string]string{"en": "Group 10B", "nb": "Klasse 10B"} {
+		r := a.do("GET", fmt.Sprintf("/api/messages/%d", id), nil, opts{cookie: a.ingrid(), lang: lang})
+		got := r.json()["audience"].([]any)[0].(map[string]any)["label"]
+		if got != want {
+			t.Errorf("%s: %v, want %q", lang, got, want)
+		}
+	}
+}
