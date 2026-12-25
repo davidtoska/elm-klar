@@ -280,9 +280,18 @@ S11b (absence calendar, deputy, CSV). Notes:
   server's clock); the organisation said "0 (0 direct)" people for every department, because the answer about one department has no
   counts and the decoder put 0 in their place (the card reads them from the tree); the outcome of a bulk change went away again
   when the closed dialog gave the focus back; the rows of a review form were called "Competency" in Norwegian too.
-- **Still open, no marker (25 Dec 2026).** `WorkflowBuilder.readOnly` keeps the disabled palette "Add a step" and the empty
-  inspector, so the Process tab of a checklist shows an editor nobody can use above the stages. `WorkflowRun` would need an
-  `Engine` run and the server decides the path (see S17), so the tab is left as it was.
+- **Two testers in every role (25 Dec 2026).** 42 findings, 41 fixed. Most had one of four causes, each fixed in one place: the
+  client guessed what a role may do (the record now carries `can`); the seed wrote a history that was not the records (it is now
+  derived from them); a sick leave without a last day was read as one that ends today; and a key or an English word was printed as
+  it came from the server. On Klar, still open: (1) `PermissionMatrix` cuts the names of the permissions at 1280 px with no way to
+  widen or wrap the column, so the roles page shows "See the team's private phon..." (the whole name is in `title`).
+  (2) `Chart.dates` writes days without a year on an axis of two points years apart; the salary chart uses `Chart.categories` with
+  whole dates when there are fewer than three points. (3) `Text.paragraph` and `Text.muted` do not break a very long word, so a
+  long name pushed the page sideways at 390 px; the approvers are a `DescriptionList`, which breaks it. (4) The error summary
+  names a row of `Spec.rows` by its number only; the message of the server names the competency instead. (5) klar-go's
+  `Ctx.Require` puts the key of the permission in its text; `Copy.Permission.inWords` puts the name in its place.
+- **The Process tab** drew a read-only `WorkflowBuilder` (with its disabled palette) above the stages, so the process stood there
+  twice. The builder is gone, the tab is only for those who run checklists, and each stage names who works on it.
 
 ## KLAR GAPs in the code
 

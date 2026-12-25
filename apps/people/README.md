@@ -33,7 +33,7 @@ Open **http://127.0.0.1:8804**. Flags of the Go server (`go run ./server`):
 | `--clock` | real clock | RFC 3339 moment or `YYYY-MM-DD`; only with `--demo`, else the server exits naming `--demo`. Use a fresh `--db` with it |
 
 If `data/people.sqlite` was seeded by an older version, the start says so and changes nothing:
-delete the file for the new company. The seed version is now 14.
+delete the file for the new company. The seed version is now 15.
 
 ## Demo users
 
@@ -166,6 +166,19 @@ How some of it works:
 - **Live updates**: the client asks `GET /api/changes?since=` every 10 s while the tab is visible and Live
   is on, and only the lists that changed are read again; a form with a draft never is.
 - **The ticker** (`--simulate`) sends the requests a person would send through the real routes.
+
+- **What a page offers is what the server allows.** `GET /api/employees/{id}` has `can`: what the reader may open
+  or start for that person (time off, reviews, activity, absence, a proposal, the confirmation), by the
+  rules of the routes. Tabs, buttons and the forms behind an address read it, so nobody
+  fills in a form that cannot be saved. Payroll has "Change pay" on the record and no job fields.
+- **Undo.** A scheduled change is cancelled from the record, a last day is undone there
+  (`DELETE /api/employees/{id}/termination`), and a sick-leave follow-up that was marked as done opens
+  again with `POST /api/leave/follow-ups/{id}/reopen`. The records of a hire cannot be cancelled.
+- **A confirmation of employment** is printed only for somebody who is employed today, by the person,
+  a manager above and HR or payroll; what the reader may not see is left out.
+- **A salary in DKK, SEK or GBP** is compared with the NOK band converted at `fx_rates`; the page says so.
+- **Permissions have names.** `Copy/Permission.elm` and `permissionTable` hold the same names in both
+  languages (a test compares them); a key such as `audit.view` is never shown.
 
 ## Patterns
 

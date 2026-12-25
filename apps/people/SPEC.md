@@ -65,7 +65,7 @@ compact) and C14 (390 px); C3 opens every navigation entry of HR and of the admi
 | Screen | State |
 | --- | --- |
 | Onboarding and offboarding (`/checklists`, `?kind=offboarding`) | built (S17, 17 Dec 2026: `Page/Checklists.elm`; `Tabs` and a `ListItem` list of running runs with person, first or last day, stage, `Progress`, overdue badge and owner of the next task; a plain list from `GET /api/checklists?status=running`, not a `ServerList` (no paging or saved views yet)) |
-| Checklist (`/checklists/:id`) | built (S17: `Page/Checklist.elm`; Tasks tab by stage with the kind of each task (tick, fill in, read and accept), skip with a reason in a `ConfirmDialog`, the decision as buttons; Process tab: the definition as a read-only `WorkflowBuilder` over a `Workflow.Definition` made from the app's JSON, and one `WorkflowNode` per stage with the server's status and visits; both tabs mark the same active stage) |
+| Checklist (`/checklists/:id`) | built (S17: `Page/Checklist.elm`; Tasks tab by stage with the kind of each task (tick, fill in, read and accept), skip with a reason in a `ConfirmDialog`, the decision as buttons; Process tab, for `checklists.manage`: one `WorkflowNode` per stage with who works on it and the server's status and visits; both tabs mark the same active stage) |
 | Sign in | built (S4a: own page module, demo users as a list, language control) |
 | Home (`/`) | built (S13a, 16 Dec 2026: `Page/Home.elm` with `Page/Home/Tiles.elm`; each block is its own `Remote` from `GET /api/me/home/{part}` with its own retry; "My time off", "My tasks" (a new hire gets the first-day facts and the onboarding `Progress`), "My scheduled changes" for `leave.request`; "My team" client-mode `Table` for `leave.viewTeam`; six company tiles that are links, three charts each with a visible table of the same numbers (headcount by month, hires against leavers, headcount by level-1 department as a donut whose segment opens the Directory filtered) for `reports.view`; "Latest activity" `Timeline` of the last 15 audit rows for `audit.view`. The old `/api/dashboard` is deleted) |
 | Search (`/search?q=`) | built (S13a: `Page/Search.elm`, `SearchInput`, people, departments and leave requests, at most ten each, the text in the address, the match marked with `Search.highlight` in a second text because a `ListItem` title is plain text) |
@@ -226,6 +226,8 @@ seed from an older version is left alone and the start says so: delete
 - `access_log`: one row per viewer, employee, group and day, written by `GET /employees/{id}` (pay shown for another
   person) and `GET /employees/{id}/records` only.
 - Decision (15 Dec): a termination does not restore records it cancelled when it is undone.
+- Decision (25 Dec): the records of a hire cannot be cancelled one by one (409), as a termination cannot; a last day is
+  undone from the record. `GET /api/review-cycles/audience?audience=` counts who gets forms: employed today.
 
 ## S9a: leave requests and balance (server, 15 Dec 2026)
 
@@ -399,7 +401,7 @@ change to Norwegian (the document language is set by `public/index.html`, no por
 - Migration 14 `sick_followups` (`plan` due on day 28, `meeting` due on day 49; `open`, `done`, `cancelled`) and other indexes on the leave tables. Seed version 11 adds sick leaves that run now, some with a grade.
 - A sick leave may be registered without a last day (`endDate` empty): it is approved at once, has `open: true`, and the daily roll-forward adds the working days until it is closed. `gradePercent` is 20 to 100; a day counts as that part of a day.
 - `leave.approve` with the person as a direct report, or `leave.override`, registers sick and care leave for somebody else (`employeeId` in the body); the person gets a notification and the request says who registered it.
-- `POST /api/leave/requests/{id}/return` (`leave.request`; the person, the manager or HR; body `lastDay`) closes it, corrects the days and drops open follow-ups. `POST /api/leave/follow-ups/{id}/done` (`leave.approve`; body `note`).
+- `POST /api/leave/requests/{id}/return` (`leave.request`; the person, the manager or HR; body `lastDay`) closes it, corrects the days and drops open follow-ups. `POST /api/leave/follow-ups/{id}/done` (`leave.approve`; body `note`) and `/reopen` (the one who did it).
 - `GET /api/leave/requests/{id}` has `spell` for an approved sick leave: the day it is on, the days of the employer period (16 in Norway), `canReturn` and the follow-ups. `GET /api/employees/{id}/leave-balances` has `canRegister` and `openSpell`.
 - The Inbox is a union of kinds (`leave`, `followup`); an item is listed only while the step it belongs to is the one being decided and the person has not decided it.
 - Client: `/leave/absence` (oneself) and `/people/:id/absence` (`Page/Absence.elm`), the card "Following up the sick leave" on the request (`Page/SickSpell.elm`).

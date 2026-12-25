@@ -1006,7 +1006,9 @@ Per screen (S = states beyond the common four; K = keys; N = what makes a practi
     `Search.highlight`.
 35. **Employment confirmation.** A one-page letter (name, employee number, title,
     department, employed since, FTE; pay only when the requester ticks it and may see
-    it), light mode, Print button (COMMON 1.19).
+    it), light mode, Print button (COMMON 1.19). Only for a person who is employed today,
+    and only by that person, a manager above, HR or payroll; anything the reader may
+    not see is left out.
 36. **Equality statement, printed.** The table of screen 29 with the company name, year
     and the definitions, light mode, Print button.
 
@@ -1098,7 +1100,7 @@ column is the slice that adds the route.
 | GET `/employees/{id}/reports?asOf=` | `directory.view` | direct reports with the count below each | S5 |
 | GET `/employees/{id}/change-preview` | `employment.change` or `employment.propose` scoped | the body as query; warnings and the diff, writes nothing | S5 |
 | POST `/employees/{id}/changes` W | `employment.change` (pay part: `compensation.change`) | 3.2 record rules | S5 |
-| DELETE `/employees/{id}/changes/{recordId}` W | same | only a future record | S5 |
+| DELETE `/employees/{id}/changes/{recordId}` W | same | only a future record; never one of a hire or a termination (409) | S5 |
 | POST `/employees/{id}/termination` W; DELETE same W | `employment.change` | 3.2; DELETE while `leaving` undoes | S5 |
 | GET `/employees/{id}/trail`, `/employees/{id}/access-log` | scoped (self or `audit.view`) | trail merges audit rows and record creation rows | S5 |
 | GET `/employees/{id}/leave-balances?year=` | scoped: self, a manager above with `leave.viewTeam`, `leave.viewAll` | `availableFor` per type; `projected` for a later year | S9a |
