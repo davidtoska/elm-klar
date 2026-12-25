@@ -559,7 +559,7 @@
 .klar-table__group-inner { display: flex; align-items: center; gap: var(--klar-space-2); min-width: 0; }
 .klar-table__group-title { font-weight: var(--klar-weight-bold); overflow: hidden; text-overflow: ellipsis; }
 .klar-table__group-count { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--klar-text-secondary); }
-.klar-table__group-aggregate { color: var(--klar-text-secondary); }/* The aggregate of a group or subtotal row under its column: a total is never cut. The value comes first and the word after it, laid out from the end, so when both do not fit it is the word that goes to a line of its own. That line has no height (the word's box has none), so it lies below the cell and is clipped: seen it is gone, a screen reader still reads it, and the footer of the table says it. A value wider than the column goes over several lines. */
+.klar-table__group-aggregate { color: var(--klar-text-secondary); }/* The aggregate of a group or subtotal row under its column: a total is never cut. The value stands alone in every row, so a column reads the same whatever the length of its amounts: the word is on a line of its own below the value, which has no height and is clipped. A screen reader still reads it, and the footer of the table shows it. A value wider than the column goes over several lines. */
 .klar-table__cell.klar-table__group-aggregate,
 .klar-table__group-aggregate--inline {
   display: flex;
@@ -572,10 +572,10 @@
 }
 .klar-table__td--right > .klar-table__group-aggregate { justify-content: flex-start; }
 .klar-table__td--center > .klar-table__group-aggregate { justify-content: center; }
-.klar-table__group-aggregate .klar-table__aggregate-label { order: 1; height: 0; white-space: nowrap; }
-.klar-table__aggregate { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }/* The aggregate of a first column with a footer, at the end of the name cell: on a line of its own when the name leaves no room for the value. The word asks for no room of its own (a percentage counts as nothing when the width of the content is measured), only for some of what the name leaves, so it gives way before the value moves. */
+.klar-table__group-aggregate .klar-table__aggregate-label { order: 1; flex: none; width: 100%; height: 0; white-space: nowrap; }
+.klar-table__aggregate { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }/* The aggregate of a first column with a footer, at the end of the name cell: on a line of its own when the name leaves no room for the value. The word asks for no room of its own (a percentage counts as nothing when the width of the content is measured). */
 .klar-table__group-aggregate--inline { flex: 1 1 auto; column-gap: min(6px, 100%); justify-content: flex-start; margin-inline-start: auto; text-align: end; }
-.klar-table__group-aggregate--inline .klar-table__aggregate-label { width: 0; min-width: min(100%, 4.5em); }
+.klar-table__group-aggregate--inline .klar-table__aggregate-label { width: 0; min-width: 100%; }
 .klar-table__group-inner:has(.klar-table__group-aggregate--inline) { flex-wrap: wrap; }/* The subtotal row at the end of an open group (groupSubtotals): the cells of a group row, below the group's rows, with a line above it; one line high like any row. */
 .klar-table__subtotal-row { background: var(--klar-surface-subtle); }/* a line drawn inside the cells, so the row keeps the row height a table that scrolls counts on */
 .klar-table__subtotal-row > .klar-table__td { box-shadow: inset 0 1px 0 var(--klar-border); }

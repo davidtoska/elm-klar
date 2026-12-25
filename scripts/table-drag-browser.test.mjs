@@ -85,8 +85,8 @@ async function open(b, base) {
 }
 
 // The totals of footer, group and subtotal rows (Klar.Table.Footer) with the real stylesheet and
-// the markup the table draws: whatever the width of the column no digit is outside its cell, the
-// word goes before the amount does, and it stays in the page for a screen reader. (3 px up and
+// the markup the table draws: whatever the width of the column no digit is outside its cell, a
+// group row shows the amount without the word, and the word stays in the page for a screen reader. (3 px up and
 // down: the box of a text is taller than its line in a virtual table. There a value of more than two
 // lines ends in an ellipsis, since every row has the same height.)
 test('a total in a narrow column is never cut', { timeout: 120000 }, async t => {
@@ -119,14 +119,12 @@ test('a total in a narrow column is never cut', { timeout: 120000 }, async t => 
   assert.ok(cells.filter(c => c.long).every(c => c.width < 134), 'only a very narrow column has a value of more than two lines');
   assert.deepEqual(cells.filter(c => c.wordSeen && !c.apart), [], 'a word in sight keeps its distance to the amount');
   assert.ok(cells.every(c => c.text.startsWith('Sum ')), 'the word is there for a screen reader, with a space');
-  const seen = (width, text) => cells.find(c => c.group && c.width === width && c.text.includes(text)).wordSeen;
-  assert.equal(seen(134, '6,952'), false, 'the word gives way in a narrow column');
-  assert.equal(seen(218, '6,952'), true, 'and is shown where there is room');
+  assert.deepEqual(cells.filter(c => c.group && c.wordSeen), [], 'a group row never shows the word, so a column does not show it on some rows only');
 });
 
 // Every row of a table that scrolls (Table.virtual) has the row height, whatever its aggregates
 // hold: the spacers and the range in view count on it. In the name cell (a first column with a
-// footer) the word gives way before the value moves to a line of its own.
+// footer) the value moves to a line of its own only when the name leaves no room for it.
 test('group and subtotal rows keep their height', { timeout: 120000 }, async t => {
   const css = ['Tokens', 'Base', 'Core', 'Table'].map(name => fs.readFileSync(fileURLToPath(new URL(`../css/${name}.css`, import.meta.url)), 'utf8')).join('\n');
   const three = 'EUR\u00a02,000,000.00 · NOK\u00a04,952,620.35 · USD\u00a06,952,620.35';
@@ -161,8 +159,8 @@ test('group and subtotal rows keep their height', { timeout: 120000 }, async t =
     assert.deepEqual(rows, rows.map(() => heights[kind]), `${kind} at ${width} px`);
   }
   const plain = width => tables.find(x => !x.kind && x.width === width).last;
-  assert.deepEqual([plain(250).beside, plain(250).word], [true, false], 'the word gives way before the value moves');
-  assert.deepEqual([plain(400).beside, plain(400).word], [true, true], 'and is shown where there is room');
+  assert.deepEqual([plain(250).beside, plain(250).word], [true, false], 'the value stands beside the name, without the word');
+  assert.deepEqual([plain(400).beside, plain(400).word], [true, false], 'also where there is room for it');
   assert.equal(plain(144).beside, false, 'a value with no room beside the name has a line of its own');
   assert.ok(tables.filter(x => x.kind && x.width === 250).every(x => x.last.name > 40), 'the name stays in sight');
   const gap = await b.evaluate(`(() => { const [a, c] = Array.from(document.querySelectorAll('#links button')).map(e => e.getBoundingClientRect()); return c.left - a.right; })()`);
