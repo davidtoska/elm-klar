@@ -676,3 +676,174 @@ test('helpdesk-f1-2: a reply that cannot solve the ticket says what is missing',
   await has('Choose a contact reason before solving.', '#composer');
   assert.equal(await page.evaluate('document.querySelector("#reply-body").value'), 'Here is the answer.');
 });
+
+const key = async letter => {
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: letter, text: letter, unmodifiedText: letter });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: letter });
+};
+const LINE = 'we looked at the export, sent it to the team and asked them to solve it soon. ';
+const reply = () => page.evaluate('document.querySelector("#reply-body")?.value');
+const toasts = () => page.evaluate('Array.from(document.querySelectorAll(".klar-toast__message")).map(t => t.innerText).join("|")');
+const queueRow = id => `!!document.querySelector("#inbox-queue-item-${id}")`;
+
+// Types until the page has seen the change of somebody else, and one sentence more: every
+// letter must land in the same box.
+async function typeUntil(seen, what) {
+  let typed = '';
+  let after = 0;
+  const end = Date.now() + 40000;
+  while (after < LINE.length) {
+    assert.ok(Date.now() < end, `${what} did not reach the page`);
+    const letter = LINE[typed.length % LINE.length];
+    await key(letter);
+    typed += letter;
+    assert.equal(await page.evaluate('document.activeElement?.id'), 'reply-body', `the focus after ${JSON.stringify(typed)} (${what})`);
+    if (after || await page.evaluate(seen)) after += 1;
+    await new Promise(done => setTimeout(done, 25));
+  }
+  assert.equal(await reply(), typed);
+  return typed;
+}
+
+const heldNotice = '!!document.querySelector("#inbox-held")';
+
+test('helpdesk-f2-1: a colleague who takes the ticket does not take it from somebody who is answering it', { timeout: 240000 }, async () => {
+  const admin = await openAs('admin', '/');
+  const users = (await api(server.url, admin, 'GET', '/api/users')).body.items;
+  const ada = users.find(u => u.name.startsWith('Ada')).id;
+  const jonas = users.find(u => u.name.startsWith('Jonas')).id;
+  for (const [view, assigneeId] of [['unassigned', null], ['mine', jonas]]) {
+    const id = await makeTicket(admin, `Answered in ${view}`);
+    const other = await makeTicket(admin, `The next in ${view}`);
+    for (const each of [id, other]) await changeTicket(admin, each, { assigneeId, status: 'open' });
+    await openAs('jonas', `/inbox/${view}?t=${id}`);
+    await page.wait(`${queueRow(id)} && !!document.querySelector("#reply-body")`, 'the ticket');
+    await page.click('#reply-body');
+    await changeTicket(admin, id, { assigneeId: ada });
+    const typed = await typeUntil(heldNotice, 'the new assignee');
+    assert.match(await text('#inbox-held'), /Ada Lindqvist has this ticket now/);
+    assert.equal(await page.evaluate('location.search'), `?t=${id}`);
+    assert.equal(await toasts(), '', 'no toast for the change of somebody else');
+    assert.deepEqual(await checkPage(page), []);
+    // The reply goes to its own customer, and then the queue moves on.
+    await page.key('Enter', 2);
+    await page.wait(`location.search !== "?t=${id}" && !(${queueRow(id)})`, 'the next ticket');
+    const last = (await api(server.url, admin, 'GET', `/api/tickets/${id}`)).body.messages.at(-1);
+    assert.deepEqual([last.authorName, last.body], ['Jonas Moen', typed.trim()]);
+    assert.equal(await page.evaluate('document.activeElement?.closest("#inbox-queue") !== null'), true, 'the focus is in the queue');
+  }
+});
+
+test('helpdesk-f2-1: nobody writes, and the ticket a colleague took stays until another one is chosen', { timeout: 120000 }, async () => {
+  const admin = await openAs('admin', '/');
+  const users = (await api(server.url, admin, 'GET', '/api/users')).body.items;
+  const id = await makeTicket(admin, 'Only read');
+  await openAs('jonas', `/inbox/unassigned?t=${id}`, 'nb');
+  await page.wait(queueRow(id), 'the ticket');
+  await changeTicket(admin, id, { assigneeId: users.find(u => u.name.startsWith('Ada')).id });
+  await has('Ada Lindqvist har saken nå', '#inbox-held');
+  assert.equal(await toasts(), '');
+  assert.equal(await page.evaluate('location.search'), `?t=${id}`);
+  await page.evaluate('document.activeElement?.blur()');
+  await key(await page.evaluate(`document.querySelector('[id^=inbox-queue-item-]').id === "inbox-queue-item-${id}" ? 'j' : 'k'`));
+  await page.wait(`location.search !== "?t=${id}" && !(${queueRow(id)}) && !(${heldNotice})`, 'the row goes with the selection');
+});
+
+test('helpdesk-f2-1: the reply box stays while somebody writes, when the ticket is closed or merged', { timeout: 240000 }, async () => {
+  const admin = await openAs('admin', '/');
+  const into = await makeTicket(admin, 'The one that is kept');
+  for (const [route, end, seen] of [
+    ['/tickets/', id => changeTicket(admin, id, { status: 'closed' }), 'document.querySelector("#send-reply-main")?.disabled || document.querySelector("#send-reply-main")?.getAttribute("aria-disabled") === "true"'],
+    ['/inbox/unassigned?t=', async id => assert.equal((await api(server.url, admin, 'POST', `/api/tickets/${id}/merge`, { targetId: into })).status, 200), `document.querySelector("main").innerText.includes("This ticket was merged into #${into}")`],
+  ]) {
+    const id = await makeTicket(admin, 'Written on');
+    await openAs('jonas', route + id);
+    await page.wait('!!document.querySelector("#reply-body")', 'the reply box');
+    await page.click('#reply-body');
+    await key('W');
+    await key('e');
+    await page.key('Backspace');
+    await page.key('Backspace');
+    await end(id);
+    await typeUntil(seen, route);
+    // The text cannot be sent: Ctrl+Enter changes nothing and says why.
+    const sent = (await api(server.url, admin, 'GET', `/api/tickets/${id}`)).body.messages.length;
+    await page.key('Enter', 2);
+    await new Promise(done => setTimeout(done, 800));
+    assert.equal((await api(server.url, admin, 'GET', `/api/tickets/${id}`)).body.messages.length, sent);
+    assert.ok((await reply()).length > LINE.length, 'the text is still there');
+  }
+});
+
+test('helpdesk-f2-2: a snoozed ticket leaves Mine at once and the next one has the focus', { timeout: 120000 }, async () => {
+  const admin = await openAs('admin', '/');
+  const jonas = (await api(server.url, admin, 'GET', '/api/users')).body.items.find(u => u.name.startsWith('Jonas')).id;
+  for (const locale of ['en', 'nb']) {
+    const id = await makeTicket(admin, 'Later');
+    await changeTicket(admin, id, { assigneeId: jonas, status: 'open' });
+    await changeTicket(admin, await makeTicket(admin, 'Now'), { assigneeId: jonas, status: 'open' });
+    await openAs('jonas', `/inbox/mine?t=${id}`, locale);
+    await page.wait(`${queueRow(id)} && document.querySelector("main h2")?.innerText.includes("Later")`, 'the ticket');
+    await page.evaluate('document.activeElement?.blur()');
+    await key('z');
+    await page.wait(`!(${queueRow(id)}) && location.search !== "?t=${id}" && /^inbox-queue-item-/.test(document.activeElement?.id)`, 'the next ticket');
+    assert.match(await toasts(), locale === 'en' ? /is snoozed for a day/ : /er utsatt i ett døgn/);
+    // Undo brings it back and opens it.
+    await page.evaluate('Array.from(document.querySelectorAll("button")).find(b => /^(Undo|Angre)$/.test(b.innerText.trim())).click()');
+    await page.wait(`${queueRow(id)} && location.search === "?t=${id}"`, 'the ticket again');
+  }
+});
+
+test('helpdesk-f2-4: the question about a conflict names its object and has the focus', { timeout: 150000 }, async () => {
+  const admin = await openAs('admin', '/');
+  const org = (await api(server.url, admin, 'GET', '/api/organisations/3')).body;
+  await openAs('lead', '/organisations/3/edit');
+  await fill(page, 'Notes', 'Mine');
+  const o = org.organisation ?? org;
+  assert.equal((await api(server.url, admin, 'PUT', '/api/organisations/3', { name: o.name, domain: o.domain, plan: o.plan, mrrMinor: o.mrrMinor, accountManagerId: o.accountManagerId, notes: 'Theirs', version: o.version })).status, 200);
+  await page.evaluate('Array.from(document.querySelectorAll("main button")).find(b => b.innerText.trim() === "Save changes").setAttribute("data-test", "save")');
+  await page.click('[data-test=save]');
+  await focused('organisation-conflict', 'the question');
+  await has('Someone else changed this organisation');
+
+  const c = (await api(server.url, admin, 'GET', '/api/customers/2')).body;
+  await open('/customers/2/edit');
+  await fill(page, 'Name', 'My Name');
+  assert.equal((await api(server.url, admin, 'PUT', '/api/customers/2', { name: 'Their Name', email: c.email, phone: c.phone, orgId: c.orgId, language: c.language, notes: c.notes, blocked: c.blocked, version: c.version })).status, 200);
+  await page.key('Enter');
+  await focused('customer-conflict', 'the question of the customer');
+  await has('Someone else changed this customer');
+
+  await openAs('editor', '/kb/2/edit');
+  await page.wait('!!document.querySelector("#article-title")', 'the article');
+  const a = (await api(server.url, admin, 'GET', '/api/kb/articles/2')).body;
+  await fill(page, 'Title', 'My title');
+  const put = await api(server.url, admin, 'PUT', '/api/kb/articles/2', { title: 'Their title', body: a.body, categoryId: a.categoryId, topicId: a.topicId, locale: a.locale, keywords: ['theirs'], note: '', version: a.version });
+  assert.equal(put.status, 200, JSON.stringify(put.body));
+  await page.key('Enter');
+  await focused('article-conflict', 'the question of the article');
+});
+
+test('helpdesk-f2-5: the first drawer that closes gives the focus back to its row', { timeout: 90000 }, async () => {
+  for (const [route, row, drawer] of [['/audit', 'audit-row-2', 'audit-drawer'], ['/automations/runs', 'automation-runs-row-2', 'run-drawer']]) {
+    await openAs('lead', route);
+    await page.wait(`!!document.getElementById("${row}")`, 'the rows');
+    await viaKeys('#' + row);
+    await page.wait(`document.getElementById("${drawer}")?.contains(document.activeElement)`, 'the drawer');
+    await page.key('Escape');
+    await focused(row, 'the row');
+  }
+});
+
+test('helpdesk-f2-6: the line a merge writes is in the language of the reader', { timeout: 90000 }, async () => {
+  const lead = await openAs('lead', '/');
+  const from = await makeTicket(lead, 'Twice');
+  const into = await makeTicket(lead, 'Once');
+  assert.equal((await api(server.url, lead, 'POST', `/api/tickets/${from}/merge`, { targetId: into })).status, 200);
+  for (const [locale, source, target] of [['nb', `Denne saken ble slått sammen med #${into} av Leon Berg.`, `Sak #${from} ble slått sammen med denne saken av Leon Berg.`], ['en', `This ticket was merged into #${into} by Leon Berg.`, `Ticket #${from} was merged into this ticket by Leon Berg.`]]) {
+    await openAs('lead', `/tickets/${from}`, locale);
+    await has(source, 'main');
+    await open(`/tickets/${into}`);
+    await has(target, 'main');
+  }
+});

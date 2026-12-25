@@ -14,6 +14,7 @@ message id kind lineCount =
     , authorName = "Someone"
     , internal = False
     , body = List.repeat lineCount "A line of the mail." |> String.join "\n"
+    , bodyNb = ""
     , createdAt = Time.millisToPosix 0
     , via = "email"
     , attachments = []

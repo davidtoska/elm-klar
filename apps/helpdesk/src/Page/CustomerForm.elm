@@ -13,6 +13,7 @@ import Copy
 import Copy.CustomerForm as Text
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -186,6 +187,7 @@ type Msg
     | GotOrgs String (Result Api.Failure (Api.Page Api.Organisation))
     | ConflictMsg ConflictResolver.Msg
     | ApplyMerged
+    | Focused
     | Cancel
     | Retry
 
@@ -335,7 +337,12 @@ update l seed msg state =
                             else
                                 state.conflict
                       }
-                    , Cmd.map FormMsg cmd
+                    , -- The question stands above the form: it has the focus.
+                      if error.status == 409 then
+                        Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "customer-conflict" Focused ]
+
+                      else
+                        Cmd.map FormMsg cmd
                     , expired error
                     )
 
@@ -362,6 +369,9 @@ update l seed msg state =
 
                     Err error ->
                         ( { state | orgs = Remote.settle state.orgs (Err error.problem) }, Cmd.none, expired error )
+
+        Focused ->
+            ( state, Cmd.none, Stay )
 
         ConflictMsg inner ->
             let

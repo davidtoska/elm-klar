@@ -521,3 +521,19 @@ Seven findings, `helpdesk-f1-1` to `f1-7`, all real; browser cases at the end of
 Library:
 
 - KLAR GAP: `Splitter` sets its ids with `Html.Attributes.id`. When a page draws something else in its place (here: a list on a phone), Elm uses the elements again and leaves `id=""` on them, which counts as a duplicate id. `Page/Kb.elm` keys the two arrangements. `Internal.idAttr` exists for this.
+
+## A second fresh tester (25 Dec 2026)
+
+Six findings, `helpdesk-f2-1` to `f2-6`, all real; five fixed here and `f2-3` reported to the library. Browser cases at the end of `browser-qa.test.mjs`, `HeldTest.elm`, and server cases in `inbox_test.go`, `merge_test.go` and `problems_test.go`.
+
+- A newer version of the open ticket is not a change by the reader. `Page/Inbox/Own.elm` reads from the message that brought it what the reader did; a live update brings only what others did, and an answer to a save can bring both. Only the reader's part moves the queue on and has a toast with Undo.
+- The open ticket never leaves the list by itself (`Page/Inbox/Held.elm`): a list answer without it puts its row back and the pane says why. The row goes when another ticket is chosen.
+- The same fault stood in the reply box: closing or merging a ticket took the box away from somebody who was writing in it, and the next letters were shortcuts. A box in use stays (`Page/Ticket/ReplyBox.elm`), with Send disabled and the reason under it.
+- Also found: a ticket the reader's own change took out of a saved view or "Breaching soon" stayed until the next poll, as the snoozed one did, since only the server knows those lists. They are asked again at once (`AfterMine`). "Take next" while Mine is open shows the new ticket without waiting for the poll. A key that is refused says the server's reason, not "Some fields need attention.".
+- The question of a conflict has the focus on all three pages that ask it (organisation, customer, article).
+- An overlay that is only in the list while it is open cannot know what opened it. The drawers of the audit log and the automation runs are always in it.
+- What a rule was told to write has one text; only the lines the app writes itself have two.
+
+Library:
+
+- KLAR GAP: a toast lies on the open list of a `Select`. At 1280 x 800 the toast of a save covers the last options and the foot of the list of Tags and Followers on the ticket page, which stays open so that several can be chosen; each choice brings the toast back for 15 s. `css/Overlay.css` keeps the stack off dialogs, off the button that sends and off the field in a form, not off an open popup, and `Klar.Toast` has no place to choose. Not worked around.

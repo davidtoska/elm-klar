@@ -227,6 +227,16 @@ func snoozeTicket(c *Ctx) (any, error) {
 	return getDetail(c, id)
 }
 
+// snoozedUntil is when a ticket that is snoozed now comes back, or nil.
+func snoozedUntil(db DB, id int64, now time.Time) (*moment, error) {
+	var until string
+	if err := db.QueryRow(`SELECT snoozed_until FROM tickets WHERE id=?`, id).Scan(&until); err != nil || until <= stamp(now) {
+		return nil, err
+	}
+	m := moment(until)
+	return &m, nil
+}
+
 // wakeSnoozed clears the snoozes that ended, one "snoozed" event each (scheduler part 3).
 func wakeSnoozed(db DB, now time.Time) error {
 	n := stamp(now)

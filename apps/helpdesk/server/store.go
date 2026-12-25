@@ -373,6 +373,17 @@ var migrations = []klar.Migration{
 	CREATE TRIGGER kb_articles_share_ai AFTER INSERT ON kb_articles WHEN new.share_token='' BEGIN
 	  UPDATE kb_articles SET share_token=lower(hex(randomblob(16))) WHERE id=new.id;
 	END;`},
+	{Version: 31, Name: "system lines in Norwegian", SQL: `
+	-- The lines the app writes in a conversation (a merge, a follow-up) are kept in both languages.
+	ALTER TABLE messages ADD COLUMN body_nb TEXT NOT NULL DEFAULT '';
+	UPDATE messages SET body_nb=replace(replace(body,'This ticket was merged into ','Denne saken ble slått sammen med '),' by ',' av ')
+	  WHERE author_kind='system' AND author_name='System' AND body LIKE 'This ticket was merged into #% by %.';
+	UPDATE messages SET body_nb=replace(replace(body,'Ticket #','Sak #'),' was merged into this ticket by ',' ble slått sammen med denne saken av ')
+	  WHERE author_kind='system' AND author_name='System' AND body LIKE 'Ticket #% was merged into this ticket by %.';
+	UPDATE messages SET body_nb=replace(replace(body,'Follow-up to ','Oppfølging av '),', which was closed.',', som var lukket.')
+	  WHERE author_kind='system' AND author_name='System' AND body LIKE 'Follow-up to #%, which was closed.';
+	UPDATE messages SET body_nb=replace(replace(body,'The customer wrote again. Follow-up ticket ','Kunden skrev igjen. Oppfølgingssaken '),' was created.',' ble opprettet.')
+	  WHERE author_kind='system' AND author_name='System' AND body LIKE 'The customer wrote again. Follow-up ticket #% was created.';`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

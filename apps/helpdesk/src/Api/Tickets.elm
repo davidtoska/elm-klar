@@ -17,6 +17,7 @@ module Api.Tickets exposing
     , Tag
     , Ticket
     , Topic
+    , allow
     , change
     , detail
     , draftSaved
@@ -94,8 +95,17 @@ type alias Topic =
     { id : Int, parentId : Maybe Int, name : String, nameNb : String, offered : Bool }
 
 
+{-| Whether I may do this to the ticket now, and why not.
+-}
+allow : String -> Detail -> Allow
+allow action { allowed } =
+    Dict.get action allowed |> Maybe.withDefault { ok = False, reason = "" }
+
+
+{-| `bodyNb` is the Norwegian text of a line the app wrote itself, and empty for what people wrote.
+-}
 type alias Message =
-    { id : Int, authorKind : String, authorName : String, internal : Bool, body : String, createdAt : Time.Posix, via : String, attachments : List Attachment }
+    { id : Int, authorKind : String, authorName : String, internal : Bool, body : String, bodyNb : String, createdAt : Time.Posix, via : String, attachments : List Attachment }
 
 
 type alias Brief =
@@ -136,6 +146,7 @@ type alias Detail =
     , followUps : List Brief
     , articles : List LinkedArticle
     , unsent : List Attachment
+    , snoozedUntil : Maybe Time.Posix
     }
 
 
@@ -250,6 +261,7 @@ message =
         |> field "authorName" D.string
         |> field "internal" D.bool
         |> field "body" D.string
+        |> D.map2 (|>) (D.oneOf [ D.field "bodyNb" D.string, D.succeed "" ])
         |> field "createdAt" moment
         |> field "via" D.string
         |> D.map2 (|>) (D.oneOf [ D.field "attachments" (D.list Attachments.decoder), D.succeed [] ])
@@ -276,6 +288,7 @@ detail =
         |> field "followUps" (D.oneOf [ D.list brief, D.succeed [] ])
         |> field "articles" (D.list (D.map2 LinkedArticle (D.field "id" D.int) (D.field "title" D.string)))
         |> field "unsent" (D.list Attachments.decoder)
+        |> field "snoozedUntilAt" maybeMoment
 
 
 draft : Decoder Draft

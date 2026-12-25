@@ -62,6 +62,7 @@ import Page.CustomerImport
 import Page.Customers
 import Page.Dashboard
 import Page.Inbox
+import Page.Inbox.Own as Own
 import Page.Kb
 import Page.Macros
 import Page.Organisation
@@ -291,31 +292,26 @@ fromTickets ( state, cmd, out ) model =
     following safe (Cmd.map TicketsMsg cmd) { model | tickets = state }
 
 
-{-| On the inbox, a change made in the detail pane (a status, an assignee, a sent reply)
-moves the queue on as the triage keys do: the ticket that left the view leaves the list,
-the next one is selected, and a toast says what happened.
+{-| On the inbox, a change the person made in the detail pane (a status, an assignee, a sent
+reply) moves the queue on as the triage keys do: the ticket that left the view leaves the list,
+the next one is selected, and a toast says what happened. What others did to the ticket only
+shows in its row: somebody may be writing on it.
 -}
-inboxFollows : Context.Context -> Page.Ticket.State -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
-inboxFollows ctx was ( model, cmd ) =
-    let
-        replies detail =
-            List.length (List.filter (\m -> not m.internal && m.authorKind == "agent") detail.messages)
-    in
+inboxFollows : Context.Context -> Page.Ticket.Msg -> Page.Ticket.State -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+inboxFollows ctx msg was ( model, cmd ) =
     case ( model.route, Remote.toMaybe was.detail, Remote.toMaybe model.ticket.detail ) of
-        ( Inbox _ _, Just before, Just after ) ->
-            if
-                (before.ticket.id == after.ticket.id)
-                    && (after.ticket.version > before.ticket.version)
-                    && (before.ticket.status /= after.ticket.status || before.ticket.assigneeId /= after.ticket.assigneeId || replies after > replies before)
-            then
-                let
-                    ( next, more ) =
-                        fromInbox (Page.Inbox.changed ctx (Page.Inbox.beforeOf before.ticket) after model.inbox) model
-                in
-                ( next, Cmd.batch [ cmd, more ] )
+        ( Inbox _ _, Just old, Just new ) ->
+            if old.ticket.id /= new.ticket.id || new.ticket.version <= old.ticket.version then
+                ( model, cmd )
 
             else
-                ( model, cmd )
+                case Own.before ctx.user.id msg was old new of
+                    Just before ->
+                        fromInbox (Page.Inbox.changed ctx (Page.Ticket.isWriting model.ticket) before new model.inbox) model
+                            |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
+
+                    Nothing ->
+                        ( { model | inbox = Page.Inbox.seen new.ticket model.inbox }, cmd )
 
         _ ->
             ( model, cmd )

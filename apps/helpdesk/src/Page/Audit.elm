@@ -288,40 +288,53 @@ columns settings =
 
 overlays : Settings -> State -> List (Overlay.Overlay Msg)
 overlays settings state =
-    case state.selected of
-        Nothing ->
-            []
+    let
+        l =
+            Settings.locale settings
 
-        Just e ->
-            let
-                l =
-                    Settings.locale settings
-            in
-            [ Drawer.view DrawerMsg
-                [ Drawer.subtitle (Fmt.dateTime settings e.at)
-                , Drawer.onRequestClose CloseDrawer
-                , Drawer.footer [ Button.view [ Button.onClick CloseDrawer, Button.settings settings ] (Copy.p l "Lukk" "Close") ]
-                , Drawer.settings settings
-                ]
-                state.drawer
-                (Names.action l e.action)
-                [ DescriptionList.view [ DescriptionList.settings settings ]
-                    ([ DescriptionList.text (Copy.p l "Hvem" "Actor") (Names.actor l e.actor)
-                     , DescriptionList.text (Copy.p l "Objekt" "Entity") (Names.entity l e.entity ++ " #" ++ String.fromInt e.entityId)
-                     ]
-                        ++ (case Trail.summary l e.action e.summary of
-                                "" ->
-                                    []
+        ( title, at, content ) =
+            case state.selected of
+                Just e ->
+                    ( Names.action l e.action, Fmt.dateTime settings e.at, details settings e )
 
-                                text ->
-                                    [ DescriptionList.text (Copy.p l "Sammendrag" "Summary") text ]
-                           )
-                    )
-                , if List.isEmpty e.changes then
-                    Text.paragraph (Copy.p l "Oppføringen har ingen feltendringer." "This entry has no field changes.")
+                Nothing ->
+                    ( Copy.p l "Oppføring" "Entry", "", [] )
+    in
+    -- In the list also while it is closed: that is how it knows which row to give the focus back to.
+    [ Drawer.view DrawerMsg
+        [ Drawer.subtitle at
+        , Drawer.onRequestClose CloseDrawer
+        , Drawer.footer [ Button.view [ Button.onClick CloseDrawer, Button.settings settings ] (Copy.p l "Lukk" "Close") ]
+        , Drawer.settings settings
+        ]
+        state.drawer
+        title
+        content
+    ]
 
-                  else
-                    Diff.viewStatic [ Diff.ariaLabel (Copy.p l "Endringer" "Changes"), Diff.showUnchangedFields, Diff.settings settings ]
-                        (Diff.fields (Trail.fields settings e.changes))
-                ]
-            ]
+
+details : Settings -> Entry -> List (Html Msg)
+details settings e =
+    let
+        l =
+            Settings.locale settings
+    in
+    [ DescriptionList.view [ DescriptionList.settings settings ]
+        ([ DescriptionList.text (Copy.p l "Hvem" "Actor") (Names.actor l e.actor)
+         , DescriptionList.text (Copy.p l "Objekt" "Entity") (Names.entity l e.entity ++ " #" ++ String.fromInt e.entityId)
+         ]
+            ++ (case Trail.summary l e.action e.summary of
+                    "" ->
+                        []
+
+                    text ->
+                        [ DescriptionList.text (Copy.p l "Sammendrag" "Summary") text ]
+               )
+        )
+    , if List.isEmpty e.changes then
+        Text.paragraph (Copy.p l "Oppføringen har ingen feltendringer." "This entry has no field changes.")
+
+      else
+        Diff.viewStatic [ Diff.ariaLabel (Copy.p l "Endringer" "Changes"), Diff.showUnchangedFields, Diff.settings settings ]
+            (Diff.fields (Trail.fields settings e.changes))
+    ]

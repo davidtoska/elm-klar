@@ -440,7 +440,7 @@ update msg model =
                             Page.Ticket.update ctx inner model.ticket
                     in
                     following out (Cmd.map TicketMsg cmd) { model | ticket = ticket }
-                        |> inboxFollows ctx model.ticket
+                        |> inboxFollows ctx inner model.ticket
                 )
 
         CustomersMsg inner ->
@@ -459,7 +459,18 @@ update msg model =
             withContext model (\ctx -> fromOrganisationForm (Page.OrganisationForm.update ctx inner model.organisationForm) model)
 
         InboxMsg inner ->
-            withContext model (\ctx -> fromInbox (Page.Inbox.update ctx inner model.inbox) model)
+            let
+                -- The pane shows the answer to a key too, before the queue moves on.
+                ( shown, cmd ) =
+                    case Page.Inbox.answered inner of
+                        Just detail ->
+                            update (TicketMsg (Page.Ticket.GotDetail detail.ticket.id (Ok detail))) model
+
+                        Nothing ->
+                            ( model, Cmd.none )
+            in
+            withContext shown (\ctx -> fromInbox (Page.Inbox.update ctx (Page.Ticket.isWriting shown.ticket) inner shown.inbox) shown)
+                |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
 
         MacrosMsg inner ->
             fromMacros (Page.Macros.update model.settings (seed model) inner model.macroPage) model

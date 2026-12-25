@@ -1,4 +1,4 @@
-module Page.Ticket.Composer exposing (Msg(..), Out(..), Review, State, afterFailure, draftTimer, hasText, init, insertReply, load, open, subscriptions, update, view)
+module Page.Ticket.Composer exposing (Msg(..), Out(..), Review, State, afterFailure, draftTimer, hasText, init, insertReply, isInUse, load, open, subscriptions, update, view)
 
 {-| The reply box of a ticket: public reply or internal note, a Markdown editor, the macro
 picker with the server's preview, a split "Send" button with the status to set after
@@ -186,6 +186,13 @@ saveDraft context seq text state =
 hasText : State -> Bool
 hasText state =
     String.trim (MarkdownEditor.value state.editor) /= ""
+
+
+{-| The box holds a text, or was opened to write one: it stays whatever happens to the ticket.
+-}
+isInUse : State -> Bool
+isInUse state =
+    hasText state || Draft.waits state.draft
 
 
 {-| The ticket arrived: the first time, take my draft from it. Later answers (after a
@@ -611,11 +618,6 @@ type alias Data msg =
     }
 
 
-allow : String -> Api.Detail -> Api.Allow
-allow action detail =
-    Dict.get action detail.allowed |> Maybe.withDefault { ok = False, reason = "" }
-
-
 view : Data msg -> State -> Html msg
 view data state =
     let
@@ -623,10 +625,10 @@ view data state =
             Settings.locale data.settings
 
         reply =
-            allow "reply" data.detail
+            Api.allow "reply" data.detail
 
         note =
-            allow "note" data.detail
+            Api.allow "note" data.detail
 
         current =
             if state.internal then
@@ -636,7 +638,7 @@ view data state =
                 reply
     in
     Card.view [ Card.title (Copy.composerTitle l), Card.headingLevel 3, Card.id "composer" ]
-        [ if not reply.ok && not note.ok then
+        [ if not reply.ok && not note.ok && not (isInUse state) then
             -- Closed, or a role or queue that may not write: say why, and show Send disabled.
             Layout.stack [ Layout.gap 3 ]
                 [ Alert.view [ Alert.tone Theme.Info, Alert.settings data.settings ] reply.reason
@@ -644,18 +646,13 @@ view data state =
                 ]
 
           else
-            Layout.stack [ Layout.gap 3 ] [ reviewView data state, editorView data state current ]
+            Layout.stack [ Layout.gap 3 ]
+                [ state.review
+                    |> Maybe.map (.activity >> .messages >> Review.view data.settings { onReview = data.toMsg ReviewActivity, onSendAnyway = data.toMsg SendAnyway })
+                    |> Maybe.withDefault (Html.text "")
+                , editorView data state current
+                ]
         ]
-
-
-reviewView : Data msg -> State -> Html msg
-reviewView data state =
-    case state.review of
-        Nothing ->
-            Html.text ""
-
-        Just review ->
-            Review.view data.settings { onReview = data.toMsg ReviewActivity, onSendAnyway = data.toMsg SendAnyway } review.activity.messages
 
 
 editorView : Data msg -> State -> Api.Allow -> Html msg
@@ -668,7 +665,7 @@ editorView data state current =
             data.toMsg
 
         macroAllowed =
-            (allow "macro" data.detail).ok && not (List.isEmpty data.macros)
+            (Api.allow "macro" data.detail).ok && not (List.isEmpty data.macros)
     in
     Layout.stack [ Layout.gap 3 ]
         [ Layout.row [ Layout.gap 3, Layout.wrap, Layout.alignCenter, Layout.justifyBetween ]
@@ -693,7 +690,7 @@ editorView data state current =
                     Nothing ->
                         []
                  )
-                    ++ (if (allow "reply" data.detail).ok && not state.internal then
+                    ++ (if (Api.allow "reply" data.detail).ok && not state.internal then
                             [ ArticlePicker.view data.settings state.articles |> Html.map (ArticlesMsg >> toMsg) ]
 
                         else
@@ -748,7 +745,7 @@ editorView data state current =
             , MarkdownEditor.rows 6
             , MarkdownEditor.maxLength 20000
             , MarkdownEditor.tabbed
-            , MarkdownEditor.disabled (not current.ok)
+            , MarkdownEditor.disabled (not current.ok && not (isInUse state))
             , MarkdownEditor.onCtrlEnter (toMsg (SendReply Default))
             , MarkdownEditor.errorMaybe
                 (if current.ok then

@@ -65,7 +65,9 @@ type Message struct {
 	AuthorName string `json:"authorName"`
 	Internal   bool   `json:"internal"`
 	Body       string `json:"body"`
-	CreatedAt  moment `json:"createdAt"`
+	// BodyNb is the Norwegian text of a line the app wrote itself; empty for what people wrote.
+	BodyNb    string `json:"bodyNb"`
+	CreatedAt moment `json:"createdAt"`
 	// Via is how the message came: email, web, chat, phone, macro, automation or assistant.
 	Via     string `json:"via"`
 	MacroID *int64 `json:"macroId"`

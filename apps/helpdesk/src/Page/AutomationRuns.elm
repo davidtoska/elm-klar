@@ -307,42 +307,55 @@ columns settings =
 
 overlays : Settings -> State -> List (Overlay.Overlay Msg)
 overlays settings state =
-    case state.selected of
-        Nothing ->
-            []
+    let
+        l =
+            Settings.locale settings
 
-        Just r ->
-            let
-                l =
-                    Settings.locale settings
-            in
-            [ Drawer.view DrawerMsg
-                [ Drawer.subtitle (Fmt.dateTime settings r.at)
-                , Drawer.onRequestClose CloseDrawer
-                , Drawer.footer [ Button.view [ Button.onClick CloseDrawer, Button.settings settings ] (Copy.p l "Lukk" "Close") ]
-                , Drawer.settings settings
-                ]
-                state.drawer
-                r.automation
-                [ DescriptionList.view [ DescriptionList.settings settings ]
-                    [ DescriptionList.text (Copy.p l "Utfall" "Outcome") (outcomeText l r.outcome)
-                    , DescriptionList.html (Copy.p l "Sak" "Ticket")
-                        (Html.a [ Attr.href (Route.href (Route.Ticket r.ticketId)) ] [ Html.text ("#" ++ String.fromInt r.ticketId ++ " " ++ r.subject) ])
-                    , DescriptionList.maybe (Copy.p l "Merknad" "Note")
-                        (if String.isEmpty r.detail then
-                            Nothing
+        ( title, at, content ) =
+            case state.selected of
+                Just r ->
+                    ( r.automation, Fmt.dateTime settings r.at, details settings r )
 
-                         else
-                            Just r.detail
-                        )
-                    ]
-                , if List.isEmpty r.changes then
-                    Text.paragraph (Copy.p l "Kjøringen endret ingenting." "The run changed nothing.")
+                Nothing ->
+                    ( Copy.p l "Kjøring" "Run", "", [] )
+    in
+    -- In the list also while it is closed: that is how it knows which row to give the focus back to.
+    [ Drawer.view DrawerMsg
+        [ Drawer.subtitle at
+        , Drawer.onRequestClose CloseDrawer
+        , Drawer.footer [ Button.view [ Button.onClick CloseDrawer, Button.settings settings ] (Copy.p l "Lukk" "Close") ]
+        , Drawer.settings settings
+        ]
+        state.drawer
+        title
+        content
+    ]
 
-                  else
-                    Diff.viewStatic [ Diff.ariaLabel (Copy.p l "Endringer" "Changes"), Diff.showUnchangedFields, Diff.settings settings ]
-                        (Diff.fields
-                            (Trail.fields settings r.changes)
-                        )
-                ]
-            ]
+
+details : Settings -> Run -> List (Html Msg)
+details settings r =
+    let
+        l =
+            Settings.locale settings
+    in
+    [ DescriptionList.view [ DescriptionList.settings settings ]
+        [ DescriptionList.text (Copy.p l "Utfall" "Outcome") (outcomeText l r.outcome)
+        , DescriptionList.html (Copy.p l "Sak" "Ticket")
+            (Html.a [ Attr.href (Route.href (Route.Ticket r.ticketId)) ] [ Html.text ("#" ++ String.fromInt r.ticketId ++ " " ++ r.subject) ])
+        , DescriptionList.maybe (Copy.p l "Merknad" "Note")
+            (if String.isEmpty r.detail then
+                Nothing
+
+             else
+                Just r.detail
+            )
+        ]
+    , if List.isEmpty r.changes then
+        Text.paragraph (Copy.p l "Kjøringen endret ingenting." "The run changed nothing.")
+
+      else
+        Diff.viewStatic [ Diff.ariaLabel (Copy.p l "Endringer" "Changes"), Diff.showUnchangedFields, Diff.settings settings ]
+            (Diff.fields
+                (Trail.fields settings r.changes)
+            )
+    ]

@@ -2,8 +2,25 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
+
+// oldSystemLines takes the Norwegian text of the app's own lines away and lets the migration
+// that added it write it again, as in a database from before it.
+func oldSystemLines(t *testing.T, e *env) {
+	t.Helper()
+	if _, err := e.store.db.Exec(`UPDATE messages SET body_nb=''`); err != nil {
+		t.Fatal(err)
+	}
+	_, updates, ok := strings.Cut(migrations[30].SQL, "DEFAULT '';")
+	if !ok {
+		t.Fatal("migration 31 is another one")
+	}
+	if _, err := e.store.db.Exec(updates); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // fixturePair returns the two tickets of the demo duplicate pair, oldest first.
 func fixturePair(t *testing.T, e *env) (int64, int64) {
@@ -84,6 +101,19 @@ func TestMergeMovesMessages(t *testing.T) {
 	}
 	if len(src.Messages) != 1 || src.Messages[0].AuthorKind != "system" {
 		t.Fatalf("the source keeps one system message: %d", len(src.Messages))
+	}
+	if m := src.Messages[0]; m.Body != fmt.Sprintf("This ticket was merged into #%d by Leon Berg.", first) || m.BodyNb != fmt.Sprintf("Denne saken ble slått sammen med #%d av Leon Berg.", first) {
+		t.Fatalf("the line in both languages: %q %q", m.Body, m.BodyNb)
+	}
+	if m := d.Messages[len(d.Messages)-1]; !strings.HasPrefix(m.BodyNb, fmt.Sprintf("Sak #%d ble slått sammen med denne saken av ", second)) {
+		t.Fatalf("the target's line in Norwegian: %q", m.BodyNb)
+	}
+	oldSystemLines(t, e)
+	for _, was := range []Message{src.Messages[0], d.Messages[len(d.Messages)-1]} {
+		var nb string
+		if err := e.store.db.QueryRow(`SELECT body_nb FROM messages WHERE id=?`, was.ID).Scan(&nb); err != nil || nb != was.BodyNb {
+			t.Fatalf("an older line in Norwegian: %q, want %q (%v)", nb, was.BodyNb, err)
+		}
 	}
 	if n := count(t, e, `SELECT COUNT(*) FROM ticket_events WHERE kind='merged' AND ticket_id IN (?,?)`, first, second); n != 2 {
 		t.Fatalf("a merged event on both: %d", n)

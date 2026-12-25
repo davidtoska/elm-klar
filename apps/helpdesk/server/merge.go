@@ -164,17 +164,13 @@ func mergeTickets(c *Ctx) (any, error) {
 	if _, err = c.DB.Exec(`DELETE FROM drafts WHERE ticket_id=?`, id); err != nil {
 		return nil, err
 	}
-	for _, m := range []struct {
-		ticket int64
-		en     string
-	}{
-		{id, "This ticket was merged into #" + tid + " by " + c.User.Name + "."},
-		{dst.ID, "Ticket #" + sid + " was merged into this ticket by " + c.User.Name + "."},
-	} {
-		if _, err = c.DB.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at,via) VALUES(?,?,?,?,?,?,?,?)`,
-			m.ticket, "system", nil, "System", 1, m.en, now, "automation"); err != nil {
-			return nil, err
-		}
+	if err = systemLine(c.DB, id, now, "This ticket was merged into #"+tid+" by "+c.User.Name+".",
+		"Denne saken ble slått sammen med #"+tid+" av "+c.User.Name+"."); err != nil {
+		return nil, err
+	}
+	if err = systemLine(c.DB, dst.ID, now, "Ticket #"+sid+" was merged into this ticket by "+c.User.Name+".",
+		"Sak #"+sid+" ble slått sammen med denne saken av "+c.User.Name+"."); err != nil {
+		return nil, err
 	}
 	if _, err = c.DB.Exec(`UPDATE tickets SET merged_into_id=?,updated_at=?,version=version+1 WHERE id=?`, dst.ID, now, id); err != nil {
 		return nil, err

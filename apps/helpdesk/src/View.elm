@@ -40,6 +40,7 @@ import Page.Customers
 import Page.Dashboard
 import Page.Help
 import Page.Inbox
+import Page.Inbox.Views
 import Page.Kb
 import Page.Macros
 import Page.NoAccess
@@ -109,7 +110,7 @@ navigation settings can inbox =
                     True
 
         ids =
-            routeIds (List.map (\pin -> Inbox pin.key Nothing) (Page.Inbox.pins inbox))
+            routeIds (List.map (\pin -> Inbox pin.key Nothing) (Page.Inbox.Views.pins inbox))
 
         pinned pin =
             SideNav.item ids { key = Inbox pin.key Nothing, label = pin.name, href = Route.href (Inbox pin.key Nothing) }
@@ -137,7 +138,7 @@ navigation settings can inbox =
             |> SideNav.withIcon Icon.checkCircle
             |> withCount (Page.Inbox.needsReply inbox)
          ]
-            ++ List.map pinned (Page.Inbox.pins inbox)
+            ++ List.map pinned (Page.Inbox.Views.pins inbox)
             ++ [ SideNav.item ids { key = Tickets "", label = Copy.ticketsTitle l, href = Route.href (Tickets "") }
                     |> SideNav.withIcon Icon.inbox
                , SideNav.item ids { key = Views, label = Route.title l Views, href = Route.href Views }
@@ -487,7 +488,7 @@ allowedPage model user =
         Inbox _ _ ->
             Layout.stack [ Layout.gap 4 ]
                 [ Text.headingAt 1 (Route.title (locale model) model.route)
-                , Page.Inbox.view InboxMsg (context model user) model.inbox (\_ -> Page.Ticket.pane (context model user) model.ticket |> Html.map TicketMsg)
+                , Page.Inbox.view InboxMsg (context model user) model.inbox (\_ -> Page.Ticket.pane (context model user) (Page.Inbox.notice (context model user) model.ticket.detail model.inbox) model.ticket |> Html.map TicketMsg)
                 ]
 
         Macros ->

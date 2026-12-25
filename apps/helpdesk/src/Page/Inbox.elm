@@ -1,4 +1,4 @@
-module Page.Inbox exposing (Before, Msg(..), State, badges, beforeOf, changed, init, needsReply, open, overlays, pins, refresh, update, view)
+module Page.Inbox exposing (Msg(..), State, answered, badges, changed, init, needsReply, notice, open, overlays, refresh, seen, update, view)
 
 {-| The inbox (screen 3, F2): five views as tabs with counts, a `WorkQueue` ordered by
 the next due time, and the selected ticket in the detail pane (the ticket page's
@@ -6,7 +6,8 @@ conversation, reply box and properties, drawn by `Page.Ticket.pane` from Main's 
 state). The selected ticket is in the address (`?t=`). A saved view of the ticket list can be pinned (`/views`): it follows as a tab
 and is worked with the same keys. The keys are declared in `Keys`
 and arrive here as messages. After an action the next ticket is selected and a toast
-names what happened, with Undo for status and assignee changes.
+names what happened, with Undo for status and assignee changes. What others do never moves
+the selection or the focus: the open ticket is held where it is (`Page.Inbox.Held`).
 -}
 
 import Api
@@ -30,7 +31,9 @@ import Klar.Tabs as Tabs
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Klar.WorkQueue as WorkQueue
-import Page.Inbox.Row as Row
+import Page.Inbox.Held as Held
+import Page.Inbox.Row as Row exposing (Before)
+import Page.Inbox.Views as Views
 import Page.Inbox.Zero as Zero
 import Route exposing (Route(..))
 import Route.Inbox
@@ -52,17 +55,23 @@ type alias State =
     , toasts : Toast.State Msg
     , writes : Int
     , busy : Bool
+    , held : Maybe Int
     }
 
 
-type alias Before =
-    Row.Before
+{-| Which rows were asked for: a further page, all that are loaded once more, or those after the
+person's own change of this ticket.
+-}
+type Asked
+    = Page Int
+    | Again
+    | AfterMine Int
 
 
 type Msg
     = QueueMsg WorkQueue.Msg
     | TabsMsg (Tabs.Msg String)
-    | Got String Int (Result Api.Failure (Api.Page Inbox.Item))
+    | Got String Asked (Result Api.Failure (Api.Page Inbox.Item))
     | GotCounts (Result Api.Failure (Dict String Int))
     | GotSaved (Result Api.Failure (List Inbox.Saved))
     | LoadMore
@@ -85,67 +94,11 @@ type Msg
     | Measured Bool (Result Dom.Error Dom.Element)
 
 
-{-| The saved views I pinned, with their counts, for the tabs and the navigation.
--}
-pins : State -> List { key : String, name : String, count : Int }
-pins state =
-    state.saved
-        |> List.filter .pinned
-        |> List.map (\v -> { key = v.key, name = v.name, count = countOf v.key state })
-
-
-countOf : String -> State -> Int
-countOf key state =
-    Dict.get ("inbox." ++ key) state.counts |> Maybe.withDefault 0
-
-
-{-| The keys of the tabs: the built-in views, the pinned ones, and an open view that is
-neither (a link to a view that is not pinned).
--}
-tabKeys : State -> List String
-tabKeys state =
-    let
-        fixed =
-            Route.Inbox.views ++ List.map .key (pins state)
-    in
-    if List.member state.view fixed then
-        fixed
-
-    else
-        fixed ++ [ state.view ]
-
-
 {-| How many tickets wait for my reply, for the navigation.
 -}
 needsReply : State -> Int
 needsReply state =
-    countOf "needsReply" state
-
-
-viewName : Locale -> State -> String -> String
-viewName l state key =
-    case key of
-        "mine" ->
-            Copy.p l "Mine" "Mine"
-
-        "unassigned" ->
-            Copy.p l "Uten ansvarlig" "Unassigned"
-
-        "breaching" ->
-            Copy.p l "Snart brudd" "Breaching soon"
-
-        "snoozed" ->
-            Copy.p l "Utsatt" "Snoozed"
-
-        "needsReply" ->
-            Copy.p l "Trenger svar" "Needs reply"
-
-        _ ->
-            state.saved
-                |> List.filter (\v -> v.key == key)
-                |> List.head
-                |> Maybe.map .name
-                |> Maybe.withDefault (Copy.p l "Lagret visning" "Saved view")
+    Views.countOf "needsReply" state
 
 
 queueId : String
@@ -167,11 +120,12 @@ init =
     , toasts = Toast.init "inbox-toasts"
     , writes = 0
     , busy = False
+    , held = Nothing
     }
 
 
 {-| The route changed to the inbox. A change of the selected ticket alone (the address
-follows the selection) asks for nothing.
+follows the selection) asks for nothing, unless its row is not here ("Take next" in Mine).
 -}
 open : Locale -> String -> Maybe Int -> State -> ( State, Cmd Msg )
 open l viewKey wanted state =
@@ -180,7 +134,13 @@ open l viewKey wanted state =
             WorkQueue.setSelected Ids.int wanted state.queue
     in
     if viewKey == state.view && Remote.toMaybe state.items /= Nothing then
-        ( { state | queue = selection }, Cmd.none )
+        ( letGo { state | queue = selection }
+        , if wanted == Nothing || List.any (\i -> Just i.ticket.id == wanted) (loaded state) then
+            Cmd.none
+
+          else
+            fetchPages l Again state
+        )
 
     else
         ( { state
@@ -194,18 +154,19 @@ open l viewKey wanted state =
                 else
                     Remote.Loading
             , page = 1
+            , held = Nothing
           }
         , Cmd.batch [ fetch l viewKey 1, badges l ]
         )
 
 
 {-| The live refresh: the loaded pages are asked again; rows stay until the answer comes,
-and the queue reports a selected ticket that left the view.
+and the open ticket is held when it left the view.
 -}
 refresh : Locale -> State -> ( State, Cmd Msg )
 refresh l state =
     ( { state | items = Remote.refresh state.items }
-    , Cmd.batch [ fetchPages l state.view state.page, fetchCounts l ]
+    , Cmd.batch [ fetchPages l Again state, fetchCounts l ]
     )
 
 
@@ -219,17 +180,17 @@ fetch l viewKey page =
     Api.get l
         (Builder.absolute [ "api", "inbox" ] [ Builder.string "view" viewKey, Builder.int "page" page, Builder.int "pageSize" pageSize ])
         (Api.page Inbox.item)
-        (Got viewKey page)
+        (Got viewKey (Page page))
 
 
 {-| A refresh asks for everything loaded so far in one page.
 -}
-fetchPages : Locale -> String -> Int -> Cmd Msg
-fetchPages l viewKey pages =
+fetchPages : Locale -> Asked -> State -> Cmd Msg
+fetchPages l asked state =
     Api.get l
-        (Builder.absolute [ "api", "inbox" ] [ Builder.string "view" viewKey, Builder.int "pageSize" (min 200 (pageSize * pages)) ])
+        (Builder.absolute [ "api", "inbox" ] [ Builder.string "view" state.view, Builder.int "pageSize" (min 200 (pageSize * state.page)) ])
         (Api.page Inbox.item)
-        (Got viewKey 0)
+        (Got state.view asked)
 
 
 fetchCounts : Locale -> Cmd Msg
@@ -247,12 +208,6 @@ badges l =
 loaded : State -> List Inbox.Item
 loaded state =
     Remote.toMaybe state.items |> Maybe.withDefault []
-
-
-selectedItem : State -> Maybe Inbox.Item
-selectedItem state =
-    WorkQueue.selected Ids.int state.queue
-        |> Maybe.andThen (\id -> loaded state |> List.filter (\i -> i.ticket.id == id) |> List.head)
 
 
 address : State -> Maybe Int -> Maybe Out
@@ -275,8 +230,67 @@ focusQueue queue =
 -- UPDATE
 
 
-update : Context -> Msg -> State -> ( State, Cmd Msg, Maybe Out )
-update context msg state =
+{-| The ticket a key changed, for the detail pane.
+-}
+answered : Msg -> Maybe Api.Detail
+answered msg =
+    case msg of
+        Changed _ result ->
+            Result.toMaybe result
+
+        _ ->
+            Nothing
+
+
+{-| A newer version of a ticket, with nothing in it for the queue to act on: its row shows it.
+-}
+seen : Api.Ticket -> State -> State
+seen ticket state =
+    { state
+        | items =
+            Remote.map
+                (List.map
+                    (\i ->
+                        if i.ticket.id == ticket.id then
+                            { i | ticket = ticket }
+
+                        else
+                            i
+                    )
+                )
+                state.items
+    }
+
+
+{-| Another ticket is selected: the one that was only held leaves the list.
+-}
+letGo : State -> State
+letGo state =
+    case state.held of
+        Just id ->
+            if WorkQueue.selected Ids.int state.queue == Just id then
+                state
+
+            else
+                { state | held = Nothing, items = Remote.map (Held.without id) state.items }
+
+        Nothing ->
+            state
+
+
+{-| `writing`: somebody is writing a reply in the pane at this moment.
+-}
+update : Context -> Bool -> Msg -> State -> ( State, Cmd Msg, Maybe Out )
+update context writing msg state =
+    let
+        ( next, cmd, out ) =
+            step context writing msg state
+    in
+    ( letGo next, cmd, out )
+
+
+step : Context -> Bool -> Msg -> State -> ( State, Cmd Msg, Maybe Out )
+step context writing msg state =
     let
         l =
             Context.locale context
@@ -316,7 +330,7 @@ update context msg state =
                 Nothing
             )
 
-        Got viewKey page result ->
+        Got viewKey asked result ->
             if viewKey /= state.view then
                 ( state, Cmd.none, Nothing )
 
@@ -324,22 +338,42 @@ update context msg state =
                 case result of
                     Ok answer ->
                         let
-                            items =
-                                if page > 1 then
-                                    loaded state ++ answer.items
+                            ( items, held ) =
+                                Held.merge
+                                    { open = WorkQueue.selected Ids.int state.queue
+                                    , held = state.held
+                                    , further = further
+                                    }
+                                    (loaded state)
+                                    answer.items
+
+                            ( further, pages ) =
+                                case asked of
+                                    Page page ->
+                                        ( page > 1, page )
+
+                                    _ ->
+                                        ( False, state.page )
+
+                            next =
+                                { state
+                                    | items = Remote.settle state.items (Ok items)
+                                    , total = answer.total
+                                    , held = held
+                                    , page = pages
+                                    , loadingMore = False
+                                }
+                        in
+                        case ( asked, held, writing ) of
+                            ( AfterMine id, Just gone, False ) ->
+                                if id == gone then
+                                    leave id next
 
                                 else
-                                    answer.items
-                        in
-                        ( { state
-                            | items = Remote.settle state.items (Ok items)
-                            , total = answer.total
-                            , page = max state.page page
-                            , loadingMore = False
-                          }
-                        , Cmd.none
-                        , Nothing
-                        )
+                                    ( next, Cmd.none, Nothing )
+
+                            _ ->
+                                ( next, Cmd.none, Nothing )
 
                     Err error ->
                         if Api.expired error then
@@ -348,17 +382,11 @@ update context msg state =
                         else
                             ( { state | items = Remote.settle state.items (Err error.problem), loadingMore = False }, Cmd.none, Nothing )
 
-        GotCounts (Ok counts) ->
-            ( { state | counts = counts }, Cmd.none, Nothing )
+        GotCounts result ->
+            ( { state | counts = Result.withDefault state.counts result }, Cmd.none, Nothing )
 
-        GotCounts (Err _) ->
-            ( state, Cmd.none, Nothing )
-
-        GotSaved (Ok saved) ->
-            ( { state | saved = saved }, Cmd.none, Nothing )
-
-        GotSaved (Err _) ->
-            ( state, Cmd.none, Nothing )
+        GotSaved result ->
+            ( { state | saved = Result.withDefault state.saved result }, Cmd.none, Nothing )
 
         LoadMore ->
             if state.loadingMore then
@@ -372,22 +400,11 @@ update context msg state =
 
         Move delta ->
             let
-                ids =
-                    List.map (.ticket >> .id) (loaded state)
-
                 current =
                     WorkQueue.selected Ids.int state.queue
 
-                index =
-                    current |> Maybe.andThen (\id -> indexOf id ids)
-
                 target =
-                    case index of
-                        Just i ->
-                            List.head (List.drop (clamp 0 (List.length ids - 1) (i + delta)) ids)
-
-                        Nothing ->
-                            List.head ids
+                    Held.step delta current (loaded state)
             in
             if target == current || target == Nothing then
                 ( state, Cmd.none, Nothing )
@@ -418,7 +435,7 @@ update context msg state =
                             freshKey context state
                     in
                     ( { keyed | busy = True }
-                    , Api.write l "POST" key ("/api/tickets/" ++ String.fromInt t.id ++ "/snooze") (E.object [ ( "snoozedUntilAt", E.int until ) ]) Api.detail (Changed (snoozing (beforeOf t)))
+                    , Api.write l "POST" key ("/api/tickets/" ++ String.fromInt t.id ++ "/snooze") (E.object [ ( "snoozedUntilAt", E.int until ) ]) Api.detail (Changed (Row.beforeOf t |> (\before -> { before | snoozing = True })))
                     , Nothing
                     )
                 )
@@ -435,7 +452,7 @@ update context msg state =
                 (Copy.p l ("Sak #" ++ String.fromInt ticket.id ++ " er din nå.") ("Ticket #" ++ String.fromInt ticket.id ++ " is yours now."))
                 Nothing
                 { state | busy = False }
-                |> withOut (Just (Address (Inbox "mine" (Just ticket.id))))
+                |> (\( next, cmd, _ ) -> ( next, cmd, Just (Address (Inbox "mine" (Just ticket.id))) ))
 
         Took (Ok Nothing) ->
             toast Theme.Info (Copy.p l "Ingen saker å ta i køene dine." "Nothing to take in your queues.") Nothing { state | busy = False }
@@ -444,7 +461,7 @@ update context msg state =
             failed error { state | busy = False }
 
         Changed before (Ok detail) ->
-            changed context before detail { state | busy = False }
+            changed context writing before detail { state | busy = False }
 
         Changed _ (Err error) ->
             failed error { state | busy = False }
@@ -457,8 +474,8 @@ update context msg state =
             if ticket.id /= id then
                 ( state, Cmd.none, Nothing )
 
-            else if ticket.status /= before.status || ticket.assigneeId /= before.assigneeId then
-                ( keyed, Api.write l "PUT" key ("/api/tickets/" ++ String.fromInt id) (change ticket before) Api.detail Undone, Nothing )
+            else if not before.snoozing then
+                ( keyed, Api.write l "PUT" key ("/api/tickets/" ++ String.fromInt id) (Row.change ticket before) Api.detail Undone, Nothing )
 
             else
                 -- a snooze: clear it
@@ -506,48 +523,32 @@ update context msg state =
                 )
 
 
-withOut : Maybe Out -> ( State, Cmd Msg, Maybe Out ) -> ( State, Cmd Msg, Maybe Out )
-withOut out ( state, cmd, _ ) =
-    ( state, cmd, out )
-
-
 withSelected : State -> (Api.Ticket -> ( State, Cmd Msg, Maybe Out )) -> ( State, Cmd Msg, Maybe Out )
 withSelected state go =
-    case selectedItem state of
-        Just item ->
+    case loaded state |> List.filter (\i -> Just i.ticket.id == WorkQueue.selected Ids.int state.queue) of
+        item :: _ ->
             if state.busy then
                 ( state, Cmd.none, Nothing )
 
             else
                 go item.ticket
 
-        Nothing ->
+        [] ->
             ( state, Cmd.none, Nothing )
 
 
-indexOf : a -> List a -> Maybe Int
-indexOf x list =
-    List.indexedMap Tuple.pair list |> List.filter (\( _, y ) -> y == x) |> List.head |> Maybe.map Tuple.first
+only : Bool -> a -> Maybe a
+only wanted value =
+    if wanted then
+        Just value
 
-
-beforeOf : Api.Ticket -> Before
-beforeOf t =
-    { status = t.status, assigneeId = t.assigneeId, waitingOn = t.waitingOn, snoozing = False }
-
-
-snoozing : Before -> Before
-snoozing before =
-    { before | snoozing = True }
+    else
+        Nothing
 
 
 freshKey : Context -> State -> ( String, State )
 freshKey context state =
     ( context.keySeed ++ "-i" ++ String.fromInt (state.writes + 1), { state | writes = state.writes + 1 } )
-
-
-change : Api.Ticket -> { a | status : String, assigneeId : Maybe Int, waitingOn : String } -> E.Value
-change ticket wanted =
-    Api.change ticket { assignee = wanted.assigneeId, status = wanted.status, waitingOn = Just wanted.waitingOn }
 
 
 write : Context -> State -> Api.Ticket -> { status : String, assigneeId : Maybe Int, waitingOn : String } -> ( State, Cmd Msg, Maybe Out )
@@ -557,7 +558,7 @@ write context state ticket wanted =
             freshKey context state
     in
     ( { keyed | busy = True }
-    , Api.write (Context.locale context) "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) (change ticket wanted) Api.detail (Changed (beforeOf ticket))
+    , Api.write (Context.locale context) "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) (Row.change ticket wanted) Api.detail (Changed (Row.beforeOf ticket))
     , Nothing
     )
 
@@ -568,8 +569,8 @@ failed error state =
         ( state, Cmd.none, Just SessionEnded )
 
     else
-        -- A solve without a contact reason is refused on field `topic`: the toast says so.
-        toast Theme.Danger (Maybe.withDefault error.message (Dict.get "topic" error.fields)) Nothing state
+        -- What is refused on a field (a solve without a contact reason) says why: the toast repeats it.
+        toast Theme.Danger (Maybe.withDefault error.message (List.head (Dict.values error.fields))) Nothing state
 
 
 toast : Theme.Tone -> String -> Maybe ( String, Msg ) -> State -> ( State, Cmd Msg, Maybe Out )
@@ -591,12 +592,13 @@ toast tone text undo state =
     ( { state | toasts = toasts }, Cmd.map ToastMsg cmd, Nothing )
 
 
-{-| A ticket of the inbox changed, by a key here or in the detail pane (Main passes the
-ticket pane's new answer and what it was before). A ticket that left the view leaves the
-list and the next one is selected; the toast names the change and offers Undo.
+{-| The person changed a ticket of the inbox, by a key here or in the detail pane (Main passes
+the ticket pane's new answer and what it was before). A ticket that left the view leaves the
+list and the next one is selected, unless a reply is being written on it; the toast names the
+change and offers Undo.
 -}
-changed : Context -> Before -> Api.Detail -> State -> ( State, Cmd Msg, Maybe Out )
-changed context before detail state =
+changed : Context -> Bool -> Before -> Api.Detail -> State -> ( State, Cmd Msg, Maybe Out )
+changed context writing before detail state =
     let
         l =
             Context.locale context
@@ -607,63 +609,30 @@ changed context before detail state =
         stays =
             Row.staysIn state.view context.user.id detail
 
-        ids =
-            List.map (.ticket >> .id) (loaded state)
-
-        next =
-            if stays then
-                Just ticket.id
+        counted =
+            if stays || state.held == Just ticket.id then
+                state
 
             else
-                case indexOf ticket.id ids of
-                    Just i ->
-                        List.head (List.drop (i + 1) ids)
-                            |> orElse (List.head (List.drop (i - 1) ids))
-                            |> Maybe.andThen
-                                (\id ->
-                                    if id == ticket.id then
-                                        Nothing
+                { state | total = max 0 (state.total - 1) }
 
-                                    else
-                                        Just id
-                                )
-
-                    Nothing ->
-                        WorkQueue.selected Ids.int state.queue
-
-        replace items =
-            if stays then
-                List.map
-                    (\i ->
-                        if i.ticket.id == ticket.id then
-                            { i | ticket = ticket }
-
-                        else
-                            i
-                    )
-                    items
+        ( moved, moveCmd, out ) =
+            if not stays && not (writing && WorkQueue.selected Ids.int state.queue == Just ticket.id) then
+                leave ticket.id counted
 
             else
-                List.filter (\i -> i.ticket.id /= ticket.id) items
+                ( seen ticket { counted | held = only (not stays) ticket.id }
+                , if writing then
+                    Cmd.none
 
-        moved =
-            { state
-                | items = Remote.map replace state.items
-                , total =
-                    if stays then
-                        state.total
-
-                    else
-                        max 0 (state.total - 1)
-                , queue = WorkQueue.setSelected Ids.int next state.queue
-            }
-
-        what =
-            Row.describe l before ticket
+                  else
+                    focusQueue state.queue
+                , Nothing
+                )
 
         ( toasted, toastCmd, _ ) =
             toast Theme.Success
-                what
+                (Row.describe l before ticket)
                 (if ticket.status /= before.status || ticket.assigneeId /= before.assigneeId || before.snoozing then
                     Just ( Copy.p l "Angre" "Undo", Undo ticket.id ticket before )
 
@@ -677,42 +646,60 @@ changed context before detail state =
     , Cmd.batch
         [ toastCmd
         , fetchCounts l
-        , if loaded moved == [] then
-            -- The row and its reply box are gone: the way on has the focus.
-            Klar.focus
-                (if isZero moved then
-                    Zero.takeNextId
-
-                 else
-                    "inbox-take-next"
-                )
-                Focused
-
-          else
-            focusQueue toasted.queue
-        , -- only the server knows whether the ticket still matches a saved view
-          if Route.Inbox.isSaved state.view then
-            fetchPages l state.view state.page
+        , moveCmd
+        , if Row.isServers state.view then
+            fetchPages l (AfterMine ticket.id) state
 
           else
             Cmd.none
         ]
-    , if next /= WorkQueue.selected Ids.int state.queue then
+    , out
+    )
+
+
+{-| The person is done with this ticket and it is not in the view any more: its row goes, and the
+next one has the selection and the focus.
+-}
+leave : Int -> State -> ( State, Cmd Msg, Maybe Out )
+leave id state =
+    let
+        selected =
+            WorkQueue.selected Ids.int state.queue
+
+        next =
+            if selected == Just id then
+                Held.after id (loaded state)
+
+            else
+                selected
+
+        moved =
+            { state
+                | items = Remote.map (Held.without id) state.items
+                , held = state.held |> Maybe.andThen (\held -> only (held /= id) held)
+                , queue = WorkQueue.setSelected Ids.int next state.queue
+            }
+    in
+    ( moved
+    , if loaded moved == [] then
+        -- The row and its reply box are gone: the way on has the focus.
+        Klar.focus
+            (if isZero moved then
+                Zero.takeNextId
+
+             else
+                "inbox-take-next"
+            )
+            Focused
+
+      else
+        focusQueue moved.queue
+    , if next /= selected then
         address moved next
 
       else
         Nothing
     )
-
-
-orElse : Maybe a -> Maybe a -> Maybe a
-orElse other first =
-    case first of
-        Just _ ->
-            first
-
-        Nothing ->
-            other
 
 
 
@@ -730,6 +717,18 @@ queue itself.
 isZero : State -> Bool
 isZero state =
     Remote.toMaybe state.items == Just [] && state.view /= "snoozed" && not (Route.Inbox.isSaved state.view)
+
+
+{-| What the pane says over the reply box when the open ticket is not one of the view any more.
+-}
+notice : Context -> Remote Api.Detail -> State -> Html msg
+notice context detail state =
+    case Remote.toMaybe detail of
+        Just open_ ->
+            Held.notice context.settings { view = state.view, me = context.user.id, held = state.held == Just open_.ticket.id } open_
+
+        Nothing ->
+            Html.text ""
 
 
 {-| `pane` draws the selected ticket (Main's ticket state, through `Page.Ticket.pane`).
@@ -750,7 +749,7 @@ view toMsg context state pane =
         -- neither is counted by its own list
         withKnownCount key =
             if Dict.member ("inbox." ++ key) state.counts || not (Route.Inbox.isSaved key) then
-                Tabs.withCount (countOf key state)
+                Tabs.withCount (Views.countOf key state)
 
             else if Remote.toMaybe state.items /= Nothing then
                 Tabs.withCount state.total
@@ -772,7 +771,7 @@ view toMsg context state pane =
                     , WorkQueue.meta (\i -> [ Row.meta settings i.ticket ])
                     , WorkQueue.settings settings
                     ]
-                    { label = viewName l state state.view
+                    { label = Row.viewName l state.saved state.view
                     , items = state.items
                     , ids = Ids.int
                     , id = .ticket >> .id
@@ -791,7 +790,7 @@ view toMsg context state pane =
             Html.text ""
         , Tabs.view (TabsMsg >> toMsg)
             [ Tabs.ariaLabel (Copy.p l "Innboksvisninger" "Inbox views")
-            , Tabs.tabs (List.map (\key -> Tabs.tab key (viewName l state key) |> withKnownCount key |> Tabs.withPanel queue) (tabKeys state))
+            , Tabs.tabs (List.map (\key -> Tabs.tab key (Row.viewName l state.saved key) |> withKnownCount key |> Tabs.withPanel queue) (Views.keys state))
             , Tabs.settings settings
             ]
             state.tabs

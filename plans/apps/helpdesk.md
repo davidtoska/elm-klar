@@ -1965,6 +1965,7 @@ scrolls sideways and the month span ignores resources), previous/next day and a 
 - [x] X6 (76d8015e) Contact reasons in the app (not in the plan): `/admin/reasons`, `POST|PUT /api/topics`, migration 29, the assistant reads the desk's own reasons; TestTopicWrites, TestAssistantReadsTheDesksOwnReasons, browser-topics 2 cases.
 - [x] R1 The improved library, and lost text in the reply box (not in the plan): the workarounds are gone, see FINDINGS.md; browser-drafts 4 cases, browser-twice 4 cases.
 - [x] R2 What two testers found in all roles (not in the plan): 30 findings, see FINDINGS.md; who can have a ticket (`server/assignees.go`), public articles at `/help/<token>` (migration 30), changes named in History, the focus after a save; `assignees_test.go`, `help_test.go`, browser-qa 12 cases.
+- [x] R3 What a fresh tester found in the inbox (not in the plan): `helpdesk-f2-1` to `f2-6`, see FINDINGS.md; the open ticket is held while others change it, `snoozedUntilAt` on the ticket, system lines in both languages (migration 31); `HeldTest.elm`, `merge_test.go`, `problems_test.go`, `inbox_test.go`, browser-qa 7 cases. `f2-3` waits for the library.
 
 Discovered:
 

@@ -27,10 +27,18 @@ type Draft struct {
 	UpdatedAt moment `json:"updatedAt"`
 }
 
+// systemLine writes a line of the app itself into a conversation, in both languages: the reader's
+// is shown.
+func systemLine(db DB, ticketID int64, at, en, nb string) error {
+	_, err := db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_name,internal,body,body_nb,created_at,via) VALUES(?,'system','System',1,?,?,?,'automation')`,
+		ticketID, en, nb, at)
+	return err
+}
+
 // loadMessages reads up to messagePage messages of a ticket before the message id
 // `before` (0: from the end), oldest first, and how many come before those.
 func loadMessages(db DB, ticketID, before int64) ([]Message, int, error) {
-	rows, err := db.Query(`SELECT m.id,m.ticket_id,m.author_kind,m.author_id,m.author_name,m.internal,m.body,m.created_at,
+	rows, err := db.Query(`SELECT m.id,m.ticket_id,m.author_kind,m.author_id,m.author_name,m.internal,m.body,m.body_nb,m.created_at,
 	 COALESCE(NULLIF(m.via,''), CASE WHEN m.author_kind='customer' THEN t.channel WHEN m.author_kind='system' THEN 'automation' ELSE 'web' END),m.macro_id
 	 FROM messages m JOIN tickets t ON t.id=m.ticket_id WHERE m.ticket_id=? AND (?=0 OR (m.created_at,m.id)<(SELECT created_at,id FROM messages WHERE id=?)) ORDER BY m.created_at DESC,m.id DESC LIMIT ?`, ticketID, before, before, messagePage)
 	if err != nil {
@@ -41,7 +49,7 @@ func loadMessages(db DB, ticketID, before int64) ([]Message, int, error) {
 		var m Message
 		var author, macro sql.NullInt64
 		var internal int
-		if err = rows.Scan(&m.ID, &m.TicketID, &m.AuthorKind, &author, &m.AuthorName, &internal, &m.Body, &m.CreatedAt, &m.Via, &macro); err != nil {
+		if err = rows.Scan(&m.ID, &m.TicketID, &m.AuthorKind, &author, &m.AuthorName, &internal, &m.Body, &m.BodyNb, &m.CreatedAt, &m.Via, &macro); err != nil {
 			rows.Close()
 			return nil, 0, err
 		}

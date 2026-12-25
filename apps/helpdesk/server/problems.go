@@ -253,17 +253,12 @@ func followUp(db DB, now time.Time, old Ticket, body string) (int64, error) {
 	}
 	n := stamp(now)
 	oid, nid := strconv.FormatInt(old.ID, 10), strconv.FormatInt(id, 10)
-	for _, m := range []struct {
-		ticket int64
-		text   string
-	}{
-		{id, "Follow-up to #" + oid + ", which was closed."},
-		{old.ID, "The customer wrote again. Follow-up ticket #" + nid + " was created."},
-	} {
-		if _, err = db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at,via) VALUES(?,?,?,?,?,?,?,?)`,
-			m.ticket, "system", nil, "System", 1, m.text, n, "automation"); err != nil {
-			return 0, err
-		}
+	if err = systemLine(db, id, n, "Follow-up to #"+oid+", which was closed.", "Oppfølging av #"+oid+", som var lukket."); err != nil {
+		return 0, err
+	}
+	if err = systemLine(db, old.ID, n, "The customer wrote again. Follow-up ticket #"+nid+" was created.",
+		"Kunden skrev igjen. Oppfølgingssaken #"+nid+" ble opprettet."); err != nil {
+		return 0, err
 	}
 	if err = addEvent(db, id, now, actor{}, "followUp", oid, "", "followUp"); err != nil {
 		return 0, err

@@ -1,4 +1,4 @@
-module Page.Ticket exposing (Msg(..), State, blurComposer, demoCustomerReply, demoPresence, init, keepDraft, mergeOverlays, open, openAssistant, openMacros, openMerge, overlays, pane, refresh, resized, subscriptions, update, view)
+module Page.Ticket exposing (Msg(..), State, blurComposer, demoCustomerReply, demoPresence, init, isWriting, keepDraft, mergeOverlays, open, openAssistant, openMacros, openMerge, overlays, pane, refresh, resized, subscriptions, update, view)
 
 {-| The ticket screen: the header with its actions, tabs (Conversation, SLA, History,
 Related) on the left and the side column on the right. The conversation lives in
@@ -35,11 +35,13 @@ import Page.Ticket.Assistant as Assistant
 import Page.Ticket.Banner as Banner
 import Page.Ticket.Composer as Composer
 import Page.Ticket.Conversation as Conversation
+import Page.Ticket.Draft as Draft
 import Page.Ticket.Facts as Facts
 import Page.Ticket.Header as Header
 import Page.Ticket.Kept as Kept
 import Page.Ticket.Problem as Problem
 import Page.Ticket.Properties as Properties
+import Page.Ticket.ReplyBox as ReplyBox
 import Page.TicketSla
 import Process
 import Route exposing (Route(..))
@@ -211,6 +213,13 @@ pollPresence l id mode =
 modeOf : State -> String
 modeOf state =
     Header.mode (Composer.hasText state.composer)
+
+
+{-| Somebody wrote in the reply box within the last seconds.
+-}
+isWriting : State -> Bool
+isWriting state =
+    List.member state.composer.draft [ Draft.Unsaved, Draft.Saving ]
 
 
 {-| Presence is asked every 10 s while a ticket is open.
@@ -564,7 +573,8 @@ step context msg state =
                     ( next, Cmd.map AssistantMsg cmd, Just where_ )
 
                 Assistant.Refetch ->
-                    ( next, Cmd.batch [ Cmd.map AssistantMsg cmd, fetch l state.id ], Nothing )
+                    -- `Changed`: what it saved is the person's own change, unlike a live update.
+                    ( next, Cmd.batch [ Cmd.map AssistantMsg cmd, Api.get l ("/api/tickets/" ++ String.fromInt state.id) Api.detail (Changed state.id) ], Nothing )
 
                 Assistant.Reply text ->
                     Composer.insertReply text state.composer
@@ -700,15 +710,9 @@ ticketView context route listQuery state =
         ]
 
 
-{-| The reply box, or on a merged ticket the alert that says where it went.
--}
 replyBox : Settings -> State -> Api.Detail -> Html Msg
-replyBox settings state detail =
-    if detail.ticket.mergedInto == Nothing then
-        Composer.view { settings = settings, toMsg = ComposerMsg, detail = detail, macros = Remote.toMaybe state.macros |> Maybe.withDefault [] } state.composer
-
-    else
-        Banner.merged settings detail.ticket.mergedInto
+replyBox settings state =
+    ReplyBox.view settings ComposerMsg (Remote.withDefault [] state.macros) state.composer
 
 
 content : Context -> State -> Api.Detail -> List (Html Msg)
@@ -752,10 +756,11 @@ content context state detail =
 
 
 {-| The inbox's detail pane: the ticket under a second-level heading, with its badges,
-the conversation, the reply box and the properties stacked in one column.
+the conversation, the reply box and the properties stacked in one column. `notice` is what the
+inbox has to say about the ticket: it stands over the reply box, where somebody who writes looks.
 -}
-pane : Context -> State -> Html Msg
-pane context state =
+pane : Context -> Html Msg -> State -> Html Msg
+pane context notice state =
     let
         settings =
             context.settings
@@ -766,6 +771,7 @@ pane context state =
         body detail =
             [ Layout.row [ Layout.gap 2, Layout.wrap ] (Banner.badges settings detail.ticket)
             , Conversation.view settings ConversationMsg state.conversation
+            , notice
             , replyBox settings state detail
             , Assistant.hint settings detail.ticket state.assistant |> Html.map AssistantMsg
             , Properties.sidebar context state.properties detail |> Html.map PropertiesMsg

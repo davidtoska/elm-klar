@@ -163,4 +163,12 @@ func TestClosedTicketCreatesFollowUp(t *testing.T) {
 	if old.Ticket.Status != "closed" || len(old.FollowUps) != 1 || old.FollowUps[0].ID != landed {
 		t.Fatalf("the closed ticket lists the follow-up: %+v", old.FollowUps)
 	}
+	for i := 0; i < 2; i++ {
+		for ticket, want := range map[int64]string{landed: fmt.Sprintf("Oppfølging av #%d, som var lukket.", id), id: fmt.Sprintf("Kunden skrev igjen. Oppfølgingssaken #%d ble opprettet.", landed)} {
+			if count(t, e, `SELECT COUNT(*) FROM messages WHERE ticket_id=? AND author_kind='system' AND body_nb=?`, ticket, want) != 1 {
+				t.Fatalf("round %d: ticket %d does not say %q", i, ticket, want)
+			}
+		}
+		oldSystemLines(t, e)
+	}
 }

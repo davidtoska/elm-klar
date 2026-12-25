@@ -42,6 +42,8 @@ type Detail struct {
 	FollowUps     []Brief `json:"followUps"`
 	// Articles are the knowledge-base articles linked in replies (S34).
 	Articles []ArticleBrief `json:"articles"`
+	// SnoozedUntilAt is when a snoozed ticket comes back to the inbox, or null.
+	SnoozedUntilAt *moment `json:"snoozedUntilAt"`
 	// Unsent are my own files that wait on the ticket's reply box (S41).
 	Unsent []Attachment `json:"unsent"`
 }
@@ -53,6 +55,9 @@ func getDetail(c *Ctx, id int64) (Detail, error) {
 		return d, err
 	}
 	d.Ticket = t
+	if d.SnoozedUntilAt, err = snoozedUntil(c.DB, id, c.Now()); err != nil {
+		return d, err
+	}
 	if d.Messages, d.Earlier, err = loadMessages(c.DB, id, 0); err != nil {
 		return d, err
 	}

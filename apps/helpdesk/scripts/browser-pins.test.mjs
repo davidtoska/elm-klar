@@ -79,6 +79,7 @@ test('S40 Pin: Leon pins a view, its tab and menu entry show the count of the li
   await page.wait('Array.from(document.querySelectorAll("button")).some(b => b.textContent.trim() === "Undo") || /contact reason/i.test(document.body.innerText)', 'the answer');
   const left = (await api(server.url, cookie, 'GET', `/api/tickets?${view.params}`)).body.total;
   await page.wait(`${tab('Urgent and high')}.innerText.includes("${left}")`, 'the count after');
+  if (left < total) await page.wait(`location.search !== "?t=${chosen.id}" && !document.querySelector("#inbox-queue-item-${chosen.id}") && !!document.activeElement?.closest("#inbox-queue")`, 'the next ticket of the view');
   assert.deepEqual(problems(page, /status of 422/), []);
 });
 

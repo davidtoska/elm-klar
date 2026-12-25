@@ -15,6 +15,7 @@ import Copy.CustomerForm as FormText
 import Copy.Customers as Copy
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -127,6 +128,7 @@ type Msg
     | GotChange String (Result Api.Failure Organisations.PlanChange)
     | ConflictMsg ConflictResolver.Msg
     | ApplyMerged
+    | Focused
     | Retry
     | RetryManagers
 
@@ -231,7 +233,12 @@ update context msg state =
                             else
                                 state.conflict
                       }
-                    , Cmd.map FormMsg cmd
+                    , -- The question stands above the form: it has the focus.
+                      if error.status == 409 then
+                        Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "organisation-conflict" Focused ]
+
+                      else
+                        Cmd.map FormMsg cmd
                     , ended error
                     )
 
@@ -256,6 +263,9 @@ update context msg state =
 
             else
                 ( { state | change = Remote.settle state.change (Result.mapError .problem result) }, Cmd.none, failed result )
+
+        Focused ->
+            ( state, Cmd.none, Nothing )
 
         ConflictMsg inner ->
             let
@@ -636,7 +646,7 @@ conflictView settings base theirs state =
         three =
             threeWays base theirs state
     in
-    [ Alert.view [ Alert.tone Theme.Warning, Alert.title (FormText.conflictTitle l), Alert.settings settings ]
+    [ Alert.view [ Alert.tone Theme.Warning, Alert.title (Copy.p l "Noen andre har endret organisasjonen" "Someone else changed this organisation"), Alert.settings settings ]
         (Copy.p l "Noen andre har lagret organisasjonen mens du redigerte. Velg hva som skal gjelde." "Someone else saved this organisation while you were editing. Choose what to keep.")
     , ConflictResolver.view ConflictMsg
         [ ConflictResolver.onApply (\_ -> ApplyMerged)

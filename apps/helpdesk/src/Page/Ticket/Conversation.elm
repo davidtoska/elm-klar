@@ -1,4 +1,4 @@
-module Page.Ticket.Conversation exposing (Msg, State, count, init, isCut, load, newestCustomer, resized, update, view)
+module Page.Ticket.Conversation exposing (Msg, State, count, init, isCut, load, newestCustomer, resized, systemText, update, view)
 
 {-| The conversation of a ticket: messages oldest first as cards by kind (customer, agent
 reply, internal note, system line), day dividers, the earlier messages paged from the
@@ -300,7 +300,7 @@ card settings toMsg state message =
     in
     if message.authorKind == "system" then
         Layout.row [ Layout.gap 2, Layout.alignCenter, Layout.id ("message-" ++ String.fromInt message.id) ]
-            [ Icon.view Icon.zap, Text.caption (message.authorName ++ ": " ++ message.body ++ " · " ++ Fmt.dateTime settings message.createdAt) ]
+            [ Icon.view Icon.zap, Text.caption (message.authorName ++ ": " ++ systemText l message ++ " · " ++ Fmt.dateTime settings message.createdAt) ]
 
     else
         Card.view
@@ -328,6 +328,17 @@ card settings toMsg state message =
                 , Files.view settings message.attachments
                 ]
             ]
+
+
+{-| A line the app wrote, in the reader's language. What a rule was told to write has one text.
+-}
+systemText : Locale -> Api.Message -> String
+systemText l message =
+    if message.bodyNb == "" then
+        message.body
+
+    else
+        Copy.p l message.bodyNb message.body
 
 
 who : Locale -> Api.Message -> String

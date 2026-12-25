@@ -98,7 +98,7 @@ Section 11 of the plan, measured 24 December 2026. The machine was running other
 | Wire format | milliseconds in `...At` fields | `TestMomentsAreMillis` walks every GET route |
 | Roles | 5 roles, 35 permissions, 7 demo users | the same; `TestEveryWriteNeedsItsPermission`, `TestRestrictedQueueNeverLeaks` |
 | Go tests | 95 functions, 70 % coverage, `-short` under 20 s idle | 242 functions, 80.6 % (measured after X5); `-short` takes 22 to 34 s with other builds running and **was not measured alone** |
-| elm-test | 35 | 120 |
+| elm-test | 35 | 145 |
 | Browser | 43 cases | 167 cases in 32 files; the time of all files together was not measured |
 | Demo script | all 8 steps | all 8, in one sitting: `browser-tour.test.mjs` |
 | Speed | COMMON 2.6 | every budget holds but the seed time and the size of `main.js`; see "Speed" |
@@ -184,7 +184,7 @@ Oslo `zone`. A scheduler goroutine sweeps the clocks every minute (also without 
     npm run verify        # Elm build, the Go tests, then browser.test.mjs
     node scripts/perf.mjs # the budgets, at the full seed
 
-`scripts/browser-qa.test.mjs` holds what two testers found on 25 December in all roles, by their ids (`helpdesk-1-*`, `helpdesk-2-*`), the recheck after it (`helpdesk-r-*`), and what a fresh tester found then (`helpdesk-f1-*`).
+`scripts/browser-qa.test.mjs` holds what two testers found on 25 December in all roles, by their ids (`helpdesk-1-*`, `helpdesk-2-*`), the recheck after it (`helpdesk-r-*`), and what two fresh testers found then (`helpdesk-f1-*`, `helpdesk-f2-*`).
 
 The Go tests cover sign-in and roles, paging, sorting and filtering, validation per field, idempotent writes, version conflicts,
 the SLA clocks, the rules of automation, the audit row of every write, migrations, and the size and determinism of the seed.
@@ -272,7 +272,7 @@ The assistant on the ticket page is not an AI model and calls no outside service
 
 ## S31 Merge and the duplicate hint
 
-`POST /api/tickets/{id}/merge` (ticket.merge) moves the source's messages to the target (ordered by time, `original_ticket_id` kept), unites tags and followers, closes the source with `merged_into_id` and writes a system message on both sides. Refusals are 409: `sameTicket`, `merged`, `targetClosed`, `differentCustomer` (unless `confirmDifferentCustomer`). Every write on a merged ticket is 409 `merged` with `fields.mergedInto`. The ticket answer carries `possibleDuplicate` (same customer and contact reason, active, within 2 hours). Screen `/tickets/:id/merge[?target=n]` (`Page/Merge.elm`, hosted in `Page.Ticket`); the bulk bar offers Merge for exactly two selected rows (newer into older). Migration 19. Tests: `TestMerge*`, `TestPossibleDuplicate`, browser `J10` in `scripts/browser-merge.test.mjs`.
+`POST /api/tickets/{id}/merge` (ticket.merge) moves the source's messages to the target (ordered by time, `original_ticket_id` kept), unites tags and followers, closes the source with `merged_into_id` and writes a system message on both sides (in both languages: `messages.body` and `body_nb`, migration 31, `systemLine` in `server/conversation.go`; the reader's is shown). Refusals are 409: `sameTicket`, `merged`, `targetClosed`, `differentCustomer` (unless `confirmDifferentCustomer`). Every write on a merged ticket is 409 `merged` with `fields.mergedInto`. The ticket answer carries `possibleDuplicate` (same customer and contact reason, active, within 2 hours). Screen `/tickets/:id/merge[?target=n]` (`Page/Merge.elm`, hosted in `Page.Ticket`); the bulk bar offers Merge for exactly two selected rows (newer into older). Migration 19. Tests: `TestMerge*`, `TestPossibleDuplicate`, browser `J10` in `scripts/browser-merge.test.mjs`.
 
 ## S32 Problems, incidents, follow-ups
 
@@ -298,4 +298,4 @@ S19 (live updates): the page asks `GET /api/changes?since=` every 10 s while the
 
 R1 (the improved library): `Ctrl+Enter` sends from the reply box only; text in the box is saved as a draft also when another ticket is opened or a send is refused; a view is shared with the toggle in the list of saved views. Browser files `browser-drafts` (4 cases) and `browser-twice` (4).
 
-S18 (inbox triage): `/inbox` with five views as tabs with counts, a `WorkQueue` beside the selected ticket (conversation, reply box with its draft, properties), every key of plan section 7 that is built (`src/Keys.elm`), Take next (`POST /api/inbox/next`, one statement, two agents never get the same ticket), snooze (`POST /api/tickets/{id}/snooze`, migration 12, woken by a customer message or the scheduler), next-after-action with an Undo toast, and the selected ticket in the address (`?t=`). Go: TestTakeNextIsAtomic, TestInboxOrder, TestInboxNeedsReply, TestSnooze. Browser: `scripts/browser-inbox.test.mjs`.
+S18 (inbox triage): `/inbox` with five views as tabs with counts, a `WorkQueue` beside the selected ticket (conversation, reply box with its draft, properties), every key of plan section 7 that is built (`src/Keys.elm`), Take next (`POST /api/inbox/next`, one statement, two agents never get the same ticket), snooze (`POST /api/tickets/{id}/snooze`, migration 12, woken by a customer message or the scheduler), next-after-action with an Undo toast, and the selected ticket in the address (`?t=`). Only the reader's own change moves the queue on (`src/Page/Inbox/Own.elm`); a ticket that somebody else took, solved or moved stays open with its row, its reply box and a notice until the reader chooses another one (`src/Page/Inbox/Held.elm`). Go: TestTakeNextIsAtomic, TestInboxOrder, TestInboxNeedsReply, TestSnooze. Browser: `scripts/browser-inbox.test.mjs`.

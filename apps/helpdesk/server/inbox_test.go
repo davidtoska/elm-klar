@@ -163,8 +163,13 @@ func TestSnooze(t *testing.T) {
 	if status, _ := c.write("POST", path, map[string]any{"snoozedUntilAt": ms(31 * 24 * time.Hour)}); status != 422 {
 		t.Fatalf("31 days: %d", status)
 	}
+	if d := c.detail(id); d.SnoozedUntilAt != nil {
+		t.Fatalf("snoozed before the snooze: %v", *d.SnoozedUntilAt)
+	}
 	if status, raw := c.write("POST", path, map[string]any{"snoozedUntilAt": ms(2 * time.Hour)}); status != 200 {
 		t.Fatalf("snooze: %d %s", status, raw)
+	} else if d := c.detail(id); !strings.Contains(string(raw), fmt.Sprintf(`"snoozedUntilAt":%d`, ms(2*time.Hour))) || d.SnoozedUntilAt == nil {
+		t.Fatal("the ticket does not say that it is snoozed")
 	}
 	in := func(view string) bool {
 		var q Page[inboxRow]
