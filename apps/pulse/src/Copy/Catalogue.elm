@@ -277,7 +277,7 @@ statusSinceLabel l =
 
 archivedNote : Locale -> String
 archivedNote l =
-    pick l "This service is archived." "Denne tjenesten er arkivert."
+    pick l "This service is archived. The charts show what was measured until then." "Denne tjenesten er arkivert. Diagrammene viser det som ble målt frem til da."
 
 
 dependsOnHeading : Locale -> String

@@ -100,6 +100,45 @@ test('S20 grid keys: an override moves one slot and the API has the new time; a 
   assert.match(label, /read only/);
 });
 
+test('QA: an override opens with Enter and with a click, is changed, and is deleted after a question; the hours are free again', { timeout: 150000 }, async () => {
+  await marcus();
+  const made = await call('POST', `/schedules/${payments}/overrides`, { userId: 5, startsAt: Date.parse('2026-12-16T18:00:00Z'), endsAt: Date.parse('2026-12-16T20:00:00Z'), reason: 'Wrong person' });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const id = `schedule-grid-event-o-${made.body.id}`;
+  const mine = async () => (await call('GET', `/schedules/${payments}`)).body.overrides.find(o => o.id === made.body.id);
+  const text = (sel) => page.evaluate(`document.querySelector(${JSON.stringify(sel)})?.innerText ?? ''`);
+  await open(`/oncall/schedules/${payments}`);
+  await page.wait(`!!document.getElementById("${id}")`, 'the override event');
+  await page.evaluate(`document.getElementById("${id}").focus()`);
+  await page.key('Enter');
+  await page.wait('!!document.getElementById("override-form")', 'the override');
+  assert.match(await text('[role=dialog]'), /Jonas Økland/);
+  assert.deepEqual(await page.evaluate('[...document.querySelectorAll("[role=dialog] input, [role=dialog] textarea")].map(e => e.value).filter(Boolean)'), ['2026-12-16', '19:00', '2026-12-16', '21:00', 'Wrong person']);
+  await page.text('#override-ends-time', '20:00');
+  await page.key('Tab');
+  await page.click('#override-save');
+  await page.wait('!document.getElementById("override-form")', 'the dialog to close');
+  assert.equal(new Date((await mine()).endsAt).toISOString(), '2026-12-16T19:00:00.000Z');
+  await page.evaluate(`document.getElementById("${id}").scrollIntoView({ block: 'center', inline: 'center' })`);
+  await page.click(`#${id}`);
+  await page.click('#override-delete-open');
+  await see('Delete the override?');
+  assert.ok(await mine(), 'nothing is deleted before the answer');
+  await page.evaluate('[...document.querySelectorAll("[role=alertdialog] button")].find(b => b.innerText.trim() === "Delete override").setAttribute("data-delete", "1")');
+  await page.click('[data-delete="1"]');
+  await see('Override deleted.');
+  await page.wait(`!document.getElementById("${id}")`, 'the event to leave the grid');
+  assert.equal(await mine(), undefined);
+  await page.wait('document.activeElement?.id === "new-override"', 'the focus on New override');
+  // a shift of a layer opens as facts, without anything to change
+  await page.evaluate('(() => { const e = document.querySelector("[id^=schedule-grid-event-l]"); e.focus(); })()');
+  await page.key('Enter');
+  await page.wait('/Weekly rotation/.test(document.querySelector("[role=dialog]")?.innerText ?? "")', 'the shift');
+  assert.equal(await page.evaluate('!!document.getElementById("override-delete-open") || !!document.getElementById("override-save")'), false);
+  await page.key('Escape');
+  assert.equal(noise().length, 0, JSON.stringify(noise()));
+});
+
 test('S20 gaps: the business-hours schedule shows the gap events and the alert', { timeout: 90000 }, async () => {
   await marcus();
   const id = await scheduleId('Fulfilment business hours');

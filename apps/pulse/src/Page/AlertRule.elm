@@ -83,26 +83,30 @@ loadEvents ctx id =
         (GotEvents id)
 
 
-{-| The metric of the first condition with a number, for the service that is in a state (all of them when none is).
+{-| The metric of the first condition with a number, for the service the server names: also a rule that has not been
+evaluated yet has one in its scope. Without one there is nothing to draw, and no chart of all services in its place.
 -}
 loadMetric : Context -> RuleDetail -> Cmd Msg
 loadMetric ctx detail =
-    case Rules.firstThreshold detail.row.condition of
-        Just ( metric, _ ) ->
+    case ( Rules.firstThreshold detail.row.condition, detail.measured ) of
+        ( _, "" ) ->
+            Cmd.none
+
+        ( Just ( metric, _ ), service ) ->
             let
                 span =
                     TimeRange.bounds (Signals.nowOf ctx.settings) (TimeRange.fromQuery "range=6h")
             in
             Telemetry.query (Settings.locale ctx.settings)
                 { metric = metric
-                , services = List.take 1 (List.map .serviceKey detail.states)
+                , services = [ service ]
                 , since = span.since
                 , until = span.until
                 , compare = TimeRange.NoCompare
                 }
                 (GotMetric detail.row.id)
 
-        Nothing ->
+        ( Nothing, _ ) ->
             Cmd.none
 
 
@@ -116,7 +120,7 @@ update ctx msg model =
             else
                 case result of
                     Ok detail ->
-                        ( { model | rule = Remote.settle model.rule (Ok detail), metric = Remote.Loading }, loadMetric ctx detail, [] )
+                        ( { model | rule = Remote.settle model.rule (Ok detail), metric = onlyIf (detail.measured /= "") Remote.Loading |> List.head |> Maybe.withDefault Remote.NotAsked }, loadMetric ctx detail, [] )
 
                     Err failure ->
                         if Api.endsSession failure then

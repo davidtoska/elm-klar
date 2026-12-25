@@ -185,6 +185,7 @@ test('X4 the list filters by address, a viewer only reads, the print route has t
       await new Promise((r) => setTimeout(r, 400));
       assert.ok(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'), `${path} fits 390 px`);
       const words = await page.evaluate('document.body.innerText');
+      assert.doesNotMatch(await page.evaluate('document.getElementById("print-items")?.innerText ?? ""'), /\d{4}-\d\d-\d\d/, 'due dates are written as in Norwegian');
       assert.doesNotMatch(words, /Action items|Open action|Published|Request review|Contents|Root cause:/, path);
     }
   } finally {

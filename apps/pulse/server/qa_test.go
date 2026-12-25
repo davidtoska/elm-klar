@@ -232,3 +232,88 @@ func TestSeedStatusAgreesWithItself(t *testing.T) {
 		t.Errorf("Partner integrations is %v", got)
 	}
 }
+
+// An archived service has left the lists, and its measurements are still there to read.
+func TestArchivedServiceKeepsItsMeasurements(t *testing.T) {
+	t.Parallel()
+	x := newTestServer(t)
+	path := fmt.Sprintf("/api/metrics/query?metric=error_rate&since=%d&until=%d", ms(testNow.Add(-time.Hour)), ms(testNow))
+	series := func(extra string) []any {
+		w := x.get("admin", path+extra)
+		expect(t, w, 200)
+		return asMap(t, w)["series"].([]any)
+	}
+	all := len(series(""))
+	expect(t, x.send("admin", "DELETE", "/api/services/event-bus", nil), 204)
+	got := series("&services=event-bus")
+	if len(got) != 1 {
+		t.Fatalf("%d series", len(got))
+	}
+	measured := 0
+	for _, v := range got[0].(map[string]any)["values"].([]any) {
+		if v != nil {
+			measured++
+		}
+	}
+	if measured < 50 {
+		t.Fatalf("%d minutes with a measurement", measured)
+	}
+	if n := len(series("")); n != all-1 {
+		t.Fatalf("%d services without a filter, want %d", n, all-1)
+	}
+	expect(t, x.get("admin", path+"&services=no-such"), 422)
+}
+
+// A rule nobody has evaluated yet still says which service its chart is about.
+func TestNewRuleNamesItsService(t *testing.T) {
+	t.Parallel()
+	x := newTestServer(t)
+	id := x.createRule("admin", ruleBody("Fresh", scopeOn("invoicing"), errorRateAbove("50"), nil))
+	d := asMap(t, x.get("admin", fmt.Sprintf("/api/alert-rules/%d", id)))
+	if len(d["states"].([]any)) != 0 || d["measured"] != "invoicing" {
+		t.Fatalf("states %v, measured %v", d["states"], d["measured"])
+	}
+	if err := evaluateAlerts(x.store.db, testNow); err != nil {
+		t.Fatal(err)
+	}
+	d = asMap(t, x.get("admin", fmt.Sprintf("/api/alert-rules/%d", id)))
+	if len(d["states"].([]any)) != 1 || d["measured"] != "invoicing" {
+		t.Fatalf("after an evaluation: states %v, measured %v", d["states"], d["measured"])
+	}
+}
+
+func TestDeleteOverride(t *testing.T) {
+	t.Parallel()
+	x := newTestServer(t)
+	body := map[string]any{"userId": 5, "startsAt": ms(utc(2026, 12, 20, 18, 0)), "endsAt": ms(utc(2026, 12, 20, 20, 0)), "reason": "Wrong person"}
+	w := x.send("lead", "POST", "/api/schedules/1/overrides", body)
+	expect(t, w, 201)
+	path := fmt.Sprintf("/api/overrides/%d", int(asMap(t, w)["id"].(float64)))
+	expect(t, x.send("viewer", "DELETE", path, nil), 403)
+	expect(t, x.send("engineer", "DELETE", path, nil), 403) // Aisha neither takes it nor made it
+	expect(t, x.send("lead", "DELETE", path, nil), 200)
+	expect(t, x.send("lead", "DELETE", path, nil), 404)
+	expect(t, x.send("lead", "POST", "/api/schedules/1/overrides", body), 201) // the hours are free again
+	// Who was on call yesterday is history.
+	x.mustExec(`INSERT INTO overrides(id,schedule_id,user_id,starts_at,ends_at,reason,created_by) VALUES(900,1,5,?,?,'',1)`, stamp(utc(2026, 12, 12, 9, 0)), stamp(utc(2026, 12, 12, 10, 0)))
+	expect(t, x.send("lead", "DELETE", "/api/overrides/900", nil), 422)
+}
+
+// What the timeline says about how an incident began agrees with its source and its linked alerts.
+func TestSeededIncidentsAgreeOnTheirOrigin(t *testing.T) {
+	t.Parallel()
+	x := newTestServer(t)
+	// INC-999 and before are older than the alert events are kept: the page says so.
+	if n := x.scalar(`SELECT COUNT(*) FROM incidents i WHERE number>=1000 AND (source='alert')<>EXISTS(SELECT 1 FROM incident_alerts a WHERE a.incident_id=i.id)`); n != 0 {
+		t.Errorf("%d incidents whose source does not match their linked alerts", n)
+	}
+	if n := x.scalar(`SELECT COUNT(*) FROM incidents i WHERE (source='manual')<>EXISTS(SELECT 1 FROM incident_events e WHERE e.incident_id=i.id AND e.kind='opened' AND e.body_md LIKE 'Declared by %')`); n != 0 {
+		t.Errorf("%d incidents whose first event does not match their source", n)
+	}
+	if n := x.scalar(`SELECT COUNT(*) FROM incidents i WHERE source='manual' AND EXISTS(SELECT 1 FROM incident_events e WHERE e.incident_id=i.id AND e.kind='alert')`); n != 0 {
+		t.Errorf("%d declared incidents with an alert in the timeline", n)
+	}
+	if n := x.scalar(`SELECT COUNT(*) FROM incident_events e JOIN incidents i ON i.id=e.incident_id WHERE i.number=1000`); n != 240 {
+		t.Errorf("INC-1000 has %d events, want 240", n)
+	}
+}

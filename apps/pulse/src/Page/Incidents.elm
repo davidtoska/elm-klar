@@ -14,6 +14,7 @@ import Copy.Incidents as Copy
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
@@ -60,6 +61,7 @@ type alias Model =
     , counter : Int
     , modal : Modal.State
     , person : Select.State Int
+    , missing : Bool
     , people : Remote (List (Select.Option Int))
     , result : Modal.State
     , answer : Maybe ( String, Incidents.Bulk )
@@ -79,6 +81,7 @@ type Msg
     | GotPeople String (Result Api.Failure (List (Select.Option Int)))
     | RetryPeople
     | ApplyAssign
+    | Focused
     | ConfirmMsg ConfirmDialog.Msg
     | Confirmed
     | BulkDone (Result Api.Failure Incidents.Bulk)
@@ -104,7 +107,7 @@ init ctx query =
                 asked
 
         ( model, cmd, outs ) =
-            follow ctx { list = base, last = Nothing, confirm = ConfirmDialog.init "bulk-dialog", pending = Nothing, counter = 0, modal = Modal.init "bulk-assign-modal", person = Select.init "bulk-person", people = Remote.NotAsked, result = Modal.init "bulk-result", answer = Nothing } step
+            follow ctx { list = base, last = Nothing, confirm = ConfirmDialog.init "bulk-dialog", pending = Nothing, counter = 0, modal = Modal.init "bulk-assign-modal", person = Select.init "bulk-person", missing = False, people = Remote.NotAsked, result = Modal.init "bulk-result", answer = Nothing } step
     in
     ( model, Cmd.batch [ cmd, loadViews ctx ], outs )
 
@@ -267,7 +270,7 @@ update ctx msg model =
                 ( modal, cmd ) =
                     Modal.open "bulk-assign" model.modal
             in
-            ( { model | modal = modal, person = Select.clear model.person, people = Remote.NotAsked }, Cmd.map ModalMsg cmd, [] )
+            ( { model | modal = modal, person = Select.clear model.person, missing = False, people = Remote.NotAsked }, Cmd.map ModalMsg cmd, [] )
 
         ModalMsg inner ->
             Modal.update inner model.modal |> (\( m, cmd ) -> ( { model | modal = m }, Cmd.map ModalMsg cmd, [] ))
@@ -279,12 +282,15 @@ update ctx msg model =
 
                 q =
                     Select.query person
+
+                missing =
+                    model.missing && Select.value person == Nothing
             in
             if q /= Select.query model.person && String.length q >= 1 then
-                ( { model | person = person, people = Remote.refresh model.people }, Cmd.batch [ Cmd.map PersonMsg cmd, searchPeople l q ], [] )
+                ( { model | person = person, missing = missing, people = Remote.refresh model.people }, Cmd.batch [ Cmd.map PersonMsg cmd, searchPeople l q ], [] )
 
             else
-                ( { model | person = person }, Cmd.map PersonMsg cmd, [] )
+                ( { model | person = person, missing = missing }, Cmd.map PersonMsg cmd, [] )
 
         GotPeople q result ->
             if q /= Select.query model.person then
@@ -311,7 +317,10 @@ update ctx msg model =
                     ( next, Cmd.batch [ Cmd.map ModalMsg cmd, ask ], outs )
 
                 Nothing ->
-                    ( model, Cmd.none, [ Notify Theme.Warning (Locale.pick l { en = "Choose a person first.", nb = "Velg en person først." }) ] )
+                    ( { model | missing = True }, Klar.focus "bulk-person" Focused, [] )
+
+        Focused ->
+            ( model, Cmd.none, [] )
 
         ConfirmMsg inner ->
             let
@@ -527,17 +536,24 @@ view ctx model =
                     model.list
                 ]
             , ServerList.viewTable ListMsg
-                [ Table.columns (columns ctx)
-                , Table.rowId Ids.int .number
-                , Table.rowLabel (.number >> Copy.label)
-                , Table.ariaLabel (Copy.listAria l)
-                , Table.searchable
-                , Table.searchPlaceholder (Copy.searchPlaceholder l)
-                , Table.bulkActions (bulkButtons ctx)
-                , Table.onRowClick Open
-                , Table.columnChooser
-                , Table.settings ctx.settings
-                ]
+                ([ Table.columns (columns ctx)
+                 , Table.rowId Ids.int .number
+                 , Table.rowLabel (.number >> Copy.label)
+                 , Table.ariaLabel (Copy.listAria l)
+                 , Table.searchable
+                 , Table.searchPlaceholder (Copy.searchPlaceholder l)
+                 , Table.onRowClick Open
+                 , Table.columnChooser
+                 , Table.settings ctx.settings
+                 ]
+                    ++ (case bulkButtons ctx of
+                            [] ->
+                                []
+
+                            buttons ->
+                                [ Table.bulkActions buttons ]
+                       )
+                )
                 model.list
             ]
     , overlays = [ dialog ctx model, assignModal ctx model, resultModal ctx model ]
@@ -600,6 +616,13 @@ assignModal ctx model =
             , Select.remote model.people
             , Select.serverSearch
             , Select.onRetry RetryPeople
+            , Select.errorMaybe
+                (if model.missing then
+                    Just (Locale.pick l { en = "Choose a person.", nb = "Velg en person." })
+
+                 else
+                    Nothing
+                )
             , Select.settings ctx.settings
             ]
             model.person

@@ -3,7 +3,8 @@ module Page.UserForm exposing (Model, Msg, TeamRow, Values, fill, form, init, is
 {-| Administration: a new person (`/admin/users/new`) or an edited one (`/admin/users/:id/edit`) on
 `Klar.Form`. The team memberships are repeating rows (`Spec.rows`: a team and "lead"); the server's
 field problems (`email` taken, `teams.1.teamId` twice, the last admin's role) come back through
-`Api.toSubmission`; an edit sends the version it was loaded at, and a 409 offers the other version.
+`Api.toSubmission`; an edit sends the version it was loaded at, and a 409 shows both versions field by field
+(`Klar.ConflictResolver`), so that nothing is typed again.
 -}
 
 import Api
@@ -13,10 +14,11 @@ import Copy
 import Copy.Admin as Copy
 import Html exposing (Html)
 import Json.Decode as D
-import Klar.Alert as Alert
+import Klar
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
+import Klar.ConflictResolver as Conflict
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
@@ -32,6 +34,7 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Klar.Validate as Validate
+import Merge
 import Route
 import Teams
 
@@ -146,7 +149,9 @@ type alias Model =
     , loaded : Remote String
     , version : Int
     , counter : Int
+    , base : Maybe Values
     , theirs : Maybe UserRow
+    , resolver : Conflict.State
     , ownRole : ConfirmDialog.State
     }
 
@@ -157,7 +162,9 @@ type Msg
     | Retry
     | Save
     | Replied Submission.Ticket (Result Api.Failure UserRow)
-    | UseTheirs
+    | ConflictMsg Conflict.Msg
+    | ConflictShown
+    | Merged
     | Cancel
     | OwnRoleMsg ConfirmDialog.Msg
     | OwnRoleConfirmed
@@ -175,7 +182,9 @@ init ctx editing =
                 Remote.Loading
       , version = 0
       , counter = 0
+      , base = Nothing
       , theirs = Nothing
+      , resolver = Conflict.init "user-conflict"
       , ownRole = ConfirmDialog.init "own-role-dialog"
       }
     , Maybe.map (load ctx) editing |> Maybe.withDefault Cmd.none
@@ -213,7 +222,7 @@ update ctx msg model =
                     ( model, Cmd.none, [] )
 
                 ( Ok u, True ) ->
-                    ( { model | loaded = Remote.Loaded u.name, form = Form.init form |> fill (fromUser u) |> Form.markClean, version = u.version }, Cmd.none, [] )
+                    ( { model | loaded = Remote.Loaded u.name, form = Form.init form |> fill (fromUser u) |> Form.markClean, version = u.version, base = Just (fromUser u) }, Cmd.none, [] )
 
                 ( Err failure, True ) ->
                     failed failure ( { model | loaded = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
@@ -269,18 +278,80 @@ update ctx msg model =
                     else
                         Nothing
             in
-            failed failure ( { model | form = state, theirs = theirs }, Cmd.map FormMsg cmd, [] )
+            failed failure
+                ( { model | form = state, theirs = theirs, resolver = Conflict.reset model.resolver }
+                , Cmd.batch
+                    [ Cmd.map FormMsg cmd
+                    , if theirs == Nothing then
+                        Cmd.none
 
-        UseTheirs ->
+                      else
+                        Klar.focus "user-conflict" ConflictShown
+                    ]
+                , []
+                )
+
+        ConflictMsg inner ->
+            Conflict.update inner model.resolver |> (\( c, cmd ) -> ( { model | resolver = c }, Cmd.map ConflictMsg cmd, [] ))
+
+        ConflictShown ->
+            ( model, Cmd.none, [] )
+
+        Merged ->
             case model.theirs of
                 Just u ->
-                    ( { model | form = Form.init form |> fill (fromUser u), version = u.version, theirs = Nothing }, Cmd.none, [] )
+                    update ctx
+                        Save
+                        { model
+                            | form = Merge.take model.resolver (compared ctx model) model.form
+                            , version = u.version
+                            , base = Just (fromUser u)
+                            , theirs = Nothing
+                        }
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
         Cancel ->
             ( model, Cmd.none, [ Go Route.Users ] )
+
+
+{-| The fields of the conflict that is open.
+-}
+compared : Context -> Model -> List Merge.Part
+compared ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        teamText row =
+            (List.filter (\t -> t.id == row.teamId) ctx.teams |> List.head |> Maybe.map .name |> Maybe.withDefault (String.fromInt row.teamId))
+                ++ (if row.isLead then
+                        " (" ++ Copy.roleName l "lead" ++ ")"
+
+                    else
+                        ""
+                   )
+    in
+    case ( model.base, model.theirs, Result.toMaybe (Form.toValues l form model.form) ) of
+        ( Just base, Just theirs, Just yours ) ->
+            let
+                part toText id en nb get set =
+                    Merge.field { base = base, yours = yours, theirs = fromUser theirs } toText ( id, named en nb l ) get set
+
+                optional =
+                    Maybe.withDefault ""
+            in
+            [ part identity "name" "Name" "Navn" .name (Form.set fields.name)
+            , part identity "email" "Email" "E-post" .email (Form.set fields.email)
+            , part optional "title" "Job title" "Stilling" .title (optional >> Form.set fields.title)
+            , part identity "timeZone" "Time zone" "Tidssone" .timeZone (Just >> Form.set fields.timeZone)
+            , part (Copy.roleName l) "role" "Role" "Rolle" .role (Just >> Form.set fields.role)
+            , part (List.map teamText >> List.sort >> String.join ", ") "teams" "Teams" "Team" .teams (Form.fillRows fields.teams fillTeam)
+            ]
+
+        _ ->
+            []
 
 
 failed : Api.Failure -> ( Model, Cmd Msg, List Out ) -> ( Model, Cmd Msg, List Out )
@@ -398,16 +469,15 @@ conflict ctx model =
     case model.theirs of
         Just _ ->
             let
-                l =
-                    Settings.locale ctx.settings
+                title =
+                    Copy.conflictBody (Settings.locale ctx.settings)
             in
-            Alert.view
-                [ Alert.tone Theme.Warning
-                , Alert.id "user-conflict"
-                , Alert.actions [ Button.view [ Button.small, Button.id "user-use-theirs", Button.onClick UseTheirs, Button.settings ctx.settings ] (Copy.useTheirs l) ]
-                , Alert.settings ctx.settings
+            Card.view [ Card.title title, Card.headingLevel 2 ]
+                [ Conflict.view ConflictMsg
+                    [ Conflict.onApply (\_ -> Merged), Conflict.settings ctx.settings ]
+                    { label = title, ids = Ids.string, fields = Remote.Loaded (Merge.fields (compared ctx model)) }
+                    model.resolver
                 ]
-                (Copy.conflictBody l)
 
         Nothing ->
             Html.text ""
@@ -460,7 +530,12 @@ formView ctx model =
             )
         , FormLayout.unsavedFlag [] (Form.isDirty model.form)
         , FormLayout.actions
-            [ Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+            [ if model.theirs == Nothing then
+                Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+
+              else
+                -- the card above the form says it, with the choice
+                Html.text ""
             , Layout.spacer
             , Button.view [ Button.onClick Cancel, Button.settings ctx.settings ] (Copy.cancel l)
             , Button.view [ Button.primary, Button.submit, Button.loading saving, Button.id "user-save", Button.settings ctx.settings ] (Copy.save l)

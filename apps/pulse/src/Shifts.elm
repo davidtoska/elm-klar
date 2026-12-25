@@ -1,4 +1,4 @@
-module Shifts exposing (Column(..), Piece, columnIds, columnKey, pieces, toEvents)
+module Shifts exposing (Column(..), Entry(..), Piece, columnIds, columnKey, entry, pieces, toEvents)
 
 {-| Shifts as TimeGrid events (plan 5.5). A shift of a week is cut on the wall clock of the schedule's
 zone: a `Timed` piece for the part of the day it starts in, an `AllDay` bar for the whole days between,
@@ -10,7 +10,7 @@ all-day row) so a move or a resize is one change of the override.
 
 -}
 
-import Api.OnCall exposing (Shifts, Span)
+import Api.OnCall exposing (Override, Shifts, Span)
 import Klar.Date as Date exposing (Date)
 import Klar.Ids as Ids
 import Klar.Theme as Theme
@@ -193,3 +193,51 @@ toEvents zone words data =
                 [ TimeGrid.resource columnIds Overrides, TimeGrid.tone Theme.Warning, TimeGrid.detail words.overrideDetail ]
     in
     layerEvents ++ overrideEvents ++ finalEvents ++ gapEvents
+
+
+{-| What an event of the grid stands for.
+-}
+type Entry
+    = OverrideEntry Override
+    | ShiftEntry Span
+    | GapEntry { startsAt : Time.Posix, endsAt : Time.Posix }
+
+
+{-| The record behind an event, by the id `toEvents` gave it: every piece of a shift leads to the whole shift, and a
+final shift that comes from an override to the override.
+-}
+entry : String -> Shifts -> Maybe Entry
+entry eventId data =
+    let
+        startingAt start =
+            List.filter (\s -> String.fromInt (ms s.startsAt) == start) >> List.head
+
+        override id =
+            List.filter (\o -> o.id == id) data.overrides |> List.head |> Maybe.map OverrideEntry
+
+        final s =
+            case Maybe.andThen override s.overrideId of
+                Just found ->
+                    found
+
+                Nothing ->
+                    ShiftEntry s
+    in
+    case String.split "-" eventId of
+        [ "o", id ] ->
+            String.toInt id |> Maybe.andThen override
+
+        [ "f", start, _ ] ->
+            startingAt start data.final |> Maybe.map final
+
+        [ "g", start, _ ] ->
+            startingAt start data.gaps |> Maybe.map GapEntry
+
+        [ layer, start, _ ] ->
+            List.filter (\l -> "l" ++ String.fromInt l.id == layer) data.layers
+                |> List.head
+                |> Maybe.andThen (.shifts >> startingAt start)
+                |> Maybe.map ShiftEntry
+
+        _ ->
+            Nothing

@@ -384,7 +384,12 @@ formView ctx model =
             )
         , FormLayout.unsavedFlag [] (Form.isDirty model.form)
         , FormLayout.actions
-            [ Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+            [ if model.theirs == Nothing then
+                Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+
+              else
+                -- the notice above the form says it, with the choice
+                Html.text ""
             , Layout.spacer
             , Button.view [ Button.onClick Cancel, Button.settings ctx.settings ] (Copy.cancel l)
             , Button.view [ Button.primary, Button.submit, Button.loading saving, Button.id "policy-save", Button.settings ctx.settings ] (Copy.save l)

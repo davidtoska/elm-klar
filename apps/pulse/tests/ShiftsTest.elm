@@ -1,6 +1,6 @@
 module ShiftsTest exposing (suite)
 
-import Api.OnCall exposing (Shifts)
+import Api.OnCall exposing (Override, Shifts, Span)
 import Expect
 import Klar.Date as Date
 import Klar.TimeGrid as TimeGrid
@@ -67,21 +67,48 @@ suite =
                 Shifts.pieces oslo { start = at monday19, end = at monday19 } |> Expect.equal []
         , test "layer events are locked and an override is one event" <|
             \_ ->
-                let
-                    span =
-                        { startsAt = at monday19, endsAt = at (monday19 + 169 * hour), user = Just { id = 1, name = "Aisha Rahman" }, layerName = "Weekly", overrideId = Nothing }
-
-                    data : Shifts
-                    data =
-                        { from = at monday19
-                        , to = at (monday19 + 169 * hour)
-                        , layers = [ { id = 1, name = "Weekly", shifts = [ span ] } ]
-                        , overrides = [ { id = 7, user = Just { id = 2, name = "Jonas Økland" }, startsAt = at (monday19 + 105 * hour), endsAt = at (monday19 + 120 * hour), reason = "", version = 1 } ]
-                        , final = []
-                        , gaps = []
-                        }
-                in
-                Shifts.toEvents oslo { gapTitle = "Nobody", overrideDetail = "Override", saving = Nothing } data
+                Shifts.toEvents oslo { gapTitle = "Nobody", overrideDetail = "Override", saving = Nothing } { week | final = [], gaps = [] }
                     |> List.length
                     |> Expect.equal 4
+        , test "an event leads back to its record: any piece to the whole shift, a final shift of an override to the override" <|
+            \_ ->
+                let
+                    start plus =
+                        String.fromInt (monday19 + plus * hour)
+                in
+                List.map (\id -> Shifts.entry id week)
+                    [ "l1-" ++ start 0 ++ "-2", "o-7", "f-" ++ start 105 ++ "-0", "f-" ++ start 0 ++ "-1", "g-" ++ start 120 ++ "-0", "o-8", "l2-" ++ start 0 ++ "-0" ]
+                    |> Expect.equal
+                        [ Just (Shifts.ShiftEntry shift)
+                        , Just (Shifts.OverrideEntry override)
+                        , Just (Shifts.OverrideEntry override)
+                        , Just (Shifts.ShiftEntry { shift | endsAt = at (monday19 + 105 * hour) })
+                        , Just (Shifts.GapEntry { startsAt = at (monday19 + 120 * hour), endsAt = at (monday19 + 169 * hour) })
+                        , Nothing
+                        , Nothing
+                        ]
         ]
+
+
+shift : Span
+shift =
+    { startsAt = at monday19, endsAt = at (monday19 + 169 * hour), user = Just { id = 1, name = "Aisha Rahman" }, layerName = "Weekly", overrideId = Nothing }
+
+
+override : Override
+override =
+    { id = 7, user = Just { id = 2, name = "Jonas Økland" }, startsAt = at (monday19 + 105 * hour), endsAt = at (monday19 + 120 * hour), reason = "", createdBy = Nothing, version = 1 }
+
+
+week : Shifts
+week =
+    { from = at monday19
+    , to = at (monday19 + 169 * hour)
+    , layers = [ { id = 1, name = "Weekly", shifts = [ shift ] } ]
+    , overrides = [ override ]
+    , final =
+        [ { shift | endsAt = override.startsAt }
+        , { shift | startsAt = override.startsAt, endsAt = override.endsAt, user = override.user, overrideId = Just 7 }
+        ]
+    , gaps = [ { startsAt = override.endsAt, endsAt = at (monday19 + 169 * hour) } ]
+    }

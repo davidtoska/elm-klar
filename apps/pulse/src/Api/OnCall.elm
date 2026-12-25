@@ -11,12 +11,14 @@ module Api.OnCall exposing
     , Shifts
     , Span
     , createOverride
+    , deleteOverride
     , fetchMine
     , fetchNow
     , fetchPolicies
     , fetchSchedule
     , fetchSchedules
     , fetchShifts
+    , overrideDecoder
     , updateOverride
     )
 
@@ -50,6 +52,7 @@ type alias Override =
     , startsAt : Time.Posix
     , endsAt : Time.Posix
     , reason : String
+    , createdBy : Maybe Person
     , version : Int
     }
 
@@ -111,14 +114,15 @@ span =
         (D.oneOf [ D.field "overrideId" (D.nullable D.int), D.succeed Nothing ])
 
 
-override : D.Decoder Override
-override =
-    D.map6 Override
+overrideDecoder : D.Decoder Override
+overrideDecoder =
+    D.map7 Override
         (D.field "id" D.int)
         (D.field "user" (D.nullable person))
         (D.field "startsAt" Api.moment)
         (D.field "endsAt" Api.moment)
         (D.oneOf [ D.field "reason" D.string, D.succeed "" ])
+        (D.oneOf [ D.field "createdBy" (D.nullable person), D.succeed Nothing ])
         (D.field "version" D.int)
 
 
@@ -139,7 +143,7 @@ shifts =
         (D.field "from" Api.moment)
         (D.field "to" Api.moment)
         (D.field "layers" (D.list (D.map3 (\i n s -> { id = i, name = n, shifts = s }) (D.field "layerId" D.int) (D.field "name" D.string) (D.field "shifts" (D.list span)))))
-        (D.field "overrides" (D.list override))
+        (D.field "overrides" (D.list overrideDecoder))
         (D.field "final" (D.list span))
         (D.field "gaps" (D.list (D.map2 (\a b -> { startsAt = a, endsAt = b }) (D.field "startsAt" Api.moment) (D.field "endsAt" Api.moment))))
 
@@ -191,12 +195,17 @@ encodeDraft d =
 
 createOverride : Locale -> String -> Int -> OverrideDraft -> (Result Api.Failure Override -> msg) -> Cmd msg
 createOverride l key scheduleId d toMsg =
-    Api.send l "POST" ("/schedules/" ++ String.fromInt scheduleId ++ "/overrides") key (Just (encodeDraft d)) override toMsg
+    Api.send l "POST" ("/schedules/" ++ String.fromInt scheduleId ++ "/overrides") key (Just (encodeDraft d)) overrideDecoder toMsg
 
 
 updateOverride : Locale -> String -> Int -> OverrideDraft -> (Result Api.Failure Override -> msg) -> Cmd msg
 updateOverride l key id d toMsg =
-    Api.send l "PUT" ("/overrides/" ++ String.fromInt id) key (Just (encodeDraft d)) override toMsg
+    Api.send l "PUT" ("/overrides/" ++ String.fromInt id) key (Just (encodeDraft d)) overrideDecoder toMsg
+
+
+deleteOverride : Locale -> String -> Int -> (Result Api.Failure () -> msg) -> Cmd msg
+deleteOverride l key id toMsg =
+    Api.send l "DELETE" ("/overrides/" ++ String.fromInt id) key Nothing (D.succeed ()) toMsg
 
 
 type alias Policy =

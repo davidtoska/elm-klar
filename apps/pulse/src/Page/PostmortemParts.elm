@@ -1,4 +1,4 @@
-module Page.PostmortemParts exposing (itemColumns, markdown, priorityBadge, statusBadge, tiles)
+module Page.PostmortemParts exposing (dueText, itemColumns, markdown, priorityBadge, statusBadge, tiles)
 
 {-| The parts the postmortem, its printed version, its editor and the list of action items share.
 -}
@@ -11,6 +11,7 @@ import Klar.Badge as Badge
 import Klar.Date as Date
 import Klar.Format as Format
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Markdown as Markdown
 import Klar.Settings as Settings
 import Klar.Stat as Stat
@@ -86,6 +87,13 @@ statusBadge ctx status =
         (Copy.itemStatusName (Settings.locale ctx.settings) status)
 
 
+{-| The day an action item is due, written for the language.
+-}
+dueText : Locale -> { item | due : String } -> String
+dueText l item =
+    Date.fromIso item.due |> Maybe.map (Format.date l) |> Maybe.withDefault item.due
+
+
 {-| The columns of action items, with ids the server sorts by.
 -}
 itemColumns : Context -> List (Table.Column ActionItem msg)
@@ -100,9 +108,6 @@ itemColumns ctx =
         overdueText item =
             Maybe.map2 (\day due -> Copy.overdueBy l (Date.diffDays due day)) (Settings.today ctx.settings) (Date.fromIso item.due)
                 |> Maybe.withDefault (Copy.overdue l)
-
-        dueText item =
-            Date.fromIso item.due |> Maybe.map (Format.date l) |> Maybe.withDefault item.due
     in
     [ Table.custom (id "title")
         (Copy.itemColumn l)
@@ -120,7 +125,7 @@ itemColumns ctx =
         (\item ->
             -- the badge under the date, so that the title and the status both fit beside it
             Layout.stack [ Layout.gap 1, Layout.alignStart ]
-                (Html.text (dueText item)
+                (Html.text (dueText l item)
                     :: (if item.overdue then
                             [ Badge.view [ Badge.tone Theme.Danger, Badge.settings ctx.settings ] (overdueText item) ]
 
@@ -129,7 +134,7 @@ itemColumns ctx =
                        )
                 )
         )
-        [ Table.width 130, Table.sortText .due ]
+        [ Table.width 150, Table.sortText .due ]
     , Table.custom (id "priority") (Copy.priorityColumn l) (.priority >> priorityBadge ctx) [ Table.width 95, Table.sortNumber (.priority >> rank [ "high", "medium", "low" ]) ]
     , Table.custom (id "status") (Copy.statusColumn l) (.status >> statusBadge ctx) [ Table.width 95, Table.sortNumber (.status >> rank [ "open", "done", "wontfix" ]) ]
     ]

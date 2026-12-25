@@ -85,7 +85,6 @@ module Copy.Admin exposing
     , timeColumn
     , timeZoneLabel
     , titleLabel
-    , useTheirs
     , usersAria
     , usersLead
     , usersTitle
@@ -773,8 +772,3 @@ permissionColumn l =
 peopleOf : Locale -> String -> Int -> String
 peopleOf l role n =
     pick l (role ++ ": " ++ String.fromInt n ++ " people") (role ++ ": " ++ String.fromInt n ++ " personer")
-
-
-useTheirs : Locale -> String
-useTheirs l =
-    pick l "Load their version" "Last inn deres versjon"

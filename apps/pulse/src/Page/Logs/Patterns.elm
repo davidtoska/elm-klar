@@ -97,7 +97,7 @@ update ctx msg model =
                 ( model, Cmd.none, False )
 
             else
-                case Api.settle model.rows result of
+                case Api.settle model.rows (unlessRefused result) of
                     ( rows, ended ) ->
                         ( { model
                             | rows = rows
@@ -115,6 +115,22 @@ update ctx msg model =
 
         Retry ->
             load ctx True { model | rowsFor = "" } |> (\( m, cmd ) -> ( m, cmd, False ))
+
+
+{-| A search that was not understood has no patterns; the page says what is wrong with it.
+-}
+unlessRefused : Result Api.Failure (List Pattern) -> Result Api.Failure (List Pattern)
+unlessRefused result =
+    case result of
+        Err failure ->
+            if failure.status == 422 then
+                Ok []
+
+            else
+                result
+
+        Ok _ ->
+            result
 
 
 view : Context -> Bool -> Model -> Html Msg

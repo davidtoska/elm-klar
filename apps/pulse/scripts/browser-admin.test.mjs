@@ -300,6 +300,11 @@ test('QA 2-3, 2-13: deactivating a person on call says which shifts are left emp
   await see(`Deactivated ${user.name}.`);
   const now = (await call('GET', '/oncall/now')).body.items.find((i) => i.name === 'Payments primary' || i.scheduleName === 'Payments primary');
   assert.ok(!JSON.stringify(now.current ?? now.now ?? {}).includes(user.name), JSON.stringify(now));
+  // the Overview keeps the schedule in its list, and says that nobody answers there
+  await open('/');
+  await page.wait('/Payments primary\\s+Nobody on call/.test(document.getElementById("on-call-now")?.innerText ?? "")', 'the empty schedule under On call now');
+  assert.match(await page.evaluate('document.getElementById("on-call-now").innerText'), /Platform primary\s+\S+ .* until /);
+  await open('/admin/users?search=aisha');
   await page.click(`#activate-user-${user.id}`);
   await see(`Activated ${user.name}.`);
   assert.equal((await call('GET', `/users/${user.id}`)).body.active, true);
@@ -318,6 +323,45 @@ test('QA 2-12: an administrator archives a service after a question; it leaves t
   await open('/services/qa-archive');
   await see('This service is archived.');
   assert.ok(!(await page.evaluate('!!document.getElementById("archive-service") || !!document.getElementById("edit-service")')));
+});
+
+test('QA: an archived service keeps its charts', { timeout: 120000 }, async () => {
+  await s.signIn('admin');
+  await open('/services/event-bus');
+  await page.click('#archive-service');
+  await see('Archive Event bus?');
+  await page.click(await s.mark('Array.from(document.querySelectorAll("[role=alertdialog] button")).find(b => b.textContent.trim() === "Archive")', 'Archive'));
+  await see('The service is archived.');
+  await open('/services/event-bus');
+  await see('The charts show what was measured until then.');
+  await page.wait('(document.body.innerText.match(/Event bus: from \\d/g) ?? []).length >= 4', 'the four charts with values');
+  assert.doesNotMatch(await text(), /Unknown service|was rejected/);
+  assert.deepEqual(problems(), []);
+});
+
+test('QA: two people save the same person: one message shows both versions, and either can be kept', { timeout: 150000 }, async () => {
+  await s.signIn('admin');
+  const id = (await call('GET', '/users?q=nina&pageSize=10')).body.items[0].id;
+  const other = await s.other('admin');
+  const theirs = async (title) => {
+    const u = (await other('GET', `/users/${id}`)).body;
+    assert.equal((await other('PUT', `/users/${id}`, { name: u.name, email: u.email, role: u.role, title, timeZone: u.timeZone, teams: u.teams.map((t) => ({ teamId: t.id, isLead: t.isLead })), version: u.version })).status, 200);
+  };
+  for (const [button, typed, kept] of [['Use all yours', 'My title', 'My title'], ['Use all theirs', 'Another of mine', 'Their title']]) {
+    await open(`/admin/users/${id}/edit`);
+    await page.wait('!!document.getElementById("user-save")', 'the form');
+    await theirs('Their title');
+    await fillField('Job title', typed);
+    await page.click('#user-save');
+    await page.wait('!!document.getElementById("user-conflict")', 'the two versions');
+    const words = await text();
+    assert.equal(words.split('Someone else saved this person first').length, 2, 'said once');
+    assert.ok(words.includes(typed) && words.includes('Their title'), words);
+    await s.press('button', button);
+    await s.press('button', 'Apply resolved values');
+    await page.wait('!document.getElementById("user-conflict")', 'the conflict to be over');
+    await page.wait(`fetch('/api/users/${id}').then(r => r.json()).then(u => u.title === ${JSON.stringify(kept)})`, `the title ${kept}`);
+  }
 });
 
 test('QA 2-14: giving up the own administrator role is asked about, and leads to a page the person may open', { timeout: 120000 }, async () => {

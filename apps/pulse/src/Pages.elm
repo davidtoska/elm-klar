@@ -541,7 +541,7 @@ isDirty page =
             DashboardEdit.isDirty model
 
         SchedulePage model ->
-            Form.isDirty model.form
+            Schedule.isDirty model
 
         UserFormPage model ->
             UserForm.isDirty model

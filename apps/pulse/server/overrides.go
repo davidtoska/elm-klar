@@ -310,6 +310,9 @@ func (s *Server) deleteOverride(c *Ctx) (any, error) {
 	if err = c.mayOverride(sc, old.userID, start, end, &old); err != nil {
 		return nil, err
 	}
+	if !end.After(c.Now()) { // who was on call then is history, as for a change
+		return nil, c.Fail(422, "ended", "This override has already ended.", "Dette vaktbyttet er allerede over.")
+	}
 	if _, err = c.DB.Exec(`DELETE FROM overrides WHERE id=?`, id); err != nil {
 		return nil, err
 	}

@@ -258,8 +258,9 @@ func (s *Server) queryMetrics(c *Ctx) (any, error) {
 	}
 
 	l := &filter{from: serviceFrom}
-	l.and("s.archived_at IS NULL")
-	if raw := c.Param("services"); raw != "" {
+	if raw := c.Param("services"); raw == "" {
+		l.and("s.archived_at IS NULL")
+	} else { // a service asked for by name keeps its history after it is archived
 		keys := []string{}
 		for _, k := range strings.Split(raw, ",") {
 			if k = strings.TrimSpace(k); k != "" {

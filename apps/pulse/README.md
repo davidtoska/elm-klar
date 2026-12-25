@@ -137,7 +137,7 @@ screen offered: Reopen in an incident's menu, Archive on a service, Activate on 
 records before the work, guards a half-written note and moved team members, and shows shifts whole. Tests: `qa_test.go`, `WordsTest.elm` and the
 cases named `QA <id>` in the browser files.
 
-S20 (B25) brings on-call to the client: `/oncall` (cards per schedule with who is on call now and next, the escalation policies as steppers, My shifts with the `.ics` link and a calendar) and `/oncall/schedules/:id` (a TimeGrid week with a column per layer, Overrides and Final, or a month of Final; gaps as red events and an alert; New override; an override moved or resized in the grid, also with the grid's keys, is saved at once). `Shifts.toEvents` cuts a week-long shift into a morning, whole days and a morning on the zone's clock (elm-test across 25 October). Tests: `tests/ShiftsTest.elm` (6), browser file `browser-oncall.test.mjs` (3: J8, grid keys, gaps and month).
+S20 (B25) brings on-call to the client: `/oncall` (cards per schedule with who is on call now and next, the escalation policies as steppers, My shifts with the `.ics` link and a calendar) and `/oncall/schedules/:id` (a TimeGrid week with a column per layer, Overrides and Final, or a month of Final; gaps as red events and an alert; New override; an override moved or resized in the grid, also with the grid's keys, is saved at once; a click or Enter opens one, to change it or to delete it after a question). `Shifts.toEvents` cuts a week-long shift into a morning, whole days and a morning on the zone's clock (elm-test across 25 October). Tests: `tests/ShiftsTest.elm` (6), browser file `browser-oncall.test.mjs` (5: J8, grid keys, opening and deleting, gaps and month, today first).
 
 S19 (B23) adds declaring and being paged: the wizard at `/incidents/new` (three steps, the review lists who will be paged now, two fast presses declare one incident) with a Declare button on the incidents list; the shell's paging banner with Acknowledge and the `(1) Paged` title prefix; the bell with the unread count opening the notification inbox; the overview's "For you" row, open incidents and on call now; the incident's Actions menu (Escalate now `e`, Add responder `+`, Change severity, Assign commander) and Roll back on the Suspect deploy card. Tests: browser file `browser-paging.test.mjs` (6: J6, banner acknowledge, J7, declare, bell, For you and viewer).
 
@@ -356,15 +356,15 @@ Measured on 24 December 2026 on the code of slice Z2, on a machine with other bu
 | Incidents and audit in the full seed | 620; 30 000 | 545; 13 462 | **no**: 545 is what the episodes give; the audit rows of the history were cut (X2) |
 | Small seed | 600 log lines, under 1 s | 600 | yes |
 | Roles, permissions, demo users | 5, 36, 6 | 5, 36, 6; the per-record rule is `ownsTeam` | yes |
-| Go test functions; coverage | 140; 70 % | 204; 80.4 % | yes |
+| Go test functions; coverage | 140; 70 % | 219 (25 Dec); 80.4 % | yes |
 | `go test ./server -short` | 20 s | 18.9 s once, 27 to 32 s with other builds running | on a quiet machine; see Speed |
-| elm-test | 40 | 174 | yes |
-| Browser cases | 35, each file under 4 min | 117 in 24 files; the longest 2 min 44 s (roles) | yes |
+| elm-test | 40 | 182 (25 Dec) | yes |
+| Browser cases | 35, each file under 4 min | 136 in 24 files (25 Dec); the longest 2 min 44 s (roles) | yes |
 | All browser files together | 6 min | about 15 min | **no**: three times the planned cases, one at a time |
 | Speed | plan 6.7, COMMON 2.6 | see Speed at the full seed | all but `main.js` |
 | `main.js` | 3.5 MB | 7.0 MB, 1.15 MB with gzip | **no**: `elm make --optimize` without a minifier |
 | klar-lint | 0 and 0 | ok; no `klar-lint: verified` exceptions in the code | yes |
-| Largest Elm module; Go file | 800; 600 | `Page/Service.elm` 765; `alert_rules.go` 598 | yes |
+| Largest Elm module; Go file | 800; 600 | `Page/Service.elm` 765; `evaluate.go` 600 | yes |
 | 30 minutes of `--simulate` | the invariants of `TestThreeHundredSteps` hold; one incident opened, one resolved | hold on the full seed; 2 opened, 1 resolved; 2 971 log lines | yes |
 | Demo | the eleven steps | built; steps 1 to 7 and 11 were gone through on the full seed with the real clock; 8, 9 and the override of 10 are covered by the browser files (J9, J11, J8) | yes, step 8 as Emma Nygård |
 

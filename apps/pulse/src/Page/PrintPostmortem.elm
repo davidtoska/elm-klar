@@ -18,6 +18,7 @@ import Klar.Markdown as Markdown
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
+import Page.PostmortemParts as Parts
 import Ui
 
 
@@ -111,7 +112,7 @@ items ctx d =
         row item =
             Html.tr [ Attr.class "print-row" ]
                 (List.map (\t -> Html.td [] [ Html.text t ])
-                    [ item.title, item.owner.name, item.due, Copy.priorityName l item.priority, Copy.itemStatusName l item.status ]
+                    [ item.title, item.owner.name, Parts.dueText l item, Copy.priorityName l item.priority, Copy.itemStatusName l item.status ]
                 )
     in
     Layout.stack [ Layout.gap 2 ]

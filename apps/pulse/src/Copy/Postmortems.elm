@@ -632,10 +632,10 @@ confirmTitle l =
 overdueBy : Locale -> Int -> String
 overdueBy l days =
     if days == 1 then
-        pick l "1 day overdue" "1 dag over fristen"
+        pick l "1 day overdue" "1 dag for sent"
 
     else
-        pick l (String.fromInt days ++ " days overdue") (String.fromInt days ++ " dager over fristen")
+        pick l (String.fromInt days ++ " days overdue") (String.fromInt days ++ " dager for sent")
 
 
 {-| What a bulk action did: how many items it changed, by action (`done`, `open`, `assign`).

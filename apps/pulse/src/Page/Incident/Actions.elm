@@ -17,6 +17,7 @@ import Copy.Postmortems as Learn
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -54,6 +55,7 @@ type alias Model =
     , person : Select.State Int
     , severity : Select.State String
     , people : Remote (List (Select.Option Int))
+    , missing : Bool
     , busy : Bool
     , rollback : ConfirmDialog.State
     , reopen : ConfirmDialog.State
@@ -70,6 +72,7 @@ type Msg
     | GotPeople String (Result Api.Failure (List (Select.Option Int)))
     | RetryPeople
     | Apply
+    | Focused
     | Escalate
     | Print
     | Applied (Result Api.Failure Detail)
@@ -94,6 +97,7 @@ init =
     , person = Select.init "action-person"
     , severity = Select.init "action-severity"
     , people = Remote.NotAsked
+    , missing = False
     , busy = False
     , rollback = ConfirmDialog.init "rollback-dialog"
     , reopen = ConfirmDialog.init "reopen-dialog"
@@ -202,6 +206,7 @@ update ctx d msg model =
                 | dialog = dialog
                 , modal = modal
                 , person = Select.clear model.person
+                , missing = False
                 , severity = Select.setValue (Just d.row.severity) model.severity
                 , people =
                     if dialog == Merge then
@@ -228,12 +233,15 @@ update ctx d msg model =
 
                 q =
                     Select.query person
+
+                missing =
+                    model.missing && Select.value person == Nothing
             in
             if q /= Select.query model.person && (String.length q >= 1 || model.dialog == Merge) then
-                ( { model | person = person, people = Remote.refresh model.people }, Cmd.batch [ Cmd.map PersonMsg cmd, search q ], ( [], False ) )
+                ( { model | person = person, missing = missing, people = Remote.refresh model.people }, Cmd.batch [ Cmd.map PersonMsg cmd, search q ], ( [], False ) )
 
             else
-                ( { model | person = person }, Cmd.map PersonMsg cmd, ( [], False ) )
+                ( { model | person = person, missing = missing }, Cmd.map PersonMsg cmd, ( [], False ) )
 
         SeverityMsg inner ->
             Select.update inner model.severity |> Tuple.mapBoth (\s -> { model | severity = s }) (Cmd.map SeverityMsg) |> quiet
@@ -272,7 +280,10 @@ update ctx d msg model =
                         ( counted, post ctx model "PATCH" path (Just (E.object [ ( "severity", E.string sev ), ( "version", E.int d.row.version ) ])), ( [], False ) )
 
                     _ ->
-                        ( model, Cmd.none, ( [ Notify Theme.Warning (pick l "Choose a value first." "Velg en verdi først.") ], False ) )
+                        ( { model | missing = True }, Klar.focus "action-person" Focused, ( [], False ) )
+
+        Focused ->
+            ( model, Cmd.none, ( [], False ) )
 
         Print ->
             ( model, Cmd.none, ( [ Go (Route.PrintIncident d.row.number) ], False ) )
@@ -519,13 +530,13 @@ overlays ctx d model =
         l =
             Settings.locale ctx.settings
 
-        ( title, field ) =
+        ( title, field, verb ) =
             case model.dialog of
                 Responder ->
-                    ( pick l "Add responder" "Legg til responder", personField (pick l "Person to page" "Person som varsles") )
+                    ( pick l "Add responder" "Legg til responder", personField (pick l "Person to page" "Person som varsles"), pick l "Page the person" "Varsle personen" )
 
                 Commander ->
-                    ( pick l "Assign commander" "Velg leder", personField (pick l "Commander" "Leder") )
+                    ( pick l "Assign commander" "Velg leder", personField (pick l "Commander" "Leder"), pick l "Assign" "Velg" )
 
                 Merge ->
                     ( pick l "Merge into" "Slå sammen med"
@@ -533,6 +544,7 @@ overlays ctx d model =
                         [ Text.muted (pick l "Its services and alerts move to the other incident, and this one is closed. It cannot be undone." "Tjenestene og varslene flyttes til den andre hendelsen, og denne lukkes. Det kan ikke angres.")
                         , personField (pick l "Open incident" "Åpen hendelse")
                         ]
+                    , pick l "Merge" "Slå sammen"
                     )
 
                 Severity ->
@@ -543,16 +555,27 @@ overlays ctx d model =
                         , Select.settings ctx.settings
                         ]
                         model.severity
+                    , pick l "Save" "Lagre"
                     )
 
         personField text =
-            Select.view PersonMsg [ Select.label text, Select.remote model.people, Select.serverSearch, Select.onRetry RetryPeople, Select.settings ctx.settings ] model.person
+            Select.view PersonMsg [ Select.label text, Select.remote model.people, Select.serverSearch, Select.onRetry RetryPeople, Select.errorMaybe missing, Select.settings ctx.settings ] model.person
+
+        missing =
+            if not model.missing then
+                Nothing
+
+            else if model.dialog == Merge then
+                Just (pick l "Choose an incident." "Velg en hendelse.")
+
+            else
+                Just (pick l "Choose a person." "Velg en person.")
     in
     [ Modal.view ModalMsg
         [ Modal.subtitle (label d.row.number)
         , Modal.busy model.busy
         , Modal.footer
-            [ Button.view [ Button.primary, Button.id "action-apply", Button.loading model.busy, Button.onClick Apply, Button.settings ctx.settings ] (pick l "Save" "Lagre") ]
+            [ Button.view [ Button.primary, Button.id "action-apply", Button.loading model.busy, Button.onClick Apply, Button.settings ctx.settings ] verb ]
         , Modal.settings ctx.settings
         ]
         model.modal

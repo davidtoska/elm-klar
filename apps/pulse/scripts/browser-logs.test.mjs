@@ -127,12 +127,13 @@ test('J2 logs: blocks, query, address, event, context and the 422', { timeout: 1
   await page.wait('/"service": \\{2 keys\\s*"key": "payments"/.test((document.getElementById("log-json") || { innerText: "" }).innerText)', 'service.key in the JSON');
   await page.evaluate('Array.from(document.querySelectorAll("[role=tab]")).find(t => t.textContent.trim().startsWith("Context")).click()');
   await page.wait('document.querySelector("[data-count]") && document.querySelector("[data-count]").getAttribute("data-count") === "41"', 'the 41 lines of the context');
-  // an unknown key is a 422 with its text, and the old lines stay
+  // an unknown key is a 422 with its text, and nothing under it speaks of a failed load
   await typeQuery('colour:red');
   await page.wait('document.getElementById("log-query-problem")', 'the 422 text');
   // it names the key and the ones there are (QA 1-9, 2-15)
   assert.match(await page.evaluate('document.getElementById("log-query-problem").innerText'), /Unknown key: colour \(use service, level, host, status, trace\)/);
-  assert.ok((await page.evaluate('document.querySelectorAll("tbody tr").length')) > 0, 'the old lines stay');
+  await see('Nothing was searched');
+  assert.doesNotMatch(await page.evaluate('document.body.innerText'), /could not be loaded|failed|Retry|Try again|Showing \d/);
 });
 
 test('J2 narrow: at 390 px the pane stacks, the table shows three columns and nothing scrolls sideways', { timeout: 90000 }, async () => {

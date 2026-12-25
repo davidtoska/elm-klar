@@ -117,6 +117,11 @@ test('J12c declare from a row fills the first step; Merge into folds the inciden
   await s.see('J12c two');
   await page.click('#incident-menu-trigger, #incident-menu button');
   await s.press('menuitem', 'Merge into ...');
+  // without a choice the field is marked and says what is missing
+  assert.equal(await page.evaluate('document.getElementById("action-apply").innerText.trim()'), 'Merge');
+  await page.click('#action-apply');
+  await s.see('Choose an incident.');
+  assert.equal(await page.evaluate('document.getElementById("action-person").getAttribute("aria-invalid")'), 'true');
   await s.choose('Open incident', 'J12c one');
   await page.click('#action-apply');
   await page.wait(`location.pathname === "/incidents/${numbers[0]}"`, 'the other incident opens');

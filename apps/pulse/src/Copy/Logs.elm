@@ -32,6 +32,8 @@ module Copy.Logs exposing
     , logsLead
     , logsTitle
     , navLogs
+    , notSearched
+    , notSearchedHint
     , queryHelpBody
     , queryHelpTitle
     , queryProblem
@@ -238,6 +240,16 @@ chunks s =
 
     else
         String.left 3 s :: chunks (String.dropLeft 3 s)
+
+
+notSearched : Locale -> String
+notSearched l =
+    pick l "Nothing was searched" "Det ble ikke søkt"
+
+
+notSearchedHint : Locale -> String
+notSearchedHint l =
+    pick l "Change the search, and the lines come here." "Endre søket, så kommer linjene her."
 
 
 queryProblem : Locale -> String

@@ -80,7 +80,10 @@ type ruleStateRow struct {
 type alertRuleDetail struct {
 	alertRuleRow
 	States []ruleStateRow `json:"states"`
-	Trail  []auditNote    `json:"trail"`
+	// Measured is the service whose metric stands for the rule: the first with a state, or the first the
+	// scope holds while the rule has not been evaluated yet.
+	Measured string      `json:"measured"`
+	Trail    []auditNote `json:"trail"`
 }
 
 const alertRuleFrom = `alert_rules r JOIN teams t ON t.id=r.team_id JOIN users u ON u.id=r.created_by`
@@ -154,6 +157,11 @@ func (c *Ctx) loadAlertRule(id int64) (*alertRuleDetail, error) {
 		d.States = append(d.States, st)
 	}
 	rows.Close()
+	if len(d.States) > 0 {
+		d.Measured = d.States[0].ServiceKey
+	} else if d.Measured, err = firstInScope(c.DB, string(row.Scope)); err != nil {
+		return nil, err
+	}
 	if d.Trail, err = trailOf(c.DB, "alertRule", fmtID(id)); err != nil {
 		return nil, err
 	}
@@ -225,47 +233,6 @@ func (s *Server) listAlertRules(c *Ctx) (any, error) {
 		items[i] = row
 	}
 	return page, nil
-}
-
-// rulesHolding returns the ids of the rules whose scope holds the service; nil for an unknown service.
-func (c *Ctx) rulesHolding(key string) ([]int64, error) {
-	var sid int64
-	if err := c.DB.QueryRow(`SELECT id FROM services WHERE key=?`, key).Scan(&sid); err != nil {
-		return nil, nil
-	}
-	rows, err := c.DB.Query(`SELECT id,scope_json FROM alert_rules ORDER BY id`)
-	if err != nil {
-		return nil, err
-	}
-	type pair struct {
-		id    int64
-		scope string
-	}
-	var all []pair
-	for rows.Next() {
-		var p pair
-		if err = rows.Scan(&p.id, &p.scope); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		all = append(all, p)
-	}
-	rows.Close()
-	out := []int64{}
-	for _, p := range all {
-		n, err := parseRule(p.scope)
-		if err != nil {
-			continue
-		}
-		ids, err := scopeServices(c.DB, n, "s.id=?", sid)
-		if err != nil {
-			return nil, err
-		}
-		if len(ids) > 0 {
-			out = append(out, p.id)
-		}
-	}
-	return out, nil
 }
 
 func (s *Server) getAlertRule(c *Ctx) (any, error) {

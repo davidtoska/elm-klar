@@ -91,6 +91,9 @@ test('J3 rule: create a rule on payments error rate over 2 %, the preview is ask
   await page.click('#rule-save');
   await page.wait('/^\\/alert-rules\\/\\d+$/.test(location.pathname)', 'the rule page');
   await see('J3 payments errors');
+  // before the first evaluation the chart is already about the service of the rule
+  await page.wait('/Payments: from /.test(document.body.innerText)', 'the chart of Payments');
+  assert.ok(!(await page.evaluate('document.body.innerText.includes("All services: from")')));
   const rule = await ruleNamed('J3 payments errors');
   // read back through the API: the numbers the form sent
   assert.deepEqual([rule.agg, rule.windowMinutes, rule.forMinutes, rule.recoverMinutes], ['avg', 1, 0, 5]);

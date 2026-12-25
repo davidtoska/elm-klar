@@ -166,8 +166,9 @@ func seedIncidents(tx *sql.Tx, rng *rand.Rand, now time.Time, size seedSize) err
 		if !resolved.IsZero() {
 			res = stamp(resolved)
 		}
+		// an incident without a linked alert is one a person declared
 		source := "manual"
-		if len(alerts) > 0 || n%3 != 2 {
+		if len(alerts) > 0 {
 			source = "alert"
 		}
 		impact := in.severity == "sev1" || in.severity == "sev2"
@@ -192,9 +193,6 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		ev = append(ev, seedEvent{at: opened, kind: "opened", body: "Opened from an alert", data: map[string]any{"source": source, "severity": in.severity}})
 		if source == "manual" {
 			ev[0].actor, ev[0].body = acker, "Declared by "+userName(acker)
-		}
-		if len(alerts) == 0 && source == "alert" {
-			ev = append(ev, seedEvent{at: opened, kind: "alert", body: serviceName + " error rate is above its threshold", data: map[string]any{"synthetic": true}})
 		}
 		for _, a := range alerts {
 			kind, body := "alert", a.rule+" is firing on "+serviceName

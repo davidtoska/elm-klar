@@ -21,6 +21,7 @@ import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Chart as Chart
+import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
 import Klar.Icon as Icon
 import Klar.Ids as Ids
@@ -352,27 +353,16 @@ update ctx msg model =
 
             else
                 let
-                    step =
-                        ServerList.update (ServerList.got request (Err problem)) model.list
-
-                    -- the notice above the chart says what is wrong with the search
-                    problem =
+                    -- a search that was not understood finds nothing, and asking again does not help: the notice
+                    -- above the list says why
+                    ( problem, answer ) =
                         if failure.status == 422 then
-                            Remote.problem Remote.validation
+                            ( Just (Api.sentence failure), Ok { rows = [], total = Nothing } )
 
                         else
-                            Api.toProblem failure
+                            ( Nothing, Err (Api.toProblem failure) )
                 in
-                follow ctx
-                    { model
-                        | problem =
-                            if failure.status == 422 then
-                                Just (Api.sentence failure)
-
-                            else
-                                Nothing
-                    }
-                    step
+                follow ctx { model | problem = problem } (ServerList.update (ServerList.got request answer) model.list)
 
         GotLines request (Ok lines) ->
             follow ctx
@@ -670,6 +660,13 @@ view ctx model =
                         , Menu.item (Copy.excludeHost l line.host) (ExcludeHost line)
                         , Menu.item (Copy.showContext l) (ShowContext line)
                         ]
+                    )
+                , Table.noMatchState
+                    (if model.problem == Nothing then
+                        []
+
+                     else
+                        [ EmptyState.title (Copy.notSearched l), EmptyState.description (Copy.notSearchedHint l) ]
                     )
                 , Table.maxHeight 520
                 , Table.settings ctx.settings

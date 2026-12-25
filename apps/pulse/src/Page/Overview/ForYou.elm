@@ -13,9 +13,7 @@ import Copy.Incidents exposing (label, severityName)
 import Html exposing (Html)
 import Json.Decode as D
 import Klar.Badge as Badge
-import Klar.Date as Date
 import Klar.EmptyState as EmptyState
-import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
 import Klar.Locale as Locale exposing (Locale)
@@ -24,6 +22,7 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.Incident.Cards as Cards
+import Page.PostmortemParts as Parts
 import Route
 import Time
 import Ui
@@ -34,7 +33,13 @@ type alias Paged =
 
 
 type alias Span =
-    { scheduleName : String, endsAt : Time.Posix, person : Maybe String }
+    { scheduleName : String, endsAt : Time.Posix }
+
+
+{-| A schedule and who has it now; `Nothing` when nobody has.
+-}
+type alias Now =
+    { scheduleId : Int, scheduleName : String, current : Maybe { person : String, endsAt : Time.Posix } }
 
 
 type alias Shift =
@@ -46,22 +51,24 @@ type alias Me =
 
 
 type alias Model =
-    { me : Remote Me, open : Remote (List Row), onCall : Remote (List Span) }
+    { me : Remote Me, open : Remote (List Row), onCall : Remote (List Now) }
 
 
 type Msg
     = GotMe (Result Api.Failure Me)
     | GotOpen (Result Api.Failure (List Row))
-    | GotOnCall (Result Api.Failure (List Span))
+    | GotOnCall (Result Api.Failure (List Now))
     | Retry
 
 
-span : String -> D.Decoder Span
-span at =
-    D.map3 Span
+nowDecoder : D.Decoder Now
+nowDecoder =
+    D.map3 Now
+        (D.field "scheduleId" D.int)
         (D.field "scheduleName" D.string)
-        (D.at [ at, "endsAt" ] Api.moment)
-        (D.maybe (D.at [ at, "user", "name" ] D.string))
+        (D.field "current"
+            (D.nullable (D.map2 (\person endsAt -> { person = person, endsAt = endsAt }) (D.at [ "user", "name" ] D.string) (D.field "endsAt" Api.moment)))
+        )
 
 
 meDecoder : D.Decoder Me
@@ -69,7 +76,7 @@ meDecoder =
     D.map6 Me
         (D.field "pages" (D.list (D.map3 Paged (D.field "number" D.int) (D.field "title" D.string) (D.field "severity" D.string))))
         (D.field "incidents" (D.list Incidents.rowDecoder))
-        (D.field "onCallNow" (D.list (D.map3 Span (D.field "scheduleName" D.string) (D.field "endsAt" Api.moment) (D.succeed Nothing))))
+        (D.field "onCallNow" (D.list (D.map2 Span (D.field "scheduleName" D.string) (D.field "endsAt" Api.moment))))
         (D.field "nextShift" (D.nullable (D.map3 Shift (D.field "scheduleName" D.string) (D.field "startsAt" Api.moment) (D.field "endsAt" Api.moment))))
         (D.field "reviews" (D.list Postmortems.decoder))
         (D.field "actionItems" (D.list Postmortems.itemDecoder))
@@ -89,8 +96,7 @@ fetch ctx =
           else
             Cmd.none
         , if ctx.can "oncall.read" then
-            -- a gap has no current span; it is left out of the list
-            Api.get l "/overview/oncall" (D.field "items" (D.list (D.maybe (span "current")) |> D.map (List.filterMap identity))) GotOnCall
+            Api.get l "/overview/oncall" (D.field "items" (D.list nowDecoder)) GotOnCall
 
           else
             Cmd.none
@@ -154,11 +160,6 @@ incidentItem ctx prefix i more =
     )
 
 
-dueText : Context -> String -> String
-dueText ctx due =
-    Date.fromIso due |> Maybe.map (Format.date (Settings.locale ctx.settings)) |> Maybe.withDefault due
-
-
 view : Context -> Model -> Html Msg
 view ctx model =
     let
@@ -216,7 +217,7 @@ view ctx model =
                                   else
                                     pick l "Action item, due " "Tiltak, frist "
                                  )
-                                    ++ dueText ctx i.due
+                                    ++ Parts.dueText l i
                                     ++ " · "
                                     ++ label i.number
                                 )
@@ -260,16 +261,27 @@ view ctx model =
                         (pick l "On call now" "På vakt nå")
                         (pick l "Who is on call now" "Hvem som har vakt nå")
                         (Remote.map
-                            (List.indexedMap
-                                (\i s ->
-                                    ( String.fromInt i
-                                    , ListItem.view [ ListItem.secondary (Maybe.withDefault "" s.person ++ pick l " until " " til " ++ Ui.timeText ctx.settings s.endsAt) ] s.scheduleName
+                            (List.map
+                                (\s ->
+                                    ( String.fromInt s.scheduleId
+                                    , ListItem.view
+                                        (ListItem.href (Route.href (Route.Schedule s.scheduleId))
+                                            :: (case s.current of
+                                                    Just now ->
+                                                        [ ListItem.secondary (now.person ++ pick l " until " " til " ++ Ui.timeText ctx.settings now.endsAt) ]
+
+                                                    Nothing ->
+                                                        -- the one schedule that needs somebody
+                                                        [ ListItem.trailing [ Badge.view [ Badge.tone Theme.Danger, Badge.settings ctx.settings ] (pick l "Nobody on call" "Ingen på vakt") ] ]
+                                               )
+                                        )
+                                        s.scheduleName
                                     )
                                 )
                             )
                             model.onCall
                         )
-                        (pick l "Nobody is on call." "Ingen har vakt.")
+                        (pick l "No schedules yet." "Ingen vaktplaner ennå.")
                     ]
 
                   else

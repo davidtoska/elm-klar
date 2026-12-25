@@ -1,6 +1,10 @@
 package main
 
-import "time"
+import (
+	"database/sql"
+	"errors"
+	"time"
+)
 
 // The two whitelists of an alert rule (plan 5.3) and the helpers that ask a scope which services it
 // holds. Shared by the evaluator, the rule routes, the silences and the seed.
@@ -59,6 +63,21 @@ func (n *ruleNode) referenced(into *[]string) {
 	}
 }
 
+// firstInScope is the key of the first live service by name that a scope holds, "" for none.
+func firstInScope(db DB, scope string) (string, error) {
+	n, err := parseRule(scope)
+	if err != nil || n.completeConditions() == 0 {
+		return "", nil
+	}
+	cond, args := n.toSQL(scopeFields, time.Time{})
+	var key string
+	err = db.QueryRow(`SELECT s.key FROM `+scopeFrom+` WHERE s.archived_at IS NULL AND (`+cond+`) ORDER BY s.name LIMIT 1`, args...).Scan(&key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return key, err
+}
+
 // scopeServices returns the ids of the live services a scope holds, in id order. extra is an SQL
 // condition of the caller's own (never request text), with its arguments.
 func scopeServices(db DB, scope *ruleNode, extra string, args ...any) ([]int64, error) {
@@ -84,4 +103,45 @@ func scopeServices(db DB, scope *ruleNode, extra string, args ...any) ([]int64, 
 		out = append(out, id)
 	}
 	return out, rows.Err()
+}
+
+// rulesHolding returns the ids of the rules whose scope holds the service; nil for an unknown service.
+func (c *Ctx) rulesHolding(key string) ([]int64, error) {
+	var sid int64
+	if err := c.DB.QueryRow(`SELECT id FROM services WHERE key=?`, key).Scan(&sid); err != nil {
+		return nil, nil
+	}
+	rows, err := c.DB.Query(`SELECT id,scope_json FROM alert_rules ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	type pair struct {
+		id    int64
+		scope string
+	}
+	var all []pair
+	for rows.Next() {
+		var p pair
+		if err = rows.Scan(&p.id, &p.scope); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		all = append(all, p)
+	}
+	rows.Close()
+	out := []int64{}
+	for _, p := range all {
+		n, err := parseRule(p.scope)
+		if err != nil {
+			continue
+		}
+		ids, err := scopeServices(c.DB, n, "s.id=?", sid)
+		if err != nil {
+			return nil, err
+		}
+		if len(ids) > 0 {
+			out = append(out, p.id)
+		}
+	}
+	return out, nil
 }

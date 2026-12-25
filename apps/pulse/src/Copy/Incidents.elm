@@ -562,9 +562,6 @@ pageDetail l level channel time =
 channelName : Locale -> String -> String
 channelName l channel =
     case channel of
-        "push" ->
-            pick l "push" "push"
-
         "sms" ->
             pick l "text message" "SMS"
 
@@ -608,9 +605,13 @@ alertsHeading l =
     pick l "Linked alerts" "Tilknyttede varsler"
 
 
-noAlerts : Locale -> String
-noAlerts l =
-    pick l "No alert is linked. A person declared this incident." "Ingen varsler er knyttet til. En person erklærte hendelsen."
+noAlerts : Locale -> String -> String
+noAlerts l source =
+    if source == "alert" then
+        pick l "An alert opened this incident, but it is no longer kept." "Et varsel åpnet hendelsen, men det er ikke lagret lenger."
+
+    else
+        pick l "No alert is linked. A person declared this incident." "Ingen varsler er knyttet til. En person erklærte hendelsen."
 
 
 alertState : Locale -> String -> String

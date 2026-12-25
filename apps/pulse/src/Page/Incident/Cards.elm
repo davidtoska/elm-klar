@@ -149,7 +149,7 @@ alerts ctx d =
     card ctx
         (Copy.alertsHeading l)
         [ if List.isEmpty d.alerts then
-            Text.muted (Copy.noAlerts l)
+            Text.muted (Copy.noAlerts l d.row.source)
 
           else
             Layout.stack [ Layout.gap 2 ] (List.map (alertLine ctx) d.alerts)

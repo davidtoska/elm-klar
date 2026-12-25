@@ -234,6 +234,7 @@ test('S18 list: the table, the filter, the CSV link and a viewer reading', { tim
   await open('/incidents');
   await see('INC-1011');
   assert.ok(!(await page.evaluate('!!document.getElementById("bulk-ack")')), 'a viewer has no bulk buttons');
+  assert.equal(await page.evaluate('document.querySelectorAll("tbody tr").length > 5 && document.querySelectorAll("main input[type=checkbox]").length'), 0, 'and nothing to tick');
   const csv = await page.evaluate('document.getElementById("incidents-csv").getAttribute("href")');
   assert.match(csv, /^\/api\/incidents\/export\.csv/);
   const file = await page.evaluate(`fetch(${JSON.stringify(csv)}).then(async r => ({ status: r.status, type: r.headers.get('content-type'), text: await r.text() }))`);

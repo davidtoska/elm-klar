@@ -67,6 +67,7 @@ type alias RuleState =
 type alias RuleDetail =
     { row : RuleRow
     , states : List RuleState
+    , measured : String
     , trail : List { id : Int, at : Time.Posix, userName : String, action : String, summary : String, changes : List Change }
     }
 
@@ -153,7 +154,7 @@ teamDecoder =
 
 ruleDetailDecoder : D.Decoder RuleDetail
 ruleDetailDecoder =
-    D.map3 RuleDetail
+    D.map4 RuleDetail
         ruleRowDecoder
         (D.field "states"
             (D.list
@@ -165,6 +166,7 @@ ruleDetailDecoder =
                 )
             )
         )
+        (D.field "measured" D.string)
         (D.field "trail"
             (D.list
                 (D.map6 (\id at userName action summary changes -> { id = id, at = at, userName = userName, action = action, summary = summary, changes = changes })

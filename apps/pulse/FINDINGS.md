@@ -304,3 +304,18 @@ For Klar:
 - KLAR GAP, `TimeGrid.reveal` scrolls down, not sideways: a day out of view to the right cannot be brought in.
 - KLAR GAP, a number field of `Rule` has no unit, so the unit stands in the label ("Error rate (%) > 5").
 - KLAR GAP, `CommandPalette` and a change of page: after Enter on a hit the focus rests on `klar-page-start` in about half of the runs and on the shell's content in the others, because the palette gives the focus back while the shell takes it to the new page. Seen in `browser-keys.test.mjs`, which waits until the focus stands still.
+
+## Recheck of 25 Dec 2026
+
+What the recheck found after the fixes above, and why the tests had let it pass:
+
+- A schedule with nobody on call was left out of "On call now" on purpose, as if a gap were nothing to show. The test asked the API who was on call, and no test read the Overview.
+- An override could be made and moved, but not taken back: the server's `DELETE` had no screen. A dialog for one event now serves new, change, delete and read-only facts.
+- The page of an archived service asked for its measurements, and the query read live services only. A service that is named is answered also when it is archived; without names the archived ones stay out.
+- The timeline of a seeded incident said "opened from an alert" where no alert was linked. The source follows the linked alerts now, and a test holds the two together.
+- `browser-logs` asserted that the old lines stay under a refused search. They answered another question, under a count that had failed; the list is empty now, and the test says so.
+
+For Klar:
+
+- KLAR GAP, `TimeGrid`: the label of the line for now (`klar-time-grid__now-label`) hangs on the first column of today and scrolls sideways with it, while the hours stay. Scrolled 30 px it stands beside "13:00" instead of over it, further on it is cut and then gone.
+- KLAR GAP, `TimeGrid`: the help above the grid says "Enter opens" also when the grid has no `onOpen`, and that Enter starts a new event also without `onCreate`.
