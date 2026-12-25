@@ -99,7 +99,7 @@ func main() {
 		defer stop()
 		go srv.runTicker(ctx, o.simulateInterval)
 	}
-	if err = srv.serve(listener); err != nil {
+	if err = srv.app.Serve(listener); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -48,7 +48,10 @@ const routeColumns = `r.id,r.code,r.depot_id,d.name,r.planned_on,r.driver_id,dr.
 	r.planned_km_x10,r.planned_drive_min,r.peak_g,r.peak_l,r.hard_violations,r.late_stops,r.stops_total,r.stops_done,r.note,r.version,r.updated_at,
 	v.capacity_g,v.capacity_l,sh.status,r.published_at,r.started_at,r.completed_at,r.actual_km_x10,r.planned_break_min`
 
-const routeFrom = `routes r JOIN depots d ON d.id=r.depot_id LEFT JOIN drivers dr ON dr.id=r.driver_id LEFT JOIN vehicles v ON v.id=r.vehicle_id LEFT JOIN shifts sh ON sh.id=r.shift_id`
+// routeJoins are the names a route shows; no filter or sort of the list needs them.
+const routeJoins = `JOIN depots d ON d.id=r.depot_id LEFT JOIN drivers dr ON dr.id=r.driver_id LEFT JOIN vehicles v ON v.id=r.vehicle_id LEFT JOIN shifts sh ON sh.id=r.shift_id`
+
+const routeFrom = `routes r ` + routeJoins
 
 var routeSorts = map[string]string{"code": "r.code", "day": "r.planned_on", "status": "r.status", "stops": "r.stops_total", "km": "r.planned_km_x10", "id": "r.id"}
 
@@ -93,7 +96,7 @@ var routeCodeQuery = regexp.MustCompile(`^(?i)[A-Z]{3}-\d`)
 
 // routeList is GET /api/routes: stored values, the default window of plan 6.2 on planned_on.
 func (s *Server) routeList(c *Ctx) (any, error) {
-	l := &klar.List{Columns: routeColumns, From: routeFrom, Key: "r.id", Sorts: routeSorts, Sort: "day", Desc: true}
+	l := &klar.List{Columns: routeColumns, From: "routes r", Joins: routeJoins, Key: "r.id", Sorts: routeSorts, Sort: "day", Desc: true}
 	driverScope(c, l, "r.driver_id=?")
 	v := c.r.URL.Query()
 	q := c.Param("q")

@@ -148,7 +148,7 @@ func TestEmbeddedFilesAreServed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(srv)
+	ts := httptest.NewServer(srv.app)
 	defer func() { ts.Close(); srv.app.Close() }()
 	for path, want := range map[string]string{"/": "<!doctype html", "/orders/12": "<!doctype html", "/boot.js": "Elm", "/print.css": "@"} {
 		r, err := http.Get(ts.URL + path)

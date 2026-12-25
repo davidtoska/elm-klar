@@ -360,7 +360,11 @@ func TestFileScopeForDriver(t *testing.T) {
 	r := app.addFile(ola, id, 1)
 	expect(t, r, 201)
 	file := num(r.body["id"])
-	expect(t, ola.get(fmt.Sprintf("/api/pod-files/%d/file", file)), 200)
+	shown := ola.get(fmt.Sprintf("/api/pod-files/%d/file", file))
+	expect(t, shown, 200)
+	if how := shown.header.Get("Content-Disposition"); !strings.HasPrefix(how, "inline") { // a proof opens in the browser
+		t.Fatalf("the picture is sent as %q", how)
+	}
 	expect(t, kari.get(fmt.Sprintf("/api/pod-files/%d/file", file)), 404)
 	expect(t, app.addFile(kari, id, 2), 404)
 	expect(t, app.arrive(kari, id), 404)

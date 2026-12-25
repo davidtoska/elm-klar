@@ -277,7 +277,6 @@ func (s *Server) podFile(c *Ctx) (any, error) {
 	if _, err := c.loadOrder(orderID); err != nil { // the driver's own routes only
 		return nil, err
 	}
-	// KLAR-GO GAP: klar.File is always an attachment; the proof was shown inline.
 	c.w.Header().Set("Cache-Control", "private, max-age=300")
-	return klar.File{Name: name, Type: ctype, Body: data}, nil
+	return klar.File{Name: name, Type: ctype, Body: data, Inline: true}, nil
 }

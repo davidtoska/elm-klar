@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -97,6 +98,35 @@ func TestExportGuardsFormula(t *testing.T) {
 	for in, want := range map[string]string{"=SUM(A1)": "'=SUM(A1)", "+1": "'+1", "-1": "'-1", "@x": "'@x", "\tx": "'\tx", "plain": "plain", "": ""} {
 		if got := guardCell(in); got != want {
 			t.Errorf("guardCell(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The routes list joins the names it shows only for the rows of the page: every sort answers, with
+// the names, and the pages together are the whole list once.
+func TestRouteListPagesUnderEverySort(t *testing.T) {
+	t.Parallel()
+	c := newServer(t).dispatcher()
+	for sort := range routeSorts {
+		seen, total := map[float64]bool{}, 0
+		for page := 1; page == 1 || len(seen) < total; page++ {
+			r := c.get(fmt.Sprintf("/api/routes?window=all&pageSize=50&sort=%s&page=%d", sort, page))
+			expect(t, r, 200)
+			items := r.body["items"].([]any)
+			total = int(num(r.body["total"]))
+			for _, item := range items {
+				row := item.(map[string]any)
+				if row["depotName"] == "" || (row["vehicleId"] != nil && row["plate"] == nil) {
+					t.Fatalf("%s: a route without its names: %v", sort, row)
+				}
+				seen[row["id"].(float64)] = true
+			}
+			if len(items) == 0 {
+				break
+			}
+		}
+		if total == 0 || len(seen) != total {
+			t.Errorf("%s: %d different routes of %d", sort, len(seen), total)
 		}
 	}
 }

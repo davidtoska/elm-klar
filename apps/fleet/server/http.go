@@ -1,18 +1,12 @@
 package main
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io/fs"
-	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -51,6 +45,7 @@ type user struct {
 	Role     string  `json:"role"`
 	DriverID *int64  `json:"driverId"`
 	Depots   []int64 `json:"-"`
+	Language string  `json:"-"` // the saved one, "" when never saved
 }
 
 // Can and AuditName make user a klar.Account.
@@ -176,6 +171,9 @@ func (s *Server) newApp(database string, files fs.FS) error {
 		LoadUser:    loadUser,
 		Credentials: credentials,
 		Session:     s.handle(s.sessionBody),
+		// The language the person saved wins over the browser's: the page, the messages and the CSV
+		// files then speak the same language, also after the switch in the top bar.
+		Language: func(c *klar.Ctx[*user]) string { return c.User.Language },
 	})
 	if err != nil {
 		return err
@@ -196,53 +194,6 @@ func openServer(database, public string, now func() time.Time, demo bool) (*Serv
 	}
 	s.routes()
 	return s, nil
-}
-
-// preferLanguage lets the language the signed-in person saved win over the browser's: the page, the
-// messages and the CSV files then speak the same language, also after the switch in the top bar.
-func (s *Server) preferLanguage(r *http.Request) {
-	cookie, err := r.Cookie("fleet_session")
-	if err != nil {
-		return
-	}
-	sum := sha256.Sum256([]byte(cookie.Value))
-	var locale string
-	err = s.store.db.QueryRow(`SELECT COALESCE(json_extract(p.json,'$.locale'),'') FROM klar_sessions k JOIN preferences p ON p.user_id=k.user_id WHERE k.token_hash=?`,
-		hex.EncodeToString(sum[:])).Scan(&locale)
-	if err == nil && (locale == langEN || locale == langNB) {
-		r.Header.Set("Accept-Language", locale)
-	}
-}
-
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, "/api/") {
-		// KLAR-GO GAP: Content-Language on every API answer (the client and tests read it).
-		s.preferLanguage(r)
-		w.Header().Set("Content-Language", languageOf(r))
-	}
-	s.app.ServeHTTP(w, r)
-}
-
-// serve answers on the listener until an interrupt, as klar's App.Serve does.
-// KLAR-GO GAP: App.Serve serves the App itself, not a handler that wraps it (Content-Language).
-func (s *Server) serve(l net.Listener) error {
-	server := &http.Server{Handler: s, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	drained := make(chan struct{})
-	go func() {
-		defer close(drained)
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdown)
-	}()
-	if err := server.Serve(l); err != nil && err != http.ErrServerClosed {
-		return err
-	}
-	stop()
-	<-drained
-	return nil
 }
 
 // today is the local calendar date of the server's clock, as the plan's `*_on` columns hold it.

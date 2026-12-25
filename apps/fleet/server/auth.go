@@ -25,7 +25,9 @@ func credentials(db DB, email string) (int64, string, error) {
 func loadUser(db DB, id int64) (*user, error) {
 	var u user
 	var driver sql.NullInt64
-	if err := db.QueryRow(`SELECT id,email,name,role,driver_id FROM users WHERE id=? AND active=1`, id).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &driver); err != nil {
+	if err := db.QueryRow(`SELECT u.id,u.email,u.name,u.role,u.driver_id,COALESCE(CASE WHEN json_valid(p.json) THEN json_extract(p.json,'$.locale') END,'')
+		FROM users u LEFT JOIN preferences p ON p.user_id=u.id WHERE u.id=? AND u.active=1`, id).
+		Scan(&u.ID, &u.Email, &u.Name, &u.Role, &driver, &u.Language); err != nil {
 		return nil, err
 	}
 	if driver.Valid {

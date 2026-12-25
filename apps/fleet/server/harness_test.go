@@ -139,7 +139,7 @@ func startApp(t *testing.T, file string, demo bool) *testApp {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(srv)
+	ts := httptest.NewServer(srv.app)
 	t.Cleanup(func() {
 		ts.Close()
 		srv.app.Close()

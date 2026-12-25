@@ -67,7 +67,7 @@ func (m *simulator) call(method, path string, body any) (ok bool, out map[string
 	req.Header.Set("Idempotency-Key", fmt.Sprintf("sim-%d", simKey.Add(1)))
 	req.AddCookie(&http.Cookie{Name: "fleet_session", Value: m.token})
 	rec := httptest.NewRecorder()
-	m.s.ServeHTTP(rec, req)
+	m.s.app.ServeHTTP(rec, req)
 	if rec.Code >= 500 {
 		return false, nil, fmt.Errorf("%s %s: %d %s", method, path, rec.Code, rec.Body.String())
 	}
