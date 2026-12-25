@@ -132,6 +132,11 @@ S21 (B26) adds the status page: `/status` for anyone (no session, no shell, EN /
 
 ## Earlier status (slice S20, 17 Dec 2026)
 
+The test round of 25 Dec 2026 (two testers, every role; the list is in FINDINGS, the decisions in SPEC) added what the server could do and no
+screen offered: Reopen in an incident's menu, Archive on a service, Activate on a deactivated user. It closed the controls on another team's
+records before the work, guards a half-written note and moved team members, and shows shifts whole. Tests: `qa_test.go`, `WordsTest.elm` and the
+cases named `QA <id>` in the browser files.
+
 S20 (B25) brings on-call to the client: `/oncall` (cards per schedule with who is on call now and next, the escalation policies as steppers, My shifts with the `.ics` link and a calendar) and `/oncall/schedules/:id` (a TimeGrid week with a column per layer, Overrides and Final, or a month of Final; gaps as red events and an alert; New override; an override moved or resized in the grid, also with the grid's keys, is saved at once). `Shifts.toEvents` cuts a week-long shift into a morning, whole days and a morning on the zone's clock (elm-test across 25 October). Tests: `tests/ShiftsTest.elm` (6), browser file `browser-oncall.test.mjs` (3: J8, grid keys, gaps and month).
 
 S19 (B23) adds declaring and being paged: the wizard at `/incidents/new` (three steps, the review lists who will be paged now, two fast presses declare one incident) with a Declare button on the incidents list; the shell's paging banner with Acknowledge and the `(1) Paged` title prefix; the bell with the unread count opening the notification inbox; the overview's "For you" row, open incidents and on call now; the incident's Actions menu (Escalate now `e`, Add responder `+`, Change severity, Assign commander) and Roll back on the Suspect deploy card. Tests: browser file `browser-paging.test.mjs` (6: J6, banner acknowledge, J7, declare, bell, For you and viewer).

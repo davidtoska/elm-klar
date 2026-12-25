@@ -146,7 +146,7 @@ K1 (B18, B19): the server runs on klar-go. Tables `klar_sessions`, `klar_idempot
 
 - S17 (17 Dec, seed): the derived incidents exist in the full seed only, because the small seed's tests count 12 incidents and 2 open. A test builds a small database with `incidentHistory` on (6 incidents) and checks the invariants; the full-seed count (about 27 expected) and time were not measured by the lane. No new library gap.
 
-- S18 (B22): no new library gap that needed a workaround. Four traps worth a sentence in the docs: (1) `SavedViews.encode` does not write `isLocked`, so "save what the list holds" (`ServerList.Step.save`) sends the locked views back as if they were the person's own; the app filters `.isLocked` before encoding and the server ignores views with a shared key. (2) `Shortcut.subscription` hears only keys pressed while nothing has focus; after a route change the AppShell focuses its content area, so a page's keys must be in the list given to `AppShell.shortcuts` (the Shortcut doc says so; a first version with the page's own subscription never fired). (3) `ServerList.toQueryString` names the typed search `search=`, not `q=`; a hand-written link with `q=` is ignored without a word. (4) `Timeline` takes events newest first and `loadMore` wants a `Remote Bool`, which fits a cursor API (`nextBefore`) well. Page-level `ConfirmDialog` opened from a `StateMachine` button works with `Machine.eventId` as the opener.
+- S18 (B22): no new library gap that needed a workaround. Four traps worth a sentence in the docs: (1) `SavedViews.encode` leaves the lock out, so "save what the list holds" (`ServerList.Step.save`) sends the locked views back as if they were the person's own; the app filters the locked ones before encoding and the server ignores views with a shared key. (2) `Shortcut.subscription` hears only keys pressed while nothing has focus; after a route change the AppShell focuses its content area, so a page's keys must be in the list given to `AppShell.shortcuts` (the Shortcut doc says so; a first version with the page's own subscription never fired). (3) `ServerList.toQueryString` names the typed search `search=`, not `q=`; a hand-written link with `q=` is ignored without a word. (4) `Timeline` takes events newest first and `loadMore` wants a `Remote Bool`, which fits a cursor API (`nextBefore`) well. Page-level `ConfirmDialog` opened from a `StateMachine` button works with `Machine.eventId` as the opener.
 
 - S14 (B23): Answered gap (see "Improved library"), `RuleBuilder` in a narrow column: in a column of about 400 px (the form beside a 340 px preview at a 1024 px window) the value input of a text field ("Service is ...") gets a width of 0, so a click on it lands on the builder's root (`tabindex=-1`) and typing is lost; number values keep their width. Workaround in `Page/AlertRuleForm.elm`: the form keeps 640 px (`Layout.width`) and the preview wraps under it when both do not fit. Asked: a minimum width for the value column, or the row wrapping its value under field and operator.
 - S14 (B23): Answered gap (see "Improved library"), text only: the rule builder's words are about rows: an empty builder says "No conditions yet. Every row is included." and the summary "All rows". For a scope of services that is wrong twice: the server refuses an empty scope. Asked: `RuleBuilder.emptyText` / `allText` (or a noun for what the rule counts, also used by `matchCount`). Not worked around.
@@ -284,3 +284,23 @@ The app's own faults, found on the way:
 - A conflict appeared at the top of the form while the person stood at Save at the bottom: on a phone nothing seemed to happen. The focus goes to it now.
 - Files the browser fetches itself (CSV) followed the browser's language, not the one chosen in the app.
 - The services list read an hour of measurements for every request, for two sorts that are seldom used.
+
+## Test round of 25 Dec 2026
+
+Two testers drove the app with every role. Their findings are fixed in the app, but for one that is Klar's own (2-18). What was wrong
+and why it had passed the tests:
+
+- 1-1, 2-1 the list of services never filled the number of open incidents: only the page of one service did. 2-8 the server sent a lock under a name Klar does not read, and a test asserted the server's name. A test that reads the server's answer says nothing about what the page shows.
+- 1-12, 2-9 the chain of the simulator had been left for later slices and never filled in when they came; 2-2, 2-12, 2-13 the server could reopen, archive (and now activate), but no screen offered it.
+- 1-6, 1-7, 2-11 each page had its own idea of "owned by another team"; it is one helper now (`Teams.elm`).
+- 1-13 the focus was lost after a new action item because the row's first declared field was the hidden id, which no page draws. It is declared last now. Marked as the library's by the tester; the cause was the app's, but see below.
+- 1-20, 2-17 a week from Monday hides a Sunday. The schedule is seven days from the chosen one.
+
+For Klar:
+
+- KLAR GAP (2-18), `AppShell` with compact density: the user's name is cut at the bottom (the g of "Solberg"). `klar-app-shell__user-name` is 16 px high with `overflow: hidden` and a line height of 15.6 px.
+- KLAR GAP, `Form.addRow` and `removeRow` give the focus to the first declared field of the row, also when the page draws no control for it; then the focus falls to the body without a word. Skipping a field that is not in the document, or a sentence in the docs, would do.
+- KLAR GAP, `Timeline.withDescription` takes a string only: a Markdown note has its formatting folded away under "Show details".
+- KLAR GAP, `TimeGrid.reveal` scrolls down, not sideways: a day out of view to the right cannot be brought in.
+- KLAR GAP, a number field of `Rule` has no unit, so the unit stands in the label ("Error rate (%) > 5").
+- KLAR GAP, `CommandPalette` and a change of page: after Enter on a hit the focus rests on `klar-page-start` in about half of the runs and on the shell's content in the others, because the palette gives the focus back while the shell takes it to the new page. Seen in `browser-keys.test.mjs`, which waits until the focus stands still.
