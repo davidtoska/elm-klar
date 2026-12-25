@@ -16,12 +16,10 @@ import (
 
 // K1 (klar-go) is partly done: passwords and the Problem type are klar-go's (K1a). Sessions,
 // the request wrapper, idempotency, audit, lists and migrations are still the app's own:
-// KLAR-GO GAP: klar.Open owns the database, the session table and the audit table and keys
-// users by int64 id, but Northstar's users are keyed by e-mail inside one in-memory aggregate
-// that saveState rewrites (sessions included), it is mounted under --prefix, the legacy
-// /calendar/v3 and /auth routes answer Google-shaped errors, and the workplace, connections
-// and Google sync write raw SQL on the one-connection store. None of these can move without
-// a data migration of users to numeric ids and the N6 slices that end the aggregate.
+// KLAR-GO GAP: a klar-go session ends after twelve hours whatever the application says, and it cannot
+// take over a session that began before it; Northstar's last thirty days and survive an upgrade.
+// Its cookie also has Path=/ always, where the frozen contract wants the prefix. What was tried,
+// and what no longer stands in the way, is in plans/apps/calendar.md under K1.
 type apiProblem struct {
 	code            int
 	reason, message string

@@ -1249,7 +1249,35 @@ migrations at the end; uses no insert without a column list.
   Done when: `TestOccurrenceRangeAndZoneWidening` (an event 23:30-00:30 belongs to the right local days for Oslo and New York viewers), `TestInvitedEventShowsInAttendeesPrimary`, `TestPrivateEventIsMasked`, `TestFreeBusyReaderSeesBusyOnly`, `TestNoRouteLeaksPrivateTitle`, `TestLegacyAndNewApiSeeTheSameEvent` pass; a range of 63 days is 422 `rangeTooLarge`; the decoder test in elm-test reads a recorded answer.
   Verify: V; `-run 'TestOccurrenceRange|TestInvited|TestPrivate|TestFreeBusy|TestNoRoute|TestLegacyAndNew'`.
 
-- [!] K1 WAITS for klar-go (24 Dec 2026; step a is done, steps b-g stand still: `klar.Open` owns the database, the cookie path is always "/", sessions only under `/api/`, no request in `ErrorBody`, SQL-only migrations, no way to leave a secret out of a stored answer, the Origin check against the website's proxy; read from the code, not tried; the list is in FINDINGS "K1"). 12f4e1dc step a (TB1 3/3 alone after it): server onto klar-go (BRIEF klar-go 3; one slice, no new feature; the orchestrator gives it when the next slice is a server slice anyway, never with the closing slice) [B22 L10: step a only (go.mod wiring, klar.HashPassword/CheckPassword with the scrypt fallback for legacy JSON stores, Problem = klar.Problem). Steps b-g WAIT for N6a-N6c: users are keyed by e-mail in one in-memory aggregate (klar keys users by int64), saveState deletes and rewrites the sessions table on every write, google.go/workplace.go/connections.go write raw SQL on one connection, /calendar/v3 and /auth answer Google-shaped errors, migrations are gated by metadata keys. After N6c: numeric user ids, then sessions, router, idempotency, audit, lists, migrations as Harbor did (B22).]
+- [!] K1 WAITS for klar-go (tried again 25 Dec 2026, see below: five of the seven named blockers have fallen, a sixth for a named origin, the cookie path stands, and the twelve-hour session is a new one. As it stood 24 Dec 2026: step a is done, steps b-g stand still: `klar.Open` owns the database, the cookie path is always "/", sessions only under `/api/`, no request in `ErrorBody`, SQL-only migrations, no way to leave a secret out of a stored answer, the Origin check against the website's proxy; read from the code, not tried; the list is in FINDINGS "K1"). 12f4e1dc step a (TB1 3/3 alone after it): server onto klar-go (BRIEF klar-go 3; one slice, no new feature; the orchestrator gives it when the next slice is a server slice anyway, never with the closing slice) [B22 L10: step a only (go.mod wiring, klar.HashPassword/CheckPassword with the scrypt fallback for legacy JSON stores, Problem = klar.Problem). Steps b-g WAIT for N6a-N6c: users are keyed by e-mail in one in-memory aggregate (klar keys users by int64), saveState deletes and rewrites the sessions table on every write, google.go/workplace.go/connections.go write raw SQL on one connection, /calendar/v3 and /auth answer Google-shaped errors, migrations are gated by metadata keys. After N6c: numeric user ids, then sessions, router, idempotency, audit, lists, migrations as Harbor did (B22).]
+  **Tried against klar-go at 5e839d76 (25 Dec 2026).** A program of its own opened `klar.Open` with the calendar's routes, prefix and
+  error shape, and a second one opened a database that the calendar's own server had made and seeded. Each named blocker:
+  1. `klar.Open` owns the database: **fallen**. `sqlite.MustRegisterDeterministicScalarFunction` before `Open` gives every connection
+     `fold` (an index on `fold(email)` was used), and `sqlite.RegisterConnectionHook` the 64 MB cache (`PRAGMA cache_size` answered -65536).
+  2. The cookie path is always "/": **stands in klar-go**, and its docs say so. `Set-Cookie` was `calendar_session=...; Path=/; Max-Age=43200`
+     under `/calendar-app`, where `TestFrozenLaunchContract` and `calendar-integration.test.mjs` want `Path=/calendar-app/`. A
+     `Config.Wrap` that rewrites the header of the answer gave the right path at sign-in and `Path=/calendar-app/; Max-Age=0` at
+     sign-out, but that is the app editing the package's cookie, not something klar-go offers.
+  3. Routes and sessions only under `/api/`: **fallen**. `Wrap` maps `/auth/*` and `/calendar/v3/*`; both answered with the session.
+  4. No request in `ErrorBody`: **fallen**. 401, 404, 400 and 413 of `/calendar/v3/*` came in Google's shape, `/api/*` in klar-go's.
+  5. SQL-only migrations: **fallen**. `Migration.After` filled a table; the real database with its 18 migrations was taken over as it was,
+     none ran again, and number 19 gave its 31 users the int64 ids klar-go wants, with no table of the app changed.
+  6. No way to leave a secret out of a stored answer: **fallen**. `Ctx.NoReplay` stored nothing of it. The repeat is a 409 `alreadyDone`
+     where `TestFeedAddressIsASecretThatEnds` reads the list without the address.
+  7. The Origin check against the website's proxy: **fallen for a named origin**. `Wrap` let `http://localhost:8000` through and another
+     port was still a 403. The website's port is free to choose and the proxy replaces Host, so the app must be told the origin.
+
+  Found on the way, in no list before:
+  - A session ends after twelve hours and `SessionPolicy` can only shorten it: 200 after 11 hours, 401 after 13. Northstar's last thirty
+    days (SPEC, N22; `TestSessionsAreHashedStrictAndExpire`). **Stands**, and the app cannot get around it.
+  - klar-go cannot take over a session: after the take-over `klar_sessions` was empty and the app's own session row was left behind, so an
+    upgrade signs everybody out (`TestHashingKeepsPeopleSignedIn`, and `--import-json` with sessions). **Stands.**
+  - A change with the cookie and no Idempotency-Key is a 400; the frozen `calendar-integration.test.mjs` sends none to `/calendar/v3/*`. With
+    `Config.SessionHeader` and a `Wrap` that moves the cookie to the Authorization header it was a 200.
+  - A JSON body over 1 MiB is a 413; `POST /api/import/google` takes 50 MB. It would have to become an `App.Upload`, with another client.
+
+  So steps b-g still wait and the server is as it was. What is needed first: a longest session age and a cookie path in
+  `klar.Config`, and a way to hand over sessions, or the owner's word that twelve hours and one sign-out are fine.
 - [x] **N3 Split Main.elm, part 2** (sonnet; needs N2) **F** 995ba6c3 (B17 orchestrator: build, elm-test 63, browser 8/8 alone; L13 lane: Main 2281 -> 599, Page.Calendar(+View), Event.Quick, Event.Details, DeleteConfirm, Dialogs, Clock, Preferences, Work, Navigation, Workplace.View; largest Ics.elm 781; left: Api/Calendar.elm (Api.elm 740, under the limit))
   Goal: `Main.elm` is the shell only.
   Client: `Page/Calendar.elm` (grid, navigation, mini month, calendar list), `Event/Quick.elm` (the editor modal: keeps `#event-title` and `Save`), `Event/Details.elm`, `Api/Calendar.elm` (requests and types from `Api.elm`); `Workplace.elm` split into `Workplace.elm` and `Workplace/View.elm`; overlays of pages reach `AppShell.overlays` through Main.

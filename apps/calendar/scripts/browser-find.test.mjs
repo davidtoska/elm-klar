@@ -113,6 +113,8 @@ test('a stored event in another zone, an outside guest, an optional guest and th
   await shows('16:00 – 17:00');
   await standing('dana@partner.example: No calendar');
   assert.equal((await drafts('N14b New York')).length, 2, 'no column for a person without a calendar');
+  // The event comes after the page: the grid still opens two hours before the proposal, not at 07:00.
+  await page.wait(`(() => { const g = document.querySelector('#find-grid .klar-time-grid__body'); return Math.abs(g.scrollTop / g.scrollHeight * 24 - 14) < 1; })()`, 'the hours from 14:00');
   // Maya need not be there: her clashes only rank lower.
   await page.evaluate(`[...document.querySelectorAll('input[type=checkbox]')].find(i => [...i.labels].some(l => l.innerText.includes('Maya'))).click()`);
   await page.wait(`[...document.querySelectorAll('[id^="find-pick-"]')].length > 5`, 'suggestions');

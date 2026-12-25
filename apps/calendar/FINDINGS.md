@@ -411,24 +411,12 @@ New for the library:
 - A toast with an action lies on the Save button at the bottom right of a page for 8 seconds, and stays while the pointer rests on it.
 - An event of 15 minutes in `TimeGrid` cuts its second line in half.
 
-The gaps that are still worked around in the code (`grep -rn "KLAR GAP" src`), and why each matters:
-
-| Where | Gap | Instead |
-| --- | --- | --- |
-| `Notices.elm` | `Popover.alignEnd` does not shift a panel that is wider than the room to its left | 290 px on a phone |
-| `Page/Booking/Wizard.elm` | `Spec.step` takes plain text, not `Locale -> String` | the form is made for a language |
-| `Page/People/HourRows.elm` | the same for `Spec.rows` and its `item` | the same |
-| `Page/EventEdit/FindTime.elm`, `Page/People/Detail.elm` | `TimeGrid.reveal` does nothing until the hours are drawn | asked again after 150 ms |
-| `Page/Calendar/View.elm` | an event cannot ask to stay in sight | the person turns calendars off |
-| `Page/Inbox.elm` | a `WorkQueue` row takes no checkbox | chosen in the pane |
-| `Page/Search.elm` | `AppShell` takes the focus after a page has focused its own field | asked again after 120 ms |
-| `Ui.elm` | a checkbox has no color of its own | a small square beside it |
-
-Closed since: `ListItem.contextMenu` exists, so a day of the agenda is one list again.
+The gaps that are still worked around in the code are in the last section of this file.
 
 ## K1, moving to klar-go: what stands in the way (24 Dec 2026)
 
-Read from the code and docs of klar-go, not tried. Steps b to g would move sessions, permissions, idempotency, audit and migrations.
+Tried on 25 Dec 2026: most of this list has fallen, and other things were found. The answer for each is in
+`plans/apps/calendar.md` under K1. What follows is the list as it was read from the code and docs, not tried. Steps b to g would move sessions, permissions, idempotency, audit and migrations.
 
 - `klar.Open` opens the database itself: no own `*sql.DB`, so no registered functions (`fold`, used by an index) and no cache size (which halved the reports).
 - The session cookie always has the path "/". The frozen contract, and the website that mounts the app under `/calendar-app/`, need the prefix.
@@ -437,3 +425,31 @@ Read from the code and docs of klar-go, not tried. Steps b to g would move sessi
 - A stored answer cannot leave a secret out (the address of a feed is shown once).
 - The check of `Origin` refuses the website's proxy.
 - Users are numbered; the app knows a person by address in every table.
+
+## The improved library taken into use (25 Dec 2026)
+
+Workarounds that are gone, and what answers them now:
+
+| Where | Was | Now |
+| --- | --- | --- |
+| `Page/Inbox.elm` | a checkbox in the detail pane chose an invitation to answer together with others | `WorkQueue.selectable` with `checkedIds` and `setCheckedIds`; `x` checks the row |
+| `Page/Inbox.elm` | the answer button went away with its invitation and the focus with it (found now, in no list) | `focusSelected` after a key and after a common answer, `focusDetail` after a button in the detail |
+| `Occurrence.elm` | one's own short meeting went behind "+2" while other teams' stayed | `TimeGrid.keepInSight` on the person's own; the demo test no longer turns calendars off |
+| `Page/Calendar.elm`, `Page/EventEdit/FindTime.elm`, `Page/People/Detail.elm` | `TimeGrid.reveal` after a pause of 150 or 200 ms, and 06:00 asked for to see 07:00 | one `reveal` in the update that opens the page. It waits for the hours to be drawn, so two that wait at once land in any order: `FindTime` asks only when the proposal is known |
+| `Page/Search.elm` | the focus asked for again after 120 ms | one `Klar.focus` |
+| `Notices.elm` | the width of the window followed, to give the bell's panel 290 px on a phone | `Popover.width 400` |
+| `Notices.elm` | a reminder closed with the cross came back with the next page load | `Toast.onDismiss` marks it read |
+| `Page/EventEdit/Rooms.elm` | a site or a floor could be chosen as the room and was dropped before the save | `TreeSelect.leavesOnly` |
+| `browser-fit.test.mjs` | the pale dash of an empty cell was let through | checked like other text |
+
+`DescriptionList.values` is side by side on purpose and its docs now show the stack of lines the booking page uses, so that is
+no workaround any more.
+
+What still stands (only the first has a marker in the code):
+
+- `Ui.swatch`: neither a checkbox nor a list row has a color of its own.
+- `Text.figure` has one size, too small for the display at a door.
+- `Klar.CopyField` copies through a port, and COMMON 1.14 allows the app two, neither of them this one.
+
+Not a gap of Klar: `browser.test.mjs` still passes over an empty id. The month view draws none any more, but an element that Elm uses
+again on the next page keeps `id=""` where it had an id (`events-views` from the list to an event; none after a fresh load).

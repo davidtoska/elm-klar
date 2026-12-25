@@ -69,8 +69,7 @@ const paleTexts = () => page.evaluate(`(() => {
     const ratio = (a + 0.05) / (b + 0.05), size = parseFloat(style.fontSize), large = size >= 24 || (size >= 18.6 && Number(style.fontWeight) >= 700);
     if (ratio < (large ? 3 : 4.5)) found.add(ratio.toFixed(2) + ' ' + walk.currentNode.textContent.trim().slice(0, 40));
   }
-  // KLAR GAP: the dash of an empty table cell has 3.3 to 1 on a dark page; it carries no information.
-  return [...found].filter(t => !t.endsWith(' –')).slice(0, 8);
+  return [...found].slice(0, 8);
 })()`);
 
 test('C3, C10 and C14 every page: dark and compact, at 200 % zoom and on a phone', { timeout: 400000 }, async () => {

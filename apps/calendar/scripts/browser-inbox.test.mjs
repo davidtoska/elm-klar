@@ -79,6 +79,7 @@ test('J9: the clash is seen beside the invitation, m answers with a note, and th
   await page.key('m');
   await page.wait(`${text}.includes('You answered maybe to Budget review J9.')`, 'the answer is confirmed');
   await page.wait(`![...document.querySelectorAll('h2,h3')].some(h => h.textContent.trim() === 'Budget review J9')`, 'the next invitation is open');
+  await page.wait(`document.activeElement.id.startsWith('invitation-queue-item-') && document.activeElement.getAttribute('aria-current') === 'true'`, 'and the focus is on its row');
 
   await as('bob@example.com', `event/${encodeURIComponent('bob@example.com')}/${id}`);
   await page.wait(`${text}.includes('I am in another meeting until noon')`, 'Bob reads the note');
@@ -97,11 +98,19 @@ test('three invitations are accepted together in one request', { timeout: 120000
   await page.evaluate(`(() => { window.sent = []; const open = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u) { if (m === 'POST') window.sent.push(u); return open.apply(this, arguments); }; })()`);
   for (const n of [1, 2, 3]) {
     await page.wait(`${text}.includes('Bulk plan ${n}')`, `Bulk plan ${n}`);
-    await openRow(`Bulk plan ${n}`);
-    await detailShows(`Bulk plan ${n}`);
-    await page.click('#invitation-pick');
+    if (n === 1) {
+      // by the keyboard: x on the row that has the focus
+      await openRow('Bulk plan 1');
+      await detailShows('Bulk plan 1');
+      await page.key('x');
+    } else await page.click(`input[type=checkbox][aria-label="Bulk plan ${n}"]`);
   }
   await page.wait(`/3 invitations/.test(${text})`, 'three are selected');
+  assert.equal(await page.evaluate("[...document.querySelectorAll('h2,h3')].some(h => h.textContent.trim() === 'Bulk plan 1')"), true, 'checking a row does not open it');
+  await page.click('#invitations-bulk button', 'Clear selection');
+  await page.wait(`!/3 invitations/.test(${text}) && document.activeElement.id === 'invitations-bulk'`, 'nothing is selected, and the focus is kept');
+  for (const n of [1, 2, 3]) await page.click(`input[type=checkbox][aria-label="Bulk plan ${n}"]`);
+  await page.wait(`/3 invitations/.test(${text})`, 'three are selected again');
   await page.click('#invitations-all-accepted');
   await page.wait(`${text}.includes('You answered yes to 3 invitations.')`, 'the answer is confirmed');
   assert.deepEqual((await page.evaluate('window.sent')).filter(u => /respond/.test(u)), ['api/invitations/respond']);
@@ -141,12 +150,19 @@ test('the inbox in Norwegian on a phone, and an auditor who may only read', { ti
   await as('cleo@example.com', 'invitations');
   await page.wait(`${text}.includes('Møteinvitasjoner')`, 'the Norwegian page');
   await checkPage(page, 'invitations at 390');
+  // On a phone the queue shows the list or the invitation; after an answer the next one is open.
+  await page.click('[id^="invitation-queue-item-"]');
+  await page.wait('!!document.querySelector("#invitation-accepted")?.getClientRects().length', 'the invitation');
+  const first = await page.evaluate('document.querySelector("#invitation-queue-detail h2, #invitation-queue-detail h3").textContent');
+  await page.click('#invitation-accepted');
+  await page.wait(`${text}.includes(${JSON.stringify('Du svarte ja på ' + first)})`, 'the answer is confirmed');
+  await page.wait('document.activeElement.id === "invitation-queue-detail" && !!document.querySelector("#invitation-accepted").getClientRects().length', 'the next invitation has the focus');
   await page.setViewport(1280, 900);
   // the device keeps the language of the last person until this one has chosen
   await as('evan@example.com', 'invitations');
   assert.equal(await language('en'), 200);
   await as('evan@example.com', 'invitations');
   await page.wait(`${text}.includes('Meeting invitations') && ${text}.includes('It needs the permission calendar.write')`, 'the page says why');
-  assert.equal(await page.evaluate("!!document.querySelector('#invitation-accepted, #invitations-select')"), false, 'no answers to press');
+  assert.equal(await page.evaluate("!!document.querySelector('#invitation-accepted, #invitations-select, #invitation-queue input[type=checkbox]')"), false, 'no answers to press');
   assert.deepEqual(problems(), []);
 });

@@ -21,8 +21,6 @@ module Copy.Replies exposing
     , openPage
     , organiser
     , otherAnswers
-    , pick
-    , picked
     , queueLabel
     , room
     , scopeLabel
@@ -230,16 +228,6 @@ dayLabel l person day =
 
         Nothing ->
             t l "Your day, " "Dagen din, " ++ day
-
-
-pick : Locale -> String
-pick l =
-    t l "Answer together with others" "Svar sammen med andre"
-
-
-picked : Locale -> String
-picked l =
-    t l "Selected" "Valgt"
 
 
 selectWaiting : Locale -> String

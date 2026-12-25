@@ -15,11 +15,11 @@ import Copy.Event as EventCopy
 import Copy.Replies as Copy
 import Html exposing (Html)
 import Json.Decode as Decode
+import Klar
 import Klar.Alert as Alert
 import Klar.BulkBar as BulkBar
 import Klar.Button as Button
 import Klar.Card as Card
-import Klar.Checkbox as Checkbox
 import Klar.Date as Date exposing (Date)
 import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
@@ -41,7 +41,6 @@ import Klar.Toolbar as Toolbar
 import Klar.WorkQueue as WorkQueue
 import Page.Inbox.Parts as Parts
 import Route
-import Set exposing (Set)
 import Time
 import When
 import WriteKey
@@ -54,7 +53,6 @@ type alias Model =
     , page : Int
     , loadingMore : Bool
     , queue : WorkQueue.State
-    , picked : Set String
     , note : String
     , day : Maybe Date
     , dayItems : Remote (List Occurrence)
@@ -79,12 +77,20 @@ type Msg
     | RetryDay
     | GridMsg TimeGrid.Msg
     | NoteTyped String
-    | Pick String Bool
     | PickWaiting
     | ClearPicked
-    | Reply String
+    | Focused
+    | Reply From String
     | ReplyPicked String
-    | Replied String (List String) (Result Failure ())
+    | Replied From String (List String) (Result Failure ())
+
+
+{-| Where an answer was given, which decides where the focus goes on: a key goes on from the row of the
+next invitation, a button in the detail from its detail (which is what a phone shows).
+-}
+type From
+    = Row
+    | Detail
 
 
 init : Model
@@ -95,7 +101,6 @@ init =
     , page = 1
     , loadingMore = False
     , queue = WorkQueue.init "invitation-queue"
-    , picked = Set.empty
     , note = ""
     , day = Nothing
     , dayItems = Remote.NotAsked
@@ -172,7 +177,7 @@ shortcuts toMsg ctx model =
             Context.locale ctx
 
         on char response =
-            Shortcut.shortcut (Shortcut.char char) (Copy.shortcutGroup l) (Copy.answerNames l response) (toMsg (Reply response))
+            Shortcut.shortcut (Shortcut.char char) (Copy.shortcutGroup l) (Copy.answerNames l response) (toMsg (Reply Row response))
     in
     if mayReply ctx && Maybe.map Replies.key (selected model) /= Nothing then
         [ on 'y' "accepted", on 'm' "tentative", on 'n' "declined" ]
@@ -275,48 +280,42 @@ update ctx msg model =
         NoteTyped text ->
             ( { model | note = text }, Cmd.none, [] )
 
-        Pick id on ->
-            ( { model
-                | picked =
-                    if on then
-                        Set.insert id model.picked
-
-                    else
-                        Set.remove id model.picked
-              }
-            , Cmd.none
-            , []
-            )
-
         PickWaiting ->
-            ( { model | picked = rows model |> List.filter isWaiting |> List.map Replies.key |> Set.fromList }, Cmd.none, [] )
+            ( pick (rows model |> List.filter isWaiting |> List.map Replies.key) model, Cmd.none, [] )
 
         ClearPicked ->
-            ( { model | picked = Set.empty }, Cmd.none, [] )
+            -- The bar goes away with the button that was pressed.
+            ( pick [] model, Klar.focus "invitations-bulk" Focused, [] )
 
-        Reply response ->
+        Focused ->
+            ( model, Cmd.none, [] )
+
+        Reply from response ->
             case selected model of
                 Just invitation ->
-                    send ctx response [ Replies.key invitation ] (Replies.respond (person model) { calendarId = invitation.occurrence.calendarId, eventId = invitation.occurrence.eventId } { response = response, comment = model.note, at = Nothing }) model
+                    send ctx from response [ Replies.key invitation ] (Replies.respond (person model) { calendarId = invitation.occurrence.calendarId, eventId = invitation.occurrence.eventId } { response = response, comment = model.note, at = Nothing }) model
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
         ReplyPicked response ->
             let
+                ids =
+                    picked model
+
                 chosen =
-                    List.filter (\i -> Set.member (Replies.key i) model.picked) (rows model)
+                    List.filter (\i -> List.member (Replies.key i) ids) (rows model)
             in
             if List.isEmpty chosen then
                 ( model, Cmd.none, [] )
 
             else
-                send ctx response (List.map Replies.key chosen) (Replies.respondMany (person model) response model.note chosen) model
+                send ctx Row response ids (Replies.respondMany (person model) response model.note chosen) model
 
-        Replied response ids (Ok ()) ->
-            replied ctx response ids { model | sending = False, keys = WriteKey.confirm model.keys }
+        Replied from response ids (Ok ()) ->
+            replied ctx from response ids { model | sending = False, keys = WriteKey.confirm model.keys }
 
-        Replied _ _ (Err failure) ->
+        Replied _ _ _ (Err failure) ->
             ( { model | sending = False }, Cmd.none, [ Notify Theme.Danger (reason ctx failure) ] )
 
 
@@ -351,7 +350,7 @@ got ctx result model =
         counted =
             case result of
                 Ok inbox ->
-                    { model | items = items, total = inbox.total, waiting = ownWaiting inbox model, actsFor = inbox.actsFor, picked = keep inbox.items model.picked }
+                    { model | items = items, total = inbox.total, waiting = ownWaiting inbox model, actsFor = inbox.actsFor }
 
                 Err _ ->
                     { model | items = items }
@@ -399,15 +398,22 @@ reason ctx failure =
         failure.message
 
 
-keep : List Invitation -> Set String -> Set String
-keep items picked =
-    Set.intersect picked (Set.fromList (List.map Replies.key items))
+{-| The invitations that are answered together: the checked rows of the queue.
+-}
+picked : Model -> List String
+picked model =
+    WorkQueue.checkedIds Ids.string (List.map Replies.key (rows model)) model.queue
+
+
+pick : List String -> Model -> Model
+pick ids model =
+    { model | queue = WorkQueue.setCheckedIds Ids.string ids model.queue }
 
 
 {-| One write at a time: a second press while the first is on its way does nothing.
 -}
-send : Context -> String -> List String -> { path : String, body : Decode.Value } -> Model -> ( Model, Cmd Msg, List Out )
-send ctx response ids request model =
+send : Context -> From -> String -> List String -> { path : String, body : Decode.Value } -> Model -> ( Model, Cmd Msg, List Out )
+send ctx from response ids request model =
     if model.sending || not (mayReply ctx) then
         ( model, Cmd.none, [] )
 
@@ -417,7 +423,7 @@ send ctx response ids request model =
                 WriteKey.for request.path request.body (WriteKey.start (Time.posixToMillis ctx.now) model.keys)
         in
         ( { model | sending = True, keys = keys }
-        , Api.call { method = "POST", path = request.path, key = Just key, body = Just request.body } (Decode.succeed ()) (Replied response ids)
+        , Api.call { method = "POST", path = request.path, key = Just key, body = Just request.body } (Decode.succeed ()) (Replied from response ids)
         , []
         )
 
@@ -425,15 +431,15 @@ send ctx response ids request model =
 {-| The answer is stored: the row says so, the next unanswered invitation opens, and the shell
 loads the lists again.
 -}
-replied : Context -> String -> List String -> Model -> ( Model, Cmd Msg, List Out )
-replied ctx response ids model =
+replied : Context -> From -> String -> List String -> Model -> ( Model, Cmd Msg, List Out )
+replied ctx from response ids model =
     let
         l =
             Context.locale ctx
 
         mark invitation =
             if List.member (Replies.key invitation) ids then
-                { invitation | occurrence = setResponse response invitation.occurrence, comment = model.note }
+                { invitation | occurrence = Parts.setResponse response invitation.occurrence, comment = model.note }
 
             else
                 invitation
@@ -455,29 +461,34 @@ replied ctx response ids model =
                 _ ->
                     Copy.many l (other model) response (List.length ids)
 
+        cleared =
+            WorkQueue.setCheckedIds Ids.string [] model.queue
+
         answered =
             { model
                 | items = Remote.map (List.map mark) model.items
                 , note = ""
-                , picked = Set.empty
                 , queue =
                     case next of
                         Just id ->
-                            WorkQueue.setSelected Ids.string (Just id) model.queue
+                            WorkQueue.setSelected Ids.string (Just id) cleared
 
                         Nothing ->
-                            model.queue
+                            cleared
             }
 
         ( opened, cmd, _ ) =
             follow ctx model answered
+
+        focus =
+            case from of
+                Row ->
+                    WorkQueue.focusSelected opened.queue
+
+                Detail ->
+                    WorkQueue.focusDetail opened.queue
     in
-    ( opened, cmd, [ Notify Theme.Success text, Reload ] )
-
-
-setResponse : String -> Occurrence -> Occurrence
-setResponse response occurrence =
-    { occurrence | response = response }
+    ( opened, Cmd.batch [ cmd, Cmd.map QueueMsg focus ], [ Notify Theme.Success text, Reload ] )
 
 
 dropUntil : (a -> Bool) -> List a -> List a
@@ -635,7 +646,7 @@ bulk ctx model =
                     ]
                     (Copy.selectWaiting l)
                 ]
-        , selected = Set.size model.picked
+        , selected = List.length (picked model)
         , onClear = ClearPicked
         }
         (List.map
@@ -657,8 +668,14 @@ queueView ctx model =
         ([ WorkQueue.settings ctx.settings
          , WorkQueue.searchable
          , WorkQueue.onRetry Retry
-         , WorkQueue.meta (Parts.facts l model.picked)
+         , WorkQueue.meta (Parts.facts l)
          ]
+            ++ (if mayReply ctx then
+                    [ WorkQueue.selectable ]
+
+                else
+                    []
+               )
             ++ (if List.length (rows model) < model.total then
                     [ WorkQueue.onLoadMore LoadMore, WorkQueue.loadingMore model.loadingMore, WorkQueue.totalCount model.total ]
 
@@ -736,7 +753,7 @@ detail ctx model invitation =
           else
             Html.text ""
         , if mayReply ctx then
-            answerForm ctx model invitation
+            answerForm ctx model
 
           else
             Html.text ""
@@ -744,14 +761,11 @@ detail ctx model invitation =
         ]
 
 
-answerForm : Context -> Model -> Invitation -> Html Msg
-answerForm ctx model invitation =
+answerForm : Context -> Model -> Html Msg
+answerForm ctx model =
     let
         l =
             Context.locale ctx
-
-        id =
-            Replies.key invitation
     in
     Layout.stack [ Layout.gap 3 ]
         [ TextArea.view
@@ -769,7 +783,7 @@ answerForm ctx model invitation =
             (List.map
                 (\response ->
                     Button.view
-                        ([ Button.id ("invitation-" ++ response), Button.settings ctx.settings, Button.loading model.sending, Button.onClick (Reply response) ]
+                        ([ Button.id ("invitation-" ++ response), Button.settings ctx.settings, Button.loading model.sending, Button.onClick (Reply Detail response) ]
                             ++ (if response == "accepted" then
                                     [ Button.primary ]
 
@@ -780,8 +794,5 @@ answerForm ctx model invitation =
                         (Copy.answerNames l response)
                 )
                 Replies.answers
-                ++ [ -- KLAR GAP: a WorkQueue row takes no checkbox, so several are chosen from the detail pane.
-                     Checkbox.view [ Checkbox.id "invitation-pick", Checkbox.label (Copy.pick l), Checkbox.checked (Set.member id model.picked), Checkbox.onCheck (Pick id) ]
-                   ]
             )
         ]

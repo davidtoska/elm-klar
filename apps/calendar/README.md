@@ -101,8 +101,8 @@ Sunday or in a holiday week the named meetings stand in the next normal week. "S
 account menu. `scripts/browser-demo.test.mjs` walks steps 1 to 8 with a real browser at this size.
 
 1. Sign in as Bob Hansen. The week has his meetings, the red line of the clock and the stand-up at 09:00; the
-   header says "Live", and within a minute the bell counts a new invitation. Untick two or three of the
-   other teams' calendars in the list: where five meetings overlap, the shortest go behind "+2".
+   header says "Live", and within a minute the bell counts a new invitation. Where five meetings
+   overlap, the other teams' go behind "+2" and his own stay in sight.
 2. Press `c`, type "Supplier review", Enter. Drag it to Thursday 13:00; the message offers Undo. Undo, and drag it again.
 3. Drag Tuesday's stand-up to 09:30. The dialog says that 9 guests will be asked to reply again and asks which
    events: choose "This event". Next week's stand-up has not moved.
@@ -367,7 +367,7 @@ Numbers of COMMON 2.2, counted 24 December 2026 (N23):
 | Demo users | 6+ | 7 (Gro is `demoMore` in `config.json`) | `config.json` |
 | Go tests | 60+, coverage 70 % | 219, coverage 84.6 % (all of them, without `-short`, 194 s) | `go test ./server -cover` |
 | elm-test cases | 15+ | 152 | `npm run test:elm` |
-| Browser cases | 22+ | 123 in 23 files, DEMO at the full size among them | `grep -h '^test(' scripts/browser*.test.mjs` |
+| Browser cases | 22+ | 124 in 23 files, DEMO at the full size among them | `grep -h '^test(' scripts/browser*.test.mjs` |
 | Performance | the budgets of the plan | all within budget in the table above, on a calm machine | `node scripts/perf.mjs` |
 | Largest Elm module / Go file | 800 / 600 | `Page/Inbox.elm` 787 / `events_scope.go` 597 | `wc -l` |
 | klar-lint | 0 and 0 | 0 and 0, three markers verified by hand | `node scripts/klar-lint.mjs apps/calendar/src` |

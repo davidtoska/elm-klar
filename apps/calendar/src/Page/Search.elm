@@ -26,9 +26,7 @@ import Klar.SearchInput as SearchInput
 import Klar.Shortcut as Shortcut
 import Links
 import Page.EventEdit.Wall exposing (queryPairs)
-import Process
 import Route
-import Task
 import Url
 import When
 
@@ -45,7 +43,6 @@ type Msg
     | Got String (Result Failure Hits)
     | Retry
     | Focused
-    | FocusAgain
 
 
 init : Model
@@ -82,13 +79,7 @@ enter alreadyThere query model =
         cmd
 
       else
-        -- KLAR GAP: when nothing had the focus, AppShell moves it to the content a frame after the new page
-        -- is drawn, also when the page has just focused a field of its own; so the page asks once more.
-        Cmd.batch
-            [ cmd
-            , Klar.focus "search-field" Focused
-            , Process.sleep 120 |> Task.perform (\_ -> FocusAgain)
-            ]
+        Cmd.batch [ cmd, Klar.focus "search-field" Focused ]
     )
 
 
@@ -134,9 +125,6 @@ update key msg model =
 
         Focused ->
             ( model, Cmd.none )
-
-        FocusAgain ->
-            ( model, Klar.focus "search-field" Focused )
 
 
 

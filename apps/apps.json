@@ -36,6 +36,7 @@
         "apps/calendar/scripts/browser-booking.test.mjs",
         "apps/calendar/scripts/browser-dashboard.test.mjs",
         "apps/calendar/scripts/browser-delegates.test.mjs",
+        "apps/calendar/scripts/browser-demo.test.mjs",
         "apps/calendar/scripts/browser-door.test.mjs",
         "apps/calendar/scripts/browser-feeds.test.mjs",
         "apps/calendar/scripts/browser-find.test.mjs",

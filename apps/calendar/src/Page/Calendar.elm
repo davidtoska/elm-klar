@@ -45,7 +45,6 @@ import Page.Calendar.Move as Move
 import Page.Calendar.Narrow as Narrow
 import Page.Calendar.Range exposing (fetchRange, step)
 import Page.Calendar.State as State exposing (occurrences, primaryId, replaceEntry, showFocus)
-import Process
 import Route exposing (Mode(..), modeFromKey)
 import Task
 import Time
@@ -70,7 +69,6 @@ type Msg
     | SetMode String
     | GridMsg TimeGrid.Msg
     | OpenGridEvent String
-    | RevealMorning
     | GoToday
     | GoPrevious
     | GoNext
@@ -131,9 +129,9 @@ quietly ctx model =
 
 {-| The page was opened by the side navigation.
 -}
-enter : Cmd Msg
-enter =
-    Cmd.batch [ scrollToMorning, Api.calendarList GotCalendars ]
+enter : Model -> Cmd Msg
+enter model =
+    Cmd.batch [ scrollToMorning model, Api.calendarList GotCalendars ]
 
 
 {-| The first load of a demo opens the week the demo data lives in, unless the
@@ -336,7 +334,7 @@ handle ctx msg model =
                 next =
                     showFocus { model | mode = DayMode, focus = date, mini = model.mini |> Calendar.setValue (Just date) |> Calendar.showDate date }
             in
-            ( next, Cmd.batch [ loadEvents ctx.zoneName next, scrollToMorning ] )
+            ( next, Cmd.batch [ loadEvents ctx.zoneName next, scrollToMorning next ] )
                 |> withTicket True
                 |> plain
 
@@ -381,7 +379,7 @@ handle ctx msg model =
                 next =
                     showFocus { model | mode = modeFromKey key }
             in
-            ( next, Cmd.batch [ loadEvents ctx.zoneName next, scrollToMorning ] )
+            ( next, Cmd.batch [ loadEvents ctx.zoneName next, scrollToMorning next ] )
                 |> withTicket True
                 |> plain
 
@@ -425,9 +423,6 @@ handle ctx msg model =
                     in
                     ( next, Cmd.batch [ Cmd.map MoveMsg cmd, focus, loadEvents ctx.zoneName next ], outs )
                         |> withTicketOut
-
-        RevealMorning ->
-            ( model, Cmd.map GridMsg (TimeGrid.reveal (7 * 60) model.grid), [] )
 
         GoToday ->
             goTo ctx.zoneName ctx.today model |> plain
@@ -633,10 +628,9 @@ goTo zoneName date model =
 
 {-| Scrolls the hours to 07:00 once the grid is drawn.
 -}
-scrollToMorning : Cmd Msg
-scrollToMorning =
-    Process.sleep 200
-        |> Task.perform (\_ -> RevealMorning)
+scrollToMorning : Model -> Cmd Msg
+scrollToMorning model =
+    Cmd.map GridMsg (TimeGrid.reveal (7 * 60) model.grid)
 
 
 {-| When a dialog opened from the grid has just closed, the focus goes back to the

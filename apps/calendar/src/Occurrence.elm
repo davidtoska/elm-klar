@@ -557,7 +557,8 @@ isUnsupported occ =
 {-| An occurrence as an event of `Klar.TimeGrid`: its color (the event's own or
 its calendar's), the person's answer as the look (tentative for "maybe" and no
 answer yet, declined for "no"), the location as the second line, and locked when
-it may not be moved here.
+it may not be moved here. Where many overlap, the person's own stay in sight before
+those of other calendars.
 -}
 toGridEvent : Locale -> Time.Zone -> Occurrence -> TimeGrid.Event String
 toGridEvent l zone occ =
@@ -653,7 +654,26 @@ toGridEvent l zone occ =
                 else
                     []
                )
+            ++ (if isOwn occ then
+                    [ TimeGrid.keepInSight ]
+
+                else
+                    []
+               )
         )
+
+
+{-| An event the person takes part in: in their own calendar, or one they are invited to and have not
+declined.
+-}
+isOwn : Occurrence -> Bool
+isOwn occ =
+    case occ.served of
+        Just item ->
+            (occ.calendar.primary || item.invited) && not (isHoliday occ) && item.response /= "declined"
+
+        Nothing ->
+            occ.calendar.primary
 
 
 {-| Does the details dialog need the whole event first? Not for a holiday or an

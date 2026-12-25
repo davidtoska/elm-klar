@@ -98,16 +98,8 @@ test('DEMO: the eight steps of the demo script at the full seed', { timeout: 230
   await page.wait(`${count} > ${first}`, 'the bell counts up by itself');
   await checkPage(page, 'the week at the full seed');
 
-  // Two teams' calendars go out of the way: where five events overlap, the grid puts the shortest behind "+2".
-  for (const name of ['Compliance planning', 'Engineering planning']) {
-    const box = `[...document.querySelectorAll('input[type=checkbox]')].find(i => (i.getAttribute('aria-label') || i.labels?.[0]?.textContent || '').trim() === ${JSON.stringify(name)})`;
-    await press(box, name);
-    await page.wait(`!(${box}).checked`, `${name} is off`);
-  }
-  await page.wait(`![...document.querySelectorAll('#calendar-grid .klar-time-grid__event')].some(e => /^(Engineering|Compliance) ·/.test(e.getAttribute('aria-label') || ''))`, 'their events are gone');
-
-  // 2. Create with the keyboard, drag, Undo, drag again.
-  await page.click('main h1'); // a key is not a shortcut while a checkbox has the focus
+  // 2. Create with the keyboard, drag, Undo, drag again. The other teams' calendars stay on: where five events
+  // overlap, theirs go behind "+2" and Bob's own stay in sight.
   await page.key('c');
   await page.wait('document.activeElement.id === "event-title"', 'focus in the title');
   await page.send('Input.insertText', { text: 'Supplier review' });

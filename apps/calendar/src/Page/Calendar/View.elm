@@ -326,15 +326,12 @@ monthName l date =
 
 {-| The events of the grid: the occurrences of the period, with the move being
 saved drawn as a draft in place of its occurrence.
-KLAR GAP: an event cannot say that it is to stay in sight. Where many events overlap, the shortest
-go behind "+2", also a new one of the person's own while other teams' stay; the order of the list
-does not change it. Turning a calendar off in the list does.
 -}
 gridEvents : Locale -> Time.Zone -> Model -> List Occurrence -> List (TimeGrid.Event String)
 gridEvents l zone model occurrences =
     case model.moving of
         Just m ->
-            TimeGrid.event m.occurrence.key { title = Occurrence.title l m.occurrence, when = m.when } [ TimeGrid.pending, TimeGrid.locked ]
+            TimeGrid.event m.occurrence.key { title = Occurrence.title l m.occurrence, when = m.when } [ TimeGrid.pending, TimeGrid.locked, TimeGrid.keepInSight ]
                 :: List.filterMap
                     (\o ->
                         if o.key == m.occurrence.key then

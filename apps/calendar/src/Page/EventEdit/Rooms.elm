@@ -74,20 +74,11 @@ setChosen ids state =
     { state | picker = TreeSelect.setValue Ids.string (List.head ids) state.picker, skip = [], clash = Nothing }
 
 
-{-| The rooms to send: the picked room, never a site or a floor.
+{-| The rooms to send: the picked room, never a site or a floor (`TreeSelect.leavesOnly`).
 -}
 chosen : State -> List String
 chosen state =
-    case TreeSelect.value state.picker of
-        Just id ->
-            if String.startsWith "~" id then
-                []
-
-            else
-                [ id ]
-
-        Nothing ->
-            []
+    TreeSelect.value state.picker |> Maybe.map List.singleton |> Maybe.withDefault []
 
 
 {-| The sites that have rooms, once the rooms are here.
@@ -192,6 +183,7 @@ view settings locale zone problem state =
             , TreeSelect.hint (Locale.pick locale { en = "Rooms that are taken at this time cannot be chosen.", nb = "Rom som er opptatt på dette tidspunktet kan ikke velges." })
             , TreeSelect.remote (Remote.map (List.map (siteNode locale zone)) state.tree)
             , TreeSelect.onRetry Retry
+            , TreeSelect.leavesOnly
             , TreeSelect.clearable
             , TreeSelect.errorMaybe problem
             , TreeSelect.placeholder (Locale.pick locale { en = "No room", nb = "Ingen rom" })

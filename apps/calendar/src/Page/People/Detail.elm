@@ -35,9 +35,7 @@ import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Links
 import Page.People.Hours as Hours
-import Process
 import Route
-import Task
 import Time
 import Zone
 
@@ -59,7 +57,6 @@ type Msg
     | GotAway String (Result Failure (List Stretch))
     | GridMsg TimeGrid.Msg
     | Step (TimeGrid.State -> TimeGrid.State)
-    | Reveal
     | HoursMsg Hours.Msg
     | RetryDetail
     | RetryWeek
@@ -96,7 +93,7 @@ enter ctx email model =
             else
                 { init | email = email, hours = Hours.init email, grid = TimeGrid.showDate ctx.today init.grid }
     in
-    readAll ctx next
+    readAll ctx next |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Cmd.map GridMsg (TimeGrid.reveal (7 * 60) next.grid) ])
 
 
 quietly : Context -> Model -> ( Model, Cmd Msg )
@@ -174,13 +171,7 @@ update ctx msg model =
             else
                 quiet
                     ( { model | week = Remote.settle model.week (Result.mapError Api.toProblem result) }
-                    , if Remote.toMaybe model.week == Nothing then
-                        -- KLAR GAP: TimeGrid.reveal does nothing until the hours are drawn, and the hour it
-                        -- puts at the top is hidden by the header: 06:00 is asked for to see 07:00.
-                        Process.sleep 150 |> Task.perform (\_ -> Reveal)
-
-                      else
-                        Cmd.none
+                    , Cmd.none
                     )
 
         GotAway email result ->
@@ -199,9 +190,6 @@ update ctx msg model =
 
         Step step ->
             quiet (moved (step model.grid))
-
-        Reveal ->
-            quiet ( model, TimeGrid.reveal 360 model.grid |> Cmd.map GridMsg )
 
         HoursMsg inner ->
             let

@@ -43,7 +43,7 @@ const problems = (allow = /\/auth\/(me|login)\b/) => page.errors.filter(error =>
 async function checkPage() {
   return page.evaluate(`(() => {
     const found = [];
-    // KLAR GAP: the month span of TimeGrid draws id="" on its weekday header row (reported in FINDINGS.md); an empty id is not counted.
+    // An element that had an id on the page before and is used again keeps id="": Elm empties a property, it does not remove it.
     const ids = [...document.querySelectorAll('[id]')].map(e => e.id).filter(id => id !== '');
     for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) found.push('duplicate id ' + id);
     for (const e of document.querySelectorAll('[aria-labelledby],[aria-describedby],[aria-controls]')) {

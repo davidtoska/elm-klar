@@ -595,7 +595,7 @@ addressChanged url shell shellCmd model =
             Cmd.none
 
           else if page == CalendarPage then
-            Cmd.map CalendarMsg Calendar.enter
+            Cmd.map CalendarMsg (Calendar.enter model.calendar)
 
           else if page == InvitationsPage then
             Cmd.none

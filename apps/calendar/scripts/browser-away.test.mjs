@@ -139,3 +139,19 @@ test('a reminder stays on screen, opens the meeting and is shown once', async ()
   assert.equal(await page.evaluate(`${text}.includes('Soon: Budget talk')`), false);
   assert.deepEqual(problems(), []);
 });
+
+test('a reminder that is closed with the cross is read, and does not come back', async () => {
+  await as('ada@example.com', 'workplace');
+  await post('api/events', { title: 'Cross talk', start: '2026-12-14T11:30', end: '2026-12-14T12:00', zone: 'Europe/Oslo', reminderMinutes: 150 }, 201);
+  await new Promise(done => setTimeout(done, 45000));
+  await page.wait(`fetch('api/notifications?code=event.reminder').then(r => r.json()).then(r => r.items.some(i => i.data.title === 'Cross talk'))`, 'the server writes the reminder');
+  await as('ada@example.com', 'workplace');
+  await page.wait(`${text}.includes('Soon: Cross talk')`, 'the toast');
+  await press(`[...document.querySelectorAll('.klar-toast')].find(e => /Soon: Cross talk/.test(e.innerText))?.querySelector('button[aria-label]')`, 'the cross');
+  await page.wait(`!${text}.includes('Soon: Cross talk')`, 'the toast is gone');
+  await page.wait(`fetch('api/notifications?code=event.reminder&seen=0').then(r => r.json()).then(r => !r.items.some(i => i.data.title === 'Cross talk'))`, 'and it counts as read');
+  await as('ada@example.com', 'workplace');
+  await new Promise(done => setTimeout(done, 1500));
+  assert.equal(await page.evaluate(`${text}.includes('Soon: Cross talk')`), false);
+  assert.deepEqual(problems(), []);
+});

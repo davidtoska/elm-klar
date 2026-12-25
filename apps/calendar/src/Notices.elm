@@ -6,7 +6,7 @@ pages that show them. The bell holds the person's notifications.
 
 The reminders of meetings are toasts that stay until they are closed or the meeting is opened. The
 server writes a reminder once and marks it read when the meeting is over, so its clock decides what
-is still to be shown. A reminder closed here does not come back until the page is loaded anew.
+is still to be shown. A reminder that is closed here is marked read, so it does not come back.
 
 -}
 
@@ -14,7 +14,6 @@ import Api exposing (Failure)
 import Api.Changes as Changes exposing (Changes)
 import Api.Notifications as Notifications exposing (Notification)
 import Api.Write as Write
-import Browser.Dom
 import Browser.Events
 import Context exposing (Context, Out(..))
 import Copy.Notice as Copy
@@ -32,7 +31,6 @@ import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Route
 import Set exposing (Set)
-import Task
 import Time
 import WriteKey
 
@@ -50,13 +48,11 @@ type alias Model =
     , shown : Int
     , unreadOnly : Bool
     , bell : Popover.State
-    , narrow : Bool
     }
 
 
 type Msg
-    = Resized Int
-    | GotReminders (Result Failure Notifications.Answer)
+    = GotReminders (Result Failure Notifications.Answer)
     | OpenReminder Notification
     | Tick
     | Visible Bool
@@ -95,7 +91,6 @@ init session =
     , shown = pageSize
     , unreadOnly = False
     , bell = Popover.init "bell"
-    , narrow = False
     }
 
 
@@ -108,7 +103,7 @@ pageSize =
 -}
 start : Cmd Msg
 start =
-    Cmd.batch [ Changes.since Nothing GotChanges, Notifications.latest pageSize GotItems, remind, Task.perform (\v -> Resized (round v.viewport.width)) Browser.Dom.getViewport ]
+    Cmd.batch [ Changes.since Nothing GotChanges, Notifications.latest pageSize GotItems, remind ]
 
 
 remind : Cmd Msg
@@ -120,7 +115,6 @@ subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
         [ Browser.Events.onVisibilityChange (\v -> Visible (v == Browser.Events.Visible))
-        , Browser.Events.onResize (\width _ -> Resized width)
         , if model.paused || not model.visible then
             Sub.none
 
@@ -153,9 +147,6 @@ update ctx toMsg msg model toasts =
             with ( model, Cmd.none )
     in
     case msg of
-        Resized width ->
-            with ( { model | narrow = width < 640 }, Cmd.none )
-
         GotReminders (Ok answer) ->
             let
                 due =
@@ -324,6 +315,7 @@ reminder ctx toMsg n =
     , Toast.title (Copy.reminderTitle l n.title)
     , Toast.message (Copy.reminderWhen l { time = Format.time ctx.zone (Time.millisToPosix n.startMs), place = n.location })
     , Toast.action (Copy.open l) (toMsg (OpenReminder n))
+    , Toast.onDismiss (toMsg (Read [ n.id ]))
     ]
 
 
@@ -374,15 +366,7 @@ viewBell ctx model =
         [ Popover.customTrigger trigger
         , Popover.title (Copy.center l)
         , Popover.closeButton
-        , Popover.width
-            -- KLAR GAP: an `alignEnd` panel wider than the room to the left of its button runs out of a
-            -- phone's window (Popover does not shift it); 290 is what fits beside the account block.
-            (if model.narrow then
-                290
-
-             else
-                400
-            )
+        , Popover.width 400
         , Popover.alignEnd
         , Popover.settings ctx.settings
         ]

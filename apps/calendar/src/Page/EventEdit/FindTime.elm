@@ -21,8 +21,6 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.TimeGrid as TimeGrid
 import Page.EventEdit.Wall as Wall
-import Process
-import Task
 import Time
 import Zone
 
@@ -86,7 +84,6 @@ type Msg
     | GotZone String (Result Http.Error Time.Zone)
     | RetryDay
     | RetrySearch
-    | RevealAgain
 
 
 type alias Window =
@@ -125,15 +122,17 @@ enter ctx need state =
     ( next, Cmd.batch [ cmd, reveal ctx need next ] )
 
 
+{-| Nothing while the proposal is unknown (the event is on its way): `reveal` waits for the hours to be
+drawn, so another hour asked for now could win over the right one asked for with the first answer.
+-}
 reveal : Context -> Need -> State -> Cmd Msg
 reveal ctx need state =
-    let
-        minute =
-            proposalOf ctx need state
-                |> Maybe.map (\w -> max 0 (modBy 1440 (Zone.posixToWall ctx.zone w.start) - 120))
-                |> Maybe.withDefault 420
-    in
-    Cmd.map GridMsg (TimeGrid.reveal minute state.grid)
+    case proposalOf ctx need state of
+        Just proposal ->
+            Cmd.map GridMsg (TimeGrid.reveal (max 0 (modBy 1440 (Zone.posixToWall ctx.zone proposal.start) - 120)) state.grid)
+
+        Nothing ->
+            Cmd.none
 
 
 {-| The clock of the event's own zone; the reader's when it is the same.
@@ -413,14 +412,13 @@ update ctx need msg state =
 
         GotDay question result ->
             if state.dayAsked == Just question then
-                -- The first answer draws the columns: only now is there something to scroll.
+                -- The first answer may come long after the page opened, or with another time than it opened with.
                 ( { state | day = Remote.settle state.day (Result.mapError Api.toProblem result), revealed = True }
                 , if state.revealed then
                     Cmd.none
 
                   else
-                    -- KLAR GAP: TimeGrid.reveal does nothing until the hours are drawn. One time in six the hours were not in place yet, and the grid stayed at midnight.
-                    Cmd.batch [ reveal ctx need state, Process.sleep 150 |> Task.perform (\_ -> RevealAgain) ]
+                    reveal ctx need state
                 , Nothing
                 )
 
@@ -439,9 +437,6 @@ update ctx need msg state =
 
         GotZone _ (Err _) ->
             stay { state | zoneAsked = "" }
-
-        RevealAgain ->
-            ( state, reveal ctx need state, Nothing )
 
         RetryDay ->
             stay { state | dayAsked = Nothing }

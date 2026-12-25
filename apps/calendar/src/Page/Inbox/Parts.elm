@@ -1,7 +1,7 @@
-module Page.Inbox.Parts exposing (dayView, facts)
+module Page.Inbox.Parts exposing (dayView, facts, setResponse)
 
 {-| Two views of the inbox that ask nothing: what a row says about its invitation, and the day of the
-person with the invitation drawn in it.
+person with the invitation drawn in it. And the answer as the page writes it before the server is asked again.
 -}
 
 import Api.Occurrences as Served exposing (Occurrence)
@@ -15,7 +15,6 @@ import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
-import Set exposing (Set)
 import Time
 import When
 
@@ -26,15 +25,10 @@ type alias Shown a =
     { a | other : Maybe String, dayItems : Remote (List Occurrence), grid : TimeGrid.State }
 
 
-facts : Locale -> Set String -> Invitation -> List { text : String, tone : Maybe Theme.Tone }
-facts l pickedOnes invitation =
+facts : Locale -> Invitation -> List { text : String, tone : Maybe Theme.Tone }
+facts l invitation =
     List.filterMap identity
-        [ if Set.member (Replies.key invitation) pickedOnes then
-            Just { text = Copy.picked l, tone = Just Theme.Info }
-
-          else
-            Nothing
-        , if invitation.clashes > 0 then
+        [ if invitation.clashes > 0 then
             Just { text = Copy.clash l, tone = Just Theme.Danger }
 
           else
@@ -114,3 +108,8 @@ dayView on ctx model invitation =
         , TimeGrid.workingHours [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = 8 * 60, to = 17 * 60 } ]
         ]
         model.grid
+
+
+setResponse : String -> Occurrence -> Occurrence
+setResponse response occurrence =
+    { occurrence | response = response }

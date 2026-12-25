@@ -134,7 +134,7 @@ signedIn user model =
         [ Api.session GotSession
         , Cmd.map CalendarMsg calendarCmd
         , Api.people GotPeople
-        , Cmd.map CalendarMsg Calendar.scrollToMorning
+        , Cmd.map CalendarMsg (Calendar.scrollToMorning calendar)
         , Cmd.map WorkMsg workCmd
         , Cmd.map NoticesMsg Notices.start
         ]
