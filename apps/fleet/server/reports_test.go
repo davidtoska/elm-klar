@@ -140,3 +140,40 @@ func TestOrdersListFiltersByArea(t *testing.T) {
 	}
 	expect(t, m.get("/api/orders?area=x"), 422)
 }
+
+// The orders behind a cell of the heat map are the orders of exactly the attempts the cell counts, also those that were
+// delivered later and whose due date has moved.
+func TestFailureCellOpensItsOrders(t *testing.T) {
+	app := newServer(t)
+	m := app.manager()
+	const from, to = "2026-11-01", "2026-12-13"
+	heat := m.get("/api/reports/failures?from=" + from + "&to=" + to).body["heat"].(map[string]any)
+	cells, later := 0, int64(0)
+	for _, v := range heat["cells"].([]any) {
+		cell := v.(map[string]any)
+		area, weekday := num(cell["areaId"]), num(cell["weekday"])
+		r := m.get(fmt.Sprintf("/api/orders?pageSize=100&failedOn=%d,%d,%s,%s", area, weekday, from, to))
+		expect(t, r, 200)
+		want := app.one("SELECT COUNT(DISTINCT order_id) FROM stops WHERE status='failed' AND area_id=? AND day>=? AND day<=? AND (CAST(strftime('%w',day) AS INTEGER)+6)%7=?", area, from, to, weekday)
+		if num(r.body["total"]) != want || (want == 0) != (num(cell["failed"]) == 0) || num(r.body["windowDays"]) != 0 {
+			t.Fatalf("area %d weekday %d: %v orders, want %d, the cell says %v", area, weekday, r.body["total"], want, cell["failed"])
+		}
+		if want > 0 {
+			cells++
+			if r.body["failedArea"] == nil {
+				t.Fatal("the answer does not name the area")
+			}
+		}
+		for _, item := range r.body["items"].([]any) {
+			if item.(map[string]any)["status"] != "failed" {
+				later++
+			}
+		}
+	}
+	if cells == 0 || later == 0 {
+		t.Fatalf("%d cells with failures, %d orders that are not failed any more: the seed no longer covers the case", cells, later)
+	}
+	for _, bad := range []string{"3", "3,7,2026-12-01,2026-12-02", "x,1,2026-12-01,2026-12-02", "3,1,2026-12-01,soon"} {
+		expect(t, m.get("/api/orders?failedOn="+bad), 422)
+	}
+}

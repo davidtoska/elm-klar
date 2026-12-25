@@ -33,10 +33,11 @@ suite =
                 MoveStops.splitBody 4 9 [ 3 ]
                     |> E.encode 0
                     |> Expect.equal "{\"version\":4,\"orderIds\":[3],\"toRouteId\":9}"
-        , test "the diff text is one order number per line, in order" <|
+        , test "the proposal lists its stops in order, with the number now of those that change places" <|
             \_ ->
-                Proposal.stopText [ stop 1 "NF-2", stop 2 "NF-1" ]
-                    |> Expect.equal "NF-2\nNF-1"
-        , test "no stops give no text" <|
-            \_ -> Expect.equal "" (Proposal.stopText [])
+                Proposal.places [ stop 1 "NF-1", stop 2 "NF-2", stop 3 "NF-3" ] [ stop 1 "NF-1", stop 3 "NF-3", stop 2 "NF-2" ]
+                    |> List.map (\place -> ( place.seq, place.was, place.stop.orderNumber ))
+                    |> Expect.equal [ ( 1, Nothing, "NF-1" ), ( 2, Just 3, "NF-3" ), ( 3, Just 2, "NF-2" ) ]
+        , test "no stops give no places" <|
+            \_ -> Expect.equal [] (Proposal.places [] [])
         ]

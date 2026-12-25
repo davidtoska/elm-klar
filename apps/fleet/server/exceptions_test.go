@@ -288,7 +288,7 @@ func TestLateRiskResolvesItself(t *testing.T) {
 	app := newServer(t)
 	id := app.exceptionOf("lateRisk", "1=1")
 	stop := app.one("SELECT stop_id FROM exceptions WHERE id=?", id)
-	if err := resolveLateRisk(app.store.db, stop, testNow); err != nil {
+	if err := resolveLateRisk(app.store.db, stop, "resequence", testNow); err != nil {
 		t.Fatal(err)
 	}
 	if app.exceptionStatus(id) != "resolved" {

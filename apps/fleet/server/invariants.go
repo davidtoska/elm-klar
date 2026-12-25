@@ -32,6 +32,8 @@ var invariantChecks = []struct{ name, query string }{
 			(e.route_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM routes WHERE id=e.route_id)) OR
 			(e.vehicle_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM vehicles WHERE id=e.vehicle_id)) OR
 			(e.driver_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM drivers WHERE id=e.driver_id)))`},
+	{"an open late risk is about a stop that is still pending",
+		`SELECT COUNT(*) FROM exceptions e JOIN stops s ON s.id=e.stop_id WHERE e.kind='lateRisk' AND e.status<>'resolved' AND s.status<>'pending'`},
 	{"routes.stops_total and stops_done equal the counts",
 		`SELECT COUNT(*) FROM routes r WHERE r.stops_total<>(SELECT COUNT(*) FROM stops s WHERE s.route_id=r.id)
 			OR r.stops_done<>(SELECT COUNT(*) FROM stops s WHERE s.route_id=r.id AND s.status NOT IN ('pending','arrived'))`},

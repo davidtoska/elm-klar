@@ -108,6 +108,10 @@ func (s *Server) stopArrive(c *Ctx) (any, error) {
 	if _, err := c.db.Exec("UPDATE stops SET status='arrived',arrived_at=?,version=version+1,updated_at=? WHERE id=?", now, now, id); err != nil {
 		return nil, err
 	}
+	// from here on the stop is late or it is not: the warning is over (plan 5.4)
+	if err := resolveLateRisk(c.db, id, "reached", c.now()); err != nil {
+		return nil, err
+	}
 	if err := reproject(c.db, st.RouteID, c.now()); err != nil {
 		return nil, err
 	}
@@ -138,10 +142,11 @@ func (st stopRec) validateOutcome(in completeIn) (parcels, cash int, bad []field
 	switch in.Outcome {
 	case "delivered":
 		parcels = st.Parcels
-		if st.Service == "pickup" && in.ParcelsDone != nil {
-			parcels = *in.ParcelsDone
-			if parcels < 1 || parcels > st.Parcels {
-				add("parcelsDone", fmt.Sprintf("Enter 1 to %d parcels.", st.Parcels), fmt.Sprintf("Skriv 1 til %d kolli.", st.Parcels))
+		if st.Service == "pickup" {
+			if in.ParcelsDone == nil || *in.ParcelsDone < 1 || *in.ParcelsDone > st.Parcels {
+				add("parcelsDone", fmt.Sprintf("Enter how many parcels you collected: 1 to %d.", st.Parcels), fmt.Sprintf("Skriv hvor mange kolli du hentet: 1 til %d.", st.Parcels))
+			} else {
+				parcels = *in.ParcelsDone
 			}
 		}
 	case "partial":
@@ -400,7 +405,7 @@ func reproject(db querier, routeID int64, now time.Time) error {
 			if _, _, err := openException(db, "lateRisk", excRefs{OrderID: r.order, StopID: r.stop}, now); err != nil {
 				return err
 			}
-		} else if err := resolveLateRisk(db, r.stop, now); err != nil {
+		} else if err := resolveLateRisk(db, r.stop, "resequence", now); err != nil {
 			// the estimate is back inside the window: the exception resolves itself (plan 5.4)
 			return err
 		}

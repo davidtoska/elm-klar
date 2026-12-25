@@ -288,6 +288,18 @@ entity locale value =
         "notification" ->
             pick locale "Varsel" "Notification"
 
+        "absence" ->
+            pick locale "Fravær" "Absence"
+
+        "standing" ->
+            pick locale "Fast ordre" "Standing order"
+
+        "note" ->
+            pick locale "Notat" "Note"
+
+        "file" ->
+            pick locale "Fil" "File"
+
         "session" ->
             pick locale "Økt" "Session"
 
@@ -434,6 +446,42 @@ verbName locale verb =
 
         "read" ->
             Just (pick locale "lest" "read")
+
+        "check" ->
+            Just (pick locale "kjøretøy kontrollert" "vehicle checked")
+
+        "closeout" ->
+            Just (pick locale "gjort opp" "closed out")
+
+        "problem" ->
+            Just (pick locale "problem meldt" "problem reported")
+
+        "seen" ->
+            Just (pick locale "endring sett av sjåføren" "change seen by the driver")
+
+        "copyWeek" ->
+            Just (pick locale "uke kopiert" "week copied")
+
+        "delivered" ->
+            Just (pick locale "levert" "delivered")
+
+        "partial" ->
+            Just (pick locale "delvis levert" "partly delivered")
+
+        "failed" ->
+            Just (pick locale "ikke levert" "not delivered")
+
+        "held" ->
+            Just (pick locale "satt på vent" "put on hold")
+
+        "released" ->
+            Just (pick locale "frigitt" "released")
+
+        "cancelled" ->
+            Just (pick locale "avlyst" "cancelled")
+
+        "returned" ->
+            Just (pick locale "returnert til avsender" "returned to sender")
 
         _ ->
             Nothing

@@ -1,4 +1,4 @@
-module Copy.Proposal exposing (kilometres, word)
+module Copy.Proposal exposing (kilometres, was, word)
 
 {-| The texts of the order proposal (`Ui.Proposal`) and of "Move stops" (`Ui.MoveStops`), in
 Norwegian and English.
@@ -14,6 +14,13 @@ import Klar.Locale exposing (Locale)
 kilometres : Locale -> Int -> String
 kilometres locale kmX10 =
     Format.decimal locale 1 (toFloat kmX10 / 10) ++ " km"
+
+
+{-| The number a stop has now, beside its number in the proposal.
+-}
+was : Locale -> Int -> String
+was locale seq =
+    pick locale ("Nå nr. " ++ String.fromInt seq) ("Now no. " ++ String.fromInt seq)
 
 
 word : Locale -> String -> String
@@ -61,8 +68,8 @@ word locale key =
         "compareLabel" ->
             pick locale "Sammenlikning av nåværende og foreslått rute" "Comparison of the current and the proposed route"
 
-        "diffLabel" ->
-            pick locale "Endringer i stopprekkefølgen" "Changes to the stop order"
+        "newOrder" ->
+            pick locale "Stoppene i foreslått rekkefølge" "The stops in the proposed order"
 
         "alreadyBest" ->
             pick locale "Rekkefølgen er allerede den beste vi finner. Ingenting å foreslå." "The order is already the best we find. Nothing to propose."

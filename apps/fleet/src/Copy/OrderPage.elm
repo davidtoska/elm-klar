@@ -555,6 +555,18 @@ trackingKind locale kind =
         "reattempt" ->
             pick locale "Nytt forsøk" "New attempt"
 
+        "returned" ->
+            pick locale "Returnert til avsender" "Returned to sender"
+
+        "edited" ->
+            pick locale "Redigert" "Edited"
+
+        "credit" ->
+            pick locale "Kreditert" "Credited"
+
+        "codeRefused" ->
+            pick locale "Feil leveringskode" "Wrong delivery code"
+
         other ->
             other
 

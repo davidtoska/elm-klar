@@ -1,8 +1,8 @@
-module Page.ReportFailures exposing (Model, Msg, Step, init, open, update, view)
+module Page.ReportFailures exposing (Model, Msg, Step, drillPath, init, open, update, view)
 
 {-| The failed-deliveries report (plan screen 26): the first-attempt rate as the headline,
 failures by reason (bar), the failure rate by area and weekday (heat map; selecting a cell opens
-the orders list with status failed and the area in the address) and a table by area or customer
+the orders that failed in the area on the weekday) and a table by area or customer
 whose footers equal the headline.
 -}
 
@@ -124,27 +124,35 @@ update msg model =
             Table.update inner model.table |> (\( t, c ) -> idle { model | table = t } (Cmd.map TableMsg c))
 
 
-{-| The failed orders of the area of a heat map cell, over the same period (the grid is row by row, six weekdays a row).
+{-| The orders with a failed attempt in the cell of the heat map.
 -}
 drill : Model -> Int -> Maybe String
 drill model index =
     let
         frame =
             model.controls.frame
-
-        area =
-            Remote.toMaybe model.data |> Maybe.andThen (\d -> List.drop (index // 6) d.areas |> List.head)
-
-        depot =
-            if frame.depot > 0 then
-                "&depot=" ++ String.fromInt frame.depot
-
-            else
-                ""
     in
-    Maybe.map
-        (\( id, _ ) -> "/orders?window=all&status=failed&area=" ++ String.fromInt id ++ "&from=" ++ frame.from ++ "&to=" ++ frame.to ++ depot)
-        area
+    Remote.toMaybe model.data |> Maybe.andThen (\d -> drillPath frame (List.map Tuple.first d.areas) index)
+
+
+{-| The address behind a cell: the grid is row by row, six weekdays (from Monday) a row. An order that
+was delivered later is there too, so the status is not in it.
+-}
+drillPath : Frame.Frame -> List Int -> Int -> Maybe String
+drillPath frame areas index =
+    List.drop (index // 6) areas
+        |> List.head
+        |> Maybe.map
+            (\area ->
+                "/orders?failedOn="
+                    ++ String.join "%2C" [ String.fromInt area, String.fromInt (modBy 6 index), frame.from, frame.to ]
+                    ++ (if frame.depot > 0 then
+                            "&depot=" ++ String.fromInt frame.depot
+
+                        else
+                            ""
+                       )
+            )
 
 
 percent : Context -> Maybe Float -> String

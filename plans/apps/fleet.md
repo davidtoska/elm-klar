@@ -157,7 +157,7 @@ need depth slice D1 and are left out of the script until it is built.
 7. Schedule: move tomorrow's 06:00 shift to Jonas Lie, who works until 22:00 today: refused by
    the 11-hour rest rule, the shift springs back.
 8. Sign in as Mats (manager): failures report for the quarter, first-attempt rate, select the
-   worst area in the heat map and land on the orders list filtered to its failed orders.
+   worst cell of the heat map and land on the orders list filtered to the orders that failed there on that weekday.
 9. Sign in as Mona (mechanic): she lands on Maintenance. Vehicle `EL 10001` has a service overdue
    ("every 180 days or 30 000 km"). Book the workshop for tomorrow; as Dana the vehicle is marked
    unavailable in tomorrow's plan.
@@ -820,7 +820,8 @@ not built: the Week table replaces it.
 Driver side: `/my-route` shows today's route with the next stop on top. Arrive
 (`POST /api/stops/{id}/arrive`), then one outcome (`POST /api/stops/{id}/complete`):
 
-- Delivered. A pickup stop asks for the parcels collected.
+- Delivered. A pickup stop is marked as one and asks for the parcels collected; the driver counts what is there, so it has
+  no "partly" (its results are Collected and Not collected).
 - Partly delivered (`partial`): needs `parcelsDone` below the order's `parcels` and a reason
   (`damaged` or `refused`); opens an exception of that kind for the rest. Cash on delivery is
   asked for here too and may be less than the amount, since the parcels delivered may be paid for.
@@ -860,7 +861,7 @@ and the resolutions of the kind:
 | Kind | Resolutions (each is one request that also resolves the exception) |
 |---|---|
 | `failedDelivery`, `refused`, `damaged`, `addressProblem` | `newAttempt` (date + window; order back to `new`, `attempts + 1`; refused with the reason when `max_attempts` stops of the order are recorded, failed or partly delivered, and the form then preselects the next one; the same choices are open for the rest of a partial delivery), `returnToSender` (order `returned`), `hold` (order `on_hold` with a note) |
-| `lateRisk` | `resequence` (a link to the sequence editor; the exception resolves itself when the stop's estimate is back inside its window), `moveStop` (to another route of the day that can take it: `split` with one order), `informRecipient` (shows the generated delay message, records it in `order_messages`) |
+| `lateRisk` | `resequence` (a link to the sequence editor; the exception resolves itself when the stop's estimate is back inside its window, and also when the driver reaches the stop or the stop leaves the route, since there is then nothing to decide), `moveStop` (to another route of the day that can take it: `split` with one order), `informRecipient` (shows the generated delay message, records it in `order_messages`) |
 | `vehicleBreakdown`, `driverAbsent`, `vehicleUnavailable` | `reassign` (another driver and/or vehicle on the route, checked by the engine; on a route that is out it applies to the remaining stops), `cancelRoute` (draft or published only); D2 adds `rescue` (the Move stops dialog) |
 | `missingProof`, `cashDifference` | `noted` (note required), `credit` (note + amount; recorded on the order event) |
 
@@ -1952,7 +1953,7 @@ they are not a promise.
   client-mode tables with footers.
   Done when: `TestOnTimeReportEqualsRows`, `TestFailureReportEqualsRows` pass; browser J13
   passes; changing the grouping keeps the headline number (asserted); selecting a heat-map cell
-  opens the orders list with `status=failed` and the area in the address.
+  opens the orders that failed in the area on the weekday (`failedOn` in the address).
   Must not touch: dashboard endpoints.
 
 - [x] d8a15f36 (users, roles, rules, audit filters and drawer; browser-admin 5/5) **F29 Administration and audit** (sonnet; needs: F9)

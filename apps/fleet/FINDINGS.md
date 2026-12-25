@@ -474,3 +474,17 @@ What they found, by cause. The ids are theirs.
 - KLAR: a refused file in `UploadQueue` with `addImmediately` keeps the next good file waiting behind a dimmed "Add file to
   queue". The driver has "Clear selection", so it is left as it is.
 - KLAR: a `Kanban` with moving disabled still says "Choose a move button. Arrow keys choose a stage and position".
+
+### The recheck after the fixes
+
+- **A warning that outlived what it warned about (r-1).** `lateRisk` closed only when an estimate improved. It closes now when
+  the driver reaches the stop and when the stop leaves the route; migration 11 closes those that older builds left open, and an
+  invariant keeps it so.
+- **A pickup dressed as a delivery (r-2).** The run sheet, the stop and its results have words of their own for a pickup, and the
+  number of parcels collected is asked for on the server too. The messages to the recipient still speak of a delivery.
+- **A drill-down that showed something else (r-3).** The report counts attempts and the list shows orders as they are now, so no
+  mix of the list's own filters is the cell. `failedOn` is one parameter for the four things a cell is.
+- **Codes without words (r-4, r-6).** `words_test.go` reads the server's source for audit actions and order events and
+  asks `src/Copy` for each, so a new code without a name fails there.
+- KLAR: `Diff.lines` of two texts that both lack a line end at the end marks "No newline at end of file" on both sides, and
+  has no way to turn it off. For a list of short values it is not the right component anyway: the proposal is a list now (r-5).

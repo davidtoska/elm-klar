@@ -104,6 +104,7 @@ type alias Paged a =
     , pageSize : Int
     , windowDays : Int
     , windowFrom : Maybe String
+    , failedArea : String
     }
 
 
@@ -336,6 +337,7 @@ pagedDecoder item =
         |> required "pageSize" D.int
         |> required "windowDays" D.int
         |> D.map2 (|>) (D.maybe (D.field "windowFrom" D.string))
+        |> D.map2 (|>) (D.maybe (D.field "failedArea" D.string) |> D.map (Maybe.withDefault ""))
 
 
 orderDecoder : Decoder Order

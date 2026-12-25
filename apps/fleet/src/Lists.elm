@@ -13,6 +13,7 @@ write, or a failure that ends the session.
 import Api exposing (Failure, Paged)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar
 import Klar.Date as Date
 import Klar.Remote as Remote exposing (Remote)
 import Klar.SavedViews as SavedViews
@@ -27,6 +28,7 @@ type alias Page row =
     { list : ServerList.State Int row
     , status : Select.State String
     , window : ( Int, Maybe String )
+    , failedArea : String
     , views : Remote ()
     , saves : Int
     }
@@ -37,6 +39,7 @@ type Msg row
     | Status (Select.Msg String)
     | Got ServerList.Request (Result Failure (Paged row))
     | Quick String
+    | Focused
     | Refresh
     | GotViews (Result Failure (List SavedViews.SavedView))
     | RetryViews
@@ -75,6 +78,7 @@ init kind =
     { list = (ServerList.init kind.name []).state |> ServerList.setParamNames kind.params
     , status = Select.init (kind.name ++ "-status")
     , window = ( 0, Nothing )
+    , failedArea = ""
     , views = Remote.NotAsked
     , saves = 0
     }
@@ -191,7 +195,19 @@ update kind place msg page =
             ( next, Cmd.batch [ Cmd.map Status cmd, more ], out )
 
         Quick name ->
-            step kind place page (quickStep kind name page.list)
+            let
+                ( next, cmd, out ) =
+                    step kind place page (quickStep kind name page.list)
+            in
+            if String.startsWith "clear" name then
+                -- the chip that was pressed is gone, so the focus goes to the filter beside it
+                ( next, Cmd.batch [ cmd, Klar.focus (kind.name ++ "-status") Focused ], out )
+
+            else
+                ( next, cmd, out )
+
+        Focused ->
+            ( page, Cmd.none, unchanged place )
 
         Refresh ->
             step kind place page (ServerList.refresh page.list)
@@ -234,7 +250,7 @@ update kind place msg page =
         Got request result ->
             case answer request result of
                 Ok inner ->
-                    step kind place { page | window = windowOf result } (ServerList.update inner page.list)
+                    step kind place { page | window = windowOf result, failedArea = Result.map .failedArea result |> Result.withDefault "" } (ServerList.update inner page.list)
 
                 Err failure ->
                     ( page, Cmd.none, { query = place.query, address = Nothing, expired = Just failure } )
@@ -396,6 +412,9 @@ quick zone now name params =
 
         "clearImport" ->
             Api.withParam "import" Nothing params
+
+        "clearFailedOn" ->
+            Api.withParam "failedOn" Nothing params
 
         "unplanned" ->
             Api.withParam "status" (Just "new") cleared

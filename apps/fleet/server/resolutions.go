@@ -100,13 +100,19 @@ func (s *Server) exceptionResolve(c *Ctx) (any, error) {
 	return c.exceptionDetailOf(id)
 }
 
-// resolveLateRisk closes the late-risk exception of a stop whose estimate is inside its window
-// again (reproject calls it).
-func resolveLateRisk(db querier, stopID int64, now time.Time) error {
-	_, err := db.Exec(`UPDATE exceptions SET status='resolved',resolution='resequence',resolved_at=?,resolved_by='System',version=version+1,updated_at=?
-		WHERE kind='lateRisk' AND stop_id=? AND status<>'resolved'`, stamp(now), stamp(now), stopID)
+// resolveLateRisk closes the late-risk exception of a stop when there is nothing left to decide: the
+// estimate is inside the window again (resequence), the driver has reached the stop (reached), or the
+// stop has left the route (moveStop).
+func resolveLateRisk(db querier, stopID int64, resolution string, now time.Time) error {
+	_, err := db.Exec(`UPDATE exceptions SET status='resolved',resolution=?,resolved_at=?,resolved_by='System',version=version+1,updated_at=?
+		WHERE kind='lateRisk' AND stop_id=? AND status<>'resolved'`, resolution, stamp(now), stamp(now), stopID)
 	return err
 }
+
+// lateRiskSQL closes the late-risk exceptions that older builds left open on stops that were recorded.
+const lateRiskSQL = `UPDATE exceptions SET status='resolved',resolution='reached',resolved_by='System',version=version+1,
+	resolved_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')
+	WHERE kind='lateRisk' AND status<>'resolved' AND stop_id IN (SELECT id FROM stops WHERE status<>'pending');`
 
 func (c *Ctx) exceptionOrder(e excRecord) (order, error) {
 	if e.OrderID == nil {

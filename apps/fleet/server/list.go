@@ -15,6 +15,7 @@ type pageOut struct {
 	*klar.Page
 	WindowDays int    `json:"windowDays"`
 	WindowFrom string `json:"windowFrom,omitempty"`
+	FailedArea string `json:"failedArea,omitempty"` // the name of the area of a failedOn filter
 }
 
 func (c *Ctx) paged(l *klar.List, scan func(*sql.Rows) (any, error)) (*pageOut, error) {

@@ -395,7 +395,7 @@ overview ctx d =
                 , text "kind" (Words.kindName ctx.locale r.kind)
                 , text "model" r.model
                 , text "capacityKg" (Format.int ctx.locale (Ui.kilos r.capacityG))
-                , text "capacityL" (String.fromInt r.capacityL)
+                , text "capacityL" (Format.int ctx.locale r.capacityL)
                 , text "minLicence" r.minLicence
                 , text "range" (r.rangeKm |> Maybe.map (Ui.km ctx.settings) |> Maybe.withDefault "")
                 , text "cooled" (Detail.yesNo ctx r.cooled)

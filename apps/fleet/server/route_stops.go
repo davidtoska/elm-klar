@@ -118,6 +118,9 @@ func activeStops(db querier, routeID int64) ([]seqStop, error) {
 // gets a new attempt; otherwise the row is deleted. The order goes back to new either way.
 func (c *Ctx) takeOff(r routeRow, s seqStop) error {
 	now := stamp(c.now())
+	if err := resolveLateRisk(c.db, s.ID, "moveStop", c.now()); err != nil {
+		return err
+	}
 	if r.Status == "out" {
 		if _, err := c.db.Exec("UPDATE stops SET status='skipped',version=version+1,updated_at=? WHERE id=?", now, s.ID); err != nil {
 			return err

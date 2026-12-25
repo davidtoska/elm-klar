@@ -417,3 +417,69 @@ func TestStatsFollowStops(t *testing.T) {
 	}
 	app.noBreaks()
 }
+
+// A late risk is a warning about a stop that waits. When the driver reaches the stop it closes itself, whatever the
+// outcome is, and when dispatch takes the stop off the route.
+func TestLateRiskClosesWhenTheStopIsReached(t *testing.T) {
+	for _, outcome := range []map[string]any{{"outcome": "delivered"}, {"outcome": "failed", "reason": "nobodyHome"}} {
+		app := newServer(t)
+		ola := app.driver()
+		stop, order := app.plainNext(demoRoute)
+		if _, opened, err := openException(app.store.db, "lateRisk", excRefs{OrderID: order, StopID: stop}, testNow); err != nil || !opened {
+			t.Fatalf("opened %v, %v", opened, err)
+		}
+		expect(t, app.arrive(ola, stop), 200)
+		expect(t, app.complete(ola, stop, outcome), 200)
+		if n := app.one("SELECT COUNT(*) FROM exceptions WHERE stop_id=? AND kind='lateRisk' AND status='resolved' AND resolution='reached' AND resolved_by='System'", stop); n != 1 {
+			t.Fatalf("%v: %d closed late risks", outcome["outcome"], n)
+		}
+		if broken := checkInvariants(app.store.db); len(broken) > 0 {
+			t.Fatal(broken)
+		}
+	}
+}
+
+func TestLateRiskClosesWhenTheStopLeavesTheRoute(t *testing.T) {
+	app := newServer(t)
+	route := app.routeID(demoRoute)
+	last := app.one("SELECT id FROM stops WHERE route_id=? AND status='pending' ORDER BY seq DESC LIMIT 1", route)
+	order := app.one("SELECT order_id FROM stops WHERE id=?", last)
+	if _, _, err := openException(app.store.db, "lateRisk", excRefs{OrderID: order, StopID: last}, testNow); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := app.store.db.Query("SELECT order_id FROM stops WHERE route_id=? AND status<>'skipped' AND id<>? ORDER BY seq", route, last)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keep []int64
+	for rows.Next() {
+		var id int64
+		_ = rows.Scan(&id)
+		keep = append(keep, id)
+	}
+	rows.Close()
+	r := app.dispatcher().write("PUT", fmt.Sprintf("/api/routes/%d/stops", route), map[string]any{"version": app.one("SELECT version FROM routes WHERE id=?", route), "orderIds": keep})
+	expect(t, r, 200)
+	if app.one("SELECT COUNT(*) FROM exceptions WHERE stop_id=? AND kind='lateRisk' AND status<>'resolved'", last) != 0 {
+		t.Fatal("the late risk of a stop that left the route is still open")
+	}
+}
+
+func TestPickupAsksForTheParcelsCollected(t *testing.T) {
+	app := newServer(t)
+	ola := app.driver()
+	stop, order := app.plainNext(demoRoute)
+	app.exec("UPDATE orders SET service='pickup' WHERE id=?", order)
+	expect(t, app.arrive(ola, stop), 200)
+	for _, body := range []map[string]any{{"outcome": "delivered"}, {"outcome": "delivered", "parcelsDone": 0}, {"outcome": "delivered", "parcelsDone": 4}} {
+		r := app.complete(ola, stop, body)
+		expect(t, r, 422)
+		if fieldsOf(r)["parcelsDone"] == "" {
+			t.Fatalf("%v: fields %v", body, fieldsOf(r))
+		}
+	}
+	expect(t, app.complete(ola, stop, map[string]any{"outcome": "delivered", "parcelsDone": 2}), 200)
+	if app.one("SELECT parcels_done FROM stops WHERE id=?", stop) != 2 || app.orderStatus(order) != "delivered" {
+		t.Fatal("the count was not kept")
+	}
+}

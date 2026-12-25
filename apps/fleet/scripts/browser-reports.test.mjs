@@ -1,11 +1,11 @@
 // Fleet browser cases of the reports (F28, J13): the on-time report's headline, table footer and the
 // API's summary are one number, and stay one when the grouping changes; the CSV has rows + 1 lines;
-// the failures report's headline equals its table footer; a heat map cell opens the failed orders of
-// its area.
+// the failures report's headline equals its table footer; a heat map cell opens the orders
+// that failed in its area on its weekday, also those that were delivered later.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, press } from './server.mjs';
 
 let server;
 let page;
@@ -53,7 +53,7 @@ test('J13 the on-time headline, the table footer and the API summary are one num
   assert.deepEqual(problems(page, /Failed to load resource/), []);
 });
 
-test('J13 the failures headline equals its table footer, and a heat map cell opens the failed orders of its area', { timeout: 240000 }, async () => {
+test('J13 the failures headline equals its table footer, and a heat map cell opens the orders that failed in its area on its weekday', { timeout: 240000 }, async () => {
   const cookie = await apiSignIn(server.url, people.mats);
   await signIn(page, server.url, people.mats, '/reports/failures?from=2026-06-01&to=2026-12-12&group=area');
   await see(page, 'Failed deliveries');
@@ -63,8 +63,22 @@ test('J13 the failures headline equals its table footer, and a heat map cell ope
   await page.wait(`${footerText}.includes(${JSON.stringify(headline)})`, 'the table footer ' + headline);
   assert.equal(await page.evaluate(`${tileText('report-failed')}.includes(${JSON.stringify(String(sum.failed))})`), true);
   await page.wait(`document.querySelectorAll('#report-heat button').length > 0`, 'the heat map cells');
-  await page.evaluate(`document.querySelector('#report-heat button').click()`);
-  await page.wait(`location.pathname === '/orders' && location.search.includes('status=failed') && location.search.includes('area=')`, 'the failed orders of the area');
+  // QA r-3: the worst cell shows exactly its orders, also those delivered or returned since
+  const heat = (await api(server.url, cookie, 'GET', '/api/reports/failures?from=2026-06-01&to=2026-12-12')).body.heat;
+  const ordersOf = async cell => (await api(server.url, cookie, 'GET', `/api/orders?pageSize=100&failedOn=${cell.areaId},${cell.weekday},2026-06-01,2026-12-12`)).body;
+  const worst = heat.cells.filter(c => c.failed > 0).sort((a, b) => b.rate - a.rate)[0];
+  const expected = await ordersOf(worst);
+  assert.ok(expected.total > 0, 'the worst cell has orders');
+  const area = heat.areas.find(a => a.id === worst.areaId).name;
+  const weekday = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][worst.weekday];
+  await press(page, '#report-heat button', new RegExp(`${area}.*${weekday}`));
+  await page.wait(`location.pathname === '/orders' && location.search.includes('failedOn=')`, 'the orders of the cell');
+  await see(page, `Failed attempt in ${area} on ${weekday}`);
+  await page.wait(`document.querySelectorAll('tbody tr').length === ${Math.min(25, expected.total)}`, 'the rows of the cell');
+  assert.deepEqual(await page.evaluate(`Array.from(document.querySelectorAll('tbody tr a[href^="/orders/"]')).map(a => a.textContent.trim()).filter(t => t.startsWith('NF-')).sort()`),
+    expected.items.slice(0, 25).map(o => o.number).sort());
+  await page.click('#orders-failed-chip-remove');
+  await page.wait(`!location.search.includes('failedOn=') && document.activeElement.id === 'orders-status'`, 'the list without the filter, and the focus beside the chip');
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, /Failed to load resource/), []);
 });

@@ -50,7 +50,8 @@ step inner model =
 
           else
             Cmd.none
-        , if List.member "exception" out.entities then
+        , -- a recorded stop opens and closes exceptions
+          if List.member "exception" out.entities || List.member "stop" out.entities then
             loadCount
 
           else
@@ -83,10 +84,10 @@ refresh route entities =
             only (named [ "order", "stop", "exception" ]) (OrderMsg PageOrder.reload)
 
         Route.Exceptions ->
-            only (named [ "exception" ]) (ExceptionsMsg PageExceptions.reload)
+            only (named [ "exception", "stop" ]) (ExceptionsMsg PageExceptions.reload)
 
         Route.ExceptionShow _ ->
-            only (named [ "exception" ]) (ExceptionsMsg PageExceptions.reload)
+            only (named [ "exception", "stop" ]) (ExceptionsMsg PageExceptions.reload)
 
         Route.Routes ->
             only (named [ "route" ]) (RoutesMsg (RoutePages.reload route))

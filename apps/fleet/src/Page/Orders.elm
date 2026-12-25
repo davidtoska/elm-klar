@@ -116,6 +116,7 @@ view config =
                 config.page.list
             , customerChip config
             , importChip config
+            , failedOnChip config
             ]
         , Bulk.notice config.context config.toBulk config.bulk
         , Select.view (config.toMsg << Lists.Status)
@@ -215,6 +216,30 @@ importChip config =
                 , Tag.settings config.context.settings
                 ]
                 (ImportWords.word config.context.locale "chip" ++ " #" ++ id)
+
+
+{-| The list shows the orders behind a cell of the failure report (the `failedOn` parameter).
+-}
+failedOnChip : Config msg -> Html msg
+failedOnChip config =
+    case Api.paramValue "failedOn" (ServerList.params config.page.list) |> Maybe.map (String.split ",") of
+        Just [ _, weekday, from, to ] ->
+            Tag.view
+                [ Tag.onRemove (config.toMsg (Lists.Quick "clearFailedOn"))
+                , Tag.removeId "orders-failed-chip-remove"
+                , Tag.removeLabel (BulkWords.chipFailedOnRemove config.context.locale)
+                , Tag.settings config.context.settings
+                ]
+                (BulkWords.chipFailedOn config.context.locale
+                    { area = config.page.failedArea
+                    , weekday = String.toInt weekday |> Maybe.withDefault 0
+                    , from = Ui.dateText config.context.settings from
+                    , to = Ui.dateText config.context.settings to
+                    }
+                )
+
+        _ ->
+            Layout.stack [] []
 
 
 {-| The list is narrowed to one customer (the `customer` parameter, from the customer page): say

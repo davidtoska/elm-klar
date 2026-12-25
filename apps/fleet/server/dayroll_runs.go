@@ -100,6 +100,9 @@ func recordStops(db querier, routeID int64, upTo string, rng *rand.Rand) (int, e
 			cod_collected_minor=?,version=version+1,updated_at=? WHERE id=?`, status, arrivedAt, doneAt, arrivedAt, onTime, late, lateReason, reason, parcels, recipient, cash, doneAt, s.id); err != nil {
 			return 0, err
 		}
+		if err := resolveLateRisk(db, s.id, "reached", localInstant(s.day, arrived)); err != nil {
+			return 0, err
+		}
 		if status == "delivered" {
 			_, err = db.Exec("UPDATE orders SET status='delivered',delivered_at=?,version=version+1,updated_at=? WHERE id=?", doneAt, doneAt, s.orderID)
 		} else {

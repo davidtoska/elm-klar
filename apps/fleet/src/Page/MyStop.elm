@@ -34,17 +34,16 @@ import Klar.PageHeader as PageHeader
 import Klar.PinInput as PinInput
 import Klar.Radio as Radio
 import Klar.Remote as Remote
-import Klar.Settings as Settings
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.UploadQueue as UploadQueue
 import Page.MyRoute as MyRoute
 import Page.MyStop.Done as Done
+import Page.MyStop.Late as Late
 import Page.MyStop.Refusal as Refusal
 import Page.MyStop.Uploads as Uploads exposing (toUpload, tracker)
 import Task
-import Time
 import Ui
 
 
@@ -356,6 +355,10 @@ update ctx msg model =
             if model.busy then
                 ( model, Cmd.none )
 
+            else if asksCount model && NumberInput.value model.parcels == Nothing then
+                -- said here and not by the server, which a driver without a network does not reach
+                ( { model | problem = Nothing, fields = Dict.singleton "parcelsDone" (Words.word ctx.locale "countMissing") }, Klar.focus "stop-parcels" NoOp )
+
             else
                 write model "complete" (body ctx model) Recorded
 
@@ -410,6 +413,13 @@ write model action payload toMsg =
     )
 
 
+{-| A part of a delivery, and everything that was collected at a pickup, is a number of parcels.
+-}
+asksCount : Model -> Bool
+asksCount model =
+    model.outcome == Partial || (model.outcome == Delivered && model.stop.service == "pickup")
+
+
 body : Context -> Model -> E.Value
 body ctx model =
     let
@@ -429,7 +439,7 @@ body ctx model =
             [ [ ( "version", E.int model.stop.version ), ( "outcome", E.string (Driver.outcomeName model.outcome) ) ]
             , maybe "reason" E.string model.reason
             , maybe "lateReason" E.string model.lateReason
-            , if model.outcome == Partial then
+            , if asksCount model then
                 maybe "parcelsDone" E.int (NumberInput.value model.parcels |> Maybe.map round)
 
               else
@@ -498,7 +508,7 @@ view ctx routeOut model =
         (PageHeader.view
             [ PageHeader.title (Words.stopTitle ctx.locale s.seq)
             , PageHeader.backLink { href = "/my-route", label = Words.word ctx.locale "back" }
-            , PageHeader.badges [ Badge.status (MyRoute.stopTone s.status) (statusText ctx s.status) ]
+            , PageHeader.badges [ Badge.status (MyRoute.stopTone s.status) (statusText ctx s) ]
             ]
             :: Card.view [ Card.headingLevel 2, Card.title s.customer, Card.id "stop-facts" ] (MyRoute.facts ctx s)
             :: List.concat
@@ -525,9 +535,9 @@ view ctx routeOut model =
         )
 
 
-statusText : Context -> String -> String
-statusText ctx status =
-    case status of
+statusText : Context -> Stop -> String
+statusText ctx s =
+    case s.status of
         "pending" ->
             Words.word ctx.locale "pending"
 
@@ -535,7 +545,7 @@ statusText ctx status =
             Words.word ctx.locale "arrivedStatus"
 
         other ->
-            Words.outcome ctx.locale other
+            Words.outcome ctx.locale s.service other
 
 
 problemAlert : Context -> Model -> List (Html msg)
@@ -603,17 +613,21 @@ recordCard ctx model =
         s =
             model.stop
 
+        word =
+            Words.serviceWord ctx.locale s.service
+
         outcomes =
             Radio.view
                 [ Radio.options
                     (List.concat
-                        [ [ Radio.option Delivered (Words.outcome ctx.locale "delivered") ]
-                        , if s.parcels > 1 then
-                            [ Radio.option Partial (Words.outcome ctx.locale "partial") ]
+                        [ [ Radio.option Delivered (Words.outcome ctx.locale s.service "delivered") ]
+                        , -- at a pickup the driver counts what there is, so a part of it is no result of its own
+                          if s.parcels > 1 && s.service /= "pickup" then
+                            [ Radio.option Partial (Words.outcome ctx.locale s.service "partial") ]
 
                           else
                             []
-                        , [ Radio.option Failed (Words.outcome ctx.locale "failed") ]
+                        , [ Radio.option Failed (Words.outcome ctx.locale s.service "failed") ]
                         ]
                     )
                 , Radio.selected (Just model.outcome)
@@ -623,9 +637,21 @@ recordCard ctx model =
                 , Radio.size Theme.Large
                 ]
 
-        reasonRadio reasons labelOf =
+        reasonRadio reasons =
             Radio.view
-                [ Radio.options (List.map (\r -> Radio.option r (labelOf ctx.locale r)) reasons)
+                [ Radio.options
+                    (List.map
+                        (\r ->
+                            Radio.option r
+                                (if r == "refused" then
+                                    word r
+
+                                 else
+                                    Words.failureReason ctx.locale r
+                                )
+                        )
+                        reasons
+                    )
                 , Radio.selected model.reason
                 , Radio.onChange PickReason
                 , Radio.label (Words.word ctx.locale "reason")
@@ -636,7 +662,7 @@ recordCard ctx model =
 
         recipient =
             TextInput.view
-                [ TextInput.label (Words.word ctx.locale "recipient")
+                [ TextInput.label (word "recipient")
                 , TextInput.value model.recipient
                 , TextInput.onInput Recipient
                 , TextInput.id "stop-recipient"
@@ -646,8 +672,8 @@ recordCard ctx model =
 
         pin =
             PinInput.view PinMsg
-                [ PinInput.label (Words.word ctx.locale "pin")
-                , PinInput.hint (Words.word ctx.locale "pinHint")
+                [ PinInput.label (word "pin")
+                , PinInput.hint (word "pinHint")
                 , PinInput.errorMaybe (fieldError "deliveryCode" model)
                 , PinInput.size Theme.Large
                 , PinInput.required
@@ -656,19 +682,11 @@ recordCard ctx model =
                 model.pin
 
         late =
-            if model.outcome /= Failed && lateBy ctx s > 15 then
-                [ Radio.view
-                    [ Radio.options (List.map (\r -> Radio.option r (Words.lateReason ctx.locale r)) [ "traffic", "previousStop", "loading", "weather", "other" ])
-                    , Radio.selected model.lateReason
-                    , Radio.onChange PickLate
-                    , Radio.label (Words.word ctx.locale "lateReason")
-                    , Radio.id "stop-late"
-                    , Radio.errorMaybe (fieldError "lateReason" model)
-                    ]
-                ]
+            if model.outcome == Failed then
+                []
 
             else
-                []
+                Late.view ctx { chosen = model.lateReason, onPick = PickLate, error = fieldError "lateReason" model } s
 
         cash attributes =
             if s.codMinor > 0 then
@@ -686,11 +704,29 @@ recordCard ctx model =
             else
                 []
 
+        parcels most =
+            NumberInput.view ParcelsMsg
+                [ NumberInput.label (word "parcelsDone")
+                , NumberInput.min 1
+                , NumberInput.max (toFloat most)
+                , NumberInput.decimals 0
+                , NumberInput.errorMaybe (fieldError "parcelsDone" model)
+                , NumberInput.size Theme.Large
+                , NumberInput.required
+                , NumberInput.settings ctx.settings
+                ]
+                model.parcels
+
         fieldsFor =
             case model.outcome of
                 Delivered ->
                     List.concat
-                        [ [ recipient ]
+                        [ if s.service == "pickup" then
+                            [ parcels s.parcels ]
+
+                          else
+                            []
+                        , [ recipient ]
                         , cash [ MoneyInput.required ]
                         , if s.codeRequired then
                             [ pin ]
@@ -701,18 +737,8 @@ recordCard ctx model =
 
                 Partial ->
                     List.concat
-                        [ [ NumberInput.view ParcelsMsg
-                                [ NumberInput.label (Words.word ctx.locale "parcelsDone")
-                                , NumberInput.min 1
-                                , NumberInput.max (toFloat (max 1 (s.parcels - 1)))
-                                , NumberInput.decimals 0
-                                , NumberInput.errorMaybe (fieldError "parcelsDone" model)
-                                , NumberInput.size Theme.Large
-                                , NumberInput.required
-                                , NumberInput.settings ctx.settings
-                                ]
-                                model.parcels
-                          , reasonRadio [ "damaged", "refused" ] Words.failureReason
+                        [ [ parcels (max 1 (s.parcels - 1))
+                          , reasonRadio [ "damaged", "refused" ]
                           , recipient
                           ]
                         , cash [ MoneyInput.hint (Words.word ctx.locale "cashPartialHint") ]
@@ -724,7 +750,7 @@ recordCard ctx model =
                         ]
 
                 Failed ->
-                    [ reasonRadio [ "nobodyHome", "refused", "wrongAddress", "damaged", "noAccess", "other" ] Words.failureReason
+                    [ reasonRadio [ "nobodyHome", "refused", "wrongAddress", "damaged", "noAccess", "other" ]
                     , TextArea.view
                         [ TextArea.label (Words.word ctx.locale "note")
                         , TextArea.value model.note
@@ -756,7 +782,7 @@ recordCard ctx model =
                         , Button.settings ctx.settings
                         ]
                         (if model.outcome == Delivered then
-                            Words.word ctx.locale "recordDelivery"
+                            word "recordDelivery"
 
                          else
                             Words.word ctx.locale "record"
@@ -764,19 +790,3 @@ recordCard ctx model =
                    ]
             )
         ]
-
-
-{-| Minutes after the window closed when the driver arrived (negative when early), in the zone of the page.
--}
-lateBy : Context -> Stop -> Int
-lateBy ctx s =
-    case s.arrivedAt of
-        Just at ->
-            let
-                zone =
-                    Settings.zone ctx.settings
-            in
-            Time.toHour zone at * 60 + Time.toMinute zone at - s.windowToMin
-
-        Nothing ->
-            0

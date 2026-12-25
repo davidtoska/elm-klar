@@ -135,6 +135,9 @@ resolutionName locale code =
         "informRecipient" ->
             pick locale "Varsle mottaker" "Inform the recipient"
 
+        "reached" ->
+            pick locale "Sjåføren kom fram til stoppet" "The driver reached the stop"
+
         "reassign" ->
             pick locale "Bytt mannskap" "Change crew"
 

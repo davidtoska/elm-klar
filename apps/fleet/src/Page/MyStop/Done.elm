@@ -30,9 +30,16 @@ view ctx s =
                 []
 
             else
-                [ Text.paragraph (Words.failureReason ctx.locale s.failureReason) ]
+                [ Text.paragraph
+                    (if s.failureReason == "refused" then
+                        Words.serviceWord ctx.locale s.service "refused"
+
+                     else
+                        Words.failureReason ctx.locale s.failureReason
+                    )
+                ]
     in
-    Card.view [ Card.title (Words.outcome ctx.locale s.status), Card.headingLevel 2, Card.id "stop-done" ]
+    Card.view [ Card.title (Words.outcome ctx.locale s.service s.status), Card.headingLevel 2, Card.id "stop-done" ]
         (completed
             ++ reason
             ++ [ Text.caption (Clock.window s.windowFromMin s.windowToMin)

@@ -124,7 +124,7 @@ ordersCmd next =
 -}
 ordersDecoder : D.Decoder (Api.Paged WorkOrders.Row)
 ordersDecoder =
-    D.map2 (\items total -> { items = items, total = total, page = 1, pageSize = 25, windowDays = 0, windowFrom = Nothing })
+    D.map2 (\items total -> { items = items, total = total, page = 1, pageSize = 25, windowDays = 0, windowFrom = Nothing, failedArea = "" })
         (D.field "items" (D.list WorkOrders.rowDecoder))
         (D.field "total" D.int)
 

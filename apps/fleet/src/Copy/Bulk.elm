@@ -1,6 +1,8 @@
 module Copy.Bulk exposing
     ( actionLabel
     , chipCustomer
+    , chipFailedOn
+    , chipFailedOnRemove
     , chipRemove
     , confirmLabel
     , consequences
@@ -134,6 +136,40 @@ dismiss locale =
 chipCustomer : Locale -> String -> String
 chipCustomer locale name =
     pick locale ("Kunde: " ++ name) ("Customer: " ++ name)
+
+
+{-| The orders behind a cell of the failure report: the area (empty until the list has answered), the
+weekday from Monday and the period.
+-}
+chipFailedOn : Locale -> { area : String, weekday : Int, from : String, to : String } -> String
+chipFailedOn locale cell =
+    let
+        day =
+            List.drop cell.weekday
+                [ pick locale "mandager" "Mondays"
+                , pick locale "tirsdager" "Tuesdays"
+                , pick locale "onsdager" "Wednesdays"
+                , pick locale "torsdager" "Thursdays"
+                , pick locale "fredager" "Fridays"
+                , pick locale "lørdager" "Saturdays"
+                , pick locale "søndager" "Sundays"
+                ]
+                |> List.head
+                |> Maybe.withDefault ""
+
+        place =
+            if String.isEmpty cell.area then
+                ""
+
+            else
+                pick locale " i " " in " ++ cell.area
+    in
+    pick locale "Mislykket forsøk" "Failed attempt" ++ place ++ pick locale " på " " on " ++ day ++ ", " ++ cell.from ++ " - " ++ cell.to
+
+
+chipFailedOnRemove : Locale -> String
+chipFailedOnRemove locale =
+    pick locale "Fjern filteret på mislykkede forsøk" "Remove the filter on failed attempts"
 
 
 chipRemove : Locale -> String

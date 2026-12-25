@@ -6,8 +6,10 @@ module Copy.Driver exposing
     , myRoute
     , notYet
     , outcome
+    , pickup
     , recorded
     , routeProgress
+    , serviceWord
     , stopTitle
     , uploadLabel
     , weightText
@@ -44,9 +46,16 @@ windowText locale range =
     pick locale ("Vindu " ++ range) ("Window " ++ range)
 
 
-weightText : Locale -> Int -> String -> String
-weightText locale parcels weight =
-    count locale parcels "kolli" "kolli" "parcel" "parcels" ++ ", " ++ weight
+weightText : Locale -> String -> Int -> String -> String
+weightText locale service parcels weight =
+    count locale parcels "kolli" "kolli" "parcel" "parcels"
+        ++ (if service == "pickup" then
+                pick locale " å hente, " " to collect, "
+
+            else
+                ", "
+           )
+        ++ weight
 
 
 doneText : Locale -> String -> String
@@ -61,9 +70,9 @@ notYet locale status =
         ("The route is " ++ String.toLower (word locale status) ++ ". You record stops once it is out.")
 
 
-recorded : Locale -> String -> String -> String
-recorded locale number result =
-    pick locale ("Stopp " ++ number ++ ": " ++ String.toLower (outcome locale result)) ("Stop " ++ number ++ ": " ++ String.toLower (outcome locale result))
+recorded : Locale -> String -> String -> String -> String
+recorded locale service number result =
+    pick locale "Stopp " "Stop " ++ number ++ ": " ++ String.toLower (outcome locale service result)
 
 
 access : Locale -> String -> String
@@ -76,20 +85,69 @@ uploadLabel locale =
     pick locale "Bilder og filer som bevis" "Photos and files as proof"
 
 
-outcome : Locale -> String -> String
-outcome locale value =
-    case value of
-        "delivered" ->
+pickup : Locale -> String
+pickup locale =
+    pick locale "Henting" "Pickup"
+
+
+{-| The result of a stop of a service (delivery, pickup).
+-}
+outcome : Locale -> String -> String -> String
+outcome locale service value =
+    case ( service, value ) of
+        ( "pickup", "delivered" ) ->
+            pick locale "Hentet" "Collected"
+
+        ( "pickup", "partial" ) ->
+            pick locale "Delvis hentet" "Partly collected"
+
+        ( "pickup", "failed" ) ->
+            pick locale "Ikke hentet" "Not collected"
+
+        ( _, "delivered" ) ->
             pick locale "Levert" "Delivered"
 
-        "partial" ->
+        ( _, "partial" ) ->
             pick locale "Delvis levert" "Partly delivered"
 
-        "failed" ->
+        ( _, "failed" ) ->
             pick locale "Ikke levert" "Not delivered"
 
         _ ->
             value
+
+
+{-| `word` where a pickup needs another one: the parcels are handed over to the driver.
+-}
+serviceWord : Locale -> String -> String -> String
+serviceWord locale service name =
+    case ( service, name ) of
+        ( "pickup", "recipient" ) ->
+            pick locale "Overlevert av" "Handed over by"
+
+        ( "pickup", "parcelsDone" ) ->
+            pick locale "Kolli hentet" "Parcels collected"
+
+        ( "pickup", "recordDelivery" ) ->
+            pick locale "Registrer henting" "Record pickup"
+
+        ( "pickup", "cash" ) ->
+            pick locale "Kontanter ved henting" "Cash on pickup"
+
+        ( "pickup", "pin" ) ->
+            pick locale "Kode fra avsenderen" "Code from the sender"
+
+        ( "pickup", "pinHint" ) ->
+            pick locale "Be avsenderen lese opp den firesifrede koden." "Ask the sender to read out the four-digit code."
+
+        ( "pickup", "refused" ) ->
+            pick locale "Avsender nektet" "Refused by the sender"
+
+        ( _, "refused" ) ->
+            failureReason locale name
+
+        _ ->
+            word locale name
 
 
 failureReason : Locale -> String -> String
@@ -195,6 +253,9 @@ word locale name =
 
         "parcelsDone" ->
             pick locale "Kolli levert" "Parcels delivered"
+
+        "countMissing" ->
+            pick locale "Skriv antall kolli." "Enter the number of parcels."
 
         "cashCollected" ->
             pick locale "Kontanter innkrevd" "Cash collected"

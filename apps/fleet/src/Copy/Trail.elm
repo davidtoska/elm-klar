@@ -182,6 +182,7 @@ phrases =
     , ( "Edited by ", "Endret av " )
     , ( "Put on route ", "Satt på rute " )
     , ( "Taken off route ", "Tatt av rute " )
+    , ( "Returned to the sender", "Returnert til avsenderen" )
     , ( "Received by ", "Mottatt av " )
     , ( "Failed: ", "Mislykket: " )
     , ( "Credit ", "Kreditt " )

@@ -1,10 +1,10 @@
-module Ui.Proposal exposing (Model, Msg(..), Proposal, close, failure, init, open, orderIds, stopText, update, view)
+module Ui.Proposal exposing (Model, Msg(..), Place, Proposal, close, failure, init, open, orderIds, places, update, view)
 
 {-| The order proposal of the sequence editor (plan 5.1, F12): `GET /api/routes/{id}/proposal`
 answers the stored plan and a better one (recorded stops stay, the rest are re-ordered by the
 server's optimiser). It is shown in a `Modal`: a `Compare` of the two plans (kilometres, driving
-time, late stops, end time; only the differences on request) and a `Diff.lines` of the two stop
-orders. The page decides what Accept does (it puts the order into its draft and its history).
+time, late stops, end time; only the differences on request) and the stops in the proposed order,
+each with its customer and place and, when it changes, the number it has now. The page decides what Accept does (it puts the order into its draft and its history).
 -}
 
 import Api exposing (Failure)
@@ -12,18 +12,22 @@ import Api.Routes as Routes exposing (Plan)
 import Context exposing (Context)
 import Copy.Proposal as Words
 import Copy.Routes as RouteWords
+import Dict
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Alert as Alert
+import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Compare as Compare
-import Klar.Diff as Diff
 import Klar.Ids as Ids
+import Klar.Layout as Layout
+import Klar.ListItem as ListItem
 import Klar.Modal as Modal
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
+import Klar.Text as Text
 import Klar.Theme as Theme
 
 
@@ -91,11 +95,36 @@ close model =
     ( { model | modal = modal }, Cmd.map ModalMsg cmd )
 
 
-{-| One order number per line: the text the two stop orders are compared by with `Diff.lines`.
+{-| A stop of the proposed order: its number there, and its number now when that is another.
 -}
-stopText : List Routes.PlanStop -> String
-stopText stops =
-    stops |> List.map .orderNumber |> String.join "\n"
+type alias Place =
+    { seq : Int, was : Maybe Int, stop : Routes.PlanStop }
+
+
+places : List Routes.PlanStop -> List Routes.PlanStop -> List Place
+places current proposed =
+    let
+        now =
+            Dict.fromList (List.indexedMap (\i s -> ( s.orderId, i + 1 )) current)
+    in
+    List.indexedMap
+        (\i s ->
+            { seq = i + 1
+            , was =
+                case Dict.get s.orderId now of
+                    Just old ->
+                        if old == i + 1 then
+                            Nothing
+
+                        else
+                            Just old
+
+                    Nothing ->
+                        Nothing
+            , stop = s
+            }
+        )
+        proposed
 
 
 {-| The proposed order, when the dialog holds one that differs from the stored one.
@@ -148,7 +177,9 @@ type alias Column =
     { id : String, title : String, plan : Plan }
 
 
-view : Context -> { toMsg : Msg -> msg, onAccept : msg, onCancel : msg } -> Model -> Overlay.Overlay msg
+{-| `nameOf` is the customer and the place of an order; the plan itself only has numbers.
+-}
+view : Context -> { toMsg : Msg -> msg, onAccept : msg, onCancel : msg, nameOf : Int -> Maybe ( String, String ) } -> Model -> Overlay.Overlay msg
 view ctx config model =
     let
         word =
@@ -177,18 +208,15 @@ view ctx config model =
         (RemoteView.view
             [ RemoteView.id "proposal-body", RemoteView.onRetry (config.toMsg Retry), RemoteView.settings ctx.settings ]
             model.data
-            (body ctx config.toMsg model)
+            (body ctx config.toMsg config.nameOf model)
         )
 
 
-body : Context -> (Msg -> msg) -> Model -> Proposal -> List (Html msg)
-body ctx toMsg model proposal =
+body : Context -> (Msg -> msg) -> (Int -> Maybe ( String, String )) -> Model -> Proposal -> List (Html msg)
+body ctx toMsg nameOf model proposal =
     let
         word =
             Words.word ctx.locale
-
-        numbers plan =
-            stopText plan.stops
 
         plain plan =
             Words.kilometres ctx.locale plan.kmX10
@@ -221,7 +249,34 @@ body ctx toMsg model proposal =
             ]
         }
         columns
-    , Diff.viewStatic
-        [ Diff.ariaLabel (word "diffLabel"), Diff.settings ctx.settings ]
-        (Diff.lines [] (numbers proposal.current) (numbers proposal.proposed))
+    , if proposal.better then
+        Layout.stack [ Layout.gap 2 ]
+            [ Text.strong (word "newOrder")
+            , ListItem.list [ ListItem.ariaLabel (word "newOrder"), ListItem.settings ctx.settings ]
+                (List.map (row ctx nameOf) (places proposal.current.stops proposal.proposed.stops))
+            ]
+
+      else
+        Html.text ""
     ]
+
+
+row : Context -> (Int -> Maybe ( String, String )) -> Place -> Html msg
+row ctx nameOf place =
+    let
+        ( customer, city ) =
+            nameOf place.stop.orderId |> Maybe.withDefault ( place.stop.orderNumber, "" )
+    in
+    ListItem.view
+        [ ListItem.secondary (List.filter (String.isEmpty >> not) [ city, place.stop.orderNumber ] |> String.join " · ")
+        , ListItem.meta (Settings.time ctx.settings place.stop.arrivalAt)
+        , ListItem.trailing
+            (case place.was of
+                Just old ->
+                    [ Badge.status Theme.Info (Words.was ctx.locale old) ]
+
+                Nothing ->
+                    []
+            )
+        ]
+        (String.fromInt place.seq ++ ". " ++ customer)

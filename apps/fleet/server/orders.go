@@ -115,7 +115,40 @@ func (s *Server) orderList(c *Ctx) (any, error) {
 	if cut {
 		out.WindowDays, out.WindowFrom = windowDays, from
 	}
+	if f, on, _ := c.failedOn(); on {
+		if err := c.db.QueryRow("SELECT name FROM areas WHERE id=?", f.area).Scan(&out.FailedArea); err != nil && err != sql.ErrNoRows {
+			return nil, err
+		}
+	}
 	return out, nil
+}
+
+// failedCell is one cell of the failure report's heat map: the failed attempts in an area on a weekday
+// (0 is Monday) of a period.
+type failedCell struct {
+	area     int64
+	weekday  int
+	from, to string
+}
+
+// failedOn reads failedOn=<area id>,<weekday>,<from>,<to>. It is one parameter because the four are one
+// question: the dates are those of the attempt, while from and to of the list are the order's due date.
+func (c *Ctx) failedOn() (f failedCell, on bool, err error) {
+	raw := c.r.URL.Query().Get("failedOn")
+	if raw == "" {
+		return f, false, nil
+	}
+	p := strings.Split(raw, ",")
+	bad := fieldProblem("failedOn", "Use area,weekday,from,to, for example 3,4,2026-12-01,2026-12-31.", "Bruk område,ukedag,fra,til, for eksempel 3,4,2026-12-01,2026-12-31.")
+	if len(p) != 4 || !isDate(p[2]) || !isDate(p[3]) {
+		return f, false, bad
+	}
+	area, aerr := strconv.ParseInt(p[0], 10, 64)
+	weekday, werr := strconv.Atoi(p[1])
+	if aerr != nil || werr != nil || area < 1 || weekday < 0 || weekday > 6 {
+		return f, false, bad
+	}
+	return failedCell{area, weekday, p[2], p[3]}, true, nil
 }
 
 // orderSpec is the list of orders as the request's parameters describe it (search, filters,
@@ -153,6 +186,14 @@ func (s *Server) orderSpec(c *Ctx) (l *klar.List, cut bool, from string, err err
 		}
 		l.Where("o.postal_code BETWEEN (SELECT postal_from FROM areas WHERE id=?) AND (SELECT postal_to FROM areas WHERE id=?)", id, id)
 	}
+	cell, failed, err := c.failedOn()
+	if err != nil {
+		return nil, false, "", err
+	}
+	if failed { // the orders of the stops that report_failures.go counts as failed in the cell
+		l.Where(`o.id IN (SELECT order_id FROM stops WHERE status='failed' AND area_id=? AND strftime('%w',day)=? AND day>=? AND day<=?)`,
+			cell.area, strconv.Itoa((cell.weekday+1)%7), cell.from, cell.to)
+	}
 	if err := c.yesNo(l, "planned", "o.status IN ('planned','dispatched','out')", "o.status NOT IN ('planned','dispatched','out')"); err != nil {
 		return nil, false, "", err
 	}
@@ -169,7 +210,7 @@ func (s *Server) orderSpec(c *Ctx) (l *klar.List, cut bool, from string, err err
 	if all != "" && all != "all" {
 		return nil, false, "", fieldProblem("window", "Use window=all.", "Bruk window=all.")
 	}
-	cut = all == "" && v.Get("from") == "" && v.Get("to") == "" && !numberSearch
+	cut = all == "" && v.Get("from") == "" && v.Get("to") == "" && !numberSearch && !failed
 	if cut {
 		from = addDays(s.today(), -windowDays)
 		l.Where("o.due_on>=?", from)

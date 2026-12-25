@@ -199,3 +199,57 @@ test('QA 1-3 a driver reads neither the customer register nor the dispatch board
   }
   assert.deepEqual(problems(page, refusals), []);
 });
+
+test('QA r-1 and r-2: a pickup says so and asks for the parcels collected, and the late risk of the stop closes when the driver is there', { timeout: 180000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ola);
+  const dana = await apiSignIn(server.url, people.dana);
+  const sheet = await mySheet(cookie);
+  const open = sheet.stops.filter(s => s.status === 'pending');
+  const source = (await api(server.url, dana, 'GET', `/api/orders/${open[0].orderId}`)).body;
+  // a pickup whose window is over, as the second open stop: recording the first one makes it a late risk
+  const made = await api(server.url, dana, 'POST', '/api/orders', {
+    customerId: source.customerId, addressId: source.address.id, recipientName: 'Pia Pakke', recipientPhone: '+47 400 00 001',
+    language: 'en', service: 'pickup', dueOn: sheet.route.plannedOn, windowFromMin: 420, windowToMin: 540, priority: 'normal', weightG: 3000, volumeL: 10,
+    parcels: 3, cooled: false, needsTailLift: false, podRequired: false, codeRequired: false, codMinor: 0, reference: 'QA pickup', instructions: '',
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const orderIds = sheet.stops.map(s => s.orderId);
+  orderIds.splice(orderIds.indexOf(open[0].orderId) + 1, 0, made.body.id);
+  const put = await api(server.url, dana, 'PUT', `/api/routes/${sheet.route.id}/stops`, { version: (await mySheet(cookie)).route.version, orderIds });
+  assert.equal(put.status, 200, JSON.stringify(put.body));
+  const arrived = await api(server.url, cookie, 'POST', `/api/stops/${open[0].id}/arrive`, { version: (await mySheet(cookie)).stops.find(s => s.id === open[0].id).version });
+  assert.equal(arrived.status, 200, JSON.stringify(arrived.body));
+  assert.equal((await api(server.url, cookie, 'POST', `/api/stops/${open[0].id}/complete`, { version: arrived.body.version, outcome: 'failed', reason: 'noAccess' })).status, 200);
+  const lateRisk = async () => (await api(server.url, dana, 'GET', `/api/orders/${made.body.id}`)).body.exceptions.find(e => e.kind === 'lateRisk');
+  assert.equal((await lateRisk()).status, 'open', 'the waiting pickup is a late risk');
+
+  await switchTo(page, server.url, people.ola, '/my-route');
+  await see(page, '3 parcels to collect');
+  await page.click('#open-next-stop');
+  await page.wait('!!document.querySelector("#arrive")', 'the stop page');
+  await see(page, 'Pickup');
+  await page.click('#arrive');
+  await page.wait('!!document.querySelector("#record-stop")', 'the result form');
+  assert.equal((await lateRisk()).status, 'resolved', 'the late risk closed itself');
+  const form = await page.evaluate('document.querySelector("#stop-record").innerText');
+  assert.match(form, /Collected[\s\S]*Not collected[\s\S]*Parcels collected[\s\S]*Handed over by[\s\S]*Record pickup/);
+  assert.doesNotMatch(form, /[Dd]eliver/);
+  await page.click('#record-stop');
+  await see(page, 'Enter the number of parcels.');
+  await page.wait('document.activeElement.id === "stop-parcels"', 'the focus in the count');
+  assert.ok(await noSideways());
+  assert.deepEqual(await checkPage(page), []);
+  await page.text('#stop-parcels', '2');
+  await press(page, 'label', /^Traffic$/);
+  await page.click('#record-stop');
+  await page.wait('location.pathname === "/my-route"', 'the run sheet after the pickup');
+  await see(page, `${made.body.number}: collected`);
+  assert.equal((await mySheet(cookie)).stops.find(s => s.orderId === made.body.id).status, 'delivered');
+
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await switchTo(page, server.url, people.dana, `/orders/${made.body.id}`);
+  await press(page, '[role=tab]', /^Exceptions/);
+  await see(page, 'The driver reached the stop');
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  assert.deepEqual(problems(page, refusals), []);
+});

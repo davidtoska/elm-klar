@@ -1,8 +1,10 @@
 module DriverTest exposing (suite)
 
 import Api.Driver as Driver
+import Copy.Driver as Words
 import Expect
 import Json.Decode as D
+import Klar.Locale as Locale
 import Test exposing (Test, describe, test)
 
 
@@ -68,4 +70,12 @@ suite =
             \_ ->
                 List.map Driver.outcomeName [ Driver.Delivered, Driver.Partial, Driver.Failed ]
                     |> Expect.equal [ "delivered", "partial", "failed" ]
+        , test "a pickup is collected, a delivery delivered, in both languages" <|
+            \_ ->
+                List.concatMap (\locale -> List.map (\service -> Words.outcome locale service "delivered") [ "pickup", "delivery" ]) [ Locale.en, Locale.nb ]
+                    |> Expect.equal [ "Collected", "Delivered", "Hentet", "Levert" ]
+        , test "the parcels of a pickup are to collect" <|
+            \_ ->
+                ( Words.weightText Locale.en "pickup" 3 "12 kg", Words.weightText Locale.en "delivery" 3 "12 kg" )
+                    |> Expect.equal ( "3 parcels to collect, 12 kg", "3 parcels, 12 kg" )
         ]

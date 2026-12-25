@@ -599,6 +599,10 @@ push ctx tone text toasts =
 
 overlays : Context -> Model -> List (Overlay.Overlay Msg)
 overlays ctx model =
+    let
+        nameOf id =
+            List.filter (\item -> item.orderId == id) (draft model).items |> List.head |> Maybe.map (\item -> ( item.customer, item.city ))
+    in
     [ Toast.view ToastMsg [ Toast.settings ctx.settings ] model.toasts
-    , Proposal.view ctx { toMsg = ProposalMsg, onAccept = AcceptProposal, onCancel = CancelProposal } model.proposal
+    , Proposal.view ctx { toMsg = ProposalMsg, onAccept = AcceptProposal, onCancel = CancelProposal, nameOf = nameOf } model.proposal
     ]

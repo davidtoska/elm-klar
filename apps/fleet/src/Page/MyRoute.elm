@@ -269,11 +269,21 @@ section ctx name stops =
 row : Context -> Stop -> Html msg
 row ctx stop =
     ListItem.view
-        [ ListItem.secondary (stop.street ++ ", " ++ stop.city)
+        [ ListItem.secondary
+            ((if stop.service == "pickup" then
+                Words.pickup ctx.locale ++ " · "
+
+              else
+                ""
+             )
+                ++ stop.street
+                ++ ", "
+                ++ stop.city
+            )
         , ListItem.meta
             (if List.member stop.status [ "delivered", "partial", "failed" ] then
                 -- the result in words; the colour of the bar only repeats it
-                Words.outcome ctx.locale stop.status
+                Words.outcome ctx.locale stop.service stop.status
 
              else
                 Clock.window stop.windowFromMin stop.windowToMin
@@ -329,7 +339,15 @@ facts ctx stop =
                 [ line (label ++ ": " ++ value) ]
     in
     List.concat
-        [ [ Text.strong (Words.stopTitle ctx.locale stop.seq ++ " · " ++ stop.orderNumber)
+        [ [ Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignCenter ]
+                (Text.strong (Words.stopTitle ctx.locale stop.seq ++ " · " ++ stop.orderNumber)
+                    :: (if stop.service == "pickup" then
+                            [ Badge.status Theme.Primary (Words.pickup ctx.locale) ]
+
+                        else
+                            []
+                       )
+                )
           , line (stop.recipient ++ " · " ++ stop.customer)
           , line (stop.street ++ ", " ++ stop.postalCode ++ " " ++ stop.city)
           ]
@@ -340,10 +358,10 @@ facts ctx stop =
             [ Alert.view [ Alert.tone Theme.Warning, Alert.compact, Alert.settings ctx.settings ] (Words.access ctx.locale stop.accessNote) ]
         , note (Words.word ctx.locale "instructions") stop.instructions
         , [ line (Words.windowText ctx.locale (Clock.window stop.windowFromMin stop.windowToMin))
-          , line (Words.weightText ctx.locale stop.parcels (Ui.weight ctx.settings stop.weightG))
+          , line (Words.weightText ctx.locale stop.service stop.parcels (Ui.weight ctx.settings stop.weightG))
           ]
         , if stop.codMinor > 0 then
-            [ Badge.status Theme.Warning (Words.word ctx.locale "cash" ++ ": " ++ Ui.money ctx stop.codMinor) ]
+            [ Badge.status Theme.Warning (Words.serviceWord ctx.locale stop.service "cash" ++ ": " ++ Ui.money ctx stop.codMinor) ]
 
           else
             []

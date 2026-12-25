@@ -443,7 +443,7 @@ stopStep ctx inner page model =
     in
     case MyStop.recorded inner of
         Just done ->
-            ( { synced | flash = Just (Words.recorded ctx.locale done.orderNumber done.status) }, Cmd.map StopMsg cmd, Just (Route.toPath Route.MyRoute) )
+            ( { synced | flash = Just (Words.recorded ctx.locale done.service done.orderNumber done.status) }, Cmd.map StopMsg cmd, Just (Route.toPath Route.MyRoute) )
 
         Nothing ->
             ( synced, Cmd.map StopMsg cmd, Nothing )

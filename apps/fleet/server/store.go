@@ -172,6 +172,7 @@ DROP TABLE idempotency;
 	{Version: 8, Name: "driver_seen", SQL: noticeSQL},
 	{Version: 9, Name: "notes", SQL: notesSQL},
 	{Version: 10, Name: "speed", SQL: speedSQL},
+	{Version: 11, Name: "late_risk", SQL: lateRiskSQL},
 }
 
 func (s *Store) count(table string) int {
