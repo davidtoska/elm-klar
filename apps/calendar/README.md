@@ -35,7 +35,7 @@ Demo mode offers seven one-click sign-ins. The demo password is read from `CALEN
 | Bob Hansen | Operations manager | Assign, schedule and first-stage approval |
 | Cleo Berg | Employee | Complete assigned checklists, comment, submit, RSVP |
 | Dana Solberg | Second manager | Independent approval of another manager's work |
-| Evan Lund | Auditor | Read the company register and audit trail; no writes |
+| Evan Lund | Auditor | Read the company register and audit trail. No writes: no answers, calendars, imports or connections either; only the own settings and notifications |
 | Frida Nilsen | Second employee | Assignment, reassignment and invitation isolation; keeps Dana's calendar as her delegate |
 | Gro Aasen | Facilities | Approve and decline room requests, change rooms, sign in a display at a door |
 

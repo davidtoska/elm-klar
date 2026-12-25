@@ -453,3 +453,22 @@ What still stands (only the first has a marker in the code):
 
 Not a gap of Klar: `browser.test.mjs` still passes over an empty id. The month view draws none any more, but an element that Elm uses
 again on the next page keeps `id=""` where it had an id (`events-views` from the list to an event; none after a fresh load).
+
+## Two testers with every role (25 Dec 2026)
+
+Two people drove the app as all seven demo users. What was wrong in the app, and what holds it now:
+
+- An event saved with a warning (a busy guest) left the page on "New event", and the next Save made a second one. The page is the saved
+  event's editor now. A form that stays open after a create must stop being a form for a create.
+- The older routes asked for a signed-in person and the calendar's sharing rule, not for `calendar.write`, so the auditor could answer,
+  import and share in the own calendar. One guard stands before all of them (`legacy_guard.go`); its test tries each kind of write.
+- The older routes wrote no history. An event of the quick dialog now says who made it, and for whom.
+- An error at the top of a long page is an error nobody sees. The workplace checks its fields, and says what the server refused beside the
+  button that was pressed.
+- The demo clock is a Monday, which hid that a week proposes its first day for a new event. The browser test runs on a Thursday.
+
+Gaps in Klar that were met, not worked around:
+
+- `TimeGrid` with `maxHeight`: the row of all-day events scrolls away with the hours, so with `reveal` at 07:00 a public holiday is out of
+  sight and nothing says that it is there (`#/week/2027-05-17`).
+- `Toast` lies over an open `Modal` and takes the presses meant for its fields (a reminder while a new event is written).
