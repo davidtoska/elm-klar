@@ -582,6 +582,18 @@ visibility =
                     |> fire (\v -> Form.numberInput v f.age []) Event.blur
                     |> (\state -> Form.numberInput (bound state) f.age [])
                     |> showsText "Must be between 18 and 99"
+        , test "a whole number keeps the decimals that were typed, with the problem, when it is left" <|
+            \_ ->
+                let
+                    left =
+                        typeAge "42.5" filled
+                            |> fire (\v -> Form.numberInput v f.age []) Event.blur
+                in
+                Expect.all
+                    [ \_ -> Form.numberInput (bound left) f.age [] |> showsText "Must be a whole number"
+                    , \_ -> Form.get f.age left |> Expect.equal (Just 42.5)
+                    ]
+                    ()
         ]
 
 

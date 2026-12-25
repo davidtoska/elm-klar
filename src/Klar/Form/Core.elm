@@ -1392,7 +1392,8 @@ setNumberLimits low high limits =
     { limits | min = Just low, max = Just high }
 
 
-{-| A whole number: no decimals, shown and checked.
+{-| A whole number. A number with decimals stays as it was typed, with the
+problem "Must be a whole number": it is never rounded to another number.
 -}
 whole : Spec (Maybe Float) o -> Spec (Maybe Float) o
 whole spec =
@@ -2311,7 +2312,7 @@ addRowTo declared key (State data) =
 
             else
                 ( State { data | slots = slots, rowNotes = Dict.insert key (RowAdded (List.length order)) data.rowNotes }
-                , focusOn (rowFirstKey (RowsPlan plan) prefix key)
+                , focusRow (RowsPlan plan) prefix key
                 )
 
         _ ->
@@ -2340,10 +2341,13 @@ removeRowFrom declared key id (State data) =
                         [] ->
                             List.reverse remaining |> List.head
 
-                target =
-                    neighbour
-                        |> Maybe.map (\other -> rowFirstKey (RowsPlan plan) (rowPrefix key other) key)
-                        |> Maybe.withDefault key
+                refocus =
+                    case neighbour of
+                        Just other ->
+                            focusRow (RowsPlan plan) (rowPrefix key other) key
+
+                        Nothing ->
+                            focusOn key
             in
             ( State
                 { data
@@ -2356,7 +2360,7 @@ removeRowFrom declared key id (State data) =
                     , asked = Dict.filter (\k _ -> not (under k)) data.asked
                     , rowNotes = Dict.insert key (RowRemoved (position + 1)) data.rowNotes
                 }
-            , focusOn target
+            , refocus
             )
 
         _ ->
@@ -2420,12 +2424,14 @@ atLimit (RowsPlan plan) order =
             False
 
 
-{-| The DOM id of the first field of a row, or the group's own id (the add
-button) when the row has none.
+{-| Focus the first field of a row that is on the page, in the order of the
+declaration: a field the view does not draw (an id kept with the row, a field that
+is hidden now) is passed over. With none of them it is the group's own id (the add
+button).
 -}
-rowFirstKey : RowsPlan -> String -> String -> String
-rowFirstKey (RowsPlan plan) prefix groupKey =
-    plan.defsAt prefix |> List.head |> Maybe.map entryOf |> Maybe.withDefault groupKey
+focusRow : RowsPlan -> String -> String -> Cmd Msg
+focusRow (RowsPlan plan) prefix groupKey =
+    Internal.focusFirst (List.map entryOf (plan.defsAt prefix) ++ [ groupKey ]) NoOp
 
 
 focusOn : String -> Cmd Msg
@@ -2968,20 +2974,16 @@ enter ((Form form) as declared) index data =
         onStep =
             List.filter (\def -> def.step == index && not (Set.member def.key hidden)) defs
 
-        firstField =
-            case List.filter (\def -> not (isGroup def)) onStep |> List.head of
-                Just def ->
-                    Just (entryOf def)
-
-                Nothing ->
-                    List.head onStep |> Maybe.map entryOf
+        -- the first that the view draws: fields before groups of rows
+        ( groups, plain ) =
+            List.partition isGroup onStep
     in
     ( { data | current = index }
-    , case firstField of
-        Just key ->
-            focusOn key
+    , case List.map entryOf (plain ++ groups) of
+        (_ :: _) as targets ->
+            Internal.focusFirst targets NoOp
 
-        Nothing ->
+        [] ->
             -- a step with no fields of the form: focus its anchor (see `summary`)
             FormLayout.focusSummary form.prefix NoOp
     )
@@ -3202,8 +3204,9 @@ numberInput ((View view) as bound) field attributes =
                        , NumberInput.label (def.seen view.locale)
                        , NumberInput.errorMaybe (problemOf bound def)
                        ]
+                    -- not `decimals` for a whole number: it would round what was typed, and
+                    -- the problem that says so would never be seen
                     ++ numberLimits def.limits
-                    ++ (Maybe.map (\places -> [ NumberInput.decimals places ]) def.limits.decimals |> Maybe.withDefault [])
                 )
                 state
 
