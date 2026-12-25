@@ -7,6 +7,8 @@ import (
 	"math/rand/v2"
 	"strings"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // step is one kind of simulated event (COMMON 1.17). A slice adds steps with
@@ -77,17 +79,7 @@ func runTicker(ctx context.Context, s *Server, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			tx, err := s.store.db.Begin()
-			if err != nil {
-				log.Printf("ticker: %v", err)
-				continue
-			}
-			if err := simulateStep(tx, s.now(), rng); err != nil {
-				_ = tx.Rollback()
-				log.Printf("ticker: %v", err)
-				continue
-			}
-			if err := tx.Commit(); err != nil {
+			if err := s.tick(rng); err != nil {
 				log.Printf("ticker: %v", err)
 			}
 		}
@@ -249,4 +241,12 @@ func stepExpireKeys(db DB, now time.Time, _ *rand.Rand) error {
 		return insertAudit(db, now, systemRow(auditRow{Action: "apikey.graceEnd", Entity: "apiKey", Summary: plural(int(n), "rotated API key ended its overlap", "rotated API keys ended their overlap")}), "", "", "")
 	}
 	return nil
+}
+
+// tick is one round of the ticker, as one change of the system.
+func (s *Server) tick(rng *rand.Rand) error {
+	return s.app.Run(klar.Job{Actor: "System"}, func(c *klar.Ctx[*User]) (any, error) {
+		c.NoAudit() // the steps write their own rows, in the names of those who act
+		return nil, simulateStep(c.DB, c.Now(), rng)
+	})
 }

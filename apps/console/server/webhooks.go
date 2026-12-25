@@ -318,6 +318,7 @@ func createEndpoint(c *Ctx) (any, error) {
 		return nil, err
 	}
 	c.Status = 201
+	c.NoReplay() // the secret is shown once: a repeated request is a 409 alreadyDone
 	return map[string]any{"endpoint": it, "secret": secret}, nil
 }
 
@@ -452,6 +453,7 @@ func rollSecret(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.NoReplay() // the secret is shown once: a repeated request is a 409 alreadyDone
 	return map[string]any{"endpoint": it, "secret": secret}, nil
 }
 

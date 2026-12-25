@@ -156,7 +156,7 @@ update context msg model =
         ShowLink invitation ->
             let
                 ( dialog, cmd ) =
-                    Modal.open "" model.dialog
+                    Modal.open (rowOpener invitation model) model.dialog
             in
             ( { model | dialog = dialog, linkFor = Just invitation }, Cmd.map DialogMsg cmd, [] )
 
@@ -203,7 +203,7 @@ update context msg model =
                             { settled | links = Maybe.map (\link -> Dict.insert invitation.id link settled.links) invitation.acceptLink |> Maybe.withDefault settled.links }
 
                         ( opened, cmd ) =
-                            Modal.open "" withLink.dialog
+                            Modal.open (rowOpener invitation withLink) withLink.dialog
 
                         ( refreshed, listCmd, out ) =
                             follow context { withLink | dialog = opened, linkFor = Just invitation } (ServerList.refresh withLink.list)
@@ -391,6 +391,13 @@ columns settings =
     , Table.text (Table.columnId "expires") (Texts.colExpires locale) (expiresText settings) [ Table.width 150 ]
     , Table.badge (Table.columnId "status") (Texts.colStatus locale) (\i -> ( statusTone i.status, Texts.statusName locale i.status )) [ Table.width 150 ]
     ]
+
+
+{-| The actions button of the invitation's row: focus goes back to it when the link dialog closes.
+-}
+rowOpener : Invitation -> Model -> String
+rowOpener invitation model =
+    Table.rowActionsId Ids.int invitation.id (ServerList.table model.list)
 
 
 rowMenu : Context -> Model -> Invitation -> List (Menu.Item Msg)

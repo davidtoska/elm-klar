@@ -72,6 +72,10 @@ test('JE6 event log: filter by a seeded type, the count equals the API total, th
   await page.wait(`!!document.querySelector('[role=tree]')`, 'the payload tree');
   const detail = (await api(app.url, astridCookie, 'GET', `/api/events/${rows.length ? await page.evaluate(`document.body.innerText.match(/evt_[a-z0-9]+/)[0]`) : ''}`)).body;
   assert.equal(detail.event.type, type);
+  // The payload can be searched: the box finds a key and says how many places hold it.
+  await page.evaluate(`document.getElementById('event-payload-find').focus()`);
+  await page.send('Input.insertText', { text: Object.keys(detail.payload)[0] });
+  await page.wait(`/1 of \\d+/.test(document.querySelector('[role=dialog]').innerText)`, 'the count of matches');
   await see(page, type);
   const link = detail.deliveries[0].id;
   await press(`#event-delivery-${link}`);

@@ -416,7 +416,7 @@ detailBody context model detail =
         , DescriptionList.text (DeliveryTexts.colTime locale) (Settings.dateTime context.settings event.createdAt)
         ]
     , Text.strong (Texts.payloadLabel locale)
-    , JsonViewer.view ViewerMsg [ JsonViewer.ariaLabel (Texts.payloadLabel locale), JsonViewer.settings context.settings ] model.viewer detail.payload
+    , JsonViewer.view ViewerMsg [ JsonViewer.findBox, JsonViewer.ariaLabel (Texts.payloadLabel locale), JsonViewer.settings context.settings ] model.viewer detail.payload
     , Text.strong (Texts.deliveriesLabel locale)
     , Table.view TableMsg
         [ Table.ariaLabel (Texts.deliveriesLabel locale)

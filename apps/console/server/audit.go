@@ -35,6 +35,11 @@ func (c *Ctx) audit(action, entity string, id int64, summary string, detail any)
 	if err := c.Audit(action, entity, id, summary, detail); err != nil {
 		return err
 	}
+	return c.ownContext()
+}
+
+// ownContext is context for a row the request's own user is the actor of.
+func (c *Ctx) ownContext() error {
 	r := auditRow{ActorKind: actorKindOf(c.User)}
 	if u := c.User; u.actor != nil {
 		r.ActorKind, r.OnBehalfID, r.OnBehalfName = "staff", u.ID, u.Name
@@ -42,27 +47,22 @@ func (c *Ctx) audit(action, entity string, id int64, summary string, detail any)
 	return c.context(r)
 }
 
-// auditAs is audit for a row whose actor or tenant is not the request's own (a support view
-// started on a tenant, ended by someone else).
-// KLAR-GO GAP: Ctx.Audit writes the session user and the route's tenant; the row is corrected
-// after it is written.
+// auditAs is audit for a row of a support view: it belongs to the view's tenant, and System is the
+// actor when a rule ended the view (UserID 0), whoever sent the request.
+// KLAR-GO GAP: inside a user's change klar-go writes every row in the name of that user; a row of
+// the system is corrected after it is written.
 func (c *Ctx) auditAs(r auditRow) error {
 	var detail any
 	if r.Detail != "" {
 		detail = json.RawMessage(r.Detail)
 	}
-	if err := c.Audit(r.Action, r.Entity, r.EntityID, r.Summary, detail); err != nil {
+	if err := c.AuditIn(r.TenantID, r.Action, r.Entity, r.EntityID, r.Summary, detail); err != nil {
 		return err
 	}
-	var uid, tid any
-	if r.UserID != 0 {
-		uid = r.UserID
-	}
-	if r.TenantID != 0 {
-		tid = r.TenantID
-	}
-	if _, err := c.DB.Exec(`UPDATE klar_audit SET user_id=?, user_name=?, tenant_id=? WHERE id=(SELECT MAX(id) FROM klar_audit)`, uid, r.UserName, tid); err != nil {
-		return err
+	if r.UserID == 0 {
+		if _, err := c.DB.Exec(`UPDATE klar_audit SET user_id=NULL, user_name=? WHERE id=(SELECT MAX(id) FROM klar_audit)`, r.UserName); err != nil {
+			return err
+		}
 	}
 	if r.ActorKind == "" {
 		r.ActorKind = "user"
@@ -84,7 +84,9 @@ SELECT MAX(id),?,?,?,?,? FROM klar_audit`, r.ActorKind, ipOf(c.R), deviceOf(c.R)
 
 // insertAudit writes a row outside a request's own change: a seed, the ticker, the end of a
 // support view noticed by a read.
-// KLAR-GO GAP: klar offers no Ctx.Audit outside a change, or for another actor.
+// KLAR-GO GAP: klar-go writes an audit row only in a change or an App.Run, with the user of the
+// session or the job's actor. These rows name simulated members, or System inside a user's
+// change, or are written by a GET.
 func insertAudit(db DB, at time.Time, r auditRow, ip, ua, key string) error {
 	var uid, tid, bid any
 	if r.UserID != 0 {
@@ -118,11 +120,9 @@ func insertAudit(db DB, at time.Time, r auditRow, ip, ua, key string) error {
 
 // auditIn is audit for a platform route that acts on one tenant it names after the fact (a
 // created tenant, a transition): the row belongs to that tenant.
-// KLAR-GO GAP: Ctx.Audit stores the request's tenant, and a route outside {tenant} has none.
 func (c *Ctx) auditIn(tenant int64, action, entity string, id int64, summary string, detail any) error {
-	if err := c.audit(action, entity, id, summary, detail); err != nil {
+	if err := c.AuditIn(tenant, action, entity, id, summary, detail); err != nil {
 		return err
 	}
-	_, err := c.DB.Exec(`UPDATE klar_audit SET tenant_id=? WHERE id=(SELECT MAX(id) FROM klar_audit)`, tenant)
-	return err
+	return c.ownContext()
 }

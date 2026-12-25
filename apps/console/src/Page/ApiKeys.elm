@@ -228,7 +228,7 @@ update context msg model =
                 settled =
                     { model | keys = Api.settleKey result model.keys }
             in
-            case result of
+            case Api.secretLost (Texts.secretLost locale) result of
                 Ok made ->
                     let
                         ( opened, cmd ) =
@@ -240,7 +240,14 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( settled, Cmd.none, failed failure )
+                    ( settled
+                    , if failure.code == "alreadyDone" then
+                        fetch context settled.tenantId
+
+                      else
+                        Cmd.none
+                    , failed failure
+                    )
 
         Ask key ->
             let

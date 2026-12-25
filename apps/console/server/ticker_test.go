@@ -121,3 +121,22 @@ func TestSimulate300StepsKeepsInvariants(t *testing.T) {
 		t.Errorf("tile: %d %s, want %d pending", r.code, r.body, pending)
 	}
 }
+
+// A round of the running ticker is one change of the system: its steps' own rows are the trail.
+func TestTickLeavesOnlyItsOwnRows(t *testing.T) {
+	ts := newTestServer(t)
+	rng := rand.New(rand.NewPCG(3, 4))
+	before := ts.count("klar_audit")
+	for i := 1; i <= 60; i++ {
+		ts.srv.now = func() time.Time { return testNow.Add(time.Duration(i) * 30 * time.Minute) }
+		if err := ts.srv.tick(rng); err != nil {
+			t.Fatalf("round %d: %v", i, err)
+		}
+	}
+	if ts.count("klar_audit") <= before {
+		t.Error("60 rounds wrote no audit row")
+	}
+	if n := ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='system.write'`); n != 0 {
+		t.Errorf("%d rows say only that the system wrote", n)
+	}
+}

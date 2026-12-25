@@ -91,7 +91,7 @@ func TestEndpointRules(t *testing.T) {
 			t.Errorf("GET %s: %d, secret in answer: %v", p, res.code, bytes.Contains(res.body, []byte(secret)))
 		}
 	}
-	if again := kari.send("POST", hookPath(ts, ""), hookBody("http://localhost:9100/in", "invoice.paid", "document.created"), "Idempotency-Key", "ep-1"); again.code != 409 || bytes.Contains(again.body, []byte(secret)) {
+	if again := kari.send("POST", hookPath(ts, ""), hookBody("http://localhost:9100/in", "invoice.paid", "document.created"), "Idempotency-Key", "ep-1"); again.code != 409 || again.obj(t)["code"] != "alreadyDone" || bytes.Contains(again.body, []byte(secret)) {
 		t.Errorf("replay: %d %s", again.code, again.body)
 	}
 	if hits := ts.everyText(secret); len(hits) != 1 || hits[0] != "webhook_endpoints.secret" {
@@ -123,9 +123,12 @@ func TestEndpointRules(t *testing.T) {
 	if r := kari.send("POST", hookPath(ts, fmt.Sprintf("/%d/roll-secret", id)), map[string]any{"overlapHours": 5}); r.code != 422 {
 		t.Errorf("overlap 5: %d", r.code)
 	}
-	rolled := kari.send("POST", hookPath(ts, fmt.Sprintf("/%d/roll-secret", id)), map[string]any{"overlapHours": 24})
+	rolled := kari.send("POST", hookPath(ts, fmt.Sprintf("/%d/roll-secret", id)), map[string]any{"overlapHours": 24}, "Idempotency-Key", "roll-1")
 	if rolled.code != 200 || rolled.obj(t)["secret"] == secret || rolled.obj(t)["endpoint"].(map[string]any)["oldSecretUntil"] == nil {
 		t.Errorf("roll: %d %s", rolled.code, rolled.body)
+	}
+	if again := kari.send("POST", hookPath(ts, fmt.Sprintf("/%d/roll-secret", id)), map[string]any{"overlapHours": 24}, "Idempotency-Key", "roll-1"); again.code != 409 || again.obj(t)["code"] != "alreadyDone" {
+		t.Errorf("rolled again with the same key: %d %s", again.code, again.body)
 	}
 	// at most 20 endpoints
 	for i := 0; i < 20; i++ {

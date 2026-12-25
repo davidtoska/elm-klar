@@ -200,8 +200,11 @@ update context msg model =
                 Nothing ->
                     ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
 
-        Sent ticket result ->
+        Sent ticket answer ->
             let
+                result =
+                    Api.secretLost (Texts.secretLost locale) answer
+
                 ( next, cmd ) =
                     Form.finish ticket (Result.map (\_ -> Texts.created locale) result |> Result.mapError Api.toSubmission) form model.form
 

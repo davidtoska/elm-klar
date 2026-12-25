@@ -417,7 +417,7 @@ update context msg model =
                 settled =
                     { model | keys = Api.settleKey result model.keys, busy = False }
             in
-            case result of
+            case Api.secretLost (HookTexts.secretLost locale) result of
                 Err failure ->
                     ( settled, Cmd.none, failed failure )
 

@@ -528,7 +528,10 @@ func putSupportAccess(c *Ctx) (any, error) {
 
 // endViewOnSignOut ends the support view of a session that signs out (the request then goes on
 // as the staff user).
-// KLAR-GO GAP: no hook before klar's DELETE /api/session; Config.Tenant is where it can run.
+// KLAR-GO GAP: no hook in klar's DELETE /api/session. klar-go's answer is a sign-out route of the
+// application's own with Ctx.SignOut, but Config.SessionPolicy and Config.Tenant can refuse that
+// one (an address outside the list, a closed organisation), and the package's route would still
+// leave the view open. So the view ends here, in Config.Tenant, which every sign-out passes.
 func (s *Server) endViewOnSignOut(c *klar.Ctx[*User], staff *User, impID int64) error {
 	im, ended, err := loadImpersonation(c.DB, impID)
 	if err == sql.ErrNoRows || ended {

@@ -68,7 +68,7 @@ S2 notes (15 Dec):
    permissions, so `Context.canInTenant` maps the tenant write permissions for staff to
    `tenant.update`. The CSV link of Members still relies on the `/api/` workaround in `Main` (S4's
    KLAR GAP); `Link.serverFile` now exists and replaces it in the next slice.
-11. FIXED (24 Dec: `Klar.CopyField` on every link and secret). S6 (B16, 15 Dec). KLAR GAP: there is no copy-to-clipboard button in the library (StatusPage's docs say copying needs JavaScript). The invitation link is shown in a read-only `TextInput` to select and copy by hand (`Page.Invitations`, `Page.InviteMembers`). Request: a `Klar.Clipboard` or a `Button.copies "text"` that copies and announces "Copied". KLAR GAP: a table row menu item that opens a `Modal` has no opener id (`Modal.open ""`, two `klar-lint: verified` markers in `Page.Invitations`); the docs say the row keeps the focus. Friction, no marker: `Form.rowFields` plus `fillRows` makes pasted addresses into rows, but the focus is lost on the refilled rows. C6 (track A's report that it expects an old ConflictResolver text): run alone on 15 Dec it passes, 19 of 19, so nothing was changed.
+11. FIXED (24 Dec: `Klar.CopyField` on every link and secret). S6 (B16, 15 Dec). KLAR GAP: there is no copy-to-clipboard button in the library (StatusPage's docs say copying needs JavaScript). The invitation link is shown in a read-only `TextInput` to select and copy by hand (`Page.Invitations`, `Page.InviteMembers`). Request: a `Klar.Clipboard` or a `Button.copies "text"` that copies and announces "Copied". FIXED (25 Dec: `Table.rowActionsId` is the opener in `Page.Invitations`, no marker left; `browser-invitations` checks the focus after closing). KLAR GAP: a table row menu item that opens a `Modal` has no opener id. Friction, no marker: `Form.rowFields` plus `fillRows` makes pasted addresses into rows, but the focus is lost on the refilled rows. C6 (track A's report that it expects an old ConflictResolver text): run alone on 15 Dec it passes, 19 of 19, so nothing was changed.
 12. S7 (B16, 15 Dec). Friction, no marker: `MultiSelect.setOptions` replaces the chosen values (the name says options): with `serverSearch` the hits go only to `MultiSelect.remote`, never to `setOptions`, or every hit is selected. In the Add members drawer the first click on the footer button only closes the open list, so Save needs a second click (the browser case presses twice if needed); the list closing on an outside press swallows the click. `PermissionMatrix` reads well for the own/inherited cells (`cell { own, inherited }`), but the permission labels and group names are the app's to write (31 + 9 texts in `Copy.Roles`), and a refused save has no per-cell hook beyond `refused`, so the page shows the server message in an `Alert` and keeps the marks as the plan says. The role page lists members as plain links instead of a `ServerList` (cut for time).
 13. S8 (16 Dec). No KLAR GAP markers. Friction, no marker: (a) `Settings.now` is the browser's clock and a demo server may run on `--clock`, so the banner's "minutes left" counts down from `leftMs`, the time left by the server's clock at the last session answer (a `Time.every` tick in Main), not from `Settings.now` as the plan says; (b) `Radio` has no `settings` attribute, so its built-in text stays English (only the app's own option texts are translated); (c) `Table.onRowClick` plus `Drawer.open ""` needs no klar-lint marker, a marker there is itself an error; (d) `Main`'s sign-out sent a DELETE with no body, which the server's write wrapper answers 415 (no JSON content type), and the client ignored the answer: fixed by sending an empty object. Plan note: the route `/audit` does not exist before S9, so J16's "/audit shows No access" is asserted on `/impersonations`, and a `query` route that only reads is blocked in an impersonation when its permission is on the blocked list (`role.manage` for the matrix impact), which the tests prove on a probe route.
 14. S9 (16 Dec). No KLAR GAP markers. Friction, no marker: (a) `Rule.valuesOf` reads only choice fields, so an "On behalf of" pill is a one-choice `choiceField` ("Yes") and the two "All from..." links use the table's search text (the server matches name and IP) instead of a text or an IP filter; there is no `Rule.textField` reader for a server that takes one parameter per field. (b) `AuditLog` has no paging of its own beyond `onLoadMore`: the page asks for the first N rows again each time (N grows by 25, the server caps a page at 200), which is the only way to keep a refresh and "Show more" together. (c) `Diff.viewStatic` takes no `settings`, so its built-in text stays English. (d) There is no visibility-change subscription in Klar; Main uses `Browser.Events.onVisibilityChange` directly for the poll, and the Live mark is a pressed `Button` because there is no live-region component. (e) The plan asks the default audit query plan to have "no SCAN": SQLite prints `SCAN audit_log USING INDEX audit_at` for an index-ordered LIMIT, so the test asserts "no table scan" (a SCAN must name an index) and the full-seed test does the same. Plan note: the audit seed has two live organisations with two active Owners (kept; the simulation test asserts that the ticker adds none).
@@ -78,22 +78,21 @@ S2 notes (15 Dec):
 
 klar-go gaps kept as small pieces of the app, each marked `// KLAR-GO GAP` in the code:
 
-- Sessions carry no last seen moment, address, device or support view: `session_info` (touched in `Config.Tenant`).
-- Audit rows carry no actor kind, address, device or on-behalf-of member: `audit_context`, read through the view `audit_full`; rows with another actor or tenant than the request's are corrected after `Ctx.Audit` (`auditAs`, `auditIn`) or written directly (`insertAudit`: seed, ticker, expiry noticed by a read).
+- Sessions carry no device or support view: `session_info` (the last use and the address are in `klar_sessions` since migration 15).
+- Audit rows carry no actor kind, address, device or on-behalf-of member: `audit_context`, read through the view `audit_full`. A row of another tenant uses `Ctx.AuditIn` (25 Dec); a System row inside a user's change is still corrected after it is written (`auditAs`), and rows in the names of simulated members, or written by a GET, are inserted directly (`insertAudit`).
 - No hook between the permission check and the handler: the support-view gate runs in `Config.Tenant`, the suspended-tenant and write counting in `wrap`.
-- No hook before `DELETE /api/session`: the end of a support view on sign-out runs in `Config.Tenant`.
-- `App.Serve` takes no wrapping handler: the test-only `--fault` has its own listener.
-- The /v1 bearer-key API does not exist yet in Console; nothing to keep.
+- No hook in `DELETE /api/session`: the end of a support view on sign-out runs in `Config.Tenant`. klar-go's answer (a sign-out route of the application's own with `Ctx.SignOut`) does not fit: `Config.SessionPolicy` and `Config.Tenant` can refuse that route, and the package's own route would leave the view open.
+- FIXED (25 Dec: `Config.Wrap` and `App.Serve`; `Server.inFront` answers /v1 and `--fault`, the copied listener loop is gone). `App.Serve` took no wrapping handler.
 
 Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a POST to a client path answers the page; `pageSize` above 200 is a 422 (was capped); marking notifications read now writes the `request.write` audit row klar writes for every change; messages of sign-in, 403 and 404 are klar's.
 
 ## S11 API keys (B20)
 
-- KLAR-GO GAP: no way to keep one answer out of the idempotency store (a `Ctx.NoReplay`). A trigger on
+- FIXED (25 Dec: `Ctx.NoReplay` on the four answers with a secret; migration 18 drops both triggers; a repeat is klar-go's 409 `alreadyDone`, which the pages explain: revoke the new key, or roll the secret). KLAR-GO GAP: no way to keep one answer out of the idempotency store. A trigger on
   `klar_idempotency` (migration 5) cuts a stored answer that holds `"secret":"ck_` down to a 409
   `secretAlreadyShown` with the key id, in the transaction that stores it.
-- KLAR-GO GAP: the request body is private to the package, so "body at most 200 bytes" of Check a key is
-  checked on the value.
+- KLAR-GO GAP: a JSON route has no body limit of its own (1 MiB for all of them; only `App.Upload` takes one), so
+  "body at most 200 bytes" of Check a key is checked on the value.
 - FIXED (`Klar.CopyField`). KLAR GAP: no copy-to-clipboard button; the secret is a `CodeBlock` and a read-only field.
 - Left out of S11: the key `Drawer` (facts, trail; the `GET T/api-keys/{id}` answer already carries the trail),
   the date choice for the expiry (never, 30, 90, 365 days), rotate hours chosen from the row menu (four items)
@@ -101,8 +100,7 @@ Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a PO
 
 ## S12
 
-- KLAR-GO GAP: no way to mount a route outside /api/ or to authenticate by a bearer key. Workaround: Server.ServeHTTP
-  answers /v1 before klar and serve() runs its own http.Server (graceful shutdown copied from App.Serve).
+- FIXED (25 Dec: `Config.Wrap` answers /v1 and `App.Serve` serves it). KLAR-GO GAP: no way to mount a route outside /api/.
 - The request log is not audited, so /api/changes never names it: the page refreshes on reload, not by the poll.
 
 ## S14
@@ -131,7 +129,7 @@ Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a PO
 - A Go test file that sorts after `walk_test.go` cannot make `TestEveryRouteIsHit` see its routes (the files run in name order): the webhook tests are in `endpoints_test.go`.
 - `Tree` with `checkboxes` inside a `Drawer`, groups as branches and event types as leaves, worked; `checkedIds` also returns the branch ids, so the page drops the ones with the `group:` prefix.
 - `Table.progress` takes 0-100 and a NaN for no value (an endpoint with no finished delivery shows a dash).
-- The signing secret is kept out of the idempotency store by a second trigger (`webhook_secret_once`), the same workaround as for API keys (KLAR-GO GAP in the migration: no Ctx.NoReplay).
+- The signing secret is kept out of the idempotency store by a second trigger (`webhook_secret_once`), the same workaround as for API keys. FIXED 25 Dec with `Ctx.NoReplay`, see S11.
 - No KLAR GAP marker was needed in the Elm code for S16.
 
 ## S17 (webhooks II)
@@ -220,9 +218,33 @@ Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a PO
 
 ## The library gaps of the plan (section 8)
 
-No `-- KLAR GAP` marker is left in `src/`. 1 clipboard: fixed (`CopyField`). 2 a second actor in `AuditLog`: fallback kept (the text "Ingrid Solberg
-as Ola Hansen"). 3 a weights control: fallback kept (one `Progress` per variation, a `Slider` for two). 4 a refused cell in `PermissionMatrix`:
-fallback kept (an `Alert` above). 5 a threshold line in `Chart.line`: fixed (`Chart.referenceLine`, on Usage). 6 `Chart.meter` with one value: not a request.
-7 find in `JsonViewer`: fallback kept (the Raw view). 8 `Form` with `Tree`, `Slider`: fallback kept (state beside the form). 9 `Transfer` over a remote
-source: fallback kept (`Drawer` with `MultiSelect`). 10 `CodeBlock.highlightLines`: not a request. The `KLAR-GO GAP` markers in `server/` (session facts, audit actor,
-`NoReplay`, a hook before the handler, routes outside `/api/`, a wrapping handler) all stand.
+No `-- KLAR GAP` marker is left in `src/` or `scripts/` (25 Dec: the last one, for the hidden submit button of a form, was in this app's own `checkPage`, which now skips `aria-hidden` content). 1 clipboard: fixed (`CopyField`). 2 a second actor in `AuditLog`: fixed (`AuditLog.withActingAs`, on the
+tenant's audit log). 3 a weights control: fallback kept (one `Progress` per variation, a `Slider` for two). 4 a refused cell in `PermissionMatrix`: fixed 25 Dec
+(`PermissionMatrix.refused` when a person tries to take Manage roles from the own role). A refused save keeps the `Alert` above the grid: the server refuses
+the whole save and names no cell. 5 a threshold line in `Chart.line`: fixed (`Chart.referenceLine`, on Usage). 6 `Chart.meter` with one value: not a request.
+7 find in `JsonViewer`: fixed 25 Dec (`JsonViewer.findBox` on Delivery and in the event drawer; the Raw view stays, for the text byte for byte). 8 `Form` with
+`Tree`, `Slider`: fallback kept (state beside the form). 9 `Transfer` over a remote source: the library has `Transfer.serverSearch` now; the `Drawer` with
+`MultiSelect` stays, since it does the job and a change would be a redesign. 10 `CodeBlock.highlightLines`: not a request.
+
+## After the three library rounds (25 Dec)
+
+Every marker was read again against the unreleased changelog.
+
+`KLAR-GO GAP` markers that still stand in `server/`:
+
+- `apikeys.go` (`checkKey`): a JSON route has no body limit of its own.
+- `audit.go` (`auditAs`): inside a user's change every audit row is in the name of that user; a System row is corrected afterwards.
+- `audit.go` (`insertAudit`): an audit row is written only in a change or an `App.Run`, with the session's user or the job's actor.
+- `impersonation.go` (`endViewOnSignOut`): no hook in `DELETE /api/session`.
+- `migrations.go` (migration 4): no column for a session's device and support view, or for an audit row's actor kind, address, device and on-behalf-of member.
+- `server.go` (`wrap`): no hook around every handler, after the permission check and inside the transaction.
+
+Also taken over: `Indicator.round` on the bell, `Splitter.stackedAsContent` on Delivery (at 390 px each half had a scrollbar of its own and the request
+was out of sight), and `App.Run` for the ticker's rounds. The cut `SegmentedControl` of S24 wraps in the library now; Usage and API keys keep `Radio.horizontal`.
+
+- App, fixed: a write whose answer was lost and that was pressed again (a new API key, a rotation, a new endpoint, a rolled secret) got an English-only refusal
+  about "this request" on a Norwegian page and no word of what to do. It now says so in both languages, and the lists of keys and endpoints ask again.
+- Library (visual): `JsonViewer.findBox` without `toolbar` puts the box in the middle of its bar when the viewer is wide (from about 600 px), with empty
+  space on both sides; the tree and every other search box start at the left.
+- Library (text): a form failure of the kind `Remote.conflict` is always titled "This conflicts with the current data", also for klar-go's own 409
+  `alreadyDone`, where nothing conflicts. The detail under it is the application's.

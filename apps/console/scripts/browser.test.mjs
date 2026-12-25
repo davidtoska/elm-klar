@@ -367,9 +367,7 @@ test('C6 Edit tenant: a save on an old version keeps the draft, the merge keeps 
   const target = (await api(app.url, cookie, 'GET', '/api/tenants?status=active&country=NO&sort=name&dir=desc&pageSize=1')).body.items[0];
   await visit(`/tenants/${target.id}/edit`);
   await settled('Edit tenant');
-  // KLAR GAP: FormLayout.onSubmit's hidden submit button (aria-hidden, tabindex -1) has no name, and
-  // checkPage counts it; it is skipped here only, every other finding still fails.
-  assert.deepEqual((await checkPage(page)).filter(p => !p.includes('aria-hidden="true"')), [], 'the edit form passes the page checks');
+  assert.deepEqual(await checkPage(page), [], 'the edit form passes the page checks');
   await fill(page, 'Name', 'Changed In The Browser AS');
   const ingrid = await sessionCookie(app.url, { email: 'ingrid@fjordbase.example', password: 'console-support-1' });
   const theirs = (await api(app.url, ingrid, 'GET', `/api/tenants/${target.id}`)).body;

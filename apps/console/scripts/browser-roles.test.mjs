@@ -229,3 +229,26 @@ test('the Support lead custom role sees Invite members and Resend on the invitat
   await see(page, 'Invite members');
   assert.equal(await page.evaluate(`!document.body.innerText.includes('No access')`), true);
 });
+
+test('Manage roles cannot be taken from the own role: the cell keeps its access and says why', { timeout: 240000 }, async () => {
+  const all = (await api(app.url, cookie, 'GET', `/api/tenants/${tenantId}/roles`)).body.items;
+  const made = await api(app.url, cookie, 'POST', `/api/tenants/${tenantId}/roles`, { name: 'Role keeper', description: '', baseRoleId: all.find((r) => r.name === 'Admin').id });
+  assert.equal(made.status, 201, made.text);
+  const roles = (await api(app.url, cookie, 'GET', `/api/tenants/${tenantId}/roles/matrix`)).body.roles;
+  const keeper = roles.find((r) => r.name === 'Role keeper');
+  const grant = await api(app.url, cookie, 'PUT', `/api/tenants/${tenantId}/roles/matrix`, { changes: [{ roleId: keeper.id, permission: 'role.manage', access: 'granted', version: keeper.version }] });
+  assert.equal(grant.status, 200, grant.text);
+  const emmaRow = (await api(app.url, cookie, 'GET', `/api/tenants/${tenantId}/members?q=emma`)).body.items[0];
+  const detail = (await api(app.url, cookie, 'GET', `/api/tenants/${tenantId}/members/${emmaRow.id}`)).body;
+  const put = await api(app.url, cookie, 'PUT', `/api/tenants/${tenantId}/members/${emmaRow.id}`, { version: detail.version, name: 'Emma Dahl', roleId: keeper.id });
+  assert.equal(put.status, 200, put.text);
+  await signedInAs(EMMA, 'Emma Dahl');
+  await matrixPage();
+  const id = cellId('role.manage', keeper.id);
+  assert.match(await page.evaluate(cellLabel(id)), /granted/);
+  await toggleWithKeys(id);
+  assert.match(await page.evaluate(cellLabel(id)), /granted.*change refused/);
+  await see(page, 'You cannot remove Manage roles from your own role');
+  assert.equal(await page.evaluate(`document.getElementById('roles-save').disabled`), true, 'nothing to save');
+  assert.equal(await page.evaluate(`document.activeElement.id`), id, 'focus stays on the cell');
+});

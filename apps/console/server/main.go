@@ -133,7 +133,7 @@ func main() {
 		defer stop()
 		go runTicker(ctx, app, cfg.simInterval)
 	}
-	if err := app.serve(listener); err != nil {
+	if err := app.app.Serve(listener); err != nil {
 		log.Fatal(err)
 	}
 }

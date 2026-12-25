@@ -395,9 +395,13 @@ update context msg model =
                 settled =
                     { model | keys = Api.settleKey result model.keys, busy = False }
             in
-            case result of
+            case Api.secretLost (Texts.secretLost locale) result of
                 Err failure ->
-                    ( { settled | failure = Just failure }, Cmd.none, failureOut failure )
+                    if failure.code == "alreadyDone" then
+                        refresh { settled | failure = Just failure } |> (\( next, cmd ) -> ( next, cmd, [] ))
+
+                    else
+                        ( { settled | failure = Just failure }, Cmd.none, failureOut failure )
 
                 Ok made ->
                     let

@@ -33,6 +33,7 @@ module Copy.Webhooks exposing
     , saved
     , secretIntro
     , secretLabel
+    , secretLost
     , secretTitle
     , simulatedNote
     , statusChanged
@@ -332,3 +333,11 @@ secretIntro locale =
 secretLabel : Locale -> String
 secretLabel locale =
     Locale.pick locale { nb = "Signeringshemmelighet", en = "Signing secret" }
+
+
+secretLost : Locale -> String
+secretLost locale =
+    Locale.pick locale
+        { nb = "Hemmeligheten ble laget, men svaret som viser den, kom aldri frem, og den vises bare én gang. Roter hemmeligheten på siden til endepunktet for å få en ny."
+        , en = "The secret was made, but the answer that shows it never arrived, and it is shown only once. Roll the secret on the endpoint's page to get a new one."
+        }

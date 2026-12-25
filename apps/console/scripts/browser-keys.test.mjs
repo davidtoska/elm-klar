@@ -140,6 +140,42 @@ test('J4 typing the form: create a key, the secret is shown once, Done waits for
   await see(page, 'This is Typed key');
 });
 
+test('a lost answer: pressing Create again makes no second key and says that the secret is gone', { timeout: 240000 }, async () => {
+  await signedInAsKari();
+  await open(`/tenants/${tenantId}/api-keys/new`);
+  await page.wait(`!!document.querySelector('#api-key-name')`, 'the form');
+  await fill(page, 'Name', 'Lost answer');
+  const scope = `Array.from(document.querySelectorAll('[role=combobox],input')).find(e => /Scopes/.test((e.labels && e.labels[0] && e.labels[0].textContent) || e.getAttribute('aria-label') || ''))`;
+  await page.evaluate(`${scope}.focus()`);
+  await page.key('ArrowDown');
+  const option = `Array.from(document.querySelectorAll('[role=option]')).find(o => o.textContent.includes('documents.read'))`;
+  await page.wait(`!!${option}`, 'the documents.read option');
+  await page.evaluate(`${option}.click()`);
+  await frames(page);
+  await page.key('Escape');
+  // The first create reaches the server, but the page gets a network error instead of the answer.
+  await page.evaluate(`(() => {
+    const proto = XMLHttpRequest.prototype, { open, send, setRequestHeader } = proto;
+    proto.open = function (m, u, ...r) { this.__call = { m, u, h: {} }; return open.call(this, m, u, ...r); };
+    proto.setRequestHeader = function (k, v) { this.__call.h[k] = v; return setRequestHeader.call(this, k, v); };
+    proto.send = function (body) {
+      const { m, u, h } = this.__call;
+      if (window.__lost || m !== 'POST' || !u.endsWith('/api-keys')) return send.call(this, body);
+      fetch(u, { method: m, headers: { 'Content-Type': 'application/json', ...h }, body }).then(r => { window.__lost = r.status; this.dispatchEvent(new ProgressEvent('error')); });
+    };
+  })()`);
+  await press('Create key');
+  await page.wait('window.__lost', 'the first create to reach the server');
+  assert.equal(await page.evaluate('window.__lost'), 201);
+  await frames(page);
+  await page.wait(`!document.querySelector('[aria-busy="true"]')`, 'the form to take the failure');
+  await press('Create key');
+  await see(page, 'the answer with its secret never arrived');
+  await see(page, 'Revoke the new key');
+  const items = (await api(app.url, cookie, 'GET', keysUrl())).body.items.filter((k) => k.name === 'Lost answer');
+  assert.equal(items.length, 1, 'one key was made');
+});
+
 test('the key drawer shows facts, scopes and trail', { timeout: 240000 }, async () => {
   await signedInAsKari();
   await open(`/tenants/${tenantId}/api-keys`);

@@ -73,10 +73,10 @@ func TestApiKeySecretOnce(t *testing.T) {
 			t.Errorf("GET %q shows the secret or its hash", p)
 		}
 	}
-	// A replay answers 409 secretAlreadyShown with the id, never the secret, and creates nothing.
+	// A replay answers klar-go's 409 alreadyDone (Ctx.NoReplay), never the secret, and creates nothing.
 	before := ts.count("api_keys")
 	rp := kari.send("POST", keyPath(ts, ""), keyBody("Orders sync"), "Idempotency-Key", "create-1")
-	if rp.code != 409 || rp.obj(t)["code"] != "secretAlreadyShown" || strings.Contains(string(rp.body), secret) || !strings.Contains(string(rp.body), id) {
+	if rp.code != 409 || rp.obj(t)["code"] != "alreadyDone" || strings.Contains(string(rp.body), secret) {
 		t.Errorf("replay: %d %s", rp.code, rp.body)
 	}
 	if ts.count("api_keys") != before {
@@ -102,9 +102,12 @@ func TestApiKeyRotateGrace(t *testing.T) {
 	if bad := kari.send("POST", keyPath(ts, "/"+id+"/rotate"), map[string]any{"graceHours": 5, "version": 1}); bad.code != 422 {
 		t.Errorf("grace 5: %d", bad.code)
 	}
-	rot := kari.send("POST", keyPath(ts, "/"+id+"/rotate"), map[string]any{"graceHours": 24, "version": 1})
+	rot := kari.send("POST", keyPath(ts, "/"+id+"/rotate"), map[string]any{"graceHours": 24, "version": 1}, "Idempotency-Key", "rotate-1")
 	if rot.code != 201 {
 		t.Fatalf("rotate: %d %s", rot.code, rot.body)
+	}
+	if again := kari.send("POST", keyPath(ts, "/"+id+"/rotate"), map[string]any{"graceHours": 24, "version": 1}, "Idempotency-Key", "rotate-1"); again.code != 409 || again.obj(t)["code"] != "alreadyDone" {
+		t.Errorf("rotated again with the same key: %d %s", again.code, again.body)
 	}
 	body := rot.obj(t)
 	fresh, prev := body["key"].(map[string]any), body["previous"].(map[string]any)

@@ -36,6 +36,18 @@ suite =
                         Submission.Rejected _ ->
                             Expect.fail "a 409 became a field error"
             ]
+        , describe "secretLost"
+            [ test "a repeat of a write that already showed its secret says what to do" <|
+                \_ ->
+                    Api.secretLost "Roll it" (Err (failure 409 "alreadyDone" []))
+                        |> Result.mapError .message
+                        |> Expect.equal (Err "Roll it")
+            , test "another refusal keeps the server's words" <|
+                \_ ->
+                    Api.secretLost "Roll it" (Err (failure 409 "tooManyKeys" []))
+                        |> Result.mapError .message
+                        |> Expect.equal (Err "Message")
+            ]
         , describe "toProblem"
             [ test "status 0 is the network" <|
                 \_ -> Api.toProblem (failure 0 "network" []) |> Remote.kind |> Expect.equal Remote.network

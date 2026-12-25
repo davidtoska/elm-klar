@@ -12,10 +12,8 @@ import (
 )
 
 // The /v1 API (F4, S12): the one place a bearer key signs a request in. It is not part of klar's
-// /api routes (a session cookie opens nothing here, a bearer opens nothing there), so the
-// Server's own ServeHTTP answers it before klar sees the request.
-// KLAR-GO GAP: no way to mount a route outside /api/ or to authenticate by a key; see LIBRARY in
-// the S12 report (App.Handle for a path outside /api/ and a bearer Account).
+// /api routes (a session cookie opens nothing here, a bearer opens nothing there): Config.Wrap
+// answers it before klar sees the request (Server.inFront).
 
 const (
 	requestRetention = 7 * 24 * time.Hour

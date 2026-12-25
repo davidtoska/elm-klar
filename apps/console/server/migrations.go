@@ -92,9 +92,11 @@ CREATE INDEX notifications_user ON notifications(user_id, at);
 `},
 	// Sessions, idempotency keys and the audit trail are kept by klar-go from here on. Console
 	// keeps what klar_sessions and klar_audit have no column for in two side tables.
-	// KLAR-GO GAP: a session last seen moment, address, device and the support view it carries
-	// (session_info); an audit row actor kind, address, device and on-behalf-of member
-	// (audit_context, read through the view audit_full).
+	// KLAR-GO GAP: klar_sessions has no column for the device and the support view a session
+	// carries (session_info; the last use and the address are klar's since migration 15), and
+	// klar_audit none for the actor kind, address, device and on-behalf-of member, which klar-go
+	// keeps in detail, where a list cannot filter on them by an index (audit_context, read
+	// through the view audit_full).
 	{Version: 4, Name: "klar_tables", SQL: `
 INSERT INTO klar_audit(id,at,user_id,user_name,tenant_id,action,entity,entity_id,summary,detail,idempotency_key)
   SELECT id,at,user_id,user_name,tenant_id,action,entity,COALESCE(entity_id,0),summary,COALESCE(NULLIF(detail,''),'{}'),idempotency_key FROM audit_log;
@@ -130,8 +132,8 @@ CREATE TABLE api_keys(
 CREATE INDEX api_keys_tenant ON api_keys(tenant_id, status, created_at);
 CREATE INDEX api_keys_hash ON api_keys(secret_hash);
 -- A key secret is shown once: what the idempotency store keeps of the create and rotate answers is
--- cut down to the refusal a replay gets, in the transaction that stores it.
--- KLAR-GO GAP: no way to keep an answer out of the idempotency store (a Ctx.NoReplay).
+-- cut down to the refusal a replay gets, in the transaction that stores it. (Migration 18 drops
+-- this trigger: Ctx.NoReplay keeps the answer out of the store.)
 CREATE TRIGGER api_key_secret_once AFTER INSERT ON klar_idempotency WHEN NEW.body LIKE '%"secret":"ck\_%' ESCAPE '\'
 BEGIN
   UPDATE klar_idempotency SET status=409, body=json_object('code','secretAlreadyShown','message','This key was created by this request. Its secret is shown only once.','fields',json('{}'),'keyId',json_extract(NEW.body,'$.key.id'))
@@ -183,8 +185,7 @@ CREATE TABLE delivery_attempts(
   kind TEXT NOT NULL CHECK(kind IN ('auto','manual')), at TEXT NOT NULL, signed_at INTEGER NOT NULL, signature TEXT NOT NULL,
   status_code INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '',
   response_body TEXT NOT NULL DEFAULT '', UNIQUE(delivery_id, n));
--- A signing secret is shown once (see api_key_secret_once).
--- KLAR-GO GAP: no way to keep an answer out of the idempotency store (a Ctx.NoReplay).
+-- A signing secret is shown once (see api_key_secret_once; dropped by migration 18 too).
 CREATE TRIGGER webhook_secret_once AFTER INSERT ON klar_idempotency WHEN NEW.body LIKE '%"secret":"whsec\_%' ESCAPE '\'
 BEGIN
   UPDATE klar_idempotency SET status=409, body=json_object('code','secretAlreadyShown','message','This secret was created by this request. It is shown only once.','fields',json('{}'))
@@ -318,5 +319,9 @@ DROP INDEX IF EXISTS events_type_created;
 DROP INDEX IF EXISTS events_tenant_created;
 DROP INDEX IF EXISTS deliveries_event;
 DROP INDEX IF EXISTS deliveries_code;
+`},
+	{Version: 18, Name: "secrets kept by NoReplay", SQL: `
+DROP TRIGGER IF EXISTS api_key_secret_once;
+DROP TRIGGER IF EXISTS webhook_secret_once;
 `},
 }

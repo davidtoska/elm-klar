@@ -49,6 +49,7 @@ type alias Model =
     , draft : Dict ( Int, String ) String
     , access : PermissionMatrix.State
     , alert : Maybe String
+    , lockedOut : Bool
     , asking : Bool
     , pending : Maybe ( List Row, Impact )
     , dialog : ConfirmDialog.State
@@ -91,6 +92,7 @@ init =
     , draft = Dict.empty
     , access = PermissionMatrix.init "role-matrix"
     , alert = Nothing
+    , lockedOut = False
     , asking = False
     , pending = Nothing
     , dialog = ConfirmDialog.init "roles-save-dialog"
@@ -203,8 +205,8 @@ cellOf draft role permission =
             }
 
 
-toMatrix : Context -> Dict ( Int, String ) String -> Matrix -> PermissionMatrix.Matrix Role String
-toMatrix context draft matrix =
+toMatrix : Context -> Model -> Matrix -> PermissionMatrix.Matrix Role String
+toMatrix context model matrix =
     let
         locale =
             Settings.locale context.settings
@@ -230,13 +232,26 @@ toMatrix context draft matrix =
                 )
                 matrix.groups
         , permissionKey = identity
-        , cell = cellOf draft
+        , cell =
+            \role permission ->
+                if model.lockedOut && isOwnManage context role permission then
+                    PermissionMatrix.refused (Texts.ownLockout locale) (cellOf model.draft role permission)
+
+                else
+                    cellOf model.draft role permission
         }
+
+
+{-| The cell a person may not turn off: Manage roles in their own role.
+-}
+isOwnManage : Context -> Role -> String -> Bool
+isOwnManage context role permission =
+    context.user.roleId == Just role.id && permission == "role.manage"
 
 
 unsaved : Context -> Model -> Matrix -> List Row
 unsaved context model matrix =
-    PermissionMatrix.unsavedChanges (cellOf Dict.empty) (toMatrix context model.draft matrix)
+    PermissionMatrix.unsavedChanges (cellOf Dict.empty) (toMatrix context model matrix)
         |> List.map
             (\c ->
                 { roleId = (PermissionMatrix.changedRole c).id
@@ -254,10 +269,10 @@ unsaved context model matrix =
 
 
 {-| One change of the matrix: a draft entry, unless it is what the server has, or it would take
-Manage roles from the person's own role.
+Manage roles from the person's own role (then the cell says that it was refused).
 -}
-applyChange : Context -> PermissionMatrix.Change Role String -> ( Dict ( Int, String ) String, Maybe String ) -> ( Dict ( Int, String ) String, Maybe String )
-applyChange context change ( draft, alert ) =
+applyChange : Context -> PermissionMatrix.Change Role String -> ( Dict ( Int, String ) String, Bool ) -> ( Dict ( Int, String ) String, Bool )
+applyChange context change ( draft, lockedOut ) =
     let
         role =
             PermissionMatrix.changedRole change
@@ -283,18 +298,15 @@ applyChange context change ( draft, alert ) =
 
                 _ ->
                     List.member permission role.inherited
-
-        locale =
-            Settings.locale context.settings
     in
-    if context.user.roleId == Just role.id && permission == "role.manage" && not stays then
-        ( draft, Just (Texts.ownLockout locale) )
+    if isOwnManage context role permission && not stays then
+        ( draft, True )
 
     else if value == savedString role permission then
-        ( Dict.remove ( role.id, permission ) draft, alert )
+        ( Dict.remove ( role.id, permission ) draft, lockedOut )
 
     else
-        ( Dict.insert ( role.id, permission ) value draft, alert )
+        ( Dict.insert ( role.id, permission ) value draft, lockedOut )
 
 
 
@@ -336,13 +348,13 @@ update context msg model =
 
         CellsChanged changes ->
             let
-                ( draft, alert ) =
-                    List.foldl (applyChange context) ( model.draft, Nothing ) changes
+                ( draft, lockedOut ) =
+                    List.foldl (applyChange context) ( model.draft, False ) changes
             in
-            ( { model | draft = draft, alert = alert }, Cmd.none, [] )
+            ( { model | draft = draft, lockedOut = lockedOut, alert = Nothing }, Cmd.none, [] )
 
         Discard ->
-            ( { model | draft = Dict.empty, alert = Nothing }, Cmd.none, [] )
+            ( { model | draft = Dict.empty, lockedOut = False, alert = Nothing }, Cmd.none, [] )
 
         Save ->
             case Remote.toMaybe model.matrix of
@@ -728,7 +740,7 @@ view context model =
                 ++ [ PermissionMatrix.viewRemote MatrixMsg
                         matrixAttributes
                         model.access
-                        (Remote.map (toMatrix context model.draft) model.matrix)
+                        (Remote.map (toMatrix context model) model.matrix)
                    , roleLinks context model
                    ]
             )

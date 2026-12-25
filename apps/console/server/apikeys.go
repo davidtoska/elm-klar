@@ -343,6 +343,7 @@ func createKey(c *Ctx) (any, error) {
 		return nil, err
 	}
 	c.Status = 201
+	c.NoReplay() // the secret is shown once: a repeated request is a 409 alreadyDone
 	return map[string]any{"key": it, "secret": secret}, nil
 }
 
@@ -463,6 +464,7 @@ func rotateKey(c *Ctx) (any, error) {
 		return nil, err
 	}
 	c.Status = 201
+	c.NoReplay()
 	return map[string]any{"key": fresh, "previous": stale, "secret": secret}, nil
 }
 
@@ -509,7 +511,8 @@ func checkKey(c *Ctx) (any, error) {
 	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
-	// KLAR-GO GAP: the request body is private to the package, so the 200 bytes are checked on the value.
+	// KLAR-GO GAP: a JSON route has no body limit of its own (1 MiB for all of them, only App.Upload
+	// takes one), so the 200 bytes are checked on the value.
 	if len(in.Value) > 200 {
 		return nil, c.Fail(413, "payloadTooLarge", "That is too long to be a key.", "Det er for langt til å være en nøkkel.")
 	}

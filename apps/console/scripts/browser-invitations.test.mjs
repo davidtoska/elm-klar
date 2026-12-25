@@ -157,6 +157,15 @@ test('Revoke shows Undo and Undo restores the invitation; Resend opens the link 
   await page.wait(`!!document.querySelector('#invitation-link')`, 'the link dialog');
   assert.match(await page.evaluate(`document.querySelector('#invitation-link').value`), /\/invite\/[0-9a-f]{64}$/);
   assert.ok(id > 0);
+  // Closing the dialog gives focus back to the actions button of the row, also from "Copy link".
+  const onRowButton = `document.activeElement === document.querySelector('table tbody tr button[aria-haspopup]')`;
+  await page.key('Escape');
+  await page.wait(onRowButton, 'focus on the actions of the row after Resend');
+  await openRowMenu();
+  await press('Copy link');
+  await page.wait(`!!document.querySelector('#invitation-link')`, 'the link dialog again');
+  await page.key('Escape');
+  await page.wait(onRowButton, 'focus on the actions of the row after Copy link');
 });
 
 async function openRowMenu() {

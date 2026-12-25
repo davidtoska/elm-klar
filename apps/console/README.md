@@ -202,7 +202,7 @@ to `Authorization: Bearer <secret>` only; the session cookie opens nothing there
 (a rotating key works until its grace ends), 403 `ipNotAllowed`, 403 `tenantSuspended`, 403 `insufficientScope`
 (429 `quotaExceeded` is S18: hard cap of the plan). Every call with a known key is a row of `api_requests` (kept 7 days; the
 ticker sweeps older rows); `last_used_at` is set by served calls, at most once a minute. The server answers /v1 in
-its own `ServeHTTP` in front of klar-go (KLAR-GO GAP in server/v1.go). `node scripts/perf.mjs [--small]` measures
+`Config.Wrap`, in front of klar-go (`Server.inFront`). `node scripts/perf.mjs [--small]` measures
 the budgets of COMMON 2.6 (the orchestrator runs it at the full seed).
 
 ## Plans, pricing and usage (S18)
@@ -216,6 +216,8 @@ month (`usage_alerts`) with a "quota reached" notification to the owners. The sm
 organisations (62 days each); the full seed for every live one. Nothing leaves the machine: there is no payment provider.
 
 ## Slice by slice
+
+Library rounds (25 Dec 2026): migration 18 (drops the triggers `api_key_secret_once` and `webhook_secret_once`; health reports schema 18). An answer with a secret calls `Ctx.NoReplay`: the same request again is 409 `alreadyDone` and changes nothing, and the page says to revoke the new key or roll the secret. `Config.Wrap` and `App.Serve` replace the app's own listener, `Ctx.AuditIn` the corrected tenant, `App.Run` the ticker's own transaction. Client: find in the JSON of an event and a delivery, a refused cell in the permission matrix, Delivery scrolls with the page when narrow. What still stands is in `FINDINGS.md` ("After the three library rounds").
 
 S24 (speed, the bar, the tour, 24 Dec 2026): migration 17 (event indexes made after the seed, two duplicates and an unused index dropped); the count of the audit, event, delivery and invoice lists reads one table; `tenantPermissions` in the session, so the controls of a staff role follow the server's map; links that open a searched list use `search=`; a date filter on the audit log; copy fields for links and secrets; counts of one. Browser files `browser-errors` (every address as every role, 404, offline, 500) and `browser-tour`.
 

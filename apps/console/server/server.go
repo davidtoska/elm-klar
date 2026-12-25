@@ -1,18 +1,14 @@
 package main
 
 import (
-	"context"
 	"crypto/rand"
 	"io"
 	"io/fs"
-	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"klar-console/public"
@@ -66,6 +62,7 @@ func newServer(database string, cfg config) (*Server, error) {
 		Session:       func(c *klar.Ctx[*User]) (any, error) { return s.sessionBody(&Ctx{c, s}) },
 		Tenant:        s.tenant,
 		SessionPolicy: s.sessionPolicy,
+		Wrap:          s.inFront,
 	})
 	if err != nil {
 		return nil, err
@@ -102,7 +99,8 @@ func (s *Server) register(rt route) {
 
 // wrap applies what klar does not know: the suspended tenant, then counts a change made in a
 // support view (its other rules run in Config.Tenant, before the permission is asked).
-// KLAR-GO GAP: no hook between a route's permission check and its handler.
+// KLAR-GO GAP: no hook around every handler, after the permission check and inside the change's
+// transaction (Config.Tenant runs before the permission, Config.Wrap outside the transaction).
 func (s *Server) wrap(rt route) klar.Handler[*User] {
 	return func(kc *klar.Ctx[*User]) (any, error) {
 		c := &Ctx{kc, s}
@@ -117,22 +115,28 @@ func (s *Server) wrap(rt route) klar.Handler[*User] {
 	}
 }
 
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if isV1(r.URL.Path) {
-		s.serveV1(w, r)
-		return
-	}
-	if s.fault != "" && slices.Contains(strings.Split(s.fault, ","), r.URL.Path) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(500)
-		_, _ = w.Write([]byte(`{"code":"internal","message":"Something went wrong on the server.","fields":{}}` + "\n"))
-		return
-	}
-	s.app.ServeHTTP(w, r)
-	if s.hit != nil {
-		s.hit(r.Pattern)
-	}
+// inFront is Config.Wrap: it answers /v1 (bearer keys) and the test-only --fault itself and
+// gives everything else to klar.
+func (s *Server) inFront(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isV1(r.URL.Path) {
+			s.serveV1(w, r)
+			return
+		}
+		if s.fault != "" && slices.Contains(strings.Split(s.fault, ","), r.URL.Path) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(500)
+			_, _ = w.Write([]byte(`{"code":"internal","message":"Something went wrong on the server.","fields":{}}` + "\n"))
+			return
+		}
+		next.ServeHTTP(w, r)
+		if s.hit != nil {
+			s.hit(r.Pattern)
+		}
+	})
 }
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.app.ServeHTTP(w, r) }
 
 func (c *Ctx) forbidden() *Problem {
 	return c.Fail(403, "forbidden", "Your role may not do this.", "Rollen din har ikke tilgang til dette.")
@@ -147,27 +151,4 @@ func moment(text string) *int64 {
 	}
 	ms := t.UnixMilli()
 	return &ms
-}
-
-// serve answers on the listener until an interrupt. The server's own ServeHTTP is in front of
-// klar's: it answers /v1 (bearer keys) and the test-only --fault.
-// KLAR-GO GAP: App.Serve takes no wrapping handler.
-func (s *Server) serve(l net.Listener) error {
-	server := &http.Server{Handler: s, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	drained := make(chan struct{})
-	go func() {
-		defer close(drained)
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdown)
-	}()
-	if err := server.Serve(l); err != nil && err != http.ErrServerClosed {
-		return err
-	}
-	stop()
-	<-drained
-	return nil
 }

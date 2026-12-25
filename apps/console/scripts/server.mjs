@@ -139,7 +139,7 @@ export async function checkPage(page) {
     const named = e => (e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || (e.textContent || '').trim() || (e.labels && e.labels.length) || e.getAttribute('title') || e.querySelector('svg title,img[alt]'));
     for (const e of document.querySelectorAll('button,a[href],input:not([type=hidden]),select,textarea')) {
       const r = e.getBoundingClientRect();
-      if (r.width === 0 || r.height === 0) continue;
+      if (r.width === 0 || r.height === 0 || e.closest('[aria-hidden=true]')) continue;
       if (!named(e)) out.push('no name: ' + e.outerHTML.slice(0, 160));
     }
     for (const e of document.querySelectorAll('[aria-labelledby],[aria-describedby]'))

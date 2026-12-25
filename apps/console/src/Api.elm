@@ -5,6 +5,7 @@ module Api exposing
     , initKeys
     , listUrl
     , request
+    , secretLost
     , settleKey
     , takeKey
     , toProblem
@@ -113,6 +114,21 @@ toProblem failure =
 
     else
         Remote.withDetail failure.message problem
+
+
+{-| The answer of a write whose answer holds a secret, with these words for the 409 `alreadyDone`: an
+earlier press did the work, but its answer (the only one with the secret) never arrived.
+-}
+secretLost : String -> Result Failure a -> Result Failure a
+secretLost words =
+    Result.mapError
+        (\failure ->
+            if failure.code == "alreadyDone" then
+                { failure | message = words }
+
+            else
+                failure
+        )
 
 
 

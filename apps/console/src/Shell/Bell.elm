@@ -198,6 +198,7 @@ view settings model =
     Indicator.count
         [ Indicator.max 99
         , Indicator.tone Theme.Danger
+        , Indicator.round
         , Indicator.id "bell-unread"
         , Indicator.ariaLabel (String.fromInt model.unread)
         , Indicator.settings settings

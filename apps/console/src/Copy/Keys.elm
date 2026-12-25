@@ -52,6 +52,7 @@ module Copy.Keys exposing
     , scopesLabel
     , secretIntro
     , secretLabel
+    , secretLost
     , secretTitle
     , statusName
     , tableLabel
@@ -221,6 +222,13 @@ revokeMessage locale =
 revoked : Locale -> String -> String
 revoked locale name =
     pick locale ("Trakk tilbake " ++ name) ("Revoked " ++ name)
+
+
+secretLost : Locale -> String
+secretLost locale =
+    pick locale
+        "Den nye nøkkelen ble opprettet, men svaret med hemmeligheten kom aldri frem, og den vises bare én gang. Trekk tilbake den nye nøkkelen og lag en ny."
+        "The new key was created, but the answer with its secret never arrived, and it is shown only once. Revoke the new key and create another."
 
 
 rotated : Locale -> String -> String

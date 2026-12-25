@@ -88,6 +88,12 @@ test('J9 resend: a failed delivery of the enabled endpoint gets a manual attempt
   await page.evaluate(`(() => { const t = document.querySelector('[role=tree] [role=treeitem]'); t.setAttribute('tabindex', '0'); t.focus(); })()`);
   await page.key('ArrowDown');
   assert.ok(await page.evaluate(`!!document.activeElement.closest('[role=tree]')`), 'focus stays in the tree after a key');
+  // On a phone the facts and the request stand one above the other and scroll with the page.
+  await page.setViewport(390, 844);
+  await frames(page);
+  const cut = await page.evaluate(`Array.from(document.querySelectorAll('#delivery-split > *')).filter(e => e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY)).length`);
+  assert.equal(cut, 0, 'no pane has a scrollbar of its own');
+  await page.resetViewport();
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
 

@@ -326,7 +326,7 @@ view context model =
 inspector : Context -> Model -> Detail -> Html Msg
 inspector context model detail =
     Splitter.view SplitterMsg
-        [ Splitter.height 720, Splitter.stackBelow 1000, Splitter.settings context.settings ]
+        [ Splitter.height 720, Splitter.stackBelow 1000, Splitter.stackedAsContent, Splitter.settings context.settings ]
         model.splitter
         [ Splitter.pane "delivery-left" (left context model detail) |> Splitter.minPixels 300
         , Splitter.pane "delivery-right" (right context model detail) |> Splitter.minPixels 360
@@ -457,7 +457,7 @@ bodyView context model detail =
     in
     case Decode.decodeString Decode.value detail.body of
         Ok value ->
-            JsonViewer.view BodyMsg [ JsonViewer.ariaLabel (Texts.requestBodyLabel locale), JsonViewer.settings context.settings ] model.bodyViewer value
+            JsonViewer.view BodyMsg [ JsonViewer.findBox, JsonViewer.ariaLabel (Texts.requestBodyLabel locale), JsonViewer.settings context.settings ] model.bodyViewer value
 
         Err _ ->
             CodeBlock.view [ CodeBlock.settings context.settings ] { id = "delivery-body-text", label = Texts.requestBodyLabel locale, source = detail.body }
@@ -507,5 +507,5 @@ eventPanel context model detail =
             , DescriptionList.text (Texts.colType locale) detail.eventType
             , DescriptionList.text (Texts.colTime locale) (Settings.dateTime context.settings detail.eventAt)
             ]
-        , JsonViewer.view EventMsg [ JsonViewer.ariaLabel (Texts.eventLabel locale), JsonViewer.settings context.settings ] model.eventViewer detail.payload
+        , JsonViewer.view EventMsg [ JsonViewer.findBox, JsonViewer.ariaLabel (Texts.eventLabel locale), JsonViewer.settings context.settings ] model.eventViewer detail.payload
         ]
