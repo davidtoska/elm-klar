@@ -5,19 +5,26 @@ module RoleTestFindingsTest exposing (suite)
 
 import Expect
 import Html exposing (Html)
+import Html.Attributes as Attr
 import Json.Encode as Encode
+import Klar.Chart as Chart
+import Klar.Date as Date exposing (Date)
+import Klar.Diff as Diff
 import Klar.FileDrop as FileDrop
 import Klar.FilterBar as FilterBar
 import Klar.Ids as Ids
 import Klar.Kanban as Kanban
 import Klar.Locale as Locale
+import Klar.NotificationCenter as NotificationCenter
 import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.Settings as Settings
+import Klar.TimeGrid as TimeGrid
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
 import Test.Html.Selector as S
+import Time
 
 
 suite : Test
@@ -44,6 +51,35 @@ suite =
             , test "a movable board does" <|
                 \_ -> board False |> Query.has [ S.text howTo ]
             ]
+        , describe "The help of a TimeGrid"
+            [ test "does not promise Enter without onOpen" <|
+                \_ -> grid [] |> Expect.all [ Query.hasNot [ S.text "Enter opens" ], Query.has [ S.text "Enter starts a new event" ] ]
+            , test "says it with onOpen" <|
+                \_ -> grid [ TimeGrid.onOpen Open ] |> Query.has [ S.text "Enter opens, Space picks one up" ]
+            , test "a read-only grid promises neither" <|
+                \_ ->
+                    grid [ TimeGrid.readOnly True ]
+                        |> Expect.all
+                            [ Query.hasNot [ S.text "Enter opens" ], Query.hasNot [ S.text "Enter starts" ], Query.hasNot [ S.text "Space picks" ] ]
+            ]
+        , describe "Diff.lines of two texts without a last line end"
+            [ test "says so, as for a file" <|
+                \_ -> diffOf "A\nB" "B\nA" |> Query.has [ S.text noNewline ]
+            , test "says nothing when the application ends both, as the docs of lines tell" <|
+                \_ -> diffOf "A\nB\n" "B\nA\n" |> Query.hasNot [ S.text noNewline ]
+            ]
+        , describe "The axis of Chart.dates"
+            [ test "has the year when the dates are years apart" <|
+                \_ -> dates [ day 2021 7 10, day 2024 4 13 ] |> Query.has [ S.text "2021-07-10" ]
+            , test "is short within a year" <|
+                \_ -> dates [ day 2024 4 12, day 2024 4 13 ] |> Query.has [ S.text "12 Apr" ]
+            ]
+        , test "NotificationCenter: the button that marks all as read keeps the focus when it is done" <|
+            \_ ->
+                NotificationCenter.view [ NotificationCenter.onReadAll identity ] { label = "Notifications", ids = Ids.string, items = Remote.Loaded [ NotificationCenter.notification { id = "a", title = "Paid", body = "", at = Time.millisToPosix 0, unread = False } ] }
+                    |> Query.fromHtml
+                    |> Query.find [ S.tag "button", S.containing [ S.text "Mark loaded as read" ] ]
+                    |> Expect.all [ Query.has [ S.attribute (Attr.attribute "aria-disabled" "true") ], Query.has [ S.disabled False ] ]
         , describe "UploadQueue with a refused file beside accepted ones"
             [ test "the refused files alone come in a second message, which the first makes void" <|
                 \_ ->
@@ -150,3 +186,38 @@ after sent state =
 
         Err _ ->
             state
+
+
+type GridMsg
+    = Open String
+    | Inside TimeGrid.Msg
+
+
+grid : List (TimeGrid.Attribute String GridMsg) -> Query.Single GridMsg
+grid attributes =
+    TimeGrid.init "grid"
+        |> TimeGrid.showDate (day 2024 4 12)
+        |> TimeGrid.view Inside attributes
+        |> Query.fromHtml
+
+
+noNewline : String
+noNewline =
+    "No newline at end of file"
+
+
+diffOf : String -> String -> Query.Single msg
+diffOf old new =
+    Diff.viewStatic [] (Diff.lines [] old new) |> Query.fromHtml
+
+
+dates : List Date -> Query.Single msg
+dates days =
+    Chart.line [ Chart.dates days ] [ Chart.series "Level" (List.map (Date.toEpochDay >> toFloat) days) ]
+        |> Query.fromHtml
+        |> Query.find [ S.class "klar-chart__x" ]
+
+
+day : Int -> Int -> Int -> Date
+day year month number =
+    Date.fromParts year month number |> Maybe.withDefault (Date.fromEpochDay 0)

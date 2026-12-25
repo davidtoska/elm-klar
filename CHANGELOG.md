@@ -14,6 +14,15 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 The API in this list differs from the pre-release that the example applications and the
 gallery first used. If you built against a source checkout, change these before 1.0.0:
 
+- A toast never lies on an open dialog or drawer: it stands beside it or in a band above it, and
+  the dialog keeps its place until it closes. The button that sends a comment, a chat message
+  or a `form` stays free while the focus is in it.
+- klar-go: the 403 text of `Ctx.Require` no longer ends with the code of the permission. The code
+  is in the answer's `permission`; `Config.PermissionName` gives its name in words for the text.
+- `UploadQueue.canAdd` is `True` when a refused file stands beside accepted ones, and a file
+  that `FileDrop` refuses no longer stops the good ones chosen with it.
+- `Spec.whole` keeps typed decimals and shows its problem; it no longer rounds them.
+- The all-day row of a `TimeGrid` stays under the header while the hours scroll (`maxHeight`).
 - `WorkQueue.showDetail` shows the detail pane of a narrow queue without moving the focus, for
   an update that opens a form or a list in the detail itself.
 - `WorkflowBuilder.readOnly True` shows the facts of the selected step as text, not disabled

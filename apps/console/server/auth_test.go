@@ -359,7 +359,7 @@ func TestNorwegianMessages(t *testing.T) {
 	if r := k.get("/api/tenants/2"); r.obj(t)["message"] != "Posten finnes ikke." {
 		t.Errorf("not found: %s", r.body)
 	}
-	if r := k.get("/api/tenants"); r.obj(t)["message"] != "Rollen din har ikke lov til dette. Det krever tenant.read." {
+	if r := k.get("/api/tenants"); r.obj(t)["message"] != "Rollen din har ikke lov til dette." {
 		t.Errorf("forbidden: %s", r.body)
 	}
 	if r := k.send("PUT", "/api/preferences", map[string]any{"locale": "xx"}); r.obj(t)["fields"].(map[string]any)["locale"] != "Denne verdien er ikke tillatt." {
