@@ -3,7 +3,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, press, backAndStay, switchTo } from './server.mjs';
 
 let server;
 let page;
@@ -154,4 +154,17 @@ test('F21 the live feed refreshes the customers list when someone else adds a cu
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   await page.wait(`document.body.innerText.includes('AAA Levende AS')`, 'the new customer in the open list without a reload');
+});
+
+test('QA 1-1 Back on a typed customer answered with Stay keeps the name and the address rows', { timeout: 120000 }, async () => {
+  await switchTo(page, server.url, people.dana, '/customers');
+  await page.click('#customers-new');
+  await page.wait('!!document.querySelector("#customer-name")', 'the customer form');
+  await page.text('#customer-name', 'QA Typed AS');
+  await press(page, 'form button', /^Add (an )?(address|site)/i);
+  const rows = () => page.evaluate('document.querySelectorAll("form input").length');
+  const before = await rows();
+  await backAndStay(page);
+  assert.equal(await page.evaluate('document.querySelector("#customer-name").value'), 'QA Typed AS');
+  assert.equal(await rows(), before);
 });

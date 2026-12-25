@@ -5,7 +5,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, goto, signIn, checkPage, problems } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, goto, signIn, checkPage, problems, dayAt } from './server.mjs';
 
 let server;
 let page;
@@ -37,6 +37,10 @@ test('D1 the tiles equal the API and every chart is drawn', { timeout: 120000 },
   await page.wait(`!!document.getElementById('tile-orders-due') && /\\d/.test(document.getElementById('tile-orders-due').innerText)`, 'the first tile');
   assert.equal(number(await tileText('tile-orders-due')), tiles.ordersDue);
   assert.equal(number(await tileText('tile-routes-out')), tiles.routesOut);
+  // QA 1-10: a completed route is not out
+  const out = (await api(server.url, cookie, 'GET', `/api/routes?status=out&from=${dayAt(0)}&to=${dayAt(0)}&pageSize=50`)).body;
+  assert.ok(out.items.every(r => r.status === 'out'));
+  assert.equal(tiles.routesOut, out.total, 'the tile counts the routes the list calls out');
   assert.equal(number(await tileText('tile-exceptions')), tiles.exceptionsPastDue);
   assert.equal(number(await tileText('tile-unplanned')), tiles.unplannedTomorrow);
   assert.equal(number(await tileText('tile-workshop')), tiles.vehiclesInWorkshop);

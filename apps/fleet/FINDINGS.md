@@ -391,7 +391,7 @@ The library gaps the plan foresaw (section 8), and what became of them:
 - The coverage run found writes that the route table said were covered and no test reached: editing a work order, assigning
   an exception, the resolutions "resequence" and "credit", and a departure on another day. They have tests now
   (`remaining_test.go`) and held. A hand-kept list of "hit elsewhere" routes is not proof; the coverage number is.
-- `main.js` is 7.3 MB (1.2 MB gzipped), twice the 3.5 MB bar. The other example applications are 6.2 to 7.4 MB, so the
+- `main.js` is 7.5 MB (1.2 MB gzipped), twice the 3.5 MB bar. The other example applications are 6.2 to 7.4 MB, so the
   size comes mostly from the library and the compiler's output, not from Fleet's own screens. No minifier is installed.
 - `/api/search` scanned the orders with LIKE; measured and changed in F34.
 
@@ -453,3 +453,24 @@ one-line cells of `DataGrid` (`Page.Import.Grid`). What came up on the way:
 - The dashboard's gauge drew 0 %, in the lowest zone, when no stop with a time window was done yet. It says so instead
   (`0 / 0` with `Chart.emptyText`; browser D4).
 - The calendar of the shift schedule read "unconfirmed shifts" for a marked day without the number (browser F24).
+
+## Two testers and every role (25 Dec 2026)
+
+What they found, by cause. The ids are theirs.
+
+- **A question that forgot the page (1-1).** Back changes the address before anyone is asked. `LeaveGuard` puts it back, and
+  that second change opened the page anew, so Stay emptied the form. `Main` keeps the page now when the guard is open or
+  when the address it hears is the one it already shows.
+- **A state without a way on (1-2, 2-1).** A partial delivery leaves the order `out`, and every resolution wanted `failed`.
+  `server/remainder.go` says when parcels are left with the depot, and the resolutions, the order page and the reports ask it.
+- **Rights by address (1-3).** The navigation hid the customers and the board from a driver; the server answered them.
+- **Actions the server refuses (1-5, 1-6).** `Context.mayChange` is the one place that knows the depot rule on the client.
+- **Texts that were wrong for some roles (1-7, 2-9).** An empty history and a hidden one were the same answer.
+- **Codes on the page (1-21, 2-7, 2-8, 2-11).** `Remote.withCode` is for whoever repairs the program, so it is not used in
+  what people read; the audit sentences replace the server's own codes also in English (`Copy.Trail`, `TrailTest`).
+- **Columns behind the edge (1-11, 2-6).** Fixed widths for the short columns, and city and depot last. Browser tests ask what
+  is on top at each heading (`hiddenColumns`), so a column behind the pinned actions counts as hidden.
+- Money is written as Klar writes it in tiles and tables ("NOK 285.93"), also where the app made its own text ("kr 285.93").
+- KLAR: a refused file in `UploadQueue` with `addImmediately` keeps the next good file waiting behind a dimmed "Add file to
+  queue". The driver has "Clear selection", so it is left as it is.
+- KLAR: a `Kanban` with moving disabled still says "Choose a move button. Arrow keys choose a stage and position".

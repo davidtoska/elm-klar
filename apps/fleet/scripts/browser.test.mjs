@@ -859,7 +859,7 @@ test('F14 J8 exception queue: New attempt resolves the failed delivery, the navi
   await goto(page, server.url + `/exceptions/${third}`);
   await page.wait(`!!document.querySelector('#exception-resolve') && document.body.innerText.includes('NF-100006')`, 'the detail pane of NF-100006');
   await page.wait(`Array.from(document.querySelectorAll('input[type=radio][name="exception-resolution"]')).some(r => r.disabled)`, 'a disabled resolution');
-  await see(page, 'has failed 3 times');
+  await see(page, 'has had 3 attempts');
   assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('input[type=radio][name="exception-resolution"]')).filter(r => r.checked).length`), 1, 'one resolution is chosen');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });

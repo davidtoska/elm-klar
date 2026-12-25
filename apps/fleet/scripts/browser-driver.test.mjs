@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, goto, signIn, checkPage, problems } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, goto, signIn, checkPage, problems, press, switchTo } from './server.mjs';
 
 let server;
 let page;
@@ -72,6 +72,20 @@ test('J7 run sheet: arrive, photo, cash and the code, a wrong code is refused on
   await page.wait(`!!document.querySelector('[id^="remove-file-"]')`, 'the file to be added as proof');
   assert.equal((await mySheet(cookie)).stops.find(s => s.id === next.id).files.length, 1, 'the server holds the file');
 
+  // QA 1-9: a partial delivery may be paid for, so the cash field stays with a word about it.
+  await press(page, 'label', /^Partly delivered$/);
+  await see(page, 'Enter what the recipient paid for the parcels delivered.');
+  assert.ok(await page.evaluate('!!document.querySelector("#stop-cash")'), 'the cash field on a partial delivery');
+  await press(page, 'label', /^Delivered$/);
+
+  // QA 1-8: the way back asks before it drops what was typed, and Stay keeps it.
+  await page.text('#stop-cash', '900');
+  await press(page, 'main a', /My route$/);
+  await see(page, 'Leave without saving?');
+  await press(page, 'button', /^Stay$/);
+  await page.wait('!document.body.innerText.includes("Leave without saving?")', 'the question to go');
+  assert.match(await page.evaluate('document.querySelector("#stop-cash").value'), /^900/);
+
   // Cash, then a wrong code: refused on the code's own field, the stop is still arrived.
   await page.text('#stop-cash', '1250');
   assert.equal(await page.evaluate(`document.querySelector('#record-stop').disabled`), true, 'Deliver waits for the four digits');
@@ -85,6 +99,16 @@ test('J7 run sheet: arrive, photo, cash and the code, a wrong code is refused on
   assert.ok(await noSideways(), 'no sideways scroll on the stop');
   assert.deepEqual(await checkPage(page), []);
 
+  // QA 1-12: a refused amount puts the focus in its field.
+  await page.text('#stop-cash', '900');
+  await page.click('#stop-code');
+  await page.send('Input.insertText', { text: '4821' });
+  await page.wait('!document.querySelector("#record-stop").disabled && !document.body.innerText.includes("does not match")', 'the new code to count');
+  await page.click('#record-stop');
+  await see(page, 'Collect exactly');
+  await page.wait('document.activeElement.id === "stop-cash"', 'the focus in the cash field');
+  await page.text('#stop-cash', '1250');
+  await page.click('#stop-code');
   await page.send('Input.insertText', { text: '4821' });
   await page.wait('!document.querySelector("#record-stop").disabled && !document.body.innerText.includes("does not match")', 'the new code to count');
   await page.click('#record-stop');
@@ -156,5 +180,22 @@ test('C8 driver half: another driver\'s stop is not found, in the page and in th
   await page.evaluate(`fetch('/api/session', { method: 'DELETE', headers: { 'Idempotency-Key': 'out-1', 'Content-Type': 'application/json' } })`);
   await signIn(page, server.url, kari, `/my-route/stops/${stop.id}`);
   await page.wait(`Array.from(document.querySelectorAll("h1")).some(h => h.textContent.includes("Page not found"))`, 'the Not found page');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('QA 1-3 a driver reads neither the customer register nor the dispatch board, in the page and in the API', { timeout: 120000 }, async () => {
+  const kari = { email: 'kari@fleet.test', password: 'fleet-driver-2', name: 'Kari Olsen' };
+  const cookie = await apiSignIn(server.url, kari);
+  const day = new Date().toISOString().slice(0, 10);
+  for (const path of ['/api/customers', '/api/customers/1', '/api/customers/1/stats', '/api/customers/search?q=a', '/api/board/' + day, '/api/plan/' + day]) {
+    assert.equal((await api(server.url, cookie, 'GET', path)).status, 403, path);
+  }
+  const routes = (await api(server.url, cookie, 'GET', '/api/routes?pageSize=50')).body.items;
+  assert.ok(routes.every(r => r.driverName === 'Kari Olsen'), 'only the own routes');
+  await switchTo(page, server.url, kari, '/my-route');
+  for (const path of ['/customers', '/customers/1', '/dispatch/' + day, '/plan/' + day]) {
+    await goto(page, server.url + path);
+    await see(page, 'This page is not available for your role.');
+  }
   assert.deepEqual(problems(page, refusals), []);
 });

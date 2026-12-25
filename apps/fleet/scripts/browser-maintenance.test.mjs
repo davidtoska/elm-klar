@@ -3,7 +3,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, press, hiddenColumns, dayAt } from './server.mjs';
 
 let server;
 let page;
@@ -106,4 +106,43 @@ test('F26 a calendar plan: the rule is described, the next dates are listed and 
   assert.match(stored.rrule, /FREQ=YEARLY/);
   assert.ok(stored.dates.length >= 4 && stored.dates.length <= 60, 'dates: ' + stored.dates.length);
   assert.deepEqual(problems(page, /status of 40[13]|status of 422|Failed to load resource/), []);
+});
+
+test('QA 2-4 a plan with fixed dates starts on the day that is chosen, and its repeat choices follow it', { timeout: 180000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.mona);
+  const found = (await api(server.url, cookie, 'GET', '/api/vehicles?q=EL%2010001&pageSize=5')).body.items[0];
+  await signIn(page, server.url, people.mona, `/vehicles/${found.id}`);
+  await see(page, 'Registered');
+  await press(page, '[role=tab]', /^Maintenance/);
+  await page.click('#plan-new');
+  await page.wait('!!document.querySelector("#plan-form")', 'the plan drawer');
+  assert.ok(!(await page.evaluate('!!document.querySelector("#plan-first-day")')), 'an interval plan has no first day');
+  await choose('Fixed dates');
+  await page.wait('!!document.querySelector("#plan-first-day")', 'the first day');
+  assert.equal(await page.evaluate('document.querySelector("#plan-first-day").value'), dayAt(0), 'today until another day is chosen');
+  await page.text('#plan-name', 'QA inspection');
+  await page.text('#plan-first-day', '2027-03-20');
+  await page.key('Tab');
+  await page.evaluate(`Array.from(document.querySelectorAll('#plan-recurrence-fieldset label, #plan-recurrence-fieldset button, #plan-recurrence-fieldset [role=radio]')).find(e => e.textContent.trim() === 'Yearly').click()`);
+  await page.wait('document.querySelector("#plan-dates")?.innerText.includes("2027-03-20, 2028-03-20")', 'the dates from the chosen day');
+  assert.ok(await page.evaluate('/20 March/.test(document.querySelector("#plan-recurrence-fieldset").innerText)'), 'the yearly choice is the chosen day');
+  await page.click('#plan-save');
+  await page.wait('!document.querySelector("#plan-form")', 'the drawer to close');
+  const stored = (await api(server.url, cookie, 'GET', `/api/maintenance/plans?vehicle=${found.id}`)).body.find(p => p.title === 'QA inspection');
+  assert.equal(stored.startOn, '2027-03-20');
+  assert.deepEqual(stored.dates.slice(0, 2), ['2027-03-20', '2028-03-20']);
+  assert.equal(stored.nextDueOn, '2027-03-20');
+});
+
+test('QA 2-5, 2-6 the mechanic sees Book workshop and the status at 1280 px, and starts a work order from the page', { timeout: 150000 }, async () => {
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await signIn(page, server.url, people.mona, '/maintenance');
+  await page.wait('document.querySelectorAll("tbody tr a").length > 0', 'the due plans');
+  assert.deepEqual(await hiddenColumns(page, ['Vehicle', 'Plan', 'Due', 'Book workshop']), []);
+  await press(page, '[role=tab]', /^Work orders/);
+  await page.wait('!!document.querySelector("#orders-filter-all") && document.querySelectorAll("tbody tr a").length > 0', 'the work orders');
+  assert.deepEqual(await hiddenColumns(page, ['Number', 'Vehicle', 'Status', 'Title', 'Due']), []);
+  await page.click('#workorder-new');
+  await page.wait('location.pathname === "/work-orders/new" && !!document.querySelector("#workorder-form")', 'the empty work order');
+  assert.deepEqual(await checkPage(page), []);
 });

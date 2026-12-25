@@ -4,7 +4,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, dayAt, tagAt } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, dayAt, tagAt, press } from './server.mjs';
 
 let server;
 let page;
@@ -154,5 +154,41 @@ test('F27 the Work orders tab pages, sorts and searches on the server', { timeou
   await page.click('#orders-filter-all');
   await page.wait(`!!document.querySelector('#orders-filter-all') && document.querySelectorAll('tbody tr').length === 25`, 'the first page of 25');
   await see(page, String(total));
+  assert.deepEqual(await checkPage(page), []);
+});
+
+test('QA 2-2, 2-3, 2-16 the refused odometer names its reason on the field, cancelling asks first, and the vehicle is required', { timeout: 180000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.mona);
+  const vehicle = (await api(server.url, cookie, 'GET', '/api/vehicles?pageSize=1')).body.items[0];
+  const made = await api(server.url, cookie, 'POST', '/api/work-orders', { vehicleId: vehicle.id, kind: 'repair', title: 'QA door', dueOn: dayAt(3), fromOn: dayAt(3), toOn: dayAt(3), lines: [] });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const status = async () => (await api(server.url, cookie, 'GET', `/api/work-orders/${made.body.id}`)).body;
+  let now = made.body;
+  for (const body of [{ status: 'scheduled', fromOn: dayAt(3), toOn: dayAt(3) }, { status: 'in_progress' }]) {
+    now = (await api(server.url, cookie, 'POST', `/api/work-orders/${made.body.id}/status`, { version: now.version, ...body })).body;
+  }
+  await signIn(page, server.url, people.mona, `/work-orders/${made.body.id}`);
+  await see(page, 'No lines yet.');
+  await page.click('#workorder-done');
+  await page.wait('!!document.querySelector("#workorder-odometer")', 'the odometer field');
+  await page.text('#workorder-odometer', '100');
+  await page.click('#workorder-done');
+  await page.wait('document.querySelector("#workorder-odometer").getAttribute("aria-invalid") === "true"', 'the field marked');
+  await see(page, `The odometer cannot be below ${vehicle.odometerKm.toLocaleString('en-US')} km`);
+  await page.wait('document.activeElement.id === "workorder-odometer"', 'the focus in the field');
+  assert.equal((await status()).status, 'in_progress');
+  await page.click('#workorder-cancelled');
+  await see(page, 'A cancelled work order cannot be opened again.');
+  await press(page, '[role=alertdialog] button, [role=dialog] button', /^Keep it$/);
+  await page.wait('!document.querySelector("#workorder-dialog-confirm")', 'the question to go');
+  assert.equal((await status()).status, 'in_progress', 'nothing happens before the answer');
+  await page.click('#workorder-cancelled');
+  await page.click('#workorder-dialog-confirm');
+  await page.wait('!document.querySelector("#workorder-cancelled")', 'the cancelled order without its actions');
+  assert.equal((await status()).status, 'cancelled');
+  await signIn(page, server.url, people.mona, '/work-orders/new');
+  await page.wait('!!document.querySelector("#workorder-form")', 'the form');
+  await press(page, '#workorder-form button', /^Create$/);
+  await page.wait('document.querySelector("#workorder-vehicle").getAttribute("aria-invalid") === "true"', 'the vehicle among the first errors');
   assert.deepEqual(await checkPage(page), []);
 });

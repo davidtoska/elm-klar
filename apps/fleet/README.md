@@ -34,7 +34,7 @@ fresh `--db`). The browser case in brackets presses the same step.
 
 1. Dana (dispatcher, Oslo): Operations today, with the on-time rate against its target, the routes out, the exceptions past
    due, tomorrow's unplanned orders and the five routes most at risk. With `--simulate` the numbers move (D1, C16).
-2. Exceptions: `NF-100003` is past due. Resolve it with "New attempt" for tomorrow; the order shows attempt 2, the whole
+2. Exceptions: the "Damaged" one is a partly delivered order, with the same three ways on for the rest. `NF-100003` is past due. Resolve it with "New attempt" for tomorrow; the order shows attempt 2, the whole
    tracking and the message recorded for the recipient (J8).
 3. Day plan, tomorrow: "Build draft routes", then a draft's sequence editor. Move a stop with the keys: arrival times, slack
    and kilometres change. Undo. "Propose order", compare, accept (J3, J4).
@@ -256,21 +256,21 @@ The application no longer wraps the App: `Content-Language`, the saved language 
 | Measure | Target | Now | |
 | --- | --- | --- | --- |
 | Routed screens | 29, 31 with D1 and D5, and settings, search, print, Not found, No access | 31 and those (`Route.elm` has 50 addresses) | yes |
-| Elm, without tests | 13 000 lines | 47 300 in `src` | yes |
-| Go, without tests; tests | 10 000; 3 500 lines | 20 500; 8 500 | yes |
+| Elm, without tests | 13 000 lines | 48 000 in `src` | yes |
+| Go, without tests; tests | 10 000; 3 500 lines | 20 600; 8 700 | yes |
 | Seed, full: rows | 101 000 orders | 101 800 orders, 6 200 exceptions, 8 600 routes | yes |
 | Seed, full: time and size | 15 s, 80 MB | 50 to 98 s on a busy machine, 256 MB | **no** |
 | Seed, small | under 1 s, at most 600 stops, all fixtures | under 0.2 s, about 510 stops, all fixtures | yes |
 | Roles, permissions, demo users | 6, 27, 8 | 6, 28, 8 | yes |
-| Go tests | 113, coverage 70 % | 238, 83 % (with `-short`) | yes |
+| Go tests | 113, coverage 70 % | 244, 83 % (with `-short`) | yes |
 | `go test -short` | under 20 s idle | 44 to 64 s on a busy machine; never measured idle | not shown |
 | elm-test | 22 cases | 130 | yes |
-| Browser cases | 30 | 116 in 25 files, and 2 more by hand (`FLEET_WALK=all`) | yes |
+| Browser cases | 30 | 128 in 25 files, and 2 more by hand (`FLEET_WALK=all`) | yes |
 | Browser time | 4 minutes a file, 6 for all | the longest are `-walk` (4 to 6 minutes) and `browser` (2 min 20 s); together about 35 minutes, for four times the cases | **no** |
 | Speed | COMMON 2.6, plan 6.4 | all but one, see "Speed" | nearly |
 | Lint and format | clean | klar-lint (one finding verified by hand), elm-format, gofmt, vet and check-text clean | yes |
-| Module sizes | Elm 800, Go 600 lines | the largest 798 and 594 largest 789 and 594 | yes |
-| `main.js` | 3.5 MB | 7.3 MB (1.2 MB gzipped); the other example applications 6.2 to 7.4 | **no** |
+| Module sizes | Elm 800, Go 600 lines | the largest 798 and 594 | yes |
+| `main.js` | 3.5 MB | 7.5 MB (1.2 MB gzipped); the other example applications 6.2 to 7.4 | **no** |
 | Klar modules | 90 | 96, no CSS beyond `print.css`, one port file | yes |
 | Product checks | the tour on a Sunday and a weekday, both languages, light and dark | `browser-walk` opens every page as every role on both days; the tour's journeys pass with both clocks | yes |
 
@@ -298,4 +298,4 @@ After sign-in on a `--demo` server the user menu has "Switch demo user" (`POST /
 - Utilisation (D5): `GET /api/reports/utilisation?from=&to=&depot=&group=kind|vehicle|driver|depot` (`report.read`) answers `{ summary, rows, currency }` with sums only (`routes, stops, kmX10, loadG, capacityG, driveMin, workMin, shiftMin, daysUsed, daysOpen, costMinor, costPerStopMinor`); `/export.csv` needs `export.csv`. Amounts are whole øre, rounded once per route. `shiftMin` is 0 by kind and by vehicle, the two day counts are 0 by driver.
 - The week (D4): `GET /api/shifts` with `depot=` also answers `cover`: `{ day, shifts, routes, covered }` for each day, `covered` the routes whose driver has a shift that day. `POST /api/shifts/copy-week` `{ depotId, fromWeek, toWeek }` (Mondays; `shift.write`) answers `{ created, skipped: [{ driverId, driverName, day, reason }] }`, the reason in the language of the request. `PUT /api/routes/{id}` takes `strict: true`: a draft is refused (409 `notFeasible`) when the change adds a broken hard rule.
 - Standing orders (D3): `GET /api/standing-orders?customer=` (`order.read`; empty for a driver), `POST /api/standing-orders` and `PUT /api/standing-orders/{id}` `{ version, customerId, addressId, rrule, startOn, dates, windowFromMin, windowToMin, weightG, volumeL, parcels, cooled, priceMinor, active }` and `POST /api/standing-orders/{id}/generate` (`order.write`, the depot of the site). The writes answer `{ standing, made }`, `made` with the numbers of the new orders. The dates come from the client (at most 26 weeks); the server makes one order per date, 14 days ahead. The day roll calls `generate` through the API.
-- Customers (F21): `GET /api/customers` (sorts `number, name, segment, serviceClass, id`; filters `segment`, `serviceClass` as lists, `status=active|inactive`, `active=yes|no`, `q` over name, number, organisation number and contact), `GET /api/customers/export.csv` (`export.csv`), `GET /api/customers/{id}` (the customer, its site addresses as `addresses` with `uses`, `recipientCount`, the trail), `GET /api/customers/{id}/stats` (`orders90`, `onTimeRate`, `failedRate`, `revenueMinor`, `weeks`: 26 Monday-dated counts), `POST /api/customers`, `PUT /api/customers/{id}` (`version`, address rows `addresses.N.*`, at most 30; a row with `id` is kept, a stored row that is not sent is deleted when unused and deactivated when orders use it) and `POST /api/customers/{id}/deactivate` (`customer.write`).
+- Customers (F21; not for a driver, who reads the recipient on the own stops): `GET /api/customers` (sorts `number, name, segment, serviceClass, id`; filters `segment`, `serviceClass` as lists, `status=active|inactive`, `active=yes|no`, `q` over name, number, organisation number and contact), `GET /api/customers/export.csv` (`export.csv`), `GET /api/customers/{id}` (the customer, its site addresses as `addresses` with `uses`, `recipientCount`, the trail), `GET /api/customers/{id}/stats` (`orders90`, `onTimeRate`, `failedRate`, `revenueMinor`, `weeks`: 26 Monday-dated counts), `POST /api/customers`, `PUT /api/customers/{id}` (`version`, address rows `addresses.N.*`, at most 30; a row with `id` is kept, a stored row that is not sent is deleted when unused and deactivated when orders use it) and `POST /api/customers/{id}/deactivate` (`customer.write`).

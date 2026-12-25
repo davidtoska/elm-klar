@@ -4,7 +4,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, goto, signIn, signOut, press, checkPage, problems, tagAt, dayAt } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, goto, signIn, signOut, press, checkPage, problems, tagAt, dayAt, backAndStay, switchTo } from './server.mjs';
 
 let server;
 let page;
@@ -102,13 +102,21 @@ test('F32 the exception queue: a acknowledges, g r goes to the reports and resol
   await page.wait('!!document.querySelector("#exception-resolve")', 'the detail');
   await page.key('a');
   for (let i = 0; (await queue()).items.find(item => item.id === open.id).status === 'open'; i++) { assert.ok(i < 60, 'a acknowledges the chosen exception'); await new Promise(r => setTimeout(r, 100)); }
+  // QA 1-14: r leads to the choices, it carries nothing out
+  await page.click(`#exception-queue-item-${open.id}`);
+  await page.key('r');
+  await page.wait('!!document.querySelector("#exception-resolution")?.closest("fieldset, [role=radiogroup], div")?.contains(document.activeElement) && document.activeElement !== document.body', 'the focus on the resolutions');
+  await new Promise(r => setTimeout(r, 500));
+  assert.notEqual((await queue()).items.find(item => item.id === open.id)?.status ?? 'gone', 'resolved');
+  assert.ok((await queue()).items.some(item => item.id === open.id), 'the exception is still in the queue');
   assert.deepEqual(problems(page, refusals), []);
 });
 
 test('F32 the sequence editor: Ctrl+Z, Ctrl+Shift+Z and Ctrl+S', { timeout: 120000 }, async () => {
   const cookie = await apiSignIn(server.url, people.dana);
   const route = (await api(server.url, cookie, 'GET', `/api/routes?q=OSL-${tagAt(1)}-03`)).body.items.find(item => item.code === `OSL-${tagAt(1)}-03`);
-  await goto(page, `${server.url}/routes/${route.id}/sequence`);
+  await goto(page, `${server.url}/routes/${route.id}`);
+  await press(page, 'main a, main button', /^Edit sequence$/);
   await page.wait('document.querySelectorAll("[data-arrival]").length > 2', 'the stops');
   const order = () => page.evaluate('Array.from(document.querySelectorAll("[data-arrival]")).map(e => e.getAttribute("data-arrival")).join()');
   const until = async (wanted, what) => { for (let i = 0; (await order() === wanted.is) !== wanted.same; i++) { assert.ok(i < 80, what); await new Promise(r => setTimeout(r, 100)); } };
@@ -122,6 +130,9 @@ test('F32 the sequence editor: Ctrl+Z, Ctrl+Shift+Z and Ctrl+S', { timeout: 1200
   await until({ is: first, same: true }, 'Ctrl+Z puts it back');
   await page.key('Z', 10);
   await until({ is: moved, same: true }, 'Ctrl+Shift+Z moves it again');
+  // QA 1-1: the browser's Back asks, and Stay keeps the reordering
+  await backAndStay(page);
+  assert.equal(await order(), moved, 'the order of the stops after Stay');
   await page.key('s', 2);
   await see(page, `Route OSL-${tagAt(1)}-03 is saved.`);
   const stored = (await api(server.url, cookie, 'GET', `/api/routes/${route.id}`)).body.stops.filter(s => s.status !== 'skipped').map(s => s.orderNumber).join();

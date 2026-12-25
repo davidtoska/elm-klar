@@ -4,7 +4,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, dayAt } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, dayAt, press, switchTo } from './server.mjs';
 
 let server;
 let page;
@@ -139,4 +139,15 @@ test('J9 moving the 06:00 shift of tomorrow to Jonas Lie is refused with the res
   assert.equal(now.driverId, 4, 'the shift stays with driver 4');
   assert.equal(now.version, mine.version, 'and was not written');
   assert.deepEqual(await checkPage(page), []);
+});
+
+test('QA 1-6 the schedule opens on the dispatcher\'s own depot, and another depot\'s is read only', { timeout: 150000 }, async () => {
+  await switchTo(page, server.url, people.bjorn, '/schedule');
+  await see(page, 'Bergen Harbour');
+  await page.wait('!!document.querySelector("#schedule-confirm")', 'Confirm shifts on the own depot');
+  await press(page, 'button, [role=combobox]', /Bergen Harbour|^Depot$/);
+  await press(page, '[role=option]', /^Oslo Central/);
+  await page.wait('!!document.querySelector("#other-depot")', 'the reason on another depot');
+  assert.ok(!(await page.evaluate('!!document.querySelector("#schedule-confirm")')), 'no Confirm shifts there');
+  assert.deepEqual(problems(page, /status of 401|status of 422/), []); // the 422 is J9's refused move
 });

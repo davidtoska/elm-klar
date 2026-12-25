@@ -3,7 +3,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, press, hiddenColumns, backAndStay, switchTo } from './server.mjs';
 
 let server;
 let page;
@@ -201,4 +201,84 @@ test('F22 exceptions: the seeded view asks the queue for open ones only, a new v
   await see(page, 'Open exceptions');
   await page.key('Escape');
   assert.deepEqual(await checkPage(page), []);
+});
+
+const wide = () => page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+const words = selector => page.evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).filter(e => e.getClientRects().length).map(e => e.innerText.trim())`);
+
+test('QA 1-1 Back on a typed order answered with Stay keeps every word, and asks again the next time', { timeout: 150000 }, async () => {
+  await wide();
+  await switchTo(page, server.url, people.dana, '/orders');
+  await page.click('#orders-new');
+  await page.wait('!!document.querySelector("#order-reference")', 'the order form');
+  await page.text('#order-reference', 'QA-TYPED');
+  await page.text('#order-weight', '12');
+  const typed = () => page.evaluate('[document.querySelector("#order-reference").value, document.querySelector("#order-weight").value]');
+  const before = await typed();
+  for (const time of ['first', 'second']) {
+    await backAndStay(page);
+    assert.deepEqual(await typed(), before, `the form after the ${time} Stay`);
+  }
+  // the same on an edit, whose fields came from the server
+  const cookie = await apiSignIn(server.url, people.dana);
+  const own = (await api(server.url, cookie, 'GET', '/api/orders?status=new&depot=1&window=all&pageSize=5')).body.items[0];
+  await page.evaluate('history.back()');
+  await press(page, 'button', /^Leave$/);
+  await page.wait('location.pathname === "/orders"', 'the list after Leave');
+  await signIn(page, server.url, people.dana, `/orders/${own.id}`);
+  await page.click('#order-edit');
+  await page.wait('!!document.querySelector("#order-reference")', 'the edit form');
+  await page.text('#order-reference', 'QA-EDITED');
+  await backAndStay(page);
+  assert.equal(await page.evaluate('document.querySelector("#order-reference").value'), 'QA-EDITED');
+  await page.evaluate('history.back()');
+  await press(page, 'button', /^Leave$/);
+  await page.wait('!document.querySelector("#order-reference")', 'the form to be left');
+});
+
+test('QA 1-5, 1-7, 2-8 another depot\'s order offers no change, a hidden history says so, and codes are words', { timeout: 150000 }, async () => {
+  const mats = await apiSignIn(server.url, people.mats);
+  const oslo = (await api(server.url, mats, 'GET', '/api/orders?status=new&depot=1&window=all&pageSize=5')).body.items[0];
+  await switchTo(page, server.url, people.bjorn, `/orders/${oslo.id}`);
+  await see(page, oslo.number);
+  await see(page, 'Oslo Central');
+  assert.ok(await page.evaluate('!!document.querySelector("#other-depot")'), 'the page says why nothing can be changed');
+  assert.equal(await page.evaluate('document.querySelectorAll("#order-edit, #order-cancel, #order-hold, #order-duplicate").length'), 0, 'no action the server refuses');
+  await signIn(page, server.url, people.bjorn, `/orders/${oslo.id}/edit`);
+  await page.wait('!!document.querySelector("#other-depot")', 'the reason in place of the form');
+  assert.ok(!(await page.evaluate('!!document.querySelector("#order-reference")')), 'no form to fill in for nothing');
+  assert.deepEqual(await checkPage(page), []);
+  const tab = name => press(page, '[role=tab]', new RegExp('^' + name));
+  await switchTo(page, server.url, people.dana, `/orders/${oslo.id}`);
+  await page.wait('!!document.querySelector("#order-edit")', 'Dana may change the order of her own depot');
+  await tab('History');
+  await see(page, 'Your role cannot see the history of changes.');
+  assert.ok(!(await page.evaluate('document.body.innerText.includes("No recorded changes")')));
+  const tried = (await api(server.url, mats, 'GET', '/api/orders?q=NF-100003&window=all&pageSize=5')).body.items[0];
+  await signIn(page, server.url, people.dana, `/orders/${tried.id}`);
+  await tab('Tracking');
+  await see(page, 'Failed: Nobody at the address');
+  await tab('Attempts');
+  await see(page, 'Nobody at the address');
+  assert.ok(!(await page.evaluate('document.body.innerText.includes("nobodyHome")')), 'no code of the server');
+});
+
+test('QA 1-11, 2-6 at 1280 px the lists show the status and the numbers one decides by', { timeout: 150000 }, async () => {
+  await wide();
+  const cookie = await apiSignIn(server.url, people.dana);
+  await switchTo(page, server.url, people.dana, '/orders');
+  await page.wait('document.querySelectorAll("tbody tr a").length > 3', 'the orders');
+  assert.deepEqual(await hiddenColumns(page, ['Number', 'Customer', 'Time window', 'Status', 'Priority', 'Weight (kg)']), []);
+  const cut = await page.evaluate(`Array.from(document.querySelectorAll('tbody tr td *')).filter(e => /^\\d{4}-\\d\\d-\\d\\d \\d\\d:/.test(e.textContent.trim()) && e.scrollWidth > e.clientWidth + 1).length`);
+  assert.equal(cut, 0, 'the whole time window is readable');
+  const day = (await api(server.url, cookie, 'GET', '/api/dashboard/tiles')).body.day ?? null;
+  const route = (await api(server.url, cookie, 'GET', '/api/routes?status=out&depot=1&pageSize=5')).body.items[0];
+  await signIn(page, server.url, people.dana, `/routes/${route.id}`);
+  await see(page, route.code);
+  await page.wait('Array.from(document.querySelectorAll("th")).some(e => e.innerText.trim() === "Estimated")', 'the stops');
+  assert.deepEqual(await hiddenColumns(page, ['Order', 'Customer', 'Status', 'Window', 'Estimated', 'Min. late']), [], String(day));
+  await signIn(page, server.url, people.dana, `/plan/${route.plannedOn}`);
+  await see(page, 'Unplanned orders');
+  await page.wait('Array.from(document.querySelectorAll("th")).some(e => e.innerText.trim() === "Weight (kg)")', 'the unplanned orders');
+  assert.deepEqual(await hiddenColumns(page, ['Order', 'Customer', 'Window', 'Weight (kg)']), []);
 });

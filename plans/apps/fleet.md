@@ -181,7 +181,8 @@ Permissions (27) and the roles that hold them. `R` = holds it.
 
 | Permission | admin | manager | dispatcher | mechanic | driver | viewer |
 |---|---|---|---|---|---|---|
-| `order.read`, `customer.read`, `route.read`, `exception.read`, `pod.read` | R | R | R | - | own | R |
+| `order.read`, `route.read`, `exception.read`, `pod.read` | R | R | R | - | own | R |
+| `customer.read` | R | R | R | - | - | R |
 | `order.write`, `order.cancel`, `order.import`, `customer.write` | R | R | R | - | - | - |
 | `route.plan`, `route.dispatch` | R | R | R | - | - | - |
 | `route.execute` (start and complete a route, report a problem on it) | R | R | R | - | R | - |
@@ -217,7 +218,9 @@ What a forbidden user sees: navigation entries without the read permission are n
 write control without the permission is shown `ariaDisabled` with a tooltip naming the permission
 (or the depot rule); an address the role may not open shows the No access page (`StatusPage`
 kind `forbidden`) naming the permission. A driver has only `/my-route`, order detail of own
-stops, settings and sign out in the navigation. A mechanic has Maintenance, Vehicles, Drivers
+stops, settings and sign out in the navigation; the customer register, the boards and the day plan answer a driver 403,
+since they show more than the own route. A record of another depot is shown with a sentence that names the depot, and
+without the actions the server would refuse. A mechanic has Maintenance, Vehicles, Drivers
 (read), Schedule (read) and settings; opening `/` as a mechanic or a driver goes to the landing
 page of the table above (the dashboard endpoints need `report.read`, which they do not hold).
 
@@ -316,7 +319,8 @@ State machines (the server refuses every other move with 409 and the code given)
   row's `route_id` and `seq`. `skipped` is written only when a pending stop is taken off a route
   that is `out` with no target route; in the same transaction the order goes back to `new` with
   `attempts + 1`. A new stop row always takes `attempt = orders.attempts`. `partial` (some
-  parcels delivered, section 5.4) keeps the order `out` until the dispatcher resolves the rest.
+  parcels delivered, section 5.4) keeps the order `out` until the dispatcher resolves the rest: a
+  new attempt (`new`), a return (`returned`) or a hold (`on_hold`), as after a failed stop.
 - **Exception**: `open` -> `acknowledged` -> `resolved`; `open` -> `resolved`. Resolved needs a
   `resolution` code from the kind's list (section 5.4). At most one open exception per kind and
   record.
@@ -540,8 +544,8 @@ Notes per screen:
    most at risk (late-risk stops, minutes behind), each a link to the route. Depot picker narrows
    all. Empty depot day: "No routes today in Tromsø" with a link to the plan. A dispatcher nods
    at: the rate is by stops with a time window, not by orders, and the tile says "214 of 231 stops".
-3. **Orders.** Columns: number, customer, city, due date, window, status, priority, weight,
-   route. Sortable: number, customer, due date, status. Without a date filter the server
+3. **Orders.** Columns: number, customer, due date and window, status, priority, weight, city,
+   depot, so that the status is read at 1280 px without scrolling sideways. Sortable: number, customer, due date, status. Without a date filter the server
    answers the orders due in the last 90 days or later (6.2), and the screen says so in a line
    under the toolbar, built from the answer's `windowDays` and `windowFrom`: "1 204 orders due
    since 14 Sep 2026 (the last 90 days and ahead). All dates". The count in that line is the
@@ -573,7 +577,7 @@ Notes per screen:
    age has a history), Attempts (one row per stop with outcome, reason, late minutes, link to
    the route), Proof (files with name, size, who and when; images shown; download), Messages
    (heading "Messages to the recipient (demo: recorded, not sent)": time, channel, text),
-   Exceptions, History (`AuditLog` with `Diff`). `StateMachine` draws the order's states with the
+   Exceptions, History (`AuditLog` with `Diff`; a sentence for a role without `audit.read`). `StateMachine` draws the order's states with the
    current one marked, without `onTransition`: several order moves follow the route or need
    input, so the actions are buttons in the `PageHeader`: edit, duplicate, hold, release, cancel,
    new attempt, print delivery note. Hold and release show a toast with `Toast.action` "Undo".
@@ -769,6 +773,7 @@ Columns show 50 cards then "Show 50 more"; a depot day has at most 19 routes.
 
 `TimeGrid` with drivers as `resources`, `TimeGrid.day` and `slotMinutes 30`, `hours { from = 5,
 to = 23 }`, eight drivers per page (`Pagination`) inside one depot, so 8 x 36 = 288 cells.
+The page opens on the depot of the dispatcher.
 Events: shifts (`detail` = vehicle plate and route code; `tone` by kind; `tentative` while
 `planned`), absences as `locked` `AllDay` events. `resourceWorkingHours` shades the hours outside
 each driver's usual day. The grid gets the application's settings, whose `now` and zone come
@@ -817,7 +822,8 @@ Driver side: `/my-route` shows today's route with the next stop on top. Arrive
 
 - Delivered. A pickup stop asks for the parcels collected.
 - Partly delivered (`partial`): needs `parcelsDone` below the order's `parcels` and a reason
-  (`damaged` or `refused`); opens an exception of that kind for the rest.
+  (`damaged` or `refused`); opens an exception of that kind for the rest. Cash on delivery is
+  asked for here too and may be less than the amount, since the parcels delivered may be paid for.
 - Failed: needs a reason (`nobodyHome`, `refused`, `wrongAddress`, `damaged`, `noAccess`,
   `other` + note).
 
@@ -853,7 +859,7 @@ and the resolutions of the kind:
 
 | Kind | Resolutions (each is one request that also resolves the exception) |
 |---|---|
-| `failedDelivery`, `refused`, `damaged`, `addressProblem` | `newAttempt` (date + window; order back to `new`, `attempts + 1`; refused with the reason when the order has `max_attempts` failed stops, and the form then preselects the next one), `returnToSender` (order `returned`), `hold` (order `on_hold` with a note) |
+| `failedDelivery`, `refused`, `damaged`, `addressProblem` | `newAttempt` (date + window; order back to `new`, `attempts + 1`; refused with the reason when `max_attempts` stops of the order are recorded, failed or partly delivered, and the form then preselects the next one; the same choices are open for the rest of a partial delivery), `returnToSender` (order `returned`), `hold` (order `on_hold` with a note) |
 | `lateRisk` | `resequence` (a link to the sequence editor; the exception resolves itself when the stop's estimate is back inside its window), `moveStop` (to another route of the day that can take it: `split` with one order), `informRecipient` (shows the generated delay message, records it in `order_messages`) |
 | `vehicleBreakdown`, `driverAbsent`, `vehicleUnavailable` | `reassign` (another driver and/or vehicle on the route, checked by the engine; on a route that is out it applies to the remaining stops), `cancelRoute` (draft or published only); D2 adds `rescue` (the Move stops dialog) |
 | `missingProof`, `cashDifference` | `noted` (note required), `credit` (note + amount; recorded on the order event) |
@@ -861,7 +867,7 @@ and the resolutions of the kind:
 After a resolution the queue selects the next item (`WorkQueue.setSelected`). "Acknowledge all
 shown" above the queue acknowledges the low and medium items of the current filter in one
 request. Keys: the queue's own j/k, arrows, Home and End move inside the list; the application
-adds `a` acknowledge and `r` first resolution on this page. Feasible because the queue, its keys
+adds `a` acknowledge and `r`, which moves to the resolutions without carrying one out, on this page. Feasible because the queue, its keys
 and the pane are `WorkQueue`; the forms inside the pane are the app's.
 
 Messages to the recipient (`recipient.go`, F7): `recordMessage(db, order, template, now)` writes
@@ -934,7 +940,8 @@ only a few duties from the calendar:
   `RecurrencePicker`, stored as `Recurrence.toRRule`. `Klar.Recurrence` has no Go twin, so on save
   the client sends the rule text and the dates of the next 5 years (`Recurrence.between`, at most
   60); the server stores both and validates the dates (ascending, not before `start_on`).
-  `next_due_on` is the first stored date after `last_done_on`. The Due tab warns when a plan has
+  `next_due_on` is the first stored date after `last_done_on`. The form asks for the first day;
+  the choices of the picker follow it. The Due tab warns when a plan has
   fewer than 3 dates left ("Open and save the plan to extend it").
 
 `/maintenance` has a tile row (`Stat.remote`: overdue plans, due in 14 days, vehicles in the
@@ -944,7 +951,8 @@ tab (`Calendar.setMonths 2` with `count` markers per due day and `dot` for booke
 A work order has cost lines (`Spec.rows`: description, quantity, unit price; totals with
 `Money.sum`), and when it is `scheduled` its days take the vehicle out of planning
 (`vehicleUnavailable` in 5.1; published routes of those days with that vehicle open the
-`vehicleUnavailable` exception). Completing it with the odometer moves the plan forward.
+`vehicleUnavailable` exception). Completing it with the odometer moves the plan forward. Cancelling
+asks first. "New work order" is on this page and on the vehicle.
 Completing a route adds its kilometres to the vehicle's odometer (the planned kilometres until
 D1, then end odometer minus start odometer), which is what makes distance plans come due.
 
@@ -1007,7 +1015,7 @@ the slice that builds the route.
 | `GET /orders/{id}` | `order.read` | - | order, address, recipient, current stop, attempts, tracking (merged, 100), files, messages (50), exceptions, trail; `codeRequired` for everyone, `deliveryCode` only with `order.write` (and the code inside a message body is masked as `****` without it) | F3, F8 |
 | `POST /orders` | `order.write` | yes | the rules of screen 4; `addressId` or `newAddress { street, postalCode, label? }` placed by `placeAddress`; `codeRequired` draws `delivery_code`; number from `nextNumber`; event `created` | F9 |
 | `PUT /orders/{id}` | `order.write` | yes | `version`; the editing rules of section 3; recomputes its route; `codeRequired` switched on draws a code, switched off clears it, unchanged keeps the code | F9 |
-| `POST /orders/{id}/hold`, `/release`, `/cancel`, `/reattempt` | `order.write` (`order.cancel` for cancel) | yes | state machine; `reattempt` takes `dueOn`, `windowFromMin`, `windowToMin` and is refused at `max_attempts` failed stops | F8 |
+| `POST /orders/{id}/hold`, `/release`, `/cancel`, `/reattempt` | `order.write` (`order.cancel` for cancel) | yes | state machine; `reattempt` takes `dueOn`, `windowFromMin`, `windowToMin` and is refused at `max_attempts` recorded stops; open for a failed order and for the rest of a partial delivery | F8 |
 | `POST /orders/bulk` | `order.write` | yes | `{ target: { ids } or { filter, except }, action: setDueOn or setPriority or hold or cancel, value }`; at most 5 000 orders; answers `{ changed, skipped: [{ id, number, reason }] }`; a planned order is skipped from `setDueOn` with reason `plannedOnRoute` | F22 |
 | `POST /imports` (upload), `GET /imports`, `GET /imports/{id}`, `PUT /imports/{id}/rows`, `POST /imports/{id}/commit`, `POST /imports/{id}/discard`, `GET /imports/{id}/problems.csv`, `GET /imports/template.csv` | `order.import` | yes on writes | 5.6 | F30 |
 | `GET /customers`, `GET /customers/export.csv`, `GET /customers/{id}`, `GET /customers/{id}/stats`, `POST /customers`, `PUT /customers/{id}`, `POST /customers/{id}/deactivate` | `customer.read` / `customer.write` | yes on writes | name required and unique among active; `org_no` check digit; site addresses saved with the customer as rows (`addresses.0.postalCode`), at most 30, each placed by `placeAddress`; an address in use cannot be removed (deactivated instead); `stats`: the four tiles and 26 weekly order counts | F21 |

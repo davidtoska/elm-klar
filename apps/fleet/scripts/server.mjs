@@ -199,3 +199,34 @@ export const signOut = async page => {
   await press(page, 'button', /^(Sign out|Logg ut)$/);
   await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
 };
+
+// The columns of the page's first table that cannot be read without scrolling sideways: outside the
+// table's visible part, or behind a pinned column.
+export const hiddenColumns = (page, titles) => page.evaluate(`(() => {
+  const heads = Array.from(document.querySelectorAll('main th, main [role=columnheader]')).filter(e => e.getClientRects().length);
+  return ${JSON.stringify(titles)}.filter(title => {
+    const head = heads.find(e => e.innerText.trim() === title);
+    if (!head) return true;
+    head.scrollIntoView({ block: 'center', inline: 'nearest' });
+    head.closest('table').parentElement.scrollLeft = 0;
+    const box = head.getBoundingClientRect();
+    return ![box.left + 2, box.right - 3].every(x => head.contains(document.elementFromPoint(x, box.top + box.height / 2)));
+  });
+})()`);
+
+// The browser's Back on a page with unsaved changes, answered with Stay: the question comes, and the
+// address is the same after it.
+export async function backAndStay(page) {
+  const address = await page.evaluate('location.pathname');
+  await page.evaluate('history.back()');
+  await see(page, 'Leave without saving?');
+  await press(page, 'button', /^Stay$/);
+  await gone(page, 'Leave without saving?');
+  await page.wait(`location.pathname === ${JSON.stringify(address)}`, 'the address of the page');
+}
+
+// Signs out whoever is there and signs the person in.
+export async function switchTo(page, url, person, route) {
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, url, person, route);
+}

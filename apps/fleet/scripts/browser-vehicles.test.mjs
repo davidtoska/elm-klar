@@ -5,7 +5,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, dayAt } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, dayAt, press, switchTo } from './server.mjs';
 
 let server;
 let page;
@@ -52,7 +52,7 @@ test('F25 the vehicle page shows its facts, the plan with its reason and the use
   assert.ok(detail.plans.length > 0, 'EL 10001 has a plan');
   await signIn(page, server.url, people.mona, `/vehicles/${el.id}`);
   await page.wait('!!document.querySelector("#tile-odometer")', 'the tiles');
-  await see(page, String(detail.odometerKm));
+  await see(page, detail.odometerKm.toLocaleString('en-US'));
   await tab('Maintenance');
   await see(page, detail.plans[0].title);
   await see(page, 'Every ');
@@ -125,7 +125,7 @@ test('F25 retiring is refused while a route needs the vehicle, and works once it
   await page.click('#vehicle-retire');
   await page.wait('!!document.querySelector("#vehicle-dialog-confirm")', 'the question');
   await page.click('#vehicle-dialog-confirm');
-  await see(page, 'that are not completed');
+  await see(page, 'on 1 route that is not completed');
   assert.equal((await api(server.url, cookie, 'GET', `/api/vehicles/${id}`)).body.status, 'in_service');
   const free = await api(server.url, cookie, 'PUT', `/api/routes/${route.body.id}`, { version: route.body.version, vehicleId: null });
   assert.equal(free.status, 200, JSON.stringify(free.body));
@@ -134,4 +134,17 @@ test('F25 retiring is refused while a route needs the vehicle, and works once it
   await see(page, 'is retired');
   assert.equal((await api(server.url, cookie, 'GET', `/api/vehicles/${id}`)).body.status, 'retired');
   assert.deepEqual(problems(page, /status of 401|status of 409|status of 422/), []);
+});
+
+test('QA 2-9, 2-5 the mechanic is told that the history is hidden, and makes a work order from the vehicle', { timeout: 120000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.mona);
+  const id = (await api(server.url, cookie, 'GET', '/api/vehicles?q=EL%2010001&pageSize=5')).body.items[0].id;
+  await switchTo(page, server.url, people.mona, `/vehicles/${id}`);
+  await press(page, '[role=tab]', /^History/);
+  await see(page, 'Your role cannot see the history of changes.');
+  assert.ok(!(await page.evaluate('document.body.innerText.includes("No activity yet")')));
+  await page.click('#workorder-new');
+  await page.wait('location.pathname === "/work-orders/new" && !!document.querySelector("#workorder-form")', 'the work order form');
+  await page.wait('document.querySelector("#workorder-vehicle").innerText.includes("EL 10001") || document.querySelector("#workorder-vehicle").value === "EL 10001"', 'the vehicle filled in');
+  assert.deepEqual(await checkPage(page), []);
 });
