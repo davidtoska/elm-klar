@@ -367,21 +367,22 @@ func (s *Server) employeeTrail(q *req, db DB) (any, error) {
 		return nil, forbidden()
 	}
 	g := s.groupsFor(db, q.user, e)
-	// id is a number read from the path, so it may stand in the text of the query.
-	n := strconv.FormatInt(id, 10)
-	from := `SELECT at AS at,'audit' AS kind,user_name AS actor,summary AS summary FROM klar_audit WHERE entity='employee' AND entity_id=` + n + `
+	from := `SELECT at AS at,'audit' AS kind,user_name AS actor,summary AS summary FROM klar_audit WHERE entity='employee' AND entity_id=?
 		UNION ALL SELECT r.created_at,'job',COALESCE(u.first_name||' '||u.last_name,'System'),'Job record from '||r.effective_from||' ('||r.reason||')'||CASE WHEN r.cancelled_at IS NULL THEN '' ELSE ', cancelled' END
-			FROM employment_records r LEFT JOIN employees u ON u.id=r.created_by WHERE r.employee_id=` + n
+			FROM employment_records r LEFT JOIN employees u ON u.id=r.created_by WHERE r.employee_id=?`
+	args := []any{id, id}
 	if g.Compensation != accNone {
 		from += ` UNION ALL SELECT r.created_at,'pay',COALESCE(u.first_name||' '||u.last_name,'System'),'Pay record from '||r.effective_from||' ('||r.reason||')'||CASE WHEN r.cancelled_at IS NULL THEN '' ELSE ', cancelled' END
-			FROM compensation_records r LEFT JOIN employees u ON u.id=r.created_by WHERE r.employee_id=` + n
+			FROM compensation_records r LEFT JOIN employees u ON u.id=r.created_by WHERE r.employee_id=?`
+		args = append(args, id)
 	}
 	// Newest first; the same moment lists audit, then job, then pay (kind in order).
 	l := klar.List{
-		Columns: `t.at,t.kind,t.actor,t.summary`,
-		From:    `(` + from + `) t`,
-		Sorts:   map[string]string{"at": "t.at"},
-		Sort:    "at", Desc: true,
+		Columns:  `t.at,t.kind,t.actor,t.summary`,
+		From:     `(` + from + `) t`,
+		FromArgs: args,
+		Sorts:    map[string]string{"at": "t.at"},
+		Sort:     "at", Desc: true,
 		Key: `(CASE t.kind WHEN 'audit' THEN 3 WHEN 'job' THEN 2 ELSE 1 END)`,
 	}
 	return q.Page(&l, func(rows *sql.Rows) (any, error) {

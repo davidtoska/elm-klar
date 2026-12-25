@@ -37,6 +37,8 @@ import Pages.Rules
 import Palette
 import Route exposing (Route)
 import Shell
+import Task
+import Time
 import Ui
 import Url exposing (Url)
 
@@ -50,6 +52,7 @@ type alias Model =
     , query : String
     , shell : AppShell.State Navigation.NavPage
     , settings : Settings.Settings
+    , ahead : Int
     , session : Remote Me
     , notice : Maybe ( Theme.Tone, String )
     , signIn : Page.SignIn.Model
@@ -88,6 +91,9 @@ type Msg
     | GotDemoUsers (Result Failure (List Session.DemoUser))
     | SwitchDemo String
     | LiveMsg Live.Msg
+    | GotZone Time.Zone
+    | GotClock Time.Posix Time.Posix
+    | Tick Time.Posix
 
 
 port savePreferences : String -> Cmd msg
@@ -101,7 +107,7 @@ subscriptions model =
             Sub.none
 
           else
-            Sub.batch [ Sub.map LiveMsg (Live.subscriptions model.live), Sub.map PageMsg (Pages.subscriptions model.page) ]
+            Sub.batch [ Sub.map LiveMsg (Live.subscriptions model.live), Sub.map PageMsg (Pages.subscriptions model.page), Time.every 60000 Tick ]
         ]
 
 
@@ -137,6 +143,7 @@ init flags url key =
       , query = Route.queryOf url
       , shell = AppShell.init { id = "people", key = key, url = url } |> AppShell.setPage (Navigation.entries (Settings.locale settings) [] Nothing) (Navigation.pageOf route)
       , settings = settings
+      , ahead = 0
       , session = Remote.Loading
       , notice = Nothing
       , signIn = signIn
@@ -149,7 +156,7 @@ init flags url key =
       , demoUsers = []
       , live = Live.init
       }
-    , Cmd.batch [ Api.get (Settings.locale settings) "/api/me" Session.meDecoder GotSession, Cmd.map SignInMsg signInCmd ]
+    , Cmd.batch [ Api.get (Settings.locale settings) "/api/me" Session.meDecoder GotSession, Cmd.map SignInMsg signInCmd, Task.perform GotZone Time.here ]
     )
 
 
@@ -277,13 +284,14 @@ update msg model =
         GotSession (Ok me) ->
             let
                 ( next, cmd ) =
-                    enter model.route (applyPreferences me.preferences { model | session = Remote.Loaded me, live = Live.init })
+                    enter model.route (applyPreferences me.preferences { model | session = Remote.Loaded me, live = Live.init, settings = Settings.withNow me.now model.settings })
             in
             ( next
             , Cmd.batch
                 [ cmd
                 , Cmd.map LiveMsg (Live.start (context next))
                 , store next.settings
+                , Task.perform (GotClock me.now) Time.now
                 , if me.demo then
                     Api.get (locale model) "/api/demo-users" Session.demoUsersDecoder GotDemoUsers
 
@@ -351,7 +359,7 @@ update msg model =
             ( { model | palette = palette }, Cmd.map PaletteMsg cmd ) |> endSession expired
 
         GoTo route ->
-            closePalette model |> go (Route.href route)
+            go (Route.href route) ( model, Cmd.none )
 
         FocusSearch ->
             case Navigation.searchBox model.route of
@@ -365,11 +373,10 @@ update msg model =
             ( model, Cmd.none )
 
         Visit label route ->
-            closePalette { model | palette = Palette.visited label route model.palette }
-                |> go (Route.href route)
+            go (Route.href route) ( { model | palette = Palette.visited label route model.palette }, Cmd.none )
 
         OpenSearch text ->
-            closePalette model |> go (Route.href Route.Search ++ "?q=" ++ Url.percentEncode text)
+            go (Route.href Route.Search ++ "?q=" ++ Url.percentEncode text) ( model, Cmd.none )
 
         ToggleLanguage ->
             runOut (Shell.otherLanguage model.settings) ( model, Cmd.none )
@@ -418,16 +425,15 @@ update msg model =
         GotInbox (Err failure) ->
             ( model, Cmd.none ) |> endSession (failure.status == 401)
 
+        GotZone zone ->
+            ( { model | settings = Settings.withZone zone model.settings }, Cmd.none )
 
-{-| A picked item closes the palette, whichever way it was picked.
--}
-closePalette : Model -> ( Model, Cmd Msg )
-closePalette model =
-    let
-        ( palette, cmd ) =
-            Palette.close model.palette
-    in
-    ( { model | palette = palette }, Cmd.map PaletteMsg cmd )
+        GotClock server browser ->
+            ( { model | ahead = Time.posixToMillis server - Time.posixToMillis browser }, Cmd.none )
+
+        Tick browser ->
+            -- today, "Overdue" and the date on a print follow the server's clock, also past midnight
+            ( { model | settings = Settings.withNow (Time.millisToPosix (Time.posixToMillis browser + model.ahead)) model.settings }, Cmd.none )
 
 
 go : String -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
@@ -478,9 +484,6 @@ runOut out ( model, cmd ) =
 
         InboxStale ->
             ( model, Cmd.batch [ cmd, Shell.inboxCount (locale model) GotInbox ] )
-
-        FocusContent ->
-            ( model, Cmd.batch [ cmd, Cmd.map ShellMsg (AppShell.goToContent model.shell) ] )
 
         RefreshPages entities ->
             case context model of

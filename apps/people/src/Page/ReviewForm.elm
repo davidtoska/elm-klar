@@ -101,7 +101,7 @@ form =
         |> Spec.with (Spec.text "Summary" |> Spec.label (words "Oppsummering" "Summary") |> Spec.rules [ Validate.maxLength 4000 ] |> Spec.serverKey "summary")
         |> Spec.with (Spec.text "Strengths" |> Spec.label (words "Styrker" "Strengths") |> Spec.rules [ Validate.maxLength 1000 ] |> Spec.serverKey "strengths")
         |> Spec.with (Spec.text "Growth" |> Spec.label (words "Utviklingsområder" "Areas to grow") |> Spec.rules [ Validate.maxLength 1000 ] |> Spec.serverKey "growth")
-        |> Spec.with (Spec.rows { label = "Competencies", item = \_ -> "Competency" } row |> Spec.label (words "Kompetanser" "Competencies") |> Spec.serverKey "competencies")
+        |> Spec.with (Spec.rows { label = "Competencies", item = words "Kompetanse" "Competency" } row |> Spec.label (words "Kompetanser" "Competencies") |> Spec.serverKey "competencies")
         |> Spec.build
 
 

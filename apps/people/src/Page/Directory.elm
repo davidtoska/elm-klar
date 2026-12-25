@@ -169,8 +169,18 @@ update ctx msg model =
                 ( bulk, cmd, submit ) =
                     Bulk.update ctx inner model.bulk
 
+                -- An edit in the open dialog takes the last refusal away. The dialog also speaks after
+                -- it has closed (it gives the focus back), and that must not take the outcome.
                 next =
-                    { model | bulk = bulk, outcome = Nothing }
+                    { model
+                        | bulk = bulk
+                        , outcome =
+                            if Bulk.isOpen model.bulk then
+                                Nothing
+
+                            else
+                                model.outcome
+                    }
             in
             case submit of
                 Just chosen ->

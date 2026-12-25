@@ -217,9 +217,9 @@ Measured 24 December 2026 on a shared machine at 70 to 90 % load.
 | Small seed | 600 rows, 1 s | at most 600; about 0.3 s |
 | Roles, permissions, demo users | 4, 12, 6 | 6, 32, 8 and a deactivated one |
 | Go tests | 60 functions, 70 % coverage | 217 functions, 81.0 % with `-short` |
-| `go test -short` | 60 s with other work running | 99 to 113 s under load, see "Open" |
-| elm-test | 15 | 142 |
-| Browser cases | 22 | 122 tests in 25 files, 17 minutes in all under load, see "Open" |
+| `go test -short` | 60 s with other work running | 47 to 113 s depending on the load, see "Open" |
+| elm-test | 15 | 143 |
+| Browser cases | 22 | 123 tests in 25 files, 9 to 17 minutes in all depending on the load, see "Open" |
 | Languages | client and server | both; the audit trail too |
 | klar-lint | 0 errors, 0 warnings | 0, 0 |
 | Largest Elm module / Go file | 800 / 600 lines | 786 / 594 |
@@ -257,13 +257,15 @@ behind a reverse proxy that terminates TLS.
 
 ## Open
 
+- After the move to the improved library (25 December 2026) every part of `verify` passed run by itself: `go test -short`,
+  143 elm-test cases and the 25 browser files (123 cases, 8 min 38 s), each file alone.
 - `npm run verify` passed in one go on 24 December 2026 (20 min 44 s: Go suite 188 s, 142 elm-test cases,
   122 browser cases) on a machine with other work running. No quiet machine has been available.
 - `TestFullSeedLeaveVolume` (15 s) still fails on some runs while the machine is busy. Run alone the seed took
   7.1 s at 28 % load, and 12.1, 14.6 and 16.5 s in three runs in a row with other work running, the last one over
   the budget; one run in the suite took 24.7 s. It is processor time on one core, spread over many small steps.
-- `go test -short` is over its 60 s on the busy machine: 99 to 113 s.
-- All browser files together take 17 minutes at this load, against a bar of 6 minutes.
+- `go test -short` is over its 60 s on a busy machine: 47, 79 and 99 to 113 s have been measured.
+- All browser files together take 9 to 17 minutes, against a bar of 6 minutes.
 - `main.js` is 7.1 MB before minifying; Klar itself is most of it.
 - `TestListBudgets` can fail at the absence report when the whole suite runs on a busy machine
   (538 ms against 500); alone it passes (112 ms).

@@ -9,6 +9,7 @@ import Json.Encode as E
 import Klar.Date as Date
 import Klar.Form as Form
 import Klar.Form.Check as Check
+import Klar.Money as Money
 import Page.PayRounds as PayRounds
 import Pages.Rules as Rules
 import Route
@@ -19,11 +20,11 @@ import Url
 suite : Test
 suite =
     describe "pay round"
-        [ test "a sheet decodes in whole units" <|
+        [ test "a sheet decodes as money in the currency of each line" <|
             \_ ->
                 D.decodeString Round.sheetsDecoder sheets
-                    |> Result.map (\s -> List.map (\l -> ( l.current, l.proposed, l.suggestedBp )) s.lines)
-                    |> Expect.equal (Ok [ ( 600000, Just 600000.5, Just 350 ) ])
+                    |> Result.map (\s -> List.map (\l -> ( Money.toDecimalString l.current, l.proposed |> Maybe.map (\m -> Money.toDecimalString m ++ " " ++ Money.currencyCode (Money.currencyOf m)), l.suggestedBp )) s.lines)
+                    |> Expect.equal (Ok [ ( "600000.00", Just "600000.50 NOK", Just 350 ) ])
         , test "a save sends minor units and the version asked for" <|
             \_ ->
                 D.decodeString Round.sheetsDecoder sheets

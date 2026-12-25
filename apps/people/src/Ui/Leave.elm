@@ -252,7 +252,7 @@ stepOf ctx s =
     in
     case List.map (\a -> ApprovalFlow.approver a.employeeId (decision a)) named of
         first :: rest ->
-            ApprovalFlow.step (C.stepLabel (Ui.lang ctx) s.label ++ dueNote ctx s.due)
+            ApprovalFlow.step (C.stepLabel (Ui.lang ctx) s.label)
                 (if s.quorum == "all" then
                     ApprovalFlow.all
 
@@ -262,22 +262,23 @@ stepOf ctx s =
                 first
                 rest
                 |> settle
+                |> dueOn s.due
                 |> Just
 
         [] ->
             Nothing
 
 
-{-| The due day beside the step's name.
--- KLAR GAP: a step's due time (ApprovalFlow.withDue) is a moment; a due day would show as "2026-06-17 00:00 UTC".
+{-| The day a step is due, as the server writes it; "" is a step with no deadline.
 -}
-dueNote : Context -> String -> String
-dueNote ctx due =
-    if due == "" then
-        ""
+dueOn : String -> ApprovalFlow.Step Int -> ApprovalFlow.Step Int
+dueOn due step =
+    case Date.fromIso due of
+        Just day ->
+            ApprovalFlow.withDueDate day step
 
-    else
-        Ui.pick ctx " · frist " " · due " ++ C.date (Ui.lang ctx) due
+        Nothing ->
+            step
 
 
 decision : Approver -> ApprovalFlow.Decision

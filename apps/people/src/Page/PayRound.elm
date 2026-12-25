@@ -4,8 +4,7 @@ module Page.PayRound exposing (Model, Msg, init, isDirty, overlays, update, view
 a note, tiles per currency for the budget, Submit, the approval steps and Apply. A manager
 gets the sheets of the people below; the server answers 404 for any other.
 
-A sheet can hold several currencies, so the amounts are number columns in whole units beside
-a currency column.
+A sheet can hold several currencies: each amount is in the currency of its row.
 
 -}
 
@@ -29,6 +28,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Money as Money exposing (Money)
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
@@ -143,8 +143,8 @@ gridAttributes ctx model =
             Maybe.withDefault l.current l.proposed
 
         ratio l =
-            if l.mid > 0 then
-                percent (proposed l / l.mid * 100)
+            if Money.toMinor l.mid > 0 then
+                percent (Money.toFloat (proposed l) / Money.toFloat l.mid * 100)
 
             else
                 "-"
@@ -156,15 +156,12 @@ gridAttributes ctx model =
     , Grid.onRetry Retry
     , Grid.columns
         [ Grid.text (Grid.columnId "name") { header = t "Navn" "Name", get = .name, set = \_ l -> l } |> Grid.readOnly |> Grid.pinned
-
-        -- KLAR GAP: Grid.money has one currency for the column; these rows have several.
-        , Grid.number proposedColumn { header = t "Ny lønn" "New salary", get = .proposed, set = \v l -> { l | proposed = v } }
+        , Grid.moneyIn .currency proposedColumn { header = t "Ny lønn" "New salary", get = .proposed, set = \v l -> { l | proposed = v } }
             |> Grid.whole
             |> Grid.required
             |> Grid.readOnlyWhen (\l -> not l.canEdit)
-        , Grid.number (Grid.columnId "current") { header = t "Dagens lønn" "Current", get = .current >> Just, set = \_ l -> l } |> Grid.readOnly
-        , Grid.text (Grid.columnId "currency") { header = t "Valuta" "Currency", get = .currency, set = \_ l -> l } |> Grid.readOnly
-        , Grid.computed (Grid.columnId "increase") { header = t "Økning" "Increase", get = \l -> percent ((proposed l / l.current - 1) * 100) }
+        , Grid.moneyIn .currency (Grid.columnId "current") { header = t "Dagens lønn" "Current", get = .current >> Just, set = \_ l -> l } |> Grid.readOnly
+        , Grid.computed (Grid.columnId "increase") { header = t "Økning" "Increase", get = \l -> percent ((Money.toFloat (proposed l) / Money.toFloat l.current - 1) * 100) }
         , Grid.computed (Grid.columnId "suggested") { header = t "Foreslått" "Suggested", get = \l -> l.suggestedBp |> Maybe.map (\bp -> percent (toFloat bp / 100)) |> Maybe.withDefault "-" }
         , Grid.computed (Grid.columnId "rating")
             { header = t "Vurdering" "Rating"
@@ -251,7 +248,7 @@ update ctx msg model =
                         |> Maybe.map .lines
                         |> Maybe.withDefault []
                         |> List.filter .canEdit
-                        |> List.filterMap (\l -> l.suggestedBp |> Maybe.map (\bp -> { id = l.id, column = proposedColumn, text = Format.decimal (Ui.lang ctx) 0 (l.current * (1 + toFloat bp / 10000)) }))
+                        |> List.filterMap (\l -> suggested l |> Maybe.map (\pay -> { id = l.id, column = proposedColumn, text = Money.toString (Ui.lang ctx) pay }))
             in
             ( markDirty ctx { model | grid = Grid.setCells (gridAttributes ctx model) cells model.grid }, Cmd.none, [] )
 
@@ -348,6 +345,14 @@ update ctx msg model =
                             ""
             in
             answered ctx text (Result.map (\_ -> ()) result) model
+
+
+{-| The salary the guide suggests, in whole units of the currency.
+-}
+suggested : Line -> Maybe Money
+suggested l =
+    l.suggestedBp
+        |> Maybe.andThen (\bp -> Money.fromMajorAndMinor l.currency (round (Money.toFloat l.current * (1 + toFloat bp / 10000))) 0)
 
 
 savedText : Context -> Int -> String
@@ -525,9 +530,13 @@ header ctx model =
 -}
 unsaved : Context -> Model -> String -> Int
 unsaved ctx model currency =
+    let
+        minor line =
+            Money.toMinor (Maybe.withDefault line.current line.proposed)
+    in
     Grid.changes (gridAttributes ctx model) model.grid
-        |> List.filter (\c -> c.after.currency == currency)
-        |> List.map (\c -> round ((Maybe.withDefault c.before.current c.after.proposed - Maybe.withDefault c.before.current c.before.proposed) * 100))
+        |> List.filter (\c -> Money.currencyCode c.after.currency == currency)
+        |> List.map (\c -> minor c.after - minor c.before)
         |> List.sum
 
 

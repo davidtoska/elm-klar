@@ -116,6 +116,10 @@ test('J19 A question leaves the request pending and starts its line with "Questi
   await page.navigate(server.url + '/inbox');
   await page.wait('document.querySelector("#inbox-queue")', 'the queue');
   await page.wait(`Array.from(document.querySelectorAll('#inbox-queue li, #inbox-queue [role="option"]')).some(l => l.innerText.includes('Question asked'))`, 'a line that starts with Question asked');
+  // A step is due on a day: the approval shows the day without a time.
+  await page.navigate(server.url + '/leave/requests/' + id);
+  await page.wait('/Due 2026-06-\\d\\d/.test(document.body.innerText)', 'the due day of the step');
+  assert.equal(await page.evaluate('/Due 2026-06-\\d\\d \\d\\d:/.test(document.body.innerText)'), false, 'a day has no time');
 });
 
 test('J17 A saved view: save, reload, apply; the address carries the view and the filter', { timeout: 150000 }, async () => {

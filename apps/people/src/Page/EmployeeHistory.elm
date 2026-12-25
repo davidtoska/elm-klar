@@ -51,7 +51,6 @@ type alias Model =
     , table : Table.State Int
     , onlyDifferences : Bool
     , picked : Maybe HistoryEntry
-    , notice : Maybe String
     }
 
 
@@ -89,7 +88,6 @@ init ctx id query =
       , table = Table.init "history-records"
       , onlyDifferences = False
       , picked = Nothing
-      , notice = Nothing
       }
     , loadAll ctx id
     )
@@ -189,17 +187,7 @@ update ctx msg model =
                 ( table, cmd ) =
                     Table.update inner model.table
             in
-            if List.length (Table.selectedIds Ids.int table) > maxCompared then
-                ( { model
-                    | notice =
-                        Just (Ui.pick ctx ("Du kan sammenligne høyst " ++ String.fromInt maxCompared ++ " poster.") ("You can compare at most " ++ String.fromInt maxCompared ++ " records."))
-                  }
-                , Cmd.none
-                , []
-                )
-
-            else
-                ( { model | table = table, notice = Nothing }, Cmd.map TableMsg cmd, [] )
+            ( { model | table = table }, Cmd.map TableMsg cmd, [] )
 
         OnlyDifferences on ->
             ( { model | onlyDifferences = on }, Cmd.none, [] )
@@ -329,7 +317,7 @@ compareCard ctx model detail =
                     ([ Table.view TableMsg
                         [ Table.rowId Ids.int .id
                         , Table.rowLabel .effectiveFrom
-                        , Table.selectable
+                        , Table.maxSelection maxCompared
                         , Table.remote (Remote.map (Maybe.withDefault []) remote)
                         , Table.columns
                             [ Table.text (Table.columnId "from") (Ui.pick ctx "Fra" "From") .effectiveFrom [ Table.cell (\r -> Html.text (Ui.day ctx r.effectiveFrom)), Table.width 120 ]
@@ -344,13 +332,6 @@ compareCard ctx model detail =
                         ]
                         model.table
                      ]
-                        ++ (case model.notice of
-                                Just text ->
-                                    [ Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.settings ctx.settings ] text ]
-
-                                Nothing ->
-                                    []
-                           )
                         ++ [ case Remote.toMaybe remote |> Maybe.map (Maybe.withDefault [] >> chosen) of
                                 Just rows ->
                                     if List.length rows >= 2 then

@@ -72,7 +72,7 @@ func documentList() klar.List {
 		Columns: documentColumns,
 		From:    documentFrom,
 		Sorts: map[string]string{
-			"uploaded": "x.uploaded_at", "person": `(e.last_name||char(1)||e.first_name) COLLATE NOCASE`, "category": "x.category",
+			"uploaded": "x.uploaded_at", "person": byPerson, "category": "x.category",
 			"title": "x.title COLLATE NOCASE", "expires": "x.expires_on", "size": "x.size",
 		},
 		Sort: "uploaded", Desc: true, Key: "x.id",

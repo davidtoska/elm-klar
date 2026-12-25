@@ -112,6 +112,23 @@ test('J15 an employee uploads a certificate with an expiry, it is listed, the do
   await looks();
 });
 
+test('on a phone the tab of the address is in view when the page opens', { timeout: 120000 }, async () => {
+  await signOutAndIn('employee');
+  await page.setViewport(390, 844, { mobile: true });
+  try {
+    await page.navigate(server.url + '/people/20/documents');
+    await page.wait(`(() => {
+      const tab = [...document.querySelectorAll('[role=tab]')].find(t => t.getAttribute('aria-selected') === 'true');
+      if (!tab || !tab.textContent.includes('Documents')) return false;
+      const strip = tab.closest('[role=tablist]').getBoundingClientRect(), box = tab.getBoundingClientRect();
+      return box.left >= Math.max(0, strip.left) - 1 && box.right <= Math.min(innerWidth, strip.right) + 1;
+    })()`, 'the Documents tab in view');
+    await looks();
+  } finally {
+    await page.resetViewport();
+  }
+});
+
 test('two equal uploads after leaving and opening the tab again are two documents', { timeout: 180000 }, async () => {
   const count = async () => (await documents('employee', 20)).filter(d => d.title === 'Twice').length;
   await page.navigate(server.url + '/people/20/documents');

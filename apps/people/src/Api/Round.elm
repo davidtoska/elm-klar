@@ -1,7 +1,7 @@
 module Api.Round exposing (Applied, Line, Round, Rounds, Sheet, Sheets, Total, appliedDecoder, conflicts, decisionPath, decoder, linesBody, path, problems, roundsDecoder, sheetsDecoder)
 
 {-| The pay round (S22): the rounds, one round with one sheet, and the body of a save.
-Amounts are whole units of the line's currency; the server keeps minor units.
+An amount is `Money` in the currency of its line.
 -}
 
 import Api exposing (Failure, andMap)
@@ -9,6 +9,7 @@ import Api.Leave as Leave
 import Dict
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Money as Money exposing (Currency, Money)
 
 
 type alias Round =
@@ -50,12 +51,12 @@ type alias Line =
     { id : Int
     , name : String
     , title : String
-    , currency : String
-    , current : Float
-    , proposed : Maybe Float
+    , currency : Currency
+    , current : Money
+    , proposed : Maybe Money
     , rating : Int
     , suggestedBp : Maybe Int
-    , mid : Float
+    , mid : Money
     , note : String
     , version : Int
     , canEdit : Bool
@@ -134,20 +135,34 @@ totalDecoder =
 
 lineDecoder : Decoder Line
 lineDecoder =
+    D.field "currency" D.string
+        |> D.andThen
+            (\code ->
+                case Money.currency code of
+                    Just currency ->
+                        lineIn currency
+
+                    Nothing ->
+                        D.fail ("Unknown currency " ++ code)
+            )
+
+
+lineIn : Currency -> Decoder Line
+lineIn currency =
     let
-        units =
-            D.map (\minor -> toFloat minor / 100) D.int
+        amount =
+            Money.minorDecoder currency
     in
     D.succeed Line
         |> andMap (D.field "employeeId" D.int)
         |> andMap (D.field "name" D.string)
         |> andMap (D.field "title" D.string)
-        |> andMap (D.field "currency" D.string)
-        |> andMap (D.field "currentMinor" units)
-        |> andMap (D.field "proposedMinor" (D.map Just units))
+        |> andMap (D.succeed currency)
+        |> andMap (D.field "currentMinor" amount)
+        |> andMap (D.field "proposedMinor" (D.map Just amount))
         |> andMap (D.field "rating" D.int)
         |> andMap (D.field "suggestedBp" (D.nullable D.int))
-        |> andMap (D.field "midMinor" units)
+        |> andMap (D.field "midMinor" amount)
         |> andMap (D.field "note" D.string)
         |> andMap (D.field "version" D.int)
         |> andMap (D.field "canEdit" D.bool)
@@ -161,7 +176,7 @@ linesBody versionOf lines =
                 (\l ->
                     E.object
                         [ ( "employeeId", E.int l.id )
-                        , ( "proposedMinor", E.int (round (Maybe.withDefault l.current l.proposed * 100)) )
+                        , ( "proposedMinor", Money.encodeMinor (Maybe.withDefault l.current l.proposed) )
                         , ( "note", E.string l.note )
                         , ( "version", E.int (versionOf l.id) )
                         ]

@@ -8,8 +8,8 @@ import (
 )
 
 // likePattern escapes % _ \ for use with ESCAPE '\'.
-// KLAR-GO GAP: klar.List.Search does this for a List; the search of the whole directory
-// asks for the same pattern in queries that are not one List.
+// KLAR-GO GAP: klar.List.Search escapes the text for one List and the package does not export
+// the pattern; /api/search needs it in three queries of its own (?1 twice, a rank by number).
 func likePattern(s string) string {
 	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	return "%" + strings.ToLower(r.Replace(s)) + "%"

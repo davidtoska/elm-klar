@@ -24,7 +24,6 @@ import Browser.Navigation as Nav
 import Context exposing (Context)
 import Copy
 import Copy.Employee as C
-import Dict
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
@@ -126,7 +125,7 @@ form =
         |> Spec.with (Spec.text "Private phone" |> Spec.label C.privatePhone |> Spec.serverKey "privatePhone")
         |> Spec.with (Spec.date "Birth date" |> Spec.label Copy.birthDate |> Spec.serverKey "birthDate")
         |> Spec.with (Spec.text "Address" |> Spec.label Copy.address |> Spec.rules [ Validate.maxLength 200 ] |> Spec.serverKey "address")
-        |> Spec.with (Spec.rows { label = "Emergency contacts", item = C.contactItem } contact |> Spec.label C.contacts |> Spec.atMost 3 |> Spec.serverKey "contacts")
+        |> Spec.with (Spec.rows { label = "Emergency contacts", item = C.contactItem } contact |> Spec.label C.contacts |> Spec.atMost 3 |> Spec.serverKey "contacts" |> Spec.serverRowsFromOne)
         |> Spec.with (Spec.masked MaskedInput.norwegianBankAccount "Bank account" |> Spec.label C.bankAccount |> Spec.serverKey "bankAccount")
         |> Spec.with (Spec.masked MaskedInput.iban "IBAN" |> Spec.label (words "IBAN" "IBAN") |> Spec.serverKey "bankIban")
         |> Spec.build
@@ -392,24 +391,6 @@ formatNorwegian raw =
         raw
 
 
-{-| The server counts contact places from 1, the form's rows from 0.
--}
-fromServer : Failure -> Failure
-fromServer failure =
-    let
-        rekey k =
-            case String.split "." k of
-                [ "contacts", n, field ] ->
-                    String.toInt n
-                        |> Maybe.map (\i -> "contacts." ++ String.fromInt (i - 1) ++ "." ++ field)
-                        |> Maybe.withDefault k
-
-                _ ->
-                    k
-    in
-    { failure | fields = Dict.foldl (\k v acc -> Dict.insert (rekey k) v acc) Dict.empty failure.fields }
-
-
 
 -- Update
 
@@ -449,7 +430,7 @@ update ctx msg model =
                     Api.settleWrite result model.writes
 
                 outcome =
-                    result |> Result.map (\_ -> Ui.t ctx C.savedDetails) |> Result.mapError (fromServer >> Api.toSubmission)
+                    result |> Result.map (\_ -> Ui.t ctx C.savedDetails) |> Result.mapError Api.toSubmission
 
                 ( state, cmd ) =
                     Form.finish ticket outcome form model.form

@@ -229,21 +229,13 @@ toWorkflow locale title def =
                 _ ->
                     Workflow.task
 
-        -- KLAR GAP: the library wants every connection labelled; the server's plain edges have none
-        labelOf e =
-            if e.label == "" then
-                Locale.pick locale { nb = "Fortsett", en = "Continue" }
-
-            else
-                e.label
-
         edgeOf e =
             case e.maxVisits of
                 Just n ->
-                    Workflow.loop n e.from e.to (labelOf e)
+                    Workflow.loop n e.from e.to e.label
 
                 Nothing ->
-                    Workflow.edge e.from e.to (labelOf e)
+                    Workflow.edge e.from e.to e.label
     in
     { title = title
     , ownerRole = "hr"

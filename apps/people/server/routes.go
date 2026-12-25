@@ -16,9 +16,6 @@ var clientFiles fs.FS
 // roll-forward and the leave ledger up to date and registers the routes. publicDir is
 // the built client.
 func newServer(database, publicDir string, now func() time.Time, demo bool, seed func(*sql.DB) error) (*Server, error) {
-	if err := adoptOldMigrations(database); err != nil {
-		return nil, err
-	}
 	files := clientFiles // the embedded client; nil in tests, which pass a directory or none
 	if publicDir != "" {
 		files = os.DirFS(publicDir)

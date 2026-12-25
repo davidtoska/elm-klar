@@ -5,6 +5,7 @@ module Api.Session exposing (DemoUser, Me, User, demoUsersDecoder, meDecoder, se
 
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Time
 
 
 type alias User =
@@ -23,8 +24,10 @@ demoUsersDecoder =
     D.list (D.map3 DemoUser (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string))
 
 
+{-| `now` is the clock of the server, which the demo can set to another day.
+-}
 type alias Me =
-    { user : User, preferences : D.Value, permissions : List String, demo : Bool }
+    { user : User, preferences : D.Value, permissions : List String, demo : Bool, now : Time.Posix }
 
 
 userDecoder : Decoder User
@@ -34,11 +37,12 @@ userDecoder =
 
 meDecoder : Decoder Me
 meDecoder =
-    D.map4 Me
+    D.map5 Me
         (D.field "user" userDecoder)
         (D.field "preferences" D.value)
         (D.field "permissions" (D.list D.string))
         (D.oneOf [ D.field "demo" D.bool, D.succeed False ])
+        (D.field "now" (D.map Time.millisToPosix D.int))
 
 
 sessionBody : String -> String -> E.Value

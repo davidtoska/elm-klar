@@ -75,7 +75,7 @@ walk run seen fuel =
             List.reverse seen
 
 
-{-| What the spike found: an input and a wait take `complete`, a task takes `choose` of its one label.
+{-| What the spike found: an input and a wait take `complete`, a task takes `choose` of its one way out, which has no label.
 -}
 step : Workflow.Node String -> Engine.Run String -> Engine.Run String
 step node run =
@@ -83,7 +83,7 @@ step node run =
         Engine.complete (E.object []) run
 
     else
-        Engine.choose "Continue" "" run
+        Engine.choose "" "" run
 
 
 suite : Test

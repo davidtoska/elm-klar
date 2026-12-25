@@ -81,13 +81,13 @@ test('K1 a manager approves from the Inbox: sign in, g i, a, u, then the help an
   const statusOf = async () => (await api(server.url, theirs, 'GET', `/api/leave/requests/${head}`)).body.request.status;
   assert.equal(await statusOf(), 'approved');
   // The line is gone; focus is still in the page, so the next key needs no mouse.
-  await onSomething('after the decision');
-  await tabTo('e.id.startsWith("inbox-queue-item-")', 'a line of the queue again', 120);
+  // The next line has it (WorkQueue.focusSelected), so its keys work at once.
+  await page.wait('document.activeElement?.id.startsWith("inbox-queue-item-") && document.activeElement.isConnected', 'focus on the next line');
   await page.key('u');
   await see(page, 'Decision undone.');
   assert.equal(await statusOf(), 'pending');
-  // An undo reads the queue again too, and gives it the focus when it is there.
-  await page.wait('document.activeElement?.id === "inbox-queue"', 'focus on the queue after the undo');
+  // An undo reads the queue again too, and the line that came back has the focus.
+  await page.wait(`document.activeElement?.id.startsWith("inbox-queue-item-") && document.activeElement.id.includes("${head}")`, 'focus on the line that came back');
   // The help opens over the page, lists the keys of the Inbox too, and gives focus back.
   const before = await page.evaluate(`${active}.id || ${active}.textContent`);
   await type(page, '?');
@@ -97,7 +97,7 @@ test('K1 a manager approves from the Inbox: sign in, g i, a, u, then the help an
   for (const line of ['Go to Home', 'Go to the search box of the list', 'In the Inbox', 'Approve', 'Fill down']) assert.ok(help.toLowerCase().includes(line.toLowerCase()), `the help lists ${line}: ${help}`);
   await page.key('Escape');
   await page.wait('!document.querySelector("[role=dialog]")', 'the help to close');
-  assert.equal(await page.evaluate(`${active}.id || ${active}.textContent`), before, 'focus is back where it was');
+  await page.wait(`(${active}.id || ${active}.textContent) === ${JSON.stringify(before)}`, 'focus back where it was: ' + before.slice(0, 60));
   await keysOut();
   assert.deepEqual(problems(page, allowed), []);
 });

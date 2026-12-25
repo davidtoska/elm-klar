@@ -45,7 +45,14 @@ type leaveRequest struct {
 const leaveColumns = `r.id,r.employee_id,e.first_name||' '||e.last_name,d.name,r.kind,r.start_date,r.end_date,r.half_start,r.half_end,r.amount_c,r.days,r.status,r.reason,r.needs_certificate,r.version,r.created_at,
 	COALESCE(b.first_name||' '||b.last_name,''),r.decided_at,r.decision_comment,COALESCE(e.manager_id,0),r.is_open,r.grade_percent,COALESCE(g.first_name||' '||g.last_name,'')`
 
-const leaveFrom = `leave_requests r JOIN employees e ON e.id=r.employee_id JOIN departments d ON d.id=e.department_id LEFT JOIN employees b ON b.id=r.decided_by LEFT JOIN employees g ON g.id=r.registered_by`
+const leaveFrom = `leave_requests r ` + leavePerson + ` ` + leaveNames
+
+// leavePerson is the join the filters and the sort by person need, leaveNames the ones that only
+// give a row its names.
+const (
+	leavePerson = `JOIN employees e ON e.id=r.employee_id`
+	leaveNames  = `JOIN departments d ON d.id=e.department_id LEFT JOIN employees b ON b.id=r.decided_by LEFT JOIN employees g ON g.id=r.registered_by`
+)
 
 const leaveSelect = `SELECT ` + leaveColumns + `
 	FROM ` + leaveFrom
@@ -189,34 +196,18 @@ func (s *Server) listLeave(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The page is found first, by id over the narrowest tables the filters and the sort need,
-	// and only its rows are joined and read: page 850 skips 21 000 rows in the index.
+	// Only the rows of the page are joined with their names (List.Joins): page 850 skips 21 000
+	// rows in the index. The employee is joined to every row when a filter or the sort reads it.
 	cond, _, err := q.Filter(&l)
 	if err != nil {
 		return nil, err
 	}
-	l.Columns, l.From = "r.id", "leave_requests r"
 	if employeeColumn.MatchString(cond) || q.param("sort") == "person" {
-		l.From += " JOIN employees e ON e.id=r.employee_id"
+		l.From, l.Joins = "leave_requests r "+leavePerson, leaveNames
+	} else {
+		l.From, l.Joins = "leave_requests r", leavePerson+" "+leaveNames
 	}
-	ids := []int64{}
-	page, err := q.Page(&l, func(rows *sql.Rows) (any, error) {
-		var id int64
-		err := rows.Scan(&id)
-		ids = append(ids, id)
-		return nil, err
-	})
-	if err != nil {
-		return nil, err
-	}
-	items := make([]*leaveRequest, len(ids))
-	for i, id := range ids {
-		if items[i], err = s.loadLeave(db, id, q.user); err != nil {
-			return nil, err
-		}
-	}
-	page.Items = items
-	return page, nil
+	return q.Page(&l, func(rows *sql.Rows) (any, error) { return s.scanLeave(rows, q.user) })
 }
 
 // employeeColumn finds a column of the employees table in the conditions of the list.

@@ -105,6 +105,7 @@ test('C15 Print: the confirmation has no navigation and is light in dark mode', 
   await page.wait('document.querySelector("#print-page")', 'the print page');
   await see(page, 'Employment confirmation');
   await see(page, target.lastName);
+  await see(page, 'Issued 2026-06-10');
   assert.equal(await page.evaluate('document.querySelectorAll("nav, aside, header").length'), 0, 'no navigation');
   assert.ok(await page.evaluate('document.querySelector("#print-page").closest(".print-hide") !== null'), 'the button is not printed');
   const background = await page.evaluate('getComputedStyle(document.body).backgroundColor');

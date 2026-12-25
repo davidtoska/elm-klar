@@ -14,10 +14,8 @@ import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
-import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
-import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
@@ -32,6 +30,7 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Klar.WorkQueue as WorkQueue
+import Palette
 import Route
 import Ui
 import Ui.Inbox
@@ -71,7 +70,6 @@ type Msg
     | ToastMsg Toast.Msg
     | Reload
     | DismissNotice
-    | Focused
 
 
 type Kind
@@ -143,22 +141,17 @@ update ctx msg model =
 
                                 [] ->
                                     List.head items |> Maybe.map .key
+
+                        queue =
+                            WorkQueue.setSelected Ids.string target model.queue
                     in
-                    ( { loaded | selectNext = Nothing, refocus = False, queue = WorkQueue.setSelected Ids.string target model.queue }
-                    , if model.refocus && not (List.isEmpty items) then
-                        -- KLAR GAP: the decided line had the focus and is gone, and WorkQueue cannot focus
-                        -- its selected line; the region of the queue is the nearest thing with an id.
-                        Klar.focus "inbox-queue" Focused
+                    ( { loaded | selectNext = Nothing, refocus = False, queue = queue }
+                    , if model.refocus then
+                        Cmd.map QueueMsg (WorkQueue.focusSelected queue)
 
                       else
                         Cmd.none
-                    , InboxChanged total
-                        :: (if model.refocus && List.isEmpty items then
-                                [ FocusContent ]
-
-                            else
-                                []
-                           )
+                    , [ InboxChanged total ]
                     )
 
                 Err failure ->
@@ -302,9 +295,6 @@ update ctx msg model =
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, [] )
 
-        Focused ->
-            ( model, Cmd.none, [] )
-
 
 endOf : Result Failure a -> List Out
 endOf result =
@@ -414,27 +404,8 @@ view ctx model =
                     Nothing ->
                         []
                )
-            ++ [ queueView ctx model ]
+            ++ [ queueList ctx model ]
         )
-
-
-queueView : Context -> Model -> Html Msg
-queueView ctx model =
-    case model.items of
-        -- KLAR GAP: WorkQueue has no text for an empty queue, so the page draws its own.
-        Remote.Loaded [] ->
-            Card.view []
-                [ EmptyState.view
-                    [ EmptyState.settings ctx.settings
-                    , EmptyState.icon Icon.check
-                    , EmptyState.title (Ui.pick ctx "Ingenting venter på deg" "Nothing is waiting for you")
-                    , EmptyState.description (Ui.pick ctx "Søknader, forslag og oppfølginger du skal ta stilling til, kommer hit. Mens du er borte, kan en stedfortreder ta dem." "Requests, proposals and follow-ups that need you arrive here. While you are away, a deputy can take them.")
-                    , EmptyState.actions [ Button.view [ Button.secondary, Button.href (Link.internal (Route.href Route.Settings)), Button.settings ctx.settings ] (Ui.pick ctx "Velg stedfortreder" "Choose a deputy") ]
-                    ]
-                ]
-
-        _ ->
-            queueList ctx model
 
 
 queueList : Context -> Model -> Html Msg
@@ -443,6 +414,13 @@ queueList ctx model =
         [ WorkQueue.settings ctx.settings
         , WorkQueue.onRetry Reload
         , WorkQueue.totalCount model.total
+        , WorkQueue.appShortcuts (Palette.shortcuts (Ui.lang ctx) ctx.me.permissions { palette = (), help = (), search = (), go = \_ -> () })
+        , WorkQueue.emptyState
+            [ EmptyState.icon Icon.check
+            , EmptyState.title (Ui.pick ctx "Ingenting venter på deg" "Nothing is waiting for you")
+            , EmptyState.description (Ui.pick ctx "Søknader, forslag og oppfølginger du skal ta stilling til, kommer hit. Mens du er borte, kan en stedfortreder ta dem." "Requests, proposals and follow-ups that need you arrive here. While you are away, a deputy can take them.")
+            , EmptyState.actions [ Button.view [ Button.secondary, Button.href (Link.internal (Route.href Route.Settings)), Button.settings ctx.settings ] (Ui.pick ctx "Velg stedfortreder" "Choose a deputy") ]
+            ]
         , WorkQueue.meta (\i -> [ { text = Ui.Inbox.meta ctx i, tone = Nothing } ])
         , WorkQueue.onKey
             [ { keys = Shortcut.char 'a', label = Ui.pick ctx "Godkjenn" "Approve", onPress = Approve }

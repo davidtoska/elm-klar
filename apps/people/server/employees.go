@@ -114,10 +114,8 @@ func (e *employeeRecord) state(today string) string {
 	return "active"
 }
 
-// byPerson sorts by last name, then first name, in one expression: klar.List gives a sort
-// key one expression and one direction. KLAR-GO GAP: a two-column sort key, so a name sort
-// cannot use the employees_name index.
-const byPerson = `(e.last_name||char(1)||e.first_name) COLLATE NOCASE`
+// byPerson sorts by last name, then first name: the columns of the index employees_name.
+const byPerson = `e.last_name COLLATE NOCASE,e.first_name COLLATE NOCASE`
 
 func employeeList() klar.List {
 	return klar.List{

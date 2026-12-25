@@ -117,17 +117,7 @@ view ctx model =
             ]
         , banner ctx model
         , Splitter.view SplitMsg
-            ([ Splitter.height 640, Splitter.settings ctx.settings ]
-                ++ (if model.narrow then
-                        [ -- KLAR GAP: Splitter has no responsive mode (FINDINGS 54); stacked from the viewport width.
-                          Splitter.stacked
-                        , Splitter.height 1100
-                        ]
-
-                    else
-                        []
-                   )
-            )
+            [ Splitter.height 640, Splitter.stackBelow 720, Splitter.stackedAsContent, Splitter.settings ctx.settings ]
             model.split
             panes
         ]
@@ -295,7 +285,7 @@ departmentCard ctx model =
                         , DescriptionList.text (pick "Kostnadssted" "Cost center") (dash d.costCenter)
                         , DescriptionList.text (pick "Minste dekning" "Coverage rule") (String.fromInt d.minCoveragePercent ++ " %")
                         , DescriptionList.text (pick "Antall direkte medarbeidere" "Span of control") (String.fromInt detail.spanOfControl)
-                        , DescriptionList.text (pick "Ansatte" "People") (String.fromInt d.people ++ " (" ++ String.fromInt d.direct ++ " " ++ pick "direkte" "direct" ++ ")")
+                        , DescriptionList.text (pick "Ansatte" "People") (peopleOf ctx model d.id)
                         , DescriptionList.text (pick "Underavdelinger" "Sub-departments") (String.fromInt (List.length detail.children))
                         ]
                     , if Ui.can ctx "org.manage" then
@@ -316,6 +306,19 @@ departmentCard ctx model =
 
         _ ->
             Card.view [ Card.title (pick "Avdeling" "Department") ] [ Text.muted (pick "Laster …" "Loading …") ]
+
+
+{-| How many work in a department, below it and in it. The tree has the counts (of the chosen day
+too); the answer about one department does not.
+-}
+peopleOf : Context -> Model -> Int -> String
+peopleOf ctx model id =
+    case Remote.toMaybe model.depts |> Maybe.andThen (.items >> List.filter (\d -> d.id == id) >> List.head) of
+        Just d ->
+            String.fromInt d.people ++ " (" ++ String.fromInt d.direct ++ " " ++ Ui.pick ctx "direkte" "direct" ++ ")"
+
+        Nothing ->
+            "-"
 
 
 membersTable : Context -> Model -> Html Msg

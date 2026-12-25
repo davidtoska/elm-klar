@@ -147,7 +147,18 @@ init ctx id tab =
 -}
 showTab : Context -> Tab -> Model -> ( Model, Cmd Msg )
 showTab ctx tab model =
-    loadTab ctx { model | tabs = Tabs.setActive tab model.tabs }
+    let
+        ( next, cmd ) =
+            loadTab ctx { model | tabs = Tabs.setActive tab model.tabs }
+    in
+    ( next, Cmd.batch [ cmd, revealTab next ] )
+
+
+{-| On a phone the strip is wider than the page: the tab the address names is scrolled into view.
+-}
+revealTab : Model -> Cmd Msg
+revealTab model =
+    Cmd.map TabsMsg (Tabs.reveal model.tabs)
 
 
 path : Int -> String
@@ -250,7 +261,15 @@ update ctx msg model =
                 ( next, cmd ) =
                     loadTab ctx { model | detail = Ui.settle model.detail result }
             in
-            ( next, cmd, Ui.expired result )
+            ( next
+            , if Remote.toMaybe model.detail == Nothing then
+                -- the strip is drawn with the person, so this is the first time it is there
+                Cmd.batch [ cmd, revealTab next ]
+
+              else
+                cmd
+            , Ui.expired result
+            )
 
         PendingMsg inner ->
             let

@@ -3,6 +3,9 @@
 Friction met while building the first slices as a consumer. Format: what, where,
 workaround. Klar was not changed.
 
+The library was improved in three rounds after this app was built. What it answers now is marked
+**Answered** below, and the workaround is gone from the app.
+
 1. **Wiring for a plain server `Table` is only visible in Harbor's `Main.elm`.**
    `ai/modules/Klar.Table.md` lists `Table.server` and `Table.remote`, but the
    request wiring (compare `Table.query` before and after `Table.update`, correlate
@@ -119,7 +122,7 @@ S6 (employee record and edit form):
 33. **Row keys of the server and of the form differ by one**: the server names emergency contacts
     `contacts.1.phone` (place 1 to 3), `Form.finish` reads `contacts.0.phone` (row from 0). The page rekeys the
     failure (`Page/EmployeeEdit.elm` `fromServer`). A `Spec.rowsFromOne` or a documented base in `serverKey`
-    would save every app the mapping. Workaround in place, no KLAR GAP marker (app mapping).
+    would save every app the mapping. **Answered:** `Spec.serverRowsFromOne`; the rekeying is gone.
 34. **A `masked` field validates a value loaded from the server**: the seeded bank accounts had no valid check
     digit, so an unchanged record could not be saved. Fixed in the seed (version 4); worth a sentence in
     `Klar.Form.Spec` `masked`: a loaded value that fails the mask blocks the save.
@@ -141,22 +144,24 @@ S7 (change, history, terminate):
     cannot be imported back. Plain Elm, but a recipe in RECIPES.md for "a page over 800 lines" would save a lane
     the design step.
 40. **`Compare` and a `selectable` client `Table` have no "at most N" setting**: the cap of four is the page's
-    (it refuses the fifth tick and keeps the old selection). A `Table.maxSelection` would remove the check.
+    (it refuses the fifth tick and keeps the old selection). **Answered:** `Table.maxSelection`; the check is gone.
 
-K1 (server onto klar-go). Five KLAR-GO GAPS, each marked `// KLAR-GO GAP` in the code, with the name I would want:
+K1 (server onto klar-go). Five gaps, with the name I would want. Only 43 is still marked `// KLAR-GO GAP` in the code:
 
 41. **`klar.Open` does not know a database migrated before klar-go** (People kept versions 1 to 6 in a table
     `migrations`). Workaround: `adoptOldMigrations` in `store.go`. Wanted: `Config.AdoptMigrations string` (the old
-    table name) that copies its versions into `schema_migrations`.
+    table name) that copies its versions into `schema_migrations`. **Answered:** `klar.Open` adopts a table `migrations` by itself and
+    keeps the old one as `migrations_before_klar`; `TestMigrateFromB1Database` covers it.
 42. **`List.Sorts` takes one expression and one direction.** A last-name-then-first-name sort needs
     `(e.last_name||char(1)||e.first_name) COLLATE NOCASE` (`byPerson`) and loses the `employees_name` index.
-    Wanted: `List.Sorts map[string][]string` (columns that all take the direction).
+    Wanted: `List.Sorts map[string][]string` (columns that all take the direction). **Answered:** a sort may name several columns with a
+    comma; `byPerson` does, and migration 17 gives it an index the directory reads in order.
 43. **`List.Search`'s LIKE escaper is not exported**; `likePattern` in `lookups.go` repeats it for `/api/search`.
     Wanted: `klar.LikePattern(text string) string`.
 44. **No raw body access**: `cancelLeave` tests `ContentLength != 0` and `updateEmployee` decodes into a map.
     Wanted: `Ctx.HasBody() bool` and `Ctx.Raw() []byte`.
 45. **`List.From` cannot take bound arguments**, so the trail query embeds the numeric path id as a literal.
-    Wanted: `List.FromArgs ...any`.
+    Wanted: `List.FromArgs ...any`. **Answered:** `List.FromArgs`.
 S9b (approvals, server). Nothing missing from klar-go for this slice. Two notes:
 
 46. **A bulk write with per-row refusals fits `Ctx.Fail` badly**: `POST /leave/requests/bulk/decision` must answer 200
@@ -200,17 +205,18 @@ S14a (roles, access preview, users). Notes:
 
 S8a rest (organisation). Notes:
 
-54. **KLAR GAP: `Splitter` has no responsive mode.** Two panes side by side stay side by side at 390 px. The page reads the viewport width
+54. **`Splitter` has no responsive mode.** Two panes side by side stay side by side at 390 px. The page reads the viewport width
     (`Browser.Dom.getViewport`) when it opens and after every tree message, and passes `Splitter.stacked` with a taller height below 900 px. A
     window that is resized with nothing else happening keeps its layout until the next message. Wanted: a breakpoint attribute
-    (`Splitter.stackedBelow 900`) or a container-width subscription. Marked `-- KLAR GAP` in `Page/Org/View.elm`. Browser case J8c checks it.
+    (`Splitter.stackedBelow 900`) or a container-width subscription. Browser case J8c checks it.
+    **Answered:** `Splitter.stackBelow 720` with `Splitter.stackedAsContent`; the page no longer reads the width of the window.
 55. **`Tree.lazy` count before the children are loaded**: a lazy node shows no count until its children arrive, so "everyone below" had to come from
     the server with the parent's answer (`belowCount` on each report) instead of from the loaded children. Fine; noted because the doc suggests the count follows the loaded list.
 
 S13a (Home, palette, search, shortcuts). Notes:
 
 56. **Resolved (B23): `ListItem.highlight`.** The Search page marks the match in the row's title with `ListItem.highlight text`; the second, hidden text at the end of the row is gone.
-57. **`CommandPalette` keeps itself open for a message that is sent from outside it**: an item picked with a synthetic click (and, to be safe, with Enter) left the palette open on the next page, so `Main` closes it in `GoTo`, `Visit` and `OpenSearch`. Wanted: the doc says the palette closes when an item is picked; say what `close` is for when the item's message navigates.
+57. **`CommandPalette` keeps itself open for a message that is sent from outside it**: an item picked with a synthetic click (and, to be safe, with Enter) left the palette open on the next page, so `Main` closes it in `GoTo`, `Visit` and `OpenSearch`. Wanted: the doc says the palette closes when an item is picked; say what `close` is for when the item's message navigates. **Answered:** a pick closes it; `Main` no longer does.
 58. **`Chart` data tables are hidden**: the chart writes its own visually hidden table, so the plan's "a table with the same numbers" needed a second, visible `Table` per chart (client mode, the same rows). Wanted: `Chart.showTable` that draws the built-in table visibly, so the numbers cannot differ from the picture.
 59. **`Table.view` needs a `State` per table and a message per table**: four tables on Home cost four fields and four messages for static rows. Wanted: a stateless `Table.simple` for a short list that needs no sorting or paging.
 
@@ -229,7 +235,7 @@ S11b (absence calendar, deputy, CSV). Notes:
 - **B23, S16.** `Popover.customTrigger` with `Indicator.count` around a `Button.iconOnly` works as the docs say; the `aria-describedby` has to be put in the same `Button.htmlAttrs` list as the attributes the popover hands over, and `Indicator` draws its hidden text element (empty at zero) so the id never dangles. `NotificationCenter.onReadAll` hands over only the loaded ids, so the app ignores them and asks the server to read all (the bell may hold more than a page). Main.elm had to give up 40 lines to take the Live glue (palette toggles and the two header buttons moved to `Shell`). The ticker acts through the HR account's session because only the six demo users have accounts; it renames the audit rows to "System" afterwards.
 - **B25, S18a.** `Form.rejected` on a form whose last step is the field-less Review stays on Review (the summary lists the problems with buttons); to return to step 1 on a duplicate email the page calls `Form.goToProblem` with the first of `Form.problems`. A second port module (`Ports.elm`) keeps the print port out of `Main`, which was at its 600 lines. The `Select` combobox has the id `<form>-<field>` until opened, `<form>-<field>-search` once open (browser cases use the first). A start date in the hire month gives no vacation grant (the server pro-rates by whole months: December hires get 0); the wizard posts the grant on the hire date at once and roll-forward skips it then.
 - **B25, S13b.** `Chart.combo` with `secondaryAxis`, `Chart.heatmap` and `Chart.showTable` worked from the docs; a `Table` with `groupBy` and `hiddenByDefault` on the group column exports the group first, as documented. No library gap found. The report totals come from one pass over the employees in Go (3 000 rows), not per-month SQL.
-- **B26, S17.** `Engine` spike (plan 5.7): an `Engine` run of the onboarding definition follows the server's path exactly (start, before, wait, day1, week1, month1, probation, Extended back to month1, probation, done) when an input and a wait take `Engine.complete` and a task takes `Engine.choose` of its one label; `complete` alone leaves a task node where it is, and `complete` followed by `choose` skips a node. So `WorkflowRun.view` could draw the Process tab, but the server still decides, so the tab draws `WorkflowNode.view` per node from the server's status (tested in `ChecklistTest`). -- KLAR GAP: `Workflow.validate` refuses an edge without a label, so the diagram gives the server's plain edges the label "Continue"/"Fortsett"; a definition of plain forward steps should not need one. `WorkflowNode.view` takes a `Workflow.Node` (title, kind) only; the status and the visit count go in as host text (`status`, `detail`), which worked. `Tabs.withCount` renders in the tab's text ("Onboarding,4"), so a test finds a tab with `startsWith`.
+- **B26, S17.** `Engine` spike (plan 5.7): an `Engine` run of the onboarding definition follows the server's path exactly (start, before, wait, day1, week1, month1, probation, Extended back to month1, probation, done) when an input and a wait take `Engine.complete` and a task takes `Engine.choose` of its one label; `complete` alone leaves a task node where it is, and `complete` followed by `choose` skips a node. So `WorkflowRun.view` could draw the Process tab, but the server still decides, so the tab draws `WorkflowNode.view` per node from the server's status (tested in `ChecklistTest`). `Workflow.validate` refused an edge without a label, so the plain edges were called "Continue"/"Fortsett". **Answered:** a plain edge may have the empty label. `WorkflowNode.view` takes a `Workflow.Node` (title, kind) only; the status and the visit count go in as host text (`status`, `detail`), which worked. `Tabs.withCount` renders in the tab's text ("Onboarding,4"), so a test finds a tab with `startsWith`.
 
 - **B26, S19.** No library gap found. Notes: `Page.Review` is one `Pages` variant for four screens (list, cycle, cycle form, review form) so `Pages.elm` grew by 37 lines, not 150. `Spec.date` with `required` is still a `Form.Field (Maybe Date)`. `Spec.choice` + `Form.segmented` draws radio inputs `<form>-<field>-<n>-<field>-group` / `-1` ... `-4` for 1 to 5 (the first has no suffix); a case sets a rating by clicking the input. `ListItem.listId` does not become the element id. The audience filter is shared with the directory by `employeeFilterOf(filterSource)` so the stored query and the list cannot drift. The plan's "review forms in /inbox" was not done: `Page.Inbox` decodes leave items only; a kind per slice needs a union decoder there. The "second confirmation" of an advance is the one dialog, whose text names the count of unsubmitted forms (manager phase) before it sends `force`.
 
@@ -237,7 +243,7 @@ S11b (absence calendar, deputy, CSV). Notes:
 
 - **B30, S21.** Pay and bands: `Table.money` in a `ServerList`, `DataGrid.money`, `Tabs.links`, `Chart.scatter` and a `Chart.line` with `dates` and three `dashed` series all worked from the docs; the app compiled on the first try. Notes: (1) `salary_bands.version` already existed from migration 5 (the plan listed it; no migration was needed). (2) A cross-column rule (min <= mid <= max) has no place in `DataGrid`: the grid checks one cell at a time, so the page compares the changed rows on Save and marks the cells with `Grid.rejected` before sending. A wish: a rule that sees the whole row. (3) The totals of a `ServerList` over all matching rows are one text per key (`setTotals`); a total per currency is several amounts, so the page keeps the totals beside the list from the same answer and draws one `Stat.money` per currency. (4) A person paid in DKK, EUR or USD has no band of their own: the page and the seed measure them against the NOK band (stated in `pay.go`).
 
-- **S18b, documents.** `UploadQueue` in a `Modal` with `addImmediately`, `Http.track` and the ticket per transfer worked from the docs and RECIPES 9 on the first build. Notes: (1) an empty queue still draws "0 files · 0 waiting · 0 transferring · 0 failed · 0 completed · 0 cancelled" above "No files in the queue", which is a lot of noise in a small upload dialog; wanted: a way to leave the queue out while it is empty. (2) The summary says "1 files". (3) `maxSize` is shown in decimal megabytes, so the usual cap of 5 MiB reads "Max 5.2 MB". (4) `Tabs` on a phone does not scroll to the selected tab when the page opens on it: `/people/20/documents` at 390 px shows the first tabs and not the open one. (5) `ListItem` cuts `secondary` with an ellipsis and gives `trailing` all the room it asks for, so two labelled buttons and a status leave 25 px of the title at 390 px; the rows use icon buttons and put the urgent words first.
+- **S18b, documents.** `UploadQueue` in a `Modal` with `addImmediately`, `Http.track` and the ticket per transfer worked from the docs and RECIPES 9 on the first build. Notes: (1) an empty queue still draws "0 files · 0 waiting · 0 transferring · 0 failed · 0 completed · 0 cancelled" above "No files in the queue", which is a lot of noise in a small upload dialog; wanted: a way to leave the queue out while it is empty. (2) The summary says "1 files". (3) `maxSize` is shown in decimal megabytes, so the usual cap of 5 MiB reads "Max 5.2 MB". (4) `Tabs` on a phone does not scroll to the selected tab when the page opens on it. **Answered:** `Tabs.reveal`, which `Page.Employee` sends when the person arrives. (5) `ListItem` cuts `secondary` with an ellipsis and gives `trailing` all the room it asks for, so two labelled buttons and a status leave 25 px of the title at 390 px; the rows use icon buttons and put the urgent words first.
 - **S18b, the top bar.** Four labelled buttons in `AppShell.actions` ran over the brand and out of the screen at 390 px and nothing warned (the document itself does not scroll, so an overflow check passes). The bar now has `AppShell.onSearch`, icon buttons and `Menu.kebab`.
 - **S18b, a bug in our own keys.** `Api.keyFor` builds the idempotency key from a seed, a scope and a counter that starts at 0 in each page's model. The seed was one per load, so the same write after leaving and opening a page again replayed the first answer. The visit number is now part of the seed. klar-go answered as documented; its docs could warn about keys made from counters.
 
@@ -245,21 +251,21 @@ S11b (absence calendar, deputy, CSV). Notes:
 
 - **S19b, goals.** `InlineEdit` in a `Table.cell` (one state per row in a `Dict`), `Table.progress`, `Slider` and `Timeline` in a `Drawer` worked from the docs. Notes: (1) a `Modal` with the id `x` draws its title with the id `x-title`, so a field "x-title" inside is a duplicate id and loses its label; nothing says so in the docs of `init`, and only our own page check found it. (2) `Timeline.ungrouped` shows only the time of day, so a history over several days must stay grouped. (3) `ListItem` cuts a long text, so it is no place for a note a person has written.
 
-- **S28, sick leave.** `Spec.shownWhen` with `requiredWhen` for a last day that is only asked for when it is known, `Form.switch`, `NumberInput.suffixText`, `Progress.outOf` with `valueText` and `Form.bind` in a `Modal` worked from the docs. KLAR GAP: `ApprovalFlow.withDue` takes a moment, so a step that is due on a day reads "Due 2026-06-17 00:00 UTC"; wanted: a due day without a clock (`Ui/Leave.elm`).
+- **S28, sick leave.** `Spec.shownWhen` with `requiredWhen` for a last day that is only asked for when it is known, `Form.switch`, `NumberInput.suffixText`, `Progress.outOf` with `valueText` and `Form.bind` in a `Modal` worked from the docs. `ApprovalFlow.withDue` takes a moment, so a step that is due on a day read "Due 2026-06-17 00:00 UTC". **Answered:** `ApprovalFlow.withDueDate`.
 - **Full seed, speed.** Indexes of the leave tables are dropped while the seed runs and made again after it, days and ledger rows are inserted many at a time, and holidays, work patterns and chains are read once: `TestFullSeedLeaveVolume` went from 28 s to 18-20 s on the same machine, still over its 15 s. SQLite chose the date index for `updateOnLeave` on the full seed and took 95 s; `INDEXED BY leave_employee` names the right one.
 
 - **S27, proposals.** `WorkQueue` with several kinds of line, `Diff.fields` and `ApprovalFlow` together in its detail worked from the docs. The old `GET change-preview` told a manager without `compensation.viewTeam` the pay in force and the ends of the band; it does not any more.
 
-- **S22, pay round.** `Grid.computed`, `Grid.setCells` ("Use the suggestions"), `Grid.changes` feeding the budget tiles while typing and `Grid.rejected` worked from the docs. KLAR GAP: `Grid.money` has one currency for the whole column, so a sheet with several currencies uses number columns beside a currency column. Note: `setCells` compares texts, so "839520" in a cell that shows "839 520" counts as a change; write the text with `Format.decimal` in the language of the page.
+- **S22, pay round.** `Grid.computed`, `Grid.setCells` ("Use the suggestions"), `Grid.changes` feeding the budget tiles while typing and `Grid.rejected` worked from the docs. `Grid.money` has one currency for the whole column, so the sheet had number columns beside a currency column. **Answered:** `Grid.moneyIn .currency`; the currency column is gone. Note: `setCells` compares texts, so "839520" in a cell that shows "839 520" counts as a change; write the text with `Format.decimal` in the language of the page.
 
-- **S15, language and finish sweep (24 Dec 2026).** Every route opened in Norwegian, dark, compact and at 390 px. Found in the app and fixed: raw dates (`2027-05-01`) and months on 14 pages, "1.4" with a point in Norwegian, job families and field names as codes, audit summaries and "Latest activity" in English (now translated by `server/audit_nb.go`), "Kansellert", "Nødkontakt" and "Lønnsrunde" replaced by the words Norwegian HR systems use, counts without a noun under the title, checklist buttons that pushed the title out at 390 px, the "By department / By reporting line" control cut to "By d..." at 390 px, one page with "kr" where the rest write the currency code. On Klar: KLAR GAP, the `item` of `Spec.rows` and the label of `Spec.step` are one text each and not a function of the locale as `Spec.label` is (`Page/EmployeeEdit.elm`, `Page/NewHire.elm`), so the declaration is built per language; KLAR GAP, `WorkQueue` has no text for an empty queue, so `Page/Inbox.elm` draws its own `EmptyState`; `Stat.money` writes "kr" for NOK, SEK and DKK alike, so tiles of several currencies use `Stat.value` with `Money.toString`.
-- **S24, keyboard and accessibility (24 Dec 2026).** `scripts/browser-keys.test.mjs` does three journeys with no mouse and no `focus()`. Found and fixed: after a decision in the Inbox by key or by button focus was on `body`, so the next key did nothing; `g c` and `/` were missing; the help did not list the keys of the Inbox and the pay grids. KLAR GAP: `WorkQueue` cannot focus its selected line when the decided one is gone; the page focuses the region of the queue and one Tab reaches the line. Wanted: `WorkQueue.focusSelected`, or the queue doing it by itself when the focused line leaves the list. The absence matrix (`Table.onRowClick`: Tab, arrows, Enter, Escape), the `Tree`, dialogs and drawers gave focus back without help from the app. Every disabled control has a reason (`aria-describedby`), save Save and Discard that wait for a change and the ends of a pager.
+- **S15, language and finish sweep (24 Dec 2026).** Every route opened in Norwegian, dark, compact and at 390 px. Found in the app and fixed: raw dates (`2027-05-01`) and months on 14 pages, "1.4" with a point in Norwegian, job families and field names as codes, audit summaries and "Latest activity" in English (now translated by `server/audit_nb.go`), "Kansellert", "Nødkontakt" and "Lønnsrunde" replaced by the words Norwegian HR systems use, counts without a noun under the title, checklist buttons that pushed the title out at 390 px, the "By department / By reporting line" control cut to "By d..." at 390 px, one page with "kr" where the rest write the currency code. On Klar: the `item` of `Spec.rows` and the label of `Spec.step` were one text each (**answered:** both take the locale), and `WorkQueue` had no text for an empty queue (**answered:** `WorkQueue.emptyState`); `Stat.money` writes "kr" for NOK, SEK and DKK alike, so tiles of several currencies use `Stat.value` with `Money.toString`.
+- **S24, keyboard and accessibility (24 Dec 2026).** `scripts/browser-keys.test.mjs` does three journeys with no mouse and no `focus()`. Found and fixed: after a decision in the Inbox by key or by button focus was on `body`, so the next key did nothing; `g c` and `/` were missing; the help did not list the keys of the Inbox and the pay grids. `WorkQueue` could not focus its selected line when the decided one was gone. **Answered:** `WorkQueue.focusSelected`; the next key works at once. The absence matrix (`Table.onRowClick`: Tab, arrows, Enter, Escape), the `Tree`, dialogs and drawers gave focus back without help from the app. Every disabled control has a reason (`aria-describedby`), save Save and Discard that wait for a change and the ends of a pager.
 
 - **S26, measured against the bar (24 Dec 2026).** `scripts/browser-tour.test.mjs` does the README's tour start to end. It
   found a checklist that offered "Read and accept" and "Skip" to people the server refuses, a scheduled promotion of
   somebody paid far over her band, and an audit log of four rows. Notes on klar-go: (1) `List` reads the joins of every
   skipped row, so the last page of 21,000 leave requests took 535 ms; finding the 25 ids over the narrow table first takes
-  9 to 15 ms. (2) The store has no `ANALYZE`, so SQLite prefers the status or date index to the employee's; three queries
+  9 to 15 ms. **Answered:** `List.Joins` does this; `listLeave` uses it. (2) The store has no `ANALYZE`, so SQLite prefers the status or date index to the employee's; three queries
   name their index. (3) A `sql.Tx` starts a goroutine per query; a seed of 200,000 small queries is a third faster on one
   `sql.Conn` with its own BEGIN and COMMIT.
 - **S26, the first whole `verify` (24 Dec 2026).** Two of 121 browser cases pressed Sign out and nothing happened. The
@@ -268,13 +274,18 @@ S11b (absence calendar, deputy, CSV). Notes:
   menu that comes later moves the actions. Found beside it: a sign-out that failed showed the sign-in form with the
   session still open; it now stays and says so. The seed writes its leave many rows to a statement and takes about half the time.
 
+- **The improved library (25 Dec 2026).** All six KLAR GAPs of the client and four of the five of the server are answered and their
+  workarounds deleted. Defects of our own found on the way, each fixed with a test: `Settings` never had the time or the zone, so the
+  employment confirmation was printed as "Issued" with no date and no list knew what is overdue (the session answer now carries the
+  server's clock); the organisation said "0 (0 direct)" people for every department, because the answer about one department has no
+  counts and the decoder put 0 in their place (the card reads them from the tree); the outcome of a bulk change went away again
+  when the closed dialog gave the focus back; the rows of a review form were called "Competency" in Norwegian too.
+- **Still open, no marker (25 Dec 2026).** `WorkflowBuilder.readOnly` keeps the disabled palette "Add a step" and the empty
+  inspector, so the Process tab of a checklist shows an editor nobody can use above the stages. `WorkflowRun` would need an
+  `Engine` run and the server decides the path (see S17), so the tab is left as it was.
+
 ## KLAR GAPs in the code
 
 | Where | What is missing | What the app does |
 | --- | --- | --- |
-| `Page/Inbox.elm` | `WorkQueue` cannot focus its selected line after the decided one left | `Klar.focus` on the region of the queue |
-| `Page/Inbox.elm` | `WorkQueue` has no text for an empty queue | its own `EmptyState` |
-| `Page/Org/View.elm` | `Splitter` does not stack on a narrow screen | a stack chosen from the viewport width |
-| `Page/PayRound.elm` | `Grid.money` has one currency for the column | number columns beside a currency column |
-| `Ui/Leave.elm` | `ApprovalFlow.withDue` takes a moment, not a day | the day as a text |
-| `Api/Checklist.elm` | `Workflow.validate` wants a label on every connection | a label made for each |
+| `server/lookups.go` | klar-go does not export the LIKE pattern of `List.Search` | `likePattern` escapes the text for `/api/search` |

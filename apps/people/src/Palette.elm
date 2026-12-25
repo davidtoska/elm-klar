@@ -1,4 +1,4 @@
-module Palette exposing (Config, Model, Msg(..), close, help, init, open, shortcuts, update, view, visited)
+module Palette exposing (Config, Model, Msg(..), help, init, open, shortcuts, update, view, visited)
 
 {-| The command palette (Mod+K) and the shortcuts of the application. The palette has the
 sections Go to (by permission), Actions, then what the server finds for the text (people,
@@ -66,14 +66,6 @@ open : Model -> ( Model, Cmd Msg )
 open model =
     CommandPalette.open "" model.palette
         |> Tuple.mapBoth (\palette -> { model | palette = palette, hits = Remote.NotAsked }) (Cmd.map Inner)
-
-
-{-| A picked item closes the palette, whichever way it was picked.
--}
-close : Model -> ( Model, Cmd Msg )
-close model =
-    CommandPalette.close model.palette
-        |> Tuple.mapBoth (\palette -> { model | palette = palette }) (Cmd.map Inner)
 
 
 {-| The record is remembered, the last five.

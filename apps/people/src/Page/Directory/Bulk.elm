@@ -1,4 +1,4 @@
-module Page.Directory.Bulk exposing (Kind(..), Msg, State, Submit, close, init, open, overlays, update)
+module Page.Directory.Bulk exposing (Kind(..), Msg, State, Submit, close, init, isOpen, open, overlays, update)
 
 {-| The dialog of the Directory's bulk actions: "Change manager" and "Move to department". It
 asks for the new value and for the day the change starts, and hands the page a `Submit`; the
@@ -89,6 +89,11 @@ open ctx kind opener state =
       }
     , Cmd.batch [ Cmd.map ModalMsg modalCmd, search ctx "" ]
     )
+
+
+isOpen : State -> Bool
+isOpen state =
+    Modal.isOpen state.modal
 
 
 {-| Close the dialog (the change was made).

@@ -35,7 +35,6 @@ type Out
     | ReplaceQuery String
     | InboxChanged Int
     | InboxStale
-    | FocusContent
     | RefreshPages (List String)
 
 

@@ -118,7 +118,7 @@ func (s *Server) listChecklists(q *req, db DB) (any, error) {
 		Columns: runListColumns,
 		From:    runListSource(q.today()),
 		Sorts: map[string]string{
-			"anchorDate": "c.anchor", "employee": `(c.last_name||char(1)||c.first_name) COLLATE NOCASE`,
+			"anchorDate": "c.anchor", "employee": `c.last_name COLLATE NOCASE,c.first_name COLLATE NOCASE`,
 			"progress": "CAST(c.done AS REAL)/MAX(c.total,1)", "overdue": "c.overdue", "nextDue": "c.next_due",
 		},
 		Sort: "anchorDate", Desc: true, Key: "c.id",

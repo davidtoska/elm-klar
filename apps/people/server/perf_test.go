@@ -252,6 +252,9 @@ func TestDefaultListsUseIndexes(t *testing.T) {
 			}
 		}
 		t.Logf("%s: %s", name, strings.Join(plan, " | "))
+		if (name == "employees" || name == "leave balances") && !strings.Contains(strings.Join(plan, " | "), "SCAN e USING INDEX employees_name") {
+			t.Errorf("%s: a list by name must read the people in the order of employees_name: %s", name, strings.Join(plan, " | "))
+		}
 	}
 }
 

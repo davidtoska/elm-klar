@@ -81,6 +81,10 @@ func TestPreferencesAcceptOnlyTokens(t *testing.T) {
 	if got := r.employee.write("PUT", "/api/preferences", preferences{"nb", "dark", "compact"}); got.status != 200 {
 		t.Fatalf("valid preferences: %d %v", got.status, got.body)
 	}
+	// The client takes today from the server's clock: "Overdue", the date on a printed confirmation.
+	if got := r.employee.get("/api/session"); got.body["now"] != float64(testClock.UnixMilli()) {
+		t.Fatalf("the clock of the server: %v", got.body["now"])
+	}
 	if got := r.employee.get("/api/session"); got.body["preferences"].(map[string]any)["mode"] != "dark" {
 		t.Fatalf("preferences were not stored: %v", got.body)
 	}

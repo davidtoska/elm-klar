@@ -58,7 +58,7 @@ func (s *Server) sessionBody(c *klar.Ctx[*User]) (any, error) {
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	return map[string]any{"user": c.User, "preferences": p, "permissions": permissionsFrom(c.User.grants), "demo": s.demo}, nil
+	return map[string]any{"user": c.User, "preferences": p, "permissions": permissionsFrom(c.User.grants), "demo": s.demo, "now": millis(s.now())}, nil
 }
 
 func (s *Server) savePreferences(q *req, db DB) (any, error) {

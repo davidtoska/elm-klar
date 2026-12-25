@@ -1,12 +1,6 @@
 package main
 
-import (
-	"database/sql"
-	"os"
-	"path/filepath"
-
-	klar "github.com/davidtoska/elm-klar/klar-go"
-)
+import klar "github.com/davidtoska/elm-klar/klar-go"
 
 // DB is what handlers read and write through: the database for reads, the
 // transaction of the request for writes.
@@ -15,7 +9,7 @@ type DB = klar.DB
 // migrations are applied in order by klar.Open, each in its own transaction, and
 // recorded in schema_migrations. Never edit an applied migration; append a new one.
 // Versions 1 to 6 are the ones the owner's database already has (they were kept in
-// a table called migrations until version 7: see adoptOldMigrations).
+// a table called migrations until version 7; klar.Open takes that table over).
 var migrations = []klar.Migration{
 	{Version: 1, Name: "organisation", SQL: `CREATE TABLE departments(
 		id INTEGER PRIMARY KEY,
@@ -168,42 +162,12 @@ ALTER TABLE approval_approvers ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0;
 	{Version: 13, Name: "goals", SQL: migration13},
 	{Version: 14, Name: "sick follow-up", SQL: migration14},
 	{Version: 15, Name: "proposals", SQL: migration15},
-	{Version: 16, Name: "pay round", SQL: migration16}}
-
-// adoptOldMigrations moves the versions the owner's database recorded in its own
-// migrations table into schema_migrations, so klar.Open runs only what is new.
-// KLAR-GO GAP: klar.Open knows no database that was migrated before klar-go; this is the
-// smallest step that keeps People's numbering (1 to 6) and its data.
-func adoptOldMigrations(path string) error {
-	if _, err := os.Stat(path); err != nil {
-		return nil // a new database has nothing to adopt
-	}
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	if count(db, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='migrations'`) == 0 {
-		return nil
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err = tx.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`); err != nil {
-		return err
-	}
-	for _, m := range migrations {
-		if _, err = tx.Exec(`INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) SELECT version,?,at FROM migrations WHERE version=?`, m.Name, m.Version); err != nil {
-			return err
-		}
-	}
-	if _, err = tx.Exec(`DROP TABLE migrations`); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
+	{Version: 16, Name: "pay round", SQL: migration16},
+	// A list by name reads the people in the order of this index (byPerson).
+	{Version: 17, Name: "people by name", SQL: `
+DROP INDEX employees_name;
+CREATE INDEX employees_name ON employees(last_name COLLATE NOCASE, first_name COLLATE NOCASE, id);
+`}}
 
 func count(db DB, query string, args ...any) int {
 	var n int

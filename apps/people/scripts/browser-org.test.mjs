@@ -61,6 +61,10 @@ test('J8 Organisation: the tree opens to a person by keys, a department moves, c
   // The department with people cannot be closed: the server's reason is on the page.
   await page.navigate(`${server.url}/org/2`);
   await page.wait('!!document.querySelector("#org-close")', 'the close button');
+  // The card counts the people as the tree does.
+  const counted = (await api(server.url, cookie, 'GET', '/api/departments/tree')).body.items.find(d => d.id === 2);
+  assert.ok(counted.people > counted.direct && counted.direct > 0, JSON.stringify(counted));
+  await see(page, `${counted.people} (${counted.direct} direct)`);
   await page.click('#org-close');
   await page.wait('Array.from(document.querySelectorAll("button")).some(b => b.textContent.includes("Close department"))', 'the confirm button');
   await page.evaluate('Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Close department")).click()');

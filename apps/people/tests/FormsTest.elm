@@ -4,6 +4,7 @@ import Expect
 import Klar.Date as Date
 import Klar.Form as Form
 import Klar.Form.Check as Check
+import Klar.Locale as Locale
 import Page.EmployeeEdit exposing (Values, form)
 import Page.ReviewForm as ReviewForm
 import Test exposing (Test, describe, test)
@@ -76,6 +77,13 @@ suite =
                     Check.roundTrip ReviewForm.form ReviewForm.fillForm { reviewSample | overall = Nothing, competencies = List.map (\c -> { c | rating = Nothing }) reviewSample.competencies }
                         |> Result.map (\v -> List.length v.competencies)
                         |> Expect.equal (Ok 5)
+            , test "a problem in a competency is named in Norwegian on a Norwegian page" <|
+                \_ ->
+                    Form.init ReviewForm.form
+                        |> ReviewForm.fillForm { reviewSample | competencies = [ { competency = "craft", rating = Nothing, comment = Just (String.repeat 1001 "x") } ] }
+                        |> Form.problems Locale.nb ReviewForm.form
+                        |> List.map .label
+                        |> Expect.equal [ "Kompetanse 1, Kommentar" ]
             , test "the review form is unchanged by its own fields" <|
                 \_ -> Check.failingWhenHidden ReviewForm.form |> Expect.equal []
             ]

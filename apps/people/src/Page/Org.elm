@@ -11,7 +11,6 @@ This module is the update; `Page.Org.State` holds the model, `Page.Org.View` the
 import Api exposing (Failure)
 import Api.Employee as Employee exposing (EmployeeOption, Report)
 import Api.Org as Org exposing (DeptDetail, Member, Planned)
-import Browser.Dom as Dom
 import Browser.Navigation as Nav
 import Context exposing (Context)
 import Dict exposing (Dict)
@@ -39,7 +38,6 @@ import Page.Org.Nodes exposing (NodeId(..), ancestors, nodeIds, personIds, topLe
 import Page.Org.State exposing (Mode(..), Model, Msg(..))
 import Page.Org.View as View
 import Route
-import Task
 import Ui
 import Url.Builder
 
@@ -59,7 +57,6 @@ init ctx wanted =
     ( { mode = ByDepartment
       , tree = Tree.init "org-tree"
       , split = Splitter.init "org-split" [ Splitter.percent 40, Splitter.percent 60 ]
-      , narrow = False
       , picker = DatePicker.init "org-as-of"
       , asOf = Nothing
       , depts = Remote.Loading
@@ -82,13 +79,8 @@ init ctx wanted =
       , confirm = ConfirmDialog.init "org-close-dialog"
       , writes = Api.noWrites
       }
-    , Cmd.batch [ fetchTree ctx Nothing, viewport ]
+    , fetchTree ctx Nothing
     )
-
-
-viewport : Cmd Msg
-viewport =
-    Task.perform GotViewport Dom.getViewport
 
 
 asOfQuery : Maybe Date.Date -> List Url.Builder.QueryParameter
@@ -165,11 +157,11 @@ afterTree ctx tree model =
                 Maybe.withDefault 0 selected
         in
         ( { loading | shown = selected, detail = Remote.Loading, members = Remote.Loading }
-        , Cmd.batch [ loadCmd, fetchDepartment ctx id, viewport ]
+        , Cmd.batch [ loadCmd, fetchDepartment ctx id ]
         )
 
     else
-        ( loading, Cmd.batch [ loadCmd, viewport ] )
+        ( loading, loadCmd )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
@@ -177,9 +169,6 @@ update ctx msg model =
     case msg of
         NoOp ->
             ( model, Cmd.none, False )
-
-        GotViewport vp ->
-            ( { model | narrow = vp.viewport.width < 900 }, Cmd.none, False )
 
         GotTree result ->
             let

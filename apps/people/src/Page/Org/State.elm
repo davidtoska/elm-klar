@@ -7,7 +7,6 @@ update can each live in their own module.
 import Api exposing (Failure)
 import Api.Employee exposing (EmployeeOption, Report)
 import Api.Org as Org exposing (Dept, DeptDetail, Member, Planned)
-import Browser.Dom as Dom
 import Dict exposing (Dict)
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
@@ -35,7 +34,6 @@ type alias Model =
     { mode : Mode
     , tree : Tree.State NodeId
     , split : Splitter.State
-    , narrow : Bool
     , picker : DatePicker.State
     , asOf : Maybe Date.Date
     , depts : Remote Org.Tree
@@ -66,7 +64,6 @@ type Msg
     | GotReports Int (Result Failure (List Report))
     | GotDetail Int (Result Failure DeptDetail)
     | GotMembers Int (Result Failure (List Member))
-    | GotViewport Dom.Viewport
     | TreeMsg Tree.Msg
     | RetryChildren NodeId
     | SplitMsg Splitter.Msg
