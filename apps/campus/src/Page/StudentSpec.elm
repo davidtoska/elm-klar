@@ -205,8 +205,7 @@ form =
         |> Spec.with (Spec.date "dateOfBirth" |> Spec.label (say "Fødselsdato" "Date of birth") |> Spec.required |> Spec.serverKey "dateOfBirth")
         |> Spec.with (Spec.choice Ids.int "yearLevel" |> Spec.label (say "Årstrinn" "Year") |> Spec.required |> Spec.serverKey "yearLevel")
         |> Spec.with (Spec.choice Ids.int "group" |> Spec.label (say "Klasse" "Group") |> Spec.serverKey "groupId")
-        -- KLAR GAP: a field named "status" has the id of the form's save status region (student-status); see FINDINGS.md
-        |> Spec.with (Spec.choice Ids.string "schoolStatus" |> Spec.label (say "Status" "Status") |> Spec.required |> Spec.serverKey "status")
+        |> Spec.with (Spec.choice Ids.string "status" |> Spec.label (say "Status" "Status") |> Spec.required |> Spec.serverKey "status")
         |> Spec.with (Spec.date "enrolledOn" |> Spec.label (say "Innskrevet" "Enrolled on") |> Spec.required |> Spec.serverKey "enrolledOn")
         |> Spec.with (Spec.date "leftOn" |> Spec.label (say "Sluttet" "Left on") |> Spec.serverKey "leftOn")
         |> Spec.with (Spec.text "email" |> Spec.label (say "E-post" "Email") |> Spec.rules [ Validate.email ] |> Spec.serverKey "email")
@@ -217,7 +216,7 @@ form =
         |> Spec.with (Spec.text "notes" |> Spec.label (say "Merknader" "Notes") |> Spec.rules [ Validate.maxLength 4000 ] |> Spec.serverKey "notes")
         |> Spec.with (Spec.text "medicalNote" |> Spec.label (say "Medisinsk merknad" "Medical note") |> Spec.rules [ Validate.maxLength 4000 ] |> Spec.serverKey "medicalNote")
         |> Spec.with
-            (Spec.rows { label = "guardians", item = \_ -> "Guardian" } guardianForm
+            (Spec.rows { label = "guardians", item = say "Foresatt" "Guardian" } guardianForm
                 |> Spec.label (say "Foresatte" "Guardians")
                 |> Spec.atMost 6
                 |> Spec.rule exactlyOneEach (say "Merk nøyaktig én hovedkontakt og én for faktura." "Mark exactly one primary and one billing guardian.")

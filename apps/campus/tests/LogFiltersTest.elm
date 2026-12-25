@@ -2,6 +2,8 @@ module LogFiltersTest exposing (suite)
 
 import Expect
 import Klar.Locale as Locale
+import Klar.ServerList as ServerList
+import Page.ListKit as ListKit
 import Page.LogFilters as Filters
 import Test exposing (Test, describe, test)
 
@@ -14,7 +16,28 @@ fallback =
 suite : Test
 suite =
     describe "LogFilters"
-        [ test "an address without a range gets the default range" <|
+        [ test "the list asks with the default range and the known filters, once, and not again for the address it wrote" <|
+            \_ ->
+                let
+                    open query =
+                        ListKit.enter Filters.names (Filters.params (Filters.fromQuery fallback query)) query
+
+                    first =
+                        open "yearLevel=99&status=late&page=2" ((ServerList.init "log" []).state |> ServerList.setParamNames Filters.names)
+
+                    written =
+                        ServerList.toQueryString first.state
+                in
+                Expect.equal
+                    ( [ ( 2, [ ( "from", "2026-12-01" ), ( "status", "late" ), ( "to", "2026-12-14" ) ] ) ]
+                    , []
+                    , [ [ ( "from", "2026-12-01" ), ( "to", "2026-12-14" ) ] ]
+                    )
+                    ( List.map (\r -> ( r.query.page, r.params )) first.requests
+                    , List.map .params (open written first.state).requests
+                    , List.map .params (open "" first.state).requests
+                    )
+        , test "an address without a range gets the default range" <|
             \_ -> Expect.equal fallback (Filters.fromQuery fallback "")
         , test "the range, the status and the group come from the address; a value the server would refuse is dropped" <|
             \_ ->

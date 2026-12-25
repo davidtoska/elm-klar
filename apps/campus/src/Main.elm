@@ -144,9 +144,6 @@ update msg model =
                 Browser.External _ ->
                     follow request model
 
-        ( Navigate url, _ ) ->
-            ( model, Nav.pushUrl model.navKey url )
-
         ( GuardMsg inner, _ ) ->
             let
                 ( guard, cmd, decision ) =

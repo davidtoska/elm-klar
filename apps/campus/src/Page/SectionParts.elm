@@ -1,4 +1,4 @@
-module Page.SectionParts exposing (fillBar, historyPanel, machine, orDash, say, statusName, studentColumns, targetOf)
+module Page.SectionParts exposing (fillBar, historyPanel, machine, orDash, say, statusName, studentColumns)
 
 {-| What the section screen draws from a section or an event alone: the fill bar, the status
 machine and its events, the history timeline, and the small text helpers (S6).
@@ -27,7 +27,7 @@ say nb en locale =
     Locale.pick locale { nb = nb, en = en }
 
 
-{-| The section statuses as a machine; the event names are the buttons.
+{-| From, to and the text of the button.
 -}
 statusEvents : Locale -> List ( String, String, String )
 statusEvents locale =
@@ -40,11 +40,6 @@ statusEvents locale =
     , ( "planned", "cancelled", cancel )
     , ( "open", "cancelled", cancel )
     ]
-
-
-targetOf : Locale -> String -> String -> Maybe String
-targetOf locale current event =
-    statusEvents locale |> List.filter (\( from, _, e ) -> e == event && from == current) |> List.head |> Maybe.map (\( _, to, _ ) -> to)
 
 
 statusName : Locale -> String -> String
@@ -63,10 +58,12 @@ statusName locale status =
             say "Avlyst" "Cancelled" locale
 
 
+{-| The section statuses as a machine; the event is the status it leads to.
+-}
 machine : Locale -> Section -> Machine.Machine String String
 machine locale s =
     { states = List.map (\st -> { id = st, label = statusName locale st, terminal = st == "closed" || st == "cancelled" }) [ "planned", "open", "closed", "cancelled" ]
-    , transitions = List.map (\( from, to, event ) -> { from = from, to = to, event = event, label = event }) (statusEvents locale)
+    , transitions = List.map (\( from, to, label ) -> { from = from, to = to, event = to, label = label }) (statusEvents locale)
     , current = s.status
     }
 

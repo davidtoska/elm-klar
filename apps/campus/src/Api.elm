@@ -109,8 +109,8 @@ settleKey result keys =
 -- LISTS
 
 
-{-| The address of one page of a server list: the list's own request and the page's own
-filters (name and value; an empty value is left out). Column ids are the server's sort keys.
+{-| The address of one page of a server list: the list's own request with its page parameters, and what
+the page says beside them (name and value; an empty value is left out). Column ids are the server's sort keys.
 -}
 listUrlWith : String -> List ( String, String ) -> ServerList.Request -> String
 listUrlWith path filters r =
@@ -142,7 +142,7 @@ listUrlWith path filters r =
         ([ Url.Builder.int "page" r.query.page, Url.Builder.int "pageSize" r.query.pageSize ]
             ++ sort
             ++ search
-            ++ (filters |> List.filter (\( _, value ) -> value /= "") |> List.map (\( name, value ) -> Url.Builder.string name value))
+            ++ (filters ++ r.params |> List.filter (\( _, value ) -> value /= "") |> List.map (\( name, value ) -> Url.Builder.string name value))
         )
 
 

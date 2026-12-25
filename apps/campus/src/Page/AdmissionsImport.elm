@@ -133,7 +133,7 @@ attributes context rows =
                 , get = .cells >> Dict.get name >> Maybe.withDefault ""
                 , set = \value row -> { row | cells = Dict.insert name value row.cells }
                 }
-                |> (if name == "firstName" && not context.narrow then
+                |> (if name == "firstName" then
                         Grid.pinned
 
                     else
@@ -142,12 +142,14 @@ attributes context rows =
 
         line =
             Grid.computed (Grid.columnId "line") { header = text locale "Linje" "Line", get = .line >> String.fromInt }
+                |> Grid.width 72
+                |> Grid.pinned
     in
     [ Grid.ariaLabel (text locale "Søkerne i filen" "The applicants of the file")
     , Grid.settings context.settings
     , Grid.rowId Ids.int .line
     , Grid.remote (Remote.Loaded rows)
-    , Grid.columns (List.map column fields ++ [ line ])
+    , Grid.columns (line :: List.map column fields)
     , Grid.onRemove Remove
     ]
 

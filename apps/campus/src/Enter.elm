@@ -11,7 +11,6 @@ import Browser.Navigation as Nav
 import Chrome
 import Context
 import Json.Encode as Encode
-import Klar
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Settings as Settings
@@ -104,17 +103,14 @@ apply effect ( model, cmd ) =
                 ( chrome, notice ) =
                     Chrome.notify model.settings body model.chrome
             in
-            -- KLAR GAP: leaving the form with the focus in a field made a `Klar.Table` message arrive
-            -- undefined on the next page (FINDINGS.md); the focus goes to the shell first, then the address changes
-            ( { model | chrome = chrome }, Cmd.batch [ cmd, Cmd.map ChromeMsg notice, Klar.focus "app-shell" (Navigate url) ] )
+            ( { model | chrome = chrome }, Cmd.batch [ cmd, Cmd.map ChromeMsg notice, Nav.pushUrl model.navKey url ] )
 
         GoToAnnounce url title body ->
             let
                 ( chrome, notice ) =
                     Chrome.announce title body model.chrome
             in
-            -- the same focus step as `GoToNotice`
-            ( { model | chrome = chrome }, Cmd.batch [ cmd, Cmd.map ChromeMsg notice, Klar.focus "app-shell" (Navigate url) ] )
+            ( { model | chrome = chrome }, Cmd.batch [ cmd, Cmd.map ChromeMsg notice, Nav.pushUrl model.navKey url ] )
 
         Notice title body ->
             let

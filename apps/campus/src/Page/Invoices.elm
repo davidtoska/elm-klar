@@ -37,7 +37,6 @@ import Url.Builder
 
 type alias Model =
     { list : ServerList.State Int Invoice
-    , asked : Maybe Filters
     , filters : Filters
     , totals : Remote (List Totals)
     , issuing : Bool
@@ -63,14 +62,20 @@ type Msg
 
 init : String -> Model
 init nonce =
-    { list = (ServerList.init "invoices" []).state
-    , asked = Nothing
+    { list = (ServerList.init "invoices" []).state |> ServerList.setParamNames names
     , filters = { show = "", currency = "" }
     , totals = Remote.Loading
     , issuing = False
     , problem = Nothing
     , keys = Api.initKeys nonce
     }
+
+
+{-| The filters by their names in the address, which are the server's.
+-}
+names : List String
+names =
+    [ "overdue", "status", "currency" ]
 
 
 {-| The choice in the bar is one word; in the address and to the server it is the filter it stands for.
@@ -124,25 +129,15 @@ enter context query model =
     let
         synced =
             { model | filters = fromQuery query }
-
-        step =
-            ServerList.fromQueryString query model.list
     in
-    follow context
-        synced
-        (if List.isEmpty step.requests && model.asked /= Just synced.filters then
-            ServerList.refresh model.list
-
-         else
-            step
-        )
+    follow context synced (ListKit.enter names (params synced.filters) query model.list)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
 update context msg model =
     let
         refilter filters =
-            follow context { model | filters = filters, problem = Nothing } (ServerList.refresh model.list)
+            follow context { model | filters = filters, problem = Nothing } (ServerList.setParams (params filters) model.list)
 
         old =
             model.filters
@@ -298,21 +293,13 @@ written context title describe result model =
 
 follow : Context -> Model -> ServerList.Step Int Invoice -> ( Model, Cmd Msg, Effect )
 follow context model step =
-    ( { model
-        | list = step.state
-        , asked =
-            if List.isEmpty step.requests then
-                model.asked
-
-            else
-                Just model.filters
-      }
+    ( { model | list = step.state }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
             :: List.map
                 (\request ->
                     Ui.get context.settings
-                        (Api.listUrlWith "invoices" (params model.filters) request)
+                        (Api.listUrlWith "invoices" [] request)
                         (Decode.map2 Tuple.pair (Api.Json.answer Data.invoiceDecoder) Data.totalsDecoder)
                         (Answered request)
                 )
@@ -322,7 +309,7 @@ follow context model step =
         NoEffect
 
       else
-        ReplaceUrl (Route.href Route.Invoices ++ ListKit.queryOf (params model.filters) (ServerList.toQueryString step.state))
+        ReplaceUrl (Route.href Route.Invoices ++ ListKit.queryOf [] (ServerList.toQueryString step.state))
     )
 
 

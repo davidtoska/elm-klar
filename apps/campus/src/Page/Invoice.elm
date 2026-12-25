@@ -650,9 +650,9 @@ machine locale current =
     { states = [ state "draft" False, state "issued" False, state "partly_paid" False, state "paid" False, state "void" True ]
     , transitions =
         [ { from = "draft", to = "issued", event = "issue", label = text locale "Utsted" "Issue" }
-        , { from = "issued", to = "partly_paid", event = "part", label = text locale "Del" "Part" }
-        , { from = "partly_paid", to = "paid", event = "rest", label = text locale "Resten" "Rest" }
-        , { from = "issued", to = "paid", event = "all", label = text locale "Alt" "All" }
+        , { from = "issued", to = "partly_paid", event = "part", label = text locale "Delbetaling" "Part payment" }
+        , { from = "partly_paid", to = "paid", event = "rest", label = text locale "Resten betales" "Rest paid" }
+        , { from = "issued", to = "paid", event = "all", label = text locale "Betales helt" "Full payment" }
         , { from = "issued", to = "void", event = "void", label = text locale "Annuller" "Void" }
         ]
     , current = current

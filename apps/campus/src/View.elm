@@ -155,6 +155,7 @@ viewShell model session =
         { settings = model.settings
         , session = session
         , route = model.route
+        , pageKey = pageKey model.route
         , shell = model.shell
         , userMenu = model.userMenu
         , toShell = ShellMsg
@@ -230,6 +231,22 @@ viewShell model session =
                 ++ List.map (Overlay.map ChromeMsg) (Chrome.overlays (Types.env model) model.chrome)
         }
         (viewPage model session)
+
+
+{-| What `AppShell.pageKey` gets: the path of the page, so that a page leaves with its own elements and a
+message of its last field never reaches the page after it. Two addresses that are one page have one key.
+-}
+pageKey : Route.Route -> String
+pageKey route =
+    case route of
+        Route.AdmissionsRanking ->
+            Route.href Route.Admissions
+
+        Route.NoticeNew ->
+            Route.href Route.Notices
+
+        _ ->
+            Route.href route
 
 
 viewPage : Model -> Session -> Html Msg

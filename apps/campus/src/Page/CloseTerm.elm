@@ -29,6 +29,7 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.CloseSpec as Spec exposing (Step(..))
+import Page.Gradebooks as Gradebooks
 import Page.ListKit as ListKit
 import Route
 import RouteTitle
@@ -373,7 +374,7 @@ viewCheck context status =
                     )
                 , Html.ul []
                     (List.map
-                        (\b -> Html.li [] [ ListKit.link settings (Route.Gradebook b.sectionId) b.name, Text.text (" (" ++ b.gradeStatus ++ ")") ])
+                        (\b -> Html.li [] [ ListKit.link settings (Route.Gradebook b.sectionId) b.name, Text.text (" (" ++ Gradebooks.statusName (Settings.locale settings) b.gradeStatus ++ ")") ])
                         status.blockers
                     )
                 ]

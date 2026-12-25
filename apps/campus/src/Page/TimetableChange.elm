@@ -16,6 +16,7 @@ import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Settings as Settings
@@ -257,7 +258,7 @@ update context msg model =
                 ( { model | busy = False, verdict = Just verdict }, Cmd.none, Nothing )
 
         ( GotCheck (Err failure), _ ) ->
-            ( { model | busy = False, error = Just (failureText failure), keys = Api.settleKey (Err failure) model.keys }, Cmd.none, Nothing )
+            ( { model | busy = False, error = Just (failureText (Settings.locale context.settings) failure), keys = Api.settleKey (Err failure) model.keys }, Cmd.none, Nothing )
 
         ( Use s, Just l ) ->
             let
@@ -286,7 +287,7 @@ update context msg model =
                     ( { model | busy = False, verdict = Just verdict, keys = Api.settleKey (Err failure) model.keys }, Cmd.none, Nothing )
 
                 Nothing ->
-                    ( { model | busy = False, error = Just (failureText failure), keys = Api.settleKey (Err failure) model.keys }, Cmd.none, Nothing )
+                    ( { model | busy = False, error = Just (failureText (Settings.locale context.settings) failure), keys = Api.settleKey (Err failure) model.keys }, Cmd.none, Nothing )
 
 
 {-| The clashes and suggestions of a 409 `clash`, read from the member `current` of its body.
@@ -300,10 +301,10 @@ clashOf failure =
         Nothing
 
 
-failureText : Api.Failure -> String
-failureText failure =
+failureText : Locale -> Api.Failure -> String
+failureText locale failure =
     if String.isEmpty failure.message then
-        "Could not save."
+        text locale "Kunne ikke lagre." "Could not save."
 
     else
         failure.message

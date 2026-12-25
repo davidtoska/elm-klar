@@ -2205,3 +2205,6 @@ plan is a way to keep the slice moving, not the end state. Follow COMMON.md 3.3 
 shortfalls": mark the workaround `-- KLAR GAP: <what>`, write it in FINDINGS.md and the report,
 and replace it when the library change arrives. This holds for gaps this plan did not foresee
 too. The closing slice lists every `KLAR GAP` still in the app and why.
+
+State 25 Dec: after three rounds of library work no `KLAR GAP` marker is left in the app; `apps/campus/FINDINGS.md`,
+section "The library after three rounds", says how each was closed.

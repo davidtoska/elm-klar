@@ -20,6 +20,7 @@ import Klar.Date as Date exposing (Date)
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -661,7 +662,7 @@ view context model =
         , Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignStart ]
             [ Layout.stack [ Layout.gap 3, Layout.grow ]
                 [ Layout.row [ Layout.gap 2, Layout.alignCenter, Layout.wrap ]
-                    [ Text.headingAt 2 (View.monthName locale shown)
+                    [ Text.headingAt 2 (Format.monthYear locale shown)
                     , Layout.spacer
                     , Button.iconOnly [ Button.id "month-previous", Button.onClick (Step -1), Button.settings settings ] Icon.chevronLeft (text locale "Forrige måned" "Previous month")
                     , Button.view [ Button.id "month-today", Button.onClick Today, Button.settings settings ] (text locale "I dag" "Today")

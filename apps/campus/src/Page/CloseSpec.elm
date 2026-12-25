@@ -41,12 +41,12 @@ say nb en locale =
 form : Form.Form Step Fields Values
 form =
     Spec.define "close-term" Fields Values
-        |> Spec.step Check (\_ -> "Check")
-        |> Spec.step Cards (\_ -> "Report cards")
+        |> Spec.step Check (say "Kontroll" "Check")
+        |> Spec.step Cards (say "Vitnemål" "Report cards")
         |> Spec.with (Spec.date "issuedOn" |> Spec.label (say "Utstedelsesdato" "Issue date") |> Spec.required)
         |> Spec.with (Spec.text "signatory" |> Spec.label (say "Signatar" "Signatory") |> Spec.required |> Spec.rules [ Validate.maxLength 120 ])
         |> Spec.with (Spec.toggle "publish" |> Spec.label (say "Publiser vitnemålene med en gang" "Publish the report cards at once"))
-        |> Spec.step Confirm (\_ -> "Confirm")
+        |> Spec.step Confirm (say "Bekreft" "Confirm")
         |> Spec.build
 
 

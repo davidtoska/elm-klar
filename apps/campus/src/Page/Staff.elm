@@ -36,7 +36,6 @@ import Ui exposing (Effect(..))
 
 type alias Model =
     { list : ServerList.State Int StaffRow
-    , asked : Bool
     , drawer : Drawer.State
     , form : Form.State ()
     , departments : Remote (List Department)
@@ -59,7 +58,6 @@ type Msg
 init : String -> Model
 init nonce =
     { list = (ServerList.init "staff" []).state
-    , asked = False
     , drawer = Drawer.init "staff-new-drawer"
     , form = blank
     , departments = Remote.NotAsked
@@ -83,18 +81,7 @@ saving model =
 
 enter : Context -> String -> Model -> ( Model, Cmd Msg, Effect )
 enter context query model =
-    let
-        step =
-            ServerList.fromQueryString query model.list
-    in
-    follow context
-        model
-        (if List.isEmpty step.requests && not model.asked then
-            ServerList.refresh model.list
-
-         else
-            step
-        )
+    follow context model (ServerList.fromQueryString query model.list)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -229,7 +216,7 @@ follow context model step =
                 }
                 step
     in
-    ( { model | list = state, asked = model.asked || not (List.isEmpty step.requests) }, cmd, effect )
+    ( { model | list = state }, cmd, effect )
 
 
 text : Locale -> String -> String -> String

@@ -3,6 +3,7 @@ module Page.StudentFilters exposing
     , describe
     , fromQuery
     , fromRule
+    , names
     , noFilters
     , params
     , ruleOf
@@ -77,6 +78,13 @@ years =
 statuses : List String
 statuses =
     [ "active", "leave", "admitted", "graduated", "withdrawn" ]
+
+
+{-| The names of the filters in the address and to the server.
+-}
+names : List String
+names =
+    [ "yearLevel", "group", "status", "chronic" ]
 
 
 params : Filters -> List ( String, String )

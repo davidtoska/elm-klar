@@ -1,6 +1,7 @@
 module FormTest exposing (suite)
 
 import Expect
+import Html
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Date as Date exposing (Date)
@@ -11,7 +12,10 @@ import Page.CloseSpec as CloseSpec
 import Page.CourseSpec as CourseSpec
 import Page.SetupSpec as SetupSpec
 import Page.StudentSpec as Spec exposing (GuardianValues, Values)
+import Set
 import Test exposing (Test, describe, test)
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector
 
 
 date : Int -> Int -> Int -> Maybe Date
@@ -82,7 +86,32 @@ problemsOf values =
 
 suite : Test
 suite =
-    describe "Forms" [ students, courses, setup, closeTerm ]
+    describe "Forms" [ students, courses, setup, closeTerm, norwegian ]
+
+
+norwegian : Test
+norwegian =
+    describe "Norwegian"
+        [ test "the rows of a student and of a gradebook are named in Norwegian" <|
+            \_ ->
+                withSample [ guardian 9 True True |> (\row -> { row | guardianId = Nothing }) ]
+                    (\v ->
+                        (Form.problems Locale.nb Spec.form (Spec.fill v (Form.init Spec.form))
+                            ++ List.map (\p -> { field = p.field, label = p.label, message = p.message, step = Nothing })
+                                (Form.problems Locale.nb SetupSpec.form (SetupSpec.fillValues (setupValues [ -1 ]) (Form.init SetupSpec.form)))
+                        )
+                            |> List.map (.label >> String.split " " >> List.head >> Maybe.withDefault "")
+                            |> List.filter (\word -> List.member word [ "Foresatt", "Kategori", "Guardian", "Category" ])
+                            |> Set.fromList
+                            |> Set.toList
+                            |> Expect.equal [ "Foresatt", "Kategori" ]
+                    )
+        , test "the steps of closing a term are named in Norwegian" <|
+            \_ ->
+                Html.div [] [ Form.stepper (Form.bind Locale.nb identity CloseSpec.form (Form.init CloseSpec.form)) [] ]
+                    |> Query.fromHtml
+                    |> Expect.all (List.map (\name -> Query.has [ Selector.text name ]) [ "Kontroll", "Vitnemål", "Bekreft" ])
+        ]
 
 
 course : List CourseSpec.PrerequisiteValues -> CourseSpec.Values

@@ -41,7 +41,6 @@ import Ui exposing (Effect(..))
 
 type alias Model =
     { list : ServerList.State Int User
-    , asked : Bool
     , drawer : Drawer.State
     , form : Form.State ()
     , editing : Maybe User
@@ -64,7 +63,6 @@ type Msg
 init : String -> Model
 init nonce =
     { list = (ServerList.init "users" []).state
-    , asked = False
     , drawer = Drawer.init "user-drawer"
     , form = blank
     , editing = Nothing
@@ -87,18 +85,7 @@ saving model =
 
 enter : Context -> String -> Model -> ( Model, Cmd Msg, Effect )
 enter context query model =
-    let
-        step =
-            ServerList.fromQueryString query model.list
-    in
-    follow context
-        model
-        (if List.isEmpty step.requests && not model.asked then
-            ServerList.refresh model.list
-
-         else
-            step
-        )
+    follow context model (ServerList.fromQueryString query model.list)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -244,7 +231,7 @@ follow context model step =
                 }
                 step
     in
-    ( { model | list = state, asked = model.asked || not (List.isEmpty step.requests) }, cmd, effect )
+    ( { model | list = state }, cmd, effect )
 
 
 columns : Settings.Settings -> Locale -> List (Table.Column User Msg)

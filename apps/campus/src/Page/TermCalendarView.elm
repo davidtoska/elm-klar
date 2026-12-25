@@ -1,4 +1,4 @@
-module Page.TermCalendarView exposing (facts, monthName, toEvent, viewConfirm, viewForm)
+module Page.TermCalendarView exposing (facts, toEvent, viewConfirm, viewForm)
 
 {-| The parts of the term calendar that draw one event and know nothing of the page's model: the event in
 the month, its facts for a person who only reads, the form, and the question before lessons change.
@@ -35,22 +35,6 @@ import Timetable
 text : Locale -> String -> String -> String
 text locale nb en =
     Locale.pick locale { nb = nb, en = en }
-
-
-{-| "December 2026".
--}
-monthName : Locale -> Date -> String
-monthName locale day =
-    -- KLAR GAP: Klar.Format has no month and year as words
-    let
-        names =
-            if locale == Locale.nb then
-                [ "Januar", "Februar", "Mars", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Desember" ]
-
-            else
-                [ "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" ]
-    in
-    (names |> List.drop (Date.month day - 1) |> List.head |> Maybe.withDefault "") ++ " " ++ String.fromInt (Date.year day)
 
 
 tone : Event -> Theme.Tone

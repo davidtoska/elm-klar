@@ -48,7 +48,6 @@ import Url.Builder
 type alias Model =
     { list : ServerList.State Int LogRow
     , filters : Filters
-    , asked : List ( String, String )
     , range : DateRangePicker.State
     , groups : List Group
     , groupSelect : Select.State Int
@@ -105,9 +104,8 @@ type Msg
 
 init : Model
 init =
-    { list = (ServerList.init "absence-log" []).state
+    { list = (ServerList.init "absence-log" []).state |> ServerList.setParamNames Filters.names
     , filters = Filters.defaults "" ""
-    , asked = []
     , range = DateRangePicker.init "log-range"
     , groups = []
     , groupSelect = Select.init "log-group"
@@ -186,15 +184,8 @@ enter context query model =
                         model.sectionName
             }
 
-        step =
-            ServerList.fromQueryString query model.list
-
         ( next, cmd, effect ) =
-            if List.isEmpty step.requests && Filters.params wanted /= model.asked then
-                follow context synced (ServerList.refresh model.list)
-
-            else
-                follow context synced step
+            follow context synced (ListKit.enter Filters.names (Filters.params wanted) query model.list)
     in
     ( { next | viewsAsked = True }
     , Cmd.batch
@@ -646,25 +637,14 @@ follow context model step =
                 { language = Context.language context.settings
                 , path = "attendance/log"
                 , route = Route.AbsenceLog
-                , params = Filters.params model.filters
+                , params = []
                 , decoder = Log.logRowDecoder
                 , toList = ListMsg
                 , toAnswer = Answered
                 }
                 step
     in
-    ( { model
-        | list = state
-        , asked =
-            if List.isEmpty step.requests then
-                model.asked
-
-            else
-                Filters.params model.filters
-      }
-    , cmd
-    , effect
-    )
+    ( { model | list = state }, cmd, effect )
 
 
 {-| The confirmation of the bulk excuse, for the shell's overlays.

@@ -40,15 +40,15 @@ type logRow struct {
 	NoticeID  *int64 `json:"noticeId"`
 }
 
-// The names are read by subqueries and the FROM joins only the lesson: SQLite then reads the names of the
-// page's rows, not of every row it skips on the way to a late page or counts.
-const logColumns = `m.id,m.date,(SELECT p.number FROM periods p WHERE p.id=l.period_id),m.student_id,
-	(SELECT s.last_name||', '||s.first_name FROM students s WHERE s.id=m.student_id),
-	COALESCE((SELECT g.name FROM students s JOIN groups g ON g.id=s.group_id WHERE s.id=m.student_id),''),
-	(SELECT sec.name FROM sections sec WHERE sec.id=l.section_id),m.status,m.minutes_late,m.note,
-	COALESCE((SELECT u.name FROM users u WHERE u.id=l.taken_by),''),m.excused_by_notice_id`
+const logColumns = `m.id,m.date,p.number,m.student_id,s.last_name||', '||s.first_name,COALESCE(g.name,''),
+	sec.name,m.status,m.minutes_late,m.note,COALESCE(u.name,''),m.excused_by_notice_id`
 
+// The lesson stands in the FROM because a teacher's log filters on it.
 const logFrom = `attendance_marks m LEFT JOIN lessons l ON l.id=m.lesson_id`
+
+// logJoins are the names of the rows shown: the count and the rows skipped on the way to a late page do not read them.
+const logJoins = `LEFT JOIN periods p ON p.id=l.period_id LEFT JOIN students s ON s.id=m.student_id
+	LEFT JOIN groups g ON g.id=s.group_id LEFT JOIN sections sec ON sec.id=l.section_id LEFT JOIN users u ON u.id=l.taken_by`
 
 func scanLog(rows *sql.Rows) (logRow, error) {
 	var r logRow
@@ -105,7 +105,7 @@ func (c *Ctx) logSpec() (*klar.List, error) {
 		return nil, err
 	}
 	l := &klar.List{
-		Columns: logColumns, From: logFrom,
+		Columns: logColumns, From: logFrom, Joins: logJoins,
 		Sorts: map[string]string{"date": "m.date"},
 		Sort:  "date", Desc: true, Key: "m.id",
 	}

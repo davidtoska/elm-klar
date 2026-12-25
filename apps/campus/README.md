@@ -7,6 +7,8 @@ report cards and a guardian portal. See `SPEC.md` for what is built and
 
 ## Status
 
+Library update (25 Dec): the workarounds for Klar are gone (`FINDINGS.md`, "The library after three rounds"): `AppShell.pageKey`, page parameters in `ServerList`, `Grid.focusCell` and `Grid.width`, `Format.monthYear`, `List.Joins` for the absence log. Tests added: 3 elm-test (`FormTest`, `LogFiltersTest`), a browser case in `browser-office`, checks in `browser-teaching` and `browser-sweeps`.
+
 Slice S24 (hardening, speed, tour): `scripts/perf.mjs`, `server/perf_test.go` (budgets, query plans, `TestNoUnbuiltExtension`), the tour T1 in `scripts/browser-tour.test.mjs`, `scripts/browser.test.mjs` split (the timetable views and the portal are in `scripts/browser-views.test.mjs`), migration 17 (indexes). Found and fixed on the way: the Final grades tab kept old suggestions after scores were saved and Submit failed without saying why; the command palette and the `g` keys knew only 11 of the places in the navigation; the clash report, the absence log, grade approvals and the seed were slow.
 
 Slice S33 (an optional extension, server and client): import of applicants from CSV at `/admissions/import`; the sample file is `public/sample-applicants.csv` (two of its five rows are wrong on purpose). Server: `server/import.go`, `TestImportPreviewFlagsDuplicates` and `TestImportAllOrNothing`. Client: `Page.AdmissionsImport`. Tests: browser J21 (2 cases) in `scripts/browser-import.test.mjs`.
@@ -133,7 +135,7 @@ in `SPEC.md` and `server/routes.go`.
 The same journey is `scripts/browser-tour.test.mjs` (T1). It is a Monday in period 3.
 
 1. Sign in as the teacher Ingrid Solberg. "My day" says that the register of Mathematics 10-2 is not taken. Open it.
-2. Everyone is present, one student is excused by a guardian's notice. Click the status of the first row and type
+2. Everyone is present, one student is excused by a guardian's notice. The focus is on the status of the first row: type
    `A`, Enter, ArrowDown, `L`, Tab, `10`, Enter, Ctrl+S.
 3. Press `g` then `b`, open Mathematics 10-2, and paste a column of scores into "Test 4". The status line counts the
    unsaved cells and shows the class average after the save. Ctrl+S.
@@ -168,7 +170,7 @@ about 90 % busy (so an idle one does better):
 | Attendance report, eight weeks | 300 ms | 206 ms |
 | Clash report | 300 ms | 70 ms |
 | Grade approvals (every submitted section with its marks) | 300 ms | 544 ms, **over** |
-| Absence log over three months, page 1 (the default is two weeks) | 300 ms | 339 ms, **over** |
+| Absence log over three months, page 1 (the default is two weeks) | 300 ms | 18 ms (25 Dec, a quieter machine, with `List.Joins`) |
 | Sign in pressed to the start page drawn | 1.5 s | 502 ms |
 | Navigation to a list with its rows drawn | 500 ms | 231 ms |
 | Requests for four letters typed in a search | 1 | 1 |
@@ -185,9 +187,9 @@ The full seed takes 23-28 s on that machine (budget 15 s on an idle one) and the
 | Application code | Elm 21 000+, Go 13 000+, Go tests 5 500+ | Elm 50275 with tests, Go 19465, Go tests 7315 |
 | Roles / permissions / demo users | 5 / 40 / 8 | 5 / 40 / 8 |
 | Go tests | 145+ functions | 225; coverage is not measured; `-short` takes 140-200 s on a busy machine, **over** the 20 s of the plan: each test seeds its own database |
-| elm-test | 34+ | 145 |
-| Browser | 41 cases, a file under 600 lines and 4 minutes | 108 cases in 18 files, the longest 591 lines; all files together take more than the 6 minutes of the plan |
-| Speed | COMMON 2.6 | the table above: two rows over |
+| elm-test | 34+ | 148 |
+| Browser | 41 cases, a file under 600 lines and 4 minutes | 109 cases in 18 files, the longest 591 lines; all files together take more than the 6 minutes of the plan |
+| Speed | COMMON 2.6 | the table above: one row over |
 | Lint and format | clean | klar-lint, elm-format, gofmt and check-text clean |
 | Sizes | Elm module 800 lines, Go file 600, `main.js` 3.5 MB | 800 (`Page/Student.elm`), 525; `main.js` is 7.4 MB, **over**: `elm make --optimize` without a minifier, which the repository does not have |
 | Rules proven by a test | every invariant has a named Go test | yes; `TestNoUnbuiltExtension` checks that every permission guards something and every role has a user |

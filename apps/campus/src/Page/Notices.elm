@@ -82,20 +82,8 @@ type Msg
 init : Context -> String -> String -> Bool -> ( Model, Cmd Msg )
 init context nonce query opened =
     let
-        fresh =
-            (ServerList.init "notices" []).state
-
-        step =
-            ServerList.fromQueryString query fresh
-
         ( state, cmd, _ ) =
-            send context
-                (if List.isEmpty step.requests then
-                    ServerList.refresh fresh
-
-                 else
-                    step
-                )
+            send context (ServerList.fromQueryString query (ServerList.init "notices" []).state)
 
         model =
             { list = state

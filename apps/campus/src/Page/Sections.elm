@@ -32,7 +32,6 @@ type alias Filters =
 
 type alias Model =
     { list : ServerList.State Int SectionRow
-    , asked : Maybe Filters
     , filters : Filters
     , terms : List Term
     , termSelect : Select.State Int
@@ -49,12 +48,16 @@ type Msg
 
 init : Model
 init =
-    { list = (ServerList.init "sections" []).state
-    , asked = Nothing
+    { list = (ServerList.init "sections" []).state |> ServerList.setParamNames names
     , filters = { term = "", full = "" }
     , terms = []
     , termSelect = Select.init "section-term"
     }
+
+
+names : List String
+names =
+    [ "term", "full" ]
 
 
 params : Filters -> List ( String, String )
@@ -100,15 +103,8 @@ enter context query model =
         synced =
             { model | filters = wanted, termSelect = Select.setValue (String.toInt wanted.term) model.termSelect }
 
-        step =
-            ServerList.fromQueryString query model.list
-
         ( next, cmd, effect ) =
-            if List.isEmpty step.requests && model.asked /= Just wanted then
-                follow context synced (ServerList.refresh model.list)
-
-            else
-                follow context synced step
+            follow context synced (ListKit.enter names (params wanted) query model.list)
     in
     ( next
     , Cmd.batch
@@ -198,25 +194,14 @@ follow context model step =
                 { language = Context.language context.settings
                 , path = "sections"
                 , route = Route.Sections
-                , params = params model.filters
+                , params = []
                 , decoder = Api.Sections.sectionRowDecoder
                 , toList = ListMsg
                 , toAnswer = Answered
                 }
                 step
     in
-    ( { model
-        | list = state
-        , asked =
-            if List.isEmpty step.requests then
-                model.asked
-
-            else
-                Just model.filters
-      }
-    , cmd
-    , effect
-    )
+    ( { model | list = state }, cmd, effect )
 
 
 text : Locale -> String -> String -> String

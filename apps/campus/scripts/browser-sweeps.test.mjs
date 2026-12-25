@@ -122,6 +122,14 @@ test('C3-nb-dark route sweep: Norwegian, dark and compact on every main route an
     }
     assert.deepEqual(failures, []);
     assert.deepEqual(sameAsEnglish, []);
+    // closing a term: the steps and the grade status of the sections in the way
+    const terms = (await api(server.url, cookie, 'GET', '/api/terms')).body;
+    const grading = (terms.items ?? terms).find((t) => t.status === 'grading');
+    await goto(page, `${server.url}/terms/${grading.id}/close`);
+    await page.wait('!!document.querySelector("#close-blockers li")', 'the sections in the way');
+    const words = await page.evaluate('document.querySelector("main").innerText');
+    for (const word of ['Kontroll', '(Levert)', '(Returnert)', '(Åpen)']) assert.ok(words.includes(word), `${word} on the close-term page`);
+    assert.doesNotMatch(words, /\((submitted|returned|open)\)/);
   } finally {
     await api(server.url, cookie, 'PUT', '/api/preferences', { locale: 'en', mode: 'light', density: 'normal' });
   }

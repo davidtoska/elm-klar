@@ -46,7 +46,6 @@ import Url.Builder
 type alias Model =
     { list : ServerList.State Int StudentRow
     , filters : Filters
-    , asked : List ( String, String )
     , groups : List Group
     , groupSelect : Select.State Int
     , views : SavedViews.State
@@ -103,9 +102,8 @@ type Msg
 
 init : Model
 init =
-    { list = (ServerList.init "students" []).state
+    { list = (ServerList.init "students" []).state |> ServerList.setParamNames Filters.names
     , filters = noFilters
-    , asked = []
     , groups = []
     , groupSelect = Select.init "student-group"
     , views = SavedViews.init "student-views"
@@ -118,7 +116,7 @@ init =
 
 
 {-| The route was entered, or its address changed: put the filters and the list where the
-address says. A changed filter asks again even when the list's own query is the same.
+address says.
 -}
 enter : Context -> String -> Model -> ( Model, Cmd Msg, Effect )
 enter context query model =
@@ -132,15 +130,8 @@ enter context query model =
                 , groupSelect = Select.setValue (String.toInt wanted.group) model.groupSelect
             }
 
-        step =
-            ServerList.fromQueryString query model.list
-
         ( next, cmd, effect ) =
-            if List.isEmpty step.requests && Filters.params wanted /= model.asked then
-                follow context synced (ServerList.refresh model.list)
-
-            else
-                follow context synced step
+            follow context synced (ListKit.enter Filters.names (Filters.params wanted) query model.list)
     in
     ( { next | viewsAsked = True }
     , Cmd.batch
@@ -492,8 +483,7 @@ overlays settings model =
     ]
 
 
-{-| A changed filter goes to the address; `enter` then asks the server (page 1) when the address
-differs from what the list was asked with, so the address and the list cannot drift.
+{-| A changed filter goes to the address; `enter` then gives it to the list, which asks the server (page 1).
 -}
 toAddress : Model -> ( Model, Cmd Msg, Effect )
 toAddress wanted =
@@ -511,25 +501,14 @@ follow context model step =
                 { language = Context.language context.settings
                 , path = "students"
                 , route = Route.Students
-                , params = Filters.params model.filters
+                , params = []
                 , decoder = Api.People.studentRowDecoder
                 , toList = ListMsg
                 , toAnswer = Answered
                 }
                 step
     in
-    ( { model
-        | list = state
-        , asked =
-            if List.isEmpty step.requests then
-                model.asked
-
-            else
-                Filters.params model.filters
-      }
-    , cmd
-    , effect
-    )
+    ( { model | list = state }, cmd, effect )
 
 
 columns : Settings.Settings -> Locale -> Bool -> List (Table.Column StudentRow Msg)

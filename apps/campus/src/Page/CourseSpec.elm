@@ -113,7 +113,7 @@ form =
         |> Spec.with (Spec.text "description" |> Spec.label (say "Beskrivelse" "Description") |> Spec.rules [ Validate.maxLength 2000 ] |> Spec.serverKey "description")
         |> Spec.with (Spec.toggle "active" |> Spec.label (say "Aktiv" "Active") |> Spec.serverKey "active")
         |> Spec.with
-            (Spec.rows { label = "prerequisites", item = \_ -> "Prerequisite" } prerequisiteForm
+            (Spec.rows { label = "prerequisites", item = say "Forkunnskap" "Prerequisite" } prerequisiteForm
                 |> Spec.label (say "Forkunnskaper" "Prerequisites")
                 |> Spec.atMost 8
                 |> Spec.rule noDuplicates (say "Samme fag er oppført to ganger." "A course is listed twice.")

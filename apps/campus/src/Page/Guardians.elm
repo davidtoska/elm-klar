@@ -24,7 +24,6 @@ import Ui exposing (Effect(..))
 
 type alias Model =
     { list : ServerList.State Int GuardianRow
-    , asked : Bool
     }
 
 
@@ -35,25 +34,14 @@ type Msg
 
 init : Model
 init =
-    { list = (ServerList.init "guardians" []).state, asked = False }
+    { list = (ServerList.init "guardians" []).state }
 
 
 {-| The route was entered, or its address changed: put the list where the address says.
 -}
 enter : Context -> String -> Model -> ( Model, Cmd Msg, Effect )
 enter context query model =
-    let
-        step =
-            ServerList.fromQueryString query model.list
-    in
-    follow context
-        model
-        (if List.isEmpty step.requests && not model.asked then
-            ServerList.refresh model.list
-
-         else
-            step
-        )
+    follow context model (ServerList.fromQueryString query model.list)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -86,7 +74,7 @@ follow context model step =
                 }
                 step
     in
-    ( { model | list = state, asked = model.asked || not (List.isEmpty step.requests) }, cmd, effect )
+    ( { model | list = state }, cmd, effect )
 
 
 text : Locale -> String -> String -> String

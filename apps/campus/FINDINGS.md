@@ -33,32 +33,20 @@
   for every page (not done: Campus has two writes so far).
 - `ServerList` with the page's own filters kept in the address (ledger's pattern, copied): the
   filters are `SegmentedControl`s and one `Select` outside the table; `Select.setValue` must be
-  called when the address changes, and the group options arrive after the list. It works, but it is
-  about 150 lines of glue per list (address to filters, filters to address, loop guard). A
-  `ServerList` that owned simple choice filters would remove most of it (KLAR GAP request, no
-  workaround marker needed: nothing is missing, it is only long).
+  called when the address changes, and the group options arrive after the list. Answered in part (25 Dec): the filters are
+  page parameters of the list (`ServerList.setParamNames`, `Page.ListKit.enter`), so the loop guard, the second request path and
+  the address writing of our own are gone. What a page still writes: reading its record from the address, and its controls.
 - No Klar component was missing for S2. `Stat.remote` with its own retry, `StatusPage`, `CardList`
   and `Popover` did what their docs say.
 
 ## S3 (student form), 14 Dec
 
-- KLAR GAP (Form): the form prefix plus `-status` is the id of the save status region that
-  `Submission.view` draws, so a field declared as "status" gets the same id (`duplicate id
-  student-status`, found by `checkPage`). Workaround: the field is declared as "schoolStatus" with
-  `Spec.serverKey "status"`. The library could keep a reserved suffix out of field ids, or say so in
-  `Klar.Form.Spec`.
-- KLAR GAP (FormLayout): the form draws an empty `button type=submit` with `aria-hidden` and the
-  class `klar-sr-only`; an accessible-name check that does not skip `aria-hidden` flags it. The
-  app's `checkPage` now skips `aria-hidden` subtrees. No change needed in the library if that is
-  intended; the docs of `Form.Layout` could say so.
-- KLAR GAP (Table, to confirm): with the focus in a text field of the form (the city) and the form
-  submitted by Enter (or `requestSubmit`), the save navigates to the student page and the console
-  shows `TypeError: Cannot read properties of undefined (reading '$')` from `Klar.Table.Update.step`
-  (the guardians table of the student page gets an undefined message), in the `--optimize` build.
-  Not seen when Save is clicked. Workaround (Main, marked KLAR GAP): after a save the focus goes to the shell and only then the
-  address changes (`Navigate`); the crash was intermittent before that (C13 failed one run in two).
-  Reproduce without it: open `/students/new`, fill
-  the required fields, click in "City", press Enter.
+- Closed: the save status region is now `<form id>--status`, so the field is declared as "status" again.
+- Closed: the invisible submit button of the form is named, and the library's `checkPage` skips `aria-hidden` as ours does.
+- Closed: a save with the focus in a field could send a message of the form to the table of the next page (`TypeError ...
+  reading '$'`). `AppShell.pageKey` (`View.pageKey`, one key per address) replaces the page instead of patching it, so the detour
+  of the focus through the shell and the message `Navigate` are gone. Two addresses that are one page (board and ranking, notices
+  and the new notice) share a key. The browser case "Enter in the last field saves" holds it.
 - Choosing a version in `ConflictResolver` lists every compared field, also those no one changed;
   "Use all theirs" and "Apply resolved values" are the buttons the browser case uses. Guardian rows
   are one compared field of our own ("Guardians": a line per guardian with relation and flags);
@@ -116,8 +104,7 @@
   a test that finds the tab by its label must add the count. Not a gap in behaviour; a note for test writers. No marker.
 - `StateMachine` (B16, S6): the event name is both the button's text and the key `onTransition` sends, so a localised
   button means matching the localised text back to a target state (`targetOf locale current event` in `Page.Section`).
-  An event id separate from its label (`{ event : id, label : String }`) would remove the lookup. No `-- KLAR GAP`
-  marker: it works, it is only indirect.
+  Closed: `label` is apart from `event`; the event is now the status it leads to and `targetOf` is gone.
 - `Select` option labels are matched whole by the browser helper: a term shown as "Term 2 2026/27 (open for enrolment)"
   is chosen by that whole text in `browser-office`.
 
@@ -158,7 +145,7 @@
 - Doubles: a length of 2 is only allowed on P1+P2, P3+P4 and P5+P6 (`allowedPeriod`), in the lesson PATCH, in meetings, in added lessons and in
   the suggestions. `DELETE /api/meetings/{id}?from=&version=` is built and has no button (nothing in S11 asks for one).
 
-- Register on `DataGrid` (B20, S12): worked as 5.1 says, no fallback. The status cell is the second cell of a row and the pinned name cell takes the first focus, so a person presses ArrowRight (or clicks the Status cell) before typing `A`; the page does not move the focus there because the grid has no "focus this cell" command a page can call before the cell has been focused once. KLAR GAP (request): `Grid.focusCell id column` as a Cmd, or an `initialFocus` column, so a register opens with the Status of row 1 ready for the first key.
+- Register on `DataGrid` (B20, S12): worked as 5.1 says, no fallback. The status cell is the second cell of a row and the pinned name cell takes the first focus, so a person presses ArrowRight (or clicks the Status cell) before typing `A`; the page does not move the focus there because the grid had no such command. Closed: `Grid.focusCell` puts the focus on the Status of the first student when the register opens, so the first key is a code.
 - A key sent through the DevTools protocol must carry `text` to start an edit in the grid (the browser helper's `key()` does not); `browser-teaching` has its own `typeKey`.
 - A synthetic `element.click()` on a grid cell did not give it the focus; a real mouse press at the cell's centre did.
 - `Table.Column row msg` (not `Column id row`): the module doc's signature list does not make the order obvious; an annotation with the arguments swapped compiles only after a round trip.
@@ -264,7 +251,7 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 
 - "Sets exactly those lessons back to `scheduled`" (plan 3.2) would lose a substitute's lesson, so the status before is kept in a column and restored.
 - The preview is asked only when the event is or was a no-school day. With registers in the way the save goes on without a question, and the server's 409 with the count stands in the form.
-- KLAR GAP: `Klar.Format` has no "December 2026"; the month names are in `Page.TermCalendarView.monthName`.
+- Closed: `Format.monthYear` writes "December 2026"; `monthName` is gone.
 - `Calendar.setMonths 3` lies side by side and takes the width of the page: a fixed `Layout.width 260` stacks the months, and a phone leaves them out.
 - The no-school days of the seed have no lessons (they were skipped when lessons were made), so unmarking Christmas restores nothing.
 
@@ -283,9 +270,9 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - The sums of a list come from the server with each page (`totals` beside the rows), so `Page.Invoices` has its own `follow`: `Api.Json.answer` is paired with a second decoder. `Klar.ServerList` has no place for data that belongs to the whole match.
 - "Overdue" is a quick filter in the address, not a stored saved view (the plan says saved view): one click for everybody, and the start tile links to it.
 - The bursar gets no notice of a payment: the only people who record one are the bursar and the administrator. A notice goes to the bursars when somebody else recorded it.
-- The toast "Draft saved" lies over the Save button of a form opened right after it (1024 x 768). The browser case saves with Ctrl+S.
-- KLAR GAP: `Klar.Stat.money` writes "kr 56,800.00" where `Klar.Table.money` and `Money.toString` write "NOK 56,800.00", and in a `Stat.row` a krone amount is set in a smaller type than a euro amount beside it.
-- KLAR GAP: in `Klar.StateMachine` a transition "Part payment → Partly paid" runs out of its card at 390 px. The transitions have one-word labels here.
+- Closed: the toast "Draft saved" lay over the Save button of a form opened right after it (1024 x 768). It now stands above the row of buttons; Save was pressed with the mouse beside it. The browser case keeps Ctrl+S, the only test of that key on an invoice.
+- Closed: `Stat.money` writes "NOK 56,800.00" as the tables do.
+- Closed: the text of a `StateMachine` transition wraps in its card, so the invoice says "Part payment", "Full payment" and "Rest paid" again.
 - The start page asked for the registers tile without the permission check; the bursar is the first staff role without `attendance.read` and got a 403.
 - A fee's price is changed on a small page of its own (`/fees/items`), which the plan has as a route only.
 
@@ -295,19 +282,30 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - The plan speaks of a credit on the statement when payments exceed what is open. The same plan limits a credit note to what is open, so that cannot happen.
 - "The same run" of the sibling discount is literal: a child billed in a later run than its older sister pays full. Bill whole years together.
 - A guardian gets no notification (they are for staff), only the message. The seed's Kari has the invoices of the children she pays for.
-- KLAR GAP: `Layout.width` on a child of a `Layout.stack` becomes a height (a flex basis in a column), and 320 px of empty page followed the field. It stands in a `Layout.row` here.
-- KLAR GAP: in `Klar.Chart` the labels of a bar chart with twelve long categories move away from their bars at the edges ("January 2026" stood under February). Short names ("Jan 2026") fit.
+- Closed: `Layout.width` is a width in a stack too; the row around the term field is gone.
+- Closed: a chart's axis thins long names under their own bars, so the months have their full names (`Format.monthYear`). Every second month is named at 1280 px and three of twelve at 390 px; the tooltip and the table have all.
 
 ## S33 notes (import of applicants)
 
 - The grid holds every cell as text, also dates and year levels: a wrong value from the file has to stay visible, and a `date` column would show it empty. The server judges it.
 - `Grid.rejected` fits the "check again" loop well: `revertAll`, new rows, `rejected`. It does not count against the page's own rule "changed since the check", which is `Grid.changes` not being empty.
-- KLAR GAP: a `Klar.DataGrid` column has no width. A line number of two digits took 192 px, and two pinned columns covered all of a 390 px screen. The line number stands last here, and nothing is pinned on a narrow screen.
+- Closed: `Grid.width`. The line number stands first, 72 px, pinned with the first name; the grid lets go of pinned columns itself below 480 px.
 - Found on the way: `cleanGuard` in Enter forgot three forms (invoice, gradebook, close term), so leaving one of them without saving could ask again on the next page. Fixed.
 
 ## S24 notes (hardening, speed, tour)
 
 - The tour found what single cases had missed: after a save on the Scores tab the Final grades tab still held the old suggestions, so the marks it sent differed from the server's suggestion and were refused. One journey across pages is worth its time.
-- klar-go: `List` counts and pages with the whole `From`. With inner joins that only fetch names, the count and every skipped row pay for them (absence log, last page: 1.2 s). Names as subqueries in `Columns` and `LEFT JOIN` for the rest brought it under 0.2 s. Worth a line in the documentation of `List`.
+- klar-go: `List` counts and pages with the whole `From`. With inner joins that only fetch names, the count and every skipped row pay for them (absence log, last page: 1.2 s). Names as subqueries brought it under 0.2 s. Closed: `List.Joins` does the same with ordinary joins (`logJoins`).
 - A self-join of 1 000 meetings on "same weekday, overlapping periods" took 1.5 s in SQLite and a few milliseconds in Go.
 - modernc.org/sqlite spends as long on parsing a multi-row insert as on running it: compiled statements and a larger page cache halved the seed.
+
+## The library after three rounds (25 Dec)
+
+- No `KLAR GAP` marker is left in the app. The entries above say how each was closed.
+- Found and fixed in the app on the way, all in Norwegian: the steps of "Close term" and the names of form rows ("Guardian 1",
+  "Line 1", "Category 1", "Assessment 1", "Prerequisite 1") were English, the sections in the way of closing a term showed the
+  server's words (`submitted`), and three "Could not save." had no Norwegian.
+- Possible and not done, since nothing is worked around: `ConflictResolver.fieldWith` (typed conflict fields) in the four forms with a
+  resolver, and `Spec.initial` for the minimum mark of a new prerequisite row.
+- Still the app's own: the window width (`Browser.Events.onResize`, `Context.narrow`), since Klar has no "only below N px" for the
+  timetable and the term calendar.

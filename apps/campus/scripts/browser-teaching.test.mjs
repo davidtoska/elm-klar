@@ -32,14 +32,6 @@ const typeKey = async (character) => {
 
 const cellOf = (row, column) => `document.querySelectorAll('#register-grid [role=row]')[${row}].querySelectorAll('[role=gridcell]')[${column}]`;
 
-// A real mouse press in the middle of a cell, as a person would.
-const clickCell = async (row, column) => {
-  const spot = await page.evaluate(`(() => { const r = ${cellOf(row, column)}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...spot, button: 'left', clickCount: 1 });
-  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...spot, button: 'left', clickCount: 1 });
-  await page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
-};
-
 const dueLesson = async (cookie) => {
   const day = (await api(server.url, cookie, 'GET', `/api/attendance/day?date=${today}`)).body;
   return day.items.filter((l) => l.section === 'Mathematics 10-2' && l.state === 'missing');
@@ -60,8 +52,8 @@ test('J1 register by keyboard: from My day, A Enter ArrowDown L Tab 10 Enter, Ct
   assert.ok(noticed > 2, 'the noticed student is not among the first three');
   assert.equal(await page.evaluate('document.querySelector("#register-save").disabled'), false, 'Save is enabled on an untaken register');
 
-  // the Status cell of row 1, then the demo sequence
-  await clickCell(1, 1);
+  // the register opens with the focus on the Status of row 1: the demo sequence needs no click
+  await page.wait(`document.activeElement?.closest('[role=gridcell]') === ${cellOf(1, 1)}`, 'the focus on the first Status cell');
   await typeKey('A');
   await page.key('Enter');
   await page.key('ArrowDown');

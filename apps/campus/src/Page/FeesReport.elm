@@ -13,6 +13,7 @@ import Html.Attributes as Attributes
 import Klar.Chart as Chart
 import Klar.Date as Date
 import Klar.EmptyState as EmptyState
+import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
@@ -23,7 +24,6 @@ import Klar.Settings as Settings
 import Klar.Stat as Stat
 import Klar.Table as Table
 import Page.ListKit as ListKit
-import Page.TermCalendarView as Months
 import Ui exposing (Effect(..))
 
 
@@ -105,7 +105,7 @@ view context model =
             row.ages |> List.drop index |> List.head |> Maybe.withDefault row.total
 
         month value =
-            Date.fromIso (value ++ "-01") |> Maybe.map (\day -> String.left 3 (Months.monthName locale day) ++ " " ++ String.left 4 value) |> Maybe.withDefault value
+            Date.fromIso (value ++ "-01") |> Maybe.map (Format.monthYear locale) |> Maybe.withDefault value
     in
     ListKit.frame
         { title = tx "Økonomirapport" "Fee report"

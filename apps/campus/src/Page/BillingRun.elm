@@ -246,17 +246,14 @@ choose settings locale model =
             text locale
     in
     Layout.stack [ Layout.gap 4 ]
-        [ -- a width inside a column would be read as a height, so the field has a row of its own
-          Layout.row []
-            [ Layout.stack [ Layout.width 320 ]
-                [ Select.view TermMsg
-                    [ Select.label (tx "Termin" "Term")
-                    , Select.remote (Remote.map (List.filter (\t -> t.status /= "closed") >> List.map (\t -> Select.option t.id t.name)) model.terms)
-                    , Select.onRetry Reload
-                    , Select.settings settings
-                    ]
-                    model.term
+        [ Layout.stack [ Layout.width 320 ]
+            [ Select.view TermMsg
+                [ Select.label (tx "Termin" "Term")
+                , Select.remote (Remote.map (List.filter (\t -> t.status /= "closed") >> List.map (\t -> Select.option t.id t.name)) model.terms)
+                , Select.onRetry Reload
+                , Select.settings settings
                 ]
+                model.term
             ]
         , CheckboxGroup.view
             [ CheckboxGroup.id "billing-levels"

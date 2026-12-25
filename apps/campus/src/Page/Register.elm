@@ -210,6 +210,22 @@ refresh context model =
     { model | unsaved = model.dirty || not (List.isEmpty (Grid.changes (attributes context.settings model) model.grid)) }
 
 
+{-| The Status of the first student, so the first key typed is a status code.
+-}
+focusFirst : Settings.Settings -> Model -> ( Model, Cmd Msg )
+focusFirst settings model =
+    case ( model.register, model.rows ) of
+        ( Remote.Loaded _, first :: _ ) ->
+            let
+                ( grid, cmd ) =
+                    Grid.focusCell (attributes settings model) first.studentId statusColumn model.grid
+            in
+            ( { model | grid = grid }, Cmd.map GridMsg cmd )
+
+        _ ->
+            ( model, Cmd.none )
+
+
 
 -- UPDATE
 
@@ -241,19 +257,14 @@ step context msg model =
                 loaded =
                     Remote.toMaybe remote
             in
-            ( { model
+            { model
                 | register = remote
                 , rows = loaded |> Maybe.map .rows |> Maybe.withDefault model.rows
                 , taken = loaded |> Maybe.map .taken |> Maybe.withDefault model.taken
                 , version = loaded |> Maybe.map .version |> Maybe.withDefault model.version
-              }
-            , if loaded /= Nothing then
-                Cmd.map GridMsg (Grid.focus model.grid)
-
-              else
-                Cmd.none
-            , effect
-            )
+            }
+                |> focusFirst settings
+                |> (\( next, cmd ) -> ( next, cmd, effect ))
 
         GridMsg inner ->
             let
@@ -325,7 +336,7 @@ step context msg model =
                 , failure =
                     Just
                         (if String.isEmpty failure.message then
-                            "Could not save."
+                            text locale "Kunne ikke lagre." "Could not save."
 
                          else
                             failure.message

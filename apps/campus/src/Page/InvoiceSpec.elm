@@ -83,7 +83,7 @@ form currency =
         |> Spec.with (Spec.choice Ids.string "kind" |> Spec.label (say "Gjelder" "For") |> Spec.required |> Spec.serverKey "kind")
         |> Spec.with (Spec.choice Ids.int "term" |> Spec.label (say "Termin" "Term") |> Spec.serverKey "termId")
         |> Spec.with
-            (Spec.rows { label = "lines", item = \_ -> "Line" } (lineForm currency)
+            (Spec.rows { label = "lines", item = say "Linje" "Line" } (lineForm currency)
                 |> Spec.label (say "Linjer" "Lines")
                 |> Spec.atLeast 1
                 |> Spec.atMost 50

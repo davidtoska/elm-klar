@@ -80,7 +80,8 @@ var scanned = regexp.MustCompile(`^SCAN (\w+)`)
 func TestDefaultListsUseIndexes(t *testing.T) {
 	a, most := perfApp(t)
 	queries := map[string]string{
-		"absence log": `SELECT ` + logColumns + ` FROM ` + logFrom + ` WHERE m.date BETWEEN '2026-12-01' AND '2026-12-14' AND m.status <> 'present' AND m.status <> 'activity' ORDER BY m.date DESC, m.id DESC LIMIT 25`,
+		// as klar.List writes a page with Joins: the keys of the page first, then the rows of those keys
+		"absence log": `SELECT ` + logColumns + ` FROM ` + logFrom + ` ` + logJoins + ` WHERE m.id IN (SELECT m.id FROM ` + logFrom + ` WHERE m.date BETWEEN '2026-12-01' AND '2026-12-14' AND m.status <> 'present' AND m.status <> 'activity' ORDER BY m.date DESC, m.id DESC LIMIT 25)`,
 		"notices":     `SELECT ` + noticeColumns + ` FROM ` + noticeFrom + ` ORDER BY n.from_date DESC, n.id DESC LIMIT 25`,
 		"messages":    `SELECT ` + messageColumns + ` FROM ` + messageFrom + ` ORDER BY COALESCE(m.sent_at,m.created_at) DESC, m.id DESC LIMIT 25`,
 		"invoices":    `SELECT ` + invoiceColumns + ` FROM ` + invoiceFrom + ` ORDER BY COALESCE(i.number,'') DESC, i.id DESC LIMIT 25`,

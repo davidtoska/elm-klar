@@ -1,4 +1,4 @@
-module Page.Gradebooks exposing (Model, Msg, init, update, view)
+module Page.Gradebooks exposing (Model, Msg, init, statusName, update, view)
 
 {-| Screen 19, the gradebooks of the term: a teacher's own sections (the office sees all), with the
 assessments graded of the total as a `Progress`, the class average and the grade status. A section

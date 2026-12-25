@@ -520,10 +520,10 @@ update context rooms msg model =
             { done | series = True }
 
         GotLesson (Err failure) ->
-            refused model failure
+            refused context model failure
 
         GotSeries (Err failure) ->
-            refused model failure
+            refused context model failure
 
 
 askedId : Model -> Int
@@ -531,8 +531,8 @@ askedId model =
     model.asking |> Maybe.map .lessonId |> Maybe.withDefault 0
 
 
-refused : Model -> Api.Failure -> Outcome
-refused model failure =
+refused : Context -> Model -> Api.Failure -> Outcome
+refused context model failure =
     let
         id =
             askedId model
@@ -551,7 +551,7 @@ refused model failure =
                     , error =
                         Just
                             (if String.isEmpty failure.message then
-                                "Could not save."
+                                text (Settings.locale context.settings) "Kunne ikke lagre." "Could not save."
 
                              else
                                 failure.message

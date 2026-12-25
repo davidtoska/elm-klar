@@ -162,6 +162,22 @@ test('C7 one write: two fast presses on Save and two Enters create one record', 
   assert.deepEqual(problems(page, expected), []);
 });
 
+test('Enter in the last field saves: the address changes with the focus in the form, no message of the form reaches the next page', { timeout: 120000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  await signIn(page, server.url, people.marte, '/students/new');
+  for (const first of ['EnterOne', 'EnterTwo', 'EnterThree']) {
+    await goto(page, server.url + '/students/new');
+    await fillRequired(first);
+    await page.text('#student-city', 'Bergen');
+    await page.key('Enter');
+    await page.wait('/^\\/students\\/\\d+$/.test(location.pathname)', 'the saved student');
+    await see(page, 'Timetable this week');
+    await page.wait('!!document.activeElement.closest("main")', 'the focus in the new page');
+    assert.equal((await totalOf(marte, first)).total, 1);
+  }
+  assert.deepEqual(problems(page, expected), []);
+});
+
 test('keys and the guard: leaving a dirty form by a link asks first, Ctrl+S saves it', { timeout: 90000 }, async () => {
   const marte = await apiSignIn(server.url, people.marte);
   await signIn(page, server.url, people.marte, '/students');

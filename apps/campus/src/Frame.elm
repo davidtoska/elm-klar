@@ -27,6 +27,7 @@ type alias Config msg =
     { settings : Settings
     , session : Session
     , route : Route
+    , pageKey : String
     , shell : AppShell.State Route
     , userMenu : Menu.State
     , toShell : AppShell.Msg -> msg
@@ -89,6 +90,7 @@ view config page =
                 config.userMenu
             )
         , AppShell.pageTitle (RouteTitle.title locale config.route)
+        , AppShell.pageKey config.pageKey
         , AppShell.contentMaxWidth 1400
         , AppShell.shortcuts config.shortcuts
         , AppShell.overlays config.overlays

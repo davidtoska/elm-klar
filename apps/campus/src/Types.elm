@@ -137,7 +137,6 @@ type alias Model =
 type Msg
     = LinkClicked Browser.UrlRequest
     | GuardMsg LeaveGuard.Msg
-    | Navigate String
     | StudentFormMsg Page.StudentForm.Msg
     | ShellMsg AppShell.Msg
     | UserMenuMsg Menu.Msg

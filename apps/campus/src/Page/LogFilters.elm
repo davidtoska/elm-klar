@@ -4,6 +4,7 @@ module Page.LogFilters exposing
     , describe
     , fromQuery
     , fromRule
+    , names
     , params
     , ruleOf
     , seededViews
@@ -47,6 +48,13 @@ statuses =
 years : List String
 years =
     [ "8", "9", "10", "11", "12", "13" ]
+
+
+{-| The names of the filters in the address and to the server.
+-}
+names : List String
+names =
+    [ "from", "to", "status", "yearLevel", "group", "section", "noNotice" ]
 
 
 params : Filters -> List ( String, String )

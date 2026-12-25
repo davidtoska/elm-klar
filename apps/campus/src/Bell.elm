@@ -265,7 +265,7 @@ bell settings state =
             Locale.pick locale { nb = "Varsler", en = "Notifications" }
 
         trigger attrs =
-            Indicator.count [ Indicator.id "bell-unread", Indicator.settings settings ]
+            Indicator.count [ Indicator.round, Indicator.id "bell-unread", Indicator.settings settings ]
                 state.unread
                 (Button.iconOnly
                     [ Button.ghost

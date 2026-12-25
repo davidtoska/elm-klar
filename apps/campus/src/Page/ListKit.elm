@@ -1,4 +1,4 @@
-module Page.ListKit exposing (answered, follow, frame, link, queryOf)
+module Page.ListKit exposing (answered, enter, follow, frame, link, queryOf)
 
 {-| What the list screens share: asking the server for a page and writing the list's query
 into the address (`/students?sort=number&page=2`), and the page frame.
@@ -14,10 +14,25 @@ import Klar.ServerList as ServerList
 import Klar.Settings exposing (Settings)
 import Route exposing (Route)
 import Ui exposing (Effect(..))
+import Url
+
+
+{-| The list where an address says, when the page has filters of its own (`names`, declared with
+`ServerList.setParamNames`). `filters` are those filters as the page read them, with the defaults in and unknown
+values out, so the server never gets what the controls cannot show.
+-}
+enter : List String -> List ( String, String ) -> String -> ServerList.State Int row -> ServerList.Step Int row
+enter names filters query list =
+    let
+        others =
+            query |> String.split "&" |> List.filter (\part -> part /= "" && not (List.member (part |> String.split "=" |> List.head |> Maybe.withDefault "") names))
+    in
+    ServerList.fromQueryString (String.join "&" (others ++ List.map (\( name, value ) -> name ++ "=" ++ Url.percentEncode value) filters)) list
 
 
 {-| Turn a step of the list into a command and, when the step asks the server, into the
-address that describes the list now. `params` are the page's own filters.
+address that describes the list now. `params` is what the page adds to the request and the address itself;
+filters named with `ServerList.setParamNames` are in the list already.
 -}
 follow :
     { language : String

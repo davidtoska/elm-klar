@@ -40,7 +40,7 @@ import Klar.Tabs as Tabs
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Page.SectionMeetings
-import Page.SectionParts as SectionParts exposing (fillBar, machine, orDash, say, statusName, targetOf)
+import Page.SectionParts as SectionParts exposing (fillBar, machine, orDash, say, statusName)
 import Route
 import Ui exposing (Effect(..))
 
@@ -451,9 +451,9 @@ update context msg model =
                         NoEffect
                     )
 
-        StatusEvent event ->
-            case Remote.toMaybe model.section |> Maybe.andThen (\s -> targetOf (Settings.locale context.settings) s.status event |> Maybe.map (Tuple.pair s)) of
-                Just ( s, status ) ->
+        StatusEvent status ->
+            case Remote.toMaybe model.section of
+                Just s ->
                     let
                         ( key, keys ) =
                             Api.takeKey model.keys
