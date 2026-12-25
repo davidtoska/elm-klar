@@ -108,22 +108,22 @@ func (c *Ctx) exportList() (any, error) {
 			permission = "audit.read"
 		}
 		if !can(a, permission) {
-			return nil, fail(403, "forbidden", say("Your role does not hold the permission ", "Rollen din har ikke rettigheten ")+permission+".")
+			return nil, forbidden(permission)
 		}
 		switch kind {
 		case "stock-levels":
-			l, search, scan = levelsList(a), levelSearch, scanLevel
+			l, search, scan = levelsList(a), levelSearch, scanLevel(a)
 			header = []string{pick("product", "produkt"), pick("number", "nummer"), pick("title", "tittel"), pick("warehouse", "lager"), pick("on hand", "på lager"), pick("held", "sperret"), pick("reserved", "reservert"), pick("incoming", "på vei inn"), pick("available", "disponibelt"), pick("value", "verdi"), "currency"}
 			cells = func(v any) []string {
 				x := v.(stockLevelRow)
-				return []string{x.Product, safeCSV(x.Number), safeCSV(x.Title), x.Warehouse, strconv.FormatInt(x.OnHand, 10), strconv.FormatInt(x.Held, 10), strconv.FormatInt(x.Reserved, 10), strconv.FormatInt(x.Incoming, 10), strconv.FormatInt(x.Available, 10), money(x.Value), "NOK"}
+				return []string{x.Product, safeCSV(x.Number), safeCSV(x.Title), x.Warehouse, strconv.FormatInt(x.OnHand, 10), strconv.FormatInt(x.Held, 10), strconv.FormatInt(x.Reserved, 10), strconv.FormatInt(x.Incoming, 10), strconv.FormatInt(x.Available, 10), costCell(a, x.Value), "NOK"}
 			}
 		case "movements":
-			l, search, scan = movementsList(a), movementSearch, scanMovement
+			l, search, scan = movementsList(a), movementSearch, scanMovement(a)
 			header = []string{"id", pick("date", "dato"), pick("batch", "parti"), pick("product", "produkt"), pick("title", "tittel"), pick("warehouse", "lager"), pick("record", "dokument"), pick("kind", "type"), pick("quantity", "antall"), pick("unit cost", "enhetskost"), "currency", pick("reason", "årsak")}
 			cells = func(v any) []string {
 				x := v.(movementRow)
-				return []string{strconv.FormatInt(x.ID, 10), day(x.At), x.Batch, x.Product, safeCSV(x.Title), x.Warehouse, x.Record, x.Kind, strconv.FormatInt(x.Quantity, 10), money(x.UnitCost), "NOK", safeCSV(x.Reason)}
+				return []string{strconv.FormatInt(x.ID, 10), day(x.At), x.Batch, x.Product, safeCSV(x.Title), x.Warehouse, x.Record, x.Kind, strconv.FormatInt(x.Quantity, 10), costCell(a, x.UnitCost), "NOK", safeCSV(x.Reason)}
 			}
 		default:
 			l, search, scan = auditList(a), auditSearch, scanAuditRow
@@ -135,7 +135,7 @@ func (c *Ctx) exportList() (any, error) {
 		}
 	case contains(exportKinds, kind):
 		if p := readPermission(kind); p != "" && !can(a, p) {
-			return nil, fail(403, "forbidden", say("Your role does not hold the permission ", "Rollen din har ikke rettigheten ")+p+".")
+			return nil, forbidden(p)
 		}
 		l, search, scan = recordList(a, kind), recordSearch, scanRow(a)
 		header = []string{pick("number", "nummer"), pick("title", "tittel"), pick("state", "status"), pick("date", "dato"), pick("amount", "beløp"), pick("currency", "valuta"), pick("owner", "eier"), pick("customer", "kunde"), pick("supplier", "leverandør"), pick("warehouse", "lager")}
@@ -191,6 +191,14 @@ func (c *Ctx) exportList() (any, error) {
 		return nil, e
 	}
 	return klar.File{Name: "harbor-" + kind + "-" + day(at) + ".csv", Type: "text/csv; charset=utf-8", Body: out.Bytes()}, nil
+}
+
+// costCell is a cost in an export, empty for a role that may not see it.
+func costCell(a Actor, cost int64) string {
+	if !can(a, "margin.read") {
+		return ""
+	}
+	return money(cost)
 }
 
 // exportScope gives an export the warehouse scope of the list it exports.

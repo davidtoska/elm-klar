@@ -97,10 +97,10 @@ func (s *Store) postComment(c *klar.Ctx[*Member]) (any, error) {
 
 func addComment(db DB, a Actor, kind, id string, in newComment) (any, error) {
 	if !can(a, "comments.write") {
-		return nil, fail(403, "forbidden", say("Your role does not hold the permission comments.write.", "Rollen din har ikke rettigheten comments.write."))
+		return nil, forbidden("comments.write")
 	}
 	if p := readPermission(kind); p != "" && !can(a, p) {
-		return nil, fail(403, "forbidden", say("Your role does not hold the permission ", "Rollen din har ikke rettigheten ")+p+".")
+		return nil, forbidden(p)
 	}
 	r, e := discussedRecord(db, a, kind, id)
 	if e != nil {
@@ -141,7 +141,7 @@ func addComment(db DB, a Actor, kind, id string, in newComment) (any, error) {
 		return nil, e
 	}
 	if in.Visibility == "shared" && ownerOf(db, r) != a.ID {
-		number := firstNonEmpty(str(r.Data, "number"), r.Title)
+		number := firstNonEmpty(r.numberIn(db), r.Title)
 		if e = notifyOwner(db, in.ID, r, text(a.Name+" wrote in "+number, a.Name+" skrev i "+number)); e != nil {
 			return nil, e
 		}

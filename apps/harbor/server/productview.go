@@ -153,7 +153,7 @@ SELECT (SELECT id FROM categories WHERE org=? AND path=?),en,nb FROM up WHERE pa
 	if e != nil {
 		return nil, e
 	}
-	if out["stock"], e = scanAll(rows, scanLevel); e != nil {
+	if out["stock"], e = scanAll(rows, scanLevel(a)); e != nil {
 		return nil, e
 	}
 	if out["reorder"], e = reorderRows(db, a.Org, r.ID); e != nil {

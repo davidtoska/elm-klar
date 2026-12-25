@@ -210,18 +210,24 @@ func (o Operation) resolveLines(customer Record, old map[string]Object, input []
 	return resolvedLines{lines, under}, problems, nil
 }
 
-// backToDraft: any change after review sets the quotation back to draft and drops the approval.
+// backToDraft: any change after review sets the quotation back to draft and drops the approval. What a
+// reviewer sent it back for stays until it is submitted again: it is what the preparer is correcting.
 func backToDraft(r *Record) {
 	r.Status = "draft"
 	delete(r.Data, "approvedBy")
 	delete(r.Data, "approvedRevision")
 	delete(r.Data, "approvedTotal")
-	delete(r.Data, "approval")
+	if stoppedBy(objects(objectOf(r.Data, "approval"), "steps")) == "" {
+		delete(r.Data, "approval")
+	}
 }
 
 func (o Operation) editHeader(r Record) (Record, error) {
 	f := o.command.Fields
 	until, e := dateValue(f, "validUntil")
+	if e == nil && until != str(r.Data, "validUntil") {
+		until, e = comingDate(f, "validUntil")
+	}
 	if e != nil {
 		return r, e
 	}
@@ -239,7 +245,7 @@ func (o Operation) editHeader(r Record) (Record, error) {
 // newRevision supersedes a sent or returned quotation with a draft copy; the old one never changes again.
 func (o Operation) newRevision(r Record) (Record, error) {
 	data := clone(r.Data)
-	for _, k := range []string{"approvedBy", "approvedRevision", "approvedTotal", "sentAt", "submittedBy", "reviewReason", "approval"} {
+	for _, k := range []string{"approvedBy", "approvedRevision", "approvedTotal", "sentAt", "submittedBy", "reviewReason", "returnedBy", "returnedAt", "lostReason", "approval"} {
 		delete(data, k)
 	}
 	data["previous"] = r.ID
@@ -263,12 +269,9 @@ func (o Operation) createQuotation() (Record, error) {
 	if e != nil {
 		return Record{}, invalid("customer", say("Choose a customer.", "Velg en kunde."))
 	}
-	until := clock().AddDate(0, 0, 30).Format("2006-01-02")
-	title := strings.TrimSpace(f["title"])
-	if title == "" {
-		title = "Offer · " + c.Title
-	}
-	return o.add("quotations", title, "draft", "", c.ID, "", Object{"customer": c.ID, "lines": []Object{}, "total": 0, "quantity": 0,
+	until := defaultValidity()
+	title := firstNonEmpty(strings.TrimSpace(f["title"]), c.Title)
+	return o.addNumbered("quotations", title, "draft", "", c.ID, "", Object{"customer": c.ID, "lines": []Object{}, "total": 0, "quantity": 0,
 		"currency": firstNonEmpty(str(c.Data, "currency"), "NOK"), "validUntil": until, "date": until, "paymentTerms": num(c.Data, "paymentTerms"), "owner": o.actor.ID, "revisionNumber": 1})
 }
 
@@ -329,6 +332,9 @@ func quotationView(db DB, org string, r Record, today time.Time) (Object, error)
 		cost += num(line, "cost") * num(l, "quantity")
 		lines = append(lines, line)
 	}
+	if !contains([]string{"draft", "rejected", "in review", "approved", "sent", "confirmed"}, r.Status) {
+		own = nil // a decided offer asks for nothing any more
+	}
 	avail, e := availabilityOf(db, org, r.ID, own, today)
 	if e != nil {
 		return nil, e
@@ -337,6 +343,9 @@ func quotationView(db DB, org string, r Record, today time.Time) (Object, error)
 	earliest := ""
 	for _, l := range lines {
 		a := avail[str(l, "id")]
+		if a.Incoming == nil {
+			a.Incoming = []incomingPart{}
+		}
 		l["availability"] = a
 		if a.Short > 0 {
 			short++
@@ -368,7 +377,7 @@ func quotationView(db DB, org string, r Record, today time.Time) (Object, error)
 		"customerTitle": customer.Title, "language": firstNonEmpty(str(customer.Data, "language"), "en"), "priceList": str(customer.Data, "priceList"),
 		"validUntil": firstNonEmpty(str(r.Data, "validUntil"), str(r.Data, "date")), "paymentTerms": num(r.Data, "paymentTerms"), "note": str(r.Data, "note"),
 		"availability": Object{"inStock": inStock, "short": short, "shortUnits": shortUnits, "earliest": earliest},
-		"approval":     approval, "changeRequest": objectOf(r.Data, "changeRequest"), "underFloor": objects(r.Data, "underFloorLines"), "editable": editable, "status": r.Status,
+		"approval":     approval, "returned": returnedView(db, r), "changeRequest": objectOf(r.Data, "changeRequest"), "underFloor": objects(r.Data, "underFloorLines"), "editable": editable, "status": r.Status,
 	}, nil
 }
 

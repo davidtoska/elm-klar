@@ -140,7 +140,7 @@ func (o Operation) receiveLines(r Record) (Record, error) {
 			if part.q == 0 {
 				continue
 			}
-			batch, e := o.add("stock", "Batch · "+receipt.Title+" · "+part.status, part.status, receipt.ID, "", "", Object{"product": str(lines[at], "product"), "warehouse": warehouse, "bin": bin, "purchase": r.ID})
+			batch, e := o.addNumbered("stock", o.nameOf(str(lines[at], "product")), part.status, receipt.ID, "", "", Object{"product": str(lines[at], "product"), "warehouse": warehouse, "bin": bin, "purchase": r.ID})
 			if e != nil {
 				return r, e
 			}

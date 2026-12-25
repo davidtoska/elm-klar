@@ -24,13 +24,13 @@ func (c *Ctx) report() (any, error) {
 		return c.deliveryReport()
 	case "receivables", "receivables.csv":
 		if !can(c.a, "finance.read") {
-			return nil, fail(403, "forbidden", say("Your role does not hold the permission finance.read.", "Rollen din har ikke rettigheten finance.read."))
+			return nil, forbidden("finance.read")
 		}
 		if name == "receivables" {
 			return c.receivablesReport()
 		}
 		if !can(c.a, "export.csv") {
-			return nil, fail(403, "forbidden", say("Your role does not hold the permission export.csv.", "Rollen din har ikke rettigheten export.csv."))
+			return nil, forbidden("export.csv")
 		}
 		return c.receivablesCSV()
 	}

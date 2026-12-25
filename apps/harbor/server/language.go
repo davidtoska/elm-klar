@@ -145,6 +145,11 @@ var codeNames = map[string]string{
 	"wrong-total": say("A wrong total", "En feil sum"), "missing-citation": say("No source", "Ingen kilde"),
 	"outdated": say("An outdated source", "En utdatert kilde"), "malformed": say("An unreadable answer", "Et svar som ikke kan leses"),
 	"hostile": say("A document that gives orders", "Et dokument som gir ordre"),
+
+	"not invoiced": say("Not invoiced", "Ikke fakturert"), "invoiced": say("Invoiced", "Fakturert"), "partially settled": say("Partly paid", "Delvis betalt"),
+	"settled": say("Settled", "Oppgjort"), "credited": say("Credited", "Kreditert"), "available": say("Available", "Tilgjengelig"), "quarantined": say("Quarantined", "I karantene"),
+	"customer-approved schedule change": say("New day accepted by the customer", "Ny dag godtatt av kunden"), "supplier delay": say("Supplier delay", "Forsinket leverandør"),
+	"shortage": say("Shortage", "Mangler varer"), "delivery failed": say("Delivery failed", "Levering mislyktes"), "none": say("None", "Ingen"),
 }
 
 // codeName is the word of a code in both languages, and the code itself when it has none.

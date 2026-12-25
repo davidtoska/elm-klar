@@ -42,7 +42,7 @@ func (o Operation) createOrder() (Record, error) {
 	if due < clock().Format("2006-01-02") {
 		return Record{}, invalid("due", say("The delivery date is in the past.", "Leveringsdatoen har passert."))
 	}
-	return o.newOrder(c, firstNonEmpty(strings.TrimSpace(f["title"]), "Order · "+c.Title), due, []Object{})
+	return o.newOrder(c, firstNonEmpty(strings.TrimSpace(f["title"]), c.Title), due, []Object{})
 }
 
 func (o Operation) newOrder(c Record, title, due string, lines []Object) (Record, error) {
@@ -50,7 +50,7 @@ func (o Operation) newOrder(c Record, title, due string, lines []Object) (Record
 		"paymentTerms": num(c.Data, "paymentTerms"), "financial": "not invoiced", "exception": "none", "owner": o.actor.ID, "direct": true}
 	r := Record{Data: data}
 	data["quantity"] = orderedQuantity(r)
-	return o.add("orders", title, "draft", "", c.ID, "", data)
+	return o.addNumbered("orders", title, "draft", "", c.ID, "", data)
 }
 
 // copyOrder makes a draft of the same products, places and quantities. The prices are resolved
@@ -84,7 +84,7 @@ func (o Operation) copyOrder(r Record) (Record, error) {
 	if len(lines) == 0 {
 		return r, fail(409, "empty", say("This order has no lines to copy.", "Ordren har ingen linjer å kopiere."))
 	}
-	return o.newOrder(c, "Order · "+c.Title, workday(clock(), 10).Format("2006-01-02"), lines)
+	return o.newOrder(c, c.Title, workday(clock(), 10).Format("2006-01-02"), lines)
 }
 
 // confirmOrder promises a draft: every line must be deliverable, then the credit rule decides.
@@ -175,7 +175,7 @@ func (o Operation) releaseCredit(r Record) (Record, error) {
 		return r, fail(409, "notOnCreditHold", say("This order is on hold for another reason than credit.", "Ordren står på vent av en annen grunn enn kreditt."))
 	}
 	r.Data["creditRelease"] = Object{"by": o.actor.ID, "byName": o.actor.Name, "at": now(), "reason": o.command.Fields["reason"]}
-	number := firstNonEmpty(str(r.Data, "number"), r.Title)
+	number := firstNonEmpty(r.numberIn(o.db), r.Title)
 	if e := notifyOwner(o.db, o.command.ID, r, text(number+" was released from credit hold", number+" ble frigitt fra kredittstopp")); e != nil {
 		return r, e
 	}

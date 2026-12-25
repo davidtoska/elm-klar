@@ -46,7 +46,17 @@ func (s *Server) revisions(a Actor, kind, id, number string) (any, error) {
 		if e := json.Unmarshal([]byte(snapshot), &old); e != nil {
 			return nil, e
 		}
-		return Object{"revision": n, "record": projected(a, old)}, nil
+		shown := projected(a, old)
+		if lines := objects(shown.Data, "lines"); len(lines) > 0 {
+			for _, l := range lines {
+				l["productTitle"] = str(l, "product")
+				if p, e := recordByID(s.store.db, a.Org, str(l, "product")); e == nil {
+					l["productTitle"] = p.Title
+				}
+			}
+			shown.Data["lines"] = lines
+		}
+		return Object{"revision": n, "record": shown}, nil
 	}
 	// The audit trail names who wrote each revision (newest first, so the first entry per revision wins).
 	history, e := auditEntries(s.store.db, a.Org, id, 500)
@@ -71,7 +81,7 @@ func (s *Server) revisions(a Actor, kind, id, number string) (any, error) {
 			return nil, e
 		}
 		h := by[r.Revision]
-		r.Actor, r.Action, r.ActionLabel, r.At = h.Actor, h.Action, h.ActionLabel, h.At
+		r.Actor, r.Action, r.ActionLabel, r.At = firstNonEmpty(h.ActorName, h.Actor), h.Action, h.ActionLabel, h.At
 		items = append(items, r)
 	}
 	return Object{"items": items, "current": record.Revision}, rows.Err()

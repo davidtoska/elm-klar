@@ -67,6 +67,11 @@ func (o Operation) validateQuote(r Record) error {
 	return nil
 }
 
+// noValidity refuses an offer without a last day: the customer must know how long it stands.
+func noValidity() error {
+	return fail(422, "validUntil", say("Set how long the offer is valid (Edit terms) before it goes on.", "Oppgi hvor lenge tilbudet gjelder (Endre vilkår) før det går videre."))
+}
+
 func (o Operation) quotation(r Record) (Record, error) {
 	f := o.command.Fields
 	switch o.command.Action {
@@ -81,11 +86,11 @@ func (o Operation) quotation(r Record) (Record, error) {
 		if e != nil {
 			return r, e
 		}
-		price, e := positive(f, "price", 100000000)
+		price, e := amountOf(f, "price", 100000000, str(r.Data, "currency"))
 		if e != nil {
 			return r, e
 		}
-		discount, e := nonnegative(f, "discount", 10000)
+		discount, e := discountValue(f, "discount")
 		if e != nil {
 			return r, e
 		}
@@ -112,6 +117,9 @@ func (o Operation) quotation(r Record) (Record, error) {
 		if e := o.validateQuote(r); e != nil {
 			return r, e
 		}
+		if str(r.Data, "validUntil") == "" {
+			return r, noValidity()
+		}
 		r.Data["submittedBy"] = o.actor.ID
 		steps, e := approvalSteps(o.db, r, clock())
 		if e != nil {
@@ -121,6 +129,8 @@ func (o Operation) quotation(r Record) (Record, error) {
 			return r, e
 		}
 		r.Status = "in review"
+		clearReturn(&r)
+		delete(r.Data, "lostReason")
 		r.Data["approval"] = Object{"steps": steps}
 	case "approve":
 		if r.CreatedBy == o.actor.ID || str(r.Data, "submittedBy") == o.actor.ID {
@@ -143,9 +153,16 @@ func (o Operation) quotation(r Record) (Record, error) {
 			return r, fail(403, "scope", say("Only the customer's authorized contact may decline.", "Bare kundens kontakt kan takke nei."))
 		}
 		r.Status = map[string]string{"reject": "rejected", "decline": "declined"}[o.command.Action]
-		r.Data["reviewReason"] = f["reason"]
 		r.Data["lostReason"] = f["reasonCode"]
-		delete(r.Data, "approval")
+		if o.command.Action == "decline" {
+			r.Data["reviewReason"] = f["reason"]
+			delete(r.Data, "approval")
+			break
+		}
+		o.sendBack(&r, "returned")
+		if e := o.notifyOf(r, "was returned for correction", "ble returnert for retting"); e != nil {
+			return r, e
+		}
 	case "ask-change":
 		if r.Customer != o.actor.Scope {
 			return r, fail(403, "scope", say("Only the customer's authorized contact may ask for a change.", "Bare kundens kontakt kan be om en endring."))
@@ -158,6 +175,9 @@ func (o Operation) quotation(r Record) (Record, error) {
 		delete(r.Data, "sentAt")
 		r.Data["changeRequest"] = Object{"text": message, "by": o.actor.ID, "byName": o.actor.Name, "at": now(), "revision": r.Revision}
 	case "send":
+		if str(r.Data, "validUntil") == "" {
+			return r, noValidity()
+		}
 		delete(r.Data, "changeRequest")
 		if str(r.Data, "approvedBy") == "" || num(r.Data, "approvedTotal") != num(r.Data, "total") {
 			return r, fail(409, "reviewRequired", say("The exact quotation needs independent approval.", "Akkurat dette tilbudet må godkjennes av en annen først."))
@@ -179,7 +199,10 @@ func (o Operation) quotation(r Record) (Record, error) {
 		data["quotationRevision"] = r.Revision
 		data["financial"] = "not invoiced"
 		data["exception"] = "none"
-		order, e := o.add("orders", "Order · "+r.Title, "confirmed", r.ID, r.Customer, "", data)
+		for _, k := range []string{"number", "previous", "revisionNumber", "validUntil", "approval", "changeRequest", "sentAt", "supersededBy", "underFloor", "underFloorLines"} {
+			delete(data, k)
+		}
+		order, e := o.addNumbered("orders", o.nameOf(r.Customer), "confirmed", r.ID, r.Customer, "", data)
 		if e != nil {
 			return r, e
 		}
@@ -217,8 +240,8 @@ func (o Operation) order(r Record) (Record, error) {
 			return r, e
 		}
 	case "reserve":
-		if e := o.allocate(&r); e != nil {
-			return r, e
+		if changed, e := o.reserveMore(&r); e != nil || !changed {
+			return r, e // nothing is free for the order: it stays as it is
 		}
 	case "purchase":
 		short, e := o.shortage(r)
@@ -233,11 +256,11 @@ func (o Operation) order(r Record) (Record, error) {
 		if e != nil {
 			return r, e
 		}
-		cost, e := positive(f, "cost", 100000000)
+		cost, e := amountOf(f, "cost", 100000000, str(r.Data, "currency"))
 		if e != nil {
 			return r, e
 		}
-		due, e := dateValue(f, "due")
+		due, e := comingDate(f, "due")
 		if e != nil {
 			return r, e
 		}
@@ -255,7 +278,7 @@ func (o Operation) order(r Record) (Record, error) {
 		if e != nil {
 			return r, e
 		}
-		return o.add("purchases", "Purchase · "+r.Title, "draft", r.ID, r.Customer, supplier.ID, Object{"warehouse": warehouse, "product": product, "quantity": q, "received": 0, "cost": cost, "total": q * cost, "currency": str(r.Data, "currency"), "due": due, "order": r.ID, "requestedBy": o.actor.ID})
+		return o.addNumbered("purchases", supplier.Title, "draft", r.ID, r.Customer, supplier.ID, Object{"warehouse": warehouse, "product": product, "quantity": q, "received": 0, "cost": cost, "total": q * cost, "currency": str(r.Data, "currency"), "due": due, "order": r.ID, "requestedBy": o.actor.ID})
 	case "shipment":
 		var line Object
 		for _, l := range objects(r.Data, "lines") {
@@ -298,7 +321,7 @@ func (o Operation) order(r Record) (Record, error) {
 		if q+scheduled > limit {
 			return r, invalid("quantity", say("This exceeds the accepted quantity for this site's selected delivery date.", "Dette er mer enn det avtalte antallet for stedet på den valgte leveringsdatoen."))
 		}
-		return o.add("shipments", "Delivery · "+str(line, "site")+" · "+r.Title, "planned", r.ID, r.Customer, "", Object{"order": r.ID, "line": f["line"], "product": str(line, "product"), "site": str(line, "site"), "quantity": q, "due": due})
+		return o.addNumbered("shipments", joined(o.nameOf(r.Customer), o.siteName(r, str(line, "site"))), "planned", r.ID, r.Customer, "", Object{"order": r.ID, "line": f["line"], "product": str(line, "product"), "site": str(line, "site"), "quantity": q, "due": due})
 	case "project":
 		var n int
 		if e := o.db.QueryRow(`SELECT count(*) FROM records WHERE org=? AND kind='projects' AND parent=?`, r.Org, r.ID).Scan(&n); e != nil {
@@ -307,12 +330,12 @@ func (o Operation) order(r Record) (Record, error) {
 		if n > 0 {
 			return r, fail(409, "exists", say("This order already has an installation project.", "Ordren har alt et monteringsprosjekt."))
 		}
-		project, e := o.add("projects", "Installation · "+r.Title, "planned", r.ID, r.Customer, "", Object{"due": str(r.Data, "due"), "owner": "alex"})
+		project, e := o.addNumbered("projects", joined("Installation", o.nameOf(r.Customer)), "planned", r.ID, r.Customer, "", Object{"due": str(r.Data, "due"), "owner": "alex"})
 		if e != nil {
 			return r, e
 		}
 		for _, l := range objects(r.Data, "lines") {
-			if _, e = o.add("work-items", "Install · "+str(l, "site"), "ready", project.ID, r.Customer, "", Object{"owner": "alex", "due": str(r.Data, "due"), "site": str(l, "site"), "installation": 1, "order": r.ID, "dependencies": []string{}}); e != nil {
+			if _, e = o.addNumbered("work-items", joined("Install", o.siteName(r, str(l, "site"))), "ready", project.ID, r.Customer, "", Object{"owner": "alex", "due": str(r.Data, "due"), "site": str(l, "site"), "installation": 1, "order": r.ID, "dependencies": []string{}}); e != nil {
 				return r, e
 			}
 		}

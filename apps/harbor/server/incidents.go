@@ -12,7 +12,7 @@ var incidentSeverities = []string{"low", "medium", "high"}
 
 func createIncidentAction() Action {
 	return entry("create", text("Report incident", "Meld avvik"), text("Describe a quality problem. It holds no goods by itself.", "Beskriv et kvalitetsproblem. Det holder ikke tilbake varer i seg selv."), "sales warehouse quality planner customer", "",
-		field("title", say("Incident title", "Tittel på avviket"), "").is("text"), optional("severity", say("Severity", "Alvorlighet"), say("low, medium or high", "low, medium eller high")).is("choice"), optional("target", say("Related record", "Post det gjelder"), "").is("text"), multiline("notes", say("Evidence and impact", "Hva som er funnet, og hva det berører"), "").is("multiline"))
+		field("title", say("Incident title", "Tittel på avviket"), "").is("text"), optional("severity", say("Severity", "Alvorlighet"), say("low, medium or high", "low, medium eller high")).is("choice"), optional("target", say("Related record", "Post det gjelder"), say("An order, delivery, batch, purchase or return, by number or name.", "En ordre, leveranse, et parti, innkjøp eller en retur, etter nummer eller navn.")).lookup(incidentKinds), multiline("notes", say("Evidence and impact", "Hva som er funnet, og hva det berører"), "").is("multiline"))
 }
 
 func incidentActions() []Action {
@@ -33,7 +33,7 @@ func (o Operation) createIncident() (Record, error) {
 	if f["target"] != "" {
 		r, e := o.get(f["target"])
 		if e != nil {
-			return Record{}, e
+			return Record{}, invalid("target", say("Choose a record from the list.", "Velg en post fra listen."))
 		}
 		parent, customer = r.ID, r.Customer
 	}

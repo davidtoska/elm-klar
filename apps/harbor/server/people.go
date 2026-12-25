@@ -23,6 +23,8 @@ const noLimit = "none"
 
 var emailShape = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 
+func validEmail(v string) bool { return emailShape.MatchString(v) && len(v) <= 200 }
+
 func membershipActions() []Action {
 	role := field("role", say("Role", "Rolle"), say("What the person may see and do.", "Hva personen kan se og gjøre.")).is("choice")
 	scope := optional("scope", say("Customer or supplier", "Kunde eller leverandør"), say("Only for an external contact.", "Bare for en ekstern kontakt.")).is("text")
@@ -159,7 +161,7 @@ func (o Operation) invite() (Record, error) {
 	if len(name) > 80 {
 		problems["name"] = say("Use at most 80 characters.", "Bruk høyst 80 tegn.")
 	}
-	if !emailShape.MatchString(email) || len(email) > 200 {
+	if !validEmail(email) {
 		problems["email"] = say("Enter an email address.", "Skriv en e-postadresse.")
 	} else {
 		var taken int
@@ -336,12 +338,13 @@ var areaRights = []struct {
 	text Text
 }{
 	{"sales.read", text("See customers, quotations and orders", "Se kunder, tilbud og ordrer")},
-	{"supply.read", text("See suppliers and purchases", "Se leverandører og innkjøp")},
+	{"supply.read", text("See suppliers, and purchases with their prices", "Se leverandører, og innkjøp med prisene")},
+	{"replenishment.read", text("See replenishment and all offers", "Se etterfylling og alle tilbud")},
 	{"stock.read", text("See stock and its ledger", "Se lager og lagerbevegelser")},
 	{"delivery.read", text("See deliveries, projects and work", "Se leveringer, prosjekter og arbeid")},
 	{"finance.read", text("See invoices, credits and payments", "Se fakturaer, kreditnotaer og betalinger")},
 	{"quality.read", text("See returns and incidents", "Se returer og avvik")},
-	{"margin.read", text("See cost and margin", "Se kost og margin")},
+	{"margin.read", text("See the cost of products, and margins", "Se kost på produkter, og marginer")},
 	{"reports.read", text("See reports", "Se rapporter")},
 	{"export.csv", text("Export lists as CSV", "Eksportere lister som CSV")},
 	{"workflow.edit", text("Edit workflows", "Redigere prosesser")},

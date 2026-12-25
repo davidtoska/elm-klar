@@ -340,7 +340,7 @@ func approvalSteps(db DB, r Record, today time.Time) ([]Object, error) {
 func noSeat(steps []Object) error {
 	for _, s := range steps {
 		if len(objects(s, "seats")) == 0 {
-			return invalid("approval", sayf("Nobody can approve this: the step \"%s\" has no %s with a limit that covers the total, apart from the preparer.", "Ingen kan godkjenne dette: trinnet «%s» har ingen %s med en grense som dekker summen, utenom den som laget det.", str(s, "title"), codeName(str(s, "role"))))
+			return invalid("approval", sayf("Nobody can approve this: the step \"%s\" has no %s with a limit that covers the total, apart from the preparer.", "Ingen kan godkjenne dette: trinnet «%s» har ingen %s med en grense som dekker summen, utenom den som laget det.", policyName(str(s, "title")), codeName(str(s, "role"))))
 		}
 	}
 	return nil
@@ -378,7 +378,7 @@ func (o Operation) decide(r *Record, today time.Time) error {
 		seat = seat || str(s, "actor") == o.actor.ID
 	}
 	if !seat {
-		return fail(403, "notASeat", sayf("You are not a seat of the step \"%s\": only the named people can decide it.", "Du er ikke med i trinnet «%s»: bare de navngitte personene kan avgjøre det.", str(step, "title")))
+		return fail(403, "notASeat", sayf("You are not a seat of the step \"%s\": only the named people can decide it.", "Du er ikke med i trinnet «%s»: bare de navngitte personene kan avgjøre det.", policyName(str(step, "title"))))
 	}
 	decisions := append(objects(step, "decisions"), Object{"actor": o.actor.ID, "name": o.actor.Name, "at": now(), "reason": o.command.Fields["reason"]})
 	step["decisions"] = decisions
@@ -409,7 +409,7 @@ func (o Operation) seated(r Record, today time.Time) (bool, error) {
 // not prepare the document.
 func hasSeat(view Object, actor string) bool {
 	steps, current := view["steps"].([]Object), view["current"].(int)
-	if current < 0 || contains(view["preparers"].([]string), actor) {
+	if current < 0 || stopped(view["state"]) || contains(view["preparers"].([]string), actor) {
 		return false
 	}
 	seat := false
@@ -422,6 +422,9 @@ func hasSeat(view Object, actor string) bool {
 	return seat
 }
 
+// stopped tells whether nobody is to decide any more, because one of them said no.
+func stopped(state any) bool { return state == "returned" || state == "rejected" }
+
 func objectOf(o Object, k string) Object {
 	m, _ := o[k].(map[string]any)
 	if o2, ok := o[k].(Object); ok {
@@ -430,13 +433,16 @@ func objectOf(o Object, k string) Object {
 	return Object(m)
 }
 
-// approvalView is the block of the quotation workspace: the stored steps while the quotation is in
-// review or approved, else a preview of the steps its present content would need.
+// approvalView is the block of the quotation workspace: the stored steps while the document is in
+// review, approved or sent back, a preview of the steps its present content would need while it is a
+// draft, and nothing to decide ("decided") when its time for that is over.
 func approvalView(db DB, r Record, today time.Time) (Object, error) {
 	stored := objects(objectOf(r.Data, "approval"), "steps")
 	state := "preview"
 	steps := stored
 	switch {
+	case stoppedBy(stored) != "":
+		state = stoppedBy(stored)
 	case len(stored) > 0 && r.Status != "draft" && r.Status != "rejected":
 		state = map[bool]string{true: "approved", false: "review"}[currentStep(stored) < 0]
 	case r.Status == "in review" || r.Status == "awaiting approval" || r.Status == "approved":
@@ -445,6 +451,8 @@ func approvalView(db DB, r Record, today time.Time) (Object, error) {
 			return nil, e
 		}
 		state = map[bool]string{true: "approved", false: "review"}[r.Status == "approved"]
+	case !contains(undecided, r.Status):
+		state, steps = "decided", []Object{}
 	default:
 		var e error
 		if steps, e = approvalSteps(db, r, today); e != nil {
@@ -452,10 +460,20 @@ func approvalView(db DB, r Record, today time.Time) (Object, error) {
 		}
 	}
 	problem := ""
-	if e := noSeat(steps); e != nil {
+	if e := noSeat(steps); e != nil && (state == "preview" || state == "review") {
 		problem = e.(*Problem).Message
 	}
-	return Object{"state": state, "steps": steps, "current": currentStep(steps), "problem": problem,
+	named := []Object{}
+	for _, s := range steps {
+		s = clone(s)
+		s["title"] = policyName(str(s, "title"))
+		named = append(named, s)
+	}
+	by := ""
+	if id := str(r.Data, "approvedBy"); id != "" && state != "preview" && !stopped(state) {
+		by = memberName(db, r.Org, id)
+	}
+	return Object{"state": state, "steps": named, "current": currentStep(steps), "problem": problem, "approvedBy": by,
 		"preparers": []string{r.CreatedBy, str(r.Data, "submittedBy")}}, nil
 }
 

@@ -37,12 +37,12 @@ func commercialThroughSettlement(t *testing.T, s *Store) {
 		t.Fatalf("project tasks: %d %v", len(tasks), e)
 	}
 	for i, task := range tasks {
-		day := []int{6, 9, 10, 11, 12, 13}[i/2] // working days: a team is not booked in a weekend
+		day := []int{5, 8, 9, 10, 11, 12}[i/2] // working days: a team is not booked in a weekend
 		team := "installation-a"
 		if i%2 == 1 {
 			team = "installation-b"
 		}
-		command(t, s, "alex", task, "book", fields("resource", team, "start", fmt.Sprintf("2026-11-%02dT10:00:00+01:00", day), "end", fmt.Sprintf("2026-11-%02dT12:00:00+01:00", day), "zone", "Europe/Oslo"))
+		command(t, s, "alex", task, "book", fields("resource", team, "start", fmt.Sprintf("2027-02-%02dT10:00:00+01:00", day), "end", fmt.Sprintf("2027-02-%02dT12:00:00+01:00", day), "zone", "Europe/Oslo"))
 	}
 	for _, line := range objects(order.Data, "lines") {
 		shipment := command(t, s, "sam", record(t, s, order.ID), "shipment", fields("line", str(line, "id"), "quantity", "10"))

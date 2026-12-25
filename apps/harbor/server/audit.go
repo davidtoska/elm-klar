@@ -150,6 +150,8 @@ func (c *Ctx) auditFilters() (any, error) {
 var otherActions = map[string]Text{
 	"comment-shared": text("Shared comment", "Delt kommentar"), "comment-internal": text("Internal comment", "Intern kommentar"),
 	"publish": text("Publish prices", "Publiser priser"), "export": text("Export CSV", "Eksporter CSV"), "export.csv": text("Export CSV", "Eksporter CSV"), "auth.switch": text("Switch person", "Bytt person"),
+	"notify": text("Notify", "Varsle"), "create-purchases": text("Create purchases", "Opprett innkjøp"), "matching-settings": text("Change matching limits", "Endre avviksgrenser"),
+	"auth.login": text("Sign in", "Logg inn"), "auth.logout": text("Sign out", "Logg ut"),
 	"confirm": text("Confirm", "Bekreft"), "start": text("Start", "Start"), "fulfil": text("Fulfil", "Oppfyll"), "close": text("Close", "Lukk"), "expire": text("Expire", "Utløp"),
 	"issue": text("Issue", "Utsted"), "settle": text("Settle", "Gjør opp"), "credit": text("Credit", "Krediter"), "pick": text("Pick", "Plukk"), "plan": text("Plan", "Planlegg"), "dispatch": text("Dispatch", "Send"),
 }
@@ -175,14 +177,15 @@ func actionLabels(language string) func(kind, action string) string {
 		if name := names[kind+"."+action]; name != "" {
 			return name
 		}
-		if name := names["."+action]; name != "" && kind == "" {
-			return name
-		}
 		if name, ok := otherActions[action]; ok {
 			if language == "nb" {
 				return name.Nb
 			}
 			return name.En
+		}
+		// An act of one kind can change a record of another: settling an invoice changes its order.
+		if name := names["."+action]; name != "" {
+			return name
 		}
 		return strings.ReplaceAll(action, "-", " ")
 	}
@@ -236,6 +239,7 @@ func (c *Ctx) auditEntry() (any, error) {
 	if hidden {
 		detail = `{"changes":[]}`
 	}
+	detail = readableChanges(c.db, c.a.Org, row.Record, detail)
 	return Object{"entry": row, "detail": json.RawMessage(detail), "hidden": hidden}, nil
 }
 

@@ -72,7 +72,7 @@ func (c *Ctx) recovery() (any, error) {
 		if l.Availability.Short == 0 {
 			continue
 		}
-		missing = append(missing, Object{"id": l.ID, "product": l.Product, "productTitle": l.ProductTitle, "site": l.Site, "quantity": l.Quantity - l.Delivered, "short": l.Availability.Short, "due": l.Due})
+		missing = append(missing, Object{"id": l.ID, "product": l.Product, "productTitle": l.ProductTitle, "site": l.SiteName, "quantity": l.Quantity - l.Delivered, "short": l.Availability.Short, "due": l.Due})
 		if wanted := c.r.URL.Query().Get("line"); wanted == l.ID || wanted == "" && chosen == nil {
 			chosen = &lines[i]
 		}
@@ -243,7 +243,7 @@ func recoverySuggestions(db DB, order Record, line orderLineView) ([]recoverySug
 		return nil, e
 	}
 	for _, p := range substitutes {
-		if e = add("substitute", "discontinued", p, recoverySource{p.Title, "products", p.ID, strings.TrimSpace(str(p.Data, "sku") + " " + p.Status + " " + str(p.Data, "discontinuedAt"))}); e != nil {
+		if e = add("substitute", "discontinued", p, recoverySource{p.Title, "products", p.ID, joined(str(p.Data, "sku"), strings.TrimSpace(codeName(p.Status)+" "+str(p.Data, "discontinuedAt")))}); e != nil {
 			return nil, e
 		}
 	}
@@ -252,7 +252,7 @@ func recoverySuggestions(db DB, order Record, line orderLineView) ([]recoverySug
 		return nil, e
 	}
 	for _, b := range batches {
-		if e = add("batch", "held", b, recoverySource{b.Title, "stock", b.ID, b.ID + " " + b.Status}); e != nil {
+		if e = add("batch", "held", b, recoverySource{b.Title, "stock", b.ID, joined(batchNumber(db, order.Org, b.ID), codeName(b.Status))}); e != nil {
 			return nil, e
 		}
 	}
@@ -372,6 +372,9 @@ func (c *Ctx) recoveryApproval(order Record, out Object) error {
 		problem = pick(text("Rejected: ", "Avvist: ")) + str(change.Data, "decision")
 	}
 	out["change"], out["changeStatus"] = change.ID, change.Status
+	if contains([]string{"commercial review", "planning review", "awaiting customer"}, change.Status) {
+		out["canChange"] = false // one open change of a line at a time
+	}
 	out["approval"] = Object{"state": change.Status, "steps": steps, "current": current, "problem": problem, "preparers": []string{change.CreatedBy}}
 	return nil
 }

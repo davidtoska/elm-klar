@@ -283,17 +283,23 @@ func canRead(a Actor, r Record) bool {
 	if a.Org != r.Org {
 		return false
 	}
+	if r.Kind == "notifications" {
+		return str(r.Data, "owner") == a.ID
+	}
 	switch a.Role {
 	case "customer":
 		return r.Customer == a.Scope && contains([]string{"customers", "requests", "quotations", "orders", "order-changes", "shipments", "returns", "incidents", "invoices", "credits", "documents", "attachments"}, r.Kind) && (r.Kind != "credits" || r.Status == "posted") && (r.Kind != "quotations" || contains([]string{"sent", "accepted"}, r.Status)) && (r.Kind != "orders" || r.Status != "draft") && (r.Kind != "order-changes" || contains([]string{"awaiting customer", "accepted", "rejected"}, r.Status)) && (r.Kind != "documents" || str(r.Data, "visibility") == "customer") && (r.Kind != "invoices" || str(r.Data, "direction") == "customer")
 	case "supplier":
 		return (r.Supplier == a.Scope || (r.Kind == "rfqs" && contains(stringsIn(r.Data, "invited"), a.Scope))) && contains([]string{"suppliers", "rfqs", "offers", "purchases", "documents", "attachments"}, r.Kind) && (r.Kind != "purchases" || contains([]string{"placed", "acknowledged", "delayed", "partially received", "received"}, r.Status)) && (r.Kind != "documents" || str(r.Data, "visibility") == "supplier")
 	default:
-		return r.Kind != "notifications" || str(r.Data, "owner") == a.ID
+		return true
 	}
 }
 func projected(a Actor, r Record) Record {
 	r.Data = clone(r.Data)
+	if r.Kind == "products" && !can(a, "margin.read") {
+		delete(r.Data, "cost")
+	}
 	if a.Role == "customer" || a.Role == "supplier" || a.Role == "warehouse" {
 		for _, k := range []string{"cost", "margin", "internalNotes", "offers", "proposal", "snapshot", "prompt", "supplierCost"} {
 			delete(r.Data, k)
@@ -316,8 +322,8 @@ func projected(a Actor, r Record) Record {
 	}
 	if a.Role == "supplier" && r.Kind == "purchases" {
 		// Whom the goods are for, and how the purchase was decided, is the buyer's.
-		r.Parent, r.Customer = "", ""
-		for _, k := range []string{"order", "approval", "approvedBy", "approvedRevision", "submittedBy", "requestedBy", "overlimit", "reviewReason"} {
+		r.Parent, r.Customer, r.Title = "", "", outsideTitle(a, r.Kind, "", r.Title)
+		for _, k := range []string{"order", "approval", "approvedBy", "approvedRevision", "submittedBy", "requestedBy", "overlimit", "reviewReason", "returnedBy", "returnedAt"} {
 			delete(r.Data, k)
 		}
 	}
@@ -334,6 +340,16 @@ func projected(a Actor, r Record) Record {
 	}
 	return r
 }
+
+// outsideTitle is the title of a purchase for its supplier. Purchases made before numbers stood first were
+// titled after the customer's order and request, which the supplier is told nothing about.
+func outsideTitle(a Actor, kind, number, title string) string {
+	if a.Role != "supplier" || kind != "purchases" || titleNumber.MatchString(title) {
+		return title
+	}
+	return firstNonEmpty(number, say("Purchase", "Innkjøp"))
+}
+
 func authorized(db DB, a Actor, id string) (Record, error) {
 	r, e := getRecord(db, a.Org, id)
 	if e == nil && !canRead(a, r) {

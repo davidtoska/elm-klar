@@ -42,8 +42,8 @@ func (s *Store) runBulk(c *klar.Ctx[*Member], kind, action string) (any, error) 
 		return nil, invalid("ids", say("Pick between 1 and 200 records.", "Velg mellom 1 og 200 poster."))
 	}
 	if _, known := permissions[kind+"."+action]; known {
-		if e := c.Require(kind + "." + action); e != nil {
-			return nil, e
+		if c.Require(kind+"."+action) != nil {
+			return nil, forbidden(kind + "." + action)
 		}
 	}
 	results := []bulkResult{}

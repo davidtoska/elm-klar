@@ -246,6 +246,9 @@ type orderLineView struct {
 	Cost         int64            `json:"cost"`
 	CurrentCost  int64            `json:"currentCost"`
 	Due          string           `json:"due"`
+	LateQuantity int64            `json:"lateQuantity"` // units the customer accepted on RevisedDue instead
+	RevisedDue   string           `json:"revisedDue"`
+	SiteName     string           `json:"siteName"`
 	Availability lineAvailability `json:"availability"`
 }
 
@@ -264,9 +267,26 @@ func orderView(db DB, org string, r Record, today time.Time) (Object, error) {
 			rows.Close()
 			return nil, e
 		}
+		if l.Cost == 0 {
+			// The cost was not noted when the line was made (requests quoted before the line kept it).
+			l.Cost = l.CurrentCost
+		}
 		lines = append(lines, l)
 	}
 	rows.Close()
+	stored := map[string]Object{}
+	for _, l := range objects(r.Data, "lines") {
+		stored[str(l, "id")] = l
+	}
+	names := map[string]string{}
+	for i := range lines {
+		l := &lines[i]
+		if _, known := names[l.Site]; !known {
+			names[l.Site] = siteName(db, org, r.Customer, l.Site)
+		}
+		l.SiteName = names[l.Site]
+		l.LateQuantity, l.RevisedDue = lateUnits(stored[l.ID])
+	}
 	own := make([]demandLine, len(lines))
 	for i, l := range lines {
 		own[i] = demandLine{ID: l.ID, Product: l.Product, Warehouse: warehouse, Due: l.Due, Position: l.Position, Quantity: l.Quantity - l.Delivered, Reserved: l.Reserved, Own: true}
@@ -356,6 +376,8 @@ type orderRow struct {
 	Short   int64  `json:"short"`
 	ShortBy string `json:"shortBy"`
 	Late    bool   `json:"late"`
+	// Financial is the order's own word: not invoiced, invoiced, partially settled, settled or credited.
+	Financial string `json:"financial"`
 }
 
 func orderRows(db DB, page any) (any, error) {
@@ -366,6 +388,10 @@ func orderRows(db DB, page any) (any, error) {
 	out := make([]any, 0, len(items))
 	for _, item := range items {
 		row := orderRow{Row: item.(Row)}
+		if e := db.QueryRow(`SELECT coalesce(json_extract(data,'$.financial'),'') FROM records WHERE id=?`, row.ID).Scan(&row.Financial); e != nil {
+			return nil, e
+		}
+		row.Financial = firstNonEmpty(row.Financial, "not invoiced")
 		if contains([]string{"confirmed", "fulfilling", "on hold"}, row.Status) {
 			row.Late = row.Date != "" && row.Date < todayString()
 			if e := db.QueryRow(`SELECT coalesce(sum(quantity-delivered-reserved),0), coalesce(min(due),'') FROM order_lines WHERE order_id=? AND reserved+delivered<quantity AND due<=?`, row.ID, dayFrom(riskHorizon)).Scan(&row.Short, &row.ShortBy); e != nil {

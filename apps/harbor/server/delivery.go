@@ -145,7 +145,7 @@ func (o Operation) shipment(r Record) (Record, error) {
 		if e != nil {
 			return r, e
 		}
-		return o.add("returns", "Return · "+r.Title, "requested", r.ID, r.Customer, "", Object{"quantity": count, "product": str(r.Data, "product"), "order": order.ID, "line": str(r.Data, "line"), "evidence": f["reason"], "requestedAt": todayString()})
+		return o.addNumbered("returns", o.nameOf(str(r.Data, "product")), "requested", r.ID, r.Customer, "", Object{"quantity": count, "product": str(r.Data, "product"), "order": order.ID, "line": str(r.Data, "line"), "evidence": f["reason"], "requestedAt": todayString()})
 	}
 	return r, o.save(&r)
 }

@@ -42,6 +42,23 @@ func (o Operation) shortage(r Record) (int64, error) {
 	return max(0, orderedQuantity(r)-deliveredQuantity(r)-reserved-transit-pending), nil
 }
 
+// reserveMore is the allocation a person asks for; it says whether it changed anything.
+func (o Operation) reserveMore(r *Record) (changed bool, e error) {
+	reserved := func() (list string, e error) {
+		e = o.db.QueryRow(`SELECT coalesce(group_concat(batch||':'||q),'') FROM (SELECT batch,sum(quantity) q FROM reservations WHERE org=? AND order_id=? AND quantity>0 GROUP BY batch ORDER BY batch)`, r.Org, r.ID).Scan(&list)
+		return list, e
+	}
+	before, e := reserved()
+	if e != nil {
+		return false, e
+	}
+	if e = o.allocate(r); e != nil {
+		return false, e
+	}
+	after, e := reserved()
+	return after != before, e
+}
+
 func (o Operation) allocate(r *Record) error {
 	if _, e := o.db.Exec(`UPDATE reservations SET quantity=0 WHERE org=? AND order_id=? AND batch IN (SELECT id FROM records WHERE org=? AND kind='stock' AND status!='available')`, r.Org, r.ID, r.Org); e != nil {
 		return e
@@ -172,7 +189,7 @@ func (o Operation) stock(r Record) (Record, error) {
 			return r, e
 		}
 		arrival := workday(clock(), days).Format("2006-01-02")
-		transfer, e := o.add("transfers", "Transfer · "+r.Title, "in transit", r.ID, "", "", Object{"product": str(r.Data, "product"), "source": str(r.Data, "warehouse"), "warehouse": warehouse.ID, "quantity": q, "evidence": f["reason"], "shipped": todayString(), "expected": arrival})
+		transfer, e := o.addNumbered("transfers", o.nameOf(str(r.Data, "product")), "in transit", r.ID, "", "", Object{"product": str(r.Data, "product"), "source": str(r.Data, "warehouse"), "warehouse": warehouse.ID, "quantity": q, "evidence": f["reason"], "shipped": todayString(), "expected": arrival})
 		if e != nil {
 			return r, e
 		}
@@ -188,7 +205,7 @@ func (o Operation) stock(r Record) (Record, error) {
 }
 
 func (o Operation) receiveTransfer(r Record) (Record, error) {
-	batch, e := o.add("stock", "Transferred batch · "+r.Title, "available", r.ID, "", "", Object{"product": str(r.Data, "product"), "warehouse": str(r.Data, "warehouse"), "bin": "Receiving"})
+	batch, e := o.addNumbered("stock", o.nameOf(str(r.Data, "product")), "available", r.ID, "", "", Object{"product": str(r.Data, "product"), "warehouse": str(r.Data, "warehouse"), "bin": "Receiving"})
 	if e != nil {
 		return r, e
 	}

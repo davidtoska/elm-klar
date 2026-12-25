@@ -28,5 +28,5 @@ func (o Operation) startTour(customer Record) (Record, error) {
 	for _, key := range []string{"customer", "product", "quantity", "price", "discount", "currency", "notes"} {
 		data[key] = first.Data[key]
 	}
-	return o.add("requests", "Twelve locations", "received", "", customer.ID, "", data)
+	return o.addNumbered("requests", "Twelve locations", "received", "", customer.ID, "", data)
 }

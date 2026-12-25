@@ -83,7 +83,7 @@ func (o Operation) releaseOrder(r Record) error {
 		if need <= 0 || pool[product] < need {
 			continue
 		}
-		due := firstNonEmpty(str(l, "due"), str(r.Data, "due"))
+		due := lineDue(r, l)
 		key := str(l, "site") + "|" + due
 		if groups[key] == "" {
 			if groups[key], e = nextNumber(o.db, r.Org, "deliveries"); e != nil {
@@ -95,7 +95,7 @@ func (o Operation) releaseOrder(r Record) error {
 		if w := o.batchWarehouse(r.ID, product); w != "" {
 			data["warehouse"] = w
 		}
-		if _, e = o.add("shipments", "Delivery · "+str(l, "site")+" · "+r.Title, "planned", r.ID, r.Customer, "", data); e != nil {
+		if _, e = o.addNumbered("shipments", joined(o.nameOf(r.Customer), o.siteName(r, str(l, "site"))), "planned", r.ID, r.Customer, "", data); e != nil {
 			return e
 		}
 		made++
@@ -134,7 +134,7 @@ func pickLines(db DB, s Record) ([]Object, error) {
 			take = min(q, remaining)
 			remaining -= take
 		}
-		out = append(out, Object{"shipment": s.ID, "batch": batch, "batchTitle": title, "bin": bin, "warehouse": warehouse, "reserved": q, "toPick": take, "picked": picked[batch], "held": status != "available", "heldStatus": status})
+		out = append(out, Object{"shipment": s.ID, "batch": batch, "batchNumber": batchNumber(db, s.Org, batch), "batchTitle": title, "bin": bin, "warehouse": warehouse, "reserved": q, "toPick": take, "picked": picked[batch], "held": status != "available", "heldStatus": status})
 	}
 	return out, rows.Err()
 }
@@ -184,7 +184,7 @@ func (o Operation) packPicks(r Record, order Record) (Record, error) {
 			continue
 		}
 		if status != "available" {
-			return r, fail(409, "heldBatch", say("Batch ", "Partiet ")+p.Batch+say(" is on hold and cannot be picked. Resolve the hold first.", " er sperret og kan ikke plukkes. Avklar sperren først."))
+			return r, fail(409, "heldBatch", say("Batch ", "Partiet ")+batchNumber(o.db, r.Org, p.Batch)+say(" is on hold and cannot be picked. Resolve the hold first.", " er sperret og kan ikke plukkes. Avklar sperren først."))
 		}
 		sum += p.Quantity
 		merged = append(merged, Object{"batch": p.Batch, "quantity": p.Quantity})
@@ -195,6 +195,8 @@ func (o Operation) packPicks(r Record, order Record) (Record, error) {
 		return r, invalid("picks", say("The picks are above the shipment quantity.", "Plukket er større enn antallet i forsendelsen."))
 	case sum < q && f["short"] != "backorder":
 		return r, fail(409, "shortPick", sayf("%d of %d units picked. Choose to backorder the rest or wait for the goods.", "%d av %d enheter er plukket. Velg om resten skal bli en ny levering eller vente på varene.", sum, q))
+	case sum < q && strings.TrimSpace(f["reason"]) == "":
+		return r, invalid("reason", say("Say why fewer units were picked.", "Si hvorfor færre enheter ble plukket."))
 	case sum == 0:
 		return r, invalid("picks", say("Nothing was picked.", "Ingenting ble plukket."))
 	}
@@ -204,7 +206,7 @@ func (o Operation) packPicks(r Record, order Record) (Record, error) {
 			delete(rest, k)
 		}
 		rest["quantity"], rest["backorderOf"] = q-sum, r.ID
-		if _, e := o.add("shipments", r.Title, "planned", r.Parent, r.Customer, "", rest); e != nil {
+		if _, e := o.addNumbered("shipments", aboutOf(r), "planned", r.Parent, r.Customer, "", rest); e != nil {
 			return r, e
 		}
 		r.Data["quantity"], r.Data["short"] = sum, true
@@ -251,8 +253,8 @@ func (s *Store) deliveryCommand(c *klar.Ctx[*Member]) (any, error) {
 	}
 	if permission := "shipments." + cmd.Action; true {
 		if _, known := permissions[permission]; known {
-			if e := c.Require(permission); e != nil {
-				return nil, e
+			if c.Require(permission) != nil {
+				return nil, forbidden(permission)
 			}
 		}
 	}
@@ -300,7 +302,7 @@ func executeGroup(tx DB, a Actor, number string, c Command) (Outcome, error) {
 		return out, fail(409, "transition", say("Every shipment of this delivery is cancelled.", "Alle forsendelsene i denne leveringen er avbestilt."))
 	}
 	out.Command, out.Records = c.ID, &ids
-	out.Message = sayf("Delivery %s: %d shipments saved.", "Levering %s: %d forsendelser lagret.", number, len(ids))
+	out.Message = sayf("Delivery %s: %d shipments saved.", "Levering %s: %d forsendelser lagret.", deliveryNumber(tx, list[0]), len(ids))
 	return out, nil
 }
 
@@ -394,7 +396,7 @@ func (c *Ctx) deliveryBoard() (any, error) {
 		if cu, e := recordByID(db, first.Org, first.Customer); e == nil {
 			customer = cu.Title
 		}
-		cards = append(cards, Object{"delivery": g.Delivery, "number": firstNonEmpty(str(first.Data, "delivery"), str(first.Data, "number"), g.Delivery), "order": first.Parent, "orderTitle": orderTitle, "customerTitle": customer, "site": str(first.Data, "site"), "due": str(first.Data, "due"), "status": state, "lines": len(g.Items), "quantity": qty, "shipments": members, "held": held, "warehouse": g.Items[0].Warehouse})
+		cards = append(cards, Object{"delivery": g.Delivery, "number": deliveryNumber(db, first), "order": first.Parent, "orderTitle": orderTitle, "customerTitle": customer, "site": siteName(db, first.Org, first.Customer, str(first.Data, "site")), "due": str(first.Data, "due"), "status": state, "lines": len(g.Items), "quantity": qty, "shipments": members, "held": held, "warehouse": g.Items[0].Warehouse})
 	}
 	return Object{"date": day, "columns": boardColumns, "groups": cards, "wip": Object{"picking": 8}}, nil
 }
@@ -431,8 +433,8 @@ func (c *Ctx) pickList() (any, error) {
 			orderTitle = o.Title
 		}
 		for _, l := range lines {
-			l["shipmentTitle"], l["status"], l["delivery"] = s.Rec.Title, s.Rec.Status, firstNonEmpty(str(s.Rec.Data, "delivery"), str(s.Rec.Data, "number"), s.Rec.ID)
-			l["order"], l["orderTitle"], l["site"] = s.Rec.Parent, orderTitle, str(s.Rec.Data, "site")
+			l["shipmentTitle"], l["status"], l["delivery"] = s.Rec.Title, s.Rec.Status, deliveryNumber(db, s.Rec)
+			l["order"], l["orderTitle"], l["site"] = s.Rec.Parent, orderTitle, siteName(db, s.Rec.Org, s.Rec.Customer, str(s.Rec.Data, "site"))
 			l["product"], l["productTitle"], l["sku"], l["ean"] = str(s.Rec.Data, "product"), productTitle, sku, ean
 			l["aisle"] = strings.SplitN(str(l, "bin"), "-", 2)[0]
 			rows = append(rows, l)
@@ -492,19 +494,25 @@ func (c *Ctx) deliveryNote() (any, error) {
 			}
 		}
 		for _, b := range source {
-			title := str(b, "batch")
-			if br, e := recordByID(db, s.Org, title); e == nil {
-				title = br.Title
-			}
-			batches = append(batches, Object{"batch": title, "quantity": num(b, "quantity")})
+			batches = append(batches, Object{"batch": batchNumber(db, s.Org, str(b, "batch")), "quantity": num(b, "quantity")})
 		}
 		productTitle, sku := "", ""
 		if p, e := recordByID(db, s.Org, str(s.Data, "product")); e == nil {
 			productTitle, sku = p.Title, str(p.Data, "sku")
 		}
-		lines = append(lines, Object{"shipment": s.ID, "number": str(s.Data, "number"), "product": productTitle, "sku": sku, "quantity": num(s.Data, "quantity"), "status": s.Status, "batches": batches})
+		lines = append(lines, Object{"shipment": s.ID, "number": s.numberIn(db), "product": productTitle, "sku": sku, "quantity": num(s.Data, "quantity"), "status": s.Status, "batches": batches})
 	}
-	return Object{"number": number, "order": orderTitle, "customer": customer, "language": language, "site": str(first.Data, "site"), "due": str(first.Data, "due"), "lines": lines, "printedAt": now()}, nil
+	return Object{"number": deliveryNumber(db, first), "order": orderTitle, "customer": customer, "language": language, "site": siteName(db, first.Org, first.Customer, str(first.Data, "site")), "due": str(first.Data, "due"), "lines": lines, "printedAt": now()}, nil
+}
+
+// deliveryNumber is what people call a delivery: the number of its group, else of its one shipment.
+func deliveryNumber(db DB, s Record) string {
+	return firstNonEmpty(str(s.Data, "delivery"), s.numberIn(db), s.ID)
+}
+
+// batchNumber is what stands on the label of a batch.
+func batchNumber(db DB, org, id string) string {
+	return firstNonEmpty(Record{ID: id, Org: org}.numberIn(db), id)
 }
 
 // groupMembers are the shipments of a delivery group; a shipment without a number is its own group,

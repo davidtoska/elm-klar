@@ -17,7 +17,7 @@ type workItem struct {
 	Number   string   `json:"number"`
 	Title    string   `json:"title"`
 	Status   string   `json:"status"`
-	Why      string   `json:"why"`   // approve, send, task, late, failed, short, return, incident, credit, disputed, shortage, hold
+	Why      string   `json:"why"`   // approve, change, send, task, late, failed, short, return, incident, credit, disputed, shortage, hold
 	Party    string   `json:"party"` // the customer or supplier
 	Amount   int64    `json:"amount"`
 	Currency string   `json:"currency"`
@@ -34,13 +34,13 @@ type workSource struct{ why, kind, query string }
 // workSources are the lists a role works off, the most urgent first.
 var workSources = map[string][]workSource{
 	"sales":       {{"send", "quotations", "status=approved&owner=me"}, {"shortage", "orders", "quick=shortage&owner=me"}},
-	"commercial":  {{"approve", "quotations", "status=in+review"}, {"approve", "price-changes", "status=in+review"}},
+	"commercial":  {{"approve", "quotations", "status=in+review"}, {"approve", "price-changes", "status=in+review"}, {"change", "order-changes", "status=commercial+review"}},
 	"procurement": {{"late", "purchases", "quick=late"}},
 	"warehouse":   {{"failed", "shipments", "quick=failed"}, {"short", "shipments", "quick=short-week"}, {"count", "counts", "status=open"}},
-	"planner":     {{"failed", "shipments", "quick=failed"}},
+	"planner":     {{"change", "order-changes", "status=planning+review"}, {"failed", "shipments", "quick=failed"}},
 	"quality":     {{"incident", "incidents", "status=open"}, {"return", "returns", "quick=open"}, {"post-count", "counts", "status=counted"}},
 	"finance":     {{"approve", "purchases", "status=awaiting+approval"}, {"approve", "credits", "status=awaiting+approval"}, {"approve", "price-changes", "status=in+review"}, {"credit", "orders", "quick=credit"}, {"disputed", "invoices", "status=disputed"}},
-	"manager":     {{"approve", "quotations", "status=in+review"}, {"approve", "purchases", "status=awaiting+approval"}, {"approve", "credits", "status=awaiting+approval"}, {"approve", "price-changes", "status=in+review"}, {"post-count", "counts", "status=counted"}, {"hold", "orders", "quick=hold"}},
+	"manager":     {{"approve", "quotations", "status=in+review"}, {"approve", "purchases", "status=awaiting+approval"}, {"approve", "credits", "status=awaiting+approval"}, {"approve", "price-changes", "status=in+review"}, {"change", "order-changes", "status=commercial+review&status=planning+review"}, {"post-count", "counts", "status=counted"}, {"hold", "orders", "quick=hold"}},
 }
 
 // workLimit is how many of one source the queue takes; `more` says when there were others.
@@ -78,7 +78,7 @@ func (s *Server) workItems(db DB, a Actor, language string) ([]workItem, bool, e
 		}
 		// The oldest first; an approval without a seat for the person is skipped, so ask for all of them.
 		max := workLimit + 1
-		if source.why == "approve" {
+		if source.why == "approve" || source.why == "change" {
 			max = 500
 		}
 		l.Columns = "id"
@@ -132,6 +132,9 @@ func (s *Server) workItem(db DB, a Actor, language, why, id string) (workItem, b
 	if since, e := time.Parse(time.RFC3339, r.Updated); e == nil {
 		item.Age = max(0, int(clock().Sub(since).Hours()/24))
 	}
+	if why == "change" && r.CreatedBy == a.ID {
+		return workItem{}, false, nil // another person has to look at it
+	}
 	if why == "approve" {
 		view, e := approvalView(db, r, clock())
 		if e != nil {
@@ -144,7 +147,7 @@ func (s *Server) workItem(db DB, a Actor, language, why, id string) (workItem, b
 	}
 	visible := projected(a, r)
 	for _, action := range actionCatalog(r.Kind) {
-		wanted := map[string][]string{"approve": {"approve", "reject"}, "task": {"start", "complete"}, "send": {"send"}, "credit": {"release-credit"}}[why]
+		wanted := map[string][]string{"approve": {"approve", "reject"}, "change": {"commercial-review", "planning-review", "reject"}, "task": {"start", "complete"}, "send": {"send"}, "credit": {"release-credit"}}[why]
 		if contains(wanted, action.ID) && contains(action.Roles, a.Role) && contains(action.States, r.Status) {
 			s.fillFields(a, visible, &action)
 			item.Actions = append(item.Actions, action.inLanguage(language))
@@ -161,7 +164,7 @@ func (c *Ctx) workOutcome() (any, error) {
 		return nil, e
 	}
 	if p := readPermission(r.Kind); p != "" && !can(c.a, p) {
-		return nil, fail(403, "forbidden", say("Your role does not hold the permission ", "Rollen din har ikke rettigheten ")+p+".")
+		return nil, forbidden(p)
 	}
 	history, e := auditEntries(c.db, c.a.Org, r.ID, 20)
 	if e != nil {

@@ -59,12 +59,12 @@ func scopeSQL(a Actor) (string, []any) {
 	where := "org=?"
 	args := []any{a.Org}
 	if a.Role == "customer" {
-		where += ` AND customer=? AND kind IN ('customers','requests','quotations','orders','order-changes','shipments','returns','incidents','invoices','credits','documents','attachments') AND (kind!='credits' OR status='posted') AND (kind!='quotations' OR status IN ('sent','accepted')) AND (kind!='orders' OR status!='draft') AND (kind!='order-changes' OR status IN ('awaiting customer','accepted','rejected')) AND (kind!='documents' OR json_extract(data,'$.visibility')='customer') AND (kind!='invoices' OR json_extract(data,'$.direction')='customer')`
-		args = append(args, a.Scope)
+		where += ` AND (kind='notifications' AND owner=? OR customer=? AND kind IN ('customers','requests','quotations','orders','order-changes','shipments','returns','incidents','invoices','credits','documents','attachments') AND (kind!='credits' OR status='posted') AND (kind!='quotations' OR status IN ('sent','accepted')) AND (kind!='orders' OR status!='draft') AND (kind!='order-changes' OR status IN ('awaiting customer','accepted','rejected')) AND (kind!='documents' OR json_extract(data,'$.visibility')='customer') AND (kind!='invoices' OR json_extract(data,'$.direction')='customer'))`
+		args = append(args, a.ID, a.Scope)
 	}
 	if a.Role == "supplier" {
-		where += ` AND (supplier=? OR (kind='rfqs' AND EXISTS (SELECT 1 FROM json_each(records.data,'$.invited') i WHERE i.value=?))) AND kind IN ('suppliers','rfqs','offers','purchases','documents','attachments') AND (kind!='purchases' OR status IN ('placed','acknowledged','delayed','partially received','received')) AND (kind!='documents' OR json_extract(data,'$.visibility')='supplier')`
-		args = append(args, a.Scope, a.Scope)
+		where += ` AND (kind='notifications' AND owner=? OR (supplier=? OR (kind='rfqs' AND EXISTS (SELECT 1 FROM json_each(records.data,'$.invited') i WHERE i.value=?))) AND kind IN ('suppliers','rfqs','offers','purchases','documents','attachments') AND (kind!='purchases' OR status IN ('placed','acknowledged','delayed','partially received','received')) AND (kind!='documents' OR json_extract(data,'$.visibility')='supplier'))`
+		args = append(args, a.ID, a.Scope, a.Scope)
 	}
 	return where, args
 }

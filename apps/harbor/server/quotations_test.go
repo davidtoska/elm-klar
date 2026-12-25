@@ -273,7 +273,7 @@ func TestRevisionsListAndSnapshot(t *testing.T) {
 		t.Fatal(e)
 	}
 	items := list.(Object)["items"].([]RevisionEntry)
-	if len(items) < 2 || items[len(items)-1].Revision != q.Revision || items[len(items)-1].Actor != "morgan" || items[len(items)-1].Status != "in review" {
+	if len(items) < 2 || items[len(items)-1].Revision != q.Revision || items[len(items)-1].Actor != "Morgan" || items[len(items)-1].Status != "in review" {
 		t.Fatalf("the revisions with actor and state: %+v", items)
 	}
 	one, e := srv.revisions(actor("noor"), "quotations", q.ID, fmt.Sprint(items[0].Revision))

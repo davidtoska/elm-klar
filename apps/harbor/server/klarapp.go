@@ -178,8 +178,8 @@ func (s *Store) command(c *klar.Ctx[*Member]) (any, error) {
 	}
 	// An unknown pair is reported by executeIn (404 for a kind, 422 for an action).
 	if _, known := permissions[kind+"."+action]; known {
-		if e := c.Require(kind + "." + action); e != nil {
-			return nil, e
+		if c.Require(kind+"."+action) != nil {
+			return nil, forbidden(kind + "." + action)
 		}
 	}
 	out, e := executeIn(c.DB, c.User.Actor, kind, id, cmd)

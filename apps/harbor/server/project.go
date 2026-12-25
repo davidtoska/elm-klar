@@ -110,10 +110,13 @@ func projectedDate(r Record, created string) string {
 		if s := str(d, "start"); s != "" {
 			return day(s)
 		}
+	case "quotations":
+		// The day the offer stands until: the day the customer wants the goods is another matter.
+		return day(str(d, "validUntil"))
 	case "orders":
 		first := ""
 		for _, l := range objects(d, "lines") {
-			if due := str(l, "due"); due != "" && (first == "" || due < first) {
+			if due := lineDue(r, l); due != "" && (first == "" || due < first) {
 				first = due
 			}
 		}
@@ -188,7 +191,7 @@ func flagsFor(r Record) string {
 			add("needs:" + s)
 		}
 	case "orders":
-		if str(d, "financial") == "invoiced" {
+		if financial := str(d, "financial"); financial != "" && financial != "not invoiced" {
 			add("fin:invoiced")
 		}
 		switch str(d, "exception") {
@@ -387,10 +390,7 @@ func orderLineValues(r Record, pool map[string]int64) [][]any {
 		} else if _, ok := l["vatBp"]; ok {
 			vat = num(l, "vatBp")
 		}
-		due := firstString(l, "due")
-		if due == "" {
-			due = str(r.Data, "due")
-		}
+		due := lineDue(r, l)
 		id := str(l, "id")
 		if id == "" {
 			id = fmt.Sprintf("line-%d", i+1)

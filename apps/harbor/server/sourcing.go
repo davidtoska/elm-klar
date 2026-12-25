@@ -118,7 +118,7 @@ func (o Operation) createRfq() (Record, error) {
 	if parent != "" {
 		data["order"] = parent
 	}
-	return o.add("rfqs", product.Title, "open", parent, customer, "", data)
+	return o.addNumbered("rfqs", product.Title, "open", parent, customer, "", data)
 }
 
 func (o Operation) changeRfq(r Record) (Record, error) {
@@ -330,7 +330,7 @@ func (o Operation) awardedPurchase(rfq, offer Record, quantity int64) (Record, e
 	if rfq.Parent != "" {
 		data["order"] = rfq.Parent
 	}
-	p, e := o.add("purchases", "Purchase · "+supplier.Title, "draft", rfq.Parent, rfq.Customer, supplier.ID, data)
+	p, e := o.addNumbered("purchases", supplier.Title, "draft", rfq.Parent, rfq.Customer, supplier.ID, data)
 	if e != nil {
 		return p, e
 	}

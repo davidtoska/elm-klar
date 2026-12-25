@@ -73,7 +73,7 @@ func (o Operation) transferProduct(p Record) (Record, error) {
 		taken = append(taken, Object{"batch": str(batches[i], "batch"), "quantity": take})
 		left -= take
 	}
-	transfer, e := o.add("transfers", "Transfer · "+p.Title, "in transit", "", "", "", Object{"product": p.ID, "source": from.ID, "warehouse": to.ID, "quantity": q, "batches": taken,
+	transfer, e := o.addNumbered("transfers", p.Title, "in transit", "", "", "", Object{"product": p.ID, "source": from.ID, "warehouse": to.ID, "quantity": q, "batches": taken,
 		"shipped": todayString(), "expected": workday(clock(), days).Format("2006-01-02"), "evidence": f["reason"]})
 	if e != nil {
 		return p, e
@@ -114,7 +114,7 @@ func freeBatches(db DB, org, product, warehouse string) ([]Object, int64, error)
 // from with what is free there, every warehouse to send to, and the lanes with the day of arrival.
 func (c *Ctx) transferOptions() (any, error) {
 	if !can(c.a, "products.transfer") {
-		return nil, fail(403, "forbidden", say("Your role does not hold the permission products.transfer.", "Rollen din har ikke rettigheten products.transfer."))
+		return nil, fail(403, "forbidden", say("Your role may not transfer goods.", "Rollen din kan ikke overføre varer."))
 	}
 	p, e := authorized(c.db, c.a, c.params["id"])
 	if e != nil {

@@ -58,13 +58,13 @@ func (s *Store) registerRoutes() {
 		app.Route("GET "+p+"permissions", "admin.people", s.h((*Ctx).permissionMatrix))
 		app.Route("GET "+p+"people/options", "admin.people", s.h((*Ctx).peopleOptions))
 		app.Route("GET "+p+"availability", "sales.read", s.h(func(c *Ctx) (any, error) { return availabilityRoute(c.s.store.db, c.r.URL.Query(), c.a.Org) }))
-		app.Route("GET "+p+"replenishment", "supply.read", s.h((*Ctx).replenishmentList))
+		app.Route("GET "+p+"replenishment", "replenishment.read", s.h((*Ctx).replenishmentList))
 		app.Route("POST "+p+"replenishment/commands", klar.SignedIn, s.replenishmentCommand)
 		app.Route("GET "+p+"categories", "sales.read", s.h((*Ctx).categories))
 		app.Route("GET "+p+"price-lists/{id}/prices", "margin.read", s.h(pricesOf("price-lists")))
 		app.Route("GET "+p+"price-changes/{id}/prices", "margin.read", s.h(pricesOf("price-changes")))
 		app.Route("GET "+p+"products/{id}/transfer-options", "stock.read", s.h((*Ctx).transferOptions))
-		app.Route("GET "+p+"products/{id}/offers", "supply.read", s.h((*Ctx).productOffers))
+		app.Route("GET "+p+"products/{id}/offers", "replenishment.read", s.h((*Ctx).productOffers))
 		app.Route("GET "+p+"orders/{id}/recovery", "sales.read", s.h((*Ctx).recovery))
 		app.Route("GET "+p+"orders/{id}/returnable", "quality.read", s.h((*Ctx).returnable))
 		app.Route("GET "+p+"schedule", "delivery.read", s.h((*Ctx).schedule))
@@ -102,7 +102,7 @@ func (s *Store) registerRoutes() {
 		app.Route("GET "+p+"portal-request/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalRequest(c.r, c.a, c.kc.R.PathValue("id")) }))
 		app.Route("GET "+p+"portal-purchase/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalPurchase(c.r, c.a, c.kc.R.PathValue("id")) }))
 		app.Route("GET "+p+"portal-order/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.portalOrder(c.a, c.kc.R.PathValue("id")) }))
-		app.Route("GET "+p+"lookup/{kind}", klar.SignedIn, s.h(readable((*Ctx).lookup)))
+		app.Route("GET "+p+"lookup/{kind}", klar.SignedIn, s.h((*Ctx).lookup))
 		app.Route("GET "+p+"{kind}", klar.SignedIn, s.h(readable((*Ctx).list)))
 		// Revisions and comments only under the scoped prefix: /api/v1/{kind}/{id}/revisions/{n} would collide with
 		// /api/v1/scope/{org}/{actor}/preferences.
@@ -120,7 +120,7 @@ func (s *Store) registerRoutes() {
 			if c.params["id"] == "export.csv" {
 				delete(c.params, "id")
 				if !can(c.a, "export.csv") {
-					return nil, fail(403, "forbidden", say("Your role does not hold the permission export.csv.", "Rollen din har ikke rettigheten export.csv."))
+					return nil, forbidden("export.csv")
 				}
 				return c.exportList()
 			}
@@ -137,7 +137,7 @@ func readable(h handler) handler {
 			if c.params["id"] != "" && (c.a.Role == "customer" || c.a.Role == "supplier") {
 				return nil, fail(404, "notFound", say("This record is unavailable in your workspace.", "Denne posten er ikke tilgjengelig i arbeidsområdet ditt."))
 			}
-			return nil, fail(403, "forbidden", say("Your role does not hold the permission ", "Rollen din har ikke rettigheten ")+permission+".")
+			return nil, forbidden(permission)
 		}
 		return h(c)
 	}
@@ -204,9 +204,6 @@ func (c *Ctx) list() (any, error) {
 }
 
 func (c *Ctx) lookup() (any, error) {
-	if e := c.knownKind(); e != nil {
-		return nil, e
-	}
 	return c.s.lookup(c.r, c.a, c.params["kind"])
 }
 

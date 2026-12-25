@@ -37,15 +37,17 @@ func buildPermissions() map[string][]string {
 
 func roles(list string) []string { return strings.Fields(list) }
 
-// handWritten are the fourteen permissions that are not actions (SPEC section 2). They are kept
+// handWritten are the sixteen permissions that are not actions (SPEC section 2). They are kept
 // apart from `permissions` so the write-permission test walks only real actions.
 var handWritten = map[string][]string{
 	"sales.read":         roles("sales commercial procurement warehouse planner quality finance manager auditor customer"),
 	"supply.read":        roles("procurement warehouse planner quality finance manager auditor supplier"),
+	"replenishment.read": roles("procurement warehouse planner quality finance manager auditor"),
 	"stock.read":         roles("sales commercial procurement warehouse planner quality finance manager auditor"),
 	"delivery.read":      roles("sales commercial procurement warehouse planner quality finance manager auditor customer"),
 	"finance.read":       roles("sales commercial finance manager auditor customer"),
 	"quality.read":       roles("sales warehouse planner quality finance manager auditor customer"),
+	// Cost on products and purchases, and the margin on what is sold.
 	"margin.read":        roles("sales commercial procurement finance manager auditor"),
 	"reports.read":       roles("sales commercial procurement warehouse planner quality finance manager auditor"),
 	"audit.read":         roles("manager auditor admin"),
@@ -74,6 +76,18 @@ var areaOf = map[string]string{
 
 // readPermission is what a GET of the kind needs ("" when only a session is needed).
 func readPermission(kind string) string { return areaOf[kind] }
+
+// forbidden refuses a person without the permission, in the words of the table of permissions.
+func forbidden(permission string) error {
+	kind, action, _ := strings.Cut(permission, ".")
+	name := actionName(kind, action)
+	for _, right := range areaRights {
+		if right.name == permission {
+			name = say(right.text.En, right.text.Nb)
+		}
+	}
+	return fail(403, "forbidden", sayf("Your role does not have the right \"%s\".", "Rollen din har ikke rettigheten «%s».", name))
+}
 
 // can reports whether the actor's role holds the named permission. An unknown name is false.
 func can(a Actor, permission string) bool {

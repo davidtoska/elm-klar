@@ -403,7 +403,7 @@ type Row struct {
 	Updated   string   `json:"updated"`
 }
 
-const rowColumns = `id,kind,number,title,status,revision,date,amount,currency,owner,customer,supplier,parent,warehouse,product,category,flags,updated`
+const rowColumns = `id,kind,number,title,status,revision,date,amount,currency,coalesce((SELECT m.name FROM memberships m WHERE m.org=records.org AND m.actor=records.owner),records.owner),customer,supplier,parent,warehouse,product,category,flags,updated`
 
 func scanRow(a Actor) func(*sql.Rows) (any, error) {
 	return func(rows *sql.Rows) (any, error) {
@@ -417,6 +417,7 @@ func scanRow(a Actor) func(*sql.Rows) (any, error) {
 		if a.Role == "customer" {
 			r.Supplier = "" // as `projected` does for a customer
 		}
+		r.Title = outsideTitle(a, r.Kind, r.Number, r.Title)
 		return r, e
 	}
 }

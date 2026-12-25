@@ -24,7 +24,7 @@ func (o Operation) supplierInvoice() (Record, error) {
 	if e != nil {
 		return Record{}, e
 	}
-	freight, e := nonnegative(withDefault(f, "freight", "0"), "freight", 100000000)
+	freight, e := chargeOf(f, "freight", 100000000, f["currency"])
 	if e != nil {
 		return Record{}, e
 	}
@@ -62,12 +62,24 @@ func (o Operation) supplierInvoice() (Record, error) {
 	return o.add("invoices", "Supplier invoice · "+f["reference"], status, p.ID, "", p.Supplier, data)
 }
 
-// withDefault is the fields with a default for one of them.
-func withDefault(f map[string]string, key, fallback string) map[string]string {
-	if strings.TrimSpace(f[key]) != "" {
-		return f
+// amountOf reads an amount above zero in minor units; a refusal names the limit as money.
+func amountOf(f map[string]string, key string, most int64, currency string) (int64, error) {
+	n, e := strconv.ParseInt(strings.TrimSpace(f[key]), 10, 64)
+	switch {
+	case e != nil || n < 1:
+		return 0, invalid(key, say("Enter an amount above zero.", "Skriv et beløp over null."))
+	case n > most:
+		return 0, invalid(key, say("At most ", "Høyst ")+humanAmount(most, firstNonEmpty(currency, "NOK"))+".")
 	}
-	return map[string]string{key: fallback}
+	return n, nil
+}
+
+// chargeOf reads an amount that may be nothing.
+func chargeOf(f map[string]string, key string, most int64, currency string) (int64, error) {
+	if v := strings.TrimSpace(f[key]); v == "" || v == "0" {
+		return 0, nil
+	}
+	return amountOf(f, key, most, currency)
 }
 
 func invoiceLineInput(p Record, f map[string]string) ([]Object, error) {
@@ -90,17 +102,23 @@ func invoiceLineInput(p Record, f map[string]string) ([]Object, error) {
 			if known[l.PurchaseLine] == nil || seen[l.PurchaseLine] {
 				problems[lineKey(i, "purchaseLine")] = say("Choose each line of the purchase at most once.", "Velg hver linje i innkjøpet høyst én gang.")
 			}
-			if l.Quantity < 1 || l.Quantity > 1000000 {
-				problems[lineKey(i, "quantity")] = say("Enter a whole number from 1 to 1000000.", "Skriv et helt tall fra 1 til 1000000.")
+			if l.Quantity < 0 || l.Quantity > 1000000 {
+				problems[lineKey(i, "quantity")] = say("Enter a whole number from 0 to 1,000,000.", "Skriv et helt tall fra 0 til 1 000 000.")
 			}
 			if l.Price < 0 || l.Price > 100000000 {
 				problems[lineKey(i, "price")] = say("Enter a price from 0.", "Skriv en pris fra 0.")
 			}
 			seen[l.PurchaseLine] = true
+			if l.Quantity == 0 {
+				continue // a line that is not on this invoice
+			}
 			out = append(out, Object{"purchaseLine": l.PurchaseLine, "quantity": l.Quantity, "price": l.Price})
 		}
 		if len(problems) > 0 {
 			return nil, &Problem{Status: 422, Code: "validation", Message: say("Correct the invoice lines marked below.", "Rett fakturalinjene som er merket nedenfor."), Fields: problems}
+		}
+		if len(out) == 0 {
+			return nil, invalid("lines.0.quantity", say("Enter the quantity of at least one line.", "Skriv antallet på minst én linje."))
 		}
 		return out, nil
 	}
@@ -112,7 +130,7 @@ func invoiceLineInput(p Record, f map[string]string) ([]Object, error) {
 		if e != nil {
 			return nil, e
 		}
-		price, e := positive(f, "price", 100000000)
+		price, e := amountOf(f, "price", 100000000, f["currency"])
 		if e != nil {
 			return nil, e
 		}
@@ -170,11 +188,14 @@ func (o Operation) invoice(r Record) (Record, error) {
 // invoice, which is registered net) less payments and credits.
 func (o Operation) settleInvoice(r Record) (Record, error) {
 	f := o.command.Fields
+	if r.Status == "issued" && str(r.Data, "direction") == "supplier" {
+		return r, fail(409, "notMatched", say("Match the invoice with the purchase before you pay it.", "Avstem fakturaen med innkjøpet før du betaler den."))
+	}
 	open, e := openAmount(o.db, r)
 	if e != nil {
 		return r, e
 	}
-	amount, e := positive(f, "amount", open)
+	amount, e := amountOf(f, "amount", open, str(r.Data, "currency"))
 	if e != nil {
 		return r, e
 	}
@@ -253,7 +274,11 @@ func (o Operation) issueInvoice(r *Record) (Record, error) {
 		terms = 30
 	}
 	net := num(r.Data, "total")
-	return o.add("invoices", "Invoice · "+r.Title, "issued", r.ID, r.Customer, "", Object{"direction": "customer", "lines": source, "total": net, "vat": vat, "gross": net + vat, "currency": str(r.Data, "currency"), "paid": 0, "order": r.ID,
+	number, e := nextNumber(o.db, r.Org, "invoices")
+	if e != nil {
+		return Record{}, e
+	}
+	return o.add("invoices", "Invoice · "+number, "issued", r.ID, r.Customer, "", Object{"reference": number, "direction": "customer", "lines": source, "total": net, "vat": vat, "gross": net + vat, "currency": str(r.Data, "currency"), "paid": 0, "order": r.ID,
 		"issued": todayString(), "due": clock().UTC().AddDate(0, 0, int(terms)).Format("2006-01-02"), "quotation": str(r.Data, "quotation"), "quotationRevision": num(r.Data, "quotationRevision")})
 }
 
@@ -276,14 +301,14 @@ func orderInvoiceLines(db DB, order Record) ([]Object, error) {
 	return out, rows.Err()
 }
 
-// humanAmount is an amount in a sentence: "NOK 1400.00", in Norwegian "1 400,00 kr".
+// humanAmount is an amount in a sentence: "NOK 1,400.00", in Norwegian "1 400,00 kr".
 func humanAmount(n int64, currency string) string {
 	unit := strings.Replace(currency, "NOK", "kr", 1)
 	whole := strconv.FormatInt(n/100, 10)
 	for i := len(whole) - 3; i > 0 && whole[i-1] != '-'; i -= 3 {
 		whole = whole[:i] + "\u00a0" + whole[i:]
 	}
-	return say(plainAmount(n, currency), fmt.Sprintf("%s,%02d\u00a0%s", whole, max(n%100, -(n%100)), unit))
+	return say(currency+" "+strings.ReplaceAll(whole, "\u00a0", ",")+fmt.Sprintf(".%02d", max(n%100, -(n%100))), fmt.Sprintf("%s,%02d\u00a0%s", whole, max(n%100, -(n%100)), unit))
 }
 
 // plainAmount is an amount as the history stores it, the same for every reader.

@@ -76,7 +76,7 @@ func policyInput(db DB, org, target string, f map[string]string) (string, Object
 		}
 		return "", nil, &Problem{Status: 422, Code: "validation", Message: message, Fields: problems}
 	}
-	return title, Object{"target": target, "role": f["role"], "quorum": f["quorum"], "rule": rule}, nil
+	return storedPolicyName(title), Object{"target": target, "role": f["role"], "quorum": f["quorum"], "rule": rule}, nil
 }
 
 // parseRule reads a rule and runs it once, so an operand that is no number is refused when the
@@ -233,7 +233,7 @@ func (c *Ctx) policyRules() (any, error) {
 	}
 	items := []Object{}
 	for _, p := range list {
-		items = append(items, Object{"id": p.ID, "title": p.Title, "revision": p.Revision, "enabled": p.Status == "active", "target": str(p.Data, "target"), "role": str(p.Data, "role"), "quorum": firstNonEmpty(str(p.Data, "quorum"), "any"), "rule": p.Data["rule"]})
+		items = append(items, Object{"id": p.ID, "title": policyName(p.Title), "revision": p.Revision, "enabled": p.Status == "active", "target": str(p.Data, "target"), "role": str(p.Data, "role"), "quorum": firstNonEmpty(str(p.Data, "quorum"), "any"), "rule": p.Data["rule"]})
 	}
 	roles := Object{}
 	for _, t := range policyTargets {

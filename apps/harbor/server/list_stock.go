@@ -22,7 +22,7 @@ type stockLevelRow struct {
 	Reserved       int64  `json:"reserved"`
 	Incoming       int64  `json:"incoming"`
 	Available      int64  `json:"available"`
-	Value          int64  `json:"value"`
+	Value          int64  `json:"value"` // 0 for a role without margin.read
 	Point          int64  `json:"reorderPoint"`
 	Below          bool   `json:"belowReorder"`
 	WarehouseTitle string `json:"warehouseTitle"`
@@ -46,11 +46,18 @@ func levelsList(a Actor) *List {
 	return l
 }
 
-func scanLevel(rows *sql.Rows) (any, error) {
+func scanLevel(a Actor) func(*sql.Rows) (any, error) {
+	return func(rows *sql.Rows) (any, error) { return readLevel(rows, can(a, "margin.read")) }
+}
+
+func readLevel(rows *sql.Rows, priced bool) (any, error) {
 	var r stockLevelRow
 	var below int
 	e := rows.Scan(&r.Product, &r.Number, &r.Title, &r.Category, &r.Warehouse, &r.OnHand, &r.Held, &r.Reserved, &r.Incoming, &r.Available, &r.Value, &r.Point, &below, &r.WarehouseTitle)
 	r.Below = below != 0
+	if !priced {
+		r.Value = 0
+	}
 	return r, e
 }
 
@@ -89,7 +96,7 @@ type movementRow struct {
 	Record         string `json:"record"`
 	Kind           string `json:"kind"`
 	Quantity       int64  `json:"quantity"`
-	UnitCost       int64  `json:"unitCost"`
+	UnitCost       int64  `json:"unitCost"` // 0 for a role without margin.read
 	Reason         string `json:"reason"`
 	Actor          string `json:"actor"`
 	WarehouseTitle string `json:"warehouseTitle"`
@@ -116,10 +123,17 @@ func movementsList(a Actor) *List {
 	return l
 }
 
-func scanMovement(rows *sql.Rows) (any, error) {
+func scanMovement(a Actor) func(*sql.Rows) (any, error) {
+	return func(rows *sql.Rows) (any, error) { return ledgerRow(rows, can(a, "margin.read")) }
+}
+
+func ledgerRow(rows *sql.Rows, priced bool) (any, error) {
 	var r movementRow
 	e := rows.Scan(&r.ID, &r.At, &r.Batch, &r.Product, &r.Number, &r.Title, &r.Warehouse, &r.Record, &r.Kind, &r.Quantity, &r.UnitCost, &r.Reason, &r.Actor, &r.WarehouseTitle, &r.BatchNumber)
 	r.Reason = movementText(r.Reason)
+	if !priced {
+		r.UnitCost = 0
+	}
 	return r, e
 }
 
@@ -175,7 +189,7 @@ func (s *Server) levels(kc *klar.Ctx[*Member], a Actor) (any, error) {
 	if e := s.scopeWarehouses(l, a, "s.warehouse"); e != nil {
 		return nil, e
 	}
-	page, e := s.paged(kc, l, levelSearch, scanLevel)
+	page, e := s.paged(kc, l, levelSearch, scanLevel(a))
 	return answer(page, e)
 }
 
@@ -204,7 +218,7 @@ func (s *Server) movements(kc *klar.Ctx[*Member], a Actor) (any, error) {
 	e := s.scopeWarehouses(l, a, "m.warehouse")
 	var block Object
 	if e == nil {
-		block, e = s.scrolled(kc, l, movementSearch, "m.quantity", scanMovement)
+		block, e = s.scrolled(kc, l, movementSearch, "m.quantity", scanMovement(a))
 	}
 	if e != nil {
 		return nil, e
@@ -237,10 +251,16 @@ func (s *Server) lookup(r *http.Request, a Actor, kind string) (any, error) {
 			return nil, invalid(name, say("Unsupported query parameter.", "Parameteren i adressen støttes ikke."))
 		}
 	}
+	if kind == colleagues {
+		people, e := colleagueOptions(s.store.db, a, v.Get("q"))
+		return Object{"items": people}, e
+	}
 	l := &List{Columns: `id,number,title,status`, From: "records", Sorts: map[string]string{"title": "title"}, Sort: "title", Key: "id"}
-	where, args := scopeSQL(a)
+	where, args, e := lookupScope(s.store.db, a, kind)
+	if e != nil {
+		return nil, e
+	}
 	l.Where(where, args...)
-	l.Where("kind=?", kind)
 	if v.Has("delivered") {
 		l.Where("(status='fulfilled' OR EXISTS (SELECT 1 FROM records AS s WHERE s.org=records.org AND s.kind='shipments' AND s.parent=records.id AND s.status='delivered'))")
 	}
@@ -260,17 +280,7 @@ func (s *Server) lookup(r *http.Request, a Actor, kind string) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	items, e := scanAll(rows, func(rows *sql.Rows) (any, error) {
-		var o LookupOption
-		var number, title, status string
-		e := rows.Scan(&o.ID, &number, &title, &status)
-		o.Label = title
-		if number != "" && !strings.Contains(title, number) {
-			o.Label = number + " " + title
-		}
-		o.Description = status
-		return o, e
-	})
+	items, e := scanAll(rows, lookupLabel)
 	if e != nil {
 		return nil, e
 	}

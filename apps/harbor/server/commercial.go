@@ -10,7 +10,7 @@ func (o Operation) requestOffers(order Record) (Record, error) {
 	if e != nil {
 		return order, e
 	}
-	due, e := dateValue(f, "due")
+	due, e := comingDate(f, "due")
 	if e != nil {
 		return order, e
 	}
@@ -33,7 +33,7 @@ func (o Operation) requestOffers(order Record) (Record, error) {
 		if supplier.Status != "active" {
 			return order, invalid("suppliers", say("Only active suppliers can be invited.", "Bare aktive leverandører kan inviteres."))
 		}
-		rfq, e := o.add("rfqs", "RFQ · "+supplier.Title+" · "+order.Title, "open", order.ID, "", supplier.ID, Object{"order": order.ID, "product": str(lines[0], "product"), "quantity": q, "due": due, "currency": str(order.Data, "currency")})
+		rfq, e := o.addNumbered("rfqs", o.nameOf(str(lines[0], "product")), "open", order.ID, "", supplier.ID, Object{"order": order.ID, "product": str(lines[0], "product"), "quantity": q, "due": due, "currency": str(order.Data, "currency")})
 		if e != nil {
 			return order, e
 		}
@@ -52,7 +52,7 @@ func (o Operation) supplierOffer(r Record) (Record, error) {
 	if e != nil {
 		return r, e
 	}
-	price, e := positive(f, "price", 100000000)
+	price, e := amountOf(f, "price", 100000000, f["currency"])
 	if e != nil {
 		return r, e
 	}
@@ -60,11 +60,11 @@ func (o Operation) supplierOffer(r Record) (Record, error) {
 	if e != nil {
 		return r, e
 	}
-	shipping, e := nonnegative(f, "shipping", 100000000)
+	shipping, e := chargeOf(f, "shipping", 100000000, f["currency"])
 	if e != nil {
 		return r, e
 	}
-	due, e := dateValue(f, "due")
+	due, e := comingDate(f, "due")
 	if e != nil {
 		return r, e
 	}
@@ -90,11 +90,7 @@ func (o Operation) supplierOffer(r Record) (Record, error) {
 	if e = o.replaceOffer(r, supplier); e != nil {
 		return r, e
 	}
-	title := "Offer · " + r.Title
-	if r.Supplier == "" {
-		title = party.Title + " · " + r.Title
-	}
-	offer, e := o.add("offers", title, "submitted", r.ID, "", supplier, Object{"order": str(r.Data, "order"), "rfq": r.ID, "product": str(r.Data, "product"), "quantity": q, "minimum": minimum, "price": price, "shipping": shipping, "total": q*price + shipping, "currency": f["currency"], "due": due, "validUntil": f["validUntil"], "evidence": f["reason"]})
+	offer, e := o.addNumbered("offers", party.Title, "submitted", r.ID, "", supplier, Object{"order": str(r.Data, "order"), "rfq": r.ID, "product": str(r.Data, "product"), "quantity": q, "minimum": minimum, "price": price, "shipping": shipping, "total": q*price + shipping, "currency": f["currency"], "due": due, "validUntil": f["validUntil"], "evidence": f["reason"]})
 	if e != nil {
 		return r, e
 	}
@@ -159,7 +155,7 @@ func (o Operation) chooseOffer(order Record) (Record, error) {
 			normalized = (total*10 + 57) / 115
 		}
 	}
-	purchase, e := o.add("purchases", "Purchase · "+offer.Title, "draft", order.ID, order.Customer, offer.Supplier, Object{"product": p.ID, "quantity": q, "received": 0, "cost": num(offer.Data, "price"), "shipping": num(offer.Data, "shipping"), "total": total, "currency": currency, "comparisonTotal": normalized, "comparisonCurrency": str(order.Data, "currency"), "exchangeRate": "fixture-v1: EUR 1 = NOK 11.50", "due": str(offer.Data, "due"), "order": order.ID, "requestedBy": o.actor.ID, "offer": offer.ID, "offerRevision": offer.Revision, "selectionReason": f["reason"]})
+	purchase, e := o.addNumbered("purchases", o.nameOf(offer.Supplier), "draft", order.ID, order.Customer, offer.Supplier, Object{"product": p.ID, "quantity": q, "received": 0, "cost": num(offer.Data, "price"), "shipping": num(offer.Data, "shipping"), "total": total, "currency": currency, "comparisonTotal": normalized, "comparisonCurrency": str(order.Data, "currency"), "exchangeRate": "fixture-v1: EUR 1 = NOK 11.50", "due": str(offer.Data, "due"), "order": order.ID, "requestedBy": o.actor.ID, "offer": offer.ID, "offerRevision": offer.Revision, "selectionReason": f["reason"]})
 	if e != nil {
 		return order, e
 	}
@@ -185,14 +181,23 @@ func (o Operation) prepareChange(order Record) (Record, error) {
 	if e != nil {
 		return order, e
 	}
-	due, e := dateValue(f, "due")
+	due, e := comingDate(f, "due")
 	if e != nil {
 		return order, e
 	}
 	if due <= str(order.Data, "due") {
 		return order, invalid("due", say("A later delivery change must name a date after the original promise.", "En senere levering må ha en dato etter den som først ble lovet."))
 	}
-	return o.add("order-changes", "Change · "+str(line, "site")+" · "+order.Title, "commercial review", order.ID, order.Customer, "", Object{"order": order.ID, "targetRevision": order.Revision, "line": f["line"], "site": str(line, "site"), "quantity": q, "before": str(order.Data, "due"), "due": due, "reason": f["reason"], "proposer": o.actor.ID})
+	if waiting, e := o.openChange(order, f["line"]); e != nil {
+		return order, e
+	} else if waiting != "" {
+		return order, fail(409, "changeOpen", sayf("A change of this line already waits for an answer: %s. Decide that one first.", "En endring av denne linjen venter alt på svar: %s. Avgjør den først.", waiting))
+	}
+	change, e := o.add("order-changes", joined("Change", o.siteName(order, str(line, "site")), order.Title), "commercial review", order.ID, order.Customer, "", Object{"order": order.ID, "targetRevision": order.Revision, "line": f["line"], "site": str(line, "site"), "quantity": q, "before": str(order.Data, "due"), "due": due, "reason": f["reason"], "proposer": o.actor.ID, "owner": o.actor.ID})
+	if e != nil {
+		return order, e
+	}
+	return change, o.tellChange(change)
 }
 func (o Operation) orderChange(r Record) (Record, error) {
 	f := o.command.Fields
@@ -246,7 +251,10 @@ func (o Operation) orderChange(r Record) (Record, error) {
 		r.Data["acceptedBy"] = o.actor.ID
 		r.Data["appliedRevision"] = order.Revision
 	}
-	return r, o.save(&r)
+	if e := o.save(&r); e != nil {
+		return r, e
+	}
+	return r, o.tellChange(r)
 }
 
 func (o Operation) splitHold(r Record) (Record, error) {
@@ -259,7 +267,7 @@ func (o Operation) splitHold(r Record) (Record, error) {
 	if e != nil {
 		return r, e
 	}
-	held, e := o.add("stock", "Held portion · "+r.Title, "quarantined", r.ID, "", "", Object{"product": str(r.Data, "product"), "warehouse": str(r.Data, "warehouse"), "bin": str(r.Data, "bin"), "holdReason": f["reason"]})
+	held, e := o.addNumbered("stock", joined(o.nameOf(str(r.Data, "product")), "held portion"), "quarantined", r.ID, "", "", Object{"product": str(r.Data, "product"), "warehouse": str(r.Data, "warehouse"), "bin": str(r.Data, "bin"), "holdReason": f["reason"]})
 	if e != nil {
 		return r, e
 	}

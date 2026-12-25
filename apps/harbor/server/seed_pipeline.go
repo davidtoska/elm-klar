@@ -283,7 +283,7 @@ func (g *gen) openOrders() {
 					day := workday(workday(g.today, 0), planned%5).Format("2006-01-02")
 					planned++
 					site := str(lines[k], "site")
-					g.put(fmt.Sprintf("shipment-open-%03d-%d-%d", made, k, part), "shipments", "Delivery · "+site+" · "+number, "planned", g.id(local), c.id, "", Object{"order": g.id(local), "line": str(lines[k], "id"), "product": cl.p.id, "site": site, "quantity": quantity, "due": day, "number": g.number("SHP-", 10001), "warehouse": g.whs[wh]})
+					g.put(fmt.Sprintf("shipment-open-%03d-%d-%d", made, k, part), "shipments", joined("Delivery", siteName(g.tx, g.org, c.id, site), number), "planned", g.id(local), c.id, "", Object{"order": g.id(local), "line": str(lines[k], "id"), "product": cl.p.id, "site": site, "quantity": quantity, "due": day, "number": g.number("SHP-", 10001), "warehouse": g.whs[wh]})
 				}
 			}
 		}
@@ -336,7 +336,8 @@ func (g *gen) openPurchases() {
 		data := Object{"number": number, "lines": lines, "supplier": supplier.id, "warehouse": g.whs[wh], "currency": currency, "shipping": int64(0), "total": sum, "due": due, "received": 0, "requestedBy": "lin"}
 		if status == "placed" {
 			data["approvedBy"], data["placedAt"] = "taylor", g.at(g.wd(-1-g.intn(8)), 10, 0)
-		} else if i%4 == 0 {
+		}
+		if over := sum > 25_000_000; over && !supplier.eur || supplier.eur && sum*seedEURRate/1_000_000 > 25_000_000 {
 			data["overlimit"] = true
 		}
 		g.put(fmt.Sprintf("purchase-open-%03d", i), "purchases", number+" · "+supplier.name, status, "", "", supplier.id, data)

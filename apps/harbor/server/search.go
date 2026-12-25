@@ -149,7 +149,7 @@ func (c *Ctx) viewList() (string, error) {
 		return "", fail(404, "notFound", say("This list keeps no saved views.", "Denne listen har ingen lagrede visninger."))
 	}
 	if !can(c.a, permission) {
-		return "", fail(403, "forbidden", say("Your role does not hold the permission ", "Rollen din har ikke rettigheten ")+permission+".")
+		return "", forbidden(permission)
 	}
 	return list, nil
 }

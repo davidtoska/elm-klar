@@ -11,12 +11,12 @@ func TestCapacityDependencyAndExplicitOffsets(t *testing.T) {
 	first = command(t, s, "alex", first, "dependency", fields("dependency", second.ID))
 	_, e := s.execute(actor("alex"), second.Kind, second.ID, Command{ID: newID("test"), Action: "dependency", Revision: second.Revision, Fields: fields("dependency", first.ID)})
 	mustError(t, e, "validation")
-	booking := fields("resource", "installation-a", "start", "2026-11-06T09:00:00+01:00", "end", "2026-11-06T11:00:00+01:00", "zone", "Europe/Oslo")
+	booking := fields("resource", "installation-a", "start", "2027-01-08T09:00:00+01:00", "end", "2027-01-08T11:00:00+01:00", "zone", "Europe/Oslo")
 	command(t, s, "alex", first, "book", booking)
 	_, e = s.execute(actor("alex"), second.Kind, second.ID, Command{ID: newID("test"), Action: "book", Revision: second.Revision, Fields: booking})
 	mustError(t, e, "bookingConflict")
-	booking["start"] = "2026-11-07T09:00:00+02:00"
-	booking["end"] = "2026-11-07T11:00:00+02:00"
+	booking["start"] = "2027-01-09T09:00:00+02:00"
+	booking["end"] = "2027-01-09T11:00:00+02:00"
 	_, e = s.execute(actor("alex"), second.Kind, second.ID, Command{ID: newID("test"), Action: "book", Revision: second.Revision, Fields: booking})
 	mustError(t, e, "validation")
 }
@@ -75,6 +75,10 @@ func TestWorkflowFrozenDefinitionAndWaitingRestart(t *testing.T) {
 func TestWorkflowBranchBoundsAndRealDomainAction(t *testing.T) {
 	s, _ := testStore(t)
 	order := approvedOrder(t, s)
+	// Goods of the order are free again, so that the step has something to allocate.
+	if _, e := s.db.Exec(`DELETE FROM reservations WHERE rowid=(SELECT max(rowid) FROM reservations WHERE org='harbor' AND order_id=? AND quantity>0)`, order.ID); e != nil {
+		t.Fatal(e)
+	}
 	definition := record(t, s, "harbor-W02")
 	nodes := []Object{{"id": "input", "kind": "input", "label": "Input"}, {"id": "reserve", "kind": "action", "label": "Allocate eligible stock", "action": "reserve"}, {"id": "review", "kind": "review", "label": "Review", "role": "manager"}, {"id": "output", "kind": "output", "label": "Result"}}
 	edges := []Object{{"from": "input", "to": "reserve", "label": ""}, {"from": "reserve", "to": "review", "label": ""}, {"from": "review", "to": "input", "label": "Clarify", "maxVisits": 1}, {"from": "review", "to": "output", "label": "Accept"}}

@@ -91,8 +91,10 @@ func (o Operation) changePrices(r Record) (Record, error) {
 			return r, fail(403, "notASeat", say("Only the named people of the current step can send this change back.", "Bare personene i det gjeldende trinnet kan sende endringen tilbake."))
 		}
 		r.Status = "draft"
-		r.Data["reviewReason"] = o.command.Fields["reason"]
-		delete(r.Data, "approval")
+		o.sendBack(&r, "returned")
+		if e = o.notifyOf(r, "was sent back", "ble sendt tilbake"); e != nil {
+			return r, e
+		}
 	case "withdraw":
 		r.Status = "withdrawn"
 	default:
@@ -375,7 +377,7 @@ func (o Operation) requestPriceApproval(r Record) (Record, error) {
 	}
 	sumPrices(lines).into(r.Data)
 	r.Data["submittedBy"] = o.actor.ID
-	delete(r.Data, "reviewReason")
+	clearReturn(&r)
 	steps, e := approvalSteps(o.db, r, clock())
 	if e != nil {
 		return r, e

@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"net/mail"
 	"strconv"
 	"strings"
 )
@@ -66,7 +65,7 @@ func (o Operation) supplierData(self string, data Object) error {
 		problems["minOrder"] = say("Enter a whole number from 1 to 1 000 000.", "Skriv et helt tall fra 1 til 1 000 000.")
 	}
 	if v := f["email"]; v != "" {
-		if a, e := mail.ParseAddress(v); e != nil || a.Address != v {
+		if !validEmail(v) {
 			problems["email"] = say("Enter an email address.", "Skriv en e-postadresse.")
 		}
 	}

@@ -47,7 +47,7 @@ func (o Operation) createCredit() (Record, error) {
 			return Record{}, invalid("return", say("Only an inspected return that is not credited yet can be settled.", "Bare en kontrollert retur som ikke er kreditert, kan gjøres opp."))
 		}
 	}
-	amount, e := positive(f, "amount", 1_000_000_000_000)
+	amount, e := amountOf(f, "amount", 1_000_000_000_000, "")
 	if e != nil {
 		return Record{}, e
 	}
@@ -56,7 +56,7 @@ func (o Operation) createCredit() (Record, error) {
 
 // creditInvoice is the same from the invoice's own page.
 func (o Operation) creditInvoice(r Record) (Record, error) {
-	amount, e := positive(o.command.Fields, "credit", 1_000_000_000_000)
+	amount, e := amountOf(o.command.Fields, "credit", 1_000_000_000_000, str(r.Data, "currency"))
 	if e != nil {
 		return r, e
 	}
@@ -88,7 +88,7 @@ func (o Operation) issueCreditOn(invoice Record, amount int64, from Record, reas
 		return Record{}, e
 	}
 	credit := Record{Org: invoice.Org, Kind: "credits", Title: "Credit · " + number, Status: "posted", Parent: invoice.ID, Customer: invoice.Customer, CreatedBy: o.actor.ID,
-		Data: Object{"number": number, "amount": amount, "currency": currency, "return": from.ID, "reason": reason, "issued": todayString()}}
+		Data: Object{"number": number, "amount": amount, "currency": currency, "return": from.ID, "reason": reason, "issued": todayString(), "owner": o.actor.ID}}
 	steps, e := approvalSteps(o.db, credit, clock())
 	if e != nil {
 		return Record{}, e
@@ -168,7 +168,10 @@ func (o Operation) changeCredit(r Record) (Record, error) {
 			return r, fail(403, "notASeat", say("Only the named people of the current step can refuse this credit.", "Bare personene i det gjeldende trinnet kan avslå denne kreditten."))
 		}
 		r.Status = "rejected"
-		r.Data["reviewReason"] = o.command.Fields["reason"]
+		o.sendBack(&r, "rejected")
+		if e = o.notifyOf(r, "was refused", "ble avslått"); e != nil {
+			return r, e
+		}
 		if from := str(r.Data, "return"); from != "" {
 			back, e := getRecord(o.db, r.Org, from)
 			if e != nil {
@@ -196,7 +199,7 @@ func creditView(db DB, a Actor, r Record) (Object, error) {
 		gross = roundHalfAway(net*invoiceGross(invoice), total)
 	}
 	out := Object{"number": r.numberIn(db), "language": "en", "invoice": invoice.ID, "invoiceNumber": invoice.numberIn(db), "party": "", "currency": firstNonEmpty(str(r.Data, "currency"), "NOK"), "issued": firstNonEmpty(str(r.Data, "issued"), day(r.Updated)),
-		"net": net, "vatTotal": gross - net, "gross": gross, "reason": str(r.Data, "reason"), "return": str(r.Data, "return"), "returnNumber": "", "lines": []Object{}, "approval": nil}
+		"net": net, "vatTotal": gross - net, "gross": gross, "reason": str(r.Data, "reason"), "refusal": str(r.Data, "reviewReason"), "return": str(r.Data, "return"), "returnNumber": "", "lines": []Object{}, "approval": nil}
 	if c, e := recordByID(db, r.Org, r.Customer); e == nil {
 		out["party"], out["language"] = c.Title, firstNonEmpty(str(c.Data, "language"), "en")
 	}

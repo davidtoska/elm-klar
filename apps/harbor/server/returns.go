@@ -160,7 +160,7 @@ func (o Operation) createReturn() (Record, error) {
 	} else {
 		title = fmt.Sprintf("%s +%d", title, len(lines)-1)
 	}
-	return o.add("returns", title, "requested", order.ID, order.Customer, "", data)
+	return o.addNumbered("returns", title, "requested", order.ID, order.Customer, "", data)
 }
 
 func (o Operation) returnGoods(r Record) (Record, error) {
@@ -205,7 +205,7 @@ func (o Operation) receiveReturn(r Record) (Record, error) {
 }
 
 func (o Operation) returnBatch(r Record, line Object, warehouse, status string, q int64, reason string) (Record, error) {
-	batch, e := o.add("stock", "Returned · "+r.Title, status, r.ID, "", "", Object{"product": str(line, "product"), "warehouse": warehouse, "bin": "Returns"})
+	batch, e := o.addNumbered("stock", joined(o.nameOf(str(line, "product")), "returned"), status, r.ID, "", "", Object{"product": str(line, "product"), "warehouse": warehouse, "bin": "Returns"})
 	if e == nil {
 		e = o.movement("return", batch.ID, r.ID, q, reason)
 	}

@@ -29,6 +29,7 @@ type Suggestion struct {
 	Available      int64  `json:"available"`
 	Demand         int64  `json:"demand"`
 	Incoming       int64  `json:"incoming"`
+	Drafted        int64  `json:"drafted"` // on purchases not placed yet
 	Point          int64  `json:"point"`
 	Projected      int64  `json:"projected"`
 	Quantity       int64  `json:"quantity"`
@@ -76,6 +77,25 @@ WHERE o.org=? AND o.kind='orders' AND o.status IN ('confirmed','fulfilling') AND
 	if e = rows.Close(); e != nil {
 		return nil, e
 	}
+	// What is asked for on purchases that are not placed yet: the same need is not ordered twice.
+	drafted := map[pair]int64{}
+	rows, e = db.Query(`SELECT l.product, r.warehouse, sum(l.quantity-l.received) FROM records r CROSS JOIN purchase_lines l ON l.purchase_id=r.id
+WHERE r.org=? AND r.kind='purchases' AND r.status IN ('draft','awaiting approval','approved') GROUP BY l.product, r.warehouse`, a.Org)
+	if e != nil {
+		return nil, e
+	}
+	for rows.Next() {
+		var p, w string
+		var q int64
+		if e = rows.Scan(&p, &w, &q); e != nil {
+			rows.Close()
+			return nil, e
+		}
+		drafted[pair{p, w}] = q
+	}
+	if e = rows.Close(); e != nil {
+		return nil, e
+	}
 	query := `SELECT o.product, p.number, p.title, o.warehouse, coalesce(w.title,o.warehouse), o.point, o.quantity, o.supplier, coalesce(sp.title,''),
   coalesce(s.on_hand-s.held-s.reserved,0), coalesce(s.incoming,0), coalesce(json_extract(p.data,'$.cost'),0), coalesce(json_extract(sp.data,'$.currency'),'NOK'),
   coalesce(json_extract(sp.data,'$.leadDays'),0), coalesce(json_extract(sp.data,'$.minOrder'),0)
@@ -112,7 +132,8 @@ WHERE o.org=? AND p.status!='discontinued'`
 				s.Demand += d.q
 			}
 		}
-		s.Projected = s.Available + s.Incoming - s.Demand
+		s.Drafted = drafted[pair{s.Product, s.Warehouse}]
+		s.Projected = s.Available + s.Incoming + s.Drafted - s.Demand
 		if s.Projected >= s.Point {
 			continue
 		}
@@ -220,7 +241,7 @@ FROM reorder o JOIN records p ON p.id=o.product LEFT JOIN records sp ON sp.id=o.
 	ids := []string{}
 	for _, key := range order {
 		g := groups[key]
-		r, e := o.add("purchases", "Purchase · "+g.supplier.Title, "draft", "", "", g.supplier.ID, purchaseData(g.lines, g.warehouse, g.currency, o.actor.ID))
+		r, e := o.addNumbered("purchases", g.supplier.Title, "draft", "", "", g.supplier.ID, purchaseData(g.lines, g.warehouse, g.currency, o.actor.ID))
 		if e != nil {
 			return Outcome{}, e
 		}
@@ -251,9 +272,14 @@ func purchaseData(lines []Object, warehouse, currency, requester string) Object 
 	return data
 }
 
+// overFinanceLimit tells whether a purchase is over the limit from which finance decides too.
+func overFinanceLimit(db DB, r Record) bool {
+	return majorNOK(db, r.Org, firstNonEmpty(str(r.Data, "currency"), "NOK"), num(r.Data, "total")) > 250000
+}
+
 // setOverlimit marks a purchase whose total is over the finance limit (NOK 250 000), the `overlimit` flag.
 func (o Operation) setOverlimit(r *Record) error {
-	over := majorNOK(o.db, r.Org, firstNonEmpty(str(r.Data, "currency"), "NOK"), num(r.Data, "total")) > 250000
+	over := overFinanceLimit(o.db, *r)
 	if truthy(r.Data, "overlimit") == over {
 		return nil
 	}
@@ -277,8 +303,8 @@ func (s *Store) replenishmentCommand(c *klar.Ctx[*Member]) (any, error) {
 	if cmd.ID != c.R.Header.Get("Idempotency-Key") {
 		return nil, invalid("command", say("The command id must be the request's Idempotency-Key.", "Kommandoens id må være lik forespørselens Idempotency-Key."))
 	}
-	if e := c.Require("purchases.create"); e != nil {
-		return nil, e
+	if c.Require("purchases.create") != nil {
+		return nil, forbidden("purchases.create")
 	}
 	out, e := executeIn(c.DB, c.User.Actor, "replenishment", "", cmd)
 	if e != nil {

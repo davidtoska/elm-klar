@@ -7,7 +7,7 @@ import (
 )
 
 // Notifications (H21) are records of the kind `notifications`: one per event for the person who owns
-// the record it is about. Reading one is the ordinary command `read`, for the recipient only.
+// the record it is about, or who has to decide on it. Reading one is the ordinary command `read`, for the recipient only.
 
 // ownerOf is the person a record belongs to: its own owner, else that of the record it belongs to,
 // else the customer's account manager.
@@ -28,7 +28,11 @@ func ownerOf(db DB, r Record) string {
 
 // notifyOwner tells the owner of a record what happened to it.
 func notifyOwner(db DB, command string, r Record, title Text) error {
-	owner := ownerOf(db, r)
+	return notifyPerson(db, command, r, ownerOf(db, r), title)
+}
+
+// notifyPerson tells one person about a record; nobody is told when the person has left.
+func notifyPerson(db DB, command string, r Record, owner string, title Text) error {
 	if owner == "" {
 		return nil
 	}

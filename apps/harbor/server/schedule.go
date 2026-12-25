@@ -213,6 +213,9 @@ func (o Operation) book(r Record) (Record, error) {
 	if resource == nil {
 		return r, invalid("resource", say("Choose one of the organisation's teams or vans.", "Velg et av organisasjonens lag eller en varebil."))
 	}
+	if start.Before(clock()) {
+		return r, invalid("start", say("This time has passed. Choose a time from now on.", "Tidspunktet har passert. Velg et tidspunkt fra nå av."))
+	}
 	reason := strings.TrimSpace(f["reason"])
 	override := o.actor.Role == "manager" && reason != ""
 	day := start.Format("2006-01-02")
@@ -420,7 +423,7 @@ func (c *Ctx) backlog() (any, error) {
 			hours = 2
 		}
 		items = append(items, Object{"id": r.ID, "title": r.Title, "revision": r.Revision, "status": r.Status, "due": str(r.Data, "due"), "hours": hours,
-			"order": place.order.ID, "orderNumber": str(place.order.Data, "number"), "customerTitle": title,
+			"order": place.order.ID, "orderNumber": place.order.numberIn(c.db), "customerTitle": title,
 			"site": str(place.site, "name"), "city": place.city, "access": str(place.site, "access"), "earliest": earliest})
 	}
 	return Object{"items": items, "total": len(items), "snapshot": now()}, nil

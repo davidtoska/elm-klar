@@ -30,7 +30,8 @@ func customerFields() []Field {
 		optional("vatReason", say("VAT exemption reason", "Grunn til mva.-fritaket"), say("Required when exempt.", "Må fylles ut når kunden er fritatt.")).is("text"),
 		optional("language", say("Document language", "Språk på dokumenter"), say("nb or en", "nb eller en")).is("text"),
 		optional("warehouse", say("Default warehouse", "Standardlager"), "").lookup("warehouses"),
-		optional("accountManager", say("Account manager", "Kundeansvarlig"), "").is("text"),
+		optional("accountManager", say("Account manager", "Kundeansvarlig"), "").lookup(colleagues),
+		optional("sites", say("Sites (JSON)", "Steder (JSON)"), "[{id,name,address,postcode,contact,access}]").is("json"),
 	}
 }
 
@@ -97,7 +98,11 @@ func (o Operation) customerData(self string, data Object) error {
 		data["segment"] = s
 	}
 	if v, ok := f["email"]; ok {
-		data["email"] = strings.TrimSpace(v)
+		v = strings.TrimSpace(v)
+		if v != "" && !validEmail(v) {
+			return invalid("email", say("Enter an email address.", "Skriv en e-postadresse."))
+		}
+		data["email"] = v
 	}
 	if v := f["priceList"]; v != "" {
 		if _, e := o.sameKind(v, "price-lists"); e != nil {
@@ -160,12 +165,17 @@ func (o Operation) createCustomer() (Record, error) {
 	if e := o.customerData("", data); e != nil {
 		return Record{}, e
 	}
-	r, e := o.add("customers", strings.TrimSpace(o.command.Fields["title"]), "active", "", "", "", data)
-	if e != nil {
+	if e := o.sitesFrom("", data); e != nil {
+		return Record{}, e
+	}
+	// A customer is its own customer; the id is made here, so creating it is one event.
+	r := Record{ID: newID("customers"), Org: o.actor.Org, Kind: "customers", Title: strings.TrimSpace(o.command.Fields["title"]), Status: "active", CreatedBy: o.actor.ID, Data: data}
+	r.Customer = r.ID
+	if e := insertRecord(o.db, &r); e != nil {
 		return r, e
 	}
-	r.Customer = r.ID
-	return r, o.save(&r)
+	o.touchRecord(r)
+	return r, appendAuditDetail(o.db, o.actor, o.command.ID, o.command.Action, r, "Created "+r.Title, changesOf(nil, data))
 }
 
 func (o Operation) changeCustomer(r Record) (Record, error) {
@@ -175,35 +185,14 @@ func (o Operation) changeCustomer(r Record) (Record, error) {
 		if e := o.customerData(r.ID, r.Data); e != nil {
 			return r, e
 		}
-		r.Title = strings.TrimSpace(f["title"])
-	case "set-sites":
-		var sites []Object
-		if e := json.Unmarshal([]byte(f["sites"]), &sites); e != nil {
-			return r, invalid("sites", say("The sites could not be read.", "Stedene kunne ikke leses."))
-		}
-		open, e := o.openQuotations(r.ID)
-		if e != nil {
+		if e := o.sitesFrom(r.ID, r.Data); e != nil {
 			return r, e
 		}
-		for i, site := range sites {
-			key := fmt.Sprintf("sites.%d.", i)
-			if strings.TrimSpace(str(site, "name")) == "" {
-				return r, invalid(key+"name", say("Enter the site's name.", "Skriv navnet på stedet."))
-			}
-			if pc := str(site, "postcode"); pc != "" && !postcode.MatchString(pc) {
-				return r, invalid(key+"postcode", say("A postal code has four digits.", "Et postnummer har fire sifre."))
-			}
-			if open > 0 && strings.TrimSpace(str(site, "contact")) == "" {
-				return r, invalid(key+"contact", say("This customer has open quotations: every site needs a contact.", "Kunden har åpne tilbud: hvert sted må ha en kontakt."))
-			}
-			if str(site, "id") == "" {
-				site["id"] = fmt.Sprintf("site-%02d", i+1)
-			}
-			if e := setAccess(site, str(site, "access"), key+"access"); e != nil {
-				return r, e
-			}
+		r.Title = strings.TrimSpace(f["title"])
+	case "set-sites":
+		if e := o.sitesFrom(r.ID, r.Data); e != nil {
+			return r, e
 		}
-		r.Data["sites"] = sites
 	case "edit-site":
 		sites := objects(r.Data, "sites")
 		found := false
@@ -230,6 +219,58 @@ func (o Operation) changeCustomer(r Record) (Record, error) {
 		delete(r.Data, "hold")
 	}
 	return r, o.save(&r)
+}
+
+// sitesFrom reads the delivery sites a command sends, if it sends any, into the customer's data. Every
+// problem is reported at once, as sites.<index>.<field>, and nothing is saved.
+func (o Operation) sitesFrom(customer string, data Object) error {
+	raw := strings.TrimSpace(o.command.Fields["sites"])
+	if raw == "" {
+		return nil
+	}
+	sites := []Object{}
+	if e := json.Unmarshal([]byte(raw), &sites); e != nil {
+		return invalid("sites", say("The sites could not be read.", "Stedene kunne ikke leses."))
+	}
+	open := 0
+	if customer != "" {
+		var e error
+		if open, e = o.openQuotations(customer); e != nil {
+			return e
+		}
+	}
+	problems := map[string]string{}
+	taken := map[string]bool{}
+	for _, site := range sites {
+		taken[str(site, "id")] = true
+	}
+	for i, site := range sites {
+		key := fmt.Sprintf("sites.%d.", i)
+		if strings.TrimSpace(str(site, "name")) == "" {
+			problems[key+"name"] = say("Enter the site's name.", "Skriv navnet på stedet.")
+		}
+		if pc := str(site, "postcode"); pc != "" && !postcode.MatchString(pc) {
+			problems[key+"postcode"] = say("A postal code has four digits.", "Et postnummer har fire sifre.")
+		}
+		if open > 0 && strings.TrimSpace(str(site, "contact")) == "" {
+			problems[key+"contact"] = say("This customer has open quotations: every site needs a contact.", "Kunden har åpne tilbud: hvert sted må ha en kontakt.")
+		}
+		for n := i + 1; str(site, "id") == ""; n++ {
+			if id := fmt.Sprintf("site-%02d", n); !taken[id] {
+				site["id"], taken[id] = id, true
+			}
+		}
+		if e := setAccess(site, str(site, "access"), key+"access"); e != nil {
+			for field, message := range e.(*Problem).Fields {
+				problems[field] = message
+			}
+		}
+	}
+	if len(problems) > 0 {
+		return &Problem{Status: 422, Code: "validation", Message: say("Correct the sites marked below. Nothing is saved.", "Rett stedene som er merket nedenfor. Ingenting er lagret."), Fields: problems}
+	}
+	data["sites"] = sites
+	return nil
 }
 
 var postcode = regexp.MustCompile(`^\d{4}$`)
@@ -351,7 +392,7 @@ func customerView(db DB, org string, r Record) (Object, error) {
 		return nil, e
 	}
 	limit := num(r.Data, "creditLimit")
-	return Object{"exposure": exposure, "creditLimit": limit, "overLimit": limit > 0 && exposure > limit, "openOrders": open, "overdueInvoices": overdue, "sites": objects(r.Data, "sites"), "orgNumber": str(r.Data, "orgNumber"), "segment": str(r.Data, "segment"), "accountManager": str(r.Data, "accountManager"), "paymentTerms": num(r.Data, "paymentTerms"), "currency": str(r.Data, "currency")}, nil
+	return Object{"exposure": exposure, "creditLimit": limit, "overLimit": limit > 0 && exposure > limit, "openOrders": open, "overdueInvoices": overdue, "sites": objects(r.Data, "sites"), "orgNumber": str(r.Data, "orgNumber"), "segment": str(r.Data, "segment"), "accountManager": str(r.Data, "accountManager"), "accountManagerName": memberName(db, r.Org, str(r.Data, "accountManager")), "paymentTerms": num(r.Data, "paymentTerms"), "currency": str(r.Data, "currency")}, nil
 }
 
 // customerRow is a row of the customer list with the three columns computed for the page only.
@@ -376,7 +417,7 @@ func customerRows(db DB, org string, page any) (any, error) {
 		e := db.QueryRow(`SELECT json_extract(data,'$.address.city'),
 			(SELECT count(*) FROM records o INDEXED BY records_customer WHERE o.org=c.org AND o.kind='orders' AND o.customer=c.id AND o.status IN ('draft','confirmed','fulfilling','on hold')),
 			(SELECT COALESCE(SUM(COALESCE(json_extract(i.data,'$.gross'),i.amount_nok)-COALESCE(json_extract(i.data,'$.paid'),0)),0) FROM records i INDEXED BY records_customer WHERE i.org=c.org AND i.kind='invoices' AND i.customer=c.id AND COALESCE(json_extract(i.data,'$.direction'),'customer')='customer' AND i.status NOT IN ('settled','credited','cancelled','draft','rejected','paid')),
-			(SELECT COALESCE(MAX(o.date),'') FROM records o INDEXED BY records_customer WHERE o.org=c.org AND o.kind='orders' AND o.customer=c.id)
+			(SELECT COALESCE(MAX(substr(COALESCE(json_extract(o.data,'$.placedAt'),o.created),1,10)),'') FROM records o INDEXED BY records_customer WHERE o.org=c.org AND o.kind='orders' AND o.customer=c.id)
 			FROM records c WHERE c.org=? AND c.id=?`, org, row.ID).Scan(&city, &row.OpenOrders, &row.BalanceDue, &row.LastOrder)
 		if e != nil {
 			return nil, e

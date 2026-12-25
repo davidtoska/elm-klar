@@ -114,6 +114,7 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 		return out, o.flushLevels()
 	}
 	var r Record
+	var done string
 	if c.Action == "create" {
 		definition, ok := createAction(kind)
 		if !ok {
@@ -125,6 +126,7 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 		if e = checkFields(definition.Fields, c.Fields); e != nil {
 			return out, e
 		}
+		done = definition.name()
 		r, e = o.create(kind)
 	} else {
 		r, e = o.get(id)
@@ -161,6 +163,7 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 		if e = checkFields(definition.Fields, c.Fields); e != nil {
 			return out, e
 		}
+		done = definition.name()
 		r, e = o.change(r)
 	}
 	if e != nil {
@@ -169,7 +172,10 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 	if e = o.flushLevels(); e != nil {
 		return out, e
 	}
-	out = Outcome{Record: r.ID, Kind: r.Kind, Revision: r.Revision, Message: say("Saved. The business effect and audit evidence are committed.", "Lagret. Endringen og revisjonssporet er bokført."), Command: c.ID}
+	out = Outcome{Record: r.ID, Kind: r.Kind, Revision: r.Revision, Message: say("Saved: ", "Lagret: ") + done + " (" + firstNonEmpty(r.numberIn(tx), r.Title) + ").", Command: c.ID}
+	if c.Action == "reserve" && r.Revision == c.Revision {
+		out.Message = say("No free stock was found for this order. Nothing is changed.", "Det finnes ingen ledige varer til denne ordren. Ingenting er endret.")
+	}
 	identity := id
 	if c.Action == "create" {
 		identity = "new:" + kind
@@ -207,28 +213,7 @@ func (o Operation) create(kind string) (Record, error) {
 	case "orders":
 		return o.createOrder()
 	case "requests":
-		c, e := o.sameKind(f["customer"], "customers")
-		if e != nil {
-			return Record{}, e
-		}
-		p, e := o.sameKind(f["product"], "products")
-		if e != nil {
-			return Record{}, e
-		}
-		if p.Status != "active" {
-			return Record{}, invalid("product", say("This product is discontinued.", "Produktet er utgått."))
-		}
-		q, e := positive(f, "quantity", 1000000)
-		if e != nil {
-			return Record{}, e
-		}
-		due, e := dateValue(f, "due")
-		if e != nil {
-			return Record{}, e
-		}
-		customer = c.ID
-		status = "received"
-		data = Object{"customer": c.ID, "product": p.ID, "price": num(p.Data, "price"), "quantity": q, "currency": str(p.Data, "currency"), "due": due, "notes": f["notes"]}
+		return o.createRequest()
 	case "products":
 		return o.createProduct()
 	case "suppliers":
@@ -281,7 +266,6 @@ func (o Operation) owner(id string) error {
 
 func (o Operation) change(r Record) (Record, error) {
 	f := o.command.Fields
-	a := o.command.Action
 	switch r.Kind {
 	case "attachments":
 		return o.attachment(r)
@@ -296,59 +280,7 @@ func (o Operation) change(r Record) (Record, error) {
 	case "policies":
 		return o.changePolicy(r)
 	case "requests":
-		switch a {
-		case "edit":
-			q, e := positive(f, "quantity", 1000000)
-			if e != nil {
-				return r, e
-			}
-			due, e := dateValue(f, "due")
-			if e != nil {
-				return r, e
-			}
-			r.Title = f["title"]
-			r.Data["quantity"] = q
-			r.Data["due"] = due
-			r.Data["notes"] = f["notes"]
-		case "qualify":
-			r.Status = "qualified"
-		case "quote":
-			customer, e := o.sameKind(r.Customer, "customers")
-			if e != nil {
-				return r, e
-			}
-			sites := objects(customer.Data, "sites")
-			if len(sites) == 0 {
-				return r, invalid("customer", say("Add at least one delivery site.", "Legg til minst ett leveringssted."))
-			}
-			q := num(r.Data, "quantity")
-			if q%int64(len(sites)) != 0 {
-				return r, invalid("quantity", say("The request quantity must divide evenly across its delivery sites before quotation. Adjust the request explicitly.", "Antallet i forespørselen må kunne deles likt på leveringsstedene før det lages et tilbud. Rett forespørselen først."))
-			}
-			discount, e := nonnegative(f, "discount", 10000)
-			if e != nil {
-				return r, e
-			}
-			lines := []Object{}
-			for _, site := range sites {
-				lines = append(lines, Object{"id": newID("line"), "product": str(r.Data, "product"), "site": str(site, "id"), "quantity": q / int64(len(sites)), "price": num(r.Data, "price"), "discount": discount, "delivered": 0})
-			}
-			data := clone(r.Data)
-			data["lines"] = lines
-			data["requestRevision"] = r.Revision
-			data["total"] = lineTotal(lines)
-			data["customerRevision"] = customer.Revision
-			quote, e := o.add("quotations", "Offer · "+r.Title, "draft", r.ID, r.Customer, "", data)
-			if e != nil {
-				return r, e
-			}
-			r.Status = "quoted"
-			r.Data["quotation"] = quote.ID
-			if e = o.save(&r); e != nil {
-				return r, e
-			}
-			return quote, nil
-		}
+		return o.changeRequest(r)
 	case "quotations":
 		return o.quotation(r)
 	case "orders":

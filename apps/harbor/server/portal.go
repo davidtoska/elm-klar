@@ -52,21 +52,42 @@ func (s *Server) portalHome(a Actor) (any, error) {
 			return nil, e
 		}
 		for _, q := range offers {
-			cards = append(cards, Object{"kind": "offer", "id": q.ID, "number": str(q.Data, "number"), "title": q.Title, "status": q.Status,
+			cards = append(cards, Object{"kind": "offer", "id": q.ID, "number": q.numberIn(s.store.db), "title": q.Title, "status": q.Status,
 				"total": num(q.Data, "total"), "currency": firstNonEmpty(str(q.Data, "currency"), "NOK"), "date": firstNonEmpty(str(q.Data, "validUntil"), str(q.Data, "date")),
 				"revision": firstNonEmpty(numText(q.Data, "revisionNumber"), "1")})
+		}
+		changes, e := recordsWhere(s.store.db, `org=? AND kind='order-changes' AND customer=? AND status='awaiting customer' ORDER BY updated DESC,id LIMIT 50`, a.Org, a.Scope)
+		if e != nil {
+			return nil, e
+		}
+		for _, c := range changes {
+			card, e := changeCard(s.store.db, c)
+			if e != nil {
+				return nil, e
+			}
+			cards = append(cards, card)
 		}
 		orders, e := recordsWhere(s.store.db, `org=? AND kind='orders' AND customer=? AND status IN ('confirmed','fulfilling','fulfilled') ORDER BY updated DESC,id LIMIT 50`, a.Org, a.Scope)
 		if e != nil {
 			return nil, e
 		}
 		for _, o := range orders {
-			cards = append(cards, Object{"kind": "order", "id": o.ID, "number": str(o.Data, "number"), "title": o.Title, "status": o.Status,
+			cards = append(cards, Object{"kind": "order", "id": o.ID, "number": o.numberIn(s.store.db), "title": o.Title, "status": o.Status,
 				"total": num(o.Data, "total"), "currency": firstNonEmpty(str(o.Data, "currency"), "NOK"), "date": firstNonEmpty(str(o.Data, "due"), str(o.Data, "date")),
 				"ordered": orderedQuantity(o), "delivered": deliveredQuantity(o)})
 		}
 	}
 	return Object{"customerName": name, "cards": cards}, nil
+}
+
+// changeCard is a proposed new day for a delivery, as the customer has to decide on it.
+func changeCard(db DB, c Record) (Object, error) {
+	order, e := recordByID(db, c.Org, c.Parent)
+	if e != nil {
+		return nil, e
+	}
+	return Object{"kind": "change", "id": c.ID, "number": order.numberIn(db), "title": siteName(db, c.Org, c.Customer, str(c.Data, "site")), "status": c.Status, "total": 0, "currency": firstNonEmpty(str(order.Data, "currency"), "NOK"),
+		"date": str(c.Data, "due"), "before": str(c.Data, "before"), "quantity": num(c.Data, "quantity"), "reason": str(c.Data, "reason")}, nil
 }
 
 func numText(o Object, k string) string {
@@ -108,6 +129,9 @@ func (s *Server) portalActions(r *http.Request, a Actor, record Record) []Action
 // portalOffer answers P/portal-offer/{id}: the exact revision as it was sent, its lines, totals
 // with VAT, what changed since the revision before it, and the actions the customer has.
 func (s *Server) portalOffer(r *http.Request, a Actor, id string) (any, error) {
+	if waiting, e := withdrawnOffer(s.store.db, a, id); e != nil || waiting != nil {
+		return waiting, e
+	}
 	q, e := s.portalRecord(a, id, "quotations")
 	if e != nil {
 		return nil, e
@@ -125,7 +149,7 @@ func (s *Server) portalOffer(r *http.Request, a Actor, id string) (any, error) {
 		lines = append(lines, Object{"position": num(l, "position"), "product": str(l, "productTitle"), "sku": str(l, "sku"), "site": sites[str(l, "site")],
 			"quantity": num(l, "quantity"), "price": num(l, "price"), "discount": num(l, "discount"), "net": num(l, "net"), "vatBp": num(l, "vatBp")})
 	}
-	out := Object{"id": q.ID, "number": str(q.Data, "number"), "title": q.Title, "status": q.Status, "revision": q.Revision,
+	out := Object{"id": q.ID, "number": q.numberIn(s.store.db), "title": q.Title, "status": q.Status, "revision": q.Revision,
 		"revisionNumber": maxInt(num(q.Data, "revisionNumber"), 1), "currency": view["currency"], "validUntil": view["validUntil"],
 		"paymentTerms": view["paymentTerms"], "remark": view["note"], "lines": lines,
 		"net": view["net"], "vat": view["vat"], "vatTotal": view["vatTotal"], "gross": view["gross"],
@@ -137,6 +161,22 @@ func (s *Server) portalOffer(r *http.Request, a Actor, id string) (any, error) {
 		}
 	}
 	return out, nil
+}
+
+// withdrawnOffer is what a customer sees of an offer it asked to have changed: the offer is with the seller
+// again, so nothing of it is shown but the number and the customer's own words. Nil for any other offer.
+func withdrawnOffer(db DB, a Actor, id string) (any, error) {
+	q, e := getRecord(db, a.Org, id)
+	if e != nil || a.Role != "customer" || q.Kind != "quotations" || q.Customer != a.Scope || canRead(a, q) {
+		return nil, nil // the ordinary answer, a refusal included
+	}
+	asked := objectOf(q.Data, "changeRequest")
+	if asked == nil {
+		return nil, nil
+	}
+	return Object{"id": q.ID, "number": q.numberIn(db), "title": "", "status": "withdrawn", "revision": q.Revision, "revisionNumber": maxInt(num(q.Data, "revisionNumber"), 1),
+		"currency": firstNonEmpty(str(q.Data, "currency"), "NOK"), "validUntil": "", "paymentTerms": 0, "remark": "", "lines": []Object{}, "net": 0, "vat": []Object{}, "vatTotal": 0, "gross": 0,
+		"actions": []Action{}, "changes": []Object{}, "previousNumber": 0, "asked": str(asked, "text")}, nil
 }
 
 func maxInt(a, b int64) int64 {
@@ -233,6 +273,10 @@ func (s *Server) portalOrder(a Actor, id string) (any, error) {
 	if e != nil {
 		return nil, e
 	}
+	o.Data["number"] = o.numberIn(s.store.db)
+	for _, sh := range shipments {
+		sh.Data["number"] = sh.numberIn(s.store.db)
+	}
 	var created string
 	if e = s.store.db.QueryRow(`SELECT created FROM records WHERE id=?`, o.ID).Scan(&created); e != nil {
 		return nil, e
@@ -245,19 +289,34 @@ func (s *Server) portalOrder(a Actor, id string) (any, error) {
 		if !ok {
 			i = len(sites)
 			position[site] = i
-			sites = append(sites, Object{"id": site, "name": firstNonEmpty(names[site], site), "ordered": int64(0), "delivered": int64(0), "lines": []Object{}, "shipments": []Object{}})
+			sites = append(sites, Object{"id": site, "name": firstNonEmpty(names[site], site), "ordered": int64(0), "delivered": int64(0), "lines": []Object{}, "shipments": []Object{}, "late": []Object{}})
 		}
 		sites[i]["ordered"] = sites[i]["ordered"].(int64) + num(l, "quantity")
 		sites[i]["delivered"] = sites[i]["delivered"].(int64) + num(l, "delivered")
 		sites[i]["lines"] = append(sites[i]["lines"].([]Object), Object{"product": title(str(l, "product")), "quantity": num(l, "quantity"), "delivered": num(l, "delivered")})
+		if late, due := lateUnits(l); late > 0 {
+			sites[i]["late"] = append(sites[i]["late"].([]Object), Object{"quantity": late, "due": due})
+		}
+	}
+	changes, e := recordsWhere(s.store.db, `org=? AND kind='order-changes' AND parent=? AND status='awaiting customer' ORDER BY updated DESC,id`, a.Org, o.ID)
+	if e != nil {
+		return nil, e
+	}
+	waiting := []Object{}
+	for _, c := range changes {
+		card, e := changeCard(s.store.db, c)
+		if e != nil {
+			return nil, e
+		}
+		waiting = append(waiting, card)
 	}
 	for _, sh := range shipments {
 		if i, ok := position[str(sh.Data, "site")]; ok {
 			sites[i]["shipments"] = append(sites[i]["shipments"].([]Object), Object{"number": str(sh.Data, "number"), "status": sh.Status, "quantity": num(sh.Data, "quantity"), "due": str(sh.Data, "due")})
 		}
 	}
-	return Object{"events": portalEvents(o, created, shipments), "id": o.ID, "number": str(o.Data, "number"), "title": o.Title, "status": o.Status, "currency": firstNonEmpty(str(o.Data, "currency"), "NOK"),
-		"total": num(o.Data, "total"), "due": firstNonEmpty(str(o.Data, "due"), str(o.Data, "date")), "ordered": orderedQuantity(o), "delivered": deliveredQuantity(o), "sites": sites}, nil
+	return Object{"events": portalEvents(o, created, shipments), "id": o.ID, "number": o.numberIn(s.store.db), "title": o.Title, "status": o.Status, "currency": firstNonEmpty(str(o.Data, "currency"), "NOK"),
+		"total": num(o.Data, "total"), "due": firstNonEmpty(str(o.Data, "due"), str(o.Data, "date")), "ordered": orderedQuantity(o), "delivered": deliveredQuantity(o), "sites": sites, "changes": waiting}, nil
 }
 
 // portalEvents is what happened to the order, newest first, as its customer may know it: when it was
@@ -282,7 +341,7 @@ func portalEvents(order Record, created string, shipments []Record) []Object {
 // facts it was understood as, and the quotation prepared from it when there is one.
 func requestView(db DB, org string, r Record) (Object, error) {
 	out := Object{"original": str(r.Data, "notes"), "quantity": num(r.Data, "quantity"), "price": num(r.Data, "price"), "currency": firstNonEmpty(str(r.Data, "currency"), "NOK"),
-		"due": str(r.Data, "due"), "number": str(r.Data, "number"), "owner": str(r.Data, "owner"), "quotation": "", "quotationStatus": "", "quotationTitle": ""}
+		"due": str(r.Data, "due"), "number": r.numberIn(db), "owner": memberName(db, r.Org, str(r.Data, "owner")), "quotation": "", "quotationStatus": "", "quotationTitle": ""}
 	if c, e := recordByID(db, org, r.Customer); e == nil {
 		out["customerTitle"] = c.Title
 		out["customerId"] = c.ID

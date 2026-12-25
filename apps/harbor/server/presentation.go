@@ -3,9 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
-	"sort"
 	"strconv"
-	"strings"
 )
 
 type Fact struct {
@@ -38,6 +36,9 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 		if action.ID == "release-credit" && str(record.Data, "exception") != "credit" {
 			continue
 		}
+		if !s.canStillDecide(a, record, action.ID) {
+			continue
+		}
 		if kind == "counts" && action.ID == "approve" && record.Status == "counted" && !countMayApprove(s.store.db, a, record) {
 			continue
 		}
@@ -47,12 +48,15 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 		}
 	}
 	where, args := scopeSQL(a)
-	related, e := recordsWhere(s.store.db, where+` AND (parent=? OR id=? OR (customer=? AND kind='customers')) ORDER BY updated DESC,id LIMIT 50`, append(args, id, record.Parent, record.Customer)...)
+	related, e := recordsWhere(s.store.db, where+` AND (parent=? OR id=? OR (customer=? AND kind='customers')) AND kind!='notifications' ORDER BY updated DESC,id LIMIT 50`, append(args, id, record.Parent, record.Customer)...)
 	if e != nil {
 		return nil, e
 	}
 	for i := range related {
 		related[i] = projected(a, related[i])
+		if related[i].Kind == "bookings" {
+			related[i].Title = joined(related[i].Title, bookedTime(related[i]), s.resourceName(a.Org, str(related[i].Data, "resource")))
+		}
 	}
 	history := []AuditEntry{}
 	if a.Role != "customer" && a.Role != "supplier" {
@@ -69,6 +73,9 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 		}
 	}
 	facts, sections := s.presentation(a, visible)
+	if kind == "work-items" {
+		facts = append(facts, s.bookedFacts(record)...)
+	}
 	out := Object{"record": visible, "actions": actions, "related": related, "history": history, "facts": facts, "sections": sections, "snapshot": now()}
 	if kind == "customers" && a.Role != "customer" {
 		if out["view"], e = customerView(s.store.db, a.Org, record); e != nil {
@@ -87,9 +94,12 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 		out["view"] = view
 	}
 	if kind == "quotations" && a.Role != "customer" {
-		if out["view"], e = quotationView(s.store.db, a.Org, record, clock()); e != nil {
+		view, e := quotationView(s.store.db, a.Org, record, clock())
+		if e != nil {
 			return nil, e
 		}
+		view["editable"] = view["editable"] == true && can(a, "quotations.set-lines")
+		out["view"] = view
 	}
 	if kind == "products" {
 		if out["view"], e = productView(s.store.db, a, record); e != nil {
@@ -152,7 +162,7 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 			return nil, e
 		}
 		if a.Role == "supplier" {
-			view["approval"], view["overlimit"], view["order"], view["requestedBy"] = nil, false, "", ""
+			view["approval"], view["overlimit"], view["order"], view["requestedBy"], view["returned"] = nil, false, "", "", nil
 		}
 		out["view"] = view
 	}
@@ -249,7 +259,9 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 			}
 		case "line":
 			for _, line := range objects(r.Data, "lines") {
-				f.Options = append(f.Options, Option{str(line, "id"), str(line, "site") + " · " + describeInt(num(line, "quantity")) + say(" units", " enheter")})
+				if r.Kind != "orders" || num(line, "quantity") > num(line, "delivered") {
+					f.Options = append(f.Options, s.lineOption(r, line))
+				}
 			}
 		case "offer":
 			of := `json_extract(data,'$.order')`
@@ -276,18 +288,9 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 			}
 		case "zone":
 			f.Value = "Europe/Oslo"
-		case "customer", "supplier", "product", "warehouse", "purchase", "dependency", "target":
-			lookup := map[string]string{"customer": "customers", "supplier": "suppliers", "product": "products", "warehouse": "warehouses", "purchase": "purchases", "dependency": "work-items"}[f.Key]
-			if lookup != "" {
-				where, args := scopeSQL(a)
-				options, e := recordsWhere(s.store.db, where+` AND kind=? ORDER BY title,id LIMIT 100`, append(args, lookup)...)
-				if e == nil {
-					for _, option := range options {
-						f.Options = append(f.Options, Option{option.ID, option.Title})
-					}
-				}
-				f.Hint = strings.TrimSpace(f.Hint + " " + say("Type to search; the first 100 are listed.", "Skriv for å søke; de første 100 vises."))
-			}
+		}
+		if f.Type == "lookup" && f.LookupKind != "" && len(f.Options) == 0 {
+			s.fillLookup(a, r, f)
 		}
 		if f.Key == "quantity" && r.Kind == "orders" {
 			var reserved int64
@@ -320,6 +323,7 @@ func (s *Server) presentation(a Actor, r Record) ([]Fact, []Section) {
 				var at, reason, source string
 				var quantity int64
 				if rows.Scan(&at, &quantity, &reason, &source) == nil {
+					source = titleOf(s.store.db, r.Org, source, source)
 					section.Rows = append(section.Rows, []string{at, describeInt(quantity), movementText(reason), source})
 				}
 			}
@@ -333,6 +337,7 @@ func (s *Server) presentation(a Actor, r Record) ([]Fact, []Section) {
 				var order string
 				var quantity int64
 				if rows.Scan(&order, &quantity) == nil {
+					order = titleOf(s.store.db, r.Org, order, order)
 					section.Rows = append(section.Rows, []string{order, describeInt(quantity)})
 				}
 			}
@@ -343,13 +348,13 @@ func (s *Server) presentation(a Actor, r Record) ([]Fact, []Section) {
 	if r.Kind == "orders" && a.Role != "customer" && a.Role != "supplier" {
 		offers, e := recordsWhere(s.store.db, `org=? AND kind='offers' AND json_extract(data,'$.order')=? ORDER BY title,id`, r.Org, r.ID)
 		if e == nil && len(offers) > 0 {
-			section := Section{Title: say("Supplier comparison · original offers", "Sammenligning av leverandører · opprinnelige tilbud"), Columns: []string{say("Offer ID", "Tilbuds-id"), say("Supplier", "Leverandør"), say("Available", "Tilgjengelig"), say("Minimum", "Minstekjøp"), say("Unit price", "Enhetspris"), say("Shipping", "Frakt"), say("Delivery", "Levering"), say("Constraint", "Begrensning")}, Rows: [][]string{}}
+			section := Section{Title: say("Supplier comparison · original offers", "Sammenligning av leverandører · opprinnelige tilbud"), Columns: []string{say("Offer", "Tilbud"), say("Supplier", "Leverandør"), say("Available", "Tilgjengelig"), say("Minimum", "Minstekjøp"), say("Unit price", "Enhetspris"), say("Shipping", "Frakt"), say("Delivery", "Levering"), say("Constraint", "Begrensning")}, Rows: [][]string{}}
 			for _, offer := range offers {
 				constraint := say("Within original delivery date", "Innen den opprinnelige leveringsdatoen")
 				if str(offer.Data, "due") > str(r.Data, "due") {
 					constraint = say("Later than original promise; customer-approved change required", "Senere enn det opprinnelige løftet; kunden må godkjenne en endring")
 				}
-				section.Rows = append(section.Rows, []string{offer.ID, offer.Supplier, describeInt(num(offer.Data, "quantity")), describeInt(num(offer.Data, "minimum")), humanAmount(num(offer.Data, "price"), str(offer.Data, "currency")), humanAmount(num(offer.Data, "shipping"), str(offer.Data, "currency")), str(offer.Data, "due"), constraint})
+				section.Rows = append(section.Rows, []string{firstNonEmpty(offer.numberIn(s.store.db), offer.Title), titleOf(s.store.db, r.Org, offer.Supplier, offer.Supplier), describeInt(num(offer.Data, "quantity")), describeInt(num(offer.Data, "minimum")), humanAmount(num(offer.Data, "price"), str(offer.Data, "currency")), humanAmount(num(offer.Data, "shipping"), str(offer.Data, "currency")), str(offer.Data, "due"), constraint})
 			}
 			sections = append(sections, section)
 		}
@@ -361,17 +366,7 @@ func (s *Server) presentation(a Actor, r Record) ([]Fact, []Section) {
 		}
 		sections = append(sections, section)
 	}
-	labels := map[string]string{"due": say("Original delivery date", "Opprinnelig leveringsdato"), "revisedDue": say("Revised delivery date", "Ny leveringsdato"), "currency": say("Currency", "Valuta"), "financial": say("Settlement", "Oppgjør"), "exception": say("Exception", "Unntak"), "quantity": say("Quantity", "Antall"), "received": say("Received", "Mottatt"), "damaged": say("Damaged", "Skadet"), "unallocated": say("Unallocated at last allocation", "Ikke reservert ved siste reservasjon"), "owner": say("Responsible", "Ansvarlig"), "provider": say("Provider", "Tjeneste"), "policy": say("Automation policy", "Regler for automatikk"), "field": say("Proposed field", "Foreslått felt"), "before": say("Before", "Før"), "after": say("After", "Etter"), "evidenceRevision": say("Evidence revision", "Dokumentasjonens revisjon"), "definitionRevision": say("Definition revision", "Definisjonens revisjon"), "index": say("Completed steps", "Fullførte trinn"), "disposition": say("Disposition", "Avgjørelse"), "reference": say("Invoice reference", "Fakturareferanse"), "configuration": say("Configuration version", "Versjon av oppsettet"), "format": say("Numeric format", "Tallformat"), "count": say("Rows", "Rader"), "start": say("Start (UTC)", "Start (UTC)"), "end": say("End (UTC)", "Slutt (UTC)"), "zone": say("Appointment time zone", "Tidssone for avtalen"), "resource": say("Installation team", "Monteringslag"), "visibility": say("Visibility", "Synlighet"), "approvedBy": say("Approved by", "Godkjent av"), "role": say("Role", "Rolle"), "email": say("Email", "E-post"), "quotationRevision": say("Accepted offer revision", "Akseptert tilbudsrevisjon")}
-	keys := []string{}
-	for k := range labels {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		if v, ok := r.Data[k]; ok {
-			facts = append(facts, Fact{labels[k], codeName(fmt.Sprint(v))})
-		}
-	}
+	facts = append(facts, s.dataFacts(r)...)
 	for _, amount := range []Option{{"total", say("Total", "Sum")}, {"paid", say("Paid", "Betalt")}, {"price", say("Price", "Pris")}, {"cost", say("Cost", "Kostnad")}, {"amount", say("Amount", "Beløp")}} {
 		k := amount.Value
 		if _, ok := r.Data[k]; ok {
@@ -396,7 +391,7 @@ func (s *Server) presentation(a Actor, r Record) ([]Fact, []Section) {
 			if e == nil {
 				product = p.Title
 			}
-			section.Rows = append(section.Rows, []string{str(l, "site"), product, describeInt(num(l, "quantity")), describeInt(num(l, "delivered")), humanAmount(num(l, "price"), str(r.Data, "currency")), fmt.Sprintf("%.2f%%", float64(num(l, "discount"))/100), humanAmount(lineTotal([]Object{l}), str(r.Data, "currency"))})
+			section.Rows = append(section.Rows, []string{siteName(s.store.db, r.Org, r.Customer, str(l, "site")), product, describeInt(num(l, "quantity")), describeInt(num(l, "delivered")), humanAmount(num(l, "price"), str(r.Data, "currency")), fmt.Sprintf("%.2f%%", float64(num(l, "discount"))/100), humanAmount(lineTotal([]Object{l}), str(r.Data, "currency"))})
 		}
 		sections = append(sections, section)
 	}
@@ -421,7 +416,7 @@ func (s *Server) presentation(a Actor, r Record) ([]Fact, []Section) {
 				if v == nil {
 					v = ""
 				}
-				row = append(row, fmt.Sprint(v))
+				row = append(row, s.cellName(r, k, fmt.Sprint(v)))
 			}
 			section.Rows = append(section.Rows, row)
 		}

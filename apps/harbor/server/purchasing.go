@@ -23,6 +23,7 @@ func (o Operation) purchase(r Record) (Record, error) {
 			return r, e
 		}
 		r.Status = "awaiting approval"
+		clearReturn(&r)
 		r.Data["approval"] = Object{"steps": steps}
 	case "approve":
 		if r.CreatedBy == o.actor.ID || str(r.Data, "requestedBy") == o.actor.ID {
@@ -40,10 +41,8 @@ func (o Operation) purchase(r Record) (Record, error) {
 			return r, fail(403, "notASeat", say("Only the named people of the current step can return this purchase.", "Bare personene i det gjeldende trinnet kan returnere dette innkjøpet."))
 		}
 		r.Status = "draft"
-		r.Data["reviewReason"] = f["reason"]
-		delete(r.Data, "approval")
-		number := firstNonEmpty(str(r.Data, "number"), r.Title)
-		if e = notifyOwner(o.db, o.command.ID, r, text(number+" was returned for correction", number+" ble returnert for retting")); e != nil {
+		o.sendBack(&r, "returned")
+		if e = o.notifyOf(r, "was returned for correction", "ble returnert for retting"); e != nil {
 			return r, e
 		}
 	case "place":
@@ -107,7 +106,7 @@ func (o Operation) purchase(r Record) (Record, error) {
 			if part.q == 0 {
 				continue
 			}
-			batch, e := o.add("stock", "Batch · "+receipt.Title+" · "+part.status, part.status, receipt.ID, "", "", Object{"product": str(r.Data, "product"), "warehouse": warehouse.ID, "bin": "Receiving", "purchase": r.ID})
+			batch, e := o.addNumbered("stock", o.nameOf(str(r.Data, "product")), part.status, receipt.ID, "", "", Object{"product": str(r.Data, "product"), "warehouse": warehouse.ID, "bin": "Receiving", "purchase": r.ID})
 			if e != nil {
 				return r, e
 			}

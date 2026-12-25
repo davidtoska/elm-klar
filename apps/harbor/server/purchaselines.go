@@ -145,7 +145,7 @@ func purchaseView(db DB, org string, r Record, today time.Time) (Object, error) 
 	}
 	return Object{"number": number, "lines": lines, "quantity": quantity, "received": received, "invoiced": invoiced, "sum": sum, "shipping": num(r.Data, "shipping"), "total": num(r.Data, "total"),
 		"currency": firstNonEmpty(str(r.Data, "currency"), "NOK"), "supplier": r.Supplier, "supplierTitle": supplier, "warehouse": str(r.Data, "warehouse"), "warehouseTitle": warehouse,
-		"approval": approval, "due": firstString(r.Data, "revisedDue", "acknowledgedDue", "due"), "overlimit": truthy(r.Data, "overlimit"), "order": str(r.Data, "order"), "requestedBy": str(r.Data, "requestedBy")}, nil
+		"approval": approval, "due": firstString(r.Data, "revisedDue", "acknowledgedDue", "due"), "returned": returnedView(db, r), "overlimit": overFinanceLimit(db, r), "order": str(r.Data, "order"), "requestedBy": str(r.Data, "requestedBy")}, nil
 }
 
 // purchaseRow is a list row with the number of lines.
