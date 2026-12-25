@@ -478,3 +478,15 @@ Gaps in Klar that were met, not worked around:
 - `TimeGrid` with `maxHeight`: the row of all-day events scrolls away with the hours, so with `reveal` at 07:00 a public holiday is out of
   sight and nothing says that it is there (`#/week/2027-05-17`).
 - `Toast` lies over an open `Modal` and takes the presses meant for its fields (a reminder while a new event is written).
+- `FilterBar.matchCount` writes "1 matches" when there is one.
+- `TimeGrid.focusEvent` with the id of an event the grid no longer has, sent in the update that closes a `ConfirmDialog`, scrolls the
+  hours to 00:00. Without the dialog they stay.
+
+And in the app, from the round after that:
+
+- The open row of a `WorkQueue` stays open when the search hides it, and a button in the detail then acts on a record that is not in the
+  list. The library says so ("does not erase the selection"); `Queue.keep` chooses among the rows the search shows.
+- A moved occurrence has another key, and one date taken out of a series another event id. Whoever gives the focus back must use the new
+  one (`Draft.landed`).
+- `TimeGrid.reveal` does nothing in a pane that is not shown: on a phone the day is scrolled when the row is opened, not when it is read.
+- A save refused with 409 is told once, in the alert with its button; the form's own summary then has nothing to add.

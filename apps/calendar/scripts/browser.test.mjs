@@ -484,6 +484,31 @@ test('J5 series, this event: a drag asks the scope; one stand-up moves, next wee
   assert.deepEqual(problems(/./), []);
 });
 
+test('a move of a series leaves the hours where they were, and the focus on the event that moved', { timeout: 240000 }, async () => {
+  const day = await dayOfShownWeek(3);
+  const made = await newApiWrite('POST', 'api/events', { title: 'Stays in sight', start: `${day}T18:00`, end: `${day}T18:30`, zone: 'Europe/Oslo', rrule: 'FREQ=WEEKLY;COUNT=4' }, `sight-${Date.now()}`);
+  assert.equal(made.status, 201);
+  await showGridWith('Stays in sight');
+  const top = () => page.evaluate('document.querySelector("#calendar-grid-body").scrollTop');
+  // One date taken out of the series gets a new id, all of it keeps the old one.
+  for (const scope of ['This event', 'All events']) {
+    if (scope === 'All events') { await page.click('button[aria-label="Next week"]'); await page.wait(`(${gridEvent('Stays in sight')})?.getAttribute('aria-label').includes('18:00 to 18:30')`, 'the next week'); }
+    await dragTwoSlotsDown('Stays in sight');
+    await page.wait('!!document.querySelector("#move-scope")', 'the scope question');
+    const before = await top();
+    assert.ok(before > 100, `the grid stands at the evening (${before})`);
+    await page.click('[role=alertdialog] label', scope);
+    await page.click('[role=alertdialog] button', 'Move');
+    await page.wait(`(document.activeElement.getAttribute('aria-label') || '').includes('Stays in sight') && document.activeElement.getAttribute('aria-label').includes('19:00 to 19:30')`, `${scope}: the moved event has the focus`);
+    await page.wait('!document.querySelector("#move-scope")', 'the question is closed');
+    // The list is read again after the move, and the focus must survive that.
+    await new Promise(resolve => setTimeout(resolve, 700));
+    assert.match(await page.evaluate('document.activeElement.getAttribute("aria-label") || ""'), /Stays in sight/, scope);
+    assert.equal(await top(), before, `${scope}: the hours stay`);
+  }
+  assert.deepEqual(problems(/./), []);
+});
+
 test('J6 series, following: a drag with "This and following events" splits the series in two', { timeout: 240000 }, async () => {
   const first = await dayOfShownWeek(-5);
   const next = await dayOfShownWeek(9);

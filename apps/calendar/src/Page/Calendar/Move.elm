@@ -97,11 +97,12 @@ type Msg
 
 
 {-| `Working` while a request or the dialog is open; `Finished` when the gesture is over
-(the page drops its draft, loads again and passes the outs on); the Bool says the save went through.
+(the page drops its draft, loads again and passes the outs on), with the id of the event that was saved,
+or `Nothing` when nothing was. One date taken out of a series is an event of its own, with a new id.
 -}
 type Step
     = Working
-    | Finished Bool (List Out)
+    | Finished (Maybe String) (List Out)
 
 
 init : Model
@@ -118,7 +119,7 @@ start millis ask model =
             { model | keys = WriteKey.start millis model.keys, asking = Just ask, scope = "this" }
     in
     if ask.recurring || ask.guests > 0 then
-        ConfirmDialog.open "create-event" keyed.dialog
+        ConfirmDialog.open "" keyed.dialog
             |> (\( dialog, cmd ) -> ( { keyed | dialog = dialog }, Cmd.map DialogMsg cmd ))
 
     else
@@ -164,7 +165,7 @@ update l msg model =
                 ( dialog, cmd ) =
                     ConfirmDialog.close model.dialog
             in
-            ( { model | dialog = dialog, asking = Nothing }, Cmd.map DialogMsg cmd, Finished False [] )
+            ( { model | dialog = dialog, asking = Nothing }, Cmd.map DialogMsg cmd, Finished Nothing [] )
 
         Confirm ->
             case model.asking of
@@ -175,7 +176,7 @@ update l msg model =
                     )
 
                 Nothing ->
-                    ( model, Cmd.none, Finished False [] )
+                    ( model, Cmd.none, Finished Nothing [] )
 
         GotEditor ask scope (Ok editor) ->
             let
@@ -232,7 +233,7 @@ update l msg model =
         GotEditor _ _ (Err failure) ->
             refused l failure model
 
-        Saved ask scope key (Ok _) ->
+        Saved ask scope key (Ok saved) ->
             let
                 ( dialog, cmd ) =
                     ConfirmDialog.close model.dialog
@@ -243,20 +244,20 @@ update l msg model =
             if (scope == "" || scope == "this") && ask.swap == Nothing then
                 ( done
                 , Cmd.map DialogMsg cmd
-                , Finished True [ OfferUndo (Copy.moved l ask.title) { calendarId = ask.calendarId, eventId = ask.eventId, undoOf = key, title = ask.title } ]
+                , Finished (Just saved.event.id) [ OfferUndo (Copy.moved l ask.title) { calendarId = ask.calendarId, eventId = ask.eventId, undoOf = key, title = ask.title } ]
                 )
 
             else
-                ( done, Cmd.map DialogMsg cmd, Finished True [ Notify Theme.Success (Copy.changed l ask.title) ] )
+                ( done, Cmd.map DialogMsg cmd, Finished (Just saved.event.id) [ Notify Theme.Success (Copy.changed l ask.title) ] )
 
         Saved _ _ _ (Err failure) ->
             refused l failure model
 
         Undone title (Ok _) ->
-            ( model, Cmd.none, Finished False [ Notify Theme.Success (Copy.undone l title) ] )
+            ( model, Cmd.none, Finished Nothing [ Notify Theme.Success (Copy.undone l title) ] )
 
         Undone _ (Err failure) ->
-            ( model, Cmd.none, Finished False [ Notify Theme.Danger (Copy.notUndone l failure.message) ] )
+            ( model, Cmd.none, Finished Nothing [ Notify Theme.Danger (Copy.notUndone l failure.message) ] )
 
 
 {-| The server said no: the draft goes, the event springs back and the toast says why.
@@ -269,7 +270,7 @@ refused l failure model =
     in
     ( { model | dialog = dialog, asking = Nothing, keys = WriteKey.confirm model.keys }
     , Cmd.map DialogMsg cmd
-    , Finished False [ Notify Theme.Danger (Copy.notMoved l failure.message) ]
+    , Finished Nothing [ Notify Theme.Danger (Copy.notMoved l failure.message) ]
     )
 
 

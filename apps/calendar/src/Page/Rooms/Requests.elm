@@ -33,6 +33,7 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Klar.WorkQueue as WorkQueue
+import Page.Rooms.RequestParts as Parts exposing (dateOf, facts, keyOf, summary, timeOf)
 import Queue
 import Time
 import WriteKey
@@ -140,11 +141,6 @@ quietly model =
     )
 
 
-keyOf : Request -> String
-keyOf request =
-    String.join "/" [ request.calendarId, request.eventId, request.roomId ]
-
-
 rows : Model -> List Request
 rows model =
     Remote.withDefault [] model.items
@@ -191,12 +187,13 @@ update ctx msg model =
                         , total = result |> Result.map .total |> Result.withDefault model.total
                     }
             in
-            if selectedKey counted == Nothing then
+            let
+                still =
+                    shown ctx counted
+            in
+            if selectedKey counted |> Maybe.map (\key -> not (List.member key still)) |> Maybe.withDefault True then
                 -- The open request is gone (decided here or by somebody else): the one after it opens.
                 let
-                    still =
-                        shown ctx counted
-
                     after =
                         rows model
                             |> Queue.after (\r -> Just (keyOf r) == selectedKey model)
@@ -220,15 +217,13 @@ update ctx msg model =
                 openDay ctx { counted | refocus = False }
 
         GotMore (Ok page) ->
-            ( { model
+            { model
                 | loadingMore = False
                 , page = model.page + 1
                 , total = page.total
                 , items = Remote.map (\old -> old ++ List.filter (\r -> not (List.any (\o -> keyOf o == keyOf r) old)) page.items) model.items
-              }
-            , Cmd.none
-            , []
-            )
+            }
+                |> follow ctx model
 
         GotMore (Err failure) ->
             ( { model | loadingMore = False }, Cmd.none, [ Notify Theme.Danger failure.message ] )
@@ -244,21 +239,23 @@ update ctx msg model =
                 ( queue, cmd ) =
                     WorkQueue.update inner model.queue
 
-                next =
-                    { model | queue = queue }
-            in
-            if selectedKey next == selectedKey model then
-                ( next, Cmd.map QueueMsg cmd, [] )
+                ( next, dayCmd, outs ) =
+                    follow ctx model { model | queue = queue }
 
-            else
-                openRequest ctx next |> (\( opened, dayCmd, outs ) -> ( opened, Cmd.batch [ Cmd.map QueueMsg cmd, dayCmd ], outs ))
+                -- On a phone the row that was open already is shown first now: the day could not scroll before.
+                revealed =
+                    if next.queue /= model.queue && WorkQueue.query queue == WorkQueue.query model.queue then
+                        reveal ctx next
+
+                    else
+                        Cmd.none
+            in
+            ( next, Cmd.batch [ Cmd.map QueueMsg cmd, dayCmd, revealed ], outs )
 
         GotDay day result ->
             if model.day == Just day then
                 ( { model | board = Remote.settle model.board (Result.mapError Api.toProblem result) }
-                , selected model
-                    |> Maybe.map (\r -> Cmd.map GridMsg (TimeGrid.reveal (max 0 (60 * Time.toHour ctx.zone (Time.millisToPosix r.startMs) - 60)) model.grid))
-                    |> Maybe.withDefault Cmd.none
+                , reveal ctx model
                 , []
                 )
 
@@ -431,12 +428,11 @@ goOn model =
 
     else
         Cmd.map QueueMsg
-            (case model.from of
-                Row ->
-                    WorkQueue.focusSelected model.queue
+            (if model.from == Detail && selectedKey model /= Nothing then
+                WorkQueue.focusDetail model.queue
 
-                Detail ->
-                    WorkQueue.focusDetail model.queue
+             else
+                WorkQueue.focusSelected model.queue
             )
 
 
@@ -454,35 +450,35 @@ shown ctx model =
         |> List.map keyOf
 
 
-summary : Context -> Request -> String
-summary ctx request =
-    request.room ++ " · " ++ timeOf ctx request
-
-
-{-| What a row says beside its title: how long it has waited, and whether the room is taken.
+{-| The open request is one that the search shows. When it is another than before, its day is read.
 -}
-facts : Context -> Request -> List { text : String, tone : Maybe Theme.Tone }
-facts ctx request =
+follow : Context -> Model -> Model -> ( Model, Cmd Msg, List Out )
+follow ctx before model =
     let
-        l =
-            Context.locale ctx
+        open =
+            selectedKey model
+                |> Queue.keep identity (shown ctx model)
+
+        next =
+            { model | queue = WorkQueue.setSelected Ids.string open model.queue }
     in
-    { text = Copy.age l request.ageDays
-    , tone =
-        Just
-            (if request.late then
-                Theme.Warning
+    if open == selectedKey before then
+        ( next, Cmd.none, [] )
 
-             else
-                Theme.Neutral
-            )
-    }
-        :: (if request.clashes > 0 then
-                [ { text = Copy.clashTag l, tone = Just Theme.Danger } ]
+    else
+        openRequest ctx next
 
-            else
-                []
-           )
+
+{-| The day beside the request opens an hour before it.
+-}
+reveal : Context -> Model -> Cmd Msg
+reveal ctx model =
+    case selected model of
+        Just request ->
+            Cmd.map GridMsg (TimeGrid.reveal (max 0 (60 * Time.toHour ctx.zone (Time.millisToPosix request.startMs) - 60)) model.grid)
+
+        Nothing ->
+            Cmd.none
 
 
 {-| Another request is open: nothing typed for the one before stays.
@@ -516,16 +512,6 @@ openDay ctx model =
 
         Nothing ->
             ( { model | day = Nothing, board = Remote.NotAsked }, Cmd.none, [] )
-
-
-dateOf : Context -> Request -> Date
-dateOf ctx request =
-    Date.fromPosix ctx.zone (Time.millisToPosix request.startMs)
-
-
-timeOf : Context -> Request -> String
-timeOf ctx request =
-    Format.dateTime (Context.locale ctx) ctx.zone (Time.millisToPosix request.startMs) ++ " – " ++ Format.time ctx.zone (Time.millisToPosix request.endMs)
 
 
 
@@ -623,7 +609,7 @@ detail ctx model request =
           else
             Html.text ""
         , decisionForm ctx model
-        , dayView ctx model request
+        , Parts.dayView { grid = GridMsg, retry = RetryDay } ctx { known = rows model, board = model.board, grid = model.grid } request
         ]
 
 
@@ -707,68 +693,3 @@ needed model text =
 
     else
         Nothing
-
-
-{-| The room's day, read-only, with the request drawn as a proposal.
--}
-dayView : Context -> Model -> Request -> Html Msg
-dayView ctx model request =
-    let
-        l =
-            Context.locale ctx
-
-        date =
-            dateOf ctx request
-
-        toEvent booking =
-            let
-                o =
-                    booking.occurrence
-
-                own =
-                    o.calendarId == request.calendarId && o.eventId == request.eventId
-            in
-            TimeGrid.event (Served.keyInRoom booking.room o)
-                { title =
-                    -- A request in the queue is known, also when its calendar is not shared with me.
-                    rows model
-                        |> List.filter (\r -> r.calendarId == o.calendarId && r.eventId == o.eventId)
-                        |> List.head
-                        |> Maybe.map .title
-                        |> Maybe.withDefault o.title
-                , when =
-                    case ( o.allDay, o.from, o.to ) of
-                        ( True, Just from, Just to ) ->
-                            TimeGrid.AllDay { from = from, to = to }
-
-                        _ ->
-                            TimeGrid.Timed { start = Time.millisToPosix o.startMs, end = Time.millisToPosix o.endMs }
-                }
-                (if own then
-                    [ TimeGrid.pending
-                    , TimeGrid.tone
-                        (if request.clashes > 0 then
-                            Theme.Danger
-
-                         else
-                            Theme.Success
-                        )
-                    ]
-
-                 else if booking.waiting then
-                    [ TimeGrid.locked, TimeGrid.tentative, TimeGrid.tone Theme.Warning, TimeGrid.detail (Copy.waiting l) ]
-
-                 else
-                    [ TimeGrid.locked, TimeGrid.tone Theme.Neutral ]
-                )
-    in
-    TimeGrid.view GridMsg
-        [ TimeGrid.ariaLabel (Copy.dayOf l request.room (Format.dateLong l date))
-        , TimeGrid.settings ctx.settings
-        , TimeGrid.remote Ids.string { from = date, to = date } (Remote.map (.bookings >> List.map toEvent) model.board)
-        , TimeGrid.readOnly True
-        , TimeGrid.maxHeight 360
-        , TimeGrid.onRetry RetryDay
-        , TimeGrid.workingHours [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = 8 * 60, to = 17 * 60 } ]
-        ]
-        model.grid

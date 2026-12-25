@@ -382,7 +382,7 @@ update ctx key msg model =
                                     , draft = Nothing
                                     , day =
                                         case ( saved, model.draft ) of
-                                            ( True, Just draft ) ->
+                                            ( Just _, Just draft ) ->
                                                 Remote.map (settled draft (find_ draft.key model |> Maybe.map Tuple.second)) model.day
 
                                             _ ->

@@ -34,7 +34,6 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Shortcut as Shortcut
 import Klar.Text as Text
-import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Klar.Toolbar as Toolbar
@@ -180,7 +179,7 @@ shortcuts toMsg ctx model =
         on char response =
             Shortcut.shortcut (Shortcut.char char) (Copy.shortcutGroup l) (Copy.answerNames l response) (toMsg (Reply Row response))
     in
-    if mayReply ctx && Maybe.map Replies.key (selected model) /= Nothing then
+    if mayReply ctx && selectedKey model /= Nothing then
         [ on 'y' "accepted", on 'm' "tentative", on 'n' "declined" ]
 
     else
@@ -201,6 +200,18 @@ selected : Model -> Maybe Invitation
 selected model =
     WorkQueue.selected Ids.string model.queue
         |> Maybe.andThen (\id -> rows model |> List.filter (\i -> Replies.key i == id) |> List.head)
+
+
+selectedKey : Model -> Maybe String
+selectedKey model =
+    Maybe.map Replies.key (selected model)
+
+
+{-| The open invitation is one that the search shows.
+-}
+keepShown : Context -> Model -> Model
+keepShown ctx model =
+    { model | queue = WorkQueue.setSelected Ids.string (Queue.keep Replies.key (Parts.shown ctx (WorkQueue.query model.queue) (rows model)) (selectedKey model)) model.queue }
 
 
 isWaiting : Invitation -> Bool
@@ -256,14 +267,22 @@ update ctx msg model =
                     WorkQueue.update inner model.queue
 
                 ( next, dayCmd, outs ) =
-                    follow ctx model { model | queue = queue }
+                    follow ctx model (keepShown ctx { model | queue = queue })
+
+                -- On a phone the row that was open already is shown first now: the day could not scroll before.
+                revealed =
+                    if next.queue /= model.queue && WorkQueue.query queue == WorkQueue.query model.queue && picked next == picked model then
+                        reveal ctx next
+
+                    else
+                        Cmd.none
             in
-            ( next, Cmd.batch [ Cmd.map QueueMsg cmd, dayCmd ], outs )
+            ( next, Cmd.batch [ Cmd.map QueueMsg cmd, dayCmd, revealed ], outs )
 
         GotDay day result ->
             if model.day == Just day then
                 ( { model | dayItems = Remote.settle model.dayItems (result |> Result.map .items |> Result.mapError Api.toProblem) }
-                , selected model |> Maybe.map (\i -> Cmd.map GridMsg (TimeGrid.reveal (max 0 (minuteOf ctx i.occurrence - 60)) model.grid)) |> Maybe.withDefault Cmd.none
+                , reveal ctx model
                 , []
                 )
 
@@ -356,12 +375,16 @@ got ctx result model =
                 Err _ ->
                     { model | items = items }
     in
-    if Maybe.map Replies.key (selected counted) == Nothing then
-        follow ctx model { counted | queue = WorkQueue.setSelected Ids.string (rows counted |> List.head |> Maybe.map Replies.key) counted.queue }
+    let
+        next =
+            keepShown ctx counted
+    in
+    if selectedKey next == selectedKey counted then
+        -- The day may have changed with the list (another answer, a moved meeting).
+        openDay ctx next
 
     else
-        -- The day may have changed with the list (another answer, a moved meeting).
-        openDay ctx counted
+        follow ctx model next
 
 
 {-| The number in the navigation stays the person's own.
@@ -379,7 +402,9 @@ gotMore : Context -> Result Failure Inbox -> Model -> ( Model, Cmd Msg, List Out
 gotMore ctx result model =
     case result of
         Ok inbox ->
-            ( { model | loadingMore = False, page = model.page + 1, total = inbox.total, items = Remote.map (\old -> old ++ List.filter (\i -> not (List.any (\o -> Replies.key o == Replies.key i) old)) inbox.items) model.items }, Cmd.none, [] )
+            { model | loadingMore = False, page = model.page + 1, total = inbox.total, items = Remote.map (\old -> old ++ List.filter (\i -> not (List.any (\o -> Replies.key o == Replies.key i) old)) inbox.items) model.items }
+                |> keepShown ctx
+                |> follow ctx model
 
         Err failure ->
             ( { model | loadingMore = False }, Cmd.none, [ Notify Theme.Danger (reason ctx failure) ] )
@@ -450,7 +475,8 @@ replied ctx from response ids model =
 
         next =
             (Queue.after (\i -> List.member (Replies.key i) ids) items ++ items)
-                |> List.filter (\i -> isWaiting i && Queue.found (WorkQueue.query model.queue) (summary ctx i :: i.occurrence.title :: List.map .text (Parts.facts l i)))
+                |> List.filter isWaiting
+                |> Parts.shown ctx (WorkQueue.query model.queue)
                 |> List.head
                 |> Maybe.map Replies.key
 
@@ -479,15 +505,14 @@ replied ctx from response ids model =
             }
 
         ( opened, cmd, _ ) =
-            follow ctx model answered
+            follow ctx model (keepShown ctx answered)
 
         focus =
-            case from of
-                Row ->
-                    WorkQueue.focusSelected opened.queue
+            if from == Detail && selectedKey opened /= Nothing then
+                WorkQueue.focusDetail opened.queue
 
-                Detail ->
-                    WorkQueue.focusDetail opened.queue
+            else
+                WorkQueue.focusSelected opened.queue
     in
     ( opened, Cmd.batch [ cmd, Cmd.map QueueMsg focus ], [ Notify Theme.Success text, Reload ] )
 
@@ -496,7 +521,7 @@ replied ctx from response ids model =
 -}
 follow : Context -> Model -> Model -> ( Model, Cmd Msg, List Out )
 follow ctx before model =
-    if Maybe.map Replies.key (selected before) == Maybe.map Replies.key (selected model) then
+    if selectedKey before == selectedKey model then
         ( model, Cmd.none, [] )
 
     else
@@ -533,13 +558,14 @@ openDay ctx model =
             ( { model | day = Nothing, dayItems = Remote.NotAsked }, Cmd.none, [] )
 
 
-minuteOf : Context -> Occurrence -> Int
-minuteOf ctx o =
-    if o.allDay then
-        9 * 60
+reveal : Context -> Model -> Cmd Msg
+reveal ctx model =
+    case selected model of
+        Just invitation ->
+            Cmd.map GridMsg (TimeGrid.reveal (Parts.opensAt ctx invitation.occurrence) model.grid)
 
-    else
-        Time.toHour ctx.zone (Time.millisToPosix o.startMs) * 60
+        Nothing ->
+            Cmd.none
 
 
 
@@ -675,15 +701,10 @@ queueView ctx model =
         , ids = Ids.string
         , id = Replies.key
         , title = \i -> i.occurrence.title
-        , summary = summary ctx
+        , summary = Parts.summary ctx
         , detail = detail ctx model
         }
         model.queue
-
-
-summary : Context -> Invitation -> String
-summary ctx invitation =
-    When.range ctx invitation.occurrence ++ " · " ++ invitation.organizerName
 
 
 detail : Context -> Model -> Invitation -> Html Msg
@@ -745,46 +766,9 @@ detail ctx model invitation =
           else
             Html.text ""
         , if mayReply ctx then
-            answerForm ctx model
+            Parts.answerForm { note = NoteTyped, reply = Reply Detail } ctx model
 
           else
             Html.text ""
         , Parts.dayView { grid = GridMsg, retry = RetryDay } ctx { other = other model, dayItems = model.dayItems, grid = model.grid } invitation
-        ]
-
-
-answerForm : Context -> Model -> Html Msg
-answerForm ctx model =
-    let
-        l =
-            Context.locale ctx
-    in
-    Layout.stack [ Layout.gap 3 ]
-        [ TextArea.view
-            [ TextArea.id "invitation-note"
-            , TextArea.label (Copy.noteLabel l)
-            , TextArea.optionalText (Copy.addNote l)
-            , TextArea.hint (Copy.noteHint l)
-            , TextArea.rows 2
-            , TextArea.maxLength 500
-            , TextArea.value model.note
-            , TextArea.onInput NoteTyped
-            , TextArea.settings ctx.settings
-            ]
-        , Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignCenter ]
-            (List.map
-                (\response ->
-                    Button.view
-                        ([ Button.id ("invitation-" ++ response), Button.settings ctx.settings, Button.loading model.sending, Button.onClick (Reply Detail response) ]
-                            ++ (if response == "accepted" then
-                                    [ Button.primary ]
-
-                                else
-                                    []
-                               )
-                        )
-                        (Copy.answerNames l response)
-                )
-                Replies.answers
-            )
         ]

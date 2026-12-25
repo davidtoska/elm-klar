@@ -178,6 +178,28 @@ test('J15: facilities approve with a, decline with x and approve in another room
   assert.deepEqual(problems(), []);
 });
 
+test('the open request follows the search, so a decision never goes to one the list hides', { timeout: 120000 }, async () => {
+  await as('cleo@example.com', 'rooms');
+  const room = (await get('api/rooms/board?zone=Europe/Oslo&date=2027-06-08&site=oslo')).rooms.find(r => r.policy === 'approval');
+  const ask = async (title, date) => (await post('api/events', { calendarId: 'cleo@example.com', title, start: `${date}T10:00`, end: `${date}T11:00`, zone: 'Europe/Oslo', guests: [], rooms: [room.id] }, 201)).event.id;
+  const hidden = await ask('Hidden request', '2027-06-08');
+  const sought = await ask('Sought request', '2027-06-09');
+  const reply = async id => (await get(`api/events/cleo@example.com/${id}`)).rooms.map(r => r.response);
+  const heading = title => `[...document.querySelectorAll('#room-queue-detail h2, #room-queue-detail h3')].some(h => h.textContent.trim() === '${title}')`;
+  await as(gro, 'room-requests');
+  await openRow('Hidden request');
+  await page.wait(heading('Hidden request'), 'it is open');
+  await page.text('#room-queue-search', 'sought req');
+  await page.wait(heading('Sought request'), 'the hit is open');
+  await page.click('#request-approve');
+  await page.wait(`${text}.includes('Sought request has ${room.name}.')`, 'the hit is approved');
+  await page.wait('!document.querySelector("#request-approve") && !document.querySelector(\'[id^="room-queue-item-"]\')', 'no hits: nothing to decide');
+  await as('cleo@example.com', 'rooms');
+  assert.deepEqual(await reply(sought), ['accepted']);
+  assert.deepEqual(await reply(hidden), ['needsAction'], 'the hidden one still waits');
+  assert.deepEqual(problems(), []);
+});
+
 test('the board opens at the working hours each time', { timeout: 90000 }, async () => {
   await as('ada@example.com', 'rooms');
   const top = `(() => { const e = [...document.querySelectorAll('#rooms-grid, #rooms-grid *')].find(e => e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY)); return e ? e.scrollTop : -1; })()`;
@@ -215,6 +237,7 @@ test('both pages in Norwegian and on a phone', { timeout: 120000 }, async () => 
   await checkPage(page, 'the list of room requests at 390');
   await page.click('[id^="room-queue-item-"]');
   await page.wait(`${text}.includes('Godkjenn i et annet rom')`, 'the request in Norwegian');
+  await page.wait('document.querySelector("#request-day-body")?.scrollTop > 100', 'the day opens at the meeting');
   await checkPage(page, 'room requests at 390');
   await page.setViewport(1280, 900);
   assert.deepEqual(problems(), []);

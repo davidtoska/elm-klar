@@ -14,8 +14,8 @@ import Copy.Admin as Copy
 import Copy.People
 import Discard
 import Html exposing (Html)
-import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Form as Form
@@ -141,6 +141,7 @@ type Msg
     | ShowSaved
     | GotPlan (Result Failure Plan)
     | ReadPlan
+    | Told
 
 
 {-| What the page does afterwards: say the text and read the list again, or end the session.
@@ -285,35 +286,35 @@ update ctx msg model =
         ( SavedNew ticket result, _ ) ->
             let
                 ( state, cmd ) =
-                    Form.finish ticket (named Copy.created l result) newForm model.new
+                    Form.finish ticket (named False Copy.created l result) newForm model.new
             in
             settled (Copy.created l) result (Cmd.map NewMsg cmd) { model | new = state }
 
         ( SavedChange ticket result, _ ) ->
             let
+                elsewhere =
+                    Hours.stored People.personDecoder result
+
                 ( state, cmd ) =
-                    Form.finish ticket (named Copy.changed l result) changeForm model.change
+                    Form.finish ticket (named (elsewhere /= Nothing) Copy.changed l result) changeForm model.change
 
                 next =
                     { model | change = state }
             in
-            settled (Copy.changed l) result (Cmd.map ChangeMsg cmd) <|
-                case result of
-                    Err failure ->
-                        case ( failure.status, Decode.decodeString People.personDecoder failure.current ) of
-                            ( 409, Ok person ) ->
-                                { next | dialog = Just (Change { person = person, elsewhere = True }) }
+            case elsewhere of
+                Just person ->
+                    ( { next | dialog = Just (Change { person = person, elsewhere = True }) }
+                    , Cmd.batch [ Cmd.map ChangeMsg cmd, Klar.focus "person-elsewhere" Told ]
+                    , Quiet
+                    )
 
-                            _ ->
-                                next
-
-                    Ok _ ->
-                        next
+                Nothing ->
+                    settled (Copy.changed l) result (Cmd.map ChangeMsg cmd) next
 
         ( SavedLeave ticket result, Just (Leave leaving) ) ->
             let
                 ( state, cmd ) =
-                    Form.finish ticket (named Copy.deactivated l result) (leaveForm (asksOf leaving.plan)) model.leave
+                    Form.finish ticket (named False Copy.deactivated l result) (leaveForm (asksOf leaving.plan)) model.leave
 
                 conflict =
                     case result of
@@ -346,9 +347,9 @@ update ctx msg model =
             ( model, Cmd.none, Quiet )
 
 
-named : (Locale -> String -> String) -> Locale -> Result Failure Person -> Result Submission.Error String
-named text l =
-    Result.map (.name >> text l) >> Result.mapError (Hours.refused l)
+named : Bool -> (Locale -> String -> String) -> Locale -> Result Failure Person -> Result Submission.Error String
+named told text l =
+    Result.map (.name >> text l) >> Result.mapError (Hours.refused told l)
 
 
 alongside : Cmd Msg -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )

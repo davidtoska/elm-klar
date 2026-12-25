@@ -1,7 +1,7 @@
-module Page.Inbox.Parts exposing (dayView, facts, setResponse)
+module Page.Inbox.Parts exposing (answerForm, dayView, facts, opensAt, setResponse, shown, summary)
 
-{-| Two views of the inbox that ask nothing: what a row says about its invitation, and the day of the
-person with the invitation drawn in it. And the answer as the page writes it before the server is asked again.
+{-| Two views of the inbox that ask nothing: what a row says about its invitation (and so what the search
+finds), and the day of the person with the invitation drawn in it. And the answer as the page writes it before the server is asked again.
 -}
 
 import Api.Occurrences as Served exposing (Occurrence)
@@ -9,12 +9,16 @@ import Api.Replies as Replies exposing (Invitation)
 import Context exposing (Context)
 import Copy.Replies as Copy
 import Html exposing (Html)
+import Klar.Button as Button
 import Klar.Format as Format
 import Klar.Ids as Ids
+import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
+import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
+import Queue
 import Time
 import When
 
@@ -23,6 +27,29 @@ import When
 -}
 type alias Shown a =
     { a | other : Maybe String, dayItems : Remote (List Occurrence), grid : TimeGrid.State }
+
+
+summary : Context -> Invitation -> String
+summary ctx invitation =
+    When.range ctx invitation.occurrence ++ " · " ++ invitation.organizerName
+
+
+{-| The rows that the search of the queue shows.
+-}
+shown : Context -> String -> List Invitation -> List Invitation
+shown ctx query =
+    List.filter (\i -> Queue.found query (summary ctx i :: i.occurrence.title :: List.map .text (facts (Context.locale ctx) i)))
+
+
+{-| The minute at the top of the day beside an invitation: an hour before the meeting.
+-}
+opensAt : Context -> Occurrence -> Int
+opensAt ctx o =
+    if o.allDay then
+        8 * 60
+
+    else
+        max 0 (Time.toHour ctx.zone (Time.millisToPosix o.startMs) * 60 - 60)
 
 
 facts : Locale -> Invitation -> List { text : String, tone : Maybe Theme.Tone }
@@ -95,13 +122,13 @@ dayView on ctx model invitation =
                     [ TimeGrid.locked, TimeGrid.tone Theme.Neutral ]
                 )
 
-        shown =
+        events =
             Remote.map (List.filter (\o -> o.response /= "declined" || o.eventId == invitation.occurrence.eventId) >> List.map toEvent) model.dayItems
     in
     TimeGrid.view on.grid
         [ TimeGrid.ariaLabel (Copy.dayLabel l model.other (Format.dateLong l day))
         , TimeGrid.settings ctx.settings
-        , TimeGrid.remote Ids.string { from = day, to = day } shown
+        , TimeGrid.remote Ids.string { from = day, to = day } events
         , TimeGrid.readOnly True
         , TimeGrid.maxHeight 360
         , TimeGrid.onRetry on.retry
@@ -113,3 +140,42 @@ dayView on ctx model invitation =
 setResponse : String -> Occurrence -> Occurrence
 setResponse response occurrence =
     { occurrence | response = response }
+
+
+{-| The note and the three answers.
+-}
+answerForm : { note : String -> msg, reply : String -> msg } -> Context -> { a | note : String, sending : Bool } -> Html msg
+answerForm on ctx model =
+    let
+        l =
+            Context.locale ctx
+    in
+    Layout.stack [ Layout.gap 3 ]
+        [ TextArea.view
+            [ TextArea.id "invitation-note"
+            , TextArea.label (Copy.noteLabel l)
+            , TextArea.optionalText (Copy.addNote l)
+            , TextArea.hint (Copy.noteHint l)
+            , TextArea.rows 2
+            , TextArea.maxLength 500
+            , TextArea.value model.note
+            , TextArea.onInput on.note
+            , TextArea.settings ctx.settings
+            ]
+        , Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignCenter ]
+            (List.map
+                (\response ->
+                    Button.view
+                        ([ Button.id ("invitation-" ++ response), Button.settings ctx.settings, Button.loading model.sending, Button.onClick (on.reply response) ]
+                            ++ (if response == "accepted" then
+                                    [ Button.primary ]
+
+                                else
+                                    []
+                               )
+                        )
+                        (Copy.answerNames l response)
+                )
+                Replies.answers
+            )
+        ]

@@ -1,4 +1,4 @@
-module Page.People.Hours exposing (Model, Msg, Result_(..), fill, init, isDirty, refused, update, view)
+module Page.People.Hours exposing (Model, Msg, Result_(..), fill, init, isDirty, refused, stored, update, view)
 
 {-| A person's own working hours: rows of weekday, from and to. The rows are the form's; the version
 they were read at goes with the save, so that hours changed in another window are not overwritten.
@@ -10,6 +10,8 @@ import Api.Write as Write
 import Context exposing (Context)
 import Copy.People as Copy
 import Html exposing (Html)
+import Json.Decode as Decode exposing (Decoder)
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Form as Form
@@ -51,6 +53,7 @@ type Msg
     | Save
     | Saved Submission.Ticket (Result Failure Detail)
     | ShowSaved
+    | Told
 
 
 {-| What the page does after a message: nothing, show the saved person, or read the person again.
@@ -92,15 +95,36 @@ load detail model =
     }
 
 
-{-| The hours were changed elsewhere (409): the words of the server, without a field.
+{-| What the form says about a save that was refused. The record was changed elsewhere (409): nothing when
+the page has `told` it in an alert with a way on ("Save again ..."), since no field is wrong; else the
+words of the server, without a field.
 -}
-refused : Locale.Locale -> Failure -> Submission.Error
-refused l failure =
-    if failure.status == 409 then
-        Submission.Rejected [ { field = "", message = Api.message l (Api.toProblem failure) } ]
+refused : Bool -> Locale.Locale -> Failure -> Submission.Error
+refused told l failure =
+    if failure.status /= 409 then
+        Api.toSubmission failure
+
+    else if told then
+        Submission.Rejected []
 
     else
-        Api.toSubmission failure
+        Submission.Rejected [ { field = "", message = Api.message l (Api.toProblem failure) } ]
+
+
+{-| The record as it is stored now, when a save was refused because somebody else changed it.
+-}
+stored : Decoder a -> Result Failure b -> Maybe a
+stored decoder result =
+    case result of
+        Err failure ->
+            if failure.status == 409 then
+                Decode.decodeString decoder failure.current |> Result.toMaybe
+
+            else
+                Nothing
+
+        Ok _ ->
+            Nothing
 
 
 update : Context -> Maybe Detail -> Msg -> Model -> ( Model, Cmd Msg, Result_ )
@@ -135,7 +159,7 @@ update ctx saved msg model =
         Saved ticket result ->
             let
                 ( state, cmd ) =
-                    Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError (refused l)) form model.form
+                    Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError (refused True l)) form model.form
 
                 next =
                     { model | form = state }
@@ -146,7 +170,7 @@ update ctx saved msg model =
 
                 Err failure ->
                     if failure.status == 409 then
-                        ( { next | elsewhere = True }, Cmd.map FormMsg cmd, ReadAgain )
+                        ( { next | elsewhere = True }, Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "hours-elsewhere" Told ], ReadAgain )
 
                     else
                         ( next
@@ -160,6 +184,9 @@ update ctx saved msg model =
 
         ShowSaved ->
             ( saved |> Maybe.map (\detail -> load detail { model | form = Form.init form }) |> Maybe.withDefault model, Cmd.none, Quiet )
+
+        Told ->
+            ( model, Cmd.none, Quiet )
 
 
 view : Context -> Model -> Html Msg

@@ -411,7 +411,7 @@ update ctx msg model =
                     let
                         ( next, askCmd ) =
                             ask ctx
-                                (if saved then
+                                (if saved /= Nothing then
                                     { model | move = move }
 
                                  else
@@ -421,7 +421,7 @@ update ctx msg model =
                     ( { next
                         | draft = Nothing
                         , board =
-                            if saved then
+                            if saved /= Nothing then
                                 Remote.map (settled model.draft) next.board
 
                             else

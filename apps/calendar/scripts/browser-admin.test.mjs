@@ -113,7 +113,8 @@ test('a role changed by two administrators: 409, then saved; the log shows the d
   assert.equal((await send('PATCH', person('cleo@example.com'), { manager: 'dana@example.com', version })).status, 200);
   await choose('#change-person-role', 'Auditor');
   await page.click('#change-person-save');
-  await page.wait('!!document.querySelector("#person-elsewhere")', 'changed elsewhere');
+  await page.wait('document.activeElement?.id === "person-elsewhere"', 'changed elsewhere, and it has the focus');
+  assert.doesNotMatch(await page.evaluate('document.querySelector("#change-person-form").innerText'), /error|Reload/i, 'no second message: no field is wrong');
   await page.click('#person-show-saved');
   await page.wait('!document.querySelector("#person-elsewhere")', 'what is saved');
   await choose('#change-person-role', 'Facilities');

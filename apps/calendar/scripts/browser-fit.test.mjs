@@ -174,6 +174,8 @@ test('the new event dialog on a phone shows its dates, and what is typed is not 
   await page.wait('/Discard what you have written/.test(document.querySelector("[role=alertdialog]")?.innerText || "")', 'the question');
   await page.click('[role=alertdialog] button', 'Keep editing');
   await page.wait('!document.querySelector("[role=alertdialog]") && document.querySelector("#event-title")?.value === "Half written"', 'the text is there');
+  // The focus comes back a moment after the question is gone; a key in between goes to the page.
+  await page.wait('!!document.activeElement.closest("[role=dialog]")', 'the dialog has the focus again');
   await page.key('Escape');
   await page.click('[role=alertdialog] button', 'Discard');
   await page.wait('!document.querySelector("#event-title")', 'closed');

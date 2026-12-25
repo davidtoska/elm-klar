@@ -12,7 +12,7 @@ import Context exposing (Context, Out(..))
 import Copy.Settings as Copy
 import Discard
 import Html exposing (Html)
-import Json.Decode as Decode
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -138,6 +138,7 @@ type Msg
     | SavedSite Submission.Ticket (Result Failure Site)
     | ShowSavedSite Site
     | SiteSavedSeen
+    | Told
     | Retry
 
 
@@ -232,8 +233,11 @@ update ctx msg model =
 
         Saved ticket result ->
             let
+                elsewhere =
+                    Hours.stored Organization.decoder result
+
                 ( state, cmd ) =
-                    Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError (Hours.refused l)) form model.form
+                    Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError (Hours.refused (elsewhere /= Nothing) l)) form model.form
 
                 next =
                     { model | form = state }
@@ -243,11 +247,11 @@ update ctx msg model =
                     ( { next | org = Remote.Loaded org, elsewhere = Nothing, keys = WriteKey.confirm model.keys }, Cmd.map FormMsg cmd, [ SettingsChanged ] )
 
                 Err failure ->
-                    case ( failure.status, Decode.decodeString Organization.decoder failure.current ) of
-                        ( 409, Ok org ) ->
-                            ( { next | org = Remote.Loaded org, elsewhere = Just org }, Cmd.map FormMsg cmd, [] )
+                    case elsewhere of
+                        Just org ->
+                            ( { next | org = Remote.Loaded org, elsewhere = Just org }, Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "organization-elsewhere" Told ], [] )
 
-                        _ ->
+                        Nothing ->
                             ( next, Cmd.map FormMsg cmd, lost failure )
 
         ShowSaved org ->
@@ -302,8 +306,11 @@ update ctx msg model =
 
         SavedSite ticket result ->
             let
+                elsewhere =
+                    Hours.stored Organization.siteDecoder result
+
                 ( state, cmd ) =
-                    Form.finish ticket (Result.map (\site -> Copy.siteSaved l site.name) result |> Result.mapError (Hours.refused l)) siteForm model.siteForm
+                    Form.finish ticket (Result.map (\site -> Copy.siteSaved l site.name) result |> Result.mapError (Hours.refused (elsewhere /= Nothing) l)) siteForm model.siteForm
 
                 next =
                     { model | siteForm = state }
@@ -320,11 +327,11 @@ update ctx msg model =
                     )
 
                 Err failure ->
-                    case ( failure.status, Decode.decodeString Organization.siteDecoder failure.current ) of
-                        ( 409, Ok site ) ->
-                            ( { next | editing = Just site, siteElsewhere = True } |> replace site, Cmd.map SiteFormMsg cmd, [] )
+                    case elsewhere of
+                        Just site ->
+                            ( { next | editing = Just site, siteElsewhere = True } |> replace site, Cmd.batch [ Cmd.map SiteFormMsg cmd, Klar.focus "site-elsewhere" Told ], [] )
 
-                        _ ->
+                        Nothing ->
                             ( next, Cmd.map SiteFormMsg cmd, lost failure )
 
         ShowSavedSite site ->
@@ -332,6 +339,9 @@ update ctx msg model =
 
         SiteSavedSeen ->
             ( { model | siteSaved = Nothing }, Cmd.none, [] )
+
+        Told ->
+            ( model, Cmd.none, [] )
 
         Retry ->
             enter model |> (\( next, cmd ) -> ( next, cmd, [] ))

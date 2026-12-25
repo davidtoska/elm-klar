@@ -413,8 +413,8 @@ handle ctx msg model =
                     let
                         moved =
                             case ( saved, model.moving ) of
-                                ( True, Just m ) ->
-                                    { model | items = Draft.shifted m.occurrence m.when model.items }
+                                ( Just eventId, Just m ) ->
+                                    { model | items = Draft.shifted m.occurrence eventId m.when model.items }
 
                                 _ ->
                                     model
@@ -422,7 +422,11 @@ handle ctx msg model =
                         focus =
                             case model.moving of
                                 Just m ->
-                                    Cmd.map GridMsg (TimeGrid.focusEvent Occurrence.ids m.occurrence.key model.grid)
+                                    Cmd.map GridMsg
+                                        (TimeGrid.focusEvent Occurrence.ids
+                                            (saved |> Maybe.map (\eventId -> Draft.landed m.occurrence eventId m.when) |> Maybe.withDefault m.occurrence.key)
+                                            model.grid
+                                        )
 
                                 Nothing ->
                                     Cmd.none

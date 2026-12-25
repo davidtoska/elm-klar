@@ -13,7 +13,7 @@ import Context exposing (Context, Out(..))
 import Copy.Search
 import Copy.Settings as Copy
 import Html exposing (Html)
-import Json.Decode as Decode
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -110,6 +110,7 @@ type Msg
     | Save
     | Saved Submission.Ticket (Result Failure Settings)
     | ShowSaved Settings
+    | Told
     | Look Klar.Settings.Settings
     | HoursMsg Hours.Msg
     | DelegatesMsg Delegates.Msg
@@ -224,8 +225,11 @@ update ctx msg model =
 
         Saved ticket result ->
             let
+                elsewhere =
+                    Hours.stored Settings.decoder result
+
                 ( state, cmd ) =
-                    Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError (Hours.refused l)) form model.form
+                    Form.finish ticket (Result.map (\_ -> Copy.saved l) result |> Result.mapError (Hours.refused (elsewhere /= Nothing) l)) form model.form
 
                 next =
                     { model | form = state }
@@ -235,16 +239,19 @@ update ctx msg model =
                     ( { next | elsewhere = Nothing, keys = WriteKey.confirm model.keys } |> store stored, Cmd.map FormMsg cmd, [ SettingsChanged ] )
 
                 Err failure ->
-                    case ( failure.status, Decode.decodeString Settings.decoder failure.current ) of
-                        ( 409, Ok stored ) ->
+                    case elsewhere of
+                        Just stored ->
                             -- What was typed stays and goes on the version that is stored now.
-                            ( { next | elsewhere = Just stored } |> store stored, Cmd.map FormMsg cmd, [] )
+                            ( { next | elsewhere = Just stored } |> store stored, Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "settings-elsewhere" Told ], [] )
 
-                        _ ->
+                        Nothing ->
                             ( next, Cmd.map FormMsg cmd, lost failure )
 
         ShowSaved stored ->
             ( { model | form = fill stored (Form.init form), elsewhere = Nothing }, Cmd.none, [] )
+
+        Told ->
+            ( model, Cmd.none, [] )
 
         Look settings ->
             ( model, Cmd.none, [ Display settings ] )

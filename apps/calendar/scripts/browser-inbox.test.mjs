@@ -108,6 +108,26 @@ test('with a search, the next invitation is one that the search shows', { timeou
   assert.deepEqual(problems(), []);
 });
 
+test('the open invitation follows the search, so an answer never goes to one the list hides', { timeout: 120000 }, async () => {
+  await as('bob@example.com', 'invitations');
+  const id = await invite('Hidden from view', '2027-01-27T10:00', '2027-01-27T10:30');
+  await invite('Sought and found', '2027-01-28T10:00', '2027-01-28T10:30');
+  await as('cleo@example.com', 'invitations');
+  await openRow('Hidden from view');
+  await detailShows('Hidden from view');
+  await page.text('#invitation-queue-search', 'sought and');
+  await detailShows('Sought and found');
+  await page.click('#invitation-accepted');
+  await page.wait(`${text}.includes('You answered yes to Sought and found.')`, 'the answer goes to the one in the list');
+  await page.text('#invitation-queue-search', 'no such meeting');
+  await page.wait("!document.querySelector('[id^=\"invitation-queue-item-\"]') && !document.querySelector('#invitation-accepted')", 'no hits: nothing to answer');
+  await page.text('#invitation-queue-search', '');
+  await page.wait('!!document.querySelector("#invitation-accepted")', 'one is open again');
+  const own = (await get('api/invitations?pageSize=100')).items.find(i => i.eventId === id);
+  assert.equal(own.response, 'needsAction', 'the hidden one is not answered');
+  assert.deepEqual(problems(), []);
+});
+
 test('three invitations are accepted together in one request', { timeout: 120000 }, async () => {
   await as('bob@example.com', 'invitations');
   const ids = [];
@@ -171,6 +191,7 @@ test('the inbox in Norwegian on a phone, and an auditor who may only read', { ti
   // On a phone the queue shows the list or the invitation; after an answer the next one is open.
   await page.click('[id^="invitation-queue-item-"]');
   await page.wait('!!document.querySelector("#invitation-accepted")?.getClientRects().length', 'the invitation');
+  await page.wait('document.querySelector("#invitation-day-body")?.scrollTop > 100', 'the day opens at the meeting');
   const first = await page.evaluate('document.querySelector("#invitation-queue-detail h2, #invitation-queue-detail h3").textContent');
   await page.click('#invitation-accepted');
   await page.wait(`${text}.includes(${JSON.stringify('Du svarte ja på ' + first)})`, 'the answer is confirmed');

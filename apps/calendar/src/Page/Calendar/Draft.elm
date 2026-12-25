@@ -1,4 +1,4 @@
-module Page.Calendar.Draft exposing (editorAt, eventTimes, nextHour, restored, shifted)
+module Page.Calendar.Draft exposing (editorAt, eventTimes, landed, nextHour, restored, shifted)
 
 {-| What a finished gesture on the grid means as an event: its start and end, and the
 editor of a new event at the time that was chosen.
@@ -39,24 +39,41 @@ eventTimes ctx when =
             ( AllDay d.from, AllDay (Date.addDays 1 d.to) )
 
 
-{-| The fetched occurrences with a moved one drawn at its new time, until the list is fetched again.
+{-| The fetched occurrences with a moved one drawn at its new time, until the list is fetched again. The
+other dates of a series stay where they are: which of them moved along is the server's answer.
 -}
-shifted : Occurrence -> TimeGrid.When -> List Served.Occurrence -> List Served.Occurrence
-shifted occ when =
-    let
-        shift item =
-            if item.calendarId == occ.calendar.id && item.eventId == occ.event.id then
-                case when of
-                    TimeGrid.Timed t ->
-                        { item | startMs = Time.posixToMillis t.start, endMs = Time.posixToMillis t.end }
-
-                    TimeGrid.AllDay _ ->
-                        item
+shifted : Occurrence -> String -> TimeGrid.When -> List Served.Occurrence -> List Served.Occurrence
+shifted occ eventId when =
+    List.map
+        (\item ->
+            if Served.key item == occ.key then
+                shift eventId when item
 
             else
                 item
-    in
-    List.map shift
+        )
+
+
+shift : String -> TimeGrid.When -> Served.Occurrence -> Served.Occurrence
+shift eventId when item =
+    case when of
+        TimeGrid.Timed t ->
+            { item | eventId = eventId, startMs = Time.posixToMillis t.start, endMs = Time.posixToMillis t.end }
+
+        TimeGrid.AllDay d ->
+            let
+                moved =
+                    item.from |> Maybe.map (\from -> Date.diffDays from d.from * 86400000) |> Maybe.withDefault 0
+            in
+            { item | eventId = eventId, from = Just d.from, to = Just d.to, startMs = item.startMs + moved, endMs = item.endMs + moved }
+
+
+{-| The key an occurrence has once it is moved: its start is part of the key, and so is the id it was saved
+under. The grid no longer knows the old key, and the focus would leave the event that was just moved.
+-}
+landed : Occurrence -> String -> TimeGrid.When -> String
+landed occ eventId when =
+    occ.served |> Maybe.map (shift eventId when >> Served.key) |> Maybe.withDefault occ.key
 
 
 timedAt : Context -> Int -> EventTime
