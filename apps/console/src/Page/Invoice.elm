@@ -8,6 +8,7 @@ the dunning `StateMachine`. Another organisation's invoice is Not found, as on t
 
 import Api
 import Api.Billing as Billing exposing (Detail, Line, Payment)
+import Ask
 import Billing.InvoiceActions as Actions
 import Context exposing (Context, Out(..))
 import Copy.Invoices as Texts
@@ -48,6 +49,7 @@ type alias Model =
     , lines : Table.State Int
     , payments : Table.State Int
     , actions : Actions.Model
+    , voiding : Ask.State Billing.Invoice
     , busy : Bool
     , said : String
     , keys : Api.Keys
@@ -62,6 +64,8 @@ type Msg
     | ActionsMsg Actions.Msg
     | OpenDialog Actions.Mode
     | Act String String
+    | AskVoid Billing.Invoice
+    | VoidMsg Ask.Msg
     | Acted (Result Api.Failure ())
 
 
@@ -78,9 +82,10 @@ init =
     , lines = Table.init "invoice-lines"
     , payments = Table.init "invoice-payments"
     , actions = Actions.init
+    , voiding = Ask.init "invoice-void-dialog"
     , busy = False
     , said = ""
-    , keys = Api.initKeys "invoice-act"
+    , keys = Api.initKeys
     }
 
 
@@ -168,6 +173,22 @@ update context msg model =
                 Nothing ->
                     ( model, Cmd.none, [] )
 
+        AskVoid invoice ->
+            Ask.open "invoice-void" invoice model.voiding
+                |> (\( voiding, cmd ) -> ( { model | voiding = voiding }, Cmd.map VoidMsg cmd, [] ))
+
+        VoidMsg inner ->
+            case Ask.update inner model.voiding of
+                ( voiding, cmd, Just _ ) ->
+                    let
+                        ( next, sent, out ) =
+                            update context (Act "void" (Actions.labels (Settings.locale context.settings)).voided) { model | voiding = voiding }
+                    in
+                    ( next, Cmd.batch [ Cmd.map VoidMsg cmd, sent ], out )
+
+                ( voiding, cmd, Nothing ) ->
+                    ( { model | voiding = voiding }, Cmd.map VoidMsg cmd, [] )
+
         Act suffix said ->
             if model.busy then
                 ( model, Cmd.none, [] )
@@ -175,7 +196,7 @@ update context msg model =
             else
                 let
                     ( key, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
                 in
                 ( { model | busy = True, said = said, keys = keys }
                 , Api.request
@@ -353,7 +374,7 @@ manageButtons context model detail =
                     []
                )
             ++ (if collectable && Money.isZero detail.paid then
-                    [ button "invoice-void" l.void [ Button.danger ] (Act "void" l.voided) ]
+                    [ button "invoice-void" l.void [ Button.danger ] (AskVoid invoice) ]
 
                 else
                     []
@@ -364,7 +385,12 @@ manageButtons context model detail =
 -}
 overlays : Context -> Model -> List (Overlay Msg)
 overlays context model =
-    [ Overlay.map ActionsMsg (Actions.overlay context model.actions) ]
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    Overlay.map ActionsMsg (Actions.overlay context model.actions)
+        :: Ask.overlay context.settings VoidMsg (\invoice -> Texts.voidQuestion locale { number = invoice.number, amount = Money.toString locale invoice.total, tenant = invoice.tenantName }) model.voiding
 
 
 backHref : Model -> Detail -> String
@@ -499,47 +525,18 @@ lineColumns : Locale -> List (Table.Column Line Msg)
 lineColumns locale =
     [ Table.text (Table.columnId "description") (Texts.colDescription locale) .description [ Table.minWidth 280, Table.unsortable ]
     , Table.int (Table.columnId "quantity") (Texts.colQuantity locale) .quantity [ Table.alignRight, Table.width 140, Table.unsortable ]
-    , Table.text (Table.columnId "unit") (Texts.colUnit locale) (\l -> unitText l) [ Table.alignRight, Table.width 160, Table.unsortable ]
+    , Table.text (Table.columnId "unit") (Texts.colUnit locale) (unitText locale) [ Table.alignRight, Table.width 160, Table.unsortable ]
     , Table.money (Table.columnId "amount") (Texts.colAmount locale) .amount [ Table.width 160, Table.unsortable ]
     ]
 
 
-unitText : Line -> String
-unitText line =
+unitText : Locale -> Line -> String
+unitText locale line =
     if line.unitPriceMicro == 0 then
         ""
 
     else
-        micro line.unitPriceMicro
-
-
-{-| A unit price in millionths as text: 400 is "0.0004".
--}
-micro : Int -> String
-micro value =
-    let
-        whole =
-            value // 1000000
-
-        fraction =
-            String.padLeft 6 '0' (String.fromInt (modBy 1000000 value))
-                |> String.foldr
-                    (\c acc ->
-                        if acc == "" && c == '0' then
-                            ""
-
-                        else
-                            String.cons c acc
-                    )
-                    ""
-    in
-    String.fromInt whole
-        ++ (if fraction == "" then
-                ""
-
-            else
-                "." ++ fraction
-           )
+        Billing.unitPrice locale (Money.currencyOf line.amount) line.unitPriceMicro
 
 
 dunningCard : Context -> Detail -> Html Msg

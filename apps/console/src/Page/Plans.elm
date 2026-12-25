@@ -6,6 +6,7 @@ the browser and asks the server's preview for the same number. Read-only; the ed
 -}
 
 import Api
+import Api.Billing as Billing
 import Api.Plans as Plans exposing (Plan, Preview)
 import Context exposing (Context, Out(..))
 import Copy.Billing as Texts
@@ -17,6 +18,8 @@ import Klar.Button as Button
 import Klar.Card as Card
 import Klar.CardList as CardList
 import Klar.Compare as Compare
+import Klar.Date exposing (Date)
+import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -273,19 +276,6 @@ money locale currency minor =
         |> Maybe.withDefault (String.fromInt minor)
 
 
-number : Int -> String
-number n =
-    let
-        group digits =
-            if String.length digits <= 3 then
-                digits
-
-            else
-                group (String.dropRight 3 digits) ++ "\u{00A0}" ++ String.right 3 digits
-    in
-    group (String.fromInt n)
-
-
 priceOf : String -> Plan -> Maybe Plans.Price
 priceOf currency plan =
     List.filter (\p -> p.currency == currency) plan.prices |> List.head
@@ -295,7 +285,7 @@ limitText : Locale -> String -> Plan -> String
 limitText locale metric plan =
     case List.filter (\l -> l.metric == metric) plan.limits |> List.head of
         Just limit ->
-            number limit.included
+            Format.int locale limit.included
                 ++ (if limit.hardCap then
                         " (" ++ PlanTexts.hardLimit locale ++ ")"
 
@@ -351,8 +341,13 @@ planCards context model plans =
             , field (Texts.metricName locale "events_delivered") (limitText locale "events_delivered")
             , field (Texts.metricName locale "storage_gb") (limitText locale "storage_gb")
             , field (Texts.features locale) (featuresText locale)
-            , field "" (\p -> Texts.tenantsOn locale p.tenants)
             ]
+                ++ (if context.user.kind == "staff" then
+                        [ field "" (\p -> Maybe.map (Texts.tenantsOn locale) p.tenants |> Maybe.withDefault "") ]
+
+                    else
+                        []
+                   )
                 ++ (if Context.can context "plan.manage" then
                         [ CardList.field "" (\p -> Link.view [ Link.id ("plan-edit-" ++ p.key), Link.settings context.settings ] (Link.internal (Route.href (Route.PlanEdit p.id))) (PlanTexts.editButton locale)) ]
 
@@ -440,19 +435,19 @@ tiersCard context model plan =
                 , Table.unpaged
                 , Table.columns
                     [ Table.text (Table.columnId "metric") (Texts.colMetric locale) (\r -> Texts.metricName locale r.metric) [ Table.minWidth 160 ]
-                    , Table.text (Table.columnId "from") (Texts.colFrom locale) (\r -> number (limitOf plan r.metric + r.from + 1)) [ Table.width 160 ]
+                    , Table.text (Table.columnId "from") (Texts.colFrom locale) (\r -> Format.int locale (limitOf plan r.metric + r.from + 1)) [ Table.width 160 ]
                     , Table.text (Table.columnId "to")
                         (Texts.colTo locale)
                         (\r ->
                             case r.upTo of
                                 Just n ->
-                                    number (limitOf plan r.metric + n)
+                                    Format.int locale (limitOf plan r.metric + n)
 
                                 Nothing ->
                                     Texts.unlimitedTier locale
                         )
                         [ Table.width 160 ]
-                    , Table.text (Table.columnId "price") (Texts.colUnitPrice locale) (\r -> Plans.unitPriceText r.unitMicro ++ " " ++ currency) [ Table.width 180 ]
+                    , Table.text (Table.columnId "price") (Texts.colUnitPrice locale) (\r -> Money.currency currency |> Maybe.map (\c -> Billing.unitPrice locale c r.unitMicro) |> Maybe.withDefault "") [ Table.width 180 ]
                     ]
                 , Table.remote (Remote.Loaded rows)
                 , Table.rowId Ids.string .id
@@ -470,7 +465,7 @@ type alias HistoryRow =
     { id : String
     , plan : String
     , version : Int
-    , from : String
+    , from : Date
     , current : Bool
     , price : String
     }
@@ -526,7 +521,7 @@ historyCard context model plans =
                                )
                     )
                     [ Table.width 160 ]
-                , Table.text (Table.columnId "from") (Texts.colEffective locale) .from [ Table.width 160 ]
+                , Table.date (Table.columnId "from") (Texts.colEffective locale) .from [ Table.width 160 ]
                 , Table.text (Table.columnId "price") (Texts.colPrice locale) .price [ Table.width 180 ]
                 ]
             , Table.remote (Remote.Loaded rows)

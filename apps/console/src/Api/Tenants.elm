@@ -204,6 +204,7 @@ type alias Overview =
     , suspendedByName : String
     , trail : List TrailRow
     , owner : Maybe { id : Int, name : String }
+    , supportOpen : Bool
     }
 
 
@@ -264,6 +265,7 @@ overviewDecoder =
                         , suspendedByName = ""
                         , trail = []
                         , owner = Nothing
+                        , supportOpen = False
                         }
                     )
                     (Decode.field "billingEmail" Decode.string)
@@ -277,7 +279,7 @@ overviewDecoder =
             )
         |> Decode.andThen
             (\overview ->
-                Decode.map5 (\by trail owner requests open -> { overview | suspendedByName = by, trail = trail, owner = owner, requests7d = requests, openInvoices = open })
+                Decode.map6 (\by trail owner requests open support -> { overview | suspendedByName = by, trail = trail, owner = owner, requests7d = requests, openInvoices = open, supportOpen = support })
                     (Decode.field "suspendedByName" Decode.string)
                     (Decode.oneOf [ Decode.field "trail" (Decode.list trailDecoder), Decode.succeed [] ])
                     (Decode.oneOf
@@ -287,6 +289,7 @@ overviewDecoder =
                     )
                     (Decode.oneOf [ Decode.at [ "counts", "requests7d" ] Decode.int, Decode.succeed 0 ])
                     (Decode.oneOf [ Decode.at [ "counts", "openInvoices" ] Decode.int, Decode.succeed 0 ])
+                    (Decode.oneOf [ Decode.field "supportOpen" Decode.bool, Decode.succeed False ])
             )
 
 

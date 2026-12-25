@@ -66,7 +66,7 @@ init =
     , amountError = Nothing
     , reasonError = Nothing
     , busy = False
-    , keys = Api.initKeys "invoice-action"
+    , keys = Api.initKeys
     , done = False
     }
 
@@ -138,7 +138,7 @@ open context mode detail model =
         , amountError = Nothing
         , reasonError = Nothing
         , busy = False
-        , keys = Api.initKeys (context.keySeed ++ "-invoice-" ++ String.fromInt invoice.id)
+        , keys = Api.initKeys
       }
     , Cmd.map ModalMsg cmd
     )
@@ -168,7 +168,7 @@ update context msg model =
                 ( Just amount, False ) ->
                     let
                         ( key, keys ) =
-                            Api.takeKey model.keys
+                            Api.takeKey context.keySeed model.keys
 
                         ( suffix, fields ) =
                             if model.mode == Pay then
@@ -223,7 +223,7 @@ update context msg model =
                         ( settled, Cmd.none, [ SessionEnded ] )
 
                     else if failure.status == 422 then
-                        ( { settled | amountError = Api.fieldMessage "amountMinor" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, [] )
+                        ( { settled | amountError = Api.fieldMessage "amountMinor" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, Context.unshown [ "amountMinor", "reason" ] failure )
 
                     else
                         ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )

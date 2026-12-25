@@ -61,7 +61,7 @@ type Event
     | Stored Env
 
 
-init : { flagKey : String, env : String, seed : String } -> Model
+init : { flagKey : String, env : String } -> Model
 init config =
     { flagKey = config.flagKey
     , env = config.env
@@ -71,7 +71,7 @@ init config =
     , target = 0
     , comment = ""
     , problem = False
-    , keys = Api.initKeys (config.seed ++ "-hist-" ++ config.flagKey ++ "-" ++ config.env)
+    , keys = Api.initKeys
     }
 
 
@@ -164,7 +164,7 @@ update context msg model =
             else
                 let
                     ( key, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
                 in
                 ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
                 , Api.request

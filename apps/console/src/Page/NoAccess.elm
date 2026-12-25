@@ -5,6 +5,7 @@ module Page.NoAccess exposing (view)
 
 import Context exposing (Context)
 import Copy
+import Copy.Roles as Roles
 import Html exposing (Html)
 import Klar.Button as Button
 import Klar.Link as Link
@@ -21,7 +22,7 @@ view context permission =
     in
     StatusPage.view
         [ StatusPage.title (Copy.noAccess locale)
-        , StatusPage.description (Copy.noAccessText locale ++ " " ++ Copy.needs locale permission)
+        , StatusPage.description (Copy.noAccessText locale ++ " " ++ Copy.needs locale (Roles.permissionLabel locale permission))
         , StatusPage.actions
             [ Button.view [ Button.primary, Button.href (Link.internal (Route.href Route.Home)), Button.settings context.settings ] (Copy.goToStart locale) ]
         , StatusPage.headingLevel 1

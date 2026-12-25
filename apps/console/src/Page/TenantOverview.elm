@@ -10,6 +10,7 @@ same page for the own organisation, without the lifecycle.
 
 import Api
 import Api.Tenants as Tenants exposing (Overview)
+import Billing.TenantScope as TenantScope
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Admin as AdminTexts
@@ -41,7 +42,6 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Route
 import Ui
-import Url
 import ViewAs
 
 
@@ -79,7 +79,7 @@ init =
     , dialog = ConfirmDialog.init "tenant-transition-dialog"
     , event = Nothing
     , reason = ""
-    , keys = Api.initKeys "tenant-overview"
+    , keys = Api.initKeys
     , viewAs = ViewAs.init "tenant-view-as-dialog"
     }
 
@@ -107,7 +107,7 @@ enter context id model =
             else
                 Remote.NotAsked
     in
-    ( { model | id = id, tenant = Remote.refresh base, keys = Api.initKeys (context.keySeed ++ "-tenant-" ++ String.fromInt id) }
+    ( { model | id = id, tenant = Remote.refresh base, keys = Api.initKeys }
     , fetch context id
     , []
     )
@@ -221,7 +221,7 @@ update context msg model =
                 ( Just event, Just tenant ) ->
                     let
                         ( key, keys ) =
-                            Api.takeKey model.keys
+                            Api.takeKey context.keySeed model.keys
                     in
                     ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
                     , Api.request
@@ -549,7 +549,7 @@ view context model =
                 ++ (case owner of
                         Just _ ->
                             if context.user.kind == "staff" && Context.can context "impersonate.start" then
-                                [ Button.view [ Button.secondary, Button.id "tenant-view-as", Button.icon Icon.eye, Button.onClick OpenViewAs, Button.settings context.settings ] (SupportTexts.viewAsOwner locale) ]
+                                [ Button.view [ Button.secondary, Button.id "tenant-view-as", Button.icon Icon.eye, Button.onClick OpenViewAs, Button.disabled (Maybe.map .supportOpen (Remote.toMaybe model.tenant) /= Just True), Button.settings context.settings ] (SupportTexts.viewAsOwner locale) ]
 
                             else
                                 []
@@ -561,7 +561,18 @@ view context model =
     { header = Ui.pageHeader { title = heading, subtitle = subtitle, actions = actions }
     , body =
         Layout.stack [ Layout.gap 4 ]
-            (RemoteView.view [ RemoteView.onRetry Retry, RemoteView.settings context.settings ] model.tenant (body context model))
+            (RemoteView.view [ RemoteView.onRetry Retry, RemoteView.settings context.settings ]
+                model.tenant
+                (\tenant ->
+                    (if tenant.owner == Nothing then
+                        []
+
+                     else
+                        ViewAs.closedNote context tenant.supportOpen
+                    )
+                        ++ body context model tenant
+                )
+            )
     }
 
 
@@ -577,7 +588,7 @@ isFound tenant =
             True
 
 
-{-| "Open invoices": a tile for those who may read invoices, linking to the invoices of this
+{-| "Open invoices" (open or uncollectible): a tile for those who may read invoices, linking to the invoices of this
 organisation (the platform list for staff, the billing screen for a member).
 -}
 openInvoicesStat : Context -> Overview -> List (Html Msg)
@@ -588,7 +599,7 @@ openInvoicesStat context tenant =
 
         target =
             if context.user.kind == "staff" && Context.can context "invoice.read" then
-                Just (Route.href Route.Invoices ++ "?tenant=" ++ String.fromInt tenant.id ++ "&rule=" ++ Url.percentEncode openRule)
+                Just (Route.href Route.Invoices ++ "?" ++ TenantScope.address tenant.id [ "open", "uncollectible" ])
 
             else if context.user.kind /= "staff" && Context.can context "billing.read" then
                 Just (Route.href (Route.TenantBilling tenant.id))
@@ -602,10 +613,3 @@ openInvoicesStat context tenant =
 
         Nothing ->
             []
-
-
-{-| The list address of the Invoices screen keeps its filter as a rule: status is open.
--}
-openRule : String
-openRule =
-    "{\"type\":\"group\",\"combinator\":\"all\",\"not\":false,\"children\":[{\"type\":\"condition\",\"field\":\"status\",\"operator\":\"is\",\"values\":[\"open\"]}]}"

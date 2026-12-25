@@ -26,6 +26,7 @@ module Copy.Webhooks exposing
     , emptyTitle
     , enableLabel
     , eventsCount
+    , leaveQuestion
     , limitLine
     , listIntro
     , neverDelivered
@@ -150,6 +151,17 @@ disabledReason locale reason =
 
         _ ->
             Locale.pick locale { nb = "Slått av for hånd", en = "Disabled by hand" }
+
+
+{-| The same question as the rest of the app asks before a page with unsaved input is left.
+-}
+leaveQuestion : Locale -> { question : String, message : String, consequences : List String, confirm : String }
+leaveQuestion locale =
+    { question = Locale.pick locale { nb = "Lukke uten å lagre?", en = "Close without saving?" }
+    , message = Locale.pick locale { nb = "Det du har skrevet, går tapt.", en = "What you have written is lost." }
+    , consequences = []
+    , confirm = Locale.pick locale { nb = "Lukk uten å lagre", en = "Close without saving" }
+    }
 
 
 emptyTitle : Locale -> String

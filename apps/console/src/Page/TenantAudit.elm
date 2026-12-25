@@ -11,6 +11,7 @@ import Api.Json as Json
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Audit as Texts
+import Copy.AuditSentence as AuditSentence
 import Html exposing (Html)
 import Klar.AuditLog as AuditLog
 import Klar.Button as Button
@@ -129,9 +130,20 @@ entry context row =
         locale =
             Settings.locale context.settings
 
+        sentence =
+            AuditSentence.sentence locale row.summary
+
+        title =
+            Texts.actionName locale row.action row.summary
+
         base =
-            AuditLog.entry { id = row.id, actor = row.userName, action = Texts.actionName locale row.action row.summary, at = row.at }
-                |> AuditLog.withDetail row.summary
+            AuditLog.entry { id = row.id, actor = row.userName, action = title, at = row.at }
+                |> (if sentence == title then
+                        identity
+
+                    else
+                        AuditLog.withDetail sentence
+                   )
 
         acting =
             if row.onBehalfOfId > 0 then
@@ -173,7 +185,7 @@ view context model =
                 ]
                 (Texts.exportCsv locale)
     in
-    { header = Ui.pageHeader { title = Copy.auditLog locale, subtitle = Texts.tenantIntro locale, actions = [ export ] }
+    { header = Ui.pageHeader { title = Copy.auditLog locale, subtitle = Texts.tenantIntro locale (context.user.kind == "staff"), actions = [ export ] }
     , body =
         Layout.stack [ Layout.gap 3 ]
             [ AuditLog.view

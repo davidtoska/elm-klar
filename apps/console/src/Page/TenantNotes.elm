@@ -46,7 +46,7 @@ init =
     , thread = Thread.init "tenant-notes"
     , sending = False
     , problem = Nothing
-    , keys = Api.initKeys "tenant-notes"
+    , keys = Api.initKeys
     }
 
 
@@ -76,7 +76,7 @@ enter context id model =
                 { model | notes = Remote.refresh model.notes }
 
             else
-                { init | tenantId = id, notes = Remote.Loading, keys = Api.initKeys (context.keySeed ++ "-notes") }
+                { init | tenantId = id, notes = Remote.Loading, keys = Api.initKeys }
     in
     ( next, fetch context id, [] )
 
@@ -124,7 +124,7 @@ update context msg model =
             else
                 let
                     ( key, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
                 in
                 ( { model | sending = True, problem = Nothing, keys = keys }
                 , Api.request
@@ -163,7 +163,7 @@ update context msg model =
         Resolve id flag ->
             let
                 ( key, keys ) =
-                    Api.takeKey model.keys
+                    Api.takeKey context.keySeed model.keys
             in
             ( { model | keys = keys }
             , Api.request

@@ -14,6 +14,7 @@ import Browser.Events
 import Browser.Navigation as Nav
 import Context exposing (Out(..))
 import Copy.Support as SupportTexts
+import Dict
 import Flags
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -38,7 +39,7 @@ import Shell.Keys exposing (keyRoute, shortcuts)
 import Shell.Palette as Palette
 import Shell.Types exposing (Auth(..), Model, Msg(..))
 import Shell.View as View
-import Shell.Wiring exposing (apply, applyAll, contextOf, enter, enterHome, follow, loadAccept, originOf, reload, reloadBell, session, signedInAs, signedOut, slugOf, tokenOf)
+import Shell.Wiring exposing (apply, applyAll, contextOf, enter, enterHome, follow, keySeed, loadAccept, originOf, placeOf, recheck, reload, reloadBell, session, signedInAs, signedOut, slugOf, tokenOf)
 import Task
 import Time
 import Url exposing (Url)
@@ -101,7 +102,7 @@ init raw url key =
       , origin = originOf url
       , query = Route.queryOf url
       , settings = flags.settings
-      , shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries flags.settings Nothing) route
+      , shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries flags.settings Nothing Nothing) route
       , navKey = key
       , auth = Checking
       , seed = flags.seed
@@ -121,6 +122,7 @@ init raw url key =
       , palette = Palette.init
       , help = ShortcutHelp.init "shortcut-help"
       , shortcuts = Shortcut.init
+      , tenantNames = Dict.empty
       }
     , Cmd.batch
         [ Api.request
@@ -142,8 +144,14 @@ init raw url key =
 -- UPDATE
 
 
+{-| Every message is counted: the count is in the seed of the Idempotency-Keys (`Shell.Wiring.keySeed`).
+-}
 update : Msg -> Model -> ( Model, Cmd Msg )
-update msg model =
+update msg previous =
+    let
+        model =
+            { previous | counter = previous.counter + 1 }
+    in
     case msg of
         ShellMsg inner ->
             let
@@ -226,12 +234,12 @@ update msg model =
             ( model, Cmd.none )
 
         SwitchTo email ->
-            ( { model | counter = model.counter + 1 }
+            ( model
             , Api.request
                 { locale = Settings.locale model.settings
                 , method = "POST"
                 , path = "/api/session/switch"
-                , key = "console-" ++ model.seed ++ "-switch-" ++ String.fromInt model.counter
+                , key = "console-" ++ keySeed model ++ "-switch"
                 , body = Just (Encode.object [ ( "email", Encode.string email ) ])
                 , decoder = Api.Session.sessionDecoder
                 , toMsg = GotSwitch
@@ -249,8 +257,8 @@ update msg model =
             ( model, Cmd.none )
 
         StopViewing ->
-            ( { model | counter = model.counter + 1 }
-            , Banner.stop (Settings.locale model.settings) ("console-" ++ model.seed ++ "-stop-" ++ String.fromInt model.counter) GotStop
+            ( model
+            , Banner.stop (Settings.locale model.settings) ("console-" ++ keySeed model ++ "-stop") GotStop
             )
 
         GotStop (Ok tenantId) ->
@@ -274,20 +282,56 @@ update msg model =
         Reloaded _ (Err _) ->
             signedOut False model
 
+        Rechecked (Ok answered) ->
+            case session model of
+                Just signedIn ->
+                    case ( signedIn.impersonation, answered.impersonation ) of
+                        ( Just viewing, Nothing ) ->
+                            -- the customer switched support access off, a colleague ended it, or the time was up
+                            update (Reloaded (Route.Tenant viewing.tenantId) (Ok answered)) model
+                                |> apply (Notify Theme.Warning (SupportTexts.sessionOver (Settings.locale model.settings) viewing.tenantName))
+
+                        _ ->
+                            if signedIn.user.id == answered.user.id && signedIn.secondFactor /= answered.secondFactor then
+                                update (Reloaded model.route (Ok answered)) model
+
+                            else if signedIn.user.id == answered.user.id then
+                                ( { model | auth = SignedIn { signedIn | impersonation = answered.impersonation } }, Cmd.none )
+
+                            else
+                                ( model, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        Rechecked (Err failure) ->
+            if failure.status == 401 then
+                signedOut True model
+
+            else
+                ( model, Cmd.none )
+
+        GotTenantName id (Ok name) ->
+            let
+                named =
+                    { model | tenantNames = Dict.insert id name model.tenantNames }
+            in
+            ( { named | shell = AppShell.setPage (Navigation.entries named.settings (placeOf named) (session named)) (Navigation.current named.route) named.shell }
+            , Cmd.none
+            )
+
+        GotTenantName _ (Err _) ->
+            ( model, Cmd.none )
+
         Tick now ->
             case model.auth of
                 SignedIn signedIn ->
                     let
-                        ( counted, over ) =
+                        counted =
                             Banner.countDown signedIn
                     in
                     ( { model | settings = Settings.withNow now model.settings, auth = SignedIn counted }
-                    , case ( over, signedIn.impersonation ) of
-                        ( True, Just viewing ) ->
-                            reload model (Route.Tenant viewing.tenantId)
-
-                        _ ->
-                            Cmd.none
+                    , recheck model
                     )
 
                 _ ->
@@ -310,6 +354,10 @@ update msg model =
         GotChanges (Err failure) ->
             if failure.status == 401 then
                 signedOut True model
+
+            else if failure.code == "mfaRequired" then
+                -- the organisation asks for two-step sign-in now: the page that sets it up is next
+                ( model, recheck model )
 
             else
                 ( model, Cmd.none )
@@ -340,7 +388,7 @@ update msg model =
         BellMsg inner ->
             let
                 ( bell, cmd, outs ) =
-                    Bell.update model.settings model.seed inner model.bell
+                    Bell.update model.settings (keySeed model) inner model.bell
             in
             applyAll outs ( { model | bell = bell }, Cmd.map BellMsg cmd )
 
@@ -447,7 +495,7 @@ update msg model =
         SignInMsg inner ->
             let
                 ( form, cmd, result ) =
-                    Page.SignIn.update model.settings model.seed inner model.signIn
+                    Page.SignIn.update model.settings (keySeed model) inner model.signIn
             in
             case result of
                 Just signedIn ->
@@ -482,12 +530,12 @@ update msg model =
                     ( { model | provider = provider }, Cmd.map ProviderMsg cmd )
 
         SignOutClicked ->
-            ( { model | counter = model.counter + 1 }
+            ( model
             , Api.request
                 { locale = Settings.locale model.settings
                 , method = "DELETE"
                 , path = "/api/session"
-                , key = "console-" ++ model.seed ++ "-out-" ++ String.fromInt model.counter
+                , key = "console-" ++ keySeed model ++ "-out"
                 , body = Just (Encode.object [])
                 , decoder = Decode.succeed ()
                 , toMsg = GotSignOut

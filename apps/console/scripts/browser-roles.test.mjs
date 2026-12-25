@@ -161,7 +161,7 @@ test('a role in use cannot be deleted: the dialog says how many; a new role can'
   await see(page, 'Delete the role Integrations?');
   await page.evaluate(`Array.from(document.querySelectorAll('[role=alertdialog] button, [role=dialog] button')).find(e => e.textContent.trim() === 'Delete role').click()`);
   await frames(page);
-  await see(page, 'still use this role');
+  await see(page, 'This role is still used by');
   await press('Cancel');
   // Add members through the drawer, then they show in the list.
   const night = roles.find((r) => r.name === 'Night crew');

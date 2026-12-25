@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { api, checkPage, click, fill, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { driver } from './drive.mjs';
 
 const KARI = { email: 'kari@nordlys.example', password: 'console-owner-1' };
 
@@ -123,6 +124,7 @@ test('J4 typing the form: create a key, the secret is shown once, Done waits for
   await page.wait(`!!document.querySelector('#api-key-created')`, 'the secret page');
   const secret = await page.evaluate(`(() => { const e = document.querySelector('#api-key-secret-code'); return (e && e.textContent) || ''; })()`);
   assert.match(secret, /^ck_/, 'the secret is shown');
+  assert.equal(await page.evaluate('document.activeElement.id'), 'api-key-secret-head', 'the focus is on the warning (console-2-18)');
   assert.equal(await page.evaluate(`document.querySelector('#api-key-done').hasAttribute('disabled') || document.querySelector('#api-key-done').getAttribute('aria-disabled') === 'true'`), true, 'Done waits for the box');
   await page.evaluate(`document.querySelector('#api-key-stored').click()`);
   await frames(page);
@@ -130,6 +132,8 @@ test('J4 typing the form: create a key, the secret is shown once, Done waits for
   await open(`/tenants/${tenantId}/api-keys`);
   await settled('API keys');
   await see(page, 'Typed key');
+  // the day that was chosen, not the instant it ends in another zone (console-2-15)
+  assert.ok((await page.evaluate(`Array.from(document.querySelectorAll('tr')).find(r => r.textContent.includes('Typed key')).innerText`)).includes(expiry), `the list shows ${expiry}`);
   assert.ok(!(await page.evaluate('document.documentElement.outerHTML')).includes(secret), 'after a reload the secret is nowhere in the page');
   await press('Check a key');
   await page.wait(`!!document.querySelector('#api-key-check-value')`, 'the check field');
@@ -223,4 +227,28 @@ test('J4 used and J5 revoked (S12): a call with the secret answers 200 and is in
   await frames(page);
   await see(page, 'The key was revoked');
   await see(page, 'Request and response');
+});
+
+const go = driver(() => ({ page, app }));
+
+test('console-2-5: Rotate now asks first, and the new secret stays until it is said to be stored', { timeout: 240000 }, async () => {
+  await go.as('kari');
+  await go.open(`/tenants/${tenantId}/api-keys`);
+  const row = `Array.from(document.querySelectorAll('tr')).find(r => r.textContent.includes('Active') && r.querySelector('button'))`;
+  await go.clickOn(`Array.from(${row}.querySelectorAll('button')).pop()`, 'the menu of a key');
+  await go.press('Rotate now');
+  assert.match(await go.dialog(), /stops/);
+  await page.key('Escape');
+  await go.noDialog();
+  await go.clickOn(`Array.from(${row}.querySelectorAll('button')).pop()`, 'the menu of a key');
+  await go.press('Rotate now');
+  await go.dialog();
+  await go.press('Rotate now');
+  await page.wait(`!!document.querySelector('#api-key-secret-dialog')`, 'the secret');
+  await page.key('Escape');
+  await frames(page);
+  assert.match(await go.dialog(), /Store the secret first/, 'Escape does not close it');
+  await go.clickOn(`document.querySelector('#api-key-secret-stored')`, 'the box');
+  await go.id('api-key-secret-close');
+  await go.noDialog();
 });

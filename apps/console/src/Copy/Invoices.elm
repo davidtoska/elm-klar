@@ -6,7 +6,6 @@ module Copy.Invoices exposing
     , billingIntro
     , billingTitle
     , buyer
-    , changeLine
     , changesEmpty
     , changesTitle
     , colAmount
@@ -101,6 +100,7 @@ module Copy.Invoices exposing
     , upcomingTitle
     , vatIdLine
     , vatLine
+    , voidQuestion
     )
 
 {-| The texts of the invoice list, one invoice, the printed invoice and the billing screen (S19).
@@ -640,6 +640,21 @@ upcomingIntro locale issue range =
         ("Issued " ++ issue ++ " for the period " ++ range ++ ". Usage to date this month is included.")
 
 
+voidQuestion : Locale -> { number : String, amount : String, tenant : String } -> { question : String, message : String, consequences : List String, confirm : String }
+voidQuestion locale { number, amount, tenant } =
+    { question = pick locale ("Annullere " ++ number ++ "?") ("Void " ++ number ++ "?")
+    , message =
+        pick locale
+            ("Fakturaen på " ++ amount ++ " til " ++ tenant ++ " annulleres. Det kan ikke angres.")
+            ("The invoice of " ++ amount ++ " to " ++ tenant ++ " is voided. It cannot be undone.")
+    , consequences =
+        [ pick locale "Kunden skylder ikke lenger beløpet." "The customer no longer owes the amount."
+        , pick locale "Fakturaen kan ikke betales eller krediteres etterpå." "The invoice cannot be paid or credited afterwards."
+        ]
+    , confirm = pick locale "Annuller fakturaen" "Void the invoice"
+    }
+
+
 invoicesTitle : Locale -> String
 invoicesTitle locale =
     pick locale "Fakturaer" "Invoices"
@@ -653,19 +668,6 @@ changesTitle locale =
 changesEmpty : Locale -> String
 changesEmpty locale =
     pick locale "Ingen endringer ennå." "No changes yet."
-
-
-changeLine : Locale -> { kind : String, fromPlan : String, toPlan : String, fromSeats : Int, toSeats : Int } -> String
-changeLine locale c =
-    let
-        seatsText =
-            String.fromInt c.fromSeats ++ " -> " ++ String.fromInt c.toSeats
-    in
-    if c.fromPlan /= c.toPlan then
-        pick locale ("Plan " ++ c.fromPlan ++ " -> " ++ c.toPlan ++ ", seter " ++ seatsText) ("Plan " ++ c.fromPlan ++ " -> " ++ c.toPlan ++ ", seats " ++ seatsText)
-
-    else
-        pick locale ("Seter " ++ seatsText) ("Seats " ++ seatsText)
 
 
 estimateTitle : Locale -> String

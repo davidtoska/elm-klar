@@ -71,7 +71,7 @@ init =
     , seatsError = Nothing
     , sequence = 0
     , busy = False
-    , keys = Api.initKeys "change"
+    , keys = Api.initKeys
     , done = False
     }
 
@@ -95,7 +95,7 @@ open context tenant subscription model =
         , planError = Nothing
         , seatsError = Nothing
         , busy = False
-        , keys = Api.initKeys (context.keySeed ++ "-change-" ++ String.fromInt tenant)
+        , keys = Api.initKeys
       }
     , Cmd.map ModalMsg cmd
     )
@@ -202,9 +202,10 @@ update context msg model =
                             ( model, Cmd.none, [ SessionEnded ] )
 
                         else if failure.status == 422 then
-                            quiet
-                                { model | preview = Remote.NotAsked, planError = Api.fieldMessage "planKey" failure, seatsError = Api.fieldMessage "seats" failure }
-                                Cmd.none
+                            ( { model | preview = Remote.NotAsked, planError = Api.fieldMessage "planKey" failure, seatsError = Api.fieldMessage "seats" failure }
+                            , Cmd.none
+                            , Context.unshown [ "planKey", "seats" ] failure
+                            )
 
                         else
                             ( { model | preview = Remote.NotAsked }, Cmd.none, [ Notify Theme.Danger (Texts.previewFailed locale) ] )
@@ -214,7 +215,7 @@ update context msg model =
                 ( Just preview, False ) ->
                     let
                         ( key, keys ) =
-                            Api.takeKey model.keys
+                            Api.takeKey context.keySeed model.keys
                     in
                     ( { model | busy = True, keys = keys }
                     , Api.request
@@ -265,7 +266,10 @@ update context msg model =
                         askPreview context settled |> (\( next, cmd ) -> ( next, cmd, [ Notify Theme.Warning (Texts.previewMoved locale) ] ))
 
                     else if failure.status == 422 then
-                        quiet { settled | planError = Api.fieldMessage "planKey" failure, seatsError = Api.fieldMessage "seats" failure } Cmd.none
+                        ( { settled | planError = Api.fieldMessage "planKey" failure, seatsError = Api.fieldMessage "seats" failure }
+                        , Cmd.none
+                        , Context.unshown [ "planKey", "seats" ] failure
+                        )
 
                     else
                         ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )

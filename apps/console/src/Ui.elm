@@ -4,12 +4,13 @@ module Ui exposing (changes, frame, pageHeader, statusTone, trail)
 knows a screen.
 -}
 
+import Copy.AuditSentence as AuditSentence
 import Html exposing (Html)
 import Klar.Card as Card
 import Klar.Diff as Diff
 import Klar.Layout as Layout
 import Klar.PageHeader as PageHeader
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
@@ -85,7 +86,7 @@ trail settings config =
             Timeline.view [ Timeline.ariaLabel config.title, Timeline.compact, Timeline.id config.id, Timeline.settings settings ]
                 (List.map
                     (\row ->
-                        Timeline.event ("trail-" ++ String.fromInt row.id) row.at row.summary
+                        Timeline.event ("trail-" ++ String.fromInt row.id) row.at (AuditSentence.sentence (Settings.locale settings) row.summary)
                             |> Timeline.withAuthor row.userName
                     )
                     config.rows

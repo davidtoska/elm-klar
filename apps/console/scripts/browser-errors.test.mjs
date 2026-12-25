@@ -136,7 +136,7 @@ NAMES.forEach((who, column) => test(`every address as ${who}: the page, No acces
     const heading = await h1();
     const got = heading === 'No access' ? 'no' : heading === 'Not found' ? '404' : 'ok';
     assert.equal(got, row.split(/\s+/)[column], `${who} at ${path} (heading ${heading})`);
-    if (got === 'no') assert.match(await main(), /permission [a-z]+\.[a-zA-Z]+/, 'No access names the permission');
+    if (got === 'no') assert.match(await main(), /It needs the permission "(?![a-z]+\.[a-zA-Z]+")[^"]+"/, 'No access names the permission in words');
     assert.doesNotMatch(await main(), /Try again/, `nothing failed at ${path}`);
     assert.deepEqual(await checkPage(page), [], `${who} at ${path} passes the page checks`);
     assert.deepEqual(page.errors.slice(seen).map(e => JSON.stringify(e)), [], `${who} at ${path}: no console error and no refused request`);

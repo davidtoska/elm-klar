@@ -7,6 +7,7 @@ module Copy.Change exposing
     , cancelChange
     , cancelChangeDone
     , changeApplied
+    , changeLine
     , changePlan
     , changeScheduled
     , closeLabel
@@ -21,6 +22,7 @@ module Copy.Change exposing
     , downloadAudit
     , downloadInvoices
     , downloadMembers
+    , endQuestion
     , endingText
     , extendDone
     , extendTitle
@@ -29,6 +31,8 @@ module Copy.Change exposing
     , fieldPlan
     , fieldSeats
     , noRestoreRight
+    , noneEnds
+    , noneFree
     , pendingTitle
     , previewFailed
     , previewHint
@@ -179,6 +183,22 @@ cancelAtEnd locale =
     pick locale "Avslutt ved periodens slutt" "Cancel at period end"
 
 
+endQuestion : Locale -> String -> { question : String, message : String, consequences : List String, confirm : String }
+endQuestion locale date =
+    { question = pick locale "Avslutte abonnementet?" "Cancel the subscription?"
+    , message =
+        pick locale
+            ("Abonnementet avsluttes " ++ date ++ ". Til da kan det gjenopptas her.")
+            ("The subscription ends on " ++ date ++ ". Until then it can be resumed here.")
+    , consequences =
+        [ pick locale "Alt fungerer som før til den datoen." "Everything works as before until that date."
+        , pick locale "Deretter stenges organisasjonen: medlemmene kan ikke lenger bruke Console, og API-nøklene slutter å virke." "After it the organisation is closed: its members can no longer use Console, and its API keys stop working."
+        , pick locale "Det kommer ingen flere fakturaer." "No more invoices are issued."
+        ]
+    , confirm = cancelAtEnd locale
+    }
+
+
 endingText : Locale -> String -> String
 endingText locale date =
     pick locale ("Abonnementet avsluttes " ++ date ++ ". Alt fungerer til da.") ("The subscription ends on " ++ date ++ ". Everything works until then.")
@@ -288,3 +308,52 @@ bulkExtended locale extended skipped =
     pick locale
         (counted locale extended "prøveperiode forlenget" "prøveperioder forlenget" ++ ", " ++ String.fromInt skipped ++ " hoppet over (ikke i prøve eller ved grensen).")
         (counted locale extended "trial extended" "trials extended" ++ ", " ++ String.fromInt skipped ++ " skipped (not in trial, or at the limit).")
+
+
+noneEnds : Locale -> String -> String
+noneEnds locale date =
+    pick locale
+        ("Abonnementet avsluttes " ++ date ++ ". Det kommer ingen flere fakturaer.")
+        ("The subscription ends on " ++ date ++ ". No more invoices will be issued.")
+
+
+noneFree : Locale -> String -> String
+noneFree locale date =
+    pick locale
+        ("Prøveperioden slutter " ++ date ++ " uten betalingsmåte. Organisasjonen går over til gratisplanen, og det kommer ingen faktura.")
+        ("The trial ends on " ++ date ++ " without a payment method. The organisation moves to the free plan and no invoice is issued.")
+
+
+changeLine : Locale -> { kind : String, fromPlan : String, toPlan : String, fromSeats : Int, toSeats : Int } -> String
+changeLine locale c =
+    let
+        seatWord n =
+            pick locale (counted locale n "brukerplass" "brukerplasser") (counted locale n "seat" "seats")
+
+        seatChange =
+            pick locale "brukerplasser fra " "seats from " ++ String.fromInt c.fromSeats ++ pick locale " til " " to " ++ String.fromInt c.toSeats
+
+        planChange =
+            pick locale "Plan fra " "Plan from " ++ c.fromPlan ++ pick locale " til " " to " ++ c.toPlan
+
+        change =
+            if c.fromPlan == "" then
+                pick locale "Startet på " "Started on " ++ c.toPlan ++ pick locale " med " " with " ++ seatWord c.toSeats
+
+            else if c.fromPlan /= c.toPlan && c.fromSeats /= c.toSeats then
+                planChange ++ ", " ++ seatChange
+
+            else if c.fromPlan /= c.toPlan then
+                planChange
+
+            else if c.fromSeats /= c.toSeats then
+                pick locale "Brukerplasser fra " "Seats from " ++ String.fromInt c.fromSeats ++ pick locale " til " " to " ++ String.fromInt c.toSeats
+
+            else
+                c.toPlan ++ ", " ++ seatWord c.toSeats
+    in
+    if c.kind == "scheduled" then
+        pick locale "Planlagt: " "Scheduled: " ++ change
+
+    else
+        change

@@ -38,6 +38,7 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.RolloutParts as Parts
+import Time
 import Ui
 
 
@@ -128,7 +129,7 @@ init =
     , variation = "on"
     , errors = Dict.empty
     , busy = False
-    , keys = Api.initKeys "rollouts"
+    , keys = Api.initKeys
     }
 
 
@@ -165,7 +166,7 @@ fetch context =
 
 enter : Context -> Model -> ( Model, Cmd Msg, List Out )
 enter context model =
-    ( { model | data = Remote.refresh model.data, keys = Api.initKeys (context.keySeed ++ "-rollouts") }, fetch context, [] )
+    ( { model | data = Remote.refresh model.data, keys = Api.initKeys }, fetch context, [] )
 
 
 failed : Api.Failure -> List Out
@@ -193,7 +194,7 @@ write : Context -> Model -> String -> Encode.Value -> Decode.Decoder a -> (Resul
 write context model path body decoder toMsg =
     let
         ( key, keys ) =
-            Api.takeKey model.keys
+            Api.takeKey context.keySeed model.keys
     in
     ( { model | keys = keys }
     , Api.request
@@ -312,16 +313,16 @@ update context msg model =
                                         , []
                                         )
 
-        Moved round result ->
+        Moved round answered ->
             if round /= model.round then
                 ( model, Cmd.none, [] )
 
             else
                 let
                     settled =
-                        { model | keys = Api.settleKey result model.keys }
+                        { model | keys = Api.settleKey answered model.keys }
                 in
-                case result of
+                case inLocalTime context answered of
                     Ok rollout ->
                         ( { settled
                             | columns = Kanban.replaceCard cardIds .id rollout model.columns
@@ -417,12 +418,12 @@ update context msg model =
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Acted result ->
+        Acted answered ->
             let
                 settled =
-                    { model | keys = Api.settleKey result model.keys, acting = False }
+                    { model | keys = Api.settleKey answered model.keys, acting = False }
             in
-            case result of
+            case inLocalTime context answered of
                 Ok rollout ->
                     let
                         items =
@@ -530,13 +531,29 @@ update context msg model =
 
                 Err failure ->
                     if failure.status == 422 then
-                        ( { settled | errors = failure.fields }, Cmd.none, [] )
+                        ( { settled | errors = failure.fields }, Cmd.none, Context.unshown [ "flagKey", "variation" ] failure )
 
                     else if failure.status == 409 then
                         ( { settled | errors = Dict.singleton "flagKey" failure.message }, Cmd.none, [] )
 
                     else
                         ( settled, Cmd.none, failed failure )
+
+
+{-| The server's refusal of a move that comes too early carries the moment; the page says it in the
+reader's time zone, as everywhere else.
+-}
+inLocalTime : Context -> Result Api.Failure a -> Result Api.Failure a
+inLocalTime context =
+    Result.mapError
+        (\failure ->
+            case ( failure.code, Maybe.map (Decode.decodeValue (Decode.field "availableAt" Decode.int)) failure.current ) of
+                ( "soakNotElapsed", Just (Ok at) ) ->
+                    { failure | message = Texts.tooEarly (Settings.locale context.settings) (Settings.dateTime context.settings (Time.millisToPosix at)) }
+
+                _ ->
+                    failure
+        )
 
 
 canWrite : Context -> Bool
@@ -594,7 +611,7 @@ drawerButtons context model rollout =
 footerButtons : Context -> Model -> List (Html Msg)
 footerButtons context model =
     (model.open |> Maybe.map (drawerButtons context model) |> Maybe.withDefault [])
-        ++ [ Button.view [ Button.secondary, Button.id "rollout-close", Button.onClick CloseDrawer, Button.settings context.settings ] (Texts.cancel (Settings.locale context.settings)) ]
+        ++ [ Button.view [ Button.secondary, Button.id "rollout-close", Button.onClick CloseDrawer, Button.settings context.settings ] (Texts.close (Settings.locale context.settings)) ]
 
 
 overlays : Context -> Model -> List (Overlay Msg)
@@ -681,6 +698,12 @@ boardView context model =
             Nothing ->
                 []
          )
+            ++ (if canWrite context then
+                    []
+
+                else
+                    [ Text.caption (Texts.readOnly locale) ]
+               )
             ++ [ Html.div [ Attributes.id "rollouts-board-wrap" ]
                     [ Kanban.view BoardMsg
                         [ Kanban.onOpen Open
@@ -693,6 +716,7 @@ boardView context model =
                                     Remote.NotAsked
                             )
                         , Kanban.onRetrySave RetryMove
+                        , Kanban.disabled (not (canWrite context))
                         , Kanban.settings context.settings
                         ]
                         { label = Texts.boardLabel locale

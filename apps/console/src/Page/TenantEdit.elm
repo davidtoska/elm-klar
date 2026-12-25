@@ -79,7 +79,24 @@ tenantForm locale =
         |> Spec.with (Spec.text (Texts.timezone locale) |> Spec.required |> Spec.serverKey "timezone")
         |> Spec.with (Spec.tags (Texts.tags locale) |> Spec.atMost 12 |> Spec.serverKey "tags")
         |> Spec.with (Spec.choice (Ids.list identity themeKeys) (Texts.theme locale) |> Spec.serverKey "theme")
+        |> Spec.checkFields norwegianPostalCode
         |> Spec.build
+
+
+{-| The rule the server also keeps: a Norwegian postal code is four digits. (New tenant has a masked
+field for it; here the country can change under a code that is already written.)
+-}
+norwegianPostalCode : Locale -> Fields -> Form.State () -> List (Form.Problem ())
+norwegianPostalCode locale f state =
+    let
+        code =
+            String.trim (Form.get f.postalCode state)
+    in
+    if Form.get f.country state == Just "NO" && code /= "" && not (String.length code == 4 && String.all Char.isDigit code) then
+        [ Form.problem f.postalCode (Texts.postalCodeNorway locale) ]
+
+    else
+        []
 
 
 themeKeys : List String
@@ -121,7 +138,7 @@ init =
     , form = Form.init (tenantForm Klar.Locale.default)
     , latest = Remote.NotAsked
     , conflict = ConflictResolver.init "tenant-conflict"
-    , keys = Api.initKeys "tenant-edit"
+    , keys = Api.initKeys
     , saved = False
     }
 
@@ -155,7 +172,7 @@ enter context id model =
         ( model, Cmd.none, [] )
 
     else
-        ( { init | id = id, base = Remote.refresh Remote.NotAsked, keys = Api.initKeys (context.keySeed ++ "-tenant-edit") }
+        ( { init | id = id, base = Remote.refresh Remote.NotAsked, keys = Api.initKeys }
         , fetch context id (Got id)
         , []
         )
@@ -332,7 +349,7 @@ update context msg model =
                             Form.submit locale form model.form
 
                         ( key, keys ) =
-                            Api.takeKey model.keys
+                            Api.takeKey context.keySeed model.keys
 
                         send r =
                             Api.request

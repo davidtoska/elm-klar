@@ -31,6 +31,7 @@ module Copy exposing
     , password
     , planName
     , profile
+    , readOnlyPage
     , retry
     , roleName
     , roleTitle
@@ -163,9 +164,16 @@ noAccessText locale =
     Locale.pick locale { nb = "Rollen din har ikke tilgang til denne siden.", en = "Your role may not open this page." }
 
 
+{-| Above the controls that are disabled for the role.
+-}
+readOnlyPage : Locale -> String
+readOnlyPage locale =
+    Locale.pick locale { nb = "Rollen din kan se denne siden, men ikke endre alt på den. Det du ikke kan bruke, er grått.", en = "Your role can see this page but not change everything on it. What you cannot use is grey." }
+
+
 needs : Locale -> String -> String
 needs locale permission =
-    Locale.pick locale { nb = "Krever tillatelsen ", en = "Needs the permission " } ++ permission ++ "."
+    Locale.pick locale { nb = "Krever tillatelsen \"" ++ permission ++ "\".", en = "It needs the permission \"" ++ permission ++ "\"." }
 
 
 goToStart : Locale -> String

@@ -1,13 +1,14 @@
 module Page.Invoices exposing (Model, Msg, enter, init, statusTone, update, view)
 
 {-| All invoices (screen 34, staff): a `ServerList` whose query lives in the address
-(`/invoices?status=open&tenant=12`), a filter bar on the server's filters, and above the table a
+(a rule; `/invoices?tenant=12` is read as one), a filter bar on the server's filters, and above the table a
 line of totals per currency taken from the server's `totals` (the sum over every matching row, not
 only this page). The CSV export is the same query at `export.csv`.
 -}
 
 import Api
 import Api.Billing as Billing exposing (Invoice, Total)
+import Billing.TenantScope as TenantScope
 import Context exposing (Context, Out(..))
 import Copy.Invoices as Texts
 import Html exposing (Html)
@@ -37,6 +38,7 @@ type alias Model =
     { list : ServerList.State Int Invoice
     , asked : Maybe ServerList.Request
     , totals : List Total
+    , tenant : Maybe { id : String, name : String }
     , busy : Bool
     , keys : Api.Keys
     }
@@ -46,23 +48,62 @@ type Msg
     = ListMsg (ServerList.Msg Invoice)
     | Answered ServerList.Request (Result Api.Failure ( ServerList.Answer Invoice, List Total ))
     | Open Invoice
+    | GotTenant String (Result Api.Failure String)
     | RunBilling
     | Ran (Result Api.Failure ( Int, Int, Int ))
 
 
 init : Model
 init =
-    { list = (ServerList.init "invoices" []).state |> ServerList.setParamNames [ "tenant" ]
+    { list = (ServerList.init "invoices" []).state
     , asked = Nothing
     , totals = []
+    , tenant = Nothing
     , busy = False
-    , keys = Api.initKeys "invoices-run"
+    , keys = Api.initKeys
     }
 
 
 enter : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 enter context query model =
-    follow context model (ServerList.fromQueryString query model.list)
+    let
+        step =
+            ServerList.fromQueryString (TenantScope.fromQuery query) model.list
+
+        ( scoped, name ) =
+            nameTenant context (TenantScope.tenantOf (ServerList.rule step.state)) model
+
+        ( next, cmd, out ) =
+            follow context scoped step
+    in
+    ( next, Cmd.batch [ cmd, name ], out )
+
+
+{-| The filter bar offers the organisation the address named, by its name; the name comes a moment after
+the id.
+-}
+nameTenant : Context -> Maybe String -> Model -> ( Model, Cmd Msg )
+nameTenant context wanted model =
+    case wanted of
+        Just id ->
+            if Maybe.map .id model.tenant == Just id then
+                ( model, Cmd.none )
+
+            else
+                ( { model | tenant = Just { id = id, name = id } }
+                , Api.request
+                    { locale = Settings.locale context.settings
+                    , method = "GET"
+                    , path = "/api/tenants/" ++ id
+                    , key = ""
+                    , body = Nothing
+                    , decoder = Decode.field "name" Decode.string
+                    , toMsg = GotTenant id
+                    }
+                )
+
+        Nothing ->
+            ( model, Cmd.none )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -83,6 +124,19 @@ update context msg model =
                 Ok ( answer, totals ) ->
                     follow context { model | totals = totals } (ServerList.update (ServerList.got request (Ok answer)) model.list)
 
+        GotTenant id result ->
+            case result of
+                Ok name ->
+                    if Maybe.map .id model.tenant == Just id then
+                        ( { model | tenant = Just { id = id, name = name } }, Cmd.none, [] )
+
+                    else
+                        ( model, Cmd.none, [] )
+
+                Err _ ->
+                    -- the chip keeps the number
+                    ( model, Cmd.none, [] )
+
         RunBilling ->
             if model.busy then
                 ( model, Cmd.none, [] )
@@ -90,7 +144,7 @@ update context msg model =
             else
                 let
                     ( key, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
                 in
                 ( { model | busy = True, keys = keys }
                 , Api.request
@@ -146,7 +200,7 @@ follow context model step =
                     Api.request
                         { locale = locale
                         , method = "GET"
-                        , path = Api.listUrl "invoices" (Billing.listParams (fields locale) request ++ request.params) request
+                        , path = Api.listUrl "invoices" (Billing.listParams (fields locale model.tenant) request ++ request.params) request
                         , key = ""
                         , body = Nothing
                         , decoder = Billing.answerDecoder
@@ -172,21 +226,30 @@ withQuery query =
         Route.href Route.Invoices ++ "?" ++ query
 
 
-fields : Locale -> List (Rule.Field Invoice)
-fields locale =
+fields : Locale -> Maybe { id : String, name : String } -> List (Rule.Field Invoice)
+fields locale tenant =
     let
         pick id label options read =
             Rule.choiceField id label options read |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
     in
-    [ pick "status" (Texts.filterStatus locale) (List.map (\s -> { value = s, label = Texts.statusName locale s }) Billing.statuses) .status
-    , pick "currency" (Texts.filterCurrency locale) (List.map (\c -> { value = c, label = c }) Billing.currencies) (\i -> Money.currencyCode i.currency)
-    , Rule.choiceField "overdue" (Texts.filterOverdue locale) [ { value = "true", label = Texts.overdueYes locale } ] (\i -> boolText i.overdue)
-        |> Rule.withOperators [ Rule.Is ]
-    , Rule.choiceField "dunning" (Texts.filterDunning locale) (List.map (\n -> { value = String.fromInt n, label = Texts.dunningStepName locale n }) [ 0, 1, 2, 3 ]) (\i -> String.fromInt i.dunningStep)
-        |> Rule.withOperators [ Rule.Is ]
-    , Rule.dateField "issued" (Texts.filterIssued locale) (\_ -> Nothing)
-        |> Rule.withOperators [ Rule.OnOrAfter, Rule.OnOrBefore ]
-    ]
+    (case tenant of
+        Just one ->
+            [ Rule.choiceField "tenant" (Texts.colTenant locale) [ { value = one.id, label = one.name } ] (.tenantId >> String.fromInt)
+                |> Rule.withOperators [ Rule.Is ]
+            ]
+
+        Nothing ->
+            []
+    )
+        ++ [ pick "status" (Texts.filterStatus locale) (List.map (\s -> { value = s, label = Texts.statusName locale s }) Billing.statuses) .status
+           , pick "currency" (Texts.filterCurrency locale) (List.map (\c -> { value = c, label = c }) Billing.currencies) (\i -> Money.currencyCode i.currency)
+           , Rule.choiceField "overdue" (Texts.filterOverdue locale) [ { value = "true", label = Texts.overdueYes locale } ] (\i -> boolText i.overdue)
+                |> Rule.withOperators [ Rule.Is ]
+           , Rule.choiceField "dunning" (Texts.filterDunning locale) (List.map (\n -> { value = String.fromInt n, label = Texts.dunningStepName locale n }) [ 0, 1, 2, 3 ]) (\i -> String.fromInt i.dunningStep)
+                |> Rule.withOperators [ Rule.Is ]
+           , Rule.dateField "issued" (Texts.filterIssued locale) (\_ -> Nothing)
+                |> Rule.withOperators [ Rule.OnOrAfter, Rule.OnOrBefore ]
+           ]
 
 
 boolText : Bool -> String
@@ -301,7 +364,7 @@ exportOnly context model =
                 , Button.icon Icon.download
                 , Button.href
                     (Link.serverFile
-                        { url = Api.listUrl "invoices/export.csv" (Billing.listParams (fields locale) request ++ request.params) request
+                        { url = Api.listUrl "invoices/export.csv" (Billing.listParams (fields locale model.tenant) request ++ request.params) request
                         , fileName = "invoices.csv"
                         }
                     )
@@ -324,7 +387,7 @@ view context model =
     , body =
         Layout.stack [ Layout.gap 3 ]
             [ ServerList.viewFilterBar ListMsg
-                [ FilterBar.fields (fields locale)
+                [ FilterBar.fields (fields locale model.tenant)
                 , FilterBar.quick (quick locale)
                 , FilterBar.ariaLabel (Texts.filterBarLabel locale)
                 , FilterBar.settings context.settings

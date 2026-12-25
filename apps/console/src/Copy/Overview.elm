@@ -26,6 +26,7 @@ module Copy.Overview exposing
     , membersTableLabel
     , mfaName
     , moreActions
+    , neverSeen
     , noActivity
     , overviewIntro
     , reasonHint
@@ -269,6 +270,11 @@ colStatus locale =
 colMfa : Locale -> String
 colMfa locale =
     Locale.pick locale { nb = "To-faktor", en = "Second factor" }
+
+
+neverSeen : Locale -> String
+neverSeen locale =
+    Locale.pick locale { nb = "Aldri", en = "Never" }
 
 
 colLastSeen : Locale -> String

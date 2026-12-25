@@ -54,7 +54,7 @@ type Msg
 
 init : Model
 init =
-    { tenant = 0, info = Remote.NotAsked, busy = False, keys = Api.initKeys "closed" }
+    { tenant = 0, info = Remote.NotAsked, busy = False, keys = Api.initKeys }
 
 
 infoDecoder : Decoder Info
@@ -77,7 +77,7 @@ enter context model =
 
                     else
                         Remote.Loading
-                , keys = Api.initKeys (context.keySeed ++ "-closed-" ++ String.fromInt tenant)
+                , keys = Api.initKeys
               }
             , fetch context tenant
             , []
@@ -129,7 +129,7 @@ update context msg model =
             else
                 let
                     ( key, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
                 in
                 ( { model | busy = True, keys = keys }
                 , Api.request

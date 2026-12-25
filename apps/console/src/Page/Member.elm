@@ -80,7 +80,7 @@ init =
     , roleBusy = False
     , dialog = ConfirmDialog.init "member-action-dialog"
     , action = Nothing
-    , keys = Api.initKeys "member"
+    , keys = Api.initKeys
     , sections = Accordion.init "member-sections"
     , viewAs = ViewAs.init "member-view-as-dialog"
     }
@@ -119,7 +119,7 @@ enter context tenantId id model =
                 model
 
             else
-                { init | tenantId = tenantId, id = id, keys = Api.initKeys (context.keySeed ++ "-member-" ++ String.fromInt id) }
+                { init | tenantId = tenantId, id = id, keys = Api.initKeys }
     in
     ( { base | detail = Remote.refresh base.detail }, fetch context tenantId id (Got tenantId id), [] )
 
@@ -142,7 +142,7 @@ put : Context -> Model -> { version : Int, name : String, roleId : Int } -> (Res
 put context model change toMsg =
     let
         ( key, keys ) =
-            Api.takeKey model.keys
+            Api.takeKey context.keySeed model.keys
     in
     ( { model | keys = keys }
     , Api.request
@@ -265,7 +265,7 @@ update context msg model =
                 Ok detail ->
                     let
                         ( key, keys ) =
-                            Api.takeKey model.keys
+                            Api.takeKey context.keySeed model.keys
                     in
                     ( { model | keys = keys }
                     , Api.request
@@ -325,7 +325,7 @@ update context msg model =
                     else
                         let
                             ( key, keys ) =
-                                Api.takeKey model.keys
+                                Api.takeKey context.keySeed model.keys
 
                             ( method, suffix ) =
                                 case action of
@@ -495,6 +495,7 @@ actions context model detail =
                     , Button.id "member-view-as"
                     , Button.icon Icon.eye
                     , Button.onClick OpenViewAs
+                    , Button.disabled (not detail.supportOpen)
                     , Button.settings context.settings
                     ]
                     (SupportTexts.viewAs locale)
@@ -554,7 +555,7 @@ body context model detail =
                     )
                 )
             , DescriptionList.text (Overview.colMfa locale) (Overview.mfaName locale member.mfa)
-            , DescriptionList.text (Overview.colLastSeen locale) (Settings.dateTime context.settings member.lastSeenAt)
+            , DescriptionList.text (Overview.colLastSeen locale) (Maybe.map (Settings.dateTime context.settings) member.lastSeenAt |> Maybe.withDefault (Overview.neverSeen locale))
             , DescriptionList.text (Overview.colJoined locale) (Settings.dateTime context.settings member.createdAt)
             ]
         ]
@@ -607,7 +608,7 @@ effectiveRows context detail =
                                 RoleTexts.fromOwn locale
 
                             else
-                                RoleTexts.fromRole locale e.from
+                                RoleTexts.fromRole locale (Copy.tenantRoleName locale e.from)
                            )
                     )
             )
@@ -633,5 +634,16 @@ view context model =
     { header = Ui.pageHeader { title = heading, subtitle = subtitle, actions = buttons }
     , body =
         Layout.stack [ Layout.gap 4 ]
-            (RemoteView.view [ RemoteView.onRetry Retry, RemoteView.settings context.settings ] model.detail (body context model))
+            (RemoteView.view [ RemoteView.onRetry Retry, RemoteView.settings context.settings ]
+                model.detail
+                (\detail ->
+                    (if detail.member.active then
+                        ViewAs.closedNote context detail.supportOpen
+
+                     else
+                        []
+                    )
+                        ++ body context model detail
+                )
+            )
     }

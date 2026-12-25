@@ -8,6 +8,7 @@ import Api.Session exposing (DemoUser, Session)
 import Browser
 import Browser.Events
 import Browser.Navigation as Nav
+import Dict exposing (Dict)
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
@@ -57,6 +58,7 @@ type alias Model =
     , palette : Palette.Model
     , help : ShortcutHelp.State
     , shortcuts : Shortcut.State
+    , tenantNames : Dict Int String
     }
 
 
@@ -81,6 +83,8 @@ type Msg
     | StopViewing
     | GotStop (Result Api.Failure Int)
     | Reloaded Route (Result Api.Failure Session)
+    | Rechecked (Result Api.Failure Session)
+    | GotTenantName Int (Result Api.Failure String)
     | Tick Time.Posix
     | LiveToggled
     | VisibilityChanged Browser.Events.Visibility

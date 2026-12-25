@@ -181,7 +181,7 @@ attentionList settings retry remote =
             ListItem.view
                 [ ListItem.href (target item)
                 , ListItem.icon (iconOf item.kind)
-                , ListItem.secondary (Texts.kindName locale item.kind)
+                , ListItem.secondary (Texts.attentionRow locale item)
                 , ListItem.accent
                     (if item.kind == "paymentFailed" || item.kind == "endpointDisabled" then
                         Theme.Danger
@@ -190,7 +190,7 @@ attentionList settings retry remote =
                         Theme.Warning
                     )
                 ]
-                (Texts.attentionRow locale item)
+                item.tenantName
     in
     card settings "attention" (Texts.attentionTitle locale) retry remote <|
         \data ->

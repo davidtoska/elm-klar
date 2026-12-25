@@ -114,7 +114,7 @@ init =
     , cmpA = Select.init "planedit-cmp-a"
     , cmpB = Select.init "planedit-cmp-b"
     , confirm = ConfirmDialog.init "planedit-move-dialog"
-    , keys = Api.initKeys "plan-edit"
+    , keys = Api.initKeys
     , busy = False
     , problem = Nothing
     , tierProblem = False
@@ -147,7 +147,7 @@ fetch context id =
 
 enter : Context -> Int -> Model -> ( Model, Cmd Msg, List Out )
 enter context id model =
-    ( { init | id = id, plan = Remote.refresh Remote.NotAsked, keys = Api.initKeys (context.keySeed ++ "-plan-edit-" ++ String.fromInt id), tierMetric = model.tierMetric, tierCurrency = model.tierCurrency }
+    ( { init | id = id, plan = Remote.refresh Remote.NotAsked, keys = Api.initKeys, tierMetric = model.tierMetric, tierCurrency = model.tierCurrency }
     , fetch context id
     , []
     )
@@ -260,7 +260,7 @@ send : Context -> Model -> String -> String -> Encode.Value -> Decode.Decoder a 
 send context model method path payload decoder toMsg =
     let
         ( key, keys ) =
-            Api.takeKey model.keys
+            Api.takeKey context.keySeed model.keys
     in
     ( { model | keys = keys, busy = True, problem = Nothing }
     , Api.request
@@ -591,8 +591,8 @@ stragglers plan =
             List.maximum (List.map .version plan.history) |> Maybe.withDefault 0
     in
     plan.history
-        |> List.filter (\v -> v.version /= newest && v.subscriptions > 0)
-        |> List.map (\v -> ( v.version, v.subscriptions ))
+        |> List.filter (\v -> v.version /= newest && Maybe.withDefault 0 v.subscriptions > 0)
+        |> List.map (\v -> ( v.version, Maybe.withDefault 0 v.subscriptions ))
 
 
 stayCard : Context -> Plan -> Html Msg

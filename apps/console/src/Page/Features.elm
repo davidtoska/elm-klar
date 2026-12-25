@@ -84,7 +84,7 @@ init =
     , variation = Select.init "features-override-variation"
     , comment = ""
     , problem = False
-    , keys = Api.initKeys "features"
+    , keys = Api.initKeys
     }
 
 
@@ -101,7 +101,7 @@ enter context staff tenantId model =
                 model
 
             else
-                { init | tenantId = tenantId, staff = staff, keys = Api.initKeys (context.keySeed ++ "-features-" ++ String.fromInt tenantId) }
+                { init | tenantId = tenantId, staff = staff, keys = Api.initKeys }
     in
     ( { base | features = Remote.refresh base.features, rows = Remote.refresh base.rows }, fetch context base, [] )
 
@@ -257,7 +257,7 @@ update context msg model =
                     Just variation ->
                         let
                             ( key, keys ) =
-                                Api.takeKey model.keys
+                                Api.takeKey context.keySeed model.keys
                         in
                         ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
                         , Api.request
@@ -376,8 +376,7 @@ staffView context model rows =
             Settings.locale context.settings
     in
     Layout.stack [ Layout.gap 3 ]
-        [ Text.paragraph (Texts.staffIntro locale)
-        , Select.view EnvMsg
+        [ Select.view EnvMsg
             [ Select.options [ Select.option "production" (Flags.envName locale "production"), Select.option "staging" (Flags.envName locale "staging") ]
             , Select.label (Texts.staffEnvLabel locale)
             , Select.settings context.settings
@@ -400,7 +399,17 @@ view context model =
         locale =
             Settings.locale context.settings
     in
-    { header = Ui.pageHeader { title = Texts.featuresTitle locale, subtitle = Texts.featuresIntro locale, actions = [] }
+    { header =
+        Ui.pageHeader
+            { title = Texts.featuresTitle locale
+            , subtitle =
+                if model.staff then
+                    Texts.staffIntro locale
+
+                else
+                    Texts.featuresIntro locale
+            , actions = []
+            }
     , body =
         if model.staff then
             Layout.stack [ Layout.gap 4 ]

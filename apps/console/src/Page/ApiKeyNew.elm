@@ -8,9 +8,11 @@ shows the list and the secret is gone for good.
 
 import Api
 import Api.Keys as Keys exposing (Made)
+import Browser.Dom
 import Context exposing (Context, Out(..))
 import Copy.Keys as Texts
 import Html exposing (Html)
+import Html.Attributes as Attr
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
@@ -34,6 +36,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Ports
 import Route
+import Task
 import Ui
 
 
@@ -82,6 +85,7 @@ type Msg
     | Sent Submission.Ticket (Result Api.Failure Made)
     | Stored Bool
     | SecretMsg CopyField.Msg
+    | Focused
 
 
 init : Model
@@ -91,7 +95,7 @@ init =
     , made = Nothing
     , stored = False
     , secretField = CopyField.init "api-key-secret"
-    , keys = Api.initKeys "api-key-new"
+    , keys = Api.initKeys
     }
 
 
@@ -120,7 +124,7 @@ enter context tenantId model =
                 model.keys
 
             else
-                Api.initKeys (context.keySeed ++ "-api-key-new-" ++ String.fromInt tenantId)
+                Api.initKeys
     in
     ( { init | tenantId = tenantId, keys = keys, form = Form.init (keyForm (Settings.locale context.settings)) |> defaultExpiry context.settings }, Cmd.none, [] )
 
@@ -177,7 +181,7 @@ update context msg model =
                     Form.submit locale form model.form
 
                 ( key, keys ) =
-                    Api.takeKey model.keys
+                    Api.takeKey context.keySeed model.keys
             in
             case attempt.request of
                 Just r ->
@@ -223,10 +227,13 @@ update context msg model =
                     )
 
                 Ok made ->
-                    ( { settled | form = Form.markClean next, made = Just made }, Cmd.map FormMsg cmd, [ Notify Theme.Success (Texts.created locale) ] )
+                    ( { settled | form = Form.markClean next, made = Just made }, Cmd.batch [ Cmd.map FormMsg cmd, Task.attempt (\_ -> Focused) (Browser.Dom.focus "api-key-secret-head") ], [ Notify Theme.Success (Texts.created locale) ] )
 
         Stored value ->
             ( { model | stored = value }, Cmd.none, [] )
+
+        Focused ->
+            ( model, Cmd.none, [] )
 
         SecretMsg inner ->
             let
@@ -298,7 +305,8 @@ secretView context model made =
             Settings.locale context.settings
     in
     Layout.stack [ Layout.gap 3 ]
-        [ Alert.view [ Alert.tone Theme.Warning, Alert.title (Texts.secretTitle locale), Alert.id "api-key-created", Alert.settings context.settings ] (Texts.secretIntro locale)
+        [ Html.div [ Attr.id "api-key-secret-head", Attr.tabindex -1 ]
+            [ Alert.view [ Alert.tone Theme.Warning, Alert.title (Texts.secretTitle locale), Alert.id "api-key-created", Alert.settings context.settings ] (Texts.secretIntro locale) ]
         , Text.strong made.key.name
         , CodeBlock.view [ CodeBlock.language CodeBlock.plain, CodeBlock.settings context.settings ] { id = "api-key-secret-code", label = Texts.secretLabel locale, source = made.secret }
         , CopyField.view SecretMsg [ CopyField.label (Texts.secretLabel locale), CopyField.settings context.settings ] made.secret model.secretField

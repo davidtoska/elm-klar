@@ -50,7 +50,7 @@ init =
     , daysError = Nothing
     , reasonError = Nothing
     , busy = False
-    , keys = Api.initKeys "trial"
+    , keys = Api.initKeys
     , done = False
     }
 
@@ -71,7 +71,7 @@ open context tenant model =
         , daysError = Nothing
         , reasonError = Nothing
         , busy = False
-        , keys = Api.initKeys (context.keySeed ++ "-trial-" ++ String.fromInt tenant)
+        , keys = Api.initKeys
       }
     , Cmd.map ModalMsg cmd
     )
@@ -105,7 +105,7 @@ update context msg model =
             else
                 let
                     ( key, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
                 in
                 ( { model | busy = True, keys = keys, daysError = Nothing, reasonError = Nothing }
                 , Api.request
@@ -143,7 +143,7 @@ update context msg model =
                         ( { settled | daysError = Just (Texts.trialLimit locale) }, Cmd.none, [] )
 
                     else if failure.status == 422 then
-                        ( { settled | daysError = Api.fieldMessage "days" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, [] )
+                        ( { settled | daysError = Api.fieldMessage "days" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, Context.unshown [ "days", "reason" ] failure )
 
                     else
                         ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )

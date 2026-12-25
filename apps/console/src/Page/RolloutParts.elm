@@ -77,18 +77,18 @@ drawerBody context remote rollout =
             ([ DescriptionList.text (Texts.flagHeading locale) (rollout.flagName ++ " (" ++ rollout.flagKey ++ ")")
              , DescriptionList.text (Texts.envLabel locale) (Texts.envName locale rollout.env)
              , DescriptionList.html (Texts.statusHeading locale) (Badge.status Theme.Neutral (Texts.statusName locale rollout.status))
-             , DescriptionList.text (Texts.soakLabel locale rollout.minSoakHours) ""
+             , DescriptionList.text (Texts.soakLabel locale) (Texts.soakHours locale rollout.minSoakHours)
              ]
                 ++ (case rollout.availableAt of
                         Just at ->
-                            [ DescriptionList.text (Texts.nextAt locale (Settings.dateTime context.settings at)) "" ]
+                            [ DescriptionList.text (Texts.nextAt locale) (Settings.dateTime context.settings at) ]
 
                         Nothing ->
                             []
                    )
             )
         , Progress.view
-            [ Progress.value (toFloat rollout.percent / 100)
+            [ Progress.value (toFloat rollout.percent)
             , Progress.ariaLabel (Texts.percentLabel locale)
             , Progress.valueText (String.fromInt rollout.percent ++ " %")
             , Progress.showValue

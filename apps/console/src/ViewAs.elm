@@ -1,4 +1,4 @@
-module ViewAs exposing (Model, Msg, Target, init, open, overlays, update)
+module ViewAs exposing (Model, Msg, Target, closedNote, init, open, overlays, update)
 
 {-| The "View as" dialog, shared by the Member page and the tenant overview: a reason (10
 characters or more), 15, 30 or 60 minutes, and read-only or with changes (only for staff who hold
@@ -11,11 +11,13 @@ import Api
 import Api.Impersonation as Impersonation
 import Context exposing (Context)
 import Copy.Support as Texts
+import Html exposing (Html)
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Layout as Layout
 import Klar.Overlay exposing (Overlay)
 import Klar.Radio as Radio
 import Klar.Settings as Settings
+import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 
@@ -54,7 +56,7 @@ init id =
     , reason = ""
     , minutes = "30"
     , mode = "read"
-    , keys = Api.initKeys "view-as"
+    , keys = Api.initKeys
     }
 
 
@@ -72,7 +74,7 @@ open context opener target model =
         , reason = ""
         , minutes = "30"
         , mode = "read"
-        , keys = Api.initKeys (context.keySeed ++ "-view-as-" ++ String.fromInt target.memberId)
+        , keys = Api.initKeys
       }
     , Cmd.map DialogMsg cmd
     )
@@ -119,7 +121,7 @@ update context msg model =
                     else
                         let
                             ( key, keys ) =
-                                Api.takeKey model.keys
+                                Api.takeKey context.keySeed model.keys
                         in
                         ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
                         , Api.request
@@ -160,6 +162,17 @@ update context msg model =
 
                 Err failure ->
                     ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) settled.dialog }, Cmd.none, Nothing )
+
+
+{-| Why the "View as" button of the page is disabled, for the staff who have it.
+-}
+closedNote : Context -> Bool -> List (Html msg)
+closedNote context open_ =
+    if open_ || context.user.kind /= "staff" || not (Context.can context "impersonate.start") then
+        []
+
+    else
+        [ Layout.stack [ Layout.id "view-as-closed" ] [ Text.caption (Texts.accessClosed (Settings.locale context.settings)) ] ]
 
 
 overlays : Context -> Model -> List (Overlay Msg)

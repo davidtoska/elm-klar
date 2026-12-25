@@ -10,6 +10,7 @@ import Api.Impersonation as Impersonation exposing (Detail, Row)
 import Api.Json as Json
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.AuditSentence as AuditSentence
 import Copy.Support as Texts
 import Html exposing (Html)
 import Json.Encode as Encode
@@ -71,7 +72,7 @@ init =
     , drawer = Drawer.init "support-session-drawer"
     , openId = Nothing
     , detail = Remote.NotAsked
-    , keys = Api.initKeys "support-sessions"
+    , keys = Api.initKeys
     }
 
 
@@ -85,7 +86,7 @@ enter context query model =
         ( model, Cmd.none, [] )
 
     else
-        follow context { model | keys = Api.initKeys (context.keySeed ++ "-support-sessions") } step
+        follow context { model | keys = Api.initKeys } step
 
 
 failed : Api.Failure -> List Out
@@ -175,7 +176,7 @@ update context msg model =
         EndNow id ->
             let
                 ( key, keys ) =
-                    Api.takeKey model.keys
+                    Api.takeKey context.keySeed model.keys
             in
             ( { model | keys = keys }
             , Api.request
@@ -377,7 +378,7 @@ detailBody context detail =
             Timeline.view [ Timeline.ariaLabel (Texts.auditTitle locale), Timeline.compact, Timeline.id "support-session-audit", Timeline.settings context.settings ]
                 (List.map
                     (\row ->
-                        Timeline.event ("audit-" ++ String.fromInt row.id) row.at row.summary
+                        Timeline.event ("audit-" ++ String.fromInt row.id) row.at (AuditSentence.sentence locale row.summary)
                             |> Timeline.withAuthor
                                 (if String.isEmpty row.onBehalfOfName then
                                     row.userName

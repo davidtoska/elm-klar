@@ -1,13 +1,14 @@
-module Page.ApiKeys exposing (Model, Msg, enter, init, overlays, update, view)
+module Page.ApiKeys exposing (Model, Msg, enter, init, isDirty, overlays, update, view)
 
 {-| The API keys of one tenant: a client `Table` with pills (All, Active, Expiring soon, Never used,
 Revoked), a row menu with Rotate (the hours the old key keeps working) and Revoke (the key's name
-is typed), and "Check a key". A rotate shows the new secret once, in a dialog; nothing of it
+is typed), and "Check a key". A rotate that stops the old key at once asks first. A rotate shows the new secret once, in a dialog; nothing of it
 is kept when the dialog closes.
 -}
 
 import Api
 import Api.Keys as Keys exposing (ApiKey)
+import Ask
 import Context exposing (Context, Out(..))
 import Copy.Keys as Texts
 import Copy.Requests as RequestTexts
@@ -18,7 +19,7 @@ import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Chart as Chart
 import Klar.ConfirmDialog as ConfirmDialog
-import Klar.CopyField as CopyField
+import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
@@ -27,6 +28,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
@@ -39,8 +41,8 @@ import Klar.Tag as Tag
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
-import Ports
 import Route
+import SecretDialog
 import Time
 import Ui
 import Url
@@ -53,9 +55,8 @@ type alias Model =
     , table : Table.State Int
     , revoking : Maybe ApiKey
     , dialog : ConfirmDialog.State
-    , secret : Maybe Keys.Made
-    , secretDialog : Modal.State
-    , secretField : CopyField.State
+    , rotating : Ask.State ApiKey
+    , secret : SecretDialog.State
     , checkDialog : Modal.State
     , checking : Bool
     , checkValue : String
@@ -79,9 +80,9 @@ type Msg
     | ConfirmRevoke
     | CancelRevoke
     | Revoked (Result Api.Failure ApiKey)
-    | SecretMsg Modal.Msg
-    | CloseSecret
-    | CopySecret CopyField.Msg
+    | AskRotate ApiKey
+    | RotateMsg Ask.Msg
+    | SecretMsg SecretDialog.Msg
     | OpenCheck
     | CheckMsg Modal.Msg
     | CheckInput String
@@ -102,18 +103,24 @@ init =
     , table = Table.init "api-keys"
     , revoking = Nothing
     , dialog = ConfirmDialog.init "api-key-revoke-dialog"
-    , secret = Nothing
-    , secretDialog = Modal.init "api-key-secret-dialog"
-    , secretField = CopyField.init "api-key-secret"
+    , rotating = Ask.init "api-key-rotate-dialog"
+    , secret = SecretDialog.init "api-key"
     , checkDialog = Modal.init "api-key-check-dialog"
     , checking = False
     , checkValue = ""
     , checkResult = Nothing
-    , keys = Api.initKeys "api-keys"
+    , keys = Api.initKeys
     , drawer = Drawer.init "api-key-drawer"
     , openId = Nothing
     , detail = Remote.NotAsked
     }
+
+
+{-| A rotated key's secret that has not been stored yet.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    SecretDialog.isOpen model.secret
 
 
 path : Int -> String
@@ -142,7 +149,7 @@ enter context tenantId model =
                 model
 
             else
-                { init | tenantId = tenantId, keys = Api.initKeys (context.keySeed ++ "-api-keys-" ++ String.fromInt tenantId) }
+                { init | tenantId = tenantId, keys = Api.initKeys }
     in
     ( { base | listing = Remote.refresh base.listing }, fetch context tenantId, [] )
 
@@ -210,7 +217,7 @@ update context msg model =
         Rotate key hours ->
             let
                 ( taken, keys ) =
-                    Api.takeKey model.keys
+                    Api.takeKey context.keySeed model.keys
 
                 ( next, cmd ) =
                     post context
@@ -223,6 +230,22 @@ update context msg model =
             in
             ( next, cmd, [] )
 
+        AskRotate key ->
+            Ask.open "" key model.rotating
+                |> (\( rotating, cmd ) -> ( { model | rotating = rotating }, Cmd.map RotateMsg cmd, [] ))
+
+        RotateMsg inner ->
+            case Ask.update inner model.rotating of
+                ( rotating, cmd, Just key ) ->
+                    let
+                        ( next, sent, out ) =
+                            update context (Rotate key 0) { model | rotating = rotating }
+                    in
+                    ( next, Cmd.batch [ Cmd.map RotateMsg cmd, sent ], out )
+
+                ( rotating, cmd, Nothing ) ->
+                    ( { model | rotating = rotating }, Cmd.map RotateMsg cmd, [] )
+
         Rotated result ->
             let
                 settled =
@@ -232,9 +255,9 @@ update context msg model =
                 Ok made ->
                     let
                         ( opened, cmd ) =
-                            Modal.open "" settled.secretDialog
+                            SecretDialog.open made.secret settled.secret
                     in
-                    ( { settled | secret = Just made, secretDialog = opened, listing = Remote.refresh settled.listing }
+                    ( { settled | secret = opened, listing = Remote.refresh settled.listing }
                     , Cmd.batch [ Cmd.map SecretMsg cmd, fetch context settled.tenantId ]
                     , [ Notify Theme.Success (Texts.rotated locale made.key.name) ]
                     )
@@ -272,7 +295,7 @@ update context msg model =
                     else
                         let
                             ( taken, keys ) =
-                                Api.takeKey model.keys
+                                Api.takeKey context.keySeed model.keys
 
                             ( next, cmd ) =
                                 post context
@@ -315,25 +338,8 @@ update context msg model =
                     )
 
         SecretMsg inner ->
-            let
-                ( dialog, cmd ) =
-                    Modal.update inner model.secretDialog
-            in
-            ( { model | secretDialog = dialog }, Cmd.map SecretMsg cmd, [] )
-
-        CloseSecret ->
-            let
-                ( dialog, cmd ) =
-                    Modal.close model.secretDialog
-            in
-            ( { model | secretDialog = dialog, secret = Nothing }, Cmd.map SecretMsg cmd, [] )
-
-        CopySecret inner ->
-            let
-                ( field, cmd ) =
-                    CopyField.update Ports.copyToClipboard inner model.secretField
-            in
-            ( { model | secretField = field }, Cmd.map CopySecret cmd, [] )
+            SecretDialog.update inner model.secret
+                |> (\( secret, cmd ) -> ( { model | secret = secret }, Cmd.map SecretMsg cmd, [] ))
 
         OpenCheck ->
             let
@@ -359,7 +365,7 @@ update context msg model =
             else
                 let
                     ( taken, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
 
                     ( next, cmd ) =
                         post context
@@ -498,6 +504,14 @@ matches settings pill key =
             True
 
 
+{-| A key works through the day that was chosen for it, and that day ends in UTC. The moment in the
+reader's time zone would often be the day after.
+-}
+expiryDay : Locale -> Time.Posix -> String
+expiryDay locale at =
+    Format.date locale (Date.fromPosix Time.utc at)
+
+
 relative : Settings -> Maybe Time.Posix -> String
 relative settings moment =
     case ( Settings.now settings, moment ) of
@@ -523,7 +537,7 @@ columns settings =
     , Table.text (Table.columnId "scopes") (Texts.colScopes locale) (\k -> String.join ", " k.scopes) [ Table.minWidth 220, Table.unsortable ]
     , Table.badge (Table.columnId "status") (Texts.colStatus locale) (\k -> ( tone k.status, Texts.statusName locale k.status )) [ Table.width 130 ]
     , Table.dateTime (Table.columnId "created") (Texts.colCreated locale) .createdAt [ Table.width 170 ]
-    , Table.text (Table.columnId "expires") (Texts.colExpires locale) (\k -> Maybe.map (Settings.dateTime settings) k.expiresAt |> Maybe.withDefault (Texts.noExpiry locale)) [ Table.width 170 ]
+    , Table.text (Table.columnId "expires") (Texts.colExpires locale) (\k -> Maybe.map (expiryDay locale) k.expiresAt |> Maybe.withDefault (Texts.noExpiry locale)) [ Table.width 170 ]
     , Table.text (Table.columnId "used")
         (Texts.colLastUsed locale)
         (\k ->
@@ -550,7 +564,18 @@ rowMenu context key =
             Settings.locale context.settings
     in
     (if key.status == "active" && Context.canInTenant context "apikey.rotate" then
-        List.map (\hours -> Menu.item (Texts.rotateItem locale hours) (Rotate key hours) |> Menu.withIcon Icon.refresh) [ 24, 72, 1, 0 ]
+        List.map
+            (\hours ->
+                Menu.item (Texts.rotateItem locale hours)
+                    (if hours == 0 then
+                        AskRotate key
+
+                     else
+                        Rotate key hours
+                    )
+                    |> Menu.withIcon Icon.refresh
+            )
+            [ 24, 72, 1, 0 ]
 
      else
         []
@@ -589,25 +614,10 @@ overlays context model =
                     []
 
         secret =
-            case model.secret of
-                Just made ->
-                    [ Modal.view SecretMsg
-                        [ Modal.small
-                        , Modal.onRequestClose CloseSecret
-                        , Modal.footer [ Button.view [ Button.primary, Button.id "api-key-secret-close", Button.onClick CloseSecret, Button.settings context.settings ] (Texts.doneLabel locale) ]
-                        , Modal.settings context.settings
-                        ]
-                        model.secretDialog
-                        (Texts.secretTitle locale)
-                        [ Layout.stack [ Layout.gap 3 ]
-                            [ Text.caption (Texts.secretIntro locale)
-                            , CopyField.view CopySecret [ CopyField.label (Texts.secretLabel locale), CopyField.settings context.settings ] made.secret model.secretField
-                            ]
-                        ]
-                    ]
+            SecretDialog.overlay context.settings SecretMsg { title = Texts.secretTitle locale, intro = Texts.secretIntro locale, label = Texts.secretLabel locale } model.secret
 
-                Nothing ->
-                    []
+        rotate =
+            Ask.overlay context.settings RotateMsg (\key -> Texts.rotateQuestion locale key.name) model.rotating
 
         check =
             if model.checking then
@@ -649,7 +659,7 @@ overlays context model =
             else
                 []
     in
-    revoke ++ secret ++ check ++ [ detailDrawer context model ]
+    revoke ++ rotate ++ secret ++ check ++ [ detailDrawer context model ]
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg }
@@ -755,7 +765,7 @@ detailBody context tenantId { key, events, perDay } =
             )
         , DescriptionList.text (Texts.createdByLabel locale) key.createdBy
         , DescriptionList.text (Texts.colCreated locale) (Settings.dateTime context.settings key.createdAt)
-        , DescriptionList.text (Texts.colExpires locale) (Maybe.map (Settings.dateTime context.settings) key.expiresAt |> Maybe.withDefault (Texts.noExpiry locale))
+        , DescriptionList.text (Texts.colExpires locale) (Maybe.map (expiryDay locale >> Texts.throughDay locale) key.expiresAt |> Maybe.withDefault (Texts.noExpiry locale))
         , DescriptionList.text (Texts.colLastUsed locale)
             (if key.lastUsedAt == Nothing then
                 Texts.neverUsed locale

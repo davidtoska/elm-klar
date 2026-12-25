@@ -12,7 +12,6 @@ module Copy.Dashboard exposing
     , homeAttentionEmpty
     , homeRow
     , homeTitle
-    , kindName
     , nextInvoice
     , nextInvoiceNone
     , outcomeName
@@ -33,6 +32,8 @@ module Copy.Dashboard exposing
 
 import Copy.Billing as Billing
 import Copy.Count exposing (counted)
+import Copy.Webhooks as Webhooks
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -68,7 +69,7 @@ tileWebhooks locale =
 
 tileWebhooksCaption : Locale -> Int -> Int -> String
 tileWebhooksCaption locale failed total =
-    pick locale (String.fromInt failed ++ " feilet av " ++ String.fromInt total) (String.fromInt failed ++ " failed of " ++ String.fromInt total)
+    pick locale (Format.int locale failed ++ " feilet av " ++ Format.int locale total) (Format.int locale failed ++ " failed of " ++ Format.int locale total)
 
 
 tileRequests : Locale -> String
@@ -78,7 +79,7 @@ tileRequests locale =
 
 tileRequestsCaption : Locale -> Int -> String
 tileRequestsCaption locale errors =
-    pick locale (String.fromInt errors ++ " med feil") (String.fromInt errors ++ " with errors")
+    pick locale (Format.int locale errors ++ " med feil") (Format.int locale errors ++ " with errors")
 
 
 chartMrr : Locale -> String
@@ -134,54 +135,40 @@ attentionEmpty locale =
     pick locale "Ingenting trenger oppmerksomhet nå." "Nothing needs attention right now."
 
 
-kindName : Locale -> String -> String
-kindName locale kind =
-    case kind of
-        "endpointDisabled" ->
-            pick locale "Endepunkt av" "Endpoint disabled"
-
-        "paymentFailed" ->
-            pick locale "Betaling feilet" "Payment failed"
-
-        "trialEnding" ->
-            pick locale "Prøveperiode slutter" "Trial ending"
-
-        "quotaReached" ->
-            pick locale "Kvote nådd" "Quota reached"
-
-        "keyExpiring" ->
-            pick locale "Nøkkel utløper" "Key expiring"
-
-        _ ->
-            pick locale "MVA-nummer mangler" "VAT id missing"
-
-
-{-| The sentence of one row of the staff attention list.
+{-| "in 3 days", and "today" for the last day.
 -}
-attentionRow : Locale -> { a | kind : String, tenantName : String, subject : String, n : Int, detail : String } -> String
+inDays : Locale -> Int -> String
+inDays locale n =
+    if n <= 0 then
+        pick locale "i dag" "today"
+
+    else
+        pick locale ("om " ++ counted locale n "dag" "dager") ("in " ++ counted locale n "day" "days")
+
+
+{-| One row of the staff attention list: what is wrong. The organisation is the row's title; a row
+is one line, and the part a narrow screen cuts must not be the news.
+-}
+attentionRow : Locale -> { a | kind : String, subject : String, n : Int, detail : String } -> String
 attentionRow locale item =
-    let
-        who =
-            item.tenantName ++ ": "
-    in
     case item.kind of
         "endpointDisabled" ->
-            who ++ pick locale ("endepunktet " ++ item.subject ++ " er slått av (" ++ item.detail ++ ")") ("endpoint " ++ item.subject ++ " is disabled (" ++ item.detail ++ ")")
+            Webhooks.disabledReason locale item.detail ++ ": " ++ item.subject
 
         "paymentFailed" ->
-            who ++ pick locale ("faktura " ++ item.subject ++ " er på purretrinn " ++ String.fromInt item.n) ("invoice " ++ item.subject ++ " is at dunning step " ++ String.fromInt item.n)
+            pick locale ("Purretrinn " ++ String.fromInt item.n ++ " for faktura " ++ item.subject) ("Dunning step " ++ String.fromInt item.n ++ " for invoice " ++ item.subject)
 
         "trialEnding" ->
-            who ++ pick locale ("prøveperioden slutter om " ++ counted locale item.n "dag" "dager") ("the trial ends in " ++ counted locale item.n "day" "days")
+            pick locale ("Prøveperioden slutter " ++ inDays locale item.n) ("The trial ends " ++ inDays locale item.n)
 
         "quotaReached" ->
-            who ++ pick locale ("kvoten for " ++ Billing.metricName locale item.subject ++ " er nådd") ("the quota for " ++ Billing.metricName locale item.subject ++ " is reached")
+            pick locale ("Kvoten er nådd: " ++ Billing.metricName locale item.subject) ("The quota is reached: " ++ Billing.metricName locale item.subject)
 
         "keyExpiring" ->
-            who ++ pick locale ("nøkkelen " ++ item.subject ++ " utløper om " ++ counted locale item.n "dag" "dager") ("key " ++ item.subject ++ " expires in " ++ counted locale item.n "day" "days")
+            pick locale "API-nøkkelen utløper " "The API key expires " ++ inDays locale item.n ++ ": " ++ item.subject
 
         _ ->
-            who ++ pick locale ("MVA-nummer mangler (" ++ item.subject ++ ")") ("VAT id missing (" ++ item.subject ++ ")")
+            pick locale ("MVA-nummer mangler (" ++ item.subject ++ ")") ("VAT id missing (" ++ item.subject ++ ")")
 
 
 
@@ -213,20 +200,22 @@ homeAttentionEmpty locale =
     pick locale "Ingenting venter på deg." "Nothing is waiting for you."
 
 
-homeRow : Locale -> { a | kind : String, subject : String, n : Int } -> String
+{-| What is wrong; the subject is the second line of the row.
+-}
+homeRow : Locale -> { a | kind : String, n : Int } -> String
 homeRow locale item =
     case item.kind of
         "invoiceOverdue" ->
-            pick locale ("Faktura " ++ item.subject ++ " er forfalt") ("Invoice " ++ item.subject ++ " is overdue")
+            pick locale "Fakturaen er forfalt" "The invoice is overdue"
 
         "keyExpiring" ->
-            pick locale ("Nøkkelen " ++ item.subject ++ " utløper om " ++ counted locale item.n "dag" "dager") ("Key " ++ item.subject ++ " expires in " ++ counted locale item.n "day" "days")
+            pick locale "API-nøkkelen utløper " "The API key expires " ++ inDays locale item.n
 
         "endpointDisabled" ->
-            pick locale ("Endepunktet " ++ item.subject ++ " er slått av") ("Endpoint " ++ item.subject ++ " is disabled")
+            pick locale "Endepunktet er slått av" "The endpoint is disabled"
 
         _ ->
-            pick locale ("Invitasjonen til " ++ item.subject ++ " har ventet i " ++ counted locale item.n "dag" "dager") ("The invitation to " ++ item.subject ++ " has waited " ++ counted locale item.n "day" "days")
+            pick locale ("Invitasjonen har ventet i " ++ counted locale item.n "dag" "dager") ("The invitation has waited " ++ counted locale item.n "day" "days")
 
 
 checklistTitle : Locale -> String

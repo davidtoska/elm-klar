@@ -116,7 +116,7 @@ init =
     , dialog = ConfirmDialog.init "sso-dialog"
     , asked = Nothing
     , busy = False
-    , keys = Api.initKeys "sso"
+    , keys = Api.initKeys
     }
 
 
@@ -156,7 +156,7 @@ enter context id model =
                 model
 
             else
-                { init | tenantId = id, keys = Api.initKeys (context.keySeed ++ "-sso-" ++ String.fromInt id) }
+                { init | tenantId = id, keys = Api.initKeys }
 
         next =
             { base | connection = Remote.refresh base.connection }
@@ -198,7 +198,7 @@ post : Context -> Model -> String -> List ( String, Encode.Value ) -> (Result Ap
 post context model tail body toMsg =
     let
         ( key, keys ) =
-            Api.takeKey model.keys
+            Api.takeKey context.keySeed model.keys
     in
     ( { model | keys = keys }
     , Api.request
@@ -268,7 +268,7 @@ update context msg model =
                 ( Just r, Just connection ) ->
                     let
                         ( key, keys ) =
-                            Api.takeKey model.keys
+                            Api.takeKey context.keySeed model.keys
                     in
                     ( { model | form = attempt.state, keys = keys }
                     , Cmd.batch
@@ -748,14 +748,25 @@ content context model connection =
                         [ Alert.view [ Alert.tone Theme.Info, Alert.settings context.settings ] (Texts.notManaged locale) ]
                    )
     in
-    notices
-        ++ [ Stepper.view [ Stepper.current (done connection), Stepper.ariaLabel (Texts.title locale), Stepper.settings context.settings ]
-                (List.map Stepper.step (Texts.steps locale))
-           , configureCard context model (manage && not connection.enforced) connection
-           , testCard context model manage connection
-           , activateCard context model manage connection
-           , enforceCard context manage connection
-           ]
+    if not connection.included then
+        [ Alert.view
+            [ Alert.tone Theme.Info
+            , Alert.id "sso-not-included"
+            , Alert.actions [ Button.view [ Button.secondary, Button.id "sso-plans", Button.href (Link.internal (Route.href Route.Plans)), Button.settings context.settings ] (Texts.seePlans locale) ]
+            , Alert.settings context.settings
+            ]
+            (Texts.notIncluded locale)
+        ]
+
+    else
+        notices
+            ++ [ Stepper.view [ Stepper.current (done connection), Stepper.ariaLabel (Texts.title locale), Stepper.settings context.settings ]
+                    (List.map Stepper.step (Texts.steps locale))
+               , configureCard context model (manage && not connection.enforced) connection
+               , testCard context model manage connection
+               , activateCard context model manage connection
+               , enforceCard context manage connection
+               ]
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg }

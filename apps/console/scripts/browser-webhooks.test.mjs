@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { api, checkPage, click, fill, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { driver } from './drive.mjs';
 
 const KARI = { email: 'kari@nordlys.example', password: 'console-owner-1' };
 
@@ -72,4 +73,22 @@ test('W3 the server refuses an address that is not https', { timeout: 300000 }, 
   await fill(page, 'URL', 'http://example.test/hook');
   await click(page, 'button', 'Save');
   await see(page, 'The address must start with https://');
+});
+
+const go = driver(() => ({ page, app }));
+
+test('console-2-13: Escape in a started endpoint form asks, and keeps what was typed', { timeout: 300000 }, async () => {
+  await go.as('kari');
+  await go.open(`/tenants/${nordlys}/webhooks`);
+  await go.id('webhooks-new');
+  await go.dialog();
+  await page.wait(`!!document.querySelector('[role=dialog] input')`, 'the form');
+  await page.evaluate(`document.querySelector('[role=dialog] input').focus()`);
+  await page.send('Input.insertText', { text: 'https://kept.example/hook' });
+  await frames(page);
+  await page.key('Escape');
+  await page.wait(`!!document.getElementById('webhook-leave-dialog')`, 'the question');
+  await page.key('Escape');
+  await page.wait(`!document.getElementById('webhook-leave-dialog')?.getBoundingClientRect().width`, 'back in the form');
+  assert.equal(await page.evaluate(`document.querySelector('[role=dialog] input').value`), 'https://kept.example/hook');
 });

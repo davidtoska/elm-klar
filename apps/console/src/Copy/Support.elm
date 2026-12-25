@@ -1,5 +1,6 @@
 module Copy.Support exposing
     ( accessChanged
+    , accessClosed
     , accessIntro
     , accessOnlyCustomer
     , accessOnlyCustomerTitle
@@ -46,6 +47,7 @@ module Copy.Support exposing
     , reasonHint
     , reasonLabel
     , searchPlaceholder
+    , sessionOver
     , sessionsLabel
     , startLabel
     , statusName
@@ -86,8 +88,16 @@ viewAsTitle locale name =
 viewAsMessage : Locale -> String
 viewAsMessage locale =
     Locale.pick locale
-        { nb = "Du ser produktet slik medlemmet ser det. Kunden har gitt støttetilgang, og hele økten føres i revisjonsloggen med ditt og medlemmets navn."
-        , en = "You see the product as the member sees it. The customer has granted support access, and the whole session is written to the audit log with your name and the member's."
+        { nb = "Du ser produktet slik medlemmet ser det. Det krever at kundens støttetilgang er på, og hele økten føres i revisjonsloggen med ditt og medlemmets navn."
+        , en = "You see the product as the member sees it. It needs the customer's support access to be on, and the whole session is written to the audit log with your name and the member's."
+        }
+
+
+accessClosed : Locale -> String
+accessClosed locale =
+    Locale.pick locale
+        { nb = "Kunden har støttetilgang av, så ingen kan se som et medlem her. En eier eller administrator i organisasjonen kan slå den på."
+        , en = "The customer has support access off, so nobody can view as a member here. An owner or administrator of the organisation can switch it on."
         }
 
 
@@ -176,6 +186,14 @@ minutesLeft locale n =
 stop : Locale -> String
 stop locale =
     Locale.pick locale { nb = "Stopp", en = "Stop" }
+
+
+sessionOver : Locale -> String -> String
+sessionOver locale tenant =
+    Locale.pick locale
+        { nb = "Støtteøkten hos " ++ tenant ++ " er over. Du er deg selv igjen."
+        , en = "The support session at " ++ tenant ++ " is over. You are yourself again."
+        }
 
 
 stopFailed : Locale -> String

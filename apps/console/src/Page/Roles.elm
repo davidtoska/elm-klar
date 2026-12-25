@@ -22,6 +22,7 @@ import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.PermissionMatrix as PermissionMatrix
@@ -102,7 +103,7 @@ init =
     , newBase = Select.init "new-role-base"
     , newErrors = Dict.empty
     , newBusy = False
-    , keys = Api.initKeys "roles"
+    , keys = Api.initKeys
     }
 
 
@@ -137,7 +138,7 @@ enter context tenantId model =
                 model
 
             else
-                { init | tenantId = tenantId, keys = Api.initKeys (context.keySeed ++ "-roles-" ++ String.fromInt tenantId) }
+                { init | tenantId = tenantId, keys = Api.initKeys }
     in
     ( { base | matrix = Remote.refresh base.matrix }, fetch context tenantId, [] )
 
@@ -189,8 +190,8 @@ ownOf draft role permission =
             Nothing
 
 
-cellOf : Dict ( Int, String ) String -> Role -> String -> PermissionMatrix.Cell
-cellOf draft role permission =
+cellOf : Locale -> Dict ( Int, String ) String -> Role -> String -> PermissionMatrix.Cell
+cellOf locale draft role permission =
     if role.system then
         PermissionMatrix.direct (PermissionMatrix.fromBool (List.member permission role.granted))
 
@@ -200,7 +201,7 @@ cellOf draft role permission =
             , inherited =
                 Just
                     { access = PermissionMatrix.fromBool (List.member permission role.inherited)
-                    , from = Just role.baseName
+                    , from = Just (Copy.tenantRoleName locale role.baseName)
                     }
             }
 
@@ -235,10 +236,10 @@ toMatrix context model matrix =
         , cell =
             \role permission ->
                 if model.lockedOut && isOwnManage context role permission then
-                    PermissionMatrix.refused (Texts.ownLockout locale) (cellOf model.draft role permission)
+                    PermissionMatrix.refused (Texts.ownLockout locale) (cellOf locale model.draft role permission)
 
                 else
-                    cellOf model.draft role permission
+                    cellOf locale model.draft role permission
         }
 
 
@@ -251,7 +252,7 @@ isOwnManage context role permission =
 
 unsaved : Context -> Model -> Matrix -> List Row
 unsaved context model matrix =
-    PermissionMatrix.unsavedChanges (cellOf Dict.empty) (toMatrix context model matrix)
+    PermissionMatrix.unsavedChanges (cellOf (Settings.locale context.settings) Dict.empty) (toMatrix context model matrix)
         |> List.map
             (\c ->
                 { roleId = (PermissionMatrix.changedRole c).id
@@ -424,7 +425,7 @@ update context msg model =
                     else
                         let
                             ( key, keys ) =
-                                Api.takeKey model.keys
+                                Api.takeKey context.keySeed model.keys
                         in
                         ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
                         , Api.request
@@ -516,7 +517,7 @@ update context msg model =
             else
                 let
                     ( key, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
                 in
                 ( { model | newBusy = True, keys = keys, newErrors = Dict.empty }
                 , Api.request
@@ -611,7 +612,7 @@ overlays context model =
 
         baseOptions =
             Remote.toMaybe model.matrix
-                |> Maybe.map (\m -> List.filter .system m.roles |> List.map (\r -> Select.option r.id r.name))
+                |> Maybe.map (\m -> List.filter .system m.roles |> List.map (\r -> Select.option r.id (Copy.tenantRoleName locale r.name)))
                 |> Maybe.withDefault []
 
         newDialog =
@@ -710,7 +711,7 @@ view context model =
 
         matrixAttributes =
             [ PermissionMatrix.ariaLabel (Texts.matrixLabel locale)
-            , PermissionMatrix.saved (cellOf Dict.empty)
+            , PermissionMatrix.saved (cellOf locale Dict.empty)
             , PermissionMatrix.onRetry Retry
             , PermissionMatrix.settings context.settings
             ]
@@ -761,7 +762,7 @@ roleLinks context model =
                             , Button.href (Link.internal (Route.href (Route.TenantRole model.tenantId r.id)))
                             , Button.settings context.settings
                             ]
-                            (r.name ++ " (" ++ String.fromInt r.members ++ ")")
+                            (Copy.tenantRoleName (Settings.locale context.settings) r.name ++ " (" ++ String.fromInt r.members ++ ")")
                     )
                     matrix.roles
                 )

@@ -10,6 +10,8 @@ import Api
 import Api.Deliveries as Deliveries exposing (Day)
 import Api.Webhooks as Hooks exposing (Endpoint)
 import Context exposing (Context, Out(..))
+import Copy
+import Copy.Dashboard as Dashboard
 import Copy.Deliveries as DeliveryTexts
 import Copy.Endpoint as Texts
 import Copy.Webhooks as HookTexts
@@ -22,12 +24,14 @@ import Klar.Card as Card
 import Klar.Chart as Chart
 import Klar.Checkbox as Checkbox
 import Klar.ConfirmDialog as ConfirmDialog
-import Klar.CopyField as CopyField
+import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.JsonViewer as JsonViewer
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
@@ -38,8 +42,8 @@ import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.Deliveries as Log
-import Ports
 import Route
+import SecretDialog
 import Ui
 
 
@@ -63,9 +67,7 @@ type alias Model =
     , testBusy : Bool
     , rollDialog : ConfirmDialog.State
     , keepOld : Bool
-    , secret : Maybe String
-    , secretModal : Modal.State
-    , secretField : CopyField.State
+    , secret : SecretDialog.State
     , keys : Api.Keys
     , busy : Bool
     }
@@ -93,9 +95,7 @@ type Msg
     | ConfirmRoll
     | CancelRoll
     | Rolled (Result Api.Failure Hooks.Made)
-    | SecretMsg Modal.Msg
-    | CloseSecret
-    | CopyMsg CopyField.Msg
+    | SecretMsg SecretDialog.Msg
 
 
 init : Model
@@ -114,10 +114,8 @@ init =
     , testBusy = False
     , rollDialog = ConfirmDialog.init "endpoint-roll-dialog"
     , keepOld = False
-    , secret = Nothing
-    , secretModal = Modal.init "endpoint-secret-dialog"
-    , secretField = CopyField.init "endpoint-secret"
-    , keys = Api.initKeys "endpoint"
+    , secret = SecretDialog.init "endpoint"
+    , keys = Api.initKeys
     , busy = False
     }
 
@@ -126,7 +124,7 @@ init =
 -}
 isDirty : Model -> Bool
 isDirty model =
-    model.secret /= Nothing
+    SecretDialog.isOpen model.secret
 
 
 path : Int -> Int -> String
@@ -171,7 +169,7 @@ enter context tenantId endpointId model =
                     , endpointId = endpointId
                     , detail = Remote.Loading
                     , health = Remote.Loading
-                    , keys = Api.initKeys (context.keySeed ++ "-endpoint-" ++ String.fromInt endpointId)
+                    , keys = Api.initKeys
                 }
 
         ( log, logCmd, logOut ) =
@@ -203,7 +201,7 @@ write : Context -> Model -> String -> Maybe Encode.Value -> Decode.Decoder a -> 
 write context model suffix payload decoder toMsg =
     let
         ( taken, keys ) =
-            Api.takeKey model.keys
+            Api.takeKey context.keySeed model.keys
     in
     ( { model | keys = keys }
     , Api.request
@@ -423,25 +421,17 @@ update context msg model =
 
                 Ok made ->
                     let
-                        ( modal, cmd ) =
-                            Modal.open "" settled.secretModal
+                        ( secret, cmd ) =
+                            SecretDialog.open made.secret settled.secret
                     in
-                    ( { settled | detail = Remote.Loaded made.endpoint, secret = Just made.secret, secretModal = modal }
+                    ( { settled | detail = Remote.Loaded made.endpoint, secret = secret }
                     , Cmd.map SecretMsg cmd
                     , [ Notify Theme.Success (Texts.rollDone locale) ]
                     )
 
         SecretMsg inner ->
-            Modal.update inner model.secretModal
-                |> (\( modal, cmd ) -> ( { model | secretModal = modal }, Cmd.map SecretMsg cmd, [] ))
-
-        CloseSecret ->
-            Modal.close model.secretModal
-                |> (\( modal, cmd ) -> ( { model | secretModal = modal, secret = Nothing }, Cmd.map SecretMsg cmd, [] ))
-
-        CopyMsg inner ->
-            CopyField.update Ports.copyToClipboard inner model.secretField
-                |> (\( field, cmd ) -> ( { model | secretField = field }, Cmd.map CopyMsg cmd, [] ))
+            SecretDialog.update inner model.secret
+                |> (\( secret, cmd ) -> ( { model | secret = secret }, Cmd.map SecretMsg cmd, [] ))
 
 
 {-| The types a test may send: the endpoint's own, in the catalogue's order.
@@ -521,17 +511,23 @@ view context model =
             (RemoteView.view [ RemoteView.settings context.settings, RemoteView.onRetry Retry ]
                 model.detail
                 (\endpoint ->
-                    [ Tabs.view TabsMsg
-                        [ Tabs.ariaLabel (Texts.tabsLabel locale)
-                        , Tabs.settings context.settings
-                        , Tabs.tabs
-                            [ Tabs.tab OverviewTab (Texts.tabOverview locale) |> Tabs.withPanel (\_ -> overview context model endpoint)
-                            , Tabs.tab DeliveriesTab (Texts.tabDeliveries locale)
-                                |> Tabs.withPanel (\_ -> Html.map LogMsg (Log.viewTable context model.log))
-                            ]
-                        ]
-                        model.tabs
-                    ]
+                    (if manage && Context.canInTenant context "webhook.secret" then
+                        []
+
+                     else
+                        [ Layout.stack [ Layout.id "endpoint-readonly" ] [ Text.caption (Copy.readOnlyPage locale) ] ]
+                    )
+                        ++ [ Tabs.view TabsMsg
+                                [ Tabs.ariaLabel (Texts.tabsLabel locale)
+                                , Tabs.settings context.settings
+                                , Tabs.tabs
+                                    [ Tabs.tab OverviewTab (Texts.tabOverview locale) |> Tabs.withPanel (\_ -> overview context model endpoint)
+                                    , Tabs.tab DeliveriesTab (Texts.tabDeliveries locale)
+                                        |> Tabs.withPanel (\_ -> Html.map LogMsg (Log.viewTable context model.log))
+                                    ]
+                                ]
+                                model.tabs
+                           ]
                 )
             )
     }
@@ -566,7 +562,7 @@ overview context model endpoint =
         [ Card.view [ Card.title (DeliveryTexts.chartTitle locale) ]
             [ Chart.barRemote
                 [ Chart.stacked, Chart.showTable, Chart.settings context.settings, Chart.ariaLabel (DeliveryTexts.chartTitle locale) ]
-                (Remote.map chartData model.health)
+                (Remote.map (chartData locale) model.health)
             ]
         , Card.view [ Card.title (DeliveryTexts.endpointTitle locale) ]
             [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings context.settings ]
@@ -610,12 +606,12 @@ overview context model endpoint =
         ]
 
 
-chartData : List Day -> Chart.Data
-chartData days =
-    Chart.byCategory (List.map (\d -> String.right 5 d.day) days)
-        [ Chart.series "delivered" (List.map (.delivered >> toFloat) days) |> Chart.withTone Theme.Success
-        , Chart.series "failed" (List.map (.failed >> toFloat) days) |> Chart.withTone Theme.Danger
-        , Chart.series "waiting" (List.map (.waiting >> toFloat) days) |> Chart.withTone Theme.Warning
+chartData : Locale -> List Day -> Chart.Data
+chartData locale days =
+    Chart.byCategory (List.map (\d -> Date.fromIso d.day |> Maybe.map (Format.dateShort locale) |> Maybe.withDefault d.day) days)
+        [ Chart.series (Dashboard.outcomeName locale "delivered") (List.map (.delivered >> toFloat) days) |> Chart.withTone Theme.Success
+        , Chart.series (Dashboard.outcomeName locale "failed") (List.map (.failed >> toFloat) days) |> Chart.withTone Theme.Danger
+        , Chart.series (Dashboard.outcomeName locale "waiting") (List.map (.waiting >> toFloat) days) |> Chart.withTone Theme.Warning
         ]
 
 
@@ -725,22 +721,4 @@ secretDialog context model =
         locale =
             Settings.locale context.settings
     in
-    case model.secret of
-        Just secret ->
-            [ Modal.view SecretMsg
-                [ Modal.small
-                , Modal.onRequestClose CloseSecret
-                , Modal.footer [ Button.view [ Button.primary, Button.id "endpoint-secret-close", Button.onClick CloseSecret, Button.settings context.settings ] (HookTexts.doneLabel locale) ]
-                , Modal.settings context.settings
-                ]
-                model.secretModal
-                (HookTexts.secretTitle locale)
-                [ Layout.stack [ Layout.gap 3 ]
-                    [ Text.caption (HookTexts.secretIntro locale)
-                    , CopyField.view CopyMsg [ CopyField.label (HookTexts.secretLabel locale), CopyField.settings context.settings ] secret model.secretField
-                    ]
-                ]
-            ]
-
-        Nothing ->
-            []
+    SecretDialog.overlay context.settings SecretMsg { title = HookTexts.secretTitle locale, intro = HookTexts.secretIntro locale, label = HookTexts.secretLabel locale } model.secret

@@ -54,7 +54,7 @@ init =
     { name = Nothing
     , nameError = Nothing
     , saving = False
-    , keys = Api.initKeys "seed"
+    , keys = Api.initKeys
     , sessions = Remote.NotAsked
     , table = Table.init "own-sessions"
     , password = Page.PasswordCard.init
@@ -76,7 +76,7 @@ fetchSessions context =
 
 enter : Context -> Model -> ( Model, Cmd Msg, List Out )
 enter context model =
-    ( { model | keys = Api.initKeys context.keySeed, name = Nothing, nameError = Nothing, sessions = Remote.refresh model.sessions }
+    ( { model | keys = Api.initKeys, name = Nothing, nameError = Nothing, sessions = Remote.refresh model.sessions }
     , fetchSessions context
     , []
     )
@@ -95,7 +95,7 @@ update context msg model =
             else
                 let
                     ( key, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
                 in
                 ( { model | saving = True, keys = keys, nameError = Nothing }
                 , Api.request
@@ -148,7 +148,7 @@ update context msg model =
         RevokeClicked id ->
             let
                 ( key, keys ) =
-                    Api.takeKey model.keys
+                    Api.takeKey context.keySeed model.keys
             in
             ( { model | keys = keys }
             , Api.request

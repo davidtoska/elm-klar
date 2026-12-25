@@ -49,6 +49,7 @@ type alias Detail =
     , trail : List TrailRow
     , roles : List Role
     , effective : List Effective
+    , supportOpen : Bool
     }
 
 
@@ -64,7 +65,7 @@ rolesDecoder =
 
 decoder : Decoder Detail
 decoder =
-    Decode.map7 Detail
+    Decode.map8 Detail
         (Decode.field "member" memberDecoder)
         (Decode.at [ "member", "roleId" ] Decode.int)
         (Decode.field "version" Decode.int)
@@ -99,6 +100,7 @@ decoder =
                 )
             )
         )
+        (Decode.field "supportOpen" Decode.bool)
 
 
 {-| The body of `PUT`: the version that was read, the name and the role.

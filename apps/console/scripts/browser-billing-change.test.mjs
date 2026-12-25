@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { api, checkPage, click, fill, frames, see, gone, sessionCookie, signIn, startApp } from './server.mjs';
+import { driver } from './drive.mjs';
 
 const JONAS = { email: 'jonas@fjordbase.example', password: 'console-billing-1' };
 const ASTRID = { email: 'astrid@fjordbase.example', password: 'console-admin-1' };
@@ -169,4 +170,41 @@ test('J17 the bulk Extend trial reports how many trials were extended and how ma
   const [extended, skipped] = await page.evaluate(`document.body.innerText.match(/(\\d+) trials extended, (\\d+) skipped/).slice(1).map(Number)`);
   assert.ok(extended + skipped >= 25, 'every ticked row is counted');
   assert.ok(skipped > 0, 'tenants that are not in trial are skipped');
+});
+
+const go = driver(() => ({ page, app }));
+
+test('console-1-4, 2-1, 2-7: the upcoming invoice follows a scheduled change, and the end of the subscription is asked about and leaves none', { timeout: 300000 }, async () => {
+  const amount = async () => (await api(app.url, jonas, 'GET', `/api/tenants/${nordlys.id}/billing/upcoming`)).body;
+  await go.as('kari');
+  await go.open(`/tenants/${nordlys.id}/billing`);
+  await go.id('billing-change-plan');
+  await go.dialog();
+  await chooseInDialog('change-plan-plan', 'Starter');
+  await go.id('change-plan-confirm');
+  await go.noDialog();
+  await see(page, 'Changes to Starter');
+  await page.wait(`/Plan Starter/.test(document.querySelector('main').innerText)`, 'the upcoming invoice on Starter');
+  assert.doesNotMatch(await go.main(), /Plan (Growth|Scale|Enterprise),/, 'no line of the old plan');
+  assert.match(JSON.stringify(await amount()), /Starter/);
+  await go.id('billing-cancel-change');
+  await page.wait(`!document.getElementById('billing-cancel-change')`, 'the scheduled change gone');
+  await go.quiet();
+  // The end is asked about; Escape changes nothing.
+  await go.id('billing-cancel');
+  assert.match(await go.dialog(), /The subscription ends on/);
+  await page.key('Escape');
+  await go.noDialog();
+  assert.equal((await subscription()).cancelAtPeriodEnd, false);
+  await go.id('billing-cancel');
+  await go.dialog();
+  await go.press('Cancel at period end');
+  await page.wait(`!!document.getElementById('billing-no-upcoming')`, 'the text instead of an invoice');
+  await go.noDialog();
+  assert.doesNotMatch(await go.main(), /Amount due/);
+  await go.open('/');
+  assert.doesNotMatch(await page.evaluate(`document.getElementById('home-next-invoice').innerText`), /NOK/, 'Home names no amount');
+  await go.open(`/tenants/${nordlys.id}/billing`);
+  await go.id('billing-resume');
+  await see(page, 'Amount due');
 });

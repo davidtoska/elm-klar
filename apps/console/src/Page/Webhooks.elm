@@ -8,6 +8,7 @@ shown once, in a dialog, and is kept nowhere.
 
 import Api
 import Api.Webhooks as Hooks exposing (Endpoint, EventType)
+import Ask
 import Context exposing (Context, Out(..))
 import Copy.Webhooks as Texts
 import Dict
@@ -18,14 +19,12 @@ import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.ConfirmDialog as ConfirmDialog
-import Klar.CopyField as CopyField
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Menu as Menu
-import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.Radio as Radio
 import Klar.Remote as Remote exposing (Remote)
@@ -36,8 +35,8 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Tree as Tree
-import Ports
 import Route
+import SecretDialog
 import Ui
 
 
@@ -57,9 +56,8 @@ type alias Model =
     , busy : Bool
     , dirty : Bool
     , keys : Api.Keys
-    , secret : Maybe Hooks.Made
-    , secretDialog : Modal.State
-    , secretField : CopyField.State
+    , leaving : Ask.State ()
+    , secret : SecretDialog.State
     , dialog : ConfirmDialog.State
     , deleting : Maybe Endpoint
     }
@@ -89,9 +87,8 @@ type Msg
     | ConfirmDelete
     | CancelDelete
     | Deleted Endpoint (Result Api.Failure ())
-    | SecretMsg Modal.Msg
-    | CloseSecret
-    | CopyMsg CopyField.Msg
+    | LeaveMsg Ask.Msg
+    | SecretMsg SecretDialog.Msg
     | OpenEndpoint Endpoint
 
 
@@ -111,10 +108,9 @@ init =
     , failure = Nothing
     , busy = False
     , dirty = False
-    , keys = Api.initKeys "webhooks"
-    , secret = Nothing
-    , secretDialog = Modal.init "webhook-secret-dialog"
-    , secretField = CopyField.init "webhook-secret"
+    , keys = Api.initKeys
+    , leaving = Ask.init "webhook-leave-dialog"
+    , secret = SecretDialog.init "webhook"
     , dialog = ConfirmDialog.init "webhook-delete-dialog"
     , deleting = Nothing
     }
@@ -124,7 +120,7 @@ init =
 -}
 isDirty : Model -> Bool
 isDirty model =
-    (Drawer.isOpen model.drawer && model.dirty) || model.secret /= Nothing
+    (Drawer.isOpen model.drawer && model.dirty) || SecretDialog.isOpen model.secret
 
 
 path : Int -> String
@@ -166,7 +162,7 @@ enter context tenantId model =
                 model
 
             else
-                { init | tenantId = tenantId, keys = Api.initKeys (context.keySeed ++ "-webhooks-" ++ String.fromInt tenantId) }
+                { init | tenantId = tenantId, keys = Api.initKeys }
     in
     ( { base | listing = Remote.refresh base.listing }, Cmd.batch [ fetch context tenantId, fetchTypes context ], [] )
 
@@ -184,7 +180,7 @@ write : Context -> Model -> String -> String -> Maybe Encode.Value -> Decode.Dec
 write context model method suffix payload decoder toMsg =
     let
         ( taken, keys ) =
-            Api.takeKey model.keys
+            Api.takeKey context.keySeed model.keys
     in
     ( { model | keys = keys }
     , Api.request
@@ -344,8 +340,21 @@ update context msg model =
             if model.busy then
                 ( model, Cmd.none, [] )
 
+            else if model.dirty then
+                Ask.open "" () model.leaving
+                    |> (\( leaving, cmd ) -> ( { model | leaving = leaving }, Cmd.map LeaveMsg cmd, [] ))
+
             else
                 closeForm model |> (\( next, cmd ) -> ( next, cmd, [] ))
+
+        LeaveMsg inner ->
+            case Ask.update inner model.leaving of
+                ( leaving, cmd, Just () ) ->
+                    closeForm { model | leaving = leaving }
+                        |> (\( next, close ) -> ( next, Cmd.batch [ Cmd.map LeaveMsg cmd, close ], [] ))
+
+                ( leaving, cmd, Nothing ) ->
+                    ( { model | leaving = leaving }, Cmd.map LeaveMsg cmd, [] )
 
         Url value ->
             ( edited { model | url = value }, Cmd.none, [] )
@@ -409,10 +418,10 @@ update context msg model =
                             closeForm settled
 
                         ( opened, openCmd ) =
-                            Modal.open "" closed.secretDialog
+                            SecretDialog.open made.secret closed.secret
 
                         ( listed, listCmd ) =
-                            refresh { closed | secret = Just made, secretDialog = opened }
+                            refresh { closed | secret = opened }
                     in
                     ( listed, Cmd.batch [ closeCmd, Cmd.map SecretMsg openCmd, listCmd ], [ Notify Theme.Success (Texts.created locale made.endpoint.host) ] )
 
@@ -499,19 +508,11 @@ update context msg model =
                     ( listed, Cmd.batch [ closeCmd, listCmd ], [ Notify Theme.Success (Texts.deleted locale endpoint.host) ] )
 
         SecretMsg inner ->
-            Modal.update inner model.secretDialog
-                |> (\( dialog, cmd ) -> ( { model | secretDialog = dialog }, Cmd.map SecretMsg cmd, [] ))
-
-        CloseSecret ->
-            Modal.close model.secretDialog
-                |> (\( dialog, cmd ) -> ( { model | secretDialog = dialog, secret = Nothing }, Cmd.map SecretMsg cmd, [] ))
+            SecretDialog.update inner model.secret
+                |> (\( secret, cmd ) -> ( { model | secret = secret }, Cmd.map SecretMsg cmd, [] ))
 
         OpenEndpoint endpoint ->
             ( model, Cmd.none, [ Go (Route.href (Route.TenantEndpoint model.tenantId endpoint.id)) ] )
-
-        CopyMsg inner ->
-            CopyField.update Ports.copyToClipboard inner model.secretField
-                |> (\( field, cmd ) -> ( { model | secretField = field }, Cmd.map CopyMsg cmd, [] ))
 
 
 toggleVerb : Endpoint -> String
@@ -633,27 +634,9 @@ overlays context model =
                     []
 
         secret =
-            case model.secret of
-                Just made ->
-                    [ Modal.view SecretMsg
-                        [ Modal.small
-                        , Modal.onRequestClose CloseSecret
-                        , Modal.footer [ Button.view [ Button.primary, Button.id "webhook-secret-close", Button.onClick CloseSecret, Button.settings context.settings ] (Texts.doneLabel locale) ]
-                        , Modal.settings context.settings
-                        ]
-                        model.secretDialog
-                        (Texts.secretTitle locale)
-                        [ Layout.stack [ Layout.gap 3 ]
-                            [ Text.caption (Texts.secretIntro locale)
-                            , CopyField.view CopyMsg [ CopyField.label (Texts.secretLabel locale), CopyField.settings context.settings ] made.secret model.secretField
-                            ]
-                        ]
-                    ]
-
-                Nothing ->
-                    []
+            SecretDialog.overlay context.settings SecretMsg { title = Texts.secretTitle locale, intro = Texts.secretIntro locale, label = Texts.secretLabel locale } model.secret
     in
-    delete ++ secret ++ [ formDrawer context model ]
+    delete ++ secret ++ [ formDrawer context model ] ++ Ask.overlay context.settings LeaveMsg (\_ -> Texts.leaveQuestion locale) model.leaving
 
 
 formDrawer : Context -> Model -> Overlay Msg

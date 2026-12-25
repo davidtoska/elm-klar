@@ -1,4 +1,4 @@
-module Route exposing (Route(..), href, ids, parse, queryOf, title, toString)
+module Route exposing (Route(..), href, ids, parse, queryOf, tenantOf, title, toString)
 
 {-| The addresses of the application: real paths (`/tenants`), parsed with `Url.Parser`
 (recipe 10). `parse (href route)` is the route, for every route; an address no screen owns is
@@ -80,6 +80,90 @@ type Route
     | Profile
     | Appearance
     | NotFound
+
+
+{-| The organisation whose page this is.
+-}
+tenantOf : Route -> Maybe Int
+tenantOf route =
+    case route of
+        Tenant id ->
+            Just id
+
+        TenantMembers id ->
+            Just id
+
+        TenantEdit id ->
+            Just id
+
+        TenantMember id _ ->
+            Just id
+
+        TenantInvitations id ->
+            Just id
+
+        TenantInviteNew id ->
+            Just id
+
+        TenantApiKeys id ->
+            Just id
+
+        TenantApiKeyNew id ->
+            Just id
+
+        TenantApiRequests id ->
+            Just id
+
+        TenantWebhooks id ->
+            Just id
+
+        TenantEndpoint id _ ->
+            Just id
+
+        TenantDelivery id _ ->
+            Just id
+
+        TenantInvoice id _ ->
+            Just id
+
+        TenantBilling id ->
+            Just id
+
+        PrintInvoice id _ ->
+            Just id
+
+        TenantUsage id ->
+            Just id
+
+        TenantFeatures id ->
+            Just id
+
+        TenantRoles id ->
+            Just id
+
+        TenantRole id _ ->
+            Just id
+
+        TenantSupport id ->
+            Just id
+
+        TenantSecurity id ->
+            Just id
+
+        TenantSso id ->
+            Just id
+
+        TenantAudit id ->
+            Just id
+
+        TenantOutbox id ->
+            Just id
+
+        TenantNotes id ->
+            Just id
+
+        _ ->
+            Nothing
 
 
 {-| The path without its first slash; also the id of a navigation entry.

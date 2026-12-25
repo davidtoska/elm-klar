@@ -7,8 +7,10 @@ at period end and Resume, the scheduled-change alert and, for staff, Extend tria
 -}
 
 import Api
-import Api.Billing as Billing exposing (EstimateLine, Invoice, Subscription, SubscriptionChange, Upcoming)
+import Api.Billing as Billing exposing (EstimateLine, Invoice, Next(..), Subscription, SubscriptionChange, Upcoming)
+import Ask
 import Billing.ChangePlan as ChangePlan
+import Billing.TenantScope as TenantScope
 import Billing.Trial as Trial
 import Context exposing (Context, Out(..))
 import Copy.Change as ChangeTexts
@@ -44,13 +46,14 @@ import Ui
 type alias Model =
     { tenant : Int
     , subscription : Remote Subscription
-    , upcoming : Remote Upcoming
+    , upcoming : Remote Next
     , invoices : Remote (List Invoice)
     , upcomingTable : Table.State String
     , invoicesTable : Table.State Int
     , changesTable : Table.State Int
     , change : ChangePlan.Model
     , trial : Trial.Model
+    , ending : Ask.State String
     , keys : Api.Keys
     , busy : Bool
     }
@@ -59,7 +62,7 @@ type alias Model =
 type Msg
     = GotSubscription Int (Result Api.Failure Subscription)
     | SendSim String
-    | GotUpcoming Int (Result Api.Failure Upcoming)
+    | GotUpcoming Int (Result Api.Failure Next)
     | GotInvoices Int (Result Api.Failure (List Invoice))
     | Retry
     | UpcomingMsg Table.Msg
@@ -70,6 +73,8 @@ type Msg
     | TrialMsg Trial.Msg
     | OpenChange Subscription
     | OpenTrial
+    | AskEnd String
+    | EndMsg Ask.Msg
     | Send String String
     | Wrote String (Result Api.Failure ())
 
@@ -85,7 +90,8 @@ init =
     , changesTable = Table.init "billing-changes"
     , change = ChangePlan.init
     , trial = Trial.init
-    , keys = Api.initKeys "billing"
+    , ending = Ask.init "billing-cancel-dialog"
+    , keys = Api.initKeys
     , busy = False
     }
 
@@ -98,7 +104,7 @@ enter context tenant model =
                 { model | subscription = Remote.refresh model.subscription, upcoming = Remote.refresh model.upcoming, invoices = Remote.refresh model.invoices }
 
             else
-                { init | tenant = tenant, subscription = Remote.Loading, upcoming = Remote.Loading, invoices = Remote.Loading, keys = Api.initKeys (context.keySeed ++ "-billing-" ++ String.fromInt tenant) }
+                { init | tenant = tenant, subscription = Remote.Loading, upcoming = Remote.Loading, invoices = Remote.Loading, keys = Api.initKeys }
     in
     ( base, fetch context tenant, [] )
 
@@ -195,6 +201,22 @@ update context msg model =
             Trial.open context model.tenant model.trial
                 |> (\( next, cmd ) -> ( { model | trial = next }, Cmd.map TrialMsg cmd, [] ))
 
+        AskEnd date ->
+            Ask.open "billing-cancel" date model.ending
+                |> (\( ending, cmd ) -> ( { model | ending = ending }, Cmd.map EndMsg cmd, [] ))
+
+        EndMsg inner ->
+            case Ask.update inner model.ending of
+                ( ending, cmd, Just date ) ->
+                    let
+                        ( next, sent, out ) =
+                            update context (Send "/subscription/cancel" (ChangeTexts.endingText (Settings.locale context.settings) date)) { model | ending = ending }
+                    in
+                    ( next, Cmd.batch [ Cmd.map EndMsg cmd, sent ], out )
+
+                ( ending, cmd, Nothing ) ->
+                    ( { model | ending = ending }, Cmd.map EndMsg cmd, [] )
+
         ChangeMsg inner ->
             let
                 ( next, cmd, out ) =
@@ -216,7 +238,7 @@ update context msg model =
             else
                 let
                     ( key, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
                 in
                 ( { model | busy = True, keys = keys }
                 , Api.request
@@ -238,7 +260,7 @@ update context msg model =
             else
                 let
                     ( key, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
                 in
                 ( { model | busy = True, keys = keys }
                 , Api.request
@@ -292,6 +314,7 @@ overlays context model =
     [ Overlay.map ChangeMsg (ChangePlan.overlay context model.change)
     , Overlay.map TrialMsg (Trial.overlay context model.trial)
     ]
+        ++ Ask.overlay context.settings EndMsg (ChangeTexts.endQuestion (Settings.locale context.settings)) model.ending
 
 
 {-| May the person change the plan or seats (cancel = False) or cancel and resume (cancel = True)?
@@ -324,7 +347,7 @@ view context model =
                     [ Button.secondary
                     , Button.id "billing-all-invoices"
                     , Button.icon Icon.fileText
-                    , Button.href (Link.internal (Route.href Route.Invoices ++ "?tenant=" ++ String.fromInt model.tenant))
+                    , Button.href (Link.internal (Route.href Route.Invoices ++ "?" ++ TenantScope.address model.tenant []))
                     , Button.settings context.settings
                     ]
                     (Texts.allInvoices locale)
@@ -341,7 +364,7 @@ view context model =
                 (\subscription -> alerts context subscription ++ [ subscriptionCard context subscription ])
                 ++ RemoteView.view [ RemoteView.settings context.settings, RemoteView.onRetry Retry ]
                     model.upcoming
-                    (\upcoming -> [ upcomingCard context model upcoming ])
+                    (\next -> [ nextCard context model next ])
                 ++ [ if Context.canInTenant context "billing.invoices" then
                         invoicesCard context model
 
@@ -382,7 +405,7 @@ subscriptionActions context model =
                     [ button "billing-resume" (ChangeTexts.resume locale) [] (Send "/subscription/resume" (ChangeTexts.resumeDone locale)) ]
 
                   else if open && may context True then
-                    [ button "billing-cancel" (ChangeTexts.cancelAtEnd locale) [ Button.danger ] (Send "/subscription/cancel" (ChangeTexts.endingText locale (Format.date locale subscription.periodEnd))) ]
+                    [ button "billing-cancel" (ChangeTexts.cancelAtEnd locale) [ Button.danger ] (AskEnd (Format.date locale subscription.periodEnd)) ]
 
                   else
                     []
@@ -509,6 +532,27 @@ lineColumns locale =
     ]
 
 
+nextCard : Context -> Model -> Next -> Html Msg
+nextCard context model next =
+    let
+        locale =
+            Settings.locale context.settings
+
+        none say date =
+            Card.view [ Card.title (Texts.upcomingTitle locale) ]
+                [ Layout.stack [ Layout.id "billing-no-upcoming" ] [ Text.paragraph (say locale (Format.date locale date)) ] ]
+    in
+    case next of
+        NextInvoice upcoming ->
+            upcomingCard context model upcoming
+
+        SubscriptionEnds date ->
+            none ChangeTexts.noneEnds date
+
+        MovesToFree date ->
+            none ChangeTexts.noneFree date
+
+
 upcomingCard : Context -> Model -> Upcoming -> Html Msg
 upcomingCard context model upcoming =
     let
@@ -613,4 +657,4 @@ changesCard context model subscription =
 
 changeText : Locale -> SubscriptionChange -> String
 changeText locale change =
-    Texts.changeLine locale { kind = change.kind, fromPlan = change.fromPlan, toPlan = change.toPlan, fromSeats = change.fromSeats, toSeats = change.toSeats }
+    ChangeTexts.changeLine locale { kind = change.kind, fromPlan = change.fromPlan, toPlan = change.toPlan, fromSeats = change.fromSeats, toSeats = change.toSeats }

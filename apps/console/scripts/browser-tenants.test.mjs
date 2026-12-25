@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { api, click, fill, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { driver, PEOPLE } from './drive.mjs';
 
 const ASTRID = { email: 'astrid@fjordbase.example', password: 'console-admin-1' };
 
@@ -315,4 +316,48 @@ test('Members bulk bar: Set role and Deactivate act on the ticked members, the l
   assert.equal(now.find(m => m.id === kari.id).active, true, 'the last Owner is still active');
   for (const m of others) assert.equal(now.find(x => x.id === m.id).active, false);
   assert.deepEqual(problems(page, /401|Failed to load resource|127.0.0.1:1\/blocked/), []);
+});
+
+const go = driver(() => ({ page, app }));
+
+test('console-1-3, 1-14, 1-11: a tenant opens every page the role reads, each says whose it is', { timeout: 300000 }, async () => {
+  // wide enough for the side menu to stand open
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await go.as('ingrid');
+  await go.open('/tenants');
+  const id = (await go.api(await sessionCookie(app.url, PEOPLE.ingrid), 'GET', '/api/tenants?q=nordlys&pageSize=50')).body.items.find((t) => t.slug === 'nordlys').id;
+  await go.open(`/tenants/${id}`);
+  const links = await page.evaluate(`Array.from(document.querySelectorAll('nav a')).map(a => a.getAttribute('href'))`);
+  for (const part of ['members', 'invitations', 'api-keys', 'api-requests', 'webhooks', 'usage', 'billing', 'features', 'roles', 'security', 'notes'])
+    assert.ok(links.includes(`/tenants/${id}/${part}`), `the side menu has ${part}: ${links.join(' ')}`);
+  for (const part of ['members', 'billing', 'api-keys', 'security', 'usage', 'webhooks', 'notes']) {
+    await go.clickOn(`document.querySelector('nav a[href="/tenants/${id}/${part}"]')`, `the link ${part}`);
+    await page.wait(`location.pathname === '/tenants/${id}/${part}' && document.title.includes('Nordlys Energi AS') && document.querySelector('main').innerText.includes('Nordlys Energi AS')`, `${part} with the name of the tenant`);
+    await go.quiet();
+  }
+  await go.open(`/tenants/${id}/members?q=deaktivert`);
+  await see(page, 'Dag Deaktivert');
+  assert.match(await go.main(), /Never/, 'a member who never signed in');
+  assert.doesNotMatch(await go.main(), /1970/);
+});
+
+test('console-1-1: two notes on two tenants in one page load are both written', { timeout: 300000 }, async () => {
+  // tall enough that the toast of the first note does not lie over the button for the second
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  const cookie = await sessionCookie(app.url, PEOPLE.ingrid);
+  const two = (await go.api(cookie, 'GET', '/api/tenants?status=active&pageSize=2')).body.items;
+  await go.as('ingrid');
+  await go.open('/tenants');
+  for (const tenant of two) {
+    await go.visit(`/tenants/${tenant.id}/notes`);
+    const text = `note for ${tenant.slug}`;
+    await page.wait(`document.title.includes(${JSON.stringify(tenant.name)}) && !!document.querySelector('main textarea')`, `the note field of ${tenant.name}`);
+    await go.quiet();
+    await page.evaluate(`document.querySelector('main textarea').focus()`);
+    await page.send('Input.insertText', { text });
+    await go.press('Post comment');
+    await page.wait(`Array.from(document.querySelectorAll('main p,main div')).some(e => e.textContent.trim() === ${JSON.stringify(text)})`, `the note ${text}`);
+    const saved = (await go.api(cookie, 'GET', `/api/tenants/${tenant.id}/notes`)).text;
+    assert.ok(saved.includes(text), `${text} is saved`);
+  }
 });

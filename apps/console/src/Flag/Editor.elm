@@ -137,7 +137,7 @@ fieldsOf context model =
 {-| An editor for an environment as the server gave it. The builders normalise each rule once, so
 the draft and the saved point hold the same rules the builders give back.
 -}
-init : { flagKey : String, env : String, variations : List Flags.Variation, tags : List String, seed : String } -> Env -> Model
+init : { flagKey : String, env : String, variations : List Flags.Variation, tags : List String } -> Env -> Model
 init config env =
     load env
         { flagKey = config.flagKey
@@ -163,7 +163,7 @@ init config env =
         , saving = False
         , failure = Nothing
         , conflict = Nothing
-        , keys = Api.initKeys (config.seed ++ "-flag-" ++ config.flagKey ++ "-" ++ config.env)
+        , keys = Api.initKeys
         , toggle = ConfirmDialog.init ("flag-" ++ config.env ++ "-toggle-dialog")
         , toggleTo = False
         , toggleComment = ""
@@ -568,7 +568,7 @@ update context msg model =
                         else
                             let
                                 ( key, keys ) =
-                                    Api.takeKey model.keys
+                                    Api.takeKey context.keySeed model.keys
                             in
                             ( { model | saving = True, keys = keys, failure = Nothing }
                             , Api.request
@@ -727,7 +727,7 @@ sendToggle : Context -> Bool -> String -> Model -> ( Model, Cmd Msg, List Event 
 sendToggle context on comment model =
     let
         ( key, keys ) =
-            Api.takeKey model.keys
+            Api.takeKey context.keySeed model.keys
     in
     ( { model | keys = keys }
     , Api.request

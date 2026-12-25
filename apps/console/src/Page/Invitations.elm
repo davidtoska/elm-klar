@@ -82,7 +82,7 @@ init =
     , dialog = Modal.init "invitation-link-dialog"
     , linkFor = Nothing
     , linkField = CopyField.init "invitation-link"
-    , keys = Api.initKeys "invitations"
+    , keys = Api.initKeys
     }
 
 
@@ -101,7 +101,7 @@ enter context tenantId query model =
                 model
 
             else
-                { init | tenantId = tenantId, keys = Api.initKeys (context.keySeed ++ "-invitations-" ++ String.fromInt tenantId) }
+                { init | tenantId = tenantId, keys = Api.initKeys }
 
         step =
             ServerList.fromQueryString query base.list
@@ -184,7 +184,7 @@ update context msg model =
         Resend invitation ->
             let
                 ( key, keys ) =
-                    Api.takeKey model.keys
+                    Api.takeKey context.keySeed model.keys
             in
             ( { model | keys = keys }
             , send context "POST" (path model.tenantId ++ "/" ++ String.fromInt invitation.id ++ "/resend") key Resent
@@ -216,7 +216,7 @@ update context msg model =
         Revoke invitation ->
             let
                 ( key, keys ) =
-                    Api.takeKey model.keys
+                    Api.takeKey context.keySeed model.keys
             in
             ( { model | keys = keys }
             , send context "DELETE" (path model.tenantId ++ "/" ++ String.fromInt invitation.id) key Revoked
@@ -245,7 +245,7 @@ update context msg model =
         Undo undo ->
             let
                 ( key, keys ) =
-                    Api.takeKey model.keys
+                    Api.takeKey context.keySeed model.keys
             in
             ( { model | keys = keys }
             , send context "POST" (path undo.tenantId ++ "/" ++ String.fromInt undo.invitationId ++ "/restore") key Restored

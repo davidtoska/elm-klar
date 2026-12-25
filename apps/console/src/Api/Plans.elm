@@ -1,11 +1,14 @@
 module Api.Plans exposing (Limit, Plan, Preview, Price, Tier, Version, decoder, listDecoder, previewBody, previewDecoder, tiersOf, unitPriceText)
 
 {-| The plans (`GET /api/plans`) with their prices, limits, usage tiers, included features and
-price history, and the price preview (`POST /api/plans/price-preview`).
+price history, and the price preview (`POST /api/plans/price-preview`). How many organisations are on
+a plan or a price version is only in the answer to staff.
 -}
 
+import Api.Json as Json
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Date exposing (Date)
 import Pricing
 
 
@@ -34,9 +37,9 @@ type alias Tier =
 
 type alias Version =
     { version : Int
-    , effectiveFrom : String
+    , effectiveFrom : Date
     , current : Bool
-    , subscriptions : Int
+    , subscriptions : Maybe Int
     , prices : List Price
     }
 
@@ -51,7 +54,7 @@ type alias Plan =
     , tiers : List Tier
     , features : List String
     , history : List Version
-    , tenants : Int
+    , tenants : Maybe Int
     , version : Int
     , featureKeys : List String
     , archived : Bool
@@ -96,9 +99,9 @@ versionDecoder : Decoder Version
 versionDecoder =
     Decode.map5 Version
         (Decode.field "version" Decode.int)
-        (Decode.field "effectiveFrom" Decode.string)
+        (Decode.field "effectiveFrom" Json.day)
         (Decode.field "current" Decode.bool)
-        (Decode.field "subscriptions" Decode.int)
+        (Decode.maybe (Decode.field "subscriptions" Decode.int))
         (Decode.field "prices" (Decode.list priceDecoder))
 
 
@@ -120,7 +123,7 @@ decoder =
             (\partial ->
                 Decode.map5 partial
                     (Decode.field "history" (Decode.list versionDecoder))
-                    (Decode.field "tenants" Decode.int)
+                    (Decode.maybe (Decode.field "tenants" Decode.int))
                     (Decode.field "version" Decode.int)
                     (Decode.field "features" (Decode.list Decode.string))
                     (Decode.field "archivedAt" (Decode.nullable Decode.int) |> Decode.map (\a -> a /= Nothing))

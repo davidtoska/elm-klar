@@ -102,7 +102,7 @@ fresh scope =
     , target = Nothing
     , count = 0
     , busy = False
-    , keys = Api.initKeys "deliveries"
+    , keys = Api.initKeys
     }
 
 
@@ -144,7 +144,7 @@ enter context scope query model =
 
 withKeys : Context -> Scope -> Model -> Model
 withKeys context scope model =
-    { model | keys = Api.initKeys (context.keySeed ++ "-deliveries-" ++ listId scope) }
+    { model | keys = Api.initKeys }
 
 
 loadViews : Context -> Cmd Msg
@@ -282,7 +282,7 @@ update context msg model =
                 ( Just target, False ) ->
                     let
                         ( taken, keys ) =
-                            Api.takeKey model.keys
+                            Api.takeKey context.keySeed model.keys
 
                         ( dialog, closeCmd ) =
                             ConfirmDialog.close model.dialog

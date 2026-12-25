@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { api, byRole, checkPage, fill, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { driver } from './drive.mjs';
 
 const INGRID = { email: 'ingrid@fjordbase.example', password: 'console-support-1' };
 const ASTRID = { email: 'astrid@fjordbase.example', password: 'console-admin-1' };
@@ -172,15 +173,17 @@ test('J17 support access: the customer switches it off, View as is refused, and 
   await press('Switch off');
   await see(page, 'Support access is off.');
   assert.equal((await api(app.url, ingridCookie, 'GET', `/api/tenants/${tenantId}/support-access`)).body.choice, 'off');
-  // As Ingrid the dialog shows the customer's refusal.
+  // As Ingrid the button is disabled and says why (console-1-9), and the server refuses a request.
   await signedInAs(INGRID, 'Ingrid Solberg');
   await open(`/tenants/${tenantId}/members/${olaId}`);
   await settled('Ola Hansen');
-  await press('View as member');
-  await see(page, 'View as Ola Hansen');
-  await fill(page, 'Reason', 'ticket 4813: still no key button');
-  await press('Start viewing');
-  await see(page, 'The customer has not granted support access.');
+  await see(page, 'The customer has support access off, so nobody can view as a member here.');
+  assert.equal(await page.evaluate(`document.getElementById('member-view-as').disabled`), true, 'View as member is disabled');
+  await open(`/tenants/${tenantId}`);
+  await settled('Nordlys Energi AS');
+  await page.wait(`document.getElementById('tenant-view-as')?.disabled === true && !!document.getElementById('view-as-closed')`, 'View as Owner disabled with the reason');
+  const refused = await api(app.url, ingridCookie, 'POST', '/api/impersonations', { tenantId, memberId: olaId, reason: 'ticket 4813: still no key button', minutes: 15 });
+  assert.equal(refused.body.code, 'supportAccessDisabled', refused.text);
   assert.equal(await page.evaluate(`!!${banner}`), false, 'no session started');
   await open(`/tenants/${tenantId}/support-access`);
   await settled('Support access');
@@ -220,4 +223,30 @@ test('Support sessions: the list draws and filters, a row opens a drawer, End no
   assert.equal(detail.body.session.status, 'ended');
   assert.ok(detail.body.audit.some((r) => r.summary.startsWith('Astrid Lund ended the session')), 'the audit row names who ended it');
   assert.equal((await api(app.url, cookie, 'GET', '/api/session')).body.impersonation, undefined, 'Ingrid is Ingrid again at her next request');
+});
+
+const go = driver(() => ({ page, app }));
+
+test('console-2-2, 2-3: a read-only session reads what the Owner reads, and ends on the open page when the customer withdraws', { timeout: 300000 }, async () => {
+  const kariCookie = await sessionCookie(app.url, KARI);
+  await go.as('ingrid');
+  await go.open(`/tenants/${tenantId}`);
+  await go.id('tenant-view-as');
+  await go.dialog();
+  await fill(page, 'Reason', 'ticket 5001: which invoice is open');
+  await go.press('Start viewing');
+  await page.wait(`!!${banner}`, 'the banner');
+  await go.open(`/tenants/${tenantId}/billing`);
+  await see(page, 'INV-');
+  for (const part of ['/audit', '/outbox']) {
+    await go.open(`/tenants/${tenantId}${part}`);
+    assert.notEqual(await page.evaluate(`document.querySelector('h1').textContent.trim()`), 'No access', `${part} opens`);
+  }
+  await go.open(`/tenants/${tenantId}/members`);
+  const off = await api(app.url, kariCookie, 'PUT', `/api/tenants/${tenantId}/support-access`, { until: 'off' });
+  assert.equal(off.status, 200, off.text);
+  await see(page, 'Ingrid Solberg');
+  await page.wait(`!${banner}`, 'the banner to go without a reload');
+  await see(page, 'The support session');
+  assert.equal((await api(app.url, kariCookie, 'PUT', `/api/tenants/${tenantId}/support-access`, { until: 'open' })).status, 200);
 });

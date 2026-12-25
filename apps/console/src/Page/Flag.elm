@@ -487,7 +487,7 @@ ensureExtras context detail model =
                     else
                         let
                             ( o, oc ) =
-                                Overrides.enter context (Overrides.init { flagKey = detail.key, env = env, variations = detail.variations, seed = context.keySeed })
+                                Overrides.enter context (Overrides.init { flagKey = detail.key, env = env, variations = detail.variations })
                         in
                         ( { m | overrides = Dict.insert name o m.overrides }, Cmd.map (OverridesMsg env) oc )
 
@@ -498,7 +498,7 @@ ensureExtras context detail model =
                     else
                         let
                             ( h, hc ) =
-                                History.enter context (History.init { flagKey = detail.key, env = env, seed = context.keySeed })
+                                History.enter context (History.init { flagKey = detail.key, env = env })
                         in
                         ( { withOverrides | histories = Dict.insert name h withOverrides.histories }, Cmd.map (HistoryMsg env) hc )
             in
@@ -542,7 +542,7 @@ editorsFor : Context -> Model -> Detail -> Dict String Editor.Model
 editorsFor context model detail =
     let
         config name =
-            { flagKey = detail.key, env = name, variations = detail.variations, tags = model.tags, seed = context.keySeed }
+            { flagKey = detail.key, env = name, variations = detail.variations, tags = model.tags }
     in
     [ ( "production", detail.production ), ( "staging", detail.staging ) ]
         |> List.filter (\( name, _ ) -> mayEdit context detail name)
@@ -554,8 +554,7 @@ editorsFor context model detail =
                             ( name, editor )
 
                         else
-                            -- a fresh draft keeps the keys of the old editor, so no Idempotency-Key is used twice
-                            ( name, Editor.init (config name) env |> (\fresh -> { fresh | keys = editor.keys, ticket = editor.ticket }) )
+                            ( name, Editor.init (config name) env |> (\fresh -> { fresh | ticket = editor.ticket }) )
 
                     Nothing ->
                         ( name, Editor.init (config name) env )
@@ -631,13 +630,15 @@ envPanel context model detail envName =
             ++ (case Dict.get envName model.editors of
                     Just editor ->
                         (if envName == "production" && Dict.member "staging" model.editors then
-                            [ Button.view
-                                [ Button.secondary
-                                , Button.id "flag-copy-staging"
-                                , Button.onClick CopyStaging
-                                , Button.settings context.settings
+                            [ Layout.row []
+                                [ Button.view
+                                    [ Button.secondary
+                                    , Button.id "flag-copy-staging"
+                                    , Button.onClick CopyStaging
+                                    , Button.settings context.settings
+                                    ]
+                                    (Extra.copyFromStaging locale)
                                 ]
-                                (Extra.copyFromStaging locale)
                             ]
 
                          else

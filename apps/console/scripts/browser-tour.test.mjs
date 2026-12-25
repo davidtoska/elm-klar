@@ -64,7 +64,7 @@ test('TOUR the five-minute demo, start to end', { timeout: 300000 }, async (t) =
     await settled('Dashboard');
     for (const text of ['Monthly revenue', 'Needs attention']) await see(page, text);
     await clean('the dashboard');
-    await press(`Array.from(document.querySelectorAll('#attention a[href]')).find(a => a.textContent.includes('Nordlys Energi AS: endpoint'))`, 'the row of the dead endpoint');
+    await press(`Array.from(document.querySelectorAll('#attention a[href]')).find(a => a.textContent.includes('Nordlys Energi AS') && a.textContent.includes('Disabled automatically'))`, 'the row of the dead endpoint');
     await page.wait(`/\\/tenants\\/\\d+\\/webhooks\\/\\d+$/.test(location.pathname)`, 'the endpoint page');
   });
 

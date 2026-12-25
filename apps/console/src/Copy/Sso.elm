@@ -31,6 +31,7 @@ module Copy.Sso exposing
     , lastTest
     , neverTested
     , noDomains
+    , notIncluded
     , notManaged
     , openProvider
     , outside
@@ -47,6 +48,7 @@ module Copy.Sso exposing
     , runTest
     , save
     , saved
+    , seePlans
     , sessionsStay
     , signedIn
     , ssoUrl
@@ -368,6 +370,16 @@ outside locale count =
 outsideMore : Locale -> Int -> String
 outsideMore locale count =
     pick locale "og " "and " ++ Format.int locale count ++ pick locale " til" " more"
+
+
+notIncluded : Locale -> String
+notIncluded locale =
+    pick locale "Planen til organisasjonen inkluderer ikke enkel pålogging." "The organisation's plan does not include single sign-on."
+
+
+seePlans : Locale -> String
+seePlans locale =
+    pick locale "Se planene" "See the plans"
 
 
 notManaged : Locale -> String

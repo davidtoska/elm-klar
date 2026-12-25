@@ -69,7 +69,7 @@ type Event
     | Changed
 
 
-init : { flagKey : String, env : String, variations : List Flags.Variation, seed : String } -> Model
+init : { flagKey : String, env : String, variations : List Flags.Variation } -> Model
 init config =
     { flagKey = config.flagKey
     , env = config.env
@@ -87,7 +87,7 @@ init config =
     , busy = False
     , showProblems = False
     , failure = Nothing
-    , keys = Api.initKeys (config.seed ++ "-ovr-" ++ config.flagKey ++ "-" ++ config.env)
+    , keys = Api.initKeys
     }
 
 
@@ -248,7 +248,7 @@ update context msg model =
                     else
                         let
                             ( key, keys ) =
-                                Api.takeKey model.keys
+                                Api.takeKey context.keySeed model.keys
 
                             name =
                                 Dict.get tenantId model.names |> Maybe.withDefault ""
@@ -295,7 +295,7 @@ update context msg model =
             else
                 let
                     ( key, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
                 in
                 ( { model | busy = True, keys = keys, failure = Nothing }
                 , Api.request

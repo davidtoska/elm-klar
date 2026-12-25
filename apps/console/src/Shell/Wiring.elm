@@ -1,4 +1,4 @@
-port module Shell.Wiring exposing (apply, applyAll, contextOf, enter, enterHome, follow, loadAccept, originOf, reload, reloadBell, session, signedInAs, signedOut, slugOf, title, tokenOf)
+port module Shell.Wiring exposing (apply, applyAll, contextOf, enter, enterHome, follow, keySeed, loadAccept, originOf, placeOf, recheck, reload, reloadBell, session, signedInAs, signedOut, slugOf, title, tokenOf)
 
 {-| What Main does with a session, an address and the answers pages give: sign in and out, open a
 route, apply a page's request.
@@ -10,6 +10,7 @@ import Browser
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
 import Copy
+import Dict
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.AppShell as AppShell
@@ -90,12 +91,91 @@ session model =
 
 contextOf : Model -> Session -> Context
 contextOf model signedIn =
-    Context.fromSession model.settings model.origin model.seed model.zoneKey signedIn
+    Context.fromSession model.settings model.origin (keySeed model) model.zoneKey (placeOf model) signedIn
 
 
+{-| The organisation whose page a staff member has open. A member has one organisation, the shell
+says nothing about it.
+-}
+placeOf : Model -> Maybe Context.Place
+placeOf model =
+    case ( session model |> Maybe.map (.user >> .kind), Route.tenantOf model.route ) of
+        ( Just "staff", Just id ) ->
+            Just { id = id, name = Maybe.withDefault "" (Dict.get id model.tenantNames) }
+
+        _ ->
+            Nothing
+
+
+{-| The name of the organisation whose page is opened, for the side navigation, the trail above
+the page and the tab. The overview asks again: it is where a new name is seen.
+-}
+loadTenantName : Model -> Cmd Msg
+loadTenantName model =
+    case placeOf model of
+        Just place ->
+            if String.isEmpty place.name || model.route == Route.Tenant place.id then
+                Api.request
+                    { locale = Settings.locale model.settings
+                    , method = "GET"
+                    , path = "/api/tenants/" ++ String.fromInt place.id
+                    , key = ""
+                    , body = Nothing
+                    , decoder = Decode.field "name" Decode.string
+                    , toMsg = GotTenantName place.id
+                    }
+
+            else
+                Cmd.none
+
+        Nothing ->
+            Cmd.none
+
+
+{-| The seed of the Idempotency-Keys of this message: the page load's own text and the number of the
+message (Main counts them), so no two writes a person makes get the same key.
+-}
+keySeed : Model -> String
+keySeed model =
+    model.seed ++ "-" ++ String.fromInt model.counter
+
+
+{-| The title of the page; for staff on a page of an organisation with its name, so two tabs with
+two customers can be told apart.
+-}
 title : Model -> String
 title model =
-    Route.title (Settings.locale model.settings) model.route
+    let
+        page =
+            Route.title (Settings.locale model.settings) model.route
+    in
+    case placeOf model of
+        Just place ->
+            if String.isEmpty place.name then
+                page
+
+            else
+                page ++ " - " ++ place.name
+
+        Nothing ->
+            page
+
+
+{-| Is the session still the one the screen shows? Asked while a staff member views as a member
+(the customer may switch support access off at any time) and after a change that may demand more
+of the session (two-step sign-in).
+-}
+recheck : Model -> Cmd Msg
+recheck model =
+    Api.request
+        { locale = Settings.locale model.settings
+        , method = "GET"
+        , path = "/api/session"
+        , key = ""
+        , body = Nothing
+        , decoder = Api.Session.sessionDecoder
+        , toMsg = Rechecked
+        }
 
 
 {-| Ask for the session again (after a view as starts or stops) and open this route with it.
@@ -213,14 +293,14 @@ choose key value model =
             else
                 model.zoneKey
     in
-    ( { model | settings = settings, zoneKey = zoneKey, counter = model.counter + 1 }
+    ( { model | settings = settings, zoneKey = zoneKey }
     , Cmd.batch
         [ savePreferences (Settings.encodePreferences settings)
         , Api.request
             { locale = Settings.locale settings
             , method = "PUT"
             , path = "/api/preferences"
-            , key = "console-" ++ model.seed ++ "-pref-" ++ String.fromInt model.counter
+            , key = "console-" ++ keySeed model ++ "-pref"
             , body = Just (Encode.object [ ( key, Encode.string value ) ])
             , decoder = Decode.succeed ()
             , toMsg = PreferenceSaved
@@ -282,6 +362,9 @@ apply out ( model, cmd ) =
         Replace url ->
             ( model, Cmd.batch [ cmd, Nav.replaceUrl model.navKey url ] )
 
+        CheckSession ->
+            ( model, Cmd.batch [ cmd, recheck model ] )
+
         SessionEnded ->
             signedOut True model |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
 
@@ -330,7 +413,7 @@ signedOut ended model =
         , demoUsers = []
         , bell = Bell.init
         , palette = Palette.init
-        , shell = AppShell.setPage (Navigation.entries model.settings Nothing) model.route model.shell
+        , shell = AppShell.setPage (Navigation.entries model.settings Nothing Nothing) model.route model.shell
       }
     , Cmd.batch
         [ Cmd.map SignInMsg (Page.SignIn.load model.settings)
@@ -357,7 +440,7 @@ enter model =
         SignedIn signedIn ->
             let
                 shelled =
-                    { model | shell = AppShell.setPage (Navigation.entries model.settings (Just signedIn)) (Navigation.current (Just signedIn) model.route) model.shell }
+                    { model | shell = AppShell.setPage (Navigation.entries model.settings (placeOf model) (Just signedIn)) (Navigation.current model.route) model.shell }
 
                 context =
                     contextOf model signedIn
@@ -381,7 +464,18 @@ enter model =
                     ( pages, cmd, outs ) =
                         Pages.enter context model.route model.query shelled.pages
                 in
-                applyAll outs ( { shelled | pages = pages }, Cmd.map PagesMsg cmd )
+                applyAll outs
+                    ( { shelled | pages = pages }
+                    , Cmd.batch
+                        [ Cmd.map PagesMsg cmd
+                        , loadTenantName model
+                        , if signedIn.impersonation == Nothing then
+                            Cmd.none
+
+                          else
+                            recheck model
+                        ]
+                    )
 
         SignedOut ->
             -- a link from the sign-in page to the identity provider: it has no shell and no session

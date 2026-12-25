@@ -13,6 +13,7 @@ import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
 import Klar.AppShell as AppShell
+import Klar.Breadcrumbs as Breadcrumbs
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard
@@ -36,7 +37,7 @@ import Shell.Bell as Bell
 import Shell.Keys exposing (shortcuts)
 import Shell.Palette as Palette
 import Shell.Types exposing (Auth(..), Model, Msg(..))
-import Shell.Wiring exposing (contextOf, title)
+import Shell.Wiring exposing (contextOf, placeOf, title)
 
 
 view : Model -> Browser.Document Msg
@@ -117,7 +118,7 @@ viewShell model signedIn =
             )
          , AppShell.sidebar
             (AppShell.sideNav ShellMsg
-                [ SideNav.entries (Navigation.entries model.settings (Just signedIn)), SideNav.settings model.settings ]
+                [ SideNav.entries (Navigation.entries model.settings (placeOf model) (Just signedIn)), SideNav.settings model.settings ]
                 model.shell
             )
          , AppShell.actions
@@ -147,7 +148,7 @@ viewShell model signedIn =
                 ]
                 model.userMenu
             )
-         , AppShell.pageTitle (title model)
+         , AppShell.pageTitle (Route.title locale model.route)
          , AppShell.contentMaxWidth 1400
          , AppShell.overlays
             (List.map (Overlay.map PagesMsg) (Pages.overlays (contextOf model signedIn) model.route model.pages)
@@ -161,6 +162,42 @@ viewShell model signedIn =
          ]
             ++ Banner.view model.settings signedIn StopViewing
         )
-        [ Html.map PagesMsg page.header
-        , Html.map PagesMsg page.body
-        ]
+        (placeTrail model
+            ++ [ Html.map PagesMsg page.header
+               , Html.map PagesMsg page.body
+               ]
+        )
+
+
+{-| For staff on a page of an organisation: which one, and the way back to it.
+-}
+placeTrail : Model -> List (Html Msg)
+placeTrail model =
+    let
+        locale =
+            Settings.locale model.settings
+    in
+    case placeOf model of
+        Just place ->
+            if String.isEmpty place.name then
+                []
+
+            else
+                [ Breadcrumbs.viewStatic
+                    [ Breadcrumbs.settings model.settings
+                    , Breadcrumbs.items
+                        (Breadcrumbs.link { label = Route.title locale Route.Tenants, href = Route.href Route.Tenants }
+                            :: (if model.route == Route.Tenant place.id then
+                                    [ Breadcrumbs.text place.name ]
+
+                                else
+                                    [ Breadcrumbs.link { label = place.name, href = Route.href (Route.Tenant place.id) }
+                                    , Breadcrumbs.text (Route.title locale model.route)
+                                    ]
+                               )
+                        )
+                    ]
+                ]
+
+        Nothing ->
+            []

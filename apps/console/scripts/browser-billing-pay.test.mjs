@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { api, checkPage, click, fill, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { driver } from './drive.mjs';
 
 const JONAS = { email: 'jonas@fjordbase.example', password: 'console-billing-1' };
 
@@ -90,4 +91,64 @@ test('J14 a credit note on a paid invoice goes to the credit balance', { timeout
   await open(`/tenants/${nordlys.id}/billing`);
   await heading('Billing');
   await see(page, 'Credit balance');
+});
+
+const go = driver(() => ({ page, app }));
+
+// Two invoices and one invoice twice: every action has its own Idempotency-Key.
+test('console-1-1, 1-6: an action on a second invoice, and the same action after a reload, are carried out', { timeout: 300000 }, async () => {
+  const list = (await api(app.url, jonas, 'GET', '/api/invoices?status=open&pageSize=100')).body.items.filter((i) => i.kind === 'invoice');
+  assert.ok(list.length >= 3, 'three open invoices');
+  const [again, first, second] = list;
+  const attempts = async (id) => (await api(app.url, jonas, 'GET', `/api/invoices/${id}`)).body.payments.length;
+  await signedIn();
+  // The last demo switch may make the payment succeed; a failed one keeps Retry on the page.
+  await go.open(`/tenants/${again.tenantId}/billing`);
+  await go.id('billing-sim-declined');
+  await see(page, 'The payment demo is set to');
+  const before = await attempts(again.id);
+  for (let n = 1; n <= 2; n += 1) {
+    await go.open(`/invoices/${again.id}`);
+    await go.id('invoice-retry');
+    await see(page, 'The payment attempt was made.');
+    assert.equal(await attempts(again.id), before + n, `retry ${n} is a new attempt`);
+  }
+  // Two voids in one page load, each asked about first.
+  await go.open(`/invoices/${first.id}`);
+  for (const invoice of [first, second]) {
+    await go.visit(`/invoices/${invoice.id}`);
+    await heading(invoice.number);
+    await go.id('invoice-void');
+    const words = await go.dialog();
+    assert.ok(words.includes(invoice.number), `the question names ${invoice.number}: ${words}`);
+    assert.match(words, /cannot be undone/);
+    await page.key('Escape');
+    await go.noDialog();
+    assert.equal((await api(app.url, jonas, 'GET', `/api/invoices/${invoice.id}`)).body.status, 'open', 'Escape voids nothing');
+    await go.id('invoice-void');
+    await go.dialog();
+    await go.press('Void');
+    await page.wait(`document.querySelector('main').innerText.includes('Void')`, 'the status Void');
+    await go.noDialog();
+    await go.quiet();
+    assert.equal((await api(app.url, jonas, 'GET', `/api/invoices/${invoice.id}`)).body.status, 'void', `${invoice.number} is void`);
+  }
+  assert.doesNotMatch(await page.evaluate('document.body.innerText'), /Idempotency-Key|new key/);
+});
+
+test('console-1-13: the organisation the invoice list is limited to is a chip, and Clear all takes it away', { timeout: 300000 }, async () => {
+  const nordlys = await tenantOf('nordlys');
+  const of = (await api(app.url, jonas, 'GET', `/api/invoices?tenant=${nordlys.id}&pageSize=1`)).body.total;
+  const all = (await api(app.url, jonas, 'GET', '/api/invoices?pageSize=1')).body.total;
+  await signedIn();
+  await go.open(`/invoices?tenant=${nordlys.id}`);
+  await page.wait(`/Organisation\\s+is\\s+Nordlys Energi AS/.test(document.querySelector('main').innerText)`, 'the chip with the name');
+  await see(page, `${of} matches`);
+  await go.press('Clear all');
+  await see(page, `${all.toLocaleString('en-US')} matches`);
+  assert.doesNotMatch(decodeURIComponent(await page.evaluate('location.search')), /tenant/, 'the address lets it go too');
+  // From the overview's tile the same chip, and the tile's number is the list's.
+  await go.open(`/tenants/${nordlys.id}`);
+  await go.clickOn(`Array.from(document.querySelectorAll('main a')).find(a => a.textContent.includes('Open invoices') || a.getAttribute('href')?.startsWith('/invoices'))`, 'the tile Open invoices');
+  await page.wait(`/Organisation\\s+is\\s+Nordlys Energi AS/.test(document.querySelector('main').innerText)`, 'the chip after the tile');
 });

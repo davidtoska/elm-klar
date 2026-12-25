@@ -1,4 +1,4 @@
-module Copy.TenantEdit exposing (address, billingEmail, cancel, city, conflictTitle, country, intro, name, orgNumber, postalCode, save, saved, tags, theme, timezone, vatId)
+module Copy.TenantEdit exposing (address, billingEmail, cancel, city, conflictTitle, country, intro, name, orgNumber, postalCode, postalCodeNorway, save, saved, tags, theme, timezone, vatId)
 
 {-| The texts of Edit tenant, in both languages (COMMON 1.13).
 -}
@@ -39,6 +39,11 @@ vatId locale =
 address : Locale -> String
 address locale =
     Locale.pick locale { nb = "Gateadresse", en = "Street address" }
+
+
+postalCodeNorway : Locale -> String
+postalCodeNorway locale =
+    Locale.pick locale { nb = "Et norsk postnummer har fire sifre", en = "A Norwegian postal code has four digits" }
 
 
 postalCode : Locale -> String

@@ -58,6 +58,7 @@ type alias Fields =
     , vatId : Form.Field String
     , addressLine : Form.Field String
     , postalCode : Form.Field String
+    , postalCodeNo : Form.Field (Maybe String)
     , city : Form.Field String
     , industry : Form.Field String
     , currency : Form.Field (Maybe String)
@@ -77,7 +78,8 @@ type alias Values =
     , orgNumber : Maybe String
     , vatId : Maybe String
     , addressLine : String
-    , postalCode : String
+    , postalCode : Maybe String
+    , postalCodeNo : Maybe String
     , city : String
     , industry : Maybe String
     , currency : Maybe String
@@ -115,7 +117,8 @@ wizard locale =
         |> Spec.with (Spec.masked MaskedInput.norwegianOrganisationNumber (Texts.orgNumber locale) |> Spec.serverKey "orgNumber")
         |> Spec.with (Spec.text (Texts.vatId locale) |> Spec.serverKey "vatId")
         |> Spec.with (Spec.text (Texts.street locale) |> Spec.required |> Spec.serverKey "addressLine")
-        |> Spec.with (Spec.text (Texts.postalCode locale) |> Spec.required |> Spec.serverKey "postalCode")
+        |> Spec.with (Spec.text (Texts.postalCode locale) |> Spec.serverKey "postalCode")
+        |> Spec.with (Spec.masked MaskedInput.norwegianPostalCode (Texts.postalCode locale) |> Spec.serverKey "postalCodeNo")
         |> Spec.with (Spec.text (Texts.city locale) |> Spec.required |> Spec.serverKey "city")
         |> Spec.with (Spec.text (Texts.industry locale) |> Spec.serverKey "industry")
         |> Spec.step PlanStep Texts.stepPlan
@@ -130,6 +133,10 @@ wizard locale =
         |> Spec.step Review Texts.stepReview
         |> Spec.shownWhen isNorway .orgNumber
         |> Spec.requiredWhen isNorway .orgNumber
+        |> Spec.shownWhen isNorway .postalCodeNo
+        |> Spec.requiredWhen isNorway .postalCodeNo
+        |> Spec.shownWhen abroad .postalCode
+        |> Spec.requiredWhen abroad .postalCode
         |> Spec.shownWhen abroad .vatId
         |> Spec.shownWhen abroad .currency
         |> Spec.requiredWhen abroad .currency
@@ -186,7 +193,7 @@ init =
     , created = Nothing
     , linkField = CopyField.init "new-tenant-link"
     , estimate = Remote.NotAsked
-    , keys = Api.initKeys "tenant-new"
+    , keys = Api.initKeys
     }
 
 
@@ -218,10 +225,7 @@ enter context model =
     let
         base =
             if model.created /= Nothing then
-                { init | keys = Api.initKeys (context.keySeed ++ "-tenant-new") }
-
-            else if model.keys.seed == "tenant-new" then
-                { model | keys = Api.initKeys (context.keySeed ++ "-tenant-new") }
+                init
 
             else
                 model
@@ -260,6 +264,7 @@ askEstimate context f state =
                     , ( "currency", Encode.string (currencyOf f state) )
                     , ( "country", Encode.string (Maybe.withDefault "NO" (Form.get f.country state)) )
                     , ( "vatId", Encode.string (Form.get f.vatId state) )
+                    , ( "interval", Encode.string (Maybe.withDefault "month" (Form.get f.interval state)) )
                     ]
                 )
         , decoder = Billing.estimateDecoder
@@ -364,7 +369,7 @@ update context msg model =
                     Just values ->
                         let
                             ( key, keys ) =
-                                Api.takeKey model.keys
+                                Api.takeKey context.keySeed model.keys
                         in
                         ( { model | form = next.state, submitting = True, keys = keys }
                         , Cmd.batch [ Cmd.map FormMsg next.cmd, create locale key (currencyOf f next.state) values ]
@@ -419,7 +424,7 @@ update context msg model =
                             ( state, cmd ) =
                                 Form.rejected
                                     (Dict.toList failure.fields
-                                        |> List.map (\( field, message ) -> { field = field, label = "", message = message, step = Nothing })
+                                        |> List.map (\( field, message ) -> { field = shownField f settled.form field, label = "", message = message, step = Nothing })
                                     )
                                     form
                                     settled.form
@@ -428,6 +433,22 @@ update context msg model =
 
                     else
                         ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )
+
+
+{-| A Norwegian postal code has a field of its own (four digits, masked); the server knows one name.
+-}
+shownField : Fields -> Form.State Step -> String -> String
+shownField f state field =
+    if field == "postalCode" && isNorway f state then
+        "postalCodeNo"
+
+    else
+        field
+
+
+postalCodeOf : Maybe String -> Maybe String -> String
+postalCodeOf norwegian other =
+    Maybe.withDefault (Maybe.withDefault "" other) norwegian
 
 
 create : Locale -> String -> String -> Values -> Cmd Msg
@@ -446,7 +467,7 @@ create locale key currency v =
                     , orgNumber = v.orgNumber
                     , vatId = v.vatId
                     , addressLine = v.addressLine
-                    , postalCode = v.postalCode
+                    , postalCode = postalCodeOf v.postalCodeNo v.postalCode
                     , city = v.city
                     , industry = v.industry
                     , currency = currency
@@ -592,6 +613,7 @@ formView context model =
                         , Form.maskedInput v f.orgNumber []
                         , Form.textInput v f.vatId []
                         , Form.textInput v f.addressLine []
+                        , Form.maskedInput v f.postalCodeNo []
                         , Form.textInput v f.postalCode []
                         , Form.textInput v f.city []
                         , Form.textInput v f.industry []
@@ -694,7 +716,18 @@ reviewView context model =
         , text (Texts.slug locale) (get f.slug)
         , text (Texts.country locale) (Copy.country locale (Maybe.withDefault "" (get f.country)))
         , text (Texts.orgNumber locale) (Maybe.withDefault (get f.vatId) (get f.orgNumber))
-        , text (Texts.street locale) (get f.addressLine ++ ", " ++ get f.postalCode ++ " " ++ get f.city)
+        , text (Texts.street locale)
+            (get f.addressLine
+                ++ ", "
+                ++ (if isNorway f model.form then
+                        Maybe.withDefault "" (get f.postalCodeNo)
+
+                    else
+                        get f.postalCode
+                   )
+                ++ " "
+                ++ get f.city
+            )
         , text (Texts.plan locale) (Copy.planName locale planKey)
         , text (Texts.currency locale) currency
         , text (Texts.seats locale) (number f.seats)

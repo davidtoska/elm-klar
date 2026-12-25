@@ -2,6 +2,7 @@ module Api exposing
     ( Failure
     , Keys
     , fieldMessage
+    , fingerprint
     , initKeys
     , listUrl
     , request
@@ -107,7 +108,14 @@ toProblem failure =
                 Remote.unknown
 
         problem =
-            Remote.problem kind |> Remote.withCode failure.code
+            Remote.problem kind
+                |> (if failure.status >= 400 && failure.status < 500 then
+                        -- the message says it; the server's code is a word for programs
+                        identity
+
+                    else
+                        Remote.withCode failure.code
+                   )
     in
     if String.isEmpty failure.message then
         problem
@@ -135,30 +143,40 @@ secretLost words =
 -- IDEMPOTENCY KEYS
 
 
-{-| The keys of one page: a seed that is unique to the page, a counter, and the key of a write
-that has not been answered yet (a lost answer), which a retry sends again.
+{-| The key of a page's write that has not been answered yet (a lost answer), which a retry sends
+again. A page keeps no seed and no counter of its own: a page that is opened again starts from
+`initKeys`, and a counter that starts over would send the key of an earlier write.
 -}
 type alias Keys =
-    { seed : String, counter : Int, pending : Maybe String }
+    { pending : Maybe String }
 
 
-initKeys : String -> Keys
-initKeys seed =
-    { seed = seed, counter = 0, pending = Nothing }
+initKeys : Keys
+initKeys =
+    { pending = Nothing }
 
 
-takeKey : Keys -> ( String, Keys )
-takeKey keys =
-    case keys.pending of
-        Just key ->
-            ( key, keys )
+{-| The key of the next write: the one whose answer was lost, or a new one from `Context.keySeed`,
+which is another text for every message. `request` adds what the write says to the key, so
+a different write after a lost answer is not taken for the first one.
+-}
+takeKey : String -> Keys -> ( String, Keys )
+takeKey seed keys =
+    let
+        key =
+            Maybe.withDefault ("console-" ++ seed) keys.pending
+    in
+    ( key, { keys | pending = Just key } )
 
-        Nothing ->
-            let
-                key =
-                    "console-" ++ keys.seed ++ "-" ++ String.fromInt keys.counter
-            in
-            ( key, { keys | counter = keys.counter + 1, pending = Just key } )
+
+{-| What a write says, as a short text for its key: the same method, address and body give the
+same text.
+-}
+fingerprint : String -> String -> Maybe Encode.Value -> String
+fingerprint method path body =
+    (method ++ " " ++ path ++ " " ++ Maybe.withDefault "" (Maybe.map (Encode.encode 0) body))
+        |> String.foldl (\char hash -> modBy 2147483647 (hash * 31 + Char.toCode char)) 7
+        |> String.fromInt
 
 
 settleKey : Result Failure a -> Keys -> Keys
@@ -220,7 +238,8 @@ listUrl path filters r =
 -- TRANSPORT
 
 
-{-| One request. A change (anything but GET) carries the Idempotency-Key the caller made. The server
+{-| One request. A change (anything but GET) carries the Idempotency-Key the caller made, with the
+fingerprint of the write. The server
 takes a POST or PUT only as `application/json`, so one without a body sends an empty object.
 -}
 request :
@@ -242,7 +261,7 @@ request config =
                         []
 
                     else
-                        [ Http.header "Idempotency-Key" config.key ]
+                        [ Http.header "Idempotency-Key" (config.key ++ "-" ++ fingerprint config.method config.path config.body) ]
                    )
         , url = config.path
         , body =
@@ -256,14 +275,14 @@ request config =
 
                     else
                         Http.jsonBody (Encode.object [])
-        , expect = Http.expectStringResponse config.toMsg (resolve config.decoder)
+        , expect = Http.expectStringResponse config.toMsg (resolve config.locale config.decoder)
         , timeout = Just 20000
         , tracker = Nothing
         }
 
 
-resolve : Decoder a -> Http.Response String -> Result Failure a
-resolve decoder response =
+resolve : Locale -> Decoder a -> Http.Response String -> Result Failure a
+resolve locale decoder response =
     case response of
         Http.BadUrl_ url ->
             Err { status = 0, code = "badUrl", message = url, fields = Dict.empty, current = Nothing }
@@ -275,11 +294,23 @@ resolve decoder response =
             Err { status = 0, code = "network", message = "", fields = Dict.empty, current = Nothing }
 
         Http.BadStatus_ metadata body ->
-            Err (failureFrom metadata.statusCode body)
+            Err (plainRefusal locale (failureFrom metadata.statusCode body))
 
         Http.GoodStatus_ _ body ->
             Decode.decodeString decoder body
                 |> Result.mapError (\e -> { status = 200, code = "decode", message = Decode.errorToString e, fields = Dict.empty, current = Nothing })
+
+
+{-| The server's refusal names the permission by its code (`flag.write`), which says nothing to the
+reader.
+-}
+plainRefusal : Locale -> Failure -> Failure
+plainRefusal locale failure =
+    if failure.code == "forbidden" then
+        { failure | message = Locale.pick locale { nb = "Rollen din har ikke tilgang til dette.", en = "Your role may not do this." } }
+
+    else
+        failure
 
 
 failureFrom : Int -> String -> Failure

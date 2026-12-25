@@ -58,7 +58,7 @@ init =
     , asked = Nothing
     , dialog = ConfirmDialog.init "support-access-dialog"
     , table = Table.init "support-sessions-past"
-    , keys = Api.initKeys "support-access"
+    , keys = Api.initKeys
     }
 
 
@@ -88,7 +88,7 @@ enter context tenantId model =
                 model
 
             else
-                { init | tenantId = tenantId, keys = Api.initKeys (context.keySeed ++ "-support-" ++ String.fromInt tenantId) }
+                { init | tenantId = tenantId, keys = Api.initKeys }
     in
     ( { base | access = Remote.refresh base.access }, fetch context tenantId, [] )
 
@@ -158,7 +158,7 @@ update context msg model =
                     else
                         let
                             ( key, keys ) =
-                                Api.takeKey model.keys
+                                Api.takeKey context.keySeed model.keys
                         in
                         ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
                         , Api.request

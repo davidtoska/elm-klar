@@ -18,6 +18,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
+import Navigation
 import Route exposing (Route)
 
 
@@ -171,27 +172,43 @@ entries context =
                 , whenTrue (allowed "staff.read") (entry Route.Staff Icon.users Nothing)
                 , whenTrue (allowed "platform.settings") (entry Route.PlatformSettings Icon.sliders Nothing)
                 ]
+                ++ (case context.place of
+                        Just place ->
+                            List.map
+                                (\( route, icon ) ->
+                                    { route = route, label = ofPlace place (Route.title locale route), icon = icon, keys = Nothing }
+                                )
+                                (Navigation.tenantPages (Context.canInTenant context) place.id
+                                    ++ (if Context.canInTenant context "security.read" then
+                                            [ ( Route.TenantSso place.id, Icon.key ) ]
+
+                                        else
+                                            []
+                                       )
+                                )
+
+                        Nothing ->
+                            []
+                   )
 
         ( _, Just id ) ->
-            List.filterMap identity
-                [ Just (entry Route.Home Icon.home (Just shortcutKeys.dashboard))
-                , Just (entry (Route.Tenant id) Icon.building Nothing)
-                , whenTrue (allowed "member.read") (entry (Route.TenantMembers id) Icon.users Nothing)
-                , whenTrue (allowed "member.read") (entry (Route.TenantInvitations id) Icon.mail Nothing)
-                , whenTrue (allowed "apikey.read") (entry (Route.TenantApiKeys id) Icon.key Nothing)
-                , whenTrue (allowed "apikey.read") (entry (Route.TenantApiRequests id) Icon.activity Nothing)
-                , whenTrue (allowed "webhook.read") (entry (Route.TenantWebhooks id) Icon.send Nothing)
-                , whenTrue (allowed "usage.read") (entry (Route.TenantUsage id) Icon.barChart Nothing)
-                , whenTrue (allowed "billing.read") (entry (Route.TenantBilling id) Icon.creditCard Nothing)
-                , Just (entry Route.Plans Icon.creditCard Nothing)
-                , whenTrue (allowed "entitlement.read" || allowed "flag.read") (entry (Route.TenantFeatures id) Icon.flag Nothing)
-                , whenTrue (allowed "role.read") (entry (Route.TenantRoles id) Icon.shield Nothing)
-                , whenTrue (allowed "security.read") (entry (Route.TenantSupport id) Icon.lock Nothing)
-                , whenTrue (allowed "security.read") (entry (Route.TenantSecurity id) Icon.shield Nothing)
-                , whenTrue (allowed "security.read") (entry (Route.TenantSso id) Icon.key Nothing)
-                , whenTrue (allowed "org.audit") (entry (Route.TenantAudit id) Icon.history (Just shortcutKeys.audit))
-                , whenTrue (allowed "org.audit") (entry (Route.TenantOutbox id) Icon.mail Nothing)
-                ]
+            entry Route.Home Icon.home (Just shortcutKeys.dashboard)
+                :: List.map
+                    (\( route, icon ) ->
+                        entry route
+                            icon
+                            (if route == Route.TenantAudit id then
+                                Just shortcutKeys.audit
+
+                             else
+                                Nothing
+                            )
+                    )
+                    (Navigation.tenantPages allowed id)
+                ++ List.filterMap identity
+                    [ whenTrue (allowed "security.read") (entry (Route.TenantSso id) Icon.key Nothing)
+                    , Just (entry Route.Plans Icon.creditCard Nothing)
+                    ]
 
         _ ->
             []
@@ -201,6 +218,17 @@ entries context =
             , Just (entry Route.Appearance Icon.settings (Just shortcutKeys.settings))
             , Just (entry Route.Search Icon.search Nothing)
             ]
+
+
+{-| A page of the organisation a staff member has open, said with its name: "Billing - Nordlys".
+-}
+ofPlace : Context.Place -> String -> String
+ofPlace place label =
+    if String.isEmpty place.name then
+        label
+
+    else
+        label ++ " - " ++ place.name
 
 
 whenTrue : Bool -> a -> Maybe a

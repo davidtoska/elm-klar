@@ -43,20 +43,16 @@ stop locale key toMsg =
         }
 
 
-{-| One tick later: the session with less time left, and whether the time is up.
+{-| One tick later: the session with less time left.
 -}
-countDown : Session -> ( Session, Bool )
+countDown : Session -> Session
 countDown session =
     case session.impersonation of
         Just viewing ->
-            let
-                left =
-                    viewing.leftMs - tickMs
-            in
-            ( { session | impersonation = Just { viewing | leftMs = left } }, left <= 0 )
+            { session | impersonation = Just { viewing | leftMs = viewing.leftMs - tickMs } }
 
         Nothing ->
-            ( session, False )
+            session
 
 
 view : Settings -> Session -> msg -> List (AppShell.Attribute msg)

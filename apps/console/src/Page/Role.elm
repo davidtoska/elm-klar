@@ -96,7 +96,7 @@ init =
     , pick = MultiSelect.init "role-add-members"
     , found = Remote.NotAsked
     , adding = False
-    , keys = Api.initKeys "role"
+    , keys = Api.initKeys
     }
 
 
@@ -163,7 +163,7 @@ enter context tenantId id model =
                 model
 
             else
-                { init | tenantId = tenantId, id = id, keys = Api.initKeys (context.keySeed ++ "-role-" ++ String.fromInt id) }
+                { init | tenantId = tenantId, id = id, keys = Api.initKeys }
     in
     ( { base | role = Remote.refresh base.role, members = Remote.refresh base.members }
     , Cmd.batch [ fetchRole context tenantId id, fetchMembers context tenantId id ]
@@ -255,7 +255,7 @@ update context msg model =
                     else
                         let
                             ( key, keys ) =
-                                Api.takeKey model.keys
+                                Api.takeKey context.keySeed model.keys
                         in
                         ( { model | busy = True, keys = keys, errors = Dict.empty }
                         , Api.request
@@ -336,7 +336,7 @@ update context msg model =
             else
                 let
                     ( key, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
                 in
                 ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
                 , Api.request
@@ -442,7 +442,7 @@ update context msg model =
             else
                 let
                     ( key, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
                 in
                 ( { model | adding = True, keys = keys }
                 , Api.request
@@ -624,15 +624,17 @@ body context model role =
                         ]
                    )
                 ++ (if editable then
-                        [ Button.view
-                            [ Button.primary
-                            , Button.id "role-save"
-                            , Button.loading model.busy
-                            , Button.disabled (not (isDirty model))
-                            , Button.onClick SaveRole
-                            , Button.settings context.settings
+                        [ Layout.row []
+                            [ Button.view
+                                [ Button.primary
+                                , Button.id "role-save"
+                                , Button.loading model.busy
+                                , Button.disabled (not (isDirty model))
+                                , Button.onClick SaveRole
+                                , Button.settings context.settings
+                                ]
+                                (Texts.saveRole locale)
                             ]
-                            (Texts.saveRole locale)
                         ]
 
                     else
@@ -649,14 +651,16 @@ body context model role =
     , Card.view [ Card.title (Texts.membersTitle locale) ]
         [ Layout.stack [ Layout.gap 2 ]
             ((if Context.canInTenant context "member.update" && Context.canInTenant context "role.manage" then
-                [ Button.view
-                    [ Button.secondary
-                    , Button.id "role-add-members-open"
-                    , Button.icon Icon.userPlus
-                    , Button.onClick OpenAdd
-                    , Button.settings context.settings
+                [ Layout.row []
+                    [ Button.view
+                        [ Button.secondary
+                        , Button.id "role-add-members-open"
+                        , Button.icon Icon.userPlus
+                        , Button.onClick OpenAdd
+                        , Button.settings context.settings
+                        ]
+                        (Texts.addMembers locale)
                     ]
-                    (Texts.addMembers locale)
                 ]
 
               else
@@ -671,13 +675,15 @@ body context model role =
                         else
                             List.map
                                 (\m ->
-                                    Button.view
-                                        [ Button.link
-                                        , Button.id ("role-member-" ++ String.fromInt m.id)
-                                        , Button.href (Link.internal (Route.href (Route.TenantMember model.tenantId m.id)))
-                                        , Button.settings context.settings
+                                    Layout.row []
+                                        [ Button.view
+                                            [ Button.link
+                                            , Button.id ("role-member-" ++ String.fromInt m.id)
+                                            , Button.href (Link.internal (Route.href (Route.TenantMember model.tenantId m.id)))
+                                            , Button.settings context.settings
+                                            ]
+                                            (m.name ++ " - " ++ m.email)
                                         ]
-                                        (m.name ++ " - " ++ m.email)
                                 )
                                 members
                     )

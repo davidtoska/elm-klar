@@ -180,7 +180,7 @@ perMonth locale price =
 
 planPriceNote : Locale -> String -> String
 planPriceNote locale price =
-    Locale.pick locale { nb = "Planpris " ++ price ++ " per måned. Fakturaestimat kommer med fakturering.", en = "Plan price " ++ price ++ " per month. The invoice estimate arrives with billing." }
+    Locale.pick locale { nb = "Planpris " ++ price ++ " per måned.", en = "Plan price " ++ price ++ " per month." }
 
 
 reviewIntro : Locale -> String

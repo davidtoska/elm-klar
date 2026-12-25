@@ -12,6 +12,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { api, checkPage, click, fill, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { driver } from './drive.mjs';
 
 const ASTRID = { email: 'astrid@fjordbase.example', password: 'console-admin-1' };
 const KARI = { email: 'kari@nordlys.example', password: 'console-owner-1' };
@@ -258,4 +259,27 @@ test('N1 J11 in Norwegian: the upgrade says Gjelder nå with a kr amount, and it
     const lines = (await api(app.url, cookie, 'GET', `/api/tenants/${nordlys.id}/invoices/${newest.id}`)).body.lines.map((l) => l.description);
     assert.ok(lines.some((d) => d.startsWith('Kreditt for ubrukt')) && lines.some((d) => / seter \(/.test(d)), `Norwegian lines: ${lines.join(' | ')}`);
   });
+});
+
+const go = driver(() => ({ page, app }));
+
+test('console-2-11: the audit log, the roles and the deliveries chart are Norwegian for a Norwegian reader', { timeout: 240000 }, async () => {
+  await go.as('kari');
+  await go.open('/settings/appearance');
+  await go.press('Norsk');
+  await page.wait(`document.documentElement.lang === 'nb' || document.querySelector('h1').textContent.trim() === 'Utseende'`, 'the Norwegian page');
+  const id = await page.evaluate(`fetch('/api/session').then(r => r.json()).then(s => s.tenantId)`);
+  await go.open(`/tenants/${id}/audit`);
+  assert.match(await go.main(), /inviterte /);
+  assert.doesNotMatch(await go.main(), / (invited|edited|changed|signed in|created|started viewing|stopped viewing) /, 'no English sentence');
+  await go.open(`/tenants/${id}/roles`);
+  assert.match(await go.main(), /Utvikler/);
+  assert.doesNotMatch(await go.main(), /\b(Developer|Billing|Member)\b/, 'the inherited cells name the roles as the columns do');
+  const endpoint = await page.evaluate(`fetch('/api/tenants/${id}/webhooks').then(r => r.json()).then(s => (s.items || s)[0].id)`);
+  await go.open(`/tenants/${id}/webhooks/${endpoint}`);
+  assert.match(await go.main(), /Levert/);
+  assert.doesNotMatch(await go.main(), /\b(delivered|failed|waiting)\b/);
+  await go.open('/settings/appearance');
+  await go.press('English');
+  await page.wait(`document.querySelector('h1').textContent.trim() === 'Appearance'`, 'back in English');
 });

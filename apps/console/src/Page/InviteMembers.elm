@@ -114,7 +114,7 @@ init =
     , offer = Remote.NotAsked
     , created = Nothing
     , links = Dict.empty
-    , keys = Api.initKeys "invite"
+    , keys = Api.initKeys
     }
 
 
@@ -136,7 +136,7 @@ enter context tenantId model =
                 model.keys
 
             else
-                Api.initKeys (context.keySeed ++ "-invite-" ++ String.fromInt tenantId)
+                Api.initKeys
     in
     ( { init | tenantId = tenantId, keys = keys, form = Form.init (inviteForm locale), offer = Remote.refresh Remote.NotAsked }
     , Api.request
@@ -236,7 +236,7 @@ update context msg model =
                     Form.submit locale form model.form
 
                 ( key, keys ) =
-                    Api.takeKey model.keys
+                    Api.takeKey context.keySeed model.keys
             in
             case attempt.request of
                 Just r ->
@@ -376,7 +376,7 @@ formView context model =
 
         row position fieldsOfRow =
             Layout.row [ Layout.gap 2, Layout.alignEnd ]
-                [ Form.textInput v fieldsOfRow.email []
+                [ Layout.stack [ Layout.grow ] [ Form.textInput v fieldsOfRow.email [] ]
                 , Form.select v fieldsOfRow.role roleOptions []
                 , Form.removeRow v f.invitations position []
                 ]

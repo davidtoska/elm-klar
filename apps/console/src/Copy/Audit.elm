@@ -37,6 +37,7 @@ module Copy.Audit exposing
 {-| The texts of the audit log, platform and tenant: one function per text (COMMON 1.13).
 -}
 
+import Copy.AuditSentence as AuditSentence
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -45,9 +46,13 @@ listIntro locale =
     Locale.pick locale { nb = "Alt som er gjort i Console, av hvem og når.", en = "Everything done in Console, by whom and when." }
 
 
-tenantIntro : Locale -> String
-tenantIntro locale =
-    Locale.pick locale { nb = "Hva som er gjort i organisasjonen din, av hvem og når.", en = "What was done in your organisation, by whom and when." }
+tenantIntro : Locale -> Bool -> String
+tenantIntro locale staff =
+    if staff then
+        Locale.pick locale { nb = "Hva som er gjort i organisasjonen, av hvem og når.", en = "What was done in the organisation, by whom and when." }
+
+    else
+        Locale.pick locale { nb = "Hva som er gjort i organisasjonen din, av hvem og når.", en = "What was done in your organisation, by whom and when." }
 
 
 tableLabel : Locale -> String
@@ -227,6 +232,51 @@ entityName locale entity =
         "sso" ->
             Locale.pick locale { nb = "Enkel pålogging", en = "Single sign-on" }
 
+        "apiKey" ->
+            Locale.pick locale { nb = "API-nøkkel", en = "API key" }
+
+        "webhookEndpoint" ->
+            Locale.pick locale { nb = "Webhook-endepunkt", en = "Webhook endpoint" }
+
+        "delivery" ->
+            Locale.pick locale { nb = "Leveranse", en = "Delivery" }
+
+        "flag" ->
+            Locale.pick locale { nb = "Flagg", en = "Flag" }
+
+        "rollout" ->
+            Locale.pick locale { nb = "Utrulling", en = "Rollout" }
+
+        "plan" ->
+            Locale.pick locale { nb = "Plan", en = "Plan" }
+
+        "subscription" ->
+            Locale.pick locale { nb = "Abonnement", en = "Subscription" }
+
+        "invoice" ->
+            Locale.pick locale { nb = "Faktura", en = "Invoice" }
+
+        "creditNote" ->
+            Locale.pick locale { nb = "Kreditnota", en = "Credit note" }
+
+        "billing" ->
+            Locale.pick locale { nb = "Fakturering", en = "Billing" }
+
+        "domain" ->
+            Locale.pick locale { nb = "Domene", en = "Domain" }
+
+        "session" ->
+            Locale.pick locale { nb = "Økt", en = "Session" }
+
+        "note" ->
+            Locale.pick locale { nb = "Internt notat", en = "Internal note" }
+
+        "platform" ->
+            Locale.pick locale { nb = "Plattform", en = "Platform" }
+
+        "export" ->
+            Locale.pick locale { nb = "Eksport", en = "Export" }
+
         "savedViews" ->
             Locale.pick locale { nb = "Lagrede visninger", en = "Saved views" }
 
@@ -234,7 +284,7 @@ entityName locale entity =
             entity
 
 
-{-| The action code in words; a code the screen does not know shows the server's own sentence.
+{-| The action code in words; a code the screen does not know shows the server's own sentence, in the reader's language when the phrase book has it.
 -}
 actionName : Locale -> String -> String -> String
 actionName locale action summary =
@@ -317,8 +367,101 @@ actionName locale action summary =
         "sso.relax" ->
             Locale.pick locale { nb = "Enkel pålogging ikke lenger påkrevd", en = "Single sign-on no longer required" }
 
+        "preferences.update" ->
+            Locale.pick locale { nb = "Egne innstillinger endret", en = "Own settings changed" }
+
+        "settings.update" ->
+            Locale.pick locale { nb = "Innstillinger endret", en = "Settings changed" }
+
+        "savedViews.update" ->
+            Locale.pick locale { nb = "Lagrede visninger endret", en = "Saved views changed" }
+
+        "profile.update" ->
+            Locale.pick locale { nb = "Profil endret", en = "Profile changed" }
+
+        "profile.password" ->
+            Locale.pick locale { nb = "Passord endret", en = "Password changed" }
+
+        "security.update" ->
+            Locale.pick locale { nb = "Sikkerhet endret", en = "Security changed" }
+
+        "session.revoke" ->
+            Locale.pick locale { nb = "Økt avsluttet", en = "Session ended" }
+
+        "role.create" ->
+            Locale.pick locale { nb = "Rolle opprettet", en = "Role created" }
+
+        "role.update" ->
+            Locale.pick locale { nb = "Rolle endret", en = "Role changed" }
+
+        "role.delete" ->
+            Locale.pick locale { nb = "Rolle slettet", en = "Role deleted" }
+
+        "apikey.create" ->
+            Locale.pick locale { nb = "API-nøkkel opprettet", en = "API key created" }
+
+        "apikey.rename" ->
+            Locale.pick locale { nb = "API-nøkkel endret navn", en = "API key renamed" }
+
+        "apikey.rotate" ->
+            Locale.pick locale { nb = "API-nøkkel rotert", en = "API key rotated" }
+
+        "apikey.revoke" ->
+            Locale.pick locale { nb = "API-nøkkel trukket tilbake", en = "API key revoked" }
+
+        "webhook.create" ->
+            Locale.pick locale { nb = "Endepunkt opprettet", en = "Endpoint created" }
+
+        "webhook.update" ->
+            Locale.pick locale { nb = "Endepunkt endret", en = "Endpoint changed" }
+
+        "webhook.delete" ->
+            Locale.pick locale { nb = "Endepunkt slettet", en = "Endpoint deleted" }
+
+        "domain.add" ->
+            Locale.pick locale { nb = "Domene lagt til", en = "Domain added" }
+
+        "domain.verify" ->
+            Locale.pick locale { nb = "Domene bekreftet", en = "Domain verified" }
+
+        "domain.delete" ->
+            Locale.pick locale { nb = "Domene fjernet", en = "Domain removed" }
+
+        "mfa.enrol" ->
+            Locale.pick locale { nb = "Tostegsinnlogging satt opp", en = "Two-step sign-in set up" }
+
+        "subscription.change" ->
+            Locale.pick locale { nb = "Abonnement endret", en = "Subscription changed" }
+
+        "subscription.schedule" ->
+            Locale.pick locale { nb = "Endring av abonnement planlagt", en = "Subscription change scheduled" }
+
+        "subscription.apply" ->
+            Locale.pick locale { nb = "Planlagt endring gjennomført", en = "Scheduled change applied" }
+
+        "subscription.cancel" ->
+            Locale.pick locale { nb = "Abonnement avsluttes", en = "Subscription cancelled" }
+
+        "subscription.resume" ->
+            Locale.pick locale { nb = "Abonnement gjenopptatt", en = "Subscription resumed" }
+
+        "subscription.extendTrial" ->
+            Locale.pick locale { nb = "Prøveperiode forlenget", en = "Trial extended" }
+
+        "subscription.trialToFree" ->
+            Locale.pick locale { nb = "Prøveperiode avsluttet", en = "Trial ended" }
+
+        "subscription.cancelChange" ->
+            Locale.pick locale { nb = "Planlagt endring avbrutt", en = "Scheduled change cancelled" }
+
+        "invitation.restore" ->
+            Locale.pick locale { nb = "Invitasjon gjenopprettet", en = "Invitation restored" }
+
+        "member.sessions.revoke" ->
+            Locale.pick locale { nb = "Økter avsluttet for medlem", en = "Member sessions ended" }
+
         "role.matrix" ->
             Locale.pick locale { nb = "Tilgangsmatrise endret", en = "Permission matrix changed" }
 
         _ ->
-            summary
+            AuditSentence.sentence locale summary

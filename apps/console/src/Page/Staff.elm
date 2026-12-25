@@ -82,7 +82,7 @@ init =
     , role = Select.init "staff-role" |> Select.setValue (Just "viewer")
     , errors = Dict.empty
     , busy = False
-    , keys = Api.initKeys "staff"
+    , keys = Api.initKeys
     }
 
 
@@ -101,7 +101,7 @@ fetch context =
 
 enter : Context -> Model -> ( Model, Cmd Msg, List Out )
 enter context model =
-    ( { model | data = Remote.refresh model.data, keys = Api.initKeys (context.keySeed ++ "-staff") }, fetch context, [] )
+    ( { model | data = Remote.refresh model.data, keys = Api.initKeys }, fetch context, [] )
 
 
 failed : Api.Failure -> List Out
@@ -233,7 +233,7 @@ update context msg model =
             else
                 let
                     ( key, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
 
                     role =
                         Maybe.withDefault "viewer" (Select.value model.role)
@@ -295,7 +295,7 @@ update context msg model =
 
                 Err failure ->
                     if failure.status == 422 then
-                        ( { settled | errors = failure.fields }, Cmd.none, [] )
+                        ( { settled | errors = failure.fields }, Cmd.none, Context.unshown [ "name", "email", "role", "password" ] failure )
 
                     else if failure.status == 409 then
                         ( { settled | errors = Dict.singleton "role" failure.message, data = Remote.refresh settled.data }, fetch context, [] )
@@ -306,7 +306,7 @@ update context msg model =
         Toggle person ->
             let
                 ( key, keys ) =
-                    Api.takeKey model.keys
+                    Api.takeKey context.keySeed model.keys
             in
             ( { model | keys = keys }
             , Api.request

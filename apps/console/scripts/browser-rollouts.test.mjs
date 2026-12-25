@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { api, checkPage, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { driver } from './drive.mjs';
 
 const ASTRID = { email: 'astrid@fjordbase.example', password: 'console-admin-1' };
 
@@ -66,7 +67,8 @@ test('JE4 move a card one stage, a second move is refused, a skip is not sent', 
   // the next stage comes too early: the server's text, the card goes back
   const version = (await card(id)).version;
   await move(id, 1);
-  await see(page, 'has not soaked long enough');
+  await see(page, 'The rollout has not been at this stage long enough. It can move on at');
+  assert.doesNotMatch(await page.evaluate('document.body.innerText'), / UTC/, 'the time is in the zone of the page (console-1-18)');
   assert.equal((await card(id)).percent, 1, 'the refused move changed nothing');
   // a skip is not sent
   await move(id, 2);
@@ -94,4 +96,21 @@ test('The drawer shows the health, and a rollout is paused and resumed', { timeo
   await page.click('#rollout-resume');
   await page.wait(`!!document.querySelector('#rollout-pause')`, 'the pause button again');
   assert.equal((await card(running.id)).status, 'running');
+});
+
+const go = driver(() => ({ page, app }));
+
+test('console-1-8, 1-10: a role that may not move rollouts gets no active move button, and the drawer shows the stage', { timeout: 240000 }, async () => {
+  const running = (await api(app.url, cookie, 'GET', '/api/rollouts')).body.items.find((r) => r.status === 'running' && r.percent >= 10);
+  await go.as('ingrid');
+  await go.open('/rollouts');
+  await see(page, 'Your role can see the rollouts but not move them.');
+  assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('[id^=rollouts-board-move-]')).every(b => b.disabled || b.getAttribute('aria-disabled') === 'true')`), true, 'every move button is disabled');
+  await go.clickOn(`Array.from(document.querySelectorAll('.klar-kanban__title')).find(e => e.closest('li,article,div').querySelector('#rollouts-board-move-${running.id}') || e.closest('[id*="${running.id}"]')) || document.querySelector('.klar-kanban__title')`, 'a card');
+  await see(page, 'Health, last 24 hours');
+  const shown = await page.evaluate(`(() => { const p = document.querySelector('[role=dialog] [role=progressbar]'); return { now: Number(p.getAttribute('aria-valuenow')), text: p.getAttribute('aria-valuetext') }; })()`);
+  assert.equal(`${shown.now} %`, shown.text, 'the bar is as full as its text says');
+  const facts = await go.dialog();
+  assert.match(facts, /Shortest time at each stage\s+\d+ hours?/, facts);
+  assert.doesNotMatch(facts, /flag\.write/);
 });

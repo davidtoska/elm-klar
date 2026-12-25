@@ -45,6 +45,7 @@ type alias Connection =
     , slug : String
     , verifiedDomains : List String
     , outside : Outside
+    , included : Bool
     }
 
 
@@ -74,11 +75,12 @@ connectionDecoder =
         (Decode.field "lastTestResult" Decode.string)
         |> Decode.andThen
             (\make ->
-                Decode.map4 make
+                Decode.map5 make
                     (Decode.field "version" Decode.int)
                     (Decode.field "slug" Decode.string)
                     (Decode.field "verifiedDomains" (Decode.list Decode.string))
                     (Decode.field "outside" outsideDecoder)
+                    (Decode.field "included" Decode.bool)
             )
 
 

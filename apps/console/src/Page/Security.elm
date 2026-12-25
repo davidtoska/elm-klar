@@ -1,4 +1,4 @@
-module Page.Security exposing (Model, Msg, enter, init, update, view)
+module Page.Security exposing (Model, Msg, enter, init, overlays, update, view)
 
 {-| Security (screen 41, E2): the organisation's policy in sections that are saved separately
 (password, second factor, sessions, allowed addresses), the impact line the server computes,
@@ -7,17 +7,22 @@ the domains with the TXT record to publish, and the live sessions of the members
 
 import Api
 import Api.Json as Json
+import Ask
 import Context exposing (Context, Out(..))
+import Copy
 import Copy.Security as Texts
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Alert as Alert
+import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.CodeBlock as CodeBlock
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
@@ -56,12 +61,14 @@ type alias Live =
     , userName : String
     , ip : String
     , lastSeenAt : Time.Posix
+    , current : Bool
     }
 
 
 type alias Impact =
     { members : Int
     , without : Int
+    , selfWithout : Bool
     }
 
 
@@ -78,6 +85,7 @@ type alias Model =
     , requireMfa : Bool
     , ips : TagInput.State
     , newDomain : String
+    , removing : Ask.State Domain
     , errors : Dict String String
     , busy : Bool
     , keys : Api.Keys
@@ -101,7 +109,8 @@ type Msg
     | Saved (Result Api.Failure Policy)
     | AddDomain
     | Verify Int
-    | Remove Int
+    | AskRemove Domain
+    | RemoveMsg Ask.Msg
     | Revoke String
     | Acted (Result Api.Failure ())
 
@@ -120,9 +129,10 @@ init =
     , requireMfa = False
     , ips = TagInput.init "security-ips"
     , newDomain = ""
+    , removing = Ask.init "security-domain-dialog"
     , errors = Dict.empty
     , busy = False
-    , keys = Api.initKeys "security"
+    , keys = Api.initKeys
     }
 
 
@@ -145,9 +155,10 @@ policyDecoder =
 
 impactDecoder : Decoder Impact
 impactDecoder =
-    Decode.map2 Impact
+    Decode.map3 Impact
         (Decode.field "members" Decode.int)
         (Decode.field "withoutMfa" Decode.int)
+        (Decode.field "selfWithout" Decode.bool)
 
 
 domainDecoder : Decoder Domain
@@ -162,11 +173,12 @@ domainDecoder =
 
 liveDecoder : Decoder Live
 liveDecoder =
-    Decode.map4 Live
+    Decode.map5 Live
         (Decode.field "id" Decode.string)
         (Decode.field "userName" Decode.string)
         (Decode.field "ip" Decode.string)
         (Decode.field "lastSeenAt" Json.momentOr)
+        (Decode.field "current" Decode.bool)
 
 
 get : Context -> String -> Decoder a -> (Result Api.Failure a -> msg) -> Cmd msg
@@ -200,7 +212,7 @@ enter context id model =
                 model
 
             else
-                { init | tenantId = id, keys = Api.initKeys (context.keySeed ++ "-security-" ++ String.fromInt id) }
+                { init | tenantId = id, keys = Api.initKeys }
     in
     ( { next | policy = Remote.refresh next.policy }, fetchAll context id, [] )
 
@@ -231,7 +243,7 @@ write : Context -> Model -> String -> String -> Maybe Encode.Value -> Decoder a 
 write context model method tail body decoder toMsg =
     let
         ( key, keys ) =
-            Api.takeKey model.keys
+            Api.takeKey context.keySeed model.keys
     in
     ( { model | busy = True, keys = keys, errors = Dict.empty }
     , Api.request
@@ -363,7 +375,7 @@ update context msg model =
                     in
                     ( settled
                     , Cmd.batch [ get context (base model.tenantId "security/impact") impactDecoder GotImpact ]
-                    , [ Notify Theme.Success (Texts.saved locale) ]
+                    , [ Notify Theme.Success (Texts.saved locale), CheckSession ]
                     )
 
                 Err failure ->
@@ -394,12 +406,21 @@ update context msg model =
             in
             ( next, cmd, [] )
 
-        Remove id ->
-            let
-                ( next, cmd ) =
-                    write context model "DELETE" ("domains/" ++ String.fromInt id) Nothing (Decode.succeed ()) Acted
-            in
-            ( next, cmd, [] )
+        AskRemove domain ->
+            Ask.open ("domain-remove-" ++ String.fromInt domain.id) domain model.removing
+                |> (\( removing, cmd ) -> ( { model | removing = removing }, Cmd.map RemoveMsg cmd, [] ))
+
+        RemoveMsg inner ->
+            case Ask.update inner model.removing of
+                ( removing, cmd, Just domain ) ->
+                    let
+                        ( next, sent ) =
+                            write context { model | removing = removing } "DELETE" ("domains/" ++ String.fromInt domain.id) Nothing (Decode.succeed ()) Acted
+                    in
+                    ( next, Cmd.batch [ Cmd.map RemoveMsg cmd, sent ], [] )
+
+                ( removing, cmd, Nothing ) ->
+                    ( { model | removing = removing }, Cmd.map RemoveMsg cmd, [] )
 
         Revoke id ->
             let
@@ -481,6 +502,15 @@ sections context model enabled =
 
                 Nothing ->
                     []
+
+        selfLine =
+            if enabled && model.requireMfa && (Maybe.map .selfWithout model.impact |> Maybe.withDefault False) then
+                [ Alert.view [ Alert.tone Theme.Warning, Alert.id "security-self", Alert.settings context.settings ]
+                    (Texts.appliesToYou locale (String.toInt (String.trim model.graceDays) |> Maybe.withDefault 0))
+                ]
+
+            else
+                []
     in
     [ Card.view [ Card.title (Texts.passwordTitle locale) ]
         [ Layout.stack [ Layout.gap 3 ]
@@ -500,6 +530,7 @@ sections context model enabled =
                 ]
                 :: numberField context "security-grace" (Texts.gracedays locale) model.graceDays enabled GraceDays model
                 :: impactLine
+                ++ selfLine
                 ++ [ Layout.row [] [ saveButton context model enabled "mfa" ] ]
             )
         ]
@@ -550,7 +581,7 @@ domainRow context model manage d =
             ++ (if manage then
                     [ Layout.row [ Layout.gap 2 ]
                         [ Button.view [ Button.secondary, Button.id ("domain-verify-" ++ String.fromInt d.id), Button.loading model.busy, Button.onClick (Verify d.id), Button.settings context.settings ] (Texts.verify locale)
-                        , Button.view [ Button.secondary, Button.id ("domain-remove-" ++ String.fromInt d.id), Button.onClick (Remove d.id), Button.settings context.settings ] (Texts.remove locale)
+                        , Button.view [ Button.secondary, Button.id ("domain-remove-" ++ String.fromInt d.id), Button.onClick (AskRemove d), Button.settings context.settings ] (Texts.remove locale)
                         ]
                     ]
 
@@ -572,7 +603,13 @@ content context model _ =
         manage =
             Context.canInTenant context "domain.manage"
     in
-    sections context model enabled
+    (if enabled then
+        []
+
+     else
+        [ Layout.stack [ Layout.id "security-readonly" ] [ Text.caption (Copy.readOnlyPage locale) ] ]
+    )
+        ++ sections context model enabled
         ++ [ Card.view [ Card.title (Texts.domainsTitle locale) ]
                 [ Layout.stack [ Layout.gap 3, Layout.id "security-domains" ]
                     ((if List.isEmpty model.domains then
@@ -610,7 +647,10 @@ content context model _ =
                             (\s ->
                                 Layout.row [ Layout.gap 2, Layout.wrap ]
                                     ([ Text.strong s.userName, Text.caption s.ip, Text.caption (Settings.dateTime context.settings s.lastSeenAt) ]
-                                        ++ (if Context.canInTenant context "session.revoke" then
+                                        ++ (if s.current then
+                                                [ Badge.view [ Badge.tone Theme.Info, Badge.settings context.settings ] (Texts.thisSession locale) ]
+
+                                            else if Context.canInTenant context "session.revoke" then
                                                 [ Button.view [ Button.secondary, Button.onClick (Revoke s.id), Button.settings context.settings ] (Texts.revoke locale) ]
 
                                             else
@@ -622,6 +662,11 @@ content context model _ =
                     )
                 ]
            ]
+
+
+overlays : Context -> Model -> List (Overlay Msg)
+overlays context model =
+    Ask.overlay context.settings RemoveMsg (\domain -> Texts.removeQuestion (Settings.locale context.settings) { name = domain.name, verified = domain.status == "verified" }) model.removing
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg }

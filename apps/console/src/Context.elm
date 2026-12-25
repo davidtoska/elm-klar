@@ -1,11 +1,14 @@
-module Context exposing (Context, InvitationUndo, Out(..), RoleUndo, can, canInTenant, fromSession)
+module Context exposing (Context, InvitationUndo, Out(..), Place, RoleUndo, can, canInTenant, fromSession, unshown)
 
 {-| What every page is given by Main: the settings, who is signed in, what they may do and the
-seed of the Idempotency-Keys. A page never reads the session itself. `Out` is what a page asks
+seed of the Idempotency-Keys (another one for every message Main takes, see `Api.takeKey`). A page
+never reads the session itself. `Out` is what a page asks
 of Main after an update.
 -}
 
+import Api
 import Api.Session
+import Dict
 import Klar.Settings exposing (Settings)
 import Klar.Theme as Theme
 
@@ -22,12 +25,20 @@ type alias Context =
     , viewing : Bool
     , closed : Bool
     , secondFactor : String
+    , place : Maybe Place
     }
+
+
+{-| The organisation whose page a staff member has open; the name is empty until it has arrived.
+-}
+type alias Place =
+    { id : Int, name : String }
 
 
 {-| A toast, a new address (a push), the address the page is on written without a history
 entry (a list's query), the end of the session (a 401), a preference the person chose (key and value, as the server
-names them) and the new name of the person after a save on the Profile page.
+names them), the new name of the person after a save on the Profile page, and a look at the session
+after a change that may have closed it to the person (`CheckSession`).
 -}
 type Out
     = Notify Theme.Tone String
@@ -39,6 +50,7 @@ type Out
     | NotifyUndoRole String RoleUndo
     | NotifyUndoInvitation String InvitationUndo
     | ViewAsStarted Int
+    | CheckSession
 
 
 {-| What an Undo toast needs to put a member's role back: who, in which tenant, and the role
@@ -77,8 +89,8 @@ canInTenant context permission =
         can context permission
 
 
-fromSession : Settings -> String -> String -> String -> Api.Session.Session -> Context
-fromSession settings origin keySeed zoneKey session =
+fromSession : Settings -> String -> String -> String -> Maybe Place -> Api.Session.Session -> Context
+fromSession settings origin keySeed zoneKey place session =
     { settings = settings
     , origin = origin
     , zoneKey = zoneKey
@@ -90,11 +102,24 @@ fromSession settings origin keySeed zoneKey session =
     , viewing = session.impersonation /= Nothing
     , closed = session.tenantClosed
     , secondFactor = session.secondFactor
+    , place = place
     }
 
 
+{-| The toast of a 422 whose fields the form does not show (these are the ones it shows): without it
+the dialog would stay open and say nothing.
+-}
+unshown : List String -> Api.Failure -> List Out
+unshown shown failure =
+    if List.any (\name -> Dict.member name failure.fields) shown then
+        []
+
+    else
+        [ Notify Theme.Danger failure.message ]
+
+
 {-| While a staff member views as a member, the controls follow what the session may do: a
-read-only session holds only the `.read` permissions (every change control is hidden or disabled),
+read-only session holds the permissions that only read (every change control is hidden or disabled),
 and no session holds the permissions the server keeps closed (section 2). The server decides.
 -}
 viewedPermissions : Api.Session.Session -> List String
@@ -108,7 +133,15 @@ viewedPermissions session =
                 List.filter (\p -> not (List.member p closedWhileViewing)) session.permissions
 
             else
-                List.filter (String.endsWith ".read") session.permissions
+                List.filter onlyReads session.permissions
+
+
+{-| The permissions that open pages and downloads and change nothing: every `.read`, and the three of
+the catalogue with another name.
+-}
+onlyReads : String -> Bool
+onlyReads permission =
+    String.endsWith ".read" permission || List.member permission [ "org.audit", "billing.invoices", "usage.export" ]
 
 
 closedWhileViewing : List String

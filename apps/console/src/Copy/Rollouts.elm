@@ -3,6 +3,7 @@ module Copy.Rollouts exposing
     , alertOneStage
     , boardLabel
     , cancel
+    , close
     , columnName
     , completeButton
     , create
@@ -27,15 +28,18 @@ module Copy.Rollouts exposing
     , pausedBadge
     , pausedByGuardBadge
     , percentLabel
+    , readOnly
     , resumeButton
     , rollbackButton
     , rollbackMessage
     , rollbackQuestion
     , rolloutsTitle
+    , soakHours
     , soakLabel
     , statusHeading
     , statusName
     , tenantsLabel
+    , tooEarly
     , unexposedHeading
     , variationLabel
     )
@@ -183,6 +187,11 @@ create locale =
     pick locale "Opprett utkast" "Create draft"
 
 
+close : Locale -> String
+close locale =
+    pick locale "Lukk" "Close"
+
+
 cancel : Locale -> String
 cancel locale =
     pick locale "Avbryt" "Cancel"
@@ -198,14 +207,31 @@ percentLabel locale =
     pick locale "Eksponering" "Exposure"
 
 
-soakLabel : Locale -> Int -> String
-soakLabel locale hours =
-    pick locale ("Minst " ++ counted locale hours "time" "timer" ++ " på hvert trinn") ("At least " ++ counted locale hours "hour" "hours" ++ " at each stage")
+soakLabel : Locale -> String
+soakLabel locale =
+    pick locale "Korteste tid på hvert trinn" "Shortest time at each stage"
 
 
-nextAt : Locale -> String -> String
-nextAt locale when =
-    pick locale ("Neste trinn fra " ++ when) ("Next stage from " ++ when)
+soakHours : Locale -> Int -> String
+soakHours locale hours =
+    pick locale (counted locale hours "time" "timer") (counted locale hours "hour" "hours")
+
+
+{-| The refusal of a move that comes too early, with the time as the rest of the page writes it.
+-}
+tooEarly : Locale -> String -> String
+tooEarly locale when =
+    pick locale ("Utrullingen har ikke stått lenge nok på dette trinnet. Den kan gå videre " ++ when ++ ".") ("The rollout has not been at this stage long enough. It can move on at " ++ when ++ ".")
+
+
+readOnly : Locale -> String
+readOnly locale =
+    pick locale "Rollen din kan se utrullingene, men ikke flytte dem." "Your role can see the rollouts but not move them."
+
+
+nextAt : Locale -> String
+nextAt locale =
+    pick locale "Neste trinn fra" "Next stage from"
 
 
 tenantsLabel : Locale -> String

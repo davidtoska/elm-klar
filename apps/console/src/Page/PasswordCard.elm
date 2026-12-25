@@ -41,7 +41,7 @@ init =
     , new = PasswordInput.init "profile-new-password"
     , busy = False
     , errors = Dict.empty
-    , keys = Api.initKeys "password"
+    , keys = Api.initKeys
     }
 
 
@@ -65,7 +65,7 @@ update context msg model =
         Submit ->
             let
                 ( key, keys ) =
-                    Api.takeKey model.keys
+                    Api.takeKey context.keySeed model.keys
             in
             ( { model | busy = True, keys = keys, errors = Dict.empty }
             , Api.request

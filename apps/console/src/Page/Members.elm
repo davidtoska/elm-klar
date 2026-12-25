@@ -412,7 +412,7 @@ columns settings =
         )
         [ Table.width 140 ]
     , Table.text (Table.columnId "mfa") (Texts.colMfa locale) (\m -> Texts.mfaName locale m.mfa) [ Table.unsortable, Table.width 170 ]
-    , Table.dateTime (Table.columnId "lastSeen") (Texts.colLastSeen locale) .lastSeenAt [ Table.width 170 ]
+    , Table.text (Table.columnId "lastSeen") (Texts.colLastSeen locale) (\m -> Maybe.map (Settings.dateTime settings) m.lastSeenAt |> Maybe.withDefault (Texts.neverSeen locale)) [ Table.width 170 ]
     , Table.dateTime (Table.columnId "created") (Texts.colJoined locale) .createdAt [ Table.width 170 ]
     ]
 

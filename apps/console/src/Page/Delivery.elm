@@ -80,7 +80,7 @@ init =
     , eventViewer = JsonViewer.expandAll (JsonViewer.init "delivery-event")
     , raw = False
     , busy = False
-    , keys = Api.initKeys "delivery"
+    , keys = Api.initKeys
     }
 
 
@@ -90,7 +90,7 @@ enter context tenant id model =
         ( model, Cmd.none, [] )
 
     else
-        ( { init | tenant = tenant, id = id, detail = Remote.Loading, keys = Api.initKeys (context.keySeed ++ "-delivery-" ++ id) }
+        ( { init | tenant = tenant, id = id, detail = Remote.Loading, keys = Api.initKeys }
         , fetch context tenant id
         , []
         )
@@ -185,7 +185,7 @@ update context msg model =
             else
                 let
                     ( taken, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
                 in
                 ( { model | busy = True, keys = keys }
                 , Api.request
@@ -416,19 +416,21 @@ requestPanel context model detail attempt =
 
         Just a ->
             Layout.stack [ Layout.gap 3 ]
-                [ Button.view
-                    [ Button.small
-                    , Button.secondary
-                    , Button.id "delivery-raw"
-                    , Button.onClick ToggleRaw
-                    , Button.settings context.settings
-                    ]
-                    (if model.raw then
-                        Texts.structuredView locale
+                [ Layout.row []
+                    [ Button.view
+                        [ Button.small
+                        , Button.secondary
+                        , Button.id "delivery-raw"
+                        , Button.onClick ToggleRaw
+                        , Button.settings context.settings
+                        ]
+                        (if model.raw then
+                            Texts.structuredView locale
 
-                     else
-                        Texts.rawView locale
-                    )
+                         else
+                            Texts.rawView locale
+                        )
+                    ]
                 , if model.raw then
                     CodeBlock.view [ CodeBlock.download ("delivery-" ++ detail.delivery.id ++ ".txt"), CodeBlock.settings context.settings ]
                         { id = "delivery-raw-block", label = Texts.rawView locale, source = rawText detail a }

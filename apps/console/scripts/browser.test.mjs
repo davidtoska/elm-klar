@@ -515,7 +515,7 @@ test('lifecycle on the overview: a failure stays in the dialog, reactivate, canc
   const after = (await api(app.url, cookie, 'GET', path)).body;
   assert.equal(after.status, 'cancelled');
   assert.ok(after.trail.some(r => r.action === 'tenant.cancel'), 'the trail has the cancel');
-  await see(page, 'cancel');
+  await see(page, `closed ${target.name}`);
   assert.equal((await api(app.url, cookie, 'POST', `${path}/transition`, { event: 'restore' })).status, 200, 'restored for later cases');
 });
 

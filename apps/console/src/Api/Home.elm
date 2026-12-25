@@ -1,18 +1,12 @@
-module Api.Home exposing (Attention, Checklist, ChecklistItem, Home, Upcoming, decoder)
+module Api.Home exposing (Attention, Checklist, ChecklistItem, Home, decoder)
 
 {-| The organisation home (`GET /api/tenants/{id}/home`): the meters of the month, the next
 invoice, the rows the caller may act on and the setup checklist.
 -}
 
+import Api.Billing as Billing
 import Api.Usage as Usage exposing (Summary)
 import Json.Decode as Decode exposing (Decoder)
-import Klar.Money as Money exposing (Money)
-
-
-type alias Upcoming =
-    { total : Money
-    , issueOn : String
-    }
 
 
 type alias Attention =
@@ -38,42 +32,17 @@ type alias Checklist =
 
 type alias Home =
     { usage : Summary
-    , upcoming : Maybe Upcoming
+    , upcoming : Maybe Billing.Next
     , attention : List Attention
     , checklist : Checklist
     }
-
-
-upcomingDecoder : Decoder Upcoming
-upcomingDecoder =
-    Decode.field "currency" currencyDecoder
-        |> Decode.andThen
-            (\currency ->
-                Decode.map2 Upcoming
-                    (Decode.field "totalMinor" (Money.minorDecoder currency))
-                    (Decode.field "issueOn" Decode.string)
-            )
-
-
-currencyDecoder : Decoder Money.Currency
-currencyDecoder =
-    Decode.string
-        |> Decode.andThen
-            (\code ->
-                case Money.currency code of
-                    Just currency ->
-                        Decode.succeed currency
-
-                    Nothing ->
-                        Decode.fail ("not a currency: " ++ code)
-            )
 
 
 decoder : Decoder Home
 decoder =
     Decode.map4 Home
         (Decode.field "usage" Usage.summaryDecoder)
-        (Decode.field "upcoming" (Decode.nullable upcomingDecoder))
+        (Decode.field "upcoming" (Decode.nullable Billing.upcomingDecoder))
         (Decode.field "attention"
             (Decode.list
                 (Decode.map4 Attention

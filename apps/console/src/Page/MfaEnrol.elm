@@ -53,7 +53,7 @@ init =
     , pin = PinInput.init "mfa-code" |> PinInput.setKind PinInput.digits |> PinInput.setLength 6
     , busy = False
     , error = Nothing
-    , keys = Api.initKeys "mfa"
+    , keys = Api.initKeys
     }
 
 
@@ -68,7 +68,7 @@ post : Context -> Model -> String -> Encode.Value -> ( Model, Cmd Msg )
 post context model path body =
     let
         ( key, keys ) =
-            Api.takeKey model.keys
+            Api.takeKey context.keySeed model.keys
     in
     ( { model | busy = True, keys = keys, error = Nothing }
     , Api.request
@@ -110,7 +110,7 @@ update context state msg model =
         Start ->
             let
                 ( key, keys ) =
-                    Api.takeKey model.keys
+                    Api.takeKey context.keySeed model.keys
             in
             ( { model | busy = True, keys = keys }
             , Api.request

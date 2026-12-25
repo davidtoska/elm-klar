@@ -79,7 +79,7 @@ init : Model
 init =
     { list = (ServerList.init "flags" []).state
     , shown = Nothing
-    , keys = Api.initKeys "flags"
+    , keys = Api.initKeys
     , dialog = Modal.init "new-flag-dialog"
     , newKey = ""
     , newName = ""
@@ -96,21 +96,14 @@ init =
 enter : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 enter context query model =
     let
-        base =
-            if model.keys.seed == "flags" then
-                { model | keys = Api.initKeys (context.keySeed ++ "-flags") }
-
-            else
-                model
-
         step =
-            ServerList.fromQueryString query base.list
+            ServerList.fromQueryString query model.list
     in
-    if base.shown == Just (ServerList.toQueryString step.state) then
-        ( base, Cmd.none, [] )
+    if model.shown == Just (ServerList.toQueryString step.state) then
+        ( model, Cmd.none, [] )
 
     else
-        follow context base step
+        follow context model step
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -227,7 +220,7 @@ update context msg model =
             else
                 let
                     ( key, keys ) =
-                        Api.takeKey model.keys
+                        Api.takeKey context.keySeed model.keys
                 in
                 ( { model | busy = True, keys = keys, errors = Dict.empty }
                 , Api.request
@@ -276,7 +269,7 @@ update context msg model =
                         ( { settled | errors = failure.fields, keyState = keyStateAfter failure settled.keyState }
                         , Cmd.none
                         , if failure.status == 422 then
-                            []
+                            Context.unshown [ "key", "name", "description", "audience", "kind", "variations" ] failure
 
                           else
                             [ Notify Theme.Danger failure.message ]

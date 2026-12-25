@@ -5,8 +5,10 @@ import Api.TenantEdit as TenantEdit
 import Dict
 import Expect
 import Json.Decode as Decode
+import Json.Encode as Encode
 import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
+import Set
 import Test exposing (Test, describe, test)
 
 
@@ -59,22 +61,39 @@ suite =
                 \_ ->
                     let
                         ( first, keys ) =
-                            Api.takeKey (Api.initKeys "s")
+                            Api.takeKey "page-1" Api.initKeys
 
                         ( again, _ ) =
-                            Api.takeKey (Api.settleKey (Err (failure 0 "network" [])) keys)
+                            Api.takeKey "page-2" (Api.settleKey (Err (failure 0 "network" [])) keys)
                     in
                     again |> Expect.equal first
             , test "an answered write frees the key" <|
                 \_ ->
                     let
                         ( first, keys ) =
-                            Api.takeKey (Api.initKeys "s")
+                            Api.takeKey "page-1" Api.initKeys
 
                         ( next, _ ) =
-                            Api.takeKey (Api.settleKey (Ok ()) keys)
+                            Api.takeKey "page-2" (Api.settleKey (Ok ()) keys)
                     in
                     next |> Expect.notEqual first
+            , test "a page that is opened again does not send an old key" <|
+                \_ ->
+                    ( Tuple.first (Api.takeKey "page-1" Api.initKeys), Tuple.first (Api.takeKey "page-9" Api.initKeys) )
+                        |> (\( a, b ) -> a |> Expect.notEqual b)
+            , test "another write after a lost answer has another fingerprint, the same write the same" <|
+                \_ ->
+                    let
+                        body value =
+                            Just (Encode.object [ ( "reason", Encode.string value ) ])
+                    in
+                    [ Api.fingerprint "POST" "/api/invoices/1/void" (body "a")
+                    , Api.fingerprint "POST" "/api/invoices/1/retry" (body "a")
+                    , Api.fingerprint "POST" "/api/invoices/1/void" (body "b")
+                    , Api.fingerprint "POST" "/api/invoices/1/void" (body "a")
+                    ]
+                        |> (\all -> ( Set.size (Set.fromList all), List.head all == List.head (List.reverse all) ))
+                        |> Expect.equal ( 3, True )
             ]
         , describe "TenantEdit"
             [ test "encode then decode keeps the record" <|

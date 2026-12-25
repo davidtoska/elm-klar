@@ -2,6 +2,7 @@ module Copy.Security exposing
     ( addDomain
     , allowedIps
     , allowedIpsHint
+    , appliesToYou
     , changePassword
     , codeLabel
     , codeTitle
@@ -26,6 +27,7 @@ module Copy.Security exposing
     , passwordChanged
     , passwordTitle
     , remove
+    , removeQuestion
     , requireMfa
     , revoke
     , save
@@ -35,6 +37,7 @@ module Copy.Security exposing
     , sessionsRuleTitle
     , sessionsTitle
     , startEnrol
+    , thisSession
     , txtHint
     , verify
     , verifyCode
@@ -86,6 +89,21 @@ impact locale without total =
     pick locale
         (String.fromInt without ++ " av " ++ String.fromInt total ++ " medlemmer må sette opp tostegsinnlogging.")
         (String.fromInt without ++ " of " ++ String.fromInt total ++ " members must set up two-step sign-in.")
+
+
+{-| Shown before the rule is saved, to a person who has no second factor.
+-}
+appliesToYou : Locale -> Int -> String
+appliesToYou locale days =
+    if days <= 0 then
+        pick locale
+            "Dette gjelder deg også. Du har ikke satt opp tostegsinnlogging, og uten frist må du gjøre det med en gang du har lagret."
+            "This applies to you too. You have not set up two-step sign-in, and without a grace period you must do it as soon as you have saved."
+
+    else
+        pick locale
+            "Dette gjelder deg også. Du har ikke satt opp tostegsinnlogging, og må gjøre det innen fristen."
+            "This applies to you too. You have not set up two-step sign-in, and must do it within the grace period."
 
 
 sessionsRuleTitle : Locale -> String
@@ -179,6 +197,30 @@ verify locale =
 remove : Locale -> String
 remove locale =
     pick locale "Fjern" "Remove"
+
+
+removeQuestion : Locale -> { name : String, verified : Bool } -> { question : String, message : String, consequences : List String, confirm : String }
+removeQuestion locale { name, verified } =
+    { question = pick locale ("Fjerne " ++ name ++ "?") ("Remove " ++ name ++ "?")
+    , message =
+        if verified then
+            pick locale "Domenet er bekreftet. Skal det brukes igjen, må det legges til og bekreftes i DNS på nytt." "The domain is verified. To use it again it must be added and verified in DNS again."
+
+        else
+            pick locale "TXT-posten under gjelder ikke lenger. Legges domenet til på nytt, får det en ny post." "Its TXT record is no longer valid. A domain that is added again gets a new record."
+    , consequences =
+        if verified then
+            [ pick locale ("Personer med e-postadresse på " ++ name ++ " blir ikke lenger sendt til enkel pålogging.") ("People with an email address at " ++ name ++ " are no longer sent to single sign-on.") ]
+
+        else
+            []
+    , confirm = pick locale "Fjern domenet" "Remove the domain"
+    }
+
+
+thisSession : Locale -> String
+thisSession locale =
+    pick locale "Denne økten" "This session"
 
 
 sessionsTitle : Locale -> String

@@ -18,7 +18,7 @@ type alias Member =
     , roleName : String
     , active : Bool
     , mfa : String
-    , lastSeenAt : Time.Posix
+    , lastSeenAt : Maybe Time.Posix
     , createdAt : Time.Posix
     }
 
@@ -42,7 +42,7 @@ memberDecoder =
         (Decode.field "roleName" Decode.string)
         (Decode.field "active" Decode.bool)
         (Decode.field "mfa" Decode.string)
-        (Decode.field "lastSeenAt" Json.momentOr)
+        (Decode.field "lastSeenAt" (Decode.nullable Json.moment))
         (Decode.field "createdAt" Json.momentOr)
 
 

@@ -200,6 +200,6 @@ previewTitle locale =
 previewText : Locale -> String
 previewText locale =
     Locale.pick locale
-        { nb = "Slik ser en tabell og et varsel ut med valgene dine."
-        , en = "This is how a table and an alert look with your choices."
+        { nb = "Slik ser et varsel ut med valgene dine."
+        , en = "This is how an alert looks with your choices."
         }

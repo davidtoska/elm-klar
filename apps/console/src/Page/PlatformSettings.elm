@@ -85,7 +85,7 @@ init =
     , errors = Dict.empty
     , busy = False
     , dirty = False
-    , keys = Api.initKeys "platform-settings"
+    , keys = Api.initKeys
     }
 
 
@@ -113,7 +113,7 @@ enter context model =
         ( model, Cmd.none, [] )
 
     else
-        ( { model | base = Remote.refresh model.base, keys = Api.initKeys (context.keySeed ++ "-platform-settings") }, fetch context Got, [] )
+        ( { model | base = Remote.refresh model.base, keys = Api.initKeys }, fetch context Got, [] )
 
 
 {-| The form written from the server's settings.
@@ -317,7 +317,7 @@ update context msg model =
                 ( False, Just base ) ->
                     let
                         ( key, keys ) =
-                            Api.takeKey model.keys
+                            Api.takeKey context.keySeed model.keys
                     in
                     ( { model | busy = True, keys = keys, errors = Dict.empty }
                     , Api.request
@@ -352,7 +352,14 @@ update context msg model =
                         ( { settled | latest = Remote.refresh model.latest }, fetch context GotLatest, [] )
 
                     else if failure.status == 422 then
-                        ( { settled | errors = failure.fields }, Cmd.none, [] )
+                        ( { settled | errors = failure.fields }
+                        , Cmd.none
+                        , if Dict.isEmpty failure.fields || Dict.member "Idempotency-Key" failure.fields then
+                            [ Notify Theme.Danger failure.message ]
+
+                          else
+                            []
+                        )
 
                     else
                         ( settled

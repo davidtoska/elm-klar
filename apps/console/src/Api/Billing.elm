@@ -6,6 +6,7 @@ module Api.Billing exposing
     , FirstInvoice
     , Invoice
     , Line
+    , Next(..)
     , Payment
     , Pending
     , Preview
@@ -25,6 +26,7 @@ module Api.Billing exposing
     , statuses
     , subscriptionDecoder
     , totalDecoder
+    , unitPrice
     , upcomingDecoder
     )
 
@@ -37,6 +39,8 @@ line per currency, which the page shows above the table.
 import Api.Json as Json
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Date as Date exposing (Date)
+import Klar.Format as Format
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
@@ -87,16 +91,7 @@ andMap value fn =
 
 day : Decoder Date
 day =
-    Decode.string
-        |> Decode.andThen
-            (\text ->
-                case Date.fromIso text of
-                    Just date ->
-                        Decode.succeed date
-
-                    Nothing ->
-                        Decode.fail ("not a day: " ++ text)
-            )
+    Json.day
 
 
 currencyDecoder : Decoder Money.Currency
@@ -459,6 +454,15 @@ estimateLineDecoder currency =
         |> andMap (amount currency "amountMinor")
 
 
+{-| What comes at the end of the period: an invoice, or none because the subscription ends that day
+or because a trial without a payment method moves to the free plan.
+-}
+type Next
+    = NextInvoice Upcoming
+    | SubscriptionEnds Date
+    | MovesToFree Date
+
+
 type alias Upcoming =
     { periodStart : Date
     , periodEnd : Date
@@ -476,8 +480,27 @@ type alias Upcoming =
     }
 
 
-upcomingDecoder : Decoder Upcoming
+upcomingDecoder : Decoder Next
 upcomingDecoder =
+    Decode.oneOf
+        [ Decode.field "none" Decode.string
+            |> Decode.andThen
+                (\reason ->
+                    Decode.field "on" day
+                        |> Decode.map
+                            (if reason == "free" then
+                                MovesToFree
+
+                             else
+                                SubscriptionEnds
+                            )
+                )
+        , Decode.map NextInvoice invoiceToComeDecoder
+        ]
+
+
+invoiceToComeDecoder : Decoder Upcoming
+invoiceToComeDecoder =
     Decode.field "currency" currencyDecoder
         |> Decode.andThen
             (\currency ->
@@ -495,6 +518,36 @@ upcomingDecoder =
                     |> andMap (Decode.field "vatNote" Decode.string)
                     |> andMap (Decode.field "language" Decode.string)
             )
+
+
+{-| A unit price in millionths of the currency's unit, written like the amount beside it: two decimals,
+and more only when the price has them (an API request may cost 0.0004).
+-}
+unitPrice : Locale -> Money.Currency -> Int -> String
+unitPrice locale currency micro =
+    let
+        needed decimals =
+            if decimals >= 6 || modBy (10 ^ (6 - decimals)) micro == 0 then
+                decimals
+
+            else
+                needed (decimals + 1)
+
+        number =
+            Format.decimal locale (needed (Money.decimals currency)) (toFloat (abs micro) / 1000000)
+
+        sign =
+            if micro < 0 then
+                "−"
+
+            else
+                ""
+    in
+    -- the code and not the symbol, as Money.toString writes the amount beside it
+    Locale.pick locale
+        { nb = sign ++ number ++ "\u{00A0}" ++ Money.currencyCode currency
+        , en = sign ++ Money.currencyCode currency ++ "\u{00A0}" ++ number
+        }
 
 
 {-| The first invoice of a new organisation, as the wizard's Review step shows it.
@@ -593,7 +646,7 @@ values, `overdue=true`, and `from` and `to` on the issue date.
 listParams : List (Rule.Field row) -> ServerList.Request -> List ( String, String )
 listParams fields request =
     List.concat
-        [ List.filterMap (choice fields request.rule) [ "status", "currency", "dunning" ]
+        [ List.filterMap (choice fields request.rule) [ "tenant", "status", "currency", "dunning" ]
         , overdue fields request.rule
         , dates fields request.rule
         ]

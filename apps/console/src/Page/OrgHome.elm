@@ -6,12 +6,15 @@ organisation a setup checklist with its progress.
 -}
 
 import Api
+import Api.Billing exposing (Next(..))
 import Api.Home as Home exposing (Attention, Checklist, ChecklistItem, Home)
 import Context exposing (Context, Out(..))
+import Copy.Change as ChangeTexts
 import Copy.Dashboard as Texts
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Card as Card
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -141,6 +144,7 @@ attentionCard context tenantId rows =
                                 [ ListItem.href (Route.href (rowRoute tenantId row))
                                 , ListItem.icon Icon.warning
                                 , ListItem.accent Theme.Warning
+                                , ListItem.secondary row.subject
                                 ]
                                 (Texts.homeRow locale row)
                         )
@@ -192,26 +196,35 @@ checklistCard context tenantId checklist =
         ]
 
 
-invoiceCard : Context -> Int -> Maybe Home.Upcoming -> Html Msg
+invoiceCard : Context -> Int -> Maybe Next -> Html Msg
 invoiceCard context tenantId upcoming =
     let
         locale =
             Settings.locale context.settings
+
+        none text =
+            Card.view [ Card.title (Texts.nextInvoice locale) ] [ Layout.stack [ Layout.id "home-next-invoice" ] [ Text.paragraph text ] ]
     in
     case upcoming of
-        Just next ->
+        Just (NextInvoice next) ->
             Stat.view
                 [ Stat.label (Texts.nextInvoice locale)
                 , Stat.icon Icon.fileText
                 , Stat.id "home-next-invoice"
                 , Stat.settings context.settings
                 , Stat.money next.total
-                , Stat.caption next.issueOn
+                , Stat.caption (Format.date locale next.issueOn)
                 , Stat.href (Link.internal (Route.href (Route.TenantBilling tenantId)))
                 ]
 
         Nothing ->
-            Card.view [ Card.title (Texts.nextInvoice locale) ] [ Text.paragraph (Texts.nextInvoiceNone locale) ]
+            none (Texts.nextInvoiceNone locale)
+
+        Just (SubscriptionEnds date) ->
+            none (ChangeTexts.noneEnds locale (Format.date locale date))
+
+        Just (MovesToFree date) ->
+            none (ChangeTexts.noneFree locale (Format.date locale date))
 
 
 body : Context -> Int -> Home -> List (Html Msg)

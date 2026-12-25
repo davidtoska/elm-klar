@@ -47,15 +47,19 @@ module Copy.Keys exposing
     , revokeQuestion
     , revoked
     , rotateItem
+    , rotateQuestion
     , rotated
     , saveLabel
     , scopesLabel
     , secretIntro
     , secretLabel
     , secretLost
+    , secretStoreFirst
+    , secretStored
     , secretTitle
     , statusName
     , tableLabel
+    , throughDay
     , trailTitle
     )
 
@@ -204,6 +208,33 @@ rotateItem locale hours =
             pick locale ("Roter, gammel nøkkel virker i " ++ counted locale hours "time" "timer") ("Rotate, old key works for " ++ counted locale hours "hour" "hours")
 
 
+rotateQuestion : Locale -> String -> { question : String, message : String, consequences : List String, confirm : String }
+rotateQuestion locale name =
+    { question = pick locale ("Rotere " ++ name ++ " nå?") ("Rotate " ++ name ++ " now?")
+    , message = pick locale "Den gamle nøkkelen slutter å virke med en gang. Det kan ikke angres." "The old key stops working at once. This cannot be undone."
+    , consequences =
+        [ pick locale "Alt som bruker den gamle nøkkelen, får feil til det har fått den nye." "Everything that uses the old key fails until it has the new one."
+        , pick locale "Velg en rotering med overlapping hvis nøkkelen er i bruk." "Choose a rotation with an overlap if the key is in use."
+        ]
+    , confirm = pick locale "Roter nå" "Rotate now"
+    }
+
+
+throughDay : Locale -> String -> String
+throughDay locale day =
+    pick locale (day ++ ", ut dagen (UTC)") (day ++ ", end of the day (UTC)")
+
+
+secretStored : Locale -> String
+secretStored locale =
+    pick locale "Jeg har lagret hemmeligheten" "I have stored the secret"
+
+
+secretStoreFirst : Locale -> String
+secretStoreFirst locale =
+    pick locale "Lagre hemmeligheten først. Den vises ikke igjen." "Store the secret first. It is not shown again."
+
+
 revokeLabel : Locale -> String
 revokeLabel locale =
     pick locale "Trekk tilbake" "Revoke"
@@ -307,7 +338,7 @@ expiryLabel locale =
 
 expiryHint : Locale -> String
 expiryHint locale =
-    pick locale "Tom betyr at nøkkelen aldri utløper." "Empty means the key never expires."
+    pick locale "Nøkkelen virker ut denne dagen (UTC). Tom betyr at den aldri utløper." "The key works through this day (UTC). Empty means it never expires."
 
 
 ipsLabel : Locale -> String

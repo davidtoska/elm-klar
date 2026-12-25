@@ -124,7 +124,7 @@ test('Staff: the list, the locked role table, and adding a person', { timeout: 2
   await settled('Staff');
   assert.equal(await page.evaluate(`!!document.querySelector('#staff-add')`), false);
   await open('/settings/platform');
-  await see(page, 'platform.settings');
+  await see(page, 'Change the platform settings');
 });
 
 test('Platform settings: saved, then a conflict that is merged', { timeout: 240000 }, async () => {

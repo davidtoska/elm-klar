@@ -378,5 +378,74 @@ permissionLabel locale key =
         "entitlement.read" ->
             Locale.pick locale { nb = "Se funksjoner i abonnementet", en = "View plan features" }
 
+        "tenant.read" ->
+            Locale.pick locale { nb = "Se kundene", en = "View tenants" }
+
+        "tenant.create" ->
+            Locale.pick locale { nb = "Opprette kunder", en = "Create tenants" }
+
+        "tenant.update" ->
+            Locale.pick locale { nb = "Endre kunder", en = "Edit tenants" }
+
+        "tenant.transition" ->
+            Locale.pick locale { nb = "Endre en kundes status", en = "Change a tenant's status" }
+
+        "staff.read" ->
+            Locale.pick locale { nb = "Se ansatte", en = "View staff" }
+
+        "staff.manage" ->
+            Locale.pick locale { nb = "Administrere ansatte", en = "Manage staff" }
+
+        "plan.read" ->
+            Locale.pick locale { nb = "Se planer", en = "View plans" }
+
+        "plan.manage" ->
+            Locale.pick locale { nb = "Administrere planer", en = "Manage plans" }
+
+        "flag.read" ->
+            Locale.pick locale { nb = "Se flagg", en = "View flags" }
+
+        "flag.write" ->
+            Locale.pick locale { nb = "Endre flagg og utrullinger", en = "Change flags and rollouts" }
+
+        "flag.publish" ->
+            Locale.pick locale { nb = "Endre flagg i produksjon", en = "Change flags in production" }
+
+        "invoice.read" ->
+            Locale.pick locale { nb = "Se fakturaer", en = "View invoices" }
+
+        "invoice.manage" ->
+            Locale.pick locale { nb = "Administrere fakturaer", en = "Manage invoices" }
+
+        "subscription.manage" ->
+            Locale.pick locale { nb = "Administrere abonnementer", en = "Manage subscriptions" }
+
+        "billing.run" ->
+            Locale.pick locale { nb = "Kjøre fakturering", en = "Run billing" }
+
+        "report.read" ->
+            Locale.pick locale { nb = "Se rapporter", en = "View reports" }
+
+        "audit.read" ->
+            Locale.pick locale { nb = "Se plattformens revisjonslogg", en = "View the platform audit log" }
+
+        "audit.export" ->
+            Locale.pick locale { nb = "Eksportere revisjonsloggen", en = "Export the audit log" }
+
+        "impersonate.start" ->
+            Locale.pick locale { nb = "Se som medlem", en = "View as a member" }
+
+        "impersonate.write" ->
+            Locale.pick locale { nb = "Se som medlem med endringer", en = "View as a member with changes" }
+
+        "delivery.read" ->
+            Locale.pick locale { nb = "Se leveranser", en = "View deliveries" }
+
+        "delivery.resend" ->
+            Locale.pick locale { nb = "Sende leveranser på nytt", en = "Resend deliveries" }
+
+        "platform.settings" ->
+            Locale.pick locale { nb = "Endre plattforminnstillingene", en = "Change the platform settings" }
+
         _ ->
             key

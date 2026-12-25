@@ -45,6 +45,8 @@ module Copy.PlanEdit exposing
     )
 
 import Copy.Count exposing (counted)
+import Klar.Date exposing (Date)
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -265,9 +267,9 @@ compareB locale =
     pick locale "Andre versjon" "Second version"
 
 
-versionWord : Locale -> Int -> String -> String
+versionWord : Locale -> Int -> Date -> String
 versionWord locale version from =
-    pick locale ("Versjon " ++ String.fromInt version ++ ", fra " ++ from) ("Version " ++ String.fromInt version ++ ", from " ++ from)
+    pick locale ("Versjon " ++ String.fromInt version ++ ", fra " ++ Format.date locale from) ("Version " ++ String.fromInt version ++ ", from " ++ Format.date locale from)
 
 
 archive : Locale -> String
