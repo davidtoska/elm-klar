@@ -226,7 +226,7 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - `Api.request` needs an Idempotency-Key from the caller; the bell builds one from the last poll time and a counter instead of `Api.Keys` so that `Chrome` needs no nonce.
 - The browser case C16 starts its own server with `--simulate` because the shared server runs a stopped clock and other cases rely on untaken registers.
 - B26 S21 finish: `Bell.update` now returns `Maybe Out` (`Moved`, `OpenLink path`); `Chrome` turns a link into `Open route` with `Route.fromPath`, so a notification opens its page (and marks itself read). The Live mark is a pressed toggle `#live-toggle` beside the bell; paused means no polling subscription. My day cards live in `Page.StartDay`, which took them out of `Start`. Tiles open lists with the filter that makes the count equal: students `?status=active`, unexplained `?status=absent&noNotice=true&from=today&to=today`. The ticker has `step` (register 88 %, waiting place 6 %, cover 6 %); the waiting step drops the newest enrolled non-guardian-child student of a non-fixture section and promotes, the cover step gives Jonas Berg (at most three times) a later lesson of another teacher. `Clock.startSettings` applies the school's language first and then the stored preferences (the decoder accepts null).
-- B26 S22: `Page.Admin` is one page of the application (one `Page` constructor, one Main branch) that hosts Users, Roles, Audit and School, because Main has 592 of 600 lines. Users edit in a Drawer, not a Modal (the pattern of Staff). School settings are plain text inputs with one save; the terms save their dates one by one.
+- B26 S22: `Page.Admin` is one page of the application (one `Page` constructor, one Main branch) that hosts Users, Roles, Audit and School, because Main has 592 of 600 lines. Users edit in a Drawer, not a Modal (the pattern of Staff). School settings are plain text inputs with one save; the terms save their dates one by one. A 422 marks its field and opens the section (`Page.School.placeOf`).
 
 - B26 S22 (L21): the audit filters are a `ServerList.viewFilterBar` whose rule is turned into the address parameters (`entity`, `action`, `user`, `from`, `to`) in `Page.Audit.paramsOf` and back by `ruleOf`; the fields are choice fields with `withOperators [ Is ]` and two date fields with `GreaterOrEqual` / `LessOrEqual`. The user choices come from `GET /api/users?pageSize=100`. The term status is a `StateMachine` (planned, open, grading, closed); `closed` is reached on the Close term screen, so that button navigates. Strings of the four screens are in `Copy.Admin` and `Copy.School`. Not built: deactivating a user with a `ConfirmDialog` (the drawer has an Active switch and a Save); the Users form is a `Drawer`, not a `Modal`.
 
@@ -236,7 +236,7 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - `messages_test.go` already existed (S23: the server's Norwegian sentences), so S25's tests are in `messages_school_test.go`.
 - The plan composes to "group 10B" in J15; the browser case writes to 10A because Kari Haugen (the demo guardian) has Emma in 10A.
 - `TreeSelect.multiple` collapses a fully checked branch to its parent id (`year:10`, `school`); the composer maps the teacher's two branches (`homeroom`, `sections`) back to their leaves and sends only `school`, `year`, `group`, `section` and `student` nodes. Labels of an audience are written by the server in the sender's language when the draft is saved.
-- Not built: `LeaveGuard` on the composer (a draft is saved with Save draft; Main has no room for another dirty flag), "Send warning to guardians" (S26), a message from "all matching" students (only the selected rows), a Messages tab with the guardians' read time. Dates of the list and the inbox are the UTC day of the moment.
+- Not built: `LeaveGuard` on the composer (a draft is saved with Save draft; Main has no room for another dirty flag), "Send warning to guardians" (S26), a message from "all matching" students (only the selected rows), a Messages tab with the guardians' read time. Closed: dates and times of messages are the school's (they were UTC).
 
 ## S28, S29 notes (admissions)
 
@@ -309,3 +309,17 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
   resolver, and `Spec.initial` for the minimum mark of a new prerequisite row.
 - Still the app's own: the window width (`Browser.Events.onResize`, `Context.narrow`), since Klar has no "only below N px" for the
   timetable and the term calendar.
+
+## After two testers drove every role (25 Dec)
+
+- A register has a resolver of its own (`Page.RegisterConflict`): one `ConflictResolver` field per student the two versions disagree on.
+  It was the last form with a 409 and no way on. "All present" follows `noticeId`, which the server now gives for a stored register too.
+- Rights: marks in the enrolment list need the full view of the student; the filter `chronic` needs `attendance.read` (403 without it); the
+  close-term wizard needs `reportcard.publish`; a print address that is refused shows "No access" as every other page.
+- What a person is told must be what happened: "Remind teachers" gives the number for each reason, a teacher at the weekly maximum is
+  disabled with the reason in both places that offer a cover, a refused assignment stands on its row, a toast is titled by what was saved.
+- `Plural.count` is the one place for a number with its noun. `Query` keeps the open tab in the address (`?tab=`), so a reload keeps it.
+- The excuse of an absence is "dokumentert fravær" in Norwegian everywhere; a score that is left out is "fritatt". They are two things.
+- The day by room names a lesson by course code and section number (`MAT10-2`): a column is too narrow for the name, and the end of the
+  name is what tells the sections apart. The full name is in the event's label and in the drawer.
+- Search folds case and marks on both sides (`searchtext.go`): "odegard" finds Ødegård, and "Ødegård, Tobias" is read as the list shows it.

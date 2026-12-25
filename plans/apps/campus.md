@@ -608,7 +608,7 @@ that makes the screen; "+" a slice that adds to it.
    `TimeGrid.workWeek`), Enrolment (S7: current and past sections, waiting lists, Drop,
    Change section), Grades (S15: percent and mark per section, a row expands to the
    scores; past terms), Attendance (S13: `Calendar` with three months and a dot per day
-   with an absence; below it a table for the chosen week, one row per school day and one
+   with an absence, this month and the two before it; below it a table for the chosen week, one row per school day and one
    column per period with a status `Badge` and the course as title, so a missed first
    period looks different from a whole day away; counts per status; undocumented absence
    per course with the limit), History (S4: `AuditLog` with diffs); extensions add Notes
@@ -671,7 +671,8 @@ that makes the screen; "+" a slice that adds to it.
     day's lessons by period with teacher or substitute, room, state, counts. A teacher
     sees own and covered lessons; the office sees all, with a "missing only" switch and,
     from S21, the bulk action "Remind teachers" (a notification with a link straight to
-    the register; refused for a lesson reminded in the last 30 minutes).
+    the register; a lesson reminded in the last 30 minutes, or whose teacher has no user
+    account, is skipped, and the answer gives the number for each reason).
 15. **Register.** Section 5.1.
 16. **Absence notices.** `ServerList` (student, dates, reason, source: office or
     guardian, recorded by). "Record notice" opens a `Drawer` form: student by server
@@ -732,7 +733,9 @@ that makes the screen; "+" a slice that adds to it.
 30. **School settings.** `Accordion`: terms (dates editable while planned; the status as
     a `StateMachine` with the allowed step), bell schedule (a read-only table of the seven
     periods: changing it would invalidate the timetable, and a caption says so), grade
-    scale bands, absence rules (limit, warning level, from which year), portal switches.
+    scale bands (each mark has a lower limit than the next better mark), absence rules
+    (limit, warning level, from which year), portal switches. A refused value is marked on
+    its field in its opened section; `LeaveGuard` asks before typed values are lost.
 31. **Messages (ext).** Sent and drafts as a `ServerList` (subject, audience, sent,
     read %). Compose: subject, `MarkdownEditor` with preview, an optional Norwegian
     version, audience (`TreeSelect.multiple` over School > Year > Group and "My
@@ -807,7 +810,8 @@ feature.
   date range to `excused` with `excused_by_notice_id` (and back to `absent` on delete or
   when the range shrinks), recomputes counters and `student_days`, writes one audit row,
   and answers `marksChanged`. `POST /api/absence-notices/preview` (a query POST) gives
-  the count before saving. It works past the 7-day lock because the notice routes need
+  the count before saving. A guardian's report that overlaps the child's own earlier
+  notice is refused on the date field. It works past the 7-day lock because the notice routes need
   `attendance.amend` (the portal route carries that right for the guardian's own child
   and for today onwards only).
 - Why feasible. `Klar.DataGrid`: `Grid.text`, `Grid.choice`, `Grid.number` (`whole`,
@@ -881,7 +885,8 @@ feature.
   `Mod+D`; undo. A status line under the toolbar says "14 unsaved cells. Class average
   after save: 71.4 %". Ctrl+S saves. A side panel (`Splitter`, S17) follows the focused
   cell (`Grid.focusedCell`): the flag as a `Radio` (none, missing = counts as zero,
-  excused = left out, late), a comment, the student's category averages, and the
+  excused = left out, late; missing and excused empty the cell, and a score typed in such
+  a cell takes the flag away), a comment, the student's category averages, and the
   projected result next to the saved one ("71.4 % -> 74.0 %, mark 4 -> 5"), computed by
   `Grading.elm` from the saved scores plus `Grid.changes` and the pending panel edits.
 - Edits outside the grid. Flag and comment are not cells, so the page keeps
@@ -991,7 +996,8 @@ feature.
   cards generated). The last `Form.advance` gives the values; the page keeps a
   `FormLayout.Status` for the request and uses `Form.rejected` on a 422 (recipe 5).
 - Server rule for close: 3.2 Term. Report card lines are copied from the enrolments
-  (course, teacher, percent, final mark, credits, the teacher's comment); absence is
+  (course, teacher, percent, final mark, credits earned: 0 for the marks 1 and IV, as on
+  the transcript, the teacher's comment); absence is
   counted from `student_days` (an absent day is a day with marks where absent + excused
   equals the marks) and from the marks (lessons undocumented, documented, late).
 - Why feasible. `DataGrid` choice and text columns; `WorkQueue` with app-owned actions in
@@ -1177,7 +1183,7 @@ Core:
 | GET | `/api/portal/children`, `/api/portal/children/{id}/{timetable|grades|attendance|report-cards}`, `/api/portal/report-cards/{id}` | portal.read | | own children; published data only | S20 |
 | POST | `/api/portal/children/{id}/absence` | portal.reportAbsence | no | from today, at most 5 days ahead, at most 5 days long; a reason from the list; becomes a notice with source `guardian`; 5.1 | S20 |
 | GET, POST | `/api/notifications`, `/api/notifications/read`, `/dismiss` | signed in staff | yes | own rows | S21 |
-| POST | `/api/attendance/remind` | attendance.amend | yes | lesson ids; skips lessons reminded in the last 30 minutes and says how many | S21 |
+| POST | `/api/attendance/remind` | attendance.amend | yes | lesson ids; skips lessons reminded in the last 30 minutes and lessons whose teacher has no user account, and says how many of each | S21 |
 | GET, POST, PUT | `/api/users`, `/api/users/{id}` | user.admin | no / yes | unique email, a known role, `password` of at least 12 characters on create; cannot deactivate oneself; the last administrator cannot be demoted | S22 |
 | GET | `/api/roles` | user.admin | | the permission map for the matrix | S22 |
 | GET | `/api/audit` | audit.read | | List; filters entity, user, action | S22 |

@@ -184,14 +184,14 @@ The full seed takes 23-28 s on that machine (budget 15 s on an idle one) and the
 | Item | Bar | Now |
 |---|---|---|
 | Routed screens | 39 + settings, search, not found, no access | all of them, see section "Screens" of SPEC.md |
-| Application code | Elm 21 000+, Go 13 000+, Go tests 5 500+ | Elm 50275 with tests, Go 19465, Go tests 7315 |
+| Application code | Elm 21 000+, Go 13 000+, Go tests 5 500+ | Elm 51564 with tests, Go 19674, Go tests 7660 |
 | Roles / permissions / demo users | 5 / 40 / 8 | 5 / 40 / 8 |
-| Go tests | 145+ functions | 225; coverage is not measured; `-short` takes 140-200 s on a busy machine, **over** the 20 s of the plan: each test seeds its own database |
-| elm-test | 34+ | 148 |
-| Browser | 41 cases, a file under 600 lines and 4 minutes | 109 cases in 18 files, the longest 591 lines; all files together take more than the 6 minutes of the plan |
+| Go tests | 145+ functions | 241; coverage is not measured; `-short` takes 70-200 s, by how busy the machine is, **over** the 20 s of the plan: each test seeds its own database |
+| elm-test | 34+ | 159 |
+| Browser | 41 cases, a file under 600 lines and 4 minutes | 125 cases in 18 files, the longest 591 lines; all files together take more than the 6 minutes of the plan |
 | Speed | COMMON 2.6 | the table above: one row over |
 | Lint and format | clean | klar-lint, elm-format, gofmt and check-text clean |
-| Sizes | Elm module 800 lines, Go file 600, `main.js` 3.5 MB | 800 (`Page/Student.elm`), 525; `main.js` is 7.4 MB, **over**: `elm make --optimize` without a minifier, which the repository does not have |
+| Sizes | Elm module 800 lines, Go file 600, `main.js` 3.5 MB | 793 (`Page/Section.elm`), 526; `main.js` is 7.4 MB, **over**: `elm make --optimize` without a minifier, which the repository does not have |
 | Rules proven by a test | every invariant has a named Go test | yes; `TestNoUnbuiltExtension` checks that every permission guards something and every role has a user |
 
 Open: the seed's time, the approvals page and the size of `main.js`, as above. Nothing of the plan's slice board is unbuilt.
