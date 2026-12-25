@@ -610,7 +610,7 @@ scopeLabel l =
 
 nowhere : Locale -> String
 nowhere l =
-    pick l "Choose at least one condition." "Velg minst én betingelse."
+    pick l "Choose which services to silence." "Velg hvilke tjenester som skal dempes."
 
 
 endNow : Locale -> String

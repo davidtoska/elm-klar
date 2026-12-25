@@ -215,22 +215,25 @@ view ctx model =
                 ]
                 model.list
             ]
-    , overlays = sideDrawer ctx model
+    , overlays = [ sideDrawer ctx model ]
     }
 
 
-sideDrawer : Context -> Model -> List (Overlay Msg)
+{-| Drawn from the start, before a row is chosen: a closed drawer hears which row has the focus, and gives it
+back there.
+-}
+sideDrawer : Context -> Model -> Overlay Msg
 sideDrawer ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+    in
     case model.shown of
         Nothing ->
-            []
+            Drawer.view DrawerMsg [ Drawer.settings ctx.settings ] model.drawer (Copy.auditTitle l) []
 
         Just ( row, diff ) ->
-            let
-                l =
-                    Settings.locale ctx.settings
-            in
-            [ Drawer.view DrawerMsg
+            Drawer.view DrawerMsg
                 [ Drawer.subtitle (Ui.timeText ctx.settings row.at), Drawer.medium, Drawer.settings ctx.settings ]
                 model.drawer
                 row.summary
@@ -247,4 +250,3 @@ sideDrawer ctx model =
                         Diff.view DiffMsg [ Diff.ariaLabel (Copy.changesTitle l), Diff.settings ctx.settings ] model.diffState diff
                     ]
                 ]
-            ]

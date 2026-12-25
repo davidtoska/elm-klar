@@ -28,7 +28,7 @@ view settings p =
     Card.view [ Card.title (pick l "Preview" "Forhåndsvisning"), Card.headingLevel 2 ]
         [ Layout.stack [ Layout.gap 3, Layout.id "rule-preview", Layout.ariaLabel (pick l "Preview of the rule" "Forhåndsvisning av regelen") ]
             (if not p.asked then
-                [ Text.muted (pick l "Choose the services and a condition, and the preview shows what the rule would have done over the last 24 hours." "Velg tjenestene og et vilkår, så viser forhåndsvisningen hva regelen ville ha gjort de siste 24 timene.") ]
+                [ Text.muted (pick l "Fill in the services and the condition, and the preview shows what the rule would have done over the last 24 hours." "Fyll ut tjenestene og vilkåret, så viser forhåndsvisningen hva regelen ville ha gjort de siste 24 timene.") ]
 
              else
                 [ Layout.stack [ Layout.gap 2 ]

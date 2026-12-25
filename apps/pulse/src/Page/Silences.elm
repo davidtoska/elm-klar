@@ -1,7 +1,7 @@
 module Page.Silences exposing (Model, Msg, init, update, urlChanged, view)
 
 {-| Screen 14: silences, planned work during which a rule is quiet for the services of a scope. A table, a
-modal form with a scope `RuleBuilder`, and a confirmation to end one. `/silences?service=payments` opens
+modal form with its scope as a field of the `Spec`, and a confirmation to end one. `/silences?service=payments` opens
 the form with that service in the scope (the link of the service page's Alerts tab).
 -}
 
@@ -46,6 +46,7 @@ type alias Fields =
     , startsAt : Form.Field (Maybe DateTimePicker.DateTime)
     , endsAt : Form.Field (Maybe DateTimePicker.DateTime)
     , onStatusPage : Form.Field Bool
+    , scope : Form.Field Rule.Rule
     }
 
 
@@ -55,6 +56,7 @@ type alias Values =
     , startsAt : DateTimePicker.DateTime
     , endsAt : DateTimePicker.DateTime
     , onStatusPage : Bool
+    , scope : Rule.Rule
     }
 
 
@@ -66,6 +68,13 @@ form =
         |> Spec.with (Spec.dateTime "Starts" |> Spec.label (named "Starts" "Starter") |> Spec.required |> Spec.serverKey "startsAt")
         |> Spec.with (Spec.dateTime "Ends" |> Spec.label (named "Ends" "Slutter") |> Spec.required |> Spec.serverKey "endsAt")
         |> Spec.with (Spec.toggle "On status page" |> Spec.label (named "Show as maintenance on the status page" "Vis som vedlikehold på statussiden") |> Spec.serverKey "onStatusPage")
+        |> Spec.with
+            (Spec.conditions "Scope" (Rules.scopeFields Locale.en [])
+                |> Spec.label Copy.scopeLabel
+                |> Spec.required
+                |> Spec.withMessage Copy.nowhere
+                |> Spec.serverKey "scope"
+            )
         |> Spec.build
 
 
@@ -83,8 +92,6 @@ type alias Model =
     { list : ServerList.State Int Silence
     , dialog : Modal.State
     , form : Form.State ()
-    , scope : RuleBuilder.State
-    , scopeShown : Bool
     , editing : Maybe Silence
     , ending : Maybe Silence
     , confirm : ConfirmDialog.State
@@ -101,7 +108,6 @@ type Msg
     | DialogMsg Modal.Msg
     | CloseForm
     | FormMsg Form.Msg
-    | ScopeMsg RuleBuilder.Msg
     | Save
     | Saved Submission.Ticket (Result Api.Failure Silence)
     | AskEnd Silence
@@ -132,8 +138,6 @@ init ctx query =
             { list = base
             , dialog = Modal.init "silence-dialog"
             , form = freshForm ctx
-            , scope = RuleBuilder.init "silence-scope"
-            , scopeShown = False
             , editing = Nothing
             , ending = Nothing
             , confirm = ConfirmDialog.init "end-silence-dialog"
@@ -147,7 +151,7 @@ init ctx query =
         Just key ->
             let
                 ( opened, openCmd ) =
-                    openForm ctx (Rule.is "service" key) listed
+                    openForm ctx (Rule.allOf [ Rule.is "service" key ]) listed
             in
             ( opened, Cmd.batch [ cmd, openCmd ], outs )
 
@@ -196,9 +200,7 @@ openForm ctx scope model =
     in
     ( { model
         | dialog = dialog
-        , form = freshForm ctx
-        , scope = RuleBuilder.setRule scope (RuleBuilder.init "silence-scope")
-        , scopeShown = False
+        , form = freshForm ctx |> Form.set fields.scope scope |> Form.markClean
         , editing = Nothing
       }
     , Cmd.map DialogMsg cmd
@@ -226,9 +228,8 @@ editForm ctx silence model =
                 |> Form.set fields.startsAt (at silence.startsAt)
                 |> Form.set fields.endsAt (at silence.endsAt)
                 |> Form.set fields.onStatusPage silence.onStatusPage
+                |> Form.set fields.scope silence.scope
                 |> Form.markClean
-        , scope = RuleBuilder.setRule silence.scope (RuleBuilder.init "silence-scope")
-        , scopeShown = False
         , editing = Just silence
       }
     , Cmd.map DialogMsg cmd
@@ -332,48 +333,31 @@ update ctx msg model =
             in
             ( { model | form = state }, Cmd.map FormMsg cmd, [] )
 
-        ScopeMsg inner ->
-            let
-                ( scope, cmd ) =
-                    RuleBuilder.update inner model.scope
-            in
-            ( { model | scope = scope }, Cmd.map ScopeMsg cmd, [] )
-
         Save ->
             let
                 attempt =
                     Form.submit l form model.form
 
-                scope =
-                    RuleBuilder.rule model.scope
-
-                scopeOk =
-                    Rule.conditionCount scope > 0 && List.isEmpty (Rule.validate l (Rules.scopeFields l (teamsOf ctx)) scope)
-
                 key =
                     ctx.keySeed ++ "-silence-" ++ String.fromInt model.counter
             in
-            if not scopeOk then
-                ( { model | form = attempt.state, scope = RuleBuilder.showIssues model.scope, scopeShown = True }, Cmd.map FormMsg attempt.cmd, [] )
+            ( { model | form = attempt.state, counter = model.counter + 1 }
+            , Cmd.batch
+                [ Cmd.map FormMsg attempt.cmd
+                , case attempt.request of
+                    Just request ->
+                        case model.editing of
+                            Just old ->
+                                Alerts.updateSilence l key old (draft ctx (Just old) request.values) (Saved request.ticket)
 
-            else
-                ( { model | form = attempt.state, counter = model.counter + 1, scopeShown = True }
-                , Cmd.batch
-                    [ Cmd.map FormMsg attempt.cmd
-                    , case attempt.request of
-                        Just request ->
-                            case model.editing of
-                                Just old ->
-                                    Alerts.updateSilence l key old (draft ctx (Just old) scope request.values) (Saved request.ticket)
+                            Nothing ->
+                                Alerts.saveSilence l key (draft ctx Nothing request.values) (Saved request.ticket)
 
-                                Nothing ->
-                                    Alerts.saveSilence l key (draft ctx Nothing scope request.values) (Saved request.ticket)
-
-                        Nothing ->
-                            Cmd.none
-                    ]
-                , []
-                )
+                    Nothing ->
+                        Cmd.none
+                ]
+            , []
+            )
 
         Saved ticket result ->
             case result of
@@ -467,14 +451,14 @@ update ctx msg model =
             ( model, Cmd.none, [] )
 
 
-draft : Context -> Maybe Silence -> Rule.Rule -> Values -> Alerts.SilenceDraft
-draft ctx old scope v =
+draft : Context -> Maybe Silence -> Values -> Alerts.SilenceDraft
+draft ctx old v =
     let
         zone =
             Settings.zone ctx.settings
     in
     { name = v.name
-    , scope = Rule.settled (Rules.scopeFields (Settings.locale ctx.settings) (teamsOf ctx)) scope
+    , scope = Rule.settled (Rules.scopeFields (Settings.locale ctx.settings) (teamsOf ctx)) v.scope
     , startsAt = DateTimePicker.toPosix zone v.startsAt
     , endsAt = DateTimePicker.toPosix zone v.endsAt
     , reason = Maybe.withDefault "" v.reason
@@ -618,13 +602,6 @@ formDialog ctx model =
 
         saving =
             Submission.status (Form.submission model.form) == FormLayout.Submitting
-
-        scopeProblem =
-            if model.scopeShown && Rule.conditionCount (RuleBuilder.rule model.scope) == 0 then
-                [ RuleBuilder.error (Copy.nowhere l) ]
-
-            else
-                []
     in
     Modal.view DialogMsg
         [ Modal.large, Modal.onRequestClose CloseForm, Modal.settings ctx.settings ]
@@ -644,17 +621,10 @@ formDialog ctx model =
                 , Form.switch v fields.onStatusPage []
                 , FormLayout.fullRow (Form.textArea v fields.reason [ TextArea.rows 2 ])
                 ]
-            , RuleBuilder.view ScopeMsg
-                ([ RuleBuilder.fields (Rules.scopeFields l (teamsOf ctx))
-                 , RuleBuilder.label (Copy.scopeLabel l)
-                 , RuleBuilder.ariaLabel (Copy.scopeLabel l)
-                 , RuleBuilder.maxDepth 3
-                 , RuleBuilder.emptyText (Copy.scopeEmpty l)
-                 , RuleBuilder.settings ctx.settings
-                 ]
-                    ++ scopeProblem
-                )
-                model.scope
+            , Form.ruleBuilder v
+                fields.scope
+                (Rules.scopeFields l (teamsOf ctx))
+                [ RuleBuilder.maxDepth 3, RuleBuilder.emptyText (Copy.scopeEmpty l), RuleBuilder.settings ctx.settings ]
             , FormLayout.actions
                 [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
                 , Layout.spacer

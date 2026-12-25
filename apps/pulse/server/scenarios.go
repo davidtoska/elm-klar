@@ -72,6 +72,8 @@ type chainStep struct {
 // chainOf is what has happened since a fault began, in order: the deploy, the fault, the first rule on its
 // service that waits and then fires, the incident that holds the alert, and the first page of that incident.
 // A fault that no deploy caused has no step for one: it would wait for something that never comes.
+// Only what came after the scenario was run counts (rememberAlerts): the minute it is run in can already hold
+// an alert of the fault before it.
 func chainOf(db DB, f faultRow) ([]chainStep, error) {
 	var deploy, fault, pending, firing, incident, page chainStep
 	deploy.Key, fault.Key, pending.Key, firing.Key, incident.Key, page.Key = "deploy", "fault", "rulePending", "ruleFiring", "incident", "page"
@@ -96,12 +98,16 @@ func chainOf(db DB, f faultRow) ([]chainStep, error) {
 	}
 	fault.At, fault.Ref = &f.StartedAt, f.ServiceKey
 	start := stamp(time.UnixMilli(f.StartedAt))
-	var event, rule, forMinutes int64
-	var when string
+	var before, event, rule, forMinutes int64
+	var waiting, when string
+	if err := db.QueryRow(`SELECT event_before,pending_before FROM fault_episodes WHERE id=?`, f.ID).Scan(&before, &waiting); err != nil {
+		return nil, err
+	}
 	err := db.QueryRow(`SELECT e.id,e.rule_id,e.at,r.for_minutes FROM alert_events e JOIN alert_rules r ON r.id=e.rule_id JOIN services s ON s.id=e.service_id
-WHERE s.key=? AND e.to_state='firing' AND e.at>=? ORDER BY e.at,(r.action='page') DESC,e.id LIMIT 1`, f.ServiceKey, start).Scan(&event, &rule, &when, &forMinutes)
+WHERE s.key=? AND e.to_state='firing' AND e.at>=? AND e.id>? ORDER BY e.at,(r.action='page') DESC,e.id LIMIT 1`, f.ServiceKey, start, before).Scan(&event, &rule, &when, &forMinutes)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = db.QueryRow(`SELECT a.rule_id,a.since FROM alert_states a JOIN services s ON s.id=a.service_id WHERE s.key=? AND a.state='pending' AND a.since>=? ORDER BY a.since,a.rule_id LIMIT 1`, f.ServiceKey, start).Scan(&rule, &when)
+		err = db.QueryRow(`SELECT a.rule_id,a.since FROM alert_states a JOIN services s ON s.id=a.service_id WHERE s.key=? AND a.state='pending' AND a.since>=?
+AND (a.since>? OR a.rule_id NOT IN(SELECT value FROM json_each(?))) ORDER BY a.since,a.rule_id LIMIT 1`, f.ServiceKey, start, start, waiting).Scan(&rule, &when)
 		if errors.Is(err, sql.ErrNoRows) {
 			return out()
 		}
@@ -115,12 +121,17 @@ WHERE s.key=? AND e.to_state='firing' AND e.at>=? ORDER BY e.at,(r.action='page'
 		return nil, err
 	}
 	firing.At, firing.Ref = at(when), fmtID(rule)
-	// A rule waits for its minutes before it fires; the wait itself is a state, not an event.
-	pending.At, pending.Ref = at(stamp(parseStamp(when).Add(-time.Duration(forMinutes)*time.Minute))), fmtID(rule)
+	// A rule waits for its minutes before it fires; the wait itself is a state, not an event. A rule that was
+	// already waiting when the fault began waits for this fault from then on.
+	since := parseStamp(when).Add(-time.Duration(forMinutes) * time.Minute)
+	if begun := time.UnixMilli(f.StartedAt); since.Before(begun) {
+		since = begun
+	}
+	pending.At, pending.Ref = at(stamp(since)), fmtID(rule)
 	var id, number int64
 	var opened string
 	err = db.QueryRow(`SELECT i.id,i.number,MAX(i.opened_at,e.at) FROM alert_events e JOIN incident_alerts ia ON ia.alert_event_id=e.id JOIN incidents i ON i.id=ia.incident_id JOIN services s ON s.id=e.service_id
-WHERE s.key=? AND e.to_state='firing' AND e.at>=? ORDER BY e.at,e.id LIMIT 1`, f.ServiceKey, start).Scan(&id, &number, &opened)
+WHERE s.key=? AND e.to_state='firing' AND e.at>=? AND e.id>? ORDER BY e.at,e.id LIMIT 1`, f.ServiceKey, start, before).Scan(&id, &number, &opened)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out()
 	}
@@ -129,13 +140,21 @@ WHERE s.key=? AND e.to_state='firing' AND e.at>=? ORDER BY e.at,e.id LIMIT 1`, f
 	}
 	incident.At, incident.Ref = at(opened), fmtID(number)
 	var sent sql.NullString
-	if err = db.QueryRow(`SELECT MIN(sent_at) FROM pages WHERE incident_id=? AND sent_at>=?`, id, start).Scan(&sent); err != nil {
+	if err = db.QueryRow(`SELECT MIN(sent_at) FROM pages WHERE incident_id=? AND sent_at>=?`, id, opened).Scan(&sent); err != nil {
 		return nil, err
 	}
 	if sent.Valid {
 		page.At, page.Ref = at(sent.String), fmtID(number)
 	}
 	return out()
+}
+
+// rememberAlerts writes down what the alerts of the service are at the moment a scenario is run on it, so
+// chainOf can tell what the fault did from what was there already.
+func rememberAlerts(db DB, episodeID, serviceID int64) error {
+	_, err := db.Exec(`UPDATE fault_episodes SET event_before=(SELECT COALESCE(MAX(id),0) FROM alert_events),
+pending_before=(SELECT json_group_array(rule_id) FROM alert_states WHERE service_id=? AND state='pending') WHERE id=?`, serviceID, episodeID)
+	return err
 }
 
 // getSimulator is GET /simulator: the ticker, the active faults and the chain of the newest
@@ -232,6 +251,9 @@ func (s *Server) runScenario(c *Ctx) (any, error) {
 	}
 	id, err := insertEpisode(c.DB, serviceID, kind, cause, magnitude, start, start.Add(length), deployID, c.User.ID, in.Scenario)
 	if err != nil {
+		return nil, err
+	}
+	if err = rememberAlerts(c.DB, id, serviceID); err != nil {
 		return nil, err
 	}
 	if err = writePoints(c.DB, now, minuteOf(now), minuteOf(now)/60); err != nil {

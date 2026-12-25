@@ -387,3 +387,86 @@ func TestPagingAnswersWhoWasPaged(t *testing.T) {
 		t.Errorf("reading the incident says paged %v", d["paged"])
 	}
 }
+
+// happened is the steps of the simulator's chain that have a time, by key, in milliseconds.
+func (x *testServer) happened() map[string]int64 {
+	x.t.Helper()
+	out := map[string]int64{}
+	last := int64(0)
+	for _, raw := range asMap(x.t, x.get("engineer", "/api/simulator"))["chain"].([]any) {
+		step := raw.(map[string]any)
+		if at, ok := step["at"].(float64); ok {
+			if int64(at) < last {
+				x.t.Fatalf("%v is before the step above it", step["key"])
+			}
+			last = int64(at)
+			out[step["key"].(string)] = last
+		}
+	}
+	return out
+}
+
+// pulse-f3-5: a scenario run on a service in the minute the fault before it was ended starts its own chain.
+func TestSimulatorChainOfASecondFault(t *testing.T) {
+	t.Parallel()
+	x, clk := newClockServer(t, "frozen")
+	usual, _ := x.pointOf("payments", "latency_p95", tierMinute, minuteOf(testNow)*60)
+	slow := strings.Replace(errorRateAbove(fmt.Sprint(math.Round(usual*2))), "error_rate", "latency_p95", 1)
+	x.createRule("admin", ruleBody("Slow payments", scopeOn("payments"), slow, map[string]any{"forMinutes": 2}))
+	run := func(scenario string) {
+		t.Helper()
+		expect(t, x.send("engineer", "POST", "/api/simulator/scenarios", map[string]string{"scenario": scenario, "service": "payments"}), 201)
+	}
+	run("errorBurst")
+	fired := 0
+	for ; fired < 12 && x.happened()["ruleFiring"] == 0; fired++ {
+		x.step(true, 1, 60)
+	}
+	if got := x.happened(); got["ruleFiring"] != clk.now().UnixMilli() || got["page"] == 0 {
+		t.Fatalf("the first fault: %v", got)
+	}
+	first := x.scalar(`SELECT MAX(id) FROM fault_episodes`)
+	expect(t, x.send("engineer", "POST", "/api/simulator/faults/"+fmtID(int64(first))+"/end", map[string]string{}), 200)
+	run("providerTimeout")
+	if got := x.happened(); len(got) != 1 || got["fault"] != clk.now().UnixMilli() {
+		t.Fatalf("right after the second scenario only the fault has happened: %v", got)
+	}
+	// what the second fault sets off is in its chain, and never before it (happened checks the order)
+	begun := clk.now().UnixMilli()
+	for i := 0; i < 20 && x.happened()["ruleFiring"] == 0; i++ {
+		x.step(true, 1, 60)
+	}
+	if got := x.happened(); got["rulePending"] <= begun || got["ruleFiring"] != got["rulePending"]+2*60000 {
+		t.Fatalf("the second fault: %v", got)
+	}
+}
+
+// The same for a rule that was waiting already: it is not the new fault's until it fires, and then it has
+// waited for this fault since the fault began.
+func TestSimulatorChainOfAWaitingRule(t *testing.T) {
+	t.Parallel()
+	x, clk := newClockServer(t, "frozen")
+	rule := x.createRule("admin", ruleBody("Waits", scopeOn("search"), errorRateAbove("1"), map[string]any{"forMinutes": 5, "windowMinutes": 1}))
+	x.mustExec(`UPDATE alert_rules SET enabled=0 WHERE id<>?`, rule)
+	run := func() {
+		t.Helper()
+		expect(t, x.send("engineer", "POST", "/api/simulator/scenarios", map[string]string{"scenario": "errorBurst", "service": "search"}), 201)
+	}
+	run()
+	x.step(true, 1, 60)
+	if n := x.scalar(`SELECT COUNT(*) FROM alert_states WHERE rule_id=? AND state='pending' AND since=?`, rule, stamp(clk.now())); n != 1 {
+		t.Fatal("the rule is not pending")
+	}
+	if got := x.happened(); got["rulePending"] != clk.now().UnixMilli() {
+		t.Fatalf("the first fault: %v", got)
+	}
+	run()
+	begun := clk.now().UnixMilli()
+	if got := x.happened(); len(got) != 1 {
+		t.Fatalf("a rule that waited before the scenario: %v", got)
+	}
+	x.step(true, 5, 60)
+	if got := x.happened(); got["rulePending"] != begun || got["ruleFiring"] != clk.now().UnixMilli() {
+		t.Fatalf("the rule fired: %v", got)
+	}
+}

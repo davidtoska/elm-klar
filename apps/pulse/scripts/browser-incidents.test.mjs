@@ -401,3 +401,50 @@ test('QA 1-10: a viewer reads why the states cannot be changed and meets no link
   await page.wait('!!document.getElementById("slo-budget")', 'the SLO');
   assert.ok(!(await page.evaluate('!!document.getElementById("slo-alert")')), 'no burn-rate alert for a viewer');
 });
+
+test('pulse-f3-4, elsewhere: the state card, the bulk bar and a menu that go away with the action keep the focus on the page', { timeout: 120000 }, async () => {
+  await aisha();
+  const mine = await declare('f3-4 state card', 'payments');
+  await open(`/incidents/${mine.number}`);
+  const go = async (words) => page.click(await s.mark(`Array.from(document.querySelectorAll("#incident-machine button")).find(b => (b.getAttribute("aria-label") || b.innerText).trim().startsWith(${JSON.stringify(words)}) && b.getAttribute("aria-disabled") !== "true")`, words));
+  for (const [words, state] of [['Acknowledge', 'acknowledged'], ['Mark mitigated', 'mitigated'], ['Resolve', 'resolved']]) {
+    await go(words);
+    if (state === 'resolved') await page.click(await s.mark('Array.from(document.querySelectorAll("[role=alertdialog] button")).find(b => /^Resolve/.test(b.innerText.trim()))', 'Resolve in the question'));
+    await page.wait(`fetch("/api/incidents/${mine.number}").then(r => r.json()).then(i => i.status === "${state}")`, state);
+    await page.wait('document.activeElement?.id === "incident-machine"', `the focus on the state card, ${state}`);
+  }
+  // the key leaves the focus where it was
+  const other = await declare('f3-4 by key', 'payments');
+  await open(`/incidents/${other.number}`);
+  await see('f3-4 by key');
+  await page.wait('!!document.getElementById("incident-machine")', 'the state card');
+  await go('Resolve'); // asked and taken back: the next key is still only a key
+  await page.wait('!!document.querySelector("[role=alertdialog]")', 'the question');
+  await page.key('Escape');
+  await page.wait('!document.querySelector("[role=alertdialog]") && document.activeElement?.tagName === "BUTTON"', 'the focus back on Resolve');
+  await page.evaluate('document.activeElement.blur()');
+  const before = await page.evaluate('document.activeElement.id');
+  await page.key('a');
+  await page.wait(`fetch("/api/incidents/${other.number}").then(r => r.json()).then(i => i.status === "acknowledged")`, 'acknowledged by the key');
+  await see('acknowledged.');
+  assert.equal(await page.evaluate('document.activeElement.id'), before);
+  // the bulk bar goes with the selection
+  await open('/errors');
+  await page.click('tbody tr:nth-child(1) input[type=checkbox]');
+  await s.press('button', 'Resolve');
+  await see('1 error resolved.');
+  await page.wait('document.activeElement?.id === "errors-scroll"', 'the focus on the errors');
+  await open('/action-items');
+  await page.click(await s.mark('document.querySelector("tbody tr button[aria-haspopup]")', 'the menu of the first row'));
+  await s.press('menuitem', 'Mark done');
+  await see('Marked 1 action item done.');
+  await page.wait('document.activeElement?.id === "action-items-scroll"', 'the focus on the action items');
+  // Ignore is a choice in a menu that goes when the error is ignored
+  const error = (await call('GET', '/errors?pageSize=50')).body.items.find((e) => e.status === 'unresolved');
+  await open(`/errors/${error.id}`);
+  await s.press('button', 'More options for Resolve');
+  await s.press('menuitem', 'Ignore');
+  await see('1 error ignored.');
+  await page.wait('document.activeElement?.id === "error-decide-main"', 'the focus on Reopen');
+  assert.deepEqual(noise(), []);
+});

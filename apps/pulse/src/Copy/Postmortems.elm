@@ -15,6 +15,7 @@ module Copy.Postmortems exposing
     , changed
     , choosePerson
     , closedColumn
+    , commentPosted
     , comments
     , confirmTitle
     , conflictBody
@@ -358,6 +359,11 @@ rejected l =
 published : Locale -> String
 published l =
     pick l "Published." "Publisert."
+
+
+commentPosted : Locale -> String
+commentPosted l =
+    pick l "Comment posted." "Kommentaren er lagt inn."
 
 
 started : Locale -> String

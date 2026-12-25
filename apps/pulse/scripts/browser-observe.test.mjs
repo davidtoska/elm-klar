@@ -211,6 +211,15 @@ test('S8 simulator: a scenario on a service starts a fault, a step moves the clo
   await page.click('button[aria-label="End Payments"]');
   await page.wait('!document.querySelector("button[aria-label=\\"End Payments\\"]")', 'the fault gone from the list');
   await page.wait('document.activeElement?.id.startsWith("end-fault-")', 'the focus on the next fault');
+  // pulse-f3-5: a second scenario in the same minute starts its own chain
+  await pickOption('simulator-scenario', 'External provider timeout');
+  await pickOption('simulator-service', 'Payments');
+  await page.click('#run-scenario');
+  await page.wait('!!document.querySelector("button[aria-label=\\"End Payments\\"]")', 'the second fault in the list');
+  const again = await page.evaluate(`Array.from(document.querySelectorAll('main [aria-label="What happens next"] > li')).map(l => l.innerText)`);
+  assert.ok(/Fault active/.test(again[0]) && /Happened/.test(again[0]) && again.slice(1).every((step) => /Not yet/.test(step)), JSON.stringify(again));
+  await page.click('button[aria-label="End Payments"]');
+  await page.wait('!document.querySelector("button[aria-label=\\"End Payments\\"]")', 'the second fault gone from the list');
   assert.equal((await page.evaluate('fetch("/api/simulator").then(r => r.json())')).faults.length, before.faults.length);
 });
 

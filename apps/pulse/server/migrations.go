@@ -264,4 +264,9 @@ CREATE TABLE error_group_counters(group_id INTEGER PRIMARY KEY REFERENCES error_
 CREATE INDEX error_group_counters_last ON error_group_counters(last_seen);
 DROP INDEX logs_fingerprint;
 CREATE INDEX logs_fingerprint ON logs(fingerprint, ts) WHERE fingerprint IS NOT NULL;`},
+	// What the alerts of the service already were when a scenario was run: the newest alert event, and the
+	// rules (a JSON list of ids) that were pending. The simulator's chain is about what came after.
+	{Version: 14, Name: "episode-before", SQL: `
+ALTER TABLE fault_episodes ADD COLUMN event_before INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE fault_episodes ADD COLUMN pending_before TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(pending_before));`},
 }

@@ -123,3 +123,25 @@ test('the deploys list has the seeded shared view Rolled back, and applying it k
   await clickWhere('[id^=deploys-views-item-]', 'e => e.textContent.includes("Rolled back")');
   await page.wait('!!document.querySelector("tbody tr") && Array.from(document.querySelectorAll("tbody tr")).every(r => r.textContent.includes("Rolled back"))', 'only rolled back rows');
 });
+
+test('pulse-f3-3: a drawer that closes gives the focus back to its row, also the first time, on Deploys and in the audit log', { timeout: 120000 }, async () => {
+  await signInAs('ingrid.solberg@brygga.example', 'pulse-admin-1');
+  for (const [path, drawer] of [['/deploys', 'deploy-drawer'], ['/audit', 'audit-drawer']]) {
+    await open(path);
+    await page.click('tbody tr:nth-child(3) td:first-child');
+    await page.wait(`document.activeElement?.id === "${drawer}"`, 'the focus in the drawer');
+    await page.key('Escape');
+    await page.wait('document.activeElement === document.querySelector("tbody tr:nth-child(3)")', `${path}: the focus on the third row`);
+    await page.key('ArrowUp');
+    await page.wait('document.activeElement === document.querySelector("tbody tr:nth-child(2)")', 'the focus on the second row');
+    await open(path);
+    await page.click('input[type=search], input[id$="-search"]');
+    await page.wait('document.activeElement?.id.endsWith("-search")', 'the focus in the search field');
+    for (let i = 0; i < 12 && !(await page.evaluate('document.activeElement?.tagName === "TR"')); i++) await page.key('Tab');
+    const row = await page.evaluate('document.activeElement.id');
+    await page.key('Enter');
+    await page.wait(`document.activeElement?.id === "${drawer}"`, 'the drawer by the keyboard');
+    await page.key('Escape');
+    await page.wait(`document.activeElement?.id === ${JSON.stringify(row)}`, `${path}: the focus on ${row}`);
+  }
+});

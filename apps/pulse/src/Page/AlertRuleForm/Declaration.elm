@@ -149,8 +149,8 @@ fromDetail d =
     }
 
 
-{-| The preview's question for the form as it stands, or `Nothing` while either builder has no
-complete condition (the server would only answer that the rule is unfinished).
+{-| The preview's question for the form as it stands, or `Nothing` while either builder is empty or
+holds a condition or a group that is not finished (the server would only refuse the rule).
 -}
 previewQuery : Form.State () -> Maybe PreviewQuery
 previewQuery state =
@@ -178,12 +178,7 @@ previewQuery state =
 
 complete : List (Rule.Field ()) -> Rule -> Bool
 complete known rule =
-    case rule of
-        Rule.ConditionRule c ->
-            Rule.fieldById known c.field |> Maybe.map (\f -> Rule.isComplete f c) |> Maybe.withDefault False
-
-        Rule.GroupRule g ->
-            List.any (complete known) g.children
+    not (Rule.isEmpty rule) && List.isEmpty (Rule.validate Locale.en known rule)
 
 
 {-| The fields a conflict compares, as the person reads them.

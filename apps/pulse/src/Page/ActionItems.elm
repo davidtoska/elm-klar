@@ -382,8 +382,16 @@ closed ctx out model =
 
         ( next, cmd, outs ) =
             reload ctx { model | busy = False, modal = modal, confirm = confirm, pending = Nothing, counter = model.counter + 1 }
+
+        -- without a dialog the choice came from the menu of a row or the bulk bar: the row moves, the bar goes
+        focus =
+            if Modal.isOpen model.modal then
+                Cmd.none
+
+            else
+                Cmd.map ListMsg (ServerList.focus next.list)
     in
-    ( next, Cmd.batch [ cmd, Cmd.map ModalMsg modalCmd, Cmd.map ConfirmMsg confirmCmd ], out :: outs )
+    ( next, Cmd.batch [ cmd, Cmd.map ModalMsg modalCmd, Cmd.map ConfirmMsg confirmCmd, focus ], out :: outs )
 
 
 onlyIf : Bool -> a -> List a

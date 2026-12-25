@@ -54,4 +54,26 @@ suite =
                     |> AlertRuleForm.fill { sample | condition = Rule.allOf [ Rule.when "error_rate" Rule.GreaterThan [] ] }
                     |> AlertRuleForm.previewQuery
                     |> Expect.equal Nothing
+        , describe "pulse-f3-2: a rule that is still being filled in asks no preview"
+            (List.map
+                (\( name, values ) ->
+                    test name <|
+                        \_ ->
+                            Form.init AlertRuleForm.form
+                                |> AlertRuleForm.fill values
+                                |> AlertRuleForm.previewQuery
+                                |> Expect.equal Nothing
+                )
+                [ ( "a second condition without a number", { sample | condition = Rule.allOf [ Rule.when "error_rate" Rule.GreaterThan [ "2" ], Rule.when "cpu" Rule.GreaterThan [] ] } )
+                , ( "a group with nothing in it", { sample | condition = Rule.allOf [ Rule.when "error_rate" Rule.GreaterThan [ "2" ], Rule.allOf [] ] } )
+                , ( "a condition without a number in a group", { sample | condition = Rule.allOf [ Rule.when "error_rate" Rule.GreaterThan [ "2" ], Rule.allOf [ Rule.when "cpu" Rule.GreaterThan [] ] ] } )
+                , ( "a second service without a name", { sample | scope = Rule.allOf [ Rule.is "service" "payments", Rule.is "service" "" ] } )
+                ]
+            )
+        , test "two conditions and a group that are filled in ask the preview" <|
+            \_ ->
+                Form.init AlertRuleForm.form
+                    |> AlertRuleForm.fill { sample | condition = Rule.allOf [ Rule.when "error_rate" Rule.GreaterThan [ "2" ], Rule.allOf [ Rule.when "cpu" Rule.Between [ "10", "90" ] ] ] }
+                    |> AlertRuleForm.previewQuery
+                    |> Expect.notEqual Nothing
         ]

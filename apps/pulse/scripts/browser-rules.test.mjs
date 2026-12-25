@@ -248,3 +248,19 @@ test('pulse-f2-5: the owning team deletes a rule after a question; one a silence
   await see('Owned by team Platform');
   assert.equal(await page.evaluate('document.querySelector("#rule-delete-open").disabled'), true);
 });
+
+test('pulse-f3-2: while a second condition is empty the preview waits, and asks again when it is filled in', { timeout: 90000 }, async () => {
+  await engineer();
+  await fillRule('f3-2', 'payments', '5');
+  await page.wait('/would (not )?have fired/.test(document.querySelector("#rule-preview").innerText)', 'the preview');
+  const errors = page.errors.length;
+  const asked = await previews();
+  await page.click('#alert-rule-condition-n0-add-rule');
+  await page.wait('document.querySelector("#rule-preview").innerText.includes("Fill in the services and the condition")', 'the preview to wait');
+  await sleep(1200);
+  assert.equal(await previews(), asked, 'nothing is asked about an unfinished rule');
+  assert.equal(page.errors.length, errors, 'and nothing is refused');
+  assert.ok(!(await page.evaluate('/old count|Refresh failed|rejected/i.test(document.querySelector("main").innerText)')));
+  await typeInto('#alert-rule-condition-n2-v0', '1');
+  await page.wait('/would (not )?have fired/.test(document.querySelector("#rule-preview").innerText)', 'the preview of both conditions');
+});

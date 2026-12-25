@@ -87,7 +87,7 @@ init ctx query =
             follow ctx
                 { list = base
                 , drawer = Drawer.init "deploy-drawer"
-                , confirm = ConfirmDialog.init "deploy-rollback"
+                , confirm = ConfirmDialog.init "deploy-rollback-dialog"
                 , shown = Nothing
                 , impact = Remote.NotAsked
                 , onlyDifferences = False
@@ -384,17 +384,30 @@ type alias Record =
     { id : String, label : String, window : ImpactWindow }
 
 
+{-| Both are in the list from the start, before a deploy is chosen: a closed drawer hears which row has the
+focus, and gives it back there.
+-}
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        drawer attributes =
+            Drawer.view DrawerMsg (Drawer.large :: Drawer.settings ctx.settings :: attributes) model.drawer
+
+        confirm attributes =
+            ConfirmDialog.view ConfirmMsg
+                (ConfirmDialog.confirmLabel (Copy.rollbackLabel l) :: ConfirmDialog.tone Theme.Warning :: ConfirmDialog.settings ctx.settings :: attributes)
+                model.confirm
+                (Copy.rollbackLabel l)
+    in
     case model.shown of
         Nothing ->
-            []
+            [ drawer [] (Copy.deploysTitle l) [], confirm [] ]
 
         Just row ->
             let
-                l =
-                    Settings.locale ctx.settings
-
                 canRollBack =
                     ctx.can "service.edit" && row.status == "succeeded"
 
@@ -409,9 +422,8 @@ overlays ctx model =
                     else
                         ctx.teams |> List.filter (\t -> t.key == row.teamKey) |> List.map (\t -> Text.muted (CatalogueCopy.ownedBy l t.name))
             in
-            [ Drawer.view DrawerMsg
+            [ drawer
                 [ Drawer.subtitle (Ui.timeText ctx.settings row.at)
-                , Drawer.large
                 , Drawer.footer
                     (if canRollBack then
                         owner ++ [ Button.view [ Button.danger, Button.id "deploy-rollback", Button.disabled (not owns), Button.onClick AskRollback, Button.settings ctx.settings ] (Copy.rollbackLabel l) ]
@@ -419,20 +431,13 @@ overlays ctx model =
                      else
                         []
                     )
-                , Drawer.settings ctx.settings
                 ]
-                model.drawer
                 (row.serviceName ++ " " ++ row.versionTag)
                 (drawerBody ctx model row)
-            , ConfirmDialog.view ConfirmMsg
+            , confirm
                 [ ConfirmDialog.message (Copy.rollbackConfirm l row.serviceName row.versionTag)
-                , ConfirmDialog.confirmLabel (Copy.rollbackLabel l)
-                , ConfirmDialog.tone Theme.Warning
                 , ConfirmDialog.onConfirm (RollbackConfirmed row.id)
-                , ConfirmDialog.settings ctx.settings
                 ]
-                model.confirm
-                (Copy.rollbackLabel l)
             ]
 
 

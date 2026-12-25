@@ -1,4 +1,4 @@
-module Page.Incident.Status exposing (Action(..), actionName, card, eventId, machine)
+module Page.Incident.Status exposing (Action(..), actionName, card, eventId, machine, machineId)
 
 {-| The state of an incident as a machine: what may follow each state, and the card that draws it.
 -}

@@ -130,7 +130,8 @@ update ctx msg model =
             follow ctx { model | counter = model.counter + 1 } (ServerList.refresh (ServerList.mapTable Table.clearSelection model.list).state)
                 |> (\( m, c, outs ) ->
                         ( m
-                        , c
+                          -- the bulk bar went away with the selection
+                        , Cmd.batch [ c, Cmd.map ListMsg (ServerList.focus m.list) ]
                         , (if List.isEmpty ids || before == "" then
                             Notify Theme.Success (Copy.done l status (List.length ids))
 

@@ -14,6 +14,7 @@ import Copy.Incidents as Incidents
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Badge as Badge
 import Klar.Card as Card
 import Klar.Chart as Chart
@@ -64,6 +65,7 @@ type Msg
     | AssigneeMsg (Select.Msg Int)
     | Assigned (Result Api.Failure Detail)
     | ViewerMsg JsonViewer.Msg
+    | Focused
 
 
 init : Context -> Int -> ( Model, Cmd Msg, List Out )
@@ -168,7 +170,8 @@ update ctx msg model =
 
         Decided before status (Ok detail) ->
             ( show detail { model | counter = model.counter + 1 }
-            , Cmd.none
+              -- a choice in the menu takes the arrow of the button with it: only Reopen is left
+            , Klar.focus "error-decide-main" Focused
             , [ Undoable (Copy.done l status 1)
                     { key = key ++ "-undo", path = "/errors/bulk", body = E.object [ ( "status", E.string before ), ( "ids", E.list E.int [ model.id ] ) ] }
               ]
@@ -210,6 +213,9 @@ update ctx msg model =
 
         Assigned (Err failure) ->
             refused ctx failure model
+
+        Focused ->
+            ( model, Cmd.none, [] )
 
         ViewerMsg inner ->
             JsonViewer.update inner model.viewer |> (\( viewer, cmd ) -> ( { model | viewer = viewer }, Cmd.map ViewerMsg cmd, [] ))

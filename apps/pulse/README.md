@@ -141,7 +141,7 @@ S20 (B25) brings on-call to the client: `/oncall` (cards per schedule with who i
 
 S19 (B23) adds declaring and being paged: the wizard at `/incidents/new` (three steps, the review lists who will be paged now, two fast presses declare one incident) with a Declare button on the incidents list; the shell's paging banner with Acknowledge and the `(1) Paged` title prefix; the bell with the unread count opening the notification inbox; the overview's "For you" row, open incidents and on call now; the incident's Actions menu (Escalate now `e`, Add responder `+`, Change severity, Assign commander) and Roll back on the Suspect deploy card. Tests: browser file `browser-paging.test.mjs` (6: J6, banner acknowledge, J7, declare, bell, For you and viewer).
 
-S14 (B23) adds the rule editor at `/alert-rules/new` (also `?from=<id>` to duplicate) and `/alert-rules/:id/edit`: both rule builders inside one form, a preview panel that asks the server once the rule has been still for 600 ms (services in scope, matching now, firings per hour over the last 24 hours), save with the version and the conflict resolver, Edit and Duplicate on the rule page, New rule on the list. Tests: elm-test 92, browser file `browser-rules.test.mjs` (4: J3, operator whitelist, scope refusal at the builder, duplicate and edit); `/alert-rules/new` is in the C9, C10 and C14 sweeps.
+S14 (B23) adds the rule editor at `/alert-rules/new` (also `?from=<id>` to duplicate) and `/alert-rules/:id/edit`: both rule builders inside one form, a preview panel that asks the server once the rule has been still for 600 ms (services in scope, matching now, firings per hour over the last 24 hours), save with the version and the conflict resolver, Edit and Duplicate on the rule page, New rule on the list. The preview waits while any condition is unfinished. Tests: elm-test 92, browser file `browser-rules.test.mjs` (4: J3, operator whitelist, scope refusal at the builder, duplicate and edit); `/alert-rules/new` is in the C9, C10 and C14 sweeps.
 
 S18 adds the incidents list at `/incidents` (filters, server-kept saved views with two locked shared ones, bulk acknowledge and resolve with a confirm over all matching rows, CSV), the incident page at `/incidents/:number` (state machine, keys `a` `m` `r` `n`, notes, timeline with Load more, side cards, error-rate chart, window links) and the print document `/print/incident/:number`. Tests: elm-test 82, browser file `browser-incidents.test.mjs` (9: J5, a refused second acknowledge, load more, saved views, bulk picked, bulk matching, window links, print under print media, viewer). Not built yet: Declare (S19), the incident menu and Roll back (S19), public updates (S21).
 
@@ -356,10 +356,10 @@ Measured on 24 December 2026 on the code of slice Z2, on a machine with other bu
 | Incidents and audit in the full seed | 620; 30 000 | 545; 13 462 | **no**: 545 is what the episodes give; the audit rows of the history were cut (X2) |
 | Small seed | 600 log lines, under 1 s | 600 | yes |
 | Roles, permissions, demo users | 5, 36, 6 | 5, 36, 6; the per-record rule is `ownsTeam` | yes |
-| Go test functions; coverage | 140; 70 % | 219 (25 Dec); 80.4 % | yes |
+| Go test functions; coverage | 140; 70 % | 223 (25 Dec); 80.4 % | yes |
 | `go test ./server -short` | 20 s | 18.9 s once, 27 to 32 s with other builds running | on a quiet machine; see Speed |
-| elm-test | 40 | 188 (25 Dec) | yes |
-| Browser cases | 35, each file under 4 min | 136 in 24 files (25 Dec); the longest 2 min 44 s (roles) | yes |
+| elm-test | 40 | 196 (25 Dec) | yes |
+| Browser cases | 35, each file under 4 min | 147 in 24 files (25 Dec); the longest 2 min 44 s (roles) | yes |
 | All browser files together | 6 min | about 15 min | **no**: three times the planned cases, one at a time |
 | Speed | plan 6.7, COMMON 2.6 | see Speed at the full seed | all but `main.js` |
 | `main.js` | 3.5 MB | 7.0 MB, 1.15 MB with gzip | **no**: `elm make --optimize` without a minifier |

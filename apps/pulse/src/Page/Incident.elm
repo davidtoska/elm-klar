@@ -16,6 +16,7 @@ import Copy.Incidents as Copy
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Accordion as Accordion
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -61,6 +62,7 @@ type alias Model =
     , note : MarkdownEditor.State
     , noting : Bool
     , busy : Bool
+    , pressed : Bool
     , confirm : ConfirmDialog.State
     , force : Maybe String
     , counter : Int
@@ -83,10 +85,12 @@ type Msg
     | AddNote
     | NoteAdded (Result Api.Failure Event)
     | Do Action
+    | Press Action
     | Done Action (Result Api.Failure Detail)
     | ConfirmMsg ConfirmDialog.Msg
     | ResolveConfirmed
     | FocusNote
+    | Focused
     | ActionsMsg Actions.Msg
     | TitleMsg InlineEdit.Msg
     | TitleSaved (Result Api.Failure Detail)
@@ -107,6 +111,7 @@ init ctx number =
       , note = MarkdownEditor.init "incident-note"
       , noting = False
       , busy = False
+      , pressed = False
       , confirm = ConfirmDialog.init "resolve-dialog"
       , force = Nothing
       , counter = 0
@@ -119,6 +124,18 @@ init ctx number =
     , Cmd.batch [ loadDetail ctx number, loadEvents ctx number, Task.perform (\v -> Width (round v.viewport.width)) Browser.Dom.getViewport, loadPublic ctx number ]
     , []
     )
+
+
+{-| The button of the state card that was pressed is off afterwards: the focus goes to the card. An action by its
+key leaves the focus where the person has it.
+-}
+focusState : Bool -> Model -> Cmd Msg
+focusState fromDialog model =
+    if model.pressed || fromDialog then
+        Klar.focus Status.machineId Focused
+
+    else
+        Cmd.none
 
 
 loadPublic : Context -> Int -> Cmd Msg
@@ -388,6 +405,9 @@ update ctx msg model =
             in
             ( { model | note = note }, Cmd.map NoteMsg cmd, [] )
 
+        Focused ->
+            ( model, Cmd.none, [] )
+
         FocusNote ->
             ( model, Cmd.map NoteMsg (MarkdownEditor.focus model.note), [] )
 
@@ -435,6 +455,10 @@ update ctx msg model =
                     else
                         ( { model | busy = True, counter = model.counter + 1 }, send ctx model action False, [] )
 
+        Press action ->
+            -- Resolve asks first, and its dialog says itself when it is done
+            update ctx (Do action) { model | pressed = action /= Resolve }
+
         ResolveConfirmed ->
             ( { model | confirm = ConfirmDialog.setBusy model.confirm, busy = True, counter = model.counter + 1 }, send ctx model Resolve (model.force /= Nothing), [] )
 
@@ -450,8 +474,8 @@ update ctx msg model =
                 ( confirm, cmd ) =
                     ConfirmDialog.close model.confirm
             in
-            ( { model | busy = False, confirm = confirm, force = Nothing, detail = Remote.Loaded detail, metric = Remote.refresh model.metric }
-            , Cmd.batch [ Cmd.map ConfirmMsg cmd, loadEvents ctx model.number, loadMetric ctx detail ]
+            ( { model | busy = False, pressed = False, confirm = confirm, force = Nothing, detail = Remote.Loaded detail, metric = Remote.refresh model.metric }
+            , Cmd.batch [ Cmd.map ConfirmMsg cmd, loadEvents ctx model.number, loadMetric ctx detail, focusState (action == Resolve) model ]
             , [ Notify Theme.Success (Copy.done l (Status.actionName action) (Copy.label model.number)), PagesChanged ]
             )
 
@@ -461,7 +485,7 @@ update ctx msg model =
                     failure.current |> Maybe.andThen (\value -> D.decodeValue Incidents.detailDecoder value |> Result.toMaybe)
 
                 next =
-                    { model | busy = False, detail = Maybe.map Remote.Loaded current |> Maybe.withDefault model.detail }
+                    { model | busy = False, pressed = False, detail = Maybe.map Remote.Loaded current |> Maybe.withDefault model.detail }
             in
             if failure.status == 409 && failure.code == "alertStillFiring" then
                 -- the same question with what is in the way, and Resolve anyway: not a failure beside it
@@ -476,7 +500,7 @@ update ctx msg model =
                         ConfirmDialog.close model.confirm
                 in
                 ( { next | confirm = confirm, force = Nothing }
-                , Cmd.batch [ Cmd.map ConfirmMsg cmd, loadEvents ctx model.number ]
+                , Cmd.batch [ Cmd.map ConfirmMsg cmd, loadEvents ctx model.number, focusState False model ]
                 , [ Notify Theme.Danger failure.message ]
                 )
 
@@ -637,7 +661,7 @@ columns ctx model d =
             Side.view ctx model.narrow SideMsg model.side d (Html.map ActionsMsg (Actions.rollbackButton ctx d))
 
         state =
-            Status.card ctx { busy = model.busy, onAction = Do } d.row.status
+            Status.card ctx { busy = model.busy, onAction = Press } d.row.status
     in
     if model.narrow then
         -- one column: the timeline and its cards first, the side cards in the accordion after them

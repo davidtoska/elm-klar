@@ -353,13 +353,14 @@ update ctx msg model =
 
                 ( shown, resultCmd ) =
                     if List.isEmpty result.skipped then
-                        Modal.close model.result
+                        -- the bulk bar went away with the selection
+                        Modal.close model.result |> Tuple.mapSecond (Cmd.map ResultMsg >> (\closing -> Cmd.batch [ closing, Cmd.map ListMsg (ServerList.focus next.list) ]))
 
                     else
-                        Modal.open "incidents" model.result
+                        Modal.open "incidents" model.result |> Tuple.mapSecond (Cmd.map ResultMsg)
             in
             ( { next | result = shown, answer = Just ( action, result ) }
-            , Cmd.batch [ Cmd.map ConfirmMsg cmd, listCmd, Cmd.map ResultMsg resultCmd ]
+            , Cmd.batch [ Cmd.map ConfirmMsg cmd, listCmd, resultCmd ]
             , (if List.isEmpty result.skipped then
                 [ Notify Theme.Success (Copy.bulkResult l action (List.length result.done) 0) ]
 

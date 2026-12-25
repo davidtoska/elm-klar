@@ -192,3 +192,25 @@ test('S13 silences: saving a silence another session changed shows the conflict 
   await page.wait('document.body.innerText.includes("S13 conflict by other")', 'the fresh row behind the dialog');
   assert.equal((await silenceNamed('S13 conflict by other')).version, made.version + 1, 'the stale save wrote nothing');
 });
+
+test('pulse-f3-1: a silence without a service, or with an empty one, is marked, stays open for editing and is then created', { timeout: 90000 }, async () => {
+  await engineer();
+  await open('/silences');
+  await page.click('#new-silence');
+  await page.text('#silence-name', 'f3-1 forgotten service');
+  await page.click('#silence-save');
+  await page.wait('(document.querySelector("#silence-scope")?.closest(".klar-field")?.innerText || "").includes("Choose which services to silence.")', 'the problem at the services');
+  const free = '(b => !b.disabled && b.getAttribute("aria-busy") !== "true" && b.getAttribute("aria-disabled") !== "true")(document.querySelector("#silence-save"))';
+  assert.ok(await page.evaluate(`${free} && !document.querySelector("#silence-name").disabled && !document.querySelector("#silence-form").innerText.includes("Saving")`), 'nothing is being saved');
+  await page.click('#silence-scope-n0-add-rule');
+  await page.click('#silence-save');
+  await page.wait('document.querySelector("#silence-form").innerText.includes("A value is missing")', 'the problem at the empty condition');
+  assert.ok(await page.evaluate(free), 'and still nothing is being saved');
+  assert.equal(await silenceNamed('f3-1 forgotten service'), undefined);
+  await page.text('#silence-scope-n1-v0', 'search');
+  await page.click('#silence-save');
+  await see('Silence f3-1 forgotten service created.');
+  await page.wait('document.activeElement?.id === "new-silence"', 'the focus on New silence');
+  assert.deepEqual((await silenceNamed('f3-1 forgotten service')).scope.children.map((c) => [c.field, c.values]), [['service', ['search']]]);
+  assert.equal(noise().length, 0, JSON.stringify(noise()));
+});

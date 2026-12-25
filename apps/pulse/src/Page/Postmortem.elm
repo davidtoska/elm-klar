@@ -255,7 +255,7 @@ update ctx msg model =
                             model.thread
             in
             ( { model | detail = Remote.Loaded detail, busy = Nothing, modal = modal, thread = thread, commentError = Nothing }
-            , Cmd.map ModalMsg cmd
+            , Cmd.batch [ Cmd.map ModalMsg cmd, focusAfter action ]
             , doneText l action |> Maybe.map (\text -> [ Notify Theme.Success text ]) |> Maybe.withDefault []
             )
 
@@ -348,6 +348,32 @@ perform ctx action model =
                 ( model, Cmd.none, [] )
 
 
+{-| Where the focus goes when the control that was pressed is off or gone. Posting empties the field, and
+that turns the button off: the next comment is written there.
+-}
+focusAfter : Action -> Cmd Msg
+focusAfter action =
+    case action of
+        Post _ ->
+            Klar.focus "postmortem-comments-draft" NoOp
+
+        Approve ->
+            Klar.focus "postmortem-approval" NoOp
+
+        Publish ->
+            Klar.focus "print-postmortem" NoOp
+
+        -- a dialog that closes gives the focus back itself, and Resolve stays as Reopen
+        Request ->
+            Cmd.none
+
+        SendBack ->
+            Cmd.none
+
+        Settle ->
+            Cmd.none
+
+
 doneText : Locale -> Action -> Maybe String
 doneText l action =
     case action of
@@ -363,7 +389,10 @@ doneText l action =
         Publish ->
             Just (Copy.published l)
 
-        _ ->
+        Post _ ->
+            Just (Copy.commentPosted l)
+
+        Settle ->
             Nothing
 
 

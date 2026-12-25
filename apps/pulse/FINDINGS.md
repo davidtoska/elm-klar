@@ -353,3 +353,17 @@ For Klar:
 
 - KLAR GAP, `Stepper`: a list of steps that have all happened cannot be drawn. `current` past the end is moved back to the last step, which stays "current", and a step with `withHref` is never completed. A `completed` on the step would do.
 - KLAR GAP, `Layout.row [ wrap ]` with a `grow` child: the child is squeezed to its smallest width before the row wraps, although `wrap` is described as "continue on a new line when they do not fit instead of being squeezed". A least width for `grow`, or a sentence that points to `grid` with `minColumn`, would do.
+
+## Third final test of 25 Dec 2026
+
+A third fresh tester found five things (pulse-f3-1 to pulse-f3-5). All were real, and all are fixed:
+
+- f3-1 a silence without a service hung on "Saving ...". `Save` called `Form.submit`, which sets the form to submitting, and then sent nothing because the scope, kept beside the form, was not valid. The scope is `Spec.conditions` in the form now, as in the rule editor. No other form has a check of its own between `Form.submit` and the request.
+- f3-2 the preview of a rule was asked while a second condition was empty: `complete` was satisfied by any finished condition. It asks for all now (`Rule.validate`). The old test had one condition only.
+- f3-3 the drawer of a deploy and of an audit row gave the focus to the start of the page, the first time it was opened. Reported as a fault of the library, but it is ours: both pages put the drawer in the overlays after a row was chosen, and a drawer hears which row has the focus only while it is in the list. Both are in the list from the start. The question about rolling back also had the DOM id of the button that opens it.
+- f3-4 Post comment turns itself off with the empty field, and the focus fell to the body. It goes to the field now, and a message says that the comment is posted. The same was wrong for Approve and Publish of a postmortem, the state card of an incident, Ignore on an error, Mark done in the menu of an action item, and the bulk bars of errors, incidents and action items.
+- f3-5 a second scenario in the minute the first was ended showed the alerts of the first. A minute is too coarse to tell them apart, so the server writes down the newest alert event and the waiting rules when a scenario is run (migration 14).
+
+For Klar:
+
+- KLAR GAP, `Drawer` and `Modal`: `open ""` gives the focus back to the last element that had it only if the dialog was in `overlays`, closed, when that element got the focus. The documentation says that a closed dialog "can stay in your view all the time", not that it has to. A dialog that comes into the list as it opens falls back to the start of the page without a word. A sentence in both, and a klar-lint rule for an overlay list that is `[]` in one branch, would do.

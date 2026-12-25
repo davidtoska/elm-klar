@@ -370,3 +370,30 @@ test('X7 the tiles filter the action items, a reason is demanded, and marking do
   }
   assert.deepEqual(page.errors.filter((e) => !/favicon|40[1-9]|422/.test(JSON.stringify(e))), []);
 });
+
+test('pulse-f3-4: after a comment, an approval and the publishing the focus is on something, and the person is told', { timeout: 120000 }, async () => {
+  const draft = (await (async () => { await aisha(); return call('GET', '/postmortems?status=draft&pageSize=100'); })()).body.items.find((p) => p.status === 'draft');
+  await open(`/postmortems/${draft.id}`);
+  await page.click('#request-review');
+  await chooseReviewer('Marcus Lindqvist');
+  await page.click('#postmortem-send');
+  await see('Review requested.');
+  await marcus();
+  await open(`/postmortems/${draft.id}`);
+  await page.wait('!!document.getElementById("postmortem-comments-draft")', 'the comment field');
+  await page.text('#postmortem-comments-draft', 'Who tells the customers?');
+  await press('Post comment', '#postmortem-comments');
+  await see('Comment posted.');
+  await page.wait('document.activeElement?.id === "postmortem-comments-draft" && document.activeElement.value === ""', 'the focus in the empty comment field');
+  while (await page.evaluate('Array.from(document.querySelectorAll("#postmortem-comments button")).some(b => b.innerText.trim() === "Resolve")')) {
+    const open = await page.evaluate('Array.from(document.querySelectorAll("#postmortem-comments button")).filter(b => b.innerText.trim() === "Resolve").length');
+    await press('Resolve', '#postmortem-comments');
+    await page.wait(`Array.from(document.querySelectorAll("#postmortem-comments button")).filter(b => b.innerText.trim() === "Resolve").length < ${open}`, 'the comment resolved');
+  }
+  await press('Approve', '#postmortem-approval');
+  await see('You approved it.');
+  await page.wait('document.activeElement?.id === "postmortem-approval"', 'the focus on the review');
+  await page.click('#publish');
+  await see('Published.');
+  await page.wait('document.activeElement?.id === "print-postmortem"', 'the focus on Print');
+});
