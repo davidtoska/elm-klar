@@ -26,6 +26,7 @@ import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout

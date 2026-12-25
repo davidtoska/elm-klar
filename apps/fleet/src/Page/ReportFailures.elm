@@ -284,17 +284,17 @@ rowsTable ctx model =
         , Table.rowLabel .label
         , Table.columns
             [ Table.text (Table.columnId "label") (word "group") .label [ Table.minWidth 160, Table.footer (\_ -> word "total") ]
-            , Table.int (Table.columnId "delivered") (word "delivered") .delivered [ Table.alignRight, Table.footerSum ]
+            , Table.text (Table.columnId "failureRate")
+                (word "failureRate")
+                (\r -> percent ctx r.failureRate)
+                [ Table.width 120, Table.alignRight, Table.footer (\rows -> percent ctx (ratio (total .failed rows) (total .attempts rows))) ]
             , Table.int (Table.columnId "failed") (word "failed") .failed [ Table.alignRight, Table.footerSum ]
+            , Table.int (Table.columnId "delivered") (word "delivered") .delivered [ Table.alignRight, Table.footerSum ]
             , Table.int (Table.columnId "firstOk") (word "firstOk") .firstOk [ Table.alignRight, Table.footerSum ]
             , Table.text (Table.columnId "first")
                 (word "firstAttempt")
                 (\r -> percent ctx (ratio r.firstOk r.attempts))
                 [ Table.alignRight, Table.footer (\rows -> percent ctx (ratio (total .firstOk rows) (total .attempts rows))) ]
-            , Table.text (Table.columnId "failureRate")
-                (word "failureRate")
-                (\r -> percent ctx r.failureRate)
-                [ Table.alignRight, Table.footer (\rows -> percent ctx (ratio (total .failed rows) (total .attempts rows))) ]
             , Table.text (Table.columnId "perDelivered")
                 (word "attemptsPerDelivered")
                 (\r -> number ctx.locale r.perDelivered)

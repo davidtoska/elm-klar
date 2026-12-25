@@ -445,21 +445,21 @@ plansTable ctx canPlan model d =
         , Table.rowLabel .title
         , Table.columns
             ([ Table.text (Table.columnId "title") (word "planTitle") .title [ Table.minWidth 180 ]
-             , Table.text (Table.columnId "nextDueOn") (word "nextDueOn") (.nextDueOn >> date) []
-             , Table.text (Table.columnId "nextDueKm") (word "nextDueKm") (\p -> p.nextDueKm |> Maybe.map (Format.int ctx.locale) |> Maybe.withDefault "") [ Table.alignRight ]
+             , Table.text (Table.columnId "nextDueOn") (word "nextDueOn") (.nextDueOn >> date) [ Table.width 125 ]
+             , Table.text (Table.columnId "nextDueKm") (word "nextDueKm") (\p -> p.nextDueKm |> Maybe.map (Format.int ctx.locale) |> Maybe.withDefault "") [ Table.width 130, Table.alignRight ]
              ]
                 ++ (if canPlan then
                         [ Table.link (Table.columnId "book")
                             (OrderWords.word ctx.locale "bookWorkshop")
                             { text = \_ -> OrderWords.word ctx.locale "bookWorkshop", target = \p -> Link.internal (WorkOrders.bookHref d.row.id p.id p.title) }
-                            []
+                            [ Table.width 150 ]
                         ]
 
                     else
                         []
                    )
-                ++ [ Table.text (Table.columnId "kind") (word "planKind") (\p -> Words.planKind ctx.locale p.kind) []
-                   , Table.text (Table.columnId "reason") (word "planReason") (Words.reason ctx.locale) [ Table.minWidth 220 ]
+                ++ [ Table.text (Table.columnId "kind") (word "planKind") (\p -> Words.planKind ctx.locale p.kind) [ Table.width 130 ]
+                   , Table.text (Table.columnId "reason") (word "planReason") (Words.reason ctx.locale) [ Table.width 230 ]
                    ]
             )
         , Table.ariaLabel (word "plans")
@@ -510,12 +510,12 @@ ordersTable ctx model d =
         , Table.rowId Ids.int .id
         , Table.rowLabel .number
         , Table.columns
-            [ Table.link (Table.columnId "number") (word "number") { text = .number, target = \o -> Link.internal ("/work-orders/" ++ String.fromInt o.id) } [ Table.minWidth 110 ]
+            [ Table.link (Table.columnId "number") (word "number") { text = .number, target = \o -> Link.internal ("/work-orders/" ++ String.fromInt o.id) } [ Table.width 120 ]
             , Table.status (Table.columnId "status") (word "status") (\o -> ( tone o.status, Words.orderStatus ctx.locale o.status )) []
             , Table.text (Table.columnId "title") (word "planTitle") .title [ Table.minWidth 180 ]
-            , Table.text (Table.columnId "dueOn") (word "dueOn") (\o -> Ui.dateText ctx.settings o.dueOn) []
-            , Table.text (Table.columnId "inWorkshop") (word "inWorkshop") days [ Table.minWidth 180 ]
-            , Table.text (Table.columnId "kind") (word "kind") (\o -> Words.orderKind ctx.locale o.kind) []
+            , Table.text (Table.columnId "dueOn") (word "dueOn") (\o -> Ui.dateText ctx.settings o.dueOn) [ Table.width 125 ]
+            , Table.text (Table.columnId "inWorkshop") (word "inWorkshop") days [ Table.width 200 ]
+            , Table.text (Table.columnId "kind") (word "kind") (\o -> Words.orderKind ctx.locale o.kind) [ Table.width 120 ]
             ]
         , Table.ariaLabel (word "tabOrders")
         , Table.emptyState [ EmptyState.title (word "noOrders") ]

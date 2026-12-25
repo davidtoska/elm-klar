@@ -315,22 +315,22 @@ dueTable ctx canWrite model =
         , Table.rowId Ids.int .id
         , Table.rowLabel (\p -> p.plate ++ " " ++ p.title)
         , Table.columns
-            ([ Table.text (Table.columnId "plate") (word "vehicle") .plate [ Table.minWidth 110 ]
+            ([ Table.text (Table.columnId "plate") (word "vehicle") .plate [ Table.width 115 ]
              , Table.text (Table.columnId "title") (word "plan") (\p -> p.title ++ " (" ++ reason p ++ ")") [ Table.minWidth 200 ]
-             , Table.text (Table.columnId "due") (word "dueText") (Words.due ctx.locale) [ Table.minWidth 180 ]
+             , Table.text (Table.columnId "due") (word "dueText") (Words.due ctx.locale) [ Table.width 190 ]
              ]
                 ++ (if canWrite then
                         [ Table.link (Table.columnId "book")
                             (OrderWords.word ctx.locale "bookWorkshop")
                             { text = \_ -> OrderWords.word ctx.locale "bookWorkshop", target = bookTarget }
-                            []
+                            [ Table.width 150 ]
                         ]
 
                     else
                         []
                    )
-                ++ [ Table.text (Table.columnId "nextDueOn") (word "nextDueOn") (.nextDueOn >> date) []
-                   , Table.text (Table.columnId "kmLeft") (word "kmLeft") (\p -> p.kmLeft |> Maybe.map (Format.int ctx.locale) |> Maybe.withDefault "") [ Table.alignRight ]
+                ++ [ Table.text (Table.columnId "nextDueOn") (word "nextDueOn") (.nextDueOn >> date) [ Table.width 125 ]
+                   , Table.text (Table.columnId "kmLeft") (word "kmLeft") (\p -> p.kmLeft |> Maybe.map (Format.int ctx.locale) |> Maybe.withDefault "") [ Table.width 110, Table.alignRight ]
                    ]
             )
         , Table.ariaLabel (word "tabDue")
@@ -403,13 +403,13 @@ ordersTable ctx model =
             [ Table.rowId Ids.int .id
             , Table.rowLabel .number
             , Table.columns
-                [ Table.link (Table.columnId "number") (word "number") { text = .number, target = \o -> Link.internal ("/work-orders/" ++ String.fromInt o.id) } [ Table.minWidth 110 ]
-                , Table.text (Table.columnId "plate") (word "vehicle") .plate []
+                [ Table.link (Table.columnId "number") (word "number") { text = .number, target = \o -> Link.internal ("/work-orders/" ++ String.fromInt o.id) } [ Table.width 120 ]
+                , Table.text (Table.columnId "plate") (word "vehicle") .plate [ Table.width 115 ]
                 , Table.status (Table.columnId "status") (word "status") (\o -> ( orderTone o.status, OrderWords.statusName ctx.locale o.status )) []
                 , Table.text (Table.columnId "title") (word "workOrderTitle") .title [ Table.minWidth 200 ]
-                , Table.text (Table.columnId "due") (word "dueOn") (\o -> date o.dueOn) []
-                , Table.text (Table.columnId "days") (word "scheduleSection") days [ Table.minWidth 170, Table.unsortable ]
-                , Table.text (Table.columnId "kind") (word "kind") (\o -> OrderWords.kindName ctx.locale o.kind) []
+                , Table.text (Table.columnId "due") (word "dueOn") (\o -> date o.dueOn) [ Table.width 125 ]
+                , Table.text (Table.columnId "days") (word "scheduleSection") days [ Table.width 200, Table.unsortable ]
+                , Table.text (Table.columnId "kind") (word "kind") (\o -> OrderWords.kindName ctx.locale o.kind) [ Table.width 120 ]
                 ]
             , Table.ariaLabel (word "tabWorkOrders")
             , Table.emptyState [ EmptyState.title (word "noOrders") ]

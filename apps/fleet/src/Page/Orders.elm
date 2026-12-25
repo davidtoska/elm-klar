@@ -151,7 +151,7 @@ view config =
                     { text = .number, target = \o -> Link.internal ("/orders/" ++ String.fromInt o.id) }
                     [ Table.width 115 ]
                 , Table.text (Table.columnId "customer") (Words.customer locale) .customer [ Table.minWidth 180 ]
-                , Table.text (Table.columnId "dueOn") (Words.window locale) (\o -> Ui.dateText settings o.dueOn ++ " " ++ Ui.windowMinutes o.windowFromMin o.windowToMin) [ Table.minWidth 210 ]
+                , Table.text (Table.columnId "dueOn") (Words.window locale) (\o -> Ui.dateText settings o.dueOn ++ " " ++ Ui.windowMinutes o.windowFromMin o.windowToMin) [ Table.width 205 ]
                 , Table.status (Table.columnId "status") (Copy.statusLabel locale) (\o -> ( Ui.orderTone o.status, Copy.status locale o.status )) [ Table.width 130 ]
                 , Table.badge (Table.columnId "priority") (Words.priorityLabel locale) (\o -> ( Ui.priorityTone o.priority, Copy.priority locale o.priority )) [ Table.width 100 ]
                 , Table.int (Table.columnId "weight") (Words.weight locale) (.weightG >> Ui.kilos) [ Table.width 100, Table.alignRight ]

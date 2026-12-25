@@ -470,10 +470,10 @@ pool ctx model detail =
         , Table.rowId Ids.int .orderId
         , Table.rowLabel .number
         , Table.columns
-            [ Table.text (Table.columnId "order") (word "colOrder") .number [ Table.minWidth 110 ]
-            , Table.text (Table.columnId "customer") (word "colCustomer") .customer [ Table.minWidth 170 ]
-            , Table.text (Table.columnId "window") (word "colWindow") (\i -> Ui.windowMinutes i.windowFromMin i.windowToMin) [ Table.minWidth 120 ]
-            , Table.int (Table.columnId "weight") (word "colWeight") (.weightG >> Ui.kilos) [ Table.alignRight ]
+            [ Table.text (Table.columnId "order") (word "colOrder") .number [ Table.width 105 ]
+            , Table.text (Table.columnId "customer") (word "colCustomer") .customer [ Table.minWidth 130 ]
+            , Table.text (Table.columnId "window") (word "colWindow") (\i -> Ui.windowMinutes i.windowFromMin i.windowToMin) [ Table.width 115 ]
+            , Table.int (Table.columnId "weight") (word "colWeight") (.weightG >> Ui.kilos) [ Table.width 105, Table.alignRight ]
             , Table.custom (Table.columnId "add")
                 (word "add")
                 (\i ->

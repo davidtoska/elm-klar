@@ -277,12 +277,12 @@ rowsTable ctx model =
         , Table.rowId Ids.string .key
         , Table.rowLabel .label
         , Table.columns
-            [ Table.text (Table.columnId "label") (word "group") .label [ Table.minWidth 140, Table.footer (\_ -> word "total") ]
-            , Table.int (Table.columnId "windowed") (word "windowed") .windowed [ Table.alignRight, Table.footerSum ]
-            , Table.int (Table.columnId "onTime") (word "onTime") .onTime [ Table.alignRight, Table.footerSum ]
+            [ Table.text (Table.columnId "label") (word "group") .label [ Table.minWidth 120, Table.footer (\_ -> word "total") ]
+            , Table.text (Table.columnId "rate") (word "rate") (\r -> percent ctx r.rate) [ Table.width 115, Table.alignRight, Table.footer (\rows -> percent ctx (rateOf (total .onTime rows) (total .windowed rows))) ]
             , Table.int (Table.columnId "late") (word "late") .late [ Table.alignRight, Table.footerSum ]
             , Table.int (Table.columnId "lateMin") (word "lateMin") .lateMin [ Table.alignRight, Table.footerSum ]
-            , Table.text (Table.columnId "rate") (word "rate") (\r -> percent ctx r.rate) [ Table.alignRight, Table.footer (\rows -> percent ctx (rateOf (total .onTime rows) (total .windowed rows))) ]
+            , Table.int (Table.columnId "windowed") (word "windowed") .windowed [ Table.alignRight, Table.footerSum ]
+            , Table.int (Table.columnId "onTime") (word "onTime") .onTime [ Table.alignRight, Table.footerSum ]
             ]
         , Table.ariaLabel (word "tableOnTime")
         , Table.emptyState [ EmptyState.title (word "noData") ]

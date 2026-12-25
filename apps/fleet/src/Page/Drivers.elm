@@ -99,12 +99,12 @@ view config =
                 [ Table.link (Table.columnId "employeeNo")
                     (word "employeeNo")
                     { text = .employeeNo, target = \d -> Link.internal ("/drivers/" ++ String.fromInt d.id) }
-                    [ Table.minWidth 110 ]
-                , Table.text (Table.columnId "name") (word "name") .name [ Table.minWidth 200 ]
+                    [ Table.width 125 ]
+                , Table.text (Table.columnId "name") (word "name") .name [ Table.minWidth 165 ]
                 , Table.text (Table.columnId "depot") (word "depot") .depotName []
-                , Table.text (Table.columnId "licence") (word "licence") .licence []
-                , Table.text (Table.columnId "licenceExpiresOn") (word "licenceExpires") (\d -> Ui.dateText settings d.licenceExpiresOn) []
-                , Table.text (Table.columnId "phone") (word "phone") .phone []
+                , Table.text (Table.columnId "licence") (word "licence") .licence [ Table.width 100 ]
+                , Table.text (Table.columnId "licenceExpiresOn") (word "licenceExpires") (\d -> Ui.dateText settings d.licenceExpiresOn) [ Table.width 145 ]
+                , Table.text (Table.columnId "phone") (word "phone") .phone [ Table.width 130 ]
                 , Table.badge (Table.columnId "status")
                     (word "status")
                     (\d ->

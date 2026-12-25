@@ -100,16 +100,16 @@ view config =
                 [ Table.link (Table.columnId "code")
                     (Words.word locale "code")
                     { text = .code, target = \r -> Link.internal ("/routes/" ++ String.fromInt r.id) }
-                    [ Table.minWidth 140 ]
-                , Table.text (Table.columnId "day") (Words.word locale "day") (\r -> Ui.dateText settings r.plannedOn) [ Table.minWidth 120 ]
-                , Table.text (Table.columnId "depot") (OrderWords.depot locale) .depotName []
-                , Table.text (Table.columnId "driver") (Words.word locale "driver") (\r -> Maybe.withDefault (Words.unassigned locale) r.driverName) [ Table.minWidth 140 ]
-                , Table.text (Table.columnId "vehicle") (Words.word locale "vehicle") (\r -> Maybe.withDefault (Words.unassigned locale) r.plate) []
+                    [ Table.width 150 ]
+                , Table.text (Table.columnId "day") (Words.word locale "day") (\r -> Ui.dateText settings r.plannedOn) [ Table.width 115 ]
                 , Table.status (Table.columnId "status") (Copy.statusLabel locale) (\r -> ( Ui.routeTone r.status, Words.statusName locale r.status )) []
-                , Table.text (Table.columnId "stops") (Words.word locale "stops") (\r -> String.fromInt r.stopsDone ++ " / " ++ String.fromInt r.stopsTotal) [ Table.alignRight ]
-                , Table.text (Table.columnId "km") (Words.word locale "kilometres") (\r -> Format.decimal locale 1 (toFloat r.plannedKmX10 / 10)) [ Table.alignRight ]
+                , Table.text (Table.columnId "driver") (Words.word locale "driver") (\r -> Maybe.withDefault (Words.unassigned locale) r.driverName) [ Table.minWidth 130 ]
+                , Table.text (Table.columnId "vehicle") (Words.word locale "vehicle") (\r -> Maybe.withDefault (Words.unassigned locale) r.plate) [ Table.width 115 ]
+                , Table.text (Table.columnId "stops") (Words.word locale "stops") (\r -> String.fromInt r.stopsDone ++ " / " ++ String.fromInt r.stopsTotal) [ Table.width 90, Table.alignRight ]
+                , Table.text (Table.columnId "km") (Words.word locale "kilometres") (\r -> Format.decimal locale 1 (toFloat r.plannedKmX10 / 10)) [ Table.width 115, Table.alignRight ]
                 , Table.custom (Table.columnId "violations") (Words.word locale "violations") (violationCell config.context) []
-                , Table.int (Table.columnId "late") (Words.word locale "lateStops") .lateStops [ Table.alignRight ]
+                , Table.int (Table.columnId "late") (Words.word locale "lateStops") .lateStops [ Table.width 110, Table.alignRight ]
+                , Table.text (Table.columnId "depot") (OrderWords.depot locale) .depotName []
                 ]
             , Table.sortableColumns (List.map Table.columnId [ "code", "day", "status", "stops", "km" ])
             , Table.searchable

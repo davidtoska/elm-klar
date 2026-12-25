@@ -494,7 +494,7 @@ view ctx me model =
                     )
                     [ Table.minWidth 180 ]
                 , Table.text (Table.columnId "email") (word "email") .email [ Table.minWidth 200 ]
-                , Table.text (Table.columnId "role") (word "role") (.role >> Copy.role ctx.locale) [ Table.filterSelect ]
+                , Table.text (Table.columnId "role") (word "role") (.role >> Copy.role ctx.locale) [ Table.width 130, Table.filterSelect ]
                 , Table.status (Table.columnId "status")
                     (word "status")
                     (\u ->

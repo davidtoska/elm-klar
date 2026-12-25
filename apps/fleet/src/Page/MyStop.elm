@@ -41,6 +41,7 @@ import Klar.Theme as Theme
 import Klar.UploadQueue as UploadQueue
 import Page.MyRoute as MyRoute
 import Page.MyStop.Done as Done
+import Page.MyStop.Refusal as Refusal
 import Page.MyStop.Uploads as Uploads exposing (toUpload, tracker)
 import Task
 import Time
@@ -199,17 +200,6 @@ filledIn model =
         || (PinInput.value model.pin /= Nothing)
 
 
-{-| Where a refusal is put right: the first field it names, or the message above the form.
--}
-refusedAt : Failure -> String
-refusedAt f =
-    [ ( "parcelsDone", "stop-parcels" ), ( "reason", "stop-reason" ), ( "note", "stop-note" ), ( "codCollectedMinor", "stop-cash" ), ( "lateReason", "stop-late" ), ( "deliveryCode", "stop-code" ) ]
-        |> List.filter (\( name, _ ) -> Dict.member name f.fields)
-        |> List.head
-        |> Maybe.map Tuple.second
-        |> Maybe.withDefault "stop-problem"
-
-
 {-| The stop the server answered a recording with, for Main to leave the page.
 -}
 recorded : Msg -> Maybe Stop
@@ -282,14 +272,14 @@ update ctx msg model =
                 ( parcels, cmd ) =
                     NumberInput.update inner model.parcels
             in
-            ( { model | parcels = parcels, fields = Dict.remove "parcelsDone" model.fields }, Cmd.map ParcelsMsg cmd )
+            ( { model | parcels = parcels, fields = Refusal.settled (NumberInput.value parcels /= NumberInput.value model.parcels) "parcelsDone" model.fields }, Cmd.map ParcelsMsg cmd )
 
         CashMsg inner ->
             let
                 ( cash, cmd ) =
                     MoneyInput.update inner model.cash
             in
-            ( { model | cash = cash, fields = Dict.remove "codCollectedMinor" model.fields }, Cmd.map CashMsg cmd )
+            ( { model | cash = cash, fields = Refusal.settled (MoneyInput.value cash /= MoneyInput.value model.cash) "codCollectedMinor" model.fields }, Cmd.map CashMsg cmd )
 
         PinMsg inner ->
             let
@@ -394,7 +384,7 @@ update ctx msg model =
                     else
                         model.pin
               }
-            , Klar.focus (refusedAt f) NoOp
+            , Klar.focus (Refusal.fieldId f) NoOp
             )
 
 

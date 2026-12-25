@@ -94,10 +94,10 @@ view config =
                 [ Table.link (Table.columnId "number")
                     (word "number")
                     { text = .number, target = \c -> Link.internal ("/customers/" ++ String.fromInt c.id) }
-                    [ Table.minWidth 110 ]
+                    [ Table.width 115 ]
                 , Table.text (Table.columnId "name") (word "name") .name [ Table.minWidth 220 ]
-                , Table.text (Table.columnId "segment") (word "segment") (\c -> Words.segmentName locale c.segment) []
-                , Table.text (Table.columnId "serviceClass") (word "serviceClass") (\c -> word c.serviceClass) []
+                , Table.text (Table.columnId "segment") (word "segment") (\c -> Words.segmentName locale c.segment) [ Table.width 135 ]
+                , Table.text (Table.columnId "serviceClass") (word "serviceClass") (\c -> word c.serviceClass) [ Table.width 130 ]
                 , Table.int (Table.columnId "orders") (word "orders") .orders [ Table.alignRight ]
                 , Table.badge (Table.columnId "status")
                     (word "status")

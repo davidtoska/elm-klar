@@ -107,12 +107,12 @@ view config =
                 [ Table.link (Table.columnId "plate")
                     (word "plate")
                     { text = .plate, target = \v -> Link.internal ("/vehicles/" ++ String.fromInt v.id) }
-                    [ Table.minWidth 120 ]
+                    [ Table.width 115 ]
                 , Table.text (Table.columnId "depot") (word "depot") .depotName []
                 , Table.text (Table.columnId "kind") (word "kind") (\v -> Words.kindName locale v.kind) []
                 , Table.int (Table.columnId "capacity") (word "capacity") (.capacityG >> Ui.kilos) [ Table.alignRight ]
                 , Table.int (Table.columnId "odometer") (word "odometer") .odometerKm [ Table.alignRight ]
-                , Table.text (Table.columnId "service") (word "nextService") (\v -> v.nextDueOn |> Maybe.map (Ui.dateText settings) |> Maybe.withDefault "") []
+                , Table.text (Table.columnId "service") (word "nextService") (\v -> v.nextDueOn |> Maybe.map (Ui.dateText settings) |> Maybe.withDefault "") [ Table.width 130 ]
                 , Table.status (Table.columnId "status") (word "status") (\v -> ( Ui.vehicleTone v.status, Words.statusName locale v.status )) []
                 ]
             , Table.sortableColumns (List.map Table.columnId [ "plate", "depot", "kind", "capacity", "odometer", "status" ])

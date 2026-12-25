@@ -696,17 +696,17 @@ stopsTable ctx model detail =
         , Table.rowId Ids.int .id
         , Table.rowLabel .orderNumber
         , Table.columns
-            [ Table.int (Table.columnId "seq") (word "colSeq") .seq [ Table.width 60 ]
+            [ Table.int (Table.columnId "seq") (word "colSeq") .seq [ Table.width 78 ]
             , Table.link (Table.columnId "order")
                 (word "colOrder")
                 { text = .orderNumber, target = \s -> Link.internal ("/orders/" ++ String.fromInt s.orderId) }
                 [ Table.width 105, Table.footer (\rows -> Words.stopCount ctx.locale (List.length rows)) ]
             , Table.text (Table.columnId "customer") (word "colCustomer") .customer [ Table.minWidth 140 ]
-            , Table.status (Table.columnId "status") (Copy.statusLabel ctx.locale) (\s -> ( Ui.stopTone s.status, Words.stopStatus ctx.locale s.status )) [ Table.width 115 ]
+            , Table.status (Table.columnId "status") (Copy.statusLabel ctx.locale) (\s -> ( Ui.stopTone s.status, Words.stopStatus ctx.locale s.status )) [ Table.width 135 ]
             , Table.text (Table.columnId "window") (word "colWindow") (\s -> Ui.windowMinutes s.windowFromMin s.windowToMin) [ Table.width 115 ]
 
             -- the day is the route's own: the clock alone leaves room for the status and the delay
-            , Table.text (Table.columnId "planned") (word "colPlanned") (.plannedArrivalAt >> Settings.time ctx.settings) [ Table.width 95 ]
+            , Table.text (Table.columnId "planned") (word "colPlanned") (.plannedArrivalAt >> Settings.time ctx.settings) [ Table.width 110 ]
             , Table.text (Table.columnId "eta") (word "colEta") (.etaAt >> Settings.time ctx.settings) [ Table.width 105 ]
             , Table.int (Table.columnId "late") (word "colLate") .lateMin [ Table.width 95, Table.alignRight ]
             , Table.text (Table.columnId "actual") (word "colActual") (.arrivedAt >> clock) [ Table.width 90 ]
