@@ -87,13 +87,26 @@ func (sd *seeder) gradebooks() {
 	for _, id := range sections {
 		sd.gradebookOf(id, students[id], ability)
 	}
+	if sd.size == smallSeed {
+		sd.shortGradebooks(term, set, ability)
+	}
 	// F9: the grade status of three named sections
 	sd.exec(`UPDATE sections SET grade_status='open', grade_note='' WHERE term_id=? AND name='Mathematics 10-2'`, term)
 	sd.exec(`UPDATE sections SET grade_status='returned', grade_note='Two students have no mark for the lab report' WHERE term_id=? AND name='Physics 11-1'`, term)
 	sd.exec(`UPDATE sections SET grade_status='submitted', grade_note='' WHERE term_id=? AND name='English 9-2'`, term)
+	sd.finalMarks(term)
 }
 
 func (sd *seeder) gradebookOf(section int64, students []int64, ability map[int64]int) {
+	n := 6
+	if sd.size != smallSeed {
+		n = 6 + sd.rng.IntN(5)
+	}
+	sd.gradebookWith(section, students, ability, n)
+}
+
+// gradebookWith writes the categories, n assessments and their scores of one section.
+func (sd *seeder) gradebookWith(section int64, students []int64, ability map[int64]int, n int) {
 	var name string
 	if sd.err != nil {
 		return
@@ -105,13 +118,12 @@ func (sd *seeder) gradebookOf(section int64, students []int64, ability map[int64
 	if sd.size != smallSeed && section%3 == 0 {
 		cats = seedCats4
 	}
-	n := 6
-	if sd.size != smallSeed {
-		n = 6 + sd.rng.IntN(5)
-	}
 	pattern := make([]int, n)
 	for i := range pattern {
 		pattern[i] = i % len(cats)
+	}
+	if n == shortBook {
+		pattern = []int{1, 2} // a quiz and a test
 	}
 	if name == "Mathematics 10-2" { // F8: four tests, the last one not yet scored
 		n = 6

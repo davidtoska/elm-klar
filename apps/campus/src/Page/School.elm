@@ -1,4 +1,4 @@
-module Page.School exposing (Model, Msg, init, isDirty, update, view)
+module Page.School exposing (Model, Msg, init, isDirty, overlays, update, view)
 
 {-| Screen 30, the school settings, in an accordion: the terms (dates change only while a term is
 planned), the bell schedule (read only: changing it would invalidate the timetable), the grade bands,
@@ -20,10 +20,13 @@ import Klar.Accordion as Accordion
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
+import Klar.ConfirmDialog as ConfirmDialog
+import Klar.Date as Date
 import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
+import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.StateMachine as Machine
@@ -46,6 +49,8 @@ type alias Model =
     , portal : Bool
     , bands : List ( String, String )
     , dates : Dict Int ( String, String )
+    , confirm : ConfirmDialog.State
+    , grading : Maybe Term
     , problem : Maybe String
     , fields : Dict String String
     , keys : Api.Keys
@@ -68,7 +73,10 @@ type Msg
     | SaveDates Term
     | SavedDates Int (Result Api.Failure ( Int, String, String ))
     | Step Term String
-    | Stepped (Result Api.Failure ())
+    | StartGrading
+    | KeepTerm
+    | ConfirmMsg ConfirmDialog.Msg
+    | Stepped Term String (Result Api.Failure ())
     | Focused
 
 
@@ -85,6 +93,8 @@ init context nonce =
       , portal = False
       , bands = []
       , dates = Dict.empty
+      , confirm = ConfirmDialog.init "school-confirm"
+      , grading = Nothing
       , problem = Nothing
       , fields = Dict.empty
       , keys = Api.initKeys nonce
@@ -288,7 +298,7 @@ update context msg model =
                     send "POST"
                         ("/api/terms/" ++ String.fromInt term.id ++ "/status")
                         (Encode.object [ ( "status", Encode.string status ), ( "version", Encode.int term.version ) ])
-                        Stepped
+                        (Stepped term status)
                         (Decode.succeed ())
             in
             ( { model | keys = keys, problem = Nothing }, cmd, NoEffect )
@@ -440,15 +450,51 @@ update context msg model =
                     stepTo term "open"
 
                 "grading" ->
-                    stepTo term "grading"
+                    let
+                        ( confirm, cmd ) =
+                            ConfirmDialog.open (Machine.eventId (machineId term) event (machine locale term)) model.confirm
+                    in
+                    ( { model | confirm = confirm, grading = Just term }, Cmd.map ConfirmMsg cmd, NoEffect )
 
                 _ ->
                     ( model, Cmd.none, GoTo (Route.href (Route.CloseTerm term.id)) )
 
-        Stepped (Ok ()) ->
-            ( { model | problem = Nothing, school = Remote.refresh model.school }, load context, NoEffect )
+        ConfirmMsg inner ->
+            let
+                ( confirm, cmd ) =
+                    ConfirmDialog.update inner model.confirm
+            in
+            ( { model | confirm = confirm }, Cmd.map ConfirmMsg cmd, NoEffect )
 
-        Stepped (Err failure) ->
+        KeepTerm ->
+            let
+                ( confirm, cmd ) =
+                    ConfirmDialog.close model.confirm
+            in
+            ( { model | confirm = confirm }, Cmd.map ConfirmMsg cmd, NoEffect )
+
+        StartGrading ->
+            case model.grading of
+                Just term ->
+                    let
+                        ( confirm, closed ) =
+                            ConfirmDialog.close model.confirm
+
+                        ( next, sent, effect ) =
+                            stepTo term "grading"
+                    in
+                    ( { next | confirm = confirm }, Cmd.batch [ Cmd.map ConfirmMsg closed, sent ], effect )
+
+                Nothing ->
+                    ( model, Cmd.none, NoEffect )
+
+        Stepped term status (Ok ()) ->
+            ( { model | problem = Nothing, school = Remote.refresh model.school }
+            , Cmd.batch [ load context, Klar.focus (machineId term) Focused ]
+            , Notice (Copy.stepped locale status) term.name
+            )
+
+        Stepped _ _ (Err failure) ->
             failed "" failure
 
         Focused ->
@@ -657,22 +703,61 @@ rules context model =
         ]
 
 
-{-| The status of a term as a machine with the one step that is allowed. The third step, to closed,
-is the close-term wizard: its button goes there.
+{-| The status of a term as a machine with the one step that is allowed. Grading asks first, since there is
+no way back, and waits for the first day of the term. The third step, to closed, is the close-term wizard:
+its button goes there.
 -}
 stateMachine : Settings.Settings -> Locale -> Term -> Html Msg
 stateMachine settings locale term =
     let
-        events =
-            [ ( "planned", "open", "open" ), ( "open", "grading", "grading" ), ( "grading", "closed", "close" ) ]
+        started =
+            Settings.today settings |> Maybe.map (\today -> Date.toIso today >= term.startsOn) |> Maybe.withDefault True
     in
     Machine.view
-        [ Machine.id ("term-status-" ++ String.fromInt term.id)
-        , Machine.onTransition (Step term)
-        , Machine.settings settings
+        ([ Machine.id (machineId term)
+         , Machine.onTransition (Step term)
+         , Machine.settings settings
+         ]
+            ++ (if started then
+                    []
+
+                else
+                    [ Machine.notAllowed "grading" (Copy.notStarted locale (Ui.date settings term.startsOn)) ]
+               )
+        )
+        (machine locale term)
+
+
+machineId : Term -> String
+machineId term =
+    "term-status-" ++ String.fromInt term.id
+
+
+machine : Locale -> Term -> Machine.Machine String String
+machine locale term =
+    { states =
+        List.map (\st -> { id = st, label = Copy.statusName locale st, terminal = st == "closed" }) [ "planned", "open", "grading", "closed" ]
+    , transitions =
+        List.map (\( from, to, event ) -> { from = from, to = to, event = event, label = Copy.nextStep locale event })
+            [ ( "planned", "open", "open" ), ( "open", "grading", "grading" ), ( "grading", "closed", "close" ) ]
+    , current = term.status
+    }
+
+
+overlays : Context -> Model -> List (Overlay Msg)
+overlays context model =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    [ ConfirmDialog.view ConfirmMsg
+        [ ConfirmDialog.message (Copy.gradingConsequence locale)
+        , ConfirmDialog.confirmLabel (Copy.nextStep locale "grading")
+        , ConfirmDialog.cancelLabel (Copy.keepOpen locale)
+        , ConfirmDialog.onConfirm StartGrading
+        , ConfirmDialog.onCancel KeepTerm
+        , ConfirmDialog.settings context.settings
         ]
-        { states =
-            List.map (\st -> { id = st, label = Copy.statusName locale st, terminal = st == "closed" }) [ "planned", "open", "grading", "closed" ]
-        , transitions = List.map (\( from, to, event ) -> { from = from, to = to, event = event, label = Copy.nextStep locale event }) events
-        , current = term.status
-        }
+        model.confirm
+        (Copy.gradingQuestion locale (model.grading |> Maybe.map .name |> Maybe.withDefault ""))
+    ]

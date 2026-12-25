@@ -323,3 +323,14 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - The day by room names a lesson by course code and section number (`MAT10-2`): a column is too narrow for the name, and the end of the
   name is what tells the sections apart. The full name is in the event's label and in the drawer.
 - Search folds case and marks on both sides (`searchtext.go`): "odegard" finds Ødegård, and "Ødegård, Tobias" is read as the list shows it.
+
+## After the recheck (25 Dec)
+
+- A field the server leaves out (`omitempty`) must be optional in the decoder: one follow-up without a section took the whole queue down.
+- A demo seed must hold what the rules demand. Approved and submitted sections had no stored final marks, the tab showed the
+  suggestion in their place, and the report cards came out with a dash. The seed stores them now, approve and close refuse a section
+  with a missing mark, and migration 18 sends such sections of an older demo database back to the teacher.
+- A `WorkQueue` over a server list needs `totalCount` and `onLoadMore` from the first day: 25 of 427 looked like all of them.
+- After a term is closed its enrolments are `completed`: registers, the portal and the timetable read `enrolled` and `completed`, so
+  the last lessons of a term that is closed early still work.
+- The browser cases are in `scripts/browser-recheck.test.mjs`, the server's in `server/recheck_test.go`.

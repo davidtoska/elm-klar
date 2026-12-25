@@ -45,7 +45,7 @@ func (s *Server) portalChildren(c *Ctx) (any, error) {
 		lessons, err := rowsToList(c.DB, `SELECT p.number,p.starts_min,pe.ends_min,co.title,COALESCE(rm.code,''),l.status
 			FROM lessons l JOIN sections s ON s.id=l.section_id JOIN courses co ON co.id=s.course_id
 			JOIN periods p ON p.id=l.period_id JOIN periods pe ON pe.number=p.number+l.length-1 LEFT JOIN rooms rm ON rm.id=l.room_id
-			WHERE l.date=? AND EXISTS (SELECT 1 FROM enrollments en WHERE en.section_id=l.section_id AND en.status='enrolled' AND en.student_id=?)
+			WHERE l.date=? AND EXISTS (SELECT 1 FROM enrollments en WHERE en.section_id=l.section_id AND en.status IN ('enrolled','completed') AND en.student_id=?)
 			ORDER BY p.number`, []string{"period", "startsMin", "endsMin", "course", "room", "status"}, today, id)
 		if err != nil {
 			return nil, err
@@ -89,7 +89,7 @@ func (s *Server) portalTimetable(c *Ctx) (any, error) {
 	from := monday(t)
 	f, to := from.Format("2006-01-02"), from.AddDate(0, 0, 6).Format("2006-01-02")
 	rows, err := c.DB.Query(lessonSelect+` WHERE l.date BETWEEN ? AND ? AND EXISTS (SELECT 1 FROM enrollments en
-		WHERE en.section_id=l.section_id AND en.status='enrolled' AND en.student_id=?) ORDER BY l.date,p.number,l.id`, f, to, id)
+		WHERE en.section_id=l.section_id AND en.status IN ('enrolled','completed') AND en.student_id=?) ORDER BY l.date,p.number,l.id`, f, to, id)
 	if err != nil {
 		return nil, err
 	}

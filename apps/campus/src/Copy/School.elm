@@ -11,9 +11,13 @@ module Copy.School exposing
     , datesCaption
     , datesSaved
     , fromYear
+    , gradingConsequence
+    , gradingQuestion
+    , keepOpen
     , loading
     , lockDays
     , nextStep
+    , notStarted
     , portalSwitch
     , roomType
     , saveDates
@@ -24,6 +28,7 @@ module Copy.School exposing
     , sectionTerms
     , settingsSaved
     , statusName
+    , stepped
     , subtitle
     , termEnds
     , termStarts
@@ -159,6 +164,39 @@ statusName locale status =
 
 {-| The button of a step; the third step is taken on the close-term screen.
 -}
+gradingQuestion : Locale -> String -> String
+gradingQuestion locale term =
+    say locale ("Starte vurderingen for " ++ term ++ "?") ("Start grading for " ++ term ++ "?")
+
+
+gradingConsequence : Locale -> String
+gradingConsequence locale =
+    say locale
+        "Lærerne setter standpunkt, og elevlistene i terminen låses: ingen kan meldes på, meldes av eller bytte gruppe. Terminen kan ikke åpnes igjen."
+        "Teachers set the final marks, and the rosters of the term are locked: nobody can be enrolled, dropped or moved. The term cannot be opened again."
+
+
+keepOpen : Locale -> String
+keepOpen locale =
+    say locale "Behold åpen" "Keep it open"
+
+
+notStarted : Locale -> String -> String
+notStarted locale day =
+    say locale ("Vurderingen kan starte når terminen begynner, " ++ day ++ ".") ("Grading can start when the term begins, " ++ day ++ ".")
+
+
+{-| The title of the message after a step of a term.
+-}
+stepped : Locale -> String -> String
+stepped locale status =
+    if status == "grading" then
+        say locale "Vurderingen er startet" "Grading started"
+
+    else
+        say locale "Terminen er åpnet" "Term opened"
+
+
 nextStep : Locale -> String -> String
 nextStep locale event =
     case event of

@@ -337,11 +337,15 @@ Extensions
 - Section grades. `grade_status`: open -> submitted (a teacher of the section; every
   enrolled student has a final mark) -> approved (`grades.approve`) or returned (with a
   note) -> submitted. While submitted or approved, scores, assessments, categories and
-  final marks are read-only (409 `gradesSubmitted`). Only in a term that is `grading`.
+  final marks are read-only (409 `gradesSubmitted`). Only in a term that is `grading`. Approve
+  refuses a section with a missing mark (409 `marksMissing`).
 - Term. planned -> open -> grading -> closed, each step by hand through
   `POST /api/terms/{id}/status` (planned -> open -> grading) or the close route; nothing
-  changes a term's status by itself. Close needs every section of the term `approved`
-  (409 `sectionsNotApproved` with the list); it sets enrolments to `completed`, keeps
+  changes a term's status by itself. Grading cannot start before the term does (409
+  `termNotStarted`), and the page asks first. Close needs every section of the term `approved`
+  with a mark for every student (409 `sectionsNotApproved` with the list); it may happen before the
+  last day, with a warning that counts the lessons without a register, and those registers stay
+  open to be taken; it sets enrolments to `completed`, keeps
   `final_percent_bp` and `final_mark`, and generates draft report cards. A closed term
   never changes; a published card is corrected only by reissue (S34).
 - Report card. draft -> published. Its lines are copies, not joins, so a later name change
@@ -748,7 +752,8 @@ that makes the screen; "+" a slice that adds to it.
     `limitWarning` (undocumented absence in one course over the school's limit or warning
     level, Years 11-13), `chronic` (10 % or more absent or excused over 30 days with at
     least 20 marks), `unexplained` (three undocumented absences in a row). The office sees
-    all; a homeroom teacher sees the students of the group. Detail: the 30-day rate as a
+    all; a homeroom teacher sees the students of the group. 50 at a time with the real total and
+    "Load more"; the search and the reason filter run on the server. Detail: the 30-day rate as a
     sparkline, absence per course against the limit, absences as a `Timeline`, guardian
     contacts, a note field, actions Contacted / Resolved / Record absence notice / (with
     S25) Send warning to guardians. Each action writes a `contact` note to the student's
@@ -975,7 +980,7 @@ feature.
   `absence_limit_bp`. A final mark that differs from the suggestion needs a reason (the
   page shows an `Alert` and disables Submit; the server answers 422
   `rows.N.finalOverrideReason`). A row without a stored final mark starts with the
-  suggestion as its value (the page builds its rows so, and sets its `dirty` flag, since
+  suggestion as its value while the section can be edited, and is empty when it is with the office (the page builds its rows so, and sets its `dirty` flag, since
   the grid cannot be written to); Save sends every row. "Submit to the office" needs a
   final mark for every enrolled student.
 - `courseAbsence(db, studentID, sectionID)` in `server/absence.go`:

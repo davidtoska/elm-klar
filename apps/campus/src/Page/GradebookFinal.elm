@@ -1,4 +1,4 @@
-module Page.GradebookFinal exposing (Model, Msg, init, isDirty, justSubmitted, refresh, save, update, view)
+module Page.GradebookFinal exposing (Model, Msg, init, isDirty, justSubmitted, refresh, save, startRows, update, view)
 
 {-| The Final grades tab of the gradebook (S17, 5.5): a second `DataGrid` with Name, Percent, Suggested and
 Absence (read-only), then the Final mark (a choice), Reason and Comment. A row without a stored mark starts
@@ -116,18 +116,20 @@ gradeStatus model =
 -- GRID
 
 
-{-| The rows as first shown: a row without a stored mark takes the suggestion.
+{-| The rows as first shown: a row without a stored mark takes the suggestion, as long as the teacher can still
+save it. With the office the tab shows what is stored, also when that is nothing.
 -}
-startRows : List Row -> List Row
-startRows =
+startRows : Book -> List Row
+startRows book =
     List.map
         (\r ->
-            if r.finalMark == "" then
+            if r.finalMark == "" && book.editable then
                 { r | finalMark = r.suggestion }
 
             else
                 r
         )
+        book.rows
 
 
 markOptions : List (Select.Option String)
@@ -322,7 +324,7 @@ update context msg model =
                     Remote.toMaybe remote
 
                 rows =
-                    loaded |> Maybe.map (.rows >> startRows) |> Maybe.withDefault model.rows
+                    loaded |> Maybe.map startRows |> Maybe.withDefault model.rows
 
                 defaulted =
                     loaded |> Maybe.map (\b -> List.any (\r -> r.finalMark == "" && r.suggestion /= "") b.rows && b.editable) |> Maybe.withDefault False
@@ -364,7 +366,7 @@ update context msg model =
             let
                 done =
                     { model
-                        | rows = startRows book.rows
+                        | rows = startRows book
                         , book = Remote.Loaded book
                         , busy = False
                         , dirty = False
@@ -393,7 +395,7 @@ update context msg model =
         Submitted (Ok book) ->
             let
                 done =
-                    { model | rows = startRows book.rows, book = Remote.Loaded book, busy = False, dirty = False, keys = Api.settleKey (Ok book) model.keys }
+                    { model | rows = startRows book, book = Remote.Loaded book, busy = False, dirty = False, keys = Api.settleKey (Ok book) model.keys }
             in
             ( { done | grid = Grid.accept (attributes (Just context) done) done.grid }
             , Cmd.none

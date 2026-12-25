@@ -202,8 +202,7 @@ func (c *Ctx) clashProblem(p *lessonPlan, list []clash, withSuggestions bool) er
 	soft := len(hard) == 0
 	body := map[string]any{"clashes": list, "suggestions": []suggestion{}, "overridable": soft && c.User.Can("timetable.override")}
 	if withSuggestions {
-		onlyRoom := len(hard) == 1 && hard[0].Kind == "room"
-		sug, err := c.suggest(p.move(), true, onlyRoom)
+		sug, err := c.suggest(p.move(), true, roomOnly(list))
 		if err != nil {
 			return err
 		}
@@ -338,8 +337,7 @@ func (s *Server) timetableCheck(c *Ctx) (any, error) {
 	}
 	sug := []suggestion{}
 	if len(list) > 0 && p.status != "cancelled" {
-		hard := hardOf(list)
-		if sug, err = c.suggest(p.move(), true, len(hard) == 1 && hard[0].Kind == "room"); err != nil {
+		if sug, err = c.suggest(p.move(), true, roomOnly(list)); err != nil {
 			return nil, err
 		}
 		if sug == nil {

@@ -536,7 +536,7 @@ update context msg model =
             in
             ( next
             , Cmd.batch [ closeCmd, cmd ]
-            , UndoNotice (RouteTitle.title locale Route.AbsenceLog)
+            , UndoNotice (text locale "Endringen er lagret" "Change saved")
                 (Plural.count locale count { nb = ( "fravær markert som dokumentert.", "fravær markert som dokumentert." ), en = ( "absence marked as excused.", "absences marked as excused." ) })
                 batch
             )

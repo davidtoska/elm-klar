@@ -138,6 +138,28 @@ reasonOf model id =
     Dict.get id model.reasons |> Maybe.withDefault "" |> String.trim
 
 
+{-| The name of a student of either list, with the student number when another student has the same name.
+-}
+nameOf : Model -> Int -> String -> String
+nameOf model id name =
+    let
+        people =
+            (model.candidates |> Remote.withDefault [] |> List.map (\c -> ( c.studentId, ( c.name, c.number ) )))
+                ++ (model.roster |> Remote.toMaybe |> Maybe.map (\r -> r.enrolled ++ r.waiting) |> Maybe.withDefault [] |> List.map (\r -> ( r.studentId, ( r.name, r.number ) )))
+                |> Dict.fromList
+    in
+    if Dict.values people |> List.filter (\( other, _ ) -> other == name) |> List.length |> (<) 1 then
+        case Dict.get id people of
+            Just ( _, number ) ->
+                name ++ " (" ++ number ++ ")"
+
+            Nothing ->
+                name
+
+    else
+        name
+
+
 {-| Once the three loads are in, the transfer holds the students of the section (and those who wait).
 -}
 settleReady : Model -> Model
@@ -422,13 +444,13 @@ editor context model =
         inside =
             case roster of
                 Just r ->
-                    List.map (\row -> ( row.studentId, insideOption locale row )) (r.enrolled ++ r.waiting)
+                    List.map (\row -> ( row.studentId, insideOption locale (nameOf model row.studentId row.name) row )) (r.enrolled ++ r.waiting)
 
                 Nothing ->
                     []
 
         options =
-            List.map (\c -> ( c.studentId, candidateOption context c )) candidates ++ inside
+            List.map (\c -> ( c.studentId, candidateOption context (nameOf model c.studentId c.name) c )) candidates ++ inside
 
         groups =
             candidates
@@ -510,9 +532,9 @@ editor context model =
     ]
 
 
-insideOption : Locale -> RosterRow -> Select.Option Int
-insideOption locale row =
-    Select.option row.studentId row.name
+insideOption : Locale -> String -> RosterRow -> Select.Option Int
+insideOption locale name row =
+    Select.option row.studentId name
         |> Select.withDescription
             (case row.position of
                 Just n ->
@@ -523,14 +545,14 @@ insideOption locale row =
             )
 
 
-candidateOption : Context -> Candidate -> Select.Option Int
-candidateOption context c =
+candidateOption : Context -> String -> Candidate -> Select.Option Int
+candidateOption context name c =
     let
         locale =
             Settings.locale context.settings
 
         base =
-            Select.option c.studentId c.name
+            Select.option c.studentId name
 
         carries =
             String.fromInt c.load ++ " " ++ say "grupper" "sections" locale
@@ -600,7 +622,7 @@ verdictColumns context model =
         locale =
             Settings.locale context.settings
     in
-    [ Table.text (Table.columnId "name") (say "Navn" "Name" locale) .name [ Table.minWidth 180 ]
+    [ Table.text (Table.columnId "name") (say "Navn" "Name" locale) (\c -> nameOf model c.studentId c.name) [ Table.minWidth 180 ]
     , Table.text (Table.columnId "verdict") (say "Resultat" "Result" locale) (verdictText locale) [ Table.minWidth 260, Table.unsortable ]
     , Table.text (Table.columnId "reason")
         (say "Grunn for overstyring" "Override reason" locale)
@@ -612,7 +634,7 @@ verdictColumns context model =
                 if needsReason context c then
                     TextInput.view
                         [ TextInput.id ("roster-reason-" ++ String.fromInt c.studentId)
-                        , TextInput.label (say "Grunn for " "Reason for " locale ++ c.name)
+                        , TextInput.label (say "Grunn for " "Reason for " locale ++ nameOf model c.studentId c.name)
                         , TextInput.labelHidden
                         , TextInput.value (Dict.get c.studentId model.reasons |> Maybe.withDefault "")
                         , TextInput.onInput (Reason c.studentId)

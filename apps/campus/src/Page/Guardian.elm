@@ -296,7 +296,7 @@ update context msg model =
                         , conflict = Conflict.reset model.conflict
                       }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DrawerMsg closeCmd ]
-                    , Notice (Copy.guardians (Settings.locale context.settings)) (g.firstName ++ " " ++ g.lastName)
+                    , Notice (Locale.pick (Settings.locale context.settings) { nb = "Den foresatte er lagret", en = "Guardian saved" }) (g.firstName ++ " " ++ g.lastName)
                     )
 
                 Err failure ->

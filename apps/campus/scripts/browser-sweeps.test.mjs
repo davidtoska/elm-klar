@@ -96,7 +96,8 @@ test('C3-nb-dark route sweep: Norwegian, dark and compact on every main route an
   const english = {};
   for (const route of routes) {
     await goto(page, server.url + route);
-    await page.wait('!!document.querySelector("h1")', `a heading on ${route}`);
+    // not the heading of the session check, which a slow machine still shows
+    await page.wait('!!document.querySelector("#app-shell") && !!document.querySelector("h1")', `a heading on ${route}`);
     await settled(route);
     english[route] = await page.evaluate('document.querySelector("h1").textContent.trim()');
   }
@@ -109,7 +110,7 @@ test('C3-nb-dark route sweep: Norwegian, dark and compact on every main route an
     const sameAsEnglish = [];
     for (const route of routes) {
       await goto(page, server.url + route);
-      await page.wait('!!document.querySelector("h1")', `a heading on ${route}`);
+      await page.wait('!!document.querySelector("#app-shell") && !!document.querySelector("h1")', `a heading on ${route}`);
       await settled(route);
       const dark = await page.evaluate('(() => { const c = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).map(Number); return (c[0] + c[1] + c[2]) / 3 < 100; })()');
       if (!dark) failures.push(`${route}: not dark`);

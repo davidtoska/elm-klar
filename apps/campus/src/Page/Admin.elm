@@ -122,5 +122,8 @@ overlays context model =
         AuditScreen page ->
             List.map (Overlay.map AuditMsg) (Page.Audit.overlays context page)
 
-        _ ->
+        SchoolScreen page ->
+            List.map (Overlay.map SchoolMsg) (Page.School.overlays context page)
+
+        RolesScreen _ ->
             []

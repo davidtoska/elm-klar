@@ -60,8 +60,16 @@ view config =
         inBuilding =
             Remote.map (List.filter (\l -> l.building == config.building && l.date == config.date)) config.lessons
 
+        -- the grid has the columns of one page of rooms: it gets the lessons of those rooms only
+        inShownRooms =
+            if narrow then
+                inBuilding
+
+            else
+                Remote.map (List.filter (\l -> List.any (\r -> r.code == l.room) config.shownRooms)) inBuilding
+
         events =
-            Remote.map (withDraft config.pending (Timetable.event zone)) inBuilding
+            Remote.map (withDraft config.pending (Timetable.event zone)) inShownRooms
 
         range =
             Maybe.map2 (\a b -> { from = a, to = b }) (Date.fromIso config.date) (Date.fromIso config.date)

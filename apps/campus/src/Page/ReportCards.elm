@@ -306,6 +306,9 @@ view context model =
         groupRows =
             Remote.map .groups model.data
 
+        noDrafts =
+            groupRows |> Remote.withDefault [] |> List.all (\g -> g.draft == 0)
+
         columns =
             [ Table.text (Table.columnId "year") (tx "Trinn" "Year") (\g -> tx "Trinn " "Year " ++ String.fromInt g.yearLevel) [ Table.width 110 ]
             , Table.text (Table.columnId "name") (tx "Klasse" "Group") .name [ Table.width 120 ]
@@ -326,6 +329,14 @@ view context model =
                         [ Button.id "cards-publish-all"
                         , Button.primary
                         , Button.disabled model.busy
+                        , Button.ariaDisabled noDrafts
+                        , Button.title
+                            (if noDrafts then
+                                tx "Terminen har ingen kladder å utstede." "The term has no draft to publish."
+
+                             else
+                                ""
+                            )
                         , Button.onClick (AskPublish Nothing)
                         , Button.settings settings
                         ]
@@ -354,6 +365,7 @@ view context model =
             , Table.columns columns
             , Table.rowId Ids.int .id
             , Table.groupBy (Table.columnId "year")
+            , Table.groupOrder .yearLevel
             , Table.remote groupRows
             , Table.onRetry Retry
             ]

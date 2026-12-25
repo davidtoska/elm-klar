@@ -230,7 +230,7 @@ update context msg model =
                 Ok () ->
                     ( { settled | picks = Dict.remove id model.picks }
                     , load context model.date
-                    , Ui.Notice (RouteTitle.title locale Route.Cover) (text locale "Vikar satt inn." "Cover assigned.")
+                    , Ui.Notice (text locale "Vikar satt inn" "Cover assigned") ""
                     )
 
                 Err failure ->
@@ -327,7 +327,7 @@ update context msg model =
                     in
                     ( { settled | form = Form.markClean state, drawer = drawer, data = Remote.refresh model.data }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DrawerMsg closeCmd, load context model.date ]
-                    , Ui.Notice (RouteTitle.title locale Route.Cover) (text locale "Fraværet er registrert." "The absence is recorded.")
+                    , Ui.Notice (text locale "Fraværet er registrert" "Absence recorded") ""
                     )
 
                 Err failure ->

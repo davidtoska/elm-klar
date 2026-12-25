@@ -99,9 +99,6 @@ func (s *Server) approvalsList(c *Ctx) (any, error) {
 		iv := []map[string]any{}
 		for _, r := range rows {
 			mark, _ := r["finalMark"].(string)
-			if mark == "" {
-				mark, _ = r["suggestion"].(string)
-			}
 			current[mark]++
 			name := fmt.Sprintf("%s %s", r["firstName"], r["lastName"])
 			if r["finalMark"] != "" && r["finalMark"] != r["suggestion"] {
@@ -138,6 +135,16 @@ func (c *Ctx) gradeStateChange(from, to, action string, note string) (map[string
 	if g.gradeStatus != from {
 		return nil, c.Fail(409, "notSubmitted", "Only a submitted section can be approved or returned.", "Bare en levert undervisningsgruppe kan godkjennes eller sendes tilbake.")
 	}
+	if to == "approved" {
+		missing, err := missingMarks(c.DB, id)
+		if err != nil {
+			return nil, err
+		}
+		if missing > 0 {
+			return nil, c.Fail(409, "marksMissing", plural(missing, "student has", "students have")+" no final mark. Return the section to the teacher.",
+				plural(missing, "elev mangler", "elever mangler")+" standpunkt. Send undervisningsgruppen tilbake til læreren.")
+		}
+	}
 	if _, err = c.DB.Exec(`UPDATE sections SET grade_status=?,grade_note=?,version=version+1 WHERE id=?`, to, note, id); err != nil {
 		return nil, err
 	}
@@ -164,6 +171,13 @@ func (c *Ctx) gradeStateChange(from, to, action string, note string) (map[string
 		}
 	}
 	return map[string]any{"id": id, "name": g.name, "gradeStatus": to, "gradeNote": note, "version": g.version + 1}, nil
+}
+
+// missingMarks counts the students of a section that have no final mark.
+func missingMarks(db DB, section int64) (int, error) {
+	var n int
+	err := db.QueryRow(`SELECT count(*) FROM enrollments WHERE section_id=? AND status IN ('enrolled','completed') AND final_mark IS NULL`, section).Scan(&n)
+	return n, err
 }
 
 func (s *Server) gradesApprove(c *Ctx) (any, error) {

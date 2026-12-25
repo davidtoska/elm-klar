@@ -2,7 +2,7 @@ module Page.CloseTerm exposing (Model, Msg, init, isDirty, update, view)
 
 {-| Screen 23, closing a term: a three-step `Form` wizard. Step 1 shows the server's status per year level
 and the blockers (sections that are not approved) as links; Next is refused until every section is
-approved. Step 2 asks for the issue date, the signatory and whether to publish at once. Step 3 says what
+approved with a mark for every student, and a warning when the term still has lessons. Step 2 asks for the issue date, the signatory and whether to publish at once. Step 3 says what
 will happen in numbers. The last Next sends the close; a 422 lands on its field through `Form.rejected`.
 -}
 
@@ -329,6 +329,35 @@ viewWizard context model status =
                 ]
 
 
+{-| Before the last day there are lessons left: what closing now does to them.
+-}
+lessonsLeft : Context -> CloseStatus -> Html Msg
+lessonsLeft context status =
+    let
+        settings =
+            context.settings
+
+        locale =
+            Settings.locale settings
+
+        early =
+            Settings.today settings |> Maybe.map (\today -> Date.toIso today <= status.endsOn) |> Maybe.withDefault False
+    in
+    if early && status.lessonsLeft > 0 && status.status == "grading" then
+        Alert.view [ Alert.id "close-early", Alert.tone Theme.Warning, Alert.settings settings ]
+            (text locale "Terminen varer til " "The term runs to "
+                ++ Ui.date settings status.endsOn
+                ++ text locale ", og " " and "
+                ++ Plural.count locale status.lessonsLeft { nb = ( "time har ikke ført fravær ennå.", "timer har ikke ført fravær ennå." ), en = ( "lesson has no register yet.", "lessons have no register yet." ) }
+                ++ text locale
+                    " De kan fortsatt føres etterpå, men det som føres da, kommer ikke med på vitnemålene."
+                    " They can still be taken afterwards, but what is recorded then is not on the report cards."
+            )
+
+    else
+        Html.text ""
+
+
 viewCheck : Context -> CloseStatus -> Html Msg
 viewCheck context status =
     let
@@ -337,6 +366,13 @@ viewCheck context status =
 
         tx nb en =
             text (Settings.locale settings) nb en
+
+        marksMissing b =
+            if b.gradeStatus == "approved" then
+                ", " ++ Plural.count (Settings.locale settings) b.missing { nb = ( "elev uten standpunkt", "elever uten standpunkt" ), en = ( "student without a final mark", "students without a final mark" ) }
+
+            else
+                ""
     in
     Layout.stack [ Layout.gap 3 ]
         [ Text.subheading (tx "Status per trinn" "Status per year level")
@@ -360,6 +396,7 @@ viewCheck context status =
                 )
                 status.years
             )
+        , lessonsLeft context status
         , if status.ready then
             Alert.view [ Alert.id "close-ready", Alert.tone Theme.Success, Alert.settings settings ]
                 (tx "Alle undervisningsgrupper er godkjent." "Every section is approved.")
@@ -371,11 +408,11 @@ viewCheck context status =
                         tx "Terminen er ikke i karaktersetting." "The term is not in grading."
 
                      else
-                        tx "Disse undervisningsgruppene er ikke godkjent ennå:" "These sections are not approved yet:"
+                        tx "Disse undervisningsgruppene er ikke godkjent med standpunkt for alle ennå:" "These sections are not approved with a mark for every student yet:"
                     )
                 , Html.ul []
                     (List.map
-                        (\b -> Html.li [] [ ListKit.link settings (Route.Gradebook b.sectionId) b.name, Text.text (" (" ++ Gradebooks.statusName (Settings.locale settings) b.gradeStatus ++ ")") ])
+                        (\b -> Html.li [] [ ListKit.link settings (Route.Gradebook b.sectionId) b.name, Text.text (" (" ++ Gradebooks.statusName (Settings.locale settings) b.gradeStatus ++ marksMissing b ++ ")") ])
                         status.blockers
                     )
                 ]
@@ -396,6 +433,7 @@ viewConfirm context model status =
     in
     Layout.stack [ Layout.gap 3 ]
         [ Text.subheading (tx "Dette skjer" "What will happen")
+        , lessonsLeft context status
         , Html.ul [ Html.Attributes.id "close-confirm" ]
             [ Html.li [] [ Text.text (Plural.count (Settings.locale settings) status.enrolments { nb = ( "påmelding settes til fullført.", "påmeldinger settes til fullført." ), en = ( "enrolment is completed.", "enrolments are completed." ) }) ]
             , Html.li []

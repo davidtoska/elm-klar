@@ -222,7 +222,7 @@ update context msg model =
                         , rooms = Remote.refresh model.rooms
                       }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DrawerMsg closeCmd, load context ]
-                    , Notice (text (Settings.locale context.settings) "Rom" "Rooms") room.code
+                    , Notice (text (Settings.locale context.settings) "Rommet er lagret" "Room saved") room.code
                     )
 
                 Err failure ->

@@ -349,7 +349,7 @@ update context msg model =
             in
             ( next
             , Cmd.batch [ closeCmd, cmd ]
-            , Notice (Copy.students (Settings.locale context.settings)) (People.bulkDone (Settings.locale context.settings) count)
+            , Notice (Locale.pick (Settings.locale context.settings) { nb = "Endringen er lagret", en = "Change saved" }) (People.bulkDone (Settings.locale context.settings) count)
             )
 
         BulkDone (Err failure) ->

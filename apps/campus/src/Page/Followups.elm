@@ -1,7 +1,8 @@
 module Page.Followups exposing (Model, Msg, init, update, view)
 
 {-| Screen 32, the absence follow-up (S26): a `WorkQueue` of open follow-ups, `limitExceeded` first. The
-office sees all of them, a homeroom teacher those of the own group. The detail shows the 30-day
+office sees all of them, a homeroom teacher those of the own group. The server searches and filters the
+whole queue; the page asks for the first 50 and for 50 more at a time. The detail shows the 30-day
 rate as a sparkline, absence per course against the school's limit, the absences as a `Timeline`,
 the guardians' contacts, a note field and the actions Contacted, Resolved (a note is required),
 Record absence notice and Send warning to guardians (a draft message from a template). Each
@@ -22,11 +23,14 @@ import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Chart as Chart
 import Klar.Date as Date
+import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
+import Klar.SearchInput as SearchInput
+import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextArea as TextArea
@@ -39,11 +43,16 @@ import Route
 import RouteTitle
 import Scoring
 import Ui exposing (Effect(..))
+import Url.Builder
 
 
 type alias Model =
     { data : Remote Page
     , queue : WorkQueue.State
+    , search : SearchInput.State
+    , reason : Select.State String
+    , limit : Int
+    , loadingMore : Bool
     , detail : Remote Detail
     , detailId : Maybe Int
     , notes : Dict Int String
@@ -55,7 +64,10 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure Page)
+    = Got String (Result Api.Failure Page)
+    | SearchMsg SearchInput.Msg
+    | ReasonMsg (Select.Msg String)
+    | LoadMore
     | GotDetail Int (Result Api.Failure Detail)
     | QueueMsg WorkQueue.Msg
     | Retry
@@ -69,23 +81,63 @@ type Msg
 
 init : Context -> String -> ( Model, Cmd Msg )
 init context nonce =
-    ( { data = Remote.Loading
-      , queue = WorkQueue.init "followups-queue"
-      , detail = Remote.NotAsked
-      , detailId = Nothing
-      , notes = Dict.empty
-      , noteError = Nothing
-      , busy = False
-      , failure = Nothing
-      , keys = Api.initKeys nonce
-      }
-    , load context
-    )
+    let
+        model =
+            { data = Remote.Loading
+            , queue = WorkQueue.init "followups-queue"
+            , search = SearchInput.init "followups-search"
+            , reason = Select.init "followups-reason"
+            , limit = pageSize
+            , loadingMore = False
+            , detail = Remote.NotAsked
+            , detailId = Nothing
+            , notes = Dict.empty
+            , noteError = Nothing
+            , busy = False
+            , failure = Nothing
+            , keys = Api.initKeys nonce
+            }
+    in
+    ( model, load context model )
 
 
-load : Context -> Cmd Msg
-load context =
-    Ui.get context.settings "/api/followups" Data.pageDecoder Got
+pageSize : Int
+pageSize =
+    50
+
+
+{-| The first `limit` follow-ups of the search and the reason. Always from the start: a queue that got
+shorter meanwhile then has no hole.
+-}
+address : Model -> String
+address model =
+    Url.Builder.absolute [ "api", "followups" ]
+        (List.filterMap identity
+            [ Just (Url.Builder.int "pageSize" model.limit)
+            , if String.isEmpty (SearchInput.committed model.search) then
+                Nothing
+
+              else
+                Just (Url.Builder.string "q" (SearchInput.committed model.search))
+            , Select.value model.reason |> Maybe.map (Url.Builder.string "reason")
+            ]
+        )
+
+
+load : Context -> Model -> Cmd Msg
+load context model =
+    Ui.get context.settings (address model) Data.pageDecoder (Got (address model))
+
+
+{-| Another search or reason: a new queue from its first record.
+-}
+ask : Context -> Model -> ( Model, Cmd Msg )
+ask context model =
+    let
+        next =
+            { model | data = Remote.Loading, limit = pageSize, loadingMore = False, queue = WorkQueue.setSelected ids Nothing model.queue }
+    in
+    ( next, load context next )
 
 
 ids : Ids.Ids Int
@@ -192,23 +244,54 @@ update context msg model =
             )
     in
     case msg of
-        Got result ->
+        SearchMsg inner ->
             let
-                ( data, effect ) =
-                    Ui.settle model.data result
+                ( search, cmd ) =
+                    SearchInput.update inner model.search
 
-                queue =
-                    case ( WorkQueue.selected ids model.queue, data ) of
-                        ( Nothing, Remote.Loaded page ) ->
-                            WorkQueue.setSelected ids (List.head page.items |> Maybe.map .id) model.queue
+                typed =
+                    { model | search = search }
 
-                        _ ->
-                            model.queue
+                ( next, asked ) =
+                    if SearchInput.committed search /= SearchInput.committed model.search then
+                        ask context typed
 
-                ( next, cmd ) =
-                    syncDetail context { model | data = data, queue = queue }
+                    else
+                        ( typed, Cmd.none )
             in
-            ( next, cmd, effect )
+            ( next, Cmd.batch [ Cmd.map SearchMsg cmd, asked ], NoEffect )
+
+        ReasonMsg inner ->
+            let
+                ( reason, cmd ) =
+                    Select.update inner model.reason
+
+                chosen =
+                    { model | reason = reason }
+
+                ( next, asked ) =
+                    if Select.value reason /= Select.value model.reason then
+                        ask context chosen
+
+                    else
+                        ( chosen, Cmd.none )
+            in
+            ( next, Cmd.batch [ Cmd.map ReasonMsg cmd, asked ], NoEffect )
+
+        LoadMore ->
+            let
+                next =
+                    { model | limit = model.limit + pageSize, loadingMore = True }
+            in
+            ( next, load context next, NoEffect )
+
+        Got from result ->
+            if from /= address model then
+                -- the answer of an older search
+                ( model, Cmd.none, NoEffect )
+
+            else
+                got context result { model | loadingMore = False }
 
         GotDetail id result ->
             if Just id /= model.detailId then
@@ -232,7 +315,7 @@ update context msg model =
             ( next, Cmd.batch [ Cmd.map QueueMsg cmd, asked ], NoEffect )
 
         Retry ->
-            ( { model | data = Remote.refresh model.data }, load context, NoEffect )
+            ( { model | data = Remote.refresh model.data }, load context model, NoEffect )
 
         NoteInput id value ->
             ( { model | notes = Dict.insert id value model.notes, noteError = Nothing }, Cmd.none, NoEffect )
@@ -268,7 +351,7 @@ update context msg model =
                     nextAfter id items
 
                 remaining =
-                    Remote.map (\d -> { d | items = List.filter (\f -> f.id /= id) d.items }) model.data
+                    Remote.map (\d -> { d | items = List.filter (\f -> f.id /= id) d.items, total = d.total - 1 }) model.data
 
                 ( synced, cmd ) =
                     syncDetail context
@@ -282,7 +365,7 @@ update context msg model =
                         }
             in
             ( synced
-            , Cmd.batch [ cmd, load context, Cmd.map QueueMsg (WorkQueue.focusSelected synced.queue) ]
+            , Cmd.batch [ cmd, load context synced, Cmd.map QueueMsg (WorkQueue.focusSelected synced.queue) ]
             , Notice (text locale "Oppfølgingen er lagret" "Follow-up saved") (text locale "Et notat er lagt til eleven." "A note was added to the student.")
             )
 
@@ -301,6 +384,31 @@ update context msg model =
 
         Warned (Err failure) ->
             failed failure
+
+
+got : Context -> Result Api.Failure Page -> Model -> ( Model, Cmd Msg, Effect )
+got context result model =
+    let
+        ( data, effect ) =
+            Ui.settle model.data result
+
+        queue =
+            case ( WorkQueue.selected ids model.queue, data ) of
+                ( Nothing, Remote.Loaded page ) ->
+                    WorkQueue.setSelected ids (List.head page.items |> Maybe.map .id) model.queue
+
+                _ ->
+                    model.queue
+
+        ( next, cmd ) =
+            syncDetail context { model | data = data, queue = queue }
+    in
+    ( next, cmd, effect )
+
+
+reasons : List String
+reasons =
+    [ "limitExceeded", "limitWarning", "chronic", "unexplained" ]
 
 
 reasonName : Locale -> String -> String
@@ -365,8 +473,36 @@ view context model =
 
             Nothing ->
                 Html.text ""
+        , Layout.row [ Layout.gap 3, Layout.wrap, Layout.alignEnd ]
+            [ SearchInput.view SearchMsg
+                [ SearchInput.label (tx "Søk på navn, nummer, klasse eller fag" "Search by name, number, group or course")
+                , SearchInput.busy (Remote.isLoading model.data)
+                , SearchInput.settings settings
+                ]
+                model.search
+            , Select.view ReasonMsg
+                [ Select.label (tx "Årsak" "Reason")
+                , Select.options (List.map (\r -> Select.option r (reasonName locale r)) reasons)
+                , Select.placeholder (tx "Alle årsaker" "Every reason")
+                , Select.clearable
+                , Select.settings settings
+                ]
+                model.reason
+            ]
         , WorkQueue.view QueueMsg
-            [ WorkQueue.searchable
+            [ WorkQueue.totalCount (Remote.toMaybe model.data |> Maybe.map .total |> Maybe.withDefault 0)
+            , WorkQueue.onLoadMore LoadMore
+            , WorkQueue.loadingMore model.loadingMore
+            , WorkQueue.emptyState
+                [ EmptyState.title
+                    (if String.isEmpty (SearchInput.committed model.search) && Select.value model.reason == Nothing then
+                        tx "Ingen å følge opp" "Nobody to follow up"
+
+                     else
+                        tx "Ingen oppfølginger passer til søket" "No follow-up matches the search"
+                    )
+                , EmptyState.settings settings
+                ]
             , WorkQueue.onRetry Retry
             , WorkQueue.settings settings
             , WorkQueue.meta

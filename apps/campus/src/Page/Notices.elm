@@ -302,7 +302,7 @@ update context msg model =
                     in
                     ( { settled | form = Form.markClean state, drawer = drawer, editing = Nothing, list = list }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DrawerMsg closeCmd, listCmd ]
-                    , Ui.Notice (RouteTitle.title (Settings.locale context.settings) Route.Notices) (marksSentence (Settings.locale context.settings) saved.marksChanged)
+                    , Ui.Notice (text (Settings.locale context.settings) "Fraværsmeldingen er lagret" "Absence notice saved") (marksSentence (Settings.locale context.settings) saved.marksChanged)
                     )
 
                 Err failure ->
@@ -379,7 +379,7 @@ update context msg model =
                     in
                     ( { settled | dialog = dialog, deleting = Nothing, list = list }
                     , Cmd.batch [ Cmd.map DialogMsg cmd, listCmd ]
-                    , Ui.Notice (RouteTitle.title (Settings.locale context.settings) Route.Notices) (marksSentence (Settings.locale context.settings) saved.marksChanged)
+                    , Ui.Notice (text (Settings.locale context.settings) "Fraværsmeldingen er slettet" "Absence notice deleted") (marksSentence (Settings.locale context.settings) saved.marksChanged)
                     )
 
                 Err failure ->

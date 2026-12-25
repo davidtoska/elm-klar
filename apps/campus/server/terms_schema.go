@@ -19,3 +19,12 @@ CREATE TABLE report_card_lines(
   comment TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX report_card_lines_card ON report_card_lines(report_card_id, position);
 `
+
+// unmarkedSectionsSQL is migration 18: an older demo seed approved sections of the term in grading without
+// storing a final mark. They go back to the teacher, so the term can be closed with a mark on every card.
+const unmarkedSectionsSQL = `
+UPDATE sections SET grade_status='returned', grade_note='Some students have no final mark', version=version+1
+WHERE grade_status IN ('submitted','approved') AND status<>'cancelled'
+  AND term_id IN (SELECT id FROM terms WHERE status='grading')
+  AND EXISTS (SELECT 1 FROM enrollments e WHERE e.section_id=sections.id AND e.status IN ('enrolled','completed') AND e.final_mark IS NULL);
+`

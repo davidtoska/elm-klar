@@ -116,7 +116,7 @@ func (s *Server) timetableList(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if len(students) > 0 {
-		where += ` AND EXISTS (SELECT 1 FROM enrollments en WHERE en.section_id=l.section_id AND en.status='enrolled' AND en.student_id IN (` + placeholders(len(students)) + `))`
+		where += ` AND EXISTS (SELECT 1 FROM enrollments en WHERE en.section_id=l.section_id AND en.status IN ('enrolled','completed') AND en.student_id IN (` + placeholders(len(students)) + `))`
 		for _, st := range students {
 			args = append(args, st)
 		}

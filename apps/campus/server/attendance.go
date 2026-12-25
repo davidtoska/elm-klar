@@ -41,6 +41,12 @@ func (c *Ctx) ownsLesson(l lessonRow) bool {
 	return c.coversLesson(l) || (l.TeacherID != nil && *l.TeacherID == c.User.StaffID) || c.teachesSection(l.SectionID)
 }
 
+// notYourLesson refuses the register of a lesson that ownsLesson does not give: the role is right, the lesson is not.
+func (c *Ctx) notYourLesson() error {
+	return c.Fail(403, "forbidden", "This lesson is not yours. Its register is for the teachers of the section, the substitute and the office.",
+		"Denne timen er ikke din. Fraværslisten er for lærerne i gruppen, vikaren og kontoret.")
+}
+
 // dayLesson is a lesson of the day with its register state and counters.
 type dayLesson struct {
 	lessonRow
@@ -258,7 +264,8 @@ type registerRow struct {
 }
 
 // registerRows are the enrolled students in name order with their marks, or the defaults of a
-// register not taken: present, except where a notice covers the date (excused, with the reason).
+// register not taken: present, except where a notice covers the date (excused, with the reason). Closing the
+// term completes the enrolments; the lessons that are left still have their students.
 func (c *Ctx) registerRows(l lessonRow) ([]registerRow, error) {
 	rows, err := c.DB.Query(`SELECT st.id,st.first_name||' '||st.last_name,st.number,st.medical_note<>'',
 		COALESCE(m.status,''),m.minutes_late,COALESCE(m.note,''),m.excused_by_notice_id,
@@ -266,7 +273,7 @@ func (c *Ctx) registerRows(l lessonRow) ([]registerRow, error) {
 		(SELECT n.reason FROM absence_notices n WHERE n.student_id=st.id AND n.from_date<=? AND n.to_date>=? ORDER BY n.id LIMIT 1)
 		FROM enrollments e JOIN students st ON st.id=e.student_id
 		LEFT JOIN attendance_marks m ON m.lesson_id=? AND m.student_id=st.id
-		WHERE e.section_id=? AND e.status='enrolled' ORDER BY st.last_name,st.first_name,st.id`,
+		WHERE e.section_id=? AND e.status IN ('enrolled','completed') ORDER BY st.last_name,st.first_name,st.id`,
 		l.Date, l.Date, l.Date, l.Date, l.ID, l.SectionID)
 	if err != nil {
 		return nil, err
@@ -330,7 +337,7 @@ func (s *Server) registerGet(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if !c.ownsLesson(l) {
-		return nil, forbidden(c, "attendance.read")
+		return nil, c.notYourLesson()
 	}
 	rows, err := c.registerRows(l)
 	if err != nil {
@@ -370,7 +377,7 @@ func (s *Server) registerPut(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if !c.ownsLesson(l) {
-		return nil, forbidden(c, "attendance.take")
+		return nil, c.notYourLesson()
 	}
 	if ok, code, reason := c.registerRules(l); !ok {
 		status := 409

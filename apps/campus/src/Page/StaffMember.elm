@@ -259,7 +259,7 @@ update context msg model =
                         , drawer = drawer
                       }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DrawerMsg closeCmd ]
-                    , Notice (text (Settings.locale context.settings) "Ansatte" "Staff") (s.firstName ++ " " ++ s.lastName)
+                    , Notice (text (Settings.locale context.settings) "Den ansatte er lagret" "Staff member saved") (s.firstName ++ " " ++ s.lastName)
                     )
 
                 Err failure ->

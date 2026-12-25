@@ -275,6 +275,9 @@ func (s *Server) reportCardsPublish(c *Ctx) (any, error) {
 		return nil, err
 	}
 	published, _ := res.RowsAffected()
+	if published == 0 {
+		return nil, c.Fail(409, "nothingToPublish", "There is no draft to publish.", "Det er ingen kladd å utstede.")
+	}
 	if err = c.Audit("reportcard.publish", "term", in.TermID, "Published "+plural(int(published), "report card", "report cards"), map[string]any{"group": in.GroupID, "cards": published}); err != nil {
 		return nil, err
 	}

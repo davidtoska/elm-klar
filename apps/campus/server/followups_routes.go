@@ -67,6 +67,8 @@ func (s *Server) followupsList(c *Ctx) (any, error) {
 		Sorts: map[string]string{"opened": "f.opened_on", "student": "s.sort_name",
 			"reason": "CASE f.reason WHEN 'limitExceeded' THEN 0 WHEN 'limitWarning' THEN 1 WHEN 'chronic' THEN 2 ELSE 3 END"},
 		Sort: "reason", Key: "f.id",
+		// the page asks for the first n and for more of them, so a queue that shrinks never skips one
+		PageSize: 50, MaxPageSize: 5000,
 	}
 	statuses, err := c.Values("status", "open", "contacted", "resolved")
 	if err != nil {
@@ -81,7 +83,7 @@ func (s *Server) followupsList(c *Ctx) (any, error) {
 		return nil, err
 	}
 	klar.In(l, "f.reason", reasons)
-	c.searchPeople(l, "s.first_name", "s.last_name", "s.number")
+	c.searchPeople(l, "s.first_name", "s.last_name", "s.number", "g.name", "sec.name")
 	if !c.User.Can("attendance.amend") {
 		if c.User.StaffID == 0 {
 			l.Where("1=0")

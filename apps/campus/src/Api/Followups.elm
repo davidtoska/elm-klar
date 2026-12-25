@@ -19,7 +19,7 @@ module Api.Followups exposing
 /api/students/{id}/notes`), S26. No transport here.
 -}
 
-import Api.Json exposing (req)
+import Api.Json exposing (maybeInt, req)
 import Json.Decode as Decode exposing (Decoder)
 import Time
 
@@ -81,7 +81,7 @@ followupDecoder =
         |> req "student" Decode.string
         |> req "number" Decode.string
         |> req "group" Decode.string
-        |> req "sectionId" (Decode.maybe Decode.int)
+        |> Decode.map2 (|>) (maybeInt "sectionId")
         |> req "section" Decode.string
         |> req "reason" Decode.string
         |> req "status" Decode.string

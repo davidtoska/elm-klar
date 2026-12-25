@@ -57,6 +57,10 @@ func (s *Server) termStatus(c *Ctx) (any, error) {
 		return nil, c.Fail(409, "invalidTransition", fmt.Sprintf("A term goes from %s to %s only.", t.status, nextTermStatus[t.status]),
 			fmt.Sprintf("En termin går bare fra %s til %s.", t.status, nextTermStatus[t.status]))
 	}
+	if in.Status == "grading" && schoolDate(c.Now()) < t.startsOn {
+		return nil, c.Fail(409, "termNotStarted", "The term starts on "+t.startsOn+": grading cannot start before that.",
+			"Terminen starter "+t.startsOn+": vurderingen kan ikke starte før det.")
+	}
 	if _, err = c.DB.Exec(`UPDATE terms SET status=?,version=version+1 WHERE id=?`, in.Status, id); err != nil {
 		return nil, err
 	}
@@ -71,13 +75,16 @@ type blocker struct {
 	Name        string `json:"name"`
 	GradeStatus string `json:"gradeStatus"`
 	YearLevel   int    `json:"yearLevel"`
+	Missing     int    `json:"missing"` // students without a final mark
 }
 
-// closeBlockers lists the sections of the term that are not approved yet (cancelled ones do not count).
+// closeBlockers lists the sections of the term that are not approved yet, or that are approved with a student
+// who has no final mark: the card would show a dash (cancelled ones do not count).
 func closeBlockers(db DB, term int64) ([]blocker, error) {
-	rows, err := db.Query(`SELECT s.id,s.name,s.grade_status,c.year_level FROM sections s
-		JOIN courses c ON c.id=s.course_id
-		WHERE s.term_id=? AND s.status<>'cancelled' AND s.grade_status<>'approved' ORDER BY s.name,s.id`, term)
+	rows, err := db.Query(`SELECT id,name,grade_status,year_level,missing FROM (SELECT s.id,s.name,s.grade_status,c.year_level,
+		(SELECT count(*) FROM enrollments e WHERE e.section_id=s.id AND e.status IN ('enrolled','completed') AND e.final_mark IS NULL) AS missing
+		FROM sections s JOIN courses c ON c.id=s.course_id
+		WHERE s.term_id=? AND s.status<>'cancelled') WHERE grade_status<>'approved' OR missing>0 ORDER BY name,id`, term)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +92,7 @@ func closeBlockers(db DB, term int64) ([]blocker, error) {
 	out := []blocker{}
 	for rows.Next() {
 		var b blocker
-		if err = rows.Scan(&b.ID, &b.Name, &b.GradeStatus, &b.YearLevel); err != nil {
+		if err = rows.Scan(&b.ID, &b.Name, &b.GradeStatus, &b.YearLevel, &b.Missing); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -138,11 +145,16 @@ func (s *Server) closeStatus(c *Ctx) (any, error) {
 	var enrolments, students int
 	_ = c.DB.QueryRow(`SELECT count(*),count(DISTINCT e.student_id) FROM enrollments e JOIN sections s ON s.id=e.section_id
 		WHERE s.term_id=? AND s.status<>'cancelled' AND e.status IN ('enrolled','completed')`, id).Scan(&enrolments, &students)
+	var left int
+	if err = c.DB.QueryRow(`SELECT count(*) FROM lessons l JOIN sections s ON s.id=l.section_id
+		WHERE s.term_id=? AND l.date>=? AND l.status<>'cancelled' AND l.register_status='none'`, id, schoolDate(c.Now())).Scan(&left); err != nil {
+		return nil, err
+	}
 	var cards int
 	_ = c.DB.QueryRow(`SELECT count(*) FROM report_cards WHERE term_id=? AND superseded_by IS NULL`, id).Scan(&cards)
 	return map[string]any{"termId": id, "name": t.name, "status": t.status, "version": t.version, "sections": total,
 		"years": years, "blockers": blockers, "ready": t.status == "grading" && len(blockers) == 0,
-		"enrolments": enrolments, "students": students, "cards": cards}, nil
+		"enrolments": enrolments, "students": students, "cards": cards, "endsOn": t.endsOn, "lessonsLeft": left}, nil
 }
 
 type closeIn struct {
@@ -191,7 +203,7 @@ func (s *Server) termClose(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if len(blockers) > 0 {
-		p := c.Fail(409, "sectionsNotApproved", plural(len(blockers), "section is", "sections are")+" not approved yet.", plural(len(blockers), "undervisningsgruppe", "undervisningsgrupper")+" er ikke godkjent ennå.")
+		p := c.Fail(409, "sectionsNotApproved", plural(len(blockers), "section is", "sections are")+" not approved with a mark for every student yet.", plural(len(blockers), "undervisningsgruppe", "undervisningsgrupper")+" er ikke godkjent med standpunkt for alle elever ennå.")
 		p.Current = map[string]any{"sections": blockers}
 		return nil, p
 	}

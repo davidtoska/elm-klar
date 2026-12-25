@@ -26,6 +26,7 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.NoAccess as NoAccess
 import Page.RegisterConflict as Conflict
 import Page.TimetableLesson exposing (longDate, text)
 import Register
@@ -452,6 +453,20 @@ unauthorized failure =
 
 view : Context -> Model -> Html Msg
 view context model =
+    case model.register of
+        Remote.Failed problem ->
+            if Remote.kind problem == Remote.forbidden then
+                NoAccess.viewReason context (Remote.detail (Settings.locale context.settings) problem |> Maybe.withDefault "")
+
+            else
+                viewRegister context model
+
+        _ ->
+            viewRegister context model
+
+
+viewRegister : Context -> Model -> Html Msg
+viewRegister context model =
     let
         settings =
             context.settings

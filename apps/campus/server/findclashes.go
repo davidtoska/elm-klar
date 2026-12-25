@@ -205,11 +205,23 @@ type roomInfo struct {
 	code, typ    string
 	building     string
 	sameBuilding bool
+	capacity     int
+}
+
+// roomOnly: only the wanted room stands in the way of the change, so another room solves it.
+func roomOnly(list []clash) bool {
+	for _, x := range list {
+		if x.Kind != "room" && x.Kind != "capacity" && x.Kind != "roomType" {
+			return false
+		}
+	}
+	return len(list) > 0
 }
 
 // suggest answers up to eight slots for the lesson as base describes it, cheapest change first:
-// when only the room clashes, the same period in another room of its type; then other periods
-// of the day, then of the week, in the wanted room when it is free, else another of its type.
+// when only the room is in the way, the same period in another room; then other periods of the day, then
+// of the week, in the wanted room when it is free, else another. The rooms are of the type the course
+// needs (else the type of the wanted room) and hold the section, when the school has any that do.
 // A user without timetable.override gets no slot with a soft clash.
 func (c *Ctx) suggest(base slotMove, week bool, onlyRoomClash bool) ([]suggestion, error) {
 	bells, err := c.DB.Query(`SELECT number,starts_min,ends_min FROM periods ORDER BY number`)
@@ -226,27 +238,37 @@ func (c *Ctx) suggest(base slotMove, week bool, onlyRoomClash bool) ([]suggestio
 		starts[n], ends[n] = a, b
 	}
 	bells.Close()
-	var typ, building string
-	_ = c.DB.QueryRow(`SELECT type,building FROM rooms WHERE id=?`, base.roomID).Scan(&typ, &building)
-	if typ == "" {
-		var need string
-		_ = c.DB.QueryRow(`SELECT COALESCE(co.requires_room_type,'classroom') FROM sections s JOIN courses co ON co.id=s.course_id WHERE s.id=?`, base.sectionID).Scan(&need)
-		typ = need
+	var typ, building, need string
+	var enrolled int
+	if err = c.DB.QueryRow(`SELECT COALESCE(co.requires_room_type,''),s.enrolled_count FROM sections s JOIN courses co ON co.id=s.course_id WHERE s.id=?`, base.sectionID).Scan(&need, &enrolled); err != nil {
+		return nil, err
 	}
-	var rooms []roomInfo
-	list, err := c.DB.Query(`SELECT id,code,type,building FROM rooms WHERE active=1 AND type=? ORDER BY (building=?) DESC,(id=?) DESC,code`, typ, building, base.roomID)
+	_ = c.DB.QueryRow(`SELECT type,building FROM rooms WHERE id=?`, base.roomID).Scan(&typ, &building)
+	if need != "" {
+		typ = need
+	} else if typ == "" {
+		typ = "classroom"
+	}
+	var rooms, fitting []roomInfo
+	list, err := c.DB.Query(`SELECT id,code,type,building,capacity FROM rooms WHERE active=1 AND type=? ORDER BY (building=?) DESC,(id=?) DESC,code`, typ, building, base.roomID)
 	if err != nil {
 		return nil, err
 	}
 	for list.Next() {
 		var r roomInfo
-		if err = list.Scan(&r.id, &r.code, &r.typ, &r.building); err != nil {
+		if err = list.Scan(&r.id, &r.code, &r.typ, &r.building, &r.capacity); err != nil {
 			list.Close()
 			return nil, err
 		}
 		rooms = append(rooms, r)
+		if r.capacity >= enrolled || r.id == base.origRoom {
+			fitting = append(fitting, r)
+		}
 	}
 	list.Close()
+	if len(fitting) > 0 {
+		rooms = fitting
+	}
 	// the wanted room first
 	sort.SliceStable(rooms, func(i, j int) bool { return rooms[i].id == base.roomID && rooms[j].id != base.roomID })
 	dates := []string{base.date}

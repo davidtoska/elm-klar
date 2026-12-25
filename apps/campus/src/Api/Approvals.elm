@@ -101,7 +101,7 @@ ivDecoder =
 
 
 type alias Blocker =
-    { sectionId : Int, name : String, gradeStatus : String }
+    { sectionId : Int, name : String, gradeStatus : String, missing : Int }
 
 
 type alias Year =
@@ -118,6 +118,8 @@ type alias CloseStatus =
     , ready : Bool
     , enrolments : Int
     , students : Int
+    , endsOn : String
+    , lessonsLeft : Int
     }
 
 
@@ -133,6 +135,8 @@ closeStatusDecoder =
         |> req "ready" Decode.bool
         |> req "enrolments" Decode.int
         |> req "students" Decode.int
+        |> req "endsOn" Decode.string
+        |> req "lessonsLeft" Decode.int
 
 
 yearDecoder : Decoder Year
@@ -147,10 +151,11 @@ yearDecoder =
 
 blockerDecoder : Decoder Blocker
 blockerDecoder =
-    Decode.map3 Blocker
+    Decode.map4 Blocker
         (Decode.field "sectionId" Decode.int)
         (Decode.field "name" Decode.string)
         (Decode.field "gradeStatus" Decode.string)
+        (Decode.field "missing" Decode.int)
 
 
 {-| The answer of an approval, a return and the close: what the page needs to show a result.

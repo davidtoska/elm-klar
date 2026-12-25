@@ -53,7 +53,7 @@ func (s *Server) simulateStep(now time.Time, rng *rand.Rand) error {
 	if err = tx.QueryRow(`SELECT id FROM users WHERE name='System'`).Scan(&system); err != nil {
 		return err
 	}
-	rows, err := tx.Query(`SELECT e.student_id FROM enrollments e WHERE e.section_id=? AND e.status='enrolled'`, section)
+	rows, err := tx.Query(`SELECT e.student_id FROM enrollments e WHERE e.section_id=? AND e.status IN ('enrolled','completed')`, section)
 	if err != nil {
 		return err
 	}
