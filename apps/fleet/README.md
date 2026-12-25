@@ -251,7 +251,7 @@ The server's frame (open and migrate, sign-in and sessions, permissions per rout
 
 The application no longer wraps the App: `Content-Language`, the saved language (`Config.Language`), `App.Serve`, inline files and a fact that outlives a refusal (`Ctx.OnRefusal`) are all in klar-go.
 
-## Against the bar (plan section 11), 25 Dec 2026
+## Against the bar (plan section 11), measured 24 Dec 2026, line, test and case counts 25 Dec
 
 | Measure | Target | Now | |
 | --- | --- | --- | --- |
