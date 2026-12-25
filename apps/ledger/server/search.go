@@ -6,7 +6,7 @@ type SearchHit struct {
 	ID       int64  `json:"id"`
 	Title    string `json:"title"`
 	Subtitle string `json:"subtitle"`
-	// SubtitleNb is the Norwegian name of an account; the other kinds have one text.
+	// SubtitleNb is the Norwegian name of an account or text of an entry; the other kinds have one text.
 	SubtitleNb string `json:"subtitleNb"`
 	AccountID  int64  `json:"accountId,omitempty"`
 }
@@ -35,8 +35,9 @@ func search(c *Ctx) (any, error) {
 	}
 	invoiceSQL := `SELECT i.id,COALESCE(i.number,'(draft)'),c.name FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE (i.number LIKE ? ESCAPE '\' OR c.name LIKE ? ESCAPE '\'`
 	invoiceArgs := []any{like, like}
-	journalSQL := `SELECT id,number,memo FROM journal_entries WHERE (number LIKE ? ESCAPE '\' OR memo LIKE ? ESCAPE '\'`
-	journalArgs := []any{like, like}
+	memos := memoLikes(c, q)
+	journalSQL := `SELECT id,number,memo FROM journal_entries WHERE (number LIKE ? ESCAPE '\' OR ` + memoCondition("memo", len(memos))
+	journalArgs := append([]any{like}, memos...)
 	bankSQL := `SELECT id,description,counterparty,bank_account_id FROM bank_transactions WHERE (description LIKE ? ESCAPE '\' OR counterparty LIKE ? ESCAPE '\' OR reference LIKE ? ESCAPE '\' OR kid LIKE ? ESCAPE '\'`
 	bankArgs := []any{like, like, like, like}
 	if isAmount {
@@ -70,6 +71,9 @@ func search(c *Ctx) (any, error) {
 				scanErr = rows.Scan(&h.ID, &h.Title, &h.Subtitle, &h.SubtitleNb)
 			default:
 				scanErr = rows.Scan(&h.ID, &h.Title, &h.Subtitle)
+				if s.kind == "journal" {
+					h.SubtitleNb = memoNb(h.Subtitle)
+				}
 			}
 			if h.SubtitleNb == "" {
 				h.SubtitleNb = h.Subtitle

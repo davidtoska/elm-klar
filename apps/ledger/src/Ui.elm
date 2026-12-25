@@ -7,6 +7,7 @@ module Ui exposing
     , formFrame
     , get
     , kindTone
+    , memo
     , money
     , pageHeader
     , rate
@@ -36,6 +37,7 @@ import Klar.Form.Submission as Submission
 import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
@@ -54,6 +56,18 @@ type Effect
     | ReplaceUrl String
     | PrintDocument
     | Renamed String
+
+
+{-| The text of an entry. The words the server wrote itself ("Reversal of JE-000504") come in
+Norwegian too; `memoNb` is empty for a text a person wrote.
+-}
+memo : Locale -> { a | memo : String, memoNb : String } -> String
+memo locale row =
+    if row.memoNb == "" then
+        row.memo
+
+    else
+        Locale.pick locale { en = row.memo, nb = row.memoNb }
 
 
 money : Settings -> Money -> String

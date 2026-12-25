@@ -327,7 +327,7 @@ func suggestVat(db DB, ln *lineCtx) ([]Suggestion, error) {
 	if err := db.QueryRow(`SELECT code FROM accounts WHERE system_key='vat_settlement'`).Scan(&code); err != nil {
 		return nil, err
 	}
-	return []Suggestion{{Score: 75, Kind: "vat", Badge: "vat", Acceptable: true, EntryNumber: term, EntryMemo: "VAT " + term, OtherAccount: code}}, nil
+	return []Suggestion{{Score: 75, Kind: "vat", Badge: "vat", Acceptable: true, EntryNumber: term, EntryMemo: "VAT " + term, EntryMemoNb: memoNb("VAT " + term), OtherAccount: code}}, nil
 }
 
 // markVatPaid records the entry that paid a filed term: a payment out of the bank to the

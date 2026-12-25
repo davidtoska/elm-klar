@@ -76,6 +76,7 @@ Repairs after the closing slices:
 - [x] Q1 (25 Dec): two testers used the app with every role; 43 of their 44 findings are fixed in the app and one belongs to the library (`Klar.Budget` at 390 px). FINDINGS, "Two testers with every role". Go cases in `server/qa_test.go`, browser cases named `ledger-1-*` and `ledger-2-*`.
 - [x] Q2 (25 Dec): the recheck found seven more (`ledger-r-1` to `ledger-r-7`: roles overwritten, imports that could not be resumed, five small ones); all fixed in the app. FINDINGS, "The recheck".
 - [x] Q3 (25 Dec): a fresh tester found four (`ledger-f1-1` to `ledger-f1-4`: conflict panels that left fields out, users overwritten, the budget comparison of a part of a month, focus in the split dialog); all fixed in the app. FINDINGS, "The final test".
+- [x] Q4 (25 Dec): another fresh tester found four (`ledger-f2-1` to `ledger-f2-4`: empty histories of customers and suppliers, a question before the form was checked, a budget message without its account, English texts of the server in Norwegian); all fixed in the app. FINDINGS, "The second final test".
 
 Rules for the orchestrator:
 

@@ -334,7 +334,7 @@ columns : Settings.Settings -> Locale -> List (Table.Column Api.Journal.EntryRow
 columns settings locale =
     [ Table.text (Table.columnId "number") (Lists.number locale) .number [ Table.width 130, Table.cell (\e -> ListKit.link settings (Route.JournalDetail e.id) e.number) ]
     , Table.text (Table.columnId "date") (Lists.date locale) (\e -> Ui.date settings e.date) [ Table.width 130 ]
-    , Table.text (Table.columnId "memo") (Lists.memo locale) .memo [ Table.minWidth 260 ]
+    , Table.text (Table.columnId "memo") (Lists.memo locale) (Ui.memo locale) [ Table.minWidth 260 ]
     , Table.text (Table.columnId "source") (Words.source locale) (\e -> Words.sourceName locale e.source) [ Table.width 130 ]
     , Table.text (Table.columnId "currency") (Lists.currency locale) .currency [ Table.width 90 ]
     , Table.money (Table.columnId "total") (Lists.total locale) .baseTotal []

@@ -88,6 +88,16 @@ test('T0 budget: change Q1 of 3100, the totals follow, save, reload, and the pro
   assert.equal((await api(app.url, cookie, 'GET', '/api/reports/profit-loss?from=2026-01-05&to=2026-03-31&compare=budget')).status, 422);
 });
 
+test('ledger-f2-3: a cell that is not an amount is named by its account and quarter beside Save', { timeout: 120000 }, async () => {
+  await open('/budget/2026');
+  const row = await page.evaluate(`document.getElementById('budget-costs-r2-c0').value`);
+  await type('budget-costs-r2-c3', '1x');
+  await see(page, `${row}, Q3: `);
+  assert.equal(await page.evaluate(`/\\bq3\\b/.test(document.body.innerText)`), false, 'the name of the field is not shown');
+  await type('budget-costs-r2-c3', '');
+  await see(page, `${row}, Q3: Enter an amount`);
+});
+
 test('the server refuses a balance sheet account by its line', { timeout: 60000 }, async () => {
   const current = (await api(app.url, cookie, 'GET', '/api/budgets/2026')).body;
   const refused = await api(app.url, cookie, 'PUT', '/api/budgets/2026', { version: current.version, lines: [{ account: '1920', q1: 1, q2: 1, q3: 1, q4: 1 }] });

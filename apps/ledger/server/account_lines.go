@@ -15,6 +15,7 @@ type AccountLine struct {
 	Number   string `json:"number"`
 	Date     string `json:"date"`
 	Memo     string `json:"memo"`
+	MemoNb   string `json:"memoNb,omitempty"`
 	Debit    int64  `json:"debit"`
 	Credit   int64  `json:"credit"`
 	Currency string `json:"currency"`
@@ -123,7 +124,9 @@ func (q *linesQuery) totals(db DB) (opening, debit, credit int64, err error) {
 
 func scanAccountLine(r *sql.Rows) (*AccountLine, error) {
 	var x AccountLine
-	return &x, r.Scan(&x.ID, &x.EntryID, &x.Number, &x.Date, &x.Memo, &x.Debit, &x.Credit, &x.Currency)
+	err := r.Scan(&x.ID, &x.EntryID, &x.Number, &x.Date, &x.Memo, &x.Debit, &x.Credit, &x.Currency)
+	x.MemoNb = memoNb(x.Memo)
+	return &x, err
 }
 
 func accountLines(c *Ctx) (any, error) {
@@ -194,7 +197,7 @@ func exportAccountLines(c *Ctx) (any, error) {
 		if q.desc {
 			run -= x.Debit - x.Credit
 		}
-		return []string{x.Number, x.Date, x.Memo, decimal(x.Debit), decimal(x.Credit), x.Currency, bal}, nil
+		return []string{x.Number, x.Date, c.memo(x.Memo), decimal(x.Debit), decimal(x.Credit), x.Currency, bal}, nil
 	})
 }
 

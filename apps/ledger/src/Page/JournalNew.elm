@@ -29,6 +29,7 @@ import Klar.Ids as Ids
 import Klar.Kbd as Kbd
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Money as Money exposing (Currency)
 import Klar.Popover as Popover
 import Klar.Remote as Remote exposing (Remote)
@@ -291,8 +292,8 @@ blocker settings model =
 
 {-| When the chart and the entry to copy have both arrived, fill the page from the entry.
 -}
-applyCopy : Model -> ( Model, Cmd Msg )
-applyCopy model =
+applyCopy : Locale -> Model -> ( Model, Cmd Msg )
+applyCopy locale model =
     case ( model.copy, Remote.toMaybe model.meta ) of
         ( Just entry, Just meta ) ->
             let
@@ -304,7 +305,7 @@ applyCopy model =
                         | form =
                             model.form
                                 |> Form.set fields.currency (Just entry.currency)
-                                |> Form.set fields.memo entry.memo
+                                |> Form.set fields.memo (Ui.memo locale entry)
                                 |> Form.markClean
                         , grid = Grid.init "entry-grid"
                         , rows = copied
@@ -352,7 +353,7 @@ update settings msg model =
                     Ui.settle model.meta result
 
                 ( next, cmd ) =
-                    applyCopy { model | meta = meta }
+                    applyCopy (Settings.locale settings) { model | meta = meta }
             in
             ( next, cmd, effect )
 
@@ -376,7 +377,7 @@ update settings msg model =
                 Ok entry ->
                     let
                         ( next, cmd ) =
-                            applyCopy { model | copy = Just entry }
+                            applyCopy (Settings.locale settings) { model | copy = Just entry }
                     in
                     ( next, cmd, NoEffect )
 

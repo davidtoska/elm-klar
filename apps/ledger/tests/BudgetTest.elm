@@ -50,6 +50,20 @@ suite =
             \_ ->
                 Sheet.saveLines Locale.en [ Budget.row [ ( "account", "3100" ), ( "q1", "abc" ), ( "q2", "1" ), ( "q3", "1" ), ( "q4", "1" ) ] ]
                     |> Expect.equal (Err "abc")
+        , test "ledger-f2-3: the first bad cell is named by its account and quarter" <|
+            \_ ->
+                let
+                    row account q3 =
+                        Budget.row [ ( "account", account ), ( "q1", "1" ), ( "q2", "1" ), ( "q3", q3 ), ( "q4", "1" ) ]
+
+                    named rows =
+                        Sheet.badCell Locale.en rows |> Maybe.map (\c -> ( c.line, c.account, ( c.quarter, c.problem == Nothing ) ))
+                in
+                [ named [ row "3100 Sales" "1", row "3200 Freight" "1x" ]
+                , named [ row "3100 Sales" "", row "3200 Freight" "1x" ]
+                , named [ row "3100 Sales" "1" ]
+                ]
+                    |> Expect.equal [ Just ( 2, "3200 Freight", ( "Q3", False ) ), Just ( 1, "3100 Sales", ( "Q3", True ) ), Nothing ]
         , test "whole months" <|
             \_ ->
                 [ Sheet.wholeMonths "2026-01-01" "2026-03-31"

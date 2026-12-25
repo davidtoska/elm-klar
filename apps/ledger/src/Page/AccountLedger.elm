@@ -366,7 +366,7 @@ columns settings locale withBalance =
         (Words.entryCol locale)
         .number
         [ Table.width 120, Table.unsortable, Table.cell (\l -> ListKit.link settings (Route.JournalDetail l.entryId) l.number) ]
-    , Table.text (Table.columnId "memo") (Words.memoCol locale) .memo [ Table.minWidth 200, Table.unsortable ]
+    , Table.text (Table.columnId "memo") (Words.memoCol locale) (Ui.memo locale) [ Table.minWidth 200, Table.unsortable ]
     , Table.money (Table.columnId "debit") (Words.debit locale) .debit [ Table.unsortable ]
     , Table.money (Table.columnId "credit") (Words.credit locale) .credit [ Table.unsortable ]
     ]

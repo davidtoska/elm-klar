@@ -60,6 +60,7 @@ type Bill struct {
 	Vat          int64      `json:"vat"`
 	Gross        int64      `json:"gross"`
 	Status       string     `json:"status"` // draft, submitted, approved, paid, rejected, void
+	MemoNb       string     `json:"memoNb,omitempty"`
 	Kid          string     `json:"kid"`
 	Paid         int64      `json:"paid"`
 	Outstanding  int64      `json:"outstanding"` // what is owed: 0 until approved
@@ -88,6 +89,9 @@ func scanBill(r interface{ Scan(...any) error }, today string) (*Bill, error) {
 	if b.Status == "approved" {
 		b.Outstanding = b.Gross - b.Paid
 		b.Overdue = today != "" && b.DueDate < today
+	}
+	if reason, ok := strings.CutPrefix(b.Memo, "Reversed: "); ok && b.Status == "void" {
+		b.MemoNb = "Tilbakeført: " + reason // the note reverseBill writes
 	}
 	return &b, err
 }

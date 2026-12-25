@@ -25,6 +25,7 @@ suggestion kind acceptable invoiceIds =
     , entryNumber = "JE-000077"
     , entryDate = "2026-12-01"
     , entryMemo = ""
+    , entryMemoNb = ""
     , difference = nok 0
     , acceptable = acceptable
     , otherLineId = 0

@@ -17,7 +17,6 @@ import Json.Decode as Decode
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
-import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
 import Klar.Icon as Icon
 import Klar.Ids as Ids
@@ -31,8 +30,8 @@ import Klar.Stat as Stat
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
+import Ledger.History as History
 import Route
-import Time
 import Ui exposing (Effect(..))
 
 
@@ -240,26 +239,20 @@ historyCard settings model =
             Settings.locale settings
 
         event b =
-            Date.posixFromIso b.billDate
-                |> Maybe.map
-                    (\at ->
-                        ( Time.posixToMillis at
-                        , Timeline.event (b.number ++ " " ++ B.statusName locale b.status) at (Ui.money settings b.gross)
-                            |> Timeline.withHref (Route.href (Route.BillDetail b.id))
-                        )
-                    )
+            History.onDay b.billDate
+                (\day ->
+                    Timeline.dayEvent (String.fromInt b.id) day (b.number ++ " " ++ B.statusName locale b.status)
+                        |> Timeline.withDescription (Ui.money settings b.gross)
+                        |> Timeline.withHref (Route.href (Route.BillDetail b.id))
+                )
     in
     Card.view [ Card.title (B.history locale), Card.headingLevel 2, Card.id "supplier-history" ]
-        [ Timeline.view
+        [ Timeline.viewRemote
             [ Timeline.settings settings
+            , Timeline.onRetry ReloadBills
             , Timeline.ariaLabel (B.history locale)
             , Timeline.headingLevel 3
             , Timeline.emptyTitle (B.noHistory locale)
             ]
-            (Remote.toMaybe model.bills
-                |> Maybe.withDefault []
-                |> List.filterMap event
-                |> List.sortBy (Tuple.first >> negate)
-                |> List.map Tuple.second
-            )
+            (Remote.map (List.filterMap event >> History.newestFirst settings) model.bills)
         ]

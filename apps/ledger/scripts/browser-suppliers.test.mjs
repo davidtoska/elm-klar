@@ -110,3 +110,19 @@ test('the filter bar narrows the list by country, a saved view survives, and the
   await page.wait(`!!document.getElementById('supplier-facts')`, 'facts');
   await see(page, 'Default account');
 });
+
+test('ledger-f2-1: the history of a supplier lists its bills, newest first, with number, amount and link', { timeout: 120000 }, async () => {
+  const bills = (await api(app.url, cookie, 'GET', '/api/bills?pageSize=100&sort=billDate&dir=desc')).body.items;
+  const id = bills[0].supplierId;
+  const own = bills.filter(b => b.supplierId === id).slice(0, 10);
+  assert.ok(own.length > 1, 'a supplier with bills');
+  await open(`/suppliers/${id}`, own[0].supplierName);
+  await page.wait(`document.querySelectorAll('#supplier-history a[href^="/bills/"]').length === ${own.length}`, 'an event for each bill');
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('#supplier-history a[href^="/bills/"]')].map(a => a.getAttribute('href'))`), own.map(b => `/bills/${b.id}`));
+  const history = await page.evaluate(`document.getElementById('supplier-history').innerText`);
+  for (const b of own) {
+    assert.ok(history.includes(b.number), b.number);
+    assert.ok(history.includes((b.gross / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })), `the amount of ${b.number}`);
+  }
+  assert.deepEqual(await checkPage(page), []);
+});

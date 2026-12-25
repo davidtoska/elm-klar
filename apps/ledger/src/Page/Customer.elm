@@ -39,8 +39,8 @@ import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
+import Ledger.History as History
 import Route
-import Time
 import Ui exposing (Effect(..))
 import Url.Builder
 
@@ -731,19 +731,21 @@ historyPanel settings model =
             Settings.locale settings
     in
     Card.view [ Card.title (Words.tabHistory locale), Card.headingLevel 2, Card.id "customer-history-card" ]
-        (RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (Copy.loading locale), RemoteView.settings settings ]
-            model.detail
-            (\d ->
-                [ Timeline.view
-                    [ Timeline.settings settings
-                    , Timeline.ariaLabel (Words.tabHistory locale)
-                    , Timeline.headingLevel 3
-                    , Timeline.emptyTitle (Words.noHistory locale)
-                    ]
-                    (events settings d (Remote.toMaybe model.invoices |> Maybe.map Tuple.first |> Maybe.withDefault []))
-                ]
-            )
-        )
+        [ Timeline.viewRemote
+            [ Timeline.settings settings
+            , Timeline.ariaLabel (Words.tabHistory locale)
+            , Timeline.headingLevel 3
+            , Timeline.emptyTitle (Words.noHistory locale)
+            , Timeline.onRetry
+                (if Remote.isFailed model.detail then
+                    Reload
+
+                 else
+                    ReloadInvoices
+                )
+            ]
+            (Remote.map2 (\d ( invoices, _ ) -> events settings d invoices) model.detail model.invoices)
+        ]
 
 
 {-| The documents and the changes of the record, newest first.
@@ -757,27 +759,31 @@ events settings d invoices =
         changes =
             List.map
                 (\e ->
-                    ( Time.posixToMillis e.at
-                    , Timeline.event (String.fromInt e.id) e.at (Copy.Trail.action locale e.action) |> Timeline.withDescription (Copy.Trail.detail locale e.detail) |> Timeline.withAuthor e.userName
-                    )
+                    Timeline.event ("change-" ++ String.fromInt e.id) e.at (Copy.Trail.action locale e.action)
+                        |> Timeline.withDescription (Copy.Trail.detail locale e.detail)
+                        |> Timeline.withAuthor e.userName
+                        |> History.moment e.at
                 )
-                d.trail
+                (List.reverse d.trail)
 
         documents =
             invoices
                 |> List.filter (\i -> not (String.isEmpty i.number))
                 |> List.filterMap
                     (\i ->
-                        Date.posixFromIso i.issueDate
-                            |> Maybe.map
-                                (\at ->
-                                    ( Time.posixToMillis at
-                                    , Timeline.event (Words.invoiceIssued locale i.number) at (Ui.money settings i.gross)
-                                        |> Timeline.withHref (Route.href (Route.InvoiceDetail i.id))
+                        History.onDay i.issueDate
+                            (\day ->
+                                Timeline.dayEvent ("invoice-" ++ String.fromInt i.id)
+                                    day
+                                    (if i.kind == "credit_note" then
+                                        Words.creditNoteIssued locale i.number
+
+                                     else
+                                        Words.invoiceIssued locale i.number
                                     )
-                                )
+                                    |> Timeline.withDescription (Ui.money settings i.gross)
+                                    |> Timeline.withHref (Route.href (Route.InvoiceDetail i.id))
+                            )
                     )
     in
-    (changes ++ documents)
-        |> List.sortBy (Tuple.first >> negate)
-        |> List.map Tuple.second
+    History.newestFirst settings (documents ++ changes)

@@ -1,4 +1,4 @@
-module Api.Json exposing (andMap, answer, itemsDecoder, listDecoder, moneyIn, nokMoney, posixDecoder, req)
+module Api.Json exposing (andMap, answer, itemsDecoder, listDecoder, moneyIn, nokMoney, optional, posixDecoder, req)
 
 {-| The decoder helpers every `Api.<Area>` module shares. No transport here.
 -}
@@ -18,6 +18,13 @@ andMap =
 req : String -> Decoder a -> Decoder (a -> b) -> Decoder b
 req name decoder =
     andMap (Decode.field name decoder)
+
+
+{-| A field the server leaves out when it has nothing to say.
+-}
+optional : String -> Decoder a -> a -> Decoder (a -> b) -> Decoder b
+optional name decoder default =
+    andMap (Decode.oneOf [ Decode.field name decoder, Decode.succeed default ])
 
 
 nokMoney : String -> Decoder Money

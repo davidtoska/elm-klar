@@ -1,4 +1,4 @@
-module Ledger.Budget exposing (accountCode, columns, formula, rowsOf, saveLines, snapshot, wholeMonths)
+module Ledger.Budget exposing (CellProblem, accountCode, badCell, columns, formula, rowsOf, saveLines, snapshot, wholeMonths)
 
 {-| The budget sheet of screen 37, pure: the API lines as `Klar.Budget` rows and back. The Account
 cell holds the code and the name ("3100 Sales of services"); the code, the digits at the start of
@@ -105,6 +105,40 @@ saveLines locale rows =
                 |> Result.map (\quarters -> ( accountCode (Budget.cellValue "account" row), quarters ))
     in
     combine (List.map one rows)
+
+
+{-| A cell that is not an amount: the line (from 1) and its account, the quarter as the heading
+writes it, and what is wrong (`Nothing`: it is empty).
+-}
+type alias CellProblem =
+    { line : Int, account : String, quarter : String, problem : Maybe Money.Problem }
+
+
+{-| The first cell of a sheet that is not an amount.
+-}
+badCell : Locale -> List Budget.Row -> Maybe CellProblem
+badCell locale rows =
+    let
+        cell line row key =
+            let
+                found problem =
+                    Just { line = line, account = String.trim (Budget.cellValue "account" row), quarter = String.toUpper key, problem = problem }
+            in
+            if String.trim (Budget.cellValue key row) == "" then
+                found Nothing
+
+            else
+                case Money.parse locale Money.nok (Budget.cellValue key row) of
+                    Ok _ ->
+                        Nothing
+
+                    Err problem ->
+                        found (Just problem)
+    in
+    rows
+        |> List.indexedMap (\index row -> List.filterMap (cell (index + 1) row) quarterKeys)
+        |> List.concat
+        |> List.head
 
 
 combine : List (Result e a) -> Result e (List a)

@@ -81,6 +81,7 @@ type vatLine struct {
 	Number  string `json:"number"`
 	Date    string `json:"date"`
 	Memo    string `json:"memo"`
+	MemoNb  string `json:"memoNb,omitempty"`
 	Account string `json:"account"`
 	Code    string `json:"code"`
 	Basis   *int64 `json:"basis"` // null on a line the return takes no basis from
@@ -115,6 +116,7 @@ WHERE l.vat_code=? AND e.source<>'vat' AND l.entry_date>=? AND l.entry_date<=? O
 		if err := rows.Scan(&l.ID, &l.EntryID, &l.Number, &l.Date, &l.Memo, &l.Account, &l.Code, &l.Basis, &l.Tax); err != nil {
 			return nil, err
 		}
+		l.MemoNb = memoNb(l.Memo)
 		out = append(out, l)
 	}
 	return map[string]any{"rows": out, "total": len(out), "code": code, "term": t.Label}, rows.Err()

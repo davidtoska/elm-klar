@@ -81,8 +81,11 @@ async function englishOnPage() {
     return out;
   })()`);
   const known = new Set(leftovers);
-  return [...new Set(shown)].filter(text => known.has(text) || /^(Line|Row) \d+\b/.test(text));
+  return [...new Set(shown)].filter(text => known.has(text) || /^(Line|Row) \d+\b/.test(text) || generated.test(text));
 }
+
+// ledger-f2-4: the words the server writes in an entry or in the log, in front of a number.
+const generated = /\b(Reversal|Payment|Refund) of (bill )?[A-Z]{2,3}-\d{6}|\b(Invoice|Bill|Credit note|Reminder fee|Bad debt|Advance used on) [A-Z]{2,3}-\d{6}|\bVAT (return )?\d{4}-T\d|\b\d+ (rows|lines)$|signed in$/;
 
 const dark = `(() => { const m = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).map(Number); return (m[0] + m[1] + m[2]) / 3 < 100; })()`;
 

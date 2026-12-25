@@ -6,7 +6,7 @@ steps, payments or trail; only the page asks for them.
 -}
 
 import Api.Journal exposing (Audit, auditDecoder)
-import Api.Json exposing (andMap, nokMoney, req)
+import Api.Json exposing (andMap, nokMoney, optional, req)
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Money exposing (Money)
 
@@ -63,6 +63,7 @@ type alias Bill =
     , billDate : String
     , dueDate : String
     , memo : String
+    , memoNb : String
     , net : Money
     , vat : Money
     , gross : Money
@@ -108,6 +109,7 @@ billDecoder =
         |> req "billDate" Decode.string
         |> req "dueDate" Decode.string
         |> req "memo" Decode.string
+        |> optional "memoNb" Decode.string ""
         |> andMap (nokMoney "net")
         |> andMap (nokMoney "vat")
         |> andMap (nokMoney "gross")

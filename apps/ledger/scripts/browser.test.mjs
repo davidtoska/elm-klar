@@ -602,6 +602,10 @@ test('S10 journal: filter survives reload, generated line marked, own reversal r
   const theirs = (await api(app.url, anna, 'POST', '/api/journal', entry('S10 annas bilag'))).body;
   await visit(`/journal/${theirs.id}`);
   await settled(theirs.number);
+  // ledger-f2-2: the form is checked before the question is asked.
+  await click(page, 'button', 'Reverse the entry');
+  await page.wait(`document.activeElement?.closest('#entry-reverse') && !!document.querySelector('#entry-reverse [aria-invalid="true"]')`, 'the missing reason is said at once');
+  assert.equal(await page.evaluate(`document.body.innerText.includes('This cannot be undone')`), false, 'nothing is asked for a form that cannot be sent');
   await fill(page, 'Reason', 'Dobbelttrykk');
   await click(page, 'button', 'Reverse the entry');
   await see(page, 'This cannot be undone');

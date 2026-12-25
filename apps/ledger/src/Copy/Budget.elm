@@ -3,6 +3,7 @@ module Copy.Budget exposing
     , budget
     , budgetIntro
     , budgetSaved
+    , cellProblem
     , colBudget
     , compareBudget
     , compareBudgetNeedsMonths
@@ -10,6 +11,7 @@ module Copy.Budget exposing
     , copyLast
     , costs
     , emptyBody
+    , emptyCell
     , emptyTitle
     , fillActuals
     , income
@@ -115,6 +117,27 @@ problems =
 lineProblem : Locale -> Int -> String -> String -> String
 lineProblem locale number code message =
     t ("Line " ++ String.fromInt number ++ " (" ++ code ++ "): " ++ message) ("Linje " ++ String.fromInt number ++ " (" ++ code ++ "): " ++ message) locale
+
+
+{-| "3100 Sales of services, Q3: Must be an amount"; a line with no account is named by its sheet and number.
+-}
+cellProblem : Locale -> { sheet : String, line : Int, account : String, quarter : String } -> String -> String
+cellProblem locale cell message =
+    (if cell.account == "" then
+        t (cell.sheet ++ ", line " ++ String.fromInt cell.line) (cell.sheet ++ ", linje " ++ String.fromInt cell.line) locale
+
+     else
+        cell.account
+    )
+        ++ ", "
+        ++ cell.quarter
+        ++ ": "
+        ++ message
+
+
+emptyCell : Locale -> String
+emptyCell =
+    t "Enter an amount" "Skriv inn et beløp"
 
 
 notAmount : Locale -> String -> String

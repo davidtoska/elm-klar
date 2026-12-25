@@ -4,7 +4,7 @@ module Api.Journal exposing (Audit, Entry, EntryLine, EntryRow, auditDecoder, en
 and its trail.
 -}
 
-import Api.Json exposing (andMap, moneyIn, nokMoney, posixDecoder, req)
+import Api.Json exposing (andMap, moneyIn, nokMoney, optional, posixDecoder, req)
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Money as Money exposing (Money)
 import Time
@@ -15,6 +15,7 @@ type alias EntryRow =
     , number : String
     , date : String
     , memo : String
+    , memoNb : String
     , currency : String
     , total : Int
     , baseTotal : Money
@@ -47,6 +48,7 @@ type alias EntryLine =
     , baseDebit : Money
     , baseCredit : Money
     , memo : String
+    , memoNb : String
     , vatCode : String
     , generated : Bool
     }
@@ -57,6 +59,7 @@ type alias Entry =
     , number : String
     , date : String
     , memo : String
+    , memoNb : String
     , currency : String
     , total : Money
     , baseTotal : Money
@@ -86,6 +89,7 @@ entryRowDecoder =
         |> req "number" Decode.string
         |> req "date" Decode.string
         |> req "memo" Decode.string
+        |> optional "memoNb" Decode.string ""
         |> req "currency" Decode.string
         |> req "total" Decode.int
         |> andMap (nokMoney "baseTotal")
@@ -122,6 +126,7 @@ entryLineDecoder code =
         |> andMap (nokMoney "baseDebit")
         |> andMap (nokMoney "baseCredit")
         |> req "memo" Decode.string
+        |> optional "memoNb" Decode.string ""
         |> req "vatCode" Decode.string
         |> req "generated" Decode.bool
 
@@ -136,6 +141,7 @@ entryDecoder =
                     |> req "number" Decode.string
                     |> req "date" Decode.string
                     |> req "memo" Decode.string
+                    |> optional "memoNb" Decode.string ""
                     |> req "currency" Decode.string
                     |> andMap (moneyIn "currency" "total")
                     |> andMap (nokMoney "baseTotal")

@@ -24,7 +24,7 @@ func (h *harness) sendLang(role, lang, method, path string, body any) reply {
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: h.as(role)})
 	rec := httptest.NewRecorder()
 	h.serve(rec, req)
-	out := reply{status: rec.Code, header: rec.Header()}
+	out := reply{status: rec.Code, raw: rec.Body.String(), header: rec.Header()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
 	return out
 }

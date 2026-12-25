@@ -487,7 +487,7 @@ linesCard settings model =
                         , Table.cell (\l -> Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.JournalDetail l.entryId))) l.number)
                         ]
                     , Table.text (Table.columnId "account") (V.colAccount locale) .account [ Table.unsortable, Table.width 90 ]
-                    , Table.text (Table.columnId "memo") (V.colMemo locale) .memo [ Table.unsortable, Table.minWidth 200 ]
+                    , Table.text (Table.columnId "memo") (V.colMemo locale) (Ui.memo locale) [ Table.unsortable, Table.minWidth 200 ]
                     , Table.text (Table.columnId "basis") (V.colBasis locale) (.basis >> Maybe.map (Ui.money settings) >> Maybe.withDefault "") [ Table.unsortable, Table.alignRight ]
                     , Table.money (Table.columnId "tax") (V.colTax locale) .tax [ Table.unsortable ]
                     ]

@@ -15,7 +15,7 @@ module Api.Accounts exposing
 {-| The chart of accounts, the lines of one account and its monthly trend, as the server sends them.
 -}
 
-import Api.Json exposing (andMap, nokMoney, req)
+import Api.Json exposing (andMap, nokMoney, optional, req)
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
@@ -95,6 +95,7 @@ type alias Line =
     , number : String
     , date : String
     , memo : String
+    , memoNb : String
     , debit : Money
     , credit : Money
     , balance : Maybe Money
@@ -109,6 +110,7 @@ lineDecoder =
         |> req "number" Decode.string
         |> req "date" Decode.string
         |> req "memo" Decode.string
+        |> optional "memoNb" Decode.string ""
         |> andMap (nokMoney "debit")
         |> andMap (nokMoney "credit")
         |> andMap (Decode.maybe (nokMoney "balance"))

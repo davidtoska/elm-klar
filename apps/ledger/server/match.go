@@ -34,6 +34,7 @@ type Suggestion struct {
 	EntryNumber    string       `json:"entryNumber"`
 	EntryDate      string       `json:"entryDate"`
 	EntryMemo      string       `json:"entryMemo"`
+	EntryMemoNb    string       `json:"entryMemoNb,omitempty"`
 	Difference     int64        `json:"difference"`
 	Acceptable     bool         `json:"acceptable"`
 	Currency       string       `json:"currency"`
@@ -253,6 +254,7 @@ func suggestExisting(db DB, ln *lineCtx) ([]Suggestion, error) {
 		if err := rows.Scan(&s.EntryID, &s.EntryNumber, &s.EntryDate, &s.EntryMemo, &net); err != nil {
 			return nil, err
 		}
+		s.EntryMemoNb = memoNb(s.EntryMemo)
 		out = append(out, s)
 	}
 	return out, rows.Err()

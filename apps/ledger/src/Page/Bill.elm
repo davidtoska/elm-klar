@@ -543,7 +543,7 @@ facts settings b =
                     Nothing ->
                         Html.text "-"
                 )
-            , DescriptionList.maybe (B.memo locale) (filled b.memo)
+            , DescriptionList.maybe (B.memo locale) (filled (Ui.memo locale b))
             ]
                 ++ (case b.run of
                         Just run ->

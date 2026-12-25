@@ -15,6 +15,7 @@ type EntryRow struct {
 	Number    string `json:"number"`
 	Date      string `json:"date"`
 	Memo      string `json:"memo"`
+	MemoNb    string `json:"memoNb,omitempty"`
 	Currency  string `json:"currency"`
 	Total     int64  `json:"total"`
 	BaseTotal int64  `json:"baseTotal"`
@@ -64,9 +65,9 @@ func journalSpec(c *Ctx) *klar.List {
 		Sort: "date", Desc: true, Key: "e.id",
 	}
 	if q := c.str("q"); q != "" {
-		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
-		cond := `(e.number LIKE ? ESCAPE '\' OR e.memo LIKE ? ESCAPE '\'`
-		args := []any{"%" + esc + "%", "%" + esc + "%"}
+		likes := memoLikes(c, q)
+		cond := `(e.number LIKE ? ESCAPE '\' OR ` + memoCondition("e.memo", len(likes))
+		args := append([]any{"%" + likeEscape(q) + "%"}, likes...)
 		if amount, ok := parseAmount(q); ok {
 			cond += ` OR e.total=? OR e.base_total=?`
 			args = append(args, amount, amount)
@@ -112,6 +113,7 @@ func journalSpec(c *Ctx) *klar.List {
 func scanEntryRow(r *sql.Rows) (EntryRow, error) {
 	var e EntryRow
 	err := r.Scan(&e.ID, &e.Number, &e.Date, &e.Memo, &e.Currency, &e.Total, &e.BaseTotal, &e.Lines, &e.Status, &e.Source, &e.CreatedBy)
+	e.MemoNb = memoNb(e.Memo)
 	return e, err
 }
 
@@ -122,7 +124,7 @@ func exportJournal(c *Ctx) (any, error) {
 		c.say("Total", "Sum"), c.say("Total (NOK)", "Sum (NOK)"), c.say("Source", "Kilde"), c.say("Status", "Status"), c.say("Author", "Opprettet av")}
 	return c.writeCSV("journal", header, l, func(r *sql.Rows) ([]string, error) {
 		e, err := scanEntryRow(r)
-		return []string{e.Number, e.Date, e.Memo, e.Currency, decimal(e.Total), decimal(e.BaseTotal), e.Source, e.Status, e.CreatedBy}, err
+		return []string{e.Number, e.Date, c.memo(e.Memo), e.Currency, decimal(e.Total), decimal(e.BaseTotal), e.Source, e.Status, e.CreatedBy}, err
 	})
 }
 

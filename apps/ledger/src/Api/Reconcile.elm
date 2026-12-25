@@ -22,7 +22,7 @@ module Api.Reconcile exposing
 suggestion, the scored suggestions of one line, and the answer of a match.
 -}
 
-import Api.Json exposing (andMap, moneyIn, nokMoney, req)
+import Api.Json exposing (andMap, moneyIn, nokMoney, optional, req)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Money exposing (Money)
@@ -86,6 +86,7 @@ type alias Suggestion =
     , entryNumber : String
     , entryDate : String
     , entryMemo : String
+    , entryMemoNb : String
     , difference : Money
     , acceptable : Bool
     , otherLineId : Int
@@ -145,11 +146,6 @@ lineDecoder =
         |> req "bankAccountId" Decode.int
 
 
-optional : String -> Decoder a -> a -> Decoder (a -> b) -> Decoder b
-optional name decoder fallback =
-    andMap (Decode.oneOf [ Decode.field name decoder, Decode.succeed fallback ])
-
-
 linesDecoder : Decoder ( List Line, Int )
 linesDecoder =
     Api.Json.itemsDecoder lineDecoder
@@ -195,6 +191,7 @@ suggestionDecoder =
                     |> req "entryNumber" Decode.string
                     |> req "entryDate" Decode.string
                     |> req "entryMemo" Decode.string
+                    |> optional "entryMemoNb" Decode.string ""
                     |> andMap (moneyIn "currency" "difference")
                     |> req "acceptable" Decode.bool
                     |> optional "otherLineId" Decode.int 0

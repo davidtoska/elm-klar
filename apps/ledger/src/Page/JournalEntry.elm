@@ -152,12 +152,24 @@ update settings msg model =
             ( { model | form = state }, Cmd.map FormMsg cmd, NoEffect )
 
         Ask ->
-            -- klar-lint: verified Ui.formFrame gives its save button the id "<form id>-save"
             let
-                ( dialog, cmd ) =
-                    ConfirmDialog.open "reverse-form-save" (ConfirmDialog.clearFailure model.confirm)
+                -- only to learn whether the form can be sent; it is sent, with its ticket, on Reverse
+                attempt =
+                    Form.submit (Settings.locale settings) form model.form
             in
-            ( { model | confirm = dialog }, Cmd.map DialogMsg cmd, NoEffect )
+            if Submission.status (Form.submission model.form) == FormLayout.Submitting then
+                ( model, Cmd.none, NoEffect )
+
+            else if attempt.request == Nothing then
+                ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, NoEffect )
+
+            else
+                -- klar-lint: verified Ui.formFrame gives its save button the id "<form id>-save"
+                let
+                    ( dialog, cmd ) =
+                        ConfirmDialog.open "reverse-form-save" (ConfirmDialog.clearFailure model.confirm)
+                in
+                ( { model | confirm = dialog }, Cmd.map DialogMsg cmd, NoEffect )
 
         Cancel ->
             if ConfirmDialog.isBusy model.confirm then
@@ -264,7 +276,7 @@ lineColumns settings foreign =
             Settings.locale settings
     in
     [ Table.text (Table.columnId "account") (Words.account locale) (accountText locale) [ Table.minWidth 320, Table.unsortable, Table.cell (accountCell settings) ]
-    , Table.text (Table.columnId "memo") (Words.memo locale) .memo [ Table.minWidth 160, Table.unsortable ]
+    , Table.text (Table.columnId "memo") (Words.memo locale) (Ui.memo locale) [ Table.minWidth 160, Table.unsortable ]
     , Table.text (Table.columnId "vat") (Words.vatCode locale) .vatCode [ Table.width 90, Table.unsortable ]
     , Table.money (Table.columnId "debit") (Words.debit locale) .debit [ Table.unsortable, Table.footerSum ]
     , Table.money (Table.columnId "credit") (Words.credit locale) .credit [ Table.unsortable, Table.footerSum ]
@@ -311,7 +323,7 @@ view settings permissions model =
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings
             { title = entry |> Maybe.map .number |> Maybe.withDefault (Words.entryTitle locale)
-            , subtitle = entry |> Maybe.map .memo |> Maybe.withDefault ""
+            , subtitle = entry |> Maybe.map (Ui.memo locale) |> Maybe.withDefault ""
             , back = Just ( Route.href Route.Journal, Copy.journal locale )
             , actions =
                 case entry of
@@ -402,7 +414,7 @@ details settings e =
     in
     DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ]
         ([ DescriptionList.text (Words.date locale) (Ui.date settings e.date)
-         , DescriptionList.text (Words.memo locale) e.memo
+         , DescriptionList.text (Words.memo locale) (Ui.memo locale e)
          , DescriptionList.text (Lists.currency locale) e.currency
          ]
             ++ (if e.currency == "NOK" then

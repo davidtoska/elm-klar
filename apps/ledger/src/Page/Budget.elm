@@ -279,6 +279,31 @@ total locale sheet =
     Budget.total locale sheet
 
 
+{-| Why a sheet cannot be saved, with the account and the quarter: with fifty lines the row itself
+can be far out of sight. A total that is too large belongs to no cell.
+-}
+sheetProblem : Locale -> String -> Budget.State -> Maybe String
+sheetProblem locale name sheet =
+    case ( Sheet.badCell locale (Budget.rows sheet), total locale sheet ) of
+        ( Just cell, _ ) ->
+            cell.problem
+                |> Maybe.map (Money.problemText locale)
+                |> Maybe.withDefault (B.emptyCell locale)
+                |> B.cellProblem locale { sheet = name, line = cell.line, account = cell.account, quarter = cell.quarter }
+                |> Just
+
+        ( Nothing, Err problem ) ->
+            Just (name ++ ": " ++ Budget.problemText locale problem)
+
+        _ ->
+            Nothing
+
+
+firstJust : List (Maybe a) -> Maybe a
+firstJust =
+    List.filterMap identity >> List.head
+
+
 view : Settings -> List String -> Model -> Html Msg
 view settings permissions model =
     let
@@ -318,15 +343,7 @@ body settings canEdit model budget =
             ]
 
         problem =
-            case ( total locale model.income, total locale model.costs ) of
-                ( Err p, _ ) ->
-                    Just (Budget.problemText locale p)
-
-                ( _, Err p ) ->
-                    Just (Budget.problemText locale p)
-
-                _ ->
-                    Nothing
+            firstJust [ sheetProblem locale (B.income locale) model.income, sheetProblem locale (B.costs locale) model.costs ]
 
         saveButton =
             Button.view

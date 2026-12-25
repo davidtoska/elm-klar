@@ -3,7 +3,7 @@ module Api.Vat exposing (Line, LineList, Return, Row, Version, lineListDecoder, 
 {-| The VAT terms and the return of one term (S20). Amounts are NOK minor units.
 -}
 
-import Api.Json exposing (andMap, nokMoney, req)
+import Api.Json exposing (andMap, nokMoney, optional, req)
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Money exposing (Money)
 import Time
@@ -66,6 +66,7 @@ type alias Line =
     , number : String
     , date : String
     , memo : String
+    , memoNb : String
     , account : String
     , basis : Maybe Money
     , tax : Money
@@ -155,6 +156,7 @@ lineListDecoder =
                     |> req "number" Decode.string
                     |> req "date" Decode.string
                     |> req "memo" Decode.string
+                    |> optional "memoNb" Decode.string ""
                     |> req "account" Decode.string
                     |> andMap (Decode.maybe (nokMoney "basis"))
                     |> andMap (nokMoney "tax")

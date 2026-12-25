@@ -11,6 +11,7 @@ module Copy.Customers exposing
     , contactName
     , countryHint
     , creditLimit
+    , creditNoteIssued
     , days
     , daysUnit
     , details
@@ -320,6 +321,11 @@ daysUnit locale =
 statementBalance : Locale -> String
 statementBalance locale =
     Locale.pick locale { nb = "Saldo (NOK)", en = "Balance (NOK)" }
+
+
+creditNoteIssued : Locale -> String -> String
+creditNoteIssued locale number =
+    Locale.pick locale { nb = "Kreditnota " ++ number ++ " utstedt", en = "Credit note " ++ number ++ " issued" }
 
 
 invoiceIssued : Locale -> String -> String

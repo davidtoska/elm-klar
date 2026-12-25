@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, click, fill, frames, problems, see, sessionCookie, shoot, startApp } from './server.mjs';
+import { api, checkPage, click, fill, frames, problems, see, sessionCookie, shoot, startApp } from './server.mjs';
 
 const ANNA = { email: 'anna.accountant@ledger.example', password: 'ledger-accountant-1' };
 
@@ -190,6 +190,16 @@ test('J4 credit in full: the credit note links to the invoice and back, and rece
   assert.equal(original.status, 'credited');
   assert.equal(original.baseSettled, original.baseClaim);
   assert.ok(original.creditedBy);
+
+  // ledger-f2-1: both documents are in the history of the customer, by number, amount and link.
+  await visit(`/customers/${original.customerId}?tab=history`);
+  const card = `document.getElementById('customer-history-card')`;
+  await page.wait(`!!${card}?.querySelector('a[href="/invoices/${issued.id}"]')`, 'the invoice in the history');
+  const history = await page.evaluate(`${card}.innerText`);
+  assert.match(history, new RegExp(`Invoice ${issued.number} issued`));
+  assert.match(history, /Credit note CN-\d{6} issued/);
+  assert.ok(history.includes('625.00'), 'the gross amount');
+  assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
 

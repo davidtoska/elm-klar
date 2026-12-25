@@ -436,6 +436,7 @@ type EntryLine struct {
 	BaseDebit   int64  `json:"baseDebit"`
 	BaseCredit  int64  `json:"baseCredit"`
 	Memo        string `json:"memo"`
+	MemoNb      string `json:"memoNb,omitempty"`
 	VatCode     string `json:"vatCode"`
 	Generated   bool   `json:"generated"`
 }
@@ -488,6 +489,7 @@ FROM journal_lines l JOIN accounts a ON a.id=l.account_id WHERE l.entry_id=+? OR
 		if err := rows.Scan(&l.ID, &l.AccountID, &l.AccountCode, &l.AccountName, &l.AccountNb, &l.Debit, &l.Credit, &l.BaseDebit, &l.BaseCredit, &l.Memo, &l.VatCode, &l.Generated); err != nil {
 			return nil, err
 		}
+		l.MemoNb = memoNb(l.Memo)
 		e.Rows = append(e.Rows, l)
 	}
 	if err := rows.Err(); err != nil {
@@ -497,6 +499,7 @@ FROM journal_lines l JOIN accounts a ON a.id=l.account_id WHERE l.entry_id=+? OR
 	if err != nil && err != sql.ErrNoRows {
 		return nil, err
 	}
+	e.MemoNb = memoNb(e.Memo)
 	e.Trail, err = trailOf(db, "journal", id)
 	return &e, err
 }

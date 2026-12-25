@@ -402,9 +402,12 @@ suggestionCard settings canWrite busy line index s =
         locale =
             Settings.locale settings
 
+        entryMemo =
+            Ui.memo locale { memo = s.entryMemo, memoNb = s.entryMemoNb }
+
         what =
             if s.kind == "existing" then
-                [ Text.paragraph (s.entryNumber ++ " - " ++ Ui.date settings s.entryDate ++ " - " ++ s.entryMemo)
+                [ Text.paragraph (s.entryNumber ++ " - " ++ Ui.date settings s.entryDate ++ " - " ++ entryMemo)
                 , Text.caption (T.postsLink locale)
                 ]
 
@@ -418,7 +421,7 @@ suggestionCard settings canWrite busy line index s =
                 ]
 
             else if s.kind == "vat" then
-                [ Text.paragraph (s.entryMemo ++ " - " ++ s.otherAccount) ]
+                [ Text.paragraph (entryMemo ++ " - " ++ s.otherAccount) ]
 
             else if s.kind == "rule" then
                 [ Text.paragraph (Rules.account locale ++ " " ++ Rules.target locale s.accountCode s.vatCode ++ " - " ++ s.entryMemo)

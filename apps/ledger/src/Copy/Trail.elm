@@ -72,9 +72,79 @@ detail locale text =
         , ( "draft edited", "kladd endret" )
         , ( "draft deleted", "kladd slettet" )
         ]
+        |> fixed locale
         |> String.split " "
         |> List.map (amount locale)
         |> String.join " "
+
+
+{-| The details that are the server's own words from end to end. They are told by their whole shape,
+so a reason or a name that holds one of the words is left as the person wrote it.
+-}
+fixed : Locale -> String -> String
+fixed locale text =
+    let
+        pick en nb =
+            Locale.pick locale { en = en, nb = nb }
+
+        ending en nb =
+            if String.endsWith en text then
+                Just (String.dropRight (String.length en) text ++ pick en nb)
+
+            else
+                Nothing
+
+        counted word =
+            Dict.get word countedWords |> Maybe.map (Locale.pick locale) |> Maybe.withDefault word
+    in
+    case String.split " " text of
+        [ number, "reversal" ] ->
+            number ++ " " ++ pick "reversal" "reversering"
+
+        [ number, "level", level ] ->
+            String.join " " [ number, pick "level" "nivå", level ]
+
+        [ count, word ] ->
+            if String.toInt count == Nothing then
+                text
+
+            else
+                count ++ " " ++ counted word
+
+        [ year, count, word ] ->
+            if String.endsWith ":" year && String.toInt count /= Nothing then
+                String.join " " [ year, count, counted word ]
+
+            else
+                signIn pick ending text
+
+        _ ->
+            signIn pick ending text
+
+
+signIn : (String -> String -> String) -> (String -> String -> Maybe String) -> String -> String
+signIn pick ending text =
+    if text == "Demo data created" then
+        pick text "Demodata opprettet"
+
+    else if String.startsWith "Failed sign-in for " text then
+        String.replace "Failed sign-in for" (pick "Failed sign-in for" "Mislykket innlogging for") text
+
+    else
+        [ ending " signed in" " logget inn", ending " signed out" " logget ut" ]
+            |> List.filterMap identity
+            |> List.head
+            |> Maybe.withDefault text
+
+
+countedWords : Dict String { en : String, nb : String }
+countedWords =
+    Dict.fromList
+        [ ( "lines", { en = "lines", nb = "linjer" } )
+        , ( "rows", { en = "rows", nb = "rader" } )
+        , ( "rules", { en = "rules", nb = "regler" } )
+        , ( "invoices", { en = "invoices", nb = "fakturaer" } )
+        ]
 
 
 amount : Locale -> String -> String

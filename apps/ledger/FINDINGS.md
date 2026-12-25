@@ -370,3 +370,22 @@ Four findings (`ledger-f1-1` to `ledger-f1-4`), all in the app and all fixed. Th
   stored preferences first (`Config.Language` of klar-go).
 - **Focus lost with the button that was pressed**: adding or removing a row of a split (`ledger-f1-4`), and "Apply resolved
   values" in the forms of accounts, bills, the company, customers and suppliers. The focus goes to the row, or to the form.
+
+### The second final test (25 December 2026)
+
+Four findings (`ledger-f2-1` to `ledger-f2-4`), all in the app and all fixed. Their causes:
+
+- **A day read as a moment** (`ledger-f2-1`). The histories of a customer and of a supplier read `issueDate` and `billDate` with
+  `Date.posixFromIso`, which refuses a plain day, and a `filterMap` dropped every document without a word. They are
+  `Timeline.dayEvent`s now, ordered by `Ledger.History`. The cases had looked at the page, never at what the card holds. Behind
+  it stood three more: the number was given as the id of the event and never shown, a credit note was called an invoice, and
+  a card whose documents were loading or had failed said "No history yet".
+- **A question asked before the form was checked** (`ledger-f2-2`). `Ask` in `Page.JournalEntry` tries `Form.submit` and opens the
+  dialog only when there is a request. The other dialogs of the app ask about a record or hold their own field.
+- **A message that names a column by its key** (`ledger-f2-3`). `Budget.total` answers with the key and not with the line, so
+  `Ledger.Budget.badCell` finds the first cell that is no amount and the page writes the account and the quarter.
+- **English words in a Norwegian ledger** (`ledger-f2-4`). A posted entry never changes, so its text stays as stored; the words
+  the server writes itself (reversals, invoices, bills, payments, fees, VAT, transfers: every `postEntry` was looked through)
+  are recognised by the number that follows them and answered in Norwegian beside the stored text (`server/memo.go`). The
+  lists, the CSV files and the search use the same table. The log's own short texts ("57 lines", "signed in") are in `Copy.Trail`.
+  The text of a bank line and the demo company's own notes ("Payroll tax 2026-12") are what someone wrote, and stay.
