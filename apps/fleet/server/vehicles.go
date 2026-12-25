@@ -195,7 +195,7 @@ func (c *Ctx) checkVehicle(in vehicleIn, id int64, current int) (vehicleIn, erro
 	if in.OdometerKm < 0 || in.OdometerKm > 5000000 {
 		p.add("odometerKm", "Enter the odometer in kilometres.", "Skriv inn kilometerstanden.")
 	} else if in.OdometerKm < current {
-		p.add("odometerKm", fmt.Sprintf("The odometer cannot go down: it is %d km.", current), fmt.Sprintf("Kilometerstanden kan ikke gå ned: den er %d km.", current))
+		p.addKm("odometerKm", "The odometer cannot go down: it is %s km.", "Kilometerstanden kan ikke gå ned: den er %s km.", current)
 	}
 	if in.KmMinor < 0 || in.KmMinor > 1000000 {
 		p.add("kmMinor", "Enter the cost per kilometre in øre.", "Skriv inn kostnaden per kilometer i øre.")
@@ -318,8 +318,8 @@ func (s *Server) vehicleRetire(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if open > 0 {
-		return nil, apiError(409, "hasFutureRoutes", fmt.Sprintf("%s is on %d routes that are not completed. Move them to another vehicle first.", cur.Plate, open),
-			fmt.Sprintf("%s står på %d ruter som ikke er fullført. Flytt dem til et annet kjøretøy først.", cur.Plate, open))
+		return nil, apiError(409, "hasFutureRoutes", fmt.Sprintf("%s is on %s not completed. Choose another vehicle there first.", cur.Plate, amount(open, "route that is", "routes that are")),
+			fmt.Sprintf("%s står på %s som ikke er fullført. Velg et annet kjøretøy der først.", cur.Plate, amount(open, "rute", "ruter")))
 	}
 	if _, err := c.db.Exec("UPDATE vehicles SET status='retired',version=version+1,updated_at=? WHERE id=?", stamp(c.now()), id); err != nil {
 		return nil, err

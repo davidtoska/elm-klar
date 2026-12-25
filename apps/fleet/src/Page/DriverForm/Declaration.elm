@@ -33,7 +33,7 @@ type alias Fields =
     , licence : Form.Field (Maybe String)
     , licenceExpiresOn : Form.Field (Maybe Date)
     , coldChain : Form.Field Bool
-    , contractMin : Form.Field (Maybe Float)
+    , contractHours : Form.Field (Maybe Float)
     , hourly : Form.Field (Maybe Money)
     }
 
@@ -46,7 +46,7 @@ type alias Values =
     , licence : String
     , licenceExpiresOn : Date
     , coldChain : Bool
-    , contractMin : Float
+    , contractHours : Float
     , hourly : Maybe Money
     }
 
@@ -67,11 +67,10 @@ form =
         |> Spec.with (Spec.date "Licence expires" |> Spec.label (say "licenceExpires") |> Spec.required |> Spec.serverKey "licenceExpiresOn")
         |> Spec.with (Spec.toggle "Cold chain" |> Spec.label (say "coldChain") |> Spec.serverKey "coldChain")
         |> Spec.with
-            (Spec.number "Contract minutes"
-                |> Spec.label (say "contractMin")
-                |> Spec.range 0 3000
-                |> Spec.whole
-                |> Spec.initial (Just 2250)
+            (Spec.number "Contract hours"
+                |> Spec.label (say "contractHours")
+                |> Spec.range 0 50
+                |> Spec.initial (Just 37.5)
                 |> Spec.required
                 |> Spec.serverKey "contractMinWeek"
             )
@@ -95,9 +94,16 @@ emptyValues expires =
     , licence = "B"
     , licenceExpiresOn = expires
     , coldChain = False
-    , contractMin = 2250
+    , contractHours = 37.5
     , hourly = Nothing
     }
+
+
+{-| Minutes as hours with two decimals, which is close enough to give the same minutes back.
+-}
+hours : Int -> Float
+hours minutes =
+    toFloat (round (toFloat minutes * 100 / 60)) / 100
 
 
 valuesOf : Detail -> Date -> Values
@@ -118,7 +124,7 @@ valuesOf detail fallback =
     , licence = r.licence
     , licenceExpiresOn = Date.fromIso r.licenceExpiresOn |> Maybe.withDefault fallback
     , coldChain = r.coldChain
-    , contractMin = toFloat r.contractMinWeek
+    , contractHours = hours r.contractMinWeek
     , hourly = Money.fromMinor Money.nok r.hourlyMinor
     }
 
@@ -133,7 +139,7 @@ fill v state =
         |> Form.set fields.licence (Just v.licence)
         |> Form.set fields.licenceExpiresOn (Just v.licenceExpiresOn)
         |> Form.set fields.coldChain v.coldChain
-        |> Form.set fields.contractMin (Just v.contractMin)
+        |> Form.set fields.contractHours (Just v.contractHours)
         |> Form.set fields.hourly v.hourly
 
 
@@ -151,7 +157,7 @@ encode version v =
             , Just ( "licence", E.string v.licence )
             , Just ( "licenceExpiresOn", E.string (Date.toIso v.licenceExpiresOn) )
             , Just ( "coldChain", E.bool v.coldChain )
-            , Just ( "contractMinWeek", E.int (round v.contractMin) )
+            , Just ( "contractMinWeek", E.int (round (v.contractHours * 60)) )
             , Just ( "hourlyMinor", E.int (Maybe.map Money.toMinor v.hourly |> Maybe.withDefault 0) )
             ]
         )

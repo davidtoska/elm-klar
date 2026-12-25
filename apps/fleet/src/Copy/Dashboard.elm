@@ -133,14 +133,12 @@ partName locale part =
 
 stopsOfWindowed : Locale -> Int -> Int -> String
 stopsOfWindowed locale onTime windowed =
-    pick locale
-        (String.fromInt onTime ++ " av " ++ String.fromInt windowed ++ " stopp i tidsvindu")
-        (String.fromInt onTime ++ " of " ++ String.fromInt windowed ++ " stops with a window")
+    String.fromInt onTime ++ pick locale " av " " of " ++ Copy.count locale windowed "stopp i tidsvindu" "stopp i tidsvindu" "stop with a window" "stops with a window"
 
 
 routesOfTotal : Locale -> Int -> String
 routesOfTotal locale total =
-    pick locale ("av " ++ String.fromInt total ++ " ruter") ("of " ++ String.fromInt total ++ " routes")
+    pick locale "av " "of " ++ Copy.count locale total "rute" "ruter" "route" "routes"
 
 
 targetCaption : Locale -> Int -> String
@@ -150,12 +148,12 @@ targetCaption locale target =
 
 firstAttemptStops : Locale -> Int -> String
 firstAttemptStops locale n =
-    pick locale ("av " ++ String.fromInt n ++ " ferdige stopp") ("of " ++ String.fromInt n ++ " finished stops")
+    pick locale "av " "of " ++ Copy.count locale n "ferdig stopp" "ferdige stopp" "finished stop" "finished stops"
 
 
 costStops : Locale -> Int -> String
 costStops locale n =
-    pick locale ("over " ++ String.fromInt n ++ " stopp") ("over " ++ String.fromInt n ++ " stops")
+    "over " ++ Copy.count locale n "stopp" "stopp" "stop" "stops"
 
 
 emptyDepotDay : Locale -> String -> String

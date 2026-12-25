@@ -7,6 +7,7 @@ route's summary in the drawer.
 import Api
 import Api.Board as Board
 import Context exposing (Context)
+import Copy
 import Copy.Dispatch as Words
 import Copy.Routes as RouteWords
 import Html exposing (Html)
@@ -90,12 +91,12 @@ orderContent : Context -> Api.Order -> Html msg
 orderContent ctx order =
     Layout.stack [ Layout.gap 1 ]
         [ Text.caption (order.customer ++ " · " ++ order.city)
-        , Text.caption (Ui.windowMinutes order.windowFromMin order.windowToMin ++ " · " ++ Ui.kg ctx.settings (order.weightG // 1000))
+        , Text.caption (Ui.windowMinutes order.windowFromMin order.windowToMin ++ " · " ++ Ui.weight ctx.settings order.weightG)
         , if order.priority == "normal" then
             Html.text ""
 
           else
-            Badge.status (priorityTone order.priority) order.priority
+            Badge.status (priorityTone order.priority) (Copy.priority ctx.locale order.priority)
         ]
 
 

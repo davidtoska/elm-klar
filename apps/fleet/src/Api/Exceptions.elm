@@ -31,6 +31,7 @@ type alias Row =
     , customer : Maybe String
     , routeId : Maybe Int
     , routeCode : Maybe String
+    , depotId : Int
     , depotName : String
     , dueAt : Time.Posix
     , assignedName : Maybe String
@@ -56,7 +57,7 @@ type alias Order =
     , windowFromMin : Int
     , windowToMin : Int
     , attempts : Int
-    , failedStops : Int
+    , attemptsMade : Int
     , maxAttempts : Int
     }
 
@@ -80,7 +81,7 @@ type alias Remaining =
 
 
 type alias Crew =
-    { id : Int, name : String, free : Bool, reason : String }
+    { id : Int, name : String, free : Bool, reason : String, route : String }
 
 
 type alias Detail =
@@ -137,6 +138,7 @@ rowDecoder =
         |> field "customer" (D.nullable D.string)
         |> field "routeId" (D.nullable D.int)
         |> field "routeCode" (D.nullable D.string)
+        |> field "depotId" D.int
         |> field "depotName" D.string
         |> field "dueAt" time
         |> field "assignedName" (D.nullable D.string)
@@ -164,7 +166,7 @@ orderDecoder =
         |> field "windowFromMin" D.int
         |> field "windowToMin" D.int
         |> field "attempts" D.int
-        |> field "failedStops" D.int
+        |> field "attemptsMade" D.int
         |> field "maxAttempts" D.int
 
 
@@ -188,11 +190,12 @@ optionDecoder =
 
 crewDecoder : Decoder Crew
 crewDecoder =
-    D.map4 Crew
+    D.map5 Crew
         (D.field "id" D.int)
         (D.field "name" D.string)
         (D.field "free" D.bool)
         (D.oneOf [ D.field "reason" D.string, D.succeed "" ])
+        (D.oneOf [ D.field "route" D.string, D.succeed "" ])
 
 
 targetDecoder : Decoder Target

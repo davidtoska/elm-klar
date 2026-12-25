@@ -223,9 +223,9 @@ func (in *checkIn) validate(km int) error {
 	case in.OdometerKm == nil:
 		p.add("odometerKm", "Enter the odometer.", "Skriv inn kilometerstanden.")
 	case *in.OdometerKm < km:
-		p.add("odometerKm", fmt.Sprintf("The odometer cannot be below %d km, the last known reading.", km), fmt.Sprintf("Kilometerstanden kan ikke være under %d km, som er siste kjente stand.", km))
+		p.addKm("odometerKm", "The odometer cannot be below %s km, the last known reading.", "Kilometerstanden kan ikke være under %s km, som er siste kjente stand.", km)
 	case *in.OdometerKm > km+maxOffRouteKm:
-		p.add("odometerKm", fmt.Sprintf("That is more than %d km above the last known reading, %d km. Check the number.", maxOffRouteKm, km), fmt.Sprintf("Det er mer enn %d km over siste kjente stand, %d km. Kontroller tallet.", maxOffRouteKm, km))
+		p.addKm("odometerKm", "That is more than %s km above the last known reading, %s km. Check the number.", "Det er mer enn %s km over siste kjente stand, %s km. Kontroller tallet.", maxOffRouteKm, km)
 	}
 	seen := map[string]bool{}
 	for _, item := range in.Items {
@@ -465,9 +465,9 @@ func (s *Server) closeoutPost(c *Ctx) (any, error) {
 	case in.OdometerKm == nil:
 		p.add("odometerKm", "Enter the odometer.", "Skriv inn kilometerstanden.")
 	case *in.OdometerKm < a.StartKm:
-		p.add("odometerKm", fmt.Sprintf("The odometer cannot be below %d km, where the route started.", a.StartKm), fmt.Sprintf("Kilometerstanden kan ikke være under %d km, der ruten startet.", a.StartKm))
+		p.addKm("odometerKm", "The odometer cannot be below %s km, where the route started.", "Kilometerstanden kan ikke være under %s km, der ruten startet.", a.StartKm)
 	case *in.OdometerKm > a.StartKm+maxRouteKm:
-		p.add("odometerKm", fmt.Sprintf("That is more than %d km on one route. Check the number.", maxRouteKm), fmt.Sprintf("Det er mer enn %d km på én rute. Kontroller tallet.", maxRouteKm))
+		p.addKm("odometerKm", "That is more than %s km on one route. Check the number.", "Det er mer enn %s km på én rute. Kontroller tallet.", maxRouteKm)
 	}
 	handed := 0
 	switch {
@@ -531,7 +531,7 @@ func idOr0(id *int64) int64 {
 }
 
 func stopsOpen(code string, open int) error {
-	return apiError(409, "stopsOpen", fmt.Sprintf("Route %s still has %d stops that are not recorded.", code, open),
+	return apiError(409, "stopsOpen", fmt.Sprintf("Route %s still has %s not recorded.", code, amount(open, "stop that is", "stops that are")),
 		fmt.Sprintf("Rute %s har fortsatt %d stopp som ikke er registrert.", code, open))
 }
 

@@ -61,14 +61,14 @@ view ctx permissions model =
                 (RemoteView.view [ RemoteView.id "sequence-route", RemoteView.onRetry Reload, RemoteView.settings ctx.settings ] model.route (\_ -> []))
 
 
-editable : Detail -> Bool
-editable detail =
-    List.member detail.route.status [ "draft", "published", "loading", "out" ]
+editable : Context -> Detail -> Bool
+editable ctx detail =
+    Context.mayChange detail.route.depotId ctx && List.member detail.route.status [ "draft", "published", "loading", "out" ]
 
 
-crewEditable : Detail -> Bool
-crewEditable detail =
-    List.member detail.route.status [ "draft", "published" ]
+crewEditable : Context -> Detail -> Bool
+crewEditable ctx detail =
+    Context.mayChange detail.route.depotId ctx && List.member detail.route.status [ "draft", "published" ]
 
 
 badges : Context -> Model -> Detail -> List (Html msg)
@@ -111,7 +111,7 @@ publishReason ctx permissions model detail =
 
 proposeReason : Context -> Model -> Detail -> Maybe String
 proposeReason ctx model detail =
-    if not (editable detail) then
+    if not (editable ctx detail) then
         Just (Words.word ctx.locale "readOnly")
 
     else if Page.dirty model then
@@ -128,7 +128,7 @@ actions : Context -> List String -> Model -> Detail -> List (Html Msg)
 actions ctx permissions model detail =
     let
         reason =
-            publishReason ctx permissions model detail
+            publishReason ctx (Context.allowed detail.route.depotId permissions ctx) model detail
     in
     [ History.controls [ History.settings ctx.settings, History.showShortcuts ] { onUndo = Undo, onRedo = Redo } model.history
     , Button.view
@@ -146,7 +146,7 @@ actions ctx permissions model detail =
         , Button.icon Icon.save
         , Button.onClick Save
         , Button.loading (model.status == Saving)
-        , Button.ariaDisabled (not (Page.dirty model) || not (editable detail))
+        , Button.ariaDisabled (not (Page.dirty model) || not (editable ctx detail))
         , Button.settings ctx.settings
         ]
         (Words.word ctx.locale "save")
@@ -182,8 +182,11 @@ body ctx model detail =
             Page.draft model
     in
     [ statusAlert ctx model
-    , if editable detail then
+    , if editable ctx detail then
         Html.text ""
+
+      else if not (Context.mayChange detail.route.depotId ctx) then
+        Ui.otherDepot ctx detail.route.depotName
 
       else
         Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.settings ctx.settings ] (Words.word ctx.locale "readOnly")
@@ -273,7 +276,7 @@ crew ctx model detail draft =
                 , Select.options (options list)
                 , Select.clearable
                 , Select.placeholder (Words.word ctx.locale "none")
-                , Select.disabled (not (crewEditable detail))
+                , Select.disabled (not (crewEditable ctx detail))
                 , Select.settings ctx.settings
                 ]
                 state
@@ -295,7 +298,7 @@ stops ctx model detail draft =
     Sortable.view SortableMsg
         [ Sortable.ariaLabel (Words.word ctx.locale "sequence")
         , Sortable.moveButtons
-        , Sortable.disabled (not (editable detail))
+        , Sortable.disabled (not (editable ctx detail))
         , Sortable.emptyText (Words.word ctx.locale "noStops")
         , Sortable.settings ctx.settings
         ]
@@ -337,14 +340,14 @@ stopItem ctx model detail seq item =
     Layout.row [ Layout.gap 3, Layout.wrap, Layout.alignCenter, Layout.justifyBetween ]
         [ Layout.stack [ Layout.gap 1 ]
             [ Text.text (String.fromInt seq ++ ". " ++ item.number ++ " · " ++ item.customer)
-            , Text.muted (item.city ++ " · " ++ Ui.windowMinutes item.windowFromMin item.windowToMin ++ " · " ++ String.fromInt (item.weightG // 1000) ++ " kg")
+            , Text.muted (item.city ++ " · " ++ Ui.windowMinutes item.windowFromMin item.windowToMin ++ " · " ++ Ui.weight ctx.settings item.weightG)
             ]
         , Layout.row [ Layout.gap 2, Layout.alignCenter, Layout.wrap ]
             (timing
                 ++ [ if item.recorded then
                         Badge.status Theme.Neutral (word "recorded")
 
-                     else if editable detail then
+                     else if editable ctx detail then
                         Button.iconOnly
                             [ Button.ghost
                             , Button.small
@@ -385,7 +388,7 @@ planPanel ctx model draft p =
         , tile (word "tileDriving") (RouteWords.durationText ctx.locale p.driveMin)
         , tile (word "lateStops") (String.fromInt p.lateStops)
         , tile (word "returns") (Settings.time ctx.settings p.returnsAt)
-        , tile (word "loadWeight") (String.fromInt (p.peakG // 1000) ++ " kg")
+        , tile (word "loadWeight") (Ui.weight ctx.settings p.peakG)
         ]
     , drivingMeter ctx model draft p
     , violationList ctx p
@@ -469,9 +472,8 @@ pool ctx model detail =
         , Table.columns
             [ Table.text (Table.columnId "order") (word "colOrder") .number [ Table.minWidth 110 ]
             , Table.text (Table.columnId "customer") (word "colCustomer") .customer [ Table.minWidth 170 ]
-            , Table.text (Table.columnId "city") (word "colCity") .city []
             , Table.text (Table.columnId "window") (word "colWindow") (\i -> Ui.windowMinutes i.windowFromMin i.windowToMin) [ Table.minWidth 120 ]
-            , Table.int (Table.columnId "weight") (word "colWeight") (\i -> i.weightG // 1000) [ Table.alignRight ]
+            , Table.int (Table.columnId "weight") (word "colWeight") (.weightG >> Ui.kilos) [ Table.alignRight ]
             , Table.custom (Table.columnId "add")
                 (word "add")
                 (\i ->
@@ -481,7 +483,7 @@ pool ctx model detail =
                         , Button.id ("add-" ++ i.number)
                         , Button.icon Icon.plus
                         , Button.onClick (Add i.orderId)
-                        , Button.ariaDisabled (not (editable detail))
+                        , Button.ariaDisabled (not (editable ctx detail))
                         , Button.ariaLabel (word "add" ++ " " ++ i.number)
                         , Button.settings ctx.settings
                         ]

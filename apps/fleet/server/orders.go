@@ -236,6 +236,8 @@ type orderDetail struct {
 	DeliveredAt   *int64       `json:"deliveredAt"`
 	CreatedAt     int64        `json:"createdAt"`
 	Stop          *orderStop   `json:"stop"`
+	AttemptsMade  int          `json:"attemptsMade"` // recorded, whatever the outcome
+	MaxAttempts   int          `json:"maxAttempts"`
 	// F8: the tabs of the order page (order_detail.go).
 	AttemptList []orderAttempt   `json:"attemptList"`
 	Tracking    []trackingEntry  `json:"tracking"`
@@ -271,8 +273,10 @@ func (c *Ctx) orderDetailOf(id int64) (any, error) {
 	var code, delivered sql.NullString
 	var created string
 	if err := c.db.QueryRow(`SELECT o.recipient_name,o.recipient_phone,o.language,o.reference,o.instructions,o.price_minor,o.delivery_code,o.delivered_at,o.created_at,
+		`+attemptsMade+`,(SELECT max_attempts FROM planning_rules WHERE id=1),
 		a.id,a.kind,a.label,a.street,a.postal_code,a.city,a.access_note FROM orders o JOIN addresses a ON a.id=o.address_id WHERE o.id=?`, id).
 		Scan(&d.RecipientName, &d.RecipientTel, &d.Language, &d.Reference, &d.Instructions, &d.PriceMinor, &code, &delivered, &created,
+			&d.AttemptsMade, &d.MaxAttempts,
 			&d.Address.ID, &d.Address.Kind, &d.Address.Label, &d.Address.Street, &d.Address.PostalCode, &d.Address.City, &d.Address.AccessNote); err != nil {
 		return nil, err
 	}

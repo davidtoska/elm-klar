@@ -267,7 +267,9 @@ counts locale { new, left } =
 -}
 more : Locale -> Int -> String
 more locale n =
-    pick locale ("og " ++ String.fromInt n ++ " rader til. Last ned radene for å se alle.") ("and " ++ String.fromInt n ++ " more rows. Download the rows to see them all.")
+    pick locale "og " "and "
+        ++ Copy.count locale n "rad til." "rader til." "more row." "more rows."
+        ++ pick locale " Last ned radene for å se alle." " Download the rows to see them all."
 
 
 done : Locale -> Int -> String

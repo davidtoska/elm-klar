@@ -95,7 +95,7 @@ facts ctx detail =
                         (Link.view [ Link.id "exception-order", Link.settings ctx.settings ] (Link.internal ("/orders/" ++ orderId detail)) (order.number ++ " (" ++ Copy.status locale order.status ++ ")"))
                     , DescriptionList.text (Words.word locale "recipient") (order.customer ++ ", " ++ order.street ++ ", " ++ order.city)
                     , DescriptionList.text "" (order.recipientName ++ " " ++ order.recipientPhone ++ " · " ++ Ui.windowMinutes order.windowFromMin order.windowToMin)
-                    , DescriptionList.text (Words.word locale "attempts") (String.fromInt order.failedStops ++ " / " ++ String.fromInt order.maxAttempts)
+                    , DescriptionList.text (Words.word locale "attempts") (String.fromInt order.attemptsMade ++ " / " ++ String.fromInt order.maxAttempts)
                     ]
 
                 Nothing ->

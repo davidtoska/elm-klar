@@ -20,6 +20,7 @@ import Dict
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -90,6 +91,8 @@ type Msg
     | AcknowledgeSelected
     | AcknowledgeAll
     | AcknowledgedMany (Result Failure ( Int, Int ))
+    | ToResolution
+    | Focused
     | Resolve
     | Finished Done (Result Failure Detail)
     | Reload
@@ -396,7 +399,7 @@ update ctx msg model =
                     quiet model Cmd.none
 
         Acknowledge id ->
-            case List.filter (\r -> r.id == id && r.status == "open") (Remote.withDefault [] model.rows) of
+            case List.filter (\r -> r.id == id && r.status == "open" && Context.mayChange r.depotId ctx) (Remote.withDefault [] model.rows) of
                 row :: _ ->
                     let
                         ( m, cmd ) =
@@ -410,7 +413,7 @@ update ctx msg model =
         AcknowledgeAll ->
             let
                 open =
-                    Remote.withDefault [] model.rows |> List.filter (\r -> r.status == "open" && r.severity /= "high") |> List.map .id
+                    Remote.withDefault [] model.rows |> List.filter (\r -> r.status == "open" && r.severity /= "high" && Context.mayChange r.depotId ctx) |> List.map .id
             in
             if List.isEmpty open || model.busy then
                 quiet model Cmd.none
@@ -450,6 +453,13 @@ update ctx msg model =
                     { model | busy = False, toasts = toasts, attempt = Ui.attemptAnswered (Result.toMaybe (swap result)) model.attempt, rows = Remote.refresh model.rows, generation = model.generation + 1, page = 1 }
             in
             ( next, Cmd.batch [ Cmd.map ToastMsg toastCmd, loadRows next 1 ], { address = Nothing, countChanged = True } )
+
+        ToResolution ->
+            -- the key never decides: it only takes the person to the choices
+            quiet model (Klar.focus "exception-resolution" Focused)
+
+        Focused ->
+            quiet model Cmd.none
 
         Resolve ->
             case ( Remote.toMaybe model.detail, model.busy ) of
@@ -721,7 +731,7 @@ detailView config model row =
                         Nothing ->
                             []
                     , actions config model detail
-                    , [ Notes.view ctx config.canNote model.notes |> Html.map NotesMsg ]
+                    , [ Notes.view ctx (config.canNote && Context.mayChange detail.row.depotId ctx) model.notes |> Html.map NotesMsg ]
                     ]
                 )
 
@@ -751,6 +761,9 @@ actions config model detail =
 
     else if not config.canResolve then
         [ Text.muted (Words.word locale "noPermission") ]
+
+    else if not (Context.mayChange detail.row.depotId ctx) then
+        [ Ui.otherDepot ctx detail.row.depotName ]
 
     else
         [ if detail.row.status == "open" then

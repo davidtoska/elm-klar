@@ -1,4 +1,4 @@
-module Page.MyCheck exposing (Model, Msg, enter, failure, reload, saved, update, view)
+module Page.MyCheck exposing (Model, Msg, dirty, enter, failure, reload, saved, update, view)
 
 {-| The vehicle check (plan screen 31, D1): eight items, the odometer and any defect, before the
 route leaves. Built for 390 px. A defect that is not safe to drive is told to dispatch and the
@@ -90,6 +90,13 @@ enter seed route =
 load : String -> Cmd Msg
 load path =
     Api.get path CloseOut.checkFormDecoder Got
+
+
+{-| Something is filled in and not sent.
+-}
+dirty : Model -> Bool
+dirty model =
+    not (List.isEmpty model.ticked) || NumberInput.value model.odometer /= Nothing || NumberInput.text model.odometer /= "" || model.severity /= "" || model.defects /= ""
 
 
 reload : Msg

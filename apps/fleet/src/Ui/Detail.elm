@@ -9,11 +9,11 @@ import Context exposing (Context)
 import Copy.OrderPage as Words
 import Html exposing (Html)
 import Klar.Card as Card
-import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Text as Text
+import Ui
 
 
 {-| The header and the body. The title is the record's own number or name; the actions are
@@ -63,7 +63,7 @@ card ctx title body =
 -}
 money : Context -> Int -> String
 money ctx minor =
-    Format.currency ctx.locale "NOK" 2 (toFloat minor / 100)
+    Ui.money ctx minor
 
 
 yesNo : Context -> Bool -> String

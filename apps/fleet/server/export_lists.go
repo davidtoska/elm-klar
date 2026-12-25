@@ -55,7 +55,7 @@ func (s *Server) orderExport(c *Ctx) (any, error) {
 	return c.exportList("orders", header, func() (any, error) { return s.orderList(c) }, func(item any) []string {
 		o := item.(order)
 		return []string{o.Number, o.Customer, o.City, o.DepotName, o.DueOn, clockText(o.WindowFromMin), clockText(o.WindowToMin),
-			strconv.Itoa(o.WeightG / 1000), o.Priority, o.Status}
+			strconv.Itoa((o.WeightG + 500) / 1000), o.Priority, o.Status}
 	})
 }
 

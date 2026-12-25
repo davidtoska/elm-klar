@@ -7,6 +7,8 @@ the tabs, the actions and the dialogs.
 import Api.Orders as Orders exposing (Detail)
 import Context exposing (Context)
 import Copy
+import Copy.Driver as DriverWords
+import Copy.Exceptions as ExceptionWords
 import Copy.OrderPage as Words
 import Copy.Standing as StandingWords
 import Copy.Trail as Trail
@@ -72,7 +74,7 @@ overview ctx detail =
                 , DescriptionList.text (fact "due") (Ui.dateText settings detail.dueOn)
                 , DescriptionList.text (fact "window") (Ui.windowMinutes detail.windowFromMin detail.windowToMin)
                 , DescriptionList.text (fact "depot") detail.depotName
-                , DescriptionList.text (fact "attempts") (String.fromInt detail.attempts)
+                , DescriptionList.text (fact "attempts") (String.fromInt detail.attemptsMade ++ " / " ++ String.fromInt detail.maxAttempts)
                 ]
             ]
         , Detail.card ctx
@@ -204,7 +206,7 @@ attempts ctx toMsg state detail =
                 { text = .routeCode, target = \a -> Link.internal ("/routes/" ++ String.fromInt a.routeId) }
                 []
             , Table.status (Table.columnId "outcome") (fact "outcome") (\a -> ( Ui.stopTone a.status, Copy.status ctx.locale a.status )) []
-            , Table.text (Table.columnId "reason") (fact "reason") .failureReason []
+            , Table.text (Table.columnId "reason") (fact "reason") (.failureReason >> DriverWords.failureReason ctx.locale) []
             , Table.int (Table.columnId "late") (fact "late") .lateMin [ Table.alignRight ]
             , Table.text (Table.columnId "recipient") (fact "recipient") .recipient []
             , Table.text (Table.columnId "completed") (fact "completed") (\a -> a.completedAt |> Maybe.map (Settings.dateTime ctx.settings) |> Maybe.withDefault "") []
@@ -274,7 +276,7 @@ exceptions ctx detail =
                 (\e ->
                     Timeline.event (String.fromInt e.id) e.openedAt (e.number ++ " · " ++ Words.exceptionKind ctx.locale e.kind ++ " · " ++ Copy.status ctx.locale e.status)
                         |> Timeline.withTone (Ui.exceptionTone e.status)
-                        |> Timeline.withDescription e.resolution
+                        |> Timeline.withDescription (ExceptionWords.resolutionName ctx.locale e.resolution)
                 )
                 detail.exceptions
             )
@@ -282,7 +284,10 @@ exceptions ctx detail =
 
 history : Context -> Detail -> Html msg
 history ctx detail =
-    if List.isEmpty detail.trail then
+    if not (Context.can "audit.read" ctx) then
+        Text.muted (Copy.historyHidden ctx.locale)
+
+    else if List.isEmpty detail.trail then
         EmptyState.view [ EmptyState.title (Words.noHistory ctx.locale), EmptyState.settings ctx.settings ]
 
     else

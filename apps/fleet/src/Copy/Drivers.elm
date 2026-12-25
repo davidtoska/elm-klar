@@ -107,8 +107,11 @@ word locale key =
         "contract" ->
             pick locale "Kontrakt" "Contract"
 
-        "contractMin" ->
-            pick locale "Kontrakt, minutter per uke" "Contract, minutes a week"
+        "contractHours" ->
+            pick locale "Kontrakt, timer per uke" "Contract, hours a week"
+
+        "hoursUnit" ->
+            pick locale "t" "h"
 
         "hourly" ->
             pick locale "Timesats" "Hourly rate"
@@ -328,7 +331,7 @@ saved locale name =
 
 daysLeft : Locale -> Int -> String
 daysLeft locale days =
-    pick locale (String.fromInt days ++ " dager igjen") (String.fromInt days ++ " days left")
+    Copy.count locale days "dag igjen" "dager igjen" "day left" "days left"
 
 
 plural : Locale -> Int -> ( String, String ) -> ( String, String ) -> String
@@ -406,6 +409,6 @@ absenceSaved locale done =
             else
                 pick locale (" Avvik åpnet: " ++ String.join ", " done.exceptions ++ ".") (" Exceptions opened: " ++ String.join ", " done.exceptions ++ ".")
     in
-    pick locale
-        ("Fraværet er registrert. " ++ String.fromInt done.cancelledShifts ++ " skift avlyst." ++ opened)
-        ("The absence is registered. " ++ String.fromInt done.cancelledShifts ++ " shifts cancelled." ++ opened)
+    pick locale "Fraværet er registrert. " "The absence is registered. "
+        ++ Copy.count locale done.cancelledShifts "skift avlyst." "skift avlyst." "shift cancelled." "shifts cancelled."
+        ++ opened

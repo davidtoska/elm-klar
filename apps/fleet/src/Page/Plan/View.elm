@@ -219,11 +219,11 @@ poolTable ctx model day =
         , Table.rowId Ids.int .id
         , Table.rowLabel .number
         , Table.columns
-            [ Table.text (Table.columnId "order") (word "colOrder") .number [ Table.minWidth 110 ]
-            , Table.text (Table.columnId "customer") (word "colCustomer") .customer [ Table.minWidth 150 ]
+            [ Table.text (Table.columnId "order") (word "colOrder") .number [ Table.width 100 ]
+            , Table.text (Table.columnId "customer") (word "colCustomer") .customer [ Table.minWidth 110 ]
+            , Table.text (Table.columnId "window") (word "colWindow") (\o -> Ui.windowMinutes o.windowFromMin o.windowToMin) [ Table.width 115 ]
+            , Table.int (Table.columnId "weight") (word "colWeight") (.weightG >> Ui.kilos) [ Table.width 105, Table.alignRight, Table.footerSum ]
             , Table.text (Table.columnId "city") (word "colCity") .city []
-            , Table.text (Table.columnId "window") (word "colWindow") (\o -> Ui.windowMinutes o.windowFromMin o.windowToMin) [ Table.minWidth 110 ]
-            , Table.int (Table.columnId "weight") (word "colWeight") (\o -> o.weightG // 1000) [ Table.alignRight, Table.footerSum ]
             ]
         , Table.selectable
         , Table.ariaLabel (word "pool")

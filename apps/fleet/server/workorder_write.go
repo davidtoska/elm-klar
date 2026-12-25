@@ -318,8 +318,9 @@ func (s *Server) workOrderStatus(c *Ctx) (any, error) {
 			return nil, fieldProblem("odometerKm", "Enter the odometer when the work was done.", "Skriv inn kilometerstanden da arbeidet ble gjort.")
 		}
 		if *in.OdometerKm < cur.VehicleKm {
-			return nil, fieldProblem("odometerKm", fmt.Sprintf("The odometer cannot be below %d km, where the vehicle is now.", cur.VehicleKm),
-				fmt.Sprintf("Kilometerstanden kan ikke være under %d km, der kjøretøyet står nå.", cur.VehicleKm))
+			var p problems
+			p.addKm("odometerKm", "The odometer cannot be below %s km, where the vehicle is now.", "Kilometerstanden kan ikke være under %s km, der kjøretøyet står nå.", cur.VehicleKm)
+			return nil, validation(p...)
 		}
 		if _, err := c.db.Exec("UPDATE work_orders SET status='done',odometer_km=?,completed_at=?,version=version+1,updated_at=? WHERE id=?", *in.OdometerKm, now, now, id); err != nil {
 			return nil, err

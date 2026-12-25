@@ -164,8 +164,12 @@ step ctx msg model =
     case msg of
         GotDepots (Ok depots) ->
             let
+                -- a dispatcher starts at the own depot, as on the day plan and the board
+                own =
+                    List.filter (\d -> List.member d.id ctx.depotIds) depots
+
                 depot =
-                    List.head depots |> Maybe.map .id
+                    List.head (own ++ depots) |> Maybe.map .id
 
                 next =
                     { model | depots = depots, depot = Select.setValue depot model.depot, problem = Nothing }
@@ -335,7 +339,7 @@ step ctx msg model =
             ( after, Cmd.batch [ cmd, load ] )
 
         GotConfirmed (Err f) ->
-            toast ctx Theme.Danger (Words.word ctx.locale "refusedTitle") (failText ctx f) { model | confirming = False }
+            toast ctx Theme.Danger (Words.word ctx.locale "notConfirmedTitle") (failText ctx f) { model | confirming = False }
 
         Moved (Ok shift) ->
             ( { model
@@ -520,8 +524,14 @@ view ctx permissions model =
         word =
             Words.word ctx.locale
 
+        depotId =
+            Select.value model.depot |> Maybe.withDefault 0
+
+        mine =
+            depotId == 0 || Context.mayChange depotId ctx
+
         canWrite =
-            List.member "shift.write" permissions
+            mine && List.member "shift.write" permissions
 
         named name =
             if model.mode == ByWeek then
@@ -580,12 +590,17 @@ view ctx permissions model =
                 ]
                 model.depot
             ]
+        , if not mine && List.member "shift.write" permissions then
+            Ui.otherDepot ctx (List.filter (\d -> d.id == depotId) model.depots |> List.head |> Maybe.map .name |> Maybe.withDefault "")
+
+          else
+            Html.text ""
         , case model.mode of
             ByWeek ->
                 Week.view ctx { canWrite = canWrite, drivers = model.drivers } model.week |> Html.map WeekMsg
 
             ByVehicle ->
-                Vehicles.view ctx (List.member "route.plan" permissions) model.byVehicle |> Html.map VehiclesMsg
+                Vehicles.view ctx (mine && List.member "route.plan" permissions) model.byVehicle |> Html.map VehiclesMsg
 
             ByDay ->
                 dayView ctx canWrite model

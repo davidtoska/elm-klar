@@ -267,4 +267,4 @@ saved locale name =
 
 ofTotal : Locale -> Int -> Int -> String
 ofTotal locale shown total =
-    pick locale (String.fromInt shown ++ " av " ++ String.fromInt total ++ " ordrer") (String.fromInt shown ++ " of " ++ String.fromInt total ++ " orders")
+    String.fromInt shown ++ pick locale " av " " of " ++ Copy.count locale total "ordre" "ordrer" "order" "orders"

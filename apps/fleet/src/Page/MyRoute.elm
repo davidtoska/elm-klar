@@ -270,7 +270,14 @@ row : Context -> Stop -> Html msg
 row ctx stop =
     ListItem.view
         [ ListItem.secondary (stop.street ++ ", " ++ stop.city)
-        , ListItem.meta (Clock.window stop.windowFromMin stop.windowToMin)
+        , ListItem.meta
+            (if List.member stop.status [ "delivered", "partial", "failed" ] then
+                -- the result in words; the colour of the bar only repeats it
+                Words.outcome ctx.locale stop.status
+
+             else
+                Clock.window stop.windowFromMin stop.windowToMin
+            )
         , ListItem.href (Route.toPath (Route.MyStop stop.id))
         , ListItem.id ("stop-" ++ String.fromInt stop.id)
         , ListItem.accent (stopTone stop.status)
@@ -333,10 +340,10 @@ facts ctx stop =
             [ Alert.view [ Alert.tone Theme.Warning, Alert.compact, Alert.settings ctx.settings ] (Words.access ctx.locale stop.accessNote) ]
         , note (Words.word ctx.locale "instructions") stop.instructions
         , [ line (Words.windowText ctx.locale (Clock.window stop.windowFromMin stop.windowToMin))
-          , line (Words.weightText ctx.locale stop.parcels (Ui.kg ctx.settings ((stop.weightG + 500) // 1000)))
+          , line (Words.weightText ctx.locale stop.parcels (Ui.weight ctx.settings stop.weightG))
           ]
         , if stop.codMinor > 0 then
-            [ Badge.status Theme.Warning (Words.word ctx.locale "cash" ++ ": " ++ Format.currency ctx.locale "NOK" 2 (toFloat stop.codMinor / 100)) ]
+            [ Badge.status Theme.Warning (Words.word ctx.locale "cash" ++ ": " ++ Ui.money ctx stop.codMinor) ]
 
           else
             []

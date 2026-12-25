@@ -302,7 +302,7 @@ pageShortcuts env =
         _ ->
             if Route.key env.route == "exceptions" && can env "exception.resolve" then
                 [ key (Shortcut.char 'a') "acknowledge" (ToExceptions Exceptions.AcknowledgeSelected)
-                , key (Shortcut.char 'r') "resolve" (ToExceptions Exceptions.Resolve)
+                , key (Shortcut.char 'r') "resolve" (ToExceptions Exceptions.ToResolution)
                 ]
 
             else

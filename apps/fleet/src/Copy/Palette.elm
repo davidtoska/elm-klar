@@ -115,7 +115,7 @@ word locale key =
             pick locale "Bekreft avviket" "Acknowledge the exception"
 
         "resolve" ->
-            pick locale "Løs avviket" "Resolve the exception"
+            pick locale "Gå til løsningen av avviket" "Go to the exception's resolution"
 
         "queueMove" ->
             pick locale "Neste i køen" "Next in the queue"

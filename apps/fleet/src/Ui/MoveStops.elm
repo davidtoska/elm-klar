@@ -19,6 +19,7 @@ import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Compare as Compare
+import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Modal as Modal
@@ -30,6 +31,7 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Transfer as Transfer
+import Ui
 
 
 type alias Side =
@@ -417,10 +419,10 @@ comparison ctx model =
                 , header = \c -> Html.text c.title
                 , fields =
                     [ Compare.text (word "stopsCount") (.plan >> .stops >> List.length >> String.fromInt)
-                    , Compare.text (word "kilometres") (.plan >> .kmX10 >> Words.kilometres)
+                    , Compare.text (word "kilometres") (.plan >> .kmX10 >> Words.kilometres ctx.locale)
                     , Compare.text (word "lateStops") (.plan >> .lateStops >> String.fromInt)
                     , Compare.text (word "endTime") (.plan >> .returnsAt >> Settings.time ctx.settings)
-                    , Compare.text "kg" (.plan >> .peakG >> (\g -> String.fromInt (g // 1000)))
+                    , Compare.text "kg" (.plan >> .peakG >> Ui.kilos >> Format.int ctx.locale)
                     ]
                 }
                 columns

@@ -17,6 +17,7 @@ module Copy.OrderPage exposing
     , historyTitle
     , hold
     , messagesTitle
+    , moveName
     , newAttempt
     , no
     , noAttempts
@@ -145,6 +146,42 @@ hold locale =
     pick locale "Sett på vent" "Put on hold"
 
 
+{-| What takes an order from one state to the next, for the diagram of its states.
+-}
+moveName : Locale -> String -> String -> String
+moveName locale from to =
+    case ( from, to ) of
+        ( "failed", "new" ) ->
+            newAttempt locale
+
+        ( _, "new" ) ->
+            release locale
+
+        ( _, "planned" ) ->
+            pick locale "Legg på rute" "Put on a route"
+
+        ( _, "dispatched" ) ->
+            pick locale "Start lasting" "Start loading"
+
+        ( _, "out" ) ->
+            pick locale "Send ut" "Send out"
+
+        ( _, "delivered" ) ->
+            pick locale "Lever" "Deliver"
+
+        ( _, "failed" ) ->
+            pick locale "Ikke levert" "Not delivered"
+
+        ( _, "returned" ) ->
+            pick locale "Send i retur" "Return to sender"
+
+        ( _, "on_hold" ) ->
+            hold locale
+
+        _ ->
+            cancelTitle locale
+
+
 release : Locale -> String
 release locale =
     pick locale "Frigi" "Release"
@@ -221,11 +258,19 @@ reattemptMessage locale number =
         ("Order " ++ number ++ " gets a new attempt. Choose the day and the window.")
 
 
-reattemptConsequences : Locale -> Int -> Int -> List String
-reattemptConsequences locale attempts max =
-    [ pick locale ("Forsøk " ++ String.fromInt (attempts + 1) ++ " av " ++ String.fromInt max ++ ".") ("Attempt " ++ String.fromInt (attempts + 1) ++ " of " ++ String.fromInt max ++ ".")
+{-| `partial`: part of the order was delivered, and the attempt is for the rest.
+-}
+reattemptConsequences : Locale -> { made : Int, max : Int, partial : Bool } -> List String
+reattemptConsequences locale { made, max, partial } =
+    [ pick locale ("Forsøk " ++ String.fromInt (made + 1) ++ " av " ++ String.fromInt max ++ ".") ("Attempt " ++ String.fromInt (made + 1) ++ " of " ++ String.fromInt max ++ ".")
     , pick locale "Forslaget er neste dag med vinduet fra forrige forsøk." "The suggestion is the next day with the previous attempt's window."
     ]
+        ++ (if partial then
+                [ pick locale "Forsøket gjelder kolliene som ikke ble levert." "The attempt is for the parcels that were not delivered." ]
+
+            else
+                []
+           )
 
 
 reattemptDate : Locale -> String

@@ -16,7 +16,7 @@ import Klar.Locale as Locale exposing (Locale)
 sentence : Locale -> String -> String
 sentence locale text =
     if locale /= Locale.nb then
-        text
+        String.words text |> List.foldl codeWord [] |> List.reverse |> String.join " "
 
     else
         case List.filter (\( english, _ ) -> String.startsWith english text) phrases |> List.head of
@@ -25,6 +25,33 @@ sentence locale text =
 
             Nothing ->
                 absence locale text |> Maybe.withDefault (counted text)
+
+
+{-| The stored sentence is English already, except for the server's own codes in it: "Failed:
+nobodyHome" and "... as newAttempt". A code is a word with a capital or a line inside it.
+-}
+codeWord : String -> List String -> List String
+codeWord text before =
+    let
+        rest =
+            String.dropLeft 1 text
+
+        isCode =
+            Char.isLower (String.uncons text |> Maybe.map Tuple.first |> Maybe.withDefault ' ')
+                && String.all (\c -> Char.isAlpha c || c == '_') text
+                && String.any (\c -> Char.isUpper c || c == '_') rest
+
+        name =
+            codeName Locale.en text
+    in
+    if not isCode || name == text then
+        text :: before
+
+    else if List.head before |> Maybe.map (String.endsWith ":") |> Maybe.withDefault True then
+        name :: before
+
+    else
+        String.toLower name :: before
 
 
 {-| "Route R1: draft to published" ends with two status codes.

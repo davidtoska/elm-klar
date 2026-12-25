@@ -12,12 +12,9 @@ module Page.OrderForm exposing
 
 {-| Create, edit and duplicate an order (plan screen 4). The declaration is in
 `Page.OrderForm.Declaration`, the three-way comparison of a 409 in `Page.OrderForm.Conflict`;
-this module is the page: loading, the customer search, what choosing a customer fills in, the
-save with its Idempotency-Key, the conflict view and the layout.
-
+this module is the page: loading, the customer search and what it fills in, the save and the layout.
 A server-only rule lands on its field (422), a stale version shows the three-way conflict view
 (409) and never drops the draft, and a retry of a write that got no answer reuses its key.
-
 -}
 
 import Api exposing (Failure)
@@ -612,7 +609,10 @@ view ctx model =
                 RemoteView.view [ RemoteView.id "order-form-load", RemoteView.onRetry RetryOrder, RemoteView.settings ctx.settings ]
                     model.base
                     (\order ->
-                        if List.member order.status [ "new", "on_hold", "planned" ] || model.mode /= Edit order.id then
+                        if not (Context.mayChange order.depotId ctx) then
+                            [ Ui.otherDepot ctx order.depotName ]
+
+                        else if List.member order.status [ "new", "on_hold", "planned" ] || model.mode /= Edit order.id then
                             [ formView ctx model back ]
 
                         else

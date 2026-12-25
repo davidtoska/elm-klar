@@ -1,4 +1,4 @@
-module Page.MyStop exposing (Model, Msg, arriveHere, failure, hold, init, recorded, stop, subscriptions, sync, unsent, update, view)
+module Page.MyStop exposing (Model, Msg, arriveHere, dirty, failure, hold, init, recorded, stop, subscriptions, sync, unsent, update, view)
 
 {-| One stop on the driver's run sheet (plan screen 27): arrive, then the outcome with what the
 order asks for: a photo and the recipient's name, the cash, the four-digit code the recipient
@@ -26,6 +26,7 @@ import Klar.Card as Card
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
+import Klar.Locale as Locale
 import Klar.Money as Money
 import Klar.MoneyInput as MoneyInput
 import Klar.NumberInput as NumberInput
@@ -40,13 +41,10 @@ import Klar.Theme as Theme
 import Klar.UploadQueue as UploadQueue
 import Page.MyRoute as MyRoute
 import Page.MyStop.Done as Done
+import Page.MyStop.Uploads as Uploads exposing (toUpload, tracker)
 import Task
 import Time
 import Ui
-
-
-type alias Entry =
-    { id : Int, file : File, status : UploadQueue.Status, ticket : Int }
 
 
 type alias Model =
@@ -62,7 +60,7 @@ type alias Model =
     , cash : MoneyInput.State
     , pin : PinInput.State
     , queue : UploadQueue.State
-    , uploads : List Entry
+    , uploads : List Uploads.Entry
     , nextId : Int
     , busy : Bool
     , problem : Maybe Failure
@@ -181,6 +179,37 @@ stop model =
     model.stop
 
 
+{-| Something of the result is filled in and not recorded. The files of the stop are already on the
+server; one that is still in the queue is not.
+-}
+dirty : Model -> Bool
+dirty model =
+    not (List.isEmpty model.uploads)
+        || (model.stop.status == "arrived" && not model.done && filledIn model)
+
+
+filledIn : Model -> Bool
+filledIn model =
+    (model.outcome /= Delivered)
+        || (model.lateReason /= Nothing)
+        || (model.recipient /= model.stop.recipient)
+        || (model.note /= "")
+        || (NumberInput.value model.parcels /= Nothing || NumberInput.text model.parcels /= "")
+        || (MoneyInput.text Locale.en model.cash /= "")
+        || (PinInput.value model.pin /= Nothing)
+
+
+{-| Where a refusal is put right: the first field it names, or the message above the form.
+-}
+refusedAt : Failure -> String
+refusedAt f =
+    [ ( "parcelsDone", "stop-parcels" ), ( "reason", "stop-reason" ), ( "note", "stop-note" ), ( "codCollectedMinor", "stop-cash" ), ( "lateReason", "stop-late" ), ( "deliveryCode", "stop-code" ) ]
+        |> List.filter (\( name, _ ) -> Dict.member name f.fields)
+        |> List.head
+        |> Maybe.map Tuple.second
+        |> Maybe.withDefault "stop-problem"
+
+
 {-| The stop the server answered a recording with, for Main to leave the page.
 -}
 recorded : Msg -> Maybe Stop
@@ -214,11 +243,6 @@ subscriptions model =
     Sub.batch (List.map (\e -> Http.track (tracker e.id) (Progress e.id e.ticket)) model.uploads)
 
 
-tracker : Int -> String
-tracker id =
-    "stop-upload-" ++ String.fromInt id
-
-
 
 -- UPDATE
 
@@ -236,7 +260,7 @@ update ctx msg model =
             ( { model | stop = s, busy = False, problem = Nothing, attempt = Nothing }, Klar.focus "stop-recipient" NoOp )
 
         Arrived (Err f) ->
-            ( answered f model, Cmd.none )
+            ( answered f model, Klar.focus "stop-problem" NoOp )
 
         Pick outcome ->
             ( { model | outcome = outcome, reason = Nothing, fields = Dict.empty, problem = Nothing }, Cmd.none )
@@ -284,7 +308,7 @@ update ctx msg model =
         Add files ->
             let
                 entries =
-                    List.indexedMap (\i f -> { id = model.nextId + i, file = f, status = UploadQueue.pending, ticket = 0 }) files
+                    Uploads.fromFiles model.nextId files
 
                 added =
                     { model | uploads = model.uploads ++ entries, nextId = model.nextId + List.length files, queue = UploadQueue.clear model.queue }
@@ -370,11 +394,7 @@ update ctx msg model =
                     else
                         model.pin
               }
-            , if refused then
-                Klar.focus "stop-code" NoOp
-
-              else
-                Cmd.none
+            , Klar.focus (refusedAt f) NoOp
             )
 
 
@@ -429,7 +449,7 @@ body ctx model =
 
               else
                 []
-            , if model.outcome == Delivered && model.stop.codMinor > 0 then
+            , if delivering && model.stop.codMinor > 0 then
                 maybe "codCollectedMinor" E.int (MoneyInput.value model.cash |> Maybe.map Money.toMinor)
 
               else
@@ -464,42 +484,14 @@ startUpload id model =
             ( model, Cmd.none )
 
 
-mapEntry : Int -> (Entry -> Entry) -> Model -> Model
+mapEntry : Int -> (Uploads.Entry -> Uploads.Entry) -> Model -> Model
 mapEntry id change model =
-    { model
-        | uploads =
-            List.map
-                (\e ->
-                    if e.id == id then
-                        change e
-
-                    else
-                        e
-                )
-                model.uploads
-    }
+    { model | uploads = Uploads.map id change model.uploads }
 
 
-mapCurrent : Int -> Int -> (Entry -> Entry) -> Model -> Model
+mapCurrent : Int -> Int -> (Uploads.Entry -> Uploads.Entry) -> Model -> Model
 mapCurrent id ticket change model =
-    { model
-        | uploads =
-            List.map
-                (\e ->
-                    if e.id == id && e.ticket == ticket then
-                        change e
-
-                    else
-                        e
-                )
-                model.uploads
-    }
-
-
-toUpload : Entry -> UploadQueue.Upload Int
-toUpload e =
-    UploadQueue.upload { id = e.id, file = { name = File.name e.file, size = File.size e.file, mime = File.mime e.file } }
-        |> UploadQueue.withStatus e.status
+    { model | uploads = Uploads.mapCurrent id ticket change model.uploads }
 
 
 
@@ -623,7 +615,17 @@ recordCard ctx model =
 
         outcomes =
             Radio.view
-                [ Radio.options [ Radio.option Delivered (Words.outcome ctx.locale "delivered"), Radio.option Partial (Words.outcome ctx.locale "partial"), Radio.option Failed (Words.outcome ctx.locale "failed") ]
+                [ Radio.options
+                    (List.concat
+                        [ [ Radio.option Delivered (Words.outcome ctx.locale "delivered") ]
+                        , if s.parcels > 1 then
+                            [ Radio.option Partial (Words.outcome ctx.locale "partial") ]
+
+                          else
+                            []
+                        , [ Radio.option Failed (Words.outcome ctx.locale "failed") ]
+                        ]
+                    )
                 , Radio.selected (Just model.outcome)
                 , Radio.onChange Pick
                 , Radio.label (Words.word ctx.locale "result")
@@ -671,7 +673,24 @@ recordCard ctx model =
                     , Radio.onChange PickLate
                     , Radio.label (Words.word ctx.locale "lateReason")
                     , Radio.id "stop-late"
+                    , Radio.errorMaybe (fieldError "lateReason" model)
                     ]
+                ]
+
+            else
+                []
+
+        cash attributes =
+            if s.codMinor > 0 then
+                [ MoneyInput.view CashMsg
+                    ([ MoneyInput.label (Words.word ctx.locale "cashCollected")
+                     , MoneyInput.errorMaybe (fieldError "codCollectedMinor" model)
+                     , MoneyInput.size Theme.Large
+                     , MoneyInput.settings ctx.settings
+                     ]
+                        ++ attributes
+                    )
+                    model.cash
                 ]
 
             else
@@ -682,19 +701,7 @@ recordCard ctx model =
                 Delivered ->
                     List.concat
                         [ [ recipient ]
-                        , if s.codMinor > 0 then
-                            [ MoneyInput.view CashMsg
-                                [ MoneyInput.label (Words.word ctx.locale "cashCollected")
-                                , MoneyInput.errorMaybe (fieldError "codCollectedMinor" model)
-                                , MoneyInput.size Theme.Large
-                                , MoneyInput.required
-                                , MoneyInput.settings ctx.settings
-                                ]
-                                model.cash
-                            ]
-
-                          else
-                            []
+                        , cash [ MoneyInput.required ]
                         , if s.codeRequired then
                             [ pin ]
 
@@ -718,6 +725,7 @@ recordCard ctx model =
                           , reasonRadio [ "damaged", "refused" ] Words.failureReason
                           , recipient
                           ]
+                        , cash [ MoneyInput.hint (Words.word ctx.locale "cashPartialHint") ]
                         , if s.codeRequired then
                             [ pin ]
 
@@ -739,7 +747,8 @@ recordCard ctx model =
                     ]
 
         blocked =
-            model.busy || (model.outcome /= Failed && s.codeRequired && not (PinInput.isComplete model.pin))
+            -- a button that is busy says so itself and keeps the focus
+            model.outcome /= Failed && s.codeRequired && not (PinInput.isComplete model.pin)
     in
     Card.view [ Card.title (Words.word ctx.locale "result"), Card.headingLevel 2, Card.id "stop-record" ]
         [ Layout.stack [ Layout.gap 4 ]

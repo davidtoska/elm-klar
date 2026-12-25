@@ -36,6 +36,7 @@ module Copy.Routes exposing
 -}
 
 import Copy exposing (pick)
+import Klar.Format as Format
 import Klar.Locale exposing (Locale)
 
 
@@ -253,14 +254,14 @@ lateName locale =
 
 stopCount : Locale -> Int -> String
 stopCount locale count =
-    pick locale (String.fromInt count ++ " stopp") (String.fromInt count ++ " stops")
+    Copy.count locale count "stopp" "stopp" "stop" "stops"
 
 
 {-| "640 of 800 kg".
 -}
 loadText : Locale -> Int -> Int -> String -> String
 loadText locale used capacity unit =
-    pick locale (String.fromInt used ++ " av " ++ String.fromInt capacity ++ " " ++ unit) (String.fromInt used ++ " of " ++ String.fromInt capacity ++ " " ++ unit)
+    Format.int locale used ++ pick locale " av " " of " ++ Format.int locale capacity ++ " " ++ unit
 
 
 {-| Minutes as hours and minutes: 125 is "2 t 5 min" or "2 h 5 min".

@@ -516,7 +516,7 @@ detailBody ctx permissions model detail =
     [ Detail.card ctx (word "facts") [ facts ]
     , Detail.card ctx (word "sites") [ sitesTable ctx model detail.sites ]
     , Detail.card ctx (word "recipients" ++ " (" ++ String.fromInt detail.recipientCount ++ ")") [ recipientsTable ctx model ]
-    , Standing.view ctx (List.member "order.write" permissions && r.active && not (List.isEmpty detail.sites)) model.standing |> Html.map StandingMsg
+    , Standing.view ctx (List.member "order.write" permissions && r.active) detail.sites model.standing |> Html.map StandingMsg
     , Detail.card ctx (word "ordersSection") (ordersPart ctx model)
     , Detail.card ctx (word "trail") [ History.view ctx detail.trail ]
     ]

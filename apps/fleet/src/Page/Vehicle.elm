@@ -24,6 +24,7 @@ import Klar.Chart as Chart
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -277,13 +278,22 @@ view ctx permissions model =
         actions =
             case detail of
                 Just d ->
+                    let
+                        newOrder =
+                            if List.member "maintenance.write" permissions && d.row.status /= "retired" then
+                                [ Button.view [ Button.secondary, Button.id "workorder-new", Button.icon Icon.plus, Button.href (Link.internal ("/work-orders/new?vehicle=" ++ String.fromInt model.id)), Button.settings ctx.settings ] (OrderWords.word ctx.locale "new") ]
+
+                            else
+                                []
+                    in
                     if canWrite && d.row.status /= "retired" then
-                        [ Button.view [ Button.secondary, Button.id "vehicle-edit", Button.icon Icon.edit, Button.href (Link.internal ("/vehicles/" ++ String.fromInt model.id ++ "/edit")), Button.settings ctx.settings ] (word "edit")
-                        , Button.view [ Button.danger, Button.id "vehicle-retire", Button.onClick Ask, Button.settings ctx.settings ] (word "retire")
-                        ]
+                        newOrder
+                            ++ [ Button.view [ Button.secondary, Button.id "vehicle-edit", Button.icon Icon.edit, Button.href (Link.internal ("/vehicles/" ++ String.fromInt model.id ++ "/edit")), Button.settings ctx.settings ] (word "edit")
+                               , Button.view [ Button.danger, Button.id "vehicle-retire", Button.onClick Ask, Button.settings ctx.settings ] (word "retire")
+                               ]
 
                     else
-                        []
+                        newOrder
 
                 Nothing ->
                     []
@@ -373,8 +383,8 @@ overview ctx d =
     in
     [ Layout.stack [ Layout.gap 4 ]
         [ Stat.row
-            [ Stat.view [ Stat.label (word "odometer"), Stat.id "tile-odometer", Stat.value (String.fromInt r.odometerKm), Stat.unit "km", Stat.settings ctx.settings ]
-            , Stat.view [ Stat.label (word "capacityKg"), Stat.id "tile-capacity", Stat.value (String.fromInt (r.capacityG // 1000)), Stat.unit "kg", Stat.settings ctx.settings ]
+            [ Stat.view [ Stat.label (word "odometer"), Stat.id "tile-odometer", Stat.value (Format.int ctx.locale r.odometerKm), Stat.unit "km", Stat.settings ctx.settings ]
+            , Stat.view [ Stat.label (word "capacityKg"), Stat.id "tile-capacity", Stat.value (Format.int ctx.locale (Ui.kilos r.capacityG)), Stat.unit "kg", Stat.settings ctx.settings ]
             , Stat.view [ Stat.label (word "nextService"), Stat.id "tile-service", Stat.value (r.nextDueOn |> Maybe.map (Ui.dateText ctx.settings) |> Maybe.withDefault "-"), Stat.settings ctx.settings ]
             ]
         , Detail.card ctx
@@ -384,10 +394,10 @@ overview ctx d =
                 , text "depot" r.depotName
                 , text "kind" (Words.kindName ctx.locale r.kind)
                 , text "model" r.model
-                , text "capacityKg" (String.fromInt (r.capacityG // 1000))
+                , text "capacityKg" (Format.int ctx.locale (Ui.kilos r.capacityG))
                 , text "capacityL" (String.fromInt r.capacityL)
                 , text "minLicence" r.minLicence
-                , text "range" (r.rangeKm |> Maybe.map String.fromInt |> Maybe.withDefault "")
+                , text "range" (r.rangeKm |> Maybe.map (Ui.km ctx.settings) |> Maybe.withDefault "")
                 , text "cooled" (Detail.yesNo ctx r.cooled)
                 , text "tailLift" (Detail.yesNo ctx r.tailLift)
                 , text "regulated" (Detail.yesNo ctx r.regulated)
@@ -435,10 +445,8 @@ plansTable ctx canPlan model d =
         , Table.rowLabel .title
         , Table.columns
             ([ Table.text (Table.columnId "title") (word "planTitle") .title [ Table.minWidth 180 ]
-             , Table.text (Table.columnId "kind") (word "planKind") (\p -> Words.planKind ctx.locale p.kind) []
-             , Table.text (Table.columnId "reason") (word "planReason") (Words.reason ctx.locale) [ Table.minWidth 220 ]
              , Table.text (Table.columnId "nextDueOn") (word "nextDueOn") (.nextDueOn >> date) []
-             , Table.text (Table.columnId "nextDueKm") (word "nextDueKm") (\p -> p.nextDueKm |> Maybe.map String.fromInt |> Maybe.withDefault "") [ Table.alignRight ]
+             , Table.text (Table.columnId "nextDueKm") (word "nextDueKm") (\p -> p.nextDueKm |> Maybe.map (Format.int ctx.locale) |> Maybe.withDefault "") [ Table.alignRight ]
              ]
                 ++ (if canPlan then
                         [ Table.link (Table.columnId "book")
@@ -450,6 +458,9 @@ plansTable ctx canPlan model d =
                     else
                         []
                    )
+                ++ [ Table.text (Table.columnId "kind") (word "planKind") (\p -> Words.planKind ctx.locale p.kind) []
+                   , Table.text (Table.columnId "reason") (word "planReason") (Words.reason ctx.locale) [ Table.minWidth 220 ]
+                   ]
             )
         , Table.ariaLabel (word "plans")
         , if canPlan then
@@ -500,11 +511,11 @@ ordersTable ctx model d =
         , Table.rowLabel .number
         , Table.columns
             [ Table.link (Table.columnId "number") (word "number") { text = .number, target = \o -> Link.internal ("/work-orders/" ++ String.fromInt o.id) } [ Table.minWidth 110 ]
+            , Table.status (Table.columnId "status") (word "status") (\o -> ( tone o.status, Words.orderStatus ctx.locale o.status )) []
             , Table.text (Table.columnId "title") (word "planTitle") .title [ Table.minWidth 180 ]
-            , Table.text (Table.columnId "kind") (word "kind") (\o -> Words.orderKind ctx.locale o.kind) []
             , Table.text (Table.columnId "dueOn") (word "dueOn") (\o -> Ui.dateText ctx.settings o.dueOn) []
             , Table.text (Table.columnId "inWorkshop") (word "inWorkshop") days [ Table.minWidth 180 ]
-            , Table.status (Table.columnId "status") (word "status") (\o -> ( tone o.status, Words.orderStatus ctx.locale o.status )) []
+            , Table.text (Table.columnId "kind") (word "kind") (\o -> Words.orderKind ctx.locale o.kind) []
             ]
         , Table.ariaLabel (word "tabOrders")
         , Table.emptyState [ EmptyState.title (word "noOrders") ]

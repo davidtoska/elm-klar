@@ -64,7 +64,16 @@ view model =
                     (\ctx -> PageDeliveryNote.view ctx { detail = PageOrder.loaded page, onPrint = PrintNote, onRetry = Reload })
 
             ( Remote.Loaded user, Route.PlanSheets _ _, _ ) ->
-                document model user "route.read" (\ctx -> RoutePages.print ctx model.route { onPrint = PrintNote, onRetry = Reload } model.routes)
+                -- the run sheets of a whole depot are not the driver's own route
+                document model
+                    user
+                    (if user.role == "driver" then
+                        "route.plan"
+
+                     else
+                        "route.read"
+                    )
+                    (\ctx -> RoutePages.print ctx model.route { onPrint = PrintNote, onRetry = Reload } model.routes)
 
             ( Remote.Loaded user, Route.RunSheet _, _ ) ->
                 document model user "route.read" (\ctx -> RoutePages.print ctx model.route { onPrint = PrintNote, onRetry = Reload } model.routes)
@@ -93,7 +102,7 @@ document model user permission content =
             Settings.withMode Theme.Light model.settings
 
         ctx =
-            Context.make light model.now
+            Context.make light model.now (Just user)
     in
     [ Klar.stylesheetFor light
     , if List.member permission user.permissions then
@@ -288,7 +297,14 @@ pageView model user =
             only (List.member permission user.permissions) (AdminScreens.view ctx user.id model.route model.admin |> Html.map AdminMsg)
 
         routePage =
-            only (List.member "route.read" user.permissions) (RoutePages.view ctx user.permissions model.route model.routes |> Html.map RoutesMsg)
+            only (List.member "route.read" user.permissions) routeScreen
+
+        -- a day and its board show the whole depot: a driver has the own route only
+        depotPage =
+            only (staff && List.member "route.read" user.permissions) routeScreen
+
+        routeScreen =
+            RoutePages.view ctx user.permissions model.route model.routes |> Html.map RoutesMsg
     in
     case model.route of
         Route.Dashboard ->
@@ -356,10 +372,10 @@ pageView model user =
             routePage
 
         Route.Plan _ _ ->
-            routePage
+            depotPage
 
         Route.Dispatch _ _ ->
-            routePage
+            depotPage
 
         Route.Exceptions ->
             exceptionPage

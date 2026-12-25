@@ -205,6 +205,9 @@ targetCaption locale percent =
 lateReason : Locale -> String -> String
 lateReason locale reason =
     case reason of
+        "" ->
+            pick locale "Ingen årsak oppgitt" "No reason given"
+
         "traffic" ->
             pick locale "Trafikk" "Traffic"
 

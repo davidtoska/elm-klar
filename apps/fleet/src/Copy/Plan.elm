@@ -1,9 +1,9 @@
-module Copy.Plan exposing (addedMessage, buildConsequences, buildMessage, publishedMessage, reason, routesMark, unplannedMark, word)
+module Copy.Plan exposing (addedMessage, amount, buildConsequences, buildMessage, publishedMessage, reason, routesMark, unplannedMark, word)
 
 {-| The texts of the day plan (screen 10), in Norwegian and English.
 -}
 
-import Copy exposing (pick)
+import Copy exposing (count, pick)
 import Klar.Locale exposing (Locale)
 
 
@@ -90,6 +90,9 @@ word locale key =
 
         "noDriver" ->
             pick locale "Ingen sjåfør" "No driver"
+
+        "noPlate" ->
+            pick locale "ingen bil" "no vehicle"
 
         "readOnly" ->
             pick locale "Ruten tilhører et annet depot. Du kan se den, ikke endre den." "This route belongs to another depot. You can see it, not change it."
@@ -222,8 +225,8 @@ reason locale code =
 buildMessage : Locale -> String -> Int -> String
 buildMessage locale day orders =
     pick locale
-        ("Lager utkast til ruter for " ++ day ++ " av " ++ String.fromInt orders ++ " uplanlagte ordrer.")
-        ("Builds draft routes for " ++ day ++ " from " ++ String.fromInt orders ++ " unplanned orders.")
+        ("Lager utkast til ruter for " ++ day ++ " av " ++ unplannedMark locale orders ++ ".")
+        ("Builds draft routes for " ++ day ++ " from " ++ unplannedMark locale orders ++ ".")
 
 
 buildConsequences : Locale -> List String
@@ -235,7 +238,22 @@ buildConsequences locale =
 
 publishedMessage : Locale -> Int -> String
 publishedMessage locale n =
-    pick locale (String.fromInt n ++ " ruter publisert.") (String.fromInt n ++ " routes published.")
+    count locale n "rute publisert." "ruter publisert." "route published." "routes published."
+
+
+{-| What a route card counts: its stops, the hard rules it breaks and the late stops.
+-}
+amount : Locale -> String -> Int -> String
+amount locale name n =
+    case name of
+        "stops" ->
+            count locale n "stopp" "stopp" "stop" "stops"
+
+        "violations" ->
+            count locale n "brudd" "brudd" "violation" "violations"
+
+        _ ->
+            count locale n "forsinket" "forsinkede" "late" "late"
 
 
 addedMessage : Locale -> String -> String -> Int -> String
@@ -247,9 +265,9 @@ addedMessage locale number code position =
 
 unplannedMark : Locale -> Int -> String
 unplannedMark locale n =
-    pick locale (String.fromInt n ++ " uplanlagte ordrer") (String.fromInt n ++ " unplanned orders")
+    count locale n "uplanlagt ordre" "uplanlagte ordrer" "unplanned order" "unplanned orders"
 
 
 routesMark : Locale -> Int -> String
 routesMark locale n =
-    pick locale (String.fromInt n ++ " ruter") (String.fromInt n ++ " routes")
+    count locale n "rute" "ruter" "route" "routes"

@@ -150,6 +150,9 @@ resolutionName locale code =
         "credit" ->
             pick locale "Kreditt" "Credit"
 
+        "cancelled" ->
+            pick locale "Ordren ble avlyst" "The order was cancelled"
+
         other ->
             other
 
@@ -319,7 +322,7 @@ word locale name =
             pick locale "Last ned CSV" "Download CSV"
 
         "keys" ->
-            pick locale "Tastene a (kvitter) og r (løs) virker på valgt avvik." "The keys a (acknowledge) and r (resolve) act on the chosen exception."
+            pick locale "Tasten a kvitterer valgt avvik. Tasten r går til løsningen, som du så velger og bekrefter." "The key a acknowledges the chosen exception. The key r goes to its resolution, which you then choose and confirm."
 
         "noPermission" ->
             pick locale "Du har ikke tillatelse til å løse avvik." "You may not resolve exceptions."

@@ -13,6 +13,7 @@ import Api exposing (Failure)
 import Api.Orders as Orders exposing (Detail)
 import Context exposing (Context)
 import Copy
+import Copy.Driver as DriverWords
 import Copy.Failure as Failure
 import Copy.OrderForm as FormWords
 import Copy.OrderPage as Words
@@ -470,7 +471,7 @@ overlays ctx model =
                 Just Reattempt ->
                     [ ConfirmDialog.message (Words.reattemptMessage ctx.locale number)
                     , ConfirmDialog.body [ reattemptFields ctx model ]
-                    , ConfirmDialog.consequences (Words.reattemptConsequences ctx.locale (Remote.toMaybe model.detail |> Maybe.map .attempts |> Maybe.withDefault 0) 3)
+                    , ConfirmDialog.consequences (Remote.toMaybe model.detail |> Maybe.map (\d -> Words.reattemptConsequences ctx.locale { made = d.attemptsMade, max = d.maxAttempts, partial = restLeft d }) |> Maybe.withDefault [])
                     , ConfirmDialog.confirmLabel (Words.reattemptLabel ctx.locale)
                     , ConfirmDialog.confirmDisabled (not (reattemptReady ctx model))
                     , ConfirmDialog.onConfirm (Run Reattempt)
@@ -537,6 +538,24 @@ orElse fallback first =
             fallback
 
 
+{-| Part of the order was delivered and nothing is decided about the rest.
+-}
+restLeft : Detail -> Bool
+restLeft detail =
+    detail.status == "out" && Maybe.map .status detail.stop == Just "partial"
+
+
+{-| Where the page was opened from: a driver has a route and no list of orders.
+-}
+backOf : Context -> { href : String, label : String }
+backOf ctx =
+    if ctx.role == "driver" then
+        { href = "/my-route", label = DriverWords.myRoute ctx.locale }
+
+    else
+        { href = "/orders", label = Words.back ctx.locale }
+
+
 titleFor : Context -> Maybe Action -> String -> String
 titleFor ctx pending cancelTitle =
     if pending == Just Reattempt then
@@ -555,7 +574,7 @@ view ctx permissions model =
     case Remote.toMaybe model.detail of
         Just detail ->
             Detail.frame
-                { back = { href = "/orders", label = Words.back ctx.locale }
+                { back = backOf ctx
                 , title = detail.number
                 , badges =
                     [ Badge.status (Ui.orderTone detail.status) (Copy.status ctx.locale detail.status)
@@ -563,11 +582,18 @@ view ctx permissions model =
                     ]
                 , actions = actions ctx can detail
                 }
-                (tabsView ctx (can "note.write") model detail)
+                ((if can "order.write" && not (Context.mayChange detail.depotId ctx) then
+                    [ Ui.otherDepot ctx detail.depotName ]
+
+                  else
+                    []
+                 )
+                    ++ tabsView ctx (can "note.write" && Context.mayChange detail.depotId ctx) model detail
+                )
 
         Nothing ->
             Detail.frame
-                { back = { href = "/orders", label = Words.back ctx.locale }, title = Copy.orders ctx.locale, badges = [], actions = [] }
+                { back = backOf ctx, title = Copy.orders ctx.locale, badges = [], actions = [] }
                 (RemoteView.view [ RemoteView.id "order-detail", RemoteView.onRetry Reload, RemoteView.settings ctx.settings ] model.detail (\_ -> []))
 
 
@@ -580,8 +606,11 @@ actions ctx can detail =
         button attrs label =
             Button.view (Button.settings settings :: attrs) label
 
+        mine =
+            Context.mayChange detail.depotId ctx
+
         write =
-            can "order.write"
+            mine && can "order.write"
 
         when condition item =
             if condition then
@@ -613,9 +642,9 @@ actions ctx can detail =
             (button [ Button.secondary, Button.id "order-hold", Button.icon Icon.pause, Button.onClick (Run Hold) ] (Words.hold ctx.locale))
         , when (write && detail.status == "on_hold")
             (button [ Button.secondary, Button.id "order-release", Button.icon Icon.play, Button.onClick (Run Release) ] (Words.release ctx.locale))
-        , when (write && detail.status == "failed")
+        , when (write && (detail.status == "failed" || restLeft detail))
             (button [ Button.secondary, Button.id "order-reattempt", Button.icon Icon.refresh, Button.onClick (Ask Reattempt) ] (Words.newAttempt ctx.locale))
-        , when (can "order.cancel" && List.member detail.status [ "new", "planned", "on_hold", "failed" ])
+        , when (mine && can "order.cancel" && List.member detail.status [ "new", "planned", "on_hold", "failed" ])
             (button [ Button.danger, Button.id "order-cancel", Button.icon Icon.close, Button.onClick (Ask Cancel) ] (Words.cancelTitle ctx.locale))
         , [ button
                 [ Button.secondary
@@ -647,12 +676,11 @@ tabsView ctx canNote model detail =
             else
                 tab
     in
-    [ OrderStates.view ctx detail.status
-    , Tabs.view TabsMsg
+    [ Tabs.view TabsMsg
         [ Tabs.ariaLabel (Copy.orders locale ++ " " ++ detail.number)
         , Tabs.settings ctx.settings
         , Tabs.tabs
-            [ panel Overview (Layout.stack [ Layout.gap 6 ] [ Panels.overview ctx detail, Notes.view ctx canNote model.notes |> Html.map NotesMsg ])
+            [ panel Overview (Layout.stack [ Layout.gap 6 ] [ Panels.overview ctx detail, OrderStates.view ctx detail.status, Notes.view ctx canNote model.notes |> Html.map NotesMsg ])
             , panel Tracking (Panels.tracking ctx detail) |> count (List.length detail.tracking)
             , panel Attempts (Panels.attempts ctx AttemptsMsg model.attempts detail) |> count (List.length detail.attemptList)
             , panel Proof (Panels.proof ctx detail) |> count (List.length detail.files)

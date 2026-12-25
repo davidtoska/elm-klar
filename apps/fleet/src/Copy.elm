@@ -4,6 +4,7 @@ module Copy exposing
     , checkingSession
     , comfortable
     , compact
+    , count
     , dark
     , dashboard
     , demoSynthetic
@@ -13,6 +14,7 @@ module Copy exposing
     , densityHint
     , email
     , fleet
+    , historyHidden
     , language
     , languageHint
     , light
@@ -22,6 +24,7 @@ module Copy exposing
     , onlyForRole
     , operations
     , orders
+    , otherDepot
     , password
     , pick
     , priority
@@ -61,6 +64,37 @@ import Klar.Locale as Locale exposing (Locale)
 pick : Locale -> String -> String -> String
 pick locale nb en =
     Locale.pick locale { nb = nb, en = en }
+
+
+{-| A number with its word: one form for one, another for the rest. Norwegian first.
+-}
+count : Locale -> Int -> String -> String -> String -> String -> String
+count locale n nbOne nbMany enOne enMany =
+    String.fromInt n
+        ++ " "
+        ++ (if n == 1 then
+                pick locale nbOne enOne
+
+            else
+                pick locale nbMany enMany
+           )
+
+
+{-| A record of a depot the dispatcher does not dispatch for: what the page says where its actions
+would be.
+-}
+otherDepot : Locale -> String -> String
+otherDepot locale depot =
+    pick locale
+        ("Dette tilhører " ++ depot ++ ". Du kan se det, ikke endre det.")
+        ("This belongs to " ++ depot ++ ". You can see it, not change it.")
+
+
+{-| The history comes from the audit log, which only some roles may read.
+-}
+historyHidden : Locale -> String
+historyHidden locale =
+    pick locale "Rollen din kan ikke se endringshistorikken." "Your role cannot see the history of changes."
 
 
 
@@ -328,10 +362,10 @@ status locale value =
             pick locale "Skapbil" "Box truck"
 
         "reefer_van" ->
-            pick locale "Kjølebil, liten" "Reefer van"
+            pick locale "Kjølebil (vare)" "Refrigerated van"
 
         "reefer_truck" ->
-            pick locale "Kjølebil, stor" "Reefer truck"
+            pick locale "Kjølebil (lastebil)" "Refrigerated truck"
 
         "available" ->
             pick locale "Ledig" "Available"

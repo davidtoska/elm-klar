@@ -139,6 +139,18 @@ word locale key =
         "closed" ->
             pick locale "Ordren er lukket." "The order is closed."
 
+        "noLines" ->
+            pick locale "Ingen linjer ennå." "No lines yet."
+
+        "cancelTitle" ->
+            pick locale "Avlyse arbeidsordren?" "Cancel this work order?"
+
+        "cancelBody" ->
+            pick locale "En avlyst arbeidsordre kan ikke åpnes igjen." "A cancelled work order cannot be opened again."
+
+        "keep" ->
+            pick locale "Behold den" "Keep it"
+
         "noOrders" ->
             pick locale "Ingen arbeidsordrer." "No work orders."
 

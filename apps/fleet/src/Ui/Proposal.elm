@@ -191,7 +191,7 @@ body ctx toMsg model proposal =
             stopText plan.stops
 
         plain plan =
-            Words.kilometres plan.kmX10
+            Words.kilometres ctx.locale plan.kmX10
 
         columns =
             [ { id = "current", title = word "current", plan = proposal.current }

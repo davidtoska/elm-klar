@@ -76,7 +76,7 @@ func (c *Ctx) checkDriver(in driverIn, id int64) (driverIn, error) {
 		}
 	}
 	if in.ContractMinWeek < 0 || in.ContractMinWeek > 3000 {
-		p.add("contractMinWeek", "Use 0 to 3 000 minutes a week.", "Bruk 0 til 3 000 minutter i uken.")
+		p.add("contractMinWeek", "Use 0 to 50 hours a week.", "Bruk 0 til 50 timer i uken.")
 	}
 	if in.HourlyMinor < 0 || in.HourlyMinor > 1000000 {
 		p.add("hourlyMinor", "Enter the hourly rate in øre.", "Skriv inn timesatsen i øre.")
@@ -184,8 +184,8 @@ func (s *Server) driverDeactivate(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if open > 0 {
-		return nil, apiError(409, "hasOpenRoutes", fmt.Sprintf("%s has %d routes that are not completed. Move or finish them first.", cur.Name, open),
-			fmt.Sprintf("%s har %d ruter som ikke er fullført. Flytt eller fullfør dem først.", cur.Name, open))
+		return nil, apiError(409, "hasOpenRoutes", fmt.Sprintf("%s has %s not completed. Move or finish first.", cur.Name, amount(open, "route that is", "routes that are")),
+			fmt.Sprintf("%s har %s som ikke er fullført. Flytt eller fullfør først.", cur.Name, amount(open, "rute", "ruter")))
 	}
 	if _, err := c.db.Exec("UPDATE drivers SET active=0,version=version+1,updated_at=? WHERE id=?", stamp(c.now()), id); err != nil {
 		return nil, err

@@ -14,6 +14,7 @@ import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Chart as Chart
+import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.Progress as Progress
 import Klar.Text as Text
@@ -78,7 +79,7 @@ card ctx mine onMove route =
                             [ Progress.label label
                             , Progress.value (min 100 (100 * toFloat peak / toFloat c))
                             , Progress.tone (loadTone peak c)
-                            , Progress.valueText (String.fromInt (peak // unit) ++ " / " ++ String.fromInt (c // unit))
+                            , Progress.valueText (Format.int ctx.locale (peak // unit) ++ " / " ++ Format.int ctx.locale (c // unit))
                             , Progress.settings ctx.settings
                             ]
 
@@ -91,29 +92,29 @@ card ctx mine onMove route =
     Card.view
         [ Card.title route.code
         , Card.headingLevel 3
-        , Card.subtitle (Maybe.withDefault (word "noDriver") route.driverName ++ " · " ++ Maybe.withDefault "" route.plate)
+        , Card.subtitle (Maybe.withDefault (word "noDriver") route.driverName ++ " · " ++ Maybe.withDefault (word "noPlate") route.plate)
         , Card.id ("plan-card-" ++ route.code)
         ]
         [ Layout.stack [ Layout.gap 2 ]
             [ Layout.row [ Layout.gap 2, Layout.wrap ]
                 (Badge.status (Ui.routeTone route.status) (RouteWords.statusName ctx.locale route.status)
-                    :: Badge.status Theme.Neutral (String.fromInt route.stopsTotal ++ " " ++ word "stops")
+                    :: Badge.status Theme.Neutral (Words.amount ctx.locale "stops" route.stopsTotal)
                     :: (if route.hardViolations > 0 then
-                            [ Badge.status Theme.Danger (String.fromInt route.hardViolations ++ " " ++ word "violations") ]
+                            [ Badge.status Theme.Danger (Words.amount ctx.locale "violations" route.hardViolations) ]
 
                         else
                             []
                        )
                     ++ (if route.lateStops > 0 then
-                            [ Badge.status Theme.Warning (String.fromInt route.lateStops ++ " " ++ word "late") ]
+                            [ Badge.status Theme.Warning (Words.amount ctx.locale "late" route.lateStops) ]
 
                         else
                             []
                        )
                 )
-            , bar (word "weight") route.peakG route.capacityG 1000
+            , bar (word "weight") (Ui.kilos route.peakG * 1000) route.capacityG 1000
             , bar (word "volume") route.peakL route.capacityL 1
-            , Text.caption (word "km" ++ ": " ++ String.fromFloat (toFloat route.plannedKmX10 / 10))
+            , Text.caption (Format.decimal ctx.locale 1 (toFloat route.plannedKmX10 / 10) ++ " km")
             , Layout.row [ Layout.gap 2 ]
                 [ Ui.link ctx.settings ("/routes/" ++ String.fromInt route.id) (word "open")
                 , if mine && route.status == "draft" then
@@ -185,9 +186,7 @@ outcomeView ctx onDismiss outcome =
                                         m.driver
                                    )
                                 ++ " · "
-                                ++ String.fromInt m.stops
-                                ++ " "
-                                ++ word "stops"
+                                ++ Words.amount ctx.locale "stops" m.stops
                         )
                         made
                     )

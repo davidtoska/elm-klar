@@ -28,6 +28,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar.Button as Button
 import Klar.Date as Date exposing (Date)
+import Klar.DatePicker as DatePicker
 import Klar.Drawer as Drawer
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
@@ -58,7 +59,6 @@ type alias Model =
     , drawer : Drawer.State
     , form : Form.State ()
     , picker : RecurrencePicker.State
-    , startOn : Date
     , base : Remote Full
     , attempt : Ui.Attempt
     , seed : String
@@ -96,7 +96,6 @@ init seed =
     , drawer = Drawer.init "plan-drawer"
     , form = Form.markClean (Form.init form)
     , picker = RecurrencePicker.init pickerId (Date.fromEpochDay 0)
-    , startOn = Date.fromEpochDay 0
     , base = Remote.NotAsked
     , attempt = Nothing
     , seed = seed
@@ -125,9 +124,8 @@ open ctx opener planId vehicleId model =
         | vehicleId = vehicleId
         , mode = Maybe.map Edit planId |> Maybe.withDefault Create
         , drawer = drawer
-        , form = Form.markClean (Form.init form)
+        , form = Form.init form |> Form.set fields.startOn (Just day) |> Form.markClean
         , picker = RecurrencePicker.init pickerId day
-        , startOn = day
         , base =
             case planId of
                 Just _ ->
@@ -175,6 +173,13 @@ failure msg =
 -- THE CALENDAR PART
 
 
+{-| The first day of a calendar plan as the form has it, today while the field is empty.
+-}
+startOf : Context -> Model -> Date
+startOf ctx model =
+    Form.get fields.startOn model.form |> Maybe.withDefault (today ctx)
+
+
 {-| What a calendar plan sends: the rule text and the dates of the next five years, from the later
 of its start and today (at most 60).
 -}
@@ -193,15 +198,18 @@ calendarOf ctx model =
 
         Just rule ->
             let
+                start =
+                    startOf ctx model
+
                 from =
-                    if Date.compare model.startOn (today ctx) == LT then
+                    if Date.compare start (today ctx) == LT then
                         today ctx
 
                     else
-                        model.startOn
+                        start
 
                 dates =
-                    Recurrence.between { start = model.startOn, from = from, to = Date.addYears 5 from } rule
+                    Recurrence.between { start = start, from = from, to = Date.addYears 5 from } rule
                         |> .dates
                         |> List.take 60
             in
@@ -209,12 +217,23 @@ calendarOf ctx model =
                 Err (Words.word ctx.locale "noDates")
 
             else
-                Ok { rrule = Recurrence.toRRule rule, startOn = Date.toIso model.startOn, dates = List.map Date.toIso dates }
+                Ok { rrule = Recurrence.toRRule rule, startOn = Date.toIso start, dates = List.map Date.toIso dates }
 
 
 isCalendar : Model -> Bool
 isCalendar model =
     Form.get fields.basis model.form == Just "calendar"
+
+
+{-| The repeat choices follow a first day that was changed ("On 20 March" for a plan from 20 March).
+-}
+follow : Context -> Model -> Model -> Model
+follow ctx before model =
+    if startOf ctx before == startOf ctx model then
+        model
+
+    else
+        { model | picker = RecurrencePicker.setStart (startOf ctx model) model.picker }
 
 
 {-| The picker's problems, as the form counts them.
@@ -249,7 +268,7 @@ update ctx msg model =
 
         FormMsg inner ->
             Form.update form inner model.form
-                |> (\( state, cmd ) -> ( sync ctx { model | form = state }, Cmd.map FormMsg cmd, Quiet ))
+                |> (\( state, cmd ) -> ( sync ctx (follow ctx model { model | form = state }), Cmd.map FormMsg cmd, Quiet ))
 
         PickerMsg inner ->
             RecurrencePicker.update inner model.picker
@@ -335,7 +354,6 @@ loaded ctx plan model =
     in
     { model
         | base = Remote.Loaded plan
-        , startOn = start
         , picker = picker
         , form = Form.init form |> Declaration.fill plan |> Form.markClean
     }
@@ -482,6 +500,7 @@ formView ctx model =
             , Form.numberInput bound fields.leadDays [ NumberInput.suffixText (word "daysUnit"), NumberInput.settings s ]
             , Form.numberInput bound fields.everyDays [ NumberInput.suffixText (word "daysUnit"), NumberInput.settings s ]
             , Form.numberInput bound fields.everyKm [ NumberInput.suffixText "km", NumberInput.settings s ]
+            , Form.datePicker bound fields.startOn [ DatePicker.hint (word "startOnHint"), DatePicker.settings s ]
             ]
         , if isCalendar model then
             calendarPart ctx model

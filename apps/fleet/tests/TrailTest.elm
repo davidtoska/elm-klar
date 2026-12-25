@@ -38,6 +38,10 @@ suite =
                         ]
         , test "English is left as it is" <|
             \_ -> Trail.sentence Locale.en "Published route OSL-1" |> Expect.equal "Published route OSL-1"
+        , test "but never with the server's codes in it" <|
+            \_ ->
+                List.map (Trail.sentence Locale.en) [ "Failed: nobodyHome", "Resolved exception EX-1 as returnToSender", "Exported iPhones" ]
+                    |> Expect.equal [ "Failed: Nobody at the address", "Resolved exception EX-1 as return to sender", "Exported iPhones" ]
         , test "notification titles and bodies" <|
             \_ ->
                 Expect.equal

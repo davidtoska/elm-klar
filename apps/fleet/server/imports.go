@@ -329,8 +329,8 @@ func (c *Ctx) openImport(version int) (importBatch, error) {
 	}
 	switch b.Status {
 	case "committed":
-		return b, apiError(http.StatusConflict, "alreadyCommitted", fmt.Sprintf("%s is already imported (%d orders).", b.Filename, b.Orders),
-			fmt.Sprintf("%s er allerede importert (%d ordrer).", b.Filename, b.Orders))
+		return b, apiError(http.StatusConflict, "alreadyCommitted", fmt.Sprintf("%s is already imported (%s).", b.Filename, amount(b.Orders, "order", "orders")),
+			fmt.Sprintf("%s er allerede importert (%s).", b.Filename, amount(b.Orders, "ordre", "ordrer")))
 	case "discarded":
 		return b, apiError(http.StatusConflict, "wrongState", b.Filename+" was discarded.", b.Filename+" ble forkastet.")
 	}

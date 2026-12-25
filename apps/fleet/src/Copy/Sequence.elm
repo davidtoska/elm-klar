@@ -1,4 +1,4 @@
-module Copy.Sequence exposing (crewMeta, publishBlocked, saved, stepLabel, title, word)
+module Copy.Sequence exposing (crewMeta, crewReason, publishBlocked, saved, stepLabel, title, word)
 
 {-| The texts of the sequence editor (plan screen 11), in Norwegian and English. `word` holds the
 short labels by name.
@@ -65,6 +65,33 @@ publishBlocked locale state =
         Nothing
 
 
+{-| Why a driver or a vehicle is not free, or "" when it is.
+-}
+crewReason : Locale -> { crew | reason : String, route : String } -> String
+crewReason locale crew =
+    case crew.reason of
+        "onRoute" ->
+            pick locale ("på rute " ++ crew.route) ("on route " ++ crew.route)
+
+        "absent" ->
+            pick locale "borte" "absent"
+
+        "inactive" ->
+            pick locale "ikke aktiv" "not active"
+
+        "workshop" ->
+            pick locale "på verksted" "in the workshop"
+
+        "retired" ->
+            pick locale "utrangert" "retired"
+
+        "workOrder" ->
+            pick locale "verkstedtime" "workshop booked"
+
+        _ ->
+            ""
+
+
 {-| What a driver or vehicle option says beside its name: the capacity and equipment of a
 vehicle, and why one that is not free cannot be chosen.
 -}
@@ -72,27 +99,7 @@ crewMeta : Locale -> { reason : String, route : String, capacityG : Int, cooled 
 crewMeta locale crew =
     let
         why =
-            case crew.reason of
-                "onRoute" ->
-                    pick locale ("på rute " ++ crew.route) ("on route " ++ crew.route)
-
-                "absent" ->
-                    pick locale "borte" "absent"
-
-                "inactive" ->
-                    pick locale "ikke aktiv" "not active"
-
-                "workshop" ->
-                    pick locale "på verksted" "in the workshop"
-
-                "retired" ->
-                    pick locale "utrangert" "retired"
-
-                "workOrder" ->
-                    pick locale "verkstedtime" "workshop booked"
-
-                _ ->
-                    ""
+            crewReason locale crew
 
         facts =
             List.filterMap identity

@@ -20,7 +20,7 @@ the short labels by name; an unknown name answers itself, so a missing text show
 route sweep.
 -}
 
-import Copy exposing (pick)
+import Copy exposing (count, pick)
 import Klar.Locale exposing (Locale)
 
 
@@ -36,7 +36,7 @@ stopTitle locale seq =
 
 routeProgress : Locale -> Int -> Int -> String
 routeProgress locale done total =
-    pick locale (String.fromInt done ++ " av " ++ String.fromInt total ++ " stopp registrert") (String.fromInt done ++ " of " ++ String.fromInt total ++ " stops recorded")
+    pick locale (String.fromInt done ++ " av " ++ String.fromInt total ++ " stopp registrert") (String.fromInt done ++ " of " ++ count locale total "stopp" "stopp" "stop" "stops" ++ " recorded")
 
 
 windowText : Locale -> String -> String
@@ -46,7 +46,7 @@ windowText locale range =
 
 weightText : Locale -> Int -> String -> String
 weightText locale parcels weight =
-    pick locale (String.fromInt parcels ++ " kolli, " ++ weight) (String.fromInt parcels ++ " parcels, " ++ weight)
+    count locale parcels "kolli" "kolli" "parcel" "parcels" ++ ", " ++ weight
 
 
 doneText : Locale -> String -> String
@@ -198,6 +198,9 @@ word locale name =
 
         "cashCollected" ->
             pick locale "Kontanter innkrevd" "Cash collected"
+
+        "cashPartialHint" ->
+            pick locale "Skriv det mottakeren betalte for kolliene som ble levert. La feltet stå tomt hvis ingenting ble betalt." "Enter what the recipient paid for the parcels delivered. Leave it empty if nothing was paid."
 
         "pin" ->
             pick locale "Kode fra mottakeren" "Code from the recipient"

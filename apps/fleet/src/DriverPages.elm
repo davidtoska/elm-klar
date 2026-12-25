@@ -1,4 +1,4 @@
-module DriverPages exposing (Model, Msg, enter, failure, init, reload, subscriptions, update, view)
+module DriverPages exposing (Model, Msg, dirty, enter, failure, init, reload, subscriptions, update, view)
 
 {-| The driver's screens as Main sees them (plan screen 27): the run sheet at `/my-route` and one
 stop at `/my-route/stops/:id`, with the vehicle check and the close-out before and after. All read the same answer of `GET /api/my/route`, so a stop that is
@@ -50,6 +50,7 @@ type alias Model =
     , outbox : Outbox.Model
     , report : ReportProblem.Model
     , seeing : Bool
+    , leaving : Bool
     }
 
 
@@ -71,7 +72,26 @@ type Msg
 
 init : Model
 init =
-    { sheet = Remote.NotAsked, stop = Nothing, open = Nothing, flash = Nothing, visits = 0, seed = "", route = Route.MyRoute, check = Nothing, closeOut = Nothing, moving = False, problem = Nothing, attempt = Nothing, moves = 0, outbox = Outbox.init, report = ReportProblem.init "" "/api/my/route/problem", seeing = False }
+    { sheet = Remote.NotAsked, stop = Nothing, open = Nothing, flash = Nothing, visits = 0, seed = "", route = Route.MyRoute, check = Nothing, closeOut = Nothing, moving = False, problem = Nothing, attempt = Nothing, moves = 0, outbox = Outbox.init, report = ReportProblem.init "" "/api/my/route/problem", seeing = False, leaving = False }
+
+
+{-| Whether the open page holds something the person typed that is not sent: the shell asks before
+it is left. A page that was sent and is on its way to the next one holds nothing.
+-}
+dirty : Model -> Bool
+dirty model =
+    not model.leaving
+        && (case model.route of
+                Route.MyStop _ ->
+                    Maybe.map MyStop.dirty model.stop |> Maybe.withDefault False
+
+                Route.MyRoute ->
+                    False
+
+                _ ->
+                    (Maybe.map MyCheck.dirty model.check |> Maybe.withDefault False)
+                        || (Maybe.map CloseOut.dirty model.closeOut |> Maybe.withDefault False)
+           )
 
 
 load : Cmd Msg
@@ -85,7 +105,7 @@ enter : String -> Route -> Model -> ( Model, Cmd Msg )
 enter seed route before =
     let
         model =
-            { before | seed = seed, route = route, problem = Nothing, check = Nothing, closeOut = Nothing, report = ReportProblem.init seed "/api/my/route/problem" }
+            { before | leaving = False, seed = seed, route = route, problem = Nothing, check = Nothing, closeOut = Nothing, report = ReportProblem.init seed "/api/my/route/problem" }
 
         open =
             case route of
@@ -181,6 +201,15 @@ subscriptions model =
 -}
 update : String -> Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe String )
 update seed ctx msg model =
+    let
+        ( next, cmd, go ) =
+            step seed ctx msg model
+    in
+    ( { next | leaving = next.leaving || go /= Nothing }, cmd, go )
+
+
+step : String -> Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe String )
+step seed ctx msg model =
     case msg of
         Got (Ok answer) ->
             let

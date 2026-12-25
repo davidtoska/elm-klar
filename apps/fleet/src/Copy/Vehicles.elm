@@ -16,6 +16,7 @@ module Copy.Vehicles exposing
 
 import Api.Vehicles exposing (Plan)
 import Copy exposing (pick)
+import Klar.Format as Format
 import Klar.Locale exposing (Locale)
 
 
@@ -360,26 +361,17 @@ reason locale plan =
     case ( plan.everyDays, plan.everyKm ) of
         ( Just days, Just km ) ->
             pick locale
-                ("Hver " ++ String.fromInt days ++ ". dag eller " ++ spaced km ++ " km, det som kommer først")
-                ("Every " ++ String.fromInt days ++ " days or " ++ spaced km ++ " km, whichever comes first")
+                ("Hver " ++ String.fromInt days ++ ". dag eller " ++ Format.int locale km ++ " km, det som kommer først")
+                ("Every " ++ Copy.count locale days "" "" "day" "days" ++ " or " ++ Format.int locale km ++ " km, whichever comes first")
 
         ( Just days, Nothing ) ->
-            pick locale ("Hver " ++ String.fromInt days ++ ". dag") ("Every " ++ String.fromInt days ++ " days")
+            pick locale ("Hver " ++ String.fromInt days ++ ". dag") ("Every " ++ Copy.count locale days "" "" "day" "days")
 
         ( Nothing, Just km ) ->
-            pick locale ("Hver " ++ spaced km ++ " km") ("Every " ++ spaced km ++ " km")
+            pick locale ("Hver " ++ Format.int locale km ++ " km") ("Every " ++ Format.int locale km ++ " km")
 
         ( Nothing, Nothing ) ->
             pick locale "Faste datoer" "Fixed dates"
-
-
-spaced : Int -> String
-spaced n =
-    if n >= 1000 then
-        String.fromInt (n // 1000) ++ "\u{00A0}" ++ String.padLeft 3 '0' (String.fromInt (modBy 1000 n))
-
-    else
-        String.fromInt n
 
 
 created : Locale -> String -> String

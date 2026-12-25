@@ -171,7 +171,7 @@ update msg model =
 
                 Just url ->
                     let
-                        ( guard, guardCmd, _ ) =
+                        ( guard, guardCmd, change ) =
                             LeaveGuard.onUrlChange Route.target url model.guard
 
                         route =
@@ -180,8 +180,8 @@ update msg model =
                         ( entered, load ) =
                             enter { model | route = route, guard = guard, query = Maybe.withDefault "" url.query, shell = AppShell.setPage (navigation (context model) model.session model.exceptionCount) (Route.key route) shell, from = model.route }
                     in
-                    if LeaveGuard.isOpen guard then
-                        -- the question is open: the page stays as it is until the person answers
+                    if LeaveGuard.isOpen guard || (LeaveGuard.isDirty guard && change == Unchanged) then
+                        -- the question is open, or "Stay" put the address back: the page stays as it is, with what was typed
                         ( { model | shell = shell, guard = guard }, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd ] )
 
                     else
@@ -399,7 +399,7 @@ update msg model =
                 ( driver, cmd, go ) =
                     DriverPages.update (model.seed ++ "-" ++ String.fromInt model.visits) (context model) inner model.driver
             in
-            ( expireOnMaybe (DriverPages.failure inner) { model | driver = driver }
+            ( expireOnMaybe (DriverPages.failure inner) { model | driver = driver, guard = LeaveGuard.setDirty () (DriverPages.dirty driver) model.guard }
             , Cmd.batch [ Cmd.map DriverMsg cmd, Maybe.map (Nav.pushUrl model.key) go |> Maybe.withDefault Cmd.none ]
             )
 
@@ -689,7 +689,20 @@ enter model =
 -}
 enterOther : User -> Model -> ( Model, Cmd Msg )
 enterOther user model =
-    if List.member (Route.key model.route) [ "routes", "plan", "dispatch" ] && List.member "route.read" user.permissions then
+    let
+        -- a driver reads the own route and its run sheet, never the day of a depot
+        allowed =
+            case ( user.role, model.route ) of
+                ( "driver", Route.RouteShow _ ) ->
+                    True
+
+                ( "driver", Route.RunSheet _ ) ->
+                    True
+
+                ( role, _ ) ->
+                    role /= "driver"
+    in
+    if allowed && List.member (Route.key model.route) [ "routes", "plan", "dispatch" ] && List.member "route.read" user.permissions then
         routesStep model (RoutePages.enter (routesEnv model) model.route model.routes)
 
     else
@@ -721,7 +734,7 @@ exceptionsEnter user model chosen =
 
 enterDriver : Model -> ( Model, Cmd Msg )
 enterDriver model =
-    DriverPages.enter (model.seed ++ "-" ++ String.fromInt model.visits) model.route model.driver |> Tuple.mapBoth (\driver -> { model | driver = driver }) (Cmd.map DriverMsg)
+    DriverPages.enter (model.seed ++ "-" ++ String.fromInt model.visits) model.route model.driver |> Tuple.mapBoth (\driver -> { model | driver = driver, guard = LeaveGuard.setDirty () False model.guard }) (Cmd.map DriverMsg)
 
 
 {-| Every visit to an order starts its page afresh: the old page's dialog and toasts are gone,

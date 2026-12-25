@@ -49,7 +49,7 @@ message : Locale -> Action -> Int -> String
 message locale action count =
     let
         orders =
-            pick locale (String.fromInt count ++ " ordrer") (String.fromInt count ++ " orders")
+            Copy.count locale count "ordre" "ordrer" "order" "orders"
     in
     case action of
         SetDueOn ->

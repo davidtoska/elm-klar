@@ -346,7 +346,7 @@ formView ctx model back =
                 [ FormLayout.grid 2
                     [ Form.select bound fields.licence licences [ Select.settings s ]
                     , Form.datePicker bound fields.licenceExpiresOn [ DatePicker.settings s ]
-                    , Form.numberInput bound fields.contractMin [ NumberInput.settings s ]
+                    , Form.numberInput bound fields.contractHours [ NumberInput.decimals 2, NumberInput.step 0.5, NumberInput.suffixText (Words.word locale "hoursUnit"), NumberInput.settings s ]
                     , Form.moneyInput bound fields.hourly [ MoneyInput.settings s ]
                     , Form.switch bound fields.coldChain [ Switch.settings s ]
                     ]

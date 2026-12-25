@@ -6,6 +6,7 @@ several moves follow the route or need input, so the moves are buttons in the pa
 
 import Context exposing (Context)
 import Copy
+import Copy.OrderPage as Words
 import Html exposing (Html)
 import Klar.StateMachine as Machine
 
@@ -17,7 +18,7 @@ view ctx current =
             { id = id, label = Copy.status ctx.locale id, terminal = terminal }
 
         move from to =
-            { from = from, to = to, event = to, label = Copy.status ctx.locale to }
+            { from = from, to = to, event = to, label = Words.moveName ctx.locale from to }
     in
     Machine.view [ Machine.settings ctx.settings, Machine.id "order-states" ]
         { states =

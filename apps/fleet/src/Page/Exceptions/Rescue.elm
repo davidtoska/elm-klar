@@ -92,7 +92,7 @@ view ctx stops targets error model =
             Words.word ctx.locale
 
         kilos grams =
-            Ui.kg ctx.settings ((grams + 500) // 1000)
+            Ui.weight ctx.settings grams
 
         options =
             Select.options

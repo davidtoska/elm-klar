@@ -30,7 +30,7 @@ suite =
                     Just due ->
                         let
                             values =
-                                { vehicle = Just 3
+                                { vehicle = 3
                                 , kind = "repair"
                                 , title = " Brakes "
                                 , dueOn = due

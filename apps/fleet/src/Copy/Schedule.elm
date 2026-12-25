@@ -85,6 +85,9 @@ word locale key =
         "confirmedTitle" ->
             pick locale "Vakter bekreftet" "Shifts confirmed"
 
+        "notConfirmedTitle" ->
+            pick locale "Vaktene ble ikke bekreftet" "The shifts were not confirmed"
+
         "refusedTitle" ->
             pick locale "Vakten ble ikke lagret" "The shift was not saved"
 
@@ -256,7 +259,7 @@ routeDetail locale driver stops status =
 
               else
                 driver
-            , String.fromInt stops ++ pick locale " stopp" " stops"
+            , Copy.count locale stops "stopp" "stopp" "stop" "stops"
             , status
             ]
         )
@@ -288,7 +291,7 @@ confirmedText : Locale -> Int -> Int -> String
 confirmedText locale confirmed skipped =
     let
         base =
-            pick locale (String.fromInt confirmed ++ " vakter bekreftet.") (String.fromInt confirmed ++ " shifts confirmed.")
+            Copy.count locale confirmed "vakt bekreftet." "vakter bekreftet." "shift confirmed." "shifts confirmed."
     in
     if skipped == 0 then
         base
@@ -314,8 +317,4 @@ skippedReason locale reason =
 -}
 unconfirmedMark : Locale -> Int -> String
 unconfirmedMark locale n =
-    if n == 1 then
-        pick locale "1 ubekreftet vakt" "1 unconfirmed shift"
-
-    else
-        pick locale (String.fromInt n ++ " ubekreftede vakter") (String.fromInt n ++ " unconfirmed shifts")
+    Copy.count locale n "ubekreftet vakt" "ubekreftede vakter" "unconfirmed shift" "unconfirmed shifts"

@@ -17,6 +17,8 @@ import Html exposing (Html)
 import Json.Decode as D
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
+import Klar.Format as Format
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -243,7 +245,17 @@ view ctx canWrite model =
                 )
     in
     Layout.stack [ Layout.gap 6 ]
-        [ PageHeader.view [ PageHeader.title (word "title"), PageHeader.subtitle (word "subtitle") ]
+        [ PageHeader.view
+            [ PageHeader.title (word "title")
+            , PageHeader.subtitle (word "subtitle")
+            , PageHeader.actions
+                (if canWrite then
+                    [ Button.view [ Button.primary, Button.id "workorder-new", Button.icon Icon.plus, Button.href (Link.internal "/work-orders/new"), Button.settings ctx.settings ] (OrderWords.word ctx.locale "new") ]
+
+                 else
+                    []
+                )
+            ]
         , Stat.row
             [ tile "tile-overdue" "overdue" (Just (Pick OnlyOverdue)) (\t -> [ Stat.int t.overdue ])
             , tile "tile-soon" "dueSoon" (Just (Pick OnlyDueSoon)) (\t -> [ Stat.int t.dueSoon ])
@@ -306,8 +318,6 @@ dueTable ctx canWrite model =
             ([ Table.text (Table.columnId "plate") (word "vehicle") .plate [ Table.minWidth 110 ]
              , Table.text (Table.columnId "title") (word "plan") (\p -> p.title ++ " (" ++ reason p ++ ")") [ Table.minWidth 200 ]
              , Table.text (Table.columnId "due") (word "dueText") (Words.due ctx.locale) [ Table.minWidth 180 ]
-             , Table.text (Table.columnId "nextDueOn") (word "nextDueOn") (.nextDueOn >> date) []
-             , Table.text (Table.columnId "kmLeft") (word "kmLeft") (\p -> p.kmLeft |> Maybe.map String.fromInt |> Maybe.withDefault "") [ Table.alignRight ]
              ]
                 ++ (if canWrite then
                         [ Table.link (Table.columnId "book")
@@ -319,6 +329,9 @@ dueTable ctx canWrite model =
                     else
                         []
                    )
+                ++ [ Table.text (Table.columnId "nextDueOn") (word "nextDueOn") (.nextDueOn >> date) []
+                   , Table.text (Table.columnId "kmLeft") (word "kmLeft") (\p -> p.kmLeft |> Maybe.map (Format.int ctx.locale) |> Maybe.withDefault "") [ Table.alignRight ]
+                   ]
             )
         , Table.ariaLabel (word "tabDue")
         , Table.emptyState [ EmptyState.title (word "emptyDue") ]
@@ -392,11 +405,11 @@ ordersTable ctx model =
             , Table.columns
                 [ Table.link (Table.columnId "number") (word "number") { text = .number, target = \o -> Link.internal ("/work-orders/" ++ String.fromInt o.id) } [ Table.minWidth 110 ]
                 , Table.text (Table.columnId "plate") (word "vehicle") .plate []
+                , Table.status (Table.columnId "status") (word "status") (\o -> ( orderTone o.status, OrderWords.statusName ctx.locale o.status )) []
                 , Table.text (Table.columnId "title") (word "workOrderTitle") .title [ Table.minWidth 200 ]
-                , Table.text (Table.columnId "kind") (word "kind") (\o -> OrderWords.kindName ctx.locale o.kind) []
                 , Table.text (Table.columnId "due") (word "dueOn") (\o -> date o.dueOn) []
                 , Table.text (Table.columnId "days") (word "scheduleSection") days [ Table.minWidth 170, Table.unsortable ]
-                , Table.status (Table.columnId "status") (word "status") (\o -> ( orderTone o.status, OrderWords.statusName ctx.locale o.status )) []
+                , Table.text (Table.columnId "kind") (word "kind") (\o -> OrderWords.kindName ctx.locale o.kind) []
                 ]
             , Table.ariaLabel (word "tabWorkOrders")
             , Table.emptyState [ EmptyState.title (word "noOrders") ]

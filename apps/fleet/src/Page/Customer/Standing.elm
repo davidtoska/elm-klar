@@ -408,11 +408,20 @@ save ctx model =
 -- VIEW
 
 
-view : Context -> Bool -> Model -> Html Msg
-view ctx canWrite model =
+{-| `sites` are the customer's; a standing order can be made and changed for those of the person's
+own depots.
+-}
+view : Context -> Bool -> List Site -> Model -> Html Msg
+view ctx mayWrite allSites model =
     let
         word =
             Words.word ctx.locale
+
+        own =
+            ownSites ctx allSites
+
+        canWrite =
+            mayWrite && not (List.isEmpty own)
     in
     Detail.card ctx
         (word "title")
@@ -437,7 +446,7 @@ view ctx canWrite model =
                             [ EmptyState.view [ EmptyState.title (word "none"), EmptyState.description (word "noneBody"), EmptyState.settings ctx.settings ] ]
 
                         else
-                            [ Layout.stack [ Layout.gap 3 ] (List.intersperse Layout.divider (List.map (rowView ctx canWrite model) rows)) ]
+                            [ Layout.stack [ Layout.gap 3 ] (List.intersperse Layout.divider (List.map (\row -> rowView ctx (canWrite && List.any (\site -> site.id == row.addressId) own) model row) rows)) ]
                     )
                 , if canWrite then
                     [ Layout.row [] [ Button.view [ Button.secondary, Button.id "standing-new", Button.icon Icon.plus, Button.onClick OpenNew, Button.settings ctx.settings ] (word "new") ] ]
@@ -447,6 +456,11 @@ view ctx canWrite model =
                 ]
             )
         ]
+
+
+ownSites : Context -> List Site -> List Site
+ownSites ctx =
+    List.filter (\site -> Context.mayChange site.depotId ctx)
 
 
 {-| The next five dates, in the person's language.
@@ -501,7 +515,7 @@ rowView ctx canWrite model row =
         , Text.muted (row.street ++ ", " ++ row.city)
         , Text.muted
             (Words.summary ctx.locale
-                { window = Clock.window row.windowFromMin row.windowToMin, parcels = row.parcels, weight = Ui.kg ctx.settings ((row.weightG + 500) // 1000), orders = row.orders }
+                { window = Clock.window row.windowFromMin row.windowToMin, parcels = row.parcels, weight = Ui.weight ctx.settings row.weightG, orders = row.orders }
             )
         , if row.active then
             Text.muted (nextDates ctx row.dates)
@@ -545,7 +559,7 @@ overlays ctx sites model =
                 "editTitle"
             )
         )
-        [ formView ctx sites model ]
+        [ formView ctx (ownSites ctx sites) model ]
     ]
 
 

@@ -10,13 +10,14 @@ module Page.PlanDrawer.Declaration exposing
 
 {-| The maintenance plan form as one declaration (plan 5.6): name, kind, whether the plan repeats
 by time and distance or by fixed dates, the warning time and, for an interval plan, the two
-numbers. The calendar rule is a `RecurrencePicker` beside the form (it has no binding in `Form`);
+numbers, for a calendar plan its first day. The calendar rule is a `RecurrencePicker` beside the form (it has no binding in `Form`);
 its problems come in through `Form.outside`.
 -}
 
 import Api.Maintenance exposing (Full)
 import Copy.Maintenance as Words
 import Json.Encode as E
+import Klar.Date as Date exposing (Date)
 import Klar.Form as Form
 import Klar.Form.Spec as Spec
 import Klar.Ids as Ids
@@ -31,6 +32,7 @@ type alias Fields =
     , leadDays : Form.Field (Maybe Float)
     , everyDays : Form.Field (Maybe Float)
     , everyKm : Form.Field (Maybe Float)
+    , startOn : Form.Field (Maybe Date)
     }
 
 
@@ -41,6 +43,7 @@ type alias Values =
     , leadDays : Float
     , everyDays : Maybe Float
     , everyKm : Maybe Float
+    , startOn : Maybe Date
     }
 
 
@@ -64,6 +67,11 @@ isInterval f state =
     Form.get f.basis state == Just "interval"
 
 
+isCalendar : Fields -> Form.State () -> Bool
+isCalendar f state =
+    Form.get f.basis state == Just "calendar"
+
+
 form : Form.Form () Fields Values
 form =
     Spec.define "plan" Fields Values
@@ -73,8 +81,11 @@ form =
         |> Spec.with (Spec.number "Warn days" |> Spec.label (say "leadDays") |> Spec.range 0 120 |> Spec.whole |> Spec.initial (Just 14) |> Spec.required |> Spec.serverKey "leadDays")
         |> Spec.with (Spec.number "Every days" |> Spec.label (say "everyDays") |> Spec.range 1 3650 |> Spec.whole |> Spec.serverKey "everyDays")
         |> Spec.with (Spec.number "Every km" |> Spec.label (say "everyKm") |> Spec.range 1 1000000 |> Spec.whole |> Spec.serverKey "everyKm")
+        |> Spec.with (Spec.date "First day" |> Spec.label (say "startOn") |> Spec.serverKey "startOn")
         |> Spec.shownWhen isInterval .everyDays
         |> Spec.shownWhen isInterval .everyKm
+        |> Spec.shownWhen isCalendar .startOn
+        |> Spec.requiredWhen isCalendar .startOn
         |> Spec.checkFields
             (\locale f state ->
                 if isInterval f state && Form.get f.everyDays state == Nothing && Form.get f.everyKm state == Nothing then
@@ -100,6 +111,7 @@ fill plan state =
         |> Form.set fields.leadDays (Just (toFloat plan.leadDays))
         |> Form.set fields.everyDays (Maybe.map toFloat plan.everyDays)
         |> Form.set fields.everyKm (Maybe.map toFloat plan.everyKm)
+        |> Form.set fields.startOn (plan.startOn |> Maybe.andThen Date.fromIso)
 
 
 {-| The JSON of a save: the vehicle of a new plan or the version of an edited one, the fields and,

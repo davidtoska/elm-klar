@@ -129,6 +129,8 @@ type alias Detail =
     , deliveredAt : Maybe Time.Posix
     , createdAt : Time.Posix
     , stop : Maybe Stop
+    , attemptsMade : Int
+    , maxAttempts : Int
     , attemptList : List Attempt
     , tracking : List Tracking
     , files : List File
@@ -199,6 +201,8 @@ decoder =
         |> with "deliveredAt" (D.nullable instant)
         |> with "createdAt" instant
         |> with "stop" (D.nullable stopDecoder)
+        |> with "attemptsMade" D.int
+        |> with "maxAttempts" D.int
         |> with "attemptList" (D.list attemptDecoder)
         |> with "tracking" (D.list trackingDecoder)
         |> with "files" (D.list fileDecoder)

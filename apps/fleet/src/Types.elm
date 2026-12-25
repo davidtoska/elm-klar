@@ -140,7 +140,7 @@ type Msg
 
 context : Model -> Context
 context model =
-    Context.make model.settings model.now
+    Context.make model.settings model.now (Remote.toMaybe model.session)
 
 
 navigation : Context -> Remote User -> Maybe Int -> List (SideNav.Entry String Msg)

@@ -110,7 +110,7 @@ view config =
                     [ Table.minWidth 120 ]
                 , Table.text (Table.columnId "depot") (word "depot") .depotName []
                 , Table.text (Table.columnId "kind") (word "kind") (\v -> Words.kindName locale v.kind) []
-                , Table.int (Table.columnId "capacity") (word "capacity") (\v -> v.capacityG // 1000) [ Table.alignRight ]
+                , Table.int (Table.columnId "capacity") (word "capacity") (.capacityG >> Ui.kilos) [ Table.alignRight ]
                 , Table.int (Table.columnId "odometer") (word "odometer") .odometerKm [ Table.alignRight ]
                 , Table.text (Table.columnId "service") (word "nextService") (\v -> v.nextDueOn |> Maybe.map (Ui.dateText settings) |> Maybe.withDefault "") []
                 , Table.status (Table.columnId "status") (word "status") (\v -> ( Ui.vehicleTone v.status, Words.statusName locale v.status )) []

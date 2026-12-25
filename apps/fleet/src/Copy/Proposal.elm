@@ -5,14 +5,15 @@ Norwegian and English.
 -}
 
 import Copy exposing (pick)
+import Klar.Format as Format
 import Klar.Locale exposing (Locale)
 
 
 {-| Kilometres from tenths of a kilometre: 111.9 km.
 -}
-kilometres : Int -> String
-kilometres kmX10 =
-    String.fromInt (kmX10 // 10) ++ "." ++ String.fromInt (modBy 10 kmX10) ++ " km"
+kilometres : Locale -> Int -> String
+kilometres locale kmX10 =
+    Format.decimal locale 1 (toFloat kmX10 / 10) ++ " km"
 
 
 word : Locale -> String -> String

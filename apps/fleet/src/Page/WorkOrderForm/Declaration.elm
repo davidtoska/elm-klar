@@ -56,7 +56,7 @@ type alias Fields =
 
 
 type alias Values =
-    { vehicle : Maybe Int
+    { vehicle : Int
     , kind : String
     , title : String
     , dueOn : Date
@@ -85,7 +85,7 @@ lineForm =
 form : Form.Form () Fields Values
 form =
     Spec.define "workorder" Fields Values
-        |> Spec.with (Spec.choice Ids.int "Vehicle" |> Spec.label (say "vehicle") |> Spec.serverKey "vehicleId")
+        |> Spec.with (Spec.choice Ids.int "Vehicle" |> Spec.label (say "vehicle") |> Spec.required |> Spec.serverKey "vehicleId")
         |> Spec.with (Spec.choice Ids.string "Kind" |> Spec.label (say "kind") |> Spec.initial (Just "repair") |> Spec.required |> Spec.serverKey "kind")
         |> Spec.with (Spec.text "Title" |> Spec.label (say "workOrderTitle") |> Spec.required |> Spec.serverKey "title")
         |> Spec.with (Spec.date "Due" |> Spec.label (say "dueOn") |> Spec.required |> Spec.serverKey "dueOn")
@@ -109,7 +109,7 @@ fields =
 
 valuesOf : Detail -> Date -> Values
 valuesOf d fallback =
-    { vehicle = Just d.row.vehicleId
+    { vehicle = d.row.vehicleId
     , kind = d.row.kind
     , title = d.row.title
     , dueOn = Date.fromIso d.row.dueOn |> Maybe.withDefault fallback
@@ -124,7 +124,7 @@ valuesOf d fallback =
 fill : Values -> Form.State () -> Form.State ()
 fill v state =
     state
-        |> Form.set fields.vehicle v.vehicle
+        |> Form.set fields.vehicle (Just v.vehicle)
         |> Form.set fields.kind (Just v.kind)
         |> Form.set fields.title v.title
         |> Form.set fields.dueOn (Just v.dueOn)
@@ -173,7 +173,7 @@ encode version v =
     E.object
         (List.filterMap identity
             [ Maybe.map (\n -> ( "version", E.int n )) version
-            , Maybe.map (\n -> ( "vehicleId", E.int n )) v.vehicle
+            , Just ( "vehicleId", E.int v.vehicle )
             , Just ( "kind", E.string v.kind )
             , Just ( "title", E.string (String.trim v.title) )
             , Just ( "dueOn", day (Just v.dueOn) )

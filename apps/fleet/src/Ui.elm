@@ -9,14 +9,19 @@ module Ui exposing
     , exportLink
     , failureAlert
     , kg
+    , kilos
+    , km
     , link
+    , money
     , orderTone
+    , otherDepot
     , posixOr
     , priorityTone
     , routeTone
     , statusOptions
     , stopTone
     , vehicleTone
+    , weight
     , windowMinutes
     , windowText
     )
@@ -36,6 +41,7 @@ import Klar.Date as Date
 import Klar.Format as Format
 import Klar.Link as Link
 import Klar.Locale as Locale
+import Klar.Money as Money
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Theme as Theme
@@ -93,6 +99,38 @@ attemptAnswered failure attempt =
 kg : Settings.Settings -> Int -> String
 kg settings amount =
     Format.int (Settings.locale settings) amount ++ " kg"
+
+
+{-| Grams as whole kilos, rounded the same way on every page. (What a vehicle can still take is the
+one number that is rounded down where it is shown.)
+-}
+kilos : Int -> Int
+kilos grams =
+    (grams + 500) // 1000
+
+
+weight : Settings.Settings -> Int -> String
+weight settings grams =
+    kg settings (kilos grams)
+
+
+km : Settings.Settings -> Int -> String
+km settings amount =
+    Format.int (Settings.locale settings) amount ++ " km"
+
+
+{-| Money from the server's minor units (øre), as Klar writes it in tiles, tables and fields.
+-}
+money : Context -> Int -> String
+money ctx minor =
+    Money.fromMinor Money.nok minor |> Maybe.map (Money.toString ctx.locale) |> Maybe.withDefault ""
+
+
+{-| Why the actions of a record are not here: a dispatcher changes only the own depots.
+-}
+otherDepot : Context -> String -> Html msg
+otherDepot ctx depotName =
+    Alert.view [ Alert.tone Theme.Info, Alert.id "other-depot", Alert.settings ctx.settings ] (Copy.otherDepot ctx.locale depotName)
 
 
 {-| A server timestamp (RFC 3339) in the language and zone of the settings.

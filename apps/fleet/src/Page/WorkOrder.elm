@@ -4,7 +4,7 @@ module Page.WorkOrder exposing (Model, Msg, failure, open, overlays, update, vie
 actions the server allows from the current status. "Schedule" opens a drawer with the two days in the
 workshop (DatePickers, filled from the order; the server's refusal lands on the field); finishing asks for the odometer, which
 the server refuses below the vehicle's. A scheduled order that hits a published route says which
-exceptions it opened.
+exceptions it opened. Cancelling asks first, since a cancelled work order cannot be opened again.
 -}
 
 import Api exposing (Failure)
@@ -14,14 +14,17 @@ import Copy.WorkOrders as Words
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.DescriptionList as DescriptionList
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -42,6 +45,7 @@ type alias Model =
     , lines : Table.State Int
     , odometer : NumberInput.State
     , drawer : Drawer.State
+    , dialog : ConfirmDialog.State
     , from : DatePicker.State
     , to : DatePicker.State
     , saving : Bool
@@ -60,6 +64,10 @@ type Msg
     | LinesMsg Table.Msg
     | OdometerMsg NumberInput.Msg
     | Act String
+    | AskCancel
+    | KeepOrder
+    | DialogMsg ConfirmDialog.Msg
+    | Focused
     | AskDone
     | AskSchedule
     | SaveSchedule
@@ -75,8 +83,9 @@ open seed flash id =
     ( { id = id
       , detail = Remote.Loading
       , lines = Table.init "workorder-lines"
-      , odometer = NumberInput.init "workorder-odometer"
+      , odometer = NumberInput.init odometerId
       , drawer = Drawer.init "workorder-schedule"
+      , dialog = ConfirmDialog.init "workorder-dialog"
       , from = DatePicker.init "workorder-from"
       , to = DatePicker.init "workorder-to"
       , saving = False
@@ -130,6 +139,22 @@ update ctx msg model =
 
         DrawerMsg inner ->
             Drawer.update inner model.drawer |> Tuple.mapBoth (\d -> { model | drawer = d }) (Cmd.map DrawerMsg)
+
+        DialogMsg inner ->
+            ConfirmDialog.update inner model.dialog |> Tuple.mapBoth (\d -> { model | dialog = d }) (Cmd.map DialogMsg)
+
+        AskCancel ->
+            ConfirmDialog.open "workorder-cancelled" model.dialog |> Tuple.mapBoth (\d -> { model | dialog = d }) (Cmd.map DialogMsg)
+
+        KeepOrder ->
+            if ConfirmDialog.isBusy model.dialog then
+                ( model, Cmd.none )
+
+            else
+                ConfirmDialog.close model.dialog |> Tuple.mapBoth (\d -> { model | dialog = d }) (Cmd.map DialogMsg)
+
+        Focused ->
+            ( model, Cmd.none )
 
         FromMsg inner ->
             DatePicker.update inner model.from |> Tuple.mapBoth (\d -> { model | from = d }) (Cmd.map FromMsg)
@@ -201,7 +226,15 @@ update ctx msg model =
         Act status ->
             case Remote.toMaybe model.detail of
                 Just d ->
-                    send model d [ ( "status", E.string status ) ]
+                    send
+                        (if status == "cancelled" then
+                            { model | dialog = ConfirmDialog.setBusy model.dialog }
+
+                         else
+                            model
+                        )
+                        d
+                        [ ( "status", E.string status ) ]
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -210,10 +243,14 @@ update ctx msg model =
             let
                 ( drawer, closing ) =
                     Drawer.close model.drawer
+
+                ( dialog, dialogCmd ) =
+                    ConfirmDialog.close model.dialog
             in
             ( { model
                 | detail = Remote.Loaded d
                 , drawer = drawer
+                , dialog = dialog
                 , saving = False
                 , asking = False
                 , problem = Nothing
@@ -225,11 +262,30 @@ update ctx msg model =
                     else
                         Just (Words.opened ctx.locale d.opened)
               }
-            , Cmd.map DrawerMsg closing
+            , Cmd.batch [ Cmd.map DrawerMsg closing, Cmd.map DialogMsg dialogCmd ]
             )
 
         Acted (Err f) ->
-            ( { model | saving = False, problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt }, Cmd.none )
+            let
+                answered =
+                    { model | saving = False, attempt = Ui.attemptAnswered (Just f) model.attempt }
+            in
+            if ConfirmDialog.isOpen model.dialog then
+                ( { answered | dialog = ConfirmDialog.setFailed (Api.failureProblem f) model.dialog }, Cmd.none )
+
+            else
+                ( { answered | problem = Just f }
+                , if model.asking && Dict.member "odometerKm" f.fields then
+                    Klar.focus odometerId Focused
+
+                  else
+                    Cmd.none
+                )
+
+
+odometerId : String
+odometerId =
+    "workorder-odometer"
 
 
 send : Model -> Detail -> List ( String, E.Value ) -> ( Model, Cmd Msg )
@@ -294,14 +350,24 @@ view ctx permissions model =
                     []
             , case model.problem of
                 Just f ->
-                    [ Ui.failureAlert ctx.settings f ]
+                    if model.asking && Dict.member "odometerKm" f.fields then
+                        []
+
+                    else
+                        [ Ui.failureAlert ctx.settings f ]
 
                 Nothing ->
                     []
             , if model.asking then
                 [ Layout.row [ Layout.gap 2, Layout.alignEnd ]
                     [ NumberInput.view OdometerMsg
-                        [ NumberInput.label (word "odometer"), NumberInput.suffixText "km", NumberInput.min 0, NumberInput.decimals 0, NumberInput.settings ctx.settings ]
+                        [ NumberInput.label (word "odometer")
+                        , NumberInput.suffixText "km"
+                        , NumberInput.min 0
+                        , NumberInput.decimals 0
+                        , NumberInput.errorMaybe (model.problem |> Maybe.andThen (\f -> Dict.get "odometerKm" f.fields))
+                        , NumberInput.settings ctx.settings
+                        ]
                         model.odometer
                     ]
                 ]
@@ -343,13 +409,13 @@ actionButton ctx model status =
             Button.view [ Button.primary, Button.onClick AskSchedule, Button.id "workorder-scheduled", Button.settings ctx.settings ] (Words.word ctx.locale status)
 
         "cancelled" ->
-            Button.view (Button.danger :: Button.onClick (Act status) :: base) (Words.word ctx.locale "cancelled")
+            Button.view [ Button.danger, Button.onClick AskCancel, Button.id "workorder-cancelled", Button.settings ctx.settings ] (Words.word ctx.locale "cancelled")
 
         _ ->
             Button.view (Button.primary :: Button.onClick (Act status) :: base) (Words.word ctx.locale status)
 
 
-{-| The drawer that asks for the days in the workshop.
+{-| The drawer that asks for the days in the workshop, and the question before a cancellation.
 -}
 overlays : Context -> Model -> List (Overlay.Overlay Msg)
 overlays ctx model =
@@ -391,6 +457,18 @@ overlays ctx model =
                     ]
                ]
         )
+    , ConfirmDialog.view DialogMsg
+        [ ConfirmDialog.tone Theme.Danger
+        , ConfirmDialog.message (Remote.toMaybe model.detail |> Maybe.map (\d -> d.row.number ++ " " ++ d.row.title) |> Maybe.withDefault "")
+        , ConfirmDialog.consequences [ word "cancelBody" ]
+        , ConfirmDialog.confirmLabel (word "cancelled")
+        , ConfirmDialog.cancelLabel (word "keep")
+        , ConfirmDialog.onConfirm (Act "cancelled")
+        , ConfirmDialog.onCancel KeepOrder
+        , ConfirmDialog.settings ctx.settings
+        ]
+        model.dialog
+        (word "cancelTitle")
     ]
 
 
@@ -427,7 +505,7 @@ pageBody ctx model d =
                 , text "fromOn" (day r.fromOn)
                 , text "toOn" (day r.toOn)
                 , text "workshop" r.workshop
-                , text "odometer" (d.odometerKm |> Maybe.map String.fromInt |> Maybe.withDefault "")
+                , text "odometer" (d.odometerKm |> Maybe.map (Ui.km ctx.settings) |> Maybe.withDefault "")
                 , text "completedAt" (d.completedAt |> Maybe.map (Ui.dateTimeText ctx.settings) |> Maybe.withDefault "")
                 , text "labour" (Detail.money ctx d.labourMinor)
                 , text "parts" (Detail.money ctx d.partsMinor)
@@ -443,12 +521,12 @@ pageBody ctx model d =
                 , Table.rowLabel (Tuple.second >> .description)
                 , Table.columns
                     [ Table.text (Table.columnId "description") (word "description") (Tuple.second >> .description) [ Table.minWidth 220 ]
-                    , Table.text (Table.columnId "qty") (word "qty") (Tuple.second >> (\l -> String.fromFloat (toFloat l.qtyX100 / 100))) [ Table.alignRight ]
+                    , Table.text (Table.columnId "qty") (word "qty") (Tuple.second >> (\l -> Format.decimalUpTo ctx.locale 2 (toFloat l.qtyX100 / 100))) [ Table.alignRight ]
                     , Table.text (Table.columnId "unit") (word "unit") (Tuple.second >> (\l -> Detail.money ctx l.unitMinor)) [ Table.alignRight ]
                     , Table.text (Table.columnId "lineTotal") (word "lineTotal") (Tuple.second >> (\l -> Detail.money ctx l.totalMinor)) [ Table.alignRight ]
                     ]
                 , Table.ariaLabel (word "linesSection")
-                , Table.emptyState [ EmptyState.title (word "noOrders") ]
+                , Table.emptyState [ EmptyState.title (word "noLines") ]
                 , Table.settings ctx.settings
                 ]
                 model.lines

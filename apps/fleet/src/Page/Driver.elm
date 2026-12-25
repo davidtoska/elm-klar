@@ -269,7 +269,7 @@ view ctx permissions model =
             Words.word ctx.locale
 
         can permission =
-            List.member permission permissions
+            List.member permission permissions && (Maybe.map (\d -> Context.mayChange d.row.depotId ctx) detail |> Maybe.withDefault True)
 
         detail =
             Remote.toMaybe model.detail
@@ -396,6 +396,7 @@ meter ctx id title limit planned =
         [ Chart.id id
         , Chart.title (title ++ ": " ++ Hours.clock planned ++ " / " ++ Hours.clock limit)
         , Chart.range 0 120
+        , Chart.valueFormat (\v -> Format.int ctx.locale (round v) ++ " %")
         , Chart.thresholds
             [ { upTo = 90, label = word "meterFine", tone = Theme.Success }
             , { upTo = 100, label = word "meterFull", tone = Theme.Warning }
@@ -522,7 +523,11 @@ routesTable ctx model d =
         , Table.rowId Ids.int .id
         , Table.rowLabel .code
         , Table.columns
-            [ Table.link (Table.columnId "code") (word "route") { text = .code, target = \r -> Link.internal ("/routes/" ++ String.fromInt r.id) } [ Table.minWidth 140 ]
+            [ if Context.can "route.read" ctx then
+                Table.link (Table.columnId "code") (word "route") { text = .code, target = \r -> Link.internal ("/routes/" ++ String.fromInt r.id) } [ Table.minWidth 140 ]
+
+              else
+                Table.text (Table.columnId "code") (word "route") .code [ Table.minWidth 140 ]
             , Table.text (Table.columnId "plannedOn") (word "day") (\r -> Ui.dateText ctx.settings r.plannedOn) []
             , Table.int (Table.columnId "stops") (word "stops") .stops [ Table.alignRight ]
             , Table.status (Table.columnId "status") (word "status") (\r -> ( Ui.routeTone r.status, RouteWords.statusName ctx.locale r.status )) []

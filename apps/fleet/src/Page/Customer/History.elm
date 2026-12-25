@@ -6,6 +6,7 @@ fields it changed as a `Diff` (one line per field: the field, then the value).
 
 import Api.Customers exposing (Change, TrailEntry)
 import Context exposing (Context)
+import Copy
 import Copy.Customers as Words
 import Copy.Trail as Trail
 import Html exposing (Html)
@@ -13,6 +14,7 @@ import Klar.AuditLog as AuditLog
 import Klar.Diff as Diff
 import Klar.Ids as Ids
 import Klar.Remote as Remote
+import Klar.Text as Text
 import Time
 
 
@@ -44,8 +46,12 @@ entry ctx e =
 
 view : Context -> List TrailEntry -> Html msg
 view ctx trail =
-    AuditLog.view [ AuditLog.id "customer-history", AuditLog.settings ctx.settings ]
-        { label = Words.word ctx.locale "trail"
-        , ids = Ids.int
-        , entries = Remote.Loaded (List.map (entry ctx) trail)
-        }
+    if not (Context.can "audit.read" ctx) then
+        Text.muted (Copy.historyHidden ctx.locale)
+
+    else
+        AuditLog.view [ AuditLog.id "customer-history", AuditLog.settings ctx.settings ]
+            { label = Words.word ctx.locale "trail"
+            , ids = Ids.int
+            , entries = Remote.Loaded (List.map (entry ctx) trail)
+            }

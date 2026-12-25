@@ -58,15 +58,18 @@ rowMenu config order =
 
         path =
             "/orders/" ++ String.fromInt order.id
+
+        mine =
+            config.canWrite && Context.mayChange order.depotId config.context
     in
     List.concat
         [ [ Menu.link (Words.openOrder locale) (Link.internal path) |> Menu.withIcon Icon.eye ]
-        , if config.canWrite && List.member order.status [ "new", "on_hold", "planned" ] then
+        , if mine && List.member order.status [ "new", "on_hold", "planned" ] then
             [ Menu.link (FormWords.edit locale) (Link.internal (path ++ "/edit")) |> Menu.withIcon Icon.edit ]
 
           else
             []
-        , if config.canWrite then
+        , if mine then
             [ Menu.link (FormWords.duplicate locale) (Link.internal (path ++ "/duplicate")) |> Menu.withIcon Icon.copy ]
 
           else
@@ -146,14 +149,16 @@ view config =
                 [ Table.link (Table.columnId "number")
                     (Words.number locale)
                     { text = .number, target = \o -> Link.internal ("/orders/" ++ String.fromInt o.id) }
-                    [ Table.minWidth 110 ]
+                    [ Table.width 115 ]
                 , Table.text (Table.columnId "customer") (Words.customer locale) .customer [ Table.minWidth 180 ]
+                , Table.text (Table.columnId "dueOn") (Words.window locale) (\o -> Ui.dateText settings o.dueOn ++ " " ++ Ui.windowMinutes o.windowFromMin o.windowToMin) [ Table.minWidth 210 ]
+                , Table.status (Table.columnId "status") (Copy.statusLabel locale) (\o -> ( Ui.orderTone o.status, Copy.status locale o.status )) [ Table.width 130 ]
+                , Table.badge (Table.columnId "priority") (Words.priorityLabel locale) (\o -> ( Ui.priorityTone o.priority, Copy.priority locale o.priority )) [ Table.width 100 ]
+                , Table.int (Table.columnId "weight") (Words.weight locale) (.weightG >> Ui.kilos) [ Table.width 100, Table.alignRight ]
+
+                -- last: at 1280 px these two are what one scrolls to, not the status
                 , Table.text (Table.columnId "city") (Words.city locale) .city []
                 , Table.text (Table.columnId "depot") (Words.depot locale) .depotName []
-                , Table.text (Table.columnId "dueOn") (Words.window locale) (\o -> Ui.dateText settings o.dueOn ++ " " ++ Ui.windowMinutes o.windowFromMin o.windowToMin) [ Table.minWidth 190 ]
-                , Table.int (Table.columnId "weight") (Words.weight locale) (\o -> o.weightG // 1000) [ Table.alignRight ]
-                , Table.badge (Table.columnId "priority") (Words.priorityLabel locale) (\o -> ( Ui.priorityTone o.priority, Copy.priority locale o.priority )) []
-                , Table.status (Table.columnId "status") (Copy.statusLabel locale) (\o -> ( Ui.orderTone o.status, Copy.status locale o.status )) []
                 ]
             , Table.rowActions (rowMenu config)
             , if config.canWrite then

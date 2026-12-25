@@ -703,7 +703,6 @@ failureProblem failure =
             _ ->
                 Remote.server
         )
-        |> Remote.withCode failure.code
         |> (if List.member failure.code [ "timeout", "network", "decode", "url", "server" ] then
                 -- no message of the server: Klar says it from the kind, in the language of the page
                 identity

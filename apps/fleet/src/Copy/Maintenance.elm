@@ -5,6 +5,7 @@ module Copy.Maintenance exposing (due, saved, word)
 
 import Api.Maintenance exposing (Plan)
 import Copy exposing (pick)
+import Klar.Format as Format
 import Klar.Locale exposing (Locale)
 
 
@@ -128,6 +129,12 @@ word locale key =
         "everyKm" ->
             pick locale "Hver (km)" "Every (km)"
 
+        "startOn" ->
+            pick locale "Første dag" "First day"
+
+        "startOnHint" ->
+            pick locale "Dagene planen gjentas på, regnes herfra." "The days the plan repeats on are counted from here."
+
         "repeats" ->
             pick locale "Gjentar seg" "Repeats"
 
@@ -163,28 +170,6 @@ saved locale title =
     pick locale ("Planen " ++ title ++ " er lagret.") ("Plan " ++ title ++ " is saved.")
 
 
-spaced : Int -> String
-spaced n =
-    let
-        digits =
-            String.fromInt (abs n)
-
-        grouped s =
-            if String.length s <= 3 then
-                s
-
-            else
-                grouped (String.dropRight 3 s) ++ "\u{00A0}" ++ String.right 3 s
-    in
-    (if n < 0 then
-        "-"
-
-     else
-        ""
-    )
-        ++ grouped digits
-
-
 {-| How far the plan is from falling due: "overdue 12 days" or "in 9 days", or the distance, by
 whatever comes first.
 -}
@@ -193,20 +178,20 @@ due locale plan =
     case ( plan.reason, plan.dueInDays, plan.kmLeft ) of
         ( "distance", _, Just km ) ->
             if km < 0 then
-                pick locale ("Forfalt med " ++ spaced -km ++ " km") ("Overdue by " ++ spaced -km ++ " km")
+                pick locale ("Forfalt med " ++ Format.int locale -km ++ " km") ("Overdue by " ++ Format.int locale -km ++ " km")
 
             else
-                pick locale (spaced km ++ " km igjen") (spaced km ++ " km left")
+                pick locale (Format.int locale km ++ " km igjen") (Format.int locale km ++ " km left")
 
         ( _, Just days, _ ) ->
             if days < 0 then
-                pick locale ("Forfalt for " ++ String.fromInt -days ++ " dager siden") ("Overdue " ++ String.fromInt -days ++ " days")
+                pick locale "Forfalt for " "Overdue " ++ Copy.count locale -days "dag siden" "dager siden" "day" "days"
 
             else if days == 0 then
                 pick locale "I dag" "Today"
 
             else
-                pick locale ("Om " ++ String.fromInt days ++ " dager") ("In " ++ String.fromInt days ++ " days")
+                pick locale "Om " "In " ++ Copy.count locale days "dag" "dager" "day" "days"
 
         _ ->
             ""

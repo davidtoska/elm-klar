@@ -100,8 +100,8 @@ func (s *Server) stopArrive(c *Ctx) (any, error) {
 			return nil, err
 		}
 		if before > 0 {
-			return nil, apiError(409, "outOfSequence", fmt.Sprintf("%d earlier stops are not recorded yet. Take them in order.", before),
-				fmt.Sprintf("%d tidligere stopp er ikke registrert ennå. Ta dem i rekkefølge.", before))
+			return nil, apiError(409, "outOfSequence", amount(before, "earlier stop is", "earlier stops are")+" not recorded yet. Take them in order.",
+				amount(before, "tidligere stopp er", "tidligere stopp er")+" ikke registrert ennå. Ta dem i rekkefølge.")
 		}
 	}
 	now := stamp(c.now())

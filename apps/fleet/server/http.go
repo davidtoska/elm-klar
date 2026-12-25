@@ -2,9 +2,11 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -113,6 +115,33 @@ type apiErr struct {
 }
 
 func (e *apiErr) Error() string { return e.Code + ": " + e.Message }
+
+// amount writes a number with its word: one form for one, another for the rest.
+func amount(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
+// grouped writes a number with its thousands apart: 231,759 for an English reader, 231 759 for a
+// Norwegian one.
+func grouped(n int, sep string) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0 && s[i-1] != '-'; i -= 3 {
+		s = s[:i] + sep + s[i:]
+	}
+	return s
+}
+
+// addKm adds the pair of sentences about a distance, each with %s where a distance stands.
+func (p *problems) addKm(field, en, nb string, km ...int) {
+	enArgs, nbArgs := make([]any, len(km)), make([]any, len(km))
+	for i, n := range km {
+		enArgs[i], nbArgs[i] = grouped(n, ","), grouped(n, "\u00a0")
+	}
+	p.add(field, fmt.Sprintf(en, enArgs...), fmt.Sprintf(nb, nbArgs...))
+}
 
 type fieldError struct {
 	Field string

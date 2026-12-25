@@ -9,6 +9,7 @@ change of crew, an amount for a credit.
 import Api.Exceptions exposing (Crew, Detail)
 import Context exposing (Context)
 import Copy.Exceptions as Words
+import Copy.Sequence as SequenceWords
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as E
@@ -16,6 +17,7 @@ import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Radio as Radio
 import Klar.Select as Select
 import Klar.Settings as Settings
@@ -24,6 +26,7 @@ import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.TimePicker as TimePicker
 import Page.Exceptions.Rescue as Rescue
+import Ui
 
 
 type alias Model =
@@ -239,8 +242,8 @@ body version model =
         )
 
 
-crewOptions : List Crew -> List (Select.Option Int)
-crewOptions crew =
+crewOptions : Locale -> List Crew -> List (Select.Option Int)
+crewOptions locale crew =
     List.map
         (\c ->
             let
@@ -251,7 +254,7 @@ crewOptions crew =
                 option
 
             else
-                option |> Select.withDescription c.reason |> Select.disabledOption
+                option |> Select.withDescription (SequenceWords.crewReason locale c) |> Select.disabledOption
         )
         crew
 
@@ -359,7 +362,7 @@ view ctx detail model =
                 Just "moveStop" ->
                     [ Select.view TargetMsg
                         [ Select.label (Words.word locale "target")
-                        , Select.options (List.map (\t -> Select.option t.id t.code |> Select.withMeta (String.fromInt (t.freeG // 1000) ++ " kg")) detail.targets)
+                        , Select.options (List.map (\t -> Select.option t.id t.code |> Select.withMeta (Ui.kg ctx.settings (t.freeG // 1000))) detail.targets)
                         , Select.required
                         , Select.errorMaybe (error "routeId")
                         , Select.settings ctx.settings
@@ -370,7 +373,7 @@ view ctx detail model =
                 Just "reassign" ->
                     [ Select.view DriverMsg
                         [ Select.label (Words.word locale "driver")
-                        , Select.options (crewOptions detail.drivers)
+                        , Select.options (crewOptions locale detail.drivers)
                         , Select.clearable
                         , Select.errorMaybe (error "driverId")
                         , Select.settings ctx.settings
@@ -378,7 +381,7 @@ view ctx detail model =
                         model.driver
                     , Select.view VehicleMsg
                         [ Select.label (Words.word locale "vehicle")
-                        , Select.options (crewOptions detail.vehicles)
+                        , Select.options (crewOptions locale detail.vehicles)
                         , Select.clearable
                         , Select.errorMaybe (error "vehicleId")
                         , Select.settings ctx.settings

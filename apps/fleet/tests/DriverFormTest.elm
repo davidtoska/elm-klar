@@ -29,7 +29,7 @@ sample =
     , licence = "C1"
     , licenceExpiresOn = expires
     , coldChain = True
-    , contractMin = 2000
+    , contractHours = 33.33
     , hourly = Money.fromMinor Money.nok 23500
     }
 
@@ -52,6 +52,10 @@ suite =
                 , Declaration.encode (Just 3) sample |> D.decodeValue (D.field "hourlyMinor" D.int)
                 )
                     |> Expect.equal ( Ok Nothing, Ok 23500 )
+        , test "the contract is typed in hours and sent in whole minutes" <|
+            \_ ->
+                List.map (\h -> Declaration.encode Nothing { sample | contractHours = h } |> D.decodeValue (D.field "contractMinWeek" D.int)) [ 37.5, 33.33, 0 ]
+                    |> Expect.equal [ Ok 2250, Ok 2000, Ok 0 ]
         , test "an empty phone is sent as an empty string, not left out" <|
             \_ ->
                 Declaration.encode Nothing { sample | phone = Nothing }

@@ -1,4 +1,4 @@
-module Page.CloseOut exposing (Model, Msg, enter, failure, finished, load, reload, summary, update, view)
+module Page.CloseOut exposing (Model, Msg, dirty, enter, failure, finished, load, reload, summary, update, view)
 
 {-| The close-out of a route (plan screen 31, D1): the odometer, the cash against what the stops
 collected, and a tick for each failed parcel brought back. The driver opens it at
@@ -24,6 +24,7 @@ import Klar.CheckboxGroup as CheckboxGroup
 import Klar.DescriptionList as DescriptionList
 import Klar.Format as Format
 import Klar.Layout as Layout
+import Klar.Locale as Locale
 import Klar.Money as Money
 import Klar.MoneyInput as MoneyInput
 import Klar.NumberInput as NumberInput
@@ -88,6 +89,24 @@ enter seed id =
 load : Int -> (Result Failure Sheet -> msg) -> Cmd msg
 load id =
     Api.get ("/api/routes/" ++ String.fromInt id ++ "/closeout") CloseOut.sheetDecoder
+
+
+{-| Something is filled in and not sent. A route that is closed out holds nothing more to type.
+-}
+dirty : Model -> Bool
+dirty model =
+    (Remote.toMaybe model.sheet |> Maybe.andThen .closed)
+        == Nothing
+        && (not (List.isEmpty model.returned)
+                || NumberInput.value model.odometer
+                /= Nothing
+                || NumberInput.text model.odometer
+                /= ""
+                || MoneyInput.text Locale.en model.cash
+                /= ""
+                || model.note
+                /= ""
+           )
 
 
 reload : Msg
@@ -357,7 +376,7 @@ returnOption ctx line =
 
 nok : Context -> Int -> String
 nok ctx minor =
-    Format.currency ctx.locale "NOK" 2 (toFloat minor / 100)
+    Ui.money ctx minor
 
 
 closedFacts : Context -> Sheet -> Closed -> Html msg
@@ -428,7 +447,13 @@ summary ctx sheet =
                             )
                         , case made.workOrderId of
                             Just id ->
-                                DescriptionList.html (word "workOrder") (Ui.link ctx.settings ("/work-orders/" ++ String.fromInt id) made.workOrderNumber)
+                                DescriptionList.html (word "workOrder")
+                                    (if Context.can "maintenance.read" ctx then
+                                        Ui.link ctx.settings ("/work-orders/" ++ String.fromInt id) made.workOrderNumber
+
+                                     else
+                                        Text.text made.workOrderNumber
+                                    )
 
                             Nothing ->
                                 DescriptionList.maybe (word "workOrder") Nothing

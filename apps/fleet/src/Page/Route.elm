@@ -37,6 +37,7 @@ import Klar.Settings as Settings
 import Klar.Stat as Stat
 import Klar.StateMachine as Machine
 import Klar.Table as Table
+import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Klar.Toast as Toast
@@ -372,16 +373,27 @@ overlays ctx model =
 
 
 view : Context -> List String -> Model -> Html Msg
-view ctx permissions model =
+view ctx all model =
     case Remote.toMaybe model.detail of
         Just detail ->
+            let
+                permissions =
+                    Context.allowed detail.route.depotId all ctx
+            in
             Detail.frame
                 { back = { href = "/routes", label = Words.word ctx.locale "back" }
                 , title = detail.route.code
                 , badges = badges ctx detail
                 , actions = actions ctx permissions detail
                 }
-                (body ctx permissions model detail)
+                ((if permissions /= all && List.member "route.plan" all then
+                    [ Ui.otherDepot ctx detail.route.depotName ]
+
+                  else
+                    []
+                 )
+                    ++ body ctx permissions model detail
+                )
 
         Nothing ->
             Detail.frame
@@ -648,7 +660,7 @@ load_ ctx detail =
                 ]
     in
     Layout.stack [ Layout.gap 3 ]
-        [ bar (Words.word ctx.locale "loadWeight") (route.peakG // 1000) (Maybe.map (\g -> g // 1000) route.capacityG) "kg"
+        [ bar (Words.word ctx.locale "loadWeight") (Ui.kilos route.peakG) (Maybe.map Ui.kilos route.capacityG) "kg"
         , bar (Words.word ctx.locale "loadVolume") route.peakL route.capacityL "l"
         ]
 
@@ -677,29 +689,31 @@ stopsTable ctx model detail =
             Words.word ctx.locale key
 
         clock =
-            Maybe.map (Settings.dateTime ctx.settings) >> Maybe.withDefault ""
+            Maybe.map (Settings.time ctx.settings) >> Maybe.withDefault ""
     in
     Table.view StopsMsg
         [ Table.remote (Remote.Loaded detail.stops)
         , Table.rowId Ids.int .id
         , Table.rowLabel .orderNumber
         , Table.columns
-            [ Table.int (Table.columnId "seq") (word "colSeq") .seq [ Table.width 70 ]
+            [ Table.int (Table.columnId "seq") (word "colSeq") .seq [ Table.width 60 ]
             , Table.link (Table.columnId "order")
                 (word "colOrder")
                 { text = .orderNumber, target = \s -> Link.internal ("/orders/" ++ String.fromInt s.orderId) }
-                [ Table.minWidth 110, Table.footer (\rows -> Words.stopCount ctx.locale (List.length rows)) ]
-            , Table.text (Table.columnId "customer") (word "colCustomer") .customer [ Table.minWidth 170 ]
-            , Table.text (Table.columnId "city") (word "colCity") .city []
-            , Table.text (Table.columnId "window") (word "colWindow") (\s -> Ui.windowMinutes s.windowFromMin s.windowToMin) [ Table.minWidth 130 ]
-            , Table.dateTime (Table.columnId "planned") (word "colPlanned") .plannedArrivalAt [ Table.minWidth 150 ]
-            , Table.dateTime (Table.columnId "eta") (word "colEta") .etaAt [ Table.minWidth 150 ]
-            , Table.text (Table.columnId "actual") (word "colActual") (.arrivedAt >> clock) [ Table.minWidth 150 ]
+                [ Table.width 105, Table.footer (\rows -> Words.stopCount ctx.locale (List.length rows)) ]
+            , Table.text (Table.columnId "customer") (word "colCustomer") .customer [ Table.minWidth 140 ]
+            , Table.status (Table.columnId "status") (Copy.statusLabel ctx.locale) (\s -> ( Ui.stopTone s.status, Words.stopStatus ctx.locale s.status )) [ Table.width 115 ]
+            , Table.text (Table.columnId "window") (word "colWindow") (\s -> Ui.windowMinutes s.windowFromMin s.windowToMin) [ Table.width 115 ]
+
+            -- the day is the route's own: the clock alone leaves room for the status and the delay
+            , Table.text (Table.columnId "planned") (word "colPlanned") (.plannedArrivalAt >> Settings.time ctx.settings) [ Table.width 95 ]
+            , Table.text (Table.columnId "eta") (word "colEta") (.etaAt >> Settings.time ctx.settings) [ Table.width 105 ]
+            , Table.int (Table.columnId "late") (word "colLate") .lateMin [ Table.width 95, Table.alignRight ]
+            , Table.text (Table.columnId "actual") (word "colActual") (.arrivedAt >> clock) [ Table.width 90 ]
             , Table.badge (Table.columnId "ontime") (word "colOnTime") (onTime ctx) []
-            , Table.int (Table.columnId "late") (word "colLate") .lateMin [ Table.alignRight ]
-            , Table.status (Table.columnId "status") (Copy.statusLabel ctx.locale) (\s -> ( Ui.stopTone s.status, Words.stopStatus ctx.locale s.status )) []
-            , Table.int (Table.columnId "weight") (word "colWeight") (\s -> s.weightG // 1000) [ Table.alignRight, Table.footerSum ]
+            , Table.int (Table.columnId "weight") (word "colWeight") (.weightG >> Ui.kilos) [ Table.alignRight, Table.footerSum ]
             , Table.int (Table.columnId "parcels") (word "colParcels") .parcels [ Table.alignRight, Table.footerSum ]
+            , Table.text (Table.columnId "city") (word "colCity") .city []
             ]
         , Table.ariaLabel (word "stopsTitle")
         , Table.emptyState [ EmptyState.title (word "noStops") ]
@@ -718,7 +732,11 @@ onTime ctx stop =
             ( Theme.Danger, Words.word ctx.locale "late" )
 
         Nothing ->
-            if stop.lateMin > 0 then
+            if List.member stop.status [ "failed", "skipped" ] then
+                -- nothing was delivered, so there is nothing to be on time with
+                ( Theme.Neutral, "–" )
+
+            else if stop.lateMin > 0 then
                 ( Theme.Warning, Words.word ctx.locale "late" )
 
             else
@@ -732,7 +750,10 @@ schematic ctx detail =
 
 trail : Context -> Detail -> Html msg
 trail ctx detail =
-    if List.isEmpty detail.trail then
+    if not (Context.can "audit.read" ctx) then
+        Text.muted (Copy.historyHidden ctx.locale)
+
+    else if List.isEmpty detail.trail then
         EmptyState.view [ EmptyState.title (Words.word ctx.locale "noHistory"), EmptyState.settings ctx.settings ]
 
     else
