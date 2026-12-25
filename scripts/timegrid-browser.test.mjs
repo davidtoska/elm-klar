@@ -646,7 +646,7 @@ test('the time grid with the keyboard, the mouse and the screen reader', { timeo
     await b.click('#timegrid-states button', 'Try again');
     await frames(b);
     assert.equal(await count(b, '#timegrid-states button.klar-time-grid__event--timed'), 5, 'Try again shows the data');
-    assert.match(await b.evaluate('document.getElementById("timegrid-norwegian-help").textContent'), /^Hendelser: piltastene går mellom hendelser, Enter åpner\./);
+    assert.match(await b.evaluate('document.getElementById("timegrid-norwegian-help").textContent'), /^Hendelser: piltastene går mellom hendelser\. Tidsluker: /, 'a read-only grid without onOpen promises no Enter');
   });
 
   await t.test('a month: roles, a bar named once, the "+n more" list and the day keys', async () => {

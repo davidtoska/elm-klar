@@ -109,7 +109,7 @@ css =
         , "position-try-fallbacks: --klar-toasts-over-send}}@position-try --klar-toasts-over-send{top: 0;"
         , "bottom: max(var(--klar-space-4),calc(anchor(top,0px) + var(--klar-space-2)))}"
         , "@position-try --klar-toasts-beside{justify-self: stretch;width: auto;min-width: 280px}"
-        , "@position-try --klar-toasts-above{bottom: calc(anchor(--klar-dialog top,100dvh) + var(--klar-space-2));"
+        , "@position-try --klar-toasts-above{bottom: calc(anchor(--klar-dialog top,calc(100dvh - 128px)) + var(--klar-space-2));"
         , "left: var(--klar-space-4);right: var(--klar-space-4);justify-self: center;"
         , "max-width: calc(100% - 2 * var(--klar-space-4))}@supports not ((anchor-name: --klar-a) and (position-anchor: --klar-a) a"
         , "nd (anchor-scope: --klar-a)){:root:has(.klar-modal) .klar-toasts{max-height: 104px}"
