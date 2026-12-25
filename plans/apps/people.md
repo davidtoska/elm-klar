@@ -1000,7 +1000,8 @@ Per screen (S = states beyond the common four; K = keys; N = what makes a practi
     reads "Restricted: <permission>"; `onlyDifferences`; unsaved matrix cells are part of
     the preview, so the effect shows before Save.
 33. **Settings.** Language, mode, density, profile; from S11b "My deputy for approvals"
-    (a person and a date range).
+    (a person and a date range; the deputy also gets the requests that already wait), and the
+    password.
 34. **Search.** The page behind the palette: results by kind (people, departments, leave
     requests, and from their slices checklists and documents), matches marked with
     `Search.highlight`.
@@ -1135,7 +1136,7 @@ column is the slice that adds the route.
 | GET `/search?q=` | `directory.view` | at most 10 each of people (name, email, exact number), departments, leave requests of matching people, and from their slices checklist runs and documents; every kind scoped by its record rules | S13a |
 | GET `/changes?since=` | session | COMMON 1.17 | S16 |
 | GET `/notifications`, POST `/notifications/read`, POST `/notifications/{id}/dismiss` W | session | | S16 |
-| GET `/users`; POST `/users`; PUT `/users/{id}` W | `users.manage` | one account per employee; cannot deactivate oneself or the last admin | S14a |
+| GET `/users`; POST `/users`; PUT `/users/{id}`; POST `/users/{id}/password` W | `users.manage` | one account per employee; a one-time password must be replaced at the first sign-in (PUT `/me/password`); cannot deactivate oneself or the last admin | S14a |
 | GET `/audit`, `/audit/export.csv` | `audit.view` | COMMON 1.9 | S14b |
 | GET `/reports/workforce`, `/reports/absence` | `reports.view` | `from`, `to`, `by`; writes one audit row `report.view` per request, at most one per user, report and day | S13b |
 | POST `/employees` W | `employee.create` | the wizard's body; all field problems at once; duplicate email on `email` | S18a |

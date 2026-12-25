@@ -99,5 +99,7 @@ actionWords =
     , ( "auth.login", { nb = "Innlogging", en = "Sign-in" } )
     , ( "auth.logout", { nb = "Utlogging", en = "Sign-out" } )
     , ( "auth.switch", { nb = "Byttet bruker", en = "Switched user" } )
+    , ( "auth.password", { nb = "Nytt passord valgt", en = "New password chosen" } )
+    , ( "password.reset", { nb = "Engangspassord laget", en = "One-time password made" } )
     , ( "seed", { nb = "Demodata lagt inn", en = "Demo data added" } )
     ]

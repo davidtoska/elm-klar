@@ -157,6 +157,7 @@ async function typeInto(selector, text) {
 }
 
 test('J5 Two steps and a deputy: the manager names the director, the director approves step 1 for the manager, HR step 2', { timeout: 240000 }, async () => {
+  const waiting = await request(await sessionCookie(server.url, employee.email, employee.password), 'vacation', '2026-09-07', '2026-09-08');
   await signOutAndIn(manager);
   await page.navigate(server.url + '/settings');
   await page.wait('document.querySelector("#deputy-save")', 'the deputy form');
@@ -174,6 +175,11 @@ test('J5 Two steps and a deputy: the manager names the director, the director ap
   await page.wait("document.body.innerText.includes('Astrid Haugen: 2026-06-10')", 'the deputy in the list');
   const deputies = (await api(server.url, await sessionCookie(server.url, manager.email, manager.password), 'GET', '/api/delegations')).body;
   assert.ok(deputies.some(d => d.delegateName === 'Astrid Haugen' && d.mine && d.active), JSON.stringify(deputies));
+
+  // The request that already waited reaches the director too.
+  const early = await sessionCookie(server.url, director.email, director.password);
+  const inbox = (await api(server.url, early, 'GET', '/api/inbox?pageSize=200')).body.items;
+  assert.ok(inbox.some(i => i.kind === 'leave' && i.id === waiting), 'the waiting request is in the Inbox of the deputy');
 
   // Twelve days of vacation: the manager's step, then HR's.
   const mine = await sessionCookie(server.url, employee.email, employee.password);

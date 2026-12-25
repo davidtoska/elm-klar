@@ -1,7 +1,8 @@
 module Page.Deputy exposing (Model, Msg, init, offered, update, view)
 
-{-| "My deputy for approvals" in Settings: a person and a date range. While it holds, a
-request of my team gets the deputy as a second approver of the manager step. The server
+{-| "My deputy for approvals" in Settings: a person and a date range. While it holds, the
+deputy is a second approver of the manager step of my team's requests, also of those that
+already wait. The server
 checks the person (they must lead a team or work in HR) and the dates; what it refuses
 lands on the field.
 -}
@@ -215,7 +216,7 @@ view ctx model =
     in
     Card.view [ Card.title (t "Min stedfortreder for godkjenning" "My deputy for approvals") ]
         [ Layout.stack [ Layout.gap 4 ]
-            [ Text.muted (t "Mens perioden varer, blir stedfortrederen med som godkjenner av søknader fra teamet ditt." "While the period lasts, the deputy joins as an approver of your team's requests.")
+            [ Text.muted (t "Mens perioden varer, kan stedfortrederen avgjøre søknadene fra teamet ditt sammen med deg, også dem som venter når den begynner." "While the period lasts, the deputy can decide your team's requests as well as you, also those that wait when it begins.")
             , Select.view PersonMsg
                 [ Select.label (t "Stedfortreder" "Deputy")
                 , Select.remote model.options

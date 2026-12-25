@@ -1,4 +1,4 @@
-module Navigation exposing (NavPage, entries, ids, pageOf, searchBox)
+module Navigation exposing (NavPage(..), entries, ids, pageFor, pageOf, searchBox)
 
 {-| The side navigation: which entry a route lives under and which entries a person
 sees. Screens the plan declares but no slice has built are in no entry.
@@ -144,6 +144,27 @@ pageOf route =
 
         _ ->
             People
+
+
+{-| `pageOf`, and for a leave request the entry it belongs to: one's own is under My time
+off, another person's under Leave requests, and until it is loaded nothing is marked. The
+people are employee ids: who is signed in, and whose request it is.
+-}
+pageFor : Maybe Int -> Maybe Int -> Route -> NavPage
+pageFor me owner route =
+    case route of
+        Route.LeaveRequest _ ->
+            if owner == Nothing then
+                Elsewhere
+
+            else if owner == me then
+                TimeOff
+
+            else
+                LeaveRequests
+
+        _ ->
+            pageOf route
 
 
 keyOf : NavPage -> String

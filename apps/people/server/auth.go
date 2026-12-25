@@ -25,8 +25,8 @@ func (s *Server) credentials(db DB, email string) (int64, string, error) {
 func (s *Server) loadUser(db DB, id int64) (*User, error) {
 	s.ensureRolled()
 	var u User
-	err := db.QueryRow(`SELECT u.id,u.employee_id,u.email,e.first_name||' '||e.last_name,u.role
-		FROM users u JOIN employees e ON e.id=u.employee_id WHERE u.id=? AND u.active=1`, id).Scan(&u.ID, &u.EmployeeID, &u.Email, &u.Name, &u.Role)
+	err := db.QueryRow(`SELECT u.id,u.employee_id,u.email,e.first_name||' '||e.last_name,u.role,u.must_change
+		FROM users u JOIN employees e ON e.id=u.employee_id WHERE u.id=? AND u.active=1`, id).Scan(&u.ID, &u.EmployeeID, &u.Email, &u.Name, &u.Role, &u.mustChange)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func (s *Server) sessionBody(c *klar.Ctx[*User]) (any, error) {
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	return map[string]any{"user": c.User, "preferences": p, "permissions": permissionsFrom(c.User.grants), "demo": s.demo, "now": millis(s.now())}, nil
+	return map[string]any{"user": c.User, "preferences": p, "permissions": permissionsFrom(c.User.grants), "mustChangePassword": c.User.mustChange, "demo": s.demo, "now": millis(s.now())}, nil
 }
 
 func (s *Server) savePreferences(q *req, db DB) (any, error) {

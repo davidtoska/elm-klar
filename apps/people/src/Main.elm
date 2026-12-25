@@ -31,6 +31,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Live
 import Navigation
+import Page.Password
 import Page.SignIn
 import Pages
 import Pages.Rules
@@ -56,6 +57,7 @@ type alias Model =
     , session : Remote Me
     , notice : Maybe ( Theme.Tone, String )
     , signIn : Page.SignIn.Model
+    , password : Page.Password.Model
     , page : Pages.Page
     , shortcut : Shortcut.State
     , palette : Palette.Model
@@ -72,6 +74,7 @@ type Msg
     | LinkClicked Browser.UrlRequest
     | GotSession (Result Failure Me)
     | SignInMsg Page.SignIn.Msg
+    | PasswordMsg Page.Password.Msg
     | SignOut
     | SignedOut (Result Failure ())
     | PageMsg Pages.Msg
@@ -147,6 +150,7 @@ init flags url key =
       , session = Remote.Loading
       , notice = Nothing
       , signIn = signIn
+      , password = Page.Password.init
       , page = Pages.empty
       , shortcut = Shortcut.init
       , palette = Palette.init
@@ -170,9 +174,20 @@ permissionsOf model =
     Remote.toMaybe model.session |> Maybe.map .permissions |> Maybe.withDefault []
 
 
+{-| What the pages get; nothing while the person still has to choose a password, because
+the server answers no page then.
+-}
 context : Model -> Maybe Context
 context model =
     Remote.toMaybe model.session
+        |> Maybe.andThen
+            (\me ->
+                if me.mustChangePassword then
+                    Nothing
+
+                else
+                    Just me
+            )
         |> Maybe.map
             (\me ->
                 { key = model.key
@@ -196,15 +211,15 @@ enter : Route -> Model -> ( Model, Cmd Msg )
 enter route model =
     let
         base =
-            { model | route = route, visits = model.visits + 1, shell = AppShell.setPage (Navigation.entries (locale model) (permissionsOf model) model.inbox) (Navigation.pageOf route) model.shell }
+            { model | route = route, visits = model.visits + 1 }
     in
     case context base of
         Nothing ->
-            ( { base | page = Pages.empty }, Cmd.none )
+            ( navigationOf { base | page = Pages.empty }, Cmd.none )
 
         Just ctx ->
             Pages.init ctx route model.query model.page
-                |> Tuple.mapBoth (\page -> { base | page = page }) (\cmd -> Cmd.batch [ Cmd.map PageMsg cmd, Shell.inboxCount (locale model) GotInbox ])
+                |> Tuple.mapBoth (\page -> navigationOf { base | page = page }) (\cmd -> Cmd.batch [ Cmd.map PageMsg cmd, Shell.inboxCount (locale model) GotInbox ])
 
 
 endSession : Bool -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
@@ -284,7 +299,7 @@ update msg model =
         GotSession (Ok me) ->
             let
                 ( next, cmd ) =
-                    enter model.route (applyPreferences me.preferences { model | session = Remote.Loaded me, live = Live.init, settings = Settings.withNow me.now model.settings })
+                    enter model.route (applyPreferences me.preferences { model | session = Remote.Loaded me, password = Page.Password.init, live = Live.init, settings = Settings.withNow me.now model.settings })
             in
             ( next
             , Cmd.batch
@@ -310,6 +325,13 @@ update msg model =
             in
             runOuts outs ( { model | signIn = signIn }, Cmd.map SignInMsg cmd )
 
+        PasswordMsg inner ->
+            let
+                ( password, cmd, outs ) =
+                    Page.Password.update { settings = model.settings, keySeed = model.keySeed, first = True } inner model.password
+            in
+            runOuts outs ( { model | password = password }, Cmd.map PasswordMsg cmd )
+
         SignOut ->
             let
                 key =
@@ -333,8 +355,18 @@ update msg model =
                     let
                         ( page, cmd, outs ) =
                             Pages.update ctx inner model.page
+
+                        next =
+                            { model | page = page, guard = LeaveGuard.setDirty () (Pages.isDirty page) model.guard }
                     in
-                    runOuts outs ( { model | page = page, guard = LeaveGuard.setDirty () (Pages.isDirty page) model.guard }, Cmd.map PageMsg cmd )
+                    runOuts outs
+                        ( if navPage next == navPage model then
+                            next
+
+                          else
+                            navigationOf next
+                        , Cmd.map PageMsg cmd
+                        )
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -505,7 +537,14 @@ withInbox count model =
 
 navigationOf : Model -> Model
 navigationOf model =
-    { model | shell = AppShell.setPage (Navigation.entries (locale model) (permissionsOf model) model.inbox) (Navigation.pageOf model.route) model.shell }
+    { model | shell = AppShell.setPage (Navigation.entries (locale model) (permissionsOf model) model.inbox) (navPage model) model.shell }
+
+
+{-| The entry of the navigation the open page is under.
+-}
+navPage : Model -> Navigation.NavPage
+navPage model =
+    Navigation.pageFor (Remote.toMaybe model.session |> Maybe.map (.user >> .employeeId)) (Pages.leaveOwner model.page) model.route
 
 
 {-| The stored choices come back as Klar's own preferences object; the settings read
@@ -541,16 +580,25 @@ view : Model -> Browser.Document Msg
 view model =
     case model.session of
         Remote.Loaded me ->
-            { title = Route.title (locale model) model.route
-            , body =
-                [ Klar.stylesheetFor (Shell.printLight model.route model.settings)
-                , if Route.isPrint model.route then
-                    routeView model
+            if me.mustChangePassword then
+                { title = Page.Password.title (locale model) ++ " - People"
+                , body =
+                    [ Klar.stylesheetFor model.settings
+                    , Page.Password.firstView { settings = model.settings, name = me.user.name, signOut = SignOut, toMsg = PasswordMsg } model.password
+                    ]
+                }
 
-                  else
-                    shellView model me
-                ]
-            }
+            else
+                { title = Route.title (locale model) model.route
+                , body =
+                    [ Klar.stylesheetFor (Shell.printLight model.route model.settings)
+                    , if Route.isPrint model.route then
+                        routeView model
+
+                      else
+                        shellView model me
+                    ]
+                }
 
         Remote.Loading ->
             { title = "People"
@@ -580,7 +628,7 @@ shellView model me =
          , AppShell.userRole (Ui.roleLabel lang me.user.role)
          ]
             ++ Shell.userMenu { settings = model.settings, toMsg = UserMenuMsg, switch = SwitchDemo, users = model.demoUsers, me = me } model.userMenu
-            ++ [ AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries lang me.permissions model.inbox), SideNav.current (Navigation.pageOf model.route), SideNav.settings model.settings ] model.shell)
+            ++ [ AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries lang me.permissions model.inbox), SideNav.current (navPage model), SideNav.settings model.settings ] model.shell)
                , AppShell.pageTitle "People"
                , AppShell.onSearch (PaletteMsg Palette.Open)
                , AppShell.searchPlaceholder (Locale.pick lang { nb = "Søk eller gå til", en = "Search or go to" })

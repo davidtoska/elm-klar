@@ -19,10 +19,15 @@ module Copy.Admin exposing
     , noPreview
     , nothingToCompare
     , onlyDifferences
+    , passwordReset
     , pickEmployee
     , previewHelp
     , previewTitle
     , reload
+    , resetConfirm
+    , resetConsequences
+    , resetPassword
+    , resetTitle
     , restricted
     , role
     , roleTitle
@@ -171,8 +176,46 @@ searchEmployee =
 
 accountCreated : String -> String -> Locale -> String
 accountCreated name password =
-    pick ("Kontoen til " ++ name ++ " er opprettet. Engangspassord (vises bare nå): " ++ password)
-        ("The account of " ++ name ++ " is created. One-time password (shown only now): " ++ password)
+    pick ("Kontoen til " ++ name ++ " er opprettet. " ++ onceNb password)
+        ("The account of " ++ name ++ " is created. " ++ onceEn password)
+
+
+passwordReset : String -> String -> Locale -> String
+passwordReset name password =
+    pick (name ++ " har fått et nytt passord. " ++ onceNb password)
+        (name ++ " has a new password. " ++ onceEn password)
+
+
+onceNb : String -> String
+onceNb password =
+    "Personen velger sitt eget passord ved første innlogging. Engangspassord (vises bare nå): " ++ password
+
+
+onceEn : String -> String
+onceEn password =
+    "The person chooses their own password at the first sign-in. One-time password (shown only now): " ++ password
+
+
+resetPassword : String -> Locale -> String
+resetPassword name =
+    pick ("Nytt engangspassord til " ++ name) ("New one-time password for " ++ name)
+
+
+resetTitle : Locale -> String
+resetTitle =
+    pick "Lage et nytt engangspassord?" "Make a new one-time password?"
+
+
+resetConsequences : String -> Locale -> List String
+resetConsequences name locale =
+    [ pick (name ++ " blir logget ut overalt, og passordet i bruk slutter å virke.") (name ++ " is signed out everywhere, and the password in use stops working.") locale
+    , pick "Du ser engangspassordet én gang og gir det videre." "You see the one-time password once and pass it on." locale
+    ]
+
+
+resetConfirm : Locale -> String
+resetConfirm =
+    pick "Lag engangspassord" "Make a one-time password"
 
 
 saved : Locale -> String

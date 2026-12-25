@@ -11,9 +11,46 @@ import (
 // 10.06.2026. A sentence without a rule is shown as it is stored.
 func (q *req) trailText(summary string) string {
 	if !norwegian(q.R) {
-		return summary
+		return trailEN(summary)
 	}
 	return trailNB(summary)
+}
+
+// trailOnes finds the noun after a count of one. The handlers write "1 days" and "1 people",
+// so that every sentence of a kind has the same words in the database; trailEN corrects it.
+// Each pattern holds on to the words of the sentence, so a person's own note is left alone.
+var trailOnes = func(patterns ...string) []*regexp.Regexp {
+	out := make([]*regexp.Regexp, len(patterns))
+	for i, p := range patterns {
+		out[i] = regexp.MustCompile(p)
+	}
+	return out
+}(
+	`^(?:Requested|Registered) 1 (days) of `,
+	`^(?:Cancelled|Ended) the .*; 1 (days) came back$`,
+	`^Adjusted the \w+ balance of 1 (people) by `,
+	`^Adjusted the \w+ balance of .+? by -?1 (days): `,
+	`^Added .+ as a day off in \w+; 1 (requests) got `,
+	`^Added .+ as a day off in \w+; \d+ requests? got 1 (days) back$`,
+	`^Changed the (?:manager|department) of 1 (people) from `,
+	`^Changed 1 (role permissions|lines|salary bands)(?: |$)`,
+	`^(?:Calibrated|Applied) 1 (ratings|raises) `,
+	`^Exported (?:pay of |the leave balances of )?1 (audit rows|people|leave requests) as CSV$`,
+)
+
+func trailEN(summary string) string {
+	for _, one := range trailOnes {
+		if at := one.FindStringSubmatchIndex(summary); at != nil {
+			noun := summary[at[2]:at[3]]
+			if noun == "people" {
+				noun = "person"
+			} else {
+				noun = strings.TrimSuffix(noun, "s")
+			}
+			summary = summary[:at[2]] + noun + summary[at[3]:]
+		}
+	}
+	return summary
 }
 
 type trailRule struct {
@@ -21,22 +58,25 @@ type trailRule struct {
 	out string
 }
 
-// In an answer, $1 is the text of the group and {1} the same text looked up in trailWords.
+// In an answer, $1 is the text of the group, {1} the same text looked up in trailWords and
+// #1(dag|dager) the count in the group with the word that fits it.
 var trailRules = trailPatterns([][2]string{
 	{`^Seeded (\d+) employees$`, "La inn $1 ansatte"},
 	{`^(.+) signed in$`, "$1 logget inn"},
 	{`^(.+) signed out$`, "$1 logget ut"},
 	{`^(.+) switched to (.+)$`, "$1 byttet til $2"},
 	{`^Changed preferences$`, "Endret innstillinger"},
-	{`^Changed (\d+) role permissions$`, "Endret $1 rolletillatelser"},
+	{`^Changed (\d+) role permissions$`, "Endret #1(rolletillatelse|rolletillatelser)"},
 	{`^Created the account of (.+) as (.+)$`, "Opprettet kontoen til $1 som {2}"},
+	{`^(.+) chose a new password$`, "$1 valgte et nytt passord"},
+	{`^Made a one-time password for (.+)$`, "Laget et engangspassord til $1"},
 	{`^Changed the account of (.+): (.+)$`, "Endret kontoen til $1: {2}"},
 
 	{`^Hired (.+) in (.+) from (\S+)$`, "Ansatte $1 i $2 fra $3"},
 	{`^(job and pay|job|pay) change for (.+) from (\S+)$`, "Endret {1} for $2 fra $3"},
 	{`^Approved change for (.+) from (\S+)$`, "Godkjent endring for $1 fra $2"},
 	{`^Cancelled the (\w+) change from (\S+) for (.+)$`, "Avlyste endringen av {1} fra $2 for $3"},
-	{`^Changed the (manager|department) of (\d+) people from (\S+?)( .*)?$`, "Endret {1} for $2 personer fra $3$4"},
+	{`^Changed the (manager|department) of (\d+) people from (\S+?)( .*)?$`, "Endret {1} for #2(person|personer) fra $3$4"},
 	{`^Last day of (.+) is (\S+) \((.+)\)$`, "Siste arbeidsdag for $1 er $2 ({3})"},
 	{`^Undid the last day of (.+)$`, "Angret siste arbeidsdag for $1"},
 	{`^Job record from (\S+) \((\w+)\)(, cancelled)?$`, "Stillingspost fra $1 ({2}){3}"},
@@ -52,7 +92,7 @@ var trailRules = trailPatterns([][2]string{
 	{`^Moved department (.+)$`, "Flyttet avdelingen $1"},
 	{`^Closed department (.+)$`, "La ned avdelingen $1"},
 
-	{`^(Requested|Registered) (\S+) days of (\w+) leave for (.+) from (\S+)$`, "{1} $2 dager {3} for $4 fra $5"},
+	{`^(Requested|Registered) (\S+) days of (\w+) leave for (.+) from (\S+)$`, "{1} #2(dag|dager) {3} for $4 fra $5"},
 	{`^Changed the leave of (.+) to (\S+) to (\S+)$`, "Endret fraværet til $1 til $2–$3"},
 	{`^Approved the (\w+) leave of (.+) from (\S+)$`, "Godkjente {1} for $2 fra $3"},
 	{`^Approved step (\d+) \((.+)\) of the (\w+) leave of (.+)$`, "Godkjente trinn $1 ({2}) av {3} for $4"},
@@ -60,16 +100,16 @@ var trailRules = trailPatterns([][2]string{
 	{`^Took back the decision on the (\w+) leave of (.+)$`, "Trakk tilbake avgjørelsen om {1} for $2"},
 	{`^Commented on the (\w+) leave of (.+)$`, "Kommenterte {1} for $2"},
 	{`^Cancelled the pending (\w+) leave of (.+)$`, "Avlyste den ventende søknaden om {1} for $2"},
-	{`^Cancelled the (\w+) leave of (.+); (\S+) days came back$`, "Avlyste {1} for $2; $3 dager ble ført tilbake"},
-	{`^Ended the (\w+) leave of (.+) on (\S+); (\S+) days came back$`, "Avsluttet {1} for $2 den $3; $4 dager ble ført tilbake"},
+	{`^Cancelled the (\w+) leave of (.+); (\S+) days came back$`, "Avlyste {1} for $2; #3(dag|dager) ble ført tilbake"},
+	{`^Ended the (\w+) leave of (.+) on (\S+); (\S+) days came back$`, "Avsluttet {1} for $2 den $3; #4(dag|dager) ble ført tilbake"},
 	{`^(.+) is back at work; the last day of absence was (\S+)$`, "$1 er tilbake på jobb; siste fraværsdag var $2"},
 	{`^Marked the (follow-up plan|dialogue meeting) for (.+) as done$`, "Merket {1} for $2 som gjort"},
 	{`^Reopened the (follow-up plan|dialogue meeting) for (.+)$`, "Åpnet {1} for $2 igjen"},
 	{`^Received a medical certificate$`, "Mottok en sykmelding"},
-	{`^Adjusted the (\w+) balance of (\d+) people by (\S+) days: (.*)$`, "Justerte saldoen for {1} for $2 personer med $3 dager: $4"},
-	{`^Adjusted the (\w+) balance of (.+) by (\S+) days: (.*)$`, "Justerte saldoen for {1} for $2 med $3 dager: $4"},
+	{`^Adjusted the (\w+) balance of (\d+) people by (\S+) days: (.*)$`, "Justerte saldoen for {1} for #2(person|personer) med #3(dag|dager): $4"},
+	{`^Adjusted the (\w+) balance of (.+) by (\S+) days: (.*)$`, "Justerte saldoen for {1} for $2 med #3(dag|dager): $4"},
 	{`^Changed the (\w+) policy of (\w+)$`, "Endret regelen for {1} i $2"},
-	{`^Added (.+) \((\S+)\) as a day off in (\w+); (\d+) requests got (\S+) days back$`, "La til $1 ($2) som fridag i $3; $4 søknader fikk $5 dager tilbake"},
+	{`^Added (.+) \((\S+)\) as a day off in (\w+); (\d+) requests got (\S+) days back$`, "La til $1 ($2) som fridag i $3; #4(søknad|søknader) fikk #5(dag|dager) tilbake"},
 	{`^Removed the day off (\S+) in (\w+)$`, "Fjernet fridagen $1 i $2"},
 	{`^(.+) named (.+) as deputy from (\S+) to (\S+)$`, "$1 utnevnte $2 som stedfortreder fra $3 til $4"},
 	{`^(.+) ended the deputy (.+)$`, "$1 avsluttet stedfortrederen $2"},
@@ -82,7 +122,7 @@ var trailRules = trailPatterns([][2]string{
 	{`^Created the review cycle (.+)$`, "Opprettet vurderingssyklusen $1"},
 	{`^Edited the review cycle (.+)$`, "Endret vurderingssyklusen $1"},
 	{`^Moved the review cycle (.+) to (\w+)$`, "Flyttet vurderingssyklusen $1 til {2}"},
-	{`^Calibrated (\d+) ratings in (.+)$`, "Kalibrerte $1 vurderinger i $2"},
+	{`^Calibrated (\d+) ratings in (.+)$`, "Kalibrerte #1(vurdering|vurderinger) i $2"},
 	{`^Saved the draft self review of (.+)$`, "Lagret utkastet til egenvurdering for $1"},
 	{`^Saved the draft manager review of (.+)$`, "Lagret utkastet til ledervurderingen av $1"},
 	{`^Submitted the self review of (.+)$`, "Sendte inn egenvurderingen for $1"},
@@ -93,18 +133,18 @@ var trailRules = trailPatterns([][2]string{
 	{`^Updated a goal of (.+) to (\d+) %$`, "Oppdaterte et mål for $1 til $2 %"},
 
 	{`^Opened the pay round (.+)$`, "Åpnet lønnsoppgjøret $1"},
-	{`^Changed (\d+) lines of the pay round (.+)$`, "Endret $1 linjer i lønnsoppgjøret $2"},
+	{`^Changed (\d+) lines of the pay round (.+)$`, "Endret #1(linje|linjer) i lønnsoppgjøret $2"},
 	{`^(Submitted|Approved|Rejected) the pay round (.+)$`, "{1} lønnsoppgjøret $2"},
 	{`^Decided a step of the pay round (.+)$`, "Avgjorde et trinn i lønnsoppgjøret $1"},
-	{`^Applied (\d+) raises of the pay round (.+)$`, "Iverksatte $1 lønnsøkninger i lønnsoppgjøret $2"},
+	{`^Applied (\d+) raises of the pay round (.+)$`, "Iverksatte #1(lønnsøkning|lønnsøkninger) i lønnsoppgjøret $2"},
 	{`^Changed (\d+) salary bands in (\w+)$`, "Endret $1 lønnsbånd i $2"},
 
 	{`^Viewed the (\w+) report$`, "Så på rapporten om {1}"},
-	{`^Exported (\d+) audit rows as CSV$`, "Eksporterte $1 loggrader som CSV"},
-	{`^Exported (\d+) people as CSV$`, "Eksporterte $1 personer som CSV"},
-	{`^Exported (\d+) leave requests as CSV$`, "Eksporterte $1 fraværssøknader som CSV"},
-	{`^Exported pay of (\d+) people as CSV$`, "Eksporterte lønnen til $1 personer som CSV"},
-	{`^Exported the leave balances of (\d+) people as CSV$`, "Eksporterte fraværssaldoen til $1 personer som CSV"},
+	{`^Exported (\d+) audit rows as CSV$`, "Eksporterte #1(loggrad|loggrader) som CSV"},
+	{`^Exported (\d+) people as CSV$`, "Eksporterte #1(person|personer) som CSV"},
+	{`^Exported (\d+) leave requests as CSV$`, "Eksporterte #1(fraværssøknad|fraværssøknader) som CSV"},
+	{`^Exported pay of (\d+) people as CSV$`, "Eksporterte lønnen til #1(person|personer) som CSV"},
+	{`^Exported the leave balances of (\d+) people as CSV$`, "Eksporterte fraværssaldoen til #1(person|personer) som CSV"},
 	{`^Exported the equality statement for (\d+) as CSV$`, "Eksporterte likestillingsredegjørelsen for $1 som CSV"},
 
 	// The person's own fields: last, because the other sentences are more exact.
@@ -120,7 +160,7 @@ func trailPatterns(list [][2]string) []trailRule {
 }
 
 var (
-	trailSlot = regexp.MustCompile(`\{(\d)\}|\$(\d)`)
+	trailSlot = regexp.MustCompile(`\{(\d)\}|\$(\d)|#(\d)\(([^|)]+)\|([^)]+)\)`)
 	trailDay  = regexp.MustCompile(`\b(\d{4})-(\d{2})-(\d{2})\b`)
 )
 
@@ -131,10 +171,18 @@ func trailNB(summary string) string {
 			continue
 		}
 		text := trailSlot.ReplaceAllStringFunc(rule.out, func(slot string) string {
-			if slot[0] == '{' {
-				return trailWord(m[slot[1]-'0'])
+			text := m[slot[1]-'0']
+			switch slot[0] {
+			case '{':
+				return trailWord(text)
+			case '#':
+				words := trailSlot.FindStringSubmatch(slot)
+				if text == "1" || text == "-1" {
+					return text + " " + words[4]
+				}
+				return text + " " + words[5]
 			}
-			return m[slot[1]-'0']
+			return text
 		})
 		return trailDay.ReplaceAllString(text, "$3.$2.$1")
 	}

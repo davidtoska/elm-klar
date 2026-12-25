@@ -1,4 +1,4 @@
-module Pages exposing (Msg, Page, empty, init, isDirty, overlays, refresh, subscriptions, update, view)
+module Pages exposing (Msg, Page, empty, init, isDirty, leaveOwner, overlays, refresh, subscriptions, update, view)
 
 {-| The open screen: which page module is running, its messages and the dispatch to it.
 `Main` holds one `Page` and one `Msg` wrapper and knows no page module.
@@ -7,6 +7,7 @@ module Pages exposing (Msg, Page, empty, init, isDirty, overlays, refresh, subsc
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
+import Klar.Remote as Remote
 import Page.Absence
 import Page.AbsenceCalendar
 import Page.Audit
@@ -419,25 +420,13 @@ update ctx msg page =
             step Roles RolesMsg (Page.Roles.update ctx inner pm)
 
         ( ChecklistsMsg inner, Checklists pm ) ->
-            let
-                ( next, cmd, outs ) =
-                    Page.Checklists.update ctx inner pm
-            in
-            ( Checklists next, Cmd.map ChecklistsMsg cmd, outs )
+            stepOut Checklists ChecklistsMsg (Page.Checklists.update ctx inner pm)
 
         ( ChecklistMsg inner, Checklist pm ) ->
-            let
-                ( next, cmd, outs ) =
-                    Page.Checklist.update ctx inner pm
-            in
-            ( Checklist next, Cmd.map ChecklistMsg cmd, outs )
+            stepOut Checklist ChecklistMsg (Page.Checklist.update ctx inner pm)
 
         ( ReviewMsg inner, Review pm ) ->
-            let
-                ( next, cmd, outs ) =
-                    Page.Review.update ctx inner pm
-            in
-            ( Review next, Cmd.map ReviewMsg cmd, outs )
+            stepOut Review ReviewMsg (Page.Review.update ctx inner pm)
 
         ( PayMsg inner, Pay pm ) ->
             stepOut Pay PayMsg (Page.Pay.update ctx inner pm)
@@ -449,11 +438,7 @@ update ctx msg page =
             stepOut PayRounds PayRoundsMsg (Page.PayRounds.update ctx inner pm)
 
         ( DocumentsMsg inner, Documents pm ) ->
-            let
-                ( next, cmd, outs ) =
-                    Page.Documents.update ctx inner pm
-            in
-            ( Documents next, Cmd.map DocumentsMsg cmd, outs )
+            stepOut Documents DocumentsMsg (Page.Documents.update ctx inner pm)
 
         ( AuditMsg inner, Audit pm ) ->
             step Audit AuditMsg (Page.Audit.update ctx inner pm)
@@ -731,8 +716,24 @@ isDirty page =
         PayRounds pm ->
             Page.PayRounds.isDirty pm
 
+        Roles pm ->
+            Page.Roles.isDirty pm
+
         _ ->
             False
+
+
+{-| Whose leave request is open, once it is loaded: the navigation marks another person's
+request under Leave requests and one's own under My time off.
+-}
+leaveOwner : Page -> Maybe Int
+leaveOwner page =
+    case page of
+        LeaveRequest pm ->
+            Remote.toMaybe pm.detail |> Maybe.map (.request >> .employeeId)
+
+        _ ->
+            Nothing
 
 
 {-| The dialogs of the open page.

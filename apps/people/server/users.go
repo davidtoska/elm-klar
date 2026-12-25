@@ -1,9 +1,7 @@
 package main
 
 import (
-	"crypto/rand"
 	"database/sql"
-	"math/big"
 	"strings"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -110,7 +108,7 @@ func (s *Server) createUser(q *req, db DB) (any, error) {
 		return nil, fieldErrors(fields)
 	}
 	password := temporaryPassword()
-	res, err := db.Exec(`INSERT INTO users(employee_id,email,role,password_hash) VALUES(?,?,?,?)`, in.EmployeeID, in.Email, in.Role, hashPassword(password))
+	res, err := db.Exec(`INSERT INTO users(employee_id,email,role,password_hash,must_change) VALUES(?,?,?,?,1)`, in.EmployeeID, in.Email, in.Role, hashPassword(password))
 	if err != nil {
 		return nil, err
 	}
@@ -193,16 +191,4 @@ func (s *Server) updateUser(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	return loadAccount(db, id, q.user.ID)
-}
-
-// temporaryPassword is the one-time password of a new account, shown once to the
-// administrator who made it (the person changes it at the first sign-in).
-func temporaryPassword() string {
-	const alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	out := make([]byte, 14)
-	for i := range out {
-		n, _ := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
-		out[i] = alphabet[n.Int64()]
-	}
-	return string(out)
 }

@@ -73,7 +73,7 @@ func TestTrailInNorwegian(t *testing.T) {
 		"job and pay change for Ola Berg from 2026-07-01":                  "Endret stilling og lønn for Ola Berg fra 01.07.2026",
 		"Changed the department of 12 people from 2026-07-01 Merger":       "Endret avdeling for 12 personer fra 01.07.2026 Merger",
 		"Changed the account of Ola Berg: role Manager to HR, deactivated": "Endret kontoen til Ola Berg: rolle fra Leder til HR, deaktivert",
-		"Adjusted the vacation balance of 4 people by 1 days: Moving":      "Justerte saldoen for ferie for 4 personer med 1 dager: Moving",
+		"Adjusted the vacation balance of 4 people by 1 days: Moving":      "Justerte saldoen for ferie for 4 personer med 1 dag: Moving",
 		"Pay record from 2025-03-25 (merit), cancelled":                    "Lønnspost fra 25.03.2025 (lønnsregulering), avlyst",
 		"Cancelled the vacation leave of Ola Berg; 2.5 days came back":     "Avlyste ferie for Ola Berg; 2.5 dager ble ført tilbake",
 		"Skipped the task \"Order laptop and accounts\"":                   "Hoppet over oppgaven «Order laptop and accounts»",
@@ -81,6 +81,21 @@ func TestTrailInNorwegian(t *testing.T) {
 	} {
 		if got := trailNB(en); got != want {
 			t.Errorf("%q\n got %q\nwant %q", en, got, want)
+		}
+	}
+	// One of something is singular, in both languages; a person's own words are left alone.
+	for stored, want := range map[string][2]string{
+		"Registered 1 days of sick leave for Ola Berg from 2026-12-12":             {"Registered 1 day of sick leave for Ola Berg from 2026-12-12", "Registrerte 1 dag sykefravær for Ola Berg fra 12.12.2026"},
+		"Registered 11 days of sick leave for Ola Berg from 2026-12-12":            {"Registered 11 days of sick leave for Ola Berg from 2026-12-12", "Registrerte 11 dager sykefravær for Ola Berg fra 12.12.2026"},
+		"Registered 0.5 days of sick leave for Ola Berg from 2026-12-12":           {"Registered 0.5 days of sick leave for Ola Berg from 2026-12-12", "Registrerte 0.5 dager sykefravær for Ola Berg fra 12.12.2026"},
+		"Ended the sick leave of Ola Berg on 2026-12-12; 1 days came back":         {"Ended the sick leave of Ola Berg on 2026-12-12; 1 day came back", "Avsluttet sykefravær for Ola Berg den 12.12.2026; 1 dag ble ført tilbake"},
+		"Adjusted the vacation balance of 1 people by -1 days: by 1 days: ok":      {"Adjusted the vacation balance of 1 person by -1 day: by 1 days: ok", "Justerte saldoen for ferie for 1 person med -1 dag: by 1 days: ok"},
+		"Added Closed (2026-12-24) as a day off in NO; 1 requests got 1 days back": {"Added Closed (2026-12-24) as a day off in NO; 1 request got 1 day back", "La til Closed (24.12.2026) som fridag i NO; 1 søknad fikk 1 dag tilbake"},
+		"Changed 1 role permissions":                                               {"Changed 1 role permission", "Endret 1 rolletillatelse"},
+		"Exported 1 people as CSV":                                                 {"Exported 1 person as CSV", "Eksporterte 1 person som CSV"},
+	} {
+		if en, nb := trailEN(stored), trailNB(stored); en != want[0] || nb != want[1] {
+			t.Errorf("%q\n got %q and %q\nwant %q and %q", stored, en, nb, want[0], want[1])
 		}
 	}
 	// Every sentence in the source has a rule: its verbs of fmt are filled with a word, a

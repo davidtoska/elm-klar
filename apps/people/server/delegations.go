@@ -4,8 +4,9 @@ import (
 	"fmt"
 )
 
-// Delegations (plan 3.2): a person names a deputy for a period. A request made while
-// it holds gets the deputy as a second approver of the manager step.
+// Delegations (plan 3.2): a person names a deputy for a period. While it holds the deputy is
+// a second approver of the manager step, of the requests made in it (chainFrom) and of the
+// ones that already waited (seatDeputies). When it ends, the deputy's open seats go.
 
 type delegation struct {
 	ID           int64  `json:"id"`
@@ -99,6 +100,9 @@ func (s *Server) createDelegation(q *req, db DB) (any, error) {
 	if err := q.audit(db, "create", "delegation", id, fmt.Sprintf("%s named %s as deputy from %s to %s", q.user.Name, lookupName(db, `SELECT first_name||' '||last_name FROM employees WHERE id=?`, in.DelegateID), in.FromDate, in.ToDate)); err != nil {
 		return nil, err
 	}
+	if err := seatDeputies(db, s.today(), now); err != nil {
+		return nil, err
+	}
 	list, err := s.loadDelegations(db, me, ` WHERE d.id=?`, id)
 	if err != nil || len(list) == 0 {
 		return nil, err
@@ -121,5 +125,64 @@ func (s *Server) deleteDelegation(q *req, db DB) (any, error) {
 	if _, err := db.Exec(`DELETE FROM delegations WHERE id=?`, id); err != nil {
 		return nil, err
 	}
+	if err := seatDeputies(db, s.today(), s.stamp()); err != nil {
+		return nil, err
+	}
 	return nil, q.audit(db, "delete", "delegation", id, fmt.Sprintf("%s ended the deputy %s", q.user.Name, list[0].DelegateName))
+}
+
+// seatDeputies brings the pending requests in line with the delegations that hold today: a
+// deputy gets a seat beside a manager who has not decided, and an open seat goes when its
+// delegation no longer holds. It runs when a delegation is made or ended and when the day
+// changes, and changes nothing the second time.
+func seatDeputies(db DB, today, now string) error {
+	if _, err := db.Exec(`DELETE FROM approval_approvers WHERE rowid IN (
+		SELECT a.rowid FROM leave_requests r JOIN approval_steps s ON s.subject='leave' AND s.subject_id=r.id JOIN approval_approvers a ON a.step_id=s.id
+		WHERE r.status='pending' AND a.decision='pending' AND a.acting_for IS NOT NULL
+		AND NOT EXISTS (SELECT 1 FROM delegations d WHERE d.manager_id=a.acting_for AND d.delegate_id=a.employee_id AND d.from_date<=? AND d.to_date>=?))`, today, today); err != nil {
+		return err
+	}
+	rows, err := db.Query(`SELECT DISTINCT s.id,r.id,r.employee_id,r.kind,r.start_date,r.end_date,e.first_name||' '||e.last_name,d.manager_id,d.delegate_id
+		FROM delegations d JOIN approval_approvers a ON a.employee_id=d.manager_id AND a.decision='pending' AND a.acting_for IS NULL
+		JOIN approval_steps s ON s.id=a.step_id AND s.subject='leave' AND s.label='Manager'
+		JOIN leave_requests r ON r.id=s.subject_id AND r.status='pending' JOIN employees e ON e.id=r.employee_id
+		WHERE d.from_date<=? AND d.to_date>=?
+		AND NOT EXISTS (SELECT 1 FROM approval_approvers x WHERE x.step_id=s.id AND (x.employee_id=d.delegate_id OR x.decision='approved'))
+		ORDER BY r.id,d.id`, today, today)
+	if err != nil {
+		return err
+	}
+	type seat struct {
+		step, request, requester, manager, deputy int64
+		kind, start, end, name                    string
+	}
+	var seats []seat
+	for rows.Next() {
+		var x seat
+		if err := rows.Scan(&x.step, &x.request, &x.requester, &x.kind, &x.start, &x.end, &x.name, &x.manager, &x.deputy); err != nil {
+			rows.Close()
+			return err
+		}
+		seats = append(seats, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, x := range seats {
+		if !canAct(db, x.deputy, x.requester) {
+			continue
+		}
+		res, err := db.Exec(`INSERT INTO approval_approvers(step_id,employee_id,acting_for) VALUES(?,?,?) ON CONFLICT DO NOTHING`, x.step, x.deputy, x.manager)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			continue // the deputy of two managers of the same step
+		}
+		if err := notify(db, x.deputy, "leave.waiting", map[string]any{"type": x.kind, "startDate": x.start, "endDate": x.end, "by": x.name}, "leave", x.request, now); err != nil {
+			return err
+		}
+	}
+	return nil
 }

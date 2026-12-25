@@ -1,7 +1,8 @@
 module Page.Settings exposing (Model, Msg, init, update, view)
 
 {-| Language, mode and density. A change applies at once and is stored on the server
-as the one preferences object of `Klar.Settings`.
+as the one preferences object of `Klar.Settings`. Below them the password and, for somebody
+who approves, the deputy.
 -}
 
 import Api exposing (Failure)
@@ -19,6 +20,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.Deputy
+import Page.Password
 import Ui
 
 
@@ -28,6 +30,7 @@ type alias Model =
     , density : Select.State String
     , writes : Api.Writes
     , deputy : Maybe Page.Deputy.Model
+    , password : Page.Password.Model
     }
 
 
@@ -37,6 +40,7 @@ type Msg
     | DensityMsg (Select.Msg String)
     | Saved (Result Failure D.Value)
     | DeputyMsg Page.Deputy.Msg
+    | PasswordMsg Page.Password.Msg
 
 
 init : Context -> ( Model, Cmd Msg )
@@ -57,6 +61,7 @@ init ctx =
       , density = Select.init "settings-density" |> Select.setValue (Just (densityKey (Settings.density settings)))
       , writes = Api.noWrites
       , deputy = deputy
+      , password = Page.Password.init
       }
     , cmd
     )
@@ -133,6 +138,13 @@ update ctx msg model =
 
                 Nothing ->
                     ( model, Cmd.none, [] )
+
+        PasswordMsg inner ->
+            let
+                ( password, cmd, outs ) =
+                    Page.Password.update { settings = ctx.settings, keySeed = ctx.keySeed, first = False } inner model.password
+            in
+            ( { model | password = password }, Cmd.map PasswordMsg cmd, outs )
 
         Saved (Ok _) ->
             ( model, Cmd.none, [ Notify Theme.Success (Ui.t ctx Copy.settingsSaved) ] )
@@ -216,4 +228,5 @@ view ctx model =
 
             Nothing ->
                 Html.text ""
+        , Html.map PasswordMsg (Page.Password.card ctx.settings model.password)
         ]

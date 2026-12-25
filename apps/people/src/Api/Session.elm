@@ -24,10 +24,12 @@ demoUsersDecoder =
     D.list (D.map3 DemoUser (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string))
 
 
-{-| `now` is the clock of the server, which the demo can set to another day.
+{-| `now` is the clock of the server, which the demo can set to another day. With
+`mustChangePassword` the person signed in with a one-time password: the server answers
+nothing else until they have chosen their own.
 -}
 type alias Me =
-    { user : User, preferences : D.Value, permissions : List String, demo : Bool, now : Time.Posix }
+    { user : User, preferences : D.Value, permissions : List String, demo : Bool, now : Time.Posix, mustChangePassword : Bool }
 
 
 userDecoder : Decoder User
@@ -37,12 +39,13 @@ userDecoder =
 
 meDecoder : Decoder Me
 meDecoder =
-    D.map5 Me
+    D.map6 Me
         (D.field "user" userDecoder)
         (D.field "preferences" D.value)
         (D.field "permissions" (D.list D.string))
         (D.oneOf [ D.field "demo" D.bool, D.succeed False ])
         (D.field "now" (D.map Time.millisToPosix D.int))
+        (D.oneOf [ D.field "mustChangePassword" D.bool, D.succeed False ])
 
 
 sessionBody : String -> String -> E.Value

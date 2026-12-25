@@ -11,7 +11,7 @@ import (
 
 // seedVersion rises when the shape of the demo company changes. A database
 // seeded with another version is left alone and the start says so.
-const seedVersion = "15"
+const seedVersion = "16"
 
 const insertHistorySQL = `INSERT INTO history(employee_id,at,actor,field,old_value,new_value) VALUES(?,?,?,?,?,?)`
 
@@ -48,6 +48,15 @@ var demoAccounts = []demoAccount{
 }
 
 func (a demoAccount) employeeID() int64 { return int64(a.number - 10000) }
+
+// knownPeople are the people of plan 3.4 with a name of their own and no sign-in. They have
+// it from the first row on, so that the email, the history and the contacts are theirs too.
+var knownPeople = map[int64]struct{ first, last, family, email string }{
+	1:  {strings.Repeat("Maximilian-", 6)[:60], strings.Repeat("Langnavn", 8)[:59], "Langnavn", "maximilian.langnavn"},
+	2:  {"Siân", "O'Brien-Åsheim", "O'Brien-Åsheim", "sian.obrien-asheim"},
+	10: {"Ingrid", "Nygaard", "Nygaard", "ingrid.nygaard"},
+	11: {"Jonas", "Berg", "Berg", "jonas.berg"},
+}
 
 func namedAccount(id int64) (demoAccount, bool) {
 	for _, a := range demoAccounts {
@@ -211,6 +220,10 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 				first, last = named.first, named.last
 			}
 			base := strings.ToLower(asciiFold.Replace(first)) + "." + strings.ToLower(asciiFold.Replace(last))
+			family := last // of the emergency contact
+			if p, ok := knownPeople[id]; ok {
+				first, last, family, base = p.first, p.last, p.family, p.email
+			}
 			emails[base]++
 			email := base + "@northwind.example"
 			if emails[base] > 1 {
@@ -311,7 +324,7 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 			}
 			emergency := [3]string{}
 			if r.intn(100) < 80 {
-				emergency = [3]string{r.pick(firstNames) + " " + last, fmt.Sprintf("+47 9%02d %02d %03d", r.intn(100), r.intn(100), r.intn(1000)), r.pick(relations)}
+				emergency = [3]string{r.pick(firstNames) + " " + family, fmt.Sprintf("+47 9%02d %02d %03d", r.intn(100), r.intn(100), r.intn(1000)), r.pick(relations)}
 			}
 			birth := time.Date(1962+r.intn(40), time.Month(1+r.intn(12)), 1+r.intn(28), 0, 0, 0, 0, time.UTC)
 			kind := "permanent"

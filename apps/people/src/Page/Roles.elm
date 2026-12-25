@@ -1,4 +1,4 @@
-module Page.Roles exposing (Model, Msg, init, update, view)
+module Page.Roles exposing (Model, Msg, init, isDirty, update, view)
 
 {-| Roles and permissions (administrator): a `PermissionMatrix` of the six roles, the
 administrator column locked, unsaved cells marked, Save and Discard in its toolbar. Below
@@ -162,19 +162,23 @@ applyChanges changes roles =
 
 {-| The cells that differ from what the server has: role, permission, granted.
 -}
-unsavedCells : Context -> Model -> List ( String, String, Bool )
-unsavedCells ctx model =
+unsavedCells : { a | saved : Maybe Roles, roles : Remote Roles } -> List ( String, String, Bool )
+unsavedCells model =
     case ( model.saved, Remote.toMaybe model.roles ) of
         ( Just saved, Just shown ) ->
-            PermissionMatrix.unsavedChanges (cellOf saved) (toMatrix ctx shown)
-                |> List.filterMap
-                    (\change ->
-                        PermissionMatrix.newAccess change
-                            |> Maybe.map (\access -> ( PermissionMatrix.changedRole change, PermissionMatrix.changedPermission change, PermissionMatrix.isGranted access ))
-                    )
+            shown.permissions
+                |> List.concatMap (\permission -> List.map (\role -> ( role.id, permission.key, Admin.has role.id permission.key shown )) shown.roles)
+                |> List.filter (\( role, permission, granted ) -> granted /= Admin.has role permission saved)
 
         _ ->
             []
+
+
+{-| Cells that are not saved yet, for the leave guard.
+-}
+isDirty : { a | saved : Maybe Roles, roles : Remote Roles } -> Bool
+isDirty model =
+    not (List.isEmpty (unsavedCells model))
 
 
 
@@ -219,7 +223,7 @@ refreshPreviews ctx model =
                     model.generation + 1
 
                 cells =
-                    unsavedCells ctx model
+                    unsavedCells model
                         |> List.map (\( role, permission, granted ) -> role ++ ":" ++ permission ++ ":" ++ boolDigit granted)
                         |> String.join ","
 
@@ -271,7 +275,14 @@ update ctx msg model =
         GotRoles result ->
             case result of
                 Ok roles ->
-                    ( { model | roles = Remote.Loaded roles, saved = Just roles }, Cmd.none, False )
+                    -- "Reload" brings what others saved; one's own unsaved cells stay
+                    ( { model
+                        | roles = Remote.Loaded (List.foldl (\( role, permission, granted ) -> Admin.setGrant role permission granted) roles (unsavedCells model))
+                        , saved = Just roles
+                      }
+                    , Cmd.none
+                    , False
+                    )
 
                 Err _ ->
                     ( { model | roles = Ui.settle model.roles result }, Cmd.none, Ui.expired result )
@@ -292,7 +303,7 @@ update ctx msg model =
             ( { model | roles = Remote.refresh model.roles }, Api.get (Ui.lang ctx) "/api/roles" Admin.rolesDecoder GotRoles, False )
 
         Save ->
-            case unsavedCells ctx model of
+            case unsavedCells model of
                 [] ->
                     ( model, Cmd.none, False )
 
@@ -517,7 +528,7 @@ view ctx model =
             Maybe.withDefault { roles = [], permissions = [], grants = Dict.empty } model.saved
 
         unsaved =
-            List.length (unsavedCells ctx model)
+            List.length (unsavedCells model)
 
         seen =
             seenList model

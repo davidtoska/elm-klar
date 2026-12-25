@@ -33,11 +33,13 @@ Open **http://127.0.0.1:8804**. Flags of the Go server (`go run ./server`):
 | `--clock` | real clock | RFC 3339 moment or `YYYY-MM-DD`; only with `--demo`, else the server exits naming `--demo`. Use a fresh `--db` with it |
 
 If `data/people.sqlite` was seeded by an older version, the start says so and changes nothing:
-delete the file for the new company. The seed version is now 15.
+delete the file for the new company. The seed version is now 16.
 
 ## Demo users
 
-All data is fictional. Passwords are stored as salted PBKDF2-SHA256 hashes.
+All data is fictional. A new account gets a one-time password, which opens nothing but the page
+where the person chooses their own; it is changed later in Settings, and an administrator can
+make a new one-time password under Users. Passwords are stored as salted PBKDF2-SHA256 hashes.
 
 | Role | Email (`@people.example`) | Password | Person (employee number) |
 | --- | --- | --- | --- |
@@ -89,10 +91,10 @@ department names, notes) is English in both languages. Employee numbers are `100
 | | `small` | `full` |
 | --- | --- | --- |
 | Employees (with starters and leavers) | 66 | 3,650 |
-| Leave days / leave ledger | at most 600 rows in any main table | 112,455 / 65,594 |
+| Leave days / leave ledger | at most 600 rows in any main table | 109,367 / 64,730 |
 | Review ratings / review forms | | 54,305 / 27,645 |
-| Leave requests / history | | 21,300 / 16,598 |
-| All tables together | | about 396,000 rows, 57 MB |
+| Leave requests / history | | 20,557 / 16,778 |
+| All tables together | | about 393,000 rows, 57 MB |
 
 The same people are in both sizes:
 
@@ -225,14 +227,14 @@ Measured 24 December 2026 on a shared machine at 70 to 90 % load.
 | --- | --- | --- |
 | Routes with their own content | 24 | 46, sign-in, and Not found and No access |
 | Code without tests | 18,000 | Elm 35,600 lines, Go 19,000 lines, Go tests 7,700 lines |
-| Rows, full seed | 120,000 in all, 50,000 in one table, three over 5,000 | 396,000, 112,455, eleven |
+| Rows, full seed | 120,000 in all, 50,000 in one table, three over 5,000 | 393,000, 109,367, eleven |
 | Full seed | 15 s, 80 MB | 57 MB; 5 to 17 s depending on the load, see "Open" |
 | Small seed | 600 rows, 1 s | at most 600; about 0.3 s |
 | Roles, permissions, demo users | 4, 12, 6 | 6, 32, 8 and a deactivated one |
-| Go tests | 60 functions, 70 % coverage | 217 functions, 81.0 % with `-short` |
+| Go tests | 60 functions, 70 % coverage | 234 functions, 81.0 % with `-short` |
 | `go test -short` | 60 s with other work running | 47 to 113 s depending on the load, see "Open" |
-| elm-test | 15 | 143 |
-| Browser cases | 22 | 123 tests in 25 files, 9 to 17 minutes in all depending on the load, see "Open" |
+| elm-test | 15 | 151 |
+| Browser cases | 22 | 139 tests in 25 files, 9 to 17 minutes in all depending on the load, see "Open" |
 | Languages | client and server | both; the audit trail too |
 | klar-lint | 0 errors, 0 warnings | 0, 0 |
 | Largest Elm module / Go file | 800 / 600 lines | 786 / 594 |

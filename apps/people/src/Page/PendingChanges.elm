@@ -23,7 +23,7 @@ import Ui.Change
 
 
 type alias Model =
-    { items : Remote (List Request), busy : Maybe Int, notice : Maybe String, writes : Api.Writes }
+    { items : Remote (List Request), busy : Maybe Int, notice : Maybe ( Theme.Tone, String ), writes : Api.Writes }
 
 
 type Msg
@@ -86,10 +86,10 @@ update ctx employee msg model =
                 , notice =
                     case result of
                         Err failure ->
-                            Just failure.message
+                            Just ( Theme.Danger, failure.message )
 
                         Ok () ->
-                            Nothing
+                            Just ( Theme.Success, Ui.pick ctx "Endringen er trukket tilbake." "The change is withdrawn." )
                 , items = Remote.refresh model.items
               }
             , load ctx employee
@@ -107,8 +107,8 @@ view ctx kinds model =
     let
         notice =
             case model.notice of
-                Just text ->
-                    [ Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.onDismiss DismissNotice, Alert.settings ctx.settings ] text ]
+                Just ( tone, text ) ->
+                    [ Alert.view [ Alert.tone tone, Alert.id "pending-notice", Alert.polite, Alert.onDismiss DismissNotice, Alert.settings ctx.settings ] text ]
 
                 Nothing ->
                     []

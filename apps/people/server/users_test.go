@@ -48,6 +48,10 @@ func TestCreateUserForEmployee(t *testing.T) {
 	// The new account signs in with its own password and holds the role's permissions.
 	email := got.body["user"].(map[string]any)["email"].(string)
 	fresh := signIn(t, ts.URL, email, got.body["temporaryPassword"].(string))
+	if own := fresh.write("PUT", "/api/me/password", map[string]any{"password": "a password of my own"}); own.status != 204 {
+		t.Fatalf("choose a password: %d %s", own.status, own.raw)
+	}
+	fresh = signIn(t, ts.URL, email, "a password of my own")
 	if fresh.get("/api/users").status != 403 || fresh.get("/api/employees?pageSize=1").status != 200 {
 		t.Fatal("the new payroll account has the wrong permissions")
 	}

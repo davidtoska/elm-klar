@@ -429,16 +429,12 @@ func seedScheduled(tx *seedTx, today time.Time, people []*seedPerson, n int) err
 	return nil
 }
 
-// seedNamed sets the named people of plan 3.4 that need more than a record chain.
+// seedNamed sets the named people of plan 3.4 that need more than a record chain and a name.
 func seedNamed(tx *seedTx, today time.Time) error {
 	steps := []struct {
 		sql  string
 		args []any
 	}{
-		{`UPDATE employees SET first_name=?,last_name=? WHERE id=1`, []any{strings.Repeat("Maximilian-", 6)[:60], strings.Repeat("Langnavn", 8)[:59]}},
-		{`UPDATE employees SET first_name='Siân',last_name='O''Brien-Åsheim' WHERE id=2`, nil},
-		{`UPDATE employees SET first_name='Ingrid',last_name='Nygaard' WHERE id=10`, nil},
-		{`UPDATE employees SET first_name='Jonas',last_name='Berg' WHERE id=11`, nil},
 		{`UPDATE employees SET birth_date=? WHERE id=6`, []any{today.AddDate(-61, -2, 0).Format(dateLayout)}},
 		{`UPDATE employees SET hire_date=? WHERE id=5 AND hire_date>?`, []any{today.AddDate(0, 0, -3000).Format(dateLayout), today.AddDate(0, 0, -3000).Format(dateLayout)}},
 	}

@@ -22,14 +22,15 @@ func newServer(database, publicDir string, now func() time.Time, demo bool, seed
 	}
 	s := &Server{now: now, demo: demo}
 	app, err := klar.Open(klar.Config[*User]{
-		Name:        "people",
-		Database:    database,
-		Migrations:  migrations,
-		Files:       files,
-		Now:         func() time.Time { return s.now() },
-		LoadUser:    s.loadUser,
-		Credentials: s.credentials,
-		Session:     s.sessionBody,
+		Name:          "people",
+		Database:      database,
+		Migrations:    migrations,
+		Files:         files,
+		Now:           func() time.Time { return s.now() },
+		LoadUser:      s.loadUser,
+		Credentials:   s.credentials,
+		Session:       s.sessionBody,
+		SessionPolicy: s.sessionPolicy,
 	})
 	if err != nil {
 		return nil, err
@@ -56,11 +57,13 @@ func (s *Server) routes() {
 	a.Route("GET /api/me", "directory.view", s.sessionBody)
 	a.Route("PUT /api/preferences", "directory.view", h(s.savePreferences))
 	a.Route("PUT /api/me/preferences", "directory.view", h(s.savePreferences))
+	a.Route("PUT /api/me/password", "directory.view", h(s.changePassword))
 	a.Route("GET /api/roles", "directory.view", h(s.listRoles))
 	a.Route("PUT /api/roles/grants", "roles.manage", h(s.saveGrants))
 	a.Route("GET /api/users", "users.manage", h(s.listUsers))
 	a.Route("POST /api/users", "users.manage", h(s.createUser))
 	a.Route("PUT /api/users/{id}", "users.manage", h(s.updateUser))
+	a.Route("POST /api/users/{id}/password", "users.manage", h(s.resetPassword))
 
 	a.Route("GET /api/employees", "directory.view", h(s.listEmployees))
 	a.Route("GET /api/employees/export.csv", "export.csv", h(s.exportEmployees))

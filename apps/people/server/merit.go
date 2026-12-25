@@ -357,7 +357,7 @@ func (s *Server) putLines(q *req, db DB) (any, error) {
 			f[at("note")] = q.say("The note can be at most 300 characters.", "Merknaden kan være på høyst 300 tegn.")
 		}
 		if row.Version != l.Version {
-			stale[at("proposedMinor")] = q.say("Changed by someone else: now ", "Endret av andre: nå ") + majorText(l.Proposed, l.Currency)
+			stale[at("proposedMinor")] = q.say("Changed by someone else: now ", "Endret av andre: nå ") + q.amount(l.Proposed, l.Currency)
 			stale[at("version")] = fmt.Sprint(l.Version)
 		}
 	}
@@ -402,7 +402,7 @@ func (s *Server) submitRound(q *req, db DB) (any, error) {
 	over := []string{}
 	for _, t := range r.Totals {
 		if t.Left < 0 {
-			over = append(over, fmt.Sprintf("%s %s %s", majorText(t.Used, t.Currency), q.say("of", "av"), majorText(t.Budget, t.Currency)))
+			over = append(over, fmt.Sprintf("%s %s %s", q.amount(t.Used, t.Currency), q.say("of", "av"), q.amount(t.Budget, t.Currency)))
 		}
 	}
 	if len(over) > 0 {

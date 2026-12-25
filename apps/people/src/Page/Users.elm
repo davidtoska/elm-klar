@@ -17,6 +17,7 @@ import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
@@ -91,6 +92,8 @@ type alias Model =
     , options : Remote (List (Select.Option String))
     , writes : Api.Writes
     , created : Maybe String
+    , reset : ConfirmDialog.State
+    , resetting : Maybe Account
     }
 
 
@@ -107,6 +110,11 @@ type Msg
     | Replied Submission.Ticket (Result Failure (Maybe Admin.Created))
     | Cancel
     | DismissCreated
+    | AskReset Account
+    | ResetMsg ConfirmDialog.Msg
+    | CloseReset
+    | Reset
+    | GotReset (Result Failure Admin.Created)
 
 
 roles : List String
@@ -126,6 +134,8 @@ init ctx =
         , options = Remote.NotAsked
         , writes = Api.noWrites
         , created = Nothing
+        , reset = ConfirmDialog.init "reset-password-dialog"
+        , resetting = Nothing
         }
 
 
@@ -233,6 +243,66 @@ update ctx msg model =
 
         DismissCreated ->
             ( { model | created = Nothing }, Cmd.none, False )
+
+        AskReset account ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.open (resetId account) model.reset
+            in
+            ( { model | reset = dialog, resetting = Just account, created = Nothing }, Cmd.map ResetMsg cmd, False )
+
+        ResetMsg inner ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.update inner model.reset
+            in
+            ( { model | reset = dialog }, Cmd.map ResetMsg cmd, False )
+
+        CloseReset ->
+            if ConfirmDialog.isBusy model.reset then
+                ( model, Cmd.none, False )
+
+            else
+                let
+                    ( dialog, cmd ) =
+                        ConfirmDialog.close model.reset
+                in
+                ( { model | reset = dialog }, Cmd.map ResetMsg cmd, False )
+
+        Reset ->
+            case model.resetting of
+                Just account ->
+                    if ConfirmDialog.isBusy model.reset then
+                        ( model, Cmd.none, False )
+
+                    else
+                        let
+                            ( key, writes ) =
+                                Api.keyFor ctx.keySeed ("reset-" ++ String.fromInt account.id) (E.object []) model.writes
+                        in
+                        ( { model | reset = ConfirmDialog.setBusy model.reset, writes = writes }
+                        , Api.send (Ui.lang ctx) "POST" ("/api/users/" ++ String.fromInt account.id ++ "/password") key (E.object []) Admin.createdDecoder GotReset
+                        , False
+                        )
+
+                Nothing ->
+                    ( model, Cmd.none, False )
+
+        GotReset result ->
+            let
+                writes =
+                    Api.settleWrite result model.writes
+            in
+            case result of
+                Ok made ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.reset
+                    in
+                    ( { model | reset = dialog, writes = writes, created = Just (A.passwordReset made.user.name made.temporaryPassword (Ui.lang ctx)) }, Cmd.map ResetMsg cmd, False )
+
+                Err failure ->
+                    ( { model | reset = ConfirmDialog.setFailed (Api.toProblem failure) model.reset, writes = writes }, Cmd.none, Ui.expired result )
 
         OpenCreate ->
             let
@@ -366,6 +436,11 @@ update ctx msg model =
                     ( { model | form = state, writes = writes }, Cmd.map FormMsg cmd, Ui.expired result )
 
 
+resetId : Account -> String
+resetId account =
+    "reset-password-" ++ String.fromInt account.id
+
+
 body : Mode -> Values -> E.Value
 body mode v =
     case mode of
@@ -438,7 +513,7 @@ view ctx model =
                 , Table.text (Table.columnId "role")
                     (t A.role)
                     (.role >> Ui.roleLabel (Ui.lang ctx))
-                    [ Table.filterSelect, Table.filterOptions (options (Ui.roleLabel (Ui.lang ctx)) roles) ]
+                    [ Table.width 150, Table.filterSelect, Table.filterOptions (options (Ui.roleLabel (Ui.lang ctx)) roles) ]
                 , Table.text (Table.columnId "active")
                     (t A.status)
                     (\a ->
@@ -448,7 +523,8 @@ view ctx model =
                         else
                             t A.inactive
                     )
-                    [ Table.filterSelect
+                    [ Table.width 130
+                    , Table.filterSelect
                     , Table.filterOptions [ { value = "1", label = t A.active }, { value = "0", label = t A.inactive } ]
                     , Table.cell
                         (\a ->
@@ -459,22 +535,32 @@ view ctx model =
                                 Badge.view [ Badge.tone Theme.Neutral, Badge.settings ctx.settings ] (t A.inactive)
                         )
                     ]
-                , Table.text (Table.columnId "lastSignIn") (t A.lastSignIn) (whenText ctx) [ Table.minWidth 160 ]
+                , Table.text (Table.columnId "lastSignIn") (t A.lastSignIn) (whenText ctx) [ Table.width 150 ]
                 , Table.text (Table.columnId "actions")
                     ""
                     (\_ -> "")
-                    [ Table.unsortable
+                    [ Table.width 120
+                    , Table.unsortable
                     , Table.cell
                         (\a ->
-                            Button.view
-                                [ Button.ghost
-                                , Button.small
-                                , Button.id ("edit-user-" ++ String.fromInt a.id)
-                                , Button.onClick (OpenChange a)
-                                , Button.ariaLabel (t A.edit ++ " " ++ a.name)
-                                , Button.settings ctx.settings
-                                ]
-                                (t A.edit)
+                            Layout.row [ Layout.gap 1 ]
+                                (Button.view
+                                    [ Button.ghost
+                                    , Button.small
+                                    , Button.id ("edit-user-" ++ String.fromInt a.id)
+                                    , Button.onClick (OpenChange a)
+                                    , Button.ariaLabel (t A.edit ++ " " ++ a.name)
+                                    , Button.settings ctx.settings
+                                    ]
+                                    (t A.edit)
+                                    :: (if a.self then
+                                            -- one's own password is changed in Settings
+                                            []
+
+                                        else
+                                            [ Button.iconOnly [ Button.ghost, Button.small, Button.id (resetId a), Button.onClick (AskReset a), Button.settings ctx.settings ] Icon.key (t (A.resetPassword a.name)) ]
+                                       )
+                                )
                         )
                     ]
                 ]
@@ -548,4 +634,15 @@ overlays ctx model =
                    ]
             )
         ]
+    , ConfirmDialog.view ResetMsg
+        [ ConfirmDialog.tone Theme.Warning
+        , ConfirmDialog.message (model.resetting |> Maybe.map (\a -> a.name ++ ", " ++ a.email) |> Maybe.withDefault "")
+        , ConfirmDialog.consequences (model.resetting |> Maybe.map (\a -> A.resetConsequences a.name (Ui.lang ctx)) |> Maybe.withDefault [])
+        , ConfirmDialog.confirmLabel (t A.resetConfirm)
+        , ConfirmDialog.onConfirm Reset
+        , ConfirmDialog.onCancel CloseReset
+        , ConfirmDialog.settings ctx.settings
+        ]
+        model.reset
+        (t A.resetTitle)
     ]

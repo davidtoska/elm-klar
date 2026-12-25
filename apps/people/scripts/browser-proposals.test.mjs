@@ -121,6 +121,13 @@ test('J20 a new bank account of one\'s own is in force when Payroll has approved
   await page.navigate(server.url + '/people/20/edit');
   await page.wait('document.querySelector("#pending-bank")', 'the pending value beside the one in force');
   await looks();
+  // Taken back, the form says so; then sent again for Payroll.
+  await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Withdraw').click()`);
+  await see(page, 'The change is withdrawn.');
+  assert.equal(await page.evaluate('!!document.querySelector("#pending-bank")'), false);
+  await fill(page, 'Bank account', '86011117947');
+  await page.click('#save-employee');
+  await page.wait('document.querySelector("#pending-bank")', 'the account that waits again');
   // Payroll's Inbox, also at 390 px.
   await signOutAndIn('payroll');
   await page.setViewport(390, 800, { mobile: true });

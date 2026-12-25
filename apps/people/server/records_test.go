@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"fmt"
+	"regexp"
 	"testing"
 )
 
@@ -217,6 +218,12 @@ func TestOutsideBandNeedsFlag(t *testing.T) {
 	huge := map[string]any{"effectiveFrom": day, "reason": "merit", "salaryMinor": 900000000}
 	if got := postChange(r.hr, id, huge); got.status != 422 || fieldOf(got, "salaryMinor") == "" {
 		t.Fatalf("outside the band: %d %v", got.status, got.body)
+	} else if text := fieldOf(got, "salaryMinor"); !regexp.MustCompile(`between NOK [\d,]*\d,\d{3} and NOK [\d,]*\d,\d{3} for`).MatchString(text) {
+		t.Fatalf("amounts are written as on the page: %q", text)
+	}
+	nb := r.hr.sendWith("POST", jobPath(id, "/changes"), huge, "band-nb", map[string]string{"Accept-Language": "nb"})
+	if text := fieldOf(nb, "salaryMinor"); !regexp.MustCompile("mellom [\\d\u00a0]+\u00a0NOK og [\\d\u00a0]+\u00a0NOK for").MatchString(text) {
+		t.Fatalf("and in Norwegian: %q", text)
 	}
 	huge["outsideBand"] = true
 	if got := postChange(r.hr, id, huge); got.status != 201 {

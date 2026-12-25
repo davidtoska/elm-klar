@@ -304,8 +304,27 @@ func bandFor(db DB, family string, level int, currency string) (id int64, lo, mi
 	return id, lo, mid, hi, err == nil
 }
 
-func majorText(minor int, currency string) string {
-	return fmt.Sprintf("%d %s", minor/100, currency)
+// amount is a whole amount in the language of the request, as the pages write it:
+// "NOK 596,700", "596 700 NOK" (with a no-break space).
+func (q *req) amount(minor int, currency string) string {
+	return q.say(amountEN(minor, currency), amountNB(minor, currency))
+}
+
+func amountEN(minor int, currency string) string { return currency + " " + grouped(minor/100, ",") }
+
+func amountNB(minor int, currency string) string {
+	return grouped(minor/100, "\u00a0") + "\u00a0" + currency
+}
+
+// grouped writes a whole number with a separator between the thousands.
+func grouped(n int, separator string) string {
+	if n < 0 {
+		return "-" + grouped(-n, separator)
+	}
+	if n < 1000 {
+		return fmt.Sprint(n)
+	}
+	return grouped(n/1000, separator) + separator + fmt.Sprintf("%03d", n%1000)
 }
 
 func workDaysValid(s string) bool {

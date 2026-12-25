@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, cleanBuild, see, gone, api, sessionCookie, signIn, checkPage, problems } from './server.mjs';
+import { startApp, cleanBuild, see, gone, fill, api, sessionCookie, signIn, checkPage, problems } from './server.mjs';
 
 // Roles, access preview and users (S14a): J7 restricted pay, and the user list with the
 // demo switch. One server, small seed, the fixed clock.
@@ -119,6 +119,102 @@ test('J7 Restricted pay: the manager sees Restricted, the preview changes before
   await see(page, 'The permissions are saved.');
   assert.equal((await api(server.url, cookie, 'GET', '/api/employees/20')).body.salaryMinor, undefined, 'revoked');
   assert.deepEqual(problems(page, allowed), []);
+});
+
+test('Unsaved cells of the matrix ask before the page is left; Stay keeps them and Leave drops them', { timeout: 180000 }, async () => {
+  await signOutAndIn(admin);
+  await page.click('nav a[href="/admin/roles"]');
+  await page.wait(`!!${matrixCell('Manager', "See the team's pay")}`, 'the cell');
+  await page.evaluate(`${matrixCell('Manager', "See the team's pay")}.click()`);
+  await see(page, '1 unsaved change');
+  await page.click('nav a[href="/admin/users"]');
+  await page.wait('document.querySelector("[aria-modal=true]")', 'the question');
+  assert.equal(await page.evaluate('location.pathname'), '/admin/roles');
+  await pressIn('Stay');
+  await page.wait('!document.querySelector("[aria-modal=true]")', 'the question to close');
+  await see(page, '1 unsaved change');
+  await page.click('nav a[href="/admin/users"]');
+  await page.wait('document.querySelector("[aria-modal=true]")', 'the question again');
+  await pressIn('Leave');
+  await page.wait('location.pathname === "/admin/users"', 'the users');
+  await page.click('nav a[href="/admin/roles"]');
+  await page.wait(`!!${matrixCell('Manager', "See the team's pay")}`, 'the cell again');
+  await page.click('nav a[href="/admin/users"]');
+  await page.wait('location.pathname === "/admin/users"', 'no question without a change');
+  assert.deepEqual(problems(page, allowed), []);
+});
+
+// Presses the button of the open dialog that starts with the text.
+async function pressIn(text) {
+  const find = `Array.from(document.querySelectorAll('[aria-modal=true] button')).find(b => b.textContent.trim().startsWith(${JSON.stringify(text)}))`;
+  await page.wait(`!!${find}`, 'the button ' + text);
+  await page.evaluate(`${find}.click()`);
+}
+
+const oncePassword = async () => {
+  await see(page, 'One-time password (shown only now): ');
+  return page.evaluate('/shown only now\\): (\\S+)/.exec(document.body.innerText)[1]');
+};
+
+async function signInWith(email, password) {
+  await page.navigate(server.url + '/');
+  await page.wait('document.querySelector("#sign-out") || document.querySelector("#sign-in")', 'the shell or the sign-in page');
+  if (await page.evaluate('!!document.querySelector("#sign-out")')) await page.click('#sign-out');
+  await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
+  await fill(page, 'Email', email);
+  await fill(page, 'Password', password);
+  await page.click('#sign-in');
+}
+
+test('A one-time password opens only the choice of a password; Settings changes it; the administrator can make a new one', { timeout: 300000 }, async () => {
+  await signOutAndIn(admin);
+  const cookie = await sessionCookie(server.url, admin.email, admin.password);
+  const free = (await api(server.url, cookie, 'GET', '/api/employee-options?withoutAccount=1&q=a')).body.items[0];
+  const made = await api(server.url, cookie, 'POST', '/api/users', { employeeId: free.id, role: 'manager' });
+  const { email, name, id } = made.body.user;
+
+  await signInWith(email, made.body.temporaryPassword);
+  await see(page, 'Choose your own password');
+  assert.equal(await page.evaluate('document.querySelectorAll("nav").length'), 0, 'no navigation yet');
+  assert.deepEqual(await checkPage(page), []);
+  await page.navigate(server.url + '/leave');
+  await see(page, 'Choose your own password');
+  await fill(page, 'New password', 'correct horse');
+  await page.click('#password-save');
+  await see(page, 'The two passwords are not the same.');
+  await fill(page, 'New password again', 'correct horse');
+  await page.click('#password-save');
+  await page.wait('document.querySelector("nav") && location.pathname === "/leave"', 'the page asked for');
+  await see(page, 'Your new password is saved.');
+
+  // Settings: the password in use is asked for.
+  await page.navigate(server.url + '/settings');
+  await page.wait('document.querySelector("#password-current")', 'the password card');
+  assert.deepEqual(await checkPage(page), []);
+  await fill(page, 'Current password', 'something else');
+  await fill(page, 'New password', 'battery staple');
+  await fill(page, 'New password again', 'battery staple');
+  await page.click('#password-save');
+  await see(page, 'This is not your current password.');
+  await fill(page, 'Current password', 'correct horse');
+  await page.click('#password-save');
+  await see(page, 'Your new password is saved.');
+  await signInWith(email, made.body.temporaryPassword);
+  await see(page, 'The email or password is wrong.');
+
+  // The administrator makes a new one-time password.
+  await signOutAndIn(admin);
+  await page.navigate(server.url + '/admin/users?q=' + encodeURIComponent(email));
+  await page.wait(`document.querySelector('#reset-password-${id}')`, 'the key of the account');
+  await page.click('#reset-password-' + id);
+  await see(page, name + ' is signed out everywhere');
+  await pressIn('Make a one-time password');
+  const once = await oncePassword();
+  await signInWith(email, once);
+  await see(page, 'Choose your own password');
+  await page.click('#sign-out');
+  await page.wait('document.querySelector("#sign-in")', 'signed out');
+  assert.deepEqual(problems(page, /status of (401|403|409|422)|[/]api[/](users|roles|session|me)/), []);
 });
 
 test('Users: an empty dialog creates nothing, deactivating an account ends its sign-in, the own account cannot be deactivated', { timeout: 180000 }, async () => {

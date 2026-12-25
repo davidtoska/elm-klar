@@ -83,8 +83,8 @@ func (s *Server) validateHire(q *req, db DB, in *hireInput, today string) (map[s
 	} else if _, ok := f["jobFamily"]; !ok && currency != "" {
 		if _, lo, _, hi, found := bandFor(db, in.JobFamily, in.Level, currency); found && in.SalaryMinor > 0 && (in.SalaryMinor < lo || in.SalaryMinor > hi) && !in.OutsideBand {
 			f["salaryMinor"] = q.say(
-				fmt.Sprintf("Salary must be between %d and %d %s for this band, or confirm that it is outside the band.", lo/100, hi/100, currency),
-				fmt.Sprintf("Lønnen må ligge mellom %d og %d %s for dette båndet, eller du må bekrefte at den er utenfor båndet.", lo/100, hi/100, currency))
+				fmt.Sprintf("Salary must be between %s and %s for this band, or confirm that it is outside the band.", amountEN(lo, currency), amountEN(hi, currency)),
+				fmt.Sprintf("Lønnen må ligge mellom %s og %s for dette båndet, eller du må bekrefte at den er utenfor båndet.", amountNB(lo, currency), amountNB(hi, currency)))
 		}
 	}
 	if in.BonusPercent < 0 || in.BonusPercent > 100 {

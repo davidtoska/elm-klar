@@ -307,7 +307,7 @@ func (s *Server) putBands(q *req, db DB) (any, error) {
 			return nil, err
 		}
 		if version != r.Version {
-			stale[fmt.Sprintf("rows.%d.min", i)] = fmt.Sprintf(q.say("Someone else changed this band. It is now %d to %d.", "Noen andre har endret båndet. Det er nå %d til %d."), lo/100, hi/100)
+			stale[fmt.Sprintf("rows.%d.min", i)] = fmt.Sprintf(q.say("Someone else changed this band. It is now %s to %s.", "Noen andre har endret båndet. Det er nå %s til %s."), q.amount(lo, cur), q.amount(hi, cur))
 			stale[fmt.Sprintf("rows.%d.version", i)] = fmt.Sprint(version)
 			staleIDs = append(staleIDs, r.ID)
 		}

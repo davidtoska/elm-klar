@@ -203,7 +203,7 @@ func (s *Server) planPay(db DB, e *employeeRecord, in *changeInput, newJob *jobR
 				n.BandID = id
 				if sal > 0 && (sal < lo || sal > hi) {
 					if !in.OutsideBand {
-						f["salaryMinor"] = fmt.Sprintf("Salary must be between %d and %d %s for this band, or confirm that it is outside the band.", lo/100, hi/100, currency)
+						f["salaryMinor"] = fmt.Sprintf("Salary must be between %s and %s for this band, or confirm that it is outside the band.", amountEN(lo, currency), amountEN(hi, currency))
 					} else {
 						warnings = append(warnings, "outsideBand")
 					}

@@ -32,7 +32,8 @@ type User struct {
 	Name       string `json:"name"`
 	Role       string `json:"role"`
 
-	grants map[string]bool
+	grants     map[string]bool
+	mustChange bool // signed in with a one-time password (password.go)
 }
 
 // Can tells whether the user's role holds the permission.

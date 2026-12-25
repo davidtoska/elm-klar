@@ -222,6 +222,9 @@ func seedLeave(rawTx *seedTx, today time.Time) error {
 			if e.ManagerID == 0 && status != "pending" {
 				status = "approved"
 			}
+			if typ == "sick" && start.After(today) {
+				continue // nobody knows today who is ill next month
+			}
 			year := start.Year()
 			if typ == "vacation" || typ == "care" {
 				key := fmt.Sprintf("%d/%s/%d", e.ID, typ, year)

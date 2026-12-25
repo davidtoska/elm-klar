@@ -376,26 +376,24 @@ machine ctx d =
     , transitions =
         [ { from = "pending", to = "approved", event = Approve, label = tr "Godkjenn" "Approve" }
         , { from = "pending", to = "rejected", event = Reject, label = tr "Avslå" "Reject" }
-        , { from = "pending", to = "cancelled", event = CancelRequest, label = cancelLabel ctx d }
-        , { from = "approved", to = "cancelled", event = CancelRequest, label = cancelLabel ctx d }
+        , { from = "pending", to = "cancelled", event = CancelRequest, label = tr "Trekk tilbake søknaden" "Cancel the request" }
+        , { from = "approved", to = "cancelled", event = CancelRequest, label = tr "Trekk tilbake søknaden" "Cancel the request" }
         ]
     , current = d.request.status
     }
 
 
-cancelLabel : Context -> Detail -> String
-cancelLabel ctx d =
-    if d.request.canShorten then
-        Ui.pick ctx "Forkort" "Shorten"
-
-    else
-        Ui.pick ctx "Trekk tilbake søknaden" "Cancel the request"
-
-
 openerId : Context -> Model -> Event -> String
 openerId ctx model event =
     Remote.toMaybe model.detail
-        |> Maybe.map (\d -> Machine.eventId "leave-status" event (machine ctx d |> allowOnly d))
+        |> Maybe.map
+            (\d ->
+                if event == CancelRequest && d.request.canShorten then
+                    "shorten-leave"
+
+                else
+                    Machine.eventId "leave-status" event (machine ctx d |> allowOnly d)
+            )
         |> Maybe.withDefault "leave-status"
 
 
@@ -463,6 +461,13 @@ content ctx model d =
                       else
                         []
                      )
+                        ++ (if r.canShorten then
+                                -- not an event of the machine: shortened leave stays approved
+                                [ Button.view [ Button.secondary, Button.id "shorten-leave", Button.icon Icon.calendar, Button.onClick (Happened CancelRequest), Button.settings ctx.settings ] (Ui.pick ctx "Kort ned" "Shorten") ]
+
+                            else
+                                []
+                           )
                         ++ (if d.canRevoke then
                                 [ Button.view [ Button.secondary, Button.id "revoke-decision", Button.icon Icon.undo, Button.loading model.busy, Button.onClick Revoke, Button.settings ctx.settings ] (Ui.pick ctx "Angre min avgjørelse" "Undo my decision") ]
 
@@ -568,7 +573,7 @@ allowOnly d m =
                 (\t ->
                     case t.event of
                         CancelRequest ->
-                            d.request.canCancel || d.request.canShorten
+                            d.request.canCancel && not d.request.canShorten
 
                         _ ->
                             d.canDecide

@@ -92,9 +92,9 @@ compact) and C14 (390 px); C3 opens every navigation entry of HR and of the admi
 | Calibration (`/reviews/cycles/:id/calibration`) | built (S20, 17 Dec 2026): `Page/Calibration.elm` (`DataGrid` of one department: person, level, tenure, manager, manager rating read-only, final rating and potential as choices, note; a department `Select`; a bar `Chart` of the final-rating distribution against the 5/20/50/20/5 guide with a "by manager" `Select`; a 3x3 `Chart.heatmap` nine-box; both follow the typed cells via `Grid.changes`; one all-or-nothing save; a stale row is marked with the other value through `Grid.rejected` and keeps its new version for the next save; `Ui/Calibration.elm` holds the counting), `Api/Calibration.elm`, server `calibration.go` (`GET/PUT /api/review-cycles/{id}/calibration`, 409 `wrongPhase` outside `calibration`, 409 `conflict` with `fields rows.N.final` and `rows.N.version` and `current.rows`, 422 `rows.N.final`); leave guard through `isDirty` |
 | Pay and bands (`/pay`, `/pay/bands`) | built (S21, 17 Dec 2026): `Page/Pay.elm` (`ServerList` of everyone's pay: `Table.money` salary that sorts on the server, compa-ratio, band, last change; filter bar outside band, level, department; one total tile per currency over all matching rows; a `Chart.scatter` of salary by level for each currency on the page; CSV with an audit row), `Page/PayBands.elm` (`DataGrid` of min, mid, max of the 56 bands of one currency; an order problem is marked in the grid before sending; one all-or-nothing PUT with versions and a 409 per stale band; read only without `bands.manage`), `Ui/Pay.elm` (`Tabs.links`). The Rounds tab comes with S22. `compensation.viewAll` is the permission of both tabs; a manager sees No access and no navigation entry. The record's Job and pay tab (`Page/EmployeePay.elm`) shows the position in the band (`Progress`, compa-ratio) and a `Chart.line` of salary over time with the band's min, mid and max as three dashed series; both are absent without the compensation group. |
 | Audit log | built |
-| Settings | built (S4b: language, mode, density saved to the server and to `localStorage` through the `savePreferences` port; `boot.js` hands them to the sign-in page; S11b: "My deputy for approvals" (`Page/Deputy.elm`: a person with server search and a `DateRangePicker`, the deputies I have named with "End"; shown with `leave.approve`; field errors of the server land on the fields) |
+| Settings | built (S4b: language, mode, density saved to the server and to `localStorage` through the `savePreferences` port; `boot.js` hands them to the sign-in page; S11b: "My deputy for approvals" (`Page/Deputy.elm`: a person with server search and a `DateRangePicker`, the deputies I have named with "End"; shown with `leave.approve`; field errors of the server land on the fields); "Password" (`Page/Password.elm`: the password in use, the new one twice) |
 | Roles and permissions (`/admin/roles`) | built (S14a, 16 Dec 2026): `PermissionMatrix` with the admin column locked, unsaved cells marked, Save and Discard, and "Preview access" (`Compare`, one column per demo user, unsaved cells included; `?employee=<id>` from the Actions menu of the record) |
-| Users (`/admin/users`) | built (S14a): server table with search, role and status filters; a dialog creates an account for an employee without one (a one-time password is shown once) and changes the role or the active flag |
+| Users (`/admin/users`) | built (S14a): server table with search, role and status filters; a dialog creates an account for an employee without one (a one-time password is shown once) and changes the role or the active flag; the key of a row makes a new one-time password, after a question |
 | Keyboard (every screen, S24, 24 Dec 2026) | built: `/` goes to the search box of the list on the page (the command palette where there is none), `g c` opens the absence calendar, `?` lists the shortcuts with the keys of the Inbox and of the pay grids; after a decision in the Inbox focus goes to the queue, or to the page when the queue is empty |
 
 On a checklist only the person a task belongs to is offered "Read and accept", and only
@@ -156,6 +156,12 @@ answer with `Idempotent-Replay: true`; rows older than 24 hours are removed at s
 New in S3b: `GET /api/roles`, `PUT /api/roles/grants` (`{changes:[{role, permission,
 granted}]}`), `GET /api/demo-users` (only with `--demo`). `GET /api/permissions` is gone.
 New in S14a: `GET /api/users` (`role`, `active`, `q`), `POST /api/users` (`{employeeId, role, email?}`; answers `{user, temporaryPassword}`), `PUT /api/users/{id}` (`{version, role?, active?}`; 422 `ownAccount`, 422 `lastAdmin`, 409 `conflict`; deactivating ends the sessions), `POST /api/demo-session` (`{email}`, only with `--demo`, else 404), `GET /api/employees/{id}?viewAs=<userId>&grants=role:permission:1|0,...` (`roles.manage`; writes no access_log), `GET /api/employee-options?withoutAccount=1`.
+
+One-time passwords (`server/password.go`, migration 18 `users.must_change`): somebody who signed in with one gets 403
+`choosePassword` from every route but the session, `GET /api/me` (`mustChangePassword`) and `PUT /api/me/password`
+(`{current, password}`; at least 10 characters; `current` is not asked for after a one-time password; the person's other
+sessions end; audit `auth.password`). `POST /api/users/{id}/password` (`users.manage`; 422 `ownAccount` for oneself) answers
+`{user, temporaryPassword}` and ends the person's sessions; audit `password.reset`.
 
 The routes the old client still reads are listed below.
 
@@ -271,7 +277,8 @@ seed from an older version is left alone and the start says so: delete
   `.escalated` (the approver roll-forward added to an overdue step). Health says `"schema":8`. Seed version 5.
 - Chain (`approvals.go`, `buildChain`, the one function behind create, edit, the preview's "who will approve" and the seed):
   step "Manager" (chain `manager`, `manager_hr`): the manager on the first day (the job record that covers it), and the
-  deputy of a delegation that holds on the day of creation as a second approver (`acting_for` = the manager); a manager
+  deputy of a delegation that holds that day as a second approver (`acting_for` = the manager; `seatDeputies` gives the
+  deputy a seat in the requests that already wait when the period begins, and takes the open seats away when it ends); a manager
   who is terminated, on leave of 30+ days or the requester is skipped and the next one up takes the step; none above
   omits the step. Step "HR" (chain `hr`, `manager_hr`, or over `hr_step_over_days`): the department's HR partner, else
   `settings.hr_fallback_id`; when that person is the requester the step names nobody and any holder of `leave.override`
@@ -418,6 +425,7 @@ change to Norwegian (the document language is set by `public/index.html`, no por
 
 ## Pay round (S22)
 
+- Migration 18 `one-time passwords`: see S14a.
 - Migration 17 `people by name`: the index `employees_name` ignores case, so the directory reads it in order.
 - Migration 16 `merit_rounds`, `merit_lines` (the rating and the suggestion are kept on the line) and `merit_guide` (its rows are part of the migration). Seed version 13 has one open round. The settings `merit_people_approver_id` and `merit_finance_approver_id` name the two approvers (in the demo HR and the director).
 - `GET`/`POST /api/pay/rounds`, `GET /api/pay/rounds/{id}?department=`, `PUT .../lines`, `POST .../submit`, `.../decision`, `.../apply`. Opening, submitting and applying need `reports.compensation` and `compensation.change` (HR, Payroll, Admin). One round is open at a time.

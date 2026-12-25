@@ -46,7 +46,7 @@ var nbRules = []nbRule{
 	{regexp.MustCompile(`^Another change is already scheduled from (.+)\. Cancel it first\.$`), "En annen endring er allerede planlagt fra $1. Avlys den først."},
 	{regexp.MustCompile(`^The latest record starts on (.+); choose that day or a later one\.$`), "Den siste posten starter $1; velg den dagen eller en senere."},
 	{regexp.MustCompile(`^A change cannot start before the hire date (.+)\.$`), "En endring kan ikke starte før ansettelsesdatoen $1."},
-	{regexp.MustCompile(`^Salary must be between (\d+) and (\d+) (\w+) for this band, or confirm that it is outside the band\.$`), "Lønnen må ligge mellom $1 og $2 $3 for dette båndet, eller du må bekrefte at den er utenfor båndet."},
+	{regexp.MustCompile(`^Salary must be between ([A-Z]{3} [\d,]+) and ([A-Z]{3} [\d,]+) for this band, or confirm that it is outside the band\.$`), "Lønnen må ligge mellom $1 og $2 for dette båndet, eller du må bekrefte at den er utenfor båndet."},
 	{regexp.MustCompile(`^First name is required\.$`), "Fornavn må fylles ut."},
 	{regexp.MustCompile(`^Last name is required\.$`), "Etternavn må fylles ut."},
 	{regexp.MustCompile(`^First name can be at most (\d+) characters\.$`), "Fornavn kan være på høyst $1 tegn."},
@@ -184,6 +184,15 @@ var nbNouns = map[string]string{
 	"The review result": "Resultatet", "The checklist": "Sjekklisten", "The follow-up": "Oppfølgingen", "The template": "Malen",
 }
 
+// amountsNB writes the amounts of an English text ("NOK 596,700") as Norwegian does.
+func amountsNB(text string) string {
+	return enAmount.ReplaceAllStringFunc(text, func(found string) string {
+		return strings.ReplaceAll(found[4:], ",", "\u00a0") + "\u00a0" + found[:3]
+	})
+}
+
+var enAmount = regexp.MustCompile(`\b(?:NOK|SEK|DKK|GBP) \d{1,3}(?:,\d{3})*\b`)
+
 func nbText(en string) string {
 	if noun, ok := strings.CutSuffix(en, " was not found."); ok {
 		if nb, found := nbNouns[noun]; found {
@@ -196,7 +205,7 @@ func nbText(en string) string {
 	}
 	for _, rule := range nbRules {
 		if rule.re.MatchString(en) {
-			return rule.re.ReplaceAllString(en, rule.out)
+			return amountsNB(rule.re.ReplaceAllString(en, rule.out))
 		}
 	}
 	return en
