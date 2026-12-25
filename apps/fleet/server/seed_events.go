@@ -9,6 +9,7 @@ import (
 	"image/draw"
 	"image/png"
 	"strings"
+	"time"
 )
 
 // seedEvents writes the tracking entries of recent orders, the messages to recipients, the
@@ -41,6 +42,13 @@ func (sd *seeder) seedEvents() {
 	code := func(en, nb string) string {
 		return fmt.Sprintf("||CASE WHEN o.delivery_code IS NULL THEN '' WHEN o.language='en' THEN ' %s '||o.delivery_code||'. Give it to the driver.' ELSE ' %s '||o.delivery_code||'. Gi den til sjåføren.' END", en, nb)
 	}
+	// the date as people read it, as messageDay writes it
+	months := "CASE strftime('%m',o.due_on)"
+	for m := time.January; m <= time.December; m++ {
+		months += fmt.Sprintf(" WHEN '%02d' THEN '%s'", int(m), m)
+	}
+	dayEN := "CAST(strftime('%d',o.due_on) AS INTEGER)||' '||" + months + " END||' '||strftime('%Y',o.due_on)"
+	dayNB := "strftime('%d.%m.%Y',o.due_on)"
 	msg := func(template, at, cause, en, nb, where string) {
 		sd.exec(fmt.Sprintf(`INSERT INTO order_messages(order_id,at,channel,template,recipient,body,cause)
 			SELECT o.id,%s,CASE WHEN o.id%%4=0 AND c.email<>'' THEN 'email' ELSE 'sms' END,'%s',
@@ -50,11 +58,11 @@ func (sd *seeder) seedEvents() {
 			WHERE s.day>=? AND %s`, at, template, en, nb, cause, where), msgCut)
 	}
 	msg("planned", "COALESCE(r.published_at,r.created_at)", "routePublished",
-		"'Your parcel '||o.number||' arrives '||o.due_on||', '||"+win+code("Your code is", "Din kode er"),
-		"'Pakken din '||o.number||' kommer '||o.due_on||', '||"+win+code("Your code is", "Din kode er"), "r.status<>'draft'")
+		"'Your parcel '||o.number||' arrives '||"+dayEN+"||', '||"+win+"||'.'"+code("Your code is", "Din kode er"),
+		"'Pakken din '||o.number||' kommer '||"+dayNB+"||', '||"+win+"||'.'"+code("Your code is", "Din kode er"), "r.status<>'draft'")
 	msg("outForDelivery", "r.started_at", "routeOut",
-		"'Your parcel '||o.number||' is out for delivery, expected '||"+win+code("Your code is", "Din kode er"),
-		"'Pakken din '||o.number||' er ute for levering, ventet '||"+win+code("Your code is", "Din kode er"), "r.started_at IS NOT NULL")
+		"'Your parcel '||o.number||' is out for delivery, expected '||"+win+"||'.'"+code("Your code is", "Din kode er"),
+		"'Pakken din '||o.number||' er ute for levering, ventet '||"+win+"||'.'"+code("Your code is", "Din kode er"), "r.started_at IS NOT NULL")
 	msg("delayed", "s.arrived_at", "estimateMoved",
 		"'Your parcel '||o.number||' is delayed by about '||s.late_min||' minutes.'",
 		"'Pakken din '||o.number||' er forsinket med ca. '||s.late_min||' minutter.'", "s.late_min>0 AND s.arrived_at IS NOT NULL")

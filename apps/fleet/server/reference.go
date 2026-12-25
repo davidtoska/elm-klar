@@ -112,11 +112,26 @@ func (s *Server) customerSearch(c *Ctx) (any, error) {
 	out := []customerHit{}
 	for _, h := range hits {
 		if h.AddressID != nil {
-			_ = c.db.QueryRow("SELECT street,postal_code,city FROM addresses WHERE id=?", *h.AddressID).Scan(&h.Street, &h.PostalCode, &h.City)
+			var opens, closes int
+			if err := c.db.QueryRow("SELECT a.street,a.postal_code,a.city,d.opens_min,d.closes_min FROM addresses a JOIN depots d ON d.id=a.depot_id WHERE a.id=?", *h.AddressID).
+				Scan(&h.Street, &h.PostalCode, &h.City, &opens, &closes); err != nil {
+				return nil, err
+			}
+			h.WindowFrom, h.WindowTo = insideHours(*h.WindowFrom, *h.WindowTo, opens, closes)
 		}
 		out = append(out, h)
 	}
 	return map[string]any{"items": out}, nil
+}
+
+// insideHours is the part of a window that the depot is open; a window the order rules would refuse
+// (shorter than 30 minutes) is no suggestion at all.
+func insideHours(from, to, opens, closes int) (*int, *int) {
+	from, to = max(from, opens), min(to, closes)
+	if to-from < 30 {
+		return nil, nil
+	}
+	return &from, &to
 }
 
 type addressRow struct {

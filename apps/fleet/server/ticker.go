@@ -188,7 +188,7 @@ func (m *simulator) recordNext(now time.Time, rng *rand.Rand) (bool, error) {
 	var status, code, service string
 	var version, cod, parcels int
 	var pod bool
-	if err = db.QueryRow(`SELECT s.status,s.version,o.cod_minor,COALESCE(o.delivery_code,''),o.pod_required,o.service,o.parcels FROM stops s JOIN orders o ON o.id=s.order_id WHERE s.id=?`, id).
+	if err = db.QueryRow(`SELECT s.status,s.version,`+restCash+`,COALESCE(o.delivery_code,''),o.pod_required,o.service,`+restParcels+` FROM stops s JOIN orders o ON o.id=s.order_id WHERE s.id=?`, id).
 		Scan(&status, &version, &cod, &code, &pod, &service, &parcels); err != nil {
 		return false, err
 	}

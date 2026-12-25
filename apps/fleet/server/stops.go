@@ -33,7 +33,7 @@ type stopRec struct {
 func loadStop(db DB, u *user, id int64) (stopRec, error) {
 	var s stopRec
 	err := db.QueryRow(`SELECT s.id,s.route_id,s.order_id,s.depot_id,s.seq,s.attempt,s.version,s.status,s.day,s.arrived_at,
-		r.status,r.code,r.driver_id,o.parcels,o.cod_minor,o.window_to_min,o.service,o.number,o.recipient_name,o.pod_required,o.delivery_code
+		r.status,r.code,r.driver_id,`+restParcels+`,`+restCash+`,o.window_to_min,o.service,o.number,o.recipient_name,o.pod_required,o.delivery_code
 		FROM stops s JOIN routes r ON r.id=s.route_id JOIN orders o ON o.id=s.order_id WHERE s.id=?`, id).
 		Scan(&s.ID, &s.RouteID, &s.OrderID, &s.DepotID, &s.Seq, &s.Attempt, &s.Version, &s.Status, &s.Day, &s.ArrivedAt,
 			&s.RouteStatus, &s.RouteCode, &s.RouteDriver, &s.Parcels, &s.CodMinor, &s.WindowTo, &s.Service, &s.Number, &s.Recipient, &s.PodRequired, &s.Code)
@@ -169,6 +169,9 @@ func (st stopRec) validateOutcome(in completeIn) (parcels, cash int, bad []field
 		cash = *in.CodCollectedMinor
 		if cash < 0 {
 			add("codCollectedMinor", "The amount cannot be negative.", "Beløpet kan ikke være negativt.")
+		}
+		if in.Outcome != "delivered" && cash > st.CodMinor {
+			add("codCollectedMinor", "Collect at most "+krone(st.CodMinor)+".", "Kreve inn høyst "+krone(st.CodMinor)+".")
 		}
 	}
 	if in.Outcome == "delivered" && st.CodMinor > 0 && cash != st.CodMinor {

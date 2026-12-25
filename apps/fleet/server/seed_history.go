@@ -83,6 +83,9 @@ func (sd *seeder) schedule(stops []*sStop, depart int) (back int) {
 			s.o.wfrom = 300
 		}
 		s.o.wto = s.o.wfrom + 60*sd.rng.between(2, 4)
+		if s.o.wto > 1320 { // the depots close at 22:00 (seedDepots), and no window may end later
+			s.o.wfrom, s.o.wto = minInt(s.o.wfrom, 1260), 1320
+		}
 		start := s.arr
 		if s.o.wfrom > start {
 			s.wait = s.o.wfrom - start

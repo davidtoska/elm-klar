@@ -10,6 +10,9 @@ import (
 //	new | planned | on_hold | failed -> cancelled (cancel),
 //	failed -> new (reattempt: attempts + 1, a new date and window)
 //
+// An order that is out after a partial delivery may also get a new attempt: it takes the parcels and
+// the cash that are left (remainder.go).
+//
 // Every move takes the version the page loaded and answers the order detail.
 
 type orderActionIn struct {
@@ -121,7 +124,12 @@ func (s *Server) orderRelease(c *Ctx) (any, error) {
 	if o.Status != "on_hold" {
 		return nil, orderWrongState(o, "released")
 	}
-	if err := c.moveOrder(o, "new", "released", "Released from hold", ""); err != nil {
+	// an order held after a failed or partial delivery has used its attempt: the next stop is a new one
+	attempt, err := c.nextAttempt(o)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.moveOrder(o, "new", "released", "Released from hold", ",attempts=?", attempt); err != nil {
 		return nil, err
 	}
 	return c.orderDetailOf(o.ID)
@@ -142,6 +150,9 @@ func (s *Server) orderCancel(c *Ctx) (any, error) {
 	if err := c.moveOrder(o, "cancelled", "cancelled", "Cancelled", ""); err != nil {
 		return nil, err
 	}
+	if err := c.closeDeliveryExceptions(o.ID, "cancelled", ""); err != nil {
+		return nil, err
+	}
 	return c.orderDetailOf(o.ID)
 }
 
@@ -156,24 +167,28 @@ func (s *Server) orderReattempt(c *Ctx) (any, error) {
 	if err := c.reattemptOrder(o, in); err != nil {
 		return nil, err
 	}
+	if err := c.closeDeliveryExceptions(o.ID, "newAttempt", ""); err != nil {
+		return nil, err
+	}
 	return c.orderDetailOf(o.ID)
 }
 
 // reattemptOrder is the move of a new attempt, also made by the resolution of the same name.
 func (c *Ctx) reattemptOrder(o order, in orderActionIn) error {
-	if o.Status != "failed" {
+	if ok, err := c.undelivered(o); err != nil {
+		return err
+	} else if !ok {
 		return orderWrongState(o, "given a new attempt")
 	}
-	var max, failed int
+	var max, made int
 	if err := c.db.QueryRow("SELECT max_attempts FROM planning_rules WHERE id=1").Scan(&max); err != nil {
 		return err
 	}
-	if err := c.db.QueryRow("SELECT COUNT(*) FROM stops WHERE order_id=? AND status='failed'", o.ID).Scan(&failed); err != nil {
+	if err := c.db.QueryRow("SELECT "+attemptsMade+" FROM orders o WHERE o.id=?", o.ID).Scan(&made); err != nil {
 		return err
 	}
-	if failed >= max {
-		return apiError(409, "maxAttempts", fmt.Sprintf("Order %s has failed %d times. Return it to the sender.", o.Number, failed),
-			fmt.Sprintf("Ordre %s har feilet %d ganger. Send den i retur.", o.Number, failed))
+	if made >= max {
+		return tooManyAttempts(o.Number, made)
 	}
 	var problems []fieldError
 	if !isDate(in.DueOn) || in.DueOn < c.s.today() {

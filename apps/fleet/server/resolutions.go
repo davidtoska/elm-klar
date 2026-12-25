@@ -123,7 +123,7 @@ func (c *Ctx) resolveNewAttempt(e excRecord, in resolveIn) error {
 	if err := c.reattemptOrder(o, orderActionIn{Version: o.Version, DueOn: in.DueOn, WindowFromMin: in.WindowFromMin, WindowToMin: in.WindowToMin}); err != nil {
 		return err
 	}
-	return recordMessage(c.db, o.ID, "failed", c.now(), "exception:"+e.Number, msgArgs{Reattempt: true})
+	return recordMessage(c.db, o.ID, "failed", c.now(), "exception:"+e.Number, msgArgs{Reattempt: true, Rest: o.Status == "out"})
 }
 
 func (c *Ctx) resolveReturn(e excRecord, in resolveIn) error {
@@ -131,7 +131,9 @@ func (c *Ctx) resolveReturn(e excRecord, in resolveIn) error {
 	if err != nil {
 		return err
 	}
-	if o.Status != "failed" && o.Status != "on_hold" {
+	if ok, err := c.undelivered(o); err != nil {
+		return err
+	} else if !ok && o.Status != "on_hold" {
 		return orderWrongState(o, "returned to the sender")
 	}
 	return c.moveOrder(o, "returned", "returned", "Returned to the sender"+noteSuffix(in.Note), ",route_id=NULL")
@@ -145,7 +147,9 @@ func (c *Ctx) resolveHold(e excRecord, in resolveIn) error {
 	if in.Note == "" {
 		return fieldProblem("note", "Write why the order is put on hold.", "Skriv hvorfor ordren settes på vent.")
 	}
-	if o.Status != "failed" {
+	if ok, err := c.undelivered(o); err != nil {
+		return err
+	} else if !ok {
 		return orderWrongState(o, "put on hold")
 	}
 	return c.moveOrder(o, "on_hold", "held", "Put on hold: "+in.Note, ",route_id=NULL")

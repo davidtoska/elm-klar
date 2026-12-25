@@ -24,7 +24,7 @@ var invariantChecks = []struct{ name, query string }{
 	{"a delivered order has delivered_at and a delivered stop",
 		`SELECT COUNT(*) FROM orders o WHERE o.status='delivered' AND (o.delivered_at IS NULL OR NOT EXISTS(SELECT 1 FROM stops s WHERE s.order_id=o.id AND s.status='delivered'))`},
 	{"cash on delivery is collected in full on a delivered stop",
-		`SELECT COUNT(*) FROM stops s JOIN orders o ON o.id=s.order_id WHERE s.status='delivered' AND o.cod_minor>0 AND s.cod_collected_minor<>o.cod_minor`},
+		`SELECT COUNT(*) FROM stops s JOIN orders o ON o.id=s.order_id WHERE s.status='delivered' AND o.cod_minor>0 AND s.cod_collected_minor<>` + restCash},
 	{"every open exception points at a record that exists",
 		`SELECT COUNT(*) FROM exceptions e WHERE e.status<>'resolved' AND (
 			(e.order_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM orders WHERE id=e.order_id)) OR

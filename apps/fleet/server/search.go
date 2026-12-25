@@ -47,7 +47,7 @@ func (s *Server) search(q *Ctx) (any, error) {
 		}
 		return rows.Err()
 	}
-	ownOrders, ownCustomers, ownRoutes := "1=1", "1=1", "1=1"
+	ownOrders, ownRoutes := "1=1", "1=1"
 	scope := []any{}
 	if q.u.Role == "driver" {
 		own := int64(0)
@@ -57,7 +57,6 @@ func (s *Server) search(q *Ctx) (any, error) {
 		scope = append(scope, own)
 		onRoute := "SELECT s.order_id FROM stops s JOIN routes r ON r.id=s.route_id WHERE r.driver_id=? AND r.status<>'draft'"
 		ownOrders, ownRoutes = "id IN ("+onRoute+")", "driver_id=? AND status<>'draft'"
-		ownCustomers = "id IN (SELECT customer_id FROM orders WHERE id IN (" + onRoute + "))"
 	}
 	args := func(like ...any) []any { return append(append([]any{}, scope...), like...) }
 	// What starts with the text comes first, then the newest. The numbers that start with it are a range of the
@@ -74,8 +73,8 @@ func (s *Server) search(q *Ctx) (any, error) {
 		}
 	}
 	limit = searchEach
-	if err := add("customer", "customer.read", `SELECT id,name,number,'','' FROM customers WHERE `+ownCustomers+` AND (name LIKE ? ESCAPE '\' OR number LIKE ? ESCAPE '\')
-		ORDER BY (name LIKE ? ESCAPE '\') DESC,name LIMIT ?`, args(l, l, starts)...); err != nil {
+	if err := add("customer", "customer.read", `SELECT id,name,number,'','' FROM customers WHERE (name LIKE ? ESCAPE '\' OR number LIKE ? ESCAPE '\')
+		ORDER BY (name LIKE ? ESCAPE '\') DESC,name LIMIT ?`, l, l, starts); err != nil {
 		return nil, err
 	}
 	if err := add("route", "route.read", `SELECT id,code,'','',status FROM routes WHERE `+ownRoutes+` AND code LIKE ? ESCAPE '\' ORDER BY planned_on DESC,id DESC LIMIT ?`, args(l)...); err != nil {

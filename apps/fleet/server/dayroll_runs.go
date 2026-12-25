@@ -43,7 +43,7 @@ func recordStops(db querier, routeID int64, upTo string, rng *rand.Rand) (int, e
 	if err != nil {
 		return 0, err
 	}
-	q := `SELECT s.id,s.order_id,s.depot_id,s.day,s.planned_arrival_at,s.planned_departure_at,o.window_from_min,o.window_to_min,o.parcels,o.cod_minor,o.recipient_name
+	q := `SELECT s.id,s.order_id,s.depot_id,s.day,s.planned_arrival_at,s.planned_departure_at,o.window_from_min,o.window_to_min,` + restParcels + `,` + restCash + `,o.recipient_name
 		FROM stops s JOIN orders o ON o.id=s.order_id WHERE s.route_id=? AND s.status IN ('pending','arrived')`
 	args := []any{routeID}
 	if upTo != "" {

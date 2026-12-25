@@ -30,7 +30,7 @@ func ensureCloseout(db querier, route int64, at string) error {
 	var km, start, cash, back int
 	if err := db.QueryRow(`SELECT (COALESCE(r.actual_km_x10,r.planned_km_x10)+5)/10,COALESCE(v.odometer_km,0),
 		(SELECT COALESCE(SUM(cod_collected_minor),0) FROM stops WHERE route_id=r.id),
-		(SELECT COALESCE(SUM(o.parcels-s.parcels_done),0) FROM stops s JOIN orders o ON o.id=s.order_id WHERE s.route_id=r.id AND s.status IN ('failed','partial') AND o.service='delivery')
+		(SELECT COALESCE(SUM(`+restParcels+`-s.parcels_done),0) FROM stops s JOIN orders o ON o.id=s.order_id WHERE s.route_id=r.id AND s.status IN ('failed','partial') AND o.service='delivery')
 		FROM routes r LEFT JOIN vehicles v ON v.id=r.vehicle_id WHERE r.id=?`, route).Scan(&km, &start, &cash, &back); err != nil {
 		return err
 	}

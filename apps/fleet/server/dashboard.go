@@ -69,7 +69,7 @@ func (s *Server) dashTiles(q *Ctx) (any, error) {
 	if routes, err = one("SELECT COUNT(*) FROM routes WHERE planned_on=? AND status<>'cancelled'", "depot_id", today); err != nil {
 		return nil, err
 	}
-	if routesOut, err = one("SELECT COUNT(*) FROM routes WHERE planned_on=? AND status IN ('out','completed')", "depot_id", today); err != nil {
+	if routesOut, err = one("SELECT COUNT(*) FROM routes WHERE planned_on=? AND status='out'", "depot_id", today); err != nil {
 		return nil, err
 	}
 	if past, err = one("SELECT COUNT(*) FROM exceptions WHERE status<>'resolved' AND due_at<?", "depot_id", stamp(s.now())); err != nil {

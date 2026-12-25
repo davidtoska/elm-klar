@@ -62,8 +62,8 @@ type myStop struct {
 }
 
 const myStopColumns = `s.id,s.route_id,s.seq,s.version,s.status,s.attempt,o.id,o.number,o.customer_name,o.recipient_name,o.recipient_phone,
-	a.street,a.postal_code,a.city,a.access_note,o.instructions,o.service,o.parcels,o.weight_g,o.cooled,o.window_from_min,o.window_to_min,
-	s.planned_arrival_at,s.eta_at,s.arrived_at,s.completed_at,o.pod_required,o.delivery_code IS NOT NULL,o.cod_minor,s.failure_reason,s.recipient,
+	a.street,a.postal_code,a.city,a.access_note,o.instructions,o.service,` + restParcels + `,` + restWeight + `,o.cooled,o.window_from_min,o.window_to_min,
+	s.planned_arrival_at,s.eta_at,s.arrived_at,s.completed_at,o.pod_required,o.delivery_code IS NOT NULL,` + restCash + `,s.failure_reason,s.recipient,
 	s.cod_collected_minor,s.late_min`
 
 const myStopFrom = `stops s JOIN orders o ON o.id=s.order_id JOIN addresses a ON a.id=o.address_id`

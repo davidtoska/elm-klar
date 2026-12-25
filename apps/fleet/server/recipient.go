@@ -16,6 +16,7 @@ type msgArgs struct {
 	NewAttempt  string // failed: the date of the new attempt, "" when there is none yet
 	Recipient   string // delivered: who received it
 	Reattempt   bool   // failed: the order already has its new date and window (F14 newAttempt)
+	Rest        bool   // failed: some of the parcels were delivered, the message is about the others
 }
 
 // outMessage is a message as it is written: nothing is sent.
@@ -31,7 +32,7 @@ func dayWord(day, today, lang string) string {
 	case nextDay(today):
 		return pick(lang, "tomorrow", "i morgen")
 	}
-	return day
+	return messageDay(day, lang) + ","
 }
 
 // recordMessage writes the message of a template for an order. The delivery code is part of
@@ -84,6 +85,10 @@ func messageFor(db querier, orderID int64, template string, now time.Time, a msg
 		if a.NewAttempt != "" {
 			body = pick(lang, fmt.Sprintf("We could not deliver %s today. A new attempt is planned for %s.", number, a.NewAttempt),
 				fmt.Sprintf("Vi fikk ikke levert %s i dag. Nytt forsøk er planlagt %s.", number, a.NewAttempt))
+			if a.Rest {
+				body = pick(lang, fmt.Sprintf("The rest of %s is still to be delivered. A new attempt is planned for %s.", number, a.NewAttempt),
+					fmt.Sprintf("Resten av %s er ikke levert ennå. Nytt forsøk er planlagt %s.", number, a.NewAttempt))
+			}
 		} else {
 			body = pick(lang, fmt.Sprintf("We could not deliver %s today. We will contact you about a new attempt.", number),
 				fmt.Sprintf("Vi fikk ikke levert %s i dag. Vi tar kontakt om nytt forsøk.", number))

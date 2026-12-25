@@ -170,8 +170,8 @@ func (s *Server) reportOnTime(c *Ctx) (any, error) {
 	}
 	reasons := []lateReason{}
 	lclause, largs := depotAnd("depot_id", f.Depot, []any{f.From, f.To})
-	rs, err := c.db.Query("SELECT late_reason,COUNT(*),COALESCE(SUM(late_min),0) FROM stops WHERE day>=? AND day<=? AND on_time=0 AND late_reason<>''"+lclause+
-		" GROUP BY late_reason ORDER BY 3 DESC, 1", largs...)
+	rs, err := c.db.Query("SELECT late_reason,COUNT(*),COALESCE(SUM(late_min),0) FROM stops WHERE day>=? AND day<=? AND on_time=0"+lclause+
+		" GROUP BY late_reason ORDER BY late_reason='', 3 DESC, 1", largs...)
 	if err != nil {
 		return nil, err
 	}

@@ -388,8 +388,8 @@ func (c *Ctx) closeoutOf(id int64) (closeoutAnswer, routeRow, error) {
 	} else if ok {
 		a.Check, a.StartKm = &v, v.OdometerKm
 	}
-	rows, err := c.db.Query(`SELECT o.id,o.number,s.seq,o.customer_name,o.parcels-s.parcels_done,s.failure_reason FROM stops s JOIN orders o ON o.id=s.order_id
-		WHERE s.route_id=? AND s.status IN ('failed','partial') AND o.service='delivery' AND o.parcels>s.parcels_done ORDER BY s.seq`, id)
+	rows, err := c.db.Query(`SELECT o.id,o.number,s.seq,o.customer_name,`+restParcels+`-s.parcels_done,s.failure_reason FROM stops s JOIN orders o ON o.id=s.order_id
+		WHERE s.route_id=? AND s.status IN ('failed','partial') AND o.service='delivery' AND `+restParcels+`>s.parcels_done ORDER BY s.seq`, id)
 	if err != nil {
 		return a, r, err
 	}

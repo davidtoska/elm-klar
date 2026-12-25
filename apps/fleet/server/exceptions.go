@@ -32,9 +32,12 @@ func openException(db querier, kind string, refs excRefs, now time.Time) (id int
 	if !contains(exceptionKinds, kind) {
 		return 0, false, fmt.Errorf("unknown exception kind %q", kind)
 	}
-	err = db.QueryRow(`SELECT id FROM exceptions WHERE kind=? AND status<>'resolved' AND COALESCE(order_id,0)=? AND COALESCE(stop_id,0)=?
-		AND COALESCE(route_id,0)=? AND COALESCE(vehicle_id,0)=? AND COALESCE(driver_id,0)=? ORDER BY id LIMIT 1`,
-		kind, refs.OrderID, refs.StopID, refs.RouteID, refs.VehicleID, refs.DriverID).Scan(&id)
+	if refs.StopID > 0 && refs.RouteID == 0 { // whoever opens it for a stop gets the route the stop is on
+		if err = db.QueryRow("SELECT route_id FROM stops WHERE id=?", refs.StopID).Scan(&refs.RouteID); err != nil {
+			return 0, false, err
+		}
+	}
+	id, err = openedAgain(db, kind, refs)
 	if err == nil {
 		return id, false, nil
 	}

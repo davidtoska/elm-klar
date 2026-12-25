@@ -7,10 +7,11 @@ import (
 
 // permissions maps each of the 27 permissions to the roles that hold it (plan section 2).
 // A driver holds the read permissions only for records of the driver's own routes: that
-// per-record rule is checked in the handlers (driverScope), not here.
+// per-record rule is checked in the handlers (driverScope), not here. What shows a whole
+// depot (the board, the day plan) is behind staffOnly.
 var permissions = map[string][]string{
 	"order.read":        {"admin", "manager", "dispatcher", "driver", "viewer"},
-	"customer.read":     {"admin", "manager", "dispatcher", "driver", "viewer"},
+	"customer.read":     {"admin", "manager", "dispatcher", "viewer"},
 	"route.read":        {"admin", "manager", "dispatcher", "driver", "viewer"},
 	"exception.read":    {"admin", "manager", "dispatcher", "driver", "viewer"},
 	"pod.read":          {"admin", "manager", "dispatcher", "driver", "viewer"},
@@ -37,6 +38,16 @@ var permissions = map[string][]string{
 	"export.csv":        {"admin", "manager", "dispatcher", "viewer"},
 	"audit.read":        {"admin", "manager"},
 	"user.admin":        {"admin"},
+}
+
+// staffOnly refuses a driver what shows more than the own route: the boards and the plans of a day.
+func staffOnly(h handler) handler {
+	return func(c *Ctx) (any, error) {
+		if c.u.Role == "driver" {
+			return nil, apiError(403, "forbidden", "A driver sees only the own route.", "En sjåfør ser bare sin egen rute.")
+		}
+		return h(c)
+	}
 }
 
 // requireDepot refuses a change to a record of a depot the dispatcher does not dispatch
