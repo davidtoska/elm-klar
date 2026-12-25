@@ -23,6 +23,9 @@ type alias Period =
     , note : String
     , entries : Int
     , drafts : Int
+
+    -- open, and every earlier period is closed: the one to close now
+    , next : Bool
     }
 
 
@@ -57,6 +60,7 @@ periodDecoder =
         |> req "note" Decode.string
         |> req "entries" Decode.int
         |> req "drafts" Decode.int
+        |> req "next" Decode.bool
 
 
 auditRowDecoder : Decoder AuditRow

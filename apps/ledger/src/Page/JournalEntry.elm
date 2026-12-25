@@ -30,7 +30,7 @@ import Klar.Form.Submission as Submission
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.Locale exposing (Locale)
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -263,7 +263,7 @@ lineColumns settings foreign =
         locale =
             Settings.locale settings
     in
-    [ Table.text (Table.columnId "account") (Words.account locale) (\l -> l.accountCode ++ " " ++ l.accountName) [ Table.minWidth 260, Table.unsortable, Table.cell (accountCell settings) ]
+    [ Table.text (Table.columnId "account") (Words.account locale) (accountText locale) [ Table.minWidth 320, Table.unsortable, Table.cell (accountCell settings) ]
     , Table.text (Table.columnId "memo") (Words.memo locale) .memo [ Table.minWidth 160, Table.unsortable ]
     , Table.text (Table.columnId "vat") (Words.vatCode locale) .vatCode [ Table.width 90, Table.unsortable ]
     , Table.money (Table.columnId "debit") (Words.debit locale) .debit [ Table.unsortable, Table.footerSum ]
@@ -279,10 +279,15 @@ lineColumns settings foreign =
            )
 
 
+accountText : Locale -> Api.Journal.EntryLine -> String
+accountText locale l =
+    l.accountCode ++ " " ++ Locale.pick locale { nb = l.accountNameNb, en = l.accountName }
+
+
 accountCell : Settings -> Api.Journal.EntryLine -> Html Msg
 accountCell settings l =
     Layout.row [ Layout.gap 2, Layout.alignCenter ]
-        [ Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.AccountDetail l.accountId))) (l.accountCode ++ " " ++ l.accountName)
+        [ Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.AccountDetail l.accountId))) (accountText (Settings.locale settings) l)
         , if l.generated then
             Badge.view [ Badge.tone Theme.Info, Badge.settings settings ] (Words.generated (Settings.locale settings))
 
@@ -404,9 +409,9 @@ details settings e =
                     []
 
                 else
-                    [ DescriptionList.text (Words.rate locale) (rateText e.ratePpm) ]
+                    [ DescriptionList.text (Words.rate locale) (Ui.rate settings e.ratePpm ++ " NOK") ]
                )
-            ++ [ DescriptionList.text (Lists.total locale ++ " (" ++ e.currency ++ ")") (Ui.money settings e.total)
+            ++ [ DescriptionList.text (Lists.amountIn locale e.currency) (Ui.money settings e.total)
                , DescriptionList.text (Words.baseTotal locale) (Ui.money settings e.baseTotal)
                , DescriptionList.html (Words.period locale) (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.PeriodDetail e.periodId))) (e.period ++ " (" ++ periodStatusWord locale e.periodStatus ++ ")"))
                , sourceItem settings locale e
@@ -431,20 +436,6 @@ details settings e =
                     []
                )
         )
-
-
-{-| NOK per one unit, six decimals.
--}
-rateText : Int -> String
-rateText ppm =
-    let
-        whole =
-            ppm // 1000000
-
-        rest =
-            String.padLeft 6 '0' (String.fromInt (modBy 1000000 ppm))
-    in
-    String.fromInt whole ++ "." ++ rest ++ " NOK"
 
 
 viewReverse : Settings -> Model -> Html Msg

@@ -326,7 +326,7 @@ rowColumns settings =
             )
         ]
     , Table.text (Table.columnId "name") (V.colName locale) (Kit.nameOf locale) [ Table.unsortable, Table.minWidth 220 ]
-    , Table.money (Table.columnId "basis") (V.colBasis locale) .basis [ Table.unsortable, Table.footerSum, Table.cell (.basis >> Ui.amount settings >> Html.text) ]
+    , Table.money (Table.columnId "basis") (V.colBasis locale) .basis [ Table.unsortable, Table.cell (.basis >> Ui.amount settings >> Html.text) ]
     , Table.money (Table.columnId "tax") (V.colTax locale) .tax [ Table.unsortable, Table.footerSum, Table.cell (.tax >> Ui.amount settings >> Html.text), Table.width 180 ]
     ]
 
@@ -478,7 +478,7 @@ linesCard settings model =
                 [ Table.ariaLabel (V.linesOf locale model.code)
                 , Table.settings settings
                 , Table.columns
-                    [ Table.text (Table.columnId "date") (V.colPeriod locale) (\l -> Ui.date settings l.date) [ Table.unsortable, Table.width 120 ]
+                    [ Table.text (Table.columnId "date") (V.colDate locale) (\l -> Ui.date settings l.date) [ Table.unsortable, Table.width 120 ]
                     , Table.text (Table.columnId "entry")
                         (V.colEntry locale)
                         .number
@@ -488,7 +488,7 @@ linesCard settings model =
                         ]
                     , Table.text (Table.columnId "account") (V.colAccount locale) .account [ Table.unsortable, Table.width 90 ]
                     , Table.text (Table.columnId "memo") (V.colMemo locale) .memo [ Table.unsortable, Table.minWidth 200 ]
-                    , Table.money (Table.columnId "basis") (V.colBasis locale) .basis [ Table.unsortable ]
+                    , Table.text (Table.columnId "basis") (V.colBasis locale) (.basis >> Maybe.map (Ui.money settings) >> Maybe.withDefault "") [ Table.unsortable, Table.alignRight ]
                     , Table.money (Table.columnId "tax") (V.colTax locale) .tax [ Table.unsortable ]
                     ]
                 , Table.rowId Ids.int .id

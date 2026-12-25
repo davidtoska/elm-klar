@@ -121,7 +121,7 @@ update settings bill msg model =
                 ( accounts, _ ) =
                     Ui.settle model.accounts result
             in
-            ( { model | accounts = accounts, form = chooseAccount accounts model.form }, Cmd.none, lostBy result )
+            ( { model | accounts = accounts, form = Ui.byItself (chooseAccount accounts) model.form }, Cmd.none, lostBy result )
 
         FormMsg inner ->
             let

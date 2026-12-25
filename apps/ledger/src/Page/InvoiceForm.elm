@@ -33,6 +33,7 @@ import Klar.Money as Money
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Validate as Validate
+import Ui
 
 
 
@@ -68,7 +69,7 @@ lineForm =
     Spec.define "line" LineFields LineValues
         |> Spec.with (Spec.choice Ids.int "Product" |> Spec.serverKey "productId" |> Spec.label W.product)
         |> Spec.with (Spec.text "Description" |> Spec.required |> Spec.rules [ Validate.maxLength 200 ] |> Spec.label W.description)
-        |> Spec.with (Spec.number "Quantity" |> Spec.required |> Spec.whole |> Spec.range 1 1000000 |> Spec.initial (Just 1) |> Spec.label W.quantity)
+        |> Spec.with (Spec.number "Quantity" |> Spec.range 1 1000000 |> Spec.initial (Just 1) |> Spec.label W.quantity |> Spec.required |> Ui.wholeNumber)
         |> Spec.with (Spec.text "Unit" |> Spec.rules [ Validate.maxLength 12 ] |> Spec.label W.unit)
         |> Spec.with (Spec.number "Unit price" |> Spec.required |> Spec.serverKey "unitPrice" |> Spec.range 0 100000000 |> Spec.label W.unitPrice)
         |> Spec.with (Spec.number "Discount" |> Spec.serverKey "discountBp" |> Spec.range 0 100 |> Spec.initial (Just 0) |> Spec.label W.discount)
@@ -289,15 +290,16 @@ currentRate state =
             1
 
 
-{-| The due date at the customer's payment terms from the issue date.
+{-| The due date at a number of days from the issue date: the customer's payment terms, or the
+company's while no customer is chosen.
 -}
-setDue : Maybe Api.Customers.Customer -> Form.State () -> Form.State ()
-setDue customer state =
-    case ( customer, Form.get fields.issueDate state ) of
-        ( Just c, Just issue ) ->
-            Form.set fields.dueDate (Just (Date.addDays c.paymentDays issue)) state
+setDue : Int -> Form.State () -> Form.State ()
+setDue days state =
+    case Form.get fields.issueDate state of
+        Just issue ->
+            Form.set fields.dueDate (Just (Date.addDays days issue)) state
 
-        _ ->
+        Nothing ->
             state
 
 

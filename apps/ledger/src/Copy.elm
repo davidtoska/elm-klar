@@ -24,10 +24,13 @@ module Copy exposing
     , newEntry
     , newInvoice
     , noAccess
+    , noAnswer
     , notFound
     , periods
     , roleName
     , settings
+    , wentWrong
+    , wholeNumber
     )
 
 {-| The texts several pages share, one function per text (COMMON 1.13): the application name,
@@ -43,6 +46,21 @@ import Klar.Locale as Locale exposing (Locale)
 appName : Locale -> String
 appName locale =
     Locale.pick locale { nb = "Hovedbok", en = "Ledger" }
+
+
+noAnswer : Locale -> String
+noAnswer locale =
+    Locale.pick locale { nb = "Tjeneren svarte ikke. Sjekk forbindelsen og prøv igjen.", en = "The server did not answer. Check the connection and try again." }
+
+
+wentWrong : Locale -> String
+wentWrong locale =
+    Locale.pick locale { nb = "Noe gikk galt på tjeneren. Prøv igjen.", en = "Something went wrong on the server. Try again." }
+
+
+wholeNumber : Locale -> String
+wholeNumber locale =
+    Locale.pick locale { nb = "Bruk et helt tall.", en = "Use a whole number." }
 
 
 navOverview : Locale -> String

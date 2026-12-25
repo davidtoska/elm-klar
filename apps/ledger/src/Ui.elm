@@ -1,6 +1,7 @@
 module Ui exposing
     ( Effect(..)
     , amount
+    , byItself
     , date
     , dateTime
     , formFrame
@@ -8,10 +9,12 @@ module Ui exposing
     , kindTone
     , money
     , pageHeader
+    , rate
     , roleOf
     , settle
     , trail
     , unauthorized
+    , wholeNumber
     )
 
 {-| Small helpers the page modules share: copy, formatting, the form frame and the answer of
@@ -28,6 +31,7 @@ import Klar.Button as Button
 import Klar.Date as Date
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
+import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Format as Format
 import Klar.Layout as Layout
@@ -49,6 +53,7 @@ type Effect
     | GoTo String
     | ReplaceUrl String
     | PrintDocument
+    | Renamed String
 
 
 money : Settings -> Money -> String
@@ -71,6 +76,32 @@ date settings iso =
 dateTime : Settings -> Time.Posix -> String
 dateTime settings posix =
     Settings.dateTime settings posix
+
+
+{-| An exchange rate (NOK per unit, in millionths) in the language's decimals.
+-}
+rate : Settings -> Int -> String
+rate settings ppm =
+    Format.decimalUpTo (Settings.locale settings) 6 (toFloat ppm / 1000000)
+
+
+{-| What a page fills in by itself is not something the person has typed: a clean form stays clean.
+-}
+byItself : (Form.State step -> Form.State step) -> Form.State step -> Form.State step
+byItself change state =
+    if Form.isDirty state then
+        change state
+
+    else
+        Form.markClean (change state)
+
+
+{-| A required number without decimals. `Spec.whole` rounds what was typed when the field is left (2.5
+hours became 3), so a wrong number would be saved unseen; this keeps the text and says what is wrong.
+-}
+wholeNumber : Spec.Spec c Float -> Spec.Spec c Float
+wholeNumber =
+    Spec.rule (\n -> n == toFloat (round n)) Copy.wholeNumber
 
 
 roleOf : List String -> String -> Bool

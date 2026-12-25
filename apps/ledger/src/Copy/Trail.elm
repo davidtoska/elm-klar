@@ -116,6 +116,7 @@ names =
         , ( "invoice.advance", { en = "Advance used", nb = "Forskudd brukt" } )
         , ( "invoice.writeoff", { en = "Written off", nb = "Avskrevet" } )
         , ( "invoice.draft", { en = "Draft created", nb = "Utkast opprettet" } )
+        , ( "invoice.delete", { en = "Draft deleted", nb = "Utkast slettet" } )
         , ( "invoice.issue", { en = "Issued", nb = "Utstedt" } )
         , ( "invoice.payment", { en = "Payment registered", nb = "Betaling registrert" } )
         , ( "invoice.remind", { en = "Reminded", nb = "Purret" } )

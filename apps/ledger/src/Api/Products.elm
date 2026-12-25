@@ -70,11 +70,12 @@ type alias Account =
     }
 
 
-{-| The revenue accounts and the output VAT codes a line may use.
+{-| The revenue accounts and the output VAT codes a line may use, and the company's payment terms.
 -}
 type alias Editor =
     { accounts : List Account
     , vatCodes : List VatCode
+    , termsDays : Int
     }
 
 
@@ -111,6 +112,7 @@ editorDecoder =
         kept =
             List.filter Tuple.first >> List.map Tuple.second
     in
-    Decode.map2 Editor
+    Decode.map3 Editor
         (Decode.field "chart" (Decode.list account) |> Decode.map kept)
         (Decode.field "vatCodes" (Decode.list vat) |> Decode.map kept)
+        (Decode.at [ "company", "invoiceTermsDays" ] Decode.int)

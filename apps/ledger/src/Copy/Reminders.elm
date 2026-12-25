@@ -475,6 +475,9 @@ skipped locale count =
     if count == 0 then
         ""
 
+    else if count == 1 then
+        t "1 could not be reminded any more and was left out." "1 kunne ikke purres lenger og ble utelatt." locale
+
     else
         t (String.fromInt count ++ " could not be reminded any more and were left out.") (String.fromInt count ++ " kunne ikke purres lenger og ble utelatt.") locale
 

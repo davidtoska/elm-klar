@@ -2,13 +2,15 @@ module Page.Reconcile exposing (Model, Msg, init, overlays, shortcuts, update, v
 
 {-| The reconciliation workbench (screen 17): the open lines of one bank account on the left,
 oldest first, and on the right the selected line with its scored suggestions. Keys: `j` `k` move,
-`m` accepts the top suggestion, `1`-`5` another, `i` ignores, `u` undoes the last match. After an
-action the next line is selected and focus stays in the list.
+`m` accepts the top suggestion, `1`-`5` another, `i` ignores, `u` undoes the last of these. After an
+action the next line is selected and focus stays in the list. On a narrow screen the selected line
+lies below the list, and choosing a line goes there.
 -}
 
 import Api
 import Api.Bank
 import Api.Reconcile as R exposing (Line, Suggestion)
+import Browser.Dom
 import Context exposing (Context)
 import Copy
 import Copy.Bank as Bank
@@ -44,9 +46,10 @@ import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Ledger.Suggest as Suggest
 import Page.ReconcileDialog as Dialog
-import Page.ReconcileTypes as Types exposing (Kind(..), Msg(..), ids, lineOf, rowId)
+import Page.ReconcileTypes as Types exposing (Done(..), Kind(..), Msg(..), detailId, ids, lineOf, rowId)
 import Page.ReconcileView as View
 import Route
+import Task
 import Ui exposing (Effect(..))
 
 
@@ -93,7 +96,8 @@ init seed account =
             , keys = Api.initKeys seed
             , busy = False
             , failure = Nothing
-            , lastMatched = Nothing
+            , last = Nothing
+            , below = False
             , dialog = Dialog.init seed
             }
     in
@@ -250,7 +254,20 @@ update settings msg model =
                 ( next, cmd ) =
                     select (Just id) model
             in
-            ( next, cmd, NoEffect )
+            ( next, Cmd.batch [ cmd, showDetail id ], NoEffect )
+
+        Placed below ->
+            ( { model | below = below }
+            , if below then
+                Klar.focus detailId NoOp
+
+              else
+                Cmd.none
+            , NoEffect
+            )
+
+        BackToList ->
+            ( model, focusRow model.selected, NoEffect )
 
         LoadMore ->
             ( model, loadLines model (model.page + 1), NoEffect )
@@ -353,15 +370,19 @@ update settings msg model =
                     ( model, Cmd.none, NoEffect )
 
         UndoLast ->
-            case model.lastMatched of
-                Just id ->
-                    undoLine locale id model
+            case model.last of
+                Just done ->
+                    undo locale done model
 
                 Nothing ->
-                    ( model, Cmd.none, NoEffect )
+                    let
+                        ( toasts, cmd ) =
+                            Toast.push [ Toast.tone Theme.Info, Toast.message (T.nothingToUndo locale) ] model.toasts
+                    in
+                    ( { model | toasts = toasts }, Cmd.map ToastMsg cmd, NoEffect )
 
-        UndoLine id ->
-            undoLine locale id model
+        Undo done ->
+            undo locale done model
 
         CreateRule id ->
             ( model, Cmd.none, GoTo (Route.href Route.BankRules ++ "?line=" ++ String.fromInt id) )
@@ -425,13 +446,13 @@ update settings msg model =
                                 , Toast.title (T.acceptedBatch locale)
                                 , Toast.message (T.accepted locale done.count (Ui.money settings done.sum))
                                 , Toast.duration 10000
-                                , Toast.action (T.undoBatch locale) (UndoBatch done.batchId)
+                                , Toast.action (T.undoBatch locale) (Undo (DidBatch done.batchId))
                                 , Toast.settings settings
                                 ]
                                 model.toasts
 
                         reloaded =
-                            { model | confirm = dialog, keys = keys, toasts = toasts, lines = Remote.refresh model.lines, selected = Nothing }
+                            { model | confirm = dialog, keys = keys, toasts = toasts, lines = Remote.refresh model.lines, selected = Nothing, last = Just (DidBatch done.batchId) }
                     in
                     ( reloaded
                     , Cmd.batch [ Cmd.map ConfirmMsg closeCmd, Cmd.map ToastMsg toastCmd, loadLines reloaded 1, loadAccounts, loadExact model.account ]
@@ -440,23 +461,6 @@ update settings msg model =
 
                 Err failure ->
                     ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm, keys = keys }, Cmd.none, Ui.unauthorized failure )
-
-        UndoBatch batch ->
-            let
-                ( key, keys ) =
-                    Api.takeKey model.keys
-            in
-            ( { model | keys = keys }
-            , Api.requestIn locale
-                { method = "POST"
-                , path = "/api/bank/batches/" ++ String.fromInt batch ++ "/undo"
-                , key = key
-                , body = Just (Encode.object [])
-                , decoder = R.acceptedDecoder
-                , toMsg = BatchUndone
-                }
-            , NoEffect
-            )
 
         BatchUndone result ->
             let
@@ -475,12 +479,12 @@ update settings msg model =
                                 model.toasts
 
                         reloaded =
-                            { model | keys = keys, toasts = toasts, lines = Remote.refresh model.lines, selected = Nothing }
+                            { model | busy = False, keys = keys, toasts = toasts, lines = Remote.refresh model.lines, selected = Nothing, last = Nothing }
                     in
                     ( reloaded, Cmd.batch [ Cmd.map ToastMsg toastCmd, loadLines reloaded 1, loadAccounts, loadExact model.account ], NoEffect )
 
                 Err failure ->
-                    ( { model | keys = keys, failure = Just failure }, Cmd.none, Ui.unauthorized failure )
+                    ( { model | busy = False, keys = keys, failure = Just failure }, Cmd.none, Ui.unauthorized failure )
 
         SplitMsg inner ->
             let
@@ -533,6 +537,17 @@ focusRow selected =
             Cmd.none
 
 
+{-| Side by side the selected line is in view beside the list. On a narrow screen it lies below it,
+so a tapped line would seem to do nothing: then the focus, and with it the view, goes there.
+-}
+showDetail : Int -> Cmd Msg
+showDetail id =
+    Task.map2 (\row detail -> detail.element.y >= row.element.y + row.element.height && detail.element.x < row.element.x + row.element.width)
+        (Browser.Dom.getElement (rowId id))
+        (Browser.Dom.getElement detailId)
+        |> Task.attempt (Result.withDefault False >> Placed)
+
+
 {-| One write on a line: match, ignore, restore or unmatch.
 -}
 act : Locale -> Kind -> Int -> String -> Encode.Value -> Model -> ( Model, Cmd Msg, Effect )
@@ -558,30 +573,38 @@ act locale kind id action body model =
         )
 
 
-{-| The toast's Undo and the key `u`: unmatch a line that is no longer in the list.
+{-| A toast's Undo and the key `u`: open a line again that is no longer in the list. No version is
+sent: the line moved on when it was matched or ignored.
 -}
-undoLine : Locale -> Int -> Model -> ( Model, Cmd Msg, Effect )
-undoLine locale id model =
-    let
-        ( key, keys ) =
-            Api.takeKey model.keys
-    in
-    if model.busy then
-        ( model, Cmd.none, NoEffect )
+undo : Locale -> Done -> Model -> ( Model, Cmd Msg, Effect )
+undo locale done model =
+    case done of
+        DidMatch id ->
+            act locale Undoing id "unmatch" (Encode.object []) model
 
-    else
-        -- The version is read from the server: the line moved on when it was matched.
-        ( { model | busy = True, keys = keys, failure = Nothing }
-        , Api.requestIn locale
-            { method = "POST"
-            , path = "/api/bank/transactions/" ++ String.fromInt id ++ "/unmatch"
-            , key = key
-            , body = Just (Encode.object [])
-            , decoder = R.detailDecoder
-            , toMsg = Acted Undoing id
-            }
-        , NoEffect
-        )
+        DidIgnore id ->
+            act locale Reopening id "restore" (Encode.object []) model
+
+        DidBatch batch ->
+            if model.busy then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                let
+                    ( key, keys ) =
+                        Api.takeKey model.keys
+                in
+                ( { model | busy = True, keys = keys, failure = Nothing }
+                , Api.requestIn locale
+                    { method = "POST"
+                    , path = "/api/bank/batches/" ++ String.fromInt batch ++ "/undo"
+                    , key = key
+                    , body = Just (Encode.object [])
+                    , decoder = R.acceptedDecoder
+                    , toMsg = BatchUndone
+                    }
+                , NoEffect
+                )
 
 
 acted : Locale -> Kind -> Int -> Result Api.Failure R.Detail -> Model -> ( Model, Cmd Msg, Effect )
@@ -607,21 +630,34 @@ acted locale kind id result model0 =
                     Remote.withDefault [] model.lines |> List.filter (\l -> l.id /= id)
 
                 moved =
-                    { model | lines = Remote.settle model.lines (Ok lines), total = max 0 (model.total - 1) }
+                    { model
+                        | lines = Remote.settle model.lines (Ok lines)
+                        , total =
+                            if List.member id (ids model) then
+                                max 0 (model.total - 1)
+
+                            else
+                                model.total
+                    }
 
                 ( chosen, selectCmd ) =
                     select (Suggest.retarget remaining following) moved
 
-                matched =
-                    kind == Matching || kind == Coding
+                -- one toast per line: what is said last replaces an Undo that no longer applies
+                aboutLine =
+                    Toast.key ("line-" ++ String.fromInt id)
+
+                note text =
+                    Toast.push [ aboutLine, Toast.tone Theme.Info, Toast.message text ] chosen.toasts
 
                 pushed =
                     Toast.push
-                        [ Toast.tone Theme.Success
+                        [ aboutLine
+                        , Toast.tone Theme.Success
                         , Toast.title (T.toastMatched locale)
                         , Toast.message detail.line.description
                         , Toast.duration 10000
-                        , Toast.action (T.undo locale) (UndoLine id)
+                        , Toast.action (T.undo locale) (Undo (DidMatch id))
                         ]
                         chosen.toasts
 
@@ -644,20 +680,48 @@ acted locale kind id result model0 =
                             in
                             ( both, Cmd.batch [ Tuple.second pushed, second ] )
 
-                        Undoing ->
-                            Toast.push [ Toast.tone Theme.Info, Toast.message (T.toastUndone locale) ] chosen.toasts
+                        Ignoring ->
+                            Toast.push
+                                [ aboutLine
+                                , Toast.tone Theme.Info
+                                , Toast.title (T.toastIgnored locale)
+                                , Toast.message detail.line.description
+                                , Toast.duration 10000
+                                , Toast.action (T.undo locale) (Undo (DidIgnore id))
+                                ]
+                                chosen.toasts
 
-                        _ ->
-                            ( chosen.toasts, Cmd.none )
+                        Undoing ->
+                            note (T.toastUndone locale)
+
+                        Unmatching ->
+                            note (T.toastUndone locale)
+
+                        Restoring ->
+                            note (T.toastRestored locale)
+
+                        Reopening ->
+                            note (T.toastRestored locale)
             in
             ( { chosen
                 | toasts = toasts
-                , lastMatched =
-                    if matched then
-                        Just id
+                , last =
+                    case kind of
+                        Matching ->
+                            Just (DidMatch id)
 
-                    else
-                        chosen.lastMatched
+                        Coding ->
+                            Just (DidMatch id)
+
+                        Ignoring ->
+                            Just (DidIgnore id)
+
+                        _ ->
+                            if chosen.last == Just (DidMatch id) || chosen.last == Just (DidIgnore id) then
+                                Nothing
+
+                            else
+                                chosen.last
               }
             , Cmd.batch
                 [ selectCmd
@@ -665,7 +729,7 @@ acted locale kind id result model0 =
                 , focusRow (Suggest.retarget remaining following)
                 , loadAccounts
                 , loadExact model.account
-                , if kind == Undoing && model.status == "open" then
+                , if (kind == Undoing || kind == Reopening) && model.status == "open" then
                     loadLines moved 1
 
                   else
@@ -697,8 +761,10 @@ acted locale kind id result model0 =
 -- KEYS
 
 
-shortcuts : (Msg -> msg) -> Settings -> List (Shortcut.Shortcut msg)
-shortcuts wrap settings =
+{-| Without `bank.reconcile` only the two keys that move: the others would be refused.
+-}
+shortcuts : (Msg -> msg) -> Settings -> List String -> List (Shortcut.Shortcut msg)
+shortcuts wrap settings permissions =
     let
         locale =
             Settings.locale settings
@@ -711,15 +777,21 @@ shortcuts wrap settings =
     in
     [ key 'j' (T.shortcutNext locale) (Move 1)
     , key 'k' (T.shortcutPrevious locale) (Move -1)
-    , key 'm' (T.shortcutAccept locale) (AcceptNth 1)
-    , key '1' (T.shortcutOther locale) (AcceptNth 1)
-    , key '2' (T.shortcutOther locale) (AcceptNth 2)
-    , key '3' (T.shortcutOther locale) (AcceptNth 3)
-    , key '4' (T.shortcutOther locale) (AcceptNth 4)
-    , key '5' (T.shortcutOther locale) (AcceptNth 5)
-    , key 'c' (P.shortcutCreate locale) (OpenDialog Dialog.Creating)
-    , key 's' (P.shortcutSplit locale) (OpenDialog Dialog.Splitting)
-    , key 'f' (P.shortcutFind locale) (OpenDialog Dialog.Finding)
-    , key 'i' (T.shortcutIgnore locale) IgnoreSelected
-    , key 'u' (T.shortcutUndo locale) UndoLast
     ]
+        ++ (if Ui.roleOf permissions "bank.reconcile" then
+                [ key 'm' (T.shortcutAccept locale) (AcceptNth 1)
+                , key '1' (T.shortcutOther locale) (AcceptNth 1)
+                , key '2' (T.shortcutOther locale) (AcceptNth 2)
+                , key '3' (T.shortcutOther locale) (AcceptNth 3)
+                , key '4' (T.shortcutOther locale) (AcceptNth 4)
+                , key '5' (T.shortcutOther locale) (AcceptNth 5)
+                , key 'c' (P.shortcutCreate locale) (OpenDialog Dialog.Creating)
+                , key 's' (P.shortcutSplit locale) (OpenDialog Dialog.Splitting)
+                , key 'f' (P.shortcutFind locale) (OpenDialog Dialog.Finding)
+                , key 'i' (T.shortcutIgnore locale) IgnoreSelected
+                , key 'u' (T.shortcutUndo locale) UndoLast
+                ]
+
+            else
+                []
+           )

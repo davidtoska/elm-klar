@@ -131,7 +131,7 @@ keyList model =
     case model.auth of
         SignedIn session ->
             Frame.shortcuts FrameMsg model.settings model.route session.permissions
-                ++ Pages.shortcuts PagesMsg model.settings model.pages
+                ++ Pages.shortcuts PagesMsg model.settings session.permissions model.pages
 
         _ ->
             []
@@ -463,6 +463,25 @@ apply effect ( model, cmd ) =
 
         PrintDocument ->
             ( model, Cmd.batch [ cmd, printPage () ] )
+
+        Renamed name ->
+            ( { model | auth = renamed name model.auth }, cmd )
+
+
+{-| The signed-in person has a new name: the header shows it at once.
+-}
+renamed : String -> Auth -> Auth
+renamed name auth =
+    case auth of
+        SignedIn session ->
+            let
+                user =
+                    session.user
+            in
+            SignedIn { session | user = { user | name = name } }
+
+        _ ->
+            auth
 
 
 {-| A session has started (the page loaded with a cookie, a sign-in, or a demo switch): open the page

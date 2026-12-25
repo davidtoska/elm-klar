@@ -11,6 +11,7 @@ module Copy.Period exposing
     , itemLabel
     , loadFailed
     , notRequested
+    , note
     , noteLabel
     , ownRequest
     , passes
@@ -20,8 +21,9 @@ module Copy.Period exposing
     , rejectText
     , reopen
     , reopenText
-    , reopenedTimes
+    , reopenedNotRequested
     , request
+    , requestBlocked
     , requestText
     , retry
     , snapshotTitle
@@ -196,6 +198,25 @@ reasonLabel =
     t "Reason" "Begrunnelse"
 
 
+{-| The note on a period. The server keeps one text; after a rejection or a reopening it starts
+with that word in English, which the reader sees in the own language.
+-}
+note : Locale -> String -> String
+note locale text =
+    let
+        after prefix =
+            String.dropLeft (String.length prefix) text
+    in
+    if String.startsWith "Rejected: " text then
+        t "Rejected: " "Avvist: " locale ++ after "Rejected: "
+
+    else if String.startsWith "Reopened: " text then
+        t "Reopened: " "Gjenåpnet: " locale ++ after "Reopened: "
+
+    else
+        text
+
+
 noteLabel : Locale -> String
 noteLabel =
     t "Note (optional)" "Merknad (valgfri)"
@@ -206,6 +227,11 @@ ownRequest =
     t "You requested this close, so someone else must approve it." "Du ba om denne lukkingen, så en annen må godkjenne den."
 
 
-reopenedTimes : Locale -> Int -> String
-reopenedTimes locale n =
-    t ("Reopened " ++ String.fromInt n ++ " time(s)") ("Gjenåpnet " ++ String.fromInt n ++ " gang(er)") locale
+reopenedNotRequested : Locale -> String
+reopenedNotRequested =
+    t "The period is reopened, so its earlier approval no longer counts. Nobody has asked to close it again yet." "Perioden er gjenåpnet, så den tidligere godkjenningen gjelder ikke lenger. Ingen har bedt om å lukke den på nytt ennå."
+
+
+requestBlocked : Locale -> String
+requestBlocked =
+    t "The checklist has something that must be put right first." "Sjekklisten har noe som må rettes først."

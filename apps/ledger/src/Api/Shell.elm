@@ -20,6 +20,7 @@ type alias Hit =
     , id : Int
     , title : String
     , subtitle : String
+    , subtitleNb : String
     , account : Int
     }
 
@@ -53,6 +54,7 @@ hitDecoder =
         |> req "id" Decode.int
         |> req "title" Decode.string
         |> req "subtitle" Decode.string
+        |> req "subtitleNb" Decode.string
         |> andMap (Decode.oneOf [ Decode.field "accountId" Decode.int, Decode.succeed 0 ])
 
 

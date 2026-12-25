@@ -1,4 +1,4 @@
-module Page.Roles exposing (Model, Msg, init, update, view)
+module Page.Roles exposing (Model, Msg, init, isDirty, update, view)
 
 {-| The roles (screen 27, S22): the `PermissionMatrix` of the permissions by the five roles. The
 administrator's column is locked. Save sends the whole matrix; the server reloads its cache in the
@@ -32,7 +32,7 @@ type alias Model =
     , draft : Cells
     , access : PermissionMatrix.State
     , saving : Bool
-    , notice : Maybe (Result () ())
+    , notice : Maybe (Result Api.Failure ())
     , keys : Api.Keys
     }
 
@@ -58,6 +58,13 @@ init seed =
       }
     , load
     )
+
+
+{-| Changes that are not saved: leaving the page asks first.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    model.draft /= model.saved
 
 
 load : Cmd Msg
@@ -147,7 +154,7 @@ update settings msg model =
             )
 
         Saved (Err failure) ->
-            ( { model | saving = False, notice = Just (Err ()), keys = Api.settleKey (Err failure) model.keys }
+            ( { model | saving = False, notice = Just (Err failure), keys = Api.settleKey (Err failure) model.keys }
             , Cmd.none
             , if failure.status == 401 then
                 Unauthorized
@@ -215,7 +222,7 @@ view settings model =
             Settings.locale settings
 
         dirty =
-            model.draft /= model.saved
+            isDirty model
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings
@@ -224,8 +231,8 @@ view settings model =
             Just (Ok ()) ->
                 Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id "roles-saved", Alert.settings settings ] (A.rolesSaved locale)
 
-            Just (Err ()) ->
-                Alert.view [ Alert.tone Theme.Danger, Alert.id "roles-failed", Alert.settings settings ] (A.rolesSaveFailed locale)
+            Just (Err failure) ->
+                Alert.view [ Alert.tone Theme.Danger, Alert.title (A.rolesSaveFailed locale), Alert.id "roles-failed", Alert.settings settings ] (Api.explain locale failure)
 
             Nothing ->
                 Html.text ""

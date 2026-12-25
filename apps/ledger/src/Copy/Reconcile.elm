@@ -7,6 +7,7 @@ module Copy.Reconcile exposing
     , acceptedBatch
     , alreadyMatched
     , amountColumn
+    , backToList
     , badge
     , billCaption
     , cannotDo
@@ -27,6 +28,7 @@ module Copy.Reconcile exposing
     , noSelection
     , noSuggestion
     , noSuggestionText
+    , nothingToUndo
     , open
     , overpayment
     , partPayment
@@ -49,7 +51,9 @@ module Copy.Reconcile exposing
     , statusLabel
     , suggestionsHeading
     , toastBatchUndone
+    , toastIgnored
     , toastMatched
+    , toastRestored
     , toastUndone
     , undo
     , undoBatch
@@ -80,10 +84,18 @@ reconcileLink locale =
 
 introText : Locale -> String -> String
 introText locale name =
+    -- the name is empty until the account is loaded
     Locale.pick locale
-        { nb = "Linjene på kontoutskriften for " ++ name ++ ", med forslag til hva de gjør opp."
-        , en = "The statement lines of " ++ name ++ ", with suggestions for what they settle."
-        }
+        (if name == "" then
+            { nb = "Linjene på kontoutskriften, med forslag til hva de gjør opp."
+            , en = "The statement lines, with suggestions for what they settle."
+            }
+
+         else
+            { nb = "Linjene på kontoutskriften for " ++ name ++ ", med forslag til hva de gjør opp."
+            , en = "The statement lines of " ++ name ++ ", with suggestions for what they settle."
+            }
+        )
 
 
 groupName : Locale -> String
@@ -179,7 +191,12 @@ acceptExactButton : Locale -> Int -> String -> String
 acceptExactButton locale count sum =
     Locale.pick locale
         { nb = "Godta " ++ String.fromInt count ++ " eksakte treff (" ++ sum ++ ")"
-        , en = "Accept " ++ String.fromInt count ++ " exact matches (" ++ sum ++ ")"
+        , en =
+            if count == 1 then
+                "Accept 1 exact match (" ++ sum ++ ")"
+
+            else
+                "Accept " ++ String.fromInt count ++ " exact matches (" ++ sum ++ ")"
         }
 
 
@@ -191,9 +208,16 @@ acceptExactTitle locale =
 acceptExactMessage : Locale -> Int -> String -> String
 acceptExactMessage locale count sum =
     Locale.pick locale
-        { nb = String.fromInt count ++ " linjer med KID og nøyaktig utestående beløp blir betalinger på fakturaene, til sammen " ++ sum ++ ". Du kan angre hele gruppen."
-        , en = String.fromInt count ++ " lines whose KID and amount equal what an invoice still owes become payments on those invoices, " ++ sum ++ " in all. You can undo the whole group."
-        }
+        (if count == 1 then
+            { nb = "1 linje med KID og nøyaktig utestående beløp blir en betaling på fakturaen: " ++ sum ++ ". Du kan angre."
+            , en = "1 line whose KID and amount equal what an invoice still owes becomes a payment on that invoice: " ++ sum ++ ". You can undo it."
+            }
+
+         else
+            { nb = String.fromInt count ++ " linjer med KID og nøyaktig utestående beløp blir betalinger på fakturaene, til sammen " ++ sum ++ ". Du kan angre hele gruppen."
+            , en = String.fromInt count ++ " lines whose KID and amount equal what an invoice still owes become payments on those invoices, " ++ sum ++ " in all. You can undo the whole group."
+            }
+        )
 
 
 confirmLabel : Locale -> String
@@ -204,9 +228,14 @@ confirmLabel locale =
 accepted : Locale -> Int -> String -> String
 accepted locale count sum =
     Locale.pick locale
-        { nb = String.fromInt count ++ " linjer avstemt (" ++ sum ++ ")."
-        , en = String.fromInt count ++ " lines matched (" ++ sum ++ ")."
-        }
+        (if count == 1 then
+            { nb = "1 linje avstemt (" ++ sum ++ ").", en = "1 line matched (" ++ sum ++ ")." }
+
+         else
+            { nb = String.fromInt count ++ " linjer avstemt (" ++ sum ++ ")."
+            , en = String.fromInt count ++ " lines matched (" ++ sum ++ ")."
+            }
+        )
 
 
 acceptedBatch : Locale -> String
@@ -229,6 +258,26 @@ toastMatched locale =
     Locale.pick locale { nb = "Linjen er avstemt", en = "Line matched" }
 
 
+toastIgnored : Locale -> String
+toastIgnored locale =
+    Locale.pick locale { nb = "Linjen er ignorert", en = "Line ignored" }
+
+
+toastRestored : Locale -> String
+toastRestored locale =
+    Locale.pick locale { nb = "Linjen er åpen igjen.", en = "The line is open again." }
+
+
+nothingToUndo : Locale -> String
+nothingToUndo locale =
+    Locale.pick locale { nb = "Det er ingenting å angre her.", en = "There is nothing to undo here." }
+
+
+backToList : Locale -> String
+backToList locale =
+    Locale.pick locale { nb = "Til linjene", en = "Back to the lines" }
+
+
 toastUndone : Locale -> String
 toastUndone locale =
     Locale.pick locale { nb = "Avstemmingen er angret. Linjen er åpen igjen.", en = "The match is undone. The line is open again." }
@@ -237,9 +286,14 @@ toastUndone locale =
 toastBatchUndone : Locale -> Int -> String
 toastBatchUndone locale count =
     Locale.pick locale
-        { nb = String.fromInt count ++ " linjer er åpne igjen."
-        , en = String.fromInt count ++ " lines are open again."
-        }
+        (if count == 1 then
+            { nb = "1 linje er åpen igjen.", en = "1 line is open again." }
+
+         else
+            { nb = String.fromInt count ++ " linjer er åpne igjen."
+            , en = String.fromInt count ++ " lines are open again."
+            }
+        )
 
 
 alreadyMatched : Locale -> String -> String
@@ -285,12 +339,21 @@ noSuggestion locale =
     Locale.pick locale { nb = "Ingen forslag", en = "No suggestions" }
 
 
-noSuggestionText : Locale -> String
-noSuggestionText locale =
+{-| What to do with a line without a suggestion, for those who may do something with it.
+-}
+noSuggestionText : Locale -> Bool -> String
+noSuggestionText locale canWrite =
     Locale.pick locale
-        { nb = "Ingen faktura eller bokføring passer til linjen. Du kan ignorere den."
-        , en = "No invoice or ledger entry fits this line. You can ignore it."
-        }
+        (if canWrite then
+            { nb = "Ingen faktura eller bokføring passer til linjen. Du kan føre den på en konto, eller ignorere den."
+            , en = "No invoice or ledger entry fits this line. You can create an entry for it, or ignore it."
+            }
+
+         else
+            { nb = "Ingen faktura eller bokføring passer til linjen."
+            , en = "No invoice or ledger entry fits this line."
+            }
+        )
 
 
 scoreText : Locale -> Int -> String
@@ -375,12 +438,18 @@ cannotDo locale =
     Locale.pick locale { nb = "Dette gikk ikke", en = "That did not work" }
 
 
-keysHelp : Locale -> String
-keysHelp locale =
-    Locale.pick locale
-        { nb = "Taster: j og k flytter, m godtar det første forslaget, 1-5 et annet, i ignorerer, u angrer."
-        , en = "Keys: j and k move, m accepts the first suggestion, 1-5 another, i ignores, u undoes."
-        }
+{-| The keys that do something for this person: a role that only reads can move.
+-}
+keysHelp : Locale -> Bool -> String
+keysHelp locale mayWrite =
+    if mayWrite then
+        Locale.pick locale
+            { nb = "Taster: j og k flytter, m godtar det første forslaget, 1-5 et annet, i ignorerer, u angrer det siste du gjorde."
+            , en = "Keys: j and k move, m accepts the first suggestion, 1-5 another, i ignores, u undoes the last thing you did."
+            }
+
+    else
+        Locale.pick locale { nb = "Taster: j og k flytter.", en = "Keys: j and k move." }
 
 
 shortcutNext : Locale -> String
@@ -410,4 +479,4 @@ shortcutIgnore locale =
 
 shortcutUndo : Locale -> String
 shortcutUndo locale =
-    Locale.pick locale { nb = "Angre siste avstemming", en = "Undo the last match" }
+    Locale.pick locale { nb = "Angre det siste du gjorde", en = "Undo the last thing you did" }

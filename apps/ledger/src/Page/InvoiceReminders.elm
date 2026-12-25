@@ -288,7 +288,7 @@ view settings permissions invoice model =
                     Html.text ""
                 , case model.failure of
                     Just failure ->
-                        Alert.view [ Alert.tone Theme.Danger, Alert.settings settings ] failure.message
+                        Alert.view [ Alert.tone Theme.Danger, Alert.settings settings ] (Api.explain locale failure)
 
                     Nothing ->
                         Html.text ""

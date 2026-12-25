@@ -64,7 +64,19 @@ suite =
                         |> Expect.equal Nothing
             ]
         , describe "failures"
-            [ test "a 422 becomes the field messages of the form" <|
+            [ test "a refused check says the reasons, not that some fields need attention" <|
+                \_ ->
+                    """{"code":"validation","message":"Some fields need attention.","fields":{"date":"The period 2026-10 is closed.","due":"The period 2026-10 is closed.","lines":"Add a line."}}"""
+                        |> Api.failureFrom 422
+                        |> .message
+                        |> Expect.equal "The period 2026-10 is closed. Add a line."
+            , test "any other refusal keeps the sentence of the server" <|
+                \_ ->
+                    """{"code":"notYours","message":"A sales user edits only their own drafts."}"""
+                        |> Api.failureFrom 403
+                        |> .message
+                        |> Expect.equal "A sales user edits only their own drafts."
+            , test "a 422 becomes the field messages of the form" <|
                 \_ ->
                     case Api.submissionError (failure 422) of
                         Submission.Rejected [ { field, message } ] ->

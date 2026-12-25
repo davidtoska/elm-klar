@@ -78,7 +78,7 @@ rowForm =
     Spec.define "line" RowFields RowValues
         |> Spec.with (Spec.number "Line id" |> Spec.required)
         |> Spec.with (Spec.number "Remaining" |> Spec.required)
-        |> Spec.with (Spec.number "Quantity" |> Spec.whole |> Spec.required |> Spec.label C.quantity)
+        |> Spec.with (Spec.number "Quantity" |> Spec.label C.quantity |> Spec.required |> Ui.wholeNumber)
         |> Spec.checkFields
             (\locale f state ->
                 case ( Form.get f.quantity state, Form.get f.left state ) of

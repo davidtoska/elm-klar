@@ -1,4 +1,4 @@
-module Page.InvoiceSide exposing (conflict, totalLines, view, warnings)
+module Page.InvoiceSide exposing (conflict, notYours, totalLines, view, warnings)
 
 {-| The totals card beside the invoice editor, its warnings and its conflict notice, and the lines as
 the totals function wants them. Split out of `Page.InvoiceEditor`.
@@ -6,12 +6,14 @@ the totals function wants them. Split out of `Page.InvoiceEditor`.
 
 import Api.Products
 import Copy.InvoiceEditor as W
+import Copy.Invoices as T
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
 import Klar.Form as Form
+import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.Money as Money
 import Klar.Settings as Settings exposing (Settings)
@@ -29,9 +31,17 @@ amountText settings currency minor =
         |> Maybe.withDefault (String.fromInt minor)
 
 
-percentText : Int -> String
-percentText bp =
-    String.fromFloat (toFloat bp / 100) ++ " %"
+{-| Instead of the form for a sales user at the address of someone else's draft: the server refuses
+the save, so there is nothing to fill in.
+-}
+notYours : Settings -> Html msg
+notYours settings =
+    Alert.view [ Alert.tone Theme.Warning, Alert.id "invoice-not-yours", Alert.settings settings ] (T.reasonNotYours (Settings.locale settings))
+
+
+percentText : Settings -> Int -> String
+percentText settings bp =
+    Format.decimalUpTo (Settings.locale settings) 2 (toFloat bp / 100) ++ " %"
 
 
 view : Settings -> String -> Float -> Totals -> Html msg
@@ -49,7 +59,7 @@ view settings currency rate t =
     Card.view [ Card.title (W.totals locale), Card.headingLevel 2, Card.id "invoice-totals" ]
         [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings settings ]
             ([ DescriptionList.text (W.net locale) (money t.net) ]
-                ++ List.map (\( bp, _, vat ) -> DescriptionList.text (W.vatAt locale (percentText bp)) (money vat)) t.groups
+                ++ List.map (\( bp, _, vat ) -> DescriptionList.text (W.vatAt locale (percentText settings bp)) (money vat)) t.groups
                 ++ [ DescriptionList.text (W.grandTotal locale) (money gross) ]
                 ++ (if currency /= "NOK" then
                         [ DescriptionList.text (W.totalNok locale) (amountText settings "NOK" (round (toFloat gross * rate))) ]

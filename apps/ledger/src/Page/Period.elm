@@ -22,6 +22,7 @@ import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -31,6 +32,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Ledger.Actions as Actions
 import Route
 import Time
 import Ui exposing (Effect(..))
@@ -307,7 +309,7 @@ view settings permissions me model =
                     }
                 , banner settings d
                 , if d.note /= "" then
-                    Text.caption d.note
+                    Text.caption (P.note locale d.note)
 
                   else
                     Html.text ""
@@ -378,16 +380,21 @@ actionButtons settings permissions me model d =
     case d.status of
         "open" ->
             if Ui.roleOf permissions "period.requestClose" then
-                [ Button.view
-                    ([ Button.primary, Button.id "period-request", Button.settings settings ]
-                        ++ (if canRequest then
-                                [ Button.onClick (Ask DoRequest) ]
+                [ Actions.button settings
+                    { id = "period-request"
+                    , label = P.request locale
+                    , icon = Icon.send
+                    , primary = True
+                    , loading = False
+                    , onClick = Just (Ask DoRequest)
+                    , href = Nothing
+                    }
+                    (if canRequest then
+                        Actions.Available
 
-                            else
-                                [ Button.ariaDisabled True ]
-                           )
+                     else
+                        Actions.Unavailable (P.requestBlocked locale)
                     )
-                    (P.request locale)
                 ]
 
             else
@@ -480,10 +487,18 @@ flowCard settings me d =
 
         due =
             Date.posixFromIso (d.closeDue ++ "T12:00:00Z")
+
+        -- An open period whose last round was not rejected was closed once and reopened: that
+        -- approval belongs to the close that is undone.
+        over =
+            d.status == "open" && not (List.any (\s -> s.decision == "rejected") d.seats)
     in
     Card.view [ Card.title (P.flowTitle locale), Card.headingLevel 2, Card.id "period-flow-card" ]
-        [ case ( seatsOf "prepared", seatsOf "controller" ) of
-            ( first :: _, second :: others ) ->
+        [ case ( over, seatsOf "prepared", seatsOf "controller" ) of
+            ( True, _ :: _, _ ) ->
+                Text.caption (P.reopenedNotRequested locale)
+
+            ( False, first :: _, second :: others ) ->
                 Layout.stack [ Layout.gap 2 ]
                     [ Text.caption (P.dueOn locale (Ui.date settings d.closeDue))
                     , ApprovalFlow.view Avatar.entry

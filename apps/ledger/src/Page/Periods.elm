@@ -9,6 +9,7 @@ import Api
 import Api.Json
 import Api.Reports
 import Copy
+import Copy.Period as P
 import Copy.Reports as Reports
 import Html exposing (Html)
 import Json.Encode as Encode
@@ -269,7 +270,7 @@ columns settings permissions me =
     , Table.int (Table.columnId "drafts") (Reports.colDrafts (Settings.locale settings)) .drafts [ Table.alignRight, Table.width 90 ]
     , Table.text (Table.columnId "requestedBy") (Reports.colRequestedBy (Settings.locale settings)) .requestedBy [ Table.unsortable ]
     , Table.text (Table.columnId "closedBy") (Reports.colClosedBy (Settings.locale settings)) .closedBy [ Table.unsortable ]
-    , Table.text (Table.columnId "note") (Reports.colNote (Settings.locale settings)) .note [ Table.unsortable, Table.minWidth 160 ]
+    , Table.text (Table.columnId "note") (Reports.colNote (Settings.locale settings)) (.note >> P.note (Settings.locale settings)) [ Table.unsortable, Table.minWidth 160 ]
     , Table.text (Table.columnId "actions") (Reports.colActions (Settings.locale settings)) (\_ -> "") [ Table.unsortable, Table.minWidth 220, Table.cell (actions settings permissions me) ]
     ]
 
@@ -289,7 +290,7 @@ actions settings permissions me p =
     in
     case p.status of
         "open" ->
-            if Ui.roleOf permissions "period.requestClose" then
+            if p.next && Ui.roleOf permissions "period.requestClose" then
                 button DoRequest (Reports.requestClose (Settings.locale settings)) Button.secondary
 
             else

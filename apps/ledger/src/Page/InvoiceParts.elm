@@ -96,8 +96,11 @@ statusBadge settings code =
     Badge.view [ Badge.tone tone, Badge.settings settings ] label
 
 
-details : Settings -> Api.Invoices.Invoice -> Html msg
-details settings i =
+{-| `mayRead` is `ledger.read`: without it the entry behind the invoice is a page of No access, so
+there is no link to it.
+-}
+details : Settings -> Bool -> Api.Invoices.Invoice -> Html msg
+details settings mayRead i =
     let
         locale =
             Settings.locale settings
@@ -135,7 +138,7 @@ details settings i =
                 row.currency
 
              else
-                row.currency ++ " (" ++ String.fromFloat (toFloat i.ratePpm / 1000000) ++ " NOK)"
+                row.currency ++ " (" ++ Ui.rate settings i.ratePpm ++ " NOK)"
             )
          , optional (C.kid locale) i.kid
          , DescriptionList.text (C.net locale) (Ui.money settings row.net)
@@ -165,13 +168,13 @@ details settings i =
                             (Layout.row [ Layout.gap 3, Layout.wrap ] (List.map (\n -> invoiceLink n.id n.number) notes))
                         ]
                )
-            ++ (case i.entryId of
-                    Just id ->
+            ++ (case ( mayRead, i.entryId ) of
+                    ( True, Just id ) ->
                         [ DescriptionList.html (C.journalEntry locale)
                             (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.JournalDetail id))) (C.openEntry locale))
                         ]
 
-                    Nothing ->
+                    _ ->
                         []
                )
         )

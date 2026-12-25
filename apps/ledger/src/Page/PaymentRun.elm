@@ -227,7 +227,7 @@ viewRun settings table run =
         [ Table.view TableMsg
             [ Table.ariaLabel (P.bills locale)
             , Table.settings settings
-            , Table.columns (columns settings)
+            , Table.columns (columns settings run)
             , Table.rowId Ids.int .billId
             , Table.remote (Remote.Loaded run.items)
             ]
@@ -236,16 +236,24 @@ viewRun settings table run =
     ]
 
 
-columns : Settings -> List (Table.Column Item Msg)
-columns settings =
+columns : Settings -> Run -> List (Table.Column Item Msg)
+columns settings run =
     let
         locale =
             Settings.locale settings
+
+        -- A bill of a cancelled run waits for nothing here: it is free for another run.
+        stateOf item =
+            if run.state == "cancelled" && item.state == "waiting" then
+                "out"
+
+            else
+                item.state
     in
     [ Table.text (Table.columnId "number") (Lists.number locale) .number [ Table.width 125, Table.cell (\i -> ListKit.link settings (Route.BillDetail i.billId) i.number) ]
     , Table.text (Table.columnId "supplier") (B.supplier locale) .supplierName [ Table.minWidth 190 ]
     , Table.money (Table.columnId "amount") (P.amount locale) .amount []
-    , Table.badge (Table.columnId "state") (Lists.status locale) (\i -> ( tone i.state, P.itemState locale i.state )) [ Table.width 120 ]
+    , Table.badge (Table.columnId "state") (Lists.status locale) (\i -> ( tone (stateOf i), P.itemState locale (stateOf i) )) [ Table.width 150 ]
     , Table.text (Table.columnId "account") (P.toAccount locale) .account [ Table.minWidth 150 ]
     , Table.text (Table.columnId "kid") (B.kid locale) .kid [ Table.minWidth 110 ]
     , Table.text (Table.columnId "ref") (B.supplierRef locale) .supplierRef [ Table.minWidth 130 ]

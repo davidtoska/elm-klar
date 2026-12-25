@@ -18,7 +18,7 @@ import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Layout as Layout
-import Klar.Locale as Locale
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Money as Money
 import Klar.Overlay exposing (Overlay)
@@ -147,6 +147,17 @@ open opener mode line model =
             Cmd.none
         ]
     )
+
+
+{-| What is left of a split, as money for a person; nothing when the rows add up.
+-}
+leftText : Locale -> Int -> Maybe String
+leftText locale minor =
+    if minor == 0 then
+        Nothing
+
+    else
+        Money.fromMinor Money.nok minor |> Maybe.map (Money.toString locale)
 
 
 format : Int -> String
@@ -291,7 +302,7 @@ update settings msg model =
 
                         Splitting ->
                             if Split.difference minor model.rows /= 0 then
-                                same { model | failure = Just (local (T.differenceText locale (format (Split.difference minor model.rows)))) }
+                                same { model | failure = Just (local (T.differenceText locale (leftText locale (Split.difference minor model.rows)))) }
 
                             else
                                 case Split.toParts minor model.rows of
@@ -591,7 +602,7 @@ splitBody settings model =
                 , Alert.id "reconcile-split-difference"
                 , Alert.settings settings
                 ]
-                (T.differenceText locale (format left))
+                (T.differenceText locale (leftText locale left))
            ]
 
 

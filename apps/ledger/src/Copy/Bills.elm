@@ -63,6 +63,7 @@ module Copy.Bills exposing
     , source
     , statusName
     , step
+    , stepDone
     , submit
     , supplier
     , supplierRef
@@ -80,6 +81,7 @@ module Copy.Bills exposing
 {-| The texts of the bill screens (S26 and S27).
 -}
 
+import Api.Bills exposing (Bill)
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -185,7 +187,7 @@ history =
 
 noHistory : Locale -> String
 noHistory =
-    t "No bills from this supplier yet." "Ingen regninger fra denne leverandøren ennå."
+    t "No history yet" "Ingen historikk ennå"
 
 
 amount : Locale -> String
@@ -480,6 +482,35 @@ step locale n =
 
     else
         stepFirst locale
+
+
+{-| What the page says after a step of the bill, by the status it ended in.
+-}
+stepDone : Locale -> Bill -> String
+stepDone locale after =
+    case after.status of
+        "approved" ->
+            if after.entryId == Nothing then
+                t "The bill is approved." "Regningen er godkjent." locale
+
+            else
+                t "The bill is approved and posted." "Regningen er godkjent og bokført." locale
+
+        "submitted" ->
+            if List.any (\s -> List.any (\seat -> seat.decision == "approved") s.seats) after.steps then
+                t "Your approval is recorded. The bill waits for the next step." "Godkjenningen din er registrert. Regningen venter på neste trinn." locale
+
+            else
+                t "The bill is sent for approval." "Regningen er sendt til godkjenning." locale
+
+        "rejected" ->
+            t "The bill is rejected. The person who entered it is told why." "Regningen er avvist. Den som registrerte den, får vite hvorfor." locale
+
+        "void" ->
+            t "The bill is void." "Regningen er annullert." locale
+
+        _ ->
+            t "The bill is updated." "Regningen er oppdatert." locale
 
 
 statusName : Locale -> String -> String

@@ -16,7 +16,7 @@ import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
-import Klar.Locale exposing (Locale)
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
@@ -159,7 +159,7 @@ view context model =
 row : Locale -> Hit -> Html msg
 row locale hit =
     ListItem.view
-        [ ListItem.secondary hit.subtitle
+        [ ListItem.secondary (Locale.pick locale { nb = hit.subtitleNb, en = hit.subtitle })
         , ListItem.meta (T.kindLabel locale hit.kind)
         , ListItem.href (Route.href (Shell.hitRoute hit))
         ]

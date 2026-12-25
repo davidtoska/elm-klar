@@ -23,6 +23,7 @@ type alias Supplier =
     , paymentDays : Int
     , defaultAccountId : Maybe Int
     , defaultAccount : String
+    , defaultAccountNb : String
     , defaultVatCode : String
     , active : Bool
     , revision : Int
@@ -49,6 +50,7 @@ supplierDecoder =
         |> req "paymentDays" Decode.int
         |> andMap (Decode.field "defaultAccountId" (Decode.nullable Decode.int))
         |> req "defaultAccount" Decode.string
+        |> req "defaultAccountNb" Decode.string
         |> req "defaultVatCode" Decode.string
         |> req "active" Decode.bool
         |> req "version" Decode.int

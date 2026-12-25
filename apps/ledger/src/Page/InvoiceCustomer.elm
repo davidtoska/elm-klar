@@ -51,7 +51,7 @@ form =
         |> Spec.with (Spec.text "Name" |> Spec.required |> Spec.rules [ Validate.maxLength 100 ] |> Spec.label W.name)
         |> Spec.with (Spec.text "Country" |> Spec.required |> Spec.rules [ Validate.minLength 2, Validate.maxLength 2 ] |> Spec.initial "NO" |> Spec.label W.country)
         |> Spec.with (Spec.choice Ids.string "Currency" |> Spec.required |> Spec.initial (Just "NOK") |> Spec.label Lists.currency)
-        |> Spec.with (Spec.number "Payment days" |> Spec.required |> Spec.whole |> Spec.range 0 120 |> Spec.serverKey "paymentDays" |> Spec.initial (Just 30) |> Spec.label W.paymentDays)
+        |> Spec.with (Spec.number "Payment days" |> Spec.range 0 120 |> Spec.serverKey "paymentDays" |> Spec.initial (Just 30) |> Spec.label W.paymentDays |> Spec.required |> Ui.wholeNumber)
         |> Spec.with (Spec.choice Ids.string "Language" |> Spec.required |> Spec.initial (Just "nb") |> Spec.label W.language)
         |> Spec.build
 
@@ -87,15 +87,15 @@ init seed =
     { dialog = Modal.init "new-customer-dialog", form = Form.init form |> Form.markClean, keys = Api.initKeys (seed ++ "-customer") }
 
 
-{-| Open for a name, returning focus to the element `opener`.
+{-| Open for a name with the company's payment terms, returning focus to the element `opener`.
 -}
-open : String -> String -> Model -> ( Model, Cmd Msg )
-open opener name model =
+open : String -> String -> Int -> Model -> ( Model, Cmd Msg )
+open opener name terms model =
     let
         ( dialog, cmd ) =
             Modal.open opener model.dialog
     in
-    ( { model | dialog = dialog, form = Form.init form |> Form.set fields.name name |> Form.markClean }
+    ( { model | dialog = dialog, form = Form.init form |> Form.set fields.name name |> Form.set fields.paymentDays (Just (toFloat terms)) |> Form.markClean }
     , Cmd.map DialogMsg cmd
     )
 
@@ -236,7 +236,7 @@ fieldViews settings bound f =
     [ Form.textInput bound f.name [ TextInput.autofocus, TextInput.settings settings ]
     , Form.textInput bound f.country [ TextInput.hint (W.countryHint locale), TextInput.maxLength 2, TextInput.settings settings ]
     , Form.select bound f.currency (Remote.Loaded (List.map (\c -> Select.option c c) Api.currencies)) [ Select.settings settings ]
-    , Form.numberInput bound f.paymentDays [ NumberInput.decimals 0, NumberInput.min 0, NumberInput.settings settings ]
+    , Form.numberInput bound f.paymentDays [ NumberInput.min 0, NumberInput.settings settings ]
     , Form.select bound
         f.language
         (Remote.Loaded [ Select.option "nb" (W.norwegian locale), Select.option "en" (W.english locale) ])

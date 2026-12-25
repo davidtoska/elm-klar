@@ -36,6 +36,7 @@ import Page.Invoices
 import Page.Journal
 import Page.JournalEntry
 import Page.JournalNew
+import Page.NotFound
 import Page.Period
 import Page.Periods
 import Page.Profile
@@ -49,95 +50,18 @@ import Page.Suppliers
 import Page.TrialBalance
 import Page.VatReturn
 import Page.VatTerms
+import PagesMissing
+import PagesTypes exposing (Msg(..), Page(..))
 import Route exposing (Route)
 import Ui exposing (Effect(..))
 
 
-{-| The open detail or form page.
--}
-type Page
-    = NoPage
-    | AccountLedgerPage Page.AccountLedger.Model
-    | AccountFormPage Page.AccountForm.Model
-    | CustomerPage Page.Customer.Model
-    | CustomerFormPage Page.CustomerForm.Model
-    | SupplierFormPage Page.SupplierForm.Model
-    | BillPage Page.Bill.Model
-    | BillFormPage Page.BillForm.Model
-    | SupplierPage Page.Supplier.Model
-    | EntryPage Page.JournalEntry.Model
-    | EntryNewPage Page.JournalNew.Model
-    | InvoicePage Page.Invoice.Model
-    | InvoiceEditorPage Page.InvoiceEditor.Model
-    | InvoicePrintPage Page.InvoicePrint.Model
-    | DashboardPage Page.Dashboard.Model
-    | PeriodsPage Page.Periods.Model
-    | PeriodPage Page.Period.Model
-    | AuditPage Page.Audit.Model
-    | SetupPage Page.Setup.Model
-    | ProfilePage Page.Profile.Model
-    | BankPage Page.Bank.Model
-    | BankImportPage Page.BankImport.Model
-    | ReconcilePage Page.Reconcile.Model
-    | SearchPage Page.Search.Model
-    | TrialBalancePage Page.TrialBalance.Model
-    | VatTermsPage Page.VatTerms.Model
-    | VatReturnPage Page.VatReturn.Model
-    | ProfitLossPage Page.ProfitLoss.Model
-    | BudgetPage Page.Budget.Model
-    | BalanceSheetPage Page.BalanceSheet.Model
-
-
 type alias Model =
-    { accounts : Page.Accounts.Model
-    , journal : Page.Journal.Model
-    , customers : Page.Customers.Model
-    , suppliers : Page.Suppliers.Model
-    , bills : Page.Bills.Model
-    , invoices : Page.Invoices.Model
-    , page : Page
-    , here : Route
-    , live : Live.Model
-    }
+    PagesTypes.Model
 
 
-type Msg
-    = LiveMsg Live.Msg
-    | AccountsMsg Page.Accounts.Msg
-    | JournalMsg Page.Journal.Msg
-    | CustomersMsg Page.Customers.Msg
-    | SuppliersMsg Page.Suppliers.Msg
-    | BillsMsg Page.Bills.Msg
-    | BillMsg Page.Bill.Msg
-    | BillFormMsg Page.BillForm.Msg
-    | InvoicesMsg Page.Invoices.Msg
-    | AccountLedgerMsg Page.AccountLedger.Msg
-    | AccountFormMsg Page.AccountForm.Msg
-    | CustomerMsg Page.Customer.Msg
-    | CustomerFormMsg Page.CustomerForm.Msg
-    | SupplierFormMsg Page.SupplierForm.Msg
-    | SupplierMsg Page.Supplier.Msg
-    | EntryMsg Page.JournalEntry.Msg
-    | EntryNewMsg Page.JournalNew.Msg
-    | InvoiceMsg Page.Invoice.Msg
-    | InvoiceEditorMsg Page.InvoiceEditor.Msg
-    | InvoicePrintMsg Page.InvoicePrint.Msg
-    | DashboardMsg Page.Dashboard.Msg
-    | PeriodsMsg Page.Periods.Msg
-    | PeriodMsg Page.Period.Msg
-    | AuditMsg Page.Audit.Msg
-    | SetupMsg Page.Setup.Msg
-    | ProfileMsg Page.Profile.Msg
-    | BankMsg Page.Bank.Msg
-    | BankImportMsg Page.BankImport.Msg
-    | ReconcileMsg Page.Reconcile.Msg
-    | SearchMsg Page.Search.Msg
-    | TrialBalanceMsg Page.TrialBalance.Msg
-    | VatTermsMsg Page.VatTerms.Msg
-    | VatReturnMsg Page.VatReturn.Msg
-    | ProfitLossMsg Page.ProfitLoss.Msg
-    | BudgetMsg Page.Budget.Msg
-    | BalanceSheetMsg Page.BalanceSheet.Msg
+type alias Msg =
+    PagesTypes.Msg
 
 
 init : Model
@@ -190,14 +114,14 @@ isDirty model =
 {-| The keys of the open page, in the message of the application (`wrap`): the journal grid's
 and the reconciliation workbench's. Every other page has none of its own.
 -}
-shortcuts : (Msg -> msg) -> Settings -> Model -> List (Shortcut.Shortcut msg)
-shortcuts wrap settings model =
+shortcuts : (Msg -> msg) -> Settings -> List String -> Model -> List (Shortcut.Shortcut msg)
+shortcuts wrap settings permissions model =
     case model.page of
         EntryNewPage _ ->
             Page.JournalNew.shortcuts (EntryNewMsg >> wrap) settings
 
         ReconcilePage _ ->
-            Page.Reconcile.shortcuts (ReconcileMsg >> wrap) settings
+            Page.Reconcile.shortcuts (ReconcileMsg >> wrap) settings permissions
 
         _ ->
             []
@@ -667,6 +591,16 @@ overlays settings model =
 -}
 view : Context -> List String -> String -> Route -> Model -> Html Msg
 view context allowed userName route model =
+    case PagesMissing.backTo model.page of
+        Just back ->
+            Page.NotFound.record context back
+
+        Nothing ->
+            viewPage context allowed userName route model
+
+
+viewPage : Context -> List String -> String -> Route -> Model -> Html Msg
+viewPage context allowed userName route model =
     let
         settings =
             context.settings
@@ -769,10 +703,10 @@ view context allowed userName route model =
             Html.map DashboardMsg (Page.Dashboard.view settings page)
 
         ( _, InvoiceEditorPage page ) ->
-            Html.map InvoiceEditorMsg (Page.InvoiceEditor.view settings allowed page)
+            Html.map InvoiceEditorMsg (Page.InvoiceEditor.view context page)
 
         ( _, InvoicePage page ) ->
-            Html.map InvoiceMsg (Page.Invoice.view settings allowed page)
+            Html.map InvoiceMsg (Page.Invoice.view context page)
 
         ( _, InvoicePrintPage page ) ->
             Html.map InvoicePrintMsg (Page.InvoicePrint.view settings page)

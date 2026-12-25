@@ -41,6 +41,7 @@ type alias EntryLine =
     , accountId : Int
     , accountCode : String
     , accountName : String
+    , accountNameNb : String
     , debit : Money
     , credit : Money
     , baseDebit : Money
@@ -115,6 +116,7 @@ entryLineDecoder code =
         |> req "accountId" Decode.int
         |> req "accountCode" Decode.string
         |> req "accountName" Decode.string
+        |> req "accountNameNb" Decode.string
         |> andMap (major "debit")
         |> andMap (major "credit")
         |> andMap (nokMoney "baseDebit")

@@ -23,6 +23,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale as Locale
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings exposing (Settings)
@@ -199,7 +200,7 @@ facts settings s =
             , DescriptionList.maybe (S.bankAccount locale) (nonEmpty s.bankAccountNo)
             , DescriptionList.maybe (S.iban locale) (nonEmpty s.iban)
             , DescriptionList.text (Words.paymentDays locale) (Words.days locale s.paymentDays)
-            , DescriptionList.maybe (S.defaultAccount locale) (nonEmpty s.defaultAccount)
+            , DescriptionList.maybe (S.defaultAccount locale) (nonEmpty (Locale.pick locale { nb = s.defaultAccountNb, en = s.defaultAccount }))
             , DescriptionList.maybe (S.vatCode locale) (nonEmpty s.defaultVatCode)
             ]
         ]

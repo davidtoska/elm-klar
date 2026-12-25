@@ -607,7 +607,7 @@ columnsStep settings model staged =
             [ Card.title (T.stepColumns locale)
             , Card.headingLevel 2
             , Card.id "bank-import-columns"
-            , Card.subtitle (staged.filename ++ " - " ++ staged.bankAccountName)
+            , Card.subtitle (staged.filename ++ " - " ++ Locale.pick locale { nb = staged.bankAccountNameNb, en = staged.bankAccountName })
             ]
             [ Layout.stack [ Layout.gap 3 ]
                 [ Mapping.view settings model.busy FieldMsg staged.mapping model.fields
@@ -720,7 +720,7 @@ reviewStep settings model staged =
             [ Card.title (T.reviewHeading locale)
             , Card.headingLevel 2
             , Card.id "bank-import-review"
-            , Card.subtitle (staged.filename ++ " - " ++ staged.bankAccountName)
+            , Card.subtitle (staged.filename ++ " - " ++ Locale.pick locale { nb = staged.bankAccountNameNb, en = staged.bankAccountName })
             ]
             [ Layout.stack [ Layout.gap 3 ]
                 [ Stat.row
@@ -776,7 +776,7 @@ doneStep settings staged =
         [ Layout.stack [ Layout.gap 3 ]
             [ Alert.view
                 [ Alert.tone Theme.Success, Alert.id "bank-import-result", Alert.settings settings ]
-                (T.doneText locale staged.newCount staged.duplicateCount staged.bankAccountName
+                (T.doneText locale staged.newCount staged.duplicateCount (Locale.pick locale { nb = staged.bankAccountNameNb, en = staged.bankAccountName })
                     ++ T.postedText locale staged.acceptedCount staged.rulesCount
                 )
             , Layout.row [ Layout.gap 3, Layout.wrap ]

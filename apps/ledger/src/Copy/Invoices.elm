@@ -19,6 +19,7 @@ module Copy.Invoices exposing
     , reasonAlreadyIssued
     , reasonIssueFirst
     , reasonNotPayable
+    , reasonNotYours
     , tileDrafts
     , tileInvoices
     , tileIssued
@@ -78,7 +79,15 @@ bulkIssue locale =
 
 bulkTitle : Locale -> Int -> String
 bulkTitle locale n =
-    Locale.pick locale { nb = "Utsted " ++ String.fromInt n ++ " utkast?", en = "Issue " ++ String.fromInt n ++ " drafts?" }
+    Locale.pick locale
+        { nb = "Utsted " ++ String.fromInt n ++ " utkast?"
+        , en =
+            if n == 1 then
+                "Issue 1 draft?"
+
+            else
+                "Issue " ++ String.fromInt n ++ " drafts?"
+        }
 
 
 bulkAll : Locale -> String
@@ -134,6 +143,11 @@ reasonAlreadyIssued locale =
 reasonIssueFirst : Locale -> String
 reasonIssueFirst locale =
     Locale.pick locale { nb = "Utstedes først: et utkast har verken nummer eller KID.", en = "Issue it first: a draft has no number or KID yet." }
+
+
+reasonNotYours : Locale -> String
+reasonNotYours locale =
+    Locale.pick locale { nb = "En selger endrer, sletter og utsteder bare sine egne utkast.", en = "A sales user edits, deletes and issues only their own drafts." }
 
 
 reasonNotPayable : Locale -> String

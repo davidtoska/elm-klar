@@ -43,6 +43,8 @@ module Copy.Bank exposing
     , goToBank
     , headerRowLabel
     , headerRowName
+    , ignoredLines
+    , ignoredSum
     , importAccept
     , importAnother
     , importButton
@@ -143,6 +145,20 @@ onStatementNotInLedger locale =
 inLedgerNotOnStatement : Locale -> String
 inLedgerNotOnStatement locale =
     Locale.pick locale { nb = "I regnskapet, ikke på utskriften", en = "In ledger, not on statement" }
+
+
+ignoredSum : Locale -> String
+ignoredSum locale =
+    Locale.pick locale { nb = "Ignorert på utskriften", en = "Ignored on statement" }
+
+
+ignoredLines : Locale -> Int -> String
+ignoredLines locale n =
+    if n == 1 then
+        Locale.pick locale { nb = "1 linje holdt utenfor regnskapet", en = "1 line kept out of the ledger" }
+
+    else
+        Locale.pick locale { nb = String.fromInt n ++ " linjer holdt utenfor regnskapet", en = String.fromInt n ++ " lines kept out of the ledger" }
 
 
 linesToReconcile : Locale -> Int -> String
@@ -497,10 +513,17 @@ rowProblem locale =
 
 problemsAlert : Locale -> Int -> String
 problemsAlert locale n =
-    Locale.pick locale
-        { nb = String.fromInt n ++ " rader har feil og blir ikke importert. Rett kolonnene over, eller importer resten."
-        , en = String.fromInt n ++ " rows have problems and will not be imported. Correct the columns above, or import the rest."
-        }
+    if n == 1 then
+        Locale.pick locale
+            { nb = "1 rad har feil og blir ikke importert. Rett kolonnene over, eller importer resten."
+            , en = "1 row has a problem and will not be imported. Correct the columns above, or import the rest."
+            }
+
+    else
+        Locale.pick locale
+            { nb = String.fromInt n ++ " rader har feil og blir ikke importert. Rett kolonnene over, eller importer resten."
+            , en = String.fromInt n ++ " rows have problems and will not be imported. Correct the columns above, or import the rest."
+            }
 
 
 continueToReview : Locale -> String
@@ -551,9 +574,16 @@ doneTitle locale =
 doneText : Locale -> Int -> Int -> String -> String
 doneText locale new duplicates account =
     Locale.pick locale
-        { nb = String.fromInt new ++ " nye linjer ble lagt til " ++ account ++ ". " ++ String.fromInt duplicates ++ " var importert fra før."
-        , en = String.fromInt new ++ " new lines were added to " ++ account ++ ". " ++ String.fromInt duplicates ++ " were already imported."
-        }
+        (if new == 1 then
+            { nb = "1 ny linje ble lagt til " ++ account ++ ". " ++ String.fromInt duplicates ++ " var importert fra før."
+            , en = "1 new line was added to " ++ account ++ ". Already imported: " ++ String.fromInt duplicates ++ "."
+            }
+
+         else
+            { nb = String.fromInt new ++ " nye linjer ble lagt til " ++ account ++ ". " ++ String.fromInt duplicates ++ " var importert fra før."
+            , en = String.fromInt new ++ " new lines were added to " ++ account ++ ". Already imported: " ++ String.fromInt duplicates ++ "."
+            }
+        )
 
 
 goToBank : Locale -> String
@@ -613,7 +643,12 @@ importAccept : Locale -> Int -> String
 importAccept locale exact =
     Locale.pick locale
         { nb = "Importer og godta " ++ String.fromInt exact ++ " eksakte treff"
-        , en = "Import and accept " ++ String.fromInt exact ++ " exact matches"
+        , en =
+            if exact == 1 then
+                "Import and accept 1 exact match"
+
+            else
+                "Import and accept " ++ String.fromInt exact ++ " exact matches"
         }
 
 
@@ -640,5 +675,10 @@ acceptedText : Locale -> Int -> String
 acceptedText locale n =
     Locale.pick locale
         { nb = String.fromInt n ++ " eksakte treff ble avstemt."
-        , en = String.fromInt n ++ " exact matches were reconciled."
+        , en =
+            if n == 1 then
+                "1 exact match was reconciled."
+
+            else
+                String.fromInt n ++ " exact matches were reconciled."
         }

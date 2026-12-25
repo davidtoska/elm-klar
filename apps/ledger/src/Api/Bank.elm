@@ -44,6 +44,7 @@ type alias BankAccount =
     , openSum : Money
     , matchedCount : Int
     , ignoredCount : Int
+    , ignoredSum : Money
     , inLedgerNotOnStatement : Money
     , reconciles : Bool
     , lastImport : Maybe LastImport
@@ -89,6 +90,7 @@ type alias Import =
     { id : Int
     , bankAccountId : Int
     , bankAccountName : String
+    , bankAccountNameNb : String
     , filename : String
     , status : String
     , uploadedBy : String
@@ -140,6 +142,7 @@ accountDecoder =
         |> andMap (nokMoney "openSum")
         |> req "matchedCount" Decode.int
         |> req "ignoredCount" Decode.int
+        |> andMap (nokMoney "ignoredSum")
         |> andMap (nokMoney "inLedgerNotOnStatement")
         |> req "reconciles" Decode.bool
         |> req "lastImport" (Decode.nullable lastImportDecoder)
@@ -195,6 +198,7 @@ importDecoder =
         |> req "id" Decode.int
         |> req "bankAccountId" Decode.int
         |> req "bankAccountName" Decode.string
+        |> req "bankAccountNameNb" Decode.string
         |> req "filename" Decode.string
         |> req "status" Decode.string
         |> req "uploadedBy" Decode.string

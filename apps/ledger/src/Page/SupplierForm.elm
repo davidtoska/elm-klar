@@ -107,7 +107,7 @@ form =
         |> Spec.with (Spec.choice Ids.string "Currency" |> Spec.required |> Spec.label Lists.currency)
         |> Spec.with (Spec.text "Bank account" |> Spec.serverKey "bankAccountNo" |> Spec.rules [ Validate.maxLength 16 ] |> Spec.label S.bankAccount)
         |> Spec.with (Spec.text "IBAN" |> Spec.rules [ Validate.maxLength 40 ] |> Spec.label S.iban)
-        |> Spec.with (Spec.number "Payment days" |> Spec.required |> Spec.whole |> Spec.range 0 120 |> Spec.serverKey "paymentDays" |> Spec.label Words.paymentDays)
+        |> Spec.with (Spec.number "Payment days" |> Spec.range 0 120 |> Spec.serverKey "paymentDays" |> Spec.label Words.paymentDays |> Spec.required |> Ui.wholeNumber)
         |> Spec.with (Spec.choice Ids.int "Default account" |> Spec.serverKey "defaultAccountId" |> Spec.label S.defaultAccount)
         |> Spec.with (Spec.text "Default VAT code" |> Spec.serverKey "defaultVatCode" |> Spec.rules [ Validate.maxLength 4 ] |> Spec.label S.vatCode)
         |> Spec.with (Spec.toggle "Active" |> Spec.label Words.activeLabel)
@@ -638,7 +638,7 @@ sections settings accounts bound f =
                 f.currency
                 (Remote.Loaded (List.map (\c -> Select.option c c) Api.currencies))
                 [ Select.settings settings ]
-            , Form.numberInput bound f.paymentDays [ NumberInput.decimals 0, NumberInput.settings settings ]
+            , Form.numberInput bound f.paymentDays [ NumberInput.settings settings ]
             , Form.select bound
                 f.defaultAccount
                 (Remote.map (List.map (\a -> Select.option a.id (a.code ++ " " ++ Locale.pick locale { nb = a.nameNb, en = a.name }))) accounts)

@@ -190,7 +190,7 @@ body revision v =
 
 
 type alias Option =
-    { id : Int, label : String, account : Maybe Int, vat : Maybe String }
+    { id : Int, label : String, account : Maybe Int, vat : Maybe String, paymentDays : Int }
 
 
 type ConflictField
@@ -235,6 +235,7 @@ type alias Model =
     , meta : Remote Api.Bills.Meta
     , latest : Remote Bill
     , conflict : ConflictResolver.State
+    , dueEdited : Bool
     }
 
 
@@ -276,6 +277,7 @@ init seed settings mode id =
       , meta = Remote.NotAsked |> Remote.refresh
       , latest = Remote.NotAsked
       , conflict = ConflictResolver.init "bill-conflict"
+      , dueEdited = mode == Edit
       }
     , Cmd.batch
         [ case id of
@@ -292,7 +294,7 @@ init seed settings mode id =
 
 optionDecoder : Decode.Decoder Option
 optionDecoder =
-    Decode.map5 (\id number name account vat -> { id = id, label = number ++ " " ++ name, account = account, vat = vat })
+    Decode.map6 (\id number name account vat days -> { id = id, label = number ++ " " ++ name, account = account, vat = vat, paymentDays = days })
         (Decode.field "id" Decode.int)
         (Decode.field "number" Decode.string)
         (Decode.field "name" Decode.string)
@@ -307,6 +309,7 @@ optionDecoder =
                         Just code
                 )
         )
+        (Decode.field "paymentDays" Decode.int)
 
 
 load : Int -> Cmd Msg
@@ -319,19 +322,49 @@ isDirty model =
     Form.isDirty model.form
 
 
+chosenSupplier : Model -> Form.State () -> Maybe Option
+chosenSupplier model state =
+    Form.get fields.supplier state
+        |> Maybe.andThen (\id -> Remote.withDefault [] model.suppliers |> List.filter (\o -> o.id == id) |> List.head)
+
+
+{-| The due date follows the bill date by the supplier's payment days (30 while none is chosen) until
+the person has set it, as on an invoice.
+-}
+followTerms : Model -> Form.State () -> ( Form.State (), Bool )
+followTerms model state =
+    let
+        changed field =
+            Form.get field state /= Form.get field model.form
+
+        follows =
+            Form.get fields.supplier state /= Form.get fields.supplier model.form || changed fields.billDate
+
+        edited =
+            model.dueEdited || (changed fields.dueDate && not follows)
+
+        days =
+            chosenSupplier model state |> Maybe.map .paymentDays |> Maybe.withDefault 30
+    in
+    ( case ( follows && not edited, Form.get fields.billDate state ) of
+        ( True, Just billed ) ->
+            Form.set fields.dueDate (Just (Date.addDays days billed)) state
+
+        _ ->
+            state
+    , edited
+    )
+
+
 {-| A new supplier choice fills the empty account and VAT code of each line from the supplier's defaults.
 -}
 prefill : Model -> Form.State () -> Form.State ()
 prefill model state =
-    let
-        chosen =
-            Form.get fields.supplier state
-    in
-    if model.mode /= New || chosen == Form.get fields.supplier model.form then
+    if model.mode /= New || Form.get fields.supplier state == Form.get fields.supplier model.form then
         state
 
     else
-        case Maybe.andThen (\id -> Remote.toMaybe model.suppliers |> Maybe.andThen (List.filter (\o -> o.id == id) >> List.head)) chosen of
+        case chosenSupplier model state of
             Just option ->
                 List.foldl
                     (\row ->
@@ -444,8 +477,11 @@ update settings msg model =
             let
                 ( state, cmd ) =
                     Form.update form inner model.form
+
+                ( filledIn, dueEdited ) =
+                    followTerms model (prefill model state)
             in
-            ( { model | form = prefill model state }, Cmd.map FormMsg cmd, NoEffect )
+            ( { model | form = filledIn, dueEdited = dueEdited }, Cmd.map FormMsg cmd, NoEffect )
 
         Save ->
             if Submission.status (Form.submission model.form) == FormLayout.Submitting then

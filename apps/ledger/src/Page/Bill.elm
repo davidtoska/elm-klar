@@ -14,7 +14,9 @@ import Copy.Bills as B
 import Copy.Customers as Words
 import Copy.PaymentRuns as P
 import Html exposing (Html)
+import Html.Attributes as Attributes
 import Json.Encode as Encode
+import Klar
 import Klar.Alert as Alert
 import Klar.ApprovalFlow as ApprovalFlow
 import Klar.Avatar as Avatar
@@ -49,6 +51,10 @@ type alias Model =
     , bill : Remote Bill
     , keys : Api.Keys
     , failure : Maybe String
+
+    -- a step was just taken here: the page says so, and the notice has the focus, as the button
+    -- that had it is gone
+    , stepped : Bool
     , acting : Maybe String
     , table : Table.State Int
     , payments : Table.State Int
@@ -69,6 +75,7 @@ type Asking
 
 type Msg
     = Got (Result Api.Failure Bill)
+    | NoOp
     | Reload
     | Act String
     | Done (Result Api.Failure Bill)
@@ -90,6 +97,7 @@ init seed id =
       , bill = Remote.NotAsked |> Remote.refresh
       , keys = Api.initKeys (seed ++ "-bill")
       , failure = Nothing
+      , stepped = False
       , acting = Nothing
       , table = Table.init "bill-lines-table"
       , payments = Table.init "bill-payments-table"
@@ -148,7 +156,7 @@ update settings msg model =
                     ( keys, cmd ) =
                         post settings model action (Encode.object []) Done
                 in
-                ( { model | keys = keys, failure = Nothing, acting = Just action }, cmd, NoEffect )
+                ( { model | keys = keys, failure = Nothing, stepped = False, acting = Just action }, cmd, NoEffect )
 
         Done result ->
             let
@@ -157,11 +165,14 @@ update settings msg model =
             in
             case result of
                 Ok bill ->
-                    ( { settled | bill = Remote.Loaded bill }, Cmd.none, NoEffect )
+                    ( { settled | bill = Remote.Loaded bill, stepped = True }, Klar.focus doneId NoOp, NoEffect )
 
                 Err failure ->
                     -- somebody may have decided it meanwhile: show the bill as it is now
-                    ( { settled | failure = Just failure.message, bill = Remote.refresh model.bill }, load model.id, Ui.unauthorized failure )
+                    ( { settled | failure = Just (Api.explain (Settings.locale settings) failure), bill = Remote.refresh model.bill }, load model.id, Ui.unauthorized failure )
+
+        NoOp ->
+            ( model, Cmd.none, NoEffect )
 
         TableMsg inner ->
             let
@@ -209,7 +220,7 @@ update settings msg model =
                 ( dialog, cmd ) =
                     ConfirmDialog.open (buttonId asking) (ConfirmDialog.clearFailure model.dialog)
             in
-            ( { model | dialog = dialog, asking = asking, text = "", fieldError = Nothing, failure = Nothing }, Cmd.map DialogMsg cmd, NoEffect )
+            ( { model | dialog = dialog, asking = asking, text = "", fieldError = Nothing, failure = Nothing, stepped = False }, Cmd.map DialogMsg cmd, NoEffect )
 
         TextChanged text ->
             ( { model | text = text, fieldError = Nothing }, Cmd.none, NoEffect )
@@ -254,7 +265,11 @@ update settings msg model =
             in
             case result of
                 Ok bill ->
-                    closeDialog { settled | bill = Remote.Loaded bill }
+                    let
+                        ( closed, cmd, effect ) =
+                            closeDialog { settled | bill = Remote.Loaded bill, stepped = True }
+                    in
+                    ( closed, Cmd.batch [ cmd, Klar.focus doneId NoOp ], effect )
 
                 Err failure ->
                     ( { settled
@@ -279,6 +294,11 @@ closeDialog model =
             ConfirmDialog.close model.dialog
     in
     ( { model | dialog = dialog, fieldError = Nothing }, Cmd.map DialogMsg cmd, NoEffect )
+
+
+doneId : String
+doneId =
+    "bill-done"
 
 
 buttonId : Asking -> String
@@ -360,6 +380,15 @@ view settings permissions model =
                         [ Alert.view [ Alert.tone Theme.Danger, Alert.id "bill-failure", Alert.settings settings ] message ]
 
                     Nothing ->
+                        []
+               )
+            ++ (case ( model.stepped, loaded ) of
+                    ( True, Just bill ) ->
+                        [ Html.div [ Attributes.id doneId, Attributes.tabindex -1 ]
+                            [ Alert.view [ Alert.tone Theme.Success, Alert.settings settings ] (B.stepDone locale bill) ]
+                        ]
+
+                    _ ->
                         []
                )
             ++ RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (Copy.loading locale), RemoteView.settings settings ]

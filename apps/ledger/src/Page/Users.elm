@@ -12,9 +12,11 @@ import Copy
 import Copy.Admin as A
 import Html exposing (Html)
 import Json.Encode as Encode
+import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
+import Klar.Date as Date
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale as Locale
@@ -127,7 +129,7 @@ update settings msg model =
             ( { model | email = v, failure = Nothing }, Cmd.none, NoEffect )
 
         RoleChosen v ->
-            ( { model | role = v }, Cmd.none, NoEffect )
+            ( { model | role = v, failure = Nothing }, Cmd.none, NoEffect )
 
         PasswordMsg inner ->
             let
@@ -357,17 +359,18 @@ columns settings =
                 ( Theme.Neutral, A.inactive locale )
         )
         []
-    , Table.text (Table.columnId "login") (A.colLastLogin locale) (\u -> lastLogin locale u) [ Table.width 200 ]
+    , Table.text (Table.columnId "login") (A.colLastLogin locale) (lastLogin settings) [ Table.width 200 ]
     ]
 
 
-lastLogin : Locale.Locale -> UserRow -> String
-lastLogin locale u =
-    if u.lastLogin == "" then
-        A.neverSignedIn locale
+lastLogin : Settings -> UserRow -> String
+lastLogin settings u =
+    case Date.posixFromIso u.lastLogin of
+        Just at ->
+            Ui.dateTime settings at
 
-    else
-        String.left 10 u.lastLogin
+        Nothing ->
+            A.neverSignedIn (Settings.locale settings)
 
 
 rowActions : Locale.Locale -> Api.Session.User -> Int -> UserRow -> List (Menu.Item Msg)
@@ -399,6 +402,19 @@ overlays settings model =
         problem field =
             model.failure |> Maybe.andThen (Api.fieldMessage field)
 
+        -- a refusal that belongs to no field: your own role, the last administrator, no answer
+        refused =
+            case model.failure of
+                Just failure ->
+                    if List.any (\field -> problem field /= Nothing) [ "name", "email", "password" ] then
+                        Html.text ""
+
+                    else
+                        Alert.view [ Alert.tone Theme.Danger, Alert.id "user-failure", Alert.settings settings ] (Api.explain locale failure)
+
+                Nothing ->
+                    Html.text ""
+
         ( title, message, confirm ) =
             case model.target of
                 Just ( u, True ) ->
@@ -416,7 +432,7 @@ overlays settings model =
         , Modal.settings settings
         , Modal.footer
             [ Button.view [ Button.secondary, Button.onClick CloseModal, Button.settings settings ] (A.cancel locale)
-            , Button.view [ Button.primary, Button.id "user-save", Button.onClick Save, Button.settings settings ] (A.save locale)
+            , Button.view [ Button.primary, Button.id "user-save", Button.loading model.saving, Button.onClick Save, Button.settings settings ] (A.save locale)
             ]
         ]
         model.modal
@@ -427,7 +443,8 @@ overlays settings model =
             A.edit locale
         )
         [ Layout.stack [ Layout.gap 3 ]
-            [ TextInput.view [ TextInput.id "user-name", TextInput.label (A.nameLabel locale), TextInput.required, TextInput.value model.name, TextInput.onInput NameChanged, TextInput.errorMaybe (problem "name"), TextInput.settings settings ]
+            [ refused
+            , TextInput.view [ TextInput.id "user-name", TextInput.label (A.nameLabel locale), TextInput.required, TextInput.value model.name, TextInput.onInput NameChanged, TextInput.errorMaybe (problem "name"), TextInput.settings settings ]
             , TextInput.view [ TextInput.id "user-email", TextInput.label (A.emailLabel locale), TextInput.required, TextInput.value model.email, TextInput.onInput EmailChanged, TextInput.errorMaybe (problem "email"), TextInput.settings settings ]
             , SegmentedControl.view
                 [ SegmentedControl.settings settings
@@ -439,8 +456,9 @@ overlays settings model =
                 ]
             , PasswordInput.view PasswordMsg
                 ([ PasswordInput.label (A.passwordLabel locale)
-                 , PasswordInput.hint (A.passwordHint locale)
+                 , PasswordInput.hint (A.passwordHint locale (model.editing == Nothing))
                  , PasswordInput.newPassword
+                 , PasswordInput.settings settings
                  , PasswordInput.errorMaybe (problem "password")
                  ]
                     ++ (if model.editing == Nothing then

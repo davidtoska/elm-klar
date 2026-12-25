@@ -179,9 +179,15 @@ passwordLabel locale =
     Locale.pick locale { nb = "Passord", en = "Password" }
 
 
-passwordHint : Locale -> String
-passwordHint locale =
-    Locale.pick locale { nb = "Minst 10 tegn. La stå tomt for å beholde det gamle.", en = "At least 10 characters. Leave empty to keep the old one." }
+{-| A new user must have a password; for one that exists an empty field changes nothing.
+-}
+passwordHint : Locale -> Bool -> String
+passwordHint locale isNew =
+    if isNew then
+        Locale.pick locale { nb = "Minst 10 tegn.", en = "At least 10 characters." }
+
+    else
+        Locale.pick locale { nb = "Minst 10 tegn. La stå tomt for å beholde det gamle.", en = "At least 10 characters. Leave empty to keep the old one." }
 
 
 matrixLabel : Locale -> String
@@ -196,7 +202,11 @@ lockedAdmin locale =
 
 unsaved : Locale -> Int -> String
 unsaved locale n =
-    Locale.pick locale { nb = String.fromInt n ++ " endringer er ikke lagret", en = String.fromInt n ++ " changes are not saved" }
+    if n == 1 then
+        Locale.pick locale { nb = "1 endring er ikke lagret", en = "1 change is not saved" }
+
+    else
+        Locale.pick locale { nb = String.fromInt n ++ " endringer er ikke lagret", en = String.fromInt n ++ " changes are not saved" }
 
 
 rolesSaved : Locale -> String

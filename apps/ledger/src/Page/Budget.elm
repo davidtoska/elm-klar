@@ -186,7 +186,7 @@ update settings msg model =
             ( fill settings budget.lines { model | busy = False }, Cmd.none, NoEffect )
 
         Proposed (Err failure) ->
-            ( { model | busy = False, refused = [ failure.message ] }, Cmd.none, Ui.unauthorized failure )
+            ( { model | busy = False, refused = [ Api.explain (Settings.locale settings) failure ] }, Cmd.none, Ui.unauthorized failure )
 
         Save ->
             case ( model.data, Sheet.saveLines (Settings.locale settings) (Budget.rows model.income ++ Budget.rows model.costs) ) of
@@ -252,7 +252,7 @@ refusedLines locale sent failure =
             []
 
         else
-            [ failure.message ]
+            [ Api.explain locale failure ]
 
     else
         Dict.toList failure.fields

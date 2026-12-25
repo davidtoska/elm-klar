@@ -4,6 +4,7 @@ module Ledger.Actions exposing
     , Event(..)
     , availability
     , button
+    , isOthers
     , lifecycle
     , reasonOf
     )
@@ -14,7 +15,8 @@ person has no permission for is `Hidden`; one the invoice's state forbids is `Un
 reason, drawn as a button that stays focusable and says why in a tooltip.
 -}
 
-import Api.Invoices exposing (InvoiceRow)
+import Api.Invoices exposing (Invoice)
+import Api.Session exposing (User)
 import Copy.Credits as Credits
 import Copy.Invoice as C
 import Copy.Invoices as T
@@ -29,8 +31,11 @@ import Klar.StateMachine as Machine
 import Klar.Tooltip as Tooltip
 
 
+{-| `Edit` and `Issue` of a draft are for the sales user who made it: `isOthers` says so.
+-}
 type Action
-    = Issue
+    = Edit
+    | Issue
     | Pay
     | Credit
     | WriteOff
@@ -52,9 +57,19 @@ type Event
     | WriteOffEvent
 
 
-availability : Locale -> List String -> InvoiceRow -> Action -> Availability
-availability locale permissions row action =
+{-| A sales user may read every draft and write only their own (plan, section 2).
+-}
+isOthers : User -> Invoice -> Bool
+isOthers user invoice =
+    user.role == "sales" && invoice.row.status == "draft" && invoice.createdById /= user.id
+
+
+availability : Locale -> List String -> User -> Invoice -> Action -> Availability
+availability locale permissions user invoice action =
     let
+        row =
+            invoice.row
+
         may permission =
             List.member permission permissions
 
@@ -62,9 +77,22 @@ availability locale permissions row action =
             row.kind == "invoice"
     in
     case action of
+        Edit ->
+            if not (may "invoice.draft") || row.status /= "draft" then
+                Hidden
+
+            else if isOthers user invoice then
+                Unavailable (T.reasonNotYours locale)
+
+            else
+                Available
+
         Issue ->
             if not (may "invoice.issue") then
                 Hidden
+
+            else if isOthers user invoice then
+                Unavailable (T.reasonNotYours locale)
 
             else if row.status == "draft" then
                 Available

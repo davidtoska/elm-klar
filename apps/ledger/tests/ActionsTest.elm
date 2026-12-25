@@ -1,6 +1,7 @@
 module ActionsTest exposing (suite)
 
-import Api.Invoices exposing (InvoiceRow)
+import Api.Invoices exposing (Invoice, InvoiceRow)
+import Api.Session exposing (User)
 import Expect
 import Klar.Locale as Locale
 import Klar.Money as Money exposing (Money)
@@ -42,9 +43,37 @@ accountant =
     [ "invoice.issue", "payment.register", "invoice.credit" ]
 
 
+invoiceOf : Int -> InvoiceRow -> Invoice
+invoiceOf author r =
+    { row = r
+    , ratePpm = 1000000
+    , creditOf = Nothing
+    , creditNotes = []
+    , customerAdvance = nok 0
+    , entryId = Nothing
+    , note = ""
+    , revision = 1
+    , createdBy = "A"
+    , createdById = author
+    , kid = ""
+    , customerNumber = ""
+    , creditOfNumber = ""
+    , lines = []
+    , payments = []
+    , reminders = []
+    , trail = []
+    , warnings = []
+    }
+
+
+user : Int -> String -> User
+user id role =
+    { id = id, email = "", name = "", role = role }
+
+
 available : List String -> InvoiceRow -> Action -> Availability
-available =
-    Actions.availability Locale.en
+available permissions r =
+    Actions.availability Locale.en permissions (user 1 "accountant") (invoiceOf 2 r)
 
 
 isUnavailable : Availability -> Bool
@@ -108,6 +137,18 @@ suite =
             \_ ->
                 Expect.equal [ Hidden, Hidden ]
                     (List.map (available accountant (row "credit_note" "issued" 1000 0)) [ Pay, Credit ])
+        , test "a sales user edits and issues the own draft, and is told why not another's" <|
+            \_ ->
+                let
+                    on author role action =
+                        Actions.availability Locale.en [ "invoice.draft", "invoice.issue" ] (user 1 role) (invoiceOf author (row "invoice" "draft" 1000 0)) action
+                in
+                Expect.equal
+                    ( [ Available, Available ], [ True, True ], [ Available, Available ] )
+                    ( List.map (on 1 "sales") [ Edit, Issue ]
+                    , List.map (on 2 "sales" >> isUnavailable) [ Edit, Issue ]
+                    , List.map (on 2 "accountant") [ Edit, Issue ]
+                    )
         , test "a draft cannot be printed" <|
             \_ ->
                 available [] (row "invoice" "draft" 1000 0) Print

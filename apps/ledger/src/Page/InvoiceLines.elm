@@ -64,7 +64,7 @@ view settings mayCode h bound f index r =
                 , Select.settings settings
                 ]
              , Form.textInput bound r.description [ TextInput.settings settings ]
-             , Form.numberInput bound r.quantity [ NumberInput.decimals 0, NumberInput.min 1, NumberInput.settings settings ]
+             , Form.numberInput bound r.quantity [ NumberInput.min 1, NumberInput.settings settings ]
              , Form.textInput bound r.unit [ TextInput.settings settings ]
              , Form.numberInput bound r.unitPrice [ NumberInput.decimals 2, NumberInput.min 0, NumberInput.settings settings ]
              , Form.numberInput bound r.discount [ NumberInput.decimals 2, NumberInput.min 0, NumberInput.settings settings ]

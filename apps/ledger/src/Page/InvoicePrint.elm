@@ -14,6 +14,7 @@ import Html exposing (Html)
 import Html.Attributes as Attributes
 import Klar.Alert as Alert
 import Klar.Button as Button
+import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
 import Klar.Icon as Icon
 import Klar.Layout as Layout
@@ -238,8 +239,7 @@ document settings i customer company =
             ]
         , Layout.grid [ Layout.columns 2, Layout.gap 6 ]
             [ Layout.stack [ Layout.gap 1 ]
-                [ Text.headingAt 2 (C.vatSummary locale)
-                , Html.table [ Attributes.class "print-lines" ]
+                [ Html.table [ Attributes.class "print-lines" ]
                     [ Html.caption [ Attributes.class "print-caption" ] [ Html.text (C.vatSummary locale) ]
                     , Html.thead []
                         [ Html.tr []
@@ -278,7 +278,7 @@ document settings i customer company =
                 Html.text ""
 
               else
-                Text.muted (C.paymentTerms locale company.termsDays)
+                Text.muted (C.paymentTerms locale (Maybe.map2 Date.diffDays (Date.fromIso row.issueDate) (Date.fromIso row.dueDate)))
             ]
         ]
 

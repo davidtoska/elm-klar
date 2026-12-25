@@ -25,6 +25,7 @@ import Copy
 import Copy.Customers as Words
 import Copy.Lists as Lists
 import Html exposing (Html)
+import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Card as Card
@@ -100,7 +101,7 @@ form =
         |> Spec.with (Spec.text "Country" |> Spec.required |> Spec.rules [ Validate.minLength 2, Validate.maxLength 2 ] |> Spec.label Lists.country)
         |> Spec.with (Spec.choice Ids.string "Currency" |> Spec.required |> Spec.label Lists.currency)
         |> Spec.with (Spec.text "VAT number" |> Spec.serverKey "vatNo" |> Spec.rules [ Validate.maxLength 20 ] |> Spec.label Words.vatNo)
-        |> Spec.with (Spec.number "Payment days" |> Spec.required |> Spec.whole |> Spec.range 0 120 |> Spec.serverKey "paymentDays" |> Spec.label Words.paymentDays)
+        |> Spec.with (Spec.number "Payment days" |> Spec.range 0 120 |> Spec.serverKey "paymentDays" |> Spec.label Words.paymentDays |> Spec.required |> Ui.wholeNumber)
         |> Spec.with (Spec.toggle "Active" |> Spec.label Words.activeLabel)
         |> Spec.with (Spec.masked MaskedInput.norwegianOrganisationNumber "Organisation number" |> Spec.serverKey "orgNo" |> Spec.label Words.orgNo)
         |> Spec.with (Spec.text "Address" |> Spec.rules [ Validate.maxLength 120 ] |> Spec.label Words.address)
@@ -202,7 +203,8 @@ valuesOf c =
     }
 
 
-{-| A new customer starts in Norway, in kroner, with 30 days and Norwegian documents.
+{-| A new customer starts in Norway, in kroner, with 30 days (until the company's own terms are
+known) and Norwegian documents.
 -}
 blank : Form.State ()
 blank =
@@ -268,6 +270,7 @@ type alias Model =
 
 type Msg
     = GotCustomer (Result Api.Failure Api.Customers.Detail)
+    | GotTerms (Result Api.Failure Int)
     | Reload
     | FormMsg Form.Msg
     | Save
@@ -294,7 +297,7 @@ init seed mode id =
             load customerId
 
         Nothing ->
-            Cmd.none
+            Ui.get "/api/company" (Decode.field "invoiceTermsDays" Decode.int) GotTerms
     )
 
 
@@ -366,6 +369,21 @@ update settings msg model =
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )
+
+        GotTerms result ->
+            case result of
+                Ok days ->
+                    ( if Form.get fields.paymentDays model.form == Just 30 then
+                        { model | form = Ui.byItself (Form.set fields.paymentDays (Just (toFloat days))) model.form }
+
+                      else
+                        model
+                    , Cmd.none
+                    , NoEffect
+                    )
+
+                Err failure ->
+                    ( model, Cmd.none, Ui.unauthorized failure )
 
         FormMsg inner ->
             let
@@ -620,7 +638,7 @@ sections settings bound f =
                 f.currency
                 (Remote.Loaded (List.map (\c -> Select.option c c) Api.currencies))
                 [ Select.settings settings ]
-            , Form.numberInput bound f.paymentDays [ NumberInput.decimals 0, NumberInput.settings settings ]
+            , Form.numberInput bound f.paymentDays [ NumberInput.settings settings ]
             , Form.select bound
                 f.language
                 (Remote.Loaded [ Select.option "nb" (Words.languageNb locale), Select.option "en" (Words.languageEn locale) ])

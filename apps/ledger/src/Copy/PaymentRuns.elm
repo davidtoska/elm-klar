@@ -216,6 +216,9 @@ itemState locale code =
         "paid" ->
             Locale.pick locale { nb = "Betalt", en = "Paid" }
 
+        "out" ->
+            Locale.pick locale { nb = "Tatt ut", en = "Removed" }
+
         "gone" ->
             Locale.pick locale { nb = "Tilbakeført", en = "Reversed" }
 

@@ -67,7 +67,7 @@ type alias Line =
     , date : String
     , memo : String
     , account : String
-    , basis : Money
+    , basis : Maybe Money
     , tax : Money
     }
 
@@ -156,7 +156,7 @@ lineListDecoder =
                     |> req "date" Decode.string
                     |> req "memo" Decode.string
                     |> req "account" Decode.string
-                    |> andMap (nokMoney "basis")
+                    |> andMap (Decode.maybe (nokMoney "basis"))
                     |> andMap (nokMoney "tax")
                 )
             )

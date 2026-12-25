@@ -151,7 +151,7 @@ view settings model =
                     , case model.failure of
                         Just failure ->
                             if Dict.isEmpty failure.fields then
-                                Alert.view [ Alert.tone Theme.Danger, Alert.title (Shell.signInFailed locale), Alert.settings settings ] (failureText failure)
+                                Alert.view [ Alert.tone Theme.Danger, Alert.title (Shell.signInFailed locale), Alert.settings settings ] (Api.explain locale failure)
 
                             else
                                 Html.text ""
@@ -218,12 +218,3 @@ view settings model =
                 ]
             ]
         ]
-
-
-failureText : Api.Failure -> String
-failureText failure =
-    if String.isEmpty failure.message then
-        failure.code
-
-    else
-        failure.message

@@ -21,6 +21,8 @@ import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
+import Klar.Format as Format
+import Klar.Icon as Icon
 import Klar.Kbd as Kbd
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -41,7 +43,7 @@ import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Ledger.Suggest as Suggest
 import Page.ReconcileDialog as Dialog
-import Page.ReconcileTypes exposing (Model, Msg(..), lineOf, rowId)
+import Page.ReconcileTypes exposing (Model, Msg(..), detailId, lineOf, rowId)
 import Route
 import Ui exposing (Effect(..))
 
@@ -128,7 +130,7 @@ view context model =
                     , Alert.onDismiss Dismiss
                     , Alert.settings settings
                     ]
-                    failure.message
+                    (Api.explain locale failure)
 
             Nothing ->
                 Html.text ""
@@ -145,12 +147,25 @@ view context model =
             , SegmentedControl.onChange StatusChosen
             ]
         , Splitter.view SplitMsg
-            [ Splitter.height 640, Splitter.stackBelow 900, Splitter.settings settings ]
+            [ Splitter.height 640, Splitter.stackBelow 900, Splitter.stackedAsContent, Splitter.settings settings ]
             model.split
             [ Splitter.pane (T.linesLabel locale) (viewList context model) |> Splitter.minPixels 320
-            , Splitter.pane (T.detailHeading locale) (viewDetail context model) |> Splitter.minPixels 320
+            , Splitter.pane (T.detailHeading locale)
+                (Html.div [ Attr.id detailId, Attr.tabindex -1 ]
+                    [ if model.below then
+                        Layout.stack [ Layout.gap 3 ]
+                            [ Layout.row []
+                                [ Button.view [ Button.ghost, Button.small, Button.id "reconcile-back", Button.icon Icon.arrowUp, Button.onClick BackToList, Button.settings settings ] (T.backToList locale) ]
+                            , viewDetail context model
+                            ]
+
+                      else
+                        viewDetail context model
+                    ]
+                )
+                |> Splitter.minPixels 320
             ]
-        , Text.caption (T.keysHelp locale)
+        , Text.caption (T.keysHelp locale (Context.can context "bank.reconcile"))
         ]
 
 
@@ -353,7 +368,7 @@ suggestionsView context model line =
                 model.suggestions
                 (\suggestions ->
                     if List.isEmpty suggestions then
-                        [ Alert.view [ Alert.tone Theme.Info, Alert.title (T.noSuggestion locale), Alert.id "reconcile-none", Alert.settings settings ] (T.noSuggestionText locale) ]
+                        [ Alert.view [ Alert.tone Theme.Info, Alert.title (T.noSuggestion locale), Alert.id "reconcile-none", Alert.settings settings ] (T.noSuggestionText locale canWrite) ]
 
                     else
                         List.indexedMap (suggestionCard settings canWrite model.busy line) suggestions
@@ -428,7 +443,7 @@ suggestionCard settings canWrite busy line index s =
                     ++ [ Text.caption (T.postsPayment locale "1920") ]
                     ++ differenceNote settings s
                     ++ (if s.impliedRatePpm > 0 then
-                            [ Text.caption (P.foreignNote locale (impliedRate s.impliedRatePpm)) ]
+                            [ Text.caption (P.foreignNote locale (Format.decimal locale 3 (toFloat s.impliedRatePpm / 1000000))) ]
 
                         else
                             []
@@ -486,15 +501,6 @@ suggestionCard settings canWrite busy line index s =
                    )
             )
         ]
-
-
-impliedRate : Int -> String
-impliedRate ppm =
-    let
-        thousandths =
-            round (toFloat ppm / 1000)
-    in
-    String.fromInt (thousandths // 1000) ++ "." ++ String.padLeft 3 '0' (String.fromInt (modBy 1000 thousandths))
 
 
 differenceNote : Settings -> Suggestion -> List (Html Msg)

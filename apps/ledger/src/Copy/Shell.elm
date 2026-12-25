@@ -1,6 +1,7 @@
 module Copy.Shell exposing
     ( aboutYou
     , appearance
+    , backTo
     , checkingSession
     , demoUsersHint
     , demoUsersTitle
@@ -22,6 +23,8 @@ module Copy.Shell exposing
     , notifications
     , password
     , permissions
+    , recordNotFound
+    , recordNotFoundText
     , role
     , search
     , sessionEnded
@@ -168,6 +171,24 @@ role locale =
 permissions : Locale -> String
 permissions locale =
     Locale.pick locale { nb = "Rettigheter", en = "Permissions" }
+
+
+backTo : Locale -> String -> String
+backTo locale place =
+    Locale.pick locale { nb = "Tilbake til " ++ place, en = "Back to " ++ place }
+
+
+recordNotFound : Locale -> String
+recordNotFound locale =
+    Locale.pick locale { nb = "Finnes ikke", en = "Not found" }
+
+
+recordNotFoundText : Locale -> String
+recordNotFoundText locale =
+    Locale.pick locale
+        { nb = "Det er ingenting på denne adressen. Det kan være slettet, eller adressen er feil."
+        , en = "There is nothing at this address. It may have been deleted, or the address is wrong."
+        }
 
 
 notFoundText : Locale -> String

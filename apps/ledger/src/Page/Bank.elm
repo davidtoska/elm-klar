@@ -196,7 +196,7 @@ accountCard settings a =
             ]
         ]
         [ Layout.stack [ Layout.gap 3 ]
-            [ Stat.row
+            [ Stat.row <|
                 [ Stat.view [ Stat.label (T.ledgerBalance locale), Stat.money a.ledgerBalance, Stat.settings settings ]
                 , Stat.view [ Stat.label (T.statementBalance locale), Stat.money a.statementBalance, Stat.settings settings ]
                 , Stat.view
@@ -207,6 +207,19 @@ accountCard settings a =
                     ]
                 , Stat.view [ Stat.label (T.inLedgerNotOnStatement locale), Stat.money a.inLedgerNotOnStatement, Stat.settings settings ]
                 ]
+                    ++ (if a.ignoredCount > 0 then
+                            -- Without these the figures before do not reach the statement balance.
+                            [ Stat.view
+                                [ Stat.label (T.ignoredSum locale)
+                                , Stat.money a.ignoredSum
+                                , Stat.caption (T.ignoredLines locale a.ignoredCount)
+                                , Stat.settings settings
+                                ]
+                            ]
+
+                        else
+                            []
+                       )
             , if total > 0 then
                 Progress.view
                     [ Progress.outOf a.matchedCount total
@@ -235,7 +248,7 @@ columns settings =
             Settings.locale settings
     in
     [ Table.text (Table.columnId "filename") (T.colFile locale) .filename [ Table.minWidth 160 ]
-    , Table.text (Table.columnId "account") (T.colAccount locale) .bankAccountName []
+    , Table.text (Table.columnId "account") (T.colAccount locale) (\i -> Locale.pick locale { nb = i.bankAccountNameNb, en = i.bankAccountName }) []
     , Table.dateTime (Table.columnId "uploadedAt") (T.colUploaded locale) .uploadedAt [ Table.width 170 ]
     , Table.text (Table.columnId "by") (T.colBy locale) .uploadedBy []
     , Table.text (Table.columnId "period") (T.colPeriod locale) (\i -> periodText settings i) [ Table.unsortable, Table.width 200 ]

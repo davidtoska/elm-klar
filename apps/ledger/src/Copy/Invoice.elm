@@ -397,12 +397,25 @@ dueDate locale =
     Locale.pick locale { nb = "Forfallsdato", en = "Due date" }
 
 
-paymentTerms : Locale -> Int -> String
+{-| The terms of this invoice, from its own dates: the company's or the customer's usual terms may differ.
+-}
+paymentTerms : Locale -> Maybe Int -> String
 paymentTerms locale days =
-    Locale.pick locale
-        { nb = "Betalingsfrist " ++ String.fromInt days ++ " dager. Oppgi KID ved betaling."
-        , en = "Payment terms " ++ String.fromInt days ++ " days. Quote the KID when you pay."
-        }
+    case days of
+        Just 0 ->
+            Locale.pick locale { nb = "Forfaller samme dag. Oppgi KID ved betaling.", en = "Due the same day. Quote the KID when you pay." }
+
+        Just 1 ->
+            Locale.pick locale { nb = "Betalingsfrist 1 dag. Oppgi KID ved betaling.", en = "Payment terms 1 day. Quote the KID when you pay." }
+
+        Just n ->
+            Locale.pick locale
+                { nb = "Betalingsfrist " ++ String.fromInt n ++ " dager. Oppgi KID ved betaling."
+                , en = "Payment terms " ++ String.fromInt n ++ " days. Quote the KID when you pay."
+                }
+
+        Nothing ->
+            Locale.pick locale { nb = "Oppgi KID ved betaling.", en = "Quote the KID when you pay." }
 
 
 billTo : Locale -> String

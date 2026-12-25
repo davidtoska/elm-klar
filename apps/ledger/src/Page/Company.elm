@@ -85,7 +85,7 @@ form =
         |> Spec.with (Spec.text "City" |> Spec.rules [ Validate.maxLength 60 ] |> Spec.label Words.city)
         |> Spec.with (Spec.text "Bank account" |> Spec.required |> Spec.serverKey "bankAccountNo" |> Spec.rules [ Validate.maxLength 16 ] |> Spec.label S.bankAccount)
         |> Spec.with (Spec.text "IBAN" |> Spec.rules [ Validate.maxLength 40 ])
-        |> Spec.with (Spec.number "Invoice terms" |> Spec.required |> Spec.whole |> Spec.range 0 120 |> Spec.serverKey "invoiceTermsDays" |> Spec.label S.terms)
+        |> Spec.with (Spec.number "Invoice terms" |> Spec.range 0 120 |> Spec.serverKey "invoiceTermsDays" |> Spec.label S.terms |> Spec.required |> Ui.wholeNumber)
         |> Spec.with (Spec.money Money.nok "Second approval from" |> Spec.required |> Spec.serverKey "billApprovalThreshold" |> Spec.label S.threshold)
         |> Spec.with (Spec.money Money.nok "Reminder fee" |> Spec.required |> Spec.serverKey "reminderFee" |> Spec.label S.reminderFee)
         |> Spec.with (Spec.money Money.nok "Highest reminder fee" |> Spec.required |> Spec.serverKey "reminderFeeMax" |> Spec.label S.reminderFeeMax)
@@ -543,7 +543,7 @@ body settings bound f =
     , FormLayout.section (S.termsSection locale)
         ""
         [ FormLayout.grid 2
-            [ Form.numberInput bound f.terms [ NumberInput.decimals 0, NumberInput.settings settings ]
+            [ Form.numberInput bound f.terms [ NumberInput.settings settings ]
             , Form.moneyInput bound f.threshold [ MoneyInput.hint (S.thresholdHint locale), MoneyInput.settings settings ]
             , Form.moneyInput bound f.fee [ MoneyInput.hint (S.reminderFeeHint locale), MoneyInput.settings settings ]
             , Form.moneyInput bound f.feeMax [ MoneyInput.settings settings ]

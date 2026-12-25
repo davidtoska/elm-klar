@@ -567,7 +567,7 @@ view context model =
             Just failure ->
                 Alert.view
                     [ Alert.tone Theme.Danger, Alert.id "bank-rules-failure", Alert.title (T.orderFailed locale), Alert.onDismiss Dismiss, Alert.settings settings ]
-                    failure.message
+                    (Api.explain locale failure)
 
             Nothing ->
                 Html.text ""

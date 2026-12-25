@@ -20,6 +20,7 @@ import Api
 import Api.Customers
 import Api.Invoices
 import Api.Products
+import Context exposing (Context)
 import Copy
 import Copy.InvoiceEditor as W
 import Dict exposing (Dict)
@@ -41,6 +42,7 @@ import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.TextInput as TextInput
+import Ledger.Actions as Actions
 import Ledger.InvoiceTotals as InvoiceTotals
 import Page.InvoiceCustomer as InvoiceCustomer
 import Page.InvoiceForm as F exposing (Fields, LineFields, fields, form)
@@ -238,7 +240,13 @@ update settings msg model =
         GotCustomer result ->
             case result of
                 Ok detail ->
-                    ( chooseCustomer settings False detail.customer model, Cmd.none, NoEffect )
+                    -- a new invoice from a customer's page starts as if the customer was chosen in the form;
+                    -- a draft or a copy keeps its own currency
+                    let
+                        chosen =
+                            chooseCustomer (model.mode == New && model.base == Nothing) detail.customer model
+                    in
+                    ( chosen, fetchRate chosen.form, NoEffect )
 
                 Err failure ->
                     ( model, Cmd.none, Ui.unauthorized failure )
@@ -248,7 +256,7 @@ update settings msg model =
                 ( editor, effect ) =
                     Ui.settle model.editor result
             in
-            ( { model | editor = editor }, Cmd.none, effect )
+            ( applyTerms { model | editor = editor }, Cmd.none, effect )
 
         FormMsg inner ->
             let
@@ -273,7 +281,7 @@ update settings msg model =
             case result of
                 Ok ppm ->
                     if Form.get fields.currency model.form == Just currency && Maybe.map Date.toIso (Form.get fields.issueDate model.form) == Just date then
-                        ( { model | form = Form.set fields.rate (Just (toFloat ppm / 1000000)) model.form }, Cmd.none, NoEffect )
+                        ( { model | form = Ui.byItself (Form.set fields.rate (Just (toFloat ppm / 1000000))) model.form }, Cmd.none, NoEffect )
 
                     else
                         ( model, Cmd.none, NoEffect )
@@ -292,7 +300,7 @@ update settings msg model =
             ( case outcome of
                 InvoiceCustomer.Created c ->
                     { withDialog | customers = Dict.map (\_ hits -> Remote.map (\cs -> c :: cs) hits) withDialog.customers }
-                        |> chooseCustomer settings (model.mode == New) c
+                        |> chooseCustomer (model.mode == New) c
 
                 _ ->
                     withDialog
@@ -490,7 +498,7 @@ afterForm settings state formCmd model =
 
         ( opened, openCmd ) =
             if creating then
-                InvoiceCustomer.open (Form.domId fields.customer) typedName model.newCustomer
+                InvoiceCustomer.open (Form.domId fields.customer) typedName (companyTerms model) model.newCustomer
 
             else
                 ( model.newCustomer, Cmd.none )
@@ -514,12 +522,12 @@ afterForm settings state formCmd model =
         stepped =
             case ( customerChanged, chosen ) of
                 ( True, Just c ) ->
-                    chooseCustomer settings (model.mode == New) c withCustomer
+                    chooseCustomer (model.mode == New) c withCustomer
                         |> (\m -> { m | form = F.retag (\id -> findProduct m id |> Maybe.map .vatCode) c rows m.form })
 
                 _ ->
-                    if issueChanged && not withCustomer.dueEdited then
-                        { withCustomer | form = F.setDue withCustomer.customer withCustomer.form }
+                    if issueChanged then
+                        applyTerms withCustomer
 
                     else
                         withCustomer
@@ -599,8 +607,8 @@ findCustomer model id =
 {-| A customer is chosen: keep it for the VAT default and the totals, take its currency on a
 new invoice, and move the due date to its terms until the user has typed one.
 -}
-chooseCustomer : Settings -> Bool -> Api.Customers.Customer -> Model -> Model
-chooseCustomer _ takeCurrency c model =
+chooseCustomer : Bool -> Api.Customers.Customer -> Model -> Model
+chooseCustomer takeCurrency c model =
     let
         withCurrency state =
             if takeCurrency && Form.get fields.currency state /= Just c.currency then
@@ -608,20 +616,24 @@ chooseCustomer _ takeCurrency c model =
 
             else
                 state
-
-        withCustomer =
-            Form.setOption fields.customer (Select.option c.id (customerLabel c)) model.form
-                |> withCurrency
     in
-    { model
-        | customer = Just c
-        , form =
-            if model.dueEdited then
-                withCustomer
+    applyTerms { model | customer = Just c, form = Ui.byItself (Form.setOption fields.customer (Select.option c.id (customerLabel c)) >> withCurrency) model.form }
 
-            else
-                F.setDue (Just c) withCustomer
-    }
+
+companyTerms : Model -> Int
+companyTerms model =
+    Remote.toMaybe model.editor |> Maybe.map .termsDays |> Maybe.withDefault 30
+
+
+{-| The due date follows the terms until the person has set one.
+-}
+applyTerms : Model -> Model
+applyTerms model =
+    if model.dueEdited then
+        model
+
+    else
+        { model | form = Ui.byItself (F.setDue (model.customer |> Maybe.map .paymentDays |> Maybe.withDefault (companyTerms model))) model.form }
 
 
 
@@ -633,8 +645,8 @@ isForeign model =
     model.customer |> Maybe.map (\c -> c.country /= "NO" && c.country /= "") |> Maybe.withDefault False
 
 
-view : Settings -> List String -> Model -> Html Msg
-view settings allowed model =
+view : Context -> Model -> Html Msg
+view { settings, permissions, user } model =
     let
         locale =
             Settings.locale settings
@@ -655,20 +667,24 @@ view settings allowed model =
                     Route.href Route.Invoices
 
         mayCode =
-            List.member "ledger.read" allowed
+            List.member "ledger.read" permissions
 
         frame _ =
-            [ Ui.formFrame settings
-                { id = "invoice-form"
-                , form = form
-                , state = model.form
-                , toMsg = FormMsg
-                , onSave = Save
-                , saveLabel = W.saveDraft locale
-                , cancel = Just cancel
-                , body = sections settings mayCode (List.member "customer.manage" allowed) model
-                }
-            ]
+            if model.mode == Edit && Maybe.map (Actions.isOthers user) model.base == Just True then
+                [ InvoiceSide.notYours settings ]
+
+            else
+                [ Ui.formFrame settings
+                    { id = "invoice-form"
+                    , form = form
+                    , state = model.form
+                    , toMsg = FormMsg
+                    , onSave = Save
+                    , saveLabel = W.saveDraft locale
+                    , cancel = Just cancel
+                    , body = sections settings mayCode (List.member "customer.manage" permissions) model
+                    }
+                ]
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings { title = title, subtitle = "", back = Just ( cancel, Copy.invoices locale ), actions = [], badges = [] }

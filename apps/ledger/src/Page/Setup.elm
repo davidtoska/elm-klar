@@ -1,4 +1,4 @@
-module Page.Setup exposing (Model, Msg, enter, isDirty, overlays, update, view)
+module Page.Setup exposing (Model(..), Msg, enter, isDirty, overlays, update, view)
 
 {-| The screens that set the application up, as one page of `Pages`: the products, the company and
 the exchange rates (S31), the users and the roles (S22), and the bank rules (S28). The
@@ -183,6 +183,9 @@ isDirty model =
 
         PaymentRuns page ->
             Page.PaymentRuns.isDirty page
+
+        Roles page ->
+            Page.Roles.isDirty page
 
         _ ->
             False

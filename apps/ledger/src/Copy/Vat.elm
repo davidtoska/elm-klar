@@ -6,6 +6,7 @@ module Copy.Vat exposing
     , colAccount
     , colBasis
     , colCode
+    , colDate
     , colDue
     , colEntry
     , colMemo
@@ -91,6 +92,11 @@ notSent =
 colTerm : Locale -> String
 colTerm =
     t "Term" "Termin"
+
+
+colDate : Locale -> String
+colDate =
+    t "Date" "Dato"
 
 
 colPeriod : Locale -> String
@@ -207,7 +213,11 @@ reconciles =
 
 uncodedText : Locale -> Int -> String
 uncodedText locale n =
-    t (String.fromInt n ++ " lines on VAT accounts carry no VAT code.") (String.fromInt n ++ " linjer på mva-kontoer har ingen mva-kode.") locale
+    if n == 1 then
+        t "1 line on a VAT account carries no VAT code." "1 linje på en mva-konto har ingen mva-kode." locale
+
+    else
+        t (String.fromInt n ++ " lines on VAT accounts carry no VAT code.") (String.fromInt n ++ " linjer på mva-kontoer har ingen mva-kode.") locale
 
 
 nothingToReport : Locale -> String
@@ -237,7 +247,7 @@ confirmTitle locale term =
 
 confirmBody : Locale -> String
 confirmBody =
-    t "A settlement entry dated today moves the VAT of the term to the settlement account, and the term is locked: nothing with a VAT code can be posted in it afterwards. This cannot be undone here." "Et oppgjørsbilag datert i dag flytter mva for terminen til oppgjørskontoen, og terminen låses: ingenting med mva-kode kan bokføres i den etterpå. Dette kan ikke angres her."
+    t "A settlement entry dated today moves the VAT of the term to the settlement account, and the term is locked: nothing with a VAT code can be posted in it afterwards. A filed return can be reopened for correction, with a reason, and filed again." "Et oppgjørsbilag datert i dag flytter mva for terminen til oppgjørskontoen, og terminen låses: ingenting med mva-kode kan bokføres i den etterpå. En innsendt melding kan åpnes for rettelse, med en begrunnelse, og sendes inn på nytt."
 
 
 confirmLabel : Locale -> String

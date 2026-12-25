@@ -1,4 +1,4 @@
-module Page.ReconcileTypes exposing (Kind(..), Model, Msg(..), ids, lineOf, rowId)
+module Page.ReconcileTypes exposing (Done(..), Kind(..), Model, Msg(..), detailId, ids, lineOf, rowId)
 
 {-| The state and the messages of the reconciliation workbench, shared by its update and its view.
 -}
@@ -59,9 +59,19 @@ type alias Model =
     , keys : Api.Keys
     , busy : Bool
     , failure : Maybe Api.Failure
-    , lastMatched : Maybe Int
+    , last : Maybe Done
+    , below : Bool
     , dialog : Dialog.Model
     }
+
+
+{-| What the key `u` and a toast's Undo take back: a match, an ignored line, or a whole batch of
+exact matches.
+-}
+type Done
+    = DidMatch Int
+    | DidIgnore Int
+    | DidBatch Int
 
 
 type Kind
@@ -71,6 +81,7 @@ type Kind
     | Restoring
     | Unmatching
     | Undoing
+    | Reopening
 
 
 type Msg
@@ -92,14 +103,15 @@ type Msg
     | RestoreSelected
     | UnmatchSelected
     | UndoLast
-    | UndoLine Int
+    | Undo Done
+    | Placed Bool
+    | BackToList
     | CreateRule Int
     | Acted Kind Int (Result Api.Failure R.Detail)
     | AskExact
     | ConfirmExact
     | CancelExact
     | Exacted (Result Api.Failure R.Accepted)
-    | UndoBatch Int
     | BatchUndone (Result Api.Failure R.Accepted)
     | SplitMsg Splitter.Msg
     | ToastMsg Toast.Msg
@@ -117,6 +129,13 @@ lineOf : Model -> Maybe Line
 lineOf model =
     model.selected
         |> Maybe.andThen (\id -> Remote.withDefault [] model.lines |> List.filter (\l -> l.id == id) |> List.head)
+
+
+{-| The pane of the selected line, which takes the focus on a narrow screen.
+-}
+detailId : String
+detailId =
+    "reconcile-detail"
 
 
 rowId : Int -> String

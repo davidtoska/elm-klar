@@ -8,6 +8,7 @@ use an advance or write it off (`Page.InvoiceMoney`), print.
 
 import Api
 import Api.Invoices
+import Context exposing (Context)
 import Copy.Credits as Credits
 import Copy.Invoice as C
 import Copy.Invoices as T
@@ -451,8 +452,8 @@ keepAmountFor invoice state =
 -- VIEW
 
 
-view : Settings -> List String -> Model -> Html Msg
-view settings permissions model =
+view : Context -> Model -> Html Msg
+view { settings, permissions, user } model =
     let
         locale =
             Settings.locale settings
@@ -468,7 +469,7 @@ view settings permissions model =
                 i.row.number
 
         can i action =
-            Actions.availability locale permissions i.row action
+            Actions.availability locale permissions user i action
 
         issuing =
             ConfirmDialog.isBusy model.confirm
@@ -494,21 +495,15 @@ view settings permissions model =
 
         draftLinks i =
             if List.member "invoice.draft" permissions then
-                (if i.row.status == "draft" then
-                    [ Button.view
-                        [ Button.secondary
-                        , Button.icon Icon.edit
-                        , Button.id "invoice-edit"
-                        , Button.href (Link.internal (Route.href (Route.InvoiceEdit i.row.id)))
-                        , Button.settings settings
-                        ]
-                        (T.edit locale)
-                    , Html.map DeleteMsg (Page.InvoiceDelete.button settings model.delete)
-                    ]
+                [ Actions.button settings
+                    { id = "invoice-edit", label = T.edit locale, icon = Icon.edit, primary = False, loading = False, onClick = Nothing, href = Just ( Route.href (Route.InvoiceEdit i.row.id), False ) }
+                    (can i Actions.Edit)
+                , if can i Actions.Edit == Actions.Available then
+                    Html.map DeleteMsg (Page.InvoiceDelete.button settings model.delete)
 
-                 else
-                    []
-                )
+                  else
+                    Html.text ""
+                ]
                     ++ (if i.row.kind == "invoice" then
                             [ Button.view
                                 [ Button.secondary
@@ -563,7 +558,7 @@ view settings permissions model =
         , Card.view [ Card.title (C.details locale), Card.headingLevel 2, Card.id "invoice-body" ]
             (RemoteView.view [ RemoteView.id "invoice-region", RemoteView.onRetry Reload, RemoteView.loadingLabel (C.loading locale), RemoteView.settings settings ]
                 model.invoice
-                (\i -> [ Parts.details settings i ])
+                (\i -> [ Parts.details settings (List.member "ledger.read" permissions) i ])
             )
         , Card.view [ Card.title (C.lines locale), Card.headingLevel 2 ]
             [ Table.view LinesMsg

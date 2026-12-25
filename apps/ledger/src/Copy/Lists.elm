@@ -2,6 +2,7 @@ module Copy.Lists exposing
     ( accountKind
     , accountsIntro
     , accountsLabel
+    , amountIn
     , balance
     , clearFilters
     , code
@@ -179,6 +180,13 @@ memo locale =
 currency : Locale -> String
 currency locale =
     Locale.pick locale { nb = "Valuta", en = "Currency" }
+
+
+{-| The amount of one record in its own currency; `total` is a column in kroner.
+-}
+amountIn : Locale -> String -> String
+amountIn locale unit =
+    Locale.pick locale { nb = "Beløp (" ++ unit ++ ")", en = "Amount (" ++ unit ++ ")" }
 
 
 total : Locale -> String

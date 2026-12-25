@@ -154,17 +154,29 @@ forYou locale =
 
 forYouDrafts : Locale -> Int -> String
 forYouDrafts locale n =
-    Locale.pick locale { nb = String.fromInt n ++ " fakturakladder av deg", en = String.fromInt n ++ " of your invoices are drafts" }
+    if n == 1 then
+        Locale.pick locale { nb = "1 fakturakladd av deg", en = "1 of your invoices is a draft" }
+
+    else
+        Locale.pick locale { nb = String.fromInt n ++ " fakturakladder av deg", en = String.fromInt n ++ " of your invoices are drafts" }
 
 
 forYouOverdue : Locale -> Int -> String
 forYouOverdue locale n =
-    Locale.pick locale { nb = String.fromInt n ++ " av kundene dine har forfalte fakturaer", en = String.fromInt n ++ " of your customers are overdue" }
+    if n == 1 then
+        Locale.pick locale { nb = "1 av kundene dine har forfalte fakturaer", en = "1 of your customers is overdue" }
+
+    else
+        Locale.pick locale { nb = String.fromInt n ++ " av kundene dine har forfalte fakturaer", en = String.fromInt n ++ " of your customers are overdue" }
 
 
 forYouApprovals : Locale -> Int -> String
 forYouApprovals locale n =
-    Locale.pick locale { nb = String.fromInt n ++ " perioder venter på din godkjenning", en = String.fromInt n ++ " periods wait for your approval" }
+    if n == 1 then
+        Locale.pick locale { nb = "1 periode venter på din godkjenning", en = "1 period waits for your approval" }
+
+    else
+        Locale.pick locale { nb = String.fromInt n ++ " perioder venter på din godkjenning", en = String.fromInt n ++ " periods wait for your approval" }
 
 
 forYouBills : Locale -> Int -> String -> String

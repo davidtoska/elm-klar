@@ -248,6 +248,7 @@ type alias Invoice =
     , note : String
     , revision : Int
     , createdBy : String
+    , createdById : Int
     , kid : String
     , customerNumber : String
     , creditOfNumber : String
@@ -331,6 +332,7 @@ invoiceDecoder =
                     |> req "note" Decode.string
                     |> req "version" Decode.int
                     |> req "createdBy" Decode.string
+                    |> req "createdById" Decode.int
                     |> req "kid" Decode.string
                     |> req "customerNumber" Decode.string
                     |> req "creditOfNumber" Decode.string

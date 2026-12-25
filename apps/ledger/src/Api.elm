@@ -3,6 +3,8 @@ module Api exposing
     , Keys
     , currencies
     , current
+    , explain
+    , failureFrom
     , fieldMessage
     , initKeys
     , listUrl
@@ -22,6 +24,7 @@ change, and maps every transport failure to a `Failure` once. The types and deco
 `Api.Invoices`, `Api.Session`, `Api.Reports` and `Api.Json`.
 -}
 
+import Copy
 import Dict exposing (Dict)
 import Http
 import Json.Decode as Decode exposing (Decoder)
@@ -31,6 +34,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Table as Table
+import Set
 import Url.Builder
 
 
@@ -62,6 +66,21 @@ vatRates =
 fieldMessage : String -> Failure -> Maybe String
 fieldMessage name failure =
     Dict.get name failure.fields
+
+
+{-| The sentence for a failure that is shown on its own, outside a form: the server's message, or
+what happened when there was none. The code never reaches the screen.
+-}
+explain : Locale -> Failure -> String
+explain locale failure =
+    if failure.code == "network" || failure.code == "timeout" then
+        Copy.noAnswer locale
+
+    else if String.isEmpty failure.message || failure.code == "decode" || failure.code == "badUrl" then
+        Copy.wentWrong locale
+
+    else
+        failure.message
 
 
 {-| The 422 of a form becomes the Klar submission error with the server's field names; every
@@ -301,10 +320,22 @@ resolve decoder response =
                 |> Result.mapError (\e -> { status = 200, code = "decode", message = Decode.errorToString e, fields = Dict.empty, body = Encode.null })
 
 
+{-| A refused field check has one general message ("Some fields need attention.") and the reasons
+per field. A form shows the reasons at its fields; a button, a key or a dialog has none, so the
+message is the reasons themselves.
+-}
 failureFrom : Int -> String -> Failure
 failureFrom status body =
+    let
+        reasons code message fields =
+            if code == "validation" && not (Dict.isEmpty fields) then
+                Dict.values fields |> distinct |> String.join " "
+
+            else
+                message
+    in
     Decode.decodeString
-        (Decode.map4 (\code message fields value -> { status = status, code = code, message = message, fields = fields, body = value })
+        (Decode.map4 (\code message fields value -> { status = status, code = code, message = reasons code message fields, fields = fields, body = value })
             (Decode.field "code" Decode.string)
             (Decode.field "message" Decode.string)
             (Decode.oneOf [ Decode.field "fields" (Decode.dict Decode.string), Decode.succeed Dict.empty ])
@@ -314,6 +345,22 @@ failureFrom status body =
         |> Result.withDefault { status = status, code = "http", message = "", fields = Dict.empty, body = Encode.null }
 
 
+distinct : List String -> List String
+distinct texts =
+    List.foldl
+        (\text ( seen, kept ) ->
+            if Set.member text seen then
+                ( seen, kept )
+
+            else
+                ( Set.insert text seen, text :: kept )
+        )
+        ( Set.empty, [] )
+        texts
+        |> Tuple.second
+        |> List.reverse
+
+
 {-| The record a 409 carries as `current`: what the server has now, so the screen needs no second request.
 -}
 current : Decoder a -> Failure -> Maybe a
@@ -321,7 +368,8 @@ current decoder failure =
     Remote.extension "current" decoder (toProblem failure)
 
 
-{-| The Klar problem for a failure, once, at the boundary.
+{-| The Klar problem for a failure, once, at the boundary. It has no code: Klar shows a problem's
+code to the reader, and the server's codes ("notYours") are for the program.
 -}
 toProblem : Failure -> Remote.Problem
 toProblem failure =
@@ -358,7 +406,7 @@ toProblem failure =
                 Remote.unknown
 
         problem =
-            Remote.problem kind |> Remote.withCode failure.code |> Remote.withBody failure.body
+            Remote.problem kind |> Remote.withBody failure.body
     in
     if String.isEmpty failure.message then
         problem

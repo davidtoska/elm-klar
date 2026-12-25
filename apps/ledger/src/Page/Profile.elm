@@ -36,7 +36,7 @@ type Msg
     = GotName (Result Api.Failure String)
     | NameChanged String
     | SaveName
-    | NameDone (Result Api.Failure ())
+    | NameDone (Result Api.Failure String)
     | CurrentMsg PasswordInput.Msg
     | NextMsg PasswordInput.Msg
     | SavePassword
@@ -81,14 +81,14 @@ update settings msg model =
                 , path = "/api/session/profile"
                 , key = key
                 , body = Just (Encode.object [ ( "name", Encode.string model.name ) ])
-                , decoder = Decode.succeed ()
+                , decoder = Decode.oneOf [ Decode.field "name" Decode.string, Decode.succeed (String.trim model.name) ]
                 , toMsg = NameDone
                 }
             , NoEffect
             )
 
-        NameDone (Ok ()) ->
-            ( { model | nameSaved = True, keys = Api.settleKey (Ok ()) model.keys }, Cmd.none, NoEffect )
+        NameDone (Ok name) ->
+            ( { model | name = name, nameSaved = True, keys = Api.settleKey (Ok ()) model.keys }, Cmd.none, Renamed name )
 
         NameDone (Err failure) ->
             ( { model | nameFailure = Just failure, keys = Api.settleKey (Err failure) model.keys }, Cmd.none, unauthorized failure )
@@ -163,6 +163,18 @@ view settings model =
         problem failure field =
             failure |> Maybe.andThen (Api.fieldMessage field)
 
+        refused id failure fields =
+            case failure of
+                Just f ->
+                    if List.any (\field -> Api.fieldMessage field f /= Nothing) fields then
+                        Html.text ""
+
+                    else
+                        Alert.view [ Alert.tone Theme.Danger, Alert.id id, Alert.settings settings ] (Api.explain locale f)
+
+                Nothing ->
+                    Html.text ""
+
         saved id shown =
             if shown then
                 Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id id, Alert.settings settings ] (A.profileSaved locale)
@@ -183,6 +195,7 @@ view settings model =
                     , TextInput.settings settings
                     ]
                 , saved "profile-name-saved" model.nameSaved
+                , refused "profile-name-failed" model.nameFailure [ "name" ]
                 , Button.view [ Button.primary, Button.id "profile-save-name", Button.onClick SaveName, Button.settings settings ] (A.save locale)
                 ]
             ]
@@ -204,6 +217,7 @@ view settings model =
                     ]
                     model.next
                 , saved "profile-password-saved" model.passwordSaved
+                , refused "profile-password-failed" model.passwordFailure [ "current", "new" ]
                 , Button.view [ Button.primary, Button.id "profile-save-password", Button.onClick SavePassword, Button.settings settings ] (A.save locale)
                 ]
             ]

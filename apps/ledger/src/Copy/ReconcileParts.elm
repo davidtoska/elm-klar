@@ -127,13 +127,14 @@ noRows locale =
     pick locale "Fyll ut minst én rad." "Fill in at least one row."
 
 
-differenceText : Locale -> String -> String
+differenceText : Locale -> Maybe String -> String
 differenceText locale left =
-    if left == "0,00" || left == "0.00" || left == "0" then
-        pick locale "Radene summerer til banklinjen." "The rows add up to the line."
+    case left of
+        Nothing ->
+            pick locale "Radene summerer til banklinjen." "The rows add up to the line."
 
-    else
-        pick locale ("Differanse mot banklinjen: " ++ left) ("Difference from the bank line: " ++ left)
+        Just rest ->
+            pick locale ("Differanse mot banklinjen: " ++ rest) ("Difference from the bank line: " ++ rest)
 
 
 cancel : Locale -> String

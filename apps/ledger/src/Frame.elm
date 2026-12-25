@@ -568,7 +568,7 @@ overlays settings permissions keys model =
     in
     [ CommandPalette.view PaletteMsg
         [ CommandPalette.sections (sections settings permissions model)
-        , CommandPalette.recent (List.map hitItem model.recents)
+        , CommandPalette.recent (List.map (hitItem locale) model.recents)
         , CommandPalette.placeholder (T.palettePlaceholder locale)
         , CommandPalette.ariaLabel (T.paletteLabel locale)
         , CommandPalette.settings settings
@@ -630,13 +630,13 @@ sections settings permissions model =
               else
                 []
             , action "bill.enter" (Copy.Bills.newBill locale) Route.BillNew Icon.plus
-            , action "ledger.read" (T.closeRequest locale) Route.Periods Icon.calendar
+            , action "period.requestClose" (T.closeRequest locale) Route.Periods Icon.calendar
             , [ CommandPalette.item (T.switchLanguage locale) SwitchLanguage |> CommandPalette.withKeywords [ "language", "norsk", "english", "språk" ]
               , CommandPalette.item (T.darkToggle locale) ToggleDark |> CommandPalette.withKeywords [ "theme", "mørk", "dark", "light" ]
               ]
             ]
         )
-    , CommandPalette.remote (T.paletteRecords locale) (Remote.map (List.map hitItem) model.hits)
+    , CommandPalette.remote (T.paletteRecords locale) (Remote.map (List.map (hitItem locale)) model.hits)
         |> CommandPalette.onRetry RetryHits
         |> CommandPalette.withEmptyText (T.paletteRecordsEmpty locale)
     ]
@@ -652,10 +652,10 @@ sections settings permissions model =
            )
 
 
-hitItem : Hit -> CommandPalette.Item Msg
-hitItem hit =
+hitItem : Locale -> Hit -> CommandPalette.Item Msg
+hitItem locale hit =
     CommandPalette.item hit.title (Pick hit)
-        |> CommandPalette.withDescription (hit.kind ++ " " ++ hit.subtitle)
+        |> CommandPalette.withDescription (T.kindLabel locale hit.kind ++ " " ++ Locale.pick locale { nb = hit.subtitleNb, en = hit.subtitle })
         |> CommandPalette.withId (hit.kind ++ "-" ++ String.fromInt hit.id)
         |> CommandPalette.withIcon Icon.search
 
