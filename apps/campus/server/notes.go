@@ -78,7 +78,7 @@ func (s *Server) notesAdd(c *Ctx) (any, error) {
 		f.Add("category", "Choose a category.", "Velg en kategori.")
 	}
 	if n := len([]rune(in.Body)); n < 1 || n > 2000 {
-		f.Add("body", "Write a note of 1 to 2 000 characters.", "Skriv et notat på 1 til 2 000 tegn.")
+		f.Add("body", "Write a note of 1 to 2,000 characters.", "Skriv et notat på 1 til 2 000 tegn.")
 	}
 	if err = f.Err(); err != nil {
 		return nil, err

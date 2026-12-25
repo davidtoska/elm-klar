@@ -100,7 +100,7 @@ func (s *Server) invoicesRemind(c *Ctx) (any, error) {
 		sent++
 	}
 	if sent == 0 && recent > 0 {
-		return nil, c.Fail(409, "remindedRecently", "The last reminder was sent on "+last+". Wait 14 days between two reminders.", "Siste purring ble sendt "+last+". Vent 14 dager mellom to purringer.")
+		return nil, c.Fail(409, "remindedRecently", "The last reminder was sent on "+last+". Wait 14 days between two reminders.", "Siste purring ble sendt "+dayText(1, last)+". Vent 14 dager mellom to purringer.")
 	}
 	if sent == 0 {
 		return nil, c.Fail(409, "notOverdue", "None of these invoices is overdue.", "Ingen av disse fakturaene er forfalt.")
@@ -114,12 +114,12 @@ func (c *Ctx) remind(v invoice, today string) error {
 	if _, err := c.DB.Exec(`UPDATE invoices SET reminder_level=reminder_level+1,last_reminded_on=?,version=version+1 WHERE id=?`, today, v.ID); err != nil {
 		return err
 	}
-	what := fmt.Sprintf("%s %s", minor(v.Balance), v.Currency)
+	en, nb := sum(v.Balance, v.Currency)
 	res, err := c.DB.Exec(`INSERT INTO messages(subject,body,subject_nb,body_nb,sender_id,status,audience,created_at,sent_at,recipient_count) VALUES(?,?,?,?,?,'sent',?,?,?,1)`,
 		"Reminder: invoice "+v.Number,
-		fmt.Sprintf("Dear guardian,\n\nThe invoice **%s** for %s was due on %s. **%s** is still open.\n\nPlease pay with the reference %s, or contact the school office.", v.Number, v.Student, deref(v.DueOn), what, v.KID),
+		fmt.Sprintf("Dear guardian,\n\nThe invoice **%s** for %s was due on %s. **%s** is still open.\n\nPlease pay with the reference %s, or contact the school office.", v.Number, v.Student, deref(v.DueOn), en, v.KID),
 		"Purring: faktura "+v.Number,
-		fmt.Sprintf("Kjære foresatt,\n\nFakturaen **%s** for %s forfalt %s. **%s** står fortsatt åpent.\n\nBetal med KID %s, eller ta kontakt med skolekontoret.", v.Number, v.Student, deref(v.DueOn), what, v.KID),
+		fmt.Sprintf("Kjære foresatt,\n\nFakturaen **%s** for %s forfalt %s. **%s** står fortsatt åpent.\n\nBetal med KID %s, eller ta kontakt med skolekontoret.", v.Number, v.Student, dayText(1, deref(v.DueOn)), nb, v.KID),
 		c.User.ID, fmt.Sprintf(`[{"kind":"student","id":%d}]`, v.StudentID), now, now)
 	if err != nil {
 		return err
@@ -176,7 +176,8 @@ func (s *Server) invoiceCredit(c *Ctx) (any, error) {
 		lines = append(lines, invoiceLineIn{nil, text, 1, -l.Amount})
 	}
 	if total > v.Balance && len(in.Lines) > 0 {
-		f.Add(fmt.Sprintf("lines.%d.amountMinor", len(in.Lines)-1), fmt.Sprintf("Only %s %s is open on this invoice.", minor(v.Balance), v.Currency), fmt.Sprintf("Bare %s %s står åpent på fakturaen.", minor(v.Balance), v.Currency))
+		en, nb := onlyOpen(v)
+		f.Add(fmt.Sprintf("lines.%d.amountMinor", len(in.Lines)-1), en, nb)
 	}
 	if err = f.Err(); err != nil {
 		return nil, err

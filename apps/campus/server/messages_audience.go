@@ -81,7 +81,8 @@ func (c *Ctx) resolveAudience(nodes []audienceNode) ([]audienceNode, error) {
 			return nil, c.Invalid("audience", "That group or section does not exist.", "Gruppen eller undervisningsgruppen finnes ikke.")
 		}
 		if !c.allowedNode(n) {
-			return nil, forbidden(c, "message.send for "+key)
+			return nil, notYours(c, "You write only to the guardians of your own sections and your homeroom group.",
+				"Du skriver bare til de foresatte i dine egne undervisningsgrupper og din kontaktlærerklasse.")
 		}
 		n.Label = label
 		out = append(out, n)

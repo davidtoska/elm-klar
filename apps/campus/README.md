@@ -125,7 +125,7 @@ starts with `=SUM(`; a student on leave; the deactivated teacher Signe Vik.
 ## API shape
 
 JSON under `/api`; errors `{code, message, fields, current?}` in English or Norwegian, and so are the stored
-sentences of the audit trail and the bell (`server/sentences.go` says them in the language of the reader);
+sentences of the audit trail and the bell (`server/sentences.go` says them in the language of the reader, days and amounts in its format);
 writes need `Idempotency-Key`; lists answer `{items, total, page, pageSize}`. The routes are
 in `SPEC.md` and `server/routes.go`.
 
@@ -185,11 +185,11 @@ The full seed takes 23-28 s on that machine (budget 15 s on an idle one) and the
 | Item | Bar | Now |
 |---|---|---|
 | Routed screens | 39 + settings, search, not found, no access | all of them, see section "Screens" of SPEC.md |
-| Application code | Elm 21 000+, Go 13 000+, Go tests 5 500+ | Elm 52626 with tests, Go 20234, Go tests 8125 |
+| Application code | Elm 21 000+, Go 13 000+, Go tests 5 500+ | Elm 52765 with tests, Go 20334, Go tests 8226 |
 | Roles / permissions / demo users | 5 / 40 / 8 | 5 / 40 / 8 |
-| Go tests | 145+ functions | 258; coverage is not measured; `-short` takes 70-200 s, by how busy the machine is, **over** the 20 s of the plan: each test seeds its own database |
-| elm-test | 34+ | 163 |
-| Browser | 41 cases, a file under 600 lines and 4 minutes | 132 cases in 19 files, the longest 591 lines; all files together take more than the 6 minutes of the plan |
+| Go tests | 145+ functions | 262; coverage is not measured; `-short` takes 70-200 s, by how busy the machine is, **over** the 20 s of the plan: each test seeds its own database |
+| elm-test | 34+ | 170 |
+| Browser | 41 cases, a file under 600 lines and 4 minutes | 137 cases in 19 files, the longest 591 lines; all files together take more than the 6 minutes of the plan |
 | Speed | COMMON 2.6 | the table above: one row over |
 | Lint and format | clean | klar-lint, elm-format, gofmt and check-text clean |
 | Sizes | Elm module 800 lines, Go file 600, `main.js` 3.5 MB | 798 (`Page/Timetable.elm`), 535; `main.js` is 7.4 MB, **over**: `elm make --optimize` without a minifier, which the repository does not have |

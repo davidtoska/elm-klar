@@ -99,7 +99,7 @@ func TestPaymentOverBalanceRefused(t *testing.T) {
 	c := a.bursar()
 	inv := a.act(c, a.draft(c, "S-20006", "EUR", line("Trip", 1, 5000)), "issue", nil).json()
 	r := a.act(c, inv, "payments", pay(5001))
-	if r.status != 422 || !strings.Contains(string(r.body), "Only 50.00 EUR is open") {
+	if r.status != 422 || !strings.Contains(string(r.body), "Only EUR\u00a050.00 is open") {
 		t.Fatalf("%d %s", r.status, r.body)
 	}
 	later := pay(100)

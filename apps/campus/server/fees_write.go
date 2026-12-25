@@ -89,7 +89,7 @@ func (c *Ctx) invoiceFields(in *invoiceIn, id int64) (total int64, err error) {
 			v.Add(at+"quantity", "From 1 to 1000.", "Fra 1 til 1000.")
 		}
 		if line.UnitMinor > maxUnitMinor || line.UnitMinor < -maxUnitMinor {
-			v.Add(at+"unitMinor", "At most 100 000.", "Høyst 100 000.")
+			v.Add(at+"unitMinor", "At most 100,000.", "Høyst 100 000.")
 		}
 		if line.FeeItemID != nil {
 			var currency string
@@ -359,7 +359,8 @@ func (s *Server) paymentCreate(c *Ctx) (any, error) {
 	if in.Amount <= 0 {
 		f.Add("amountMinor", "Give an amount above zero.", "Oppgi et beløp over null.")
 	} else if in.Amount > v.Balance {
-		f.Add("amountMinor", fmt.Sprintf("Only %s %s is open on this invoice.", minor(v.Balance), v.Currency), fmt.Sprintf("Bare %s %s står åpent på fakturaen.", minor(v.Balance), v.Currency))
+		en, nb := onlyOpen(v)
+		f.Add("amountMinor", en, nb)
 	}
 	if !contains([]string{"bank", "card", "cash"}, in.Method) {
 		f.Add("method", "Choose bank, card or cash.", "Velg bank, kort eller kontant.")
@@ -460,7 +461,7 @@ func (s *Server) feeItemUpdate(c *Ctx) (any, error) {
 		f.Add("name", "Write a name (at most 120 characters).", "Skriv et navn (høyst 120 tegn).")
 	}
 	if in.Amount < 0 || in.Amount > maxUnitMinor {
-		f.Add("amountMinor", "From 0 to 100 000.", "Fra 0 til 100 000.")
+		f.Add("amountMinor", "From 0 to 100,000.", "Fra 0 til 100 000.")
 	}
 	if err = f.Err(); err != nil {
 		return nil, err

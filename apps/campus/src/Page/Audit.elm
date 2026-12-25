@@ -1,4 +1,4 @@
-module Page.Audit exposing (Model, Msg, enter, init, overlays, update, view)
+module Page.Audit exposing (Model, Msg, actions, enter, entities, init, overlays, update, view)
 
 {-| Screen 29, the audit log: what was done, by whom and when, newest first. The filters (entity,
 action, user and a date range) are the chips of a filter bar and are also kept in the address, so a
@@ -77,7 +77,7 @@ entities =
 
 actions : List String
 actions =
-    [ "student.create", "student.update", "student.withdraw", "student.bulk", "guardian.create", "guardian.update", "staff.create", "staff.update", "course.create", "course.update", "section.update", "section.roster", "section.waitlist", "enrolment.drop", "enrolment.move", "lesson.create", "lesson.update", "meeting.end", "room.create", "room.update", "register.save", "register.remind", "attendance.excuse", "followup.contacted", "followup.resolved", "notice.create", "notice.update", "notice.delete", "gradebook.setup", "gradebook.scores", "gradebook.submit", "gradebook.approve", "gradebook.return", "gradebook.finals", "reportcard.comment", "reportcard.publish", "reportcard.reissue", "attendance.revert", "term.status", "term.dates", "term.close", "school.update", "user.create", "user.update", "message.create", "message.update", "message.send", "note.create", "application.create", "application.import", "application.update", "application.move", "application.reorder", "application.documents", "intake.update", "invoice.create", "invoice.update", "invoice.issue", "invoice.void", "invoice.remind", "invoice.credit", "billing.run", "payment.create", "payment.reverse", "feeItem.update", "calendar.create", "calendar.update", "calendar.delete", "absence.create", "absence.update", "absence.delete", "export.csv", "auth.login", "auth.logout", "auth.failed", "auth.switch", "preferences.update", "views.save" ]
+    [ "student.create", "student.update", "student.withdraw", "student.bulk", "guardian.create", "guardian.update", "staff.create", "staff.update", "course.create", "course.update", "section.update", "section.roster", "section.waitlist", "enrolment.drop", "enrolment.move", "enrolment.promote", "lesson.create", "lesson.update", "meeting.create", "meeting.update", "meeting.end", "room.create", "room.update", "register.save", "register.remind", "attendance.excuse", "followup.contacted", "followup.resolved", "notice.create", "notice.update", "notice.delete", "gradebook.setup", "gradebook.scores", "gradebook.submit", "gradebook.approve", "gradebook.return", "gradebook.finals", "reportcard.comment", "reportcard.publish", "reportcard.reissue", "attendance.revert", "term.status", "term.dates", "term.close", "school.update", "user.create", "user.update", "message.create", "message.update", "message.send", "note.create", "application.create", "application.import", "application.update", "application.move", "application.reorder", "application.documents", "intake.update", "invoice.create", "invoice.update", "invoice.issue", "invoice.void", "invoice.remind", "invoice.credit", "billing.run", "payment.create", "payment.reverse", "feeItem.update", "calendar.create", "calendar.update", "calendar.delete", "absence.create", "absence.update", "absence.delete", "export.csv", "auth.login", "auth.logout", "auth.failed", "auth.switch", "preferences.update", "views.save" ]
 
 
 {-| The fields of the filter bar: what the server can filter on, one condition each.
@@ -422,13 +422,13 @@ overlays context model =
                                                     Nothing
 
                                                 else
-                                                    Just c.from
+                                                    Just (Ui.changed settings c.field c.from)
                                             , after =
                                                 if c.to == "" then
                                                     Nothing
 
                                                 else
-                                                    Just c.to
+                                                    Just (Ui.changed settings c.field c.to)
                                             }
                                         )
                                         row.changes

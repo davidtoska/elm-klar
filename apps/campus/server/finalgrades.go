@@ -136,7 +136,7 @@ func (s *Server) finalGradesGet(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = c.gradebookAccess(id, "gradebook.read"); err != nil {
+	if err = c.gradebookAccess(id); err != nil {
 		return nil, err
 	}
 	return c.buildFinalGrades(id)
@@ -166,7 +166,7 @@ func (s *Server) finalGradesPut(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = c.gradebookAccess(id, "gradebook.write"); err != nil {
+	if err = c.gradebookAccess(id); err != nil {
 		return nil, err
 	}
 	var in finalGradesIn
@@ -292,7 +292,7 @@ func (s *Server) gradesSubmit(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = c.gradebookAccess(id, "gradebook.write"); err != nil {
+	if err = c.gradebookAccess(id); err != nil {
 		return nil, err
 	}
 	if reason := g.lockedReason(); reason != "" {

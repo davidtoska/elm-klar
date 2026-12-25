@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -200,6 +201,9 @@ func tables(a *testApp) []string {
 	return out
 }
 
+// storedFormat is a day or an amount as the server stores it, which nobody who reads Norwegian should see.
+var storedFormat = regexp.MustCompile(`\d{4}-\d\d-\d\d|\d\.\d\d [A-Z]{3}`)
+
 // everyAuditRowIsTranslated fails a test that left a sentence in the audit trail which sentences.go does
 // not know: somebody who reads Norwegian would get it in English.
 func everyAuditRowIsTranslated(t *testing.T, store *Store) {
@@ -214,8 +218,12 @@ func everyAuditRowIsTranslated(t *testing.T, store *Store) {
 			t.Error(err)
 			return
 		}
-		if _, known := translateStored(1, action, summary); !known {
+		said, known := translateStored(1, action, summary)
+		if !known {
 			t.Errorf("%s: %q has no Norwegian in sentences.go", action, summary)
+		}
+		if raw := storedFormat.FindString(said); raw != "" {
+			t.Errorf("%s: %q has %s in the format of the store: use {day a} or {sum a}", action, said, raw)
 		}
 	}
 }

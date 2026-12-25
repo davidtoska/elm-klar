@@ -125,9 +125,13 @@ percent bp =
     toFloat bp / 100
 
 
-rows : Locale.Locale -> Report -> List Row
-rows locale report =
-    List.indexedMap (\i ( week, f ) -> { id = i, kind = text locale "Uke" "Week", label = week, figures = f }) report.weeks
+rows : Settings.Settings -> Report -> List Row
+rows settings report =
+    let
+        locale =
+            Settings.locale settings
+    in
+    List.indexedMap (\i ( week, f ) -> { id = i, kind = text locale "Uke" "Week", label = Ui.date settings week, figures = f }) report.weeks
         ++ List.indexedMap
             (\i ( year, f ) -> { id = 1000 + i, kind = text locale "Trinn" "Year level", label = String.fromInt year, figures = f })
             report.years
@@ -240,7 +244,7 @@ view context model =
             , Table.settings settings
             , Table.columns (columns locale)
             , Table.rowId Ids.int .id
-            , Table.remote (Remote.map (rows locale) model.report)
+            , Table.remote (Remote.map (rows settings) model.report)
             , Table.onRetry Retry
             ]
             model.table

@@ -55,11 +55,11 @@ func (s *Server) termStatus(c *Ctx) (any, error) {
 	}
 	if nextTermStatus[t.status] != in.Status {
 		return nil, c.Fail(409, "invalidTransition", fmt.Sprintf("A term goes from %s to %s only.", t.status, nextTermStatus[t.status]),
-			fmt.Sprintf("En termin går bare fra %s til %s.", t.status, nextTermStatus[t.status]))
+			fmt.Sprintf("En termin går bare fra %s til %s.", wordInto(1, t.status), wordInto(1, nextTermStatus[t.status])))
 	}
 	if in.Status == "grading" && schoolDate(c.Now()) < t.startsOn {
 		return nil, c.Fail(409, "termNotStarted", "The term starts on "+t.startsOn+": grading cannot start before that.",
-			"Terminen starter "+t.startsOn+": vurderingen kan ikke starte før det.")
+			"Terminen starter "+dayText(1, t.startsOn)+": vurderingen kan ikke starte før det.")
 	}
 	if _, err = c.DB.Exec(`UPDATE terms SET status=?,version=version+1 WHERE id=?`, in.Status, id); err != nil {
 		return nil, err

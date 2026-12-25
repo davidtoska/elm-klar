@@ -494,6 +494,15 @@ actionWord locale word =
         "views" ->
             say locale "Lagrede visninger" "Saved views"
 
+        "payment" ->
+            say locale "Betaling" "Payment"
+
+        "billing" ->
+            say locale "Fakturering av termin" "Billing run"
+
+        "feeItem" ->
+            entityName locale "fee_item"
+
         other ->
             entityName locale other
 
@@ -632,6 +641,9 @@ verbName locale verb =
 
         "resolved" ->
             say locale "løst" "resolved"
+
+        "promote" ->
+            say locale "flyttet opp fra ventelisten" "moved up from the waiting list"
 
         other ->
             other

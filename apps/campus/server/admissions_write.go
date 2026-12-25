@@ -306,7 +306,7 @@ func (c *Ctx) stageNeeds(p *application, in *stageIn) error {
 		return c.Invalid("score", "A score from 0 to 100.", "En poengsum fra 0 til 100.")
 	}
 	if len([]rune(p.DecisionNote)) > 1000 || len([]rune(in.Note)) > 1000 {
-		return c.Invalid("decisionNote", "At most 1 000 characters.", "Høyst 1 000 tegn.")
+		return c.Invalid("decisionNote", "At most 1,000 characters.", "Høyst 1 000 tegn.")
 	}
 	switch in.Stage {
 	case "declined", "withdrawn":

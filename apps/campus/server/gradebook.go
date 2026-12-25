@@ -151,9 +151,10 @@ func resultOf(row map[string]any, d gbData, scale gradeScale, scores map[int64]g
 }
 
 // teacherMayRead: a teacher reads only the gradebooks of the sections they teach.
-func (c *Ctx) gradebookAccess(section int64, permission string) error {
+func (c *Ctx) gradebookAccess(section int64) error {
 	if c.User.Role == roleTeacher && !c.teachesSection(section) {
-		return forbidden(c, permission+" (own sections)")
+		return notYours(c, "You do not teach this section. Its gradebook is for its teachers and the office.",
+			"Du underviser ikke denne gruppen. Karakterboken er for lærerne i gruppen og kontoret.")
 	}
 	return nil
 }
@@ -218,7 +219,7 @@ func (s *Server) gradebookGet(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = c.gradebookAccess(id, "gradebook.read"); err != nil {
+	if err = c.gradebookAccess(id); err != nil {
 		return nil, err
 	}
 	return c.buildGradebook(id)

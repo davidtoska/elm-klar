@@ -634,7 +634,7 @@ body context model detail =
         , AuditLog.view [ AuditLog.id "invoice-history", AuditLog.settings settings ]
             { label = tx "Historikk" "History"
             , ids = Ids.int
-            , entries = Remote.Loaded (List.map (Ui.trailEntry locale) detail.trail)
+            , entries = Remote.Loaded (List.map (Ui.trailEntry context.settings) detail.trail)
             }
         ]
 

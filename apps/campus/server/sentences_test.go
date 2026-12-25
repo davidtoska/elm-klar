@@ -17,10 +17,8 @@ func TestStoredSentencesAreSaidInTheLanguageOfTheReader(t *testing.T) {
 		{"application.move", "Application A-1 (Lea Vik): Interview to Offered", "Søknad A-1 (Lea Vik): Intervju til Tilbud"},
 		{"export.csv", "Exported 1 student as CSV", "Eksporterte 1 elev som CSV"},
 		{"export.csv", "Exported 12 absence log rows as CSV", "Eksporterte 12 rader i fraværsloggen som CSV"},
-		{"lesson.update", "Lesson Physics 11-1 2026-12-14 changed: the room: too small", "Time Physics 11-1 2026-12-14 endret: the room: too small"},
 		{"invoice.void", "F-2026-1 voided:", "F-2026-1 annullert"},
 		{"moved", "Moved from Physics 11-1.", "Flyttet fra Physics 11-1."},
-		{"registerMissing", "The register of Drama 9 on 2026-12-14 has not been taken.", "Fraværslisten for Drama 9 den 2026-12-14 er ikke ført."},
 	} {
 		if got := sayStored("nb", x.action, x.en); got != x.nb {
 			t.Errorf("%s in Norwegian: %q, want %q", x.action, got, x.nb)
@@ -34,6 +32,73 @@ func TestStoredSentencesAreSaidInTheLanguageOfTheReader(t *testing.T) {
 	}
 	if got := sayStored("nb", "moved", "Asked for by the parents"); got != "Asked for by the parents" {
 		t.Errorf("what a person wrote became %q", got)
+	}
+}
+
+// campus-f3-2: a day and an amount are stored one way and said as the rest of the page writes them; what a
+// person typed stays, also when it looks like one.
+func TestStoredDaysAndAmountsAreInTheFormatOfTheReader(t *testing.T) {
+	for _, x := range []struct{ action, stored, en, nb string }{
+		{"payment.create", "Payment of 1000.00 NOK on INV-2026-00090", "Payment of NOK 1,000.00 on INV-2026-00090", "Betaling på 1 000,00 NOK for INV-2026-00090"},
+		{"invoice.issue", "INV-2026-00090 issued to Omar Ibrahim: 56800.00 NOK", "INV-2026-00090 issued to Omar Ibrahim: NOK 56,800.00", "INV-2026-00090 utstedt til Omar Ibrahim: 56 800,00 NOK"},
+		{"invoice.update", "Draft invoice changed: -1234567.05 EUR", "Draft invoice changed: −EUR 1,234,567.05", "Kladd til faktura endret: −1 234 567,05 EUR"},
+		{"invoice.credit", "Credit note C-1 of 999.90 NOK on INV-1: paid 1000.00 NOK on 2026-12-01", "Credit note C-1 of NOK 999.90 on INV-1: paid 1000.00 NOK on 2026-12-01", "Kreditnota C-1 på 999,90 NOK til INV-1: paid 1000.00 NOK on 2026-12-01"},
+		{"feeItem.update", "Tuition: Year 8: 0.00 NOK", "Tuition: Year 8: NOK 0.00", "Tuition: Year 8: 0,00 NOK"},
+		{"notice.create", "Absence notice 2026-12-17 to 2026-12-18 recorded: 1 mark changed", "Absence notice 2026-12-17 to 2026-12-18 recorded: 1 mark changed", "Fraværsmelding 17.12.2026 til 18.12.2026 registrert: 1 føring endret"},
+		{"lesson.update", "Lesson Physics 11-1 2026-12-14 changed: the room: too small", "Lesson Physics 11-1 2026-12-14 changed: the room: too small", "Time Physics 11-1 14.12.2026 endret: the room: too small"},
+		{"registerMissing", "The register of Drama 9 on 2026-12-14 has not been taken.", "The register of Drama 9 on 2026-12-14 has not been taken.", "Fraværslisten for Drama 9 den 14.12.2026 er ikke ført."},
+	} {
+		// the client's spaces inside an amount do not break
+		for lang, want := range map[string]string{"en": x.en, "nb": x.nb} {
+			if got := strings.ReplaceAll(sayStored(lang, x.action, x.stored), "\u00a0", " "); got != want {
+				t.Errorf("%s in %s: %q, want %q", x.action, lang, got, want)
+			}
+		}
+	}
+	if got := sumText(1, "56800.00 NOK"); got != "56\u00a0800,00\u00a0NOK" {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestInvoiceHistoryBellAndAuditLogWriteAmountsAsThePage(t *testing.T) {
+	a := newApp(t, true)
+	c := a.bursar()
+	inv := a.act(c, a.draft(c, "S-20006", "NOK", line("Trip", 1, 5_680_000)), "issue", nil).json()
+	// the administrator records it, so the bursar is told
+	if r := a.act(a.admin(), inv, "payments", pay(100_000)); r.status >= 300 {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	read := func(path, cookie, lang string) string {
+		return strings.ReplaceAll(string(a.do("GET", path, nil, opts{cookie: cookie, lang: lang}).body), "\u00a0", " ")
+	}
+	for _, path := range []string{fmt.Sprintf("/api/invoices/%.0f", inv["id"]), "/api/audit?q=1+000,00"} {
+		if got := read(path, a.admin(), "nb"); !strings.Contains(got, "Betaling på 1 000,00 NOK for") || strings.Contains(got, "1000.00") {
+			t.Errorf("%s in Norwegian: %s", path, got)
+		}
+	}
+	if got := read("/api/audit?q=NOK+1,000.00", a.admin(), "en"); !strings.Contains(got, "Payment of NOK 1,000.00 on") {
+		t.Errorf("the audit log in English: %s", got)
+	}
+	if got := read("/api/notifications", c, "nb"); !strings.Contains(got, "Betaling på 1 000,00 NOK for") {
+		t.Errorf("the bell: %s", got)
+	}
+	if r := a.do("POST", fmt.Sprintf("/api/invoices/%.0f/payments", inv["id"]), map[string]any{"version": 3, "receivedOn": "2026-12-14", "amountMinor": 9_000_000, "method": "bank", "reference": ""}, opts{cookie: c, lang: "nb"}); !strings.Contains(strings.ReplaceAll(string(r.body), "\u00a0", " "), "Bare 55 800,00 NOK står åpent") {
+		t.Errorf("too much: %d %s", r.status, r.body)
+	}
+}
+
+// Every action can be chosen in the filter of the audit log; tests/AuditTest.elm checks that each has its words.
+func TestEveryAuditedActionIsInTheFilter(t *testing.T) {
+	page, err := os.ReadFile("../src/Page/Audit.elm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// klar-go writes auth.sso, and Campus has no such sign-in
+	kinds := map[string]bool{"waitingListPromotion": true}
+	for action := range sentences {
+		if strings.Contains(action, ".") && !kinds[action] && !strings.Contains(string(page), `"`+action+`"`) {
+			t.Errorf("%s is not in the filter of the audit log", action)
+		}
 	}
 }
 

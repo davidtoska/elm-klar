@@ -1,9 +1,11 @@
 module Ui exposing
     ( Effect(..)
+    , changed
     , date
     , day
     , get
     , pageHeader
+    , readDate
     , settle
     , statusTone
     , todayLine
@@ -52,6 +54,19 @@ date settings iso =
     Date.fromIso iso
         |> Maybe.map (Format.date (Settings.locale settings))
         |> Maybe.withDefault iso
+
+
+{-| The day a date text says, in either language's way of writing it: a chosen text of a `ConflictResolver` goes
+back in the form.
+-}
+readDate : String -> Maybe Date.Date
+readDate text =
+    case String.split "." text of
+        [ dayPart, month, year ] ->
+            Date.fromIso (year ++ "-" ++ month ++ "-" ++ dayPart)
+
+        _ ->
+            Date.fromIso text
 
 
 {-| The calendar day of a moment (milliseconds), in the school's time zone.
@@ -113,11 +128,27 @@ settle old result =
             )
 
 
+{-| The value of a changed field: a day and an amount are stored as the server counts (`2026-12-14`, `100000` øre)
+and written as the rest of the page writes them. The currency of an amount stands in the entry's sentence.
+-}
+changed : Settings -> String -> String -> String
+changed settings field value =
+    case ( String.endsWith "Minor" field, String.toInt value ) of
+        ( True, Just amount ) ->
+            Format.decimal (Settings.locale settings) 2 (toFloat amount / 100)
+
+        _ ->
+            date settings value
+
+
 {-| One row of a record's audit trail for `AuditLog`, with the fields it changed as a `Diff`.
 -}
-trailEntry : Locale -> Trail -> AuditLog.Entry Int
-trailEntry locale trail =
+trailEntry : Settings -> Trail -> AuditLog.Entry Int
+trailEntry settings trail =
     let
+        locale =
+            Settings.locale settings
+
         base =
             AuditLog.entry { id = trail.id, actor = trail.user, action = trail.summary, at = Time.millisToPosix trail.at }
 
@@ -135,7 +166,7 @@ trailEntry locale trail =
         AuditLog.withDiff
             (Diff.fields
                 (List.map
-                    (\c -> { label = People.fieldName locale c.field, before = nonEmpty c.from, after = nonEmpty c.to })
+                    (\c -> { label = People.fieldName locale c.field, before = nonEmpty (changed settings c.field c.from), after = nonEmpty (changed settings c.field c.to) })
                     trail.changes
                 )
             )

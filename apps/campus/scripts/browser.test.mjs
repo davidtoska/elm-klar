@@ -206,7 +206,7 @@ test('C9 Norwegian: navigation, headings, client and server messages and a date 
   await goto(page, server.url + '/');
   await see(page, 'Elever');
   await see(page, 'mandag 14. desember');
-  await see(page, 'Undervisningsgrupper denne terminen');
+  await see(page, 'Grupper denne terminen');
   // a date of birth of a student is written the Norwegian way
   const student = await firstStudentOf(await apiSignIn(server.url, people.marte));
   await goto(page, server.url + `/students/${student.id}`);

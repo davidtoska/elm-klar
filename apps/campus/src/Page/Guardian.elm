@@ -41,6 +41,7 @@ import Page.FeesTab as FeesTab
 import Page.GuardianSpec as Spec
 import Page.ListKit as ListKit
 import Page.MessagesTab as MessagesTab
+import Page.NoAccess as NoAccess
 import Query
 import Route
 import Ui exposing (Effect(..))
@@ -443,6 +444,11 @@ text locale nb en =
 
 view : Context -> Model -> Html Msg
 view context model =
+    NoAccess.recordOr context model.guardian viewGuardian model
+
+
+viewGuardian : Context -> Model -> Html Msg
+viewGuardian context model =
     let
         settings =
             context.settings
@@ -592,7 +598,7 @@ historyPanel context model =
         [ AuditLog.id "guardian-history", AuditLog.settings context.settings ]
         { label = People.history locale
         , ids = Ids.int
-        , entries = Remote.map (\g -> List.map (Ui.trailEntry locale) g.trail) model.guardian
+        , entries = Remote.map (\g -> List.map (Ui.trailEntry context.settings) g.trail) model.guardian
         }
 
 

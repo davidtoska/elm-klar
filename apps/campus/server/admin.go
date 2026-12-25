@@ -260,7 +260,7 @@ func (s *Server) auditList(c *Ctx) (any, error) {
 		l.Where("substr(a.at,1,10)<=?", to)
 	}
 	// the search reads what the reader sees
-	c.searchPeople(l, c.Say("a.summary", "norwegian(a.action,a.summary)"), "a.user_name")
+	c.searchPeople(l, c.Say("say_stored('en',a.action,a.summary)", "say_stored('nb',a.action,a.summary)"), "a.user_name")
 	return c.Page(l, func(rows *sql.Rows) (any, error) {
 		var id int64
 		var user, entityID sql.NullInt64

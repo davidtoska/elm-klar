@@ -458,16 +458,7 @@ unauthorized failure =
 
 view : Context -> Model -> Html Msg
 view context model =
-    case model.register of
-        Remote.Failed problem ->
-            if Remote.kind problem == Remote.forbidden then
-                NoAccess.viewReason context (Remote.detail (Settings.locale context.settings) problem |> Maybe.withDefault "")
-
-            else
-                viewRegister context model
-
-        _ ->
-            viewRegister context model
+    NoAccess.recordOr context model.register viewRegister model
 
 
 viewRegister : Context -> Model -> Html Msg

@@ -27,6 +27,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
+import Page.NoAccess as NoAccess
 import Page.Reissue as Reissue
 import Plural
 import Route
@@ -212,6 +213,11 @@ overlays context model =
 
 view : Context -> Model -> Html Msg
 view context model =
+    NoAccess.recordOr context model.card viewCard model
+
+
+viewCard : Context -> Model -> Html Msg
+viewCard context model =
     let
         settings =
             context.settings

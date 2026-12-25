@@ -23,6 +23,7 @@ import Page.TimetableGestureState as State exposing (Model, Msg(..), Scope(..), 
 import Page.TimetableLesson exposing (longDate, text)
 import Plural
 import Timetable
+import Ui
 
 
 modal : Context -> Model -> Overlay Msg
@@ -208,7 +209,7 @@ alerts context model =
 
                         else
                             tx " Beholdt uendret: " " Kept as they were: "
-                                ++ String.join ", " (List.map (\k -> k.date ++ " (" ++ k.reason ++ ")") answer.kept)
+                                ++ String.join ", " (List.map (\k -> Ui.date settings k.date ++ " (" ++ k.reason ++ ")") answer.kept)
                        )
                 )
 
@@ -264,7 +265,7 @@ refusalView settings model verdict =
                         (\i s ->
                             Button.view
                                 [ Button.id ("gesture-suggestion-" ++ String.fromInt i), Button.secondary, Button.small, Button.onClick (Use s), Button.settings settings ]
-                                (s.date ++ " " ++ Timetable.clock s.startsMin ++ ", " ++ s.room)
+                                (Ui.date settings s.date ++ " " ++ Timetable.clock s.startsMin ++ ", " ++ s.room)
                         )
                 )
         ]

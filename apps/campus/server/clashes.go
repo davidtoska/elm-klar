@@ -10,6 +10,17 @@ import (
 // double lesson covers two periods) and their effective dates meet. termClashes is the one
 // place that decides this; the write side of S10 shares its overlap condition.
 
+// roomWord is a type of room in a sentence: English with its article, and Norwegian.
+func roomWord(lang int, kind string) string {
+	if words, known := map[string][2]string{
+		"classroom": {"a classroom", "klasserom"}, "lab": {"a laboratory", "laboratorium"}, "gym": {"a gym", "gymsal"},
+		"music": {"a music room", "musikkrom"}, "art": {"an art room", "formingsrom"}, "hall": {"a hall", "aula"},
+	}[kind]; known {
+		return words[lang]
+	}
+	return kind
+}
+
 type clash struct {
 	Kind       string  `json:"kind"` // room, teacher, students, capacity, roomType
 	Message    string  `json:"message"`
@@ -216,8 +227,8 @@ func termClashes(c *Ctx, term int64) ([]clash, error) {
 		}
 		if need != "" && need != have {
 			out = append(out, clash{Kind: "roomType", SectionIDs: []int64{sec}, RoomID: room,
-				Message: c.Say(fmt.Sprintf("%s needs a %s and is in %s.", names[sec], need, rooms[room]),
-					fmt.Sprintf("%s trenger %s og er i %s.", names[sec], need, rooms[room]))})
+				Message: c.Say(fmt.Sprintf("%s needs %s and is in %s.", names[sec], roomWord(0, need), rooms[room]),
+					fmt.Sprintf("%s trenger %s og er i %s.", names[sec], roomWord(1, need), rooms[room]))})
 		}
 	}
 	return out, caps.Err()

@@ -97,6 +97,34 @@ func TestTeacherSeesLimitedStudentsOutsideTheirGroups(t *testing.T) {
 	}
 }
 
+// campus-f3-3: the role has the permission, so the refusal of one record says why in the words of the reader
+// and never names a permission.
+func TestRefusalOfOneRecordSaysWhy(t *testing.T) {
+	a := newApp(t, true)
+	c := a.ingrid()
+	staff := a.one(`SELECT staff_id FROM users WHERE name='Ingrid Solberg'`)
+	groups := `(SELECT s.group_id FROM sections s JOIN section_teachers t ON t.section_id=s.id WHERE t.staff_id=? AND s.group_id IS NOT NULL UNION SELECT id FROM groups WHERE homeroom_teacher_id=?)`
+	student := a.one(`SELECT id FROM students WHERE group_id NOT IN `+groups+` ORDER BY id LIMIT 1`, staff, staff)
+	guardian := a.one(`SELECT g.id FROM guardians g WHERE NOT EXISTS (SELECT 1 FROM student_guardians sg JOIN students st ON st.id=sg.student_id WHERE sg.guardian_id=g.id AND st.group_id IN `+groups+`) ORDER BY g.id LIMIT 1`, staff, staff)
+	section := a.one(`SELECT id FROM sections WHERE id NOT IN (SELECT section_id FROM section_teachers WHERE staff_id=?) ORDER BY id LIMIT 1`, staff)
+	for path, want := range map[string][2]string{
+		fmt.Sprintf("/api/guardians/%d", guardian):          {"You do not teach a child of this guardian.", "Du underviser ingen av barna til denne foresatte."},
+		fmt.Sprintf("/api/guardians/%d/messages", guardian): {"You do not teach a child of this guardian.", "Du underviser ingen av barna til denne foresatte."},
+		fmt.Sprintf("/api/students/%d/messages", student):   {"You do not teach this student.", "Du underviser ikke denne eleven."},
+		fmt.Sprintf("/api/students/%d/attendance", student): {"You do not teach this student.", "Du underviser ikke denne eleven."},
+		fmt.Sprintf("/api/students/%d/transcript", student): {"This is not your own homeroom group.", "Dette er ikke din kontaktlærerklasse."},
+		fmt.Sprintf("/api/sections/%d/gradebook", section):  {"You do not teach this section.", "Du underviser ikke denne gruppen."},
+	} {
+		for i, lang := range []string{"en", "nb"} {
+			r := a.do("GET", path, nil, opts{cookie: c, lang: lang})
+			said, _ := r.json()["message"].(string)
+			if r.status != 403 || r.json()["code"] != "forbidden" || !strings.HasPrefix(said, want[i]) || strings.Contains(said, ".read") {
+				t.Errorf("%s in %s: %d %s", path, lang, r.status, r.body)
+			}
+		}
+	}
+}
+
 func TestStudentRecordViews(t *testing.T) {
 	a := newApp(t, true)
 	c := a.ingrid()

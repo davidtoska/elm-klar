@@ -24,6 +24,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.TimetableLesson exposing (text)
 import Timetable
+import Ui
 
 
 type Action
@@ -485,7 +486,7 @@ verdictView settings model =
                                 (\i s ->
                                     Button.view
                                         [ Button.id ("lesson-suggestion-" ++ String.fromInt i), Button.secondary, Button.small, Button.onClick (Use s), Button.settings settings ]
-                                        (s.date ++ " " ++ Timetable.clock s.startsMin ++ ", " ++ s.room)
+                                        (Ui.date settings s.date ++ " " ++ Timetable.clock s.startsMin ++ ", " ++ s.room)
                                 )
                         )
                 ]

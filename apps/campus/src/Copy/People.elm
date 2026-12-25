@@ -236,7 +236,7 @@ tileStudents locale =
 
 tileSections : Locale -> String
 tileSections locale =
-    Locale.pick locale { nb = "Undervisningsgrupper denne terminen", en = "Sections this term" }
+    Locale.pick locale { nb = "Grupper denne terminen", en = "Sections this term" }
 
 
 tileSectionsFull : Locale -> String

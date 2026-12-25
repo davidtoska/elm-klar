@@ -1,4 +1,4 @@
-module Page.NoAccess exposing (view, viewReason)
+module Page.NoAccess exposing (recordOr, view)
 
 {-| An address the role may not open: drawn inside the shell, naming the permission it needs.
 -}
@@ -9,6 +9,7 @@ import Copy.Shell as Shell
 import Html exposing (Html)
 import Klar.Button as Button
 import Klar.Link as Link
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.StatusPage as StatusPage
 import Route
@@ -23,8 +24,23 @@ view context permission =
     viewReason context (Shell.noAccessText locale ++ " " ++ Shell.needs locale permission)
 
 
-{-| The role may open the page, but not for this record: the reason is the server's.
+{-| The page of a record, or the server's reason when the role may open such pages but not this record. Then
+there is no heading, tab or button above it that has nothing to work on.
 -}
+recordOr : Context -> Remote record -> (Context -> model -> Html msg) -> model -> Html msg
+recordOr context record page model =
+    case record of
+        Remote.Failed problem ->
+            if Remote.kind problem == Remote.forbidden then
+                viewReason context (Remote.detail (Settings.locale context.settings) problem |> Maybe.withDefault "")
+
+            else
+                page context model
+
+        _ ->
+            page context model
+
+
 viewReason : Context -> String -> Html msg
 viewReason context reason =
     let

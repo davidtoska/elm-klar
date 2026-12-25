@@ -168,6 +168,15 @@ func (c *Ctx) fullGroups() map[int64]bool {
 	return set
 }
 
+// studentNotYours refuses what the limited view leaves out, in the words of the student page.
+func studentNotYours(c *Ctx) error {
+	if c.User.Role != roleTeacher {
+		return notYours(c, "Your role does not see contact details, attendance and grades.", "Rollen din ser ikke kontaktopplysninger, fravær og karakterer.")
+	}
+	return notYours(c, "You do not teach this student. Contact details, attendance and grades are not shown.",
+		"Du underviser ikke denne eleven. Kontaktopplysninger, fravær og karakterer vises ikke.")
+}
+
 // studentFull says whether this user sees the student in full (limited otherwise).
 func (c *Ctx) studentFull(groupID sql.NullInt64, groups map[int64]bool) bool {
 	switch c.User.Role {

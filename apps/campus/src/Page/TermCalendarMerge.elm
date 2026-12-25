@@ -6,8 +6,9 @@ the chosen texts put back in the form.
 
 import Api.SchoolCalendar exposing (Event)
 import Klar.ConflictResolver as Conflict
-import Klar.Date as Date exposing (Date)
+import Klar.Date exposing (Date)
 import Klar.Form as Form
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 import Page.TermCalendarSpec as Spec
 
@@ -21,7 +22,7 @@ compared : Locale -> List ( String, String, Spec.Values -> String )
 compared locale =
     [ ( "title", text locale "Tittel" "Title", .title )
     , ( "kind", text locale "Type" "Kind", .kind >> Spec.kindName locale )
-    , ( "period", text locale "Dager" "Days", .period >> periodText )
+    , ( "period", text locale "Dager" "Days", .period >> periodText locale )
     , ( "noSchool"
       , text locale "Skolefri" "No school"
       , .noSchool
@@ -37,9 +38,9 @@ compared locale =
     ]
 
 
-periodText : ( Date, Date ) -> String
-periodText ( from, to ) =
-    Date.toIso from ++ " – " ++ Date.toIso to
+periodText : Locale -> ( Date, Date ) -> String
+periodText locale ( from, to ) =
+    Format.date locale from ++ " – " ++ Format.date locale to
 
 
 {-| A chosen text is theirs or the draft's: when it is theirs, their value is put in the form.
@@ -68,7 +69,7 @@ apply theirs ( id, value ) form =
                 form
 
         "period" ->
-            if value == Just (periodText ( theirs.from, theirs.to )) then
+            if is (\l -> periodText l ( theirs.from, theirs.to )) then
                 Form.set f.period (Just ( theirs.from, theirs.to )) form
 
             else

@@ -78,10 +78,10 @@ func (c *Ctx) findClashes(m slotMove) ([]clash, error) {
 		return nil, err
 	}
 	if !isWeekday(d) || noSchool > 0 {
-		hard("noSchool", fmt.Sprintf("There is no school on %s.", m.date), fmt.Sprintf("Det er ikke skole %s.", m.date))
+		hard("noSchool", fmt.Sprintf("There is no school on %s.", m.date), fmt.Sprintf("Det er ikke skole %s.", dayText(1, m.date)))
 	}
 	if today := schoolDate(c.Now()); m.origDate != "" && m.date != m.origDate && m.date < today {
-		hard("past", fmt.Sprintf("%s has passed. Choose today or a later day.", m.date), fmt.Sprintf("%s er passert. Velg i dag eller en senere dag.", m.date))
+		hard("past", fmt.Sprintf("%s has passed. Choose today or a later day.", m.date), fmt.Sprintf("%s er passert. Velg i dag eller en senere dag.", dayText(1, m.date)))
 	}
 	if m.moves && m.lessonID != 0 {
 		var taken int
@@ -158,7 +158,7 @@ func (c *Ctx) findClashes(m slotMove) ([]clash, error) {
 		}
 		if need != "" && need != have {
 			out = append(out, clash{Kind: "roomType", Soft: true, RoomID: m.roomID, SectionIDs: []int64{m.sectionID},
-				Message: c.Say(fmt.Sprintf("The course needs a %s and %s is a %s.", need, code, have), fmt.Sprintf("Faget trenger %s og %s er %s.", need, code, have))})
+				Message: c.Say(fmt.Sprintf("The course needs %s and %s is %s.", roomWord(0, need), code, roomWord(0, have)), fmt.Sprintf("Faget trenger %s og %s er %s.", roomWord(1, need), code, roomWord(1, have)))})
 		}
 	}
 	if m.teacherID != 0 && m.loadFit {

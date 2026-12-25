@@ -70,6 +70,10 @@ func forbidden(c *Ctx, permission string) error {
 	return c.Fail(403, "forbidden", "Your role may not do this. It needs "+permission+".", "Rollen din har ikke lov til dette. Det krever "+permission+".")
 }
 
+// notYours refuses one record, not the whole page: the role may read such records, but not this one. The
+// reason says so, since "it needs guardian.read" is wrong for somebody who has it.
+func notYours(c *Ctx, en, nb string) error { return c.Fail(403, "forbidden", en, nb) }
+
 // nextNumber hands out the next value of a named counter ("student" gives 20001, 20002, ...).
 func nextNumber(db DB, name string, first int64) (int64, error) {
 	if _, err := db.Exec(`INSERT INTO counters(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=value+1`, name, first); err != nil {

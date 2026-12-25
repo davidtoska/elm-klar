@@ -115,7 +115,7 @@ func (s *Server) scoresPut(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = c.gradebookAccess(id, "gradebook.write"); err != nil {
+	if err = c.gradebookAccess(id); err != nil {
 		return nil, err
 	}
 	var in scoresIn

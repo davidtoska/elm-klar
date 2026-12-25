@@ -189,6 +189,18 @@ func minor(v int64) string {
 	return fmt.Sprintf("%s%d.%02d", sign, v/100, v%100)
 }
 
+// sum is an amount in both languages, English first.
+func sum(v int64, currency string) (en, nb string) {
+	text := minor(v) + " " + currency
+	return sumText(0, text), sumText(1, text)
+}
+
+// onlyOpen is the message for an amount above what an invoice has open.
+func onlyOpen(v invoice) (en, nb string) {
+	en, nb = sum(v.Balance, v.Currency)
+	return "Only " + en + " is open on this invoice.", "Bare " + nb + " står åpent på fakturaen."
+}
+
 func (s *Server) invoicesCSV(c *Ctx) (any, error) {
 	l, err := c.invoicesSpec()
 	if err != nil {

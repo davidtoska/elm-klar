@@ -182,7 +182,7 @@ func (s *Server) followupAct(c *Ctx) (any, error) {
 		f.Add("note", "Write a note on how it was resolved.", "Skriv et notat om hvordan det ble løst.")
 	}
 	if len([]rune(in.Note)) > 1000 {
-		f.Add("note", "At most 1 000 characters.", "Høyst 1 000 tegn.")
+		f.Add("note", "At most 1,000 characters.", "Høyst 1 000 tegn.")
 	}
 	if err = f.Err(); err != nil {
 		return nil, err

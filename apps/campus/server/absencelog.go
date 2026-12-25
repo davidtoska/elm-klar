@@ -209,7 +209,7 @@ func (s *Server) logExport(c *Ctx) (any, error) {
 		_ = w.Write(cells)
 	}
 	if total > maxExportRows {
-		_ = w.Write([]string{c.Say("The export stops at 100 000 rows.", "Eksporten stopper ved 100 000 rader.")})
+		_ = w.Write([]string{c.Say("The export stops at 100,000 rows.", "Eksporten stopper ved 100 000 rader.")})
 	}
 	w.Flush()
 	return klar.File{Name: "campus-absence-log-" + schoolDate(c.Now()) + ".csv", Type: "text/csv; charset=utf-8", Body: buf.Bytes()}, nil

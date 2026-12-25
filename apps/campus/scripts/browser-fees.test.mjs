@@ -236,6 +236,9 @@ test('in Norwegian the amounts are typed and shown the Norwegian way', { timeout
   await absent('#payment-amount');
   await says('#invoice-paid', '1 234,50');
   await says('main', 'Delvis betalt');
+  // campus-f3-2: the history writes the amount as the rest of the page
+  await says('#invoice-history', 'Betaling på 1 234,50 NOK for');
+  assert.ok(!(await page.evaluate('/1234\\.50/.test(document.querySelector("main").innerText)')), 'no amount as it is stored');
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, expected), []);
 });
@@ -264,5 +267,64 @@ test('campus-2-3 "Select all matching" and "Issue" issue every draft of the list
   await see(page, 'Fakturaer utstedt');
   await see(page, `${drafts} utstedt`);
   assert.equal((await invoices(henrik, 'status=draft')).total, 0);
+  assert.deepEqual(problems(page, expected), []);
+});
+
+// ---- the third fresh tester: the audit log, the tiles of Start and a record that is not the teacher's
+
+test('campus-f3 in Norwegian the audit log has words, days and amounts as the page writes them, and the tiles of Start have whole names', { timeout: 120000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const speak = async (locale) => assert.equal((await api(server.url, astrid, 'PUT', '/api/preferences', { locale, mode: 'light', density: 'normal' })).status, 200);
+  const item = (await api(server.url, astrid, 'GET', '/api/fee-items')).body.find((i) => i.currency === 'NOK');
+  assert.equal((await api(server.url, astrid, 'PUT', `/api/fee-items/${item.id}`, { version: item.version, name: item.name, amountMinor: 1234500, active: true })).status, 200);
+  const absence = await api(server.url, astrid, 'POST', '/api/absence-notices', { studentId: 2, from: '2026-12-17', to: '2026-12-18', reason: 'illness', text: '' });
+  assert.ok(absence.status < 300, JSON.stringify(absence.body));
+  await speak('nb');
+  try {
+    await signIn(page, server.url, people.astrid, '/audit');
+    await see(page, 'Pris i prislisten: endret');
+    await see(page, 'Fraværsmelding 17.12.2026 til 18.12.2026 registrert');
+    const log = (await page.evaluate('document.querySelector("main").innerText')).replace(/\s/g, ' ');
+    assert.ok(log.includes(`${item.name}: 12 345,00 NOK`), log);
+    assert.doesNotMatch(log, /feeItem|\d{4}-\d\d-\d\d|\d\.\d\d NOK/);
+    // the search finds the day as it is shown
+    await page.text('#audit-search', '17.12.2026');
+    await page.wait('document.querySelectorAll("main tbody tr").length === 1', 'the one entry of that day');
+    await goto(page, server.url + '/');
+    await see(page, 'Grupper til godkjenning');
+    for (const width of [1280, 1024, 390]) {
+      await page.setViewport(width, 800);
+      const cut = await page.evaluate('[...document.querySelectorAll("[id^=tile-] *")].filter((e) => e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1).map((e) => e.innerText)');
+      assert.deepEqual(cut, [], `${width} px`);
+    }
+  } finally {
+    await page.resetViewport();
+    await speak('en');
+  }
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('campus-f3-3 a record that is not the teacher\'s says why, with no tab or button above the answer', { timeout: 120000 }, async () => {
+  const jonas = await apiSignIn(server.url, people.jonas);
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const refused = async (list, path) => {
+    for (const { id } of list) if ((await api(server.url, jonas, 'GET', path(id))).status === 403) return id;
+    throw Error('Jonas may read every ' + path('id'));
+  };
+  const guardian = await refused((await api(server.url, astrid, 'GET', '/api/guardians?pageSize=100')).body.items, (id) => `/api/guardians/${id}`);
+  const section = await refused((await api(server.url, astrid, 'GET', '/api/sections?pageSize=100')).body.items, (id) => `/api/sections/${id}/gradebook`);
+  await signIn(page, server.url, people.jonas, '/');
+  for (const [address, reason] of [
+    [`/guardians/${guardian}`, 'You do not teach a child of this guardian.'],
+    [`/guardians/${guardian}?tab=messages`, 'You do not teach a child of this guardian.'],
+    [`/gradebook/${section}`, 'You do not teach this section.'],
+    ['/report-cards/1', 'This is not your own homeroom group.'],
+  ]) {
+    await goto(page, server.url + address);
+    await see(page, reason);
+    assert.deepEqual(await page.evaluate('[...document.querySelectorAll("main [role=tab], main button, main table")].map((e) => e.innerText)'), [], address);
+    assert.ok(!(await page.evaluate('/It needs|\\.read/.test(document.querySelector("main").innerText)')), address);
+    assert.deepEqual(await checkPage(page), [], address);
+  }
   assert.deepEqual(problems(page, expected), []);
 });

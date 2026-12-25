@@ -69,7 +69,7 @@ func (s *Server) studentAttendance(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if !c.studentFull(group, c.fullGroups()) {
-		return nil, forbidden(c, "attendance.read")
+		return nil, studentNotYours(c)
 	}
 	return c.attendanceBody(id, year)
 }

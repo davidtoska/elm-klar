@@ -180,7 +180,7 @@ func (s *Server) reportCardsPrint(c *Ctx) (any, error) {
 		return nil, c.Invalid("group", "Choose a group.", "Velg en klasse.")
 	}
 	if !c.isOffice() && !c.ownGroup(groups[0]) {
-		return nil, forbidden(c, "reportcard.read (own homeroom group)")
+		return nil, cardsNotYours(c)
 	}
 	ids, err := c.idList(`SELECT r.id FROM report_cards r JOIN students st ON st.id=r.student_id
 		WHERE r.term_id=? AND st.group_id=? AND r.superseded_by IS NULL ORDER BY st.sort_name,st.id`, term, groups[0])
@@ -239,7 +239,7 @@ func (s *Server) transcript(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if !c.isOffice() && !c.ownGroup(groupID) {
-		return nil, forbidden(c, "reportcard.read (own homeroom group)")
+		return nil, cardsNotYours(c)
 	}
 	terms, err := rowsToList(c.DB, `SELECT r.id,t.name,r.issued_on,r.corrected_on FROM report_cards r JOIN terms t ON t.id=r.term_id
 		WHERE r.student_id=? AND r.status='published' AND r.superseded_by IS NULL AND t.status='closed' ORDER BY t.starts_on`,

@@ -80,7 +80,7 @@ func (s *Server) bulkOffer(c *Ctx) (any, error) {
 	if in.Note == "" {
 		v.Add("decisionNote", "Say why the places are offered.", "Skriv hvorfor plassene tilbys.")
 	} else if len([]rune(in.Note)) > 1000 {
-		v.Add("decisionNote", "At most 1 000 characters.", "Høyst 1 000 tegn.")
+		v.Add("decisionNote", "At most 1,000 characters.", "Høyst 1 000 tegn.")
 	}
 	if err := v.Err(); err != nil {
 		return nil, err

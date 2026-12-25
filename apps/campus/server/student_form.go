@@ -156,7 +156,7 @@ func (c *Ctx) validateStudent(in *studentIn, id int64) error {
 		v.Add("billingCurrency", "Choose NOK or EUR.", "Velg NOK eller EUR.")
 	}
 	if len(in.Notes) > 4000 || len(in.MedicalNote) > 4000 {
-		v.Add("notes", "At most 4 000 characters.", "Høyst 4 000 tegn.")
+		v.Add("notes", "At most 4,000 characters.", "Høyst 4 000 tegn.")
 	}
 	c.validateGuardianRows(v, in.Guardians)
 	return v.Err()

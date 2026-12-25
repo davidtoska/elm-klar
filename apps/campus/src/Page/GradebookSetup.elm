@@ -32,6 +32,7 @@ import Klar.Settings as Settings
 import Klar.Switch as Switch
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.NoAccess as NoAccess
 import Page.SetupSpec as Spec
 import Route
 import RouteTitle
@@ -189,6 +190,11 @@ text locale nb en =
 
 view : Context -> Model -> Html Msg
 view context model =
+    NoAccess.recordOr context model.data viewSetup model
+
+
+viewSetup : Context -> Model -> Html Msg
+viewSetup context model =
     let
         settings =
             context.settings

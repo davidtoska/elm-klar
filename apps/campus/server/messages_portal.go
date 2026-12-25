@@ -131,7 +131,7 @@ func (s *Server) studentMessages(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if !c.studentFull(group, c.fullGroups()) {
-		return nil, forbidden(c, "student.read")
+		return nil, studentNotYours(c)
 	}
 	return c.recipientMessages(`r.guardian_id IN (SELECT guardian_id FROM student_guardians WHERE student_id=?)`, id)
 }
@@ -141,15 +141,8 @@ func (s *Server) guardianMessages(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cond, args := c.visibleGuardianCond(); cond != "" {
-		var n int
-		q := `SELECT count(*) FROM guardians g WHERE g.id=? AND ` + cond
-		if err = c.DB.QueryRow(q, append([]any{id}, args...)...).Scan(&n); err != nil {
-			return nil, err
-		}
-		if n == 0 {
-			return nil, forbidden(c, "guardian.read")
-		}
+	if err = c.guardianAccess(id); err != nil {
+		return nil, err
 	}
 	return c.recipientMessages(`r.guardian_id=?`, id)
 }

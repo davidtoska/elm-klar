@@ -106,7 +106,7 @@ func (s *Server) reportCardsList(c *Ctx) (any, error) {
 			return nil, c.Invalid("group", "The group is a number.", "Gruppen er et tall.")
 		}
 		if c.User.Role == roleTeacher && !c.ownGroup(gid) {
-			return nil, forbidden(c, "reportcard.read (own homeroom group)")
+			return nil, cardsNotYours(c)
 		}
 		items, err := rowsToList(c.DB, `SELECT r.id,r.status,r.version,st.id,st.number,st.first_name||' '||st.last_name,
 			(SELECT count(*) FROM report_card_lines l WHERE l.report_card_id=r.id),r.homeroom_comment<>''
@@ -140,12 +140,17 @@ func (c *Ctx) loadCard(id int64) (cardHead, error) {
 	return h, err
 }
 
+func cardsNotYours(c *Ctx) error {
+	return notYours(c, "This is not your own homeroom group. Its report cards are for its homeroom teacher and the office.",
+		"Dette er ikke din kontaktlærerklasse. Vitnemålene er for kontaktlæreren og kontoret.")
+}
+
 // cardAccess: the office, or the homeroom teacher of the student's group.
 func (c *Ctx) cardAccess(h cardHead) error {
 	if c.isOffice() || (c.User.Role == roleTeacher && c.ownGroup(h.group)) {
 		return nil
 	}
-	return forbidden(c, "reportcard.read (own homeroom group)")
+	return cardsNotYours(c)
 }
 
 func (s *Server) reportCardGet(c *Ctx) (any, error) {

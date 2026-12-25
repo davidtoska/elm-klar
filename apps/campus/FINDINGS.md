@@ -357,9 +357,26 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
   languages. `server/sentences.go` has each sentence in both and says it in the reader's language when it is read, so older rows are right
   too, and the search of the audit log reads what the page shows. A new `Audit` needs its sentence there: `sentences_test.go` finds a
   missing one in the source, and `newApp` in the tests finds a changed text. What a person typed stays as it was typed.
+  Days and amounts in it are in the reader's format since the third tester (below).
 - The values in the drawer of an audit entry (`setGroup`, `active`, an id) are still the stored ones; the names of the fields are words.
+  A day and an amount are written as the page writes them (`Ui.changed`).
 - `TimeGrid`, `Kanban` and `Sortable` keep saying what a move did after the page has taken it back. The term calendar, the board of
   admissions and the waiting list start the component's state over then, as the timetable does; the board keeps its collapsed columns.
 - A section has the same name every term, so a hit of the search has the term, and the term of today comes first. A list that stops at
   eight says so (`more` in the answer).
 - The password of a new user is `Spec.requiredWhen`; an edit uses the same declaration without it.
+
+## After the third fresh tester (25 Dec, campus-f3-1 to f3-4)
+
+- A lookup that ends in `other -> other` shows the code of the server when a word is missing. `tests/AuditTest.elm` runs every action of
+  the filter through the words, and `sentences_test.go` checks that every stored action is in the filter, so a new action fails a test.
+- A sentence in `server/sentences.go` marks a day and an amount: `{day a}` and `{sum a}`. They are stored one way (2026-12-14, 1000.00 NOK)
+  and said as `Klar.Format.date` and `Klar.Money.toString` write them (`dayText`, `sumText`). The tests fail on an audit row that still
+  has the stored form in Norwegian. The same two functions write the refusals and the reminder to a guardian; a reminder that was sent
+  before keeps its text. The search of the audit log reads the shown form in both languages.
+- "It needs guardian.read" is wrong for somebody who has it. `forbidden` is for a permission the role lacks; `notYours` is for one record
+  and says the real reason (guardian, student, gradebook, message, report card). The client shows only that answer
+  (`NoAccess.recordOr`): no tabs, heading or buttons that have nothing to work on.
+- A conflict shows a day in the reader's format, and `Ui.readDate` puts the chosen one back in the form.
+- A tile's name is one line. `browser-fees.test.mjs` measures the tiles at three widths in Norwegian.
+- `Klar.MoneyInput` and `Spec.money` write a limit as "28,400.00 NOK" in English, where `Money.toString` writes "NOK 28,400.00". Reported.

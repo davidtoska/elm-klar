@@ -57,7 +57,7 @@ func (c *Ctx) loadMessage(id int64) (messageRow, error) {
 		return m, err
 	}
 	if c.User.Role == roleTeacher && m.SenderID != c.User.ID {
-		return m, forbidden(c, "message.read")
+		return m, notYours(c, "Somebody else wrote this message. A teacher reads only their own.", "Denne meldingen er skrevet av en annen. En lærer leser bare sine egne.")
 	}
 	return m, nil
 }
@@ -137,13 +137,13 @@ func (c *Ctx) validateMessage(in *messageIn) error {
 		v.Add("subject", "Give a subject of 1 to 140 characters.", "Oppgi et emne på 1 til 140 tegn.")
 	}
 	if n := len([]rune(in.Body)); n < 1 || n > 20000 {
-		v.Add("body", "Write a message of 1 to 20 000 characters.", "Skriv en melding på 1 til 20 000 tegn.")
+		v.Add("body", "Write a message of 1 to 20,000 characters.", "Skriv en melding på 1 til 20 000 tegn.")
 	}
 	if len([]rune(in.SubjectNb)) > 140 {
 		v.Add("subjectNb", "At most 140 characters.", "Høyst 140 tegn.")
 	}
 	if len([]rune(in.BodyNb)) > 20000 {
-		v.Add("bodyNb", "At most 20 000 characters.", "Høyst 20 000 tegn.")
+		v.Add("bodyNb", "At most 20,000 characters.", "Høyst 20 000 tegn.")
 	}
 	if err := v.Err(); err != nil {
 		return err

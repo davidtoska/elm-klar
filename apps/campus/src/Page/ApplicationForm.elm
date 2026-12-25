@@ -16,11 +16,11 @@ import Json.Decode as Decode
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.ConflictResolver as Conflict
-import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
+import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -323,7 +323,7 @@ compared context =
     [ ( "yearLevel", t "Trinn" "Year level", .yearLevel >> String.fromInt )
     , ( "firstName", t "Fornavn" "First name", .firstName )
     , ( "lastName", t "Etternavn" "Last name", .lastName )
-    , ( "dateOfBirth", t "Fødselsdato" "Date of birth", .dateOfBirth >> Maybe.map Date.toIso >> Maybe.withDefault "" )
+    , ( "dateOfBirth", t "Fødselsdato" "Date of birth", .dateOfBirth >> Maybe.map (Format.date (Settings.locale context.settings)) >> Maybe.withDefault "" )
     , ( "currentSchool", t "Nåværende skole" "Current school", optional .currentSchool )
     , ( "source", t "Kom fra" "Came from", .source >> Words.sourceName (Settings.locale context.settings) )
     , ( "guardianName", t "Foresattes navn" "Guardian's name", optional .guardianName )
@@ -352,7 +352,7 @@ merge theirs ( id, value ) state =
             Form.set f.lastName v state
 
         "dateOfBirth" ->
-            Form.set f.dateOfBirth (Date.fromIso v) state
+            Form.set f.dateOfBirth (Ui.readDate v) state
 
         "currentSchool" ->
             Form.set f.currentSchool v state

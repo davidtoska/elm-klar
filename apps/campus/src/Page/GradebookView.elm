@@ -24,6 +24,7 @@ import Page.GradebookConflict as Conflict exposing (Conflict)
 import Page.GradebookFinal as Final
 import Page.GradebookModel exposing (..)
 import Page.GradebookPanel as Panel
+import Page.NoAccess as NoAccess
 import Page.TimetableLesson exposing (text)
 import Plural
 import Route
@@ -33,6 +34,11 @@ import Ui exposing (Effect(..))
 
 view : Context -> Model -> Html Msg
 view context model =
+    NoAccess.recordOr context model.book viewBook model
+
+
+viewBook : Context -> Model -> Html Msg
+viewBook context model =
     let
         settings =
             context.settings

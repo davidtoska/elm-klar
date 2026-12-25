@@ -18,11 +18,11 @@ import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConflictResolver as Conflict
-import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
+import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -349,10 +349,10 @@ compared locale =
     [ ( "number", say "Elevnummer" "Student number", plain .number )
     , ( "firstName", say "Fornavn" "First name", .firstName )
     , ( "lastName", say "Etternavn" "Last name", .lastName )
-    , ( "dateOfBirth", say "Fødselsdato" "Date of birth", .dateOfBirth >> Date.toIso )
+    , ( "dateOfBirth", say "Fødselsdato" "Date of birth", .dateOfBirth >> Format.date locale )
     , ( "yearLevel", say "Årstrinn" "Year", .yearLevel >> String.fromInt )
     , ( "status", say "Status" "Status", .status )
-    , ( "enrolledOn", say "Innskrevet" "Enrolled on", .enrolledOn >> Date.toIso )
+    , ( "enrolledOn", say "Innskrevet" "Enrolled on", .enrolledOn >> Format.date locale )
     , ( "email", say "E-post" "Email", plain .email )
     , ( "phone", say "Telefon" "Phone", plain .phone )
     , ( "address", say "Adresse" "Address", plain .address )
@@ -383,7 +383,7 @@ merge ( id, value ) state =
             Form.set f.lastName v state
 
         "dateOfBirth" ->
-            Form.set f.dateOfBirth (Date.fromIso v) state
+            Form.set f.dateOfBirth (Ui.readDate v) state
 
         "yearLevel" ->
             Form.set f.yearLevel (String.toInt v) state
@@ -392,7 +392,7 @@ merge ( id, value ) state =
             Form.set f.status (Just v) state
 
         "enrolledOn" ->
-            Form.set f.enrolledOn (Date.fromIso v) state
+            Form.set f.enrolledOn (Ui.readDate v) state
 
         "email" ->
             Form.set f.email v state

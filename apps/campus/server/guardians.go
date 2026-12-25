@@ -25,6 +25,23 @@ func (c *Ctx) visibleGuardianCond() (string, []any) {
 		WHERE sg.guardian_id=g.id AND st.group_id IN (` + placeholders(len(args)) + `))`, args
 }
 
+// guardianAccess: a teacher reads the guardians of the students they teach.
+func (c *Ctx) guardianAccess(id int64) error {
+	cond, args := c.visibleGuardianCond()
+	if cond == "" {
+		return nil
+	}
+	var n int
+	if err := c.DB.QueryRow(`SELECT count(*) FROM guardians g WHERE g.id=? AND `+cond, append([]any{id}, args...)...).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return notYours(c, "You do not teach a child of this guardian. Contact details and messages are not shown.",
+			"Du underviser ingen av barna til denne foresatte. Kontaktopplysninger og meldinger vises ikke.")
+	}
+	return nil
+}
+
 // guardianOpen is what a guardian has open in one currency (S30).
 func guardianOpen(currency string) string {
 	return `COALESCE((SELECT sum(` + openSQL + `) FROM invoices i WHERE i.guardian_id=g.id AND i.currency='` + currency + `'),0)`
@@ -79,15 +96,8 @@ func (s *Server) guardianGet(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cond, args := c.visibleGuardianCond(); cond != "" {
-		var n int
-		q := `SELECT count(*) FROM guardians g WHERE g.id=? AND ` + cond
-		if err = c.DB.QueryRow(q, append([]any{id}, args...)...).Scan(&n); err != nil {
-			return nil, err
-		}
-		if n == 0 {
-			return nil, forbidden(c, "guardian.read")
-		}
+	if err = c.guardianAccess(id); err != nil {
+		return nil, err
 	}
 	children, err := rowsToList(c.DB, `SELECT st.id,st.number,st.first_name,st.last_name,st.year_level,COALESCE(gr.name,''),st.status,
 		sg.relation,sg.is_primary,sg.is_billing,sg.receives_messages,sg.portal_access

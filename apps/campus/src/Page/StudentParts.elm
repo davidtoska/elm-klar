@@ -57,7 +57,7 @@ history context student =
         [ AuditLog.id "student-history", AuditLog.settings context.settings ]
         { label = People.history locale
         , ids = Ids.int
-        , entries = Remote.map (\s -> List.map (Ui.trailEntry locale) s.trail) student
+        , entries = Remote.map (\s -> List.map (Ui.trailEntry context.settings) s.trail) student
         }
 
 

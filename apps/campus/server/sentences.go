@@ -12,10 +12,12 @@ import (
 // row is written once and read by people of both languages, so it is kept as it was written and said
 // in the reader's language when it is read. That way the rows of an older database are right too.
 //
-// A sentence is known by its action (or the kind of a notification or an event). {a} to {z} stand for
-// a name, a date or what somebody typed and stay as they are; {A} to {Z} stand for a word or a count
-// with its noun and are translated (sentenceWords). A sentence that is not here is shown as it was written: harness_test.go
-// fails a test that leaves such a row in the audit trail.
+// A sentence is known by its action (or the kind of a notification or an event). {a} to {z} stand for a
+// name, a number or what somebody typed and stay as they are; {A} to {Z} stand for a word or a count with
+// its noun and are translated (sentenceWords); {day a} and {sum a} stand for a day and an amount, which are
+// stored as 2026-12-14 and 1000.00 NOK and written as the client writes them (dayText, sumText). A sentence
+// that is not here is shown as it was written: harness_test.go fails a test that leaves such a row in the
+// audit trail, or one where a day or an amount stays as it was stored.
 var sentences = map[string][][2]string{
 	"auth.login":  {{"{a} signed in", "{a} logget inn"}},
 	"auth.logout": {{"{a} signed out", "{a} logget ut"}},
@@ -62,18 +64,18 @@ var sentences = map[string][][2]string{
 	"enrolment.move":    {{"Moved from {a} to {b}", "Flyttet fra {a} til {b}"}},
 	"enrolment.promote": {{"A place freed in {a} (simulation)", "En plass ble ledig i {a} (simulering)"}},
 
-	"lesson.create": {{"Lesson {a} added: {r}", "Time {a} lagt til: {r}"}, {"Lesson {a} added", "Time {a} lagt til"}},
+	"lesson.create": {{"Lesson {a} {day d} added: {r}", "Time {a} {day d} lagt til: {r}"}, {"Lesson {a} {day d} added", "Time {a} {day d} lagt til"}},
 	"lesson.update": {
-		{"Lesson {a} changed: {r}", "Time {a} endret: {r}"}, {"Lesson {a} changed", "Time {a} endret"},
+		{"Lesson {a} {day d} changed: {r}", "Time {a} {day d} endret: {r}"}, {"Lesson {a} {day d} changed", "Time {a} {day d} endret"},
 		{"Cover assigned for {a} (simulation)", "Vikar satt opp for {a} (simulering)"},
 	},
-	"meeting.create": {{"Weekly meeting of {a} added from {b}: {C}: {r}", "Ukentlig time i {a} lagt til fra {b}: {C}: {r}"}, {"Weekly meeting of {a} added from {b}: {C}", "Ukentlig time i {a} lagt til fra {b}: {C}"}},
-	"meeting.update": {{"Weekly meeting of {a} changed from {b}: {C} made, {d} removed, {e} kept{r}", "Ukentlig time i {a} endret fra {b}: {C} laget, {d} fjernet, {e} beholdt{r}"}},
-	"meeting.end":    {{"Weekly meeting ended from {a}: {B} removed, {c} kept", "Ukentlig time avsluttet fra {a}: {B} fjernet, {c} beholdt"}},
+	"meeting.create": {{"Weekly meeting of {a} added from {day b}: {C}: {r}", "Ukentlig time i {a} lagt til fra {day b}: {C}: {r}"}, {"Weekly meeting of {a} added from {day b}: {C}", "Ukentlig time i {a} lagt til fra {day b}: {C}"}},
+	"meeting.update": {{"Weekly meeting of {a} changed from {day b}: {C} made, {d} removed, {e} kept{r}", "Ukentlig time i {a} endret fra {day b}: {C} laget, {d} fjernet, {e} beholdt{r}"}},
+	"meeting.end":    {{"Weekly meeting ended from {day a}: {B} removed, {c} kept", "Ukentlig time avsluttet fra {day a}: {B} fjernet, {c} beholdt"}},
 
 	"register.save": {
 		{"Register of lesson {a} saved by the simulation", "Fraværslisten for time {a} lagret av simuleringen"},
-		{"Register of {a} saved: {b} present, {c} absent, {d} late, {e} excused", "Fraværslisten for {a} lagret: {b} til stede, {c} fraværende, {d} for sent, {e} dokumentert fravær"},
+		{"Register of {a} {day g} saved: {b} present, {c} absent, {d} late, {e} excused", "Fraværslisten for {a} {day g} lagret: {b} til stede, {c} fraværende, {d} for sent, {e} dokumentert fravær"},
 	},
 	"register.remind":    {{"Reminded teachers about {A}", "Minnet lærere om {A}"}},
 	"attendance.excuse":  {{"{A} excused in bulk: {r}", "{A} dokumentert samlet: {r}"}},
@@ -81,14 +83,14 @@ var sentences = map[string][][2]string{
 	"followup.contacted": {{"Absence follow-up of {a} marked contacted", "Fraværsoppfølging av {a}: foresatte kontaktet"}},
 	"followup.resolved":  {{"Absence follow-up of {a} marked resolved", "Fraværsoppfølging av {a}: løst"}},
 	"notice.create": {
-		{"Guardian reported absence {a} to {b}: {C} changed", "Foresatt meldte fravær {a} til {b}: {C} endret"},
-		{"Absence notice {a} to {b} recorded: {C} changed", "Fraværsmelding {a} til {b} registrert: {C} endret"},
+		{"Guardian reported absence {day a} to {day b}: {C} changed", "Foresatt meldte fravær {day a} til {day b}: {C} endret"},
+		{"Absence notice {day a} to {day b} recorded: {C} changed", "Fraværsmelding {day a} til {day b} registrert: {C} endret"},
 	},
 	"notice.update":  {{"Absence notice changed: {A} changed", "Fraværsmelding endret: {A} endret"}},
 	"notice.delete":  {{"Absence notice deleted: {A} changed", "Fraværsmelding slettet: {A} endret"}},
-	"absence.create": {{"{a} away {b} to {c}", "{a} borte {b} til {c}"}},
-	"absence.update": {{"{a} away {b} to {c} changed", "{a} borte {b} til {c}, endret"}},
-	"absence.delete": {{"{a}'s absence {b} to {c} deleted", "Fraværet til {a} fra {b} til {c} slettet"}},
+	"absence.create": {{"{a} away {day b} to {day c}", "{a} borte {day b} til {day c}"}},
+	"absence.update": {{"{a} away {day b} to {day c} changed", "{a} borte {day b} til {day c}, endret"}},
+	"absence.delete": {{"{a}'s absence {day b} to {day c} deleted", "Fraværet til {a} fra {day b} til {day c} slettet"}},
 
 	"gradebook.setup":    {{"Gradebook setup of {a}: {b} categories, {c} assessments", "Oppsett av karakterboken for {a}: {b} kategorier, {c} vurderinger"}},
 	"gradebook.scores":   {{"Scores of {a}: {B} saved", "Poeng i {a}: {B} lagret"}},
@@ -100,9 +102,9 @@ var sentences = map[string][][2]string{
 	"reportcard.publish": {{"Published {A}", "Publiserte {A}"}},
 	"reportcard.reissue": {{"Reissued a report card: {r}", "Utstedte et vitnemål på nytt: {r}"}},
 
-	"calendar.create": {{"{a} added, {b} to {c}", "{a} lagt til, {b} til {c}"}},
-	"calendar.update": {{"{a} changed, {b} to {c}", "{a} endret, {b} til {c}"}},
-	"calendar.delete": {{"{a} removed, {b} to {c}", "{a} fjernet, {b} til {c}"}},
+	"calendar.create": {{"{a} added, {day b} to {day c}", "{a} lagt til, {day b} til {day c}"}},
+	"calendar.update": {{"{a} changed, {day b} to {day c}", "{a} endret, {day b} til {day c}"}},
+	"calendar.delete": {{"{a} removed, {day b} to {day c}", "{a} fjernet, {day b} til {day c}"}},
 
 	"message.create": {{"Message drafted: {a}", "Kladd til melding laget: {a}"}},
 	"message.update": {{"Message draft changed: {a}", "Kladd til melding endret: {a}"}},
@@ -118,18 +120,18 @@ var sentences = map[string][][2]string{
 
 	"billing.run": {{"Billing run of {a}: {b} created, {c} already invoiced", "Fakturering av {a}: {b} opprettet, {c} allerede fakturert"}},
 	"invoice.create": {
-		{"Draft from the billing run of {a}: {b}", "Kladd fra faktureringen av {a}: {b}"},
-		{"Draft invoice of {a}", "Kladd til faktura på {a}"},
-		{"Credit note {a} of {b} on {c}: {r}", "Kreditnota {a} på {b} til {c}: {r}"},
+		{"Draft from the billing run of {a}: {sum b}", "Kladd fra faktureringen av {a}: {sum b}"},
+		{"Draft invoice of {sum a}", "Kladd til faktura på {sum a}"},
+		{"Credit note {a} of {sum b} on {c}: {r}", "Kreditnota {a} på {sum b} til {c}: {r}"},
 	},
-	"invoice.update":  {{"Draft invoice changed: {a}", "Kladd til faktura endret: {a}"}},
-	"invoice.issue":   {{"{a} issued to {b}: {c}", "{a} utstedt til {b}: {c}"}},
+	"invoice.update":  {{"Draft invoice changed: {sum a}", "Kladd til faktura endret: {sum a}"}},
+	"invoice.issue":   {{"{a} issued to {b}: {sum c}", "{a} utstedt til {b}: {sum c}"}},
 	"invoice.void":    {{"{a} voided: {r}", "{a} annullert: {r}"}, {"{a} voided:", "{a} annullert"}},
 	"invoice.remind":  {{"Reminder {a} of {b} sent to {c}", "Purring {a} på {b} sendt til {c}"}},
-	"invoice.credit":  {{"Credit note {a} of {b} on {c}: {r}", "Kreditnota {a} på {b} til {c}: {r}"}},
-	"payment.create":  {{"Payment of {a} on {b}", "Betaling på {a} for {b}"}},
-	"payment.reverse": {{"Reversed the payment of {a} on {b}: {r}", "Tilbakeførte betalingen på {a} for {b}: {r}"}},
-	"feeItem.update":  {{"{a}", "{a}"}},
+	"invoice.credit":  {{"Credit note {a} of {sum b} on {c}: {r}", "Kreditnota {a} på {sum b} til {c}: {r}"}},
+	"payment.create":  {{"Payment of {sum a} on {b}", "Betaling på {sum a} for {b}"}},
+	"payment.reverse": {{"Reversed the payment of {sum a} on {b}: {r}", "Tilbakeførte betalingen på {sum a} for {b}: {r}"}},
+	"feeItem.update":  {{"{a}: {sum b}", "{a}: {sum b}"}},
 
 	"export.csv": {
 		{"Exported the fee report as CSV", "Eksporterte betalingsrapporten som CSV"},
@@ -142,9 +144,9 @@ var sentences = map[string][][2]string{
 	"waitingListPromotion": {{"Promoted: {a}", "Fikk plass: {a}"}, {"{a} moved from the waiting list of {b}.", "{a} flyttet opp fra ventelisten i {b}."}},
 	"gradesSubmitted":      {{"Grades submitted: {a}", "Karakterer levert: {a}"}, {"{a} is waiting for approval.", "{a} venter på godkjenning."}},
 	"gradesReturned":       {{"Grades returned: {a}", "Karakterer sendt tilbake: {a}"}},
-	"registerMissing":      {{"Register missing: {a}", "Fraværsliste mangler: {a}"}, {"The register of {a} on {b} has not been taken.", "Fraværslisten for {a} den {b} er ikke ført."}},
-	"coverAssigned":        {{"Cover: {a}", "Vikartime: {a}"}, {"You cover {a} on {b}.", "Du er vikar i {a} den {b}."}},
-	"paymentReceived":      {{"Payment received: {a}", "Betaling mottatt: {a}"}, {"Payment of {a} on {b}", "Betaling på {a} for {b}"}},
+	"registerMissing":      {{"Register missing: {a}", "Fraværsliste mangler: {a}"}, {"The register of {a} on {day b} has not been taken.", "Fraværslisten for {a} den {day b} er ikke ført."}},
+	"coverAssigned":        {{"Cover: {a}", "Vikartime: {a}"}, {"You cover {a} on {day b}.", "Du er vikar i {a} den {day b}."}},
+	"paymentReceived":      {{"Payment received: {a}", "Betaling mottatt: {a}"}, {"Payment of {sum a} on {b}", "Betaling på {sum a} for {b}"}},
 
 	// the notes of the enrolment events; they are written in the language of who made the change
 	"skipped":  {{"Skipped: clashes with {a}.", "Hoppet over: kolliderer med {a}."}},
@@ -176,7 +178,8 @@ type sentence struct {
 }
 
 var (
-	sentencePart  = regexp.MustCompile(`\{([a-zA-Z])\}`)
+	sentencePart  = regexp.MustCompile(`\{(day |sum )?([a-zA-Z])\}`)
+	partPattern   = map[string]string{"": `.*?`, "day ": `\d{4}-\d\d-\d\d`, "sum ": `-?\d+\.\d\d [A-Z]{3}`}
 	countedWord   = regexp.MustCompile(`^(-?\d+ )?(.*)$`)
 	readySentence = map[string][]sentence{}
 	wordsInto     [2]map[string]string // English and Norwegian: the word of the other language into this one
@@ -187,8 +190,16 @@ func init() {
 		for _, texts := range list {
 			ready := sentence{text: texts}
 			for lang, text := range texts {
-				pattern := regexp.QuoteMeta(sentencePart.ReplaceAllString(text, "\x00$1\x00"))
-				pattern = regexp.MustCompile("\x00([a-zA-Z])\x00").ReplaceAllString(pattern, `(?P<$1>.*?)`)
+				pattern, end := "", 0
+				for _, at := range sentencePart.FindAllStringSubmatchIndex(text, -1) {
+					kind := ""
+					if at[2] >= 0 {
+						kind = text[at[2]:at[3]]
+					}
+					pattern += regexp.QuoteMeta(text[end:at[0]]) + `(?P<` + text[at[4]:at[5]] + `>` + partPattern[kind] + `)`
+					end = at[1]
+				}
+				pattern += regexp.QuoteMeta(text[end:])
 				ready.read[lang] = regexp.MustCompile(`(?s)^` + pattern + `$`)
 			}
 			readySentence[action] = append(readySentence[action], ready)
@@ -206,10 +217,11 @@ func init() {
 			}
 		}
 	}
-	sqlite.MustRegisterDeterministicScalarFunction("norwegian", 2, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
-		action, _ := args[0].(string)
-		text, _ := args[1].(string)
-		return sayStored("nb", action, text), nil
+	sqlite.MustRegisterDeterministicScalarFunction("say_stored", 3, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		lang, _ := args[0].(string)
+		action, _ := args[1].(string)
+		text, _ := args[2].(string)
+		return sayStored(lang, action, text), nil
 	})
 }
 
@@ -226,28 +238,68 @@ func sayStored(lang, action, text string) string {
 // translateStored also says whether the sentence is in the table.
 func translateStored(into int, action, text string) (string, bool) {
 	for _, s := range readySentence[action] {
+		// most sentences were written in the other language; a few are in the reader's own
 		from := 1 - into
 		found := s.read[from].FindStringSubmatch(text)
 		if found == nil {
-			if s.read[into].MatchString(text) {
-				return text, true
+			from = into
+			if found = s.read[from].FindStringSubmatch(text); found == nil {
+				continue
 			}
-			continue
 		}
 		return sentencePart.ReplaceAllStringFunc(s.text[into], func(part string) string {
-			name := part[1:2]
+			kind, name := sentencePart.FindStringSubmatch(part)[1], part[len(part)-2:len(part)-1]
 			value := found[s.read[from].SubexpIndex(name)]
-			if name != strings.ToUpper(name) {
+			switch {
+			case kind == "day ":
+				return dayText(into, value)
+			case kind == "sum ":
+				return sumText(into, value)
+			case from == into || name != strings.ToUpper(name):
 				return value
 			}
 			counted := countedWord.FindStringSubmatch(value)
-			if word, known := wordsInto[into][counted[2]]; known {
-				return counted[1] + word
-			}
-			return value
+			return counted[1] + wordInto(into, counted[2])
 		}), true
 	}
 	return text, false
+}
+
+// wordInto is a word of sentenceWords in a language (0 English, 1 Norwegian), or the word itself.
+func wordInto(into int, word string) string {
+	if said, known := wordsInto[into][word]; known {
+		return said
+	}
+	return word
+}
+
+// dayText is a stored day as the client writes it: 14.12.2026 in Norwegian, 2026-12-14 in English.
+func dayText(into int, iso string) string {
+	if into == 1 && len(iso) == 10 {
+		return iso[8:] + "." + iso[5:7] + "." + iso[:4]
+	}
+	return iso
+}
+
+// sumText is an amount as minor() writes it, with its currency ("-1000.00 NOK"), as the client writes it:
+// −1 000,00 NOK in Norwegian and −NOK 1,000.00 in English, with spaces that do not break.
+func sumText(into int, sum string) string {
+	number, currency, _ := strings.Cut(sum, " ")
+	whole, cents, _ := strings.Cut(number, ".")
+	sign, group, point := "", ",", "."
+	if strings.HasPrefix(whole, "-") {
+		sign, whole = "−", whole[1:]
+	}
+	if into == 1 {
+		group, point = "\u00a0", ","
+	}
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + group + whole[i:]
+	}
+	if into == 1 {
+		return sign + whole + point + cents + "\u00a0" + currency
+	}
+	return sign + currency + "\u00a0" + whole + point + cents
 }
 
 // stored is a stored sentence in the language of the request.
