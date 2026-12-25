@@ -519,6 +519,7 @@
 .klar-filterbar__chip-op { color: var(--klar-text-muted); flex: none; }
 .klar-filterbar__chip-value {
   min-width: 0;
+  line-height: var(--klar-leading);/* the chip has a line of 1, and the box would cut g and p */
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--klar-text);

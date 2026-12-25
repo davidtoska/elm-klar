@@ -20,6 +20,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  overflow-wrap: break-word;/* a word longer than its line (an address, a code) breaks, so it never makes a phone's page scroll sideways; words that fit are left alone, and columns keep their width */
 }/* Page scroll is locked while a modal-like surface is open. */
 body:has(.klar-modal-lock) {
   overflow: hidden;

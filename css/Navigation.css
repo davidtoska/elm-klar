@@ -217,6 +217,8 @@
   font-weight: var(--klar-weight-bold);
   color: var(--klar-text);
 }
+/* the line is tall enough for g and p: the box cuts what is outside it */
+.klar-app-shell__user-name, .klar-app-shell__user-role { line-height: var(--klar-leading); }
 .klar-app-shell__user-role {
   overflow: hidden;
   text-overflow: ellipsis;

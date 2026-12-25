@@ -243,6 +243,13 @@
   white-space: nowrap;
 }
 .klar-permissions__th--group .klar-permissions__name { max-width: 100%; }
+/* a permission's name wraps and its row grows, so it is read whole; a virtual matrix has rows of one height and cuts it */
+.klar-permissions__scroll:not(.klar-permissions__scroll--virtual) .klar-permissions__th--permission { padding-block: var(--klar-space-1); line-height: var(--klar-leading-tight); }
+.klar-permissions__scroll:not(.klar-permissions__scroll--virtual) .klar-permissions__th--permission .klar-permissions__name {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .klar-permissions__lock {
   display: inline-block;
   margin-left: var(--klar-space-1);

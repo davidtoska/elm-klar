@@ -48,7 +48,19 @@ prepare config list =
                 catArray
 
             else
-                Array.fromList (List.map (Format.dateShort config.locale) config.dates)
+                let
+                    days =
+                        List.map Date.toEpochDay config.dates
+
+                    -- over more than a year "10 Jul" does not say which one
+                    short =
+                        if Maybe.withDefault 0 (List.maximum days) - Maybe.withDefault 0 (List.minimum days) > 366 then
+                            Format.date
+
+                        else
+                            Format.dateShort
+                in
+                Array.fromList (List.map (short config.locale) config.dates)
 
         labelAtIn array i =
             Array.get i array |> Maybe.withDefault (String.fromInt (i + 1))

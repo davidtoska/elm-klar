@@ -38,6 +38,14 @@
   .klar-budget__line:hover .klar-budget__cell { background: var(--klar-surface-subtle); }
 }
 .klar-budget__cell:first-child { width: 100%; min-width: 12rem; }
+/* the name of a line stays in view while its amounts scroll sideways */
+.klar-budget__table thead th:first-child, .klar-budget__line > .klar-budget__cell:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  border-right: 1px solid var(--klar-border);
+}
+.klar-budget__line > .klar-budget__cell:first-child { background: var(--klar-surface); }
 .klar-budget__input {
   display: block;
   width: 100%;
@@ -69,6 +77,11 @@
   font-variant-numeric: tabular-nums;
 }
 .klar-budget__table th.klar-budget__result { text-align: right; }
+/* on a phone the name and the amount together would cover the columns between them: the name stays */
+@media (max-width: 767px) {
+  .klar-budget__result { position: static; }
+  .klar-budget__cell:first-child { min-width: 9rem; }
+}
 .klar-budget__amount { display: flex; align-items: center; justify-content: flex-end; gap: var(--klar-space-3); white-space: nowrap; }
 .klar-budget__remove, .klar-budget__add {
   display: inline-flex;
