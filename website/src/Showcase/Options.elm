@@ -1855,7 +1855,7 @@ forComponent component =
             , { name = "onSelect", type_ = "(id -> msg)", description = "Receive the identifier of a clicked step or connection destination.", control = Example }
             , { name = "onAdd", type_ = "(Kind -> msg)", description = "Receive a kind from the palette. Allocate an identifier in the application.", control = Example }
             , { name = "onChange", type_ = "(Definition id -> msg)", description = "Receive a complete edited definition. Save/version it in your application.", control = Example }
-            , { name = "readOnly", type_ = "Bool", description = "Disable design mutations while keeping inspection available. Default false.", control = Choice [ "True", "False" ] }
+            , { name = "readOnly", type_ = "Bool", description = "Shows the definition to someone who cannot change it: the steps and their connections, without the palette, and the facts of the selected step in place of its fields. Leave `onSelect` and `selected` out for a drawing alone. Default false.", control = Choice [ "True", "False" ] }
             , { name = "id", type_ = "String", description = "Unique DOM id and prefix for inspector fields. Defaults to `workflow-builder`; set a distinct id for each editor on the same page. The root can receive focus.", control = Text }
             ]
 

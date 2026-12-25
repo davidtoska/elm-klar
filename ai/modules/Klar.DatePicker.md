@@ -302,7 +302,9 @@ setValue : Maybe Date.Date -> State -> State
 ```
 
 Sets the date, or empties the field with `Nothing`. The field shows the
-date formatted for the locale; text that was being typed is dropped. The date is
+date formatted for the locale; text that was being typed is dropped, unless the
+date is the one that text already gave (an answer to it from your server, say): then
+the text stays until the user leaves the field or presses `Enter`. The date is
 not checked against `min`, `max` or `disabledWhen` until `setLimits` is called.
 
     DatePicker.setValue (Just invoice.dueDate) model.dueDate

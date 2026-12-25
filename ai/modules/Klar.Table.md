@@ -3474,8 +3474,8 @@ The sum of a number column in the footer, as in "Sum 12,345". It adds up the
 same rows as `footer`.
 
 A total is never cut. When the word and the value do not fit beside each other, the
-footer puts the word on a line above the value, and a group or subtotal row (`groupBy`,
-`groupSubtotals`) shows the value alone (a screen reader still reads the word). A value
+footer puts the word on a line above the value. A group or subtotal row (`groupBy`,
+`groupSubtotals`) always shows the value alone (a screen reader still reads the word). A value
 wider than the column goes over more lines: give the column a `width` then. This holds for
 every footer.
 

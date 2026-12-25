@@ -26,6 +26,7 @@ setSelected : Ids.Ids id -> Maybe id -> State -> State
 query : State -> String
 focusSelected : State -> Cmd Msg
 focusDetail : State -> Cmd Msg
+showDetail : State -> State
 checkedIds : Ids.Ids id -> List id -> State -> List id
 setCheckedIds : Ids.Ids id -> List id -> State -> State
 
@@ -385,6 +386,26 @@ of the record. A narrow queue shows the detail. For a shortcut that opens the se
 record's decision, say.
 
     ( model, Cmd.map QueueMsg (WorkQueue.focusDetail model.queue) )
+
+When something in the detail is to have the focus instead (a form or a list the same update
+opens), use `showDetail`: `focusDetail` would take the focus from it.
+
+### `showDetail`
+
+```elm
+showDetail : State -> State
+```
+
+Makes a narrow queue show the detail pane, without moving the focus; where both panes
+have room it changes nothing. For an update that puts the focus in the detail itself, such
+as a shortcut that opens the assignee's list of the selected record:
+
+    AssignPressed ->
+        let
+            ( assignee, cmd ) =
+                Select.open model.assignee
+        in
+        ( { model | queue = WorkQueue.showDetail model.queue, assignee = assignee }, Cmd.map AssigneeMsg cmd )
 
 ### `checkedIds`
 

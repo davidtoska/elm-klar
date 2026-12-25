@@ -109,7 +109,9 @@ Receive a complete edited definition. Save/version it in your application.
 readOnly : Bool -> Attribute id msg
 ```
 
-Disable design mutations while keeping inspection available. Default false.
+Shows the definition to someone who cannot change it: the steps and their connections,
+without the palette, and the facts of the selected step in place of its fields. Leave
+`onSelect` and `selected` out for a drawing alone. Default false.
 
 ### `id`
 

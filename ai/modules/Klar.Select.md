@@ -650,6 +650,10 @@ a text too short to search for) the list says "Type to search".
 until the new ones arrive (the first search shows loading rows), so the list does
 not flash empty on every pause in the typing.
 
+While the options still are the hits of an earlier search (from the first key until the
+answer) none of them is highlighted, so Enter pressed at once never chooses one of them: it
+sends the search without the pause. The arrow keys and the mouse still choose them.
+
 ### `onRetry`
 
 ```elm
