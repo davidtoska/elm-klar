@@ -144,9 +144,11 @@ The navigation is built from permissions: an entry shows only with its read perm
   `Ui.attemptKey` for the write: a retry of an unanswered save reuses its key; a second press while a save is in flight is
   ignored. Loading puts the record in with `Declaration.fill` and `Form.setOption` (so a searched choice shows its label),
   then `Form.markClean`.
-- A 409 `conflict` loads the order as it is now and draws `ConflictResolver` over the fields both sides changed
-  (`Page/<Entity>Form/Conflict.elm` turns the base, the draft and the current record into text and writes a choice
-  back); "Apply" puts the choices in the form and the person saves again with the new version.
+- A 409 `conflict` loads the order as it is now and compares three versions field by field (`Page/<Entity>Form/Conflict.elm`:
+  `ConflictResolver.fieldWith` on the form's own values, `resolvedValue` back into the form). A field only the other
+  person changed comes into the draft; a field both changed needs a choice in the `ConflictResolver`. The customer and the
+  address of an order are one field, because an address belongs to its customer. When nothing clashes there is no choice,
+  only a notice; the person always saves again with the new version, and the focus is on Save after "Apply".
 - The frame is `Ui.FormFrame`: header with title and back link, and the button row (save state, Cancel, primary button).
   The page draws `Form.summary` above the fields, `FormLayout.unsavedFlag` under them.
 - Leaving with unsaved changes: Main keeps a `LeaveGuard` (target = address text); the page reports `Form.isDirty` after each of its
@@ -238,11 +240,9 @@ The server's frame is the `klar-go` package (`klar.Open`, `App.Route`, `Ctx`, li
 - Passwords, roles (`perms.go`: 28 permissions over six roles, `User.Can`), the planning engine, the seed, the domain tables and every domain handler stay in the application.
 - Non-test Go lines in `server/`: 9 934 before, 9 372 after (-562).
 
-KLAR-GO GAP (what the application still carries because klar-go does not yet have it):
-
-1. (fixed 16 Dec 2026, F17) Multipart upload: `server/upload.go` is gone; `POST /api/stops/{id}/files` is `App.Upload` and `podUpload` reads `Ctx.Parts`.
-2. `Content-Language` on every API answer is set by the application (`http.go`); klar-go's `Say` reads only the first `Accept-Language` tag.
-3. `App.Serve` serves the App itself, not a handler that wraps it, so `serve` in `http.go` repeats its shutdown code.
-4. A fact that must outlive a refusal: `Ctx.afterRollback` (see FINDINGS F13) next to klar's `OnRefusal`.
+The application carries nothing in place of klar-go any more (25 Dec 2026): the upload is `App.Upload` with `Ctx.Parts`,
+`Content-Language` is set by klar-go, the language a person saved wins over the browser's through `Config.Language`
+(`loadUser` reads it with the user), `App.Serve` serves the App itself, a proof picture is a `klar.File` with `Inline`,
+and the refused delivery code is kept with `Ctx.OnRefusal`.
 
 7d. built (F21, 16-17 Dec 2026): Customers `/customers`, `/customers/:id`, `/customers/new`, `/customers/:id/edit` (`customer.read`; the form needs `customer.write`; the navigation entry is shown to admin, manager, dispatcher and viewer). List on `ServerList`: search over name, number, organisation number and contact, sort by number, name, segment and service class, a status filter (active, inactive) and quick segment buttons, the query in the address, the server CSV. Page: four tiles (orders in 90 days, on-time rate, failed rate, delivered revenue) and orders per week for 26 weeks, each loaded and retried on its own; facts; site addresses with the number of orders that use each; recipient addresses; the customer's orders 25 at a time (Previous, Next); the record's history. Form: name (unique among active customers), a masked organisation number (check digit), segment, service class, contact, billing, and up to 30 site addresses as `Spec.rows` (masked postal code, depot); the server places each address with `placeAddress`; a message for `addresses.2.postalCode` lands on the third row. Renaming copies the name to the customer's orders. An address that orders use is deactivated when removed, an unused one is deleted. Deactivate asks first and is refused with 409 `hasOpenOrders` while the customer has unfinished orders. A stale version (409) opens the three-way `ConflictResolver` (`Page.CustomerForm.Conflict`): one `fieldWith` per scalar field and one per stored address row keyed by its stored id (`addresses.<id>`), compared with `==`; changes of the other person that do not clash come into the draft at once (notice "The latest version is taken in"), a field both sides changed needs a choice, and `resolvedValue` plus `Form.fillRows` write the result back before the next save. The history is an `AuditLog` with a `Diff` of the changed fields (the audit `detail.changes`; shown to those with `audit.read`). A bar of the weekly chart opens `/orders?customer=<id>&from=<Monday>&to=<Sunday>`. The list and the page refresh on the live feed (`customer`, and `order` for the page). Left: standing orders (D3); customers in the command palette (the server's `/api/search` already returns them, the client has no palette yet).

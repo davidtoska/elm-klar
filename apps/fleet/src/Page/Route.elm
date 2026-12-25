@@ -18,6 +18,7 @@ import Copy.Routes as Words
 import Copy.Trail as Trail
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -69,7 +70,7 @@ type Msg
     = Got Int (Result Failure Detail)
     | Reload
     | StopsMsg Table.Msg
-    | Ask String
+    | Ask String String
     | Run
     | Done String (Result Failure Detail)
     | CancelDialog
@@ -80,6 +81,7 @@ type Msg
     | MoveCancel
     | CloseOutGot (Result Failure CloseOut.Sheet)
     | ReportMsg ReportProblem.Msg
+    | NoOp
 
 
 init : String -> Int -> ( Model, Cmd Msg )
@@ -187,12 +189,10 @@ update ctx msg model =
             in
             ( { model | stops = stops }, Cmd.map StopsMsg cmd )
 
-        Ask to ->
-            -- KLAR GAP: a `StateMachine` event button has no id of its own, so the dialog's opener is the
-            -- machine's id (`route-states`): focus goes back to the diagram, not to the pressed button.
+        Ask opener to ->
             let
                 ( dialog, cmd ) =
-                    ConfirmDialog.open "route-states" model.dialog
+                    ConfirmDialog.open opener model.dialog
             in
             ( { model | dialog = dialog, pending = Just to }, Cmd.map DialogMsg cmd )
 
@@ -219,7 +219,8 @@ update ctx msg model =
                                 closed.toasts
                     in
                     ( { closed | detail = Remote.Loaded detail, toasts = toasts }
-                    , Cmd.batch [ closeCmd, Cmd.map ToastMsg toastCmd ]
+                      -- the pressed button is not one of the new state's: the focus goes to the diagram
+                    , Cmd.batch [ closeCmd, Cmd.map ToastMsg toastCmd, Klar.focus "route-states" NoOp ]
                     )
 
                 Err problem ->
@@ -232,6 +233,9 @@ update ctx msg model =
                       else
                         Cmd.none
                     )
+
+        NoOp ->
+            ( model, Cmd.none )
 
         CancelDialog ->
             if ConfirmDialog.isBusy model.dialog then
@@ -446,6 +450,9 @@ body ctx permissions model detail =
 
         can to =
             List.member (RouteState.permission to) permissions
+
+        machine =
+            RouteState.machine ctx.locale detail.route.status can
     in
     [ RouteNotices.view ctx detail
     , if detail.route.status == "out" && String.isEmpty detail.problem && List.member "route.execute" permissions then
@@ -459,9 +466,9 @@ body ctx permissions model detail =
         [ Machine.view
             [ Machine.settings ctx.settings
             , Machine.id "route-states"
-            , Machine.onTransition Ask
+            , Machine.onTransition (\to -> Ask (Machine.eventId "route-states" to machine) to)
             ]
-            (RouteState.machine ctx.locale detail.route.status can)
+            machine
         ]
     , violations ctx detail
     , Detail.card ctx (word "factsTitle") [ facts ctx detail ]

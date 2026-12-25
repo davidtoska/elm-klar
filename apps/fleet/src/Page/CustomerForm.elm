@@ -23,6 +23,7 @@ import Copy.Customers as Words
 import Html exposing (Html)
 import Html.Attributes
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -75,6 +76,7 @@ type Msg
     | RetryLatest
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( String, Maybe String ))
+    | NoOp
 
 
 init : String -> Mode -> ( Model, Cmd Msg )
@@ -269,11 +271,15 @@ update ctx msg model =
                         , conflict = ConflictResolver.reset model.conflict
                         , merged = True
                       }
-                    , Cmd.none
+                      -- the resolver goes away with the button that was pressed; the next step is to save
+                    , Klar.focus "form-save" NoOp
                     )
 
                 _ ->
                     ( model, Cmd.none )
+
+        NoOp ->
+            ( model, Cmd.none )
 
 
 swap : Result a b -> Result b a

@@ -167,4 +167,4 @@ dayMarkers ctx shifts =
                 shifts
     in
     Dict.toList counts
-        |> List.filterMap (\( day, n ) -> Date.fromIso day |> Maybe.map (\d -> Calendar.count d n (Words.word ctx.locale "unconfirmed")))
+        |> List.filterMap (\( day, n ) -> Date.fromIso day |> Maybe.map (\d -> Calendar.count d n (Words.unconfirmedMark ctx.locale n)))

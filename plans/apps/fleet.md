@@ -731,7 +731,7 @@ Series: Depot, Done, Remaining, Late (`pointTone Danger`), and Path: small point
 along each straight leg (spacing = route length / 220, so the whole chart stays under 300
 points), which draws the route as a dotted trail. `pointLabel` (sequence and customer) is read in
 the tooltip and the chart's data table, not on the canvas, so the order is read from the list
-beside it. Marked `-- KLAR GAP: no connected point series`; pure function `Schematic.points` has
+beside it. (`Chart.joined` draws the line since F10); pure function `Schematic.points` has
 an elm-test (point cap, leg end points exact).
 
 ### 5.2 Dispatch board (screen 14)
@@ -898,7 +898,7 @@ again, or call dispatch"; each refusal writes an order event `codeRefused`; a fa
 needs no code); delivered sets `on_time` and `late_min` against the window. A driver may delete a
 file until the stop is completed; afterwards only a manager may, which opens `missingProof`. The
 order's Proof tab lists the files (name, size with `Format.bytes`, who, when), shows images with
-a plain `Html.img` on `/api/files/{id}` (`-- KLAR GAP`: no image viewer) and links downloads.
+a plain `Html.img` on `/api/files/{id}` (the documented way) and links downloads.
 `/print/delivery-note/:orderId` prints the note with recipient, time, outcome, cash collected and
 the file list; `/print/run-sheet/:id` prints the loading list in reverse stop order (last stop
 loaded first), which is how a van is loaded, with recipient and phone per stop;
@@ -1251,7 +1251,7 @@ Library gaps (each: what, the line for `HANDOFF-B.md`, the app-side fallback):
 4. `Recurrence` has no server twin. Request: none. Fallback: the client sends the rule text and
    the dates; the seed writes only the literal rule texts of section 3.
 5. `UploadQueue` has no preview. Request: `fleet: no image preview for an uploaded file`.
-   Fallback: plain `Html.img` on the stored file after upload, marked `-- KLAR GAP`.
+   Fallback: plain `Html.img` on the stored file after upload (documented in `AI.md`).
 6. No duration input. Fallback: `NumberInput` with `suffixText "min"`.
 7. `TimeGrid` cannot show a horizontal driver timeline or more than about ten resources.
    Fallback: eight drivers per page with `Pagination`; D4's Week table for the whole depot.
@@ -2223,3 +2223,6 @@ plan is a way to keep the slice moving, not the end state. Follow COMMON.md 3.3 
 shortfalls": mark the workaround `-- KLAR GAP: <what>`, write it in FINDINGS.md and the report,
 and replace it when the library change arrives. This holds for gaps this plan did not foresee
 too. The closing slice lists every `KLAR GAP` still in the app and why.
+
+Checked against the improved library on 25 Dec 2026: one marker is left, the one-line cells of `DataGrid` in the import
+(`Page.Import.Grid`). FINDINGS.md "The improved library" has the list.

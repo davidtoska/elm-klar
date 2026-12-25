@@ -6,6 +6,7 @@ module Page.OrderForm.Declaration exposing
     , fill
     , form
     , minor
+    , suggest
     , valuesOf
     )
 
@@ -15,6 +16,7 @@ stay; the rules over several fields; the way a loaded order is put in; and the J
 takes. SPEC.md "How a form is built here" says how the other forms copy it.
 -}
 
+import Api.Customers exposing (Hit)
 import Api.Orders exposing (Detail)
 import Copy.OrderForm as Words
 import Copy.OrderPage as OrderWords
@@ -282,3 +284,32 @@ encode version v =
                , ( "instructions", text v.instructions )
                ]
         )
+
+
+{-| What a chosen customer suggests: the time window of its latest order, and a delivery code for
+a pharmacy.
+-}
+suggest : Maybe Hit -> Form.State () -> Form.State ()
+suggest hit state =
+    state |> windowOf hit |> pharmacy hit
+
+
+windowOf : Maybe Hit -> Form.State () -> Form.State ()
+windowOf hit state =
+    case Maybe.map2 Tuple.pair (Maybe.andThen .windowFromMin hit) (Maybe.andThen .windowToMin hit) of
+        Just ( from, to ) ->
+            state
+                |> Form.set fields.windowFrom (Just (TimePicker.fromMinutes from))
+                |> Form.set fields.windowTo (Just (TimePicker.fromMinutes to))
+
+        Nothing ->
+            state
+
+
+pharmacy : Maybe Hit -> Form.State () -> Form.State ()
+pharmacy hit state =
+    if Maybe.map .segment hit == Just "pharmacy" then
+        Form.set fields.codeRequired True state
+
+    else
+        state

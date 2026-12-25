@@ -30,8 +30,9 @@ column =
 
 
 
--- KLAR GAP: a DataGrid column has no width, so a column with the problem texts is cut after two words; the
--- page writes them as a list above the grid instead.
+-- KLAR GAP: a DataGrid cell is one line and ends in an ellipsis (Grid.width only moves where), and it is no
+-- place for a problem text of a sentence or two, above all at 390 px; the page writes the problems in full as
+-- a list above the grid.
 
 
 attributes : Context -> List Row -> List (Grid.Attribute Int Row msg)
@@ -59,17 +60,17 @@ attributes ctx rows =
     , Grid.rowId Ids.int .line
     , Grid.remote (Remote.Loaded rows)
     , Grid.columns
-        [ Grid.text (column "line") { header = word "line", get = .line >> String.fromInt, set = \_ r -> r } |> Grid.readOnly
+        [ Grid.text (column "line") { header = word "line", get = .line >> String.fromInt, set = \_ r -> r } |> Grid.readOnly |> Grid.width 80
         , text "recipientName" .recipientName (\v r -> { r | recipientName = v })
-        , text "recipientPhone" .recipientPhone (\v r -> { r | recipientPhone = v })
+        , text "recipientPhone" .recipientPhone (\v r -> { r | recipientPhone = v }) |> Grid.width 144
         , text "street" .street (\v r -> { r | street = v })
-        , text "postalCode" .postalCode (\v r -> { r | postalCode = v })
-        , Grid.date (column "dueOn") { header = word "dueOn", get = .dueOn >> date, set = \v r -> { r | dueOn = Maybe.map Date.toIso v |> Maybe.withDefault "" } }
-        , text "windowFrom" .windowFrom (\v r -> { r | windowFrom = v })
-        , text "windowTo" .windowTo (\v r -> { r | windowTo = v })
-        , number "weight" .weight (\v r -> { r | weight = v })
-        , number "volume" .volume (\v r -> { r | volume = v })
-        , number "parcels" .parcels (\v r -> { r | parcels = v }) |> Grid.whole
+        , text "postalCode" .postalCode (\v r -> { r | postalCode = v }) |> Grid.width 96
+        , Grid.date (column "dueOn") { header = word "dueOn", get = .dueOn >> date, set = \v r -> { r | dueOn = Maybe.map Date.toIso v |> Maybe.withDefault "" } } |> Grid.width 128
+        , text "windowFrom" .windowFrom (\v r -> { r | windowFrom = v }) |> Grid.width 96
+        , text "windowTo" .windowTo (\v r -> { r | windowTo = v }) |> Grid.width 96
+        , number "weight" .weight (\v r -> { r | weight = v }) |> Grid.width 96
+        , number "volume" .volume (\v r -> { r | volume = v }) |> Grid.width 96
+        , number "parcels" .parcels (\v r -> { r | parcels = v }) |> Grid.whole |> Grid.width 88
         , Grid.choice Ids.string
             (column "cooled")
             { header = word "cooled"
@@ -77,7 +78,8 @@ attributes ctx rows =
             , get = .cooled >> cooled
             , set = \v r -> { r | cooled = Maybe.withDefault "" v }
             }
-        , number "price" .price (\v r -> { r | price = v })
+            |> Grid.width 96
+        , number "price" .price (\v r -> { r | price = v }) |> Grid.width 96
         , text "reference" .reference (\v r -> { r | reference = v })
         , text "instructions" .instructions (\v r -> { r | instructions = v })
         ]

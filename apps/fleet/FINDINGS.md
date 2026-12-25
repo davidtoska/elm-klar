@@ -113,12 +113,12 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 ## F5 (B12)
 
 - `ServerList.fromQueryString` asks again for every address it is given until the first answer has come. A page that writes the address after every asking step (as the docs show) and reads it on every address change then loops without end and freezes the tab. Workaround: `Lists.follow` writes the address only when it differs from the address the page already has. The docs of `ServerList` and recipe 11 should say so.
-- KLAR GAP (fixed in track A run 28, used in F8): `Table.exportCsv` writes the visible page on the client, and `Klar.Link.internal` is taken by the router, so a link to the server's CSV file was a plain `<a download>`. `Ui.exportLink` now uses `Link.serverFile`; the C4 case still passes.
+- (fixed in track A run 28, used in F8) `Table.exportCsv` writes the visible page on the client, and `Klar.Link.internal` is taken by the router, so a link to the server's CSV file was a plain `<a download>`. `Ui.exportLink` now uses `Link.serverFile`; the C4 case still passes.
 - `Table.sortableColumns` is needed on a server table whose backend sorts by fewer keys than the columns: a column the server does not sort answered 422 on a click.
 
 ## F8 (B14)
 
-- KLAR GAP: no image viewer. The Proof tab draws a picture with a plain `Html.img` on `/api/pod-files/{id}/file` (`Page.Order.proofFile`), with a width and the class `proof-picture` that `print.css` caps for printing.
+- No image viewer is needed: `AI.md` documents a plain `Html.img` with `alt`, `width` and `height` as the way to show a stored picture, and the Proof tab does that. The class `proof-picture` is only there for `print.css`.
 - Fixed in track A run 28 and used: `Link.serverFile` (CSV export link, proof file downloads) and `Table.noMatchState` (orders list: "No orders match" with the table's own clear button; the empty state keeps its own title).
 - `Toast.State msg` holds the application's messages, so a page that owns toasts with an Undo action has a model that contains its own `Msg`. It works, but it makes the page's `Model` and `Msg` recursive in type terms; keep the toast state in the page, not in Main.
 - `ConfirmDialog` takes its opener's id when opened and the dialog's title in `view`, so a page with two different questions (cancel, new attempt) chooses the title from its own `pending`; there is no way to give the dialog a title per question in its state.
@@ -126,18 +126,18 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 
 ## F8 rest (B16)
 
-- KLAR GAP: `Menu.item` takes only a message, so an entry of a row menu (`Table.rowActions`) cannot be a link: no href, no "open in a new tab", no middle click. The orders list's row menu (Open, Delivery note) navigates through a Main message `Go path` (`Nav.pushUrl`). A `Menu.link` (or `Menu.itemLink : String -> Link.Target -> Item msg`) would answer it.
+- (solved, 25 Dec 2026) An entry of a row menu could not be a link. `Menu.link` is: Open, Edit, Duplicate and Delivery note of the orders list have an address and open in a new tab.
 - `ConfirmDialog.body` with a `DatePicker` and two `TimePicker`s inside works for the new attempt (suggested day and window, `confirmDisabled` until the window is at least 30 minutes, a refused field from the server's 422 shown on its picker with `errorMaybe`). No friction beyond the title note above.
 - The sign-in form was drawn while the first session check was still under way, so a signed-in person saw it flash and the C2 case could type into a form that then vanished. Main now shows a `Spinner.panel` until the first answer (`checking`). Not a library matter.
 - Main.elm was split before F8's rest: the sign-in page owns its model (`Page.SignIn.Model`), the list glue moved to `Lists.elm`, page titles to `Route.title`, the order tabs' panels to `Page.Order.Panels`.
 
 ## F9 (B16)
 
-- KLAR GAP (documentation): `Form.Spec`'s text says "never declare a `Locale -> Form`" and gives `Spec.label`; the plan (section 0) said the opposite, taken from B3's finding that labels were fixed strings. `Spec.label` exists now and the order form uses it: one constant `form`, labels as functions of the language, typed values stay when the language changes (browser F9). No workaround needed.
+- (solved) `Form.Spec`'s text said "never declare a `Locale -> Form`"; `Spec.label` exists now and the order form uses it: one constant `form`, labels as functions of the language, typed values stay when the language changes (browser F9). No workaround needed.
 - Elm trap, found by the browser file and not a library fault: after a save the form page is replaced by the order page, both are drawn with `Html.map`, and Elm reuses the DOM of the old page. A text input of the form that is removed blurs, and its handler (`Form.left`) sent its message to the new page's tagger: `TypeError: Cannot read properties of undefined (reading '$')` in an `--optimize` build. Main now draws the page inside `Html.Keyed.node "div"` keyed by the route's path. Worth a line in AI.md ("pages that use `Html.map` need a key per page").
-- KLAR GAP: `ConflictResolver` compares text only, so every field needs a text form on the way in (`Page.OrderForm.Conflict`: clock text, money as major units, yes/no in the language) and a parser on the way out; a `Select` or time or money field of a form cannot be handed to it directly. Customer and address are left out of the comparison for that reason. A `ConflictResolver.Field` built from a `Form` field (`Form.conflictField`) would remove about 150 lines per form.
-- (resolved in track A run 37: Form.query is documented as the hook; the comment is now plain) was KLAR GAP: `Form.select` with `Select.serverSearch` gives no hook for "the query changed": the page compares `Form.query` before and after every `Form.update` (`Page.OrderForm.react`) to fetch, and ignores an answer whose text is no longer in the box. An `onSearch` attribute or a `Form.Msg` that says "query changed" would do it without the comparison.
-- KLAR GAP: no way to read the value of one field from a `Form.Msg` (to react to "cash on delivery went above zero"); the page compares the state before and after (`react`). Same remedy as above.
+- (solved, 25 Dec 2026) `ConflictResolver` compared text only. `fieldWith` and `resolvedValue` keep the type: `Page.OrderForm.Conflict` reads all three versions from the form's own fields, has no parsers left, and compares the customer and the address too, as one field.
+- (solved in track A run 37) `Form.query` before and after `Form.update` is the documented hook for "the query changed" of a `Select.serverSearch` (`Page.OrderForm.react`).
+- (solved the same way) `Form.get` before and after `Form.update` is the documented way to react to one field ("cash on delivery went above zero").
 - `Ui.FormFrame` draws `Submission.view` without a `Form.summary` in the same module, so klar-lint's `submission-without-summary` needed a `klar-lint: verified` marker; the summary is in the page that uses the row.
 - The browser's `requestSubmit` twice plus two clicks on Save in one task create one order (C7): Elm handles the first message before the second event, and `Save` ignores a press while the submission is in flight; the Idempotency-Key is the second guard.
 - A pharmacy gets the delivery code switch on at once (customer segment from `/api/customers/search`), and a cash on delivery above zero switches it on too; both stay free to change. The server never takes a code.
@@ -145,8 +145,8 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 
 ## F10 (B17)
 
-- The plan's `-- KLAR GAP: no connected point series` is gone: `Chart.pointSeries ... |> Chart.joined` draws the route through its stops, so the schematic's path is one joined series of the depot, the stops in sequence and the depot again (capped at 300 points by `Schematic.points`), not interpolated dots.
-- KLAR GAP: a `StateMachine` event button has no id of its own, so `ConfirmDialog.open` gets the machine's id (`route-states`) and focus returns to the diagram, not to the button that was pressed. An `Machine.eventId` or an opener that is "the button last pressed" would do.
+- The plan's missing connected point series is there: no connected point series` is gone: `Chart.pointSeries ... |> Chart.joined` draws the route through its stops, so the schematic's path is one joined series of the depot, the stops in sequence and the depot again (capped at 300 points by `Schematic.points`), not interpolated dots.
+- (solved, 25 Dec 2026) A `StateMachine` event button has an id, `StateMachine.eventId`: the dialog of a route's move gives the focus back to the pressed button. After a confirmed move that button belongs to another state, so the focus goes to the diagram.
 - `StateMachine` draws a button as "Start loading → Loading" (its label and the target state); the browser case matches the start of the name. With `notAllowed` unused, a move the person may not make is left out of the machine (`RouteState.machine` filters by permission) instead of drawn with a reason; a read-only person sees the diagram and no button.
 - `ConfirmDialog.setFailed` shows the server's own message inside the dialog and keeps it open for another try or Cancel; no friction. The dialog's title is passed to `view`, so it follows the move being asked about.
 - A route's state is also called "Loading": C3's check "no `Loading` text left on the page" (a spinner) cannot tell the state from the spinner, so the sweep asks the routes pages for no `aria-busy` element instead.
@@ -155,7 +155,7 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 
 ## F13 (B18)
 
-- KLAR GAP: `UploadQueue` stages files and needs an explicit "Add files to queue" press before `onAdd` fires, so on a phone adding a photo is three taps (choose, add, then it starts at once because the application starts every upload on add). A `UploadQueue.autoAdd` attribute (or `onAdd` on selection) would make it one. Workaround: the application starts each upload as soon as it is added; the browser case presses the add button.
+- (solved) `UploadQueue.addImmediately`: a photo or a file is added when it is chosen, without the "Add files to queue" press.
 - `PinInput` takes `Input.insertText` of the whole code in its first box as a paste and fills all four boxes (the DOM value of the first box reads `0000` for a moment); a test must wait for the button to wake up before it clicks.
 - `ListItem.view` has no `settings` attribute (`ListItem.list` has), so a row link keeps the default language of its own text; the rows here only carry application text.
 - A refused write is rolled back, so the order event `codeRefused` of a wrong delivery code would be lost with it: `Ctx.afterRollback` (http.go) runs a function on the pool after the rollback. klar-go should offer the same (a fact that outlives a refusal).
@@ -164,7 +164,7 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 ## K1 (B19): server onto klar-go
 
 - Server size: 9 934 -> 9 372 non-test Go lines. The application no longer has its own sessions, idempotency or audit tables; klar-go keeps `klar_sessions`, `klar_idempotency` and `klar_audit` (migration 6 moves the audit rows over).
-- KLAR-GO GAP (the upload route is fixed in F17: `server/upload.go` was deleted, the route is `App.Upload`):  `Content-Language` on API answers, `App.Serve` for a wrapping handler, and a fact that outlives a refusal (`afterRollback`). All four are listed in SPEC.md.
+- (solved) What klar-go lacked: the upload route is `App.Upload` (F17), a fact that outlives a refusal is `Ctx.OnRefusal`, and since 25 Dec 2026 `Content-Language` comes from klar-go, `Config.Language` gives the saved language, and `App.Serve` serves the App itself, so `ServeHTTP` and `serve` in `http.go` are deleted.
 - Test race, not a server change: browser case F10 failed in 1 of 2 full runs because it waited for `/shift|bay/i` in the confirm dialog, and the dialog's own text ("a free loading bay and a confirmed shift") matches before the server has answered, so the case read the confirm text as the refusal. The case now asks the server for the refusal first and waits for that exact message in the dialog. Lesson for every app: a wait for words in a dialog must not match the dialog's own explanation.
 
 ## F11 (B19): sequence editor
@@ -206,7 +206,7 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - The simulated arrival time is the server clock; there is no seeded delay on delivered stops.
 - `GET /api/changes?since=` answers `{latest, now, entities}` where entities are the distinct `klar_audit.entity` values after `since`. Notifications are not written yet (F20).
 - Client: `Live.elm` (poll every 10 s while visible and not paused, Live/Paused button in the top bar, stale banner after 3 failures), `LiveRefresh.elm` (entity to page refresh). Not refreshed: the sequence editor, the order form, the driver's run sheet (they hold drafts or state).
-- Form.query: the KLAR GAP comment in `Page.OrderForm.react` is removed; the page already used it, and it is the documented hook.
+- Form.query: the gap comment in `Page.OrderForm.react` is removed; the page already used it, and it is the documented hook.
 
 ## F20 (B23)
 
@@ -304,18 +304,19 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - The mechanic saw Orders in the navigation without `order.read`; the entries now follow permissions.
 - `RemoteView.view` returns `List (Html msg)`, unlike every other `view`: inside a list of children it needs a
   wrapping `Layout.stack`. The compile error points at the whole list, not at the call.
-- Klar gap: `PermissionMatrix` has fixed role columns, so "Administrator" is cut to "Administrat..." at 1280 px.
+- (solved) `PermissionMatrix` cut "Administrator" to "Administrat..." at 1280 px.
 
 ## F30 CSV import (24 Dec 2026)
 
 - The rows are kept as the text the file had. A typed `DataGrid.number` column cannot show a text it cannot read:
   the cell is empty, `DataGrid.rejected` marks it, and the server's message quotes the text.
-- Klar gap: a `DataGrid` column has no width, so a column of problem texts shows two words. The page lists the
-  problems in full above the grid.
+- KLAR GAP: a `DataGrid` cell is one line that ends in an ellipsis, so it is no place for a problem text of a sentence.
+  `DataGrid.width` (used for the eleven short columns since 25 Dec 2026) moves the cut and does not remove it. The page
+  lists the problems in full above the grid.
 - `DataGrid.rejected` also marks cells of rows without typed text, when it is called after `accept`. The manual only
   speaks of rows that were sent.
 - The language switch reached the page but not the server: messages and CSV files followed the browser's language.
-  Fleet's server now reads the saved language before klar sees the request; klar-go has no hook for it.
+  The server reads the saved language with the user, and klar-go's `Config.Language` applies it to messages and files.
 - The top bar's brand lay under the bell at 390 px, because the bar had three buttons with text. Sign out is an icon now.
 
 ## F31 Norwegian, dark, density, settings (24 Dec 2026)
@@ -374,15 +375,15 @@ Found by opening every page as every role on two days, in both languages (`brows
 The library gaps the plan foresaw (section 8), and what became of them:
 
 1. `Kanban` has no drag: still so, by decision. The board says "move".
-2. `Chart.scatter` cannot join points or show labels: still so. The schematic draws a dotted trail beside the ordered list.
+2. `Chart.scatter` could not join points: solved, `Chart.joined` draws the schematic's path.
 3. `WorkQueue` rows are plain strings: severity and kind stand in the title; the clock has its own tone.
 4. `Recurrence` has no server twin: the client sends the rule and its dates (F26, D3).
 5. `UploadQueue` has no preview: the stored picture is shown after the upload.
 6. No duration input: `NumberInput` with the unit.
 7. `TimeGrid` for more than about ten people: eight a page, and the week as a table (D4).
 8. `Sortable` is one list: "Add" and "Remove" are buttons, moving between routes is a `Transfer` dialog.
-9. `StateMachine` cannot disable one transition: it is given only the moves the role may make. Long names run out of their
-   box with six states at 1280 px (D2), and its buttons have no id for the focus (F10).
+9. `StateMachine` cannot disable one transition: it is given only the moves the role may make. The long names that ran
+   out of their box at 1280 px and the missing ids of its buttons are solved.
 10. The browser helper has no file input, offline or print: done through `page.send`.
 
 ## F33 Hardening (24 Dec 2026)
@@ -424,9 +425,8 @@ The library gaps the plan foresaw (section 8), and what became of them:
 - Differs from the plan: `generate` takes no dates of its own; it uses the dates the last save stored, so a press or the day
   roll can never make an order the rule does not have. Saving makes the first orders at once.
 - The notification that a standing order runs out pointed at an entity no page showed; it now opens the customer.
-- KLAR GAP (bug): `RecurrencePicker` loses a click when two weekdays are pressed before it has drawn again: Monday and Thursday
-  in one frame give "Weekly on Thursday and Sunday". The list of days is taken from the last view, not from the state. The
-  browser case waits two frames after each press.
+- (solved) `RecurrencePicker` lost a click when two weekdays were pressed before it had drawn again. The browser case
+  presses them without waiting now.
 
 ## D2 Breakdown, rescue and the driver's notices (24 Dec 2026)
 
@@ -438,5 +438,18 @@ The library gaps the plan foresaw (section 8), and what became of them:
 - A refusal now says the rule in words ("chilled goods need a refrigerated vehicle (coldChain)"), not only its code.
 - KLAR: no gap for the queue of unsent recordings; it is an application module (`src/Outbox.elm`). It is not kept over a
   reload, because the app has no storage port of its own.
-- KLAR GAP: `StateMachine` lets a long transition name run out of its box at 1280 px with six states ("Cancel the route →
-  Cancelled" covers the next box on the route page).
+- (solved) `StateMachine` let a long transition name run out of its box at 1280 px with six states.
+
+## The improved library (25 Dec 2026)
+
+Every gap marker of the application was checked against the library as it is now. One is left in the code, the
+one-line cells of `DataGrid` (`Page.Import.Grid`). What came up on the way:
+
+- An order whose customer or address someone else had changed showed no conflict: the two were left out of the
+  comparison, the form took the new version number, and the next save wrote the old address over the new one. The
+  comparison has them now, and changes that do not clash are put into the draft (`OrderConflictTest`, browser C6).
+- After "Apply resolved values" the resolver went away with the focus. It goes to Save now, in the order and the
+  customer form.
+- The dashboard's gauge drew 0 %, in the lowest zone, when no stop with a time window was done yet. It says so instead
+  (`0 / 0` with `Chart.emptyText`; browser D4).
+- The calendar of the shift schedule read "unconfirmed shifts" for a marked day without the number (browser F24).

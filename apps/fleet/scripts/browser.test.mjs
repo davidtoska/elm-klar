@@ -319,8 +319,10 @@ test('F8 order page: tracking, proof picture, hold then Undo, the delivery note,
   await goto(page, server.url + '/orders?search=NF-100007&window=all');
   await page.wait(`document.querySelectorAll('tbody button[aria-haspopup]').length === 1`, 'one row with its menu');
   await page.click('tbody button[aria-haspopup]');
+  assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('[role=menuitem]')).every(e => e.matches('a[href]'))`), true, 'every entry is a link that can open in a new tab');
   await pressMatching('[role=menuitem]', /^\s*Open\s*$/);
   await page.wait(`location.pathname === "/orders/${delivered.id}"`, 'the order opened from the row menu');
+  await page.wait('document.activeElement !== document.body', 'the focus in the new page, not lost with the menu');
 
   // A dispatcher of another depot (Bjørn: Bergen, Stavanger) is refused with the depot message.
   const bjorn = await api(server.url, '', 'POST', '/api/session', { email: 'bjorn@fleet.test', password: 'fleet-dispatcher-2' });
@@ -414,6 +416,7 @@ test('C6 conflict: a save over someone else\'s change shows both versions, keeps
   await pressMatching('button', /Use all yours/);
   await pressMatching('button', /Apply resolved values/);
   await see(page, 'Your choices are in the form');
+  await page.wait('document.activeElement?.id === "form-save"', 'the focus on the next step, not lost with the resolver');
   await page.click('#form-save');
   await page.wait(`location.pathname === "/orders/${target.id}"`, 'the saved order');
   await see(page, 'Order saved');
@@ -421,6 +424,31 @@ test('C6 conflict: a save over someone else\'s change shows both versions, keeps
   assert.equal(saved.instructions, 'C6 mine');
   assert.equal(saved.parcels, current.parcels + 1, 'their other change is kept');
   assert.equal(saved.version, current.version + 2, 'their save and ours');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('C6 conflict: their new address comes in when the draft never touched it, and the order is not sent to the old one', { timeout: 120000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  const target = (await api(server.url, cookie, 'GET', '/api/orders?window=all&pageSize=2&status=new&depot=1&sort=number&dir=asc')).body.items[1];
+  await signIn(page, server.url, people.dana, `/orders/${target.id}/edit`);
+  await page.wait(`!!document.querySelector('#order-instructions') && document.querySelector('#order-reference').value !== ''`, 'the loaded form');
+  await page.text('#order-instructions', 'C6 address');
+  const mats = await apiSignIn(server.url, people.mats);
+  const current = (await api(server.url, mats, 'GET', `/api/orders/${target.id}`)).body;
+  const moved = bodyOf(current);
+  delete moved.addressId;
+  moved.newAddress = { street: 'Flytteveien 9', postalCode: current.address.postalCode, label: '' };
+  const theirs = await api(server.url, mats, 'PUT', `/api/orders/${target.id}`, moved);
+  assert.equal(theirs.status, 200, JSON.stringify(theirs.body));
+  assert.notEqual(theirs.body.address.id, current.address.id);
+  await page.click('#form-save');
+  await see(page, 'The latest version is taken in.');
+  await page.wait(`document.querySelector('#order-address').textContent.includes('Flytteveien 9')`, 'their address in the form');
+  await page.click('#form-save');
+  await page.wait(`location.pathname === "/orders/${target.id}"`, 'the saved order');
+  const saved = (await api(server.url, cookie, 'GET', `/api/orders/${target.id}`)).body;
+  assert.equal(saved.address.street, 'Flytteveien 9', 'their address is kept');
+  assert.equal(saved.instructions, 'C6 address');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
 
@@ -540,6 +568,7 @@ test('F10 routes: violations filter, a refused move shows the server\'s message 
   await page.wait(`document.querySelector('[role=dialog], [role=alertdialog], dialog[open]').textContent.includes(${JSON.stringify(direct.body.message)})`, 'the server\'s refusal in the dialog');
   assert.equal((await api(server.url, cookie, 'GET', `/api/routes/${route.id}`)).body.status, 'published', 'the status is unchanged');
   await pressMatching('[role=dialog] button, [role=alertdialog] button, dialog[open] button', /^\s*Cancel\s*$/);
+  await page.wait('/^\\s*Start loading/.test(document.activeElement?.textContent ?? "") && document.activeElement.matches("#route-states button")', 'the focus back on the pressed move');
   await see(page, 'Published');
 
   // A viewer sees the route and no move.

@@ -321,6 +321,12 @@ conflictBody locale =
     pick locale "Velg verdien for hvert felt som er endret begge steder. Utkastet ditt er beholdt." "Choose the value for each field that was changed in both places. Your draft is kept."
 
 
-mergedNotice : Locale -> String
-mergedNotice locale =
-    pick locale "Valgene er satt inn i skjemaet. Lagre igjen for å fullføre." "Your choices are in the form. Save again to finish."
+{-| After a 409, when their version is in the draft: with choices of the person, or without.
+-}
+mergedNotice : Locale -> Bool -> String
+mergedNotice locale chosen =
+    if chosen then
+        pick locale "Valgene er satt inn i skjemaet. Lagre igjen for å fullføre." "Your choices are in the form. Save again to finish."
+
+    else
+        pick locale "Nyeste versjon er tatt inn. Lagre for å beholde endringene dine." "The latest version is taken in. Save to keep your changes."

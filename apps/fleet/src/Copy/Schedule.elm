@@ -1,4 +1,4 @@
-module Copy.Schedule exposing (andMore, confirmedText, copied, cover, dayName, hoursOf, openDay, routeDetail, skippedReason, weekTitle, word)
+module Copy.Schedule exposing (andMore, confirmedText, copied, cover, dayName, hoursOf, openDay, routeDetail, skippedReason, unconfirmedMark, weekTitle, word)
 
 {-| The texts of the shift schedule (plan screen 16), in Norwegian and English.
 -}
@@ -93,9 +93,6 @@ word locale key =
 
         "removedTitle" ->
             pick locale "Vakt slettet" "Shift deleted"
-
-        "unconfirmed" ->
-            pick locale "ubekreftede vakter" "unconfirmed shifts"
 
         "today" ->
             pick locale "I dag" "Today"
@@ -311,3 +308,14 @@ skippedReason locale reason =
 
         _ ->
             reason
+
+
+{-| The mark of a day in the calendar, which is read out as it stands.
+-}
+unconfirmedMark : Locale -> Int -> String
+unconfirmedMark locale n =
+    if n == 1 then
+        pick locale "1 ubekreftet vakt" "1 unconfirmed shift"
+
+    else
+        pick locale (String.fromInt n ++ " ubekreftede vakter") (String.fromInt n ++ " unconfirmed shifts")

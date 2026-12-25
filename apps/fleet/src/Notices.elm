@@ -227,7 +227,7 @@ address item =
 bell : Context -> (Msg -> msg) -> Model -> Html msg
 bell ctx toMsg model =
     Indicator.count
-        [ Indicator.tone Theme.Danger, Indicator.id "notices-unread", Indicator.settings ctx.settings ]
+        [ Indicator.round, Indicator.tone Theme.Danger, Indicator.id "notices-unread", Indicator.settings ctx.settings ]
         model.unread
         (Button.iconOnly
             [ Button.ghost

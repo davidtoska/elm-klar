@@ -48,6 +48,11 @@ const column = async (driverId) => {
   return list.findIndex(d => d.id === driverId);
 };
 
+test('F24 a marked day of the calendar says how many shifts are not confirmed', { timeout: 120000 }, async () => {
+  await signIn(page, server.url, people.dana, '/schedule');
+  await page.wait('Array.from(document.querySelectorAll("[role=gridcell], [role=gridcell] *")).some(e => /\\b\\d+ unconfirmed shifts?\\b/.test(e.getAttribute("aria-label") ?? ""))', 'a day read out with the number');
+});
+
 test('J9 a shift made with the keys is saved from the drawer, then moved to another driver', { timeout: 240000 }, async () => {
   // a driver of the depot who sorts first and has no shift: the free column to move to
   const free = await api(server.url, await apiSignIn(server.url, people.mats), 'POST', '/api/drivers', {

@@ -27,10 +27,10 @@ import Context exposing (Context)
 import Copy
 import Copy.OrderForm as Words
 import Copy.OrderPage as OrderWords
-import Dict
 import Html exposing (Html)
 import Html.Attributes
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.ConflictResolver as ConflictResolver
 import Klar.Date as Date
@@ -38,7 +38,7 @@ import Klar.DatePicker as DatePicker
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
-import Klar.Ids as Ids
+import Klar.Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.MoneyInput as MoneyInput
 import Klar.NumberInput as NumberInput
@@ -70,7 +70,7 @@ type alias Model =
     , base : Remote Detail
     , latest : Remote Detail
     , conflict : ConflictResolver.State
-    , merged : Bool
+    , merged : Merge
     , attempt : Ui.Attempt
     , seed : String
     , counter : Int
@@ -80,6 +80,14 @@ type alias Model =
     , preselect : Maybe Hit
     , extraAddress : Maybe AddressRow
     }
+
+
+{-| How their version came into the draft after a 409; it decides the notice above the form.
+-}
+type Merge
+    = NotMerged
+    | TakenIn
+    | Chosen
 
 
 type Msg
@@ -96,6 +104,7 @@ type Msg
     | RetryLatest
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( String, Maybe String ))
+    | NoOp
 
 
 
@@ -115,7 +124,7 @@ init seed mode =
                     Remote.Loading
       , latest = Remote.NotAsked
       , conflict = ConflictResolver.init "order-conflict"
-      , merged = False
+      , merged = NotMerged
       , attempt = Nothing
       , seed = seed
       , counter = 0
@@ -304,13 +313,9 @@ update ctx msg model =
         GotLatest result ->
             case ( result, Remote.toMaybe model.base ) of
                 ( Ok theirs, Just base ) ->
-                    let
-                        clashes =
-                            Conflict.conflictFields locale (Conflict.snapshotOfDetail locale base) (Conflict.snapshotOfForm locale model.form) (Conflict.snapshotOfDetail locale theirs)
-                    in
-                    if List.isEmpty clashes then
-                        -- nothing of theirs clashes with the draft: take their version and ask for a new save
-                        ( { model | base = Remote.Loaded theirs, latest = Remote.NotAsked, merged = True }, Cmd.none )
+                    if Conflict.isResolved (conflictInput locale model base theirs) model.conflict then
+                        -- nothing of theirs clashes with the draft: take it in and ask for a new save
+                        takeIn TakenIn locale base theirs model
 
                     else
                         ( { model | latest = Remote.settle model.latest (Ok theirs) }, Cmd.none )
@@ -325,21 +330,68 @@ update ctx msg model =
             ConflictResolver.update inner model.conflict
                 |> Tuple.mapBoth (\conflict -> { model | conflict = conflict }) (Cmd.map ConflictMsg)
 
-        Merged choices ->
-            case Remote.toMaybe model.latest of
-                Just theirs ->
-                    ( { model
-                        | form = List.foldl (Conflict.applyChoice locale) model.form choices
-                        , base = Remote.Loaded theirs
-                        , latest = Remote.NotAsked
-                        , conflict = ConflictResolver.reset model.conflict
-                        , merged = True
-                      }
-                    , Cmd.none
-                    )
+        Merged _ ->
+            case ( Remote.toMaybe model.latest, Remote.toMaybe model.base ) of
+                ( Just theirs, Just base ) ->
+                    -- the resolver goes away with the button that was pressed; the next step is to save
+                    takeIn Chosen locale base theirs model
+                        |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Klar.focus "form-save" NoOp ])
 
-                Nothing ->
+                _ ->
                     ( model, Cmd.none )
+
+        NoOp ->
+            ( model, Cmd.none )
+
+
+conflictInput : Locale -> Model -> Detail -> Detail -> Conflict.Input
+conflictInput locale model base theirs =
+    { locale = locale
+    , base = base
+    , draft = model.form
+    , theirs = theirs
+    , customers = Form.chosenOption fields.customer model.form |> Maybe.map (\o -> [ ( Select.optionValue o, Select.optionLabel o ) ]) |> Maybe.withDefault []
+    , addresses =
+        (Remote.toMaybe model.addresses |> Maybe.withDefault [])
+            ++ (Maybe.map List.singleton model.extraAddress |> Maybe.withDefault [])
+            |> List.map (\a -> ( a.id, Conflict.addressText a ))
+    }
+
+
+{-| Their order is the one the next save goes on top of, with the winning values in the draft. A
+customer or an address of theirs also brings its name and the addresses to choose from.
+-}
+takeIn : Merge -> Locale -> Detail -> Detail -> Model -> ( Model, Cmd Msg )
+takeIn how locale base theirs model =
+    let
+        merged =
+            Conflict.merge (conflictInput locale model base theirs) model.conflict
+
+        place state =
+            ( Form.get fields.customer state, Form.get fields.address state )
+
+        next =
+            { model
+                | form = merged
+                , base = Remote.Loaded theirs
+                , latest = Remote.NotAsked
+                , conflict = ConflictResolver.reset model.conflict
+                , merged = how
+            }
+    in
+    if place merged == place model.form then
+        ( next, Cmd.none )
+
+    else
+        ( { next
+            | form = Form.setOption fields.customer (Select.option theirs.customerId theirs.customer) merged
+            , addressesFor = Just theirs.customerId
+            , addresses = Remote.Loading
+            , preselect = Nothing
+            , extraAddress = Conflict.ownAddress theirs
+          }
+        , loadAddresses theirs.customerId
+        )
 
 
 swap : Result a b -> Result b a
@@ -367,9 +419,6 @@ loaded ctx detail model =
 
                 _ ->
                     Date.fromIso detail.dueOn |> Maybe.withDefault today
-
-        a =
-            detail.address
     in
     { model
         | base = Remote.settle model.base (Ok detail)
@@ -380,12 +429,7 @@ loaded ctx detail model =
                 |> Form.markClean
         , addressesFor = Just detail.customerId
         , addresses = Remote.Loading
-        , extraAddress =
-            if a.kind == "site" then
-                Nothing
-
-            else
-                Just { id = a.id, kind = a.kind, label = a.label, street = a.street, postalCode = a.postalCode, city = a.city }
+        , extraAddress = Conflict.ownAddress detail
     }
 
 
@@ -430,7 +474,7 @@ save ctx model =
             Form.submit ctx.locale form model.form
 
         next =
-            { model | form = attempt.state, merged = False }
+            { model | form = attempt.state, merged = NotMerged }
     in
     case attempt.request of
         Nothing ->
@@ -526,34 +570,13 @@ react before after =
                     , addresses = Remote.Loading
                     , preselect = fresh
                     , extraAddress = Nothing
-                    , form = Form.set fields.address Nothing after.form |> windowOf fresh |> pharmacy fresh
+                    , form = Form.set fields.address Nothing after.form |> Declaration.suggest fresh
                 }
             , Cmd.batch [ search, loadAddresses id ]
             )
 
         _ ->
             ( withCode after, search )
-
-
-windowOf : Maybe Hit -> Form.State () -> Form.State ()
-windowOf hit state =
-    case Maybe.map2 Tuple.pair (Maybe.andThen .windowFromMin hit) (Maybe.andThen .windowToMin hit) of
-        Just ( from, to ) ->
-            state
-                |> Form.set fields.windowFrom (Just (TimePicker.fromMinutes from))
-                |> Form.set fields.windowTo (Just (TimePicker.fromMinutes to))
-
-        Nothing ->
-            state
-
-
-pharmacy : Maybe Hit -> Form.State () -> Form.State ()
-pharmacy hit state =
-    if Maybe.map .segment hit == Just "pharmacy" then
-        Form.set fields.codeRequired True state
-
-    else
-        state
 
 
 
@@ -638,22 +661,22 @@ conflictView ctx model =
 
         s =
             ctx.settings
-
-        base =
-            Remote.toMaybe model.base |> Maybe.map (Conflict.snapshotOfDetail locale) |> Maybe.withDefault Dict.empty
     in
-    case model.latest of
-        Remote.NotAsked ->
+    case ( model.latest, Remote.toMaybe model.base ) of
+        ( Remote.NotAsked, _ ) ->
             Html.text ""
 
-        _ ->
+        ( _, Nothing ) ->
+            Html.text ""
+
+        ( latest, Just base ) ->
             Html.div [ Html.Attributes.id "order-conflict-view" ]
                 [ Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.title (Words.conflictTitle locale), Alert.settings s ] (Words.conflictBody locale)
                 , ConflictResolver.view ConflictMsg
                     [ ConflictResolver.onApply Merged, ConflictResolver.onRetry RetryLatest, ConflictResolver.settings s ]
                     { label = Words.conflictTitle locale
-                    , ids = Ids.list identity Conflict.conflictKeys
-                    , fields = Remote.map (\theirs -> Conflict.conflictFields locale base (Conflict.snapshotOfForm locale model.form) (Conflict.snapshotOfDetail locale theirs)) model.latest
+                    , ids = Conflict.ids
+                    , fields = Remote.map (conflictInput locale model base >> Conflict.conflictFields) latest
                     }
                     model.conflict
                 ]
@@ -691,8 +714,8 @@ formView ctx model back =
     in
     Html.div []
         [ conflictView ctx model
-        , if model.merged then
-            Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.settings s ] (Words.mergedNotice locale)
+        , if model.merged /= NotMerged then
+            Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.settings s ] (Words.mergedNotice locale (model.merged == Chosen))
 
           else
             Html.text ""

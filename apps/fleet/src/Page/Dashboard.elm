@@ -553,6 +553,7 @@ gauge ctx model =
         , Chart.range 0 100
         , Chart.unit "%"
         , Chart.centerCaption (Words.word locale "gaugeCaption")
+        , Chart.emptyText (Words.word locale "gaugeEmpty")
         , Chart.thresholds
             [ { upTo = target - 5, label = Words.zoneLabel locale "low", tone = Theme.Danger }
             , { upTo = target, label = Words.zoneLabel locale "near", tone = Theme.Warning }
@@ -561,7 +562,7 @@ gauge ctx model =
         , Chart.onRetry (Retry PTiles)
         , Chart.settings ctx.settings
         ]
-        (Remote.map (\t -> t.onTimeRate |> Maybe.map ((*) 100) |> Maybe.withDefault 0) model.tiles)
+        (Remote.map (\t -> t.onTimeRate |> Maybe.map ((*) 100) |> Maybe.withDefault (0 / 0)) model.tiles)
 
 
 atRiskList : Context -> Model -> Html Msg

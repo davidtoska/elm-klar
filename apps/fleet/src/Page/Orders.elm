@@ -39,7 +39,6 @@ type alias Config msg =
     { context : Context
     , page : Lists.Page Order
     , toMsg : Lists.Msg Order -> msg
-    , onOpen : String -> msg
     , canWrite : Bool
     , canImport : Bool
     , canCancel : Bool
@@ -60,21 +59,19 @@ rowMenu config order =
         path =
             "/orders/" ++ String.fromInt order.id
     in
-    -- KLAR GAP: Menu.item takes only a message, so a menu entry cannot be a link (no href, no
-    -- new tab); the entries navigate through a Main message instead.
     List.concat
-        [ [ Menu.item (Words.openOrder locale) (config.onOpen path) |> Menu.withIcon Icon.eye ]
+        [ [ Menu.link (Words.openOrder locale) (Link.internal path) |> Menu.withIcon Icon.eye ]
         , if config.canWrite && List.member order.status [ "new", "on_hold", "planned" ] then
-            [ Menu.item (FormWords.edit locale) (config.onOpen (path ++ "/edit")) |> Menu.withIcon Icon.edit ]
+            [ Menu.link (FormWords.edit locale) (Link.internal (path ++ "/edit")) |> Menu.withIcon Icon.edit ]
 
           else
             []
         , if config.canWrite then
-            [ Menu.item (FormWords.duplicate locale) (config.onOpen (path ++ "/duplicate")) |> Menu.withIcon Icon.copy ]
+            [ Menu.link (FormWords.duplicate locale) (Link.internal (path ++ "/duplicate")) |> Menu.withIcon Icon.copy ]
 
           else
             []
-        , [ Menu.item (Words.deliveryNote locale) (config.onOpen ("/print/delivery-note/" ++ String.fromInt order.id)) |> Menu.withIcon Icon.print ]
+        , [ Menu.link (Words.deliveryNote locale) (Link.internal ("/print/delivery-note/" ++ String.fromInt order.id)) |> Menu.withIcon Icon.print ]
         ]
 
 

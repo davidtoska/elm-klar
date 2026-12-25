@@ -39,8 +39,6 @@ const setDay = async (name, on) => {
   const isOn = `(d => d.getAttribute('aria-pressed') === 'true' || d.getAttribute('aria-checked') === 'true' || d.checked === true)(${day})`;
   await page.wait(`!!${day}`, 'the day ' + name);
   if ((await page.evaluate(isOn)) !== on) await page.evaluate(`${day}.click()`);
-  // the browser ticks the box before the picker has answered: let it draw
-  await page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
   await page.wait(`${isOn} === ${on}`, `${name} ${on ? 'on' : 'off'}`);
 };
 

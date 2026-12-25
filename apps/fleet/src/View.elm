@@ -321,7 +321,6 @@ pageView model user =
                     { context = ctx
                     , page = model.orders
                     , toMsg = OrdersMsg
-                    , onOpen = Go
                     , canWrite = List.member "order.write" user.permissions
                     , canImport = List.member "order.import" user.permissions
                     , canCancel = List.member "order.cancel" user.permissions

@@ -230,8 +230,7 @@ proofFile : Context -> Orders.File -> Html msg
 proofFile ctx file =
     Layout.row [ Layout.gap 3, Layout.alignCenter, Layout.wrap ]
         [ if String.startsWith "image/" file.contentType then
-            -- KLAR GAP: no image viewer; the picture is a plain img on the file's address.
-            Html.img [ Attr.src file.url, Attr.alt file.filename, Attr.width 160, Attr.class "proof-picture" ] []
+            Html.img [ Attr.src file.url, Attr.alt file.filename, Attr.width 160, Attr.height 120, Attr.class "proof-picture" ] []
 
           else
             Icon.view Icon.file

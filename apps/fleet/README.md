@@ -249,7 +249,7 @@ their final shape, `user_depots`, `preferences`, `saved_views`, `notifications`,
 
 The server's frame (open and migrate, sign-in and sessions, permissions per route, request checks, one transaction per change, Idempotency-Key replay, audit, lists, error body, headers, the built client) is the `klar-go` package. It keeps `schema_migrations`, `klar_sessions`, `klar_idempotency` and `klar_audit` in Fleet's database; Fleet reads only `klar_audit`. Non-test Go in `server/`: 9 934 lines before, 9 372 after.
 
-KLAR-GO GAP: `Content-Language` on API answers, `App.Serve` for a wrapping handler and a fact that outlives a refusal (see SPEC.md "Server on klar-go").
+The application no longer wraps the App: `Content-Language`, the saved language (`Config.Language`), `App.Serve`, inline files and a fact that outlives a refusal (`Ctx.OnRefusal`) are all in klar-go.
 
 ## Against the bar (plan section 11), 24 Dec 2026
 
@@ -262,14 +262,14 @@ KLAR-GO GAP: `Content-Language` on API answers, `App.Serve` for a wrapping handl
 | Seed, full: time and size | 15 s, 80 MB | 50 to 98 s on a busy machine, 256 MB | **no** |
 | Seed, small | under 1 s, at most 600 stops, all fixtures | under 0.2 s, about 510 stops, all fixtures | yes |
 | Roles, permissions, demo users | 6, 27, 8 | 6, 28, 8 | yes |
-| Go tests | 113, coverage 70 % | 237, 83 % (with `-short`) | yes |
+| Go tests | 113, coverage 70 % | 238, 83 % (with `-short`) | yes |
 | `go test -short` | under 20 s idle | 44 to 64 s on a busy machine; never measured idle | not shown |
-| elm-test | 22 cases | 126 | yes |
-| Browser cases | 30 | 113 in 25 files, and 2 more by hand (`FLEET_WALK=all`) | yes |
+| elm-test | 22 cases | 130 | yes |
+| Browser cases | 30 | 116 in 25 files, and 2 more by hand (`FLEET_WALK=all`) | yes |
 | Browser time | 4 minutes a file, 6 for all | the longest are `-walk` (4 to 6 minutes) and `browser` (2 min 20 s); together about 35 minutes, for four times the cases | **no** |
 | Speed | COMMON 2.6, plan 6.4 | all but one, see "Speed" | nearly |
-| Lint and format | clean | klar-lint (two findings verified by hand), elm-format, gofmt, vet and check-text clean | yes |
-| Module sizes | Elm 800, Go 600 lines | the largest 789 and 594 | yes |
+| Lint and format | clean | klar-lint (one finding verified by hand), elm-format, gofmt, vet and check-text clean | yes |
+| Module sizes | Elm 800, Go 600 lines | the largest 798 and 594 largest 789 and 594 | yes |
 | `main.js` | 3.5 MB | 7.3 MB (1.2 MB gzipped); the other example applications 6.2 to 7.4 | **no** |
 | Klar modules | 90 | 96, no CSS beyond `print.css`, one port file | yes |
 | Product checks | the tour on a Sunday and a weekday, both languages, light and dark | `browser-walk` opens every page as every role on both days; the tour's journeys pass with both clocks | yes |

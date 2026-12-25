@@ -84,6 +84,9 @@ word locale key =
         "gaugeChart" ->
             pick locale "Punktlighet i dag mot målet" "On-time today against the target"
 
+        "gaugeEmpty" ->
+            pick locale "Ingen leveringer med tidsvindu ennå" "No deliveries with a time window yet"
+
         "gaugeCaption" ->
             pick locale "av stopp med tidsvindu" "of stops with a time window"
 

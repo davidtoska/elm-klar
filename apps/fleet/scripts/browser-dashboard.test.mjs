@@ -127,6 +127,25 @@ test('D4 the depot picker narrows every part, and an empty depot day says so', {
   assert.deepEqual(problems(page, blocked), []);
 });
 
+test('D4 before the first finished stop there is no rate: the gauge says so and does not draw 0 %', { timeout: 120000 }, async () => {
+  // both depots of the small seed have a finished stop, so the page gets the answer the server gives without one
+  const { identifier } = await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+    const { get } = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'response');
+    Object.defineProperty(XMLHttpRequest.prototype, 'response', { configurable: true, get() {
+      const body = get.call(this);
+      return typeof body === 'string' && this.responseURL.includes('/api/dashboard/tiles') ? body.replace(/"onTimeRate":[^,}]+/, '"onTimeRate":null') : body;
+    } });
+  }` });
+  try {
+    await signIn(page, server.url, people.dana, '/');
+    await page.wait('/No deliveries with a time window yet/.test(document.getElementById("chart-gauge")?.textContent ?? "")', 'the gauge says that there is no rate');
+    assert.doesNotMatch(await page.evaluate('document.getElementById("chart-gauge").textContent'), /Below target/);
+    assert.deepEqual(problems(page, blocked), []);
+  } finally {
+    await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+  }
+});
+
 test('D5 a mechanic has no dashboard: the landing page is the maintenance screen and no request is refused', { timeout: 120000 }, async () => {
   await page.evaluate(`fetch('/api/session', { method: 'DELETE', headers: { 'Idempotency-Key': 'out-d5', 'Content-Type': 'application/json' } })`);
   const seen = [];

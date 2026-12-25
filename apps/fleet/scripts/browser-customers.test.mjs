@@ -87,6 +87,7 @@ test('F21 a 409 on the customer form opens the three-way resolver: the other per
   await page.evaluate(`document.querySelector('input[name="customer-conflict-field-phone"]').click()`);
   await page.click('button', 'Apply resolved values');
   await page.wait('!!document.querySelector("#customer-merged")', 'the merged notice');
+  await page.wait('document.activeElement?.id === "form-save"', 'the focus on the next step, not lost with the resolver');
   const fieldValues = await page.evaluate(`['#customer-phone', '#customer-email', '#customer-addresses-1-street', '#customer-addresses-2-street'].map(s => document.querySelector(s).value)`);
   assert.deepEqual(fieldValues, ['333', 'x@example.test', 'Theirs 1', 'Mine 2']);
   await page.click('#form-save');
