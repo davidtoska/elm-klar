@@ -195,7 +195,7 @@ update ctx msg model =
                 ( model, Cmd.none )
 
             else if dirty model then
-                Discard.ask DiscardMsg (Drawer.closeButtonId model.drawer) model.discard |> Tuple.mapFirst (\d -> { model | discard = d })
+                Discard.ask DiscardMsg model.discard |> Tuple.mapFirst (\d -> { model | discard = d })
 
             else
                 closeSchedule model

@@ -201,9 +201,9 @@ export const signOut = async page => {
 };
 
 // The columns of the page's first table that cannot be read without scrolling sideways: outside the
-// table's visible part, or behind a pinned column.
-export const hiddenColumns = (page, titles) => page.evaluate(`(() => {
-  const heads = Array.from(document.querySelectorAll('main th, main [role=columnheader]')).filter(e => e.getClientRects().length);
+// table's visible part, or behind a pinned column. `root` says where to look when the page has several.
+export const hiddenColumns = (page, titles, root = 'main') => page.evaluate(`(() => {
+  const heads = Array.from(document.querySelector(${JSON.stringify(root)}).querySelectorAll('th, [role=columnheader]')).filter(e => e.getClientRects().length);
   return ${JSON.stringify(titles)}.filter(title => {
     const head = heads.find(e => e.innerText.trim() === title);
     if (!head) return true;
@@ -213,6 +213,13 @@ export const hiddenColumns = (page, titles) => page.evaluate(`(() => {
     return ![box.left + 2, box.right - 3].every(x => head.contains(document.elementFromPoint(x, box.top + box.height / 2)));
   });
 })()`);
+
+// The texts of the elements that do not fit in their own box or in the table cell they stand in.
+export const cutTexts = (page, selector) => page.evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).filter(e => {
+  const cell = e.closest('td') ?? e;
+  const [box, room] = [e.getBoundingClientRect(), cell.getBoundingClientRect()];
+  return box.left < room.left - 1 || box.right > room.right + 1 || [cell, ...cell.querySelectorAll('*')].some(x => x.clientWidth > 1 && x.scrollWidth > x.clientWidth + 1);
+}).map(e => e.innerText.trim())`);
 
 // The browser's Back on a page with unsaved changes, answered with Stay: the question comes, and the
 // address is the same after it.
@@ -226,10 +233,12 @@ export async function backAndStay(page) {
 }
 
 // Escape in a drawer or a dialog with something typed: the question comes, "Keep editing" keeps the value
-// of the field, a second Escape and Discard closes.
+// of the field and gives the focus back to what had it, a second Escape and Discard closes.
 export async function escapeAsks(page, field, closed) {
   const value = 'document.querySelector(' + JSON.stringify(field) + ')?.value';
   const typed = await page.evaluate(value);
+  const at = await page.evaluate('document.activeElement.id');
+  if (!at) throw new Error('nothing with an id has the focus before Escape');
   for (const answer of ['Keep editing', 'Discard']) {
     await page.key('Escape');
     await see(page, 'Discard the changes?');
@@ -238,7 +247,7 @@ export async function escapeAsks(page, field, closed) {
     await gone(page, 'Discard the changes?');
     if (answer === 'Keep editing') {
       if (await page.evaluate(value) !== typed) throw new Error('the typed value is gone after Keep editing');
-      await page.wait('!!document.activeElement.closest("[role=dialog]")', 'the focus back in the form');
+      await page.wait(`document.activeElement.id === ${JSON.stringify(at)}`, 'the focus back on #' + at);
     }
   }
   await page.wait(closed, 'the form to close');

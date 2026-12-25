@@ -5,7 +5,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, press } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems, press, hiddenColumns, cutTexts } from './server.mjs';
 
 let server;
 let page;
@@ -44,6 +44,11 @@ test('J13 the on-time headline, the table footer and the API summary are one num
   await page.evaluate(`Array.from(document.querySelectorAll('[role=radio], label, button')).find(e => e.textContent.trim() === 'Customer').click()`);
   await page.wait(`location.search.includes('group=customer')`, 'the customer grouping');
   await page.wait(`${footerText}.includes(${JSON.stringify(headline)})`, 'the same headline by customer');
+  // every name can be told from the others, and every column is in sight at 1280 px
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await see(page, 'Apotek Vestlandtorget 11');
+  assert.deepEqual(await cutTexts(page, '#report-on-time-table tbody td:first-child'), []);
+  assert.deepEqual(await hiddenColumns(page, ['Group', 'On-time rate', 'Late', 'Late minutes', 'Stops with a window', 'On time'], '#report-on-time-table'), []);
   // the export has the rows of the table and a header
   const rows = (await api(server.url, cookie, 'GET', '/api/reports/on-time?group=customer')).body.rows.length;
   const csv = await fetch(server.url + '/api/reports/on-time/export.csv?group=customer', { headers: { Cookie: cookie } });

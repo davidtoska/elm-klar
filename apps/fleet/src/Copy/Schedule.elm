@@ -53,7 +53,19 @@ word locale key =
             pick locale "Biler" "Vehicles"
 
         "vehicleHint" ->
-            pick locale "Flytt en rute til en annen bil. Tiden endres i ruteplanen." "Move a route to another vehicle. Its time is changed in the plan."
+            pick locale "Flytt en rute til en annen bil. Tiden endres i dagsplanen." "Move a route to another vehicle. Its time is changed in the day plan."
+
+        "routeNotMadeTitle" ->
+            pick locale "Ingen rute ble laget" "No route was made"
+
+        "routeNotMadeText" ->
+            pick locale "Nye ruter lages i dagsplanen. Her flytter du ruter mellom biler." "New routes are made in the day plan. Here you move routes between vehicles."
+
+        "routeTimeTitle" ->
+            pick locale "Ruten har samme tid som før" "The route keeps its time"
+
+        "routeTimeText" ->
+            pick locale "Tiden endres i dagsplanen. Her flytter du ruter mellom biler." "The time is changed in the day plan. Here you move routes between vehicles."
 
         "noVehicleYet" ->
             pick locale "Uten bil" "Without a vehicle"

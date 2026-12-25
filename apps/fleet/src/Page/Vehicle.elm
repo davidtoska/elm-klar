@@ -458,7 +458,7 @@ plansTable ctx canPlan model d =
                         []
                    )
                 ++ [ Table.text (Table.columnId "kind") (word "planKind") (\p -> Words.planKind ctx.locale p.kind) [ Table.width 130 ]
-                   , Table.text (Table.columnId "reason") (word "planReason") (Words.reason ctx.locale) [ Table.width 230 ]
+                   , Table.text (Table.columnId "reason") (word "planReason") (Words.reason ctx.locale) [ Table.width 230, Table.wrap ]
                    ]
             )
         , Table.ariaLabel (word "plans")

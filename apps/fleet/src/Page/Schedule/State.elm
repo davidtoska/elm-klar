@@ -1,4 +1,4 @@
-module Page.Schedule.State exposing (Mode(..), Model, Msg(..), dayOf, failText, iso, loadDay, loadDepot, loadMarkers, loadMode, move, pageSize, put, reloadAll, shown, toast)
+module Page.Schedule.State exposing (Mode(..), Model, Msg(..), dayOf, failText, iso, loadDay, loadDepot, loadMarkers, loadMode, move, note, pageSize, put, reloadAll, shown, toast)
 
 {-| The state of the shift schedule and what it asks the server for: the day, the markers of the month,
 the people and vehicles of a depot, and the data of the week and vehicle views.
@@ -192,6 +192,17 @@ toast ctx tone title message model =
     let
         ( toasts, cmd ) =
             Toast.push [ Toast.tone tone, Toast.title title, Toast.message message, Toast.settings ctx.settings ] model.toasts
+    in
+    ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
+
+
+{-| A message about the gesture just made; the next one takes its place.
+-}
+note : Context -> String -> String -> Model -> ( Model, Cmd Msg )
+note ctx title message model =
+    let
+        ( toasts, cmd ) =
+            Toast.push [ Toast.key "schedule-note", Toast.tone Theme.Info, Toast.title title, Toast.message message, Toast.settings ctx.settings ] model.toasts
     in
     ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
 

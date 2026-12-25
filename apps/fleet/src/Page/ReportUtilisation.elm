@@ -202,7 +202,7 @@ view ctx model =
             , SegmentedControl.settings ctx.settings
             ]
         , Card.view [ Card.title (word "costChart"), Card.headingLevel 2 ] [ chart ctx frame.group model.data ]
-        , Card.view [ Card.title (word "utilisationTable"), Card.headingLevel 2 ] [ rowsTable ctx frame.group model ]
+        , Card.view [ Card.title (word "utilisationTable"), Card.headingLevel 2, Card.flush ] [ rowsTable ctx frame.group model ]
         ]
 
 
@@ -264,7 +264,7 @@ rowsTable ctx group model =
         , Table.rowLabel (labelOf ctx group)
         , Table.columns
             (List.concat
-                [ [ Table.text (Table.columnId "label") (word (groupWord group)) (labelOf ctx group) [ Table.minWidth 120, Table.footer (\_ -> word "total") ]
+                [ [ Table.text (Table.columnId "label") (word (groupWord group)) (labelOf ctx group) [ Table.minWidth 120, Table.wrap, Table.pinned, Table.footer (\_ -> word "total") ]
                   , Table.int (Table.columnId "routes") (word "routes") .routes [ Table.alignRight, Table.footerSum ]
                   , Table.int (Table.columnId "stops") (word "stops") .stops [ Table.alignRight, Table.footerSum ]
                   ]

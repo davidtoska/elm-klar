@@ -163,7 +163,7 @@ update ctx msg model =
 
         Cancel ->
             if dirty model then
-                Discard.ask DiscardMsg (Modal.closeButtonId model.modal) model.discard |> (\( d, c ) -> ( { model | discard = d }, c, Nothing ))
+                Discard.ask DiscardMsg model.discard |> (\( d, c ) -> ( { model | discard = d }, c, Nothing ))
 
             else
                 closed model

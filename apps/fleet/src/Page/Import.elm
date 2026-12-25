@@ -540,14 +540,14 @@ startView ctx model =
             , Table.remote model.batches
             , Table.onRetry Reload
             , Table.columns
-                [ Table.link (Table.columnId "file") (word "file") { text = .filename, target = \b -> Link.internal ("/orders/import/" ++ String.fromInt b.id) } [ Table.minWidth 180 ]
-                , Table.text (Table.columnId "shipper") (word "shipper") .customerName [ Table.minWidth 160 ]
+                [ Table.link (Table.columnId "file") (word "file") { text = .filename, target = \b -> Link.internal ("/orders/import/" ++ String.fromInt b.id) } [ Table.minWidth 145, Table.wrap ]
+                , Table.text (Table.columnId "shipper") (word "shipper") .customerName [ Table.width 125, Table.wrap ]
                 , Table.status (Table.columnId "status") (word "status") (\b -> ( tone b.status, Words.status ctx.locale b.status )) []
-                , Table.int (Table.columnId "rows") (word "rows") .rows []
-                , Table.int (Table.columnId "problems") (word "problems") .problems []
-                , Table.int (Table.columnId "orders") (word "orders") .orders []
-                , Table.text (Table.columnId "by") (word "by") .createdBy []
-                , Table.text (Table.columnId "at") (word "at") (.createdAt >> Ui.dateTimeText settings) []
+                , Table.int (Table.columnId "rows") (word "rows") .rows [ Table.width 80 ]
+                , Table.int (Table.columnId "problems") (word "problems") .problems [ Table.width 80 ]
+                , Table.int (Table.columnId "orders") (word "orders") .orders [ Table.width 80 ]
+                , Table.text (Table.columnId "by") (word "by") .createdBy [ Table.width 130, Table.wrap ]
+                , Table.text (Table.columnId "at") (word "at") (.createdAt >> Ui.dateTimeText settings) [ Table.width 145 ]
                 ]
             , Table.pageSizes [ 25, 50, 100 ]
             , Table.ariaLabel (word "history")

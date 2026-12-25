@@ -33,7 +33,7 @@ import Klar.TimeGrid as TimeGrid
 import Klar.Toast as Toast
 import Page.Schedule.Drawer as Drawer
 import Page.Schedule.Events as Events exposing (EventId(..), dayMarkers, eventIds)
-import Page.Schedule.State exposing (Mode(..), Model, Msg(..), dayOf, failText, iso, loadDepot, loadMarkers, loadMode, move, pageSize, put, reloadAll, shown, toast)
+import Page.Schedule.State exposing (Mode(..), Model, Msg(..), dayOf, failText, iso, loadDepot, loadMarkers, loadMode, move, note, pageSize, put, reloadAll, shown, toast)
 import Page.Schedule.Vehicles as Vehicles
 import Page.Schedule.Week as Week
 import Time
@@ -441,10 +441,34 @@ step ctx msg model =
         VehiclesMsg inner ->
             case Select.value model.depot of
                 Just depot ->
-                    Vehicles.update depot inner model.byVehicle |> (\( page, cmd ) -> ( { model | byVehicle = page }, Cmd.map VehiclesMsg cmd ))
+                    let
+                        ( page, cmd, stays ) =
+                            Vehicles.update depot inner model.byVehicle
+
+                        ( next, more ) =
+                            Maybe.map (\reason -> explain ctx reason { model | byVehicle = page }) stays
+                                |> Maybe.withDefault ( { model | byVehicle = page }, Cmd.none )
+                    in
+                    ( next, Cmd.batch [ Cmd.map VehiclesMsg cmd, more ] )
 
                 Nothing ->
                     ( model, Cmd.none )
+
+
+{-| Why nothing came of a gesture among the vehicles.
+-}
+explain : Context -> Vehicles.Stays -> Model -> ( Model, Cmd Msg )
+explain ctx reason =
+    let
+        word =
+            Words.word ctx.locale
+    in
+    case reason of
+        Vehicles.NotMadeHere ->
+            note ctx (word "routeNotMadeTitle") (word "routeNotMadeText")
+
+        Vehicles.TimeStays ->
+            note ctx (word "routeTimeTitle") (word "routeTimeText")
 
 
 choices : Model -> { drivers : List ( Int, String ), vehicles : List ( Int, String ) }

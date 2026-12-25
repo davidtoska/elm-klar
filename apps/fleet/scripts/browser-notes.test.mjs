@@ -44,6 +44,7 @@ test('D6 a note on an exception tells its assignee; the assignee answers, and a 
   await press(page, 'main button', /^(Post|Send|Comment|Post comment)$/);
   await page.wait(`document.querySelector('main').innerText.includes('The customer is home after 16:00.')`, 'the note in the list');
   await page.wait(`document.querySelector('textarea[id^="exception-notes"]').value === ''`, 'an empty field after the save');
+  await page.wait('document.activeElement.id === "exception-notes-draft"', 'the focus in the field after the save');
   assert.deepEqual(await checkPage(page), []);
   await page.evaluate(`document.querySelector('textarea[id^="exception-notes"]').scrollIntoView({ block: 'end' })`);
   await shot('d6-exception-1280');
@@ -60,6 +61,7 @@ test('D6 a note on an exception tells its assignee; the assignee answers, and a 
   // the button under the field, not the "Reply" of the note
   await page.evaluate(`Array.from(document.querySelectorAll('main button')).findLast(e => /^(Post|Send|Comment|Reply)/.test(e.textContent.trim())).click()`);
   await page.wait(`document.querySelector('main').innerText.includes('I will call at four') && Array.from(document.querySelectorAll('main textarea[id^="exception-notes"]')).every(e => e.value === '')`, 'the answer under the note');
+  await page.wait('document.activeElement.id === "exception-notes-draft"', 'the focus in the field after the answer');
   const notes = (await api(server.url, dana, 'GET', `/api/notes?entity=exception&id=${open.id}`)).body.items;
   assert.equal(notes[1].replyTo, notes[0].id);
   await shot('d6-reply-1280');
@@ -83,9 +85,18 @@ test('D6 the notes of an order stand in its Overview, and another order does not
   const items = (await api(server.url, cookie, 'GET', '/api/orders?window=all&pageSize=50')).body.items;
   await signIn(page, server.url, people.dana, `/orders/${items[0].id}`);
   await see(page, 'Internal notes');
+  // a note that could not be sent stays in the field, and so does the focus
   await page.text('textarea[id^="order-notes"]', 'Gate code changed');
+  const network = offline => page.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await page.send('Network.enable');
+  await network(true);
+  try {
+    await press(page, 'main button', /^(Post|Send|Comment|Post comment)$/);
+    await page.wait('document.activeElement.id === "order-notes-draft" && document.activeElement.value === "Gate code changed" && !!document.querySelector("#order-notes [role=alert], #order-notes .klar-alert")', 'the note, the reason and the focus after a failure');
+  } finally { await network(false); }
   await press(page, 'main button', /^(Post|Send|Comment|Post comment)$/);
   await page.wait(`document.querySelector('main').innerText.includes('Gate code changed') && document.querySelector('textarea[id^="order-notes"]').value === ''`, 'the note');
+  await page.wait('document.activeElement.id === "order-notes-draft"', 'the focus in the field after the note');
   assert.equal((await api(server.url, cookie, 'GET', `/api/notes?entity=order&id=${items[0].id}`)).body.items.length, 1);
   assert.deepEqual(await checkPage(page), []);
   await size(390, 844);

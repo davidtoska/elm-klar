@@ -2,7 +2,8 @@ module Page.ReportOnTime exposing (Model, Msg, Step, init, open, update, view)
 
 {-| The on-time report (plan screen 25): a period, a depot and a grouping (day, week, month,
 customer, driver, area). The headline tiles, the chart and the table come from one answer; the
-table's footer equals the headline. Late minutes by reason sit beside the table. Selecting a
+table's footer equals the headline. Late minutes by reason stand under the table,
+or beside it when both have the room for every column. Selecting a
 day or a customer in the chart opens the orders list with the same filter.
 -}
 
@@ -219,9 +220,9 @@ view ctx model =
             , SegmentedControl.settings ctx.settings
             ]
         , Card.view [ Card.title (word "trend"), Card.headingLevel 2 ] [ chart ctx model ]
-        , Layout.grid [ Layout.columns 2, Layout.minColumn 360, Layout.gap 4 ]
-            [ Card.view [ Card.title (word "tableOnTime"), Card.headingLevel 2 ] [ rowsTable ctx model ]
-            , Card.view [ Card.title (word "lateReasons"), Card.headingLevel 2 ] [ reasonsTable ctx model ]
+        , Layout.grid [ Layout.columns 2, Layout.minColumn 900, Layout.gap 4 ]
+            [ Card.view [ Card.title (word "tableOnTime"), Card.headingLevel 2, Card.flush ] [ rowsTable ctx model ]
+            , Card.view [ Card.title (word "lateReasons"), Card.headingLevel 2, Card.flush ] [ reasonsTable ctx model ]
             ]
         ]
 
@@ -284,7 +285,7 @@ rowsTable ctx model =
         , Table.rowId Ids.string .key
         , Table.rowLabel (named ctx)
         , Table.columns
-            [ Table.text (Table.columnId "label") (word "group") (named ctx) [ Table.sortText .label, Table.minWidth 120, Table.footer (\_ -> word "total") ]
+            [ Table.text (Table.columnId "label") (word "group") (named ctx) [ Table.sortText .label, Table.minWidth 200, Table.wrap, Table.footer (\_ -> word "total") ]
             , Table.text (Table.columnId "rate") (word "rate") (\r -> percent ctx r.rate) [ Table.width 115, Table.alignRight, Table.footer (\rows -> percent ctx (rateOf (total .onTime rows) (total .windowed rows))) ]
             , Table.int (Table.columnId "late") (word "late") .late [ Table.alignRight, Table.footerSum ]
             , Table.int (Table.columnId "lateMin") (word "lateMin") .lateMin [ Table.alignRight, Table.footerSum ]

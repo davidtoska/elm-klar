@@ -1,8 +1,8 @@
 module Page.Audit exposing (Model, Msg, Out, enter, init, overlays, update, view)
 
 {-| The audit log (plan screen 28): a `ServerList` with filters on person, action, record type and
-period, all in the address; the CSV of everything that matches; a row opens a drawer with the
-fields the change touched.
+period, all in the address; the CSV of everything that matches; a row, or the button at its end,
+opens a drawer with the fields the change touched.
 -}
 
 import Api exposing (Failure)
@@ -60,6 +60,7 @@ type Msg
     | EntityMsg (Select.Msg String)
     | PeriodMsg DateRangePicker.Msg
     | Open AuditRow
+    | OpenRow AuditRow
     | DrawerMsg Drawer.Msg
 
 
@@ -198,11 +199,10 @@ update place msg model =
             choose "period" (DateRangePicker.value model.period) (DateRangePicker.value period) text { model | period = period } (Cmd.map PeriodMsg cmd)
 
         Open row ->
-            let
-                ( drawer, cmd ) =
-                    Drawer.open ("audit-open-" ++ String.fromInt row.id) model.drawer
-            in
-            ( { model | drawer = drawer, shown = Just row }, Cmd.map DrawerMsg cmd, quiet place )
+            Drawer.open ("audit-open-" ++ String.fromInt row.id) model.drawer |> opened place row model
+
+        OpenRow row ->
+            Drawer.open "" model.drawer |> opened place row model
 
         DrawerMsg inner ->
             let
@@ -210,6 +210,11 @@ update place msg model =
                     Drawer.update inner model.drawer
             in
             ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, quiet place )
+
+
+opened : Lists.Place -> AuditRow -> Model -> ( Drawer.State, Cmd Drawer.Msg ) -> ( Model, Cmd Msg, Out )
+opened place row model ( drawer, cmd ) =
+    ( { model | drawer = drawer, shown = Just row }, Cmd.map DrawerMsg cmd, quiet place )
 
 
 
@@ -308,10 +313,10 @@ view ctx model =
             [ Table.rowId Ids.int .id
             , Table.rowLabel .summary
             , Table.columns
-                [ Table.text (Table.columnId "at") (word "time") (.at >> at ctx) [ Table.minWidth 160 ]
-                , Table.text (Table.columnId "user") (word "user") .userName [ Table.minWidth 140 ]
-                , Table.text (Table.columnId "action") (word "action") (.action >> Words.action ctx.locale) [ Table.minWidth 180 ]
-                , Table.text (Table.columnId "summary") (word "summary") (.summary >> Trail.sentence ctx.locale) [ Table.minWidth 260 ]
+                [ Table.text (Table.columnId "at") (word "time") (.at >> at ctx) [ Table.width 145 ]
+                , Table.text (Table.columnId "user") (word "user") .userName [ Table.width 150 ]
+                , Table.text (Table.columnId "action") (word "action") (.action >> Words.action ctx.locale) [ Table.width 220, Table.wrap ]
+                , Table.text (Table.columnId "summary") (word "summary") (.summary >> Trail.sentence ctx.locale) [ Table.minWidth 260, Table.wrap ]
                 , Table.actions (Table.columnId "open")
                     (word "details")
                     (\row ->
@@ -326,8 +331,9 @@ view ctx model =
                             (word "details")
                         ]
                     )
-                    []
+                    [ Table.width 150 ]
                 ]
+            , Table.onRowClick OpenRow
             , Table.sortableColumns (List.map Table.columnId [ "at", "user", "action" ])
             , Table.searchable
             , Table.searchPlaceholder (word "searchAudit")

@@ -2235,4 +2235,5 @@ and replace it when the library change arrives. This holds for gaps this plan di
 too. The closing slice lists every `KLAR GAP` still in the app and why.
 
 Checked against the improved library on 25 Dec 2026: one marker is left, the one-line cells of `DataGrid` in the import
-(`Page.Import.Grid`). FINDINGS.md "The improved library" has the list.
+(`Page.Import.Grid`). The third fresh tester added one the same day: `TimeGrid` cannot turn off creating alone
+(`Page.Schedule.Vehicles`). FINDINGS.md "The improved library" has the list.

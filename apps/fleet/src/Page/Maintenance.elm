@@ -408,7 +408,7 @@ ordersTable ctx model =
                 , Table.status (Table.columnId "status") (word "status") (\o -> ( orderTone o.status, OrderWords.statusName ctx.locale o.status )) []
                 , Table.text (Table.columnId "title") (word "workOrderTitle") .title [ Table.minWidth 200 ]
                 , Table.text (Table.columnId "due") (word "dueOn") (\o -> date o.dueOn) [ Table.width 125 ]
-                , Table.text (Table.columnId "days") (word "scheduleSection") days [ Table.width 200, Table.unsortable ]
+                , Table.text (Table.columnId "days") (word "scheduleSection") days [ Table.width 190, Table.unsortable ]
                 , Table.text (Table.columnId "kind") (word "kind") (\o -> OrderWords.kindName ctx.locale o.kind) [ Table.width 120 ]
                 ]
             , Table.ariaLabel (word "tabWorkOrders")

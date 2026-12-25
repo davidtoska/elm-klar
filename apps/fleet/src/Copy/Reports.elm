@@ -164,10 +164,10 @@ word locale key =
             pick locale "Feilet" "Failed"
 
         "firstOk" ->
-            pick locale "Første forsøk" "On first attempt"
+            pick locale "Første forsøk" "First attempt"
 
         "attemptsPerDelivered" ->
-            pick locale "Forsøk per levert" "Attempts per delivered"
+            pick locale "Forsøk per levert" "Attempts per delivery"
 
         "byReason" ->
             pick locale "Feil etter årsak" "Failures by reason"

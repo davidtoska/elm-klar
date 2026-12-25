@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, signIn, signOut, press, checkPage, problems } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, gone, signIn, signOut, press, checkPage, problems } from './server.mjs';
 
 const refusals = /status of 40[0-9]|status of 422|Failed to load resource/;
 let server;
@@ -147,18 +147,36 @@ test('D4 by vehicle: a route with chilled goods moved to a vehicle without cooli
   const plate = id => data.vehicles.find(v => v.id === id).name;
   const on = (r, vehicle) => page.wait(`(document.querySelector('${eventOf(r)}')?.getAttribute('aria-label') ?? '').includes(${JSON.stringify(plate(vehicle))})`, `${r.code} on ${plate(vehicle)}`);
   const stored = async r => (await plan(day)).routes.find(x => x.id === r.id).vehicleId;
-  const move = async ({ route, to }) => {
+  const pickUp = async route => {
     await new Promise(resolve => setTimeout(resolve, 800));
-    const steps = columns.indexOf(to) - columns.indexOf(route.vehicleId);
     await page.evaluate(`document.querySelector('${eventOf(route)}').focus()`);
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', text: ' ', unmodifiedText: ' ', windowsVirtualKeyCode: 32 });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', windowsVirtualKeyCode: 32 });
     await page.wait('/--grabbed/.test(document.activeElement.className)', 'the route picked up');
+  };
+  const move = async ({ route, to }) => {
+    const steps = columns.indexOf(to) - columns.indexOf(route.vehicleId);
+    await pickUp(route);
     for (let i = 0; i < Math.abs(steps); i++) await page.key(steps > 0 ? 'ArrowRight' : 'ArrowLeft');
     await page.key('Enter');
   };
   await on(cold.route, cold.route.vehicleId);
   await shot('d4-vehicles-1280');
+  // the grid offers a new event and a move in time, which this view does not do: it says so and where to go
+  const before = await page.evaluate(`document.querySelectorAll('[id^="vehicle-grid-event-"]').length`);
+  await page.evaluate(`document.querySelector('#vehicle-grid [role=gridcell][tabindex="0"]').focus()`);
+  await page.key('Enter');
+  await page.key('ArrowDown');
+  await page.key('Enter');
+  await see(page, 'No route was made');
+  await see(page, 'New routes are made in the day plan.');
+  assert.equal(await page.evaluate(`document.querySelectorAll('[id^="vehicle-grid-event-"]').length`), before);
+  await pickUp(good.route);
+  await page.key('ArrowDown');
+  await page.key('Enter');
+  await see(page, 'The route keeps its time');
+  await gone(page, 'No route was made');
+  await on(good.route, good.route.vehicleId);
   await move(cold);
   await see(page, 'The route was not moved');
   await see(page, 'chilled goods');

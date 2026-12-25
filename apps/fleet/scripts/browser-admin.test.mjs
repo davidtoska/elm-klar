@@ -4,7 +4,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, people, api, apiSignIn, see, goto, signIn, signOut, press, choose, rowMenu, checkPage, problems } from './server.mjs';
+import { startApp, people, api, apiSignIn, see, goto, signIn, signOut, press, choose, rowMenu, checkPage, problems, hiddenColumns, cutTexts, escapeAsks } from './server.mjs';
 
 let server;
 let page;
@@ -46,6 +46,23 @@ test('F29 the audit log filters by record type and shows field, from and to of a
   await heading('Audit log');
   await page.wait(`/Order/.test(document.querySelector('#audit-entity').textContent)`, 'the control shows the filter of the address');
   assert.deepEqual(await checkPage(page), []);
+  // at 1280 px the way to the details is in sight, whole, in both languages; the row itself opens them too
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  for (const [language, details] of [['Norsk', 'Vis detaljer'], ['English', 'Show details']]) {
+    await press(page, 'button', new RegExp('^' + language + '$'));
+    await see(page, details);
+    assert.deepEqual(await hiddenColumns(page, language === 'Norsk' ? ['Tidspunkt', 'Bruker', 'Handling', 'Sammendrag'] : ['Time', 'User', 'Action', 'Summary']), []);
+    assert.deepEqual(await cutTexts(page, '[id^=audit-open-]'), []);
+    assert.equal(await page.evaluate(`(() => { const b = document.querySelector('[id^=audit-open-]'); const r = b.getBoundingClientRect(); return [r.left + 2, r.right - 2].every(x => b.contains(document.elementFromPoint(x, r.top + r.height / 2))); })()`), true, details + ' can be pressed from end to end');
+  }
+  await page.click('main tbody tr:nth-child(2) td:nth-child(4)');
+  await page.wait('!!document.querySelector("[role=dialog] #audit-record")', 'the details of the row');
+  await page.key('Escape');
+  await page.wait('!document.querySelector("[role=dialog]") && document.activeElement.matches("main tbody tr:nth-child(2)")', 'the focus back on the row');
+  await page.key('Enter');
+  await page.wait('!!document.querySelector("[role=dialog] #audit-record")', 'the details with Enter');
+  await page.key('Escape');
+  await page.wait('!document.querySelector("[role=dialog]")', 'the drawer to close');
   const csv = await api(server.url, mats, 'GET', '/api/audit/export.csv?entity=order');
   assert.match(csv.headers.get('content-type'), /text\/csv/);
   assert.deepEqual(problems(page, refusals), []);
@@ -58,6 +75,10 @@ test('F29 users: a taken email lands on its field, a dispatcher is made, edited,
   await see(page, 'dana@fleet.test');
   await page.click('#users-new');
   await page.wait('!!document.querySelector("#user-form")', 'the user form');
+  await page.text('#user-name', 'Nils');
+  await escapeAsks(page, '#user-name', '!document.querySelector("#user-form")');
+  await page.click('#users-new');
+  await page.wait('!!document.querySelector("#user-form")', 'the user form again');
   await page.click('#user-save');
   await page.wait('document.querySelectorAll("#user-form [aria-invalid=true]").length >= 4', 'the required fields marked');
   await page.text('#user-name', 'F29 Nora Ny');

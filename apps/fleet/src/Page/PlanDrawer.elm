@@ -314,7 +314,7 @@ update ctx msg model =
                 ( model, Cmd.none, Quiet )
 
             else if dirty model then
-                Discard.ask DiscardMsg (Drawer.closeButtonId model.drawer) model.discard |> (\( d, c ) -> ( { model | discard = d }, c, Quiet ))
+                Discard.ask DiscardMsg model.discard |> (\( d, c ) -> ( { model | discard = d }, c, Quiet ))
 
             else
                 Drawer.close model.drawer |> (\( d, c ) -> ( { model | drawer = d }, Cmd.map DrawerMsg c, Quiet ))

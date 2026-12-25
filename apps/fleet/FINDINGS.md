@@ -442,8 +442,8 @@ The library gaps the plan foresaw (section 8), and what became of them:
 
 ## The improved library (25 Dec 2026)
 
-Every gap marker of the application was checked against the library as it is now. One is left in the code, the
-one-line cells of `DataGrid` (`Page.Import.Grid`). What came up on the way:
+Every gap marker of the application was checked against the library as it is now. One was left in the code, the
+one-line cells of `DataGrid` (`Page.Import.Grid`); f3-2 below added one for `TimeGrid`. What came up on the way:
 
 - An order whose customer or address someone else had changed showed no conflict: the two were left out of the
   comparison, the form took the new version number, and the next save wrote the old address over the new one. The
@@ -528,3 +528,21 @@ What they found, by cause. The ids are theirs.
   Norwegian also on the driver's page, only the message about the role on a phone), a single day written once (f2-8: also in
   the maintenance list and on the vehicle), a page margin around the print documents on screen (f2-9; none on paper, where the
   sheet has its own).**
+
+### A third fresh tester (f3, 25 Dec 2026)
+
+- **Columns that asked for more than the page has (f3-1, f3-5).** Several columns with a `minWidth` get equal parts, so the
+  largest counts for each. In the audit log that pushed "Show details" behind the edge, and an `actions` column is 96 px unless
+  told otherwise, too little for a button with an icon and two words. One column has the `minWidth` now, the others a `width`;
+  the row opens the details too. The table of the on-time report has the whole width, the reasons for lateness stand under it,
+  and names wrap. The same fault, measured on every page at 1280 px in both languages, was in the failure report, the users, the
+  delivery attempts, the earlier imports, the work orders and the interval of a vehicle's plans.
+- Still wider than 1280 px: the orders and routes (city and depot last, on purpose), the stops of a route, the matrix of roles
+  (44 px), and the utilisation report with its nine or ten figures, where the name is pinned now.
+- **An offer the view does not keep (f3-2).** KLAR GAP: `TimeGrid` turns off creating only together with moving and
+  resizing (`readOnly`), and its help line promises "Enter starts a new event". By vehicle answers a new event, and a move in
+  time only, with a message that names the day plan.
+- **The focus after a note (f3-3)** goes to the empty field; the button that was pressed is disabled by then. A note
+  that could not be sent had the same fault, and keeps its text and the focus.
+- **The focus after "Keep editing" (f3-4).** `Ui.Discard` named the close button as the opener. With `""` the dialog gives the
+  focus back to what had it: the field after Escape, Cancel after a press on Cancel. All seven forms in drawers and dialogs.

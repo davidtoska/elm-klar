@@ -269,7 +269,7 @@ update ctx msg model =
             Modal.update inner model.modal |> Tuple.mapBoth (\modal -> { model | modal = modal }) (Cmd.map ModalMsg)
 
         CloseModal ->
-            requestClose (Modal.closeButtonId model.modal) (busy model.form) model
+            requestClose (busy model.form) model
 
         DiscardMsg inner ->
             ConfirmDialog.update inner model.discard |> Tuple.mapBoth (\discard -> { model | discard = discard }) (Cmd.map DiscardMsg)
@@ -330,7 +330,7 @@ update ctx msg model =
             Modal.update inner model.passwordModal |> Tuple.mapBoth (\modal -> { model | passwordModal = modal }) (Cmd.map PasswordModalMsg)
 
         ClosePassword ->
-            requestClose (Modal.closeButtonId model.passwordModal) (busy model.passwordForm) model
+            requestClose (busy model.passwordForm) model
 
         PasswordFormMsg inner ->
             Form.update passwordForm inner model.passwordForm |> Tuple.mapBoth (\state -> { model | passwordForm = state }) (Cmd.map PasswordFormMsg)
@@ -419,13 +419,13 @@ dirty model =
     (Modal.isOpen model.modal && Form.isDirty model.form) || (Modal.isOpen model.passwordModal && Form.isDirty model.passwordForm)
 
 
-requestClose : String -> Bool -> Model -> ( Model, Cmd Msg )
-requestClose closeButton saving model =
+requestClose : Bool -> Model -> ( Model, Cmd Msg )
+requestClose saving model =
     if saving then
         ( model, Cmd.none )
 
     else if dirty model then
-        Discard.ask DiscardMsg closeButton model.discard |> Tuple.mapFirst (\discard -> { model | discard = discard })
+        Discard.ask DiscardMsg model.discard |> Tuple.mapFirst (\discard -> { model | discard = discard })
 
     else
         closeForms model
@@ -533,7 +533,7 @@ view ctx me model =
                         else
                             u.name
                     )
-                    [ Table.minWidth 180 ]
+                    [ Table.width 180 ]
                 , Table.text (Table.columnId "email") (word "email") .email [ Table.minWidth 200 ]
                 , Table.text (Table.columnId "role") (word "role") (.role >> Copy.role ctx.locale) [ Table.width 130, Table.filterSelect ]
                 , Table.status (Table.columnId "status")
@@ -546,8 +546,8 @@ view ctx me model =
                             ( Theme.Neutral, word "inactive" )
                     )
                     [ Table.filterSelect ]
-                , Table.text (Table.columnId "depots") (word "depots") depotNames []
-                , Table.text (Table.columnId "driver") (word "driver") .driverName []
+                , Table.text (Table.columnId "depots") (word "depots") depotNames [ Table.width 130, Table.wrap ]
+                , Table.text (Table.columnId "driver") (word "driver") .driverName [ Table.width 140 ]
                 ]
             , Table.rowActions
                 (\u ->

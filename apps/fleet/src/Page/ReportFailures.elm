@@ -212,7 +212,7 @@ view ctx model =
             , SegmentedControl.onChange Group
             , SegmentedControl.settings ctx.settings
             ]
-        , Card.view [ Card.title (word "tableFailures"), Card.headingLevel 2 ] [ rowsTable ctx model ]
+        , Card.view [ Card.title (word "tableFailures"), Card.headingLevel 2, Card.flush ] [ rowsTable ctx model ]
         ]
 
 
@@ -291,7 +291,7 @@ rowsTable ctx model =
         , Table.rowId Ids.string .key
         , Table.rowLabel .label
         , Table.columns
-            [ Table.text (Table.columnId "label") (word "group") .label [ Table.minWidth 160, Table.footer (\_ -> word "total") ]
+            [ Table.text (Table.columnId "label") (word "group") .label [ Table.minWidth 120, Table.wrap, Table.footer (\_ -> word "total") ]
             , Table.text (Table.columnId "failureRate")
                 (word "failureRate")
                 (\r -> percent ctx r.failureRate)
@@ -302,11 +302,11 @@ rowsTable ctx model =
             , Table.text (Table.columnId "first")
                 (word "firstAttempt")
                 (\r -> percent ctx (ratio r.firstOk r.attempts))
-                [ Table.alignRight, Table.footer (\rows -> percent ctx (ratio (total .firstOk rows) (total .attempts rows))) ]
+                [ Table.width 150, Table.alignRight, Table.footer (\rows -> percent ctx (ratio (total .firstOk rows) (total .attempts rows))) ]
             , Table.text (Table.columnId "perDelivered")
                 (word "attemptsPerDelivered")
                 (\r -> number ctx.locale r.perDelivered)
-                [ Table.alignRight, Table.footer (\rows -> number ctx.locale (ratio (total .attempts rows) (total .delivered rows) |> Maybe.map (\_ -> toFloat (total .attempts rows) / toFloat (total .delivered rows)))) ]
+                [ Table.width 150, Table.alignRight, Table.footer (\rows -> number ctx.locale (ratio (total .attempts rows) (total .delivered rows) |> Maybe.map (\_ -> toFloat (total .attempts rows) / toFloat (total .delivered rows)))) ]
             ]
         , Table.ariaLabel (word "tableFailures")
         , Table.emptyState [ EmptyState.title (word "noData") ]

@@ -12,6 +12,7 @@ import Copy.Failure as Failure
 import Copy.Notes as Words
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.CommentThread as Thread
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -39,6 +40,7 @@ type Msg
     | Post (Thread.Submission Int)
     | Posted Int (Thread.Submission Int) (Result Failure (List Note))
     | Retry
+    | Focused
 
 
 {-| `init "order" seed`: no record yet, nothing asked.
@@ -48,13 +50,18 @@ init entity seed =
     { entity = entity
     , record = 0
     , notes = Remote.NotAsked
-    , thread = Thread.init (entity ++ "-notes")
+    , thread = Thread.init (threadId entity)
     , busy = False
     , problem = Nothing
     , attempt = Nothing
     , seed = seed
     , counter = 0
     }
+
+
+threadId : String -> String
+threadId entity =
+    entity ++ "-notes"
 
 
 {-| Show the notes of a record. Another record starts afresh; the same one keeps its draft.
@@ -133,15 +140,24 @@ update msg model =
                 ( model, Cmd.none )
 
             else
+                let
+                    -- the button that was pressed was disabled meanwhile and lost the focus: the field takes it, empty
+                    -- for the next note, or with the note that was not saved
+                    toField =
+                        Klar.focus (threadId model.entity ++ "-draft") Focused
+                in
                 case result of
                     Ok notes ->
-                        ( { model | busy = False, attempt = Ui.attemptAnswered Nothing model.attempt, notes = Remote.Loaded notes, thread = Thread.acknowledge sent model.thread }, Cmd.none )
+                        ( { model | busy = False, attempt = Ui.attemptAnswered Nothing model.attempt, notes = Remote.Loaded notes, thread = Thread.acknowledge sent model.thread }, toField )
 
                     Err f ->
-                        ( { model | busy = False, attempt = Ui.attemptAnswered (Just f) model.attempt, problem = Just f }, Cmd.none )
+                        ( { model | busy = False, attempt = Ui.attemptAnswered (Just f) model.attempt, problem = Just f }, toField )
 
         Retry ->
             reload model
+
+        Focused ->
+            ( model, Cmd.none )
 
 
 view : Context -> Bool -> Model -> Html Msg

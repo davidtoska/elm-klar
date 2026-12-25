@@ -215,7 +215,7 @@ attempts ctx toMsg state detail =
             , Table.link (Table.columnId "route")
                 (fact "route")
                 { text = .routeCode, target = \a -> Link.internal ("/routes/" ++ String.fromInt a.routeId) }
-                []
+                [ Table.width 125 ]
             , Table.status (Table.columnId "outcome")
                 (fact "outcome")
                 (\a ->
@@ -228,11 +228,11 @@ attempts ctx toMsg state detail =
                     )
                 )
                 []
-            , Table.text (Table.columnId "counted") (fact "counted") (DriverWords.countedParcels ctx.locale) []
-            , Table.text (Table.columnId "reason") (fact "reason") (.failureReason >> DriverWords.failureReason ctx.locale) []
+            , Table.text (Table.columnId "counted") (fact "counted") (DriverWords.countedParcels ctx.locale) [ Table.width 130 ]
+            , Table.text (Table.columnId "reason") (fact "reason") (.failureReason >> DriverWords.failureReason ctx.locale) [ Table.minWidth 110, Table.wrap ]
             , Table.int (Table.columnId "late") (fact "late") .lateMin [ Table.alignRight ]
-            , Table.text (Table.columnId "recipient") (fact "recipient") .recipient []
-            , Table.text (Table.columnId "completed") (fact "completed") (\a -> a.completedAt |> Maybe.map (Settings.dateTime ctx.settings) |> Maybe.withDefault "") []
+            , Table.text (Table.columnId "recipient") (fact "recipient") .recipient [ Table.width 100, Table.wrap ]
+            , Table.text (Table.columnId "completed") (fact "completed") (\a -> a.completedAt |> Maybe.map (Settings.dateTime ctx.settings) |> Maybe.withDefault "") [ Table.width 145 ]
             ]
         , Table.ariaLabel (Words.attemptsTitle ctx.locale)
         , Table.emptyState [ EmptyState.title (Words.noAttempts ctx.locale) ]

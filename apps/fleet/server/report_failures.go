@@ -155,7 +155,7 @@ func (s *Server) reportFailuresExport(c *Ctx) (any, error) {
 	}
 	lang := c.Say(langEN, langNB)
 	out := s.csvStart("failures-"+f.Group, lang, []string{pick(lang, "Group", "Gruppe"), pick(lang, "Delivered", "Levert"), pick(lang, "Failed", "Feilet"),
-		pick(lang, "First attempt", "Første forsøk"), pick(lang, "Failure rate (%)", "Feilrate (%)"), pick(lang, "Attempts per delivered", "Forsøk per levert")})
+		pick(lang, "First attempt", "Første forsøk"), pick(lang, "Failure rate (%)", "Feilrate (%)"), pick(lang, "Attempts per delivery", "Forsøk per levert")})
 	num := func(p *float64, scale float64) string {
 		if p == nil {
 			return ""

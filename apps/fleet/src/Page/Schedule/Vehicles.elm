@@ -1,9 +1,10 @@
-module Page.Schedule.Vehicles exposing (Model, Msg, failure, init, load, update, view)
+module Page.Schedule.Vehicles exposing (Model, Msg, Stays(..), failure, init, load, update, view)
 
 {-| The day by vehicle (D4): the vehicles of a depot as columns and the day's routes as events from
 departure to planned end. A vehicle in the workshop has a locked event for the whole day. Moving a
 route to another column asks the server to change its vehicle; a rule it breaks sends it back with
-that rule in words. The time of a route is set in the plan, so a move up or down changes nothing.
+that rule in words. A route is made, and its time is set, in the plan: a gesture that asks for one of
+the two changes nothing, and the page says where to do it.
 -}
 
 import Api exposing (Failure)
@@ -55,6 +56,13 @@ type Msg
     | PageTo Int
     | Retry
     | Moved (Result Failure Routes.Detail)
+
+
+{-| A gesture this view does not carry out: a new event in an empty slot, or a route moved in time only.
+-}
+type Stays
+    = NotMadeHere
+    | TimeStays
 
 
 pageSize : Int
@@ -150,11 +158,20 @@ failure msg =
             Nothing
 
 
-update : Int -> Msg -> Model -> ( Model, Cmd Msg )
+
+-- KLAR GAP: `TimeGrid` cannot turn off creating alone. Its help line offers "Enter starts a new event" here too,
+-- so a new event is answered with `NotMadeHere`.
+
+
+update : Int -> Msg -> Model -> ( Model, Cmd Msg, Maybe Stays )
 update depot msg model =
+    let
+        quiet ( next, cmd ) =
+            ( next, cmd, Nothing )
+    in
     case msg of
         Got result ->
-            ( { model | data = Remote.settle model.data (Result.mapError Api.failureProblem result) }, Cmd.none )
+            ( { model | data = Remote.settle model.data (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
 
         GridMsg inner ->
             let
@@ -169,7 +186,14 @@ update depot msg model =
                     case ( TimeGrid.changeEvent change |> Maybe.andThen (routeOf model), TimeGrid.changeResource Ids.int change ) of
                         ( Just route, Just vehicle ) ->
                             if route.vehicleId == Just vehicle || model.moving /= Nothing then
-                                ( { model | grid = grid }, gridCmd )
+                                ( { model | grid = grid }
+                                , gridCmd
+                                , if model.moving == Nothing then
+                                    Just TimeStays
+
+                                  else
+                                    Nothing
+                                )
 
                             else
                                 ( { model | grid = grid, moving = Just ( route.id, vehicle ), refused = Nothing, counter = model.counter + 1 }
@@ -182,19 +206,27 @@ update depot msg model =
                                         Routes.decoder
                                         Moved
                                     ]
+                                , Nothing
                                 )
 
                         _ ->
-                            ( { model | grid = grid }, gridCmd )
+                            ( { model | grid = grid }
+                            , gridCmd
+                            , if TimeGrid.changeEvent change == Nothing then
+                                Just NotMadeHere
+
+                              else
+                                Nothing
+                            )
 
                 Nothing ->
-                    ( { model | grid = grid }, gridCmd )
+                    ( { model | grid = grid }, gridCmd, Nothing )
 
         PageTo page ->
-            ( { model | page = page }, Cmd.none )
+            ( { model | page = page }, Cmd.none, Nothing )
 
         Retry ->
-            load depot model.day { model | refused = Nothing }
+            load depot model.day { model | refused = Nothing } |> quiet
 
         Moved (Ok detail) ->
             load depot
@@ -219,10 +251,11 @@ update depot msg model =
                             )
                             model.data
                 }
+                |> quiet
 
         Moved (Err f) ->
             -- the route is drawn from the data again: it springs back
-            load depot model.day { model | moving = Nothing, refused = Just f }
+            load depot model.day { model | moving = Nothing, refused = Just f } |> quiet
 
 
 routeOf : Model -> EventId -> Maybe Routes.Row

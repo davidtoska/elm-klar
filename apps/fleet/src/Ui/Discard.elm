@@ -17,11 +17,12 @@ init =
     ConfirmDialog.init
 
 
-{-| Open the question. `closeButton` is the drawer's own, where the focus goes back when the person stays.
+{-| Open the question. It has no opener: when the person stays, the focus goes back to what had it, the field
+being written in after Escape, the button after a press on Cancel.
 -}
-ask : (ConfirmDialog.Msg -> msg) -> String -> ConfirmDialog.State -> ( ConfirmDialog.State, Cmd msg )
-ask toMsg closeButton state =
-    ConfirmDialog.open closeButton state |> Tuple.mapSecond (Cmd.map toMsg)
+ask : (ConfirmDialog.Msg -> msg) -> ConfirmDialog.State -> ( ConfirmDialog.State, Cmd msg )
+ask toMsg state =
+    ConfirmDialog.open "" state |> Tuple.mapSecond (Cmd.map toMsg)
 
 
 {-| After the drawer in the list of overlays.
