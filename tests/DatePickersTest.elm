@@ -308,6 +308,37 @@ datePickerReading =
                 in
                 Expect.equal ( Nothing, Just (date 2026 10 21), "" )
                     ( DatePicker.value typed, DatePicker.value entered, DatePicker.text entered )
+        , test "Enter after a typed date does not open the calendar when the application has set that date meanwhile" <|
+            \_ ->
+                let
+                    blank =
+                        DatePicker.init "due"
+
+                    answered =
+                        dueAfter "due" (Event.input "2026-10-21") blank blank
+                            |> DatePicker.setValue (Just (date 2026 10 21))
+
+                    entered =
+                        dueAfter "due" (key "Enter" "2026-10-21") answered answered
+                in
+                Expect.equal ( Just (date 2026 10 21), "", False )
+                    ( DatePicker.value entered, DatePicker.text entered, DatePicker.isOpen entered )
+        , test "setValue with another date, or with text nobody has typed, still drops the text" <|
+            \_ ->
+                let
+                    blank =
+                        DatePicker.init "due"
+
+                    typed =
+                        dueAfter "due" (Event.input "2026-10-21") blank blank
+
+                    given =
+                        blank |> DatePicker.setValue (Just (date 2026 10 20)) |> DatePicker.setText "2026-10-21"
+                in
+                Expect.equal [ ( Just (date 2026 10 20), "" ), ( Just (date 2026 10 20), "" ), ( Nothing, "" ) ]
+                    ([ DatePicker.setValue (Just (date 2026 10 20)) typed, DatePicker.setValue (Just (date 2026 10 20)) given, DatePicker.clear typed ]
+                        |> List.map (\s -> ( DatePicker.value s, DatePicker.text s ))
+                    )
         , test "leaving the field takes the text, formatted" <|
             \_ ->
                 let

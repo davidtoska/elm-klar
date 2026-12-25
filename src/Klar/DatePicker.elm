@@ -300,7 +300,9 @@ visibleMonth (State s) =
 
 
 {-| Sets the date, or empties the field with `Nothing`. The field shows the
-date formatted for the locale; text that was being typed is dropped. The date is
+date formatted for the locale; text that was being typed is dropped, unless the
+date is the one that text already gave (an answer to it from your server, say): then
+the text stays until the user leaves the field or presses `Enter`. The date is
 not checked against `min`, `max` or `disabledWhen` until `setLimits` is called.
 
     DatePicker.setValue (Just invoice.dueDate) model.dueDate
@@ -308,14 +310,24 @@ not checked against `min`, `max` or `disabledWhen` until `setLimits` is called.
 -}
 setValue : Maybe Date -> State -> State
 setValue maybeDate (State s) =
-    State
-        { s
-            | date = maybeDate
-            , draft = Nothing
-            , problem = Nothing
-            , calendar = Calendar.setValue maybeDate s.calendar
-            , undo = Nothing
-        }
+    let
+        -- the user has typed exactly this date and is still in the field: without the
+        -- text the Enter that ends the typing would open the calendar
+        typedNow =
+            s.undo /= Nothing && s.problem == Nothing && maybeDate /= Nothing && s.date == maybeDate && Maybe.map Parse.isComplete s.draft == Just True
+    in
+    if typedNow then
+        State { s | calendar = Calendar.setValue maybeDate s.calendar }
+
+    else
+        State
+            { s
+                | date = maybeDate
+                , draft = Nothing
+                , problem = Nothing
+                , calendar = Calendar.setValue maybeDate s.calendar
+                , undo = Nothing
+            }
 
 
 {-| Empties the field. The same as `setValue Nothing`.
