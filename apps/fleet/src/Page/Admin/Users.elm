@@ -1,4 +1,4 @@
-module Page.Admin.Users exposing (Model, Msg, enter, failure, init, overlays, update, view)
+module Page.Admin.Users exposing (Model, Msg, dirty, enter, failure, init, overlays, update, view)
 
 {-| The accounts (plan screen 29): the whole list in one client-side table, a modal for a new
 account and for an edit, a new password, and deactivate with its consequence. The rules (the last
@@ -39,6 +39,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.Admin.Users.Declaration as Declaration exposing (fields, form, passwordFields, passwordForm)
 import Ui
+import Ui.Discard as Discard
 
 
 type alias Model =
@@ -52,6 +53,7 @@ type alias Model =
     , passwordModal : Modal.State
     , passwordForm : Form.State ()
     , dialog : ConfirmDialog.State
+    , discard : ConfirmDialog.State
     , chosen : Maybe Account
     , flash : Maybe ( Theme.Tone, String )
     , attempt : Ui.Attempt
@@ -70,6 +72,8 @@ type Msg
     | Edit Account
     | ModalMsg Modal.Msg
     | CloseModal
+    | DiscardMsg ConfirmDialog.Msg
+    | Discard
     | FormMsg Form.Msg
     | Save
     | Saved Submission.Ticket (Result Failure Account)
@@ -99,6 +103,7 @@ init seed =
     , passwordModal = Modal.init "password-modal"
     , passwordForm = Form.init passwordForm
     , dialog = ConfirmDialog.init "user-deactivate"
+    , discard = Discard.init "user-discard"
     , chosen = Nothing
     , flash = Nothing
     , attempt = Nothing
@@ -264,7 +269,13 @@ update ctx msg model =
             Modal.update inner model.modal |> Tuple.mapBoth (\modal -> { model | modal = modal }) (Cmd.map ModalMsg)
 
         CloseModal ->
-            Modal.close model.modal |> Tuple.mapBoth (\modal -> { model | modal = modal }) (Cmd.map ModalMsg)
+            requestClose (Modal.closeButtonId model.modal) (busy model.form) model
+
+        DiscardMsg inner ->
+            ConfirmDialog.update inner model.discard |> Tuple.mapBoth (\discard -> { model | discard = discard }) (Cmd.map DiscardMsg)
+
+        Discard ->
+            closeForms { model | discard = Tuple.first (ConfirmDialog.close model.discard) }
 
         FormMsg inner ->
             Form.update form inner model.form |> Tuple.mapBoth (\state -> { model | form = state }) (Cmd.map FormMsg)
@@ -319,7 +330,7 @@ update ctx msg model =
             Modal.update inner model.passwordModal |> Tuple.mapBoth (\modal -> { model | passwordModal = modal }) (Cmd.map PasswordModalMsg)
 
         ClosePassword ->
-            Modal.close model.passwordModal |> Tuple.mapBoth (\modal -> { model | passwordModal = modal }) (Cmd.map PasswordModalMsg)
+            requestClose (Modal.closeButtonId model.passwordModal) (busy model.passwordForm) model
 
         PasswordFormMsg inner ->
             Form.update passwordForm inner model.passwordForm |> Tuple.mapBoth (\state -> { model | passwordForm = state }) (Cmd.map PasswordFormMsg)
@@ -399,6 +410,36 @@ update ctx msg model =
 
         Reactivated (Err f) ->
             ( { model | attempt = Ui.attemptAnswered (Just f) model.attempt, flash = Just ( Theme.Danger, Failure.text ctx.locale f ) }, Cmd.none )
+
+
+{-| The account form or the new password is open with something typed.
+-}
+dirty : Model -> Bool
+dirty model =
+    (Modal.isOpen model.modal && Form.isDirty model.form) || (Modal.isOpen model.passwordModal && Form.isDirty model.passwordForm)
+
+
+requestClose : String -> Bool -> Model -> ( Model, Cmd Msg )
+requestClose closeButton saving model =
+    if saving then
+        ( model, Cmd.none )
+
+    else if dirty model then
+        Discard.ask DiscardMsg closeButton model.discard |> Tuple.mapFirst (\discard -> { model | discard = discard })
+
+    else
+        closeForms model
+
+
+{-| Closes the one of the two that is open.
+-}
+closeForms : Model -> ( Model, Cmd Msg )
+closeForms model =
+    if Modal.isOpen model.passwordModal then
+        Modal.close model.passwordModal |> Tuple.mapBoth (\modal -> { model | passwordModal = modal }) (Cmd.map PasswordModalMsg)
+
+    else
+        Modal.close model.modal |> Tuple.mapBoth (\modal -> { model | modal = modal }) (Cmd.map ModalMsg)
 
 
 openForm : String -> Maybe Account -> Form.State () -> Model -> ( Model, Cmd Msg )
@@ -557,6 +598,7 @@ overlays ctx model =
     [ Modal.view ModalMsg
         [ Modal.medium
         , Modal.busy (busy model.form)
+        , Modal.onRequestClose CloseModal
         , Modal.footerStart [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings settings ] (Form.submission model.form) ]
         , footer "user"
             (busy model.form)
@@ -583,6 +625,7 @@ overlays ctx model =
     , Modal.view PasswordModalMsg
         [ Modal.small
         , Modal.busy (busy model.passwordForm)
+        , Modal.onRequestClose ClosePassword
         , Modal.footerStart [ Submission.view [ FormLayout.onRetry SavePassword, FormLayout.settings settings ] (Form.submission model.passwordForm) ]
         , footer "password" (busy model.passwordForm) ClosePassword SavePassword (word "setPassword")
         , Modal.settings settings
@@ -599,6 +642,7 @@ overlays ctx model =
         ]
         model.dialog
         (Words.deactivateTitle ctx.locale chosenName)
+    , Discard.view ctx DiscardMsg Discard model.discard
     ]
 
 

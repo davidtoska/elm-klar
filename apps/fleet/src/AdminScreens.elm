@@ -1,4 +1,4 @@
-module AdminScreens exposing (Env, Model, Msg, Step, enter, init, overlays, update, view)
+module AdminScreens exposing (Env, Model, Msg, Step, dirty, enter, init, overlays, update, view)
 
 {-| The audit log and the administration screens as Main sees them (plan screens 28 and 29). Main
 holds one `Model`, hands it an `Env` and takes back a `Step`, as for the driver screens.
@@ -60,6 +60,13 @@ init =
     , depots = Remote.NotAsked
     , opens = 0
     }
+
+
+{-| Whether the open address holds a form with unsaved changes.
+-}
+dirty : Route -> Model -> Bool
+dirty route model =
+    route == Route.AdminUsers && Users.dirty model.users
 
 
 idle : Env -> Model -> Cmd Msg -> Step

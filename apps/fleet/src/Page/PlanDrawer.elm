@@ -2,6 +2,7 @@ module Page.PlanDrawer exposing
     ( Model
     , Msg
     , Outcome(..)
+    , dirty
     , failure
     , init
     , open
@@ -27,6 +28,7 @@ import Html.Attributes as Attr
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Button as Button
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date exposing (Date)
 import Klar.DatePicker as DatePicker
 import Klar.Drawer as Drawer
@@ -46,6 +48,7 @@ import Klar.Settings as Settings
 import Klar.TextInput as TextInput
 import Page.PlanDrawer.Declaration as Declaration exposing (Calendar, fields, form)
 import Ui
+import Ui.Discard as Discard
 
 
 type Mode
@@ -57,8 +60,10 @@ type alias Model =
     { vehicleId : Int
     , mode : Mode
     , drawer : Drawer.State
+    , discard : ConfirmDialog.State
     , form : Form.State ()
     , picker : RecurrencePicker.State
+    , opened : Maybe Recurrence.Rule
     , base : Remote Full
     , attempt : Ui.Attempt
     , seed : String
@@ -74,6 +79,8 @@ type Msg
     | Retry
     | Save
     | Cancel
+    | DiscardMsg ConfirmDialog.Msg
+    | Discard
     | Saved Submission.Ticket (Result Failure Full)
 
 
@@ -94,8 +101,10 @@ init seed =
     { vehicleId = 0
     , mode = Create
     , drawer = Drawer.init "plan-drawer"
+    , discard = Discard.init "plan-discard"
     , form = Form.markClean (Form.init form)
     , picker = RecurrencePicker.init pickerId (Date.fromEpochDay 0)
+    , opened = Nothing
     , base = Remote.NotAsked
     , attempt = Nothing
     , seed = seed
@@ -126,6 +135,7 @@ open ctx opener planId vehicleId model =
         , drawer = drawer
         , form = Form.init form |> Form.set fields.startOn (Just day) |> Form.markClean
         , picker = RecurrencePicker.init pickerId day
+        , opened = RecurrencePicker.value (RecurrencePicker.init pickerId day)
         , base =
             case planId of
                 Just _ ->
@@ -167,6 +177,17 @@ failure msg =
 
         _ ->
             Nothing
+
+
+
+-- UNSAVED CHANGES
+
+
+{-| The drawer is open and something in it is not as it was when it opened.
+-}
+dirty : Model -> Bool
+dirty model =
+    Drawer.isOpen model.drawer && (Form.isDirty model.form || (isCalendar model && RecurrencePicker.value model.picker /= model.opened))
 
 
 
@@ -292,8 +313,17 @@ update ctx msg model =
             if submitting model then
                 ( model, Cmd.none, Quiet )
 
+            else if dirty model then
+                Discard.ask DiscardMsg (Drawer.closeButtonId model.drawer) model.discard |> (\( d, c ) -> ( { model | discard = d }, c, Quiet ))
+
             else
                 Drawer.close model.drawer |> (\( d, c ) -> ( { model | drawer = d }, Cmd.map DrawerMsg c, Quiet ))
+
+        DiscardMsg inner ->
+            ConfirmDialog.update inner model.discard |> (\( d, c ) -> ( { model | discard = d }, Cmd.map DiscardMsg c, Quiet ))
+
+        Discard ->
+            Drawer.close model.drawer |> (\( d, c ) -> ( { model | drawer = d, discard = Tuple.first (ConfirmDialog.close model.discard) }, Cmd.map DrawerMsg c, Quiet ))
 
         Save ->
             if submitting model || Remote.isLoading model.base then
@@ -355,6 +385,7 @@ loaded ctx plan model =
     { model
         | base = Remote.Loaded plan
         , picker = picker
+        , opened = RecurrencePicker.value picker
         , form = Form.init form |> Declaration.fill plan |> Form.markClean
     }
 
@@ -470,6 +501,7 @@ overlays ctx model =
                     model.base
                     (\_ -> [ formView ctx model ])
         )
+    , Discard.view ctx DiscardMsg Discard model.discard
     ]
 
 

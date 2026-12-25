@@ -225,6 +225,25 @@ export async function backAndStay(page) {
   await page.wait(`location.pathname === ${JSON.stringify(address)}`, 'the address of the page');
 }
 
+// Escape in a drawer or a dialog with something typed: the question comes, "Keep editing" keeps the value
+// of the field, a second Escape and Discard closes.
+export async function escapeAsks(page, field, closed) {
+  const value = 'document.querySelector(' + JSON.stringify(field) + ')?.value';
+  const typed = await page.evaluate(value);
+  for (const answer of ['Keep editing', 'Discard']) {
+    await page.key('Escape');
+    await see(page, 'Discard the changes?');
+    if (await page.evaluate(value) !== typed) throw new Error('the typed value is gone behind the question');
+    await press(page, 'button', new RegExp('^' + answer + '$'));
+    await gone(page, 'Discard the changes?');
+    if (answer === 'Keep editing') {
+      if (await page.evaluate(value) !== typed) throw new Error('the typed value is gone after Keep editing');
+      await page.wait('!!document.activeElement.closest("[role=dialog]")', 'the focus back in the form');
+    }
+  }
+  await page.wait(closed, 'the form to close');
+}
+
 // Signs out whoever is there and signs the person in.
 export async function switchTo(page, url, person, route) {
   await page.send('Network.clearBrowserCookies');

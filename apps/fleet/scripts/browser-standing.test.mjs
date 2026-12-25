@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, goto, signIn, signOut, press, choose, checkPage, problems } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, goto, signIn, signOut, press, choose, checkPage, problems, escapeAsks } from './server.mjs';
 
 const refusals = /status of 40[0-9]|status of 422|Failed to load resource/;
 let server;
@@ -60,6 +60,16 @@ test('J17 "every Monday and Thursday" makes the orders of the next two weeks and
   await see(page, 'No standing orders');
   await page.click('#standing-new');
   await page.wait('!!document.querySelector("#standing-form")', 'the drawer');
+  // fleet-f2-4: untouched it closes at once, with something typed it asks
+  await page.key('Escape');
+  await page.wait('!document.querySelector("#standing-form")', 'the untouched drawer to close');
+  await page.click('#standing-new');
+  await page.wait('!!document.querySelector("#standing-form")', 'the drawer again');
+  await page.text('#standing-weight', '7');
+  await page.key('Tab'); // in the field itself the first Escape takes the number back
+  await escapeAsks(page, '#standing-weight', '!document.querySelector("#standing-form")');
+  await page.click('#standing-new');
+  await page.wait('document.querySelector("#standing-weight")?.value === ""', 'an empty drawer');
   // an empty save names what is missing and sends nothing
   await page.click('#standing-save');
   await see(page, 'Choose how the order repeats');

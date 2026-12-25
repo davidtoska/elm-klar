@@ -242,11 +242,7 @@ itemTable ctx model =
                     True
 
         days item =
-            if item.fromOn == item.toOn then
-                Ui.dateText ctx.settings item.fromOn
-
-            else
-                Ui.dateText ctx.settings item.fromOn ++ " – " ++ Ui.dateText ctx.settings item.toOn
+            Ui.days ctx.settings item.fromOn item.toOn
 
         state item =
             case ( item.kind, item.status ) of

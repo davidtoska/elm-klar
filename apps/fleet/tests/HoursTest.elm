@@ -2,6 +2,7 @@ module HoursTest exposing (suite)
 
 import Expect
 import Hours
+import Klar.Locale as Locale
 import Klar.Theme as Theme
 import Test exposing (Test, describe, test)
 
@@ -11,8 +12,12 @@ suite =
     describe "Hours"
         [ test "minutes read as hours and minutes" <|
             \_ ->
-                List.map Hours.clock [ 0, 45, 60, 2250, 2251, -5 ]
+                List.map (Hours.clock Locale.en) [ 0, 45, 60, 2250, 2251, -5 ]
                     |> Expect.equal [ "0 min", "45 min", "1 h", "37 h 30 min", "37 h 31 min", "0 min" ]
+        , test "and with t for the hours in Norwegian (fleet-f2-6)" <|
+            \_ ->
+                List.map (Hours.clock Locale.nb) [ 45, 60, 2250 ]
+                    |> Expect.equal [ "45 min", "1 t", "37 t 30 min" ]
         , test "a week at half the contract is fine" <|
             \_ ->
                 Hours.week 2250 1125

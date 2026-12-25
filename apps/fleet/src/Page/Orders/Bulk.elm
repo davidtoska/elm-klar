@@ -137,10 +137,10 @@ update env msg model =
                 closed model
 
         DueOnMsg inner ->
-            DatePicker.update inner model.dueOn |> (\( s, cmd ) -> ( { model | dueOn = s, fields = Dict.empty }, Cmd.map DueOnMsg cmd, False ))
+            DatePicker.update inner model.dueOn |> (\( s, cmd ) -> ( { model | dueOn = s, fields = Refused.settled DatePicker.value model.dueOn s [ "value" ] model.fields }, Cmd.map DueOnMsg cmd, False ))
 
         PriorityMsg inner ->
-            Select.update inner model.priority |> (\( s, cmd ) -> ( { model | priority = s, fields = Dict.empty }, Cmd.map PriorityMsg cmd, False ))
+            Select.update inner model.priority |> (\( s, cmd ) -> ( { model | priority = s, fields = Refused.settled Select.value model.priority s [ "value" ] model.fields }, Cmd.map PriorityMsg cmd, False ))
 
         Focused ->
             ( model, Cmd.none, False )
@@ -343,14 +343,16 @@ notice ctx toMsg model =
                 , Alert.onDismiss (toMsg Dismiss)
                 , Alert.polite
                 ]
-                (List.map (\skip -> Text.caption (Words.skippedLine ctx.locale skip.number skip.reason)) (List.take 20 outcome.skipped)
-                    ++ (if List.length outcome.skipped > 20 then
-                            [ Text.caption ("+" ++ String.fromInt (List.length outcome.skipped - 20)) ]
+                [ Layout.stack [ Layout.gap 1 ]
+                    (List.map (\skip -> Text.caption (Words.skippedLine ctx.locale skip.number skip.reason)) (List.take 20 outcome.skipped)
+                        ++ (if List.length outcome.skipped > 20 then
+                                [ Text.caption ("+" ++ String.fromInt (List.length outcome.skipped - 20)) ]
 
-                        else
-                            []
-                       )
-                )
+                            else
+                                []
+                           )
+                    )
+                ]
 
 
 overlays : Context -> Model -> List (Overlay.Overlay Msg)

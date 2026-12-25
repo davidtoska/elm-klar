@@ -5,6 +5,8 @@ hours and minutes, and the planned week against the contract as a percentage wit
 meter. Pure, so a test can hold it.
 -}
 
+import Copy exposing (pick)
+import Klar.Locale exposing (Locale)
 import Klar.Theme as Theme
 
 
@@ -15,11 +17,11 @@ type alias Week =
     }
 
 
-{-| Minutes as "37 h 30 min"; whole hours as "37 h"; below an hour as "45 min". A negative
+{-| Minutes as "37 h 30 min" ("37 t 30 min" in Norwegian); whole hours as "37 h"; below an hour as "45 min". A negative
 number is 0.
 -}
-clock : Int -> String
-clock minutes =
+clock : Locale -> Int -> String
+clock locale minutes =
     let
         m =
             max 0 minutes
@@ -29,15 +31,18 @@ clock minutes =
 
         rest =
             modBy 60 m
+
+        unit =
+            pick locale " t" " h"
     in
     if h == 0 then
         String.fromInt rest ++ " min"
 
     else if rest == 0 then
-        String.fromInt h ++ " h"
+        String.fromInt h ++ unit
 
     else
-        String.fromInt h ++ " h " ++ String.fromInt rest ++ " min"
+        String.fromInt h ++ unit ++ " " ++ String.fromInt rest ++ " min"
 
 
 {-| Planned minutes against a limit (the contract, or the weekly driving limit): the share in

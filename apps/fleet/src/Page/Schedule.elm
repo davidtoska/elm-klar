@@ -1,4 +1,4 @@
-module Page.Schedule exposing (enter, failure, overlays, reload, update, view)
+module Page.Schedule exposing (dirty, enter, failure, overlays, reload, update, view)
 
 {-| The shift schedule (plan screen 16, 5.3): a `TimeGrid` of one day with the drivers of a depot
 as resources (eight to a page), the shifts as events and the absences as locked all-day events.
@@ -43,6 +43,13 @@ import Ui
 reload : Msg
 reload =
     Reload
+
+
+{-| A drawer or a dialog of the page holds unsaved changes.
+-}
+dirty : Model -> Bool
+dirty model =
+    Drawer.dirty model.drawer
 
 
 failure : Msg -> Maybe Failure

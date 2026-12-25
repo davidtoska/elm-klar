@@ -1,4 +1,4 @@
-module Page.Import.Grid exposing (State, attributes, changes, init, settle)
+module Page.Import.Grid exposing (State, attributes, changes, day, init, settle)
 
 {-| The grid of the rows that have problems. Numbers and dates are typed columns; a text the
 server could not read shows as an empty cell, and the problem quotes it.
@@ -9,7 +9,7 @@ import Context exposing (Context)
 import Copy.Import as Words
 import Dict
 import Klar.DataGrid as Grid
-import Klar.Date as Date
+import Klar.Date as Date exposing (Date)
 import Klar.Ids as Ids
 import Klar.Remote as Remote
 import Klar.Select as Select
@@ -46,14 +46,6 @@ attributes ctx rows =
 
         number name get set =
             Grid.number (column name) { header = word name, get = get >> Import.toNumber, set = Import.fromNumber >> set }
-
-        date text_ =
-            case String.split "." text_ of
-                [ day, month, year ] ->
-                    Date.fromIso (String.join "-" [ year, String.padLeft 2 '0' month, String.padLeft 2 '0' day ])
-
-                _ ->
-                    Date.fromIso text_
     in
     [ Grid.ariaLabel (word "problemRows")
     , Grid.settings ctx.settings
@@ -65,7 +57,7 @@ attributes ctx rows =
         , text "recipientPhone" .recipientPhone (\v r -> { r | recipientPhone = v }) |> Grid.width 144
         , text "street" .street (\v r -> { r | street = v })
         , text "postalCode" .postalCode (\v r -> { r | postalCode = v }) |> Grid.width 96
-        , Grid.date (column "dueOn") { header = word "dueOn", get = .dueOn >> date, set = \v r -> { r | dueOn = Maybe.map Date.toIso v |> Maybe.withDefault "" } } |> Grid.width 128
+        , Grid.date (column "dueOn") { header = word "dueOn", get = .dueOn >> day, set = \v r -> { r | dueOn = Maybe.map Date.toIso v |> Maybe.withDefault "" } } |> Grid.width 128
         , text "windowFrom" .windowFrom (\v r -> { r | windowFrom = v }) |> Grid.width 96
         , text "windowTo" .windowTo (\v r -> { r | windowTo = v }) |> Grid.width 96
         , number "weight" .weight (\v r -> { r | weight = v }) |> Grid.width 96
@@ -84,6 +76,18 @@ attributes ctx rows =
         , text "instructions" .instructions (\v r -> { r | instructions = v })
         ]
     ]
+
+
+{-| A day as a Norwegian file writes it (17.12.2026), or as the grid stores it (2026-12-17).
+-}
+day : String -> Maybe Date
+day text =
+    case String.split "." (String.trim text) of
+        [ dayOfMonth, month, year ] ->
+            Date.fromIso (String.join "-" [ year, String.padLeft 2 '0' month, String.padLeft 2 '0' dayOfMonth ])
+
+        _ ->
+            Date.fromIso (String.trim text)
 
 
 cooled : String -> Maybe String

@@ -14,6 +14,7 @@ import CustomerPages
 import DriverPages
 import DriverScreens
 import Html exposing (Html)
+import Html.Attributes as Attr
 import Html.Keyed as Keyed
 import Klar
 import Klar.Alert as Alert
@@ -105,11 +106,15 @@ document model user permission content =
             Context.make light model.now (Just user)
     in
     [ Klar.stylesheetFor light
-    , if List.member permission user.permissions then
-        content ctx
+    , Html.div [ Attr.class "print-document" ]
+        [ Layout.container [ Layout.maxWidth 960, Layout.padding 4 ]
+            [ if List.member permission user.permissions then
+                content ctx
 
-      else
-        PageNoAccess.view ctx (pageName model)
+              else
+                PageNoAccess.view ctx (pageName model)
+            ]
+        ]
     ]
 
 
@@ -165,30 +170,31 @@ appFrame model user =
 
                 else
                     Route.toPath model.route
-              , narrowNotice ctx model (pageView model user)
+              , narrowNotice ctx model user (pageView model user)
               )
             ]
         ]
 
 
-{-| The planning screens are made for a wide window: below 1024 px a notice says so above the page.
+{-| The planning screens are made for a wide window: below 1024 px a notice says so above the page. Someone
+who may not open the page is told only that.
 -}
-narrowNotice : Context -> Model -> Html Msg -> Html Msg
-narrowNotice ctx model page =
+narrowNotice : Context -> Model -> User -> Html Msg -> Html Msg
+narrowNotice ctx model user page =
     let
         wide =
             case model.route of
                 Route.Plan _ _ ->
-                    True
+                    mayReadDepot user
 
                 Route.Dispatch _ _ ->
-                    True
+                    mayReadDepot user
 
                 Route.RouteSequence _ ->
-                    True
+                    List.member "route.read" user.permissions
 
                 Route.Schedule ->
-                    True
+                    List.member "driver.read" user.permissions
 
                 _ ->
                     False
@@ -201,6 +207,13 @@ narrowNotice ctx model page =
 
     else
         page
+
+
+{-| A day and its board show the whole depot: a driver has the own route only.
+-}
+mayReadDepot : User -> Bool
+mayReadDepot user =
+    user.role /= "driver" && List.member "route.read" user.permissions
 
 
 orderOverlays : Model -> Context -> List (Overlay.Overlay Msg)
@@ -299,9 +312,8 @@ pageView model user =
         routePage =
             only (List.member "route.read" user.permissions) routeScreen
 
-        -- a day and its board show the whole depot: a driver has the own route only
         depotPage =
-            only (staff && List.member "route.read" user.permissions) routeScreen
+            only (mayReadDepot user) routeScreen
 
         routeScreen =
             RoutePages.view ctx user.permissions model.route model.routes |> Html.map RoutesMsg

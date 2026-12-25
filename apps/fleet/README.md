@@ -24,7 +24,7 @@ due date not in the past by the server's date, window of 30 minutes or more insi
 above the largest in-service vehicle of the depot, enums and lengths; in `planned` only goods, window, recipient and
 instructions may change, the route is recomputed and a new hard violation on a published route is 422; 409
 `orderLocked` after that; 409 `conflict` carries `current`; `codeRequired` switched on draws a code, off clears it,
-unchanged keeps it). The top bar has a language button; leaving a form with unsaved changes asks first.
+unchanged keeps it). The top bar has a language button; leaving a form with unsaved changes asks first, and so does closing a drawer or a dialog with a form.
 
 ## Guided tour (five minutes)
 
@@ -264,7 +264,7 @@ The application no longer wraps the App: `Content-Language`, the saved language 
 | Roles, permissions, demo users | 6, 27, 8 | 6, 28, 8 | yes |
 | Go tests | 113, coverage 70 % | 244, 83 % (with `-short`) | yes |
 | `go test -short` | under 20 s idle | 44 to 64 s on a busy machine; never measured idle | not shown |
-| elm-test | 22 cases | 130 | yes |
+| elm-test | 22 cases | 145 | yes |
 | Browser cases | 30 | 128 in 25 files, and 2 more by hand (`FLEET_WALK=all`) | yes |
 | Browser time | 4 minutes a file, 6 for all | the longest are `-walk` (4 to 6 minutes) and `browser` (2 min 20 s); together about 35 minutes, for four times the cases | **no** |
 | Speed | COMMON 2.6, plan 6.4 | all but one, see "Speed" | nearly |

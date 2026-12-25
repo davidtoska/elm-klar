@@ -1,4 +1,4 @@
-module Page.WorkOrder exposing (Model, Msg, failure, open, overlays, update, view)
+module Page.WorkOrder exposing (Model, Msg, dirty, failure, open, overlays, update, view)
 
 {-| One work order (plan screen 24): the facts, the lines with their totals, and the status
 actions the server allows from the current status. "Schedule" opens a drawer with the two days in the
@@ -37,6 +37,7 @@ import Klar.Table as Table
 import Klar.Theme as Theme
 import Ui
 import Ui.Detail as Detail
+import Ui.Discard as Discard
 import Ui.Refused as Refused
 
 
@@ -46,6 +47,7 @@ type alias Model =
     , lines : Table.State Int
     , odometer : NumberInput.State
     , drawer : Drawer.State
+    , discard : ConfirmDialog.State
     , dialog : ConfirmDialog.State
     , from : DatePicker.State
     , to : DatePicker.State
@@ -73,6 +75,8 @@ type Msg
     | AskSchedule
     | SaveSchedule
     | CancelSchedule
+    | DiscardMsg ConfirmDialog.Msg
+    | Discard
     | DrawerMsg Drawer.Msg
     | FromMsg DatePicker.Msg
     | ToMsg DatePicker.Msg
@@ -86,6 +90,7 @@ open seed flash id =
       , lines = Table.init "workorder-lines"
       , odometer = NumberInput.init odometerId
       , drawer = Drawer.init "workorder-schedule"
+      , discard = Discard.init "workorder-discard"
       , dialog = ConfirmDialog.init "workorder-dialog"
       , from = DatePicker.init "workorder-from"
       , to = DatePicker.init "workorder-to"
@@ -186,7 +191,20 @@ update ctx msg model =
                     ( model, Cmd.none )
 
         CancelSchedule ->
-            Drawer.close model.drawer |> Tuple.mapBoth (\d -> { model | drawer = d, problem = Nothing }) (Cmd.map DrawerMsg)
+            if model.saving then
+                ( model, Cmd.none )
+
+            else if dirty model then
+                Discard.ask DiscardMsg (Drawer.closeButtonId model.drawer) model.discard |> Tuple.mapFirst (\d -> { model | discard = d })
+
+            else
+                closeSchedule model
+
+        DiscardMsg inner ->
+            ConfirmDialog.update inner model.discard |> Tuple.mapBoth (\d -> { model | discard = d }) (Cmd.map DiscardMsg)
+
+        Discard ->
+            closeSchedule { model | discard = Tuple.first (ConfirmDialog.close model.discard) }
 
         SaveSchedule ->
             case Remote.toMaybe model.detail of
@@ -282,6 +300,25 @@ update ctx msg model =
                   else
                     Refused.focus [ ( "fromOn", "workorder-from" ), ( "toOn", "workorder-to" ) ] Focused f
                 )
+
+
+closeSchedule : Model -> ( Model, Cmd Msg )
+closeSchedule model =
+    Drawer.close model.drawer |> Tuple.mapBoth (\d -> { model | drawer = d, problem = Nothing }) (Cmd.map DrawerMsg)
+
+
+{-| The drawer is open with other days than the order has.
+-}
+dirty : Model -> Bool
+dirty model =
+    case Remote.toMaybe model.detail of
+        Just d ->
+            Drawer.isOpen model.drawer
+                && ( DatePicker.value model.from, DatePicker.value model.to )
+                /= ( Maybe.andThen Date.fromIso d.row.fromOn, Maybe.andThen Date.fromIso d.row.toOn )
+
+        Nothing ->
+            False
 
 
 odometerId : String
@@ -470,6 +507,7 @@ overlays ctx model =
         ]
         model.dialog
         (word "cancelTitle")
+    , Discard.view ctx DiscardMsg Discard model.discard
     ]
 
 

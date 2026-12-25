@@ -1,4 +1,4 @@
-module Page.Vehicle exposing (Model, Msg, failure, open, overlays, reload, update, view)
+module Page.Vehicle exposing (Model, Msg, dirty, failure, open, overlays, reload, update, view)
 
 {-| One vehicle (plan screen 21): tabs Overview (capacity, range, tail lift, licence needed,
 costs), Maintenance (the plans with what they ask for and when the next one is due, read-only until
@@ -121,6 +121,13 @@ loadUse id =
 reload : Msg
 reload =
     Reload
+
+
+{-| A drawer or a dialog of the page holds unsaved changes.
+-}
+dirty : Model -> Bool
+dirty model =
+    PlanDrawer.dirty model.planDrawer
 
 
 failure : Msg -> Maybe Failure
@@ -475,7 +482,7 @@ ordersTable ctx model d =
         days o =
             case ( o.fromOn, o.toOn ) of
                 ( Just from, Just to ) ->
-                    Ui.dateText ctx.settings from ++ " - " ++ Ui.dateText ctx.settings to
+                    Ui.days ctx.settings from to
 
                 ( Just from, Nothing ) ->
                     Ui.dateText ctx.settings from

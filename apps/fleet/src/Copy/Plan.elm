@@ -95,7 +95,7 @@ word locale key =
             pick locale "ingen bil" "no vehicle"
 
         "readOnly" ->
-            pick locale "Ruten tilhører et annet depot. Du kan se den, ikke endre den." "This route belongs to another depot. You can see it, not change it."
+            pick locale "Dagsplanen er for et annet depot enn ditt. Du kan se den, ikke endre den." "This day plan is for another depot than yours. You can see it, not change it."
 
         "colOrder" ->
             pick locale "Ordre" "Order"
@@ -239,8 +239,30 @@ buildConsequences locale =
 publishMessage : Locale -> { day : String, depot : String, drafts : Int } -> String
 publishMessage locale plan =
     pick locale
-        (count locale plan.drafts "ruteutkast" "ruteutkast" "" "" ++ " for " ++ plan.depot ++ " " ++ plan.day ++ " kontrolleres, og de gyldige publiseres.")
-        (count locale plan.drafts "" "" "draft route" "draft routes" ++ " of " ++ plan.depot ++ " on " ++ plan.day ++ " are checked, and the feasible ones are published.")
+        (count locale plan.drafts "ruteutkast" "ruteutkast" "" ""
+            ++ " for "
+            ++ plan.depot
+            ++ " "
+            ++ plan.day
+            ++ (if plan.drafts == 1 then
+                    " kontrolleres, og publiseres hvis det er gyldig."
+
+                else
+                    " kontrolleres, og de gyldige publiseres."
+               )
+        )
+        (count locale plan.drafts "" "" "draft route" "draft routes"
+            ++ " of "
+            ++ plan.depot
+            ++ " on "
+            ++ plan.day
+            ++ (if plan.drafts == 1 then
+                    " is checked, and is published if it is feasible."
+
+                else
+                    " are checked, and the feasible ones are published."
+               )
+        )
 
 
 publishConsequences : Locale -> List String

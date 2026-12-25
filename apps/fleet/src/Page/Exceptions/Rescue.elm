@@ -1,4 +1,4 @@
-module Page.Exceptions.Rescue exposing (Model, Msg, init, moves, ready, update, view)
+module Page.Exceptions.Rescue exposing (Model, Msg, init, moves, ready, routes, update, view)
 
 {-| The rescue of a route that cannot go on (plan 5.4, D2): every remaining stop gets a route that
 takes it. "Take all" fills them at once; each can then be given to another route. The server checks
@@ -67,6 +67,13 @@ update msg model =
 
                 Nothing ->
                     ( model, Cmd.none )
+
+
+{-| The route each order has.
+-}
+routes : Model -> List (Maybe Int)
+routes model =
+    List.map Select.value (Dict.values model.each)
 
 
 ready : Model -> Bool

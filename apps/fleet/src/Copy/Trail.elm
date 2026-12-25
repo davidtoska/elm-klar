@@ -11,6 +11,7 @@ import Copy.Driver as Driver
 import Copy.Drivers as Drivers
 import Copy.Exceptions as Exceptions
 import Copy.Routes as Routes
+import Klar.Date as Date
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -18,7 +19,7 @@ sentence : Locale -> String -> String
 sentence locale stored =
     let
         text =
-            String.split " " stored |> List.map (Change.dateWord locale) |> String.join " "
+            String.split " " stored |> oneDay |> List.map (Change.dateWord locale) |> String.join " "
     in
     if String.startsWith "Bulk " text then
         bulk locale text
@@ -33,6 +34,25 @@ sentence locale stored =
 
             Nothing ->
                 absence locale text |> Maybe.withDefault (counted text)
+
+
+{-| "2026-12-18 to 2026-12-18" is one day, and is written as one.
+-}
+oneDay : List String -> List String
+oneDay words =
+    case words of
+        from :: "to" :: until :: rest ->
+            if from == until && Date.fromIso from /= Nothing then
+                from :: oneDay rest
+
+            else
+                from :: oneDay ("to" :: until :: rest)
+
+        first :: rest ->
+            first :: oneDay rest
+
+        [] ->
+            []
 
 
 {-| The stored sentence is English already, except for the server's own codes in it: "Failed:
@@ -177,8 +197,8 @@ counted text =
         "Corrected" :: n :: "rows" :: "of" :: rest ->
             String.join " " ("Rettet" :: n :: "rader i" :: rest)
 
-        "Confirmed" :: n :: "shifts," :: from :: "to" :: rest ->
-            String.join " " ("Bekreftet" :: n :: "skift," :: from :: "til" :: rest)
+        "Confirmed" :: n :: "shifts," :: days ->
+            "Bekreftet " ++ n ++ " skift, " ++ String.replace " to " " til " (String.join " " days)
 
         "Built" :: n :: "draft" :: "routes" :: "for" :: rest ->
             String.join " " ("Bygget" :: n :: "ruteutkast for" :: rest) |> String.replace "orders left" "ordrer igjen"

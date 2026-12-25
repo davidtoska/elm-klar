@@ -35,6 +35,7 @@ import Klar.DatePicker as DatePicker
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
+import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.MoneyInput as MoneyInput
@@ -294,7 +295,7 @@ update ctx msg model =
                         model.form
 
                 answered =
-                    { model | form = state, attempt = Ui.attemptAnswered (Result.toMaybe (swap result)) model.attempt }
+                    { model | form = state, attempt = Ui.attemptAnswered (Ui.errorOf result) model.attempt }
             in
             case result of
                 Ok detail ->
@@ -309,13 +310,15 @@ update ctx msg model =
 
         GotLatest result ->
             case ( result, Remote.toMaybe model.base ) of
+                -- the notices stand above the form and the button that was pressed below it: the focus goes to what they say
                 ( Ok theirs, Just base ) ->
                     if Conflict.isResolved (conflictInput locale model base theirs) model.conflict then
                         -- nothing of theirs clashes with the draft: take it in and ask for a new save
                         takeIn TakenIn locale base theirs model
+                            |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Klar.focus "order-merged" NoOp ])
 
                     else
-                        ( { model | latest = Remote.settle model.latest (Ok theirs) }, Cmd.none )
+                        ( { model | latest = Remote.settle model.latest (Ok theirs) }, Klar.focus "order-conflict-alert" NoOp )
 
                 _ ->
                     ( { model | latest = Remote.settle model.latest (problem result) }, Cmd.none )
@@ -389,16 +392,6 @@ takeIn how locale base theirs model =
           }
         , loadAddresses theirs.customerId
         )
-
-
-swap : Result a b -> Result b a
-swap result =
-    case result of
-        Ok a ->
-            Err a
-
-        Err b ->
-            Ok b
 
 
 {-| The order has arrived: put it in the form. A duplicate takes the day after today.
@@ -671,7 +664,7 @@ conflictView ctx model =
 
         ( latest, Just base ) ->
             Html.div [ Html.Attributes.id "order-conflict-view" ]
-                [ Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.title (Words.conflictTitle locale), Alert.settings s ] (Words.conflictBody locale)
+                [ Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.id "order-conflict-alert", Alert.title (Words.conflictTitle locale), Alert.settings s ] (Words.conflictBody locale)
                 , ConflictResolver.view ConflictMsg
                     [ ConflictResolver.onApply Merged, ConflictResolver.onRetry RetryLatest, ConflictResolver.settings s ]
                     { label = Words.conflictTitle locale
@@ -712,10 +705,10 @@ formView ctx model back =
             else
                 []
     in
-    Html.div []
+    Layout.stack [ Layout.gap 4 ]
         [ conflictView ctx model
         , if model.merged /= NotMerged then
-            Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.settings s ] (Words.mergedNotice locale (model.merged == Chosen))
+            Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.id "order-merged", Alert.settings s ] (Words.mergedNotice locale (model.merged == Chosen))
 
           else
             Html.text ""

@@ -38,6 +38,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.UploadQueue as UploadQueue
 import Page.Import.Grid as ImportGrid
+import Page.Import.Rows as Rows
 import Ui
 
 
@@ -351,7 +352,14 @@ update ctx msg model =
                     )
 
         Saved (Ok detail) ->
-            still (land ctx detail { model | notice = Just ( Theme.Success, Words.word ctx.locale "saved" ) }) Cmd.none
+            still (land ctx detail { model | notice = Just ( Theme.Success, Words.word ctx.locale "saved" ) })
+                (if List.isEmpty (problemRows detail) then
+                    -- the grid and its button are gone
+                    Klar.focus "import-notice" NoOp
+
+                 else
+                    Cmd.none
+                )
 
         Saved (Err f) ->
             still { model | saving = False, attempt = Ui.attemptAnswered (Just f) model.attempt, notice = Just ( Theme.Danger, Failure.text ctx.locale f ) } Cmd.none |> failing (Err f)
@@ -366,7 +374,7 @@ update ctx msg model =
             withBatch (\detail -> write "commit" "POST" (batchUrl detail.batch.id "/commit") (E.object [ version detail ]) Committed { model | commit = ConfirmDialog.setBusy model.commit })
 
         Committed (Ok detail) ->
-            ConfirmDialog.close model.commit |> (\( dialog, cmd ) -> still (land ctx detail { model | commit = dialog }) (Cmd.map CommitMsg cmd))
+            ConfirmDialog.close model.commit |> (\( dialog, cmd ) -> still (land ctx detail { model | commit = dialog }) (Cmd.batch [ Cmd.map CommitMsg cmd, Klar.focus "import-done" NoOp ]))
 
         Committed (Err f) ->
             still { model | commit = ConfirmDialog.setFailed (Api.failureProblem f) model.commit, attempt = Ui.attemptAnswered (Just f) model.attempt } Cmd.none |> failing (Err f)
@@ -381,7 +389,7 @@ update ctx msg model =
             withBatch (\detail -> write "discard" "POST" (batchUrl detail.batch.id "/discard") (E.object [ version detail ]) Discarded { model | discard = ConfirmDialog.setBusy model.discard })
 
         Discarded (Ok detail) ->
-            ConfirmDialog.close model.discard |> (\( dialog, cmd ) -> still (land ctx detail { model | discard = dialog }) (Cmd.map DiscardMsg cmd))
+            ConfirmDialog.close model.discard |> (\( dialog, cmd ) -> still (land ctx detail { model | discard = dialog }) (Cmd.batch [ Cmd.map DiscardMsg cmd, Klar.focus "import-discarded" NoOp ]))
 
         Discarded (Err f) ->
             still { model | discard = ConfirmDialog.setFailed (Api.failureProblem f) model.discard, attempt = Ui.attemptAnswered (Just f) model.attempt } Cmd.none |> failing (Err f)
@@ -689,7 +697,7 @@ batchBody ctx model detail =
                     [ Layout.stack [ Layout.gap 3 ]
                         (if open then
                             [ Text.muted (word "problemHint")
-                            , problemList ctx rows
+                            , Rows.problems ctx rows
                             , Grid.view GridMsg (ImportGrid.attributes ctx rows) model.grid
                             , Layout.row [ Layout.gap 3, Layout.wrap, Layout.alignCenter ]
                                 [ Button.view [ Button.secondary, Button.id "import-save", Button.loading model.saving, Button.onClick Save, Button.settings settings ] (word "save"), download ]
@@ -711,79 +719,5 @@ batchBody ctx model detail =
                     )
                 )
             )
-        , Just (validTable ctx model (List.filter (\r -> Dict.isEmpty r.problems) detail.rows))
+        , Just (Rows.ready ctx TableMsg model.table (List.filter (\r -> Dict.isEmpty r.problems) detail.rows))
         ]
-
-
-{-| What is wrong, row by row, in full; past twenty rows the file of problems has the rest.
--}
-problemList : Context -> List Row -> Html Msg
-problemList ctx rows =
-    let
-        shown =
-            List.take 20 rows
-    in
-    Layout.stack [ Layout.gap 1 ]
-        (List.map Text.paragraph <|
-            List.map
-                (\row ->
-                    Words.word ctx.locale "line"
-                        ++ " "
-                        ++ String.fromInt row.line
-                        ++ ": "
-                        ++ (Dict.toList row.problems |> List.map (\( field, text ) -> Words.word ctx.locale field ++ ": " ++ text) |> String.join " ")
-                )
-                shown
-                ++ (if List.length rows > 20 then
-                        [ Words.more ctx.locale (List.length rows - 20) ]
-
-                    else
-                        []
-                   )
-        )
-
-
-validTable : Context -> Model -> List Row -> Html Msg
-validTable ctx model rows =
-    let
-        word =
-            Words.word ctx.locale
-
-        col name get attributes =
-            Table.text (Table.columnId name) (word name) get attributes
-    in
-    Table.view TableMsg
-        [ Table.rowId Ids.int .line
-        , Table.rowLabel .recipientName
-        , Table.remote (Remote.Loaded rows)
-        , Table.columns
-            [ Table.int (Table.columnId "line") (word "line") .line []
-            , col "recipientName" .recipientName [ Table.minWidth 150 ]
-            , col "address"
-                (\r ->
-                    r.street
-                        ++ ", "
-                        ++ r.postalCode
-                        ++ (if r.newAddress then
-                                " (" ++ word "new" ++ ")"
-
-                            else
-                                ""
-                           )
-                )
-                [ Table.minWidth 220 ]
-            , col "dueOn" .dueOn []
-            , col "window" (\r -> r.windowFrom ++ " – " ++ r.windowTo) []
-            , col "weight" .weight []
-            , col "parcels" .parcels []
-            , col "reference" .reference []
-            ]
-        , Table.searchable
-        , Table.searchPlaceholder (word "searchRows")
-        , Table.pageSizes [ 25, 50, 100 ]
-        , Table.ariaLabel (word "validRows")
-        , Table.emptyState [ EmptyState.title (word "noValid"), EmptyState.description (word "noValidBody") ]
-        , Table.noMatchState [ EmptyState.title (word "noValid") ]
-        , Table.settings ctx.settings
-        ]
-        model.table

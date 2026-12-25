@@ -443,6 +443,8 @@ test('C6 conflict: their new address comes in when the draft never touched it, a
   assert.notEqual(theirs.body.address.id, current.address.id);
   await page.click('#form-save');
   await see(page, 'The latest version is taken in.');
+  // fleet-f2-2: the notice stands above the form, the button that was pressed far below it
+  await page.wait('(e => e && document.activeElement === e && e.getBoundingClientRect().top >= 0 && e.getBoundingClientRect().bottom <= innerHeight)(document.querySelector("#order-merged"))', 'the notice in view with the focus');
   await page.wait(`document.querySelector('#order-address').textContent.includes('Flytteveien 9')`, 'their address in the form');
   await page.click('#form-save');
   await page.wait(`location.pathname === "/orders/${target.id}"`, 'the saved order');
@@ -956,7 +958,7 @@ test('F15 Bjørn sees Oslo\'s day plan read-only: the cards stay, Build, New rou
   await signIn(page, server.url, people.bjorn, dayPlan());
   await goto(page, server.url + dayPlan());
   await page.wait('!!document.querySelector("[id^=plan-card-]")', 'the cards of Oslo');
-  await see(page, 'This route belongs to another depot');
+  await see(page, 'This day plan is for another depot than yours');
   for (const id of ['plan-build', 'plan-publish', 'plan-new-route', 'plan-add-selected']) assert.equal(await page.evaluate(`!!document.querySelector('#${id}')`), false, `${id} is not offered`);
   assert.equal(await page.evaluate(`document.querySelectorAll('[id^=plan-move-]').length`), 0, 'no Move stops');
   assert.deepEqual(problems(page, expectedRefusals), []);

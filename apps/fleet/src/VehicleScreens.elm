@@ -39,7 +39,7 @@ type alias Env =
 
 
 type alias Step =
-    { model : Model, cmd : Cmd Msg, out : Lists.Out, go : Maybe String, dirty : Maybe Bool, expired : Maybe Failure }
+    { model : Model, cmd : Cmd Msg, out : Lists.Out, go : Maybe String, expired : Maybe Failure }
 
 
 init : Model
@@ -49,12 +49,27 @@ init =
 
 idle : Env -> Model -> Cmd Msg -> Step
 idle env model cmd =
-    { model = model, cmd = cmd, out = { query = env.place.query, address = Nothing, expired = Nothing }, go = Nothing, dirty = Nothing, expired = Nothing }
+    { model = model, cmd = cmd, out = { query = env.place.query, address = Nothing, expired = Nothing }, go = Nothing, expired = Nothing }
 
 
-dirty : Model -> Bool
-dirty model =
-    Maybe.map VehicleForm.dirty model.form |> Maybe.withDefault False
+dirty : Route -> Model -> Bool
+dirty route model =
+    let
+        of_ isDirty =
+            Maybe.map isDirty >> Maybe.withDefault False
+    in
+    case route of
+        Route.VehicleShow _ ->
+            of_ Vehicle.dirty model.detail
+
+        Route.VehicleNew ->
+            of_ VehicleForm.dirty model.form
+
+        Route.VehicleEdit _ ->
+            of_ VehicleForm.dirty model.form
+
+        _ ->
+            False
 
 
 enter : Env -> Route -> Model -> Step
@@ -65,7 +80,7 @@ enter env route model =
                 ( list, cmd, out ) =
                     Lists.enter Kinds.vehicles env.place model.list
             in
-            { model = { model | list = list }, cmd = Cmd.map ListMsg cmd, out = out, go = Nothing, dirty = Nothing, expired = Nothing }
+            { model = { model | list = list }, cmd = Cmd.map ListMsg cmd, out = out, go = Nothing, expired = Nothing }
 
         Route.VehicleShow id ->
             let
@@ -96,11 +111,8 @@ openForm env mode model =
     let
         ( page, cmd ) =
             VehicleForm.init (opened env model) mode
-
-        step =
-            idle env { model | form = Just page, opens = model.opens + 1 } (Cmd.map FormMsg cmd)
     in
-    { step | dirty = Just False }
+    idle env { model | form = Just page, opens = model.opens + 1 } (Cmd.map FormMsg cmd)
 
 
 update : Env -> Context -> Msg -> Model -> Step
@@ -111,7 +123,7 @@ update env ctx msg model =
                 ( list, cmd, out ) =
                     Lists.update Kinds.vehicles env.place inner model.list
             in
-            { model = { model | list = list }, cmd = Cmd.map ListMsg cmd, out = out, go = Nothing, dirty = Nothing, expired = Nothing }
+            { model = { model | list = list }, cmd = Cmd.map ListMsg cmd, out = out, go = Nothing, expired = Nothing }
 
         DetailMsg inner ->
             case model.detail of
@@ -142,8 +154,7 @@ update env ctx msg model =
                             VehicleForm.saved inner
                     in
                     { step
-                        | dirty = Just (VehicleForm.dirty next)
-                        , expired = VehicleForm.failure inner
+                        | expired = VehicleForm.failure inner
                         , go = Maybe.map (\d -> "/vehicles/" ++ String.fromInt d.row.id) saved
                         , model =
                             case saved of

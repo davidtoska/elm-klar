@@ -153,14 +153,14 @@ update msg model =
 
         OdometerMsg inner ->
             NumberInput.update inner model.odometer
-                |> Tuple.mapBoth (\odometer -> { model | odometer = odometer, fields = Dict.remove "odometerKm" model.fields }) (Cmd.map OdometerMsg)
+                |> Tuple.mapBoth (\odometer -> { model | odometer = odometer, fields = Refused.settled NumberInput.value model.odometer odometer [ "odometerKm" ] model.fields }) (Cmd.map OdometerMsg)
 
         CashMsg inner ->
             MoneyInput.update inner model.cash
-                |> Tuple.mapBoth (\cash -> { model | cash = cash, fields = Dict.remove "codHandedMinor" model.fields }) (Cmd.map CashMsg)
+                |> Tuple.mapBoth (\cash -> { model | cash = cash, fields = Refused.settled MoneyInput.value model.cash cash [ "codHandedMinor" ] model.fields }) (Cmd.map CashMsg)
 
         Returned orders ->
-            ( { model | returned = orders, fields = Dict.remove "note" model.fields }, Cmd.none )
+            ( { model | returned = orders, fields = model.fields |> Dict.remove "returnedOrderIds" |> Dict.remove "note" }, Cmd.none )
 
         Note text ->
             ( { model | note = text, fields = Dict.remove "note" model.fields }, Cmd.none )

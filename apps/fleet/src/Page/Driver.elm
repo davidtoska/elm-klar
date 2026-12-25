@@ -1,4 +1,4 @@
-module Page.Driver exposing (Model, Msg, failure, open, overlays, reload, update, view)
+module Page.Driver exposing (Model, Msg, dirty, failure, open, overlays, reload, update, view)
 
 {-| One driver (plan screen 18): licence and expiry (a warning inside 30 days), the hours of the
 week and the four-week average against the contract as `Chart.meter`, the driving minutes against
@@ -114,6 +114,13 @@ load id =
 reload : Msg
 reload =
     Reload
+
+
+{-| A drawer or a dialog of the page holds unsaved changes.
+-}
+dirty : Model -> Bool
+dirty model =
+    Absence.dirty model.absence
 
 
 failure : Msg -> Maybe Failure
@@ -397,8 +404,8 @@ tiles ctx d =
         word =
             Words.word ctx.locale
     in
-    [ Stat.view [ Stat.label (word "weekHours"), Stat.id "tile-week-hours", Stat.value (Hours.clock d.hours.weekMin), Stat.settings ctx.settings ]
-    , Stat.view [ Stat.label (word "avg4"), Stat.id "tile-avg4", Stat.value (Hours.clock d.hours.avg4Min), Stat.settings ctx.settings ]
+    [ Stat.view [ Stat.label (word "weekHours"), Stat.id "tile-week-hours", Stat.value (Hours.clock ctx.locale d.hours.weekMin), Stat.settings ctx.settings ]
+    , Stat.view [ Stat.label (word "avg4"), Stat.id "tile-avg4", Stat.value (Hours.clock ctx.locale d.hours.avg4Min), Stat.settings ctx.settings ]
     , Stat.view
         ([ Stat.label (word "onTime"), Stat.id "tile-on-time", Stat.settings ctx.settings ]
             ++ (case d.onTimeRate of
@@ -423,7 +430,7 @@ meter ctx id title limit planned =
     in
     Chart.meter
         [ Chart.id id
-        , Chart.title (title ++ ": " ++ Hours.clock planned ++ " / " ++ Hours.clock limit)
+        , Chart.title (title ++ ": " ++ Hours.clock ctx.locale planned ++ " / " ++ Hours.clock ctx.locale limit)
         , Chart.range 0 120
         , Chart.valueFormat (\v -> Format.int ctx.locale (round v) ++ " %")
         , Chart.thresholds
@@ -491,7 +498,7 @@ facts ctx d =
         , text "licence" (Words.licenceName ctx.locale r.licence)
         , text "licenceExpires" expiry
         , text "coldChain" (Detail.yesNo ctx r.coldChain)
-        , text "contract" (Hours.clock r.contractMinWeek ++ " / " ++ word "week")
+        , text "contract" (Hours.clock ctx.locale r.contractMinWeek ++ " / " ++ word "week")
         , text "hourly" (Detail.money ctx r.hourlyMinor)
         ]
 
@@ -598,11 +605,7 @@ markers ctx d =
 -}
 absenceDays : Context -> Absence -> String
 absenceDays ctx a =
-    if a.fromOn == a.toOn then
-        Ui.dateText ctx.settings a.fromOn
-
-    else
-        Ui.dateText ctx.settings a.fromOn ++ " - " ++ Ui.dateText ctx.settings a.toOn
+    Ui.days ctx.settings a.fromOn a.toOn
 
 
 absencesPart : Context -> Bool -> Model -> Detail -> List (Html Msg)

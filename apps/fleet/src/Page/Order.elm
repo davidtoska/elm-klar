@@ -254,13 +254,13 @@ update ctx msg model =
             ( model, Cmd.none )
 
         DueOnMsg inner ->
-            DatePicker.update inner model.dueOn |> Tuple.mapBoth (\s -> { model | dueOn = s, fields = Dict.empty }) (Cmd.map DueOnMsg)
+            DatePicker.update inner model.dueOn |> Tuple.mapBoth (\s -> { model | dueOn = s, fields = Refused.settled DatePicker.value model.dueOn s [ "dueOn" ] model.fields }) (Cmd.map DueOnMsg)
 
         FromMsg inner ->
-            TimePicker.update inner model.windowFrom |> Tuple.mapBoth (\s -> { model | windowFrom = s, fields = Dict.empty }) (Cmd.map FromMsg)
+            TimePicker.update inner model.windowFrom |> Tuple.mapBoth (\s -> { model | windowFrom = s, fields = Refused.settled TimePicker.value model.windowFrom s [ "windowFromMin", "windowToMin" ] model.fields }) (Cmd.map FromMsg)
 
         ToMsg inner ->
-            TimePicker.update inner model.windowTo |> Tuple.mapBoth (\s -> { model | windowTo = s, fields = Dict.empty }) (Cmd.map ToMsg)
+            TimePicker.update inner model.windowTo |> Tuple.mapBoth (\s -> { model | windowTo = s, fields = Refused.settled TimePicker.value model.windowTo s [ "windowFromMin", "windowToMin" ] model.fields }) (Cmd.map ToMsg)
 
         Run action ->
             send ctx action model
@@ -528,7 +528,7 @@ reattemptFields ctx model =
             , DatePicker.errorMaybe (serverError "dueOn")
             ]
             model.dueOn
-        , Layout.row [ Layout.gap 3, Layout.wrap ]
+        , Layout.row [ Layout.gap 3, Layout.wrap, Layout.alignStart ]
             [ TimePicker.view FromMsg (timeAttrs "windowFromMin" (Words.windowFrom ctx.locale) Nothing) model.windowFrom
             , TimePicker.view ToMsg (timeAttrs "windowToMin" (Words.windowTo ctx.locale) (windowProblem ctx model)) model.windowTo
             ]

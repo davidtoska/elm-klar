@@ -1,11 +1,9 @@
-module Page.MyStop.Refusal exposing (fieldId, settled)
+module Page.MyStop.Refusal exposing (fieldId)
 
-{-| What a refused recording does on the stop page: where the focus goes, and how long a message
-stays on its field.
+{-| Where the focus goes when a recording on the stop page is refused.
 -}
 
 import Api exposing (Failure)
-import Dict exposing (Dict)
 import Ui.Refused as Refused
 
 
@@ -15,14 +13,3 @@ fieldId : Failure -> String
 fieldId f =
     Refused.field [ ( "parcelsDone", "stop-parcels" ), ( "reason", "stop-reason" ), ( "note", "stop-note" ), ( "codCollectedMinor", "stop-cash" ), ( "lateReason", "stop-late" ), ( "deliveryCode", "stop-code" ) ] f
         |> Maybe.withDefault "stop-problem"
-
-
-{-| A message on a field stays until its value is another: the focus alone is a message too.
--}
-settled : Bool -> String -> Dict String String -> Dict String String
-settled changed name fields =
-    if changed then
-        Dict.remove name fields
-
-    else
-        fields

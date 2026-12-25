@@ -96,6 +96,7 @@ test('F23 the driver form saves an edit, and a stale save offers the latest vers
   await page.text('#driver-phone', '900 11 222');
   await page.click('#form-save');
   await page.wait('!!document.querySelector("#driver-take-latest")', 'the conflict notice');
+  await page.wait('document.activeElement?.id === "driver-conflict-alert"', 'the focus on the notice above the form');
   await page.click('#driver-take-latest');
   await page.wait('document.querySelector("#driver-name")?.value === "F23 Annen Sjafor"', 'the latest version in the form');
   assert.deepEqual(problems(page, /status of 401|status of 409/), []);

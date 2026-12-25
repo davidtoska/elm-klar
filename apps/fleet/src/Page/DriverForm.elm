@@ -21,6 +21,7 @@ import Context exposing (Context)
 import Copy.Drivers as Words
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Date as Date
@@ -28,6 +29,7 @@ import Klar.DatePicker as DatePicker
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
+import Klar.Layout as Layout
 import Klar.MoneyInput as MoneyInput
 import Klar.NumberInput as NumberInput
 import Klar.Remote as Remote exposing (Remote)
@@ -68,6 +70,7 @@ type Msg
     | Save
     | Saved Submission.Ticket (Result Failure Detail)
     | TakeLatest
+    | Focused
 
 
 init : String -> Mode -> ( Model, Cmd Msg )
@@ -180,6 +183,9 @@ update ctx msg model =
         RetryDepots ->
             ( { model | depots = Remote.refresh model.depots }, Api.get "/api/depots" Api.depotsDecoder GotDepots )
 
+        Focused ->
+            ( model, Cmd.none )
+
         TakeLatest ->
             case model.mode of
                 Edit id ->
@@ -211,7 +217,12 @@ update ctx msg model =
                     ( { answered | form = Form.markClean state, base = Remote.Loaded detail, attempt = Nothing, stale = False }, Cmd.map FormMsg cmd )
 
                 Err f ->
-                    ( { answered | stale = f.status == 409 && f.code == "conflict" }, Cmd.map FormMsg cmd )
+                    if f.status == 409 && f.code == "conflict" then
+                        -- the alert stands above the form, the button that was pressed below it
+                        ( { answered | stale = True }, Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "driver-conflict-alert" Focused ] )
+
+                    else
+                        ( { answered | stale = False }, Cmd.map FormMsg cmd )
 
 
 swap : Result a b -> Result b a
@@ -316,7 +327,7 @@ formView ctx model back =
         licences =
             Remote.Loaded (List.map (\code -> Select.option code (Words.licenceName locale code)) [ "B", "C1", "C", "CE" ])
     in
-    Html.div []
+    Layout.stack [ Layout.gap 4 ]
         [ if model.stale then
             Alert.view
                 [ Alert.tone Theme.Warning

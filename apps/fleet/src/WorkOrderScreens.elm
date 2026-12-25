@@ -35,7 +35,7 @@ type alias Env =
 
 
 type alias Step =
-    { model : Model, cmd : Cmd Msg, go : Maybe String, dirty : Maybe Bool, expired : Maybe Failure }
+    { model : Model, cmd : Cmd Msg, go : Maybe String, expired : Maybe Failure }
 
 
 init : Model
@@ -45,12 +45,27 @@ init =
 
 idle : Model -> Cmd Msg -> Step
 idle model cmd =
-    { model = model, cmd = cmd, go = Nothing, dirty = Nothing, expired = Nothing }
+    { model = model, cmd = cmd, go = Nothing, expired = Nothing }
 
 
-dirty : Model -> Bool
-dirty model =
-    Maybe.map WorkOrderForm.dirty model.form |> Maybe.withDefault False
+dirty : Route -> Model -> Bool
+dirty route model =
+    let
+        of_ isDirty =
+            Maybe.map isDirty >> Maybe.withDefault False
+    in
+    case route of
+        Route.WorkOrderShow _ ->
+            of_ WorkOrder.dirty model.detail
+
+        Route.WorkOrderNew ->
+            of_ WorkOrderForm.dirty model.form
+
+        Route.WorkOrderEdit _ ->
+            of_ WorkOrderForm.dirty model.form
+
+        _ ->
+            False
 
 
 opened : Env -> Model -> String
@@ -109,11 +124,8 @@ openForm env mode model =
     let
         ( page, cmd ) =
             WorkOrderForm.init (opened env model) mode
-
-        step =
-            idle { model | form = Just page, opens = model.opens + 1 } (Cmd.map FormMsg cmd)
     in
-    { step | dirty = Just False }
+    idle { model | form = Just page, opens = model.opens + 1 } (Cmd.map FormMsg cmd)
 
 
 overlays : Context -> Route -> Model -> List (Overlay.Overlay Msg)
@@ -158,8 +170,7 @@ update _ ctx msg model =
                             WorkOrderForm.saved inner
                     in
                     { step
-                        | dirty = Just (WorkOrderForm.dirty next)
-                        , expired = WorkOrderForm.failure inner
+                        | expired = WorkOrderForm.failure inner
                         , go = Maybe.map (\d -> "/work-orders/" ++ String.fromInt d.row.id) saved
                         , model =
                             case saved of

@@ -45,6 +45,7 @@ import Page.MyStop.Refusal as Refusal
 import Page.MyStop.Uploads as Uploads exposing (toUpload, tracker)
 import Task
 import Ui
+import Ui.Refused as Refused
 
 
 type alias Model =
@@ -271,21 +272,21 @@ update ctx msg model =
                 ( parcels, cmd ) =
                     NumberInput.update inner model.parcels
             in
-            ( { model | parcels = parcels, fields = Refusal.settled (NumberInput.value parcels /= NumberInput.value model.parcels) "parcelsDone" model.fields }, Cmd.map ParcelsMsg cmd )
+            ( { model | parcels = parcels, fields = Refused.settled NumberInput.value model.parcels parcels [ "parcelsDone" ] model.fields }, Cmd.map ParcelsMsg cmd )
 
         CashMsg inner ->
             let
                 ( cash, cmd ) =
                     MoneyInput.update inner model.cash
             in
-            ( { model | cash = cash, fields = Refusal.settled (MoneyInput.value cash /= MoneyInput.value model.cash) "codCollectedMinor" model.fields }, Cmd.map CashMsg cmd )
+            ( { model | cash = cash, fields = Refused.settled MoneyInput.value model.cash cash [ "codCollectedMinor" ] model.fields }, Cmd.map CashMsg cmd )
 
         PinMsg inner ->
             let
                 ( pin, cmd ) =
                     PinInput.update inner model.pin
             in
-            ( { model | pin = pin, fields = Dict.remove "deliveryCode" model.fields }, Cmd.map PinMsg cmd )
+            ( { model | pin = pin, fields = Refused.settled PinInput.value model.pin pin [ "deliveryCode" ] model.fields }, Cmd.map PinMsg cmd )
 
         QueueMsg inner ->
             let

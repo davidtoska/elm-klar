@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, goto, signIn, signOut, press, checkPage, problems, dayAt } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, gone, goto, signIn, signOut, press, checkPage, problems, dayAt } from './server.mjs';
 
 const kari = { email: 'kari@fleet.test', password: 'fleet-driver-2', name: 'Kari Olsen' };
 const refusals = /status of 40[0-9]|status of 422|Failed to load resource/;
@@ -37,6 +37,16 @@ after(async () => {
 
 const myRoute = async cookie => (await api(server.url, cookie, 'GET', '/api/my/route')).body;
 
+async function onlyOdometer(field, save, cases) {
+  for (const [typed, text] of Object.entries(cases)) {
+    await page.text(field, typed);
+    await page.click(save);
+    await page.wait('document.activeElement.matches(' + JSON.stringify(field) + ') && document.activeElement.getAttribute("aria-invalid") === "true"', 'the focus in the marked odometer');
+    await new Promise(done => setTimeout(done, 300));
+    await see(page, text);
+  }
+}
+
 test('J15 the vehicle check: a clean one lets the route start, an unsafe defect stops it and reaches dispatch and the workshop', { timeout: 180000 }, async () => {
   const cookie = await apiSignIn(server.url, kari);
   const dana = await apiSignIn(server.url, people.dana);
@@ -61,7 +71,10 @@ test('J15 the vehicle check: a clean one lets the route start, an unsafe defect 
   assert.deepEqual(await checkPage(page), []);
   await shot('d1-check-errors-390');
   await press(page, 'label', /^All of it$/);
+  // fleet-f2-1: only the odometer is wrong; the focus that goes there leaves the message until the number is another
+  await onlyOdometer('#check-odometer', '#save-check', { 5: 'The odometer cannot be below', '': 'Enter the odometer.' });
   await page.text('#check-odometer', String(km + 2));
+  await gone(page, 'Enter the odometer.');
   await page.click('#save-check');
   await page.wait('location.pathname === "/my-route" && !!document.querySelector("#route-out")', 'the start button after a clean check');
   await see(page, 'The check is saved.');
@@ -131,6 +144,10 @@ test('D1 close-out: the cash differs, a parcel is missing, the note explains and
   await page.click('#open-close-out');
   await page.wait('location.pathname === "/my-route/close-out" && !!document.querySelector("#save-close-out")', 'the close-out form');
   assert.deepEqual(await checkPage(page), []);
+  for (const back of sheet.returns) await press(page, 'label', new RegExp(back.orderNumber));
+  if (sheet.codExpectedMinor > 0) await page.text('#close-cash', String(sheet.codExpectedMinor / 100));
+  await onlyOdometer('#close-odometer', '#save-close-out', { '': 'Enter the odometer.', 1: 'The odometer cannot be below' });
+  for (const back of sheet.returns) await press(page, 'label', new RegExp(back.orderNumber));
   await page.text('#close-odometer', String(sheet.startKm + 48));
   if (sheet.codExpectedMinor > 0) await page.text('#close-cash', String(sheet.codExpectedMinor / 100));
   await shot('d1-close-out-390');

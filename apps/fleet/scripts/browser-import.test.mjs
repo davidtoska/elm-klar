@@ -85,11 +85,13 @@ test('J11 import: one bad row and two new addresses, corrected in the grid, impo
   await page.click('#import-save');
   await see(page, 'The corrections are saved');
   await stats(6, 6, 0, 2);
+  await page.wait('document.activeElement?.id === "import-notice"', 'the focus on the notice when the grid is gone');
 
   await page.click('#import-commit-open');
   await see(page, 'New addresses created: 2.');
   await press(page, '[role=dialog] button, [role=alertdialog] button', /^Import 6 orders$/);
   await see(page, '6 orders imported.');
+  await page.wait('document.activeElement?.id === "import-done"', 'the focus on the result');
   assert.ok(!(await page.evaluate('!!document.querySelector("#import-commit-open")')), 'no second import is offered');
   assert.equal(await total(''), before + 6);
   const batch = (await api(server.url, dana, 'GET', `/api/imports/${id}`)).body.batch;

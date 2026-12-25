@@ -26,6 +26,7 @@ import Html exposing (Html)
 import Html.Attributes
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -80,6 +81,7 @@ type Msg
     | Save
     | Saved Submission.Ticket (Result Failure Detail)
     | TakeLatest
+    | Focused
 
 
 init : String -> Mode -> ( Model, Cmd Msg )
@@ -206,6 +208,9 @@ update ctx msg model =
         RetryDetail ->
             reload model
 
+        Focused ->
+            ( model, Cmd.none )
+
         TakeLatest ->
             reload model
 
@@ -238,7 +243,12 @@ update ctx msg model =
                     ( { answered | form = Form.markClean state, base = Remote.Loaded detail, attempt = Nothing, stale = False }, Cmd.map FormMsg cmd )
 
                 Err f ->
-                    ( { answered | stale = f.status == 409 && f.code == "conflict" }, Cmd.map FormMsg cmd )
+                    if f.status == 409 && f.code == "conflict" then
+                        -- the alert stands above the form, the button that was pressed below it
+                        ( { answered | stale = True }, Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "workorder-conflict-alert" Focused ] )
+
+                    else
+                        ( { answered | stale = False }, Cmd.map FormMsg cmd )
 
 
 reload : Model -> ( Model, Cmd Msg )
@@ -381,7 +391,7 @@ formView ctx model back =
                 Edit _ ->
                     False
     in
-    Html.div []
+    Layout.stack [ Layout.gap 4 ]
         [ if model.stale then
             Alert.view
                 [ Alert.tone Theme.Warning

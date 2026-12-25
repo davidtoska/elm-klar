@@ -148,7 +148,7 @@ update msg model =
 
         OdometerMsg inner ->
             NumberInput.update inner model.odometer
-                |> Tuple.mapBoth (\odometer -> { model | odometer = odometer, fields = Dict.remove "odometerKm" model.fields }) (Cmd.map OdometerMsg)
+                |> Tuple.mapBoth (\odometer -> { model | odometer = odometer, fields = Refused.settled NumberInput.value model.odometer odometer [ "odometerKm" ] model.fields }) (Cmd.map OdometerMsg)
 
         Severity value ->
             ( { model | severity = value, fields = model.fields |> Dict.remove "severity" |> Dict.remove "defects" |> Dict.remove "items" }, Cmd.none )

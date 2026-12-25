@@ -1,4 +1,4 @@
-module Page.Customer exposing (Model, Msg, failure, goTo, open, overlays, reload, update, view)
+module Page.Customer exposing (Model, Msg, dirty, failure, goTo, open, overlays, reload, update, view)
 
 {-| One customer (plan screen 8): four tiles for the last 90 days, orders per week for 26 weeks,
 the site addresses with how many orders use each, the recipient addresses, the customer's orders
@@ -84,6 +84,13 @@ type Which
     = Sites
     | Recipients
     | OrdersTable
+
+
+{-| A drawer or a dialog of the page holds unsaved changes.
+-}
+dirty : Model -> Bool
+dirty model =
+    Standing.dirty model.standing
 
 
 open : String -> Maybe String -> Int -> ( Model, Cmd Msg )

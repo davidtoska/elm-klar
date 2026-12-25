@@ -1,4 +1,4 @@
-module Page.Driver.Absence exposing (Model, Msg, failure, init, open, overlays, update)
+module Page.Driver.Absence exposing (Model, Msg, dirty, failure, init, open, overlays, update)
 
 {-| "Register absence" on the driver page (plan 5.3): a `Modal` with a `Calendar.initRange`, the
 kind and a note. "Continue" asks the server what the absence would hit; the answer is shown in the
@@ -26,6 +26,7 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Ui
+import Ui.Discard as Discard
 
 
 type alias Model =
@@ -39,6 +40,7 @@ type alias Model =
     , kind : Select.State String
     , note : String
     , dialog : ConfirmDialog.State
+    , discard : ConfirmDialog.State
     , impact : Maybe Impact
     , checking : Bool
     , problem : Maybe Failure
@@ -51,6 +53,8 @@ type Msg
     | KindMsg (Select.Msg String)
     | NoteInput String
     | Cancel
+    | DiscardMsg ConfirmDialog.Msg
+    | Discard
     | Continue
     | GotImpact (Result Failure Impact)
     | DialogMsg ConfirmDialog.Msg
@@ -71,6 +75,7 @@ init seed =
     , kind = Select.init "driver-absence-kind" |> Select.setValue (Just "vacation")
     , note = ""
     , dialog = ConfirmDialog.init "driver-absence-confirm"
+    , discard = Discard.init "driver-absence-discard"
     , impact = Nothing
     , checking = False
     , problem = Nothing
@@ -126,6 +131,19 @@ chosen model =
     Calendar.range model.calendar |> Maybe.map (\( a, b ) -> ( Date.toIso a, Date.toIso b ))
 
 
+closed : Model -> ( Model, Cmd Msg, Maybe Saved )
+closed model =
+    Modal.close model.modal |> (\( m, c ) -> ( { model | modal = m }, Cmd.map ModalMsg c, Nothing ))
+
+
+{-| Days, a kind or a note are chosen, and the dialog or its question is open.
+-}
+dirty : Model -> Bool
+dirty model =
+    (Modal.isOpen model.modal || ConfirmDialog.isOpen model.dialog)
+        && (chosen model /= Nothing || model.note /= "" || Select.value model.kind /= Just "vacation")
+
+
 {-| The answer to the page: `Just saved` when the absence is stored.
 -}
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Saved )
@@ -144,7 +162,17 @@ update ctx msg model =
             ( { model | note = text }, Cmd.none, Nothing )
 
         Cancel ->
-            Modal.close model.modal |> (\( m, c ) -> ( { model | modal = m }, Cmd.map ModalMsg c, Nothing ))
+            if dirty model then
+                Discard.ask DiscardMsg (Modal.closeButtonId model.modal) model.discard |> (\( d, c ) -> ( { model | discard = d }, c, Nothing ))
+
+            else
+                closed model
+
+        DiscardMsg inner ->
+            ConfirmDialog.update inner model.discard |> (\( d, c ) -> ( { model | discard = d }, Cmd.map DiscardMsg c, Nothing ))
+
+        Discard ->
+            closed { model | discard = Tuple.first (ConfirmDialog.close model.discard) }
 
         Continue ->
             case chosen model of
@@ -244,6 +272,7 @@ overlays ctx model =
     in
     [ Modal.view ModalMsg
         [ Modal.medium
+        , Modal.onRequestClose Cancel
         , Modal.footer
             [ Button.view [ Button.secondary, Button.id "driver-absence-cancel", Button.onClick Cancel, Button.settings ctx.settings ] (word "cancel")
             , Button.view
@@ -302,4 +331,5 @@ overlays ctx model =
         ]
         model.dialog
         (word "registerAbsence")
+    , Discard.view ctx DiscardMsg Discard model.discard
     ]

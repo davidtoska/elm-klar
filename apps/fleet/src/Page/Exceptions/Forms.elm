@@ -1,4 +1,4 @@
-module Page.Exceptions.Forms exposing (Model, Msg, body, chosen, focus, init, ready, reset, setFields, update, view)
+module Page.Exceptions.Forms exposing (Model, Msg, body, chosen, focus, init, ready, reset, setFields, update, view, windowProblem)
 
 {-| The resolution forms of the detail pane (plan 5.4): a `Radio` of the resolutions the record
 allows (an unavailable one says why) and, under it, the fields of the chosen one: a day and a
@@ -10,6 +10,7 @@ import Api exposing (Failure)
 import Api.Exceptions exposing (Crew, Detail)
 import Context exposing (Context)
 import Copy.Exceptions as Words
+import Copy.OrderPage as OrderWords
 import Copy.Sequence as SequenceWords
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -18,7 +19,7 @@ import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.Locale exposing (Locale)
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Radio as Radio
 import Klar.Select as Select
 import Klar.Settings as Settings
@@ -136,6 +137,9 @@ update msg model =
     let
         clean m =
             { m | fields = Dict.empty }
+
+        settled value before after names =
+            Refused.settled value before after names model.fields
     in
     case msg of
         Choose code ->
@@ -148,25 +152,47 @@ update msg model =
             ( clean { model | amount = text }, Cmd.none )
 
         RescueMsg inner ->
-            Rescue.update inner model.rescue |> Tuple.mapBoth (\s -> clean { model | rescue = s }) (Cmd.map RescueMsg)
+            Rescue.update inner model.rescue |> Tuple.mapBoth (\s -> { model | rescue = s, fields = settled Rescue.routes model.rescue s [ "moves" ] }) (Cmd.map RescueMsg)
 
         DueMsg inner ->
-            DatePicker.update inner model.dueOn |> Tuple.mapBoth (\s -> clean { model | dueOn = s }) (Cmd.map DueMsg)
+            DatePicker.update inner model.dueOn |> Tuple.mapBoth (\s -> { model | dueOn = s, fields = settled DatePicker.value model.dueOn s [ "dueOn" ] }) (Cmd.map DueMsg)
 
         FromMsg inner ->
-            TimePicker.update inner model.from |> Tuple.mapBoth (\s -> clean { model | from = s }) (Cmd.map FromMsg)
+            TimePicker.update inner model.from |> Tuple.mapBoth (\s -> { model | from = s, fields = settled TimePicker.value model.from s [ "windowFromMin", "windowToMin" ] }) (Cmd.map FromMsg)
 
         ToMsg inner ->
-            TimePicker.update inner model.to |> Tuple.mapBoth (\s -> clean { model | to = s }) (Cmd.map ToMsg)
+            TimePicker.update inner model.to |> Tuple.mapBoth (\s -> { model | to = s, fields = settled TimePicker.value model.to s [ "windowFromMin", "windowToMin" ] }) (Cmd.map ToMsg)
 
         TargetMsg inner ->
-            Select.update inner model.target |> Tuple.mapBoth (\s -> clean { model | target = s }) (Cmd.map TargetMsg)
+            Select.update inner model.target |> Tuple.mapBoth (\s -> { model | target = s, fields = settled Select.value model.target s [ "routeId" ] }) (Cmd.map TargetMsg)
 
         DriverMsg inner ->
-            Select.update inner model.driver |> Tuple.mapBoth (\s -> clean { model | driver = s }) (Cmd.map DriverMsg)
+            Select.update inner model.driver |> Tuple.mapBoth (\s -> { model | driver = s, fields = settled Select.value model.driver s [ "driverId" ] }) (Cmd.map DriverMsg)
 
         VehicleMsg inner ->
-            Select.update inner model.vehicle |> Tuple.mapBoth (\s -> clean { model | vehicle = s }) (Cmd.map VehicleMsg)
+            Select.update inner model.vehicle |> Tuple.mapBoth (\s -> { model | vehicle = s, fields = settled Select.value model.vehicle s [ "vehicleId" ] }) (Cmd.map VehicleMsg)
+
+
+{-| Why a new attempt's window cannot be sent, said at the field; the depot's hours are the server's.
+-}
+windowProblem : Locale -> Model -> Maybe String
+windowProblem locale model =
+    if TimePicker.value model.from /= Nothing && TimePicker.value model.to /= Nothing && minutes model.to - minutes model.from < 30 then
+        Just (OrderWords.windowTooShort locale)
+
+    else
+        Nothing
+
+
+{-| An amount that cannot be read, once something is written.
+-}
+amountProblem : Locale -> Model -> Maybe String
+amountProblem locale model =
+    if String.trim model.amount /= "" && amountMinor model == Nothing then
+        Just (Words.word locale "amountUnread")
+
+    else
+        Nothing
 
 
 minutes : TimePicker.State -> Int
@@ -197,7 +223,7 @@ ready model =
             False
 
         Just "newAttempt" ->
-            DatePicker.value model.dueOn /= Nothing && TimePicker.value model.from /= Nothing && TimePicker.value model.to /= Nothing && minutes model.to - minutes model.from >= 30
+            DatePicker.value model.dueOn /= Nothing && TimePicker.value model.from /= Nothing && TimePicker.value model.to /= Nothing && windowProblem Locale.en model == Nothing
 
         Just "hold" ->
             String.trim model.note /= ""
@@ -278,6 +304,17 @@ crewOptions locale crew =
         crew
 
 
+{-| The server's message, or the client's own.
+-}
+firstOf : Maybe a -> Maybe a -> Maybe a
+firstOf first second =
+    if first == Nothing then
+        second
+
+    else
+        first
+
+
 view : Context -> Detail -> Model -> Html Msg
 view ctx detail model =
     let
@@ -329,13 +366,13 @@ view ctx detail model =
                        )
                 )
 
-        timeField name label picker toMsg =
+        timeField name label picker problem toMsg =
             TimePicker.view toMsg
                 [ TimePicker.label label
                 , TimePicker.required
                 , TimePicker.step 15
                 , TimePicker.settings ctx.settings
-                , TimePicker.errorMaybe (error name)
+                , TimePicker.errorMaybe (firstOf (error name) problem)
                 ]
                 picker
 
@@ -350,9 +387,9 @@ view ctx detail model =
                         , DatePicker.errorMaybe (error "dueOn")
                         ]
                         model.dueOn
-                    , Layout.row [ Layout.gap 3, Layout.wrap ]
-                        [ timeField "windowFromMin" (Words.word locale "from") model.from FromMsg
-                        , timeField "windowToMin" (Words.word locale "to") model.to ToMsg
+                    , Layout.row [ Layout.gap 3, Layout.wrap, Layout.alignStart ]
+                        [ timeField "windowFromMin" (Words.word locale "from") model.from Nothing FromMsg
+                        , timeField "windowToMin" (Words.word locale "to") model.to (windowProblem locale model) ToMsg
                         ]
                     ]
 
@@ -372,7 +409,7 @@ view ctx detail model =
                         , TextInput.value model.amount
                         , TextInput.onInput AmountInput
                         , TextInput.required
-                        , TextInput.errorMaybe (error "amountMinor")
+                        , TextInput.errorMaybe (firstOf (error "amountMinor") (amountProblem locale model))
                         , TextInput.settings ctx.settings
                         ]
                     , noteArea True

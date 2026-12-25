@@ -2,7 +2,7 @@ module CustomerPages exposing (Env, Model, Msg, Step, dirty, enter, init, overla
 
 {-| The customer screens as Main sees them (plan screens 7-9): the list, one customer and the
 form. Main holds one `Model`, hands it an `Env` and takes back a `Step`: the new model, what a
-list asks of Main (`Lists.Out`), an address to go to after a save, and whether the form is dirty.
+list asks of Main (`Lists.Out`), and an address to go to after a save.
 -}
 
 import Api exposing (Failure)
@@ -55,7 +55,7 @@ type alias Env =
 
 
 type alias Step =
-    { model : Model, cmd : Cmd Msg, out : Lists.Out, go : Maybe String, dirty : Maybe Bool, expired : Maybe Failure }
+    { model : Model, cmd : Cmd Msg, out : Lists.Out, go : Maybe String, expired : Maybe Failure }
 
 
 init : Model
@@ -65,14 +65,29 @@ init =
 
 idle : Env -> Model -> Cmd Msg -> Step
 idle env model cmd =
-    { model = model, cmd = cmd, out = { query = env.place.query, address = Nothing, expired = Nothing }, go = Nothing, dirty = Nothing, expired = Nothing }
+    { model = model, cmd = cmd, out = { query = env.place.query, address = Nothing, expired = Nothing }, go = Nothing, expired = Nothing }
 
 
-{-| Whether the form on the open address has unsaved changes.
+{-| Whether the form on the open address, or in a drawer of it, has unsaved changes.
 -}
-dirty : Model -> Bool
-dirty model =
-    Maybe.map CustomerForm.dirty model.form |> Maybe.withDefault False
+dirty : Route -> Model -> Bool
+dirty route model =
+    let
+        of_ isDirty =
+            Maybe.map isDirty >> Maybe.withDefault False
+    in
+    case route of
+        Route.CustomerShow _ ->
+            of_ Customer.dirty model.detail
+
+        Route.CustomerNew ->
+            of_ CustomerForm.dirty model.form
+
+        Route.CustomerEdit _ ->
+            of_ CustomerForm.dirty model.form
+
+        _ ->
+            False
 
 
 enter : Env -> Route -> Model -> Step
@@ -83,7 +98,7 @@ enter env route model =
                 ( list, cmd, out ) =
                     Lists.enter Kinds.customers env.place model.list
             in
-            { model = { model | list = list }, cmd = Cmd.map ListMsg cmd, out = out, go = Nothing, dirty = Nothing, expired = Nothing }
+            { model = { model | list = list }, cmd = Cmd.map ListMsg cmd, out = out, go = Nothing, expired = Nothing }
 
         Route.CustomerShow id ->
             let
@@ -107,11 +122,8 @@ openForm env mode model =
     let
         ( page, cmd ) =
             CustomerForm.init env.seed mode
-
-        step =
-            idle env { model | form = Just page } (Cmd.map FormMsg cmd)
     in
-    { step | dirty = Just False }
+    idle env { model | form = Just page } (Cmd.map FormMsg cmd)
 
 
 update : Env -> Context -> Msg -> Model -> Step
@@ -122,7 +134,7 @@ update env ctx msg model =
                 ( list, cmd, out ) =
                     Lists.update Kinds.customers env.place inner model.list
             in
-            { model = { model | list = list }, cmd = Cmd.map ListMsg cmd, out = out, go = Nothing, dirty = Nothing, expired = Nothing }
+            { model = { model | list = list }, cmd = Cmd.map ListMsg cmd, out = out, go = Nothing, expired = Nothing }
 
         DetailMsg inner ->
             case model.detail of
@@ -153,8 +165,7 @@ update env ctx msg model =
                             CustomerForm.saved inner
                     in
                     { step
-                        | dirty = Just (CustomerForm.dirty next)
-                        , expired = CustomerForm.failure inner
+                        | expired = CustomerForm.failure inner
                         , go = Maybe.map (\d -> "/customers/" ++ String.fromInt d.row.id) saved
                         , model =
                             case saved of

@@ -166,16 +166,16 @@ resolutionName locale code =
 clock : Locale -> Int -> String
 clock locale minutes =
     if minutes >= 0 then
-        pick locale ("Frist om " ++ duration minutes) ("Due in " ++ duration minutes)
+        pick locale ("Frist om " ++ duration locale minutes) ("Due in " ++ duration locale minutes)
 
     else
-        pick locale (duration (negate minutes) ++ " over fristen") (duration (negate minutes) ++ " over")
+        pick locale (duration locale (negate minutes) ++ " over fristen") (duration locale (negate minutes) ++ " over")
 
 
-duration : Int -> String
-duration minutes =
+duration : Locale -> Int -> String
+duration locale minutes =
     if minutes >= 120 then
-        String.fromInt (minutes // 60) ++ " h"
+        String.fromInt (minutes // 60) ++ pick locale " t" " h"
 
     else
         String.fromInt minutes ++ " min"
@@ -305,6 +305,9 @@ word locale name =
 
         "amount" ->
             pick locale "Beløp (NOK)" "Amount (NOK)"
+
+        "amountUnread" ->
+            pick locale "Skriv beløpet som et tall over 0, for eksempel 250." "Write the amount as a number above 0, for example 250."
 
         "message" ->
             pick locale "Meldingen som registreres til mottakeren" "The message recorded for the recipient"

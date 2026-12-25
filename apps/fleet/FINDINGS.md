@@ -505,3 +505,26 @@ What they found, by cause. The ids are theirs.
   what it did ("Seen", "Start the route", a sent report) gives the focus to what replaced it.
 - **The depot is not the role (f1-7), a question that says what will happen (f1-8), days as the reader writes them (f1-9: also in
   the stored sentences of the log), room above the buttons of the run sheet (f1-10), rows named in the reader's language (f1-4).**
+
+### A second fresh tester (f2, 25 Dec 2026)
+
+- **A message that its own focus took away (f2-1).** The fix of f1-6 moves the focus to the refused field, and pickers and
+  number fields send a message for a focus: the update removed the field's message on every one. `Refused.settled` removes it
+  when the *value* is another. The same rule now on the check, the close-out, the stop page, a new attempt of an order, the
+  bulk change and the resolution of an exception.
+- **A notice above, a button below (f2-2).** A save that meets somebody else's change moves the focus, and with it the page, to
+  what it says. Also when a value clashes, and on the customer, driver, vehicle and work order forms.
+- **Forms in drawers (f2-4).** `Ui.Discard` is the question of the pages, for a drawer or a dialog: standing order, plan and
+  shift, and with the same fault the account, the new password, the workshop days and the absence. Escape, Cancel, the cross and
+  a press outside ask when something is changed; Back and the menu ask through the leave guard, which now follows the page that
+  is open (`Reset.guard`). Small dialogs with one choice (a date for many orders, a new attempt, a new route) close at once.
+  In a number field the first Escape takes back the number being typed, as `Klar.NumberInput` documents; the next one asks.
+- **Focus lost with what was pressed (f2-5).** The grid of an import goes away with the last bad row: the focus goes to the
+  notice, and to the result after an import or a discard. The table shows days, times and weights in the reader's form whether
+  they came from the file or from the grid.
+- **A pale button without a reason (f2-7).** The window that is too short is said at the time field, and so is a credit that is
+  not a number.
+- **One line per skipped order (f2-3), words (f2-6: one draft "is" checked, a day plan is not a route, "t" for hours in
+  Norwegian also on the driver's page, only the message about the role on a phone), a single day written once (f2-8: also in
+  the maintenance list and on the vehicle), a page margin around the print documents on screen (f2-9; none on paper, where the
+  sheet has its own).**

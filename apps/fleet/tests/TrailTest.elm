@@ -47,6 +47,28 @@ suite =
                         ]
         , test "English is left as it is" <|
             \_ -> Trail.sentence Locale.en "Published route OSL-1" |> Expect.equal "Published route OSL-1"
+        , test "one day is written once, in both languages (fleet-f2-8)" <|
+            \_ ->
+                List.concatMap
+                    (\locale ->
+                        List.map (Trail.sentence locale)
+                            [ "Absence (vacation) for Ola Moen, 2026-12-18 to 2026-12-18"
+                            , "Removed absence (vacation) for Ola Moen, 2026-12-18 to 2026-12-18"
+                            , "Confirmed 2 shifts, 2026-12-18 to 2026-12-18"
+                            , "Confirmed 5 shifts, 2026-12-14 to 2026-12-18"
+                            ]
+                    )
+                    [ Locale.nb, Locale.en ]
+                    |> Expect.equal
+                        [ "Fravær (Ferie) for Ola Moen, 18.12.2026"
+                        , "Fjernet fravær (Ferie) for Ola Moen, 18.12.2026"
+                        , "Bekreftet 2 skift, 18.12.2026"
+                        , "Bekreftet 5 skift, 14.12.2026 til 18.12.2026"
+                        , "Absence (vacation) for Ola Moen, 2026-12-18"
+                        , "Removed absence (vacation) for Ola Moen, 2026-12-18"
+                        , "Confirmed 2 shifts, 2026-12-18"
+                        , "Confirmed 5 shifts, 2026-12-14 to 2026-12-18"
+                        ]
         , test "but never with the server's codes in it" <|
             \_ ->
                 List.map (Trail.sentence Locale.en) [ "Failed: nobodyHome", "Resolved exception EX-1 as returnToSender", "Exported iPhones" ]

@@ -92,6 +92,19 @@ landList out model cmd =
     )
 
 
+{-| The leave guard follows the forms and drawers of the page that is open. A late answer to a page that is
+left reaches its model still, and says nothing about the page the person is on: `keys` are the menu items
+of the screens the step belongs to.
+-}
+guard : List String -> Bool -> Model -> Model
+guard keys dirty model =
+    if List.member (Route.key model.route) keys then
+        { model | guard = LeaveGuard.setDirty () dirty model.guard }
+
+    else
+        model
+
+
 {-| A step of the customer screens: the list's own request, the leave guard follows the form, an address
 after a save, and a 401 ends the session.
 -}
@@ -102,12 +115,7 @@ customersStep model step =
             landList step.out { model | customers = step.model } (Cmd.map CustomersMsg step.cmd)
 
         guarded =
-            case step.dirty of
-                Just flag ->
-                    { landed | guard = LeaveGuard.setDirty () flag landed.guard }
-
-                Nothing ->
-                    landed
+            guard [ "customers" ] (CustomerPages.dirty model.route step.model) landed
     in
     ( expireOnMaybe step.expired guarded
     , Cmd.batch [ cmd, Maybe.map (Nav.pushUrl model.key) step.go |> Maybe.withDefault Cmd.none ]
@@ -123,12 +131,7 @@ driversStep model step =
             landList step.out { model | drivers = step.model } (Cmd.map DriversMsg step.cmd)
 
         guarded =
-            case step.dirty of
-                Just flag ->
-                    { landed | guard = LeaveGuard.setDirty () flag landed.guard }
-
-                Nothing ->
-                    landed
+            guard [ "drivers", "schedule" ] (DriverScreens.dirty model.route step.model) landed
     in
     ( expireOnMaybe step.expired guarded
     , Cmd.batch [ cmd, Maybe.map (Nav.pushUrl model.key) step.go |> Maybe.withDefault Cmd.none ]
@@ -151,12 +154,7 @@ vehiclesStep model step =
             landList step.out { model | vehicles = step.model } (Cmd.map VehiclesMsg step.cmd)
 
         guarded =
-            case step.dirty of
-                Just flag ->
-                    { landed | guard = LeaveGuard.setDirty () flag landed.guard }
-
-                Nothing ->
-                    landed
+            guard [ "vehicles" ] (VehicleScreens.dirty model.route step.model) landed
     in
     ( expireOnMaybe step.expired guarded
     , Cmd.batch [ cmd, Maybe.map (Nav.pushUrl model.key) step.go |> Maybe.withDefault Cmd.none ]
@@ -168,16 +166,8 @@ vehiclesStep model step =
 workOrdersStep : Model -> WorkOrderScreens.Step -> ( Model, Cmd Msg )
 workOrdersStep model step =
     let
-        landed =
-            { model | workOrders = step.model }
-
         guarded =
-            case step.dirty of
-                Just flag ->
-                    { landed | guard = LeaveGuard.setDirty () flag landed.guard }
-
-                Nothing ->
-                    landed
+            guard [ "work-orders" ] (WorkOrderScreens.dirty model.route step.model) { model | workOrders = step.model }
     in
     ( expireOnMaybe step.expired guarded
     , Cmd.batch [ Cmd.map WorkOrdersMsg step.cmd, Maybe.map (Nav.pushUrl model.key) step.go |> Maybe.withDefault Cmd.none ]
@@ -237,7 +227,8 @@ importStep model step =
 -}
 adminStep : Model -> AdminScreens.Step -> ( Model, Cmd Msg )
 adminStep model step =
-    landList step.out { model | admin = step.model } (Cmd.map AdminMsg step.cmd) |> Tuple.mapFirst (expireOnMaybe step.expired)
+    landList step.out { model | admin = step.model } (Cmd.map AdminMsg step.cmd)
+        |> Tuple.mapFirst (guard [ Route.key Route.AdminUsers ] (AdminScreens.dirty model.route step.model) >> expireOnMaybe step.expired)
 
 
 {-| Opening the customer, driver and vehicle addresses, for a person who may read them.

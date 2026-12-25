@@ -241,10 +241,10 @@ update ctx msg model =
                     in
                     if List.isEmpty clashes then
                         -- nothing clashes: take in what the other person changed and keep the draft's own changes
-                        ( { model | form = Conflict.merge ctx.locale loaded theirs model.conflict model.form, base = Remote.Loaded theirs, latest = Remote.NotAsked, merged = True }, Cmd.none )
+                        ( { model | form = Conflict.merge ctx.locale loaded theirs model.conflict model.form, base = Remote.Loaded theirs, latest = Remote.NotAsked, merged = True }, Klar.focus "customer-merged" NoOp )
 
                     else
-                        ( { model | latest = Remote.settle model.latest (Ok theirs) }, Cmd.none )
+                        ( { model | latest = Remote.settle model.latest (Ok theirs) }, Klar.focus "customer-conflict-alert" NoOp )
 
                 _ ->
                     ( { model | latest = Remote.settle model.latest (problem result) }, Cmd.none )
@@ -445,7 +445,7 @@ formView ctx model back =
         classes =
             Remote.Loaded (List.map (\code -> Select.option code (Words.word locale code)) [ "standard", "priority" ])
     in
-    Html.div []
+    Layout.stack [ Layout.gap 4 ]
         [ conflictView ctx model
         , if model.merged then
             Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.id "customer-merged", Alert.settings s ] (Words.word locale "latestTaken")

@@ -4,7 +4,9 @@ module Ui exposing
     , attemptKey
     , dateText
     , dateTimeText
+    , days
     , driverTone
+    , errorOf
     , exceptionTone
     , exportLink
     , failureAlert
@@ -158,6 +160,29 @@ dateText settings iso =
 
         Nothing ->
             iso
+
+
+{-| The first and the last day of something; one date when it is a single day.
+-}
+days : Settings.Settings -> String -> String -> String
+days settings from to =
+    if from == to then
+        dateText settings from
+
+    else
+        dateText settings from ++ " – " ++ dateText settings to
+
+
+{-| What went wrong, if anything did.
+-}
+errorOf : Result x a -> Maybe x
+errorOf result =
+    case result of
+        Err x ->
+            Just x
+
+        Ok _ ->
+            Nothing
 
 
 windowText : Settings.Settings -> String -> String -> String

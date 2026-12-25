@@ -375,7 +375,7 @@ ordersTable ctx model =
         days o =
             case ( o.fromOn, o.toOn ) of
                 ( Just a, Just b ) ->
-                    date a ++ " - " ++ date b
+                    Ui.days ctx.settings a b
 
                 _ ->
                     ""

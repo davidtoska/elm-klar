@@ -104,7 +104,10 @@ test('F29 the last administrator cannot be demoted, and the reason is in the for
   await choose(page, 'user-role', /^Manager$/);
   await page.click('#user-save');
   await see(page, 'is the last active administrator');
+  // the role is changed and not saved: Cancel asks
   await page.click('#user-cancel');
+  await see(page, 'Discard the changes?');
+  await page.click('#user-discard-confirm');
   await page.wait('!document.querySelector("#user-form")', 'the form to close');
   const ada = await apiSignIn(server.url, people.ada);
   assert.equal((await api(server.url, ada, 'GET', '/api/session')).body.role, 'admin');

@@ -1,11 +1,12 @@
-module Ui.Refused exposing (field, focus)
+module Ui.Refused exposing (field, focus, settled)
 
-{-| Where the focus goes when a save is refused: the first field of the form the answer names, so that
-a person with a keyboard or a screen reader stands where it is put right.
+{-| What a form does when its save is refused: the focus goes to the first field the answer names, so that
+a person with a keyboard or a screen reader stands where it is put right, and the message stays on that
+field until its value is another.
 -}
 
 import Api exposing (Failure)
-import Dict
+import Dict exposing (Dict)
 import Klar
 
 
@@ -29,3 +30,16 @@ focus ids done failure =
 
         Nothing ->
             Cmd.none
+
+
+{-| The messages left after an update of the fields named. A picker and a number field send messages for the
+focus and for an opened list too, and the focus is what `focus` just moved there: only another value takes
+the message away. `value` reads the state before and after.
+-}
+settled : (state -> value) -> state -> state -> List String -> Dict String String -> Dict String String
+settled value before after names fields =
+    if value before == value after then
+        fields
+
+    else
+        List.foldl Dict.remove fields names

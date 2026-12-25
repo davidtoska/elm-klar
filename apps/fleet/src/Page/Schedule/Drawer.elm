@@ -1,4 +1,4 @@
-module Page.Schedule.Drawer exposing (Model, Msg, Out(..), failure, init, open, overlays, update)
+module Page.Schedule.Drawer exposing (Model, Msg, Out(..), dirty, failure, init, open, overlays, update)
 
 {-| The shift drawer of the schedule (plan 5.3): a new shift (start and end from the gesture) or
 an existing one by fields. Save posts or puts; the server's rules come back as field messages.
@@ -15,6 +15,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
+import Klar.Date as Date
 import Klar.DateTimePicker as DateTimePicker
 import Klar.Drawer as Drawer
 import Klar.Layout as Layout
@@ -23,14 +24,18 @@ import Klar.Overlay as Overlay
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Theme as Theme
+import Klar.TimePicker as TimePicker
 import Time
 import Ui
+import Ui.Discard as Discard
 import Ui.Refused as Refused
 
 
 type alias Model =
     { drawer : Drawer.State
     , question : ConfirmDialog.State
+    , discard : ConfirmDialog.State
+    , opened : Values
     , editing : Maybe Shift
     , driver : Select.State Int
     , vehicle : Select.State Int
@@ -48,6 +53,18 @@ type alias Model =
     }
 
 
+{-| What the fields hold, to know whether something is changed since the drawer opened.
+-}
+type alias Values =
+    { driver : Maybe Int
+    , vehicle : Maybe Int
+    , start : ( Maybe Date.Date, Maybe TimePicker.Time )
+    , end : ( Maybe Date.Date, Maybe TimePicker.Time )
+    , kind : Maybe String
+    , break : Maybe Float
+    }
+
+
 type Msg
     = DrawerMsg Drawer.Msg
     | DriverMsg (Select.Msg Int)
@@ -58,6 +75,8 @@ type Msg
     | BreakMsg NumberInput.Msg
     | Save
     | Cancel
+    | DiscardMsg ConfirmDialog.Msg
+    | Discard
     | Delete
     | KeepShift
     | QuestionMsg ConfirmDialog.Msg
@@ -81,6 +100,8 @@ init : String -> Model
 init seed =
     { drawer = Drawer.init "shift-drawer" |> Drawer.setInitialFocus [ "shift-driver" ]
     , question = ConfirmDialog.init "shift-delete-question"
+    , discard = Discard.init "shift-discard"
+    , opened = { driver = Nothing, vehicle = Nothing, start = ( Nothing, Nothing ), end = ( Nothing, Nothing ), kind = Nothing, break = Nothing }
     , editing = Nothing
     , driver = Select.init "shift-driver"
     , vehicle = Select.init "shift-vehicle"
@@ -129,7 +150,29 @@ open ctx choices editing prefill model =
                 , attempt = Nothing
             }
     in
-    ( fresh, Cmd.map DrawerMsg cmd )
+    ( { fresh | opened = valuesOf fresh }, Cmd.map DrawerMsg cmd )
+
+
+valuesOf : Model -> Values
+valuesOf model =
+    let
+        moment state =
+            ( DateTimePicker.date state, DateTimePicker.time state )
+    in
+    { driver = Select.value model.driver
+    , vehicle = Select.value model.vehicle
+    , start = moment model.start
+    , end = moment model.end
+    , kind = Select.value model.kind
+    , break = NumberInput.value model.break
+    }
+
+
+{-| The drawer is open and something in it is not as it was when it opened.
+-}
+dirty : Model -> Bool
+dirty model =
+    Drawer.isOpen model.drawer && valuesOf model /= model.opened
 
 
 orElse : Maybe a -> Maybe a -> Maybe a
@@ -245,11 +288,20 @@ update ctx msg model =
             NumberInput.update inner model.break |> (\( s, c ) -> ( { model | break = s }, Cmd.map BreakMsg c, Quiet ))
 
         Cancel ->
-            let
-                ( drawer, cmd ) =
-                    Drawer.close model.drawer
-            in
-            ( { model | drawer = drawer, problem = Nothing }, Cmd.map DrawerMsg cmd, Closed )
+            if model.busy then
+                ( model, Cmd.none, Quiet )
+
+            else if dirty model then
+                Discard.ask DiscardMsg (Drawer.closeButtonId model.drawer) model.discard |> (\( d, c ) -> ( { model | discard = d }, c, Quiet ))
+
+            else
+                closed model
+
+        DiscardMsg inner ->
+            ConfirmDialog.update inner model.discard |> (\( d, c ) -> ( { model | discard = d }, Cmd.map DiscardMsg c, Quiet ))
+
+        Discard ->
+            closed { model | discard = Tuple.first (ConfirmDialog.close model.discard) }
 
         Save ->
             case ( body ctx model, model.busy ) of
@@ -330,6 +382,11 @@ update ctx msg model =
 
         Deleted (Err f) ->
             ( { model | busy = False, question = ConfirmDialog.setFailed (Api.failureProblem f) model.question }, Cmd.none, Quiet )
+
+
+closed : Model -> ( Model, Cmd Msg, Out )
+closed model =
+    Drawer.close model.drawer |> (\( d, c ) -> ( { model | drawer = d, problem = Nothing }, Cmd.map DrawerMsg c, Closed ))
 
 
 {-| The first field that is refused. A moment is a date and a time: the focus goes to the part that is
@@ -471,4 +528,5 @@ overlays ctx model =
         ]
         model.question
         (word "deleteTitle")
+    , Discard.view ctx DiscardMsg Discard model.discard
     ]

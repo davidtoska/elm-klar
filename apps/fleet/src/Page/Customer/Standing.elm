@@ -1,4 +1,4 @@
-module Page.Customer.Standing exposing (Model, Msg, failure, load, open, overlays, update, view)
+module Page.Customer.Standing exposing (Model, Msg, dirty, failure, load, open, overlays, update, view)
 
 {-| The standing orders of a customer (D3): a card on the customer page with each rule as a sentence
 and its next five dates in the person's language, and a drawer that makes or changes one. A save
@@ -18,6 +18,7 @@ import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date exposing (Date)
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
@@ -43,15 +44,18 @@ import Klar.TimePicker as TimePicker
 import Page.Customer.StandingForm as StandingForm exposing (fields, form)
 import Ui
 import Ui.Detail as Detail
+import Ui.Discard as Discard
 
 
 type alias Model =
     { customer : Int
     , rows : Remote (List Standing)
     , drawer : Drawer.State
+    , discard : ConfirmDialog.State
     , editing : Maybe Standing
     , form : Form.State ()
     , picker : RecurrencePicker.State
+    , opened : Maybe Recurrence.Rule
     , startOn : Date
     , busy : Maybe Int
     , problem : Maybe Failure
@@ -74,6 +78,8 @@ type Msg
     | FormMsg Form.Msg
     | PickerMsg RecurrencePicker.Msg
     | Cancel
+    | DiscardMsg ConfirmDialog.Msg
+    | Discard
     | Save
     | Saved Submission.Ticket (Result Failure Answer)
 
@@ -88,9 +94,11 @@ open seed customer =
     ( { customer = customer
       , rows = Remote.Loading
       , drawer = Drawer.init "standing-drawer"
+      , discard = Discard.init "standing-discard"
       , editing = Nothing
       , form = Form.markClean (Form.init form)
       , picker = RecurrencePicker.init pickerId (Date.fromEpochDay 0)
+      , opened = Nothing
       , startOn = Date.fromEpochDay 0
       , busy = Nothing
       , problem = Nothing
@@ -135,6 +143,17 @@ failure msg =
 
         _ ->
             Nothing
+
+
+
+-- UNSAVED CHANGES
+
+
+{-| The drawer is open and something in it is not as it was when it opened.
+-}
+dirty : Model -> Bool
+dirty model =
+    Drawer.isOpen model.drawer && (Form.isDirty model.form || RecurrencePicker.value model.picker /= model.opened)
 
 
 
@@ -263,8 +282,17 @@ update ctx msg model =
             if submitting model then
                 quiet model Cmd.none
 
+            else if dirty model then
+                Discard.ask DiscardMsg (Drawer.closeButtonId model.drawer) model.discard |> (\( d, c ) -> quiet { model | discard = d } c)
+
             else
                 Drawer.close model.drawer |> (\( d, c ) -> quiet { model | drawer = d } (Cmd.map DrawerMsg c))
+
+        DiscardMsg inner ->
+            ConfirmDialog.update inner model.discard |> (\( d, c ) -> quiet { model | discard = d } (Cmd.map DiscardMsg c))
+
+        Discard ->
+            Drawer.close model.drawer |> (\( d, c ) -> quiet { model | drawer = d, discard = Tuple.first (ConfirmDialog.close model.discard) } (Cmd.map DrawerMsg c))
 
         Save ->
             if submitting model then
@@ -335,6 +363,7 @@ openDrawer ctx opener editing model =
             , editing = editing
             , startOn = start
             , picker = picker
+            , opened = RecurrencePicker.value picker
             , form = Form.init form |> (Maybe.map StandingForm.fill editing |> Maybe.withDefault identity) |> Form.markClean
             , flash = Nothing
             , problem = Nothing
@@ -560,6 +589,7 @@ overlays ctx sites model =
             )
         )
         [ formView ctx (ownSites ctx sites) model ]
+    , Discard.view ctx DiscardMsg Discard model.discard
     ]
 
 
