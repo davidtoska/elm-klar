@@ -97,6 +97,14 @@ type Config[U Account] struct {
 	//	Language: func(c *klar.Ctx[*User]) string { return c.User.Language },
 	Language func(c *Ctx[U]) string
 
+	// PermissionName is what people call a permission, in English and Norwegian, for the 403
+	// of a route's permission and of Ctx.Require: "Your role may not do this. It needs the
+	// permission \"Close tickets\"." Nil, or an empty name, leaves the second sentence out;
+	// the permission's code is never in the message, only in the body's member "permission".
+	//
+	//	PermissionName: func(code string) (en, nb string) { p := permissions[code]; return p.En, p.Nb },
+	PermissionName func(code string) (en, nb string)
+
 	// Wrap puts the application's own handler in front of the package's: it gets a handler
 	// that serves the App (not the *App itself) and returns what ServeHTTP and Serve then both run. It is called once, by Open. Use it
 	// for what is not a route under /api/: a plain handler for another prefix (/v1 with API

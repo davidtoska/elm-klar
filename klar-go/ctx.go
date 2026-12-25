@@ -121,14 +121,27 @@ func (c *Ctx[U]) NotFound() *Problem {
 	return c.Fail(404, "notFound", "That record does not exist.", "Posten finnes ikke.")
 }
 
-// Require returns nil when the user holds the permission, and the 403 that names it
+// Require returns nil when the user holds the permission, and the 403 "forbidden"
 // otherwise. A route's own permission is already checked; this is for a rule that depends
 // on the request. In a Run (the system acting) it is always nil.
+//
+// People read the message, so it never has the permission's code in it: it says "Your role
+// may not do this.", and also what the permission is called when Config.PermissionName
+// tells. The client reads the code in the member "permission" of the body.
 func (c *Ctx[U]) Require(permission string) error {
 	if c.system != "" || (c.signedIn && c.User.Can(permission)) {
 		return nil
 	}
-	return c.Fail(403, "forbidden", "Your role may not do this. It needs "+permission+".", "Rollen din har ikke lov til dette. Det krever "+permission+".")
+	en, nb := "Your role may not do this.", "Rollen din har ikke lov til dette."
+	if name := c.app.cfg.PermissionName; name != nil {
+		if inEn, inNb := name(permission); inEn != "" && inNb != "" {
+			en += " It needs the permission \"" + inEn + "\"."
+			nb += " Det krever tillatelsen «" + inNb + "»."
+		}
+	}
+	p := c.Fail(403, "forbidden", en, nb)
+	p.Extra = map[string]any{"permission": permission}
+	return p
 }
 
 // Problem is the one error body of the API, and the error type a handler returns for it.

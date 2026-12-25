@@ -484,8 +484,25 @@ func TestPermissions(t *testing.T) {
 	h.signIn("vera@example.com")
 	a := h.call("GET", "/api/orders", "", "Accept-Language", "nb-NO")
 	a.expect(t, 403, "forbidden")
-	if !strings.Contains(a.body, "order.read") || !strings.Contains(a.body, "Rollen") {
-		t.Fatalf("the 403 does not name the permission in Norwegian: %s", a.body)
+	var refusal struct{ Message, Permission string }
+	if err := json.Unmarshal([]byte(a.body), &refusal); err != nil {
+		t.Fatal(err)
+	}
+	// People read the message: the permission's code is a member of its own.
+	if refusal.Message != "Rollen din har ikke lov til dette." || refusal.Permission != "order.read" {
+		t.Fatalf("the 403 of a permission without a name: %s", a.body)
+	}
+	h.app.cfg.PermissionName = func(code string) (en, nb string) {
+		return map[string]string{"order.read": "Read orders"}[code], map[string]string{"order.read": "Lese ordrer"}[code]
+	}
+	for lang, want := range map[string]string{
+		"nb": "Rollen din har ikke lov til dette. Det krever tillatelsen «Lese ordrer».",
+		"en": "Your role may not do this. It needs the permission \"Read orders\".",
+	} {
+		a = h.call("GET", "/api/orders", "", "Accept-Language", lang)
+		if err := json.Unmarshal([]byte(a.body), &refusal); err != nil || refusal.Message != want || refusal.Permission != "order.read" {
+			t.Fatalf("the 403 of a named permission in %s: %s", lang, a.body)
+		}
 	}
 	h.signIn("carl@example.com")
 	h.call("GET", "/api/orders", "").expect(t, 200, "")
