@@ -194,6 +194,12 @@ CREATE INDEX movements_batch ON movements(org,batch,id,quantity);`},
 UPDATE records SET data=json_set(data,'$.paymentTerms',30) WHERE json_extract(data,'$.paymentTerms')=0
 AND (kind='orders' OR kind='quotations' AND status NOT IN ('accepted','superseded'))
 AND NOT EXISTS(SELECT 1 FROM records c WHERE c.id=records.customer AND json_extract(c.data,'$.paymentTerms') IS NOT NULL);`},
+	// 1 MB of the full seed. No query looks for order lines by day alone: they are found by order or
+	// by product. movements.id is the rowid, which ends every index entry already.
+	{13, "slim indexes again", `
+DROP INDEX order_lines_due;
+DROP INDEX movements_at;
+CREATE INDEX movements_at ON movements(org,at);`},
 }
 
 // errLearningDatabase is returned for a file of the learning build. Nothing is changed in it.
