@@ -19,6 +19,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Releases as T
 import Copy.SprintReport as Report
+import Discard
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as E
@@ -58,6 +59,7 @@ type alias Model =
     , others : List Release
     , table : Table.State Int
     , modal : Modal.State
+    , discard : Discard.State
     , form : Form.State ()
     , draft : Draft
     , mark : Modal.State
@@ -82,6 +84,9 @@ type Msg
     | TableMsg Table.Msg
     | OpenForm
     | ModalMsg Modal.Msg
+    | CloseForm
+    | DiscardMsg Discard.Msg
+    | DropForm
     | FormMsg Form.Msg
     | AskDraft
     | GotDraft (Result Failure String)
@@ -104,6 +109,7 @@ init ctx id =
         , others = []
         , table = Table.init "release-issues"
         , modal = Modal.init "release-form-modal"
+        , discard = Discard.init "release-form-modal"
         , form = Form.init ReleaseForm.form
         , draft = NoDraft
         , mark = Modal.init "release-mark-modal"
@@ -201,6 +207,15 @@ update ctx msg model =
                     Modal.update inner model.modal
             in
             ( { model | modal = modal }, Cmd.map ModalMsg cmd, Nothing )
+
+        CloseForm ->
+            Discard.request messages (Form.isDirty model.form) model |> withoutEvent
+
+        DiscardMsg inner ->
+            Discard.update messages inner model |> withoutEvent
+
+        DropForm ->
+            Discard.drop messages model |> withoutEvent
 
         FormMsg inner ->
             let
@@ -377,6 +392,16 @@ manages ctx r =
     ctx.can "release.manage" && (ctx.can "project.create" || List.member r.projectId ctx.leadOf)
 
 
+withoutEvent : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, Maybe Event )
+withoutEvent ( model, cmd ) =
+    ( model, cmd, Nothing )
+
+
+messages : Discard.Messages Msg
+messages =
+    { toModal = ModalMsg, toDiscard = DiscardMsg }
+
+
 
 -- VIEW
 
@@ -525,7 +550,7 @@ columns l =
     , Table.link (Table.columnId "title") (T.issues l) { text = \i -> i.key ++ " · " ++ i.title, target = \i -> Link.internal ("/issues/" ++ i.key) } [ Table.minWidth 260, Table.wrap ]
     , Table.text (Table.columnId "type") "Type" (.issueType >> Copy.issueType l) [ Table.width 110 ]
     , Table.text (Table.columnId "assignee") (Copy.assignee l) (.assigneeName >> Ui.assigneeText l) [ Table.width 170 ]
-    , Table.int (Table.columnId "estimate") (Copy.estimate l) .estimate [ Table.width 110, Table.alignRight, Table.footerSum ]
+    , Table.maybeInt (Table.columnId "estimate") (Copy.estimate l) Api.pointsOf [ Table.width 110, Table.alignRight, Table.footerSum ]
     ]
 
 
@@ -594,10 +619,11 @@ overlays ctx model =
             Settings.locale settings
     in
     [ Modal.view ModalMsg
-        [ Modal.settings settings ]
+        [ Modal.settings settings, Modal.onRequestClose CloseForm ]
         model.modal
         (T.editRelease l)
         [ ReleaseForm.view settings { toMsg = FormMsg, save = Save } [ draftView settings l model.draft ] model.form ]
+    , Discard.view settings { toDiscard = DiscardMsg, onDiscard = DropForm } model.discard
     , Modal.view MarkMsg
         [ Modal.settings settings
         , Modal.footer

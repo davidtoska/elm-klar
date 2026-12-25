@@ -73,7 +73,7 @@ syncControls d model =
                 model.assignee
         , estimate =
             if free "estimate" then
-                Select.setValue (Just issue.estimate) model.estimate
+                Select.setValue (Api.pointsOf issue) model.estimate
 
             else
                 model.estimate

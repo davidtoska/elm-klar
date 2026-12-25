@@ -277,3 +277,37 @@ test('J9 workflow edit: add a status and two transitions, undo, redo, save; remo
   await goto(page, server.url + '/projects/WEB/workflow');
   await page.wait('document.body.innerText.includes("No access")', 'the No access page for a viewer');
 });
+
+test('the wizard says every time that a key is taken, and asks before it is left (tracker-2-5, 2-6, 2-14)', { timeout: 240000 }, async () => {
+  await signedInAs(people.ada);
+  await goto(page, server.url + '/projects');
+  await ready();
+  await page.click('main a[href="/projects/new"]');
+  await page.wait('!!document.querySelector("#project-key")', 'the wizard');
+  for (const key of ['WEB', 'web', 'WEB']) {
+    await page.text('#project-key', '');
+    await gone(page, 'That key is taken.');
+    await page.text('#project-key', key);
+    await see(page, 'That key is taken.');
+  }
+  await page.text('#project-key', 'ASK');
+  await gone(page, 'That key is taken.');
+  await page.text('#project-name', 'Asks first');
+  await page.click('#wizard-next');
+  await page.wait('!!document.querySelector("[role=radio], input[type=radio]")', 'the template step');
+  await page.click('#wizard-next');
+  await see(page, 'The lead is a member too.');
+  await page.click('#wizard-next');
+  await see(page, 'Visibility');
+  await see(page, 'No members.');
+  await page.evaluate('history.back()');
+  await see(page, 'Leave without saving');
+  await press('Stay');
+  await gone(page, 'Leave without saving');
+  await see(page, 'Asks first');
+  await press('Cancel');
+  await see(page, 'Leave without saving');
+  await pressLast('Leave');
+  await page.wait('location.pathname === "/projects"', 'the list');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});

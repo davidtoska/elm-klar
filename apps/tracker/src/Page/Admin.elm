@@ -8,18 +8,12 @@ module Page.Admin exposing
     , view
     )
 
-{-| Administration: Users, Roles and the Audit log, one page model for the three routes. A person
-without the permission of the screen sees the forbidden page, named with the permission.
+{-| Administration: Users, Roles and the Audit log, one page model for the three routes.
 -}
 
 import Context exposing (Context, Out)
-import Copy.Admin as Text
 import Html exposing (Html)
-import Klar.Layout as Layout
 import Klar.Overlay as Overlay exposing (Overlay)
-import Klar.PageHeader as PageHeader
-import Klar.Settings as Settings
-import Klar.StatusPage as StatusPage
 import Page.Audit as Audit
 import Page.Roles as Roles
 import Page.Users as Users
@@ -79,50 +73,17 @@ lift wrap toMsg ( page, cmd, outs ) =
     ( wrap page, Cmd.map toMsg cmd, outs )
 
 
-permissionOf : AdminTab -> String
-permissionOf tab =
-    case tab of
-        AdminUsers ->
-            "user.manage"
+view : Context -> Model -> Html Msg
+view ctx model =
+    case model of
+        UsersPage page ->
+            Users.view ctx page |> Html.map UsersMsg
 
-        AdminRoles ->
-            "role.read"
+        RolesPage page ->
+            Roles.view ctx page |> Html.map RolesMsg
 
-        AdminAudit ->
-            "audit.read"
-
-
-view : Context -> AdminTab -> Model -> Html Msg
-view ctx tab model =
-    let
-        l =
-            Settings.locale ctx.settings
-
-        permission =
-            permissionOf tab
-    in
-    if ctx.can permission then
-        case model of
-            UsersPage page ->
-                Users.view ctx page |> Html.map UsersMsg
-
-            RolesPage page ->
-                Roles.view ctx page |> Html.map RolesMsg
-
-            AuditPage page ->
-                Audit.view ctx page |> Html.map AuditMsg
-
-    else
-        Layout.stack [ Layout.gap 4 ]
-            [ PageHeader.view [ PageHeader.title (Route.title l (Route.AdminRoute tab)) ]
-            , StatusPage.view
-                [ StatusPage.title (Text.noAccessTitle l)
-                , StatusPage.description (Text.needs l permission)
-                , StatusPage.reference permission
-                , StatusPage.settings ctx.settings
-                ]
-                StatusPage.forbidden
-            ]
+        AuditPage page ->
+            Audit.view ctx page |> Html.map AuditMsg
 
 
 overlays : Context -> Model -> List (Overlay Msg)

@@ -1,4 +1,4 @@
-module Page.Sprints.View exposing (formOverlay, view)
+module Page.Sprints.View exposing (formOverlay, manages, view)
 
 {-| The sprint list, the plan of one sprint and the create and edit form.
 -}
@@ -9,6 +9,7 @@ import Copy
 import Copy.Project as Copy
 import Copy.Sprint as Copy
 import Copy.SprintReport as T
+import Discard
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Badge as Badge
@@ -43,23 +44,25 @@ import Page.Sprints.Form exposing (fields, form)
 import Page.Sprints.Plan as Plan
 import Page.Sprints.Types exposing (Model, Msg(..))
 import Route exposing (SprintsTarget(..))
+import Ui
+
+
+{-| Whether the person may plan, start and close the sprints of a project: a lead only in the projects
+they lead.
+-}
+manages : Context -> Int -> Bool
+manages =
+    Context.leads "sprint.manage"
 
 
 view : Context -> Model -> Html Msg
 view ctx model =
-    let
-        settings =
-            ctx.settings
-
-        isAdmin =
-            ctx.can "sprint.manage"
-    in
     case model.target of
         SprintsListing ->
-            listView settings isAdmin model
+            listView ctx model
 
         SprintsPlan _ ->
-            detailView settings isAdmin model
+            detailView ctx model
 
         SprintsDetail _ ->
             Html.text ""
@@ -103,9 +106,12 @@ percent part whole =
         toFloat part * 100 / toFloat whole
 
 
-listView : Settings -> Bool -> Model -> Html Msg
-listView settings isAdmin model =
+listView : Context -> Model -> Html Msg
+listView ctx model =
     let
+        settings =
+            ctx.settings
+
         l =
             Settings.locale settings
     in
@@ -114,7 +120,7 @@ listView settings isAdmin model =
             [ PageHeader.title (Copy.sprints l)
             , PageHeader.subtitle (Copy.sprintsHint l)
             , PageHeader.actions
-                (if isAdmin then
+                (if List.any (.id >> manages ctx) (openProjects model) then
                     [ Button.view [ Button.id "sprint-new", Button.primary, Button.onClick (OpenForm Nothing), Button.settings settings ] (Copy.newSprint l) ]
 
                  else
@@ -137,8 +143,8 @@ listView settings isAdmin model =
                 [ Table.text (Table.columnId "name") (Copy.name l) .name [ Table.unsortable, Table.minWidth 200, Table.cell (\s -> Link.view [ Link.settings settings ] (Link.internal ("/sprints/" ++ String.fromInt s.id)) s.name) ]
                 , Table.text (Table.columnId "project") (Copy.project l) .projectKey [ Table.width 100, Table.unsortable ]
                 , Table.custom (Table.columnId "state") (Copy.status l) (stateBadge settings) [ Table.width 120, Table.unsortable ]
-                , Table.text (Table.columnId "start") (Copy.startDate l) .startDate [ Table.width 120, Table.unsortable ]
-                , Table.text (Table.columnId "end") (Copy.endDate l) .endDate [ Table.width 120, Table.unsortable ]
+                , Table.text (Table.columnId "start") (Copy.startDate l) (.startDate >> Ui.dayText settings) [ Table.width 120, Table.unsortable ]
+                , Table.text (Table.columnId "end") (Copy.endDate l) (.endDate >> Ui.dayText settings) [ Table.width 120, Table.unsortable ]
                 , Table.int (Table.columnId "points") (Copy.plannedPoints l) .points [ Table.width 110, Table.unsortable, Table.alignRight ]
                 , Table.int (Table.columnId "committed") (T.committedTile l) .committedPoints [ Table.width 110, Table.unsortable, Table.alignRight ]
                 , Table.trend (Table.columnId "burndown") (T.burndownTitle l) (\sp -> List.map toFloat sp.spark) [ Table.unsortable ]
@@ -150,7 +156,7 @@ listView settings isAdmin model =
             , Table.rowActions
                 (\s ->
                     Menu.link (Copy.openReport l) (Link.internal ("/sprints/" ++ String.fromInt s.id))
-                        :: (if isAdmin && s.state /= "closed" then
+                        :: (if manages ctx s.projectId && s.state /= "closed" then
                                 [ Menu.item (Copy.edit l) (OpenForm (Just s)) ]
 
                             else
@@ -165,9 +171,19 @@ listView settings isAdmin model =
         ]
 
 
-detailView : Settings -> Bool -> Model -> Html Msg
-detailView settings isAdmin model =
+{-| The projects that can take a new sprint.
+-}
+openProjects : Model -> List Api.Project
+openProjects model =
+    Remote.toMaybe model.projects |> Maybe.withDefault [] |> List.filter (not << .archived)
+
+
+detailView : Context -> Model -> Html Msg
+detailView ctx model =
     let
+        settings =
+            ctx.settings
+
         l =
             Settings.locale settings
 
@@ -175,7 +191,7 @@ detailView settings isAdmin model =
             Remote.toMaybe model.sprint |> Maybe.map .name |> Maybe.withDefault (Copy.sprints l)
 
         actions =
-            case ( isAdmin, Remote.toMaybe model.sprint ) of
+            case ( Maybe.map (.projectId >> manages ctx) (Remote.toMaybe model.sprint) |> Maybe.withDefault False, Remote.toMaybe model.sprint ) of
                 ( True, Just sprint ) ->
                     List.filterMap identity
                         [ if sprint.state == "closed" then
@@ -204,25 +220,28 @@ detailView settings isAdmin model =
             , PageHeader.backLink { href = "/sprints", label = Copy.sprints l }
             , PageHeader.actions actions
             ]
-            :: RemoteView.view [ RemoteView.id "sprint-detail", RemoteView.onRetry Reload, RemoteView.settings settings ] model.sprint (detailBody settings isAdmin model)
+            :: RemoteView.view [ RemoteView.id "sprint-detail", RemoteView.onRetry Reload, RemoteView.settings settings ] model.sprint (detailBody ctx model)
         )
 
 
-detailBody : Settings -> Bool -> Model -> Sprint -> List (Html Msg)
-detailBody settings isAdmin model sprint =
+detailBody : Context -> Model -> Sprint -> List (Html Msg)
+detailBody ctx model sprint =
     let
+        settings =
+            ctx.settings
+
         l =
             Settings.locale settings
 
         editable =
-            isAdmin && sprint.state /= "closed"
+            manages ctx sprint.projectId && sprint.state /= "closed"
 
         planned =
             sprint.issueCount
     in
     [ Card.view [ Card.title (Copy.sprintSummary l) ]
         [ Layout.stack [ Layout.gap 4 ]
-            [ Layout.row [ Layout.gap 3, Layout.alignCenter ] [ stateBadge settings sprint, Text.text (sprint.startDate ++ " – " ++ sprint.endDate) ]
+            [ Layout.row [ Layout.gap 3, Layout.alignCenter ] [ stateBadge settings sprint, Text.text (Ui.periodText settings sprint) ]
             , if sprint.goal == "" then
                 Html.text ""
 
@@ -275,9 +294,12 @@ nonEmptyOr fallback value =
         value
 
 
-formView : Settings -> Model -> Html Msg
-formView settings model =
+formView : Context -> Model -> Html Msg
+formView ctx model =
     let
+        settings =
+            ctx.settings
+
         l =
             Settings.locale settings
 
@@ -291,7 +313,7 @@ formView settings model =
             model.editing /= Nothing
 
         projectOptions =
-            Remote.map (List.filter (not << .archived) >> List.map (\p -> Select.option p.id (p.key ++ " · " ++ p.name))) model.projects
+            Remote.map (List.filter (\p -> not p.archived && (editing || manages ctx p.id)) >> List.map (\p -> Select.option p.id (p.key ++ " · " ++ p.name))) model.projects
     in
     FormLayout.view [ FormLayout.id "sprint-form", FormLayout.onSubmit Save, FormLayout.saving saving ]
         [ Form.summary v
@@ -317,19 +339,24 @@ formView settings model =
 
 {-| The sprint form in a modal, for a new sprint (from the list) and an edit (from the list and the plan page).
 -}
-formOverlay : Settings -> Model -> Overlay Msg
-formOverlay settings model =
+formOverlay : Context -> Model -> List (Overlay Msg)
+formOverlay ctx model =
     let
+        settings =
+            ctx.settings
+
         l =
             Settings.locale settings
     in
-    Modal.view FormModalMsg
-        [ Modal.settings settings ]
-        model.formModal
+    [ Modal.view FormModalMsg
+        [ Modal.settings settings, Modal.onRequestClose CloseForm ]
+        model.modal
         (if model.editing == Nothing then
             Copy.newSprint l
 
          else
             Copy.editSprint l
         )
-        [ formView settings model ]
+        [ formView ctx model ]
+    , Discard.view settings { toDiscard = DiscardMsg, onDiscard = DropForm } model.discard
+    ]

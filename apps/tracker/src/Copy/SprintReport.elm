@@ -35,6 +35,7 @@ module Copy.SprintReport exposing
 -}
 
 import Copy exposing (pick)
+import Copy.Count as Count
 import Klar.Locale exposing (Locale)
 
 
@@ -75,7 +76,7 @@ daysLeftTile l =
 
 points : Locale -> Int -> String
 points l n =
-    String.fromInt n ++ pick l " points" " poeng"
+    Count.points l n
 
 
 burndownTitle : Locale -> String
@@ -143,17 +144,17 @@ startAsk : Locale -> { points : Int, issues : Int, capacity : Int } -> String
 startAsk l v =
     pick l
         ("Start with a commitment of "
-            ++ String.fromInt v.points
-            ++ " points in "
-            ++ String.fromInt v.issues
-            ++ " issues. The commitment is frozen: issues added later count as added after start."
+            ++ Count.points l v.points
+            ++ " in "
+            ++ Count.issues l v.issues
+            ++ ". The commitment is frozen: issues added later count as added after start."
             ++ capacityNote l v.points v.capacity
         )
         ("Start med en forpliktelse på "
-            ++ String.fromInt v.points
-            ++ " poeng i "
-            ++ String.fromInt v.issues
-            ++ " saker. Forpliktelsen fryses: saker som legges til senere telles som lagt til etter start."
+            ++ Count.points l v.points
+            ++ " i "
+            ++ Count.issues l v.issues
+            ++ ". Forpliktelsen fryses: saker som legges til senere telles som lagt til etter start."
             ++ capacityNote l v.points v.capacity
         )
 
@@ -164,16 +165,16 @@ capacityNote l committed capacity =
         ""
 
     else if committed > capacity then
-        pick l (" That is " ++ String.fromInt (committed - capacity) ++ " points over the capacity of " ++ String.fromInt capacity ++ ".") (" Det er " ++ String.fromInt (committed - capacity) ++ " poeng over kapasiteten på " ++ String.fromInt capacity ++ ".")
+        pick l (" That is " ++ Count.points l (committed - capacity) ++ " over the capacity of " ++ String.fromInt capacity ++ ".") (" Det er " ++ String.fromInt (committed - capacity) ++ " poeng over kapasiteten på " ++ String.fromInt capacity ++ ".")
 
     else
-        pick l (" Capacity: " ++ String.fromInt capacity ++ " points.") (" Kapasitet: " ++ String.fromInt capacity ++ " poeng.")
+        pick l " Capacity: " " Kapasitet: " ++ Count.points l capacity ++ "."
 
 
 overCapacity : Locale -> Int -> Int -> String
 overCapacity l committed capacity =
     pick l
-        ("The commitment of " ++ String.fromInt committed ++ " points is above the capacity of " ++ String.fromInt capacity ++ ".")
+        ("The commitment of " ++ Count.points l committed ++ " is above the capacity of " ++ String.fromInt capacity ++ ".")
         ("Forpliktelsen på " ++ String.fromInt committed ++ " poeng er over kapasiteten på " ++ String.fromInt capacity ++ ".")
 
 
@@ -189,9 +190,13 @@ closeTitle l name =
 
 closeAsk : Locale -> Int -> String
 closeAsk l n =
-    pick l
-        (String.fromInt n ++ " issues are not done. Where do they go?")
-        (String.fromInt n ++ " saker er ikke ferdige. Hvor skal de?")
+    if n == 1 then
+        pick l "1 issue is not done. Where does it go?" "1 sak er ikke ferdig. Hvor skal den?"
+
+    else
+        pick l
+            (String.fromInt n ++ " issues are not done. Where do they go?")
+            (String.fromInt n ++ " saker er ikke ferdige. Hvor skal de?")
 
 
 closeNothingOpen : Locale -> String
@@ -221,9 +226,9 @@ capacityTitle l =
 
 capacityOf : Locale -> Int -> Int -> String
 capacityOf l committed capacity =
-    String.fromInt committed ++ " / " ++ String.fromInt capacity ++ pick l " points" " poeng"
+    String.fromInt committed ++ " / " ++ Count.points l capacity
 
 
 velocityHint : Locale -> Int -> String
 velocityHint l n =
-    pick l ("Velocity of the last three sprints: " ++ String.fromInt n ++ " points") ("Hastighet de tre siste sprintene: " ++ String.fromInt n ++ " poeng")
+    pick l "Velocity of the last three sprints: " "Hastighet de tre siste sprintene: " ++ Count.points l n

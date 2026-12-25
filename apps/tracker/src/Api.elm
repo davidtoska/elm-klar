@@ -27,6 +27,7 @@ module Api exposing
     , failureProblem
     , get
     , getIn
+    , isMissing
     , issueDecoder
     , issueDetailDecoder
     , issuePageDecoder
@@ -37,6 +38,7 @@ module Api exposing
     , momentDecoder
     , newKeyBook
     , pageDecoder
+    , pointsOf
     , projectDecoder
     , projectDetailDecoder
     , projectsDecoder
@@ -62,7 +64,7 @@ import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Form.Submission as Submission
-import Klar.Remote as Remote
+import Klar.Remote as Remote exposing (Remote)
 import Time
 import Url.Builder
 
@@ -117,6 +119,7 @@ type alias Issue =
     , assigneeId : Maybe Int
     , sprintId : Maybe Int
     , parentId : Maybe Int
+    , estimated : Bool
     }
 
 
@@ -328,6 +331,30 @@ issueDecoder =
         |> andMap (D.field "assigneeId" (D.nullable D.int))
         |> andMap (D.field "sprintId" (D.nullable D.int))
         |> andMap (D.field "parentId" (D.nullable D.int))
+        |> andMap (D.field "estimated" D.bool)
+
+
+{-| The server has no such record for this person: the address is wrong, or names what they may not see.
+-}
+isMissing : Remote a -> Bool
+isMissing remote =
+    case remote of
+        Remote.Failed problem ->
+            Remote.kind problem == Remote.notFound
+
+        _ ->
+            False
+
+
+{-| The estimate in points: nothing for an issue without one, which is not the same as 0.
+-}
+pointsOf : Issue -> Maybe Int
+pointsOf issue =
+    if issue.estimated then
+        Just issue.estimate
+
+    else
+        Nothing
 
 
 {-| Every moment in the API is Unix milliseconds.

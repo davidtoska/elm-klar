@@ -441,7 +441,16 @@ update msg model =
             LiveGlue.apply events { model | live = live } |> Tuple.mapSecond (\extra -> Cmd.batch [ Cmd.map LiveMsg cmd, extra ])
 
         RefreshPage ->
-            enterRoute (clearPages { model | live = Live.clearStale model.live })
+            let
+                fresh =
+                    { model | live = Live.clearStale model.live }
+            in
+            case ( model.route, model.pages.issue |> Maybe.andThen Issue.refreshMsg ) of
+                ( IssueRoute _, Just inner ) ->
+                    update (IssueMsg inner) fresh
+
+                _ ->
+                    enterRoute (clearPages fresh)
 
         PreferencesSaved _ ->
             ( model, Cmd.none )

@@ -174,11 +174,28 @@ context model =
 -}
 shortcutsOf : Model -> List (Shortcut.Shortcut Msg)
 shortcutsOf model =
+    let
+        bulkKeys toMsg =
+            if (context model).can "issue.bulk" then
+                List.map (Shortcut.map toMsg) (Issues.pageKeys (localeOf model))
+
+            else
+                []
+    in
     Shortcuts.all (localeOf model)
         { palette = OpenPalette, help = OpenHelp, create = OpenQuick, search = FocusSearch, undo = UndoNewest, go = GoTarget }
         ++ (case ( model.route, model.pages.workspace ) of
                 ( WorkspaceRoute _, Just page ) ->
                     List.map (Shortcut.map WorkspaceMsg) (Workspace.shortcuts (localeOf model) page)
+
+                ( IssueRoute _, _ ) ->
+                    List.map (Shortcut.map IssueMsg) (Issue.pageKeys (localeOf model))
+
+                ( BacklogRoute, _ ) ->
+                    bulkKeys IssuesMsg
+
+                ( MyRoute _, _ ) ->
+                    bulkKeys MyMsg
 
                 _ ->
                     []

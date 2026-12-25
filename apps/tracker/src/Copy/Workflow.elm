@@ -56,6 +56,7 @@ module Copy.Workflow exposing
 -}
 
 import Copy exposing (pick)
+import Copy.Count as Count
 import Klar.Locale exposing (Locale)
 
 
@@ -314,7 +315,7 @@ moveIssuesHint l =
 
 remapLabel : Locale -> String -> Int -> String
 remapLabel l name n =
-    pick l (name ++ " (" ++ String.fromInt n ++ " issues) goes to") (name ++ " (" ++ String.fromInt n ++ " saker) går til")
+    name ++ " (" ++ Count.issues l n ++ pick l ") goes to" ") går til"
 
 
 chooseTarget : Locale -> String

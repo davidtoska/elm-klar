@@ -21,6 +21,7 @@ import Api exposing (Failure, Page, Sprint)
 import Api.Sprint as ApiSprint exposing (Item, Report)
 import Context exposing (Context)
 import Copy
+import Copy.Count as Count
 import Copy.Sprint as CopySprint
 import Copy.SprintReport as T
 import Html exposing (Html)
@@ -47,6 +48,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Sprint
+import Ui
 
 
 type alias Model =
@@ -290,11 +292,6 @@ lifecycle action payload model =
 -- VIEW
 
 
-stateBadge : Settings -> Sprint -> Html msg
-stateBadge settings sprint =
-    Text.text (CopySprint.sprintState (Settings.locale settings) sprint.state)
-
-
 view : Context -> Model -> Html Msg
 view ctx model =
     let
@@ -349,11 +346,7 @@ content settings model report =
         l =
             Settings.locale settings
     in
-    [ Layout.row [ Layout.gap 3, Layout.alignCenter ]
-        [ stateBadge settings report.sprint
-        , Text.text (report.sprint.startDate ++ " – " ++ report.sprint.endDate)
-        , Text.text report.sprint.projectKey
-        ]
+    [ Text.paragraph (String.join " · " [ CopySprint.sprintState l report.sprint.state, Ui.periodText settings report.sprint, report.sprint.projectKey ])
     , if report.sprint.goal == "" then
         Html.text ""
 
@@ -390,26 +383,16 @@ tiles settings report =
             Settings.locale settings
 
         tile id label value caption =
-            Stat.view [ Stat.id id, Stat.label label, Stat.int value, Stat.unit (pointsUnit l), Stat.caption caption, Stat.settings settings ]
+            Stat.view [ Stat.id id, Stat.label label, Stat.int value, Stat.unit (Count.pointsWord l value), Stat.caption caption, Stat.settings settings ]
     in
     Stat.row
-        [ tile "sprint-tile-committed" (T.committedTile l) report.committedPoints (issuesCaption l report.committedIssues)
-        , tile "sprint-tile-completed" (T.completedTile l) report.completedPoints (issuesCaption l report.completedIssues)
-        , tile "sprint-tile-added" (T.addedAfterStart l) report.addedPoints (issuesCaption l report.addedIssues)
-        , tile "sprint-tile-removed" (T.removedTile l) report.removedPoints (issuesCaption l report.removedIssues)
+        [ tile "sprint-tile-committed" (T.committedTile l) report.committedPoints (Count.issues l report.committedIssues)
+        , tile "sprint-tile-completed" (T.completedTile l) report.completedPoints (Count.issues l report.completedIssues)
+        , tile "sprint-tile-added" (T.addedAfterStart l) report.addedPoints (Count.issues l report.addedIssues)
+        , tile "sprint-tile-removed" (T.removedTile l) report.removedPoints (Count.issues l report.removedIssues)
         , tile "sprint-tile-remaining" (T.remainingTile l) report.remainingPoints (T.velocityHint l report.velocity)
         , Stat.view [ Stat.id "sprint-tile-days", Stat.label (T.daysLeftTile l), Stat.int report.daysLeft, Stat.settings settings ]
         ]
-
-
-pointsUnit : Locale -> String
-pointsUnit l =
-    Copy.pick l "points" "poeng"
-
-
-issuesCaption : Locale -> Int -> String
-issuesCaption l n =
-    String.fromInt n ++ Copy.pick l " issues" " saker"
 
 
 {-| Remaining points per day against the ideal line (dashed), weekends flat.

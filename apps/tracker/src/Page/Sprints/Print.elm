@@ -8,6 +8,7 @@ button and keeps rows whole.
 import Api.Sprint exposing (Report)
 import Context exposing (Context)
 import Copy
+import Copy.Count as Count
 import Copy.Sprint as CopySprint
 import Copy.SprintReport as T
 import Html exposing (Html)
@@ -23,6 +24,7 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.Sprints.Report as Report exposing (Model, Msg(..))
+import Ui
 
 
 view : Context -> Model -> Html Msg
@@ -70,17 +72,17 @@ document ctx model report =
         line label value =
             DescriptionList.text label value
     in
-    [ Text.text (report.projectName ++ " (" ++ sprint.projectKey ++ ") · " ++ sprint.startDate ++ " – " ++ sprint.endDate ++ " · " ++ CopySprint.sprintState l sprint.state)
+    [ Text.text (report.projectName ++ " (" ++ sprint.projectKey ++ ") · " ++ Ui.periodText settings sprint ++ " · " ++ CopySprint.sprintState l sprint.state)
     , if sprint.goal == "" then
         Html.text ""
 
       else
         Text.paragraph sprint.goal
     , DescriptionList.view [ DescriptionList.columns 3, DescriptionList.settings settings ]
-        [ line (T.committedTile l) (T.points l report.committedPoints ++ ", " ++ String.fromInt report.committedIssues)
-        , line (T.completedTile l) (T.points l report.completedPoints ++ ", " ++ String.fromInt report.completedIssues)
-        , line (T.addedAfterStart l) (T.points l report.addedPoints ++ ", " ++ String.fromInt report.addedIssues)
-        , line (T.removedTile l) (T.points l report.removedPoints ++ ", " ++ String.fromInt report.removedIssues)
+        [ line (T.committedTile l) (T.points l report.committedPoints ++ ", " ++ Count.issues l report.committedIssues)
+        , line (T.completedTile l) (T.points l report.completedPoints ++ ", " ++ Count.issues l report.completedIssues)
+        , line (T.addedAfterStart l) (T.points l report.addedPoints ++ ", " ++ Count.issues l report.addedIssues)
+        , line (T.removedTile l) (T.points l report.removedPoints ++ ", " ++ Count.issues l report.removedIssues)
         , line (T.remainingTile l) (T.points l report.remainingPoints)
         , line (T.daysLeftTile l) (String.fromInt report.daysLeft)
         , line (T.capacityTitle l) (T.capacityOf l report.committedPoints report.capacityTotal)
@@ -88,7 +90,7 @@ document ctx model report =
         ]
     , Html.div [ Attr.class "print-row" ] [ Report.burndown settings True (Remote.Loaded report) ]
     , Report.groupedTable settings TableMsg model.table False report
-    , Text.text (T.generatedOn l report.today)
+    , Text.text (T.generatedOn l (Ui.dayText settings report.today))
     , if report.sprint.state == "planned" then
         Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (T.noCommitment l)
 

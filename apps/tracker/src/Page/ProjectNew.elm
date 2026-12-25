@@ -2,6 +2,7 @@ module Page.ProjectNew exposing
     ( Model
     , Msg
     , init
+    , isDirty
     , update
     , view
     )
@@ -43,6 +44,7 @@ import Klar.TextInput as TextInput
 import Klar.Transfer as Transfer
 import Klar.Validate as Validate
 import Page.Projects.Event as Event exposing (Event)
+import Url
 import Workflow
 
 
@@ -125,11 +127,19 @@ init ctx =
             Form.init form
                 |> Form.set fields.visibility (Just "workspace")
                 |> Form.set fields.template (Just "scrum")
+                |> Form.markClean
         , users = Remote.NotAsked
         , templates = Remote.NotAsked
         , status = FormLayout.Idle
         , keys = Api.newKeyBook ctx.keySeed
         }
+
+
+{-| Whether something was typed or chosen, for the leave guard.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    Form.isDirty model.form
 
 
 load : Context -> Model -> ( Model, Cmd Msg )
@@ -175,12 +185,16 @@ update ctx msg model =
                 ( state, cmd ) =
                     Form.update form inner model.form
 
+                typed =
+                    Form.get fields.key state
+
                 key =
-                    String.toUpper (String.trim (Form.get fields.key state))
+                    String.toUpper (String.trim typed)
             in
-            if key /= String.toUpper (String.trim (Form.get fields.key model.form)) && String.length key >= 2 then
+            -- Every new text asks, also one that only differs in case: the last answer went with the old text.
+            if typed /= Form.get fields.key model.form && String.length key >= 2 then
                 ( { model | form = Form.awaiting fields.key state }
-                , Cmd.batch [ Cmd.map FormMsg cmd, Api.get ("projects/key-free?key=" ++ key) Flow.keyFreeDecoder (KeyAnswered (String.trim (Form.get fields.key state))) ]
+                , Cmd.batch [ Cmd.map FormMsg cmd, Api.get ("projects/key-free?key=" ++ Url.percentEncode key) Flow.keyFreeDecoder (KeyAnswered typed) ]
                 , Nothing
                 )
 
@@ -238,7 +252,7 @@ update ctx msg model =
                         )
 
         Replied (Ok detail) ->
-            ( { model | status = FormLayout.Idle, keys = Api.keyDone model.keys }, Cmd.none, Just (Event.Saved detail) )
+            ( { model | status = FormLayout.Idle, form = Form.markClean model.form, keys = Api.keyDone model.keys }, Cmd.none, Just (Event.Saved detail) )
 
         Replied (Err failure) ->
             if failure.status == 422 && not (Dict.isEmpty failure.fields) then
@@ -393,9 +407,18 @@ view ctx model =
         ]
 
 
+visibilityName : Locale -> String -> String
+visibilityName l value =
+    if value == "private" then
+        Copy.pick l "Private" "Privat"
+
+    else
+        Copy.pick l "Workspace" "Arbeidsområde"
+
+
 visibilities : Locale -> List (Select.Option String)
 visibilities l =
-    [ Select.option "workspace" (Copy.pick l "Workspace" "Arbeidsområde"), Select.option "private" (Copy.pick l "Private" "Privat") ]
+    [ Select.option "workspace" (visibilityName l "workspace"), Select.option "private" (visibilityName l "private") ]
 
 
 preview : Settings.Settings -> Maybe String -> List Template -> Html Msg
@@ -447,6 +470,13 @@ reviewList ctx model =
                 |> Maybe.map .name
                 |> Maybe.withDefault ""
 
+        orNone none value =
+            if String.trim value == "" then
+                none
+
+            else
+                value
+
         row label value step =
             DescriptionList.html label (Layout.row [ Layout.gap 3, Layout.alignCenter ] [ Html.text value, Button.view [ Button.onClick (GoTo step), Button.small, Button.settings ctx.settings ] (W.edit l ++ " " ++ String.toLower label) ])
     in
@@ -455,8 +485,10 @@ reviewList ctx model =
         , DescriptionList.view [ DescriptionList.settings ctx.settings ]
             [ row (Copy.key l) (String.toUpper (Form.get fields.key model.form)) Basics
             , row (Copy.name l) (Form.get fields.name model.form) Basics
+            , row (Copy.description l) (orNone "–" (Form.get fields.description model.form)) Basics
+            , row (W.visibility l) (visibilityName l (Form.get fields.visibility model.form |> Maybe.withDefault "workspace")) Basics
             , row (W.template l) templateName TemplateStep
-            , row (W.membersStep l) (String.join ", " (List.map nameOf (Form.get fields.members model.form))) Members
+            , row (W.membersStep l) (orNone (CopyProject.noMembers l) (String.join ", " (List.map nameOf (Form.get fields.members model.form)))) Members
             , row (CopyProject.lead l) (Maybe.map nameOf (Form.get fields.lead model.form) |> Maybe.withDefault (CopyProject.noLead l)) Members
             ]
         ]

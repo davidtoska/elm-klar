@@ -52,6 +52,7 @@ module Copy.Admin exposing
 -}
 
 import Copy exposing (pick)
+import Klar.Format as Format
 import Klar.Locale exposing (Locale)
 
 
@@ -188,8 +189,8 @@ deactivateBody l n =
 
     else
         pick l
-            ("They own " ++ String.fromInt n ++ " open issues. Choose what happens to them.")
-            ("De eier " ++ String.fromInt n ++ " åpne saker. Velg hva som skjer med dem.")
+            ("They own " ++ String.fromInt n ++ " open " ++ Format.plural l n { one = "issue. Choose what happens to it.", other = "issues. Choose what happens to them." })
+            ("De eier " ++ String.fromInt n ++ Format.plural l n { one = " åpen sak. Velg hva som skjer med den.", other = " åpne saker. Velg hva som skjer med dem." })
 
 
 deactivate : Locale -> String
@@ -422,6 +423,18 @@ actionName l action =
 
         "close" ->
             pick l "Closed" "Lukket"
+
+        "sprint.start" ->
+            pick l "Sprint started" "Sprint startet"
+
+        "sprint.close" ->
+            pick l "Sprint closed" "Sprint avsluttet"
+
+        "workflow.update" ->
+            pick l "Workflow changed" "Arbeidsflyt endret"
+
+        "comment.add" ->
+            pick l "Commented" "Kommenterte"
 
         "release" ->
             pick l "Released" "Utgitt"

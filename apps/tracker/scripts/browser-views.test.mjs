@@ -21,7 +21,7 @@ after(async () => {
 }, { timeout: 120000 });
 
 const expectedRefusals = /status of 40[13]|status of 409|Failed to load resource/;
-const summaryText = `(() => { const m = document.body.innerText.match(/(\\d[\\d\\s]*) issues, (\\d+) points/); return m ? Number(m[1].replace(/\\s/g, '')) : null; })()`;
+const summaryText = `(() => { const m = document.body.innerText.match(/(\\d[\\d\\s]*) issues?, (\\d+) points?/); return m ? Number(m[1].replace(/\\s/g, '')) : null; })()`;
 const ready = async () => {
   await page.wait('!!document.querySelector("h1")', 'a heading');
   await page.wait('!document.querySelector("[aria-busy=true]")', 'the list to finish loading');

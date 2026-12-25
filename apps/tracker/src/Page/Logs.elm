@@ -15,6 +15,7 @@ tables over GET /audit and GET /activity.
 
 import Api exposing (Failure, Page)
 import Copy
+import Copy.Activity as CopyActivity
 import CopyReports as Text
 import Html exposing (Html)
 import Klar.EmptyState as EmptyState
@@ -306,7 +307,7 @@ feedTable settings model =
             , Table.text (Table.columnId "title") (Copy.title l) .issueTitle [ Table.minWidth 220, Table.wrap, Table.unsortable ]
             , Table.text (Table.columnId "change")
                 (Text.kindLabel l)
-                (\r -> Copy.activityLine l { actor = r.actorName, kind = r.kind, field = r.field, old = r.oldValue, new = r.newValue })
+                (CopyActivity.feedLine l)
                 [ Table.minWidth 300, Table.wrap, Table.unsortable ]
             ]
         , Table.pageSizes [ 25, 50, 100 ]

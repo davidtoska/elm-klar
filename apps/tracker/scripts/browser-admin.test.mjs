@@ -43,6 +43,7 @@ test('C8b roles: the viewer has no Administration section and /admin/audit says 
   await ready('/admin/audit');
   await see(page, 'No access');
   await see(page, 'audit.read');
+  assert.deepEqual(await checkPage(page), [], 'one h1 on the page (tracker-2-26)');
   const cookie = await apiSignIn(server.url, people.vera);
   assert.equal((await api(server.url, cookie, 'GET', '/api/audit')).status, 403);
   assert.equal((await api(server.url, cookie, 'GET', '/api/admin/users')).status, 403);
@@ -133,4 +134,45 @@ test('A3 audit: the drawer shows from and to of an edit and the reason of a WIP 
   })()`);
   assert.equal(result.lines, result.total + 1, `CSV lines for total ${result.total}`);
   assert.deepEqual(problems(page, refusals), []);
+});
+
+test('the dates of the audit log are date fields that say when a text is none, also in Norwegian (tracker-2-9)', { timeout: 240000 }, async () => {
+  await freshSession();
+  await signIn(page, server.url, people.ada);
+  await ready('/admin/audit');
+  await page.text('#audit-from', 'abc');
+  await page.key('Tab');
+  await page.wait('document.querySelector("#audit-from").getAttribute("aria-invalid") === "true"', 'the field to be marked');
+  await page.click('button', 'Norsk');
+  await see(page, 'Logg ut');
+  try {
+    await ready('/admin/audit');
+    await page.text('#audit-from', '16.12.2026');
+    await page.key('Tab');
+    const total = await page.evaluate('fetch("/api/audit?pageSize=1&from=2026-12-16").then(r => r.json()).then(r => r.total)');
+    await page.wait(`document.body.innerText.includes('av ${total}')`, `the ${total} rows of the day`);
+  } finally {
+    await page.click('button', 'English');
+    await see(page, 'Sign out');
+  }
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('demoting the last administrator is an error on the role (tracker-2-19)', { timeout: 180000 }, async () => {
+  await freshSession();
+  await signIn(page, server.url, people.ada);
+  const own = await page.evaluate('fetch("/api/admin/users?q=ada%40").then(r => r.json()).then(r => r.items[0])');
+  await ready('/admin/users');
+  await page.wait(`!!document.querySelector('#user-active-${own.id}')`, 'the row');
+  await page.evaluate(`document.querySelector('#user-active-${own.id}').closest('tr').querySelector('button[aria-haspopup]').id ||= 'row-menu'`);
+  await page.click(`[id="${await page.evaluate(`document.querySelector('#user-active-${own.id}').closest('tr').querySelector('button[aria-haspopup]').id`)}"]`);
+  await page.click('[role=menuitem]', 'Edit');
+  await page.wait('!!document.querySelector("#user-save")', 'the form');
+  await page.click('#user-role');
+  await page.click('[role=option]', 'Member: Creates and edits issues.');
+  await page.click('#user-save');
+  await see(page, 'at least one active administrator');
+  await page.wait('document.querySelector("#user-role").getAttribute("aria-invalid") === "true"', 'the role to be marked');
+  assert.notEqual(await page.evaluate('document.querySelector("#user-name").getAttribute("aria-invalid")'), 'true');
+  assert.deepEqual(problems(page, /status of 40[139]|status of 422|Failed to load resource/), []);
 });

@@ -164,7 +164,7 @@ view settings { canManage, canWorkflow } key detail current body =
 -}
 manages : Context -> String -> ProjectDetail -> Bool
 manages ctx permission d =
-    ctx.can permission && (ctx.can "project.create" || List.member d.project.id ctx.leadOf)
+    Context.leads permission ctx d.project.id
 
 
 {-| Which tabs the person gets: settings and workflow need the project's own permissions.

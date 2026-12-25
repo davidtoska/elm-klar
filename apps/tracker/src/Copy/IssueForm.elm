@@ -17,6 +17,7 @@ module Copy.IssueForm exposing
     , reloadForm
     , required
     , resolverLabel
+    , saved
     , typeLabel
     )
 
@@ -44,6 +45,11 @@ addAnother l =
 created : Locale -> String -> String
 created l key =
     pick l ("Created " ++ key) ("Opprettet " ++ key)
+
+
+saved : Locale -> String -> String
+saved l key =
+    pick l (key ++ " is saved") (key ++ " er lagret")
 
 
 draftBack : Locale -> String

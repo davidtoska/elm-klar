@@ -1,17 +1,16 @@
 module Page.NotFound exposing (view)
 
-{-| Not found, drawn inside the shell.
+{-| Not found, drawn inside the shell: an address the application does not have, and a project, an
+issue or a sprint that does not exist or that the person may not know of.
 -}
 
 import Context exposing (Context)
 import Copy
 import Html exposing (Html)
 import Klar.Button as Button
-import Klar.EmptyState as EmptyState
-import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.PageHeader as PageHeader
 import Klar.Settings as Settings
+import Klar.StatusPage as StatusPage
 
 
 view : Context -> Html msg
@@ -20,12 +19,10 @@ view ctx =
         l =
             Settings.locale ctx.settings
     in
-    Layout.stack [ Layout.gap 4 ]
-        [ PageHeader.view [ PageHeader.title (Copy.notFound l) ]
-        , EmptyState.view
-            [ EmptyState.title (Copy.notFound l)
-            , EmptyState.description (Copy.notFoundHint l)
-            , EmptyState.settings ctx.settings
-            , EmptyState.actions [ Button.view [ Button.primary, Button.href (Link.internal "/issues"), Button.settings ctx.settings ] (Copy.backlog l) ]
-            ]
+    StatusPage.view
+        [ StatusPage.title (Copy.notFound l)
+        , StatusPage.description (Copy.notFoundHint l)
+        , StatusPage.settings ctx.settings
+        , StatusPage.actions [ Button.view [ Button.primary, Button.href (Link.internal "/issues"), Button.settings ctx.settings ] (Context.issuesTitle ctx) ]
         ]
+        StatusPage.pageNotFound

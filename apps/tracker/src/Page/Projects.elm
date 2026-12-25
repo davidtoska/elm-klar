@@ -3,6 +3,7 @@ module Page.Projects exposing
     , Msg(..)
     , init
     , isDirty
+    , isMissing
     , overlays
     , update
     , view
@@ -236,13 +237,52 @@ overlays ctx model =
             []
 
 
-{-| Whether the page holds unsaved work (the workflow editor), for the leave guard.
+{-| The project or the release of the address does not exist, or the person may not know of it.
+-}
+isMissing : Model -> Bool
+isMissing model =
+    case model of
+        Listing _ ->
+            False
+
+        Creating _ ->
+            False
+
+        Overview page ->
+            Api.isMissing page.detail
+
+        Settings page ->
+            Api.isMissing page.detail
+
+        Workflow page ->
+            Api.isMissing page.detail
+
+        Roadmap page ->
+            Api.isMissing page.detail
+
+        Schedule page ->
+            Api.isMissing page.detail
+
+        Releases page ->
+            Api.isMissing page.detail
+
+        Release page ->
+            Api.isMissing page.detail
+
+        ReleasePrint page ->
+            Api.isMissing page.detail
+
+
+{-| Whether the page holds unsaved work (the workflow editor, the new project), for the leave guard.
 -}
 isDirty : Model -> Bool
 isDirty model =
     case model of
         Workflow page ->
             WorkflowEdit.isDirty page
+
+        Creating page ->
+            ProjectNew.isDirty page
 
         _ ->
             False

@@ -6,6 +6,7 @@ module Page.Board.Card exposing (view)
 import Api exposing (Issue)
 import Copy
 import Copy.Board as T
+import Copy.Count as Count
 import Copy.Sprint as Copy
 import Html exposing (Html)
 import Klar.Badge as Badge
@@ -41,11 +42,12 @@ view settings blocked issue =
         [ Layout.row [ Layout.gap 2, Layout.wrap ]
             [ Badge.status Theme.Neutral (Copy.issueType l issue.issueType)
             , Badge.status (priorityTone issue.priority) (Copy.priorityName l issue.priority)
-            , if issue.estimate > 0 then
-                Badge.view [ Badge.outline, Badge.settings settings ] (String.fromInt issue.estimate ++ " " ++ Copy.estimate l)
+            , case Api.pointsOf issue of
+                Just points ->
+                    Badge.view [ Badge.outline, Badge.settings settings ] (Count.points l points)
 
-              else
-                Html.text ""
+                Nothing ->
+                    Html.text ""
             , if List.member issue.id blocked then
                 Badge.status Theme.Danger (T.blocked l)
 

@@ -11,6 +11,7 @@ module Driver exposing
     , listKeysAfter
     , listReturnAfter
     , loadViews
+    , refused
     , step
     , storeProject
     , trackProject
@@ -133,6 +134,22 @@ enterRoute model0 =
         ctx =
             context model
     in
+    if refused model /= Nothing then
+        ( model, Cmd.none )
+
+    else
+        enterPage ctx model
+
+
+{-| The permission the route needs and the person lacks (`Navigation.refused`).
+-}
+refused : Model -> Maybe String
+refused model =
+    sessionOf model |> Maybe.andThen (\session -> Navigation.refused session model.route)
+
+
+enterPage : Context -> Model -> ( Model, Cmd Msg )
+enterPage ctx model =
     case model.route of
         BacklogRoute ->
             let
@@ -307,6 +324,21 @@ carryOut requests model =
 
                 RefreshViews ->
                     ( m, Cmd.batch [ cmd, loadViews ] )
+
+                RefreshCounts ->
+                    ( m, Cmd.batch [ cmd, Cmd.map LiveMsg (Live.askNow m.live) ] )
+
+                OpenIssueForm typed ->
+                    let
+                        opened =
+                            { m | route = NewIssueRoute, draft = Just ( Route.href NewIssueRoute, typed ) }
+                    in
+                    if m.route == NewIssueRoute then
+                        -- The form is open already: it starts again with what was typed.
+                        enterRoute (clearPages opened) |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
+
+                    else
+                        ( { m | draft = opened.draft }, Cmd.batch [ cmd, Nav.pushUrl m.key (Route.href NewIssueRoute) ] )
         )
         ( model, Cmd.none )
         requests

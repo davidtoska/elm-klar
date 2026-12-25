@@ -218,8 +218,10 @@ auditPageDecoder =
         )
 
 
+{-| `oldName` and `newName` are the values as a person reads them: a status by its name in the project.
+-}
 type alias FeedRow =
-    { id : Int, issueKey : String, issueTitle : String, actorName : String, kind : String, field : String, oldValue : String, newValue : String, at : Time.Posix }
+    { id : Int, issueKey : String, issueTitle : String, actorName : String, kind : String, field : String, oldValue : String, newValue : String, at : Time.Posix, oldName : String, newName : String }
 
 
 feedPageDecoder : Decoder (Page FeedRow)
@@ -235,4 +237,6 @@ feedPageDecoder =
             |> andMap (D.field "oldValue" D.string)
             |> andMap (D.field "newValue" D.string)
             |> andMap (D.field "at" Api.momentDecoder)
+            |> andMap (D.field "oldName" D.string)
+            |> andMap (D.field "newName" D.string)
         )

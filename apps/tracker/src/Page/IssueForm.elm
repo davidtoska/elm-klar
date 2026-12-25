@@ -5,6 +5,7 @@ module Page.IssueForm exposing
     , Target(..)
     , init
     , isDirty
+    , isMissing
     , update
     , view
     )
@@ -54,7 +55,7 @@ type Target
 {-| `Expired` carries the draft: Main keeps it across the sign-in.
 -}
 type Event
-    = Saved IssueDetail
+    = Saved Target IssueDetail
     | SavedAnother IssueDetail
     | Expired E.Value
 
@@ -147,7 +148,7 @@ init ctx target draft =
             , conflict = Nothing
             , resolver = ConflictResolver.init "issue-conflict"
             , another = False
-            , restored = target == Create && draft /= Nothing
+            , restored = target == Create && Maybe.withDefault False (Maybe.map (not << Spec.isQuick) draft)
             , draft = draft
             }
     in
@@ -167,6 +168,13 @@ init ctx target draft =
 isDirty : Model -> Bool
 isDirty model =
     Form.isDirty model.form
+
+
+{-| The issue to edit does not exist, or the person may not know of it.
+-}
+isMissing : Model -> Bool
+isMissing model =
+    Api.isMissing model.record
 
 
 loadRecord : Model -> Cmd Msg
@@ -323,7 +331,10 @@ update ctx msg model =
                 )
 
             else
-                ( { model | form = Form.markClean state, keys = Api.keyDone model.keys }, Cmd.map FormMsg cmd, Just (Saved detail) )
+                ( { model | form = Form.markClean state, keys = Api.keyDone model.keys }
+                , Cmd.map FormMsg cmd
+                , Just (Saved model.target detail)
+                )
 
         Replied ticket _ (Err failure) ->
             let
@@ -468,7 +479,12 @@ update ctx msg model =
                         form1 =
                             case chosen of
                                 Just id ->
-                                    Form.set fields.project (Just id) model.form |> Form.markClean
+                                    -- The form chooses the only project; that is no change of the person's.
+                                    if Form.isDirty model.form then
+                                        Form.set fields.project (Just id) model.form
+
+                                    else
+                                        Form.set fields.project (Just id) model.form |> Form.markClean
 
                                 Nothing ->
                                     model.form
@@ -704,7 +720,7 @@ editorView ctx model =
             DatePicker.settings settings :: attrs
 
         main_ =
-            Layout.stack [ Layout.gap 4, Layout.grow, Layout.width 480 ]
+            Layout.stack [ Layout.gap 4 ]
                 [ FormLayout.section (Copy.issueSection l)
                     (if guest then
                         CopyForm.guestHint l
@@ -722,7 +738,7 @@ editorView ctx model =
                 ]
 
         side =
-            Layout.stack [ Layout.gap 4, Layout.width 340 ]
+            Layout.stack [ Layout.gap 4 ]
                 [ FormLayout.section (Copy.planning l)
                     (Copy.planningHint l)
                     [ Layout.stack [ Layout.gap 4 ]
@@ -740,7 +756,7 @@ editorView ctx model =
                     ]
                 ]
     in
-    FormLayout.view [ FormLayout.id "issue-form", FormLayout.onSubmit (Save False), FormLayout.saving saving ]
+    FormLayout.view [ FormLayout.id "issue-form", FormLayout.stacked, FormLayout.onSubmit (Save False), FormLayout.saving saving ]
         [ if model.restored then
             Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.settings settings ] (CopyForm.draftBack l)
 
@@ -751,7 +767,7 @@ editorView ctx model =
             main_
 
           else
-            Layout.row [ Layout.gap 6, Layout.wrap, Layout.alignStart ] [ main_, side ]
+            Layout.grid [ Layout.gap 6, Layout.columns 2, Layout.minColumn 400, Layout.alignStart ] [ main_, side ]
         , FormLayout.unsavedFlag [] (Form.isDirty model.form)
         , FormLayout.actions
             [ Submission.view [ FormLayout.onRetry (Save False) ] (Form.submission model.form)

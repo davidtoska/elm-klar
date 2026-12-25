@@ -30,7 +30,7 @@ type alias Changes =
 
 
 {-| One issue's notifications. `id` is the newest row; `issue` is missing for a notification
-that belongs to no issue (a sprint).
+that belongs to no issue (a sprint). `to` is the status a "change" moved the issue to, by its name.
 -}
 type alias Item =
     { id : Int
@@ -42,6 +42,7 @@ type alias Item =
     , unread : Int
     , count : Int
     , actors : List String
+    , to : String
     }
 
 
@@ -70,6 +71,7 @@ itemDecoder =
         |> Api.andMap (D.field "unread" D.int)
         |> Api.andMap (D.field "count" D.int)
         |> Api.andMap (D.field "actors" (D.list D.string))
+        |> Api.andMap (D.field "to" D.string)
 
 
 inboxDecoder : Decoder Inbox

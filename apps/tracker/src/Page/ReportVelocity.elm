@@ -34,6 +34,7 @@ import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Stat as Stat
 import Klar.Table as Table
+import Ui
 
 
 type Event
@@ -317,7 +318,7 @@ columns settings =
             Settings.locale settings
     in
     [ Table.text (Table.columnId "name") (Copy.sprint l) .name [ Table.minWidth 180 ]
-    , Table.text (Table.columnId "end") (Copy.endDate l) .endDate [ Table.width 130 ]
+    , Table.text (Table.columnId "end") (Copy.endDate l) (.endDate >> Ui.dayText settings) [ Table.width 130 ]
     , Table.int (Table.columnId "committed") (T.committedLabel l) .committed [ Table.width 120, Table.alignRight, Table.footerSum ]
     , Table.int (Table.columnId "completed") (T.completedLabel l) .completed [ Table.width 120, Table.alignRight, Table.footerSum ]
     , Table.int (Table.columnId "rolling") (T.rollingLabel l) .rolling [ Table.width 200, Table.alignRight ]

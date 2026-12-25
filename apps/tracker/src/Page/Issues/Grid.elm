@@ -3,6 +3,7 @@ module Page.Issues.Grid exposing (issueTable)
 {-| The issue list's table: columns, row actions, bulk actions and the empty state.
 -}
 
+import Api
 import Context exposing (Context)
 import Copy
 import Copy.Bulk as TextB
@@ -32,14 +33,14 @@ issueTable ctx model =
     ServerList.viewTable ListMsg
         ([ Table.rowId Ids.int .id
          , Table.rowLabel .key
-         , Table.ariaLabel (Copy.backlog l)
+         , Table.ariaLabel (Context.issuesTitle ctx)
          , Table.columns
             [ Table.text (Table.columnId "key") (Copy.key l) .key [ Table.width 110, Table.cell (\i -> Link.view [ Link.settings ctx.settings ] (Link.internal ("/issues/" ++ i.key)) i.key) ]
             , Table.text (Table.columnId "title") (Copy.title l) .title [ Table.minWidth 280, Table.wrap ]
             , Table.text (Table.columnId "type") "Type" (\i -> Copy.issueType l i.issueType) [ Table.width 110, Table.unsortable ]
             , Table.status (Table.columnId "status") (Copy.status l) (\i -> ( Ui.categoryTone i.statusCategory, i.statusName )) [ Table.width 140 ]
             , Table.status (Table.columnId "priority") (Copy.priority l) (\i -> ( Ui.priorityTone i.priority, Copy.priorityName l i.priority )) [ Table.width 120 ]
-            , Table.int (Table.columnId "estimate") (Copy.estimate l) .estimate [ Table.width 90, Table.alignRight ]
+            , Table.maybeInt (Table.columnId "estimate") (Copy.estimate l) Api.pointsOf [ Table.width 90, Table.alignRight ]
             , Table.text (Table.columnId "assignee") (Copy.assignee l) (\i -> Ui.assigneeText l i.assigneeName) [ Table.width 170 ]
             , Table.text (Table.columnId "updated") (Copy.updated l) (.updatedAt >> Ui.timeText ctx.settings) [ Table.width 120 ]
             ]

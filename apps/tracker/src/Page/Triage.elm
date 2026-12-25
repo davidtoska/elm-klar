@@ -523,7 +523,8 @@ update ctx msg model =
             in
             ( moved
             , Cmd.batch [ Cmd.map ModalMsg modalCmd, ask, Cmd.map QueueMsg (WorkQueue.focusSelected moved.queue), more ]
-            , [ Notify
+            , [ RefreshCounts
+              , Notify
                     (case action of
                         Accepted ->
                             T.accepted l key

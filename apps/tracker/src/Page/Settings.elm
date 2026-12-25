@@ -101,6 +101,7 @@ view ctx =
                     , SegmentedControl.label (Copy.density l)
                     , SegmentedControl.options
                         [ SegmentedControl.option Theme.Comfortable (Copy.comfortable l)
+                        , SegmentedControl.option Theme.Normal (Copy.normalDensity l)
                         , SegmentedControl.option Theme.Compact (Copy.compact l)
                         ]
                     , SegmentedControl.selected (Settings.density ctx.settings)

@@ -15,6 +15,7 @@ import Api exposing (Failure, ProjectDetail)
 import Api.Releases as Api exposing (Release)
 import Context exposing (Context)
 import Copy.Releases as T
+import Discard
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Button as Button
@@ -46,6 +47,7 @@ type alias Model =
     , releases : Remote (List Release)
     , table : Table.State Int
     , modal : Modal.State
+    , discard : Discard.State
     , form : Form.State ()
     , keys : Api.KeyBook
     }
@@ -57,6 +59,9 @@ type Msg
     | TableMsg Table.Msg
     | OpenForm
     | ModalMsg Modal.Msg
+    | CloseForm
+    | DiscardMsg Discard.Msg
+    | DropForm
     | FormMsg Form.Msg
     | Save
     | Replied Submission.Ticket (Result Failure Release)
@@ -71,6 +76,7 @@ init ctx key =
         , releases = Remote.NotAsked
         , table = Table.init "releases-table"
         , modal = Modal.init "release-form-modal"
+        , discard = Discard.init "release-form-modal"
         , form = Form.init ReleaseForm.form
         , keys = Api.newKeyBook ctx.keySeed
         }
@@ -142,6 +148,15 @@ update ctx msg model =
             in
             ( { model | modal = modal }, Cmd.map ModalMsg cmd, Nothing )
 
+        CloseForm ->
+            Discard.request messages (Form.isDirty model.form) model |> withoutEvent
+
+        DiscardMsg inner ->
+            Discard.update messages inner model |> withoutEvent
+
+        DropForm ->
+            Discard.drop messages model |> withoutEvent
+
         FormMsg inner ->
             let
                 ( form, cmd ) =
@@ -188,6 +203,16 @@ update ctx msg model =
                 Err _ ->
                     expired result
             )
+
+
+withoutEvent : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, Maybe Event )
+withoutEvent ( model, cmd ) =
+    ( model, cmd, Nothing )
+
+
+messages : Discard.Messages Msg
+messages =
+    { toModal = ModalMsg, toDiscard = DiscardMsg }
 
 
 
@@ -261,8 +286,9 @@ progressCell settings l r =
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
     [ Modal.view ModalMsg
-        [ Modal.settings ctx.settings ]
+        [ Modal.settings ctx.settings, Modal.onRequestClose CloseForm ]
         model.modal
         (T.newRelease (Settings.locale ctx.settings))
         [ ReleaseForm.view ctx.settings { toMsg = FormMsg, save = Save } [] model.form ]
+    , Discard.view ctx.settings { toDiscard = DiscardMsg, onDiscard = DropForm } model.discard
     ]

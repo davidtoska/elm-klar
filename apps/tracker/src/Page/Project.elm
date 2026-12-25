@@ -13,6 +13,7 @@ chart of the last 30 days, the people, the description and the newest activity.
 import Api exposing (Failure, Page, ProjectDetail)
 import Context exposing (Context)
 import Copy
+import Copy.Activity as CopyActivity
 import Copy.ProjectPages as T
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
@@ -181,7 +182,7 @@ content settings d o =
         , Stat.view [ Stat.label (T.unassigned l), Stat.int n.unassigned, Stat.id "stat-unassigned", Stat.settings settings ]
         , Stat.view [ Stat.label (T.openPoints l), Stat.int n.openPoints, Stat.id "stat-points", Stat.settings settings ]
         ]
-    , Chart.lineRemote [ Chart.title (T.flowTitle l), Chart.ariaLabel (T.flowTitle l), Chart.height 260, Chart.showTable, Chart.settings settings ] (Remote.Loaded (chartData o.series))
+    , Chart.lineRemote [ Chart.title (T.flowTitle l), Chart.ariaLabel (T.flowTitle l), Chart.height 260, Chart.showTable, Chart.settings settings ] (Remote.Loaded (chartData l o.series))
     , Layout.grid [ Layout.columns 2, Layout.gap 4, Layout.minColumn 360 ]
         [ Card.view [ Card.title (Copy.description l) ]
             [ if d.project.description == "" then
@@ -235,15 +236,15 @@ membersList settings d =
         )
 
 
-chartData : List Day -> Chart.Data
-chartData days =
+chartData : Locale -> List Day -> Chart.Data
+chartData l days =
     let
         rows =
             List.filterMap (\day -> Date.fromIso day.date |> Maybe.map (\d -> ( d, day ))) days
     in
     Chart.byDate (List.map Tuple.first rows)
-        [ Chart.series "created" (List.map (Tuple.second >> .created >> toFloat) rows)
-        , Chart.series "closed" (List.map (Tuple.second >> .closed >> toFloat) rows)
+        [ Chart.series (Copy.pick l "Created" "Opprettet") (List.map (Tuple.second >> .created >> toFloat) rows)
+        , Chart.series (Copy.pick l "Closed" "Lukket") (List.map (Tuple.second >> .closed >> toFloat) rows)
         ]
 
 
@@ -257,7 +258,7 @@ activityCard settings l model =
                         (\r ->
                             ( String.fromInt r.id
                             , ListItem.view
-                                [ ListItem.secondary (Copy.activityLine l { actor = r.actorName, kind = r.kind, field = r.field, old = r.oldValue, new = r.newValue })
+                                [ ListItem.secondary (CopyActivity.feedLine l r)
                                 , ListItem.meta (Settings.dateTime settings r.at)
                                 , ListItem.href ("/issues/" ++ r.issueKey)
                                 ]

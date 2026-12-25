@@ -11,20 +11,14 @@ module Page.Workspace exposing
 
 {-| The screens that reach over the projects and have no page family of their own: the flow report,
 the calendar, the triage queue, the import and the trash. One page model for them all, as
-`Page.Admin` is for the administration. A person without
-the permission of the screen sees the forbidden page, and nothing is asked of the server.
+`Page.Admin` is for the administration.
 -}
 
 import Context exposing (Context, Out)
-import Copy.Admin as Admin
 import Html exposing (Html)
-import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
-import Klar.PageHeader as PageHeader
-import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
-import Klar.StatusPage as StatusPage
 import Page.Calendar as Calendar
 import Page.Import as Import
 import Page.ReportFlow as Flow
@@ -39,7 +33,6 @@ type Model
     | TrashPage Trash.Model
     | TriagePage Triage.Model
     | ImportPage Import.Model
-    | Forbidden
 
 
 type Msg
@@ -52,25 +45,21 @@ type Msg
 
 init : Context -> WorkspaceTarget -> ( Model, Cmd Msg )
 init ctx target =
-    if not (ctx.can (Route.workspacePermission target)) then
-        ( Forbidden, Cmd.none )
+    case target of
+        WorkspaceFlow ->
+            Flow.init ctx |> Tuple.mapBoth FlowPage (Cmd.map FlowMsg)
 
-    else
-        case target of
-            WorkspaceFlow ->
-                Flow.init ctx |> Tuple.mapBoth FlowPage (Cmd.map FlowMsg)
+        WorkspaceCalendar ->
+            Calendar.init ctx |> Tuple.mapBoth CalendarPage (Cmd.map CalendarMsg)
 
-            WorkspaceCalendar ->
-                Calendar.init ctx |> Tuple.mapBoth CalendarPage (Cmd.map CalendarMsg)
+        WorkspaceTrash ->
+            Trash.init ctx |> Tuple.mapBoth TrashPage (Cmd.map TrashMsg)
 
-            WorkspaceTrash ->
-                Trash.init ctx |> Tuple.mapBoth TrashPage (Cmd.map TrashMsg)
+        WorkspaceTriage ->
+            Triage.init ctx |> Tuple.mapBoth TriagePage (Cmd.map TriageMsg)
 
-            WorkspaceTriage ->
-                Triage.init ctx |> Tuple.mapBoth TriagePage (Cmd.map TriageMsg)
-
-            WorkspaceImport ->
-                Import.init ctx |> Tuple.mapBoth ImportPage (Cmd.map ImportMsg)
+        WorkspaceImport ->
+            Import.init ctx |> Tuple.mapBoth ImportPage (Cmd.map ImportMsg)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -126,8 +115,8 @@ shortcuts l model =
 
 {-| `keys` are the shortcuts of the whole application, for the queue that binds keys of its own.
 -}
-view : Context -> List (Shortcut.Shortcut any) -> WorkspaceTarget -> Model -> Html Msg
-view ctx keys target model =
+view : Context -> List (Shortcut.Shortcut any) -> Model -> Html Msg
+view ctx keys model =
     case model of
         FlowPage page ->
             Flow.view ctx.settings page |> Html.map FlowMsg
@@ -143,25 +132,6 @@ view ctx keys target model =
 
         ImportPage page ->
             Import.view ctx page |> Html.map ImportMsg
-
-        Forbidden ->
-            let
-                l =
-                    Settings.locale ctx.settings
-
-                permission =
-                    Route.workspacePermission target
-            in
-            Layout.stack [ Layout.gap 4 ]
-                [ PageHeader.view [ PageHeader.title (Route.title l (Route.WorkspaceRoute target)) ]
-                , StatusPage.view
-                    [ StatusPage.title (Admin.noAccessTitle l)
-                    , StatusPage.description (Admin.needs l permission)
-                    , StatusPage.reference permission
-                    , StatusPage.settings ctx.settings
-                    ]
-                    StatusPage.forbidden
-                ]
 
 
 overlays : Context -> Model -> List (Overlay Msg)

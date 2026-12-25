@@ -3,6 +3,9 @@ module Copy.Frame exposing
     , assignWord
     , commandsHelp
     , commentsTab
+    , discard
+    , discardMessage
+    , discardTitle
     , editLabel
     , focusSearch
     , goActivity
@@ -20,6 +23,7 @@ module Copy.Frame exposing
     , groupIssue
     , groupSearch
     , helpLabel
+    , keepEditing
     , moveTo
     , newIssue
     , noProject
@@ -70,6 +74,26 @@ groupCreate l =
 groupHistory : Locale -> String
 groupHistory l =
     pick l "History" "Historikk"
+
+
+discardTitle : Locale -> String
+discardTitle l =
+    pick l "Discard the changes?" "Forkaste endringene?"
+
+
+discardMessage : Locale -> String
+discardMessage l =
+    pick l "What you have typed is not saved." "Det du har skrevet, er ikke lagret."
+
+
+discard : Locale -> String
+discard l =
+    pick l "Discard" "Forkast"
+
+
+keepEditing : Locale -> String
+keepEditing l =
+    pick l "Keep editing" "Fortsett å redigere"
 
 
 undoLabel : Locale -> String

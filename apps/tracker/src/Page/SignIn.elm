@@ -17,11 +17,12 @@ import Context exposing (Context)
 import Copy
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
-import Klar.Locale as Locale
+import Klar.Locale as Locale exposing (Locale)
 import Klar.PasswordInput as PasswordInput
 import Klar.Settings as Settings
 import Klar.Text as Text
@@ -33,6 +34,7 @@ type alias Model =
     { email : String
     , password : PasswordInput.State
     , problem : Maybe String
+    , tried : Bool
     , demoUsers : List DemoUser
     , busy : Bool
     }
@@ -44,12 +46,13 @@ type Msg
     | PasswordMsg PasswordInput.Msg
     | Submit
     | Replied (Result Failure Session)
+    | Focused
     | DemoUsersReply (Result Failure (List DemoUser))
 
 
 init : ( Model, Cmd Msg )
 init =
-    ( { email = "", password = PasswordInput.init "login-password", problem = Nothing, demoUsers = [], busy = False }
+    ( { email = "", password = PasswordInput.init "login-password", problem = Nothing, tried = False, demoUsers = [], busy = False }
     , Api.get "demo-users" Api.demoUsersDecoder DemoUsersReply
     )
 
@@ -58,7 +61,7 @@ init =
 -}
 clear : Model -> Model
 clear model =
-    { model | password = PasswordInput.clear model.password, problem = Nothing, busy = False }
+    { model | password = PasswordInput.clear model.password, problem = Nothing, tried = False, busy = False }
 
 
 {-| The third part is the session of a successful sign-in.
@@ -86,6 +89,20 @@ update ctx msg model =
             if model.busy then
                 ( model, Cmd.none, Nothing )
 
+            else if String.trim model.email == "" || PasswordInput.value model.password == "" then
+                -- The empty fields say so, and the first of them takes the focus.
+                ( { model | tried = True, problem = Nothing }
+                , Klar.focus
+                    (if String.trim model.email == "" then
+                        "login-email"
+
+                     else
+                        "login-password"
+                    )
+                    Focused
+                , Nothing
+                )
+
             else
                 ( { model | problem = Nothing, busy = True }
                 , Api.sendIn (Locale.toCode (Settings.locale ctx.settings))
@@ -98,6 +115,9 @@ update ctx msg model =
                     Replied
                 , Nothing
                 )
+
+        Focused ->
+            ( model, Cmd.none, Nothing )
 
         Replied (Ok session) ->
             ( clear model, Cmd.none, Just session )
@@ -117,6 +137,17 @@ update ctx msg model =
             , Cmd.none
             , Nothing
             )
+
+
+{-| What an empty field says once a person has tried to sign in.
+-}
+missing : Locale -> Model -> String -> Maybe String
+missing l model value =
+    if model.tried && String.trim value == "" then
+        Just (Copy.required l)
+
+    else
+        Nothing
 
 
 view : Context -> Model -> Html Msg
@@ -146,12 +177,14 @@ view ctx model =
                             , TextInput.autofocus
                             , TextInput.value model.email
                             , TextInput.onInput EmailInput
+                            , TextInput.errorMaybe (missing l model model.email)
                             , TextInput.settings ctx.settings
                             ]
                         , PasswordInput.view PasswordMsg
                             [ PasswordInput.label (Copy.password l)
                             , PasswordInput.currentPassword
                             , PasswordInput.onEnter Submit
+                            , PasswordInput.errorMaybe (missing l model (PasswordInput.value model.password))
                             , PasswordInput.settings ctx.settings
                             ]
                             model.password

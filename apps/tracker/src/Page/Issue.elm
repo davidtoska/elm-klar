@@ -5,9 +5,11 @@ module Page.Issue exposing
     , commands
     , init
     , isDirty
+    , isMissing
     , moveMsg
     , overlays
     , pageKeys
+    , refreshMsg
     , subscriptions
     , undoMsg
     , update
@@ -119,13 +121,11 @@ init _ issueKey =
       , conflict = Nothing
       , conflictModal = Modal.init "issue-conflict"
       , toasts = Toast.init "issue-toasts"
-      , shortcuts = Shortcut.init
       , files = Files.init
       }
     , Cmd.batch
         [ Api.Issues.detailByKey issueKey (DetailReply 1)
         , Api.get "users" Api.usersDecoder PeopleReply
-        , Task.attempt (\_ -> NoFocus) (Dom.focus "issue-page")
         ]
     )
 
@@ -148,7 +148,7 @@ commands model =
             )
 
 
-{-| The keys of this page for the help sheet.
+{-| The keys of this page: they join the root's one list while the page is shown.
 -}
 pageKeys : Locale -> List (Shortcut.Shortcut Msg)
 pageKeys =
@@ -174,7 +174,7 @@ moveMsg key =
 
 subscriptions : Model -> Sub Msg
 subscriptions model =
-    Sub.batch [ Shortcut.subscription ShortcutMsg (pageShortcuts Locale.en) model.shortcuts, Sub.map FilesMsg (Files.subscriptions model.files) ]
+    Sub.map FilesMsg (Files.subscriptions model.files)
 
 
 overlays : Context -> Model -> List (Overlay Msg)
@@ -193,11 +193,30 @@ view =
     View.view
 
 
-{-| Unsaved work on the page (an edited description), for Main's `LeaveGuard`.
+{-| Unsaved work on the page (an edited description, a comment that is being written), for Main's `LeaveGuard`.
 -}
 isDirty : Model -> Bool
 isDirty =
     Types.isDirty
+
+
+{-| The issue does not exist, or the person may not know of it.
+-}
+isMissing : Model -> Bool
+isMissing model =
+    Api.isMissing model.detail
+
+
+{-| Read everything again and keep the comment that is being written. Nothing while the description or
+a posted comment is open: that text belongs to the version it was opened on.
+-}
+refreshMsg : Model -> Maybe Msg
+refreshMsg model =
+    if model.descEditor == Nothing && model.editing == Nothing then
+        Just Refresh
+
+    else
+        Nothing
 
 
 
@@ -263,7 +282,6 @@ update ctx msg model =
                                 Scope.load ctx detail (syncControls detail { model | detail = Remote.settle model.detail (Ok detail) })
                         in
                         loadDiscussion detail.issue.id scoped
-                            |> addCmd (Task.attempt (\_ -> NoFocus) (Dom.focus "issue-page"))
                             |> addCmd scopeCmd
                             |> withNone
 
@@ -522,14 +540,16 @@ update ctx msg model =
                         inner
                         model.estimate
                         (\s -> { model | estimate = s })
-                        (Maybe.andThen
-                            (\n ->
-                                if n == d.issue.estimate then
-                                    Nothing
+                        (\chosen ->
+                            if chosen == Api.pointsOf d.issue then
+                                Nothing
 
-                                else
-                                    Just { field = "estimate", value = E.int n, text = String.fromInt n }
-                            )
+                            else
+                                Just
+                                    { field = "estimate"
+                                    , value = Maybe.map E.int chosen |> Maybe.withDefault E.null
+                                    , text = Maybe.map String.fromInt chosen |> Maybe.withDefault ""
+                                    }
                         )
                         ctx
                         model
@@ -713,21 +733,6 @@ update ctx msg model =
                     Toast.update inner model.toasts
             in
             ( { model | toasts = toasts }, Cmd.map ToastMsg cmd, [] )
-
-        ShortcutMsg inner ->
-            let
-                ( shortcuts, fired ) =
-                    Shortcut.update (pageShortcuts (Settings.locale ctx.settings)) inner model.shortcuts
-
-                moved =
-                    { model | shortcuts = shortcuts }
-            in
-            case fired of
-                Just next ->
-                    update ctx next moved
-
-                Nothing ->
-                    ( moved, Cmd.none, [] )
 
         OpenStatus ->
             let

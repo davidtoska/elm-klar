@@ -15,7 +15,7 @@ and triage requests are whole issues, so the page takes them as its new detail.
 import Api exposing (IssueDetail, Link)
 import Api.Bulk
 import Api.Issues
-import Context exposing (Context, Out)
+import Context exposing (Context, Out(..))
 import Copy
 import Copy.Bulk as Bulk
 import Copy.Discussion as D
@@ -223,7 +223,7 @@ update ctx msg model =
                 in
                 loadActivity (syncControls detail { model | detail = Remote.settle model.detail (Ok detail), triaging = Nothing, triageModal = modal })
                     |> addCmd (Cmd.map TriageModalMsg cmd)
-                    |> (\( m, c ) -> ( m, c, [] ))
+                    |> (\( m, c ) -> ( m, c, [ RefreshCounts ] ))
 
         TriageDone generation (Err failure) ->
             if generation /= model.generation then
@@ -571,7 +571,7 @@ childrenCard ctx model detail =
             List.length (List.filter isDone children)
     in
     if detail.issue.issueType == "epic" then
-        Card.view [ Card.title (Copy.children l), Card.id "issue-children" ]
+        Card.view [ Card.title (Copy.children l), Card.id "issue-children-card" ]
             [ if List.isEmpty children then
                 Text.muted (Copy.noChildren l)
 
@@ -592,7 +592,7 @@ childrenCard ctx model detail =
                             [ Table.text (Table.columnId "key") (Copy.key l) .key [ Table.width 110, Table.cell (\c -> KLink.view [ KLink.settings ctx.settings ] (KLink.internal ("/issues/" ++ c.key)) c.key) ]
                             , Table.text (Table.columnId "title") (Copy.title l) .title [ Table.minWidth 200 ]
                             , Table.custom (Table.columnId "status") (Copy.status l) Ui.statusBadge [ Table.width 130 ]
-                            , Table.int (Table.columnId "estimate") (Copy.estimate l) .estimate [ Table.width 100, Table.alignRight ]
+                            , Table.maybeInt (Table.columnId "estimate") (Copy.estimate l) Api.pointsOf [ Table.width 100, Table.alignRight ]
                             ]
                         , Table.settings ctx.settings
                         ]

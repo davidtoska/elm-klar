@@ -180,7 +180,8 @@ update ctx msg model =
                         }
                             |> bumpCount 1
                 in
-                loadActivity appended |> (\( m, cmd ) -> ( m, cmd, [] ))
+                -- The button that had the focus is disabled now: the next comment starts in the empty box.
+                loadActivity appended |> (\( m, cmd ) -> ( m, Cmd.batch [ cmd, focusId composerId ], [] ))
 
         CommentPosted _ _ (Err failure) ->
             ( { model | commentBusy = False, commentProblem = Just (Dict.get "body" failure.fields |> Maybe.withDefault failure.message) }

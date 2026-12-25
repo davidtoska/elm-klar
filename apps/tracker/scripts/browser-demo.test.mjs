@@ -199,7 +199,7 @@ test('J17 the demo script, steps 1 to 10', { timeout: 900000 }, async t => {
     const missing = (await get('ivar', `/api/issues?sprint=${next.id}&pageSize=200`)).items.filter(i => !i.estimate);
     assert.equal(missing.length, 2, 'two issues without an estimate');
     await page.click(`#plan-estimate-${missing[0].key}`);
-    await page.click('[role=option]', '3');
+    await page.click('[role=option]', '3 points');
     await until('the estimate is saved', async () => (await byKey('ivar', missing[0].key)).estimate === 3);
     await goto(page, `${server.url}/sprints/${next.id}`);
     await page.click('#sprint-start');

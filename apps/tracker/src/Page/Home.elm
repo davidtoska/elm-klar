@@ -16,6 +16,7 @@ the rest stay (recipe 3). The numbers on the tiles are the totals of the lists t
 
 import Api exposing (Failure, Issue)
 import Api.Home as Api exposing (Burn, Mine, Segment, Standing, Tile, Week)
+import Context exposing (Context)
 import Copy
 import Copy.Home as T
 import Copy.Issues as Issues
@@ -38,6 +39,7 @@ import Klar.Text as KText
 import Klar.Theme as Theme
 import Page.Projects.Nav as Nav
 import Route exposing (Route(..))
+import Ui
 
 
 type Event
@@ -223,9 +225,12 @@ update msg model =
                     ( model, Cmd.none, Nothing )
 
 
-view : Settings -> Model -> Html Msg
-view settings model =
+view : Context -> Model -> Html Msg
+view ctx model =
     let
+        settings =
+            ctx.settings
+
         l =
             Settings.locale settings
     in
@@ -246,7 +251,7 @@ view settings model =
         , tiles settings model
         , Layout.grid [ Layout.columns 2, Layout.minColumn 360, Layout.gap 4 ]
             (List.filterMap identity
-                [ Just (assigned settings model)
+                [ Just (assigned ctx model)
                 , burndownCard settings model
                 , Just (card "home-weeks" (T.createdClosedTitle l) (weeksChart settings model))
                 , Just (card "home-status" (T.statusTitle l) (statusChart settings model))
@@ -296,18 +301,24 @@ card id title body =
     Card.view [ Card.id id, Card.title title ] [ body ]
 
 
-assigned : Settings -> Model -> Html Msg
-assigned settings model =
+assigned : Context -> Model -> Html Msg
+assigned ctx model =
     let
+        settings =
+            ctx.settings
+
         l =
             Settings.locale settings
+
+        creates =
+            ctx.can "issue.create"
 
         row issue =
             ( issue.key
             , ListItem.view
                 [ ListItem.href (Route.href (IssueRoute issue.key))
                 , ListItem.meta issue.key
-                , ListItem.secondary (secondary l issue)
+                , ListItem.secondary (secondary settings issue)
                 , ListItem.id ("home-issue-" ++ issue.key)
                 ]
                 issue.title
@@ -320,9 +331,19 @@ assigned settings model =
             , ListItem.onRetry (Retry WMine)
             , ListItem.emptyState
                 [ EmptyState.title (T.emptyAssigned l)
-                , EmptyState.description (T.emptyAssignedHint l)
+                , EmptyState.description
+                    (if creates then
+                        T.emptyAssignedHint l
+
+                     else
+                        T.emptyAssignedReadOnly l
+                    )
                 , EmptyState.actions
-                    [ Button.view [ Button.primary, Button.href (Link.internal "/issues/new"), Button.settings settings ] (Copy.newIssue l)
+                    [ if creates then
+                        Button.view [ Button.primary, Button.href (Link.internal "/issues/new"), Button.settings settings ] (Copy.newIssue l)
+
+                      else
+                        Html.text ""
                     , Button.view [ Button.secondary, Button.href (Link.internal "/issues"), Button.settings settings ] (T.openAllIssues l)
                     ]
                 , EmptyState.settings settings
@@ -333,17 +354,13 @@ assigned settings model =
         )
 
 
-secondary : Klar.Locale.Locale -> Issue -> String
-secondary l issue =
+secondary : Settings -> Issue -> String
+secondary settings issue =
     String.join " · "
         (List.filter (not << String.isEmpty)
             [ issue.statusName
-            , Copy.priorityName l issue.priority
-            , if issue.dueDate == "" then
-                ""
-
-              else
-                issue.dueDate
+            , Copy.priorityName (Settings.locale settings) issue.priority
+            , Ui.dayText settings issue.dueDate
             ]
         )
 
@@ -357,7 +374,7 @@ burndownCard settings model =
         caption =
             case model.burn of
                 Remote.Loaded (Just b) ->
-                    KText.caption (b.project ++ " · " ++ b.sprint.name ++ " · " ++ b.sprint.startDate ++ " – " ++ b.sprint.endDate)
+                    KText.caption (b.project ++ " · " ++ b.sprint.name ++ " · " ++ Ui.periodText settings b.sprint)
 
                 _ ->
                     Html.text ""
@@ -367,7 +384,7 @@ burndownCard settings model =
                 (\found ->
                     case found of
                         Just b ->
-                            Chart.byCategory (List.map .date b.days.days)
+                            Chart.byCategory (List.map (.date >> Ui.dayText settings) b.days.days)
                                 [ Chart.seriesMaybe (Text.remainingLabel l) (List.map (.remaining >> Maybe.map toFloat) b.days.days)
                                 , Chart.series (Text.idealLabel l) (List.map (.ideal >> toFloat) b.days.days) |> Chart.dashed |> Chart.withTone Theme.Neutral
                                 ]
@@ -404,7 +421,7 @@ weeksChart settings model =
         [ Chart.title (T.createdClosedTitle l), Chart.legend, Chart.includeZero, Chart.onRetry (Retry WWeeks), Chart.settings settings ]
         (Remote.map
             (\weeks ->
-                Chart.byCategory (List.map .start weeks)
+                Chart.byCategory (List.map (.start >> Ui.dayText settings) weeks)
                     [ Chart.series (Text.createdLabel l) (List.map (.created >> toFloat) weeks)
                     , Chart.series (Text.closedLabel l) (List.map (.closed >> toFloat) weeks) |> Chart.withSlot 3
                     ]

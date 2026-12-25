@@ -145,7 +145,7 @@ priorityVersions =
 
 estimateVersions : Sides -> Versions Int
 estimateVersions =
-    versions (.issue >> .estimate >> Just) (Form.get fields.estimate >> Maybe.map round >> Maybe.withDefault 0 >> Just)
+    versions (.issue >> Api.pointsOf) (Form.get fields.estimate >> Maybe.map round)
 
 
 assigneeVersions : Sides -> Versions Int

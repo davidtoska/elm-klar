@@ -1,5 +1,6 @@
 module Page.Sprints exposing
     ( init
+    , isMissing
     , overlays
     , update
     , view
@@ -15,6 +16,7 @@ import Copy
 import Copy.Project as Copy
 import Copy.Sprint as Copy
 import Dict
+import Discard
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.ConfirmDialog as ConfirmDialog
@@ -71,7 +73,8 @@ init ctx target =
             , projects = Remote.Loading
             , projectFilter = Select.init "sprint-project-filter" |> Select.setValue projectKey
             , list = list
-            , formModal = Modal.init "sprint-form-modal"
+            , modal = Modal.init "sprint-form-modal"
+            , discard = Discard.init "sprint-form-modal"
             , editing = Nothing
             , sprint = Remote.NotAsked
             , plan = Plan.init prefix
@@ -393,7 +396,7 @@ update ctx msg model =
 
                 projectId =
                     ctx.currentProject
-                        |> Maybe.andThen (\key -> Remote.toMaybe model.projects |> Maybe.andThen (List.filter (\p -> p.key == key) >> List.head))
+                        |> Maybe.andThen (\key -> Remote.toMaybe model.projects |> Maybe.andThen (List.filter (\p -> p.key == key && View.manages ctx p.id) >> List.head))
                         |> Maybe.map .id
 
                 state =
@@ -412,9 +415,9 @@ update ctx msg model =
                          else
                             "sprint-edit"
                         )
-                        model.formModal
+                        model.modal
             in
-            ( { model | form = state, editing = record, formModal = modal, suggestion = Nothing }
+            ( { model | form = state, editing = record, modal = modal, suggestion = Nothing }
             , Cmd.batch
                 [ Cmd.map FormModalMsg cmd
                 , case ( record, projectId ) of
@@ -430,9 +433,18 @@ update ctx msg model =
         FormModalMsg inner ->
             let
                 ( modal, cmd ) =
-                    Modal.update inner model.formModal
+                    Modal.update inner model.modal
             in
-            ( { model | formModal = modal }, Cmd.map FormModalMsg cmd, Nothing )
+            ( { model | modal = modal }, Cmd.map FormModalMsg cmd, Nothing )
+
+        CloseForm ->
+            Discard.request messages (Form.isDirty model.form) model |> withoutEvent
+
+        DiscardMsg inner ->
+            Discard.update messages inner model |> withoutEvent
+
+        DropForm ->
+            Discard.drop messages model |> withoutEvent
 
         FormMsg inner ->
             let
@@ -514,10 +526,10 @@ update ctx msg model =
             in
             let
                 ( modal, close ) =
-                    Modal.close model.formModal
+                    Modal.close model.modal
 
                 saved =
-                    { model | form = state, keys = Api.keyDone model.keys, formModal = modal, editing = Nothing }
+                    { model | form = state, keys = Api.keyDone model.keys, modal = modal, editing = Nothing }
 
                 ( loaded, reload ) =
                     load saved
@@ -555,6 +567,16 @@ update ctx msg model =
                 ( { model | form = state }, Cmd.map FormMsg cmd, expiredOf (Err failure) )
 
 
+messages : Discard.Messages Msg
+messages =
+    { toModal = FormModalMsg, toDiscard = DiscardMsg }
+
+
+withoutEvent : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, Maybe Event )
+withoutEvent ( model, cmd ) =
+    ( model, cmd, Nothing )
+
+
 failureText : Failure -> String
 failureText failure =
     String.join " " (failure.message :: failure.details)
@@ -584,13 +606,20 @@ lifecycle action model =
             ( model, Cmd.none, Nothing )
 
 
+{-| The sprint of the address does not exist.
+-}
+isMissing : Model -> Bool
+isMissing model =
+    Api.isMissing model.sprint || (hasReport model.target && Api.isMissing model.report.report)
+
+
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
     if hasReport model.target then
         List.map (Overlay.map ReportMsg) (Report.overlays ctx model.report)
 
     else
-        View.formOverlay ctx.settings model :: planOverlays ctx model
+        View.formOverlay ctx model ++ planOverlays ctx model
 
 
 planOverlays : Context -> Model -> List (Overlay Msg)

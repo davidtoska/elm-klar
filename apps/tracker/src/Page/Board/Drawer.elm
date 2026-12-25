@@ -242,9 +242,9 @@ fields ctx detail =
             )
         , DescriptionList.text (T.fieldPriority l) (Copy.priorityName l issue.priority)
         , DescriptionList.text (T.fieldType l) (Copy.issueType l issue.issueType)
-        , DescriptionList.text (T.fieldEstimate l) (String.fromInt issue.estimate)
+        , DescriptionList.text (T.fieldEstimate l) (Ui.pointsText l issue)
         , DescriptionList.maybe (T.fieldSprint l) (Ui.nonEmpty issue.sprintName)
-        , DescriptionList.maybe (T.fieldDue l) (Ui.nonEmpty issue.dueDate)
+        , DescriptionList.maybe (T.fieldDue l) (Ui.nonEmpty (Ui.dayText ctx.settings issue.dueDate))
         ]
 
 

@@ -67,6 +67,7 @@ module Copy.ProjectPages exposing
 -}
 
 import Copy
+import Copy.Count as Count
 import Klar.Locale exposing (Locale)
 
 
@@ -372,7 +373,7 @@ doneShare l =
 
 onIssues : Locale -> Int -> String
 onIssues l n =
-    String.fromInt n ++ Copy.pick l " issues" " saker"
+    Count.issues l n
 
 
 deleteLabelMessage : Locale -> Int -> String
@@ -381,4 +382,4 @@ deleteLabelMessage l n =
         Copy.pick l "Delete this label?" "Slette denne etiketten?"
 
     else
-        Copy.pick l ("The label is on " ++ String.fromInt n ++ " issues. Deleting it removes it from them.") ("Etiketten er på " ++ String.fromInt n ++ " saker. Sletting fjerner den fra dem.")
+        Copy.pick l "The label is on " "Etiketten er på " ++ Count.issues l n ++ Copy.pick l ". Deleting it takes it off." ". Sletting tar den bort."

@@ -6,7 +6,7 @@ dashboard, a log) without moving focus or losing a draft, mark a page that must 
 -}
 
 import Browser.Navigation as Nav
-import Driver exposing (endSession, step)
+import Driver exposing (endSession, refused, step)
 import Events
 import Live
 import Page.Admin as Admin
@@ -56,7 +56,7 @@ quiet entity =
 
 refresh : List String -> Model -> ( Model, Cmd Msg )
 refresh entities model =
-    if List.all quiet entities then
+    if List.all quiet entities || refused model /= Nothing then
         ( model, Cmd.none )
 
     else

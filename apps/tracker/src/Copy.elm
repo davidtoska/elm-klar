@@ -1,6 +1,5 @@
 module Copy exposing
     ( accountMenu
-    , activityLine
     , allIssues
     , appName
     , apply
@@ -63,6 +62,8 @@ module Copy exposing
     , noIssues
     , noParent
     , noSprint
+    , normalDensity
+    , notEstimated
     , notFound
     , notFoundHint
     , openIssues
@@ -79,6 +80,7 @@ module Copy exposing
     , projects
     , reloadCurrent
     , reporter
+    , required
     , retry
     , save
     , saveComment
@@ -241,6 +243,11 @@ comfortable l =
     pick l "Comfortable" "Romslig"
 
 
+normalDensity : Locale -> String
+normalDensity l =
+    pick l "Normal" "Normal"
+
+
 compact : Locale -> String
 compact l =
     pick l "Compact" "Kompakt"
@@ -268,7 +275,7 @@ notFound l =
 
 notFoundHint : Locale -> String
 notFoundHint l =
-    pick l "Check the address or go back to the backlog." "Sjekk adressen eller gå tilbake til backlog."
+    pick l "Check the address. It may also have been deleted, or be something you may not see." "Sjekk adressen. Det kan også være slettet, eller noe du ikke har tilgang til."
 
 
 filterAll : Locale -> String
@@ -334,6 +341,16 @@ status l =
 priority : Locale -> String
 priority l =
     pick l "Priority" "Prioritet"
+
+
+required : Locale -> String
+required l =
+    pick l "Required" "Må fylles ut"
+
+
+notEstimated : Locale -> String
+notEstimated l =
+    pick l "Not estimated" "Ikke estimert"
 
 
 estimate : Locale -> String
@@ -526,46 +543,6 @@ fieldName l field =
             other
 
 
-{-| One line of the history: who did what.
--}
-activityLine : Locale -> { actor : String, kind : String, field : String, old : String, new : String } -> String
-activityLine l a =
-    case a.kind of
-        "created" ->
-            a.actor ++ pick l " created the issue" " opprettet saken"
-
-        "commented" ->
-            a.actor ++ pick l " commented" " kommenterte"
-
-        _ ->
-            if a.field == "description" then
-                a.actor ++ pick l " edited the description" " endret beskrivelsen"
-
-            else
-                a.actor
-                    ++ pick l " changed " " endret "
-                    ++ String.toLower (fieldName l a.field)
-                    ++ pick l " from " " fra "
-                    ++ show l a.field a.old
-                    ++ pick l " to " " til "
-                    ++ show l a.field a.new
-
-
-show : Locale -> String -> String -> String
-show l field value =
-    if value == "" then
-        pick l "none" "ingen"
-
-    else if field == "priority" then
-        priorityName l value
-
-    else if field == "type" then
-        issueType l value
-
-    else
-        value
-
-
 
 -- SLICE 3: forms, projects, sprints, bulk edit
 
@@ -692,7 +669,7 @@ editSelected l =
 
 bulkTitle : Locale -> Int -> String
 bulkTitle l count =
-    pick l ("Edit " ++ String.fromInt count ++ " issues") ("Rediger " ++ String.fromInt count ++ " saker")
+    pick l "Edit " "Rediger " ++ issueCount l count
 
 
 bulkHint : Locale -> String
@@ -712,7 +689,18 @@ apply l =
 
 bulkDone : Locale -> Int -> String
 bulkDone l count =
-    pick l (String.fromInt count ++ " issues updated.") (String.fromInt count ++ " saker oppdatert.")
+    issueCount l count ++ pick l " updated." " oppdatert."
+
+
+issueCount : Locale -> Int -> String
+issueCount l n =
+    String.fromInt n
+        ++ (if n == 1 then
+                pick l " issue" " sak"
+
+            else
+                pick l " issues" " saker"
+           )
 
 
 bulkNeedsChoice : Locale -> String

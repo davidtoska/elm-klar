@@ -15,6 +15,7 @@ module Copy.Backlog exposing
     , openIssue
     , overCapacity
     , planHint
+    , planReadOnly
     , removedFromSprint
     , setEstimate
     , sortableLabel
@@ -30,6 +31,7 @@ module Copy.Backlog exposing
 -}
 
 import Copy exposing (pick)
+import Copy.Count as Count
 import Klar.Locale exposing (Locale)
 
 
@@ -80,7 +82,7 @@ openIssue l =
 
 total : Locale -> Int -> Int -> String
 total l count points =
-    String.fromInt count ++ pick l " issues, " " saker, " ++ String.fromInt points ++ pick l " points" " poeng"
+    Count.issues l count ++ ", " ++ Count.points l points
 
 
 truncatedNote : Locale -> Int -> String
@@ -118,9 +120,14 @@ setEstimate l key =
     pick l ("Estimate of " ++ key) ("Estimat for " ++ key)
 
 
+planReadOnly : Locale -> String
+planReadOnly l =
+    pick l "The issues of the sprint, in order. Those who lead the project plan it." "Sakene i sprinten, i rekkefølge. De som leder prosjektet, planlegger den."
+
+
 velocityHint : Locale -> Int -> String
 velocityHint l velocity =
-    pick l ("Velocity: " ++ String.fromInt velocity ++ " points, the mean of the last three closed sprints.") ("Hastighet: " ++ String.fromInt velocity ++ " poeng, snittet av de tre siste avsluttede sprintene.")
+    pick l "Velocity: " "Hastighet: " ++ Count.points l velocity ++ pick l ", the mean of the last three closed sprints." ", snittet av de tre siste avsluttede sprintene."
 
 
 capacityPoints : Locale -> String
@@ -145,12 +152,12 @@ capacitySaved l =
 
 addedToSprint : Locale -> Int -> String
 addedToSprint l n =
-    pick l (String.fromInt n ++ " issues added to the sprint.") (String.fromInt n ++ " saker lagt til i sprinten.")
+    Count.issues l n ++ pick l " added to the sprint." " lagt til i sprinten."
 
 
 removedFromSprint : Locale -> Int -> String
 removedFromSprint l n =
-    pick l (String.fromInt n ++ " issues taken out of the sprint.") (String.fromInt n ++ " saker tatt ut av sprinten.")
+    Count.issues l n ++ pick l " taken out of the sprint." " tatt ut av sprinten."
 
 
 undo : Locale -> String

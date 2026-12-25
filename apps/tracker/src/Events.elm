@@ -15,7 +15,6 @@ the requests every page makes of Main (`Context.Out`).
 -}
 
 import Context exposing (Context, Out(..))
-import Copy
 import Copy.IssueForm as CopyForm
 import Klar.Locale exposing (Locale)
 import Page.Board as Board
@@ -48,8 +47,11 @@ outs run ctx inner page toOuts =
 issueFormOuts : Locale -> Maybe IssueForm.Event -> List Out
 issueFormOuts l event =
     case event of
-        Just (IssueForm.Saved detail) ->
-            [ Notify (Copy.save l ++ ": " ++ detail.issue.key), Go (IssueRoute detail.issue.key) ]
+        Just (IssueForm.Saved (IssueForm.Edit _) detail) ->
+            [ Notify (CopyForm.saved l detail.issue.key), Go (IssueRoute detail.issue.key) ]
+
+        Just (IssueForm.Saved IssueForm.Create detail) ->
+            [ Notify (CopyForm.created l detail.issue.key), Go (IssueRoute detail.issue.key) ]
 
         Just (IssueForm.SavedAnother detail) ->
             [ Notify (CopyForm.created l detail.issue.key) ]
@@ -66,6 +68,9 @@ quickOuts l event =
     case event of
         Just (QuickCreate.Created detail) ->
             [ Notify (CopyForm.created l detail.issue.key), Go (IssueRoute detail.issue.key) ]
+
+        Just (QuickCreate.FullForm typed) ->
+            [ OpenIssueForm typed ]
 
         Just QuickCreate.Expired ->
             [ SessionEnded ]

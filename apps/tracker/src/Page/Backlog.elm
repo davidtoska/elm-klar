@@ -84,7 +84,7 @@ columns settings =
     , Table.status (Table.columnId "status") (Copy.status l) (\i -> ( Ui.categoryTone i.statusCategory, i.statusName )) [ Table.width 140 ]
     , Table.status (Table.columnId "priority") (Copy.priority l) (\i -> ( Ui.priorityTone i.priority, Copy.priorityName l i.priority )) [ Table.width 120 ]
     , Table.text (Table.columnId "assignee") (Copy.assignee l) (\i -> Ui.assigneeText l i.assigneeName) [ Table.width 160 ]
-    , Table.int (Table.columnId "estimate") (Copy.estimate l) .estimate [ Table.width 100, Table.alignRight, Table.footerSum ]
+    , Table.maybeInt (Table.columnId "estimate") (Copy.estimate l) Api.pointsOf [ Table.width 100, Table.alignRight, Table.footerSum ]
     ]
 
 

@@ -36,6 +36,7 @@ module Copy.Discussion exposing
 -}
 
 import Copy exposing (pick)
+import Copy.Count as Count
 import Klar.Locale exposing (Locale)
 
 
@@ -219,8 +220,8 @@ progressLabel l =
 epicProgress : Locale -> Int -> Int -> Int -> Int -> String
 epicProgress l donePoints totalPoints doneCount totalCount =
     pick l
-        (String.fromInt donePoints ++ " of " ++ String.fromInt totalPoints ++ " points done, " ++ String.fromInt doneCount ++ " of " ++ String.fromInt totalCount ++ " issues")
-        (String.fromInt donePoints ++ " av " ++ String.fromInt totalPoints ++ " poeng ferdig, " ++ String.fromInt doneCount ++ " av " ++ String.fromInt totalCount ++ " saker")
+        (String.fromInt donePoints ++ " of " ++ String.fromInt totalPoints ++ " " ++ Count.pointsWord l totalPoints ++ " done, " ++ String.fromInt doneCount ++ " of " ++ Count.issues l totalCount)
+        (String.fromInt donePoints ++ " av " ++ String.fromInt totalPoints ++ " poeng ferdig, " ++ String.fromInt doneCount ++ " av " ++ Count.issues l totalCount)
 
 
 noTarget : Locale -> String

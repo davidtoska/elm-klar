@@ -5,7 +5,6 @@ module Page.Issues exposing
     , overlays
     , pageKeys
     , refreshMsg
-    , subscriptions
     , undoMsg
     , update
     , view
@@ -109,7 +108,6 @@ initFor kind ctx =
             , bulk = BulkEdit.init (ctx.keySeed ++ "-bulk-")
             , toasts = Toast.init (listId kind ++ "-toasts")
             , undo = Nothing
-            , shortcuts = Shortcut.init
             , seq = 0
             }
 
@@ -391,21 +389,6 @@ update ctx msg model =
             in
             ( { model | toasts = toasts }, Cmd.map ToastMsg cmd, [] )
 
-        ShortcutMsg inner ->
-            let
-                ( shortcuts, fired ) =
-                    Shortcut.update (pageShortcuts (Settings.locale ctx.settings)) inner model.shortcuts
-
-                moved =
-                    { model | shortcuts = shortcuts }
-            in
-            case ( fired, ctx.can "issue.bulk" ) of
-                ( Just next, True ) ->
-                    update ctx next moved
-
-                _ ->
-                    ( moved, Cmd.none, [] )
-
         UndoNow ->
             case model.undo of
                 Just (UndoBulk operation) ->
@@ -605,12 +588,7 @@ undoFailed ctx model failure =
         ( model, Cmd.none, [ Notify failure.message ] )
 
 
-subscriptions : Context -> Model -> Sub Msg
-subscriptions =
-    Types.subscriptions
-
-
-{-| The keys of this page for the help sheet.
+{-| The keys of a selection (s, a, p, l open the bulk edit): they join the root's one list while the page is shown.
 -}
 pageKeys : Locale -> List (Shortcut.Shortcut Msg)
 pageKeys =
@@ -642,7 +620,7 @@ view ctx model =
             Settings.locale ctx.settings
     in
     viewWith
-        { title = guestOr ctx (CopyForm.myRequests l) (Copy.allIssues l)
+        { title = Context.issuesTitle ctx
         , subtitle = guestOr ctx (CopyForm.myRequestsHint l) (Copy.backlogHint l)
         , above = Html.text ""
         }
@@ -743,8 +721,8 @@ summaryLine ctx model =
 -}
 guestOr : Context -> String -> String -> String
 guestOr ctx guest team =
-    if ctx.can "issue.edit" then
-        team
+    if Context.isCustomer ctx then
+        guest
 
     else
-        guest
+        team

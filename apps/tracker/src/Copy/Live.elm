@@ -120,7 +120,7 @@ actorsLine l more names =
 
 {-| The sentence of one item. The server's own sentence (English) is used for the kinds without a text here.
 -}
-itemTitle : Locale -> { kind : String, key : String, actors : List String, title : String } -> String
+itemTitle : Locale -> { kind : String, key : String, actors : List String, title : String, to : String } -> String
 itemTitle l item =
     let
         who =
@@ -135,6 +135,23 @@ itemTitle l item =
 
         "comment" ->
             pick l ("New comment on " ++ item.key) ("Ny kommentar på " ++ item.key)
+
+        "change" ->
+            if item.to == "" then
+                pick l (item.key ++ " was changed") (item.key ++ " ble endret")
+
+            else
+                pick l (item.key ++ " moved to " ++ item.to) (item.key ++ " ble flyttet til " ++ item.to)
+
+        "blocker" ->
+            pick l "A blocker of this issue is closed" "En sak som blokkerer denne, er lukket"
+                ++ (case String.split ": " item.title of
+                        [ _, blocker ] ->
+                            ": " ++ blocker
+
+                        _ ->
+                            ""
+                   )
 
         _ ->
             item.title

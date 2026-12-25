@@ -22,6 +22,8 @@ import CopyReports as Reports
 import Html exposing (Html)
 import Klar.AuditLog as AuditLog
 import Klar.Button as Button
+import Klar.Date as Date
+import Klar.DatePicker as DatePicker
 import Klar.DescriptionList as DescriptionList
 import Klar.Diff as Diff
 import Klar.Drawer as Drawer
@@ -37,7 +39,6 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Table as Table
-import Klar.TextInput as TextInput
 import Url.Builder
 
 
@@ -45,8 +46,8 @@ type alias Model =
     { table : Table.State Int
     , entity : Select.State String
     , action : Select.State String
-    , from : String
-    , to : String
+    , from : DatePicker.State
+    , to : DatePicker.State
     , rows : Remote (Page AuditRow)
     , generation : Int
     , drawer : Drawer.State
@@ -59,8 +60,8 @@ type Msg
     = TableMsg Table.Msg
     | EntityMsg (Select.Msg String)
     | ActionMsg (Select.Msg String)
-    | From String
-    | To String
+    | From DatePicker.Msg
+    | To DatePicker.Msg
     | Got Int (Result Failure (Page AuditRow))
     | Reload
     | Open AuditRow
@@ -91,19 +92,14 @@ init =
         { table = Table.init "audit" |> Table.setSort [ ( Table.columnId "at", Table.Descending ) ]
         , entity = Select.init "audit-entity"
         , action = Select.init "audit-action"
-        , from = ""
-        , to = ""
+        , from = DatePicker.init "audit-from"
+        , to = DatePicker.init "audit-to"
         , rows = Remote.NotAsked
         , generation = 0
         , drawer = Drawer.init "audit-drawer"
         , open = Nothing
         , json = JsonViewer.init "audit-json"
         }
-
-
-isDate : String -> Bool
-isDate text =
-    String.length text == 10 && String.all (\c -> Char.isDigit c || c == '-') text
 
 
 filterParams : Model -> List ( String, String )
@@ -115,16 +111,8 @@ filterParams model =
     List.filterMap identity
         [ Select.value model.entity |> Maybe.map (Tuple.pair "entity")
         , Select.value model.action |> Maybe.map (Tuple.pair "action")
-        , if isDate model.from then
-            Just ( "from", model.from )
-
-          else
-            Nothing
-        , if isDate model.to then
-            Just ( "to", model.to )
-
-          else
-            Nothing
+        , DatePicker.value model.from |> Maybe.map (Date.toIso >> Tuple.pair "from")
+        , DatePicker.value model.to |> Maybe.map (Date.toIso >> Tuple.pair "to")
         , if query.search == "" then
             Nothing
 
@@ -214,11 +202,19 @@ update _ msg model =
             in
             ( loaded, Cmd.batch [ Cmd.map ActionMsg cmd, request ], [] )
 
-        From text ->
-            periodChanged { model | from = text } (isDate text || text == "")
+        From inner ->
+            let
+                ( from, cmd ) =
+                    DatePicker.update inner model.from
+            in
+            periodChanged (Cmd.map From cmd) model { model | from = from }
 
-        To text ->
-            periodChanged { model | to = text } (isDate text || text == "")
+        To inner ->
+            let
+                ( to, cmd ) =
+                    DatePicker.update inner model.to
+            in
+            periodChanged (Cmd.map To cmd) model { model | to = to }
 
         Got generation result ->
             if generation /= model.generation then
@@ -268,17 +264,19 @@ update _ msg model =
             ( { model | json = json }, Cmd.map JsonMsg cmd, [] )
 
 
-periodChanged : Model -> Bool -> ( Model, Cmd Msg, List Out )
-periodChanged model valid =
-    if valid then
+{-| Ask again when a date is another one than before; the field itself says when a text is no date.
+-}
+periodChanged : Cmd Msg -> Model -> Model -> ( Model, Cmd Msg, List Out )
+periodChanged pickerCmd before model =
+    if filterParams before == filterParams model then
+        ( model, pickerCmd, [] )
+
+    else
         let
             ( loaded, cmd ) =
                 reloadWith model
         in
-        ( loaded, cmd, [] )
-
-    else
-        ( model, Cmd.none, [] )
+        ( loaded, Cmd.batch [ pickerCmd, cmd ], [] )
 
 
 view : Context -> Model -> Html Msg
@@ -318,8 +316,8 @@ view ctx model =
                 , Select.settings ctx.settings
                 ]
                 model.action
-            , TextInput.view [ TextInput.label (Text.from l), TextInput.id "audit-from", TextInput.placeholder "YYYY-MM-DD", TextInput.value model.from, TextInput.onInput From, TextInput.settings ctx.settings, TextInput.maxLength 10 ]
-            , TextInput.view [ TextInput.label (Text.to l), TextInput.id "audit-to", TextInput.placeholder "YYYY-MM-DD", TextInput.value model.to, TextInput.onInput To, TextInput.settings ctx.settings, TextInput.maxLength 10 ]
+            , DatePicker.view From [ DatePicker.label (Text.from l), DatePicker.clearable, DatePicker.settings ctx.settings ] model.from
+            , DatePicker.view To [ DatePicker.label (Text.to l), DatePicker.clearable, DatePicker.settings ctx.settings ] model.to
             ]
         , rowsTable ctx model
         ]

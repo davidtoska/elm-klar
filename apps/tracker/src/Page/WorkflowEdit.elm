@@ -45,6 +45,7 @@ import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Sortable as Sortable
 import Klar.StateMachine as Machine
+import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.Projects.Event as Event exposing (Event)
@@ -590,14 +591,17 @@ statusItem settings model s =
     Sortable.item Ids.string
         s.key
         s.name
-        (Button.view
-            [ Button.id ("status-" ++ s.key)
-            , Button.onClick (Select s.key)
-            , Button.pressed (model.selected == Just s.key)
-            , Button.ghost
-            , Button.settings settings
+        (Layout.stack [ Layout.gap 0, Layout.alignStart ]
+            [ Button.view
+                [ Button.id ("status-" ++ s.key)
+                , Button.onClick (Select s.key)
+                , Button.pressed (model.selected == Just s.key)
+                , Button.ghost
+                , Button.settings settings
+                ]
+                s.name
+            , Layout.row [ Layout.padding 1 ] [ Text.caption (String.join " · " tail) ]
             ]
-            (s.name ++ " · " ++ String.join " · " tail)
         )
 
 

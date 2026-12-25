@@ -292,7 +292,7 @@ test('narrow 390 px: every route of the sweep has no sideways scroll and passes 
 });
 
 // ---- S11: All issues on ServerList (C4 list, C12 empty and failed, project fields)
-const summaryText = `(() => { const m = document.body.innerText.match(/(\\d[\\d\\s]*) issues, (\\d+) points/); return m ? Number(m[1].replace(/\\s/g, '')) : null; })()`;
+const summaryText = `(() => { const m = document.body.innerText.match(/(\\d[\\d\\s]*) issues?, (\\d+) points?/); return m ? Number(m[1].replace(/\\s/g, '')) : null; })()`;
 const listReady = async () => {
   await page.wait('!!document.querySelector("h1")', 'a heading');
   await page.wait('!document.querySelector("[aria-busy=true]")', 'the list to finish loading');

@@ -13,7 +13,6 @@ import Copy.IssuePage as IP
 import Copy.Releases as CopyReleases
 import Dict
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Klar.Alert as Alert
 import Klar.Breadcrumbs as Breadcrumbs
 import Klar.Button as Button
@@ -33,7 +32,6 @@ import Klar.Remote as Remote
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
-import Klar.Shortcut as Shortcut
 import Klar.StateMachine as Machine
 import Klar.Text as Text
 import Klar.TextArea as TextArea
@@ -42,32 +40,25 @@ import Klar.Timeline as Timeline
 import Page.Issue.Discuss as Discuss
 import Page.Issue.Files as Files
 import Page.Issue.Relations as Relations
-import Page.Issue.Types exposing (Model, Msg(..), Save(..), canEdit, canEditText, pageShortcuts, statusNameOf)
+import Page.Issue.Types exposing (Model, Msg(..), Save(..), canEdit, canEditText, statusNameOf)
 import Ui
 import Workflow
 
 
 view : Context -> Model -> Html Msg
 view ctx model =
-    let
-        l =
-            Settings.locale ctx.settings
-    in
-    -- The page takes focus when it is entered (Page.Issue.init), so that the keys reach `listen`.
-    Html.div [ Shortcut.listen ShortcutMsg (pageShortcuts l) model.shortcuts, Attr.id "issue-page", Attr.tabindex -1 ]
-        [ Layout.stack [ Layout.gap 4 ]
-            (PageHeader.view
-                [ PageHeader.title model.issueKey
-                , PageHeader.breadcrumbs (breadcrumbs ctx model)
-                , PageHeader.backLink { href = "/issues", label = Copy.backlog l }
-                , PageHeader.actions (headerActions ctx model)
-                ]
-                :: RemoteView.view [ RemoteView.id "issue-detail", RemoteView.onRetry Refresh, RemoteView.settings ctx.settings ] model.detail (detailBody ctx model)
-            )
-        ]
+    Layout.stack [ Layout.gap 4 ]
+        (PageHeader.view
+            [ PageHeader.title model.issueKey
+            , PageHeader.breadcrumbs (breadcrumbs ctx model)
+            , PageHeader.backLink { href = "/issues", label = Context.issuesTitle ctx }
+            , PageHeader.actions (headerActions ctx model)
+            ]
+            :: RemoteView.view [ RemoteView.id "issue-detail", RemoteView.onRetry Refresh, RemoteView.settings ctx.settings ] model.detail (detailBody ctx model)
+        )
 
 
-{-| Issues, the project's issues, the epic when there is one, and this issue.
+{-| All issues, the project, the epic when there is one, and this issue.
 -}
 breadcrumbs : Context -> Model -> Html Msg
 breadcrumbs ctx model =
@@ -81,7 +72,13 @@ breadcrumbs ctx model =
         project =
             case detail of
                 Just d ->
-                    [ Breadcrumbs.link { label = d.issue.projectKey, href = "/projects/" ++ d.issue.projectKey } ]
+                    -- A customer has no project page.
+                    [ if Context.isCustomer ctx then
+                        Breadcrumbs.text d.issue.projectKey
+
+                      else
+                        Breadcrumbs.link { label = d.issue.projectKey, href = "/projects/" ++ d.issue.projectKey }
+                    ]
 
                 Nothing ->
                     []
@@ -102,7 +99,7 @@ breadcrumbs ctx model =
         [ Breadcrumbs.ariaLabel (IP.crumbsLabel l)
         , Breadcrumbs.settings ctx.settings
         , Breadcrumbs.items
-            (Breadcrumbs.link { label = Copy.backlog l, href = "/issues" }
+            (Breadcrumbs.link { label = Context.issuesTitle ctx, href = "/issues" }
                 :: project
                 ++ epic
                 ++ [ Breadcrumbs.text model.issueKey ]
@@ -276,6 +273,8 @@ detailBody ctx model detail =
                     (controlHint
                         [ Select.label (Copy.estimate l)
                         , Select.options (List.map (\n -> Select.option n (String.fromInt n)) (estimateChoices issue.estimate))
+                        , Select.clearable
+                        , Select.placeholder (Copy.notEstimated l)
                         , Select.disabled (not editable)
                         , Select.settings ctx.settings
                         ]
@@ -359,6 +358,7 @@ detailBody ctx model detail =
                 , DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings ctx.settings ]
                     [ DescriptionList.text "Type" (Copy.issueType l issue.issueType)
                     , DescriptionList.text (Copy.reporter l) detail.reporterName
+                    , DescriptionList.maybe (Copy.startDate l) (Ui.nonEmpty (Ui.dayText ctx.settings detail.startDate))
                     , DescriptionList.maybe (IP.watchers l) (Ui.nonEmpty (String.join ", " (List.map .name detail.watchers)))
                     , DescriptionList.text (Copy.updated l) (Ui.timeText ctx.settings issue.updatedAt)
                     ]

@@ -1,4 +1,4 @@
-module Navigation exposing (Entry(..), currentProject, entries, entryOf, home, routeAllowed)
+module Navigation exposing (Entry(..), currentProject, entries, entryOf, home, refused, routeAllowed)
 
 {-| The side navigation: which entry a route belongs to, and which routes a person may open.
 -}
@@ -367,50 +367,99 @@ whenCan permission session value =
         Nothing
 
 
-{-| Whether a person with these permissions may open the route. The server decides; this only
-decides where to land after a switch of demo user.
+{-| Whether a person with these permissions may open the route.
 -}
 routeAllowed : Session -> Route -> Bool
 routeAllowed session route =
+    refused session route == Nothing
+
+
+{-| The permission a route needs and the person lacks: the page is then `Page.NoAccess`, and nothing
+is asked of the server, which decides for itself.
+-}
+refused : Session -> Route -> Maybe String
+refused session route =
+    permissionOf route
+        |> Maybe.andThen
+            (\permission ->
+                if Api.can permission session then
+                    Nothing
+
+                else
+                    Just permission
+            )
+
+
+{-| The permission a page needs; none for the pages everyone has.
+-}
+permissionOf : Route -> Maybe String
+permissionOf route =
     case route of
         DashboardRoute ->
-            not (isGuest session)
+            Just "report.read"
 
         BoardRoute ->
-            not (isGuest session)
+            Just "report.read"
 
         ProjectBacklogRoute ->
-            not (isGuest session)
+            Just "report.read"
+
+        ProjectsRoute ProjectsCreate ->
+            Just "project.create"
 
         ProjectsRoute _ ->
-            not (isGuest session)
+            Just "report.read"
 
         SprintsRoute _ ->
-            not (isGuest session)
+            Just "report.read"
 
         AdminRoute AdminUsers ->
-            Api.can "user.manage" session
+            Just "user.manage"
 
         AdminRoute AdminRoles ->
-            Api.can "role.read" session
+            Just "role.read"
 
         AdminRoute AdminAudit ->
-            Api.can "audit.read" session
+            Just "audit.read"
 
         ActivityRoute ->
-            Api.can "report.read" session
+            Just "report.read"
 
         VelocityRoute ->
-            Api.can "report.read" session
+            Just "report.read"
 
         WorkspaceRoute target ->
-            Api.can (Route.workspacePermission target) session
+            Just (Route.workspacePermission target)
 
         NewIssueRoute ->
-            Api.can "issue.create" session
+            Just "issue.create"
 
-        _ ->
-            True
+        EditIssueRoute _ ->
+            Just "issue.edit"
+
+        BacklogRoute ->
+            Nothing
+
+        MyRoute _ ->
+            Nothing
+
+        ViewsRoute ->
+            Nothing
+
+        IssueRoute _ ->
+            Nothing
+
+        SettingsRoute _ ->
+            Nothing
+
+        InboxRoute ->
+            Nothing
+
+        SearchRoute ->
+            Nothing
+
+        NotFoundRoute ->
+            Nothing
 
 
 {-| The project a route works in: an issue of project `WEB` or a page under `/projects/WEB` makes

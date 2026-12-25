@@ -8,6 +8,8 @@ module Page.IssueForm.Spec exposing
     , fill
     , form
     , fromValues
+    , isQuick
+    , quickDraft
     , withRecordOptions
     )
 
@@ -120,7 +122,7 @@ fill detail state =
         |> Form.set fields.description detail.description
         |> Form.set fields.status (Just issue.status)
         |> Form.set fields.priority (Just issue.priority)
-        |> Form.set fields.estimate (Just (toFloat issue.estimate))
+        |> Form.set fields.estimate (Api.pointsOf issue |> Maybe.map toFloat)
         |> Form.set fields.assignee issue.assigneeId
         |> Form.set fields.sprint issue.sprintId
         |> Form.set fields.release detail.releaseId
@@ -195,7 +197,7 @@ encode { full, version } v =
             , ( "title", E.string v.title )
             , ( "description", E.string (Maybe.withDefault "" v.description) )
             , ( "priority", E.string v.priority )
-            , ( "estimate", E.int (Maybe.map round v.estimate |> Maybe.withDefault 0) )
+            , ( "estimate", nullable (round >> E.int) v.estimate )
             , ( "assigneeId", nullable E.int v.assignee )
             , ( "sprintId", nullable E.int v.sprint )
             , ( "releaseId", nullable E.int v.release )
@@ -263,6 +265,22 @@ draftOf state =
         ]
 
 
+{-| What quick create hands to the full form. It is not a draft that came back, and says so.
+-}
+quickDraft : { project : Maybe Int, title : String } -> E.Value
+quickDraft { project, title } =
+    E.object
+        [ ( "quick", E.bool True )
+        , ( "project", Maybe.map E.int project |> Maybe.withDefault E.null )
+        , ( "title", E.string title )
+        ]
+
+
+isQuick : E.Value -> Bool
+isQuick draft =
+    D.decodeValue (D.field "quick" D.bool) draft == Ok True
+
+
 type alias Draft =
     { project : Maybe Int
     , issueType : Maybe String
@@ -311,13 +329,22 @@ decodeDraft draft state =
     in
     case D.decodeValue decoder draft of
         Ok d ->
+            let
+                -- Neither can be emptied in the form: a draft without one says nothing about it.
+                kept field value =
+                    if value == Nothing then
+                        Form.get field state
+
+                    else
+                        value
+            in
             state
                 |> Form.set fields.project d.project
-                |> Form.set fields.issueType d.issueType
+                |> Form.set fields.issueType (kept fields.issueType d.issueType)
                 |> Form.set fields.title d.title
                 |> Form.set fields.description d.description
                 |> Form.set fields.status d.status
-                |> Form.set fields.priority d.priority
+                |> Form.set fields.priority (kept fields.priority d.priority)
                 |> Form.set fields.estimate d.estimate
                 |> Form.set fields.assignee d.assignee
                 |> Form.set fields.sprint d.sprint

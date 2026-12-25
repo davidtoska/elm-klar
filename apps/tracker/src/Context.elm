@@ -1,4 +1,4 @@
-module Context exposing (Context, Out(..), make)
+module Context exposing (Context, Out(..), isCustomer, issuesTitle, leads, make)
 
 {-| What every page gets from Main: the settings Klar's components take (language, theme,
 density, zone, clock), what the signed-in person may do, the project they work in, the
@@ -7,8 +7,10 @@ a page never keeps it.
 -}
 
 import Api exposing (Session)
+import Copy
+import Copy.IssueForm as CopyForm
 import Json.Encode as E
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Route exposing (Route)
 
 
@@ -26,7 +28,9 @@ type alias Context =
     }
 
 
-{-| What a page asks Main to do: show a toast, go to an address, write the query of the list into the address, keep a form's draft across a sign-in, or leave the session.
+{-| What a page asks Main to do: show a toast, go to an address, write the query of the list into the
+address, keep a form's draft across a sign-in, or leave the session. `RefreshCounts` asks for the
+numbers of the navigation at once, `OpenIssueForm` opens the full form with what was typed.
 -}
 type Out
     = Notify String
@@ -37,6 +41,33 @@ type Out
     | PushAddress String
     | KeepDraft E.Value
     | RefreshViews
+    | RefreshCounts
+    | OpenIssueForm E.Value
+
+
+{-| A customer: the one role that edits only its own requests.
+-}
+isCustomer : Context -> Bool
+isCustomer ctx =
+    ctx.can "issue.editOwn"
+
+
+{-| What the page `/issues` is called for this person, for every link that leads there.
+-}
+issuesTitle : Context -> String
+issuesTitle ctx =
+    if isCustomer ctx then
+        CopyForm.myRequests (Settings.locale ctx.settings)
+
+    else
+        Copy.allIssues (Settings.locale ctx.settings)
+
+
+{-| Whether the person holds one of the permissions that a lead has only in the projects they lead.
+-}
+leads : String -> Context -> Int -> Bool
+leads permission ctx project =
+    ctx.can permission && (ctx.can "project.create" || List.member project ctx.leadOf)
 
 
 make : Settings -> Maybe Session -> String -> String -> Context

@@ -10,7 +10,7 @@ import Test exposing (Test, describe, test)
 
 itemJson : String -> String
 itemJson issue =
-    "{\"id\":7,\"issue\":" ++ issue ++ ",\"key\":\"WEB-1\",\"kind\":\"mention\",\"title\":\"x\",\"at\":1765879200000,\"unread\":2,\"count\":3,\"actors\":[\"Ola Haugen\"]}"
+    "{\"id\":7,\"issue\":" ++ issue ++ ",\"key\":\"WEB-1\",\"kind\":\"mention\",\"title\":\"x\",\"at\":1765879200000,\"unread\":2,\"count\":3,\"actors\":[\"Ola Haugen\"],\"to\":\"\"}"
 
 
 suite : Test
@@ -44,8 +44,8 @@ suite =
                 Text.actorsLine Locale.nb 0 [ "Ola Haugen" ] |> Expect.equal "Ola Haugen"
         , test "a mention reads in both languages" <|
             \_ ->
-                [ Text.itemTitle Locale.en { kind = "mention", key = "WEB-1", actors = [ "Ola" ], title = "" }
-                , Text.itemTitle Locale.nb { kind = "mention", key = "WEB-1", actors = [ "Ola" ], title = "" }
+                [ Text.itemTitle Locale.en { kind = "mention", key = "WEB-1", actors = [ "Ola" ], title = "", to = "" }
+                , Text.itemTitle Locale.nb { kind = "mention", key = "WEB-1", actors = [ "Ola" ], title = "", to = "" }
                 ]
                     |> Expect.equal [ "Ola mentioned you on WEB-1", "Ola nevnte deg på WEB-1" ]
         , test "the bell label counts in the person's language" <|

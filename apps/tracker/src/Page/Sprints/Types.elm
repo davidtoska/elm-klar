@@ -9,6 +9,7 @@ module Page.Sprints.Types exposing
 -}
 
 import Api exposing (Failure, Page, Sprint)
+import Discard
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Form as Form
 import Klar.Form.Submission as Submission
@@ -32,7 +33,8 @@ type alias Model =
     , projects : Remote (List Api.Project)
     , projectFilter : Select.State String
     , list : ServerList.State Int Sprint
-    , formModal : Modal.State
+    , modal : Modal.State
+    , discard : Discard.State
     , editing : Maybe Sprint
     , sprint : Remote Sprint
     , plan : Plan.Model
@@ -54,6 +56,9 @@ type Msg
     | ListGot ServerList.Request (Result Failure (Page Sprint))
     | OpenForm (Maybe Sprint)
     | FormModalMsg Modal.Msg
+    | CloseForm
+    | DiscardMsg Discard.Msg
+    | DropForm
     | SprintReply Int (Result Failure Sprint)
     | PlanMsg Plan.Msg
     | StartDialogMsg ConfirmDialog.Msg

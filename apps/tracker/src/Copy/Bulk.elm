@@ -39,6 +39,7 @@ reasons an issue is skipped, the toast with Undo, and the banner of a deleted is
 -}
 
 import Copy exposing (pick)
+import Copy.Count as Count
 import Klar.Locale exposing (Locale)
 
 
@@ -181,8 +182,8 @@ changedAndSkipped l changed skipped =
 
     else
         pick l
-            (String.fromInt changed ++ " issues updated, " ++ String.fromInt skipped ++ " skipped.")
-            (String.fromInt changed ++ " saker oppdatert, " ++ String.fromInt skipped ++ " hoppet over.")
+            (Count.issues l changed ++ " updated, " ++ String.fromInt skipped ++ " skipped.")
+            (Count.issues l changed ++ " oppdatert, " ++ String.fromInt skipped ++ " hoppet over.")
 
 
 undo : Locale -> String
@@ -193,12 +194,12 @@ undo l =
 undone : Locale -> Int -> Int -> String
 undone l count skipped =
     if skipped == 0 then
-        pick l (String.fromInt count ++ " issues put back.") (String.fromInt count ++ " saker satt tilbake.")
+        Count.issues l count ++ pick l " put back." " satt tilbake."
 
     else
         pick l
-            (String.fromInt count ++ " issues put back, " ++ String.fromInt skipped ++ " left as they are because someone changed them.")
-            (String.fromInt count ++ " saker satt tilbake, " ++ String.fromInt skipped ++ " lar vi stå fordi noen har endret dem.")
+            (Count.issues l count ++ " put back, " ++ String.fromInt skipped ++ " left as they are because someone changed them.")
+            (Count.issues l count ++ " satt tilbake, " ++ String.fromInt skipped ++ " lar vi stå fordi noen har endret dem.")
 
 
 undoFailed : Locale -> String
@@ -248,7 +249,7 @@ removeLabels l =
 
 labelsHint : Locale -> String
 labelsHint l =
-    pick l "Names separated by commas. A label the project does not have is skipped." "Navn skilt med komma. En etikett prosjektet ikke har, hoppes over."
+    pick l "Names separated by commas. An issue whose project lacks one of the labels is skipped and listed in the preview." "Navn skilt med komma. En sak der prosjektet mangler en av etikettene, hoppes over og vises i forhåndsvisningen."
 
 
 deleteTitle : Locale -> Bool -> Int -> String
@@ -257,7 +258,7 @@ deleteTitle l allMatching count =
         pick l ("Delete all " ++ String.fromInt count ++ " matching issues?") ("Slette alle " ++ String.fromInt count ++ " treff?")
 
     else
-        pick l ("Delete " ++ String.fromInt count ++ " issues?") ("Slette " ++ String.fromInt count ++ " saker?")
+        pick l "Delete " "Slette " ++ Count.issues l count ++ "?"
 
 
 deleteWarning : Locale -> String
@@ -275,9 +276,9 @@ deleteConfirm l =
 deletedMany : Locale -> Int -> Int -> String
 deletedMany l count skipped =
     if skipped == 0 then
-        pick l (String.fromInt count ++ " issues deleted.") (String.fromInt count ++ " saker slettet.")
+        Count.issues l count ++ pick l " deleted." " slettet."
 
     else
         pick l
-            (String.fromInt count ++ " issues deleted, " ++ String.fromInt skipped ++ " skipped.")
-            (String.fromInt count ++ " saker slettet, " ++ String.fromInt skipped ++ " hoppet over.")
+            (Count.issues l count ++ " deleted, " ++ String.fromInt skipped ++ " skipped.")
+            (Count.issues l count ++ " slettet, " ++ String.fromInt skipped ++ " hoppet over.")

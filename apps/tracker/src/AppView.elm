@@ -9,12 +9,14 @@ import Context exposing (Context)
 import Copy
 import Copy.Frame as CopyFrame
 import Copy.Live as CopyLive
+import Driver
 import Html exposing (Html)
 import Klar
 import Klar.Alert as Alert
 import Klar.AppShell as AppShell
 import Klar.Button as Button
 import Klar.Icon as Icon
+import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings
@@ -36,6 +38,7 @@ import Page.IssueForm as IssueForm
 import Page.Issues as Issues
 import Page.Logs as Logs
 import Page.MyIssues as MyIssues
+import Page.NoAccess as NoAccess
 import Page.NotFound as NotFound
 import Page.Projects as Projects
 import Page.QuickCreate as QuickCreate
@@ -111,15 +114,26 @@ appView ctx model session =
             ]
         , AppShell.userMenu (userMenuView model session)
         ]
-        [ staleNotice model
-        , case model.notice of
-            Just text ->
-                Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.onDismiss DismissNotice, Alert.settings model.settings ] text
+        [ Layout.stack [ Layout.gap 4 ] [ notices model, pageView ctx model ] ]
 
-            Nothing ->
-                Html.text ""
-        , pageView ctx model
-        ]
+
+{-| What stands above the page, with a gap to it: newer data, and what was just done.
+-}
+notices : Model -> Html Msg
+notices model =
+    if model.live.stale || model.notice /= Nothing then
+        Layout.stack [ Layout.gap 3 ]
+            [ staleNotice model
+            , case model.notice of
+                Just text ->
+                    Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id "app-notice", Alert.onDismiss DismissNotice, Alert.settings model.settings ] text
+
+                Nothing ->
+                    Html.text ""
+            ]
+
+    else
+        Html.text ""
 
 
 {-| A page that is not refreshed by itself (the board, an issue, a form) says that there is newer data.
@@ -146,6 +160,46 @@ staleNotice model =
 
 pageView : Context -> Model -> Html Msg
 pageView ctx model =
+    case Driver.refused model of
+        Just permission ->
+            NoAccess.view ctx permission
+
+        Nothing ->
+            if missing model then
+                NotFound.view ctx
+
+            else
+                routeView ctx model
+
+
+{-| The address names a record that is not there: a wrong key, a purged issue, a project the person
+may not know of.
+-}
+missing : Model -> Bool
+missing { route, pages } =
+    let
+        asks page isMissing =
+            Maybe.map isMissing page |> Maybe.withDefault False
+    in
+    case route of
+        IssueRoute _ ->
+            asks pages.issue Issue.isMissing
+
+        EditIssueRoute _ ->
+            asks pages.issueForm IssueForm.isMissing
+
+        ProjectsRoute _ ->
+            asks pages.projects Projects.isMissing
+
+        SprintsRoute _ ->
+            asks pages.sprints Sprints.isMissing
+
+        _ ->
+            False
+
+
+routeView : Context -> Model -> Html Msg
+routeView ctx model =
     let
         pages =
             model.pages
@@ -182,16 +236,16 @@ pageView ctx model =
             pageOr pages.backlog (Backlog.view ctx >> Html.map BacklogMsg)
 
         DashboardRoute ->
-            pageOr pages.dashboard (Home.view ctx.settings >> Html.map DashboardMsg)
+            pageOr pages.dashboard (Home.view ctx >> Html.map DashboardMsg)
 
         VelocityRoute ->
             pageOr pages.velocity (ReportVelocity.view ctx.settings >> Html.map VelocityMsg)
 
-        WorkspaceRoute target ->
-            pageOr pages.workspace (Workspace.view ctx (shortcutsOf model) target >> Html.map WorkspaceMsg)
+        WorkspaceRoute _ ->
+            pageOr pages.workspace (Workspace.view ctx (shortcutsOf model) >> Html.map WorkspaceMsg)
 
-        AdminRoute tab ->
-            pageOr pages.admin (Admin.view ctx tab >> Html.map AdminMsg)
+        AdminRoute _ ->
+            pageOr pages.admin (Admin.view ctx >> Html.map AdminMsg)
 
         ActivityRoute ->
             logs
@@ -228,10 +282,10 @@ pageOr page toHtml =
 overlaysOf : Context -> Model -> List (Overlay Msg)
 overlaysOf ctx model =
     LeaveGuard.view GuardMsg [ LeaveGuard.settings ctx.settings ] model.guard
-        :: Overlay.map QuickMsg (QuickCreate.overlay ctx model.quick)
         :: Overlay.map PaletteMsg (Palette.overlay ctx (paletteInput model) model.palette)
-        :: ShortcutHelp.view HelpMsg [ ShortcutHelp.title (CopyFrame.commandsHelp (localeOf model)), ShortcutHelp.settings ctx.settings ] (shortcutsOf model ++ pageKeys model) model.help
-        :: pageOverlays ctx model
+        :: ShortcutHelp.view HelpMsg [ ShortcutHelp.title (CopyFrame.commandsHelp (localeOf model)), ShortcutHelp.settings ctx.settings ] (shortcutsOf model) model.help
+        :: List.map (Overlay.map QuickMsg) (QuickCreate.overlays ctx model.quick)
+        ++ pageOverlays ctx model
 
 
 pageOverlays : Context -> Model -> List (Overlay Msg)
@@ -327,24 +381,6 @@ paletteInput model =
                 Nothing
     , recent = model.recent
     }
-
-
-{-| The keys the open page listens for itself, for the help sheet.
--}
-pageKeys : Model -> List (Shortcut.Shortcut Msg)
-pageKeys model =
-    case model.route of
-        IssueRoute _ ->
-            List.map (Shortcut.map IssueMsg) (Issue.pageKeys (localeOf model))
-
-        BacklogRoute ->
-            List.map (Shortcut.map IssuesMsg) (Issues.pageKeys (localeOf model))
-
-        MyRoute _ ->
-            List.map (Shortcut.map MyMsg) (Issues.pageKeys (localeOf model))
-
-        _ ->
-            []
 
 
 {-| A print document has no shell and is always light (COMMON 1.19).

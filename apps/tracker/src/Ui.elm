@@ -1,7 +1,10 @@
 module Ui exposing
     ( assigneeText
     , categoryTone
+    , dayText
     , nonEmpty
+    , periodText
+    , pointsText
     , priorityTone
     , statusBadge
     , timeText
@@ -11,9 +14,12 @@ module Ui exposing
 the badge of a status, the text of an empty assignee, and a time in the person's zone.
 -}
 
+import Api exposing (Issue)
 import Copy
 import Html exposing (Html)
 import Klar.Badge as Badge
+import Klar.Date as Date
+import Klar.Format as Format
 import Klar.Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
@@ -70,6 +76,25 @@ nonEmpty value =
 
     else
         Just value
+
+
+{-| A day of the API ("2026-12-16") as the language writes it, and nothing for no day.
+-}
+dayText : Settings -> String -> String
+dayText settings iso =
+    Date.fromIso iso |> Maybe.map (Format.date (Settings.locale settings)) |> Maybe.withDefault iso
+
+
+periodText : Settings -> { a | startDate : String, endDate : String } -> String
+periodText settings { startDate, endDate } =
+    dayText settings startDate ++ " – " ++ dayText settings endDate
+
+
+{-| The points of an issue, or that it has no estimate.
+-}
+pointsText : Locale -> Issue -> String
+pointsText l issue =
+    Api.pointsOf issue |> Maybe.map String.fromInt |> Maybe.withDefault (Copy.notEstimated l)
 
 
 {-| A server timestamp in the zone and language of the user.

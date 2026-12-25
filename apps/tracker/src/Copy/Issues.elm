@@ -29,6 +29,7 @@ actions, both languages. The words every screen shares stay in `Copy`.
 -}
 
 import Copy exposing (pick)
+import Copy.Count as Count
 import Klar.Locale exposing (Locale)
 
 
@@ -121,8 +122,8 @@ pillOverdue l =
 summaryLine : Locale -> { total : Int, points : Int, unestimated : Int, open : Int, overdue : Int } -> String
 summaryLine l s =
     pick l
-        (String.fromInt s.total ++ " issues, " ++ String.fromInt s.points ++ " points (" ++ String.fromInt s.unestimated ++ " unestimated), " ++ String.fromInt s.open ++ " open, " ++ String.fromInt s.overdue ++ " overdue")
-        (String.fromInt s.total ++ " saker, " ++ String.fromInt s.points ++ " poeng (" ++ String.fromInt s.unestimated ++ " uten estimat), " ++ String.fromInt s.open ++ " åpne, " ++ String.fromInt s.overdue ++ " forfalt")
+        (Count.issues l s.total ++ ", " ++ Count.points l s.points ++ " (" ++ String.fromInt s.unestimated ++ " unestimated), " ++ String.fromInt s.open ++ " open, " ++ String.fromInt s.overdue ++ " overdue")
+        (Count.issues l s.total ++ ", " ++ Count.points l s.points ++ " (" ++ String.fromInt s.unestimated ++ " uten estimat), " ++ String.fromInt s.open ++ " åpne, " ++ String.fromInt s.overdue ++ " forfalt")
 
 
 parentTag : Locale -> String -> String

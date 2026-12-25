@@ -4,6 +4,7 @@ module Api.Issues exposing
     , addLink
     , assignTo
     , commentsPath
+    , conditions
     , deleteComment
     , deleteLink
     , detailByKey

@@ -21,6 +21,7 @@ import Api.Sprint as ApiSprint
 import Context exposing (Context)
 import Copy
 import Copy.Backlog as T
+import Copy.Count as Count
 import Copy.Sprint as CopySprint
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -159,9 +160,19 @@ failureText failure =
     String.join " " (failure.message :: failure.details)
 
 
-estimateChoices : List Int
-estimateChoices =
-    [ 0, 1, 2, 3, 5, 8, 13, 21 ]
+{-| The usual steps, and the estimate the issue has when that is another number.
+-}
+estimateChoices : Int -> List Int
+estimateChoices current =
+    let
+        steps =
+            [ 0, 1, 2, 3, 5, 8, 13, 21 ]
+    in
+    if List.member current steps then
+        steps
+
+    else
+        List.sort (current :: steps)
 
 
 rowsOf : Model -> List Backlog.Row
@@ -189,7 +200,7 @@ estimateStates issues old =
                 ( i.id
                 , Dict.get i.id old
                     |> Maybe.withDefault (Select.init ("plan-estimate-" ++ i.key))
-                    |> Select.setValue (Just i.estimate)
+                    |> Select.setValue (Api.pointsOf i)
                 )
             )
         |> Dict.fromList
@@ -345,12 +356,12 @@ update ctx msg model =
                         issue =
                             inSprint model |> List.filter (\i -> i.id == id) |> List.head
                     in
-                    case ( Select.value next, issue ) of
-                        ( Just points, Just i ) ->
-                            if points /= i.estimate then
+                    case issue of
+                        Just i ->
+                            if Select.value next /= Api.pointsOf i then
                                 let
                                     body =
-                                        E.object [ ( "version", E.int i.version ), ( "set", E.object [ ( "estimate", E.int points ) ] ) ]
+                                        E.object [ ( "version", E.int i.version ), ( "set", E.object [ ( "estimate", Select.value next |> Maybe.map E.int |> Maybe.withDefault E.null ) ] ) ]
 
                                     ( key, keys ) =
                                         Api.keyFor body model.keys
@@ -366,7 +377,7 @@ update ctx msg model =
                             else
                                 ( moved, Cmd.map (EstimateMsg id) cmd, Nothing )
 
-                        _ ->
+                        Nothing ->
                             ( moved, Cmd.map (EstimateMsg id) cmd, Nothing )
 
         EstimateReply generation result ->
@@ -542,7 +553,11 @@ view settings editable sprint model =
                 |> List.filter (\c -> loadOf model c.user > c.points)
     in
     Layout.stack [ Layout.gap 4 ]
-        [ Text.text (T.planHint l)
+        [ if editable then
+            Text.paragraph (T.planHint l)
+
+          else
+            Text.paragraph (T.planReadOnly l)
         , Html.div [ Html.Attributes.id "plan-velocity" ] [ Text.text (T.velocityHint l velocity) ]
         , Html.div [ Html.Attributes.id "plan-over-capacity" ]
             (List.map (\c -> Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (T.overCapacity l c.name)) over)
@@ -596,7 +611,7 @@ candidateTable settings editable model =
             [ Table.text (Table.columnId "key") (Copy.key l) .key [ Table.width 100, Table.cell (\i -> Link.view [ Link.settings settings ] (Link.internal ("/issues/" ++ i.key)) i.key) ]
             , Table.text (Table.columnId "title") (Copy.title l) .title [ Table.minWidth 200, Table.wrap ]
             , Table.status (Table.columnId "priority") (Copy.priority l) (\i -> ( Ui.priorityTone i.priority, Copy.priorityName l i.priority )) [ Table.width 110 ]
-            , Table.int (Table.columnId "estimate") (Copy.estimate l) .estimate [ Table.width 90, Table.alignRight, Table.footerSum ]
+            , Table.maybeInt (Table.columnId "estimate") (Copy.estimate l) Api.pointsOf [ Table.width 90, Table.alignRight, Table.footerSum ]
             ]
          , Table.settings settings
          , Table.searchable
@@ -639,26 +654,29 @@ sprintRow settings editable model issue =
         l =
             Settings.locale settings
     in
-    Layout.row [ Layout.gap 3, Layout.alignCenter ]
+    -- The key and the title on lines of their own: the pane is narrow beside the backlog.
+    Layout.stack [ Layout.gap 1 ]
         [ Link.view [ Link.settings settings ] (Link.internal ("/issues/" ++ issue.key)) issue.key
-        , Text.text issue.title
+        , Text.paragraph issue.title
         , case ( editable, Dict.get issue.id model.estimates ) of
             ( True, Just state ) ->
-                Select.view (EstimateMsg issue.id)
-                    [ Select.label (T.setEstimate l issue.key)
-                    , Select.labelHidden
-                    , Select.options (List.map (\n -> Select.option n (String.fromInt n)) estimateChoices)
-                    , Select.settings settings
+                Layout.row [ Layout.gap 2, Layout.alignCenter ]
+                    [ Layout.stack [ Layout.width 150 ]
+                        [ Select.view (EstimateMsg issue.id)
+                            [ Select.label (T.setEstimate l issue.key)
+                            , Select.labelHidden
+                            , Select.options (List.map (\n -> Select.option n (Count.points l n)) (estimateChoices issue.estimate))
+                            , Select.clearable
+                            , Select.placeholder (Copy.notEstimated l)
+                            , Select.settings settings
+                            ]
+                            state
+                        ]
+                    , Button.view [ Button.id ("plan-remove-" ++ issue.key), Button.small, Button.onClick (Remove issue.id), Button.settings settings ] (CopySprint.removeFromSprint l)
                     ]
-                    state
 
             _ ->
-                Text.text (String.fromInt issue.estimate)
-        , if editable then
-            Button.view [ Button.id ("plan-remove-" ++ issue.key), Button.small, Button.onClick (Remove issue.id), Button.settings settings ] (CopySprint.removeFromSprint l)
-
-          else
-            Html.text ""
+                Text.caption (Api.pointsOf issue |> Maybe.map (Count.points l) |> Maybe.withDefault (Copy.notEstimated l))
         ]
 
 

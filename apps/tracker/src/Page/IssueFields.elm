@@ -5,6 +5,7 @@ sprint and label of the one project the rule names, once its data is here.
 -}
 
 import Api exposing (Issue, Project, ProjectDetail, Sprint, User)
+import Api.Issues
 import Api.Releases exposing (Release)
 import Context exposing (Context)
 import Copy
@@ -91,7 +92,8 @@ fieldsFor ctx data =
                         ]
 
             Nothing ->
-                base
+                -- "In no sprint" is a question for every project; the sprints themselves are not.
+                base ++ [ choiceField "sprint" (Text.sprint l) [] [ IsEmpty ] ]
 
 
 singleProject : List (Rule.Field Issue) -> Rule.Rule -> Maybe String
@@ -104,6 +106,8 @@ singleProject fields rule =
             Nothing
 
 
+{-| The fields that belong to one project. "In no sprint" is the exception.
+-}
 scopedIds : List String
 scopedIds =
     [ "status", "sprint", "release", "label" ]
@@ -111,7 +115,15 @@ scopedIds =
 
 withoutScoped : Rule.Rule -> Rule.Rule
 withoutScoped rule =
-    List.foldl (\id r -> Rule.setConditionOn id Nothing r) rule scopedIds
+    let
+        scoped =
+            if List.any (\c -> c.field == "sprint" && c.operator == IsEmpty) (Api.Issues.conditions rule) then
+                List.filter ((/=) "sprint") scopedIds
+
+            else
+                scopedIds
+    in
+    List.foldl (\id r -> Rule.setConditionOn id Nothing r) rule scoped
 
 
 hasScoped : Rule.Rule -> Bool

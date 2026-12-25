@@ -95,7 +95,6 @@ type alias Model =
     , conflict : Maybe { change : Change, theirs : String }
     , conflictModal : Modal.State
     , toasts : Toast.State Msg
-    , shortcuts : Shortcut.State
     , files : Files.Model
     }
 
@@ -171,7 +170,6 @@ type Msg
     | Undone Int (Result Failure ( IssueDetail, List String ))
     | ToastMsg Toast.Msg
     | FilesMsg Files.Msg
-    | ShortcutMsg Shortcut.Msg
     | OpenStatus
     | OpenAssignee
     | OpenPriority
@@ -200,10 +198,30 @@ pageShortcuts l =
     ]
 
 
-{-| Unsaved work: the description editor is open with text that is not what the server holds.
+{-| Unsaved work: a description that is not what the server holds, a comment that is being written,
+or a posted one that is being changed.
 -}
 isDirty : Model -> Bool
 isDirty model =
+    descriptionChanged model
+        || (String.trim (Thread.draft model.thread) /= "")
+        || commentChanged model
+
+
+commentChanged : Model -> Bool
+commentChanged model =
+    case model.editing of
+        Just e ->
+            Remote.withDefault { items = [], page = 1, pageSize = 0, total = 0 } model.comments
+                |> .items
+                |> List.any (\c -> c.id == e.id && c.body /= e.text)
+
+        Nothing ->
+            False
+
+
+descriptionChanged : Model -> Bool
+descriptionChanged model =
     case ( model.descEditor, Remote.toMaybe model.detail ) of
         ( Just editor, Just d ) ->
             MarkdownEditor.value editor /= d.description
@@ -264,4 +282,4 @@ theirsText d field =
             String.join ", " d.issue.labels
 
         _ ->
-            String.fromInt d.issue.estimate
+            Api.pointsOf d.issue |> Maybe.map String.fromInt |> Maybe.withDefault ""

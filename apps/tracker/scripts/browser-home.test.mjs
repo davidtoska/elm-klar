@@ -21,7 +21,7 @@ after(async () => {
 }, { timeout: 120000 });
 
 const expectedRefusals = /status of 40[13]|Failed to load resource|ERR_BLOCKED_BY_CLIENT/;
-const summaryText = `(() => { const m = document.body.innerText.match(/(\\d[\\d\\s]*) issues, (\\d+) points/); return m ? Number(m[1].replace(/\\s/g, '')) : null; })()`;
+const summaryText = `(() => { const m = document.body.innerText.match(/(\\d[\\d\\s]*) issues?, (\\d+) points?/); return m ? Number(m[1].replace(/\\s/g, '')) : null; })()`;
 const tileNumber = id => `(() => { const e = document.getElementById(${JSON.stringify(id)}); const m = e && e.innerText.match(/\\d+/); return m ? Number(m[0]) : null; })()`;
 const tiles = ['tile-mine', 'tile-due', 'tile-blocked', 'tile-untriaged'];
 

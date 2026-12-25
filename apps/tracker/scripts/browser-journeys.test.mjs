@@ -383,9 +383,9 @@ test('J12 guest: Gus sees only his own requests, writes one (it is untriaged), c
   assert.equal(detail.reporterName, 'Gus Fjeld');
 
   await goto(page, `${server.url}/issues/WEB-1`);
-  await page.wait('document.body.innerText.includes("find that")', 'Not found for a WEB issue');
+  await page.wait('document.querySelector("h1")?.innerText === "This page does not exist"', 'Not found for a WEB issue');
   await goto(page, `${server.url}/issues/${theirs.key}`);
-  await page.wait('document.body.innerText.includes("find that")', 'Not found for another customer\'s request');
+  await page.wait('document.querySelector("h1")?.innerText === "This page does not exist"', 'Not found for another customer\'s request');
   const refused = await api(server.url, gus, 'PATCH', `/api/issues/${detail.id}`, { version: detail.version, set: { status: 'todo' } });
   assert.equal(refused.status, 403, 'a guest cannot change the status of their own request');
   const planned = await api(server.url, gus, 'POST', '/api/issues', { projectId: detail.projectId, title: 'J12 urgent', priority: 'urgent' });
@@ -530,7 +530,7 @@ test('the people tab of search links to the open issues of that person, and the 
     await page.click('[data-hit="now"]');
     await page.wait('location.pathname === "/issues" && location.search.includes("rule=")', 'All issues with a rule');
     await page.wait('!document.querySelector("[aria-busy=true]")', 'the list to finish loading');
-    const shown = await page.evaluate(`(() => { const m = document.body.innerText.match(/(\\d[\\d\\s]*) issues, (\\d+) points/); return m ? Number(m[1].replace(/\\s/g, '')) : null; })()`);
+    const shown = await page.evaluate(`(() => { const m = document.body.innerText.match(/(\\d[\\d\\s]*) issues?, (\\d+) points?/); return m ? Number(m[1].replace(/\\s/g, '')) : null; })()`);
     const total = (await api(server.url, cookie, 'GET', `/api/issues/summary?assignee=${olaUser.id}&category=open`)).body.total;
     assert.ok(total > 0);
     assert.equal(shown, total, 'the list shows the open issues of Ola');
@@ -615,5 +615,116 @@ test('E7 search in the text: a comment is found by its words, the tab and the ad
   await page.click('[data-hit="comment"]');
   await page.wait(`location.pathname === '/issues/${issue.key}'`, 'the issue of the comment');
   await see(page, 'The zyzzogeton was restarted on Friday');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+// The cases below keep what two testers found in October (docs: FINDINGS.md); the ids are theirs.
+const heading = text => page.wait(`Array.from(document.querySelectorAll('h1')).map(e => e.innerText).join('|') === ${JSON.stringify(text)}`, `the one heading "${text}"`);
+const dialogs = '[role=dialog], [role=alertdialog]';
+
+test('a customer searches, and no staff page opens by address or by key (tracker-1-1, 1-2, 1-7)', { timeout: 240000 }, async () => {
+  await freshSession();
+  await signIn(page, server.url, people.gus);
+  const gus = await apiSignIn(server.url, people.gus);
+  const mine = (await api(server.url, gus, 'GET', '/api/issues?pageSize=1')).body.items[0];
+  await goto(page, `${server.url}/search?q=${mine.key}`);
+  await page.wait(`!!document.querySelector('main a[href="/issues/${mine.key}"]')`, 'his own request among the hits');
+  await pressUntil([['k', 75, 2]], '!!document.querySelector("[role=dialog] input")', 'the palette');
+  await page.send('Input.insertText', { text: mine.key });
+  await page.wait(`document.querySelector('[role=dialog]').innerText.includes(${JSON.stringify(mine.title)})`, 'the request in the palette');
+  await page.key('Escape');
+  for (const route of ['/projects/SUP', '/projects', '/board', '/backlog', '/sprints', '/activity', '/reports/velocity', '/projects/SUP/roadmap']) {
+    await goto(page, server.url + route);
+    await heading('No access');
+  }
+  await goto(page, server.url + '/issues');
+  await heading('My requests');
+  await pressUntil([['g', 71], ['b', 66]], 'location.pathname === "/board"', 'g b');
+  await heading('No access');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('a role without a permission meets the No access page and no button to it (tracker-1-4, 1-5, 1-6, 2-3)', { timeout: 240000 }, async () => {
+  await freshSession();
+  await signIn(page, server.url, people.vera);
+  await goto(page, server.url + '/');
+  await see(page, 'Nothing assigned');
+  assert.equal(await page.evaluate('!!document.querySelector(\'main a[href="/issues/new"]\')'), false, 'no New issue on Home');
+  await goto(page, server.url + '/issues');
+  await heading('All issues');
+  await goto(page, server.url + '/issues/new');
+  await heading('No access');
+  await see(page, 'issue.create');
+  for (const person of [people.vera, people.mia, people.ivar]) {
+    await freshSession();
+    await signIn(page, server.url, person);
+    await goto(page, server.url + '/projects/new');
+    await heading('No access');
+    await see(page, 'project.create');
+  }
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('a comment being written is kept: leaving asks, Refresh keeps it, and after posting the box has the focus (tracker-1-8, 1-11)', { timeout: 240000 }, async () => {
+  const { cookie, issue } = await newIssue('A comment to keep');
+  await openIssue(people.mia, issue.key);
+  const draft = 'document.querySelector("#issue-thread-draft").value';
+  await page.text('#issue-thread-draft', 'Half a comment');
+  await page.click('nav a[href="/projects"]');
+  await see(page, 'Leave without saving');
+  await pressButton('Stay');
+  await page.wait('!document.body.innerText.includes("Leave without saving")', 'the question to close');
+  assert.equal(await page.evaluate(draft), 'Half a comment');
+  // Someone else changes the issue: the page says so, and Refresh reads it without the draft going.
+  const ada = await apiSignIn(server.url, people.ada);
+  const now = (await api(server.url, ada, 'GET', `/api/issues/${issue.id}`)).body;
+  assert.equal((await api(server.url, ada, 'PATCH', `/api/issues/${issue.id}`, { version: now.version, set: { title: 'Changed by Ada' } })).status, 200);
+  await page.wait('!!document.querySelector("#stale-notice")', 'the stale notice');
+  await page.click('#stale-notice button', 'Refresh');
+  await see(page, 'Changed by Ada');
+  assert.equal(await page.evaluate(draft), 'Half a comment', 'Refresh keeps the draft');
+  await page.click('#issue-thread-draft');
+  for (let i = 0; i < 6 && !(await page.evaluate('document.activeElement.innerText || ""')).includes('Post comment'); i++) await page.key('Tab');
+  await press('Enter', 13);
+  await page.wait('document.activeElement.id === "issue-thread-draft" && document.activeElement.value === ""', 'the focus in the empty box');
+  assert.equal((await api(server.url, cookie, 'GET', `/api/issues/${issue.id}/comments`)).body.total, 1);
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('Open the full form closes Quick create and takes the title along, and the form has room for its values (tracker-2-1, 1-15, 2-23)', { timeout: 180000 }, async () => {
+  await freshSession();
+  await signIn(page, server.url, people.mia);
+  await goto(page, server.url + '/projects');
+  await pressUntil([['c', 67]], '!!document.querySelector("#quick-title")', 'the dialog');
+  await page.text('#quick-title', 'Carried over');
+  await pressButton('Open the full form');
+  await page.wait('location.pathname === "/issues/new" && document.querySelector("#issue-title")?.value === "Carried over"', 'the title in the full form');
+  assert.equal(await page.evaluate(`document.querySelectorAll('${dialogs}').length`), 0, 'the dialog is closed');
+  for (const id of ['issue-title', 'issue-sprint']) {
+    const width = await page.evaluate(`document.getElementById('${id}').getBoundingClientRect().width`);
+    assert.ok(width > 300, `#${id} is ${width} px wide`);
+  }
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('an accepted issue and a move read as sentences in Norwegian (tracker-1-9, 1-10, 2-10)', { timeout: 180000 }, async () => {
+  const { cookie, issue } = await newIssue('A move to read about');
+  assert.equal((await api(server.url, cookie, 'PUT', `/api/issues/${issue.id}/watch`)).status, 200);
+  const ada = await apiSignIn(server.url, people.ada);
+  const now = (await api(server.url, ada, 'GET', `/api/issues/${issue.id}`)).body;
+  assert.equal((await api(server.url, ada, 'PATCH', `/api/issues/${issue.id}`, { version: now.version, set: { status: 'todo' } })).status, 200);
+  await freshSession();
+  await signIn(page, server.url, people.mia);
+  await pressButton('Norsk');
+  await see(page, 'Innboks');
+  try {
+    await goto(page, server.url + '/inbox');
+    await see(page, 'ble flyttet til To do');
+    await goto(page, server.url + '/activity');
+    await see(page, 'Ada Nilsen endret status fra Backlog til To do');
+  } finally {
+    await pressButton('English');
+    await see(page, 'Inbox');
+  }
   assert.deepEqual(problems(page, refusals), []);
 });

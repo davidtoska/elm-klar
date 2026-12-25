@@ -10,6 +10,7 @@ module Copy.Home exposing
     , dueLabel
     , emptyAssigned
     , emptyAssignedHint
+    , emptyAssignedReadOnly
     , exportCsv
     , homeHint
     , idealRemaining
@@ -30,6 +31,8 @@ module Copy.Home exposing
     )
 
 import Copy exposing (pick)
+import Copy.Count as Count
+import Klar.Format as Format
 import Klar.Locale exposing (Locale)
 
 
@@ -78,6 +81,11 @@ emptyAssigned l =
     pick l "Nothing assigned" "Ingenting tildelt"
 
 
+emptyAssignedReadOnly : Locale -> String
+emptyAssignedReadOnly l =
+    pick l "Look through the issues of the team." "Se gjennom sakene til teamet."
+
+
 emptyAssignedHint : Locale -> String
 emptyAssignedHint l =
     pick l "Create an issue or open All issues." "Lag en sak eller åpne Alle saker."
@@ -115,14 +123,14 @@ noProjects l =
 
 daysLeft : Locale -> Int -> String
 daysLeft l n =
-    pick l (String.fromInt n ++ " days left") (String.fromInt n ++ " dager igjen")
+    String.fromInt n ++ Format.plural l n { one = pick l " day left" " dag igjen", other = pick l " days left" " dager igjen" }
 
 
 idealRemaining : Locale -> Int -> Float -> String
 idealRemaining l remaining ideal =
     pick l
-        (String.fromInt remaining ++ " points left, ideal " ++ String.fromFloat ideal)
-        (String.fromInt remaining ++ " poeng igjen, ideelt " ++ String.fromFloat ideal)
+        (Count.points l remaining ++ " left, ideal " ++ String.fromFloat ideal)
+        (Count.points l remaining ++ " igjen, ideelt " ++ String.fromFloat ideal)
 
 
 velocityHint : Locale -> String

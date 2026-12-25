@@ -12,7 +12,6 @@ module Page.Issues.Types exposing
     , presetOf
     , refreshMsg
     , scopeOf
-    , subscriptions
     , toastWith
     , today
     , undoMsg
@@ -71,7 +70,6 @@ type alias Model =
     , bulk : BulkEdit.Model
     , toasts : Toast.State Msg
     , undo : Maybe Undo
-    , shortcuts : Shortcut.State
     , seq : Int
     }
 
@@ -102,7 +100,6 @@ type Msg
     | DeleteIssue Issue
     | Deleted Issue (Result Failure ())
     | Restored (Result Failure Api.IssueDetail)
-    | ShortcutMsg Shortcut.Msg
     | OpenIssue Issue
     | AssignMe Issue
     | Assigned (Result Failure Api.IssueDetail)
@@ -277,15 +274,6 @@ pageShortcuts l =
     , Shortcut.shortcut (Shortcut.char 'p') (Copy.editSelected l) (TextB.keyHelp l (Copy.priority l)) (OpenBulk "priority")
     , Shortcut.shortcut (Shortcut.char 'l') (Copy.editSelected l) (TextB.keyHelp l (Copy.labelsLabel l)) (OpenBulk "labels")
     ]
-
-
-subscriptions : Context -> Model -> Sub Msg
-subscriptions ctx model =
-    if ctx.can "issue.bulk" then
-        Shortcut.subscription ShortcutMsg (pageShortcuts (Settings.locale ctx.settings)) model.shortcuts
-
-    else
-        Sub.none
 
 
 {-| The live poll names a change: ask for the list again, keeping the old rows on screen.

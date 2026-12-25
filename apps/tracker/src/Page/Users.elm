@@ -17,6 +17,7 @@ import Context exposing (Context, Out(..))
 import Copy
 import Copy.Admin as Text
 import Dict exposing (Dict)
+import Discard
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Badge as Badge
@@ -45,6 +46,7 @@ type alias Model =
     , users : Remote (Page User)
     , generation : Int
     , modal : Modal.State
+    , discard : Discard.State
     , editing : Maybe User
     , name : String
     , email : String
@@ -67,6 +69,8 @@ type Msg
     | Reload
     | OpenForm (Maybe User)
     | ModalMsg Modal.Msg
+    | DiscardMsg Discard.Msg
+    | DropForm
     | Cancel
     | Name String
     | Email String
@@ -93,6 +97,7 @@ init prefix =
         , users = Remote.NotAsked
         , generation = 0
         , modal = Modal.init "user-modal"
+        , discard = Discard.init "user-modal"
         , editing = Nothing
         , name = ""
         , email = ""
@@ -159,6 +164,27 @@ expired result =
 
         Ok _ ->
             []
+
+
+{-| Whether the form differs from the record it was opened on, or from an empty one.
+-}
+isChanged : Model -> Bool
+isChanged model =
+    let
+        was get none =
+            Maybe.map get model.editing |> Maybe.withDefault none
+    in
+    ( model.name, model.email, model.title ) /= ( was .name "", was .email "", was .title "" ) || Select.value model.role /= Just (was .role "member")
+
+
+messages : Discard.Messages Msg
+messages =
+    { toModal = ModalMsg, toDiscard = DiscardMsg }
+
+
+withoutOut : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )
+withoutOut ( model, cmd ) =
+    ( model, cmd, [] )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -252,11 +278,13 @@ update ctx msg model =
             ( { model | modal = modal }, Cmd.map ModalMsg cmd, [] )
 
         Cancel ->
-            let
-                ( modal, cmd ) =
-                    Modal.close model.modal
-            in
-            ( { model | modal = modal }, Cmd.map ModalMsg cmd, [] )
+            Discard.request messages (isChanged model) model |> withoutOut
+
+        DiscardMsg inner ->
+            Discard.update messages inner model |> withoutOut
+
+        DropForm ->
+            Discard.drop messages model |> withoutOut
 
         Name text ->
             ( { model | name = text, errors = Dict.remove "name" model.errors }, Cmd.none, [] )
@@ -519,6 +547,7 @@ overlays ctx model =
                    ]
             )
         ]
+    , Discard.view ctx.settings { toDiscard = DiscardMsg, onDiscard = DropForm } model.discard
     , ConfirmDialog.view ConfirmMsg
         [ ConfirmDialog.tone Theme.Danger
         , ConfirmDialog.message (Text.deactivateBody l open)

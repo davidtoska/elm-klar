@@ -4,7 +4,7 @@ module Page.QuickCreate exposing
     , Msg
     , init
     , open
-    , overlay
+    , overlays
     , update
     )
 
@@ -17,12 +17,12 @@ import Context exposing (Context)
 import Copy
 import Copy.IssueForm as CopyForm
 import Dict
+import Discard
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Layout as Layout
-import Klar.Link as Link
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
@@ -30,10 +30,12 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.IssueForm.Spec as Spec
 
 
 type alias Model =
-    { dialog : Modal.State
+    { modal : Modal.State
+    , discard : Discard.State
     , title : String
     , project : Select.State Int
     , projects : Remote (List Api.Project)
@@ -45,6 +47,7 @@ type alias Model =
 
 type Event
     = Created Api.IssueDetail
+    | FullForm E.Value
     | Expired
 
 
@@ -55,12 +58,16 @@ type Msg
     | GotProjects (Result Failure (List Api.Project))
     | Submit
     | Cancel
+    | DiscardMsg Discard.Msg
+    | Drop
+    | OpenFull
     | Reply (Result Failure Api.IssueDetail)
 
 
 init : String -> Model
 init prefix =
-    { dialog = Modal.init "quick-create-dialog" |> Modal.setInitialFocus [ "quick-title" ]
+    { modal = Modal.init "quick-create-dialog" |> Modal.setInitialFocus [ "quick-title" ]
+    , discard = Discard.init "quick-create-dialog"
     , title = ""
     , project = Select.init "quick-project"
     , projects = Remote.NotAsked
@@ -75,11 +82,11 @@ init prefix =
 open : Context -> Model -> ( Model, Cmd Msg )
 open ctx model =
     let
-        ( dialog, cmd ) =
-            Modal.open "" model.dialog
+        ( modal, cmd ) =
+            Modal.open "" model.modal
     in
     ( { model
-        | dialog = dialog
+        | modal = modal
         , title = ""
         , problem = Nothing
         , busy = False
@@ -134,10 +141,10 @@ update ctx msg model =
     case msg of
         DialogMsg inner ->
             let
-                ( dialog, cmd ) =
-                    Modal.update inner model.dialog
+                ( modal, cmd ) =
+                    Modal.update inner model.modal
             in
-            ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, Nothing )
+            ( { model | modal = modal }, Cmd.map DialogMsg cmd, Nothing )
 
         ProjectMsg inner ->
             let
@@ -164,11 +171,21 @@ update ctx msg model =
                 ( model, Cmd.none, Nothing )
 
             else
-                let
-                    ( dialog, cmd ) =
-                        Modal.close model.dialog
-                in
-                ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, Nothing )
+                Discard.request messages (String.trim model.title /= "") model |> withoutEvent
+
+        DiscardMsg inner ->
+            Discard.update messages inner model |> withoutEvent
+
+        Drop ->
+            Discard.drop messages model |> withoutEvent
+
+        OpenFull ->
+            -- The dialog closes and what was typed goes along.
+            let
+                ( closed, cmd ) =
+                    Discard.drop messages model
+            in
+            ( closed, cmd, Just (FullForm (Spec.quickDraft { project = Select.value model.project, title = model.title })) )
 
         Submit ->
             let
@@ -201,10 +218,10 @@ update ctx msg model =
 
         Reply (Ok detail) ->
             let
-                ( dialog, cmd ) =
-                    Modal.close model.dialog
+                ( modal, cmd ) =
+                    Modal.close model.modal
             in
-            ( { model | dialog = dialog, busy = False, title = "", keys = Api.keyDone model.keys }
+            ( { model | modal = modal, busy = False, title = "", keys = Api.keyDone model.keys }
             , Cmd.map DialogMsg cmd
             , Just (Created detail)
             )
@@ -220,6 +237,16 @@ update ctx msg model =
             )
 
 
+messages : Discard.Messages Msg
+messages =
+    { toModal = DialogMsg, toDiscard = DiscardMsg }
+
+
+withoutEvent : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, Maybe Event )
+withoutEvent ( model, cmd ) =
+    ( model, cmd, Nothing )
+
+
 firstMessage : Failure -> String
 firstMessage failure =
     case Dict.values failure.fields of
@@ -230,8 +257,8 @@ firstMessage failure =
             failure.message
 
 
-overlay : Context -> Model -> Overlay Msg
-overlay ctx model =
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
     let
         settings =
             ctx.settings
@@ -244,18 +271,20 @@ overlay ctx model =
                 |> Remote.toMaybe
                 |> Maybe.withDefault []
     in
-    Modal.view DialogMsg
+    [ Modal.view DialogMsg
         [ Modal.subtitle (CopyForm.quickHint l)
         , Modal.footer
             [ Button.view
-                [ Button.id "quick-open-form", Button.href (Link.internal "/issues/new"), Button.settings settings ]
+                [ Button.id "quick-open-form", Button.onClick OpenFull, Button.disabled model.busy, Button.settings settings ]
                 (CopyForm.quickOpen l)
             , Button.view [ Button.id "quick-cancel", Button.onClick Cancel, Button.disabled model.busy, Button.settings settings ] (Copy.cancel l)
             , Button.view [ Button.id "quick-create", Button.primary, Button.onClick Submit, Button.loading model.busy, Button.settings settings ] (Copy.newIssueShort l)
             ]
+        , Modal.onRequestClose Cancel
+        , Modal.busy model.busy
         , Modal.settings settings
         ]
-        model.dialog
+        model.modal
         (CopyForm.quickCreate l)
         [ Layout.stack [ Layout.gap 4 ]
             [ case model.problem of
@@ -280,3 +309,5 @@ overlay ctx model =
                 model.project
             ]
         ]
+    , Discard.view settings { toDiscard = DiscardMsg, onDiscard = Drop } model.discard
+    ]

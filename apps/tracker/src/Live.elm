@@ -2,6 +2,7 @@ module Live exposing
     ( Event(..)
     , Model
     , Msg
+    , askNow
     , bell
     , blank
     , center
@@ -107,6 +108,11 @@ blank seed =
 init : String -> ( Model, Cmd Msg )
 init seed =
     ( blank seed, Cmd.batch [ poll Nothing, loadItems False ] )
+
+
+askNow : Model -> Cmd Msg
+askNow model =
+    poll model.since
 
 
 withSeed : String -> Model -> Model
@@ -370,7 +376,7 @@ send action ids model =
 
 itemSentence : Locale -> Item -> String
 itemSentence l item =
-    Text.itemTitle l { kind = item.kind, key = item.key, actors = item.actors, title = item.title }
+    Text.itemTitle l { kind = item.kind, key = item.key, actors = item.actors, title = item.title, to = item.to }
 
 
 

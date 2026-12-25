@@ -185,6 +185,7 @@ test('J7 bulk labels: l opens the dialog on Add labels, the label is added to bo
   await page.key('l');
   await see(page, 'Edit 2 issues');
   await page.wait(`document.activeElement && document.activeElement.id === 'bulk-labels'`, 'the label field to take focus');
+  await see(page, 'is skipped and listed in the preview'); // the rule of the server, not "that label is skipped" (tracker-1-13)
   await page.text('#bulk-labels', label);
   await press('Preview');
   await see(page, '2 will change');
