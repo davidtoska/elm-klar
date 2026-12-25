@@ -59,7 +59,7 @@ Jamie decides on a return line by line; an order with something missing has a *R
 | Go tests | 253; 83 % of the statements with `-short` (measured after H36); every route is asked for | 60+, 70 % |
 | `go test -short` | 26 to 51 s while other builds ran | 20 s on an idle machine |
 | elm-test | 88 | 15+ |
-| Browser cases | 131 in 32 files | 22+ |
+| Browser cases | 137 in 32 files | 22+ |
 | Seed, full | about 198 000 rows, `movements` 63 079, 6.6 s, under 80 MB | 120 000+, largest 50 000+, 15 s |
 | Roles and demo users | 12 roles, 16 hand-written permissions and one per action, 13 demo users in Harbor Supply and one in Cove | 4+, 12+, 6+ |
 | Forms on `Klar.Form` | 13, four of them with rows, a new return in three steps, the price import in five | 4, one with rows, one with steps |
