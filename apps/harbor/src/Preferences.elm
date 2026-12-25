@@ -1,4 +1,4 @@
-module Preferences exposing (fromFlags, withUser)
+module Preferences exposing (browserLocale, fromFlags, withUser)
 
 {-| Where the settings come from: the page's flags (`boot.js`) and the session answer. The
 person's own choices are language, mode and density (`Settings.encodePreferences`).
@@ -6,7 +6,7 @@ person's own choices are language, mode and density (`Settings.encodePreferences
 
 import Api exposing (User)
 import Json.Decode as D
-import Klar.Locale as Locale
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
 import Zone
@@ -19,18 +19,8 @@ chooses between Norwegian and English. The decoder never fails.
 fromFlags : D.Value -> Settings
 fromFlags flags =
     let
-        language =
-            D.decodeValue (D.field "language" D.string) flags |> Result.withDefault "en"
-
-        locale =
-            if List.any (\prefix -> String.startsWith prefix (String.toLower language)) [ "nb", "no", "nn" ] then
-                Locale.nb
-
-            else
-                Locale.default
-
         base =
-            Settings.default |> Settings.withTheme Theme.ocean |> Settings.withLocale locale
+            Settings.default |> Settings.withTheme Theme.ocean |> Settings.withLocale (browserLocale flags)
     in
     case D.decodeValue (D.field "preferences" (D.nullable D.string)) flags of
         Ok (Just text) ->
@@ -40,13 +30,37 @@ fromFlags flags =
             base
 
 
-{-| What the session answer sets: the organisation's zone and the person's saved
-preferences (an object without the keys leaves the settings as they are).
+{-| The language of the browser, as far as the app speaks it.
 -}
-withUser : User -> Settings -> Settings
-withUser user settings =
+browserLocale : D.Value -> Locale
+browserLocale flags =
+    let
+        language =
+            D.decodeValue (D.field "language" D.string) flags |> Result.withDefault "en"
+    in
+    if List.any (\prefix -> String.startsWith prefix (String.toLower language)) [ "nb", "no", "nn" ] then
+        Locale.nb
+
+    else
+        Locale.default
+
+
+{-| What the session answer sets: the organisation's zone and the person's saved
+preferences (an object without the keys leaves the settings as they are). A person who never chose a
+language reads the browser's, as the server does: the settings may still be in the language of the
+one who used this tab before.
+-}
+withUser : Locale -> User -> Settings -> Settings
+withUser browser user settings =
     let
         zoned =
             Settings.withZone (Zone.toZone user.zone) settings
     in
-    D.decodeValue (Settings.preferencesDecoder zoned) user.preferences |> Result.withDefault zoned
+    D.decodeValue (Settings.preferencesDecoder zoned) user.preferences
+        |> Result.withDefault zoned
+        |> (if user.languageChosen then
+                identity
+
+            else
+                Settings.withLocale browser
+           )

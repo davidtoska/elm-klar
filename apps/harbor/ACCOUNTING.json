@@ -124,12 +124,12 @@
     {
       "file": "src/Api.elm",
       "bucket": "boundary adapters",
-      "lines": 215
+      "lines": 217
     },
     {
       "file": "src/App.elm",
       "bucket": "lifecycle glue and application types",
-      "lines": 462
+      "lines": 468
     },
     {
       "file": "src/Availability.elm",
@@ -269,7 +269,7 @@
     {
       "file": "src/Copy/Sales.elm",
       "bucket": "declarative UI",
-      "lines": 373
+      "lines": 383
     },
     {
       "file": "src/Copy/Schedule.elm",
@@ -359,7 +359,7 @@
     {
       "file": "src/Main.elm",
       "bucket": "lifecycle glue and application types",
-      "lines": 630
+      "lines": 631
     },
     {
       "file": "src/Main.elm",
@@ -409,7 +409,7 @@
     {
       "file": "src/Page/CustomerForm.elm",
       "bucket": "declarative UI",
-      "lines": 491
+      "lines": 492
     },
     {
       "file": "src/Page/Customers.elm",
@@ -544,7 +544,7 @@
     {
       "file": "src/Page/PriceChange.elm",
       "bucket": "declarative UI",
-      "lines": 596
+      "lines": 597
     },
     {
       "file": "src/Page/PriceList.elm",
@@ -584,7 +584,7 @@
     {
       "file": "src/Page/PurchaseLines.elm",
       "bucket": "declarative UI",
-      "lines": 319
+      "lines": 320
     },
     {
       "file": "src/Page/Purchases.elm",
@@ -794,7 +794,7 @@
     {
       "file": "src/Pages.elm",
       "bucket": "lifecycle glue and application types",
-      "lines": 74
+      "lines": 91
     },
     {
       "file": "src/PagesUpdate.elm",
@@ -814,7 +814,7 @@
     {
       "file": "src/Preferences.elm",
       "bucket": "lifecycle glue and application types",
-      "lines": 42
+      "lines": 55
     },
     {
       "file": "src/Pricing.elm",
@@ -909,7 +909,7 @@
     {
       "file": "server/audit.go",
       "bucket": "domain logic",
-      "lines": 218
+      "lines": 214
     },
     {
       "file": "server/auditwords.go",
@@ -919,7 +919,7 @@
     {
       "file": "server/auth.go",
       "bucket": "boundary adapters",
-      "lines": 145
+      "lines": 151
     },
     {
       "file": "server/budget_test.go",
@@ -989,7 +989,7 @@
     {
       "file": "server/customers.go",
       "bucket": "domain logic",
-      "lines": 393
+      "lines": 402
     },
     {
       "file": "server/customers_test.go",
@@ -1044,7 +1044,7 @@
     {
       "file": "server/facts.go",
       "bucket": "domain logic",
-      "lines": 89
+      "lines": 92
     },
     {
       "file": "server/files.go",
@@ -1059,7 +1059,7 @@
     {
       "file": "server/finance.go",
       "bucket": "domain logic",
-      "lines": 314
+      "lines": 313
     },
     {
       "file": "server/finance_test.go",
@@ -1117,6 +1117,11 @@
       "lines": 185
     },
     {
+      "file": "server/lastfindings_test.go",
+      "bucket": "tests and fixtures",
+      "lines": 145
+    },
+    {
       "file": "server/lean.go",
       "bucket": "boundary adapters",
       "lines": 294
@@ -1139,7 +1144,7 @@
     {
       "file": "server/list_stock.go",
       "bucket": "boundary adapters",
-      "lines": 258
+      "lines": 259
     },
     {
       "file": "server/list_test.go",
@@ -1169,7 +1174,7 @@
     {
       "file": "server/migrations.go",
       "bucket": "boundary adapters",
-      "lines": 181
+      "lines": 185
     },
     {
       "file": "server/naming.go",
@@ -1274,7 +1279,7 @@
     {
       "file": "server/presentation.go",
       "bucket": "domain logic",
-      "lines": 431
+      "lines": 437
     },
     {
       "file": "server/priceimport.go",
@@ -1309,7 +1314,7 @@
     {
       "file": "server/products.go",
       "bucket": "domain logic",
-      "lines": 412
+      "lines": 421
     },
     {
       "file": "server/products_test.go",
@@ -1567,6 +1572,11 @@
       "lines": 365
     },
     {
+      "file": "server/summary.go",
+      "bucket": "domain logic",
+      "lines": 43
+    },
+    {
       "file": "server/supplierportal.go",
       "bucket": "domain logic",
       "lines": 184
@@ -1689,7 +1699,7 @@
     {
       "file": "scripts/browser-lastround.test.mjs",
       "bucket": "tests and fixtures",
-      "lines": 152
+      "lines": 259
     },
     {
       "file": "scripts/browser-live.test.mjs",
@@ -1774,7 +1784,7 @@
     {
       "file": "scripts/browser-supply.test.mjs",
       "bucket": "tests and fixtures",
-      "lines": 150
+      "lines": 151
     },
     {
       "file": "scripts/browser-tour.test.mjs",
@@ -1823,18 +1833,18 @@
     }
   ],
   "totals": {
-    "boundary adapters": 7232,
-    "lifecycle glue and application types": 6084,
-    "declarative UI": 31490,
-    "domain logic": 16288,
-    "tests and fixtures": 17321,
+    "boundary adapters": 7245,
+    "lifecycle glue and application types": 6121,
+    "declarative UI": 31503,
+    "domain logic": 16353,
+    "tests and fixtures": 17574,
     "build and verification tooling": 329
   },
   "sourceHashes": {
     "klar": "77f79791d9f9ad2eb5ec725ed34d677038866f6d97739fb9831d4ad59590c95f",
     "publicDocs": "17b7d8011b0ea2c75d2c5377fa5d325b2072630c944717a1fabbf7b8949940e1",
     "spec": "1e586e7a9cc5ff17687b983d0966e32444d67076b04b5d1ad2ff39c8be17d11d",
-    "app": "7a36eb5eb9d38b8aeeaf150564b95efc02a400c717db8084efb45f6645e058d0"
+    "app": "5a9d1a8a5e1f47134cc39a75a50ced48f9e3d1114fd12f9aa390d10d7b59127a"
   },
   "environment": {
     "platform": "win32",
@@ -1844,6 +1854,6 @@
     "memoryGiB": 16,
     "node": "v24.14.0"
   },
-  "bundleBytes": 8247700,
+  "bundleBytes": 8250244,
   "limits": "This is implementation accounting, not a preregistered independent builder trial or a standard-profile performance result."
 }

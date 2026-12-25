@@ -231,7 +231,7 @@ func (o Operation) editHeader(r Record) (Record, error) {
 	if e != nil {
 		return r, e
 	}
-	terms, e := positive(f, "paymentTerms", 120)
+	terms, e := nonnegative(f, "paymentTerms", 120)
 	if e != nil {
 		return r, e
 	}
@@ -272,7 +272,7 @@ func (o Operation) createQuotation() (Record, error) {
 	until := defaultValidity()
 	title := firstNonEmpty(strings.TrimSpace(f["title"]), c.Title)
 	return o.addNumbered("quotations", title, "draft", "", c.ID, "", Object{"customer": c.ID, "lines": []Object{}, "total": 0, "quantity": 0,
-		"currency": firstNonEmpty(str(c.Data, "currency"), "NOK"), "validUntil": until, "date": until, "paymentTerms": num(c.Data, "paymentTerms"), "owner": o.actor.ID, "revisionNumber": 1})
+		"currency": firstNonEmpty(str(c.Data, "currency"), "NOK"), "validUntil": until, "date": until, "paymentTerms": termsOf(c.Data), "owner": o.actor.ID, "revisionNumber": 1})
 }
 
 func recordByID(db DB, org, id string) (Record, error) {

@@ -265,13 +265,12 @@ func (o Operation) issueInvoice(r *Record) (Record, error) {
 		vat += g.Vat
 	}
 	terms := num(r.Data, "paymentTerms")
-	if terms == 0 {
-		if c, e := getRecord(o.db, r.Org, r.Customer); e == nil {
-			terms = num(c.Data, "paymentTerms")
+	if _, agreed := r.Data["paymentTerms"]; !agreed { // 0 days that were agreed are due at once
+		c, e := getRecord(o.db, r.Org, r.Customer)
+		if e != nil {
+			return Record{}, e
 		}
-	}
-	if terms == 0 {
-		terms = 30
+		terms = termsOf(c.Data)
 	}
 	net := num(r.Data, "total")
 	number, e := nextNumber(o.db, r.Org, "invoices")

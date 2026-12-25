@@ -26,6 +26,11 @@ independent first-time builder trial.
 - A queue built from exceptions misses the ordinary hand-over. My work asked "what is wrong for this role" and not "whose step is next".
 - A message at the top of a pane that scrolls by itself is out of sight when the button is at the bottom. It takes the focus now, which also scrolls it into view.
 - The words of the catalogue are the staff's. Each action a customer may take has its own, and a test compares the two lists.
+- The summary of an error has an id of its own (`<id>--summary`), and `Klar.focus` on the id that was given to it does nothing and says nothing. `FormLayout.focusSummary` is the way. Two editors asked for the wrong id while the first repair was believed.
+- A native `disabled` button drops the focus to the page the moment a save has succeeded. `Button.ariaDisabled` does not.
+- The server answered with the language of the request as if it were the person's own, and the sign-in request carried the language of the person before. A default must say that it is one.
+- A form that is filled in from the record can be filled in with a value the server always refuses: the day a price list started, the day an order already has.
+- Library: a `Toast` that is hovered when its page is left stays for ever. `hovered` is cleared by the mouse leaving the toast, and that event does not come when the toast is taken out of the page. Harbor dismisses the toasts of a page when another is entered.
 
 ## Confirmed application findings
 

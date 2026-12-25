@@ -12,7 +12,7 @@ var incidentSeverities = []string{"low", "medium", "high"}
 
 func createIncidentAction() Action {
 	return entry("create", text("Report incident", "Meld avvik"), text("Describe a quality problem. It holds no goods by itself.", "Beskriv et kvalitetsproblem. Det holder ikke tilbake varer i seg selv."), "sales warehouse quality planner customer", "",
-		field("title", say("Incident title", "Tittel på avviket"), "").is("text"), optional("severity", say("Severity", "Alvorlighet"), say("low, medium or high", "low, medium eller high")).is("choice"), optional("target", say("Related record", "Post det gjelder"), say("An order, delivery, batch, purchase or return, by number or name.", "En ordre, leveranse, et parti, innkjøp eller en retur, etter nummer eller navn.")).lookup(incidentKinds), multiline("notes", say("Evidence and impact", "Hva som er funnet, og hva det berører"), "").is("multiline"))
+		field("title", say("Incident title", "Tittel på avviket"), "").is("text"), optional("severity", say("Severity", "Alvorlighet"), say("Low, medium or high.", "Lav, middels eller høy.")).is("choice"), optional("target", say("Related record", "Post det gjelder"), say("An order, delivery, batch, purchase or return, by number or name.", "En ordre, leveranse, et parti, innkjøp eller en retur, etter nummer eller navn.")).lookup(incidentKinds), multiline("notes", say("Evidence and impact", "Hva som er funnet, og hva det berører"), "").is("multiline"))
 }
 
 func incidentActions() []Action {
@@ -27,7 +27,7 @@ func (o Operation) createIncident() (Record, error) {
 	f := o.command.Fields
 	severity := firstNonEmpty(f["severity"], "medium")
 	if !contains(incidentSeverities, severity) {
-		return Record{}, invalid("severity", say("Choose low, medium or high.", "Velg low, medium eller high."))
+		return Record{}, invalid("severity", say("Choose low, medium or high.", "Velg lav, middels eller høy."))
 	}
 	customer, parent := "", ""
 	if f["target"] != "" {

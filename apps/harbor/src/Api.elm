@@ -23,7 +23,7 @@ type alias Actor =
 
 
 {-| The session answer: the actor, and what the client needs to draw itself (the permission
-names, the saved preferences as they came, the zone, whether this is a demo server).
+names, the saved preferences as they came, whether the person ever chose a language, the zone, whether this is a demo server).
 -}
 type alias User =
     { actor : Actor
@@ -31,6 +31,7 @@ type alias User =
     , title : String
     , permissions : List String
     , preferences : D.Value
+    , languageChosen : Bool
     , zone : Zone.Data
     , demo : Bool
     }
@@ -38,12 +39,13 @@ type alias User =
 
 userDecoder : Decoder User
 userDecoder =
-    D.map7 User
+    D.map8 User
         actorDecoder
         (D.field "email" D.string)
         (D.field "title" D.string)
         (D.field "permissions" (D.list D.string))
         (D.field "preferences" D.value)
+        (D.field "languageChosen" D.bool)
         (D.field "zone" Zone.decoder)
         (D.oneOf [ D.field "demo" D.bool, D.succeed False ])
 

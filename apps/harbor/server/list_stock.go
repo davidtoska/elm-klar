@@ -184,6 +184,7 @@ type auditRow struct {
 func scanAuditRow(rows *sql.Rows) (any, error) {
 	var r auditRow
 	e := rows.Scan(&r.ID, &r.At, &r.Actor, &r.ActorName, &r.Action, &r.Kind, &r.Number, &r.Record, &r.Revision, &r.Summary, &r.Origin)
+	r.Summary = summaryText(r.Action, r.Summary)
 	return r, e
 }
 

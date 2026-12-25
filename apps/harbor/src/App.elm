@@ -70,6 +70,7 @@ type alias Model =
     , shell : AppShell.State String
     , guard : LeaveGuard.Guard String Route
     , settings : Settings.Settings
+    , browserLocale : Locale.Locale
     , session : Remote User
     , previousActor : Maybe Actor
     , signIn : SignIn.Model
@@ -422,10 +423,15 @@ editHref model =
             Nothing
 
 
-{-| The record of this address goes on top of the palette's recent ones.
+{-| Another page is entered: the messages of the last one go, and the record of this address goes on
+top of the palette's recent ones.
 -}
 visit : Model -> ( Model, Cmd Msg )
-visit model =
+visit before =
+    let
+        model =
+            { before | pages = Pages.withoutToasts before.pages }
+    in
     if List.member (Route.record model.route) [ "", "new", "prices" ] || currentUser model == Nothing then
         ( model, Cmd.none )
 

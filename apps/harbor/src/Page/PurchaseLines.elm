@@ -291,7 +291,7 @@ update ctx currency env msg model =
                     Klar.focus "purchase-lines-notice" NoOp
 
                   else
-                    Klar.focus "purchase-lines-problems" NoOp
+                    FormLayout.focusSummary "purchase-lines-problems" NoOp
                 , Idle
                 )
 
@@ -390,7 +390,8 @@ view ctx config model =
                 [ Button.id "purchase-lines-save"
                 , Button.primary
                 , Button.loading model.saving
-                , Button.disabled (not (Grid.canSave attrs model.grid) || not (isDirty attrs model))
+                , -- Not `disabled`: a save that went well switches the button off, and it keeps the focus.
+                  Button.ariaDisabled (not (Grid.canSave attrs model.grid) || not (isDirty attrs model))
                 , Button.onClick (config.toMsg Save)
                 , Button.settings ctx.settings
                 ]

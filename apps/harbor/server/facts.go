@@ -26,6 +26,9 @@ var kindLabels = map[string]map[string]string{
 		"expected": say("Expected", "Ventes"), "reason": say("Reason", "Begrunnelse")},
 }
 
+// visibilityNames say who may read a document.
+var visibilityNames = map[string]string{"internal": say("Internal", "Intern"), "customer": say("Shared with the customer", "Delt med kunden"), "supplier": say("Shared with the supplier", "Delt med leverandøren")}
+
 // factOrder is what a page tells and in which order, for the kinds where the alphabet of the keys says nothing.
 var factOrder = map[string][]string{
 	"transfers": {"product", "quantity", "source", "warehouse", "shipped", "expected", "received", "reason"}, // the way the goods go
@@ -68,6 +71,8 @@ func (s *Server) dataFacts(r Record) []Fact {
 			v = siteName(s.store.db, r.Org, r.Customer, v)
 		case "resource":
 			v = s.resourceName(r.Org, v)
+		case "visibility":
+			v = firstNonEmpty(visibilityNames[v], v)
 		default:
 			v = codeName(v)
 		}

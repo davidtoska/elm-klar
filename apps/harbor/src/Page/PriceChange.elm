@@ -676,7 +676,8 @@ sheetView ctx config model change category =
                 [ Button.id "price-save"
                 , Button.primary
                 , Button.loading model.saving
-                , Button.disabled (config.blocked || not dirty || not (Grid.canSave attrs sheet.grid))
+                , -- Not `disabled`: a save that went well switches the button off, and it keeps the focus.
+                  Button.ariaDisabled (config.blocked || not dirty || not (Grid.canSave attrs sheet.grid))
                 , Button.onClick (config.toMsg Save)
                 , Button.settings ctx.settings
                 ]

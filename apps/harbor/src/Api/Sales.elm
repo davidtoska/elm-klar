@@ -3,7 +3,7 @@ module Api.Sales exposing (Customer, Site, customerOf, getColleagues, getCustome
 {-| The customer as the form and the detail page read it (H10): typed from the `data` of the
 detail answer, and the commands that write it. Later typed kinds copy this file.
 
-The server's names: `title`, `orgNumber`, `segment`, `email`, `paymentTerms` (days),
+The server's names: `title`, `orgNumber`, `segment`, `email`, `paymentTerms` (days; `Nothing` is the standard),
 `creditLimit` (NOK minor units, 0 is no limit), `accountManager`, `sites` (a list of
 `{id, name, address, postcode, contact, access}`).
 
@@ -28,7 +28,7 @@ type alias Customer =
     , orgNumber : String
     , segment : String
     , email : String
-    , paymentTerms : Int
+    , paymentTerms : Maybe Int
     , creditLimit : Int
     , accountManager : String
     , sites : List Site
@@ -59,7 +59,7 @@ customerOf detail =
     , orgNumber = text "orgNumber"
     , segment = text "segment"
     , email = text "email"
-    , paymentTerms = int "paymentTerms"
+    , paymentTerms = value "paymentTerms" (D.map Just (D.oneOf [ D.int, D.map round D.float ])) Nothing
     , creditLimit = int "creditLimit"
     , accountManager = text "accountManager"
     , sites = value "sites" (D.list siteDecoder) []

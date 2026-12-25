@@ -47,7 +47,7 @@ func (o Operation) createOrder() (Record, error) {
 
 func (o Operation) newOrder(c Record, title, due string, lines []Object) (Record, error) {
 	data := Object{"lines": lines, "total": lineTotal(lines), "currency": firstNonEmpty(str(c.Data, "currency"), "NOK"), "due": due, "warehouse": str(c.Data, "warehouse"),
-		"paymentTerms": num(c.Data, "paymentTerms"), "financial": "not invoiced", "exception": "none", "owner": o.actor.ID, "direct": true}
+		"paymentTerms": termsOf(c.Data), "financial": "not invoiced", "exception": "none", "owner": o.actor.ID, "direct": true}
 	r := Record{Data: data}
 	data["quantity"] = orderedQuantity(r)
 	return o.addNumbered("orders", title, "draft", "", c.ID, "", data)

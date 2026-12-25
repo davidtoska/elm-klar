@@ -60,6 +60,7 @@ module Copy.Sales exposing
     , orgNumber
     , overdueInvoices
     , paymentTerms
+    , paymentTermsHint
     , postcode
     , product
     , promised
@@ -79,6 +80,7 @@ module Copy.Sales exposing
     , site
     , siteName
     , sites
+    , standardTerms
     , unitsOn
     , usualAccess
     , vat
@@ -284,6 +286,18 @@ email locale =
 paymentTerms : Locale -> String
 paymentTerms locale =
     pick locale "Payment terms (days)" "Betalingsfrist (dager)"
+
+
+{-| `standardTerms` of the server (`customers.go`): what an invoice uses when the customer has none.
+-}
+standardTerms : Locale -> String
+standardTerms locale =
+    pick locale "30 (standard)" "30 (standard)"
+
+
+paymentTermsHint : Locale -> String
+paymentTermsHint locale =
+    pick locale "Leave empty for the standard, 30 days. 0 is due at once." "La stå tomt for standarden, 30 dager. 0 er forfall med en gang."
 
 
 siteName : Locale -> String

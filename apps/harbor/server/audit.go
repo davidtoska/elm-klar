@@ -102,11 +102,7 @@ func auditEntries(db DB, org, record string, limit int) ([]AuditEntry, error) {
 		}
 		entry.Detail = json.RawMessage(detail)
 		entry.ActionLabel = actionName(entry.Kind, entry.Action)
-		if title, found := strings.CutPrefix(entry.Summary, "Created "); found {
-			entry.Summary = say(entry.Summary, "Opprettet "+title)
-		} else if title, found := strings.CutPrefix(entry.Summary, "Submitted "); found {
-			entry.Summary = say(entry.Summary, "Sendte inn "+title)
-		}
+		entry.Summary = summaryText(entry.Action, entry.Summary)
 		out = append(out, entry)
 	}
 	return out, rows.Err()
@@ -148,7 +144,7 @@ func (c *Ctx) auditFilters() (any, error) {
 // otherActions are words of the log that are no action of the catalogue: what the application did
 // itself, and the steps of the seeded history.
 var otherActions = map[string]Text{
-	"comment-shared": text("Shared comment", "Delt kommentar"), "comment-internal": text("Internal comment", "Intern kommentar"),
+	"stage-upload": text("Upload file", "Last opp fil"), "comment-shared": text("Shared comment", "Delt kommentar"), "comment-internal": text("Internal comment", "Intern kommentar"),
 	"publish": text("Publish prices", "Publiser priser"), "export": text("Export CSV", "Eksporter CSV"), "export.csv": text("Export CSV", "Eksporter CSV"), "auth.switch": text("Switch person", "Bytt person"),
 	"notify": text("Notify", "Varsle"), "create-purchases": text("Create purchases", "Opprett innkjøp"), "matching-settings": text("Change matching limits", "Endre avviksgrenser"),
 	"auth.login": text("Sign in", "Logg inn"), "auth.logout": text("Sign out", "Logg ut"),

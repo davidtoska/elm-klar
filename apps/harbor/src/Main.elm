@@ -74,6 +74,7 @@ init flags url key =
       , shell = AppShell.init { id = "harbor", key = key, url = url }
       , guard = LeaveGuard.initAt "leave-harbor" key Route.parse url
       , settings = Preferences.fromFlags flags
+      , browserLocale = Preferences.browserLocale flags
       , session = Remote.Loading
       , previousActor = Nothing
       , signIn = signIn
@@ -710,7 +711,7 @@ signedIn user model =
                 Route.home user.actor.org
 
         settings =
-            Preferences.withUser user model.settings
+            Preferences.withUser model.browserLocale user model.settings
 
         next =
             { model

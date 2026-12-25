@@ -54,12 +54,12 @@ Jamie decides on a return line by line; an order with something missing has a *R
 | | Measured | Bar |
 |---|---|---|
 | Screens with an address of their own | 55, all of the plan | 24+ |
-| Elm | 52 636 lines in 175 modules | 8 000+ |
-| Go | 24 530 lines and 10 201 lines of tests | 6 000+ / 2 000+ |
-| Go tests | 253; 83 % of the statements with `-short` (measured after H36); every route is asked for | 60+, 70 % |
+| Elm | 53 393 lines in 175 modules | 8 000+ |
+| Go | 24 988 lines and 10 842 lines of tests | 6 000+ / 2 000+ |
+| Go tests | 258; 83 % of the statements with `-short` (measured after H36); every route is asked for | 60+, 70 % |
 | `go test -short` | 26 to 51 s while other builds ran | 20 s on an idle machine |
-| elm-test | 88 | 15+ |
-| Browser cases | 137 in 32 files | 22+ |
+| elm-test | 90 | 15+ |
+| Browser cases | 141 in 32 files | 22+ |
 | Seed, full | about 198 000 rows, `movements` 63 079, 6.6 s, under 80 MB | 120 000+, largest 50 000+, 15 s |
 | Roles and demo users | 12 roles, 16 hand-written permissions and one per action, 13 demo users in Harbor Supply and one in Cove | 4+, 12+, 6+ |
 | Forms on `Klar.Form` | 13, four of them with rows, a new return in three steps, the price import in five | 4, one with rows, one with steps |
@@ -114,7 +114,7 @@ What they found is in FINDINGS.md, "Two testers"; what it changed for the reader
 - After a save that removes its own button, the focus goes to the result or the next step (`Klar.focus`).
 - A refused command (403) stays in the form. Only a 401, or a 403 that says the access was taken away, ends the session (`Api.endsSession`).
 
-Tests: `server/roles_test.go`, `server/recheck_test.go` and `server/finalround_test.go` (one case per finding of the server), `browser-focus`, `browser-lastround`, and cases in the browser files named after what they press.
+Tests: `server/roles_test.go`, `server/recheck_test.go`, `server/finalround_test.go` and `server/lastfindings_test.go` (one case per finding of the server), `browser-focus`, `browser-lastround`, and cases in the browser files named after what they press.
 
 The last round (harbor-f1):
 
@@ -123,6 +123,15 @@ The last round (harbor-f1):
 - A person in a ledger, a history or on a customer page has a name (`actorName`, `Api.Records.personOf`); what the seed and the simulation did is by "The system".
 - `Page/Process.elm`: the action of a step stands in its `state` as `{"action": "..."}`, and the builder keeps `state`, `inputKey` and `outputKey`. `publish` refuses a state that is no JSON object and a decision with fewer than two named exits. The seeded drafts can be published.
 - A refusal on the receiving page and on the line editors takes the focus, and a posted receipt gives it to the next purchase in the list.
+
+The check after it (harbor-f2):
+
+- Payment terms: a customer without any has the standard 30 days (`termsOf`, `server/customers.go`), and the page says so. A typed 0 is due at once, on the quotation, the order and the invoice. Migration 12 gives open papers of a customer without terms the 30 days they were invoiced with.
+- The session says `languageChosen`. A person who never chose a language reads the browser's, whoever used the tab before (`Preferences.withUser`).
+- A new product, and a new price or cost on an old one, is refused below cost as in a price change (`belowCost`).
+- `server/summary.go`: the sentences the application writes in the trail are translated when they are read. A person's own reason is shown as written.
+- A save button that a good save switches off is `Button.ariaDisabled`, so it keeps the focus.
+- A toast goes with its page (`Pages.withoutToasts`).
 
 ## Speed and hardening (H35)
 

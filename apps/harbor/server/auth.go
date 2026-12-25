@@ -103,9 +103,12 @@ type sessionView struct {
 	ApprovalLimit *int64          `json:"approvalLimit"`
 	Permissions   []string        `json:"permissions"`
 	Preferences   json.RawMessage `json:"preferences"`
-	Zone          Object          `json:"zone"`
-	Demo          bool            `json:"demo"`
-	Organizations []Option        `json:"organizations"`
+	// LanguageChosen is false for a person who never chose one: the language in the preferences is
+	// then the one of the request, and the client goes by the browser's.
+	LanguageChosen bool     `json:"languageChosen"`
+	Zone           Object   `json:"zone"`
+	Demo           bool     `json:"demo"`
+	Organizations  []Option `json:"organizations"`
 }
 
 func (s *Store) sessionFor(r *http.Request, a Actor) (sessionView, error) {
@@ -128,6 +131,11 @@ func (s *Store) sessionFor(r *http.Request, a Actor) (sessionView, error) {
 		return v, e
 	}
 	v.Preferences = prefs
+	chosen, e := s.chosenLanguage(a.Org, a.ID)
+	if e != nil {
+		return v, e
+	}
+	v.LanguageChosen = chosen != ""
 	v.Zone = zoneAnswer(zone, clock())
 	rows, e := s.db.Query(`SELECT o.id,o.name FROM memberships m JOIN organizations o ON o.id=m.org WHERE m.email=? AND m.active=1 ORDER BY o.name`, v.Email)
 	if e != nil {

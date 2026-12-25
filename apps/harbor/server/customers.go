@@ -13,6 +13,17 @@ import (
 	"strings"
 )
 
+// standardTerms are the days a customer without terms of its own has to pay.
+const standardTerms = 30
+
+// termsOf are the payment terms of a customer: its own, also 0 days, else the standard.
+func termsOf(customer Object) int64 {
+	if _, own := customer["paymentTerms"]; own {
+		return num(customer, "paymentTerms")
+	}
+	return standardTerms
+}
+
 var customerSegments = []string{"private", "public", "education", "health", "export"}
 
 // customerFields are the fields of `create` and `edit`, in form order.
@@ -23,7 +34,7 @@ func customerFields() []Field {
 		optional("segment", say("Segment", "Segment"), say("One of "+strings.Join(customerSegments, ", ")+".", "En av "+strings.Join(customerSegments, ", ")+".")).is("text"),
 		optional("email", say("Contact email", "E-post til kontakten"), say("Synthetic addresses only.", "Bare oppdiktede adresser.")).is("text"),
 		optional("priceList", say("Price list", "Prisliste"), say("A price list id; empty uses the standard list.", "Id for en prisliste; tomt bruker standardlisten.")).is("text"),
-		optional("paymentTerms", say("Payment terms (days)", "Betalingsfrist (dager)"), say("0 to 120.", "0 til 120.")).is("integer"),
+		optional("paymentTerms", say("Payment terms (days)", "Betalingsfrist (dager)"), say("0 to 120. Empty: 30 days.", "0 til 120. Tomt: 30 dager.")).is("integer"),
 		optional("creditLimit", say("Credit limit (minor units)", "Kredittgrense (i øre)"), say("0 means no limit.", "0 betyr ingen grense.")).money(""),
 		optional("currency", say("Currency", "Valuta"), say("NOK or EUR", "NOK eller EUR")).is("choice"),
 		optional("vatExempt", say("VAT exempt", "Fritatt for mva."), say("true or false", "true eller false")).is("text"),
@@ -110,7 +121,9 @@ func (o Operation) customerData(self string, data Object) error {
 		}
 		data["priceList"] = v
 	}
-	if v := f["paymentTerms"]; v != "" {
+	if v, sent := f["paymentTerms"]; sent && v == "" {
+		delete(data, "paymentTerms")
+	} else if sent {
 		days, e := strconv.Atoi(v)
 		if e != nil || days < 0 || days > 120 {
 			return invalid("paymentTerms", say("Enter whole days from 0 to 120.", "Skriv hele dager fra 0 til 120."))

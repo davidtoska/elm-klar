@@ -402,10 +402,10 @@ update ctx sites currency env msg model =
                                 ++ List.map (\r -> { field = model.id, message = Q.theyRemoved locale r.productTitle }) done.removed
                       }
                     , if List.isEmpty done.both && List.isEmpty done.removed then
-                        Klar.focus "lines-save" NoOp
+                        Klar.focus (SplitButton.mainId model.split) NoOp
 
                       else
-                        Klar.focus "lines-problems" NoOp
+                        FormLayout.focusSummary "lines-problems" NoOp
                     , Idle
                     )
 
@@ -532,7 +532,7 @@ update ctx sites currency env msg model =
                     Klar.focus "lines-notice" NoOp
 
                   else
-                    Klar.focus "lines-problems" NoOp
+                    FormLayout.focusSummary "lines-problems" NoOp
                 , Idle
                 )
 

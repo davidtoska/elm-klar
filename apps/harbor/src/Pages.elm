@@ -1,4 +1,4 @@
-module Pages exposing (Pages, PagesMsg(..), initPages)
+module Pages exposing (Pages, PagesMsg(..), initPages, withoutToasts)
 
 {-| The state and the messages of the screens that live under `PagesMsg` (H15 to H20): split out of
 `App` when it passed 800 lines.
@@ -11,6 +11,7 @@ import Api.Supply
 import Desk
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Tabs as Tabs
+import Klar.Toast as Toast
 import Page.Invoices
 import Page.Ledger
 import Page.Portal
@@ -75,6 +76,25 @@ type PagesMsg
     | PurchaseLinesMsg Page.PurchaseLines.Msg
     | PurchaseTabsMsg (Tabs.Msg String)
     | DeskMsg Desk.Msg
+
+
+{-| A toast is about what was done on its page, and goes with it. (One that is left while the pointer is
+on it would otherwise wait there: `Klar.Toast` hears of the pointer only while it is on the screen.)
+-}
+withoutToasts : Pages -> Pages
+withoutToasts pages =
+    let
+        clear page =
+            { page | toast = Toast.dismissAll page.toast }
+
+        desk =
+            pages.desk
+    in
+    { pages
+        | receiving = clear pages.receiving
+        , deliveryBoard = clear pages.deliveryBoard
+        , desk = { desk | integrations = clear desk.integrations, policies = clear desk.policies, schedule = clear desk.schedule }
+    }
 
 
 initPages : Pages

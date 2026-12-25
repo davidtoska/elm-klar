@@ -90,6 +90,10 @@ func substitutesOf(data Object) []string {
 func (o Operation) productData(self string, data Object) error {
 	f := o.command.Fields
 	problems := map[string]string{}
+	was := struct {
+		price, cost int64
+		currency    string
+	}{num(data, "price"), num(data, "cost"), str(data, "currency")}
 	if name := strings.TrimSpace(f["title"]); len([]rune(name)) > 160 {
 		problems["title"] = say("Enter a name of at most 160 characters.", "Skriv et navn på høyst 160 tegn.")
 	}
@@ -174,6 +178,12 @@ func (o Operation) productData(self string, data Object) error {
 	}
 	switch len(problems) {
 	case 0:
+		// The same rule as for a price change; a product that is not priced anew keeps what it has.
+		if price, cost := num(data, "price"), num(data, "cost"); price != was.price || cost != was.cost || f["currency"] != was.currency {
+			if below := belowCost(price, cost, f["currency"]); below != "" {
+				return invalid("price", below)
+			}
+		}
 	case 1:
 		for k, m := range problems {
 			return invalid(k, m)

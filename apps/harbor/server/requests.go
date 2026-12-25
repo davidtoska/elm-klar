@@ -159,7 +159,7 @@ func (o Operation) quoteRequest(r Record) (Record, error) {
 		}
 	}
 	data := Object{"customer": customer.ID, "lines": resolved.lines, "total": lineTotal(resolved.lines), "quantity": q, "currency": firstNonEmpty(str(r.Data, "currency"), "NOK"), "due": str(r.Data, "due"),
-		"validUntil": defaultValidity(), "paymentTerms": num(customer.Data, "paymentTerms"), "owner": o.actor.ID, "revisionNumber": 1, "underFloor": len(resolved.under) > 0, "underFloorLines": resolved.under,
+		"validUntil": defaultValidity(), "paymentTerms": termsOf(customer.Data), "owner": o.actor.ID, "revisionNumber": 1, "underFloor": len(resolved.under) > 0, "underFloorLines": resolved.under,
 		"request": r.ID, "requestRevision": r.Revision, "customerRevision": customer.Revision}
 	quote, e := o.addNumbered("quotations", customer.Title, "draft", r.ID, r.Customer, "", data)
 	if e != nil {

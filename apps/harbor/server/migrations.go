@@ -189,6 +189,11 @@ DROP INDEX movements_pair;
 CREATE INDEX movements_pair ON movements(org,product,warehouse,quantity);
 DROP INDEX movements_batch;
 CREATE INDEX movements_batch ON movements(org,batch,id,quantity);`},
+	// 0 days came from a customer without terms, and its invoice used 30. Now 0 means due at once.
+	{12, "standard terms", `
+UPDATE records SET data=json_set(data,'$.paymentTerms',30) WHERE json_extract(data,'$.paymentTerms')=0
+AND (kind='orders' OR kind='quotations' AND status NOT IN ('accepted','superseded'))
+AND NOT EXISTS(SELECT 1 FROM records c WHERE c.id=records.customer AND json_extract(c.data,'$.paymentTerms') IS NOT NULL);`},
 }
 
 // errLearningDatabase is returned for a file of the learning build. Nothing is changed in it.

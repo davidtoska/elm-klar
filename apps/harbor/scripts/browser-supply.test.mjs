@@ -134,9 +134,10 @@ test('A draft purchase: its lines are edited in the page and saved; the Receipts
   await page.wait(`!!document.querySelector(${JSON.stringify(cell)})`, 'a quantity cell');
   await page.text(cell, String(wanted));
   await page.key('Enter');
-  await page.wait('!document.querySelector("#purchase-lines-save")?.disabled', 'Save lines enabled');
+  await page.wait('document.querySelector("#purchase-lines-save")?.getAttribute("aria-disabled") !== "true"', 'Save lines enabled');
   await page.click('#purchase-lines-save');
-  await page.wait(`(() => { const b = document.querySelector('#purchase-lines-save'); return !!b && b.disabled && b.getAttribute('aria-busy') !== 'true'; })()`, 'saved and clean');
+  await page.wait(`(() => { const b = document.querySelector('#purchase-lines-save'); return !!b && b.getAttribute('aria-disabled') === 'true' && b.getAttribute('aria-busy') !== 'true'; })()`, 'saved and clean');
+  await page.wait('document.activeElement?.id === "purchase-lines-save"', 'the focus stays on the button');
   const saved = (await getApi(server.url, lin, `purchases/${drafts[0].id}`)).body;
   assert.equal(saved.view.lines[0].quantity, wanted, 'the API holds the typed quantity');
   assert.equal(saved.view.lines.length, detail.view.lines.length);
@@ -144,7 +145,7 @@ test('A draft purchase: its lines are edited in the page and saved; the Receipts
   // A quantity of 0 is marked by the grid and cannot be saved; the API still holds the last save.
   await page.text(cell, '0');
   await page.key('Enter');
-  await page.wait('!!document.querySelector("#purchase-lines-editor [aria-invalid=true]") && !!document.querySelector("#purchase-lines-save")?.disabled', 'the grid marks 0 and Save stays off');
+  await page.wait('!!document.querySelector("#purchase-lines-editor [aria-invalid=true]") && document.querySelector("#purchase-lines-save")?.getAttribute("aria-disabled") === "true"', 'the grid marks 0 and Save stays off');
   assert.equal((await getApi(server.url, lin, `purchases/${drafts[0].id}`)).body.view.lines[0].quantity, wanted);
 
   for (const tab of ['Receipts', 'Invoices', 'History']) {

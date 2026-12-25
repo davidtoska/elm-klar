@@ -29,6 +29,7 @@ import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.MaskedInput as MaskedInput
 import Klar.Money as Money exposing (Money)
+import Klar.NumberInput as NumberInput
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -159,7 +160,7 @@ valuesOf c =
     , orgNumber = c.orgNumber
     , segment = text c.segment
     , email = text c.email
-    , paymentTerms = Just (toFloat c.paymentTerms)
+    , paymentTerms = Maybe.map toFloat c.paymentTerms
     , creditLimit = Money.fromMinor Money.nok c.creditLimit
     , accountManager = text c.accountManager
     , sites = List.map (\s -> { id = text s.id, name = s.name, address = text s.address, postcode = text s.postcode, contact = text s.contact, access = s.access }) c.sites
@@ -469,7 +470,7 @@ colleagueName model id =
 
 termsVersions : Model -> Customer -> { base : Maybe Int, yours : Maybe Int, theirs : Maybe Int }
 termsVersions model theirs =
-    versions model theirs .paymentTerms (Form.get fields.paymentTerms model.form |> Maybe.map round |> Maybe.withDefault 0)
+    { base = Remote.toMaybe model.base |> Maybe.andThen .paymentTerms, yours = Form.get fields.paymentTerms model.form |> Maybe.map round, theirs = theirs.paymentTerms }
 
 
 limitVersions : Model -> Customer -> { base : Maybe Int, yours : Maybe Int, theirs : Maybe Int }
@@ -585,7 +586,7 @@ formView ctx toMsg back model =
                 , Form.maskedInput v fields.orgNumber []
                 , Form.select v fields.segment (Remote.Loaded segments) []
                 , Form.textInput v fields.email []
-                , Form.numberInput v fields.paymentTerms []
+                , Form.numberInput v fields.paymentTerms [ NumberInput.hint (T.paymentTermsHint locale) ]
                 , Form.moneyInput v fields.creditLimit []
                 , Form.select v fields.accountManager (Remote.map (List.map (\c -> Select.option c.id c.label)) model.colleagues) [ Select.valueText (colleagueName model) ]
                 ]

@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startHarbor, users, harborSignIn, see, problems, apiLogin, getApi, command } from './lib-harbor.mjs';
+import { startHarbor, users, harborSignIn, signOut, see, problems, apiLogin, getApi, command } from './lib-harbor.mjs';
 
-// What the last round of the role test found on the pages (harbor-f1-1 … f1-12): a refusal is seen and has the
+// What the last round of the role test found on the pages (harbor-f1-1 … f1-12, harbor-f2-1 … f2-8): a refusal is seen and has the
 // focus, the focus stays with the work, nobody waits for a step no one was told of, and the words fit the reader.
 let server;
 before(async () => { server = await startHarbor(); });
@@ -18,6 +18,8 @@ const drew = person('drew', 'admin-1'), lin = person('lin', 'procurement-1'), ta
 const QUIET = /status of (401|422)/;
 const ok = r => { assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body; };
 const focusOn = (page, id) => page.wait('document.activeElement?.id === ' + JSON.stringify(id), 'the focus on ' + id);
+
+const typed = (page, text) => page.send('Input.insertText', { text });
 
 async function withPage(run) {
   const page = await browser({ waitMs: 20000 });
@@ -166,3 +168,119 @@ test('Freight that was not ordered is marked in the comparison, and an untouched
     assert.deepEqual(problems(page, QUIET), []);
   });
 });
+
+// harbor-f2-1 and harbor-f2-4. On Morgan's own pages: the refusal has the focus, and a customer without terms says so.
+test('Lines the server refuses give the focus to the summary, and payment terms left empty are the standard ones', { timeout: 200000 }, () => withPage(async page => {
+  const session = await apiLogin(server.url, users.morgan);
+  await page.setViewport(1280, 850);
+  await harborSignIn(page, server.url, users.morgan, '/#/harbor/quotations');
+  await page.click('#quotation-new');
+  await page.wait('!!document.querySelector("#field-customer")', 'the form');
+  await page.click('#field-customer');
+  await typed(page, 'Nordlys Kontor AS');
+  await page.wait('[...document.querySelectorAll("[role=option]")].some(o => o.innerText.includes("Nordlys Kontor AS"))', 'the customer');
+  await page.key('Enter');
+  await page.click('button', 'Review and submit');
+  await page.wait('!!document.querySelector("#quotation-lines-product")', 'the editor of the lines');
+  await page.click('#quotation-lines-product');
+  await typed(page, 'clamp lamp standard, gra');
+  await page.wait('[...document.querySelectorAll("[role=option]")].some(o => o.innerText.includes("clamp lamp"))', 'the product that is discontinued');
+  await page.key('Enter');
+  const cell = 'main [role=gridcell][id$="quantity"]';
+  await page.wait('!!document.querySelector(' + JSON.stringify(cell) + ')', 'the new line');
+  await page.text(cell, '3');
+  await page.key('Enter');
+  await page.click('#lines-save-main');
+  await focusOn(page, 'lines-problems--summary');
+
+  const made = ok(await command(server.url, session, 'customers', '', 'create', { title: 'QA Rader AS', orgNumber: '974760673', paymentTerms: '' })).record;
+  const terms = async wanted => { await page.wait('/Payment terms \\(days\\)\\s+' + wanted + '/.test(document.querySelector("main").innerText)', 'the terms ' + wanted); };
+  await page.navigate(server.url + '/#/harbor/customers/' + made);
+  if (await page.evaluate('!!document.querySelector("#leave-harbor-stay")')) await page.click('button', 'Leave');
+  await terms('30 \\(standard\\)');
+  assert.deepEqual(problems(page, QUIET), []);
+}));
+
+// harbor-f2-2, harbor-f2-5 and harbor-f2-6.
+test('Save prices keeps the focus, a new price change starts without a day, and a product cannot be sold below cost', { timeout: 200000 }, () => withPage(async page => {
+  const later = new Date(Date.now() + 40 * 86400000).toISOString().slice(0, 10);
+  await harborSignIn(page, server.url, users.noor, '/#/harbor/price-lists/harbor-pricelist-standard');
+  await page.click('#action-change-prices');
+  await page.wait('!!document.querySelector("#field-validFrom")', 'the day');
+  assert.equal(await page.evaluate('document.querySelector("#field-validFrom").value'), '');
+  await page.text('#field-validFrom', later);
+  await page.key('Tab');
+  await page.click('button', 'Review and submit');
+  const cell = '[role=gridcell][id$="_-_next"]';
+  await page.wait('location.hash.startsWith("#/harbor/price-changes/") && !!document.querySelector(' + JSON.stringify(cell) + ')', 'the grid');
+  for (const next of ['9999', '9500']) {
+    await page.text(cell, next);
+    await page.key('Enter');
+    await page.click('#price-save');
+    await page.wait('(b => b.getAttribute("aria-disabled") === "true" && b.getAttribute("aria-busy") !== "true")(document.querySelector("#price-save"))', 'saved');
+    await new Promise(done => setTimeout(done, 1200));
+    assert.equal(await page.evaluate('document.activeElement.id'), 'price-save', 'the focus after ' + next);
+  }
+  await signOut(page);
+
+  await harborSignIn(page, server.url, lin, '/#/harbor/products/new');
+  await page.wait('!!document.querySelector("#product-name")', 'the product form');
+  await page.text('#product-name', 'QA lamp');
+  await page.text('#product-sku', 'QA-LMP-1');
+  await page.click('#product-category');
+  await typed(page, 'uplight');
+  await new Promise(done => setTimeout(done, 500));
+  for (const key of ['ArrowDown', 'ArrowDown', 'Enter']) await page.key(key);
+  await page.text('#product-price', '100');
+  await page.text('#product-unit-cost', '250');
+  await page.key('Tab');
+  await page.click('#product-save');
+  await focusOn(page, 'product--summary');
+  await see(page, 'Below cost');
+  assert.deepEqual(problems(page, QUIET), []);
+}));
+
+// harbor-f2-3 and harbor-f2-7.
+test('The next person in the tab reads its own language, and the Norwegian pages have Norwegian words', { timeout: 200000 }, () => withPage(async page => {
+  const lang = wanted => page.wait('document.documentElement.lang === ' + JSON.stringify(wanted), 'the language ' + wanted);
+  await harborSignIn(page, server.url, taylor);
+  await page.click('button', 'Norsk');
+  await lang('nb');
+  await page.click('button[aria-label="Kontomeny"]');
+  await page.click('[role=menuitem]', 'Logg ut');
+  await page.wait('!!document.querySelector("#sign-in")', 'the sign-in page');
+  await harborSignIn(page, server.url, jamie, '/#/harbor/returns/harbor-return-007');
+  await see(page, 'RMA-1007');
+  await lang('en');
+  await see(page, 'Returns');
+  await page.click('button', 'Norsk');
+  await lang('nb');
+  await page.navigate(server.url + '/#/harbor/incidents');
+  await page.click('#incident-new');
+  await see(page, 'Lav, middels eller høy.');
+  await page.navigate(server.url + '/#/harbor/documents/harbor-document-001');
+  await page.wait('/Synlighet\\s+Intern\\b/.test(document.querySelector("main").innerText)', 'who may read the document');
+  assert.deepEqual(problems(page, QUIET), []);
+}));
+
+// harbor-f2-8. The toast belongs to its page: one that was under the pointer when the page was left is not there on return.
+test('A receipt toast that is left while the pointer is on it does not cover Post receipt later', { timeout: 200000 }, () => withPage(async page => {
+  await page.setViewport(1280, 850);
+  await harborSignIn(page, server.url, ingrid, '/#/harbor/home');
+  await page.navigate(server.url + '/#/harbor/receiving');
+  await page.wait('!!document.querySelector("[id^=receiving-item-]")', 'something to receive');
+  await page.click('[id^=receiving-item-]');
+  const cell = '#receiving-purchase [role=gridcell][id$="_-_received"]';
+  await page.wait('!!document.querySelector(' + JSON.stringify(cell) + ')', 'the received cell');
+  await page.text(cell, '1');
+  await page.key('Enter');
+  await page.click('#receiving-post');
+  await page.wait('!!document.querySelector(".klar-toast")', 'the toast');
+  await page.evaluate('history.back()');
+  await page.wait('location.hash.startsWith("#/harbor/home") && !document.querySelector(".klar-toast")', 'another page');
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: 400 });
+  await page.evaluate('history.forward()');
+  await page.wait('!!document.querySelector("#receiving-post")', 'the page again');
+  assert.equal(await page.evaluate('document.querySelector(".klar-toast") === null'), true);
+  assert.deepEqual(problems(page, QUIET), []);
+}));

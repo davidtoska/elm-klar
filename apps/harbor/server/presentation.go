@@ -298,6 +298,13 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 			}
 		case "zone":
 			f.Value = "Europe/Oslo"
+		case "validFrom":
+			f.Value = "" // the list's own day has passed, and new prices need a coming one
+		case "due":
+			// The order's own day is no answer: a change needs a later one, and nothing is bought for a day that has passed.
+			if r.Kind == "orders" && (action.ID == "change" || contains([]string{"rfq", "purchase"}, action.ID) && f.Value < todayString()) {
+				f.Value = ""
+			}
 		}
 		if f.Type == "lookup" && f.LookupKind != "" && len(f.Options) == 0 {
 			s.fillLookup(a, r, f)
