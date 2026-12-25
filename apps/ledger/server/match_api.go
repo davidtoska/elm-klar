@@ -28,6 +28,7 @@ type MatchRow struct {
 type BankDetail struct {
 	BankRow
 	BankAccountName string     `json:"bankAccountName"`
+	BankAccountNb   string     `json:"bankAccountNameNb"`
 	MatchedAt       string     `json:"matchedAt"`
 	Matches         []MatchRow `json:"matches"`
 }
@@ -36,10 +37,10 @@ func loadDetail(db DB, id int64) (*BankDetail, error) {
 	var d BankDetail
 	var matchedAt sql.NullString
 	err := db.QueryRow(`SELECT b.id,b.txn_date,b.description,b.reference,b.amount,b.currency,b.payment_id,b.bank_account_id,b.status,b.kid,b.counterparty,b.version,
- COALESCE((SELECT u.name FROM users u WHERE u.id=b.matched_by),''),a.name,b.matched_at
+ COALESCE((SELECT u.name FROM users u WHERE u.id=b.matched_by),''),a.name,a.name_nb,b.matched_at
  FROM bank_transactions b JOIN bank_accounts a ON a.id=b.bank_account_id WHERE b.id=?`, id).
 		Scan(&d.ID, &d.Date, &d.Description, &d.Reference, &d.Amount, &d.Currency, &d.PaymentID, &d.BankAccountID, &d.Status, &d.KID, &d.Counterparty, &d.Version,
-			&d.MatchedBy, &d.BankAccountName, &matchedAt)
+			&d.MatchedBy, &d.BankAccountName, &d.BankAccountNb, &matchedAt)
 	if err == sql.ErrNoRows {
 		return nil, fail(404, "notFound", "That bank transaction does not exist.")
 	}

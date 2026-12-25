@@ -94,13 +94,17 @@ func TestVatTermLinesAddUpToTheReturn(t *testing.T) {
 	if r.status != 200 || len(rows) == 0 || len(rows) >= 200 {
 		t.Fatalf("lines of code 3: %d, %d rows", r.status, len(rows))
 	}
-	var tax float64
-	for _, row := range rows {
-		tax += row["tax"].(float64)
-	}
 	for _, row := range rowsOf(h.get("controller", "/api/vat/terms/2026-T5")) {
-		if row["code"] == "3" && row["tax"] != tax {
-			t.Errorf("the lines add up to %v, the return says %v", tax, row["tax"])
+		var tax, basis float64
+		for _, line := range rowsOf(h.get("controller", fmt.Sprintf("/api/vat/terms/2026-T5/lines?code=%v", row["code"]))) {
+			tax += line["tax"].(float64)
+			// Null on a line the return takes no basis from, such as the revenue line.
+			if line["basis"] != nil {
+				basis += line["basis"].(float64)
+			}
+		}
+		if row["tax"] != tax || row["basis"] != basis {
+			t.Errorf("code %v: the lines add up to basis %v and tax %v, the return says %v and %v", row["code"], basis, tax, row["basis"], row["tax"])
 		}
 	}
 }

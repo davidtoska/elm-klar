@@ -335,7 +335,7 @@ func refundInvoice(c *Ctx) (any, error) {
 	if in.Amount <= 0 {
 		v.add("amount", "Enter an amount above zero.")
 	} else if in.Amount > -inv.Outstanding {
-		v.add("amount", "At most "+minor(-inv.Outstanding)+" "+inv.Currency+" can be paid back.")
+		v.add("amount", "At most "+moneyText(-inv.Outstanding, inv.Currency)+" can be paid back.")
 	}
 	bank, err := bankAccountFor(c.db, in.BankAccountID, v)
 	if err != nil {
@@ -383,7 +383,7 @@ func applyAdvance(c *Ctx) (any, error) {
 	if most := min(inv.Advance, inv.Outstanding); in.Amount <= 0 {
 		v.add("amount", "Enter an amount above zero.")
 	} else if in.Amount > most {
-		v.add("amount", "At most "+minor(most)+" NOK can be used.")
+		v.add("amount", "At most "+moneyText(most, "NOK")+" can be used.")
 	}
 	if e := v.err(); e != nil {
 		return nil, e

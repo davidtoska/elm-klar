@@ -41,6 +41,7 @@ type Supplier struct {
 	PaymentDays      int    `json:"paymentDays"`
 	DefaultAccountID *int64 `json:"defaultAccountId"`
 	DefaultAccount   string `json:"defaultAccount"` // code and name, or ""
+	DefaultAccountNb string `json:"defaultAccountNb"`
 	DefaultVatCode   string `json:"defaultVatCode"`
 	Active           bool   `json:"active"`
 	Revision         int    `json:"version"`
@@ -49,7 +50,8 @@ type Supplier struct {
 }
 
 const supplierColumns = `s.id,s.number,s.name,s.org_no,s.email,s.address,s.postal_code,s.city,s.country,s.currency,s.bank_account_no,s.iban,
- s.payment_days,s.default_account_id,COALESCE((SELECT a.code||' '||a.name FROM accounts a WHERE a.id=s.default_account_id),''),s.default_vat_code,s.active,s.version,
+ s.payment_days,s.default_account_id,COALESCE((SELECT a.code||' '||a.name FROM accounts a WHERE a.id=s.default_account_id),''),
+ COALESCE((SELECT a.code||' '||a.name_nb FROM accounts a WHERE a.id=s.default_account_id),''),s.default_vat_code,s.active,s.version,
  (SELECT COUNT(*) FROM journal_lines l WHERE l.supplier_id=s.id),
  COALESCE((SELECT MAX(l.entry_date) FROM journal_lines l WHERE l.supplier_id=s.id),'')`
 
@@ -57,7 +59,7 @@ func scanSupplier(r interface{ Scan(...any) error }) (*Supplier, error) {
 	var s Supplier
 	var active int
 	err := r.Scan(&s.ID, &s.Number, &s.Name, &s.OrgNo, &s.Email, &s.Address, &s.PostalCode, &s.City, &s.Country, &s.Currency, &s.BankAccountNo, &s.Iban,
-		&s.PaymentDays, &s.DefaultAccountID, &s.DefaultAccount, &s.DefaultVatCode, &active, &s.Revision, &s.Postings, &s.LastPosting)
+		&s.PaymentDays, &s.DefaultAccountID, &s.DefaultAccount, &s.DefaultAccountNb, &s.DefaultVatCode, &active, &s.Revision, &s.Postings, &s.LastPosting)
 	s.Active = active == 1
 	return &s, err
 }

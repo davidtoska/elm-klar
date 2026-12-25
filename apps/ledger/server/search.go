@@ -2,11 +2,13 @@ package main
 
 // SearchHit is one result of the global search.
 type SearchHit struct {
-	Kind      string `json:"kind"`
-	ID        int64  `json:"id"`
-	Title     string `json:"title"`
-	Subtitle  string `json:"subtitle"`
-	AccountID int64  `json:"accountId,omitempty"`
+	Kind     string `json:"kind"`
+	ID       int64  `json:"id"`
+	Title    string `json:"title"`
+	Subtitle string `json:"subtitle"`
+	// SubtitleNb is the Norwegian name of an account; the other kinds have one text.
+	SubtitleNb string `json:"subtitleNb"`
+	AccountID  int64  `json:"accountId,omitempty"`
 }
 
 const searchPerKind = 10
@@ -28,7 +30,7 @@ func search(c *Ctx) (any, error) {
 		args                  []any
 	}
 	sources := []source{
-		{"account", "ledger.read", `SELECT id,code,name FROM accounts WHERE code LIKE ? ESCAPE '\' OR name LIKE ? ESCAPE '\' OR name_nb LIKE ? ESCAPE '\' ORDER BY code LIMIT ?`, []any{like, like, like, searchPerKind}},
+		{"account", "ledger.read", `SELECT id,code,name,name_nb FROM accounts WHERE code LIKE ? ESCAPE '\' OR name LIKE ? ESCAPE '\' OR name_nb LIKE ? ESCAPE '\' ORDER BY code LIMIT ?`, []any{like, like, like, searchPerKind}},
 		{"customer", "customer.read", `SELECT id,name,number FROM customers WHERE name LIKE ? ESCAPE '\' OR number LIKE ? ESCAPE '\' OR email LIKE ? ESCAPE '\' ORDER BY name LIMIT ?`, []any{like, like, like, searchPerKind}},
 	}
 	invoiceSQL := `SELECT i.id,COALESCE(i.number,'(draft)'),c.name FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE (i.number LIKE ? ESCAPE '\' OR c.name LIKE ? ESCAPE '\'`
@@ -61,10 +63,16 @@ func search(c *Ctx) (any, error) {
 		for rows.Next() {
 			h := SearchHit{Kind: s.kind}
 			var scanErr error
-			if s.kind == "bank" {
+			switch s.kind {
+			case "bank":
 				scanErr = rows.Scan(&h.ID, &h.Title, &h.Subtitle, &h.AccountID)
-			} else {
+			case "account":
+				scanErr = rows.Scan(&h.ID, &h.Title, &h.Subtitle, &h.SubtitleNb)
+			default:
 				scanErr = rows.Scan(&h.ID, &h.Title, &h.Subtitle)
+			}
+			if h.SubtitleNb == "" {
+				h.SubtitleNb = h.Subtitle
 			}
 			if err := scanErr; err != nil {
 				rows.Close()

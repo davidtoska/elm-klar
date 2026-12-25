@@ -243,6 +243,7 @@ var nbMessages = map[string]string{
 	"Use an output VAT code or one without tax.":                                        "Bruk en utgående mva-kode eller en uten avgift.",
 	"A sales user edits only their own drafts.":                                         "En selger kan bare endre sine egne utkast.",
 	"A sales user deletes only their own drafts.":                                       "En selger kan bare slette sine egne utkast.",
+	"A sales user issues only their own drafts.":                                        "En selger kan bare utstede sine egne utkast.",
 	"The payment cannot be dated before the invoice.":                                   "Innbetalingen kan ikke dateres før fakturaen.",
 	"Choose an active bank account (19xx).":                                             "Velg en aktiv bankkonto (19xx).",
 	"You may not reconcile bank lines.":                                                 "Du har ikke lov til å avstemme banklinjer.",
@@ -271,9 +272,15 @@ var nbPatterns = []struct {
 	{regexp.MustCompile(`^The kind must match the parent account \((\w+)\)\.$`), "Typen må være den samme som for overordnet konto ($1)."},
 	{regexp.MustCompile(`^The invoice currency \((\w+)\) differs from the bank transaction \((\w+)\)\.$`), "Fakturavalutaen ($1) er en annen enn banktransaksjonens ($2)."},
 	{regexp.MustCompile(`^At most (\d+) remains? on this line\.$`), "Høyst $1 gjenstår på linjen."},
-	{regexp.MustCompile(`^At most (.+) (\w{3}) can be paid back\.$`), "Høyst $1 $2 kan betales tilbake."},
-	{regexp.MustCompile(`^At most (.+) NOK can be used\.$`), "Høyst $1 NOK kan brukes."},
-	{regexp.MustCompile(`^The fee can be at most (.+) NOK\.$`), "Gebyret kan være høyst $1 NOK."},
+	{regexp.MustCompile(`^At most (.+) can be paid back\.$`), "Høyst $1 kan betales tilbake."},
+	{regexp.MustCompile(`^At most (.+) can be used\.$`), "Høyst $1 kan brukes."},
+	{regexp.MustCompile(`^The fee can be at most (.+)\.$`), "Gebyret kan være høyst $1."},
+	{regexp.MustCompile(`^The parts add up to (.+), the line is (.+)\.$`), "Delene summerer til $1, linjen er på $2."},
+	{regexp.MustCompile(`^The amount is more than 10 % away from (.+), the outstanding (.+) at the rate of the day\.$`), "Beløpet er mer enn 10 % unna $1, som er utestående $2 til dagens kurs."},
+	{regexp.MustCompile(`^Debits \((.+)\) and credits \((.+)\) must be equal\.$`), "Debet ($1) og kredit ($2) må være like."},
+	{regexp.MustCompile(`^The invoice currency \((\w+)\) differs from the bank line \((\w+)\)\.$`), "Fakturavalutaen ($1) er en annen enn banklinjens ($2)."},
+	{regexp.MustCompile(`^There is no exchange rate for (\w+) on (\S+)\.$`), "Det finnes ingen valutakurs for $1 den $2."},
+	{regexp.MustCompile(`^The VAT term (\S+) is filed, so nothing with a VAT code can be posted on (\S+)\.$`), "Mva-terminen $1 er sendt inn, så ingenting med mva-kode kan bokføres på $2."},
 	{regexp.MustCompile(`^The payment exceeds the outstanding (.+)\.$`), "Innbetalingen er større enn utestående $1."},
 	{regexp.MustCompile(`^The chart of accounts lacks account (\w+)\.$`), "Kontoplanen mangler konto $1."},
 }
@@ -285,7 +292,7 @@ func norwegian(en string) string {
 	}
 	for _, p := range nbPatterns {
 		if p.en.MatchString(en) {
-			return p.en.ReplaceAllString(en, p.nb)
+			return norwegianMoney(p.en.ReplaceAllString(en, p.nb))
 		}
 	}
 	return en

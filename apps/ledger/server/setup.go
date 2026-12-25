@@ -203,7 +203,7 @@ func updateCompany(c *Ctx) (any, error) {
 	if in.ReminderFeeMax < 0 || in.ReminderFeeMax > maxAmount {
 		v.add("reminderFeeMax", "Enter an amount of 0 or more.")
 	} else if in.ReminderFee < 0 || in.ReminderFee > in.ReminderFeeMax {
-		v.add("reminderFee", "The fee can be at most "+minor(in.ReminderFeeMax)+" NOK.")
+		v.add("reminderFee", "The fee can be at most "+moneyText(in.ReminderFeeMax, "NOK")+".")
 	}
 	if e := v.err(); e != nil {
 		return nil, e

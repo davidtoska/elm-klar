@@ -29,6 +29,12 @@ func loadUserByID(db DB, id int64) (*User, error) {
 // sessionBody is the answer of every session route: the user, the permissions, whether the
 // server runs with --demo, and the stored preferences (null when there are none).
 func (s *Server) sessionBody(c *Ctx) (any, error) {
+	if c.R.Method == "POST" {
+		// A sign-in or a switch between demo users, not the page asking who is signed in.
+		if _, err := c.db.Exec(`UPDATE users SET last_login_at=? WHERE id=?`, c.stamp(), c.user.ID); err != nil {
+			return nil, err
+		}
+	}
 	return map[string]any{"user": c.user, "permissions": permissionsOf(c.user), "demo": s.demo, "preferences": preferencesOf(c.db, c.user.ID)}, nil
 }
 

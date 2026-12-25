@@ -83,11 +83,13 @@ type vatLine struct {
 	Memo    string `json:"memo"`
 	Account string `json:"account"`
 	Code    string `json:"code"`
-	Basis   int64  `json:"basis"`
+	Basis   *int64 `json:"basis"` // null on a line the return takes no basis from
 	Tax     int64  `json:"tax"`
 }
 
 // GET /api/vat/terms/:term/lines?code=: the journal lines behind one row of the return (at most 200).
+// The basis stands where computeVatReturn takes it from, so the lines add up to the row: on the
+// VAT line of a code with tax, on the coded line itself of a zero-rated one.
 func vatTermLines(c *Ctx) (any, error) {
 	t, err := termParam(c)
 	if err != nil {
@@ -95,9 +97,13 @@ func vatTermLines(c *Ctx) (any, error) {
 	}
 	code := c.str("code")
 	rows, err := c.db.Query(`SELECT l.id,e.id,e.number,l.entry_date,COALESCE(NULLIF(l.memo,''),e.memo),a.code,l.vat_code,
-  CASE WHEN l.generated=1 THEN l.vat_base ELSE l.base_credit-l.base_debit END,
+  CASE WHEN v.rate_bp=0 OR v.direction='none' THEN
+         CASE WHEN l.generated=1 THEN NULL WHEN v.direction='input' THEN l.base_debit-l.base_credit ELSE l.base_credit-l.base_debit END
+       WHEN l.generated=1 AND l.account_id=v.account_id THEN
+         CASE WHEN (l.base_credit>l.base_debit)=(v.direction='output') THEN l.vat_base ELSE -l.vat_base END
+  END,
   CASE WHEN l.generated=1 THEN l.base_credit-l.base_debit ELSE 0 END
-FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id
+FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id JOIN vat_codes v ON v.code=l.vat_code
 WHERE l.vat_code=? AND e.source<>'vat' AND l.entry_date>=? AND l.entry_date<=? ORDER BY l.entry_date,l.id LIMIT 200`, code, t.From, t.To)
 	if err != nil {
 		return nil, err

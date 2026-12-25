@@ -121,6 +121,23 @@ func TestRejectReopensWithComment(t *testing.T) {
 	if h.count(`SELECT COUNT(*) FROM period_approvals WHERE period_id=? AND decision='rejected' AND comment='Bank not matched'`, id) != 1 {
 		t.Fatal("the rejection is not recorded")
 	}
+	// ledger-2-6: the round is over, so the other controllers and admins are not waited for.
+	if h.count(`SELECT COUNT(*) FROM period_approvals WHERE period_id=? AND decision='pending'`, id) != 0 {
+		t.Fatal("a rejected close still waits for somebody")
+	}
+	h.requestAgain(id)
+}
+
+// requestAgain asks for the close once more: a new round, with every seat pending again.
+func (h *harness) requestAgain(id int64) {
+	h.t.Helper()
+	r := h.send("accountant", "POST", fmt.Sprintf("/api/periods/%d/request-close", id), map[string]any{})
+	if r.status != 200 || r.str("status") != "closing" {
+		h.t.Fatalf("request again: %d %v", r.status, r.body)
+	}
+	if h.count(`SELECT COUNT(*) FROM period_approvals WHERE period_id=? AND decision='pending'`, id) == 0 {
+		h.t.Fatal("the second request waits for nobody")
+	}
 }
 
 func TestReopenNeedsAdminAndReason(t *testing.T) {

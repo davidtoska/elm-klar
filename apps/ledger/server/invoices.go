@@ -178,6 +178,7 @@ type Invoice struct {
 	Note        string          `json:"note"`
 	Revision    int             `json:"version"`
 	CreatedBy   string          `json:"createdBy"`
+	CreatedByID int64           `json:"createdById"`
 	CreatedAt   string          `json:"createdAt"`
 	Kid         string          `json:"kid"`
 	BaseClaim   int64           `json:"baseClaim"`
@@ -487,6 +488,9 @@ func issueInvoice(c *Ctx) (any, error) {
 	}
 	if inv.Status != "draft" {
 		return nil, fail(409, "notDraft", "This invoice is already issued.")
+	}
+	if c.user.Role == "sales" && inv.CreatedByID != c.user.ID {
+		return nil, fail(403, "notYours", "A sales user issues only their own drafts.")
 	}
 	v := fieldErrors{}
 	tmp := fieldErrors{}

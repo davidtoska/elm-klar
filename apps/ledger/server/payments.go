@@ -40,7 +40,7 @@ func payCoreFx(db DB, userID int64, at string, inv *Invoice, date string, amount
 	if amount <= 0 {
 		v.add("amount", "Enter an amount above zero.")
 	} else if amount > inv.Outstanding {
-		v.add("amount", "The payment exceeds the outstanding "+minor(inv.Outstanding)+" "+inv.Currency+".")
+		v.add("amount", "The payment exceeds the outstanding "+moneyText(inv.Outstanding, inv.Currency)+".")
 	}
 	tmp := fieldErrors{}
 	period, err := checkPostingDate(db, date, tmp)

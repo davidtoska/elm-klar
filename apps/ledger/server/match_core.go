@@ -46,7 +46,7 @@ func matchCore(db DB, userID int64, at string, ln *lineCtx, parts []matchPart, b
 		sum += p.Amount
 	}
 	if sum != ln.Amount {
-		return fieldErrors{"parts": "The parts add up to " + minor(sum) + ", the line is " + minor(ln.Amount) + "."}.err()
+		return fieldErrors{"parts": "The parts add up to " + moneyText(sum, ln.Currency) + ", the line is " + moneyText(ln.Amount, ln.Currency) + "."}.err()
 	}
 	var firstPayment int64
 	for i := range parts {

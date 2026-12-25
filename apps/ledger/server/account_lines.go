@@ -84,7 +84,7 @@ func accountLinesSpec(c *Ctx) (*linesQuery, error) {
 		}
 	}
 	q.spec = &klar.List{
-		Columns: `t.id,t.entry_id,(SELECT e.number FROM journal_entries e WHERE e.id=t.entry_id),t.entry_date,t.memo,t.base_debit,t.base_credit,
+		Columns: `t.id,t.entry_id,(SELECT e.number FROM journal_entries e WHERE e.id=t.entry_id),t.entry_date,COALESCE(NULLIF(t.memo,''),(SELECT e.memo FROM journal_entries e WHERE e.id=t.entry_id)),t.base_debit,t.base_credit,
  (SELECT e.currency FROM journal_entries e WHERE e.id=t.entry_id)`,
 		From:  `(SELECT * FROM journal_lines l WHERE ` + cond + `) t`,
 		Sorts: map[string]string{"date": "t.entry_date"},

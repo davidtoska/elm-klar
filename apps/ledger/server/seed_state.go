@@ -12,6 +12,7 @@ func (e *seedEnv) seedDemoState(reserve []*Invoice, customers []seedCustomer) er
 	handDays := []int{-20, -9, -1}
 	hand := reserve[12:15]
 	var handAmount int64
+	var handDay string
 	for k, inv := range hand {
 		d := e.day(e.today.AddDate(0, 0, handDays[k]))
 		if d < inv.IssueDate {
@@ -20,7 +21,7 @@ func (e *seedEnv) seedDemoState(reserve []*Invoice, customers []seedCustomer) er
 		if _, err := payCore(e.db, user, e.at, inv, d, inv.Outstanding, nil, "date", 0); err != nil {
 			return err
 		}
-		handAmount = inv.Gross
+		handAmount, handDay = inv.Gross, d
 	}
 	// A credit balance: C-00006 paid money on account.
 	adv := e.day(e.weekday(e.today.AddDate(0, 0, -20)))
@@ -53,34 +54,36 @@ func (e *seedEnv) seedDemoState(reserve []*Invoice, customers []seedCustomer) er
 	this := monthStart(e.today)
 	maxOff := e.today.Day() - 1
 	n := 0
-	date := func() string {
+	// date is the day of the next line: one day after the other from the first of the month, but
+	// never before notBefore. Late in a month the invoices a line pays are younger than that.
+	date := func(notBefore string) string {
 		off := n
 		if off > maxOff {
 			off = maxOff
 		}
 		n++
-		return e.day(this.AddDate(0, 0, off))
+		return max(e.day(this.AddDate(0, 0, off)), notBefore)
 	}
 	for _, inv := range reserve[2:11] {
-		if _, err := e.addLine(1, date(), inv.Outstanding, "Incoming payment "+inv.CustomerName, "", inv.Kid, inv.CustomerName); err != nil {
+		if _, err := e.addLine(1, date(inv.IssueDate), inv.Outstanding, "Incoming payment "+inv.CustomerName, "", inv.Kid, inv.CustomerName); err != nil {
 			return err
 		}
 	}
 	two := reserve[0].Outstanding + reserve[1].Outstanding
-	if _, err := e.addLine(1, date(), two, "Incoming payment "+reserve[0].CustomerName, fmt.Sprintf("%s %s", reserve[0].Number, reserve[1].Number), "", reserve[0].CustomerName); err != nil {
+	if _, err := e.addLine(1, date(max(reserve[0].IssueDate, reserve[1].IssueDate)), two, "Incoming payment "+reserve[0].CustomerName, fmt.Sprintf("%s %s", reserve[0].Number, reserve[1].Number), "", reserve[0].CustomerName); err != nil {
 		return err
 	}
-	if _, err := e.addLine(1, date(), -2_350_00, "Telenor Norge AS mobile subscriptions", "", "", "Telenor Norge AS"); err != nil {
+	if _, err := e.addLine(1, date(""), -2_350_00, "Telenor Norge AS mobile subscriptions", "", "", "Telenor Norge AS"); err != nil {
 		return err
 	}
-	if _, err := e.addLine(1, date(), handAmount, "Incoming payment "+hand[2].CustomerName, "", "", hand[2].CustomerName); err != nil {
+	if _, err := e.addLine(1, date(handDay), handAmount, "Incoming payment "+hand[2].CustomerName, "", "", hand[2].CustomerName); err != nil {
 		return err
 	}
 	over := reserve[11]
 	if err := e.seedEdgeInvoices(customers, reserve[15]); err != nil {
 		return err
 	}
-	if _, err := e.addLine(1, date(), over.Outstanding+500_00, "Incoming payment "+over.CustomerName, "", over.Kid, over.CustomerName); err != nil {
+	if _, err := e.addLine(1, date(over.IssueDate), over.Outstanding+500_00, "Incoming payment "+over.CustomerName, "", over.Kid, over.CustomerName); err != nil {
 		return err
 	}
 	return nil
@@ -125,11 +128,17 @@ func (e *seedEnv) closePeriods() error {
 		if err != nil {
 			return err
 		}
-		if err := closeCore(e.db, p, snaps[p.Label], e.ids["_anna"], e.ids["_kari"], e.at, true); err != nil {
+		if err := closeCore(e.db, p, snaps[p.Label], e.ids["_anna"], e.ids["_kari"], closedAt(p.End, e.at), true); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// closedAt is when a demo month was closed: five days after its end, or the seed's own time when
+// that has not come yet.
+func closedAt(end, at string) string {
+	return min(parseDay(end).AddDate(0, 0, 5).Format(dayFormat)+"T09:00:00Z", at)
 }
 
 // snapshots is totalsThrough for the end of every month, from one reading of the journal.

@@ -135,9 +135,16 @@ func seedAll(db *stmtTx, today time.Time, size seedSize) error {
 	day := func(t time.Time) string { return t.Format("2006-01-02") }
 	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
 
+	// The time of everything the seed writes: now, or the morning of the day the data is built
+	// around when the server was started with another clock.
+	at := now()
+	if at[:10] != day(today) {
+		at = day(today) + "T06:00:00Z"
+	}
+
 	// Users.
 	for _, u := range demoUsers {
-		_, err := db.Exec(`INSERT INTO users(email,name,role,password,active,created_at) VALUES(?,?,?,?,?,?)`, u.Email, u.Name, u.Role, hashPassword(u.Password), boolInt(!u.Inactive), now())
+		_, err := db.Exec(`INSERT INTO users(email,name,role,password,active,created_at) VALUES(?,?,?,?,?,?)`, u.Email, u.Name, u.Role, hashPassword(u.Password), boolInt(!u.Inactive), at)
 		if err != nil {
 			return err
 		}
@@ -213,7 +220,7 @@ func seedAll(db *stmtTx, today time.Time, size seedSize) error {
 		}
 		email := fmt.Sprintf("accounts%d@example.com", i+1)
 		_, err = db.Exec(`INSERT INTO customers(number,name,email,country,currency,vat_no,payment_days,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-			number, name, email, cc.country, cc.currency, vat, days, now())
+			number, name, email, cc.country, cc.currency, vat, days, at)
 		if err != nil {
 			return err
 		}
@@ -271,7 +278,7 @@ func seedAll(db *stmtTx, today time.Time, size seedSize) error {
 	_ = db.QueryRow(`SELECT id FROM users WHERE role='controller' ORDER BY id`).Scan(&kari)
 	ids["_anna"], ids["_kari"] = anna, kari
 	env := &seedEnv{db: db, today: today, rng: rng, size: size, ids: ids, periodIDs: periodIDs, actors: actors,
-		anna: anna, ola: ola, rolf: rolf, at: now()}
+		anna: anna, ola: ola, rolf: rolf, at: at}
 
 	var reserve []*Invoice
 	err = withoutIndexes(db, func() (err error) {

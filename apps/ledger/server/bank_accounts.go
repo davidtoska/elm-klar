@@ -32,6 +32,7 @@ type BankAccount struct {
 	OpenSum           int64       `json:"openSum"`
 	MatchedCount      int         `json:"matchedCount"`
 	IgnoredCount      int         `json:"ignoredCount"`
+	IgnoredSum        int64       `json:"ignoredSum"` // on the statement, kept out of the ledger
 	InLedgerNotOnStmt int64       `json:"inLedgerNotOnStatement"`
 	Difference        int64       `json:"difference"`
 	Reconciles        bool        `json:"reconciles"`
@@ -79,9 +80,10 @@ func fillBankFigures(db DB, b *BankAccount) error {
    COALESCE(SUM(CASE WHEN status='open' THEN amount END),0),
    COUNT(CASE WHEN status='open' THEN 1 END),
    COUNT(CASE WHEN status='matched' THEN 1 END),
-   COUNT(CASE WHEN status='ignored' THEN 1 END)
+   COUNT(CASE WHEN status='ignored' THEN 1 END),
+   COALESCE(SUM(CASE WHEN status='ignored' THEN amount END),0)
  FROM bank_transactions WHERE bank_account_id=? AND currency=?`, b.ID, b.Currency).
-		Scan(&all, &matched, &b.OpenSum, &b.OpenCount, &b.MatchedCount, &b.IgnoredCount); err != nil {
+		Scan(&all, &matched, &b.OpenSum, &b.OpenCount, &b.MatchedCount, &b.IgnoredCount, &b.IgnoredSum); err != nil {
 		return err
 	}
 	b.StatementBalance = b.OpeningBalance + all

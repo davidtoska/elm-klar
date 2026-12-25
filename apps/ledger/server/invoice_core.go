@@ -190,10 +190,10 @@ func loadInvoice(db DB, id int64, today string) (*Invoice, error) {
 // matchCore and payCoreFx, which run once per bank line in the full seed.
 func loadInvoiceHead(db DB, id int64, today string) (*Invoice, error) {
 	var inv Invoice
-	row := db.QueryRow(`SELECT `+invoiceColumns+`,i.rate_ppm,i.credit_of,(SELECT MAX(k.id) FROM invoices k WHERE k.credit_of=i.id),i.entry_id,i.note,i.version,u.name,i.created_at,i.kid,i.base_claim,i.base_settled,c.number,COALESCE((SELECT o.number FROM invoices o WHERE o.id=i.credit_of),'')
+	row := db.QueryRow(`SELECT `+invoiceColumns+`,i.rate_ppm,i.credit_of,(SELECT MAX(k.id) FROM invoices k WHERE k.credit_of=i.id),i.entry_id,i.note,i.version,u.name,i.created_by,i.created_at,i.kid,i.base_claim,i.base_settled,c.number,COALESCE((SELECT o.number FROM invoices o WHERE o.id=i.credit_of),'')
 FROM `+invoiceFrom+` JOIN users u ON u.id=i.created_by WHERE i.id=+?`, id)
 	x := &inv.InvoiceRow
-	err := row.Scan(append(x.dest(), &inv.RatePpm, &inv.CreditOf, &inv.CreditedBy, &inv.EntryID, &inv.Note, &inv.Revision, &inv.CreatedBy, &inv.CreatedAt,
+	err := row.Scan(append(x.dest(), &inv.RatePpm, &inv.CreditOf, &inv.CreditedBy, &inv.EntryID, &inv.Note, &inv.Revision, &inv.CreatedBy, &inv.CreatedByID, &inv.CreatedAt,
 		&inv.Kid, &inv.BaseClaim, &inv.BaseSettle, &inv.Reference, &inv.CreditOfNo)...)
 	if err == sql.ErrNoRows {
 		return nil, fail(404, "notFound", "That invoice does not exist.")

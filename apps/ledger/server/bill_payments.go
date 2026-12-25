@@ -109,7 +109,7 @@ func payBillCore(db DB, userID int64, at string, b *Bill, date string, amount in
 	if amount <= 0 {
 		v.add("amount", "Enter an amount above zero.")
 	} else if amount > b.Outstanding {
-		v.add("amount", "The payment exceeds the outstanding "+minor(b.Outstanding)+" NOK.")
+		v.add("amount", "The payment exceeds the outstanding "+moneyText(b.Outstanding, "NOK")+".")
 	}
 	tmp := fieldErrors{}
 	period, err := checkPostingDate(db, date, tmp)

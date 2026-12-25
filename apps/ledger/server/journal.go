@@ -250,7 +250,7 @@ func validateEntry(db DB, in *entryInput) (int64, []postLine, fieldErrors, error
 		credit += l.Credit
 	}
 	if len(in.Lines) >= 2 && debit != credit {
-		v.add("lines", fmt.Sprintf("Debits (%s) and credits (%s) must be equal.", minor(debit), minor(credit)))
+		v.add("lines", fmt.Sprintf("Debits (%s) and credits (%s) must be equal.", moneyText(debit, in.Currency), moneyText(credit, in.Currency)))
 	}
 	if len(v) > 0 {
 		return 0, nil, v, nil
@@ -430,6 +430,7 @@ type EntryLine struct {
 	AccountID   int64  `json:"accountId"`
 	AccountCode string `json:"accountCode"`
 	AccountName string `json:"accountName"`
+	AccountNb   string `json:"accountNameNb"`
 	Debit       int64  `json:"debit"`
 	Credit      int64  `json:"credit"`
 	BaseDebit   int64  `json:"baseDebit"`
@@ -475,7 +476,7 @@ LEFT JOIN journal_entries o ON o.id=e.reverses_id LEFT JOIN journal_entries rb O
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(`SELECT l.id,l.account_id,a.code,a.name,l.debit,l.credit,l.base_debit,l.base_credit,l.memo,l.vat_code,l.generated
+	rows, err := db.Query(`SELECT l.id,l.account_id,a.code,a.name,a.name_nb,l.debit,l.credit,l.base_debit,l.base_credit,l.memo,l.vat_code,l.generated
 FROM journal_lines l JOIN accounts a ON a.id=l.account_id WHERE l.entry_id=+? ORDER BY l.line_no`, id)
 	if err != nil {
 		return nil, err
@@ -484,7 +485,7 @@ FROM journal_lines l JOIN accounts a ON a.id=l.account_id WHERE l.entry_id=+? OR
 	e.Rows = []EntryLine{}
 	for rows.Next() {
 		var l EntryLine
-		if err := rows.Scan(&l.ID, &l.AccountID, &l.AccountCode, &l.AccountName, &l.Debit, &l.Credit, &l.BaseDebit, &l.BaseCredit, &l.Memo, &l.VatCode, &l.Generated); err != nil {
+		if err := rows.Scan(&l.ID, &l.AccountID, &l.AccountCode, &l.AccountName, &l.AccountNb, &l.Debit, &l.Credit, &l.BaseDebit, &l.BaseCredit, &l.Memo, &l.VatCode, &l.Generated); err != nil {
 			return nil, err
 		}
 		e.Rows = append(e.Rows, l)

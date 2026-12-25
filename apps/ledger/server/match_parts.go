@@ -48,7 +48,7 @@ func foreignPart(db DB, ln *lineCtx, currency string, outstanding, nok int64) (s
 		diff = -diff
 	}
 	if diff*10 > expected {
-		return 0, 0, "The amount is more than 10 % away from " + minor(expected) + " NOK, the outstanding " + minor(outstanding) + " " + currency + " at the rate of the day.", nil
+		return 0, 0, "The amount is more than 10 % away from " + moneyText(expected, "NOK") + ", the outstanding " + moneyText(outstanding, currency) + " at the rate of the day.", nil
 	}
 	return outstanding, nok, "", nil
 }

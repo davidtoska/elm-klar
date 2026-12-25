@@ -38,6 +38,7 @@ type importOut struct {
 	ID              int64          `json:"id"`
 	BankAccountID   int64          `json:"bankAccountId"`
 	BankAccountName string         `json:"bankAccountName"`
+	BankAccountNb   string         `json:"bankAccountNameNb"`
 	Filename        string         `json:"filename"`
 	Status          string         `json:"status"`
 	UploadedBy      string         `json:"uploadedBy"`
@@ -199,9 +200,9 @@ func (c *Ctx) stageImport(id, accountID int64, content []byte, m csvMapping) err
 func (c *Ctx) importBody(id int64) (*importOut, error) {
 	var o importOut
 	var mapping string
-	err := c.db.QueryRow(`SELECT i.id,i.bank_account_id,b.name,i.filename,i.status,u.name,i.uploaded_at,i.mapping_json,i.row_count,i.new_count,i.duplicate_count,i.error_count,i.from_date,i.to_date
+	err := c.db.QueryRow(`SELECT i.id,i.bank_account_id,b.name,b.name_nb,i.filename,i.status,u.name,i.uploaded_at,i.mapping_json,i.row_count,i.new_count,i.duplicate_count,i.error_count,i.from_date,i.to_date
  FROM bank_imports i JOIN bank_accounts b ON b.id=i.bank_account_id JOIN users u ON u.id=i.uploaded_by WHERE i.id=?`, id).
-		Scan(&o.ID, &o.BankAccountID, &o.BankAccountName, &o.Filename, &o.Status, &o.UploadedBy, &o.UploadedAt, &mapping, &o.RowCount, &o.NewCount, &o.DuplicateCount, &o.ErrorCount, &o.FromDate, &o.ToDate)
+		Scan(&o.ID, &o.BankAccountID, &o.BankAccountName, &o.BankAccountNb, &o.Filename, &o.Status, &o.UploadedBy, &o.UploadedAt, &mapping, &o.RowCount, &o.NewCount, &o.DuplicateCount, &o.ErrorCount, &o.FromDate, &o.ToDate)
 	if err == sql.ErrNoRows {
 		return nil, fail(404, "notFound", "That import does not exist.")
 	}
@@ -262,7 +263,7 @@ func getImport(c *Ctx) (any, error) {
 
 func listImports(c *Ctx) (any, error) {
 	l := &klar.List{
-		Columns: `i.id,i.bank_account_id,b.name,i.filename,i.status,u.name,i.uploaded_at,i.row_count,i.new_count,i.duplicate_count,i.error_count,i.from_date,i.to_date`,
+		Columns: `i.id,i.bank_account_id,b.name,b.name_nb,i.filename,i.status,u.name,i.uploaded_at,i.row_count,i.new_count,i.duplicate_count,i.error_count,i.from_date,i.to_date`,
 		From:    `bank_imports i JOIN bank_accounts b ON b.id=i.bank_account_id JOIN users u ON u.id=i.uploaded_by`,
 		Sorts:   map[string]string{"uploadedAt": "i.uploaded_at", "filename": "i.filename COLLATE NOCASE", "rowCount": "i.row_count"},
 		Sort:    "uploadedAt", Desc: true, Key: "i.id",
@@ -282,7 +283,7 @@ func listImports(c *Ctx) (any, error) {
 	}
 	return c.paged(l, func(r *sql.Rows) (any, error) {
 		var o importOut
-		err := r.Scan(&o.ID, &o.BankAccountID, &o.BankAccountName, &o.Filename, &o.Status, &o.UploadedBy, &o.UploadedAt,
+		err := r.Scan(&o.ID, &o.BankAccountID, &o.BankAccountName, &o.BankAccountNb, &o.Filename, &o.Status, &o.UploadedBy, &o.UploadedAt,
 			&o.RowCount, &o.NewCount, &o.DuplicateCount, &o.ErrorCount, &o.FromDate, &o.ToDate)
 		o.Rows, o.Problems = []importRowOut{}, []importRowOut{}
 		o.Mapping.Headers = []string{}

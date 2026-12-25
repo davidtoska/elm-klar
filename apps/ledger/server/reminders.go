@@ -210,7 +210,7 @@ func createRun(c *Ctx) (any, error) {
 	}
 	v := fieldErrors{}
 	if in.Fee < 0 || in.Fee > company.ReminderFeeMax {
-		v.add("fee", "The fee can be at most "+minor(company.ReminderFeeMax)+" NOK.")
+		v.add("fee", "The fee can be at most "+moneyText(company.ReminderFeeMax, "NOK")+".")
 	}
 	if (in.Query == nil) == (len(in.IDs) == 0) {
 		v.add("ids", "Choose at least one invoice.")

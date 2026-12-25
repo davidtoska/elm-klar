@@ -363,7 +363,7 @@ func rejectBill(c *Ctx) (any, error) {
 	if _, err := c.db.Exec(`UPDATE bills SET status='rejected',version=version+1,updated_at=? WHERE id=?`, c.stamp(), b.ID); err != nil {
 		return nil, err
 	}
-	if err := notifyUsers(c.db, c.stamp(), []int64{b.EnteredBy}, "bill.rejected", map[string]any{"number": b.Number, "supplier": b.SupplierName, "comment": comment}, "bill", b.ID); err != nil {
+	if err := notifyUsers(c.db, c.stamp(), []int64{b.EnteredBy}, "bill.rejected", map[string]any{"number": b.Number, "supplier": b.SupplierName, "by": c.user.Name, "reason": comment}, "bill", b.ID); err != nil {
 		return nil, err
 	}
 	if err := c.audit("bill.reject", "bill", b.ID, b.Number+": "+comment); err != nil {

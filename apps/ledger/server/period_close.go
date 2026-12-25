@@ -418,6 +418,10 @@ func rejectClose(c *Ctx) (any, error) {
   AND round=(SELECT MAX(round) FROM period_approvals WHERE period_id=?)`, c.stamp(), in.Reason, id, c.user.ID, id); err != nil {
 		return nil, err
 	}
+	// The round is over: nobody else is waited for.
+	if _, err := c.db.Exec(`DELETE FROM period_approvals WHERE period_id=? AND decision='pending'`, id); err != nil {
+		return nil, err
+	}
 	var requester int64
 	_ = c.db.QueryRow(`SELECT COALESCE(requested_by,0) FROM periods WHERE id=?`, id).Scan(&requester)
 	if _, err := c.db.Exec(`UPDATE periods SET status='open',requested_by=NULL,requested_at=NULL,note=?,version=version+1 WHERE id=?`, "Rejected: "+in.Reason, id); err != nil {
