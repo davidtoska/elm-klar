@@ -91,9 +91,9 @@ Section 11 of the plan, measured 24 December 2026. The machine was running other
 
 | Measure | Target | Now |
 | --- | --- | --- |
-| Routed screens | 36 | 45 routes besides sign-in and Not found; every one is opened in both languages by `browser-language.test.mjs` |
-| Application code | 26 000 lines | Elm 36 900, Go 18 000 with the seed's text, Go tests 9 800 |
-| File sizes | Elm 800, Go 600 lines | the largest are 796 and 580 |
+| Routed screens | 36 | 46 routes besides sign-in and Not found; every one is opened in both languages by `browser-language.test.mjs` |
+| Application code | 26 000 lines | Elm 39 400, Go 18 000 with the seed's text, Go tests 9 800 |
+| File sizes | Elm 800, Go 600 lines | the largest are 800 and 597 |
 | Seed | 30 000 tickets, 102 000 messages, 80 MB, 15 s (25 s accepted) | 30 000, 118 520, 67 MB; **11.3 s with other builds running** (24 December; it was 28 to 42 s before the seeding connection got a page cache) |
 | Wire format | milliseconds in `...At` fields | `TestMomentsAreMillis` walks every GET route |
 | Roles | 5 roles, 35 permissions, 7 demo users | the same; `TestEveryWriteNeedsItsPermission`, `TestRestrictedQueueNeverLeaks` |
@@ -126,6 +126,12 @@ menu has "Switch demo user". The demo list also carries each demo password, so t
 per demo user (demo mode only). Seed text is English.
 
 ## API contract (COMMON 1.5 to 1.13)
+
+Public articles: a published article has an address a customer can open without signing in, `/help/<token>` (`GET /api/help/{token}`, anyone with the link; an article that is no longer published answers 404). "Article" in the reply box and the assistant's proposals write that address, never `/kb/N`. Migration 30 (`kb_articles.share_token`). Code: `server/help.go`, `src/Page/Help.elm`.
+
+Who can have a ticket: active people whose role may change tickets and who work in its queue (for a restricted queue its members and the administrators). `GET /api/users` says it per person as `workQueues`; every way of assigning (the ticket, bulk, a macro, a rule, round robin) asks `server/assignees.go`. A person who loses the queue, the role or the account gives the open tickets back to the queue. A closed ticket changes in nothing but a reopen by a team lead (409 `ticketClosed`), and the ticket answer's `allowed` carries the reason for every action.
+
+First response on time is one number everywhere (dashboard, SLA report): answered in time, of the tickets that were answered or are past due. Every span of the SLA is working time and says so; "Due" is a date, and a finished or paused ticket has none.
 
 X3 (shift plan): "Shift plan" in the menu shows who works in a queue, by week and by day, and which opening hours nobody covers; a team lead changes it. `GET /api/shifts`, `GET /api/shifts/coverage` (`ticket.read`), `POST`, `PUT` and `DELETE /api/shifts` (`shift.write`). Round robin reads it. Code: `server/shifts.go`, `src/Page/Shifts.elm`; browser file `scripts/browser-shifts.test.mjs`. An existing demo database gets a demo plan at the next start.
 
@@ -177,6 +183,8 @@ Oslo `zone`. A scheduler goroutine sweeps the clocks every minute (also without 
     node --test scripts/browser-tour.test.mjs    # one browser file; each starts its own server and database
     npm run verify        # Elm build, the Go tests, then browser.test.mjs
     node scripts/perf.mjs # the budgets, at the full seed
+
+`scripts/browser-qa.test.mjs` holds what two testers found on 25 December in all roles, by their ids (`helpdesk-1-*`, `helpdesk-2-*`).
 
 The Go tests cover sign-in and roles, paging, sorting and filtering, validation per field, idempotent writes, version conflicts,
 the SLA clocks, the rules of automation, the audit row of every write, migrations, and the size and determinism of the seed.

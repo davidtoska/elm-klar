@@ -1964,13 +1964,13 @@ scrolls sideways and the month span ignores resources), previous/next day and a 
 - [x] X5 (3f959342) Passwords (not in the plan): `PUT /api/me/password` and the Password tab in Settings, `PUT /api/users/{id}/password` and the card on the user page; TestChangeOwnPassword, TestResetPassword, browser-desk 1 case.
 - [x] X6 (76d8015e) Contact reasons in the app (not in the plan): `/admin/reasons`, `POST|PUT /api/topics`, migration 29, the assistant reads the desk's own reasons; TestTopicWrites, TestAssistantReadsTheDesksOwnReasons, browser-topics 2 cases.
 - [x] R1 The improved library, and lost text in the reply box (not in the plan): the workarounds are gone, see FINDINGS.md; browser-drafts 4 cases, browser-twice 4 cases.
+- [x] R2 What two testers found in all roles (not in the plan): 30 findings, see FINDINGS.md; who can have a ticket (`server/assignees.go`), public articles at `/help/<token>` (migration 30), changes named in History, the focus after a save; `assignees_test.go`, `help_test.go`, browser-qa 12 cases.
 
 Discovered:
 
 - The full seed takes 11.3 s with other builds running (15 s target), since ba02eacb.
 - `main.js` is 7.2 MB against the 3.5 MB of COMMON; all ten applications are over, so it is a matter for the library.
 - `go test -short` has not been timed on a machine at rest (target 20 s); 33 to 36 s with other builds running since ba02eacb, 117 to 168 s before.
-- The contact reasons cannot be changed in the app.
 
 ## 11. Definition of done
 

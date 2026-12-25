@@ -486,3 +486,23 @@ What the application still does by hand:
 
 - KLAR GAP (minor): `Calendar` picks one day or a range. The set of holidays (`Page/Sla/Calendar.elm`) is built by clearing the value after each pick and drawing the days with `Calendar.dot`; a chosen day is not announced as selected.
 - KLAR-GO GAP: `schema_migrations` without a name column is not adopted (see K1).
+
+## Two testers in all roles (25 Dec 2026)
+
+30 findings, `helpdesk-1-1` to `1-12` and `2-1` to `2-18`; browser cases in `browser-qa.test.mjs`, server cases in `assignees_test.go`, `help_test.go` and the tests of each area. What caused more than one of them:
+
+- The client drew what the role could be refused. The server's `allowed` answers for every action now, with a sentence, and the client shows that sentence. A permission is never shown by its code: `Names.permission`.
+- The list of people was the list of accounts. "Who can have a ticket in this queue" is one function on the server and one list in the answer.
+- A property was disabled while it was saved, so the browser took the focus away. The fields stay open; what is chosen meanwhile goes in the next save (`Page/Ticket/Properties.elm`). An undo must put its values in the fields first, or the answer takes the old ones for a later choice (P1 found that).
+- Codes on the screen came from places that showed what the server sent. The words of a change are made in one module, `Trail.elm`, for History, the audit log, the run log and the dry run.
+- The automations ran before the tags of the form were written, and the form's list then replaced theirs.
+
+Left as they are:
+
+- "The heading is repeated" on a page for something that does not exist (2-18): the second one is the live region of `RemoteView`, one pixel wide, which reads the failure out. It is in `innerText`, not on the screen.
+- Rows of the seed that say "Ticket updated" without a change have nothing to tell; History shows the action alone.
+
+Library:
+
+- KLAR GAP: `UploadQueue.addImmediately` keeps the accepted files of a batch with one refused file in staging, and the add button is off until the refused one is removed. A form that asks only its own list of uploads sends without them. `Attach.blocker` asks `UploadQueue.files` and `rejected` and stops the save.
+- KLAR-GO GAP: the 403 of `Permission` names the permission by its code and in English only ("Your role may not do this. It needs view.save."). `Api.permissionInWords` puts the name in its place.

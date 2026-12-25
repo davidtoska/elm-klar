@@ -277,7 +277,7 @@ Built. The assistant is simulated: `server/assist.go` is a deterministic classif
 15. **Article form** (`/kb/new`, `/kb/:id/edit`, `Page/ArticleEdit.elm`, `kb.write`): title (3 to 160), category (`TreeSelect`), contact reason, content language, keywords (at most 20), Markdown beside its preview (at most 50 000), and a note for the history. `POST /api/kb/articles` makes a draft; `PUT /api/kb/articles/{id}` saves with `version`. An author edits an own draft; `kb.publish` edits anything that is not archived. A 409 opens the `ConflictResolver`. A dirty form asks before it is left, and a lost session keeps the draft.
 16. **Article history** (`/kb/:id/history`, `Page/ArticleHistory.elm`): every save is a version; pick two and see the `Diff`; Restore (`kb.publish`, `POST /api/kb/articles/{id}/restore`) makes a new version with the old title and text.
 
-Articles in replies: the reply box has "Article" (key `i`), which searches published articles and inserts `[Title](/kb/ID)`. On a public reply the client sends `articleIds`, read from the addresses in the text; an article that is not published is 422. The Related tab lists the linked articles, and the Volume report has "Reasons with no linked article".
+Articles in replies: the reply box has "Article" (key `i`), which searches published articles and inserts `[Title](https://<site>/help/<token>)`, the public address. The server reads the articles from the addresses in the text (`/help/<token>`, and `/kb/ID` of older drafts), and the client still sends `articleIds` for the latter; an article that is not published is 422. The Related tab lists the linked articles, and the Volume report has "Reasons with no linked article".
 
 ### Reports: CSAT and agents (S38, screens 25 and 26: built)
 
