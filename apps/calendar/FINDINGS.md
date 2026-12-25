@@ -475,8 +475,6 @@ Found on the way, by the tests of the above:
 
 Gaps in Klar that were met, not worked around:
 
-- `TimeGrid` with `maxHeight`: the row of all-day events scrolls away with the hours, so with `reveal` at 07:00 a public holiday is out of
-  sight and nothing says that it is there (`#/week/2027-05-17`).
 - `Toast` lies over an open `Modal` and takes the presses meant for its fields (a reminder while a new event is written).
 - `FilterBar.matchCount` writes "1 matches" when there is one.
 - `TimeGrid.focusEvent` with the id of an event the grid no longer has, sent in the update that closes a `ConfirmDialog`, scrolls the
@@ -490,3 +488,29 @@ And in the app, from the round after that:
   one (`Draft.landed`).
 - `TimeGrid.reveal` does nothing in a pane that is not shown: on a phone the day is scrolled when the row is opened, not when it is read.
 - A save refused with 409 is told once, in the alert with its button; the form's own summary then has nothing to add.
+
+## The final test (25 Dec 2026)
+
+A tester who had not seen the app found eight things. Six were the app's and are fixed; what they taught:
+
+- A refused save must bring its answer to the person. The event editor, the room form and the booking wizard now do as Settings does: the
+  form is refused without a problem of its own (`Submission.Rejected []`), an alert says it once and takes the focus, and after the choice
+  the focus goes on in the form. The buttons "Show what is saved" left the focus on nothing in five other forms too.
+- The merge of an event compared six fields and sent eleven. A guest, a room, a rule or a visibility added in the other window was undone
+  by the save that followed. `Merge.parts` is now the one list, and `tests/MergeTest.elm` changes every field but the title.
+- A note belongs to the invitation it was typed for. With a common answer to others it was sent to their organisers. `Queue.onward` moves
+  on only when the open row was answered.
+- `WorkQueue` does not carry the focus when the answered rows are sorted down the list: the focused row is taken out of the document and
+  put in again. `refocus` gives it back when the list has been read (Invitations; Room requests had it already).
+- `Drawer.open ""` returns the focus to what had it only when the closed drawer is in the page before it opens. The audit log drew it from
+  the first row pressed, so the first closing went to the start of the page.
+- With two people as each other's delegate, "Stop acting for" ended the wrong one. The request now says the side.
+- A permission has a name in both languages (`permissionNames`, `Copy.Admin.permission`); a refusal never shows its code.
+
+Gaps in Klar that were met, not worked around:
+
+- `Modal` (and `ConfirmDialog`) on a page shorter than the window: the shade is darker below the end of the page, with a hard edge. It is
+  even when the overlay host is as tall as the window (`#/book/manage/<token>` at 390 by 844).
+- `TimeGrid` at a full hour: the label of now covers the upper half of the hour's label, so "08:00" stands twice.
+- `Form.finish` with `Rejected []` still moves the focus to the empty summary of a form with steps, so the booking wizard leaves that
+  command out.

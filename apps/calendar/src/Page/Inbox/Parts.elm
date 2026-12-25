@@ -1,6 +1,6 @@
-module Page.Inbox.Parts exposing (answerForm, dayView, facts, opensAt, setResponse, shown, summary)
+module Page.Inbox.Parts exposing (answerForm, bulk, dayView, facts, opensAt, setResponse, shown, summary)
 
-{-| Two views of the inbox that ask nothing: what a row says about its invitation (and so what the search
+{-| The views of the inbox that ask nothing: the bar for a common answer, what a row says about its invitation (and so what the search
 finds), and the day of the person with the invitation drawn in it. And the answer as the page writes it before the server is asked again.
 -}
 
@@ -9,6 +9,7 @@ import Api.Replies as Replies exposing (Invitation)
 import Context exposing (Context)
 import Copy.Replies as Copy
 import Html exposing (Html)
+import Klar.BulkBar as BulkBar
 import Klar.Button as Button
 import Klar.Format as Format
 import Klar.Ids as Ids
@@ -18,6 +19,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
+import Klar.Toolbar as Toolbar
 import Queue
 import Time
 import When
@@ -140,6 +142,37 @@ dayView on ctx model invitation =
 setResponse : String -> Occurrence -> Occurrence
 setResponse response occurrence =
     { occurrence | response = response }
+
+
+{-| The bar above the queue: all the unanswered ones, and one answer to those that are checked.
+-}
+bulk : { pickWaiting : msg, clear : msg, reply : String -> msg } -> Context -> { sending : Bool, picked : Int, anyWaiting : Bool } -> Html msg
+bulk on ctx now =
+    let
+        l =
+            Context.locale ctx
+    in
+    BulkBar.view [ BulkBar.id "invitations-bulk", BulkBar.itemName (Copy.itemNames l), BulkBar.settings ctx.settings ]
+        { toolbar =
+            Toolbar.view [ Toolbar.ariaLabel (Copy.inboxTitle l) ]
+                [ Button.view
+                    [ Button.id "invitations-select"
+                    , Button.settings ctx.settings
+                    , Button.disabled (not now.anyWaiting)
+                    , Button.onClick on.pickWaiting
+                    ]
+                    (Copy.selectWaiting l)
+                ]
+        , selected = now.picked
+        , onClear = on.clear
+        }
+        (List.map
+            (\response ->
+                Button.view [ Button.id ("invitations-all-" ++ response), Button.settings ctx.settings, Button.loading now.sending, Button.onClick (on.reply response) ]
+                    (Copy.answerNames l response)
+            )
+            Replies.answers
+        )
 
 
 {-| The note and the three answers.

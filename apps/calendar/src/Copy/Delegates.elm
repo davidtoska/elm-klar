@@ -4,6 +4,9 @@ module Copy.Delegates exposing
     , add
     , added
     , choose
+    , endConfirm
+    , endHelp
+    , endTitle
     , ended
     , help
     , inbox
@@ -14,6 +17,9 @@ module Copy.Delegates exposing
     , person
     , remove
     , stepDown
+    , stepDownConfirm
+    , stepDownHelp
+    , stepDownTitle
     , title
     , whose
     )
@@ -70,6 +76,22 @@ remove name =
     t ("Remove " ++ name) ("Fjern " ++ name)
 
 
+endTitle : String -> Locale -> String
+endTitle name =
+    t ("Remove " ++ name ++ " as your delegate?") ("Fjerne " ++ name ++ " som stedfortreder?")
+
+
+endHelp : String -> Locale -> String
+endHelp name =
+    t (name ++ " stops seeing your private events at once, and can no longer plan or answer for you. What is planned and answered already stays.")
+        (name ++ " slutter å se de private hendelsene dine med en gang, og kan ikke lenger planlegge eller svare for deg. Det som alt er planlagt og besvart, står.")
+
+
+endConfirm : Locale -> String
+endConfirm =
+    t "Remove" "Fjern"
+
+
 added : String -> Locale -> String
 added name =
     t (name ++ " is your delegate now.") (name ++ " er stedfortrederen din nå.")
@@ -94,6 +116,22 @@ actForHelp =
 stepDown : String -> Locale -> String
 stepDown name =
     t ("Stop acting for " ++ name) ("Slutt som stedfortreder for " ++ name)
+
+
+stepDownTitle : String -> Locale -> String
+stepDownTitle name =
+    t ("Stop acting for " ++ name ++ "?") ("Slutte som stedfortreder for " ++ name ++ "?")
+
+
+stepDownHelp : String -> Locale -> String
+stepDownHelp name =
+    t ("You no longer plan or answer for " ++ name ++ ". Only " ++ name ++ " can name you again.")
+        ("Du planlegger og svarer ikke lenger for " ++ name ++ ". Bare " ++ name ++ " kan velge deg igjen.")
+
+
+stepDownConfirm : Locale -> String
+stepDownConfirm =
+    t "Stop" "Slutt"
 
 
 

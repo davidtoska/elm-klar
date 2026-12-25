@@ -76,10 +76,10 @@ test('C8 an auditor reads the log and changes nothing; users and roles are the a
 
   for (const email of ['evan@example.com', 'bob@example.com', 'cleo@example.com', 'employee5000@example.test']) {
     await open(email, 'admin/users');
-    await page.wait(`${main}.includes('people.manage')`, `No access for ${email}`);
+    await page.wait(`${main}.includes('It needs the permission "Manage people and roles".')`, `No access for ${email}`);
   }
   await load('audit');
-  await page.wait(`${main}.includes('audit.read')`, 'nor the log');
+  await page.wait(`${main}.includes('It needs the permission "Read the audit log".')`, 'nor the log');
   assert.equal(await status('api/audit'), 403);
   problems();
 });
@@ -116,7 +116,7 @@ test('a role changed by two administrators: 409, then saved; the log shows the d
   await page.wait('document.activeElement?.id === "person-elsewhere"', 'changed elsewhere, and it has the focus');
   assert.doesNotMatch(await page.evaluate('document.querySelector("#change-person-form").innerText'), /error|Reload/i, 'no second message: no field is wrong');
   await page.click('#person-show-saved');
-  await page.wait('!document.querySelector("#person-elsewhere")', 'what is saved');
+  await page.wait('!document.querySelector("#person-elsewhere") && document.activeElement?.id === "change-person-role"', 'what is saved, and the focus goes on in the form');
   await choose('#change-person-role', 'Facilities');
   await page.click('#change-person-save');
   await page.wait(`!document.querySelector("#change-person-form") && ${row(1)}.includes('Facilities')`, 'saved');
@@ -137,6 +137,7 @@ test('a role changed by two administrators: 409, then saved; the log shows the d
   await page.wait('/Employee[\\s\\S]*Facilities/.test(document.querySelector("[role=dialog]")?.innerText || "")', 'before and after');
   await checkPage(page, 'the drawer with the change');
   await page.key('Escape');
+  await page.wait('!document.querySelector("[role=dialog]") && document.activeElement?.id === "audit-row-0"', 'the first closing gives the focus back to the row');
   await page.click('main button', 'Add filter');
   await choose('#audit-filters-draft-n1-field', 'Record');
   await choose('#audit-filters-draft-n1-v0', 'Person');

@@ -275,60 +275,61 @@ summaryText row =
         List.head (List.filter (not << String.isEmpty) [ row.summary, row.entityId ])
 
 
+{-| The drawer is in the list before the first row is opened: a closed one hears where the focus is.
+-}
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
-    case model.shown of
-        Nothing ->
-            []
+    [ Drawer.view DrawerMsg
+        [ Drawer.settings ctx.settings, Drawer.subtitle (model.shown |> Maybe.map (timeText ctx) |> Maybe.withDefault "") ]
+        model.drawer
+        (model.shown |> Maybe.map (.action >> Copy.action (Context.locale ctx)) |> Maybe.withDefault "")
+        (model.shown |> Maybe.map (\row -> [ detail ctx row ]) |> Maybe.withDefault [])
+    ]
 
-        Just row ->
-            let
-                l =
-                    Context.locale ctx
 
-                side text =
-                    if text == "" then
-                        Nothing
+detail : Context -> Row -> Html Msg
+detail ctx row =
+    let
+        l =
+            Context.locale ctx
 
-                    else
-                        Just text
-            in
-            [ Drawer.view DrawerMsg
-                [ Drawer.settings ctx.settings, Drawer.subtitle (timeText ctx row) ]
-                model.drawer
-                (Copy.action l row.action)
-                [ Layout.stack [ Layout.gap 4 ]
-                    [ DescriptionList.view [ DescriptionList.settings ctx.settings ]
-                        [ DescriptionList.text (Copy.who l) (whoText row)
-                        , DescriptionList.text (Copy.record l)
-                            (if row.entityId == "" then
-                                Copy.entity l row.entity
+        side text =
+            if text == "" then
+                Nothing
 
-                             else
-                                Copy.entity l row.entity ++ " · " ++ row.entityId
-                            )
-                        , DescriptionList.maybe (Copy.summary l) (summaryText row)
-                        ]
-                    , Text.heading (Copy.details l)
-                    , if row.masked then
-                        Text.paragraph (Copy.masked l)
+            else
+                Just text
+    in
+    Layout.stack [ Layout.gap 4 ]
+        [ DescriptionList.view [ DescriptionList.settings ctx.settings ]
+            [ DescriptionList.text (Copy.who l) (whoText row)
+            , DescriptionList.text (Copy.record l)
+                (if row.entityId == "" then
+                    Copy.entity l row.entity
 
-                      else if List.isEmpty row.changes then
-                        Text.paragraph (Copy.noChanges l)
-
-                      else
-                        Diff.viewStatic [ Diff.ariaLabel (Copy.details l), Diff.settings ctx.settings ]
-                            (Diff.fields
-                                (List.map
-                                    (\change ->
-                                        { label = Copy.field l change.field
-                                        , before = side change.before |> Maybe.map (Copy.value l change.field)
-                                        , after = side change.after |> Maybe.map (Copy.value l change.field)
-                                        }
-                                    )
-                                    row.changes
-                                )
-                            )
-                    ]
-                ]
+                 else
+                    Copy.entity l row.entity ++ " · " ++ row.entityId
+                )
+            , DescriptionList.maybe (Copy.summary l) (summaryText row)
             ]
+        , Text.heading (Copy.details l)
+        , if row.masked then
+            Text.paragraph (Copy.masked l)
+
+          else if List.isEmpty row.changes then
+            Text.paragraph (Copy.noChanges l)
+
+          else
+            Diff.viewStatic [ Diff.ariaLabel (Copy.details l), Diff.settings ctx.settings ]
+                (Diff.fields
+                    (List.map
+                        (\change ->
+                            { label = Copy.field l change.field
+                            , before = side change.before |> Maybe.map (Copy.value l change.field)
+                            , after = side change.after |> Maybe.map (Copy.value l change.field)
+                            }
+                        )
+                        row.changes
+                    )
+                )
+        ]

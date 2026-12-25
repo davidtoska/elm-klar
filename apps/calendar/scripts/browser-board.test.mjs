@@ -214,7 +214,7 @@ test('the board opens at the working hours each time', { timeout: 90000 }, async
 
 test('C8 facilities: an employee sees no requests entry and gets No access, an auditor a read-only board', { timeout: 120000 }, async () => {
   await as('cleo@example.com', 'room-requests');
-  await page.wait(`${text}.includes('room.decide')`, 'No access names the permission');
+  await page.wait(`${text}.includes('It needs the permission "Decide room requests".')`, 'No access names the permission');
   assert.equal(await page.evaluate(`!!document.querySelector('a[href="#/room-requests"]')`), false, 'no entry');
   assert.equal(await page.evaluate(`!!document.querySelector('a[href="#/rooms"]')`), true, 'the board has one');
   await as('evan@example.com', `rooms/board/oslo/${day}`);

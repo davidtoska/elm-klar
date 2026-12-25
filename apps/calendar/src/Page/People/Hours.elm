@@ -183,7 +183,14 @@ update ctx saved msg model =
                         )
 
         ShowSaved ->
-            ( saved |> Maybe.map (\detail -> load detail { model | form = Form.init form }) |> Maybe.withDefault model, Cmd.none, Quiet )
+            let
+                next =
+                    saved |> Maybe.map (\detail -> load detail { model | form = Form.init form }) |> Maybe.withDefault model
+            in
+            ( next
+            , Form.rowFields (Form.fields form).hours next.form |> List.head |> Maybe.map (.day >> Form.focus >> Cmd.map FormMsg) |> Maybe.withDefault Cmd.none
+            , Quiet
+            )
 
         Told ->
             ( model, Cmd.none, Quiet )

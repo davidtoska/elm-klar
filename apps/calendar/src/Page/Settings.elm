@@ -1,4 +1,4 @@
-module Page.Settings exposing (Model, Msg, enter, init, isDirty, update, view)
+module Page.Settings exposing (Model, Msg, enter, init, isDirty, overlays, update, view)
 
 {-| The person's own settings (screen 24, N19b): how the app looks, which takes effect at once;
 how the calendar opens and what a new event starts with, saved with a button; and the working hours.
@@ -25,6 +25,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.NumberInput as NumberInput
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -248,7 +249,7 @@ update ctx msg model =
                             ( next, Cmd.map FormMsg cmd, lost failure )
 
         ShowSaved stored ->
-            ( { model | form = fill stored (Form.init form), elsewhere = Nothing }, Cmd.none, [] )
+            ( { model | form = fill stored (Form.init form), elsewhere = Nothing }, Cmd.map FormMsg (Form.focus fields.zone), [] )
 
         Told ->
             ( model, Cmd.none, [] )
@@ -303,6 +304,11 @@ lost failure =
 
 
 -- VIEW
+
+
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
+    Delegates.overlays ctx model.delegates |> List.map (Overlay.map DelegatesMsg)
 
 
 view : Context -> Model -> Html Msg

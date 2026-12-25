@@ -125,9 +125,11 @@ test('C6 a room somebody else changed: both versions are shown and both changes 
   await page.click('#room-save');
   await page.wait(`${main}.includes('Glittertind north') && document.querySelector('#room-save').disabled`, 'the conflict');
   problems(); // the 409
+  await page.wait('document.activeElement?.id === "room-elsewhere"', 'the notice has the focus');
+  assert.doesNotMatch(await page.evaluate(main), /1 error|Reload/, 'and it is told once');
   await checkPage(page, 'the conflict');
   await page.click('main button', 'Apply resolved values');
-  await page.wait('!document.querySelector("#room-save").disabled', 'the merged form');
+  await page.wait('!document.querySelector("#room-save").disabled && document.activeElement === document.querySelector("main input")', 'the merged form has the focus');
   await page.click('#room-save');
   await page.wait('!location.hash.includes("/edit")', 'saved');
   const stored = (await get(`api/rooms/${encodeURIComponent(room.id)}`)).item;

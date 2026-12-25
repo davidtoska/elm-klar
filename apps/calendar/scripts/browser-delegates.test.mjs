@@ -117,7 +117,13 @@ test('Bob names Cleo; she plans and answers for him under both names; he ends it
   await as('bob@example.com', 'settings');
   await page.wait('!!document.querySelector("#delegate-remove-cleo-example-com")', 'the button');
   await page.click('#delegate-remove-cleo-example-com');
+  await shows('Remove Cleo Berg as your delegate?');
+  await page.key('Escape');
+  await page.wait('!document.querySelector("[role=alertdialog]") && document.activeElement?.id === "delegate-remove-cleo-example-com"', 'nothing has ended, and the focus is back');
+  await page.click('#delegate-remove-cleo-example-com');
+  await page.click('[role=alertdialog] button', 'Remove');
   await shows('Nobody keeps your calendar for you.');
+  await page.wait('document.activeElement?.id === "delegate"', 'the focus goes to the field for another');
   assert.deepEqual(problems(), []);
   await as('cleo@example.com', 'invitations');
   assert.equal(await page.evaluate("fetch('api/invitations?for=bob@example.com').then(r => r.status)"), 403, 'no longer');

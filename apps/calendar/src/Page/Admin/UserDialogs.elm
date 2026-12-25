@@ -335,7 +335,7 @@ update ctx msg model =
                 ( next, resultCmd, out )
 
         ( ShowSaved, Just (Change changing) ) ->
-            ( { model | change = fillChange changing.person, dialog = Just (Change { changing | elsewhere = False }) }, Cmd.none, Quiet )
+            ( { model | change = fillChange changing.person, dialog = Just (Change { changing | elsewhere = False }) }, Cmd.map ChangeMsg (Form.focus (Form.fields changeForm).role), Quiet )
 
         ( GotPlan result, Just (Leave leaving) ) ->
             ( { model | dialog = Just (Leave { leaving | plan = Remote.settle leaving.plan (Result.mapError Api.toProblem result) }) }, Cmd.none, Quiet )

@@ -304,7 +304,7 @@ saved l room =
 
 conflictHelp : Locale -> String
 conflictHelp l =
-    t l "Somebody changed this room. Choose the values above, then save again." "Noen endret dette rommet. Velg verdiene over, og lagre på nytt."
+    t l "Somebody changed this room while you had it open. What you have written is still here. Choose below what to keep, then save again." "Noen endret dette rommet mens du hadde det åpent. Det du har skrevet, står her fortsatt. Velg nedenfor hva som skal gjelde, og lagre på nytt."
 
 
 changedElsewhere : Locale -> String

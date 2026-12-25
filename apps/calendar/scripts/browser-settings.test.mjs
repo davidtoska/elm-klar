@@ -147,7 +147,7 @@ test('a change in another window is kept apart, leaving asks, and "the same as t
   await page.click('#leave-dialog-stay');
   await page.wait('!document.querySelector("#leave-dialog-stay")', 'still here');
   await page.click('#settings-show-saved');
-  await page.wait('document.querySelector("#settings-length").value === "90" && !document.querySelector("#settings-elsewhere")', 'what is stored');
+  await page.wait('document.querySelector("#settings-length").value === "90" && !document.querySelector("#settings-elsewhere") && document.activeElement?.id === "settings-time-zone"', 'what is stored, and the focus goes on in the form');
   await page.text('#settings-length', '30');
   await choose('#settings-time-zone', 'The same as this device');
   await choose('#settings-second-time-zone', 'None');
@@ -186,7 +186,7 @@ test('the organisation: speedy meetings make a new event 25 minutes, and a site\
   await page.wait('!!document.querySelector("#site-elsewhere")', 'the change elsewhere');
   problems(); // the 409
   await page.click('#site-show-saved');
-  await page.wait('document.querySelector("#site-holiday-country").innerText.includes("Sweden")', 'what is stored');
+  await page.wait('document.querySelector("#site-holiday-country").innerText.includes("Sweden") && document.activeElement?.id === "site-time-zone"', 'what is stored, and the focus goes on in the form');
   await choose('#site-holiday-country', 'United Kingdom');
   await page.click('#site-save');
   await page.wait('!document.querySelector("#site-form") && document.querySelector("#organization-sites").innerText.includes("United Kingdom · Europe/Oslo")', 'saved');
@@ -215,7 +215,7 @@ test('the organisation: speedy meetings make a new event 25 minutes, and a site\
 test('the organisation is the administrator\'s: the four other roles have no entry, no page and get 403', { timeout: 120000 }, async () => {
   for (const email of ['bob@example.com', 'cleo@example.com', 'evan@example.com', gro]) {
     await open(email, 'admin/organization');
-    await page.wait('document.querySelector("main").innerText.includes("org.manage")', `${email}: no access, and why`);
+    await page.wait(`document.querySelector('main').innerText.includes('It needs the permission "Manage the organisation".')`, `${email}: no access, and why`);
     assert.equal(await page.evaluate('!!document.querySelector(\'a[href="#/admin/organization"]\')'), false);
     assert.equal(await page.evaluate('!!document.querySelector(\'a[href="#/settings"]\')'), true, 'the own settings are theirs');
     assert.equal((await send('PUT', 'api/org', { workingHours: [], speedyMeetings: false, version: 2 })).status, 403);
@@ -306,7 +306,7 @@ test('an auditor answers, makes and imports nothing, on the screen and on the se
   assert.equal(await page.evaluate(`[...document.querySelectorAll('[role=dialog] button, [role=dialog] label')].some(b => /^(Yes|Maybe|No|Edit|Delete|Remove.*)$/.test(b.textContent.trim()))`), false, 'nothing to answer or change');
   await page.key('Escape');
   await load('import');
-  await page.wait('document.querySelector("main").innerText.includes("import.run")', 'No access');
+  await page.wait(`document.querySelector('main').innerText.includes('It needs the permission "Import calendars".')`, 'No access');
   const refused = await page.evaluate(`fetch('calendar/v3/calendars', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ summary: 'Audit plan' }) }).then(r => r.status)`);
   assert.equal(refused, 403);
   problems();

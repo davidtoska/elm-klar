@@ -1,4 +1,4 @@
-module Queue exposing (after, found, keep)
+module Queue exposing (after, found, keep, onward)
 
 {-| What the two work queues (invitations and room requests) share: which row comes next after a
 decision, and which one is open while the search narrows the list.
@@ -19,6 +19,27 @@ after test items =
 
         [] ->
             []
+
+
+{-| The row to open after an answer to some of them: the open one when it was not among those, or else the
+next one that still waits, from the answered ones on and then from the top.
+-}
+onward : (a -> String) -> { open : Maybe String, answered : List String } -> (a -> Bool) -> List a -> Maybe String
+onward keyOf at waits items =
+    let
+        next =
+            (after (\item -> List.member (keyOf item) at.answered) items ++ items) |> List.filter waits |> List.head |> Maybe.map keyOf
+    in
+    case at.open of
+        Just key ->
+            if List.member key at.answered then
+                next
+
+            else
+                at.open
+
+        Nothing ->
+            next
 
 
 {-| The row to have open among those the search shows: the one that is, or else the first. The buttons and

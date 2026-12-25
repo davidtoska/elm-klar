@@ -1,4 +1,4 @@
-module Api.Delegates exposing (Delegates, Person, add, fetch, person, remove)
+module Api.Delegates exposing (Delegates, Person, Side(..), add, fetch, person, remove)
 
 {-| Who keeps the person's calendar for them, and whom the person acts for (E5): `GET`, `POST` and
 `DELETE api/delegates`. Every answer is both lists as they are now.
@@ -44,8 +44,29 @@ add email =
     { method = "POST", path = "api/delegates", body = Encode.object [ ( "email", Encode.string email ) ], decoder = decoder }
 
 
-{-| Ends the delegation between the person and this address, whichever of the two is the owner.
+{-| Whose calendar a delegation is about: the person's own, or that of somebody they act for. Two people
+may be each other's delegates.
 -}
-remove : String -> Request Delegates
-remove email =
-    { method = "DELETE", path = "api/delegates/" ++ Url.percentEncode email, body = Encode.object [], decoder = decoder }
+type Side
+    = Own
+    | Others
+
+
+{-| Ends the delegation between the person and this address.
+-}
+remove : Side -> String -> Request Delegates
+remove side email =
+    { method = "DELETE"
+    , path =
+        "api/delegates/"
+            ++ Url.percentEncode email
+            ++ (case side of
+                    Own ->
+                        "?side=own"
+
+                    Others ->
+                        "?side=others"
+               )
+    , body = Encode.object []
+    , decoder = decoder
+    }

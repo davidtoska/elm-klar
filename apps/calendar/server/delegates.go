@@ -245,7 +245,15 @@ func addDelegateRoute(c *Ctx) (any, error) {
 // it with the delegate's address, and a delegate steps down with the owner's.
 func removeDelegateRoute(c *Ctx) (any, error) {
 	other := strings.ToLower(c.params["email"])
-	for _, pair := range [][2]string{{c.user.Email, other}, {other, c.user.Email}} {
+	pairs := [][2]string{{c.user.Email, other}, {other, c.user.Email}} // owner, delegate
+	// Two people may be each other's delegates: side says which of the two ends.
+	switch c.r.URL.Query().Get("side") {
+	case "own":
+		pairs = pairs[:1]
+	case "others":
+		pairs = pairs[1:]
+	}
+	for _, pair := range pairs {
 		var prior string
 		err := c.tx.QueryRow("SELECT d.prior_role"+delegations+"AND d.owner_email=? AND d.delegate_email=?", pair[0], pair[1]).Scan(&prior)
 		if err == sql.ErrNoRows {

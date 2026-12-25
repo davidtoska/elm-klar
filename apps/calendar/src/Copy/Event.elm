@@ -150,8 +150,8 @@ noAccessTitle l =
 noAccessDescription : Locale -> String -> String
 noAccessDescription l permission =
     t l
-        ("Your role may not open this page. It needs the permission " ++ permission ++ ".")
-        ("Rollen din har ikke lov til å åpne denne siden. Den krever tillatelsen " ++ permission ++ ".")
+        ("Your role may not open this page. It needs the permission \"" ++ permission ++ "\".")
+        ("Rollen din har ikke lov til å åpne denne siden. Den krever tillatelsen «" ++ permission ++ "».")
 
 
 

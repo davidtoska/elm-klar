@@ -6,6 +6,7 @@ inside the shell, with one `h1` of their own and a way back.
 -}
 
 import Context exposing (Context)
+import Copy.Admin
 import Copy.Event as Copy
 import Html exposing (Html)
 import Klar.Button as Button
@@ -85,7 +86,7 @@ noAccess ctx permission =
     in
     StatusPage.view
         [ StatusPage.title (Copy.noAccessTitle l)
-        , StatusPage.description (Copy.noAccessDescription l permission)
+        , StatusPage.description (Copy.noAccessDescription l (Copy.Admin.permission l permission))
         , StatusPage.actions [ actions ctx ]
         , StatusPage.settings ctx.settings
         ]

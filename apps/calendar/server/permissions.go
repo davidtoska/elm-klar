@@ -38,6 +38,39 @@ var permissionRoles = map[string][]string{
 	"import.run":        {rAdmin, rManager, rEmployee, rFacilities},
 }
 
+// permissionNames is what people call a permission, in English and Norwegian: the same words as
+// the table of roles in the client (Copy.Admin). The code is never in a message.
+var permissionNames = map[string][2]string{
+	"calendar.read":     {"Read calendars", "Lese kalendere"},
+	"calendar.write":    {"Create and answer events", "Opprette og svare på hendelser"},
+	"directory.read":    {"Read the directory", "Lese personoversikten"},
+	"room.read":         {"See the rooms", "Se rommene"},
+	"room.book":         {"Book rooms", "Bestille rom"},
+	"room.manage":       {"Manage rooms", "Forvalte rom"},
+	"room.decide":       {"Decide room requests", "Avgjøre romforespørsler"},
+	"booking.manage":    {"Manage own booking pages", "Forvalte egne bestillingssider"},
+	"booking.manageAny": {"Manage every booking page", "Forvalte alle bestillingssider"},
+	"people.manage":     {"Manage people and roles", "Forvalte personer og roller"},
+	"org.manage":        {"Manage the organisation", "Forvalte organisasjonen"},
+	"work.assign":       {"Assign tasks", "Tildele oppgaver"},
+	"work.approve":      {"Approve tasks", "Godkjenne oppgaver"},
+	"report.read":       {"Read reports", "Lese rapporter"},
+	"audit.read":        {"Read the audit log", "Lese revisjonsloggen"},
+	"export.csv":        {"Export lists", "Eksportere lister"},
+	"import.run":        {"Import calendars", "Importere kalendere"},
+}
+
+func permissionName(lang, permission string) string {
+	names, ok := permissionNames[permission]
+	if !ok {
+		return permission
+	}
+	if lang == "nb" {
+		return names[1]
+	}
+	return names[0]
+}
+
 func knownPermission(name string) bool {
 	_, ok := permissionRoles[name]
 	return ok

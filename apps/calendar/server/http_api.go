@@ -81,7 +81,7 @@ func (c *Ctx) require(permission string) error {
 		return newProblem(401, "unauthenticated", c.say("unauthenticated"))
 	}
 	if !c.user.can(permission) {
-		return newProblem(403, "forbidden", c.say("forbidden", permission))
+		return newProblem(403, "forbidden", c.say("forbidden", permissionName(c.lang, permission)))
 	}
 	return nil
 }

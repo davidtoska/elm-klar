@@ -172,6 +172,18 @@ test('C9 the connections and a shared calendar', { timeout: 150000 }, async () =
   assert.deepEqual(problems(), []);
 });
 
+test('the event editor marks a changed form in Norwegian, and names what a role lacks in words', { timeout: 120000 }, async () => {
+  await open('cleo@example.com', 'event/new');
+  await page.wait('!!document.querySelector("#event-editor-title")', 'the editor');
+  await page.text('#event-editor-title', 'Endret');
+  await says('Ulagrede endringer');
+  assert.equal(await page.evaluate('document.body.innerText.includes("Unsaved")'), false);
+  assert.deepEqual(await leftovers(), []);
+  await go('admin/users');
+  await says('Den krever tillatelsen «Forvalte personer og roller».');
+  assert.deepEqual(problems(), []);
+});
+
 test('C9 the dialogs of the calendar: make, read and delete an event', { timeout: 150000 }, async () => {
   await open('bob@example.com', '');
   await page.click('#create-event');

@@ -130,6 +130,24 @@ test('the switch of a page saves at once, and stays put with the reason when the
   assert.equal(await on(), 'false');
 });
 
+test('a page changed in another window is told once, with the focus, and either version can be kept', { timeout: 180000 }, async () => {
+  await as('bob@example.com');
+  const row = (await get('api/booking-pages?q=supplier')).items[0];
+  await open(`booking-pages/${row.id}/edit`, there('#booking-title'));
+  await fill('booking-title', 'Supplier talk');
+  const saved = await send('PATCH', `api/booking-pages/${row.id}`, { title: 'Supplier meeting', version: row.version }, 200);
+  const save = async () => { for (const next of ['#booking-form [id*="hours"]', '#booking-length']) { await page.click('#booking-next'); await page.wait(there(next), next); } await page.click('#booking-next'); await shows('Is this right?'); await page.click('#booking-next'); };
+  await save();
+  await focused('booking-elsewhere');
+  assert.doesNotMatch(await page.evaluate('document.querySelector("main").innerText'), /1 error|Reload/);
+  await page.click('#booking-show-saved');
+  await page.wait(`!document.querySelector('#booking-elsewhere')`, 'what is saved');
+  await focused('booking-next');
+  await page.click('#booking-next');
+  await page.wait(there('#booking-link'), 'saved');
+  assert.equal((await get('api/booking-pages?q=supplier')).items[0].title, 'Supplier meeting', JSON.stringify(saved).slice(0, 200));
+});
+
 let link;
 test('X2: a visitor in another zone books a time without a session', { timeout: 240000 }, async () => {
   await send('POST', 'auth/logout', {}, 200).catch(() => {});
@@ -246,7 +264,7 @@ test('who may not keep booking pages, a page that cannot be deleted, and an addr
     await as(user.email);
     const session = await get('api/session');
     if (session.permissions.includes('booking.manage')) continue;
-    await open('booking-pages', `document.body.innerText.includes('booking.manage')`);
+    await open('booking-pages', `document.body.innerText.includes('It needs the permission "Manage own booking pages".')`);
     assert.equal(await page.evaluate(there('nav a[href="#/booking-pages"]')), false, 'not in the navigation either');
   }
   await open('book/nobody-here', `document.querySelectorAll('h1').length === 1`);

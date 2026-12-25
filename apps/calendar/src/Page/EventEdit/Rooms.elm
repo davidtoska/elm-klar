@@ -1,6 +1,6 @@
 module Page.EventEdit.Rooms exposing
     ( Msg, State, Action(..)
-    , init, setChosen, chosen, sites, skipDates, sync, update, view, withClash
+    , init, setChosen, chosen, nameOf, sites, skipDates, sync, update, view, withClash
     )
 
 {-| The room field of the event editor (N11a): a `TreeSelect.single` over Site > Floor > Room
@@ -10,7 +10,7 @@ the clashing dates and three choices, book the rooms on the free dates, use anot
 whole series, or cancel.
 
 @docs Msg, State, Action
-@docs init, setChosen, chosen, sites, skipDates, sync, update, view, withClash
+@docs init, setChosen, chosen, nameOf, sites, skipDates, sync, update, view, withClash
 
 -}
 
@@ -79,6 +79,17 @@ setChosen ids state =
 chosen : State -> List String
 chosen state =
     TreeSelect.value state.picker |> Maybe.map List.singleton |> Maybe.withDefault []
+
+
+{-| A room by its name and site, once the rooms are here; until then by its id.
+-}
+nameOf : State -> String -> String
+nameOf state id =
+    Remote.toMaybe state.tree
+        |> Maybe.withDefault []
+        |> List.concatMap (\site -> List.concatMap .rooms site.floors |> List.filter (\room -> room.id == id) |> List.map (\room -> room.name ++ ", " ++ site.name))
+        |> List.head
+        |> Maybe.withDefault id
 
 
 {-| The sites that have rooms, once the rooms are here.

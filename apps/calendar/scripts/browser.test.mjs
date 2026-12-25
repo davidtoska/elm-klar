@@ -949,7 +949,7 @@ test('C6 and C7 event editor: a 409 shows both versions, resolving saves; two fa
   await page.wait(`(${fieldOf('Title')}).value === 'N9 Shared'`, 'the stored title');
   // Someone else saves first.
   const theirs = await apiWrite('PATCH', `api/events/${encodeURIComponent(ev.calendarId)}/${ev.id}`,
-    { title: 'N9 Shared (moved)', start: `${day}T13:00`, end: `${day}T14:00`, zone: 'Europe/Oslo', version: 0 }, 'c6-theirs');
+    { title: 'N9 Shared (moved)', start: `${day}T13:00`, end: `${day}T14:00`, zone: 'Europe/Oslo', guests: [{ email: 'cleo@example.com' }], visibility: 'private', rrule: 'FREQ=WEEKLY;COUNT=2', version: 0 }, 'c6-theirs');
   assert.equal(theirs.status, 200);
   await typeInto('Location', 'Galdhøpiggen');
   await saveForm();
@@ -961,16 +961,24 @@ test('C6 and C7 event editor: a 409 shows both versions, resolving saves; two fa
       form: document.querySelector('#event-form')?.innerText, title: (${fieldOf('Title')})?.value, location: (${fieldOf('Location')})?.value })`);
     throw new Error(error.message + '\nSERVER ' + JSON.stringify(server) + '\nPAGE ' + JSON.stringify(shown) + '\nERRORS ' + JSON.stringify(page.errors.slice(-5)));
   }
+  // The way on is in sight, has the focus, and is told once; a second Save says the same.
+  const told = `document.activeElement?.id === 'event-elsewhere' && (r => r.top >= 0 && r.bottom <= innerHeight)(document.activeElement.getBoundingClientRect())`;
+  await page.wait(told, 'the notice in sight with the focus');
+  await saveForm();
+  await page.wait(told, 'the same after another Save');
+  assert.doesNotMatch(await page.evaluate('document.querySelector("main").innerText'), /Reload|1 error|conflicts with/, 'nothing asks for a reload, and nothing is told twice');
   const apply = await page.evaluate(`[...document.querySelectorAll('button')].map(b => b.textContent.trim()).find(t => /apply|use/i.test(t))`);
   assert.ok(apply, 'the resolver offers to apply');
   // A DOM click: the toast of an earlier save may lie over the button.
   await page.evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(apply)}).click()`);
   await page.wait(`(${fieldOf('Title')}).value === 'N9 Shared (moved)' && (${fieldOf('Location')}).value === 'Galdhøpiggen'`, 'both changes in the form');
+  await page.wait(`document.activeElement === (${fieldOf('Title')})`, 'the focus goes on in the form');
   await saveForm();
   await page.wait(onEventPage('N9 Shared (moved)'), 'saved after resolving');
   const stored = await page.evaluate(`fetch('api/events/${encodeURIComponent(ev.calendarId)}/${ev.id}/edit').then(r => r.json())`);
   assert.equal(stored.location, 'Galdhøpiggen');
   assert.equal(stored.version, 2);
+  assert.deepEqual([stored.guests.map(g => g.email), stored.visibility, /FREQ=WEEKLY/.test(stored.rrule)], [['cleo@example.com'], 'private', true], 'what they added is not undone by the save');
 
   // C7: Save pressed twice in a row makes one event.
   await openEditor('#/event/new');

@@ -13,6 +13,8 @@ import Context exposing (Context, Out(..))
 import Copy.Booking as Copy
 import Html exposing (Html)
 import Json.Decode as Decode
+import Klar
+import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
@@ -37,6 +39,7 @@ import Klar.Validate as Validate
 import Links
 import Page.Booking.Offer as Offer
 import Page.People.HourRows as HourRows
+import Page.People.Hours as Hours
 import Page.Status as Status
 import Slots
 import WriteKey
@@ -176,6 +179,7 @@ type Msg
     | Previous
     | Saved Submission.Ticket (Result Failure Page)
     | ShowSaved
+    | Told
     | Retry
 
 
@@ -275,12 +279,8 @@ update ctx msg model =
                 ( state, cmd ) =
                     Form.finish ticket (Result.map (.title >> Copy.saved l) result |> Result.mapError refused) form model.form
 
-                refused failure =
-                    if failure.status == 409 then
-                        Submission.Rejected [ { field = "", message = Copy.changedElsewhere l } ]
-
-                    else
-                        Api.toSubmission failure
+                refused =
+                    Hours.refused (Hours.stored Booking.pageDecoder result /= Nothing) l
 
                 next =
                     { model | form = state }
@@ -303,8 +303,9 @@ update ctx msg model =
                 Err failure ->
                     case ( failure.status, Decode.decodeString Booking.pageDecoder failure.current ) of
                         ( 409, Ok stored ) ->
-                            -- Saving again is then at the stored version: the person has been told.
-                            ( { next | base = Remote.Loaded stored, elsewhere = True }, Cmd.map FormMsg cmd, [] )
+                            -- Saving again is then at the stored version: the person has been told. The form's own command
+                            -- would move the focus to its empty summary.
+                            ( { next | base = Remote.Loaded stored, elsewhere = True }, Klar.focus "booking-elsewhere" Told, [] )
 
                         _ ->
                             ( next
@@ -321,9 +322,12 @@ update ctx msg model =
                 | elsewhere = False
                 , form = Remote.toMaybe model.base |> Maybe.map (\page -> fill page model.form) |> Maybe.withDefault model.form
               }
-            , Cmd.none
+            , Klar.focus "booking-next" Told
             , []
             )
+
+        Told ->
+            ( model, Cmd.none, [] )
 
         Retry ->
             enter ctx model.id model |> (\( next, cmd ) -> ( next, cmd, [] ))
@@ -410,8 +414,13 @@ viewForm ctx model =
     FormLayout.view [ FormLayout.id "booking-form", FormLayout.onSubmit Next, FormLayout.settings ctx.settings ]
         [ Form.stepper v [ Stepper.ariaLabel (Copy.form l) ]
         , if model.elsewhere then
-            -- The summary under it says what happened.
-            Layout.row [] [ Button.view [ Button.small, Button.id "booking-show-saved", Button.onClick ShowSaved, Button.settings ctx.settings ] (Copy.showSaved l) ]
+            Alert.view
+                [ Alert.tone Theme.Warning
+                , Alert.id "booking-elsewhere"
+                , Alert.settings ctx.settings
+                , Alert.actions [ Button.view [ Button.id "booking-show-saved", Button.onClick ShowSaved, Button.settings ctx.settings ] (Copy.showSaved l) ]
+                ]
+                (Copy.changedElsewhere l)
 
           else
             Html.text ""

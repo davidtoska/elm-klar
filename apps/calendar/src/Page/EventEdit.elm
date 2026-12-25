@@ -6,8 +6,8 @@ module Page.EventEdit exposing
 
 {-| The event editor (screen 6, N9), the pattern for forms: a routed `Klar.Form` page that
 creates (`#/event/new`) or edits (`#/event/<cal>/<id>/edit`) an event. The server's 422 lands
-on the fields through `Spec.serverKey`, a 409 opens `ConflictResolver` with the stored
-version, and a save sent twice keeps its Idempotency-Key (`WriteKey`), so it makes one event.
+on the fields through `Spec.serverKey`, a 409 shows the stored version beside the draft
+(`Page.EventEdit.Merge`), and a save sent twice keeps its Idempotency-Key (`WriteKey`), so it makes one event.
 
 @docs Model, Msg, Target
 @docs init, giveUp, enter, setFinding, update, view, isDirty
@@ -24,6 +24,7 @@ import Html exposing (Html)
 import Html.Events
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar
 import Klar.Alert as Alert
 import Klar.Autocomplete as Autocomplete
 import Klar.Button as Button
@@ -54,7 +55,8 @@ import Page.EventEdit.FindTimeView as FindTimeView
 import Page.EventEdit.Merge as Merge
 import Page.EventEdit.Rooms as Rooms
 import Page.EventEdit.Scope as Scope
-import Page.EventEdit.Wall exposing (FieldId, dateOf, fieldIds, repeatFor, timeOf, windowOf, withRule)
+import Page.EventEdit.Wall exposing (dateOf, repeatFor, ruleOf, timeOf, windowOf)
+import Page.People.Hours as Hours
 import Page.Status as Status
 import Route
 import Time
@@ -114,7 +116,9 @@ type Msg
     | GotSites (Result Failure (List (Select.Option String)))
     | RepeatMsg RecurrencePicker.Msg
     | ConflictMsg ConflictResolver.Msg
-    | Merged (List ( FieldId, Maybe String ))
+    | Merged (List ( String, Maybe String ))
+    | ReadLatest
+    | Told
     | Retry
     | SetScope String
     | RoomsMsg Rooms.Msg
@@ -387,9 +391,11 @@ syncRooms model =
     ( { model | rooms = rooms }, Cmd.map RoomsMsg cmd )
 
 
-withRooms : Model -> EventEdit.Body -> EventEdit.Body
-withRooms model body =
-    { body | rooms = Rooms.chosen model.rooms, skipRoomOn = Rooms.skipDates model.rooms }
+{-| The room and the rule stand beside the form, not in it.
+-}
+withOwn : Model -> EventEdit.Body -> EventEdit.Body
+withOwn model body =
+    { body | rooms = Rooms.chosen model.rooms, skipRoomOn = Rooms.skipDates model.rooms, rrule = ruleOf model.repeat (Remote.toMaybe model.base) }
 
 
 step : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -461,7 +467,7 @@ step ctx msg model =
                     Just r ->
                         let
                             body =
-                                EventEdit.encodeWith (scopeFields model) (withRule model.repeat (Remote.toMaybe model.base) (toBody (Remote.toMaybe model.base) ctx.user.email r.values) |> withRooms model)
+                                EventEdit.encodeWith (scopeFields model) (toBody (Remote.toMaybe model.base) ctx.user.email r.values |> withOwn model)
 
                             ( keys, key ) =
                                 WriteKey.for (targetPath model.target) body model.keys
@@ -479,22 +485,22 @@ step ctx msg model =
                 said =
                     Locale.pick (Settings.locale ctx.settings) { en = "Saved.", nb = "Lagret." }
 
-                ( state, cmd ) =
-                    Form.finish ticket
-                        (Result.map (\_ -> said) result
-                            |> Result.mapError
-                                (\f ->
-                                    Api.toSubmission
-                                        (if f.code == "roomBusy" then
-                                            { f | status = 422 }
+                changed =
+                    \f -> f.status == 409 && f.code == "conflict" && model.target /= Nothing
 
-                                         else
-                                            f
-                                        )
-                                )
-                        )
-                        form
-                        model.form
+                refused f =
+                    if f.code == "roomBusy" then
+                        Api.toSubmission { f | status = 422 }
+
+                    else if changed f then
+                        -- The page says it, above the form.
+                        Hours.refused True (Settings.locale ctx.settings) f
+
+                    else
+                        Api.toSubmission f
+
+                ( state, cmd ) =
+                    Form.finish ticket (Result.map (\_ -> said) result |> Result.mapError refused) form model.form
             in
             case result of
                 Ok saved ->
@@ -528,16 +534,9 @@ step ctx msg model =
                     else if failure.code == "roomBusy" then
                         ( { model | form = state, rooms = Rooms.withClash failure model.rooms }, Cmd.map FormMsg cmd, [] )
 
-                    else if failure.status == 409 then
-                        case model.target of
-                            Just t ->
-                                ( { model | form = state, latest = Remote.refresh model.latest }
-                                , Cmd.batch [ Cmd.map FormMsg cmd, EventEdit.get t.calendarId t.eventId GotLatest ]
-                                , []
-                                )
-
-                            Nothing ->
-                                ( { model | form = state }, Cmd.map FormMsg cmd, [] )
+                    else if changed failure then
+                        readLatest { model | form = state }
+                            |> (\( m, c ) -> ( m, Cmd.batch [ Cmd.map FormMsg cmd, c, Klar.focus "event-elsewhere" Told ], [] ))
 
                     else
                         ( { model | form = state }, Cmd.map FormMsg cmd, [] )
@@ -603,21 +602,31 @@ step ctx msg model =
             case Remote.toMaybe model.latest of
                 Just theirs ->
                     ( synced (Settings.locale ctx.settings)
-                        { model
-                            | form = List.foldl Merge.apply model.form pairs
-                            , base = Remote.Loaded theirs
-                            , latest = Remote.NotAsked
-                            , conflict = ConflictResolver.reset model.conflict
-                        }
-                    , Cmd.none
+                        (Merge.apply (Settings.locale ctx.settings) theirs pairs { model | latest = Remote.NotAsked, conflict = ConflictResolver.reset model.conflict })
+                    , Cmd.map FormMsg (Form.focus fields.title)
                     , []
                     )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
+        ReadLatest ->
+            readLatest model |> (\( m, c ) -> ( m, c, [] ))
+
+        Told ->
+            ( model, Cmd.none, [] )
+
         Retry ->
             enter ctx "" model.target model |> (\( m, c ) -> ( m, c, [] ))
+
+
+{-| The event as it is stored now, for the two versions side by side.
+-}
+readLatest : Model -> ( Model, Cmd Msg )
+readLatest model =
+    ( { model | latest = Remote.refresh model.latest }
+    , model.target |> Maybe.map (\t -> EventEdit.get t.calendarId t.eventId GotLatest) |> Maybe.withDefault Cmd.none
+    )
 
 
 {-| The picker follows the start date, and its problem is the form's (`Form.outside`), so a
@@ -732,10 +741,7 @@ editor ctx locale model =
 
         visibilities =
             Remote.Loaded
-                [ Select.option "default" (Locale.pick locale { en = "Calendar default", nb = "Kalenderens standard" })
-                , Select.option "public" (Locale.pick locale { en = "Public", nb = "Offentlig" })
-                , Select.option "private" (Locale.pick locale { en = "Private", nb = "Privat" })
-                ]
+                (List.map (\key -> Select.option key (Copy.visibilityName locale key)) [ "default", "public", "private" ])
     in
     Layout.stack [ Layout.gap 4 ]
         [ if List.isEmpty model.warnings then
@@ -743,17 +749,7 @@ editor ctx locale model =
 
           else
             Alert.view [ Alert.tone Theme.Warning, Alert.settings ctx.settings ] (String.join " " (Copy.savedWith locale :: model.warnings))
-        , if Remote.isNotAsked model.latest then
-            Html.text ""
-
-          else
-            ConflictResolver.view ConflictMsg
-                [ ConflictResolver.onApply Merged, ConflictResolver.settings ctx.settings ]
-                { label = Locale.pick locale { en = "Someone changed this event", nb = "Noen endret denne hendelsen" }
-                , ids = fieldIds
-                , fields = Remote.map (Merge.fields (Context.locale ctx) (Remote.toMaybe model.base) model.form) model.latest
-                }
-                model.conflict
+        , Merge.view ctx { toMsg = ConflictMsg, apply = Merged, retry = ReadLatest } model model.latest model.conflict
         , FormLayout.view [ FormLayout.id "event-form", FormLayout.onSubmit Save, FormLayout.saving (saving model), FormLayout.settings ctx.settings ]
             [ Form.summary bound
             , Form.textInput bound fields.title []
@@ -789,7 +785,7 @@ editor ctx locale model =
             , RecurrencePicker.view RepeatMsg [ RecurrencePicker.label (Locale.pick locale { en = "Repeats", nb = "Gjentas" }), RecurrencePicker.settings ctx.settings ] model.repeat
             , Form.select bound fields.visibility visibilities []
             , Form.textArea bound fields.description [ TextArea.rows 4 ]
-            , FormLayout.unsavedFlag [] (Form.isDirty model.form)
+            , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (Form.isDirty model.form)
             , FormLayout.actions
                 [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
                 , Layout.spacer

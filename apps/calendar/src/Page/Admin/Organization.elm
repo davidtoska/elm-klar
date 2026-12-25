@@ -255,7 +255,7 @@ update ctx msg model =
                             ( next, Cmd.map FormMsg cmd, lost failure )
 
         ShowSaved org ->
-            ( { model | form = fill org (Form.init form), elsewhere = Nothing }, Cmd.none, [] )
+            ( { model | form = fill org (Form.init form), elsewhere = Nothing }, Cmd.map FormMsg (Form.focus (Form.fields form).speedy), [] )
 
         Edit site ->
             let
@@ -335,7 +335,7 @@ update ctx msg model =
                             ( next, Cmd.map SiteFormMsg cmd, lost failure )
 
         ShowSavedSite site ->
-            ( { model | siteForm = fillSite site, siteElsewhere = False }, Cmd.none, [] )
+            ( { model | siteForm = fillSite site, siteElsewhere = False }, Cmd.map SiteFormMsg (Form.focus siteFields.zone), [] )
 
         SiteSavedSeen ->
             ( { model | siteSaved = Nothing }, Cmd.none, [] )

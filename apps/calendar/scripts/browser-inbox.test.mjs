@@ -154,6 +154,32 @@ test('three invitations are accepted together in one request', { timeout: 120000
   assert.deepEqual((await page.evaluate('window.sent')).filter(u => /respond/.test(u)), ['api/invitations/respond']);
   const stored = (await get('api/invitations?response=accepted&pageSize=100')).items.map(i => i.eventId);
   assert.ok(ids.every(id => stored.includes(id)), 'three accepted');
+  // The open one was among them: the next opens, and its row keeps the focus when the list has been read and sorted again.
+  await page.wait('!document.querySelector("#invitation-queue [aria-busy=true]")', 'the list is read');
+  await page.evaluate('new Promise(r => setTimeout(r, 700))');
+  assert.equal(await page.evaluate("document.activeElement.id.startsWith('invitation-queue-item-') && document.activeElement.getAttribute('aria-current') === 'true'"), true, 'the focus is on the open row');
+  assert.deepEqual(problems(), []);
+});
+
+test('a common answer to others leaves the open invitation and its note alone', { timeout: 120000 }, async () => {
+  await as('bob@example.com', 'invitations');
+  const open = await invite('Still being read', '2027-02-01T10:00', '2027-02-01T10:30');
+  const others = [];
+  for (const n of [1, 2]) others.push(await invite(`Answered beside ${n}`, `2027-02-0${n + 1}T10:00`, `2027-02-0${n + 1}T10:30`));
+  await as('cleo@example.com', 'invitations');
+  await openRow('Still being read');
+  await detailShows('Still being read');
+  await page.text('#invitation-note', 'Only for this one');
+  for (const n of [1, 2]) await page.click(`input[type=checkbox][aria-label="Answered beside ${n}"]`);
+  await page.click('#invitations-all-accepted');
+  await page.wait(`${text}.includes('You answered yes to 2 invitations.')`, 'the answer is confirmed');
+  await page.evaluate('new Promise(r => setTimeout(r, 700))');
+  await detailShows('Still being read');
+  assert.equal(await page.evaluate('document.querySelector("#invitation-note").value'), 'Only for this one', 'the note is still there');
+  assert.equal(await page.evaluate("document.activeElement.id.startsWith('invitation-queue-item-') && document.activeElement.getAttribute('aria-current') === 'true'"), true, 'the focus is on the open row');
+  const items = (await get('api/invitations?pageSize=100')).items;
+  assert.equal(items.find(i => i.eventId === open).response, 'needsAction');
+  assert.deepEqual(others.map(id => items.find(i => i.eventId === id)).map(i => [i.response, i.comment]), [['accepted', ''], ['accepted', '']], 'the note is not sent to the others');
   assert.deepEqual(problems(), []);
 });
 
@@ -201,7 +227,7 @@ test('the inbox in Norwegian on a phone, and an auditor who may only read', { ti
   await as('evan@example.com', 'invitations');
   assert.equal(await language('en'), 200);
   await as('evan@example.com', 'invitations');
-  await page.wait(`${text}.includes('Meeting invitations') && ${text}.includes('It needs the permission calendar.write')`, 'the page says why');
+  await page.wait(`${text}.includes('Meeting invitations') && ${text}.includes('It needs the permission "Create and answer events".')`, 'the page says why');
   assert.equal(await page.evaluate("!!document.querySelector('#invitation-accepted, #invitations-select, #invitation-queue input[type=checkbox]')"), false, 'no answers to press');
   assert.deepEqual(problems(), []);
 });

@@ -17,7 +17,6 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Klar
 import Klar.Alert as Alert
-import Klar.BulkBar as BulkBar
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date exposing (Date)
@@ -36,7 +35,6 @@ import Klar.Shortcut as Shortcut
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
-import Klar.Toolbar as Toolbar
 import Klar.WorkQueue as WorkQueue
 import Page.Inbox.Parts as Parts
 import Queue
@@ -58,6 +56,7 @@ type alias Model =
     , dayItems : Remote (List Occurrence)
     , grid : TimeGrid.State
     , sending : Bool
+    , refocus : Bool
     , keys : WriteKey.State
     , whose : Select.State String
     , actsFor : List Person
@@ -106,6 +105,7 @@ init =
     , dayItems = Remote.NotAsked
     , grid = TimeGrid.init "invitation-day" |> TimeGrid.setSpan TimeGrid.day
     , sending = False
+    , refocus = False
     , keys = WriteKey.init "invitations"
     , whose = Select.init "invitations-whose" |> Select.setValue (Just "")
     , actsFor = []
@@ -227,7 +227,18 @@ update ctx msg model =
                 ownOrLate whose result model
 
             else
-                got ctx result model
+                got ctx result { model | refocus = False }
+                    |> (\( next, cmd, outs ) ->
+                            ( next
+                            , if model.refocus then
+                                -- The answered rows went down the list, and the row that had the focus was moved with them.
+                                Cmd.batch [ cmd, Cmd.map QueueMsg (WorkQueue.focusSelected next.queue) ]
+
+                              else
+                                cmd
+                            , outs
+                            )
+                       )
 
         GotMore whose result ->
             if whose /= person model then
@@ -298,7 +309,7 @@ update ctx msg model =
                 |> noOuts
 
         NoteTyped text ->
-            ( { model | note = text }, Cmd.none, [] )
+            ( { model | note = text, refocus = False }, Cmd.none, [] )
 
         PickWaiting ->
             ( pick (rows model |> List.filter isWaiting |> List.map Replies.key) model, Cmd.none, [] )
@@ -330,7 +341,7 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
-                send ctx Row response ids (Replies.respondMany (person model) response model.note chosen) model
+                send ctx Row response ids (Replies.respondMany (person model) response (noteFor ids model) chosen) model
 
         Replied from response ids (Ok ()) ->
             replied ctx from response ids { model | sending = False, keys = WriteKey.confirm model.keys }
@@ -454,8 +465,19 @@ send ctx from response ids request model =
         )
 
 
-{-| The answer is stored: the row says so, the next unanswered invitation opens, and the shell
-loads the lists again.
+{-| The note goes with an answer to the invitation it was written beside, not with one to others.
+-}
+noteFor : List String -> Model -> String
+noteFor ids model =
+    if selectedKey model |> Maybe.map (\key -> List.member key ids) |> Maybe.withDefault False then
+        model.note
+
+    else
+        ""
+
+
+{-| The answer is stored: the row says so, the next unanswered invitation opens when the open one was
+answered, and the shell loads the lists again.
 -}
 replied : Context -> From -> String -> List String -> Model -> ( Model, Cmd Msg, List Out )
 replied ctx from response ids model =
@@ -463,9 +485,12 @@ replied ctx from response ids model =
         l =
             Context.locale ctx
 
+        sent =
+            noteFor ids model
+
         mark invitation =
             if List.member (Replies.key invitation) ids then
-                { invitation | occurrence = Parts.setResponse response invitation.occurrence, comment = model.note }
+                { invitation | occurrence = Parts.setResponse response invitation.occurrence, comment = sent }
 
             else
                 invitation
@@ -474,11 +499,10 @@ replied ctx from response ids model =
             List.map mark (rows model)
 
         next =
-            (Queue.after (\i -> List.member (Replies.key i) ids) items ++ items)
-                |> List.filter isWaiting
-                |> Parts.shown ctx (WorkQueue.query model.queue)
-                |> List.head
-                |> Maybe.map Replies.key
+            Queue.onward Replies.key { open = selectedKey model, answered = ids } (\i -> isWaiting i && isShown i) items
+
+        isShown invitation =
+            not (List.isEmpty (Parts.shown ctx (WorkQueue.query model.queue) [ invitation ]))
 
         text =
             case List.filter (\i -> List.member (Replies.key i) ids) items of
@@ -494,7 +518,13 @@ replied ctx from response ids model =
         answered =
             { model
                 | items = Remote.map (List.map mark) model.items
-                , note = ""
+                , refocus = from == Row
+                , note =
+                    if next == selectedKey model then
+                        model.note
+
+                    else
+                        ""
                 , queue =
                     case next of
                         Just id ->
@@ -630,7 +660,7 @@ content ctx model =
         _ ->
             Layout.stack [ Layout.gap 3 ]
                 [ if mayReply ctx then
-                    bulk ctx model
+                    Parts.bulk { pickWaiting = PickWaiting, clear = ClearPicked, reply = ReplyPicked } ctx { sending = model.sending, picked = List.length (picked model), anyWaiting = List.any isWaiting (rows model) }
 
                   else if List.isEmpty ctx.permissions then
                     -- the session has not said yet what this person may do
@@ -640,35 +670,6 @@ content ctx model =
                     Alert.view [ Alert.tone Theme.Info, Alert.compact, Alert.settings ctx.settings ] (Copy.mayNot l)
                 , queueView ctx model
                 ]
-
-
-bulk : Context -> Model -> Html Msg
-bulk ctx model =
-    let
-        l =
-            Context.locale ctx
-    in
-    BulkBar.view [ BulkBar.id "invitations-bulk", BulkBar.itemName (Copy.itemNames l), BulkBar.settings ctx.settings ]
-        { toolbar =
-            Toolbar.view [ Toolbar.ariaLabel (Copy.inboxTitle l) ]
-                [ Button.view
-                    [ Button.id "invitations-select"
-                    , Button.settings ctx.settings
-                    , Button.disabled (not (List.any isWaiting (rows model)))
-                    , Button.onClick PickWaiting
-                    ]
-                    (Copy.selectWaiting l)
-                ]
-        , selected = List.length (picked model)
-        , onClear = ClearPicked
-        }
-        (List.map
-            (\response ->
-                Button.view [ Button.id ("invitations-all-" ++ response), Button.settings ctx.settings, Button.loading model.sending, Button.onClick (ReplyPicked response) ]
-                    (Copy.answerNames l response)
-            )
-            Replies.answers
-        )
 
 
 queueView : Context -> Model -> Html Msg

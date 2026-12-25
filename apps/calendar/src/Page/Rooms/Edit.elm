@@ -15,6 +15,8 @@ import Copy.RoomRecords as Copy
 import Copy.Rooms
 import Html exposing (Html)
 import Json.Decode as Decode
+import Klar
+import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConflictResolver as ConflictResolver
@@ -34,6 +36,7 @@ import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Theme as Theme
 import Links
+import Page.People.Hours as Hours
 import Page.Status as Status
 import WriteKey
 
@@ -152,6 +155,7 @@ type Msg
     | Saved Submission.Ticket (Result Failure Room)
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( String, Maybe String ))
+    | Told
     | Retry
 
 
@@ -263,12 +267,8 @@ update ctx msg model =
                 ( state, cmd ) =
                     Form.finish ticket (Result.map (.name >> Copy.saved l) result |> Result.mapError refused) form model.form
 
-                refused failure =
-                    if failure.status == 409 then
-                        Submission.Rejected [ { field = "", message = Copy.conflictHelp l } ]
-
-                    else
-                        Api.toSubmission failure
+                refused =
+                    Hours.refused (Hours.stored Records.recordDecoder result /= Nothing) l
 
                 next =
                     { model | form = state }
@@ -283,7 +283,7 @@ update ctx msg model =
                 Err failure ->
                     case ( failure.status, Decode.decodeString Records.recordDecoder failure.current ) of
                         ( 409, Ok stored ) ->
-                            ( { next | theirs = Just stored, conflict = ConflictResolver.reset model.conflict }, Cmd.map FormMsg cmd, [] )
+                            ( { next | theirs = Just stored, conflict = ConflictResolver.reset model.conflict }, Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "room-elsewhere" Told ], [] )
 
                         _ ->
                             ( next
@@ -307,10 +307,13 @@ update ctx msg model =
                             List.filter (\part -> part.key == key && Just (part.stored l stored) == text) parts
                                 |> List.foldl (\part -> part.take stored) state
                     in
-                    ( { model | form = List.foldl apply model.form chosen, base = Remote.Loaded stored, theirs = Nothing }, Cmd.none, [] )
+                    ( { model | form = List.foldl apply model.form chosen, base = Remote.Loaded stored, theirs = Nothing }, Cmd.map FormMsg (Form.focus fields.name), [] )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
+
+        Told ->
+            ( model, Cmd.none, [] )
 
         Retry ->
             enter model.id model |> (\( next, cmd ) -> ( next, cmd, [] ))
@@ -396,22 +399,25 @@ viewForm ctx model =
     Layout.stack [ Layout.gap 4 ]
         [ case ( model.theirs, Remote.toMaybe model.base ) of
             ( Just theirs, base ) ->
-                ConflictResolver.view ConflictMsg
-                    [ ConflictResolver.onApply Merged, ConflictResolver.settings ctx.settings ]
-                    { label = Copy.changedElsewhere l
-                    , ids = Ids.string
-                    , fields =
-                        Remote.Loaded
-                            (List.map
-                                (\part ->
-                                    ConflictResolver.field part.key
-                                        (Copy.Admin.field l part.key)
-                                        { base = Maybe.map (part.stored l) base, yours = Just (part.typed l sites model.form), theirs = Just (part.stored l theirs) }
+                Layout.stack [ Layout.gap 3 ]
+                    [ Alert.view [ Alert.tone Theme.Warning, Alert.id "room-elsewhere", Alert.settings ctx.settings ] (Copy.conflictHelp l)
+                    , ConflictResolver.view ConflictMsg
+                        [ ConflictResolver.onApply Merged, ConflictResolver.settings ctx.settings ]
+                        { label = Copy.changedElsewhere l
+                        , ids = Ids.string
+                        , fields =
+                            Remote.Loaded
+                                (List.map
+                                    (\part ->
+                                        ConflictResolver.field part.key
+                                            (Copy.Admin.field l part.key)
+                                            { base = Maybe.map (part.stored l) base, yours = Just (part.typed l sites model.form), theirs = Just (part.stored l theirs) }
+                                    )
+                                    parts
                                 )
-                                parts
-                            )
-                    }
-                    model.conflict
+                        }
+                        model.conflict
+                    ]
 
             ( Nothing, _ ) ->
                 Html.text ""

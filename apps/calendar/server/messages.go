@@ -10,7 +10,7 @@ import (
 // (langOf); the sentences of the legacy routes are in messages_legacy.go.
 var catalog = map[string][2]string{
 	"unauthenticated":     {"Sign in first.", "Logg inn først."},
-	"forbidden":           {"Your role may not do this. It needs the permission %s.", "Rollen din har ikke lov til dette. Det krever tillatelsen %s."},
+	"forbidden":           {"Your role may not do this. It needs the permission \"%s\".", "Rollen din har ikke lov til dette. Det krever tillatelsen «%s»."},
 	"idempotencyRequired": {"Send an Idempotency-Key header of 1 to 120 characters.", "Send en Idempotency-Key-header på 1 til 120 tegn."},
 	"idempotencyReused":   {"This Idempotency-Key was already used for another request.", "Denne Idempotency-Key er brukt til en annen forespørsel."},
 	"badRequest":          {"The request could not be read.", "Forespørselen kunne ikke leses."},
@@ -24,7 +24,7 @@ var catalog = map[string][2]string{
 	"fieldInvalid":        {"This value is not allowed.", "Verdien er ikke tillatt."},
 	"fieldRange":          {"Use a number from %d to %d.", "Bruk et tall fra %d til %d."},
 	"versionRequired":     {"Send the version you are changing.", "Send versjonen du endrer."},
-	"conflict":            {"Someone changed this meanwhile. Reload and try again.", "Noen endret dette i mellomtiden. Last inn på nytt og prøv igjen."},
+	"conflict":            {"Someone changed this meanwhile, so your change was not saved.", "Noen endret dette i mellomtiden, så endringen din ble ikke lagret."},
 	"listNumber":          {"Use a whole number of at least %d.", "Bruk et heltall på minst %d."},
 	"listPageSize":        {"Use a page size from 1 to %d.", "Bruk en sidestørrelse fra 1 til %d."},
 	"listSyntax":          {"The query string is malformed.", "Spørrestrengen er ugyldig."},

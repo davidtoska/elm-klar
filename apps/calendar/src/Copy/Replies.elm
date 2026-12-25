@@ -33,6 +33,7 @@ module Copy.Replies exposing
 {-| The texts of replying to an invitation, in English and Norwegian (N15a).
 -}
 
+import Copy.Admin
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -129,8 +130,8 @@ answerFailed l =
 mayNot : Locale -> String
 mayNot l =
     t l
-        "Your role may read invitations, not answer them. It needs the permission calendar.write."
-        "Rollen din kan lese invitasjoner, men ikke svare. Det krever tillatelsen calendar.write."
+        ("Your role may read invitations, not answer them. It needs the permission \"" ++ Copy.Admin.permission l "calendar.write" ++ "\".")
+        ("Rollen din kan lese invitasjoner, men ikke svare. Det krever tillatelsen «" ++ Copy.Admin.permission l "calendar.write" ++ "».")
 
 
 waiting : Locale -> String

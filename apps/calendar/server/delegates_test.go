@@ -36,6 +36,21 @@ func TestDelegatesByRole(t *testing.T) {
 	check(t, p.h.count("SELECT COUNT(*) FROM delegates") == 0 && p.h.count("SELECT COUNT(*) FROM calendar_acl WHERE scope_value='gus@example.org' AND calendar_id<>'gus@example.org'") == 0, "nothing is left of either")
 }
 
+// Two people may keep each other's calendar: the side says whose delegation ends.
+func TestDelegatesOfEachOther(t *testing.T) {
+	p := roomOffice(t)
+	left := func() [2]int {
+		return [2]int{p.h.count("SELECT COUNT(*) FROM delegates WHERE owner_email='olga@example.org'"), p.h.count("SELECT COUNT(*) FROM delegates WHERE owner_email='eve@example.org'")}
+	}
+	p.delegate(p.olga, "eve@example.org", 201)
+	p.delegate(p.eve, "olga@example.org", 201)
+	p.write("DELETE", "/api/delegates/eve@example.org?side=others", p.olga, object{}, 200)
+	check(t, left() == [2]int{1, 0}, "Olga stops acting for Eve, and Eve still acts for Olga")
+	p.write("DELETE", "/api/delegates/eve@example.org?side=others", p.olga, object{}, 404)
+	p.write("DELETE", "/api/delegates/eve@example.org?side=own", p.olga, object{}, 200)
+	check(t, left() == [2]int{0, 0}, "and now neither")
+}
+
 func TestDelegateEndsAsItWasShared(t *testing.T) {
 	p := roomOffice(t)
 	role := func() string {

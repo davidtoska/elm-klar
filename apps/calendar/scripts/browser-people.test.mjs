@@ -184,7 +184,7 @@ test('own working hours: a rule of the server at its field, saved, seen by other
   await page.click('#leave-dialog-stay');
   await page.wait('!document.querySelector("[role=dialog]:not([hidden]), dialog[open]") && !!document.querySelector("#hours-elsewhere")', 'still here');
   await page.click('#hours-show-saved');
-  await page.wait(`${inputs}.length === 2 && ${inputs}[0].value === '10:00' && ${inputs}[1].value === '00:00'`, 'the saved hours');
+  await page.wait(`${inputs}.length === 2 && ${inputs}[0].value === '10:00' && ${inputs}[1].value === '00:00' && document.activeElement?.closest('#hours-form') && document.activeElement.getAttribute('role') === 'combobox'`, 'the saved hours, and the focus goes on in the form');
   await page.click('#hours-form button', 'Add hours');
   await page.wait('document.querySelectorAll("#hours-form [aria-label^=Remove]").length === 2', 'a second row');
   await page.click('#hours-form [aria-label^=Remove]');

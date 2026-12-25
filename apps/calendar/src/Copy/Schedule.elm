@@ -1,4 +1,4 @@
-module Copy.Schedule exposing (firstOf, freeOf, goToEvents, guestHint, heading, localTime, pageTitle, savedWith, statusName, unknown, you)
+module Copy.Schedule exposing (bothVersions, changedElsewhere, firstOf, freeOf, goToEvents, guestHint, heading, localTime, once, pageTitle, savedWith, statusName, unknown, visibilityName, yesNo, you)
 
 {-| The words of the availability list, English and Norwegian.
 -}
@@ -36,6 +36,53 @@ pageTitle l new =
 savedWith : Locale -> String
 savedWith l =
     Locale.pick l { en = "The event is saved, and the guests have been told.", nb = "Hendelsen er lagret, og gjestene har fått beskjed." }
+
+
+{-| After a save that was refused because the event had changed. The two versions stand below it.
+-}
+changedElsewhere : Locale -> String
+changedElsewhere l =
+    Locale.pick l
+        { en = "Someone changed this event while you had it open. What you have written is still here. Choose below what to keep, then save again."
+        , nb = "Noen endret denne hendelsen mens du hadde den åpen. Det du har skrevet, står her fortsatt. Velg nedenfor hva som skal gjelde, og lagre på nytt."
+        }
+
+
+bothVersions : Locale -> String
+bothVersions l =
+    Locale.pick l { en = "Your version and theirs", nb = "Din og deres versjon" }
+
+
+visibilityName : Locale -> String -> String
+visibilityName l key =
+    case key of
+        "public" ->
+            Locale.pick l { en = "Public", nb = "Offentlig" }
+
+        "private" ->
+            Locale.pick l { en = "Private", nb = "Privat" }
+
+        "confidential" ->
+            Locale.pick l { en = "Confidential", nb = "Konfidensiell" }
+
+        _ ->
+            Locale.pick l { en = "Calendar default", nb = "Kalenderens standard" }
+
+
+yesNo : Locale -> Bool -> String
+yesNo l is =
+    if is then
+        Locale.pick l { en = "Yes", nb = "Ja" }
+
+    else
+        Locale.pick l { en = "No", nb = "Nei" }
+
+
+{-| The rule of an event that does not repeat.
+-}
+once : Locale -> String
+once l =
+    Locale.pick l { en = "Does not repeat", nb = "Gjentas ikke" }
 
 
 heading : Locale -> String
