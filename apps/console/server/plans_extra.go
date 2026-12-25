@@ -25,7 +25,7 @@ type planVersion struct {
 	Version       int         `json:"version"`
 	EffectiveFrom string      `json:"effectiveFrom"`
 	Current       bool        `json:"current"`
-	Subscriptions int         `json:"subscriptions"`
+	Subscriptions *int        `json:"subscriptions,omitempty"`
 	Prices        []planPrice `json:"prices"`
 }
 
@@ -82,7 +82,11 @@ ORDER BY metric,currency,up_to IS NULL,up_to`, p.ID, today)
 		return err
 	}
 	for i := range p.History {
-		if err := c.DB.QueryRow(`SELECT COUNT(*) FROM subscriptions WHERE plan_id=? AND price_version=? AND status<>'cancelled'`, p.ID, p.History[i].Version).Scan(&p.History[i].Subscriptions); err != nil {
+		if c.User.Kind != "staff" {
+			break // see below
+		}
+		p.History[i].Subscriptions = new(int)
+		if err := c.DB.QueryRow(`SELECT COUNT(*) FROM subscriptions WHERE plan_id=? AND price_version=? AND status<>'cancelled'`, p.ID, p.History[i].Version).Scan(p.History[i].Subscriptions); err != nil {
 			return err
 		}
 	}
@@ -93,7 +97,11 @@ ORDER BY metric,currency,up_to IS NULL,up_to`, p.ID, today)
 			break
 		}
 	}
-	return c.DB.QueryRow(`SELECT COUNT(*) FROM tenants WHERE plan_key=? AND status IN ('trial','active','suspended')`, p.Key).Scan(&p.Tenants)
+	if c.User.Kind != "staff" {
+		return nil // how many customers a plan has is the supplier's own figure
+	}
+	p.Tenants = new(int)
+	return c.DB.QueryRow(`SELECT COUNT(*) FROM tenants WHERE plan_key=? AND status IN ('trial','active','suspended')`, p.Key).Scan(p.Tenants)
 }
 
 type previewIn struct {

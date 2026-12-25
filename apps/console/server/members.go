@@ -113,7 +113,11 @@ func getMember(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"member": m, "version": version, "sessions": sessions, "trail": trail, "roles": c.tenantRoles(), "effective": effective}, nil
+	var support sql.NullString
+	if err := c.DB.QueryRow(`SELECT support_access_until FROM tenants WHERE id=?`, c.Tenant()).Scan(&support); err != nil {
+		return nil, err
+	}
+	return map[string]any{"supportOpen": supportOpen(support, c.Now()), "member": m, "version": version, "sessions": sessions, "trail": trail, "roles": c.tenantRoles(), "effective": effective}, nil
 }
 
 // trailOf is the audit trail of one record, newest first, at most 100 rows.

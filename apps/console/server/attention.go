@@ -22,7 +22,8 @@ const attentionPerKind = 12
 // attentionKinds are in the order the rows are interleaved: the most urgent first.
 var attentionKinds = []string{"endpointDisabled", "paymentFailed", "trialEnding", "quotaReached", "keyExpiring", "vatMissing"}
 
-// attentionOf reads the open items of one kind by query, at most attentionPerKind of them.
+// attentionOf reads the open items of one kind by query, at most attentionPerKind of them. The days
+// left are between dates: 0 is today, whatever the hour.
 func attentionOf(c *Ctx, kind string) ([]attentionItem, int, error) {
 	now := c.Now()
 	var query string
@@ -36,7 +37,7 @@ WHERE e.status='disabled' AND t.status IN ('active','trial','suspended') ORDER B
 WHERE i.kind='invoice' AND i.status IN ('open','uncollectible') AND i.dunning_step>=1 AND i.due_on<? ORDER BY i.dunning_step DESC,i.due_on`
 		args = []any{dayOf(today(now))}
 	case "trialEnding":
-		query = `SELECT t.id,t.name,t.slug,CAST(t.id AS TEXT),CAST((julianday(t.trial_ends_at)-julianday(?)) AS INTEGER),t.trial_ends_at FROM tenants t
+		query = `SELECT t.id,t.name,t.slug,CAST(t.id AS TEXT),CAST(julianday(date(t.trial_ends_at))-julianday(date(?)) AS INTEGER),t.trial_ends_at FROM tenants t
 WHERE t.status='trial' AND t.trial_ends_at IS NOT NULL AND t.trial_ends_at<=? ORDER BY t.trial_ends_at`
 		args = []any{stamp(now), stamp(now.Add(3 * 24 * time.Hour))}
 	case "quotaReached":
@@ -44,7 +45,7 @@ WHERE t.status='trial' AND t.trial_ends_at IS NOT NULL AND t.trial_ends_at<=? OR
 WHERE a.month=? AND a.threshold=100 AND t.status IN ('active','trial') ORDER BY a.at DESC`
 		args = []any{now.UTC().Format("2006-01")}
 	case "keyExpiring":
-		query = `SELECT t.id,t.name,k.name,CAST(k.id AS TEXT),CAST((julianday(k.expires_at)-julianday(?)) AS INTEGER),k.expires_at FROM api_keys k JOIN tenants t ON t.id=k.tenant_id
+		query = `SELECT t.id,t.name,k.name,CAST(k.id AS TEXT),CAST(julianday(date(k.expires_at))-julianday(date(?)) AS INTEGER),k.expires_at FROM api_keys k JOIN tenants t ON t.id=k.tenant_id
 WHERE k.status IN ('active','rotating') AND k.expires_at IS NOT NULL AND k.expires_at>? AND k.expires_at<=? ORDER BY k.expires_at`
 		args = []any{stamp(now), stamp(now), stamp(now.Add(7 * 24 * time.Hour))}
 	case "vatMissing":

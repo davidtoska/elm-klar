@@ -171,7 +171,7 @@ func TestRoleInUse(t *testing.T) {
 	if cur := r.obj(t)["current"].(map[string]any); cur["count"].(float64) < 1 {
 		t.Errorf("count: %v", cur)
 	}
-	if !strings.Contains(r.obj(t)["message"].(string), "still use this role") {
+	if !strings.Contains(r.obj(t)["message"].(string), "still used by 3 members and 2 open invitations") {
 		t.Errorf("message: %s", r.body)
 	}
 	// Create, rename, duplicate names, delete.

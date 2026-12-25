@@ -223,7 +223,8 @@ func changeSubscription(c *Ctx) (any, error) {
 		st.ID, stamp(now), kind, st.PlanKey, p.PlanKey, st.Seats, p.Seats, c.User.Name); err != nil {
 		return nil, err
 	}
-	summary := fmt.Sprintf("%s: %s %s to %s, %d seats (%s)", c.User.Name, kind, st.PlanKey, p.PlanKey, p.Seats, p.Effect)
+	summary := c.User.Name + map[string]string{"plan": " changed the plan to ", "seats": " changed the seats of ", "scheduled": " scheduled a change to "}[kind] +
+		fmt.Sprintf("%s with %s", p.PlanName, plural(p.Seats, "seat", "seats"))
 	if err := c.audit("subscription."+map[bool]string{true: "schedule", false: "change"}[p.Effect == "scheduled"], "subscription", st.ID, summary,
 		map[string]any{"effect": p.Effect, "totalMinor": p.Total, "from": st.PlanKey, "to": p.PlanKey, "seats": p.Seats, "interval": p.Interval}); err != nil {
 		return nil, err

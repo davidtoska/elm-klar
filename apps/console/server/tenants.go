@@ -160,7 +160,7 @@ func getTenant(c *Ctx) (any, error) {
 		"addressLine": addr, "postalCode": postal, "city": city, "region": region, "industry": industry,
 		"status": status, "planKey": plan, "currency": currency, "seats": seats, "mrrNokMinor": mrr,
 		"tags": tagList(tags), "billingEmail": billing, "timezone": zone, "theme": nullText(theme),
-		"supportAccessUntilAt": nullMoment(support), "creditBalanceMinor": credit,
+		"supportAccessUntilAt": nullMoment(support), "supportOpen": supportOpen(support, c.Now()), "creditBalanceMinor": credit,
 		"createdAt": moment(created), "lastActivityAt": moment(active), "trialEndsAt": nullMoment(trial),
 		"trialExtensions": extensions, "suspendedAt": nullMoment(suspendedAt), "suspendedCause": nullText(cause),
 		"suspendedReason": reason, "suspendedByName": by, "closedAt": nullMoment(closedAt), "deleteAfter": nullText(deleteAfter),

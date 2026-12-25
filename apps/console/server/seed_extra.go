@@ -271,8 +271,10 @@ func insertCoreAudit(tx *sql.Tx, g *gen, size seedSize, all []*tenantSeed, ps *p
 			r.Summary = m.name + " changed their settings"
 		case "session.revoke":
 			r.Summary = m.name + " ended a session"
+		case "member.deactivate":
+			r.Summary = m.name + " deactivated a member"
 		default:
-			r.Summary = m.name + " " + a.action
+			r.Summary = m.name + " changed a member"
 		}
 		push(at, r)
 	}

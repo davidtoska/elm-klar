@@ -284,5 +284,5 @@ func securityImpact(c *Ctx) (any, error) {
 	if err := c.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(mfa='totp'),0) FROM users WHERE tenant_id=? AND kind='member' AND active=1`, c.Tenant()).Scan(&active, &enrolled); err != nil {
 		return nil, err
 	}
-	return map[string]any{"members": active, "enrolled": enrolled, "withoutMfa": active - enrolled}, nil
+	return map[string]any{"members": active, "enrolled": enrolled, "withoutMfa": active - enrolled, "selfWithout": c.User.Kind == "member" && c.User.MFA != "totp"}, nil
 }

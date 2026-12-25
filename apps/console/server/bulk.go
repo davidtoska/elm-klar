@@ -137,7 +137,8 @@ func bulkTenants(c *Ctx) (any, error) {
 		changed++
 		results = append(results, map[string]any{"id": id, "ok": true, "changed": true})
 	}
-	if err := c.audit("tenant.bulk."+in.Action, "tenant", 0, c.User.Name+": "+in.Action+" "+in.Tag,
+	words := map[string]string{"addTag": " added the tag ", "removeTag": " removed the tag "}[in.Action] + in.Tag + map[string]string{"addTag": " to ", "removeTag": " from "}[in.Action]
+	if err := c.audit("tenant.bulk."+in.Action, "tenant", 0, c.User.Name+words+plural(changed, "organisation", "organisations"),
 		map[string]any{"tag": in.Tag, "ids": ids, "changed": changed}); err != nil {
 		return nil, err
 	}

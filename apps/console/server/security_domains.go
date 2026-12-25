@@ -168,7 +168,7 @@ func verifyDomain(c *Ctx) (any, error) {
 
 // listTenantSessions: GET T/sessions (security.read). Every live session of the organisation's members.
 func listTenantSessions(c *Ctx) (any, error) {
-	rows, err := c.DB.Query(`SELECT substr(s.token_hash,1,16),u.id,u.name,u.email,s.created_at,COALESCE(s.last_seen_at,s.created_at),s.expires_at,s.address,COALESCE(i.user_agent,'')
+	rows, err := c.DB.Query(`SELECT s.token_hash,u.id,u.name,u.email,s.created_at,COALESCE(s.last_seen_at,s.created_at),s.expires_at,s.address,COALESCE(i.user_agent,'')
 FROM klar_sessions s JOIN users u ON u.id=s.user_id LEFT JOIN session_info i ON i.token_hash=s.token_hash
 WHERE u.tenant_id=? AND s.expires_at > ? ORDER BY COALESCE(s.last_seen_at,s.created_at) DESC, s.token_hash LIMIT 200`, c.Tenant(), stamp(c.Now()))
 	if err != nil {
@@ -182,14 +182,15 @@ WHERE u.tenant_id=? AND s.expires_at > ? ORDER BY COALESCE(s.last_seen_at,s.crea
 		if err := rows.Scan(&id, &uid, &name, &email, &created, &seen, &expires, &ip, &ua); err != nil {
 			return nil, err
 		}
-		items = append(items, map[string]any{"id": id, "userId": uid, "userName": name, "email": email, "createdAt": moment(created),
+		items = append(items, map[string]any{"id": id[:16], "current": id == c.User.tokenHash, "userId": uid, "userName": name, "email": email, "createdAt": moment(created),
 			"lastSeenAt": moment(seen), "expiresAt": moment(expires), "ip": ip, "userAgent": ua})
 	}
 	return map[string]any{"items": items}, rows.Err()
 }
 
 // revokeTenantSession: DELETE T/sessions/{id} (session.revoke). The id is the first 16 characters
-// of the token hash; a session of another organisation is 404.
+// of the token hash; a session of another organisation is 404, and the caller's own is ended by signing
+// out.
 func revokeTenantSession(c *Ctx) (any, error) {
 	id := c.R.PathValue("id")
 	var full, name string
@@ -201,6 +202,9 @@ WHERE substr(s.token_hash,1,16)=? AND u.tenant_id=?`, id, c.Tenant()).Scan(&full
 	}
 	if err != nil {
 		return nil, err
+	}
+	if full == c.User.tokenHash {
+		return nil, c.Fail(409, "currentSession", "This is the session you are using. Sign out instead.", "Dette er økten du bruker. Logg ut i stedet.")
 	}
 	if _, err := c.DB.Exec(`DELETE FROM klar_sessions WHERE token_hash=?`, full); err != nil {
 		return nil, err

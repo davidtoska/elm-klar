@@ -145,7 +145,11 @@ func (c *Ctx) ssoAnswer() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]any{"status": s.Status, "protocol": "saml", "entityId": s.EntityID, "ssoUrl": s.SSOURL, "certificatePem": s.Certificate,
+	included, err := c.ssoIncluded(s, slug)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"status": s.Status, "included": included, "protocol": "saml", "entityId": s.EntityID, "ssoUrl": s.SSOURL, "certificatePem": s.Certificate,
 		"certificate": nil, "enforced": s.Enforced, "lastTestAt": nil, "lastTestResult": s.LastResult, "version": s.Version,
 		"slug": slug, "verifiedDomains": domains, "outside": outside}
 	if s.LastTestAt.Valid {
@@ -156,6 +160,25 @@ func (c *Ctx) ssoAnswer() (any, error) {
 			"notBeforeAt": cert.NotBefore.UnixMilli(), "notAfterAt": cert.NotAfter.UnixMilli(), "state": certState(cert, c.Now())}
 	}
 	return out, nil
+}
+
+// ssoFeature is the customer flag of single sign-on, which Features shows.
+const ssoFeature = "sso-saml"
+
+// ssoIncluded says whether the organisation may set up single sign-on: the plan includes it (or an
+// override gives it), or a connection is there already. Without the flag nothing is withheld.
+func (c *Ctx) ssoIncluded(s ssoConnection, slug string) (bool, error) {
+	if s.Status != "none" {
+		return true, nil
+	}
+	f, err := scanFlag(c.DB.QueryRow(`SELECT `+flagColumns+` FROM `+flagFrom+` WHERE f.archived_at IS NULL AND f.key=?`, ssoFeature))
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return c.featureOn(f, slug)
 }
 
 // getSso: GET T/sso (security.read).
@@ -191,6 +214,15 @@ func putSso(c *Ctx) (any, error) {
 	old, err := loadSso(c.DB, c.Tenant())
 	if err != nil {
 		return nil, err
+	}
+	var slug string
+	if err := c.DB.QueryRow(`SELECT slug FROM tenants WHERE id=?`, c.Tenant()).Scan(&slug); err != nil {
+		return nil, err
+	}
+	if included, err := c.ssoIncluded(old, slug); err != nil {
+		return nil, err
+	} else if !included {
+		return nil, c.Fail(409, "notInPlan", "The plan does not include single sign-on.", "Planen inkluderer ikke enkel pålogging.")
 	}
 	if old.Version != in.Version {
 		cur, err := c.ssoAnswer()

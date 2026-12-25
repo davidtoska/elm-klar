@@ -199,10 +199,9 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 	if err != nil {
 		return nil, err
 	}
-	subStart, subEnd := today(now), addMonths(today(now), 1)
-	if in.Interval == "year" {
-		subEnd = addMonths(today(now), 12)
-	}
+	subStart := today(now)
+	firstEnd := periodAfter(subStart, in.Interval)
+	subEnd := firstEnd
 	if trialEnds != nil {
 		subEnd = today(now.AddDate(0, 0, in.TrialDays))
 	}
@@ -218,25 +217,38 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 	if _, err := c.DB.Exec(`INSERT INTO security_policies(tenant_id) VALUES(?)`, id); err != nil {
 		return nil, err
 	}
-	if _, err := c.DB.Exec(`INSERT INTO subscriptions(tenant_id,plan_id,price_version,interval,currency,seats,status,period_start,period_end,payment_method) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-		id, planID, version, in.Interval, in.Currency, in.Seats, subStatus, dayOf(subStart), dayOf(subEnd), method); err != nil {
+	sub, err := c.DB.Exec(`INSERT INTO subscriptions(tenant_id,plan_id,price_version,interval,currency,seats,status,period_start,period_end,payment_method) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		id, planID, version, in.Interval, in.Currency, in.Seats, subStatus, dayOf(subStart), dayOf(subEnd), method)
+	if err != nil {
+		return nil, err
+	}
+	subID, err := sub.LastInsertId()
+	if err != nil {
 		return nil, err
 	}
 	if err := applySubscription(c.DB, id, now); err != nil {
 		return nil, err
 	}
 	estimate := priceInvoice(bk, subTerms{PlanKey: in.PlanKey, PlanID: planID, Version: version, Interval: in.Interval, Currency: in.Currency, Seats: in.Seats, Country: in.Country, VatID: in.VatID},
-		subStart, addMonths(subStart, 1), subStart.Format("2006-01"), nil, 0)
+		subStart, firstEnd, subStart.Format("2006-01"), nil, 0)
+	// Plan and seats are billed in advance: without a trial the first period starts now, and its
+	// invoice is the one the Review step showed.
+	invoiceNumber := ""
+	if in.TrialDays == 0 {
+		if _, invoiceNumber, err = issuePeriodInvoice(c.DB, now, dueSub{ID: subID, Tenant: id, Currency: in.Currency, Method: method}, estimate, subStart, firstEnd); err != nil {
+			return nil, err
+		}
+	}
 	_, token, err := c.newInvitation(id, in.OwnerEmail, ownerRoleID, invitationDays)
 	if err != nil {
 		return nil, err
 	}
 	if err := c.auditIn(id, "tenant.create", "tenant", id, c.User.Name+" created "+in.Name,
 		map[string]any{"slug": in.Slug, "planKey": in.PlanKey, "interval": in.Interval, "seats": in.Seats, "trialDays": in.TrialDays,
-			"currency": in.Currency, "ownerEmail": in.OwnerEmail}); err != nil {
+			"currency": in.Currency, "ownerEmail": in.OwnerEmail, "invoice": invoiceNumber}); err != nil {
 		return nil, err
 	}
 	c.Status = 201
 	return map[string]any{"id": id, "slug": in.Slug, "name": in.Name, "status": status, "ownerEmail": in.OwnerEmail,
-		"acceptLink": "/invite/" + token, "firstInvoice": invoiceBody(estimate, in.Currency, dayOf(subStart), dayOf(addMonths(subStart, 1)), dayOf(subStart))}, nil
+		"acceptLink": "/invite/" + token, "invoiceNumber": invoiceNumber, "firstInvoice": invoiceBody(estimate, in.Currency, dayOf(subStart), dayOf(firstEnd), dayOf(subStart))}, nil
 }

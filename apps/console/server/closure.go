@@ -50,26 +50,16 @@ func restoreTenant(c *Ctx) (any, error) {
 		return nil, err
 	}
 	now := c.Now()
-	day := today(now)
-	var interval string
-	if err := c.DB.QueryRow(`SELECT interval FROM subscriptions WHERE tenant_id=?`, c.Tenant()).Scan(&interval); err != nil && err != sql.ErrNoRows {
-		return nil, err
-	}
-	step := 1
-	if interval == "year" {
-		step = 12
-	}
 	if _, err := c.DB.Exec(`UPDATE tenants SET status='active',suspended_at=NULL,suspended_cause=NULL,suspended_reason='',suspended_by_name='',closed_at=NULL,delete_after=NULL,version=version+1 WHERE id=?`, c.Tenant()); err != nil {
 		return nil, err
 	}
-	if _, err := c.DB.Exec(`UPDATE subscriptions SET status='active',period_start=?,period_end=?,cancel_at_period_end=0,pending_plan_id=NULL,pending_seats=NULL,pending_interval=NULL,pending_from=NULL,version=version+1 WHERE tenant_id=?`,
-		dayOf(day), dayOf(addMonthsClamped(day, step)), c.Tenant()); err != nil {
+	if err := startPeriod(c.DB, now, c.Tenant()); err != nil {
 		return nil, err
 	}
 	if err := applySubscription(c.DB, c.Tenant(), now); err != nil {
 		return nil, err
 	}
-	if err := c.auditIn(c.Tenant(), "tenant.restore", "tenant", c.Tenant(), c.User.Name+": restore "+name, changes(change{Field: "status", From: status, To: "active"})); err != nil {
+	if err := c.auditIn(c.Tenant(), "tenant.restore", "tenant", c.Tenant(), c.User.Name+" restored "+name, changes(change{Field: "status", From: status, To: "active"})); err != nil {
 		return nil, err
 	}
 	return map[string]any{"id": c.Tenant(), "status": "active"}, nil

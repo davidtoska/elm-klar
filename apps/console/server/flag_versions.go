@@ -155,23 +155,18 @@ func listFeatures(c *Ctx) (any, error) {
 	rows.Close()
 	items := []map[string]any{}
 	for _, f := range flags {
-		e, _, _, err := loadEnv(c.DB, f.ID, "production")
+		included, err := c.featureOn(f, slug)
 		if err != nil {
 			return nil, err
 		}
-		compiled, err := compileRules(e, c.Now())
-		if err != nil {
-			return nil, err
+		if !included && f.Key == ssoFeature {
+			// a connection from before a change of plan keeps working, so the page may not say otherwise
+			s, err := loadSso(c.DB, id)
+			if err != nil {
+				return nil, err
+			}
+			included = s.Status != "none"
 		}
-		var override sql.NullString
-		if err := c.DB.QueryRow(`SELECT variation FROM flag_overrides WHERE flag_id=? AND env='production' AND tenant_id=?`, f.ID, id).Scan(&override); err != nil && err != sql.ErrNoRows {
-			return nil, err
-		}
-		ev, err := evaluate(f, e, slug, override.String, compiled.forTenant(c.DB, id))
-		if err != nil {
-			return nil, err
-		}
-		included := ev.Variation != e.OffVariation
 		it := map[string]any{"key": f.Key, "name": f.Name, "included": included}
 		if !included {
 			it["availableOn"] = cheapest[f.Key]
@@ -179,4 +174,26 @@ func listFeatures(c *Ctx) (any, error) {
 		items = append(items, it)
 	}
 	return map[string]any{"items": items}, nil
+}
+
+// featureOn says whether a customer flag is on for the request's organisation in production: by its
+// plan, a rule or an override.
+func (c *Ctx) featureOn(f *flagRow, slug string) (bool, error) {
+	e, _, _, err := loadEnv(c.DB, f.ID, "production")
+	if err != nil {
+		return false, err
+	}
+	compiled, err := compileRules(e, c.Now())
+	if err != nil {
+		return false, err
+	}
+	var override sql.NullString
+	if err := c.DB.QueryRow(`SELECT variation FROM flag_overrides WHERE flag_id=? AND env='production' AND tenant_id=?`, f.ID, c.Tenant()).Scan(&override); err != nil && err != sql.ErrNoRows {
+		return false, err
+	}
+	ev, err := evaluate(f, e, slug, override.String, compiled.forTenant(c.DB, c.Tenant()))
+	if err != nil {
+		return false, err
+	}
+	return ev.Variation != e.OffVariation, nil
 }

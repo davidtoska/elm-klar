@@ -34,7 +34,7 @@ type planItem struct {
 	Tiers       []planTier      `json:"tiers"`
 	FeatureList []featureName   `json:"featureNames"`
 	History     []planVersion   `json:"history"`
-	Tenants     int             `json:"tenants"`
+	Tenants     *int            `json:"tenants,omitempty"` // the supplier's own figure: staff only
 }
 
 const planColumns = `p.id,p.key,p.name,p.rank,p.description,p.public,p.archived_at,p.features,p.version`

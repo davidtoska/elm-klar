@@ -85,7 +85,8 @@ FROM subscriptions s JOIN plans p ON p.id=s.plan_id LEFT JOIN plans pp ON pp.id=
 		return nil, err
 	}
 	changes := []changeItem{}
-	rows, err := c.DB.Query(`SELECT at,kind,from_plan,to_plan,from_seats,to_seats,user_name FROM subscription_changes WHERE subscription_id=? ORDER BY at DESC,id DESC LIMIT 20`, id.Int64)
+	rows, err := c.DB.Query(`SELECT c.at,c.kind,COALESCE(f.name,c.from_plan),COALESCE(t.name,c.to_plan),c.from_seats,c.to_seats,c.user_name FROM subscription_changes c
+LEFT JOIN plans f ON f.key=c.from_plan LEFT JOIN plans t ON t.key=c.to_plan WHERE c.subscription_id=? ORDER BY c.at DESC,c.id DESC LIMIT 20`, id.Int64)
 	if err != nil {
 		return nil, err
 	}
@@ -125,63 +126,60 @@ func invoiceBody(d draft, currency string, ps, pe, issueOn string) map[string]an
 		"vatMinor": d.Vat, "totalMinor": d.Total, "balanceAppliedMinor": d.BalanceApplied, "dueMinor": d.Total - d.BalanceApplied, "vatNote": d.VatNote, "language": d.Lang}
 }
 
-// getUpcoming: GET T/billing/upcoming (billing.read). The next period's invoice as priceInvoice
-// makes it now, with the usage of the month that has just ended (or of this month to date for a
-// yearly subscription), and the credit balance used first.
-func getUpcoming(c *Ctx) (any, error) {
-	var planID, custom sql.NullInt64
-	var plan, interval, currency, end, country, vat string
-	var seats, version int
-	var balance int64
-	err := c.DB.QueryRow(`SELECT s.plan_id,p.key,s.interval,s.currency,s.seats,s.period_end,s.custom_price_minor,s.price_version,t.country,t.vat_id,t.credit_balance_minor
-FROM subscriptions s JOIN plans p ON p.id=s.plan_id JOIN tenants t ON t.id=s.tenant_id WHERE s.tenant_id=?`, c.Tenant()).
-		Scan(&planID, &plan, &interval, &currency, &seats, &end, &custom, &version, &country, &vat, &balance)
-	if err == sql.ErrNoRows {
-		return nil, c.NotFound()
+// planTitle is the name of a plan in a sentence, or its key when the plan is gone.
+func planTitle(db DB, key string) string {
+	var name string
+	if err := db.QueryRow(`SELECT name FROM plans WHERE key=?`, key).Scan(&name); err != nil {
+		return key
 	}
+	return name
+}
+
+// getUpcoming: GET T/billing/upcoming (billing.read). The next period's invoice as the bill run will
+// make it: a scheduled change applied, the usage of the month that has just ended (or of this month
+// to date for a yearly subscription), and the credit balance used first. When the bill run will make
+// none the answer is `{none, on}`: the subscription ends that day ("ends"), or the trial ends without a
+// payment method and the organisation moves to the Free plan ("free").
+func getUpcoming(c *Ctx) (any, error) {
+	subs, err := readSubs(c.DB, `s.tenant_id=?`, c.Tenant())
 	if err != nil {
 		return nil, err
+	}
+	if len(subs) == 0 {
+		return nil, c.NotFound()
+	}
+	s := subs[0]
+	switch {
+	case s.CancelAtEnd || s.Status == "cancelled":
+		return map[string]any{"none": "ends", "on": s.End}, nil
+	case s.Status == "trialing" && s.Method == "none":
+		return map[string]any{"none": "free", "on": s.End}, nil
 	}
 	bk, err := loadBooks(c.DB)
 	if err != nil {
 		return nil, err
 	}
-	start := mustDay(end)
-	step := 1
-	if interval == "year" {
-		step = 12
-	}
+	start := mustDay(s.End)
 	// A period that has already ended (a closed organisation) shows the one that follows today.
 	if t := today(c.Now()); start.Before(t) {
 		start = t
 	}
-	um := addMonths(time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, time.UTC), -1).Format("2006-01")
-	usage := map[string]int64{}
-	rows, err := c.DB.Query(`SELECT metric,quantity FROM usage_monthly WHERE tenant_id=? AND month=?`, c.Tenant(), um)
+	month, usage, err := arrearsUsage(c.DB, c.Tenant(), start)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var m string
-		var q int64
-		if err := rows.Scan(&m, &q); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		usage[m] = q
-	}
-	_ = rows.Close()
-	d := priceInvoice(bk, subTerms{PlanKey: plan, PlanID: planID.Int64, Version: version, Interval: interval, Currency: currency, Seats: seats, CustomMinor: nullInt(custom), Country: country, VatID: vat},
-		start, addMonths(start, step), um, usage, balance)
-	return invoiceBody(d, currency, dayOf(start), dayOf(addMonths(start, step)), dayOf(start)), nil
+	terms, _ := s.termsAt(bk, start)
+	end := periodAfter(start, terms.Interval)
+	return invoiceBody(priceInvoice(bk, terms, start, end, month, usage, s.Balance), s.Currency, dayOf(start), dayOf(end), dayOf(start)), nil
 }
 
 // estimateTenant: POST /api/tenants/estimate (platform, tenant.create). The first invoice of a new
-// organisation as priceInvoice makes it, for the wizard's Review step.
+// organisation as priceInvoice makes it, for the wizard's Review step. The interval is a month when
+// the body names none.
 func estimateTenant(c *Ctx) (any, error) {
 	var in struct {
-		PlanKey, Currency, Country, VatID string
-		Seats                             int
+		PlanKey, Currency, Country, VatID, Interval string
+		Seats                                       int
 	}
 	if err := c.Decode(&in); err != nil {
 		return nil, err
@@ -193,15 +191,19 @@ func estimateTenant(c *Ctx) (any, error) {
 	if in.Seats < 1 || in.Seats > 100000 {
 		return nil, c.Invalid("seats", "Seats must be 1 or more.", "Plasser må være 1 eller flere.")
 	}
+	if in.Interval != "year" {
+		in.Interval = "month"
+	}
 	bk, err := loadBooks(c.DB)
 	if err != nil {
 		return nil, err
 	}
 	now := today(c.Now())
+	end := periodAfter(now, in.Interval)
 	if _, ok := bk.prices[bookKey(planID, bk.versionAt(planID, in.Currency, dayOf(now)), in.Currency)]; !ok {
 		return nil, c.Invalid("currency", "This plan has no price in that currency.", "Denne planen har ingen pris i den valutaen.")
 	}
-	d := priceInvoice(bk, subTerms{PlanKey: in.PlanKey, PlanID: planID, Version: bk.versionAt(planID, in.Currency, dayOf(now)), Interval: "month", Currency: in.Currency, Seats: in.Seats, Country: in.Country, VatID: in.VatID},
-		now, addMonths(now, 1), now.Format("2006-01"), nil, 0)
-	return map[string]any{"firstInvoice": invoiceBody(d, in.Currency, dayOf(now), dayOf(addMonths(now, 1)), dayOf(now))}, nil
+	d := priceInvoice(bk, subTerms{PlanKey: in.PlanKey, PlanID: planID, Version: bk.versionAt(planID, in.Currency, dayOf(now)), Interval: in.Interval, Currency: in.Currency, Seats: in.Seats, Country: in.Country, VatID: in.VatID},
+		now, end, now.Format("2006-01"), nil, 0)
+	return map[string]any{"firstInvoice": invoiceBody(d, in.Currency, dayOf(now), dayOf(end), dayOf(now))}, nil
 }

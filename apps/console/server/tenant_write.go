@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -33,6 +34,18 @@ type tenantInput struct {
 	Timezone     string   `json:"timezone"`
 	Tags         []string `json:"tags"`
 	Theme        *string  `json:"theme"`
+}
+
+var norwegianPostalCode = regexp.MustCompile(`^[0-9]{4}$`)
+
+// validZone says whether the name is a zone of the time zone database. The database is part of the
+// program (time/tzdata in main.go), so the answer is the same on every machine.
+func validZone(name string) bool {
+	if name != "UTC" && !strings.Contains(name, "/") {
+		return false
+	}
+	_, err := time.LoadLocation(name)
+	return err == nil
 }
 
 func oneOf(v string, list []string) bool {
@@ -63,7 +76,9 @@ func (in *tenantInput) check(c *Ctx) error {
 	if in.Country == "NO" && !validOrgNumber(in.OrgNumber) {
 		v.Add("orgNumber", "A Norwegian organisation number has nine digits and a valid check digit.", "Et norsk organisasjonsnummer har ni sifre og gyldig kontrollsiffer.")
 	}
-	if p, ok := vatPatterns[in.Country]; ok && in.VatID != "" && !p.MatchString(in.VatID) {
+	if in.Country == "NO" && in.VatID != "" && in.VatID != in.OrgNumber && in.VatID != in.OrgNumber+"MVA" && in.VatID != "NO"+in.OrgNumber+"MVA" {
+		v.Add("vatId", "In Norway the VAT id is the organisation number, with or without MVA. It can be left out.", "I Norge er MVA-nummeret organisasjonsnummeret, med eller uten MVA. Det kan utelates.")
+	} else if p, ok := vatPatterns[in.Country]; ok && in.VatID != "" && !p.MatchString(in.VatID) {
 		v.Add("vatId", "This VAT id does not match the country's format.", "Dette MVA-nummeret passer ikke landets format.")
 	}
 	if in.AddressLine == "" || utf8.RuneCountInString(in.AddressLine) > 200 {
@@ -71,12 +86,14 @@ func (in *tenantInput) check(c *Ctx) error {
 	}
 	if in.PostalCode == "" || len(in.PostalCode) > 12 {
 		v.Add("postalCode", "Enter the postal code.", "Skriv inn postnummeret.")
+	} else if in.Country == "NO" && !norwegianPostalCode.MatchString(in.PostalCode) {
+		v.Add("postalCode", "A Norwegian postal code has four digits.", "Et norsk postnummer har fire sifre.")
 	}
 	if in.City == "" || utf8.RuneCountInString(in.City) > 100 {
 		v.Add("city", "Enter the city.", "Skriv inn poststedet.")
 	}
-	if in.Timezone != "Europe/Oslo" && in.Timezone != "UTC" && !strings.Contains(in.Timezone, "/") {
-		v.Add("timezone", "Choose a time zone.", "Velg en tidssone.")
+	if !validZone(in.Timezone) {
+		v.Add("timezone", "Enter a time zone that exists, such as Europe/Oslo or UTC.", "Skriv inn en tidssone som finnes, for eksempel Europe/Oslo eller UTC.")
 	}
 	if len(in.Tags) > 12 {
 		v.Add("tags", "At most 12 tags.", "Høyst 12 merker.")
@@ -178,6 +195,9 @@ var transitions = map[string]struct {
 	"restore":    {[]string{"cancelled", "pendingDeletion"}, "active"},
 }
 
+// transitionWords say in the audit log what an event did.
+var transitionWords = map[string]string{"activate": "activated", "suspend": "suspended", "reactivate": "reactivated", "cancel": "closed", "restore": "restored"}
+
 // transitionTenant: POST /api/tenants/{id}/transition (tenant.transition).
 func transitionTenant(c *Ctx) (any, error) {
 	id, err := c.PathID("id")
@@ -230,15 +250,25 @@ func transitionTenant(c *Ctx) (any, error) {
 	default:
 		// activate, reactivate and restore. The uncollectible-invoice check of reactivate
 		// (and its override) arrives with invoices in S19.
-		_, err = c.DB.Exec(`UPDATE tenants SET status='active',suspended_at=NULL,suspended_cause=NULL,suspended_reason='',suspended_by_name='',closed_at=NULL,delete_after=NULL,version=version+1 WHERE id=?`, id)
+		_, err = c.DB.Exec(`UPDATE tenants SET status='active',trial_ends_at=NULL,suspended_at=NULL,suspended_cause=NULL,suspended_reason='',suspended_by_name='',closed_at=NULL,delete_after=NULL,version=version+1 WHERE id=?`, id)
 	}
 	if err != nil {
 		return nil, err
 	}
+	// A trial that ends here, or a closed organisation that opens again, starts a period to bill.
+	var trialing bool
+	if err := c.DB.QueryRow(`SELECT COALESCE(MAX(status='trialing'),0) FROM subscriptions WHERE tenant_id=?`, id).Scan(&trialing); err != nil {
+		return nil, err
+	}
+	if step.to == "active" && (trialing || in.Event == "restore") {
+		if err := startPeriod(c.DB, now, id); err != nil {
+			return nil, err
+		}
+	}
 	if err := applySubscription(c.DB, id, now); err != nil {
 		return nil, err
 	}
-	summary := c.User.Name + ": " + in.Event + " " + name
+	summary := c.User.Name + " " + transitionWords[in.Event] + " " + name
 	if in.Reason != "" {
 		summary += " (" + in.Reason + ")"
 	}

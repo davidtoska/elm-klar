@@ -60,7 +60,7 @@ func getHome(c *Ctx) (any, error) {
 		}
 	}
 	if c.User.Can("apikey.rotate") {
-		if err := scan(`SELECT name,CAST(id AS TEXT),CAST(julianday(expires_at)-julianday(?) AS INTEGER) FROM api_keys WHERE tenant_id=? AND status IN ('active','rotating') AND expires_at IS NOT NULL AND expires_at>? AND expires_at<=? ORDER BY expires_at LIMIT 5`,
+		if err := scan(`SELECT name,CAST(id AS TEXT),CAST(julianday(date(expires_at))-julianday(date(?)) AS INTEGER) FROM api_keys WHERE tenant_id=? AND status IN ('active','rotating') AND expires_at IS NOT NULL AND expires_at>? AND expires_at<=? ORDER BY expires_at LIMIT 5`,
 			"keyExpiring", stamp(now), c.Tenant(), stamp(now), stamp(now.Add(14*24*time.Hour))); err != nil {
 			return nil, err
 		}
@@ -71,7 +71,7 @@ func getHome(c *Ctx) (any, error) {
 		}
 	}
 	if c.User.Can("member.invite") {
-		if err := scan(`SELECT email,CAST(id AS TEXT),CAST(julianday(?)-julianday(created_at) AS INTEGER) FROM invitations WHERE tenant_id=? AND status='pending' AND expires_at>? AND created_at<=? ORDER BY created_at LIMIT 5`,
+		if err := scan(`SELECT email,CAST(id AS TEXT),CAST(julianday(date(?))-julianday(date(created_at)) AS INTEGER) FROM invitations WHERE tenant_id=? AND status='pending' AND expires_at>? AND created_at<=? ORDER BY created_at LIMIT 5`,
 			"invitationPending", stamp(now), c.Tenant(), stamp(now), stamp(now.Add(-3*24*time.Hour))); err != nil {
 			return nil, err
 		}

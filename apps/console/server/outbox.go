@@ -244,7 +244,10 @@ WHERE i.kind='invoice' AND t.billing_email<>'' ORDER BY i.issued_on DESC,i.id DE
 		_ = irows.Close()
 		for _, x := range invoices {
 			at, _ := time.Parse("2006-01-02", x.issued)
-			if err := mailTemplated(tx, at.Add(6*time.Hour), x.tenant, x.to, "invoice", map[string]string{
+			if x.issued != dayOf(today) { // six in the morning of today may still be ahead
+				at = at.Add(6 * time.Hour)
+			}
+			if err := mailTemplated(tx, at, x.tenant, x.to, "invoice", map[string]string{
 				"tenant": x.name, "amount": moneyText(x.cur, x.total), "dueDate": x.due, "link": fmt.Sprintf("/tenants/%d/invoices/%d", x.tenant, x.id)}, "invoice", x.id); err != nil {
 				return err
 			}

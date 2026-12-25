@@ -52,9 +52,18 @@ func scanInvoiceItem(todayText string) func(*sql.Rows) (any, error) {
 			return nil, err
 		}
 		it.PaidAt = nullMoment(paid)
-		it.Overdue = it.Status == "open" && it.DueOn < todayText
+		it.Overdue = it.pastDue(todayText)
 		return it, nil
 	}
+}
+
+// overdueSQL is an invoice that is owed after its due date, also one that has been given up as
+// uncollectible: the filter, the dashboard's tile and its dunning chart all count these. The day
+// is its one argument.
+const overdueSQL = `i.kind='invoice' AND i.status IN ('open','uncollectible') AND i.due_on < ?`
+
+func (it invoiceItem) pastDue(day string) bool {
+	return it.Kind == "invoice" && (it.Status == "open" || it.Status == "uncollectible") && it.DueOn < day
 }
 
 // invoiceList builds the list of the request: the list, its totals and the CSV share it.
@@ -77,7 +86,7 @@ func invoiceList(c *Ctx) *listSpec {
 	if on, err := c.Bool("overdue"); err != nil {
 		l.err = err
 	} else if on != nil && *on {
-		l.Where(`i.status='open' AND i.due_on < ?`, dayOf(today(c.Now())))
+		l.Where(overdueSQL, dayOf(today(c.Now())))
 	}
 	for _, p := range []struct{ name, op string }{{"from", ">="}, {"to", "<="}} {
 		day, err := c.Date(p.name)
@@ -209,7 +218,7 @@ FROM invoices i JOIN tenants t ON t.id=i.tenant_id LEFT JOIN invoices cr ON cr.i
 		return nil, err
 	}
 	it.PaidAt = nullMoment(paid)
-	it.Overdue = it.Status == "open" && it.DueOn < dayOf(today(c.Now()))
+	it.Overdue = it.pastDue(dayOf(today(c.Now())))
 	lines := []invLine{}
 	lr, err := c.DB.Query(`SELECT id,kind,metric,description,quantity,unit_price_micro,amount_minor,period_start,period_end FROM invoice_lines WHERE invoice_id=? ORDER BY id`, id)
 	if err != nil {

@@ -315,7 +315,7 @@ func bulkMembers(c *Ctx) (any, error) {
 		}
 		results = append(results, map[string]any{"id": id, "ok": true, "changed": did})
 	}
-	if err := c.audit("member.bulk."+in.Action, "user", 0, c.User.Name+": "+in.Action+" on "+strconv.Itoa(len(ids))+" members",
+	if err := c.audit("member.bulk."+in.Action, "user", 0, c.User.Name+map[string]string{"setRole": " changed the role of ", "deactivate": " deactivated "}[in.Action]+plural(changed, "member", "members"),
 		map[string]any{"ids": ids, "changed": changed}); err != nil {
 		return nil, err
 	}

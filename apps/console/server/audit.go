@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -32,10 +33,21 @@ type auditRow struct {
 // a staff user views as a member, klar names the staff user as the actor (User.AuditName);
 // the member goes to on_behalf_of.
 func (c *Ctx) audit(action, entity string, id int64, summary string, detail any) error {
-	if err := c.Audit(action, entity, id, summary, detail); err != nil {
+	if err := c.Audit(action, entity, id, c.inOwnName(summary), detail); err != nil {
 		return err
 	}
 	return c.ownContext()
+}
+
+// inOwnName is the sentence of a row with the person who did it as its subject. The handlers begin
+// it with the name of the request's user; while a staff user views as a member that is the member,
+// and the sentence says "Astrid Lund as Kari Nordmann edited ...".
+func (c *Ctx) inOwnName(summary string) string {
+	u := c.User
+	if u == nil || u.actor == nil || !strings.HasPrefix(summary, u.Name) {
+		return summary
+	}
+	return u.actor.Name + " as " + summary
 }
 
 // ownContext is context for a row the request's own user is the actor of.
@@ -121,7 +133,7 @@ func insertAudit(db DB, at time.Time, r auditRow, ip, ua, key string) error {
 // auditIn is audit for a platform route that acts on one tenant it names after the fact (a
 // created tenant, a transition): the row belongs to that tenant.
 func (c *Ctx) auditIn(tenant int64, action, entity string, id int64, summary string, detail any) error {
-	if err := c.AuditIn(tenant, action, entity, id, summary, detail); err != nil {
+	if err := c.AuditIn(tenant, action, entity, id, c.inOwnName(summary), detail); err != nil {
 		return err
 	}
 	return c.ownContext()

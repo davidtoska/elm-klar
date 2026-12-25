@@ -184,8 +184,8 @@ func deleteRole(c *Ctx) (any, error) {
 	}
 	if n := m.Members + pending; n > 0 {
 		p := c.Fail(409, "roleInUse",
-			fmt.Sprintf("%d members or open invitations still use this role. Give them another role first.", n),
-			fmt.Sprintf("%d medlemmer eller åpne invitasjoner bruker fortsatt denne rollen. Gi dem en annen rolle først.", n))
+			"This role is still used by "+usersOfRole(m.Members, pending, "member", "members", "open invitation", "open invitations", " and ")+". Give them another role first.",
+			"Denne rollen brukes fortsatt av "+usersOfRole(m.Members, pending, "medlem", "medlemmer", "åpen invitasjon", "åpne invitasjoner", " og ")+". Gi dem en annen rolle først.")
 		p.Current = map[string]any{"count": n, "members": m.Members, "invitations": pending}
 		return nil, p
 	}
@@ -202,4 +202,16 @@ func deleteRole(c *Ctx) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"ok": true}, nil
+}
+
+// usersOfRole says "2 members and 1 open invitation", without the part that is zero.
+func usersOfRole(members, invitations int, member, manyMembers, invitation, manyInvitations, and string) string {
+	parts := []string{}
+	if members > 0 {
+		parts = append(parts, plural(members, member, manyMembers))
+	}
+	if invitations > 0 {
+		parts = append(parts, plural(invitations, invitation, manyInvitations))
+	}
+	return strings.Join(parts, and)
 }

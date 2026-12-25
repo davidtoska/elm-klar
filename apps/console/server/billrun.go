@@ -27,29 +27,81 @@ type dueSub struct {
 	PKey                                     sql.NullString
 }
 
+// readSubs reads subscriptions with what the bill run and the upcoming invoice need of them.
+func readSubs(db DB, where string, args ...any) ([]dueSub, error) {
+	rows, err := db.Query(`SELECT s.id,s.tenant_id,s.plan_id,t.credit_balance_minor,p.key,s.interval,s.currency,s.status,s.period_end,s.payment_method,s.payment_sim,t.country,t.vat_id,
+s.seats,s.price_version,s.custom_price_minor,s.cancel_at_period_end,s.pending_plan_id,s.pending_seats,s.pending_interval,s.pending_from,pp.key
+FROM subscriptions s JOIN plans p ON p.id=s.plan_id JOIN tenants t ON t.id=s.tenant_id LEFT JOIN plans pp ON pp.id=s.pending_plan_id
+WHERE `+where+` ORDER BY s.id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var subs []dueSub
+	for rows.Next() {
+		var s dueSub
+		var cancel int
+		if err := rows.Scan(&s.ID, &s.Tenant, &s.PlanID, &s.Balance, &s.PlanKey, &s.Interval, &s.Currency, &s.Status, &s.End, &s.Method, &s.Sim, &s.Country, &s.VatID,
+			&s.Seats, &s.Version, &s.Custom, &cancel, &s.PPlan, &s.PSeats, &s.PInterval, &s.PFrom, &s.PKey); err != nil {
+			return nil, err
+		}
+		s.CancelAtEnd = cancel == 1
+		subs = append(subs, s)
+	}
+	return subs, rows.Err()
+}
+
+// termsAt is what the period that starts on this day is priced with: the subscription as it is, or
+// the scheduled change when it has come to its day (applied).
+func (s dueSub) termsAt(bk *books, start time.Time) (terms subTerms, applied bool) {
+	terms = subTerms{PlanKey: s.PlanKey, PlanID: s.PlanID, Version: s.Version, Interval: s.Interval, Currency: s.Currency, Seats: s.Seats, CustomMinor: nullInt(s.Custom), Country: s.Country, VatID: s.VatID}
+	if !s.PPlan.Valid || !s.PFrom.Valid || s.PFrom.String > dayOf(start) {
+		return terms, false
+	}
+	same := s.PPlan.Int64 == s.PlanID
+	terms.PlanKey, terms.PlanID, terms.Interval, terms.Seats = s.PKey.String, s.PPlan.Int64, s.PInterval.String, int(s.PSeats.Int64)
+	if !same {
+		terms.CustomMinor, terms.Version = nil, bk.versionAt(s.PPlan.Int64, s.Currency, dayOf(start))
+	}
+	return terms, true
+}
+
+// periodAfter is the end of the period that starts on this day.
+func periodAfter(start time.Time, interval string) time.Time {
+	if interval == "year" {
+		return addMonths(start, 12)
+	}
+	return addMonths(start, 1)
+}
+
+// arrearsUsage is the usage a period invoice that starts on this day carries: the calendar month
+// before it, by metric.
+func arrearsUsage(db DB, tenant int64, start time.Time) (month string, usage map[string]int64, err error) {
+	month = addMonths(time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, time.UTC), -1).Format("2006-01")
+	usage = map[string]int64{}
+	rows, err := db.Query(`SELECT metric,quantity FROM usage_monthly WHERE tenant_id=? AND month=?`, tenant, month)
+	if err != nil {
+		return "", nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var m string
+		var q int64
+		if err := rows.Scan(&m, &q); err != nil {
+			return "", nil, err
+		}
+		usage[m] = q
+	}
+	return month, usage, rows.Err()
+}
+
 func billRun(db DB, now time.Time, through string) (*runResult, error) {
 	res := &runResult{Invoices: []int64{}}
 	for round := 0; round < 24; round++ {
-		rows, err := db.Query(`SELECT s.id,s.tenant_id,s.plan_id,t.credit_balance_minor,p.key,s.interval,s.currency,s.status,s.period_end,s.payment_method,s.payment_sim,t.country,t.vat_id,
-s.seats,s.price_version,s.custom_price_minor,s.cancel_at_period_end,s.pending_plan_id,s.pending_seats,s.pending_interval,s.pending_from,pp.key
-FROM subscriptions s JOIN plans p ON p.id=s.plan_id JOIN tenants t ON t.id=s.tenant_id LEFT JOIN plans pp ON pp.id=s.pending_plan_id
-WHERE s.period_end <= ? AND s.status IN ('active','pastDue','suspended') AND t.status IN ('active','suspended') ORDER BY s.id`, through)
+		subs, err := readSubs(db, `s.period_end <= ? AND s.status IN ('active','pastDue','suspended') AND t.status IN ('active','suspended')`, through)
 		if err != nil {
 			return nil, err
 		}
-		var subs []dueSub
-		for rows.Next() {
-			var s dueSub
-			var cancel int
-			if err := rows.Scan(&s.ID, &s.Tenant, &s.PlanID, &s.Balance, &s.PlanKey, &s.Interval, &s.Currency, &s.Status, &s.End, &s.Method, &s.Sim, &s.Country, &s.VatID,
-				&s.Seats, &s.Version, &s.Custom, &cancel, &s.PPlan, &s.PSeats, &s.PInterval, &s.PFrom, &s.PKey); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			s.CancelAtEnd = cancel == 1
-			subs = append(subs, s)
-		}
-		_ = rows.Close()
 		if len(subs) == 0 {
 			break
 		}
@@ -77,6 +129,62 @@ WHERE s.period_end <= ? AND s.status IN ('active','pastDue','suspended') AND t.s
 	return res, nil
 }
 
+// issuePeriodInvoice books the invoice of one period from its draft: the row, its lines, the credit
+// balance used first, the mail, and the charge of a card that works. The bill run calls it, and a
+// new organisation without a trial, whose first period starts at once.
+func issuePeriodInvoice(db DB, now time.Time, s dueSub, d draft, start, end time.Time) (int64, string, error) {
+	days, termDays := billingSettings(db)
+	number, err := nextNumber(db, "invoice", "INV", start.Format("2006"), 6)
+	if err != nil {
+		return 0, "", err
+	}
+	owed := d.Total - d.BalanceApplied
+	status, paidAt := "open", any(nil)
+	var retry any
+	if owed <= 0 {
+		status, paidAt = "paid", stamp(now)
+	} else if s.Method == "card" {
+		retry = dayOf(start.AddDate(0, 0, termDays+days[0]))
+	}
+	r, err := db.Exec(`INSERT INTO invoices(number,tenant_id,subscription_id,kind,reason,credits_invoice_id,status,currency,net_minor,vat_rate_bp,vat_minor,total_minor,balance_applied_minor,paid_minor,credited_minor,vat_note,language,issued_on,due_on,period_start,period_end,paid_at,dunning_step,next_retry_on)
+VALUES(?,?,?,'invoice','period',NULL,?,?,?,?,?,?,?,0,0,?,?,?,?,?,?,?,0,?)`,
+		number, s.Tenant, s.ID, status, s.Currency, d.Net, d.VatBp, d.Vat, d.Total, d.BalanceApplied, d.VatNote, d.Lang, dayOf(start), dayOf(start.AddDate(0, 0, termDays)), dayOf(start), dayOf(end), paidAt, retry)
+	if err != nil {
+		return 0, "", err
+	}
+	id, err := r.LastInsertId()
+	if err != nil {
+		return 0, "", err
+	}
+	if err := mailInvoice(db, now, s.Tenant, id, s.Currency, d.Total, dayOf(start.AddDate(0, 0, termDays))); err != nil {
+		return 0, "", err
+	}
+	for _, l := range d.Lines {
+		if _, err := db.Exec(`INSERT INTO invoice_lines(invoice_id,kind,metric,description,quantity,unit_price_micro,amount_minor,period_start,period_end) VALUES(?,?,?,?,?,?,?,?,?)`,
+			id, l.Kind, l.Metric, l.Desc, l.Quantity, l.UnitMicro, l.Amount, l.From, l.To); err != nil {
+			return 0, "", err
+		}
+	}
+	if d.BalanceApplied > 0 {
+		if _, err := db.Exec(`UPDATE tenants SET credit_balance_minor=credit_balance_minor-?,version=version+1 WHERE id=?`, d.BalanceApplied, s.Tenant); err != nil {
+			return 0, "", err
+		}
+		if _, err := db.Exec(`INSERT INTO credit_entries(tenant_id,at,amount_minor,invoice_id,note) VALUES(?,?,?,?,?)`, s.Tenant, stamp(now), -d.BalanceApplied, id, "Credit balance applied"); err != nil {
+			return 0, "", err
+		}
+	}
+	if owed > 0 && s.Method == "card" && s.Sim == "ok" {
+		inv, err := loadInvRec(db, id)
+		if err != nil {
+			return 0, "", err
+		}
+		if _, err := attemptPayment(db, now, inv); err != nil {
+			return 0, "", err
+		}
+	}
+	return id, number, nil
+}
+
 func billSub(db DB, bk *books, now time.Time, s dueSub, res *runResult) error {
 	start := mustDay(s.End)
 	if s.CancelAtEnd {
@@ -89,94 +197,23 @@ func billSub(db DB, bk *books, now time.Time, s dueSub, res *runResult) error {
 		res.Closed++
 		return systemAudit(db, now, s.Tenant, "tenant.cancel", "tenant", s.Tenant, "Closed at the end of the period")
 	}
-	terms := subTerms{PlanKey: s.PlanKey, PlanID: s.PlanID, Version: s.Version, Interval: s.Interval, Currency: s.Currency, Seats: s.Seats, CustomMinor: nullInt(s.Custom), Country: s.Country, VatID: s.VatID}
-	applied := false
-	if s.PPlan.Valid && s.PFrom.Valid && s.PFrom.String <= dayOf(start) {
-		applied = true
-		same := s.PPlan.Int64 == s.PlanID
-		terms.PlanKey, terms.PlanID, terms.Interval, terms.Seats = s.PKey.String, s.PPlan.Int64, s.PInterval.String, int(s.PSeats.Int64)
-		if !same {
-			terms.CustomMinor, terms.Version = nil, bk.versionAt(s.PPlan.Int64, s.Currency, dayOf(start))
-		}
-	}
-	step := 1
-	if terms.Interval == "year" {
-		step = 12
-	}
-	end := addMonths(start, step)
-	um := addMonths(time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, time.UTC), -1).Format("2006-01")
-	usage := map[string]int64{}
-	ur, err := db.Query(`SELECT metric,quantity FROM usage_monthly WHERE tenant_id=? AND month=?`, s.Tenant, um)
+	terms, applied := s.termsAt(bk, start)
+	end := periodAfter(start, terms.Interval)
+	um, usage, err := arrearsUsage(db, s.Tenant, start)
 	if err != nil {
 		return err
 	}
-	for ur.Next() {
-		var m string
-		var q int64
-		if err := ur.Scan(&m, &q); err != nil {
-			_ = ur.Close()
-			return err
-		}
-		usage[m] = q
-	}
-	_ = ur.Close()
 	var exists int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM invoices WHERE subscription_id=? AND kind='invoice' AND reason='period' AND period_start=?`, s.ID, dayOf(start)).Scan(&exists); err != nil {
 		return err
 	}
 	if exists == 0 {
-		d := priceInvoice(bk, terms, start, end, um, usage, s.Balance)
-		days, termDays := billingSettings(db)
-		number, err := nextNumber(db, "invoice", "INV", start.Format("2006"), 6)
+		id, _, err := issuePeriodInvoice(db, now, s, priceInvoice(bk, terms, start, end, um, usage, s.Balance), start, end)
 		if err != nil {
 			return err
-		}
-		owed := d.Total - d.BalanceApplied
-		status, paidAt := "open", any(nil)
-		var retry any
-		if owed <= 0 {
-			status, paidAt = "paid", stamp(now)
-		} else if s.Method == "card" {
-			retry = dayOf(start.AddDate(0, 0, termDays+days[0]))
-		}
-		r, err := db.Exec(`INSERT INTO invoices(number,tenant_id,subscription_id,kind,reason,credits_invoice_id,status,currency,net_minor,vat_rate_bp,vat_minor,total_minor,balance_applied_minor,paid_minor,credited_minor,vat_note,language,issued_on,due_on,period_start,period_end,paid_at,dunning_step,next_retry_on)
-VALUES(?,?,?,'invoice','period',NULL,?,?,?,?,?,?,?,0,0,?,?,?,?,?,?,?,0,?)`,
-			number, s.Tenant, s.ID, status, s.Currency, d.Net, d.VatBp, d.Vat, d.Total, d.BalanceApplied, d.VatNote, d.Lang, dayOf(start), dayOf(start.AddDate(0, 0, termDays)), dayOf(start), dayOf(end), paidAt, retry)
-		if err != nil {
-			return err
-		}
-		id, err := r.LastInsertId()
-		if err != nil {
-			return err
-		}
-		if err := mailInvoice(db, now, s.Tenant, id, s.Currency, d.Total, dayOf(start.AddDate(0, 0, termDays))); err != nil {
-			return err
-		}
-		for _, l := range d.Lines {
-			if _, err := db.Exec(`INSERT INTO invoice_lines(invoice_id,kind,metric,description,quantity,unit_price_micro,amount_minor,period_start,period_end) VALUES(?,?,?,?,?,?,?,?,?)`,
-				id, l.Kind, l.Metric, l.Desc, l.Quantity, l.UnitMicro, l.Amount, l.From, l.To); err != nil {
-				return err
-			}
-		}
-		if d.BalanceApplied > 0 {
-			if _, err := db.Exec(`UPDATE tenants SET credit_balance_minor=credit_balance_minor-?,version=version+1 WHERE id=?`, d.BalanceApplied, s.Tenant); err != nil {
-				return err
-			}
-			if _, err := db.Exec(`INSERT INTO credit_entries(tenant_id,at,amount_minor,invoice_id,note) VALUES(?,?,?,?,?)`, s.Tenant, stamp(now), -d.BalanceApplied, id, "Credit balance applied"); err != nil {
-				return err
-			}
 		}
 		res.Created++
 		res.Invoices = append(res.Invoices, id)
-		if owed > 0 && s.Method == "card" && s.Sim == "ok" {
-			inv, err := loadInvRec(db, id)
-			if err != nil {
-				return err
-			}
-			if _, err := attemptPayment(db, now, inv); err != nil {
-				return err
-			}
-		}
 	} else {
 		res.Skipped++
 	}
@@ -197,7 +234,7 @@ VALUES(?,?,?,'invoice','period',NULL,?,?,?,?,?,?,?,0,0,?,?,?,?,?,?,?,0,?)`,
 			return err
 		}
 		res.Applied++
-		if err := systemAudit(db, now, s.Tenant, "subscription.apply", "subscription", s.ID, "Scheduled change applied: "+s.PlanKey+" to "+terms.PlanKey); err != nil {
+		if err := systemAudit(db, now, s.Tenant, "subscription.apply", "subscription", s.ID, "Scheduled change applied: "+planTitle(db, s.PlanKey)+" to "+planTitle(db, terms.PlanKey)); err != nil {
 			return err
 		}
 	}
@@ -205,6 +242,46 @@ VALUES(?,?,?,'invoice','period',NULL,?,?,?,?,?,?,?,0,0,?,?,?,?,?,?,?,0,?)`,
 		return err
 	}
 	return applySubscription(db, s.Tenant, now)
+}
+
+// startPeriod makes a subscription active with a period that starts today, and bills it in advance: a
+// closed organisation that is restored, and a trial that staff activate. An invoice that already
+// covers today is not issued again, and usage goes on it only when no period invoice has been
+// issued since that month ended.
+func startPeriod(db DB, now time.Time, tenant int64) error {
+	subs, err := readSubs(db, `s.tenant_id=?`, tenant)
+	if err != nil || len(subs) == 0 {
+		return err
+	}
+	s, start := subs[0], today(now)
+	end := periodAfter(start, s.Interval)
+	if _, err := db.Exec(`UPDATE subscriptions SET status='active',period_start=?,period_end=?,cancel_at_period_end=0,pending_plan_id=NULL,pending_seats=NULL,pending_interval=NULL,pending_from=NULL,version=version+1 WHERE id=?`,
+		dayOf(start), dayOf(end), s.ID); err != nil {
+		return err
+	}
+	var covered, billed int
+	if err := db.QueryRow(`SELECT COALESCE(SUM(period_start<=? AND period_end>?),0),COALESCE(SUM(issued_on>=?),0) FROM invoices WHERE subscription_id=? AND kind='invoice' AND reason='period' AND status<>'void'`,
+		dayOf(start), dayOf(start), dayOf(monthStart(start)), s.ID).Scan(&covered, &billed); err != nil {
+		return err
+	}
+	if covered > 0 {
+		return nil
+	}
+	bk, err := loadBooks(db)
+	if err != nil {
+		return err
+	}
+	month, usage, err := arrearsUsage(db, tenant, start)
+	if err != nil {
+		return err
+	}
+	if billed > 0 {
+		usage = nil
+	}
+	s.PPlan = sql.NullInt64{}
+	terms, _ := s.termsAt(bk, start)
+	_, _, err = issuePeriodInvoice(db, now, s, priceInvoice(bk, terms, start, end, month, usage, s.Balance), start, end)
+	return err
 }
 
 // runBilling: POST /api/billing/run (billing.run).
@@ -391,7 +468,7 @@ func overdueTile(c *Ctx) (any, error) {
 		Count          int    `json:"count"`
 	}
 	byCur := []cur{}
-	rows, err := c.DB.Query(`SELECT i.currency,COALESCE(SUM(`+remainingSQL+`),0),COUNT(*) FROM invoices i WHERE i.kind='invoice' AND i.status IN ('open','uncollectible') AND i.due_on < ? GROUP BY i.currency ORDER BY i.currency`, day)
+	rows, err := c.DB.Query(`SELECT i.currency,COALESCE(SUM(`+remainingSQL+`),0),COUNT(*) FROM invoices i WHERE `+overdueSQL+` GROUP BY i.currency ORDER BY i.currency`, day)
 	if err != nil {
 		return nil, err
 	}
@@ -405,7 +482,7 @@ func overdueTile(c *Ctx) (any, error) {
 	}
 	_ = rows.Close()
 	steps := []int{0, 0, 0, 0}
-	sr, err := c.DB.Query(`SELECT dunning_step,COUNT(*) FROM invoices WHERE kind='invoice' AND status IN ('open','uncollectible') AND due_on < ? GROUP BY dunning_step`, day)
+	sr, err := c.DB.Query(`SELECT i.dunning_step,COUNT(*) FROM invoices i WHERE `+overdueSQL+` GROUP BY i.dunning_step`, day)
 	if err != nil {
 		return nil, err
 	}

@@ -146,6 +146,7 @@ func TestFeaturesHideInternalFlags(t *testing.T) {
 	ts := newTestServer(t)
 	kari := ts.as("kari@nordlys.example")
 	tid := ts.tenantID("nordlys")
+	ts.exec(`DELETE FROM sso_connections WHERE tenant_id=?`, tid) // a connection would make single sign-on count as included
 	path := fmt.Sprintf("/api/tenants/%d/features", tid)
 	r := kari.get(path)
 	if r.code != 200 {
