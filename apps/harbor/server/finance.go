@@ -199,7 +199,7 @@ func (o Operation) settleInvoice(r Record) (Record, error) {
 	if e != nil {
 		return r, e
 	}
-	if _, e = o.add("payments", "Settlement · "+r.Title, "posted", r.ID, r.Customer, r.Supplier, Object{"amount": amount, "currency": str(r.Data, "currency"), "reason": f["reason"], "paidAt": now()}); e != nil {
+	if _, e = o.add("payments", joined(titleSettlement, r.Title), "posted", r.ID, r.Customer, r.Supplier, Object{"amount": amount, "currency": str(r.Data, "currency"), "reason": f["reason"], "paidAt": now()}); e != nil {
 		return r, e
 	}
 	r.Data["paid"] = num(r.Data, "paid") + amount
@@ -278,7 +278,7 @@ func (o Operation) issueInvoice(r *Record) (Record, error) {
 	if e != nil {
 		return Record{}, e
 	}
-	return o.add("invoices", "Invoice · "+number, "issued", r.ID, r.Customer, "", Object{"reference": number, "direction": "customer", "lines": source, "total": net, "vat": vat, "gross": net + vat, "currency": str(r.Data, "currency"), "paid": 0, "order": r.ID,
+	return o.add("invoices", joined(titleInvoice, number), "issued", r.ID, r.Customer, "", Object{"reference": number, "direction": "customer", "lines": source, "total": net, "vat": vat, "gross": net + vat, "currency": str(r.Data, "currency"), "paid": 0, "order": r.ID,
 		"issued": todayString(), "due": clock().UTC().AddDate(0, 0, int(terms)).Format("2006-01-02"), "quotation": str(r.Data, "quotation"), "quotationRevision": num(r.Data, "quotationRevision")})
 }
 

@@ -176,7 +176,8 @@ rowDecoder =
         |> optional "due" (D.map Date.fromIso D.string) Nothing
         |> optional "priceList" D.string ""
         |> optional "priceFrom" D.string ""
-        |> field "cost" D.int
+        -- A role without margin.read is told no cost.
+        |> optional "cost" D.int 0
         |> field "vatBp" D.int
         |> optional "availability" (D.map Just Availability.decoder) Nothing
 
@@ -687,9 +688,13 @@ view ctx config model =
         , Stat.row
             ([ Stat.view [ Stat.id "lines-net", Stat.label (T.net locale), Stat.money (money totals.net), Stat.settings ctx.settings ] ]
                 ++ List.map (\g -> Stat.view [ Stat.id ("lines-vat-" ++ String.fromInt g.rate), Stat.label (Q.vatAt locale g.rate), Stat.money (money g.vat), Stat.settings ctx.settings ]) totals.vat
-                ++ [ Stat.view [ Stat.id "lines-gross", Stat.label (T.gross locale), Stat.money (money totals.gross), Stat.settings ctx.settings ]
-                   , Stat.view [ Stat.id "lines-margin", Stat.label (Q.margin locale), Stat.decimal 1 (Lines.basisPointsToPercent totals.marginBp), Stat.unit "%", Stat.settings ctx.settings ]
-                   ]
+                ++ [ Stat.view [ Stat.id "lines-gross", Stat.label (T.gross locale), Stat.money (money totals.gross), Stat.settings ctx.settings ] ]
+                ++ (if ctx.can "margin.read" then
+                        [ Stat.view [ Stat.id "lines-margin", Stat.label (Q.margin locale), Stat.decimal 1 (Lines.basisPointsToPercent totals.marginBp), Stat.unit "%", Stat.settings ctx.settings ] ]
+
+                    else
+                        []
+                   )
             )
         ]
 

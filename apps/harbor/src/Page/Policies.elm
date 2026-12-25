@@ -402,7 +402,7 @@ targetCard ctx manages model policies target =
 
           else if manages then
             Sortable.view (SortMsg target)
-                [ Sortable.ariaLabel (T.targetName locale target), Sortable.moveButtons, Sortable.disabled model.busy, Sortable.settings ctx.settings ]
+                [ Sortable.ariaLabel (T.targetName locale target), Sortable.moveButtons, Sortable.settings ctx.settings ]
                 (sortable target model)
                 (List.map (\p -> Sortable.item Ids.string p.id p.title (policyRow ctx manages policies p)) mine)
 

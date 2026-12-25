@@ -242,6 +242,10 @@ test('C11 The delivery board with keys alone: a card, its move button, the next 
     await new Promise(done => setTimeout(done, 250));
   }
   assert.equal(card.status, 'picking', 'the delivery is being picked');
+  // harbor-r-6: the focus follows the card to its new column, and stays there when the board is loaded again.
+  await page.wait('/is now|Picking/.test(document.querySelector("[id^=delivery-toast]")?.innerText ?? "") || !document.querySelector("main [aria-busy=true]")', 'the answer');
+  await new Promise(done => setTimeout(done, 900));
+  assert.equal(await page.evaluate(`!!document.getElementById(${JSON.stringify(id)})?.closest('.klar-kanban__card')?.contains(document.activeElement)`), true, 'the focus is on the card');
   assert.deepEqual(problems(page, QUIET), []);
 }));
 

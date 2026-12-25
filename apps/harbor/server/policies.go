@@ -393,6 +393,9 @@ func (o Operation) decide(r *Record, today time.Time) error {
 	r.Data["approvedBy"] = o.actor.ID
 	r.Data["approvedRevision"] = r.Revision
 	r.Data["approvedTotal"] = num(r.Data, "total")
+	if r.Kind == "credits" {
+		r.Data["approvedTotal"] = num(r.Data, "amount")
+	}
 	return nil
 }
 

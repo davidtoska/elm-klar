@@ -12,6 +12,7 @@ import Command
 import Context exposing (Context)
 import Copy
 import Copy.Portal as P
+import Copy.Quotation
 import Copy.Status as Status
 import Date.Text
 import Html exposing (Html)
@@ -24,6 +25,7 @@ import Klar.DescriptionList as DescriptionList
 import Klar.Diff as Diff
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -217,6 +219,7 @@ linesTable ctx config offer =
             , text "site" (P.site locale) .site
             , text "quantity" (P.quantity locale) (.quantity >> String.fromInt)
             , text "price" (P.price locale) (.price >> cash)
+            , text "discount" (P.discount locale) (.discount >> discountText locale)
             , text "net" (P.net locale) (.net >> cash)
             ]
         , Table.ariaLabel (P.offerLines locale)
@@ -224,6 +227,17 @@ linesTable ctx config offer =
         , Table.settings ctx.settings
         ]
         (Table.init "portal-lines-table")
+
+
+{-| The basis points of a line's discount, "5 %"; nothing for a line at full price.
+-}
+discountText : Locale -> Int -> String
+discountText locale bp =
+    if bp == 0 then
+        ""
+
+    else
+        Copy.Quotation.percent locale (toFloat bp / 100)
 
 
 {-| What changed since the revision before this one, as a field diff: header values and each

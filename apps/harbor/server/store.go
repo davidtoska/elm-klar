@@ -297,20 +297,13 @@ func canRead(a Actor, r Record) bool {
 }
 func projected(a Actor, r Record) Record {
 	r.Data = clone(r.Data)
-	if r.Kind == "products" && !can(a, "margin.read") {
-		delete(r.Data, "cost")
+	outside := a.Role == "customer" || a.Role == "supplier" || a.Role == "warehouse"
+	if !can(a, "margin.read") && (outside || r.Kind != "purchases") {
+		r.Data = Object(withoutCosts(r.Data).(map[string]any))
 	}
-	if a.Role == "customer" || a.Role == "supplier" || a.Role == "warehouse" {
-		for _, k := range []string{"cost", "margin", "internalNotes", "offers", "proposal", "snapshot", "prompt", "supplierCost"} {
+	if outside {
+		for _, k := range []string{"internalNotes", "offers", "proposal", "snapshot", "prompt"} {
 			delete(r.Data, k)
-		}
-		lines := objects(r.Data, "lines")
-		for _, l := range lines {
-			delete(l, "cost")
-			delete(l, "margin")
-		}
-		if _, ok := r.Data["lines"]; ok {
-			r.Data["lines"] = lines
 		}
 	}
 	if a.Role == "supplier" && r.Kind == "rfqs" && r.Supplier == "" {
@@ -334,8 +327,12 @@ func projected(a Actor, r Record) Record {
 		if r.Kind == "credits" {
 			delete(r.Data, "approval")
 		}
+		if r.Kind == "customers" {
+			delete(r.Data, "notes") // what the staff writes to each other about the customer
+		}
 		if r.Kind == "incidents" {
-			delete(r.Data, "batches")
+			// The quality team's working notes, and how grave it finds the matter, are its own.
+			r.Data = Object{"number": str(r.Data, "number"), "reportedAt": str(r.Data, "reportedAt")}
 		}
 	}
 	return r

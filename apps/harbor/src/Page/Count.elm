@@ -50,6 +50,7 @@ type alias Model =
     , sequence : Int
     , problems : List { field : String, message : String, batch : String }
     , notice : Maybe String
+    , saved : Bool
     }
 
 
@@ -70,7 +71,7 @@ type Out
 
 init : Model
 init =
-    { count = "", rows = [], grid = Grid.init "count-grid", review = Table.init "count-review-table", saving = False, sequence = 0, problems = [], notice = Nothing }
+    { count = "", rows = [], grid = Grid.init "count-grid", review = Table.init "count-review-table", saving = False, sequence = 0, problems = [], notice = Nothing, saved = False }
 
 
 {-| The page is left: as new, but the sequence goes on, so no command id is used twice.
@@ -159,7 +160,7 @@ update ctx scope count msg model =
                 ( model, Cmd.none, Stay )
 
             else
-                ( { model | saving = True, problems = [], notice = Nothing }
+                ( { model | saving = True, problems = [], notice = Nothing, saved = False }
                 , Counts.enter scope { key = String.join "-" [ ctx.keySeed, count.id, "count", String.fromInt model.sequence ], id = count.id, revision = count.revision, lines = sent } (Saved sent)
                 , Stay
                 )
@@ -170,9 +171,10 @@ update ctx scope count msg model =
                     Dict.fromList sent
 
                 next =
-                    { model | saving = False, sequence = model.sequence + 1, rows = List.map (\l -> Dict.get l.batch written |> Maybe.map (\n -> { l | counted = n }) |> Maybe.withDefault l) model.rows }
+                    { model | saving = False, saved = True, sequence = model.sequence + 1, rows = List.map (\l -> Dict.get l.batch written |> Maybe.map (\n -> { l | counted = n }) |> Maybe.withDefault l) model.rows }
             in
-            ( { next | grid = Grid.accept (attributes ctx.locale next) next.grid }, Cmd.none, Reload )
+            -- "Save" has nothing more to do and is disabled: the focus goes to the word that it is done.
+            ( { next | grid = Grid.accept (attributes ctx.locale next) next.grid }, Klar.focus "count-saved" NoOp, Reload )
 
         Saved sent (Err failure) ->
             let
@@ -366,6 +368,11 @@ sheetCard ctx config model =
 
                 _ ->
                     Html.text ""
+            , if model.saved && not dirty then
+                Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id "count-saved", Alert.settings ctx.settings ] (T.saved locale)
+
+              else
+                Html.text ""
             , Layout.row [ Layout.gap 3, Layout.wrap ]
                 [ Button.view
                     [ Button.id "count-save"

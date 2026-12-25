@@ -17,7 +17,7 @@ type workItem struct {
 	Number   string   `json:"number"`
 	Title    string   `json:"title"`
 	Status   string   `json:"status"`
-	Why      string   `json:"why"`   // approve, change, send, task, late, failed, short, return, incident, credit, disputed, shortage, hold
+	Why      string   `json:"why"`   // approve, change, asked, send, task, late, failed, short, return, incident, credit, disputed, shortage, hold
 	Party    string   `json:"party"` // the customer or supplier
 	Amount   int64    `json:"amount"`
 	Currency string   `json:"currency"`
@@ -33,7 +33,7 @@ type workSource struct{ why, kind, query string }
 
 // workSources are the lists a role works off, the most urgent first.
 var workSources = map[string][]workSource{
-	"sales":       {{"send", "quotations", "status=approved&owner=me"}, {"shortage", "orders", "quick=shortage&owner=me"}},
+	"sales":       {{"asked", "quotations", "quick=asked&owner=me"}, {"send", "quotations", "status=approved&owner=me"}, {"shortage", "orders", "quick=shortage&owner=me"}},
 	"commercial":  {{"approve", "quotations", "status=in+review"}, {"approve", "price-changes", "status=in+review"}, {"change", "order-changes", "status=commercial+review"}},
 	"procurement": {{"late", "purchases", "quick=late"}},
 	"warehouse":   {{"failed", "shipments", "quick=failed"}, {"short", "shipments", "quick=short-week"}, {"count", "counts", "status=open"}},

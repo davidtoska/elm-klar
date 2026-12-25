@@ -75,7 +75,7 @@ func (g *gen) afterSales(sold []soldOrder) {
 			credits++
 			amount := lineNet(quantity, num(line, "price"), num(line, "discount"))
 			ref := g.number("CN-", 1001)
-			g.put(fmt.Sprintf("credit-%03d", credits), "credits", "Credit · "+ref, "posted", o.invoice, o.customer, "", Object{"number": ref, "amount": amount, "currency": o.currency, "return": g.id(local), "reason": "Returned goods restocked", "approvedBy": "priya", "issued": day})
+			g.put(fmt.Sprintf("credit-%03d", credits), "credits", joined(titleCredit, ref), "posted", o.invoice, o.customer, "", Object{"number": ref, "amount": amount, "currency": o.currency, "return": g.id(local), "reason": "Returned goods restocked", "approvedBy": "priya", "issued": day})
 			g.event(day, 15, "priya", "credit", g.id(fmt.Sprintf("credit-%03d", credits)), "credits", ref, "Issued "+ref, "", "posted")
 		}
 	}
@@ -114,7 +114,7 @@ func (g *gen) work() {
 			status = "in progress"
 		}
 		number := g.number("PRJ-", 1001)
-		g.put(fmt.Sprintf("project-%03d", i), "projects", number+" · Installation", status, o.id, o.customer, "", Object{"number": number, "owner": "alex", "order": o.id, "due": workday(mustDay(o.date), 12).Format("2006-01-02")})
+		g.put(fmt.Sprintf("project-%03d", i), "projects", joined(number, titleProject), status, o.id, o.customer, "", Object{"number": number, "owner": "alex", "order": o.id, "due": workday(mustDay(o.date), 12).Format("2006-01-02")})
 	}
 	oslo, e := time.LoadLocation("Europe/Oslo")
 	g.fail(e)
@@ -136,8 +136,9 @@ func (g *gen) work() {
 		stamp := func(minutes int) string {
 			return time.Date(day.Year(), day.Month(), day.Day(), minutes/60, minutes%60, 0, 0, oslo).UTC().Format(time.RFC3339)
 		}
-		work := fmt.Sprintf("work-%03d", 10+k%(g.size.WorkItems-10))
-		g.put(fmt.Sprintf("booking-%03d", k), "bookings", fmt.Sprintf("Appointment · %s", work), status, g.id(work), "", "", Object{"number": g.number("BKG-", 1001), "resource": resource, "start": stamp(start), "end": stamp(end), "zone": "Europe/Oslo", "owner": "alex"})
+		n := 10 + k%(g.size.WorkItems-10)
+		work := fmt.Sprintf("work-%03d", n)
+		g.put(fmt.Sprintf("booking-%03d", k), "bookings", joined(titleAppointment, fmt.Sprintf("TASK-%03d", n+1), titles[n%4]), status, g.id(work), "", "", Object{"number": g.number("BKG-", 1001), "resource": resource, "start": stamp(start), "end": stamp(end), "zone": "Europe/Oslo", "owner": "alex"})
 	}
 	for i := 0; i < g.size.Documents && g.err == nil; i++ {
 		visibility, title := "internal", fmt.Sprintf("Operations note %03d", i)

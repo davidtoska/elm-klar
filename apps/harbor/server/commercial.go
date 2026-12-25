@@ -193,7 +193,7 @@ func (o Operation) prepareChange(order Record) (Record, error) {
 	} else if waiting != "" {
 		return order, fail(409, "changeOpen", sayf("A change of this line already waits for an answer: %s. Decide that one first.", "En endring av denne linjen venter alt på svar: %s. Avgjør den først.", waiting))
 	}
-	change, e := o.add("order-changes", joined("Change", o.siteName(order, str(line, "site")), order.Title), "commercial review", order.ID, order.Customer, "", Object{"order": order.ID, "targetRevision": order.Revision, "line": f["line"], "site": str(line, "site"), "quantity": q, "before": str(order.Data, "due"), "due": due, "reason": f["reason"], "proposer": o.actor.ID, "owner": o.actor.ID})
+	change, e := o.add("order-changes", joined(titleChange, o.siteName(order, str(line, "site")), order.Title), "commercial review", order.ID, order.Customer, "", Object{"order": order.ID, "targetRevision": order.Revision, "line": f["line"], "site": str(line, "site"), "quantity": q, "before": str(order.Data, "due"), "due": due, "reason": f["reason"], "proposer": o.actor.ID, "owner": o.actor.ID})
 	if e != nil {
 		return order, e
 	}
@@ -267,7 +267,7 @@ func (o Operation) splitHold(r Record) (Record, error) {
 	if e != nil {
 		return r, e
 	}
-	held, e := o.addNumbered("stock", joined(o.nameOf(str(r.Data, "product")), "held portion"), "quarantined", r.ID, "", "", Object{"product": str(r.Data, "product"), "warehouse": str(r.Data, "warehouse"), "bin": str(r.Data, "bin"), "holdReason": f["reason"]})
+	held, e := o.addNumbered("stock", joined(o.nameOf(str(r.Data, "product")), say("held portion", "sperret del")), "quarantined", r.ID, "", "", Object{"product": str(r.Data, "product"), "warehouse": str(r.Data, "warehouse"), "bin": str(r.Data, "bin"), "holdReason": f["reason"]})
 	if e != nil {
 		return r, e
 	}

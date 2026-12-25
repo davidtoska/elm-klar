@@ -14,6 +14,7 @@ import Copy
 import Copy.Approval as A
 import Copy.Portal as P
 import Copy.Quotation as Q
+import Copy.Report
 import Copy.Sales as T
 import Copy.Status as Status
 import Copy.Work as W
@@ -51,6 +52,7 @@ type alias QuoteView =
     , approval : Approval
     , changeRequest : Maybe { text : String, byName : String }
     , returned : Maybe Approval.Returned
+    , declined : Maybe { code : String, reason : String, byName : String }
     }
 
 
@@ -192,6 +194,7 @@ viewDecoder =
         |> andMap (D.field "approval" Approval.decoder)
         |> andMap (D.oneOf [ D.field "changeRequest" (D.nullable (D.map2 (\t n -> { text = t, byName = n }) (D.field "text" D.string) (D.field "byName" D.string))), D.succeed Nothing ])
         |> andMap Approval.returnedDecoder
+        |> andMap (D.oneOf [ D.field "declined" (D.nullable (D.map3 (\c r n -> { code = c, reason = r, byName = n }) (D.field "code" D.string) (D.field "reason" D.string) (D.field "byName" D.string))), D.succeed Nothing ])
 
 
 type alias Config msg =
@@ -262,10 +265,16 @@ body ctx config model ( detail, quote ) =
         Nothing ->
             Html.text ""
     , Approval.returnedAlert ctx quote.returned
+    , case quote.declined of
+        Just declined ->
+            Alert.view [ Alert.tone Theme.Warning, Alert.id "quotation-declined", Alert.title (Q.declinedBy locale declined.byName (Copy.Report.lostReason locale declined.code)), Alert.settings ctx.settings ] declined.reason
+
+        Nothing ->
+            Html.text ""
     , if quote.editable && List.member quote.status [ "in review", "approved" ] then
         Alert.view [ Alert.tone Theme.Warning, Alert.id "quotation-returns-to-draft", Alert.title (Q.returnsToDraftTitle locale), Alert.settings ctx.settings ] (Q.returnsToDraft locale)
 
-      else if not quote.editable then
+      else if not quote.editable && List.any (\a -> a.id == "new-revision") detail.actions then
         Alert.view [ Alert.tone Theme.Info, Alert.id "quotation-read-only", Alert.settings ctx.settings ] (Q.readOnly locale (Status.name locale quote.status))
 
       else

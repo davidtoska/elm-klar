@@ -6,7 +6,7 @@ func (o Operation) purchase(r Record) (Record, error) {
 	case "cancel-remainder":
 		r.Status = "cancelled remainder"
 		r.Data["cancelledQuantity"] = num(r.Data, "quantity") - num(r.Data, "received")
-		if _, e := o.add("outbox", "Cancel remaining · "+r.Title, "queued", r.ID, "", r.Supplier, Object{"purchase": r.ID, "quantity": num(r.Data, "cancelledQuantity"), "reason": f["reason"], "operation": o.command.ID, "configuration": 1}); e != nil {
+		if _, e := o.add("outbox", joined(say("Cancel remaining", "Avbestill resten"), r.Title), "queued", r.ID, "", r.Supplier, Object{"purchase": r.ID, "quantity": num(r.Data, "cancelledQuantity"), "reason": f["reason"], "operation": o.command.ID, "configuration": 1}); e != nil {
 			return r, e
 		}
 	case "set-lines":
@@ -55,7 +55,7 @@ func (o Operation) purchase(r Record) (Record, error) {
 		if e != nil {
 			return r, e
 		}
-		_, e = o.add("outbox", "Purchase placement · "+r.Title, "queued", r.ID, "", r.Supplier, Object{"purchase": r.ID, "operation": o.command.ID, "configuration": num(connector.Data, "configuration"), "quantity": num(r.Data, "quantity"), "total": num(r.Data, "total"), "currency": str(r.Data, "currency"), "attempts": 0})
+		_, e = o.add("outbox", joined(say("Purchase placement", "Bestilling"), r.Title), "queued", r.ID, "", r.Supplier, Object{"purchase": r.ID, "operation": o.command.ID, "configuration": num(connector.Data, "configuration"), "quantity": num(r.Data, "quantity"), "total": num(r.Data, "total"), "currency": str(r.Data, "currency"), "attempts": 0})
 		if e != nil {
 			return r, e
 		}
@@ -95,7 +95,7 @@ func (o Operation) purchase(r Record) (Record, error) {
 		if e != nil {
 			return r, e
 		}
-		receipt, e := o.add("receipts", "Receipt · "+r.Title, "posted", r.ID, r.Customer, r.Supplier, Object{"purchase": r.ID, "quantity": q, "damaged": damaged, "warehouse": warehouse.ID, "evidence": f["reason"]})
+		receipt, e := o.add("receipts", joined(titleReceipt, r.Title), "posted", r.ID, r.Customer, r.Supplier, Object{"purchase": r.ID, "quantity": q, "damaged": damaged, "warehouse": warehouse.ID, "evidence": f["reason"]})
 		if e != nil {
 			return r, e
 		}

@@ -120,10 +120,36 @@ func (s *Server) portalActions(r *http.Request, a Actor, record Record) []Action
 	for _, action := range actionCatalog(record.Kind) {
 		if contains(action.Roles, a.Role) && contains(action.States, record.Status) {
 			s.fillFields(a, record, &action)
-			out = append(out, action.inLanguage(s.languageOf(r, a)))
+			out = append(out, toCustomer(a, record.Kind, action).inLanguage(s.languageOf(r, a)))
 		}
 	}
 	return out
+}
+
+// customerWords are the actions the catalogue describes to the staff, said to the customer who takes them.
+var customerWords = map[string][2]Text{
+	"quotations.decline":    {text("Decline this offer", "Takk nei til tilbudet"), text("Tell us why, so that we can do better next time. The offer is closed, and nothing is ordered.", "Fortell oss hvorfor, så vi kan gjøre det bedre neste gang. Tilbudet lukkes, og ingenting blir bestilt.")},
+	"quotations.accept":     {text("Accept this offer", "Aksepter tilbudet"), text("You order what the offer says, at these prices. We confirm the order at once.", "Du bestiller det som står i tilbudet, til disse prisene. Vi bekrefter ordren med en gang.")},
+	"requests.edit":         {text("Edit request", "Rediger forespørsel"), text("Change what you ask for. You can do it until we have made you an offer.", "Endre det du ber om. Det kan du gjøre til vi har laget et tilbud.")},
+	"quotations.ask-change": {text("Ask for a change", "Be om endring"), text("We read your message and send you a new offer. Nothing is ordered.", "Vi leser meldingen din og sender deg et nytt tilbud. Ingenting blir bestilt.")},
+}
+
+func toCustomer(a Actor, kind string, action Action) Action {
+	words, own := customerWords[kind+"."+action.ID]
+	if a.Role != "customer" || !own {
+		return action
+	}
+	action.Label, action.LabelNb, action.Description, action.DescriptionNb = words[0].En, words[0].Nb, words[1].En, words[1].Nb
+	action.Fields = append([]Field{}, action.Fields...)
+	for i := range action.Fields {
+		if f := &action.Fields[i]; f.Key == "reason" {
+			f.Label, f.Hint = say("Your comment", "Kommentaren din"), say("We keep it with the offer.", "Vi tar vare på den sammen med tilbudet.")
+			if action.ID == "decline" {
+				f.Hint = say("Must be filled in when the reason is Other.", "Må fylles ut når årsaken er Annet.")
+			}
+		}
+	}
+	return action
 }
 
 // portalOffer answers P/portal-offer/{id}: the exact revision as it was sent, its lines, totals
@@ -315,7 +341,15 @@ func (s *Server) portalOrder(a Actor, id string) (any, error) {
 			sites[i]["shipments"] = append(sites[i]["shipments"].([]Object), Object{"number": str(sh.Data, "number"), "status": sh.Status, "quantity": num(sh.Data, "quantity"), "due": str(sh.Data, "due")})
 		}
 	}
-	return Object{"events": portalEvents(o, created, shipments), "id": o.ID, "number": o.numberIn(s.store.db), "title": o.Title, "status": o.Status, "currency": firstNonEmpty(str(o.Data, "currency"), "NOK"),
+	bills, e := recordsWhere(s.store.db, `org=? AND kind='invoices' AND parent=? AND json_extract(data,'$.direction')='customer' ORDER BY created,id`, a.Org, o.ID)
+	if e != nil {
+		return nil, e
+	}
+	invoices := []Object{}
+	for _, b := range bills {
+		invoices = append(invoices, Object{"id": b.ID, "number": b.numberIn(s.store.db), "status": b.Status, "gross": invoiceGross(b), "due": str(b.Data, "due")})
+	}
+	return Object{"invoices": invoices, "events": portalEvents(o, created, shipments), "id": o.ID, "number": o.numberIn(s.store.db), "title": o.Title, "status": o.Status, "currency": firstNonEmpty(str(o.Data, "currency"), "NOK"),
 		"total": num(o.Data, "total"), "due": firstNonEmpty(str(o.Data, "due"), str(o.Data, "date")), "ordered": orderedQuantity(o), "delivered": deliveredQuantity(o), "sites": sites, "changes": waiting}, nil
 }
 

@@ -20,7 +20,16 @@ var kindLabels = map[string]map[string]string{
 	"rfqs":          {"due": say("Needed by", "Trengs innen")},
 	"offers":        {"due": say("Delivery date", "Leveringsdato")},
 	"requests":      {"due": say("Wanted delivery date", "Ønsket leveringsdato")},
+	"outbox":        {"purchase": say("Purchase", "Innkjøp"), "attempts": say("Attempts to send", "Forsøk på å sende"), "acknowledgedAt": say("Received by the supplier", "Mottatt hos leverandøren"), "reason": say("Reason", "Begrunnelse")},
 	"shipments":     {"due": say("Delivery date", "Leveringsdato")},
+	"transfers": {"product": say("Product", "Produkt"), "source": say("From", "Fra"), "warehouse": say("To", "Til"), "shipped": say("Sent", "Sendt"),
+		"expected": say("Expected", "Ventes"), "reason": say("Reason", "Begrunnelse")},
+}
+
+// factOrder is what a page tells and in which order, for the kinds where the alphabet of the keys says nothing.
+var factOrder = map[string][]string{
+	"transfers": {"product", "quantity", "source", "warehouse", "shipped", "expected", "received", "reason"}, // the way the goods go
+	"outbox":    {"purchase", "quantity", "reason", "attempts", "acknowledgedAt"},
 }
 
 func (s *Server) dataFacts(r Record) []Fact {
@@ -41,12 +50,20 @@ func (s *Server) dataFacts(r Record) []Fact {
 		}
 	}
 	sort.Strings(keys)
+	if ordered, own := factOrder[r.Kind]; own {
+		keys = ordered
+	}
 	out := []Fact{}
 	for _, k := range keys {
+		if r.Data[k] == nil || fmt.Sprint(r.Data[k]) == "" || r.Kind == "outbox" && fmt.Sprint(r.Data[k]) == "0" {
+			continue
+		}
 		v := fmt.Sprint(r.Data[k])
 		switch k {
 		case "owner", "approvedBy", "proposer":
 			v = memberName(s.store.db, r.Org, v)
+		case "product", "source", "warehouse", "purchase":
+			v = titleOf(s.store.db, r.Org, v, v)
 		case "site":
 			v = siteName(s.store.db, r.Org, r.Customer, v)
 		case "resource":

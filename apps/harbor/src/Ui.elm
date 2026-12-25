@@ -57,7 +57,7 @@ places ctx =
                     [ ( name, visible ) ]
     in
     if ctx.user.actor.role == "customer" then
-        section "yours" [ "portal", "requests", "returns", "documents" ]
+        section "yours" [ "portal", "requests", "invoices", "returns", "documents" ]
 
     else if ctx.user.actor.role == "supplier" then
         section "yours" [ "home", "rfqs", "offers", "purchases", "documents" ]

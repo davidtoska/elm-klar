@@ -94,6 +94,7 @@ test('J24: Sam counts blind, two lines are counted again, Jamie posts the differ
 
   await typeCounts(page, 0, expected.map((n, i) => i === 0 ? n + 7 : n));
   await page.click('#count-save');
+  await page.wait('document.activeElement?.id === "count-saved"', 'harbor-r-6: the focus on the word that the count is saved');
   await page.wait('!document.querySelector("#action-submit").disabled', 'every line is counted');
   await shots(page, 'count-typed');
   await submitAction(page, 'submit');

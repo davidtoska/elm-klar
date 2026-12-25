@@ -4,6 +4,7 @@ module Copy.Quotation exposing
     , changedTo
     , conflictText
     , conflictTitle
+    , declinedBy
     , discardMine
     , discount
     , keptTheirs
@@ -129,6 +130,21 @@ returnsToDraft locale =
 readOnly : Locale -> String -> String
 readOnly locale state =
     pick locale ("This revision is " ++ state ++ " and cannot change. Use \"New revision\" to change the offer.") ("Denne revisjonen er " ++ state ++ " og kan ikke endres. Bruk «Ny revisjon» for å endre tilbudet.")
+
+
+{-| Over the customer's reason for a refused offer; the name is empty for an old one.
+-}
+declinedBy : Locale -> String -> String -> String
+declinedBy locale name reason =
+    pick locale "Declined" "Avslått"
+        ++ (if name == "" then
+                ""
+
+            else
+                pick locale " by " " av " ++ name
+           )
+        ++ ": "
+        ++ String.toLower reason
 
 
 validUntil : Locale -> String -> String

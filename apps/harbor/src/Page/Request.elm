@@ -103,16 +103,30 @@ view ctx config request =
             [ PageHeader.title (Remote.toMaybe request |> Maybe.map .title |> Maybe.withDefault (Copy.kind locale "requests"))
             , PageHeader.backLink { href = Route.href (Route.forKind org "requests"), label = Copy.kind locale "requests" }
             , PageHeader.subtitle (P.requestIntro locale)
-            , PageHeader.actions (Remote.toMaybe request |> Maybe.map (\r -> List.filter (\a -> a.id == "quote") r.actions |> List.map (quoteButton ctx config)) |> Maybe.withDefault [])
+            , PageHeader.actions (Remote.toMaybe request |> Maybe.map (\r -> List.concatMap (\id -> List.filter (\a -> a.id == id) r.actions) [ "quote", "edit" ] |> List.map (actionButton ctx config)) |> Maybe.withDefault [])
             ]
         , config.editor
         , Layout.stack [] (RemoteView.view [ RemoteView.id "request-detail", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] request (body ctx))
         ]
 
 
-quoteButton : Context -> Config msg -> Action -> Html msg
-quoteButton ctx config action =
-    Button.view [ Button.primary, Button.id "action-quote", Button.disabled config.blocked, Button.onClick (config.command (Command.OpenAction action)), Button.settings ctx.settings ] action.label
+{-| What the request asks for can be put right for as long as nothing is quoted; preparing the quotation is
+the way on.
+-}
+actionButton : Context -> Config msg -> Action -> Html msg
+actionButton ctx config action =
+    Button.view
+        [ if action.id == "quote" then
+            Button.primary
+
+          else
+            Button.secondary
+        , Button.id ("action-" ++ action.id)
+        , Button.disabled config.blocked
+        , Button.onClick (config.command (Command.OpenAction action))
+        , Button.settings ctx.settings
+        ]
+        action.label
 
 
 body : Context -> Request -> List (Html msg)
@@ -128,7 +142,7 @@ body ctx request =
     , if request.quotation /= "" then
         Alert.view [ Alert.tone Theme.Success, Alert.id "request-quotation", Alert.settings ctx.settings ]
             (P.preparedFrom locale request.quotationTitle)
-            |> (\alert -> Layout.stack [ Layout.gap 2 ] [ alert, Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.forRecord org "quotations" request.quotation))) (Copy.kind locale "quotations" ++ ": " ++ request.quotationStatus) ])
+            |> (\alert -> Layout.stack [ Layout.gap 2 ] [ alert, Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.forRecord org "quotations" request.quotation))) (Copy.kind locale "quotations" ++ ": " ++ Status.name locale request.quotationStatus) ])
 
       else
         Alert.view [ Alert.tone Theme.Info, Alert.id "request-not-prepared", Alert.settings ctx.settings ] (P.workflowNotPrepared locale ++ " " ++ P.prepareHint locale)

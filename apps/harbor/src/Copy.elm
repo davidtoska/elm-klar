@@ -286,7 +286,7 @@ description locale name =
             pick locale "New delivery days for a part of an order. Commercial and planning approve them, and then the customer." "Nye leveringsdager for en del av en ordre. Kommersiell og planlegging godkjenner dem, og så kunden."
 
         _ ->
-            pick locale "Shared operational records with explicit responsibility, revisions and evidence." "Felles driftsposter med tydelig ansvar, revisjoner og dokumentasjon."
+            ""
 
 
 {-| The intro of a page: for the people of the organisation, or for a customer or supplier who sees

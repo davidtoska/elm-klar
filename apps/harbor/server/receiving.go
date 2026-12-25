@@ -118,7 +118,7 @@ func (o Operation) receiveLines(r Record) (Record, error) {
 		}
 		files = append(files, a)
 	}
-	receipt, e := o.add("receipts", "Receipt · "+r.Title, "posted", r.ID, r.Customer, r.Supplier, Object{"purchase": r.ID, "quantity": total, "damaged": damagedTotal, "warehouse": warehouse, "evidence": f["reason"], "lines": input})
+	receipt, e := o.add("receipts", joined(titleReceipt, r.Title), "posted", r.ID, r.Customer, r.Supplier, Object{"purchase": r.ID, "quantity": total, "damaged": damagedTotal, "warehouse": warehouse, "evidence": f["reason"], "lines": input})
 	if e != nil {
 		return r, e
 	}

@@ -18,6 +18,7 @@ module Copy.Portal exposing
     , happened
     , homeIntro
     , insteadOf
+    , invoiceOf
     , net
     , newDay
     , newDayFor
@@ -33,6 +34,7 @@ module Copy.Portal exposing
     , ordersTitle
     , original
     , owner
+    , payBy
     , paymentTerms
     , prepareHint
     , preparedFrom
@@ -204,6 +206,16 @@ quantity locale =
 price : Locale -> String
 price locale =
     pick locale "Unit price" "Enhetspris"
+
+
+invoiceOf : Locale -> String -> String
+invoiceOf locale number =
+    pick locale "Invoice " "Faktura " ++ number
+
+
+payBy : Locale -> String -> String
+payBy locale day =
+    pick locale "Due " "Forfaller " ++ day
 
 
 discount : Locale -> String

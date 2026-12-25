@@ -106,9 +106,15 @@ What they found is in FINDINGS.md, "Two testers"; what it changed for the reader
 - `server/offered.go`: an action the person cannot carry out now is not offered (approving one's own credit, moving a booking that does not exist).
 - `server/lookups.go`: a field that names a record searches (`P/lookup/{kind}`); its warehouses are the person's own.
 - `server/facts.go`, `server/auditwords.go`: dates, amounts, people and approvals in words on the generic page and in the audit log. The stored trail is not rewritten.
+- `server/costs.go`: what something costs to buy, and a margin, leaves the server only for a role with `margin.read`: in data, lines, views and history. A purchase keeps its prices.
+- `server/requests.go` (`shareOut`): any quantity becomes a draft quotation. What does not divide goes to the first sites, and the line editor changes it.
+- `server/approvals.go` (`tellPreparer`, `tellCustomer`): the preparer hears when a customer asks for a change or declines; the customer hears of an invoice, and finds it on the order and in the menu.
+- `server/portal.go` (`customerWords`): actions the catalogue describes to the staff, said to the customer.
+- `Page/Shipment.elm`: every step from picking to delivery is on the page. The day of the delivery board is in its address (`?date=`).
+- After a save that removes its own button, the focus goes to the result or the next step (`Klar.focus`).
 - A refused command (403) stays in the form. Only a 401, or a 403 that says the access was taken away, ends the session (`Api.endsSession`).
 
-Tests: `server/roles_test.go` (one case per finding of the server), and cases in the browser files named after what they press.
+Tests: `server/roles_test.go` and `server/recheck_test.go` (one case per finding of the server), `browser-focus`, and cases in the browser files named after what they press.
 
 ## Speed and hardening (H35)
 

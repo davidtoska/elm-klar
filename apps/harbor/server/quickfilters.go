@@ -90,7 +90,7 @@ var quickFilters = map[string]map[string]condition{
 		"open":       fixed(`status IN (` + openOrderStates + `)`),
 		"at-risk":    atRisk,
 		"late":       func(Actor) (string, []any) { return lateSQL() },
-		"shortage":   fixed(`instr(flags,' exc:shortage ')>0`),
+		"shortage":   fixed(`(instr(flags,' exc:shortage ')>0 OR instr(flags,' short ')>0)`),
 		"credit":     fixed(`instr(flags,' exc:credit ')>0`),
 		"hold":       fixed(`instr(flags,' exc:hold ')>0`),
 		"to-invoice": fixed(`(status='fulfilled' AND json_extract(data,'$.financial')='not invoiced')`),
@@ -105,6 +105,7 @@ var quickFilters = map[string]map[string]condition{
 		"expiring":   func(Actor) (string, []any) { return expiringSQL(7) },
 		"lost":       fixed(`status IN (` + lostStates + `)`),
 		"waiting":    quotationsWaiting,
+		"asked":      fixed(`(status IN ('draft','rejected') AND json_extract(data,'$.changeRequest') IS NOT NULL)`),
 	},
 	"purchases": {
 		"today":    mine(`status IN ('placed','acknowledged','partially received') AND date=?`, onDay(0)),

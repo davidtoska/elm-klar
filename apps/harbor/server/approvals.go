@@ -72,6 +72,34 @@ func (o Operation) notifyOf(r Record, en, nb string) error {
 	return notifyOwner(o.db, o.command.ID, r, text(number+" "+en+why, number+" "+nb+why))
 }
 
+// tellPreparer tells the owner of an offer what its customer said to it; one who wrote it down for the
+// customer knows already.
+func (o Operation) tellPreparer(r Record, en, nb, why string) error {
+	owner := ownerOf(o.db, r)
+	if owner == o.actor.ID {
+		return nil
+	}
+	number := firstNonEmpty(r.numberIn(o.db), r.Title)
+	why = ": " + shortened(why, 200)
+	return notifyPerson(o.db, o.command.ID, r, owner, text(number+" "+en+inLanguage(why, "en"), number+" "+nb+inLanguage(why, "nb")))
+}
+
+// tellCustomer tells the customer's contacts that an invoice for an order has come.
+func (o Operation) tellCustomer(invoice, order Record) error {
+	contacts, e := membersWith(o.db, order.Org, []string{"customer"}, order.Customer, "")
+	if e != nil {
+		return e
+	}
+	number, about := invoice.numberIn(o.db), order.numberIn(o.db)
+	gross := humanAmount(invoiceGross(invoice), str(invoice.Data, "currency"))
+	for _, c := range contacts {
+		if e = notifyPerson(o.db, o.command.ID, invoice, str(c, "actor"), text("Invoice "+number+" for "+about+": "+inLanguage(gross, "en"), "Faktura "+number+" for "+about+": "+inLanguage(gross, "nb"))); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
 func shortened(s string, most int) string {
 	if letters := []rune(s); len(letters) > most {
 		return strings.TrimSpace(string(letters[:most])) + "…"

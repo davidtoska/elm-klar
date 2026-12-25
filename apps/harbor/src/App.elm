@@ -446,8 +446,8 @@ commandEnv model =
     , kind = desk |> Maybe.map .kind |> Maybe.withDefault (Route.kind model.route)
     , record = desk |> Maybe.map .record |> Maybe.withDefault (Route.record model.route)
     , revision =
-        -- The record page, the order or the quotation workspace, the portal offer or the request page: whichever holds the record of the address.
-        [ Remote.toMaybe model.detail, Remote.toMaybe model.quotation.quote |> Maybe.map Tuple.first, Remote.toMaybe model.order.order |> Maybe.map Tuple.first ]
+        -- The record page, the order or the quotation workspace, the delivery, the portal offer or the request page: whichever holds the record of the address.
+        [ Remote.toMaybe model.detail, Remote.toMaybe model.quotation.quote |> Maybe.map Tuple.first, Remote.toMaybe model.order.order |> Maybe.map Tuple.first, Remote.toMaybe model.pages.shipment.detail ]
             |> List.filterMap identity
             |> List.filter (\d -> d.record.id == Route.record model.route)
             |> List.head

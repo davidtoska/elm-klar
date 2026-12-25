@@ -17,6 +17,19 @@ func (o Operation) addNumbered(kind, about, status, parent, customer, supplier s
 	return o.add(kind, joined(number, about), status, parent, customer, supplier, data)
 }
 
+// The first word of a title that names no record: what the record is, in both languages.
+var (
+	titleAppointment = say("Appointment", "Avtale")
+	titleChange      = say("Change", "Endring")
+	titleCredit      = say("Credit", "Kreditnota")
+	titleReceipt     = say("Receipt", "Mottak")
+	titleSettlement  = say("Settlement", "Oppgjør")
+	titleInvoice     = say("Invoice", "Faktura")
+	titleInstall     = say("Install", "Monter")
+	titleDelivery    = say("Delivery", "Levering")
+	titleProject     = say("Installation", "Montering")
+)
+
 // joined puts the parts that say something behind each other.
 func joined(parts ...string) string {
 	said := []string{}

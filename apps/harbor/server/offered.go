@@ -16,6 +16,10 @@ func (s *Server) canStillDecide(a Actor, r Record, action string) bool {
 		}
 		view, e := approvalView(s.store.db, r, clock())
 		return e == nil && hasSeat(view, a.ID)
+	case "transfers":
+		// Goods are received by the people of the warehouse they go to.
+		own := memberWarehouses(s.store.db, a)
+		return action != "receive" || len(own) == 0 || contains(own, str(r.Data, "warehouse"))
 	case "work-items":
 		_, booked := bookingOf(s.store.db, r)
 		switch action {

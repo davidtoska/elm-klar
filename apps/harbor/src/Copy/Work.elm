@@ -47,6 +47,9 @@ why locale code =
         "send" ->
             pick locale "Approved, to send" "Godkjent, skal sendes"
 
+        "asked" ->
+            pick locale "The customer asks for a change" "Kunden ber om en endring"
+
         "change" ->
             pick locale "New delivery day to approve" "Ny leveringsdag til godkjenning"
 

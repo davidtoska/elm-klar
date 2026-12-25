@@ -101,6 +101,10 @@ func (c *Ctx) exportList() (any, error) {
 		}
 		return en
 	}
+	names, e := partyNames(s.store.db, a.Org)
+	if e != nil {
+		return nil, e
+	}
 	switch {
 	case kind == "stock-levels" || kind == "movements" || kind == "audit":
 		permission := "stock.read"
@@ -116,14 +120,14 @@ func (c *Ctx) exportList() (any, error) {
 			header = []string{pick("product", "produkt"), pick("number", "nummer"), pick("title", "tittel"), pick("warehouse", "lager"), pick("on hand", "på lager"), pick("held", "sperret"), pick("reserved", "reservert"), pick("incoming", "på vei inn"), pick("available", "disponibelt"), pick("value", "verdi"), "currency"}
 			cells = func(v any) []string {
 				x := v.(stockLevelRow)
-				return []string{x.Product, safeCSV(x.Number), safeCSV(x.Title), x.Warehouse, strconv.FormatInt(x.OnHand, 10), strconv.FormatInt(x.Held, 10), strconv.FormatInt(x.Reserved, 10), strconv.FormatInt(x.Incoming, 10), strconv.FormatInt(x.Available, 10), costCell(a, x.Value), "NOK"}
+				return []string{x.Product, safeCSV(x.Number), safeCSV(x.Title), names(x.Warehouse), strconv.FormatInt(x.OnHand, 10), strconv.FormatInt(x.Held, 10), strconv.FormatInt(x.Reserved, 10), strconv.FormatInt(x.Incoming, 10), strconv.FormatInt(x.Available, 10), costCell(a, x.Value), "NOK"}
 			}
 		case "movements":
 			l, search, scan = movementsList(a), movementSearch, scanMovement(a)
 			header = []string{"id", pick("date", "dato"), pick("batch", "parti"), pick("product", "produkt"), pick("title", "tittel"), pick("warehouse", "lager"), pick("record", "dokument"), pick("kind", "type"), pick("quantity", "antall"), pick("unit cost", "enhetskost"), "currency", pick("reason", "årsak")}
 			cells = func(v any) []string {
 				x := v.(movementRow)
-				return []string{strconv.FormatInt(x.ID, 10), day(x.At), x.Batch, x.Product, safeCSV(x.Title), x.Warehouse, x.Record, x.Kind, strconv.FormatInt(x.Quantity, 10), costCell(a, x.UnitCost), "NOK", safeCSV(x.Reason)}
+				return []string{strconv.FormatInt(x.ID, 10), day(x.At), x.Batch, x.Product, safeCSV(x.Title), names(x.Warehouse), x.Record, x.Kind, strconv.FormatInt(x.Quantity, 10), costCell(a, x.UnitCost), "NOK", safeCSV(x.Reason)}
 			}
 		default:
 			l, search, scan = auditList(a), auditSearch, scanAuditRow
@@ -141,7 +145,7 @@ func (c *Ctx) exportList() (any, error) {
 		header = []string{pick("number", "nummer"), pick("title", "tittel"), pick("state", "status"), pick("date", "dato"), pick("amount", "beløp"), pick("currency", "valuta"), pick("owner", "eier"), pick("customer", "kunde"), pick("supplier", "leverandør"), pick("warehouse", "lager")}
 		cells = func(v any) []string {
 			x := v.(Row)
-			return []string{safeCSV(x.Number), safeCSV(x.Title), x.Status, x.Date, money(x.Amount), x.Currency, x.Owner, x.Customer, x.Supplier, x.Warehouse}
+			return []string{safeCSV(x.Number), safeCSV(x.Title), x.Status, x.Date, money(x.Amount), x.Currency, safeCSV(x.Owner), names(x.Customer), names(x.Supplier), names(x.Warehouse)}
 		}
 	default:
 		return nil, fail(404, "notFound", say("This list has no export.", "Denne listen kan ikke eksporteres."))
@@ -191,6 +195,24 @@ func (c *Ctx) exportList() (any, error) {
 		return nil, e
 	}
 	return klar.File{Name: "harbor-" + kind + "-" + day(at) + ".csv", Type: "text/csv; charset=utf-8", Body: out.Bytes()}, nil
+}
+
+// partyNames gives the cells of an export the names of the customers, suppliers and warehouses.
+func partyNames(db DB, org string) (func(string) string, error) {
+	rows, e := db.Query(`SELECT id,title FROM records WHERE org=? AND kind IN ('customers','suppliers','warehouses')`, org)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	titles := map[string]string{}
+	for rows.Next() {
+		var id, title string
+		if e = rows.Scan(&id, &title); e != nil {
+			return nil, e
+		}
+		titles[id] = safeCSV(title)
+	}
+	return func(id string) string { return firstNonEmpty(titles[id], id) }, rows.Err()
 }
 
 // costCell is a cost in an export, empty for a role that may not see it.

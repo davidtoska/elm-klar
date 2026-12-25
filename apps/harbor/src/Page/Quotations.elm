@@ -12,6 +12,7 @@ import Command
 import Context exposing (Context)
 import Copy
 import Copy.Quotation as Q
+import Copy.Report
 import Copy.Sales as T
 import Copy.Status as Status
 import Date.Text
@@ -235,7 +236,7 @@ view ctx config model =
                 ++ [ Table.text (Table.columnId "date") (Q.validUntilColumn locale) (.date >> Date.Text.short locale) [ Table.width 120 ]
                    , Table.status (Table.columnId "status") (Copy.state locale) (\r -> ( Ui.statusTone r.status, Status.name locale r.status )) [ Table.width 120 ]
                    , Table.text (Table.columnId "owner") (Q.preparer locale) .owner [ Table.width 110 ]
-                   , Table.text (Table.columnId "lostReason") (Q.lostReason locale) .lostReason [ Table.width 140 ]
+                   , Table.text (Table.columnId "lostReason") (Q.lostReason locale) (.lostReason >> Copy.Report.lostReason locale) [ Table.width 140 ]
                    ]
     in
     Layout.stack [ Layout.gap 4 ]

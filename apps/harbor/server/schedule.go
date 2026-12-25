@@ -265,7 +265,7 @@ func (o Operation) book(r Record) (Record, error) {
 	if outside != "" {
 		data["override"] = outside
 	}
-	booking, e := o.add("bookings", "Appointment · "+r.Title, "scheduled", r.ID, r.Customer, "", data)
+	booking, e := o.add("bookings", joined(titleAppointment, r.Title), "scheduled", r.ID, r.Customer, "", data)
 	if e != nil {
 		return r, e
 	}

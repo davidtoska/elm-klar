@@ -13,6 +13,8 @@ import Context exposing (Context)
 import Copy.Quality as T
 import Date.Text
 import Html exposing (Html)
+import Klar
+import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -26,6 +28,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Stepper as Stepper
 import Klar.Table as Table
+import Klar.Theme as Theme
 import Page.Customer
 import Page.InspectForm as InspectForm
 import Route
@@ -33,13 +36,13 @@ import Ui
 
 
 type alias Model =
-    { inspect : Maybe InspectForm.Model, opened : Int }
+    { inspect : Maybe InspectForm.Model, opened : Int, decided : Bool }
 
 
 type Msg
     = Inspect String Return
     | InspectMsg InspectForm.Msg
-    | TableMsg
+    | NoOp
 
 
 type Out
@@ -50,7 +53,7 @@ type Out
 
 init : Model
 init =
-    { inspect = Nothing, opened = 0 }
+    { inspect = Nothing, opened = 0, decided = False }
 
 
 isDirty : Model -> Bool
@@ -62,7 +65,7 @@ update : Context -> (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out 
 update ctx scope msg model =
     case msg of
         Inspect key return ->
-            ( { inspect = Just (InspectForm.init ctx.locale (key ++ "-" ++ String.fromInt model.opened) return), opened = model.opened + 1 }, Cmd.none, Stay )
+            ( { inspect = Just (InspectForm.init ctx.locale (key ++ "-" ++ String.fromInt model.opened) return), opened = model.opened + 1, decided = False }, Cmd.none, Stay )
 
         InspectMsg inner ->
             case model.inspect of
@@ -76,21 +79,25 @@ update ctx scope msg model =
 
                         with inspect out =
                             ( { model | inspect = inspect }, Cmd.map InspectMsg cmd, out )
+
+                        -- The form is gone, and the focus with it: it goes to what came in its place.
+                        closed decided id out =
+                            ( { model | inspect = Nothing, decided = decided }, Cmd.batch [ Cmd.map InspectMsg cmd, Klar.focus id NoOp ], out )
                     in
                     case exit of
                         InspectForm.Stay ->
                             with (Just next) Stay
 
                         InspectForm.Done ->
-                            with Nothing Reload
+                            closed True "return-decided" Reload
 
                         InspectForm.Cancelled ->
-                            with Nothing Stay
+                            closed False "action-set-dispositions" Stay
 
                         InspectForm.Unauthenticated failure ->
                             with (Just next) (SignedOut failure)
 
-        TableMsg ->
+        NoOp ->
             ( model, Cmd.none, Stay )
 
 
@@ -119,6 +126,11 @@ view ctx config model remote =
             , PageHeader.actions (return |> Maybe.map buttons |> Maybe.withDefault [])
             ]
         , config.editor
+        , if model.decided then
+            Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id "return-decided", Alert.settings ctx.settings ] (T.decided ctx.locale)
+
+          else
+            Html.text ""
         , model.inspect |> Maybe.map (InspectForm.view ctx (InspectMsg >> config.toMsg)) |> Maybe.withDefault (Html.text "")
         , Layout.stack [] (RemoteView.view [ RemoteView.id "return-detail", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] remote (body ctx config))
         ]
@@ -157,7 +169,7 @@ body ctx config return =
     in
     [ progress ctx return
     , Card.view [ Card.title (T.goods locale), Card.id "return-lines" ]
-        [ Table.view (\_ -> config.toMsg TableMsg)
+        [ Table.view (\_ -> config.toMsg NoOp)
             [ Table.ariaLabel (T.goods locale)
             , Table.rowId Ids.string .id
             , Table.rowLabel .title

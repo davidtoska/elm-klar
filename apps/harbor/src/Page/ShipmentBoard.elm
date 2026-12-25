@@ -1,4 +1,4 @@
-module Page.ShipmentBoard exposing (Model, Msg, Out(..), enter, init, overlays, update, view)
+module Page.ShipmentBoard exposing (Model, Msg, Out(..), enter, follow, init, overlays, update, view)
 
 {-| Screens 18 and 20 (H19): the delivery board and the pick list of one day. The board is a
 `Kanban` with one card per delivery group (order, site, day); "Move to" on a card runs the next
@@ -17,6 +17,7 @@ import Html exposing (Html)
 import Json.Decode as D
 import Klar.Alert as Alert
 import Klar.Badge as Badge
+import Klar.Card as Card
 import Klar.ContextMenu as ContextMenu
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
@@ -50,6 +51,7 @@ type alias Model =
     , context : ContextMenu.State Group
     , refusals : Dict String String
     , busy : Bool
+    , moving : Maybe String
     , sequence : Int
     , toast : Toast.State Msg
     }
@@ -72,6 +74,7 @@ type Msg
 
 type Out
     = Stay
+    | Address String
     | SignedOut Failure
 
 
@@ -88,6 +91,7 @@ init =
     , context = ContextMenu.init "delivery-context"
     , refusals = Dict.empty
     , busy = False
+    , moving = Nothing
     , sequence = 0
     , toast = Toast.init "delivery-toast"
     }
@@ -122,8 +126,30 @@ load scope model =
         ]
 
 
-enter : (String -> String) -> Model -> ( Model, Cmd Msg )
-enter scope model =
+{-| The address may name the day ("date=2027-01-08"), and does when a day is chosen.
+-}
+dayOf : String -> Maybe String
+dayOf address =
+    String.split "&" address |> List.filter (String.startsWith "date=") |> List.head |> Maybe.map (String.dropLeft 5)
+
+
+{-| The address of the open board has changed: another day is loaded, the one that is shown is not.
+-}
+follow : (String -> String) -> String -> Model -> ( Model, Cmd Msg )
+follow scope address model =
+    if dayOf address == Nothing || dayOf address == Just model.day then
+        ( model, Cmd.none )
+
+    else
+        enter scope address { model | refusals = Dict.empty }
+
+
+enter : (String -> String) -> String -> Model -> ( Model, Cmd Msg )
+enter scope address last =
+    let
+        model =
+            { last | day = dayOf address |> Maybe.withDefault last.day }
+    in
     ( { model | warehousesAsked = True, board = Remote.refresh model.board |> loading, picks = Remote.refresh model.picks |> loading }
     , Cmd.batch
         [ load scope model
@@ -183,7 +209,26 @@ update : Context -> (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out 
 update ctx scope msg model =
     case msg of
         BoardLoaded (Ok board) ->
-            ( { model | board = Remote.Loaded board, day = board.date, picker = DatePicker.setValue (Date.fromIso board.date) model.picker }, Cmd.none, Stay )
+            -- After a move the card stands where the server has it; the focus that moved it goes there too.
+            ( { model
+                | board = Remote.Loaded board
+                , day = board.date
+                , picker = DatePicker.setValue (Date.fromIso board.date) model.picker
+                , moving =
+                    if model.busy then
+                        model.moving
+
+                    else
+                        Nothing
+              }
+            , case ( model.busy, model.moving ) of
+                ( False, Just number ) ->
+                    Cmd.map KanbanMsg (Kanban.focusCard cardIds number model.kanban)
+
+                _ ->
+                    Cmd.none
+            , Stay
+            )
 
         BoardLoaded (Err failure) ->
             failed model failure
@@ -214,7 +259,14 @@ update ctx scope msg model =
                     { model | picker = picker }
             in
             if changed then
-                reload { next | day = DatePicker.value picker |> Maybe.map Date.toIso |> Maybe.withDefault model.day } (Cmd.map DateMsg cmd) scope
+                let
+                    day =
+                        DatePicker.value picker |> Maybe.map Date.toIso |> Maybe.withDefault model.day
+
+                    ( asked, loadCmd, _ ) =
+                        reload { next | day = day } (Cmd.map DateMsg cmd) scope
+                in
+                ( asked, loadCmd, Address ("date=" ++ day) )
 
             else
                 ( next, Cmd.map DateMsg cmd, Stay )
@@ -285,12 +337,16 @@ update ctx scope msg model =
             in
             ( { model | busy = False, toast = toast }, Cmd.batch [ Cmd.map ToastMsg toastCmd, load scope model ], Stay )
 
-        MoveReply number _ (Err failure) ->
+        MoveReply number target (Err failure) ->
             if failure.status == 401 then
                 ( { model | busy = False }, Cmd.none, SignedOut failure )
 
             else
-                ( { model | busy = False, refusals = Dict.insert number (Api.message ctx.locale failure) model.refusals }, load scope model, Stay )
+                ( { model | busy = False, refusals = Dict.insert number (Api.message ctx.locale failure) model.refusals }
+                    |> putIn number (before target)
+                , Cmd.batch [ Cmd.map KanbanMsg (Kanban.focusCard cardIds number model.kanban), load scope model ]
+                , Stay
+                )
 
         ToastMsg inner ->
             Toast.update inner model.toast |> (\( toast, cmd ) -> ( { model | toast = toast }, Cmd.map ToastMsg cmd, Stay ))
@@ -305,7 +361,7 @@ advance : Context -> (String -> String) -> String -> String -> String -> Model -
 advance ctx scope number from to model =
     case ( model.busy, actionFor from to ) of
         ( False, Just action ) ->
-            ( { model | busy = True, sequence = model.sequence + 1, refusals = Dict.remove number model.refusals }
+            ( { model | busy = True, moving = Just number, sequence = model.sequence + 1, refusals = Dict.remove number model.refusals } |> putIn number to
             , Delivery.groupCommand scope (ctx.keySeed ++ "-delivery-" ++ String.fromInt model.sequence) number action (T.movedOnBoard ctx.locale) (MoveReply number to)
             )
 
@@ -313,9 +369,43 @@ advance ctx scope number from to model =
             ( model, Cmd.none )
 
 
+{-| The delivery shown in another column, until the server's board comes.
+-}
+putIn : String -> String -> Model -> Model
+putIn number column model =
+    let
+        put group =
+            if group.delivery == number then
+                { group | status = column }
+
+            else
+                group
+    in
+    { model | board = Remote.map (\board -> { board | groups = List.map put board.groups }) model.board }
+
+
+{-| The column a step came from.
+-}
+before : String -> String
+before target =
+    columns |> List.filter (\from -> actionFor from target /= Nothing) |> List.head |> Maybe.withDefault target
+
+
+columns : List String
+columns =
+    [ "planned", "picking", "packed", "dispatched", "delivered" ]
+
+
+{-| The person's role may take a delivery out of this column.
+-}
+mayMove : Context -> String -> Bool
+mayMove ctx from =
+    nextOf from |> Maybe.andThen (actionFor from) |> Maybe.map (\action -> ctx.can ("shipments." ++ action)) |> Maybe.withDefault False
+
+
 nextOf : String -> Maybe String
 nextOf from =
-    [ "picking", "packed", "dispatched", "delivered" ] |> List.filter (\to -> actionFor from to /= Nothing) |> List.head
+    columns |> List.filter (\to -> actionFor from to /= Nothing) |> List.head
 
 
 reload : Model -> Cmd Msg -> (String -> String) -> ( Model, Cmd Msg, Out )
@@ -349,11 +439,11 @@ groupItems ctx config g =
             Link.internal (Route.href (Route.forRecord ctx.user.actor.org kind id))
     in
     List.concat
-        [ case nextOf g.status of
-            Just to ->
+        [ case ( mayMove ctx g.status, nextOf g.status ) of
+            ( True, Just to ) ->
                 [ Menu.item (T.moveNext ctx.locale to) (config.toMsg (Advance g.delivery g.status)) ]
 
-            Nothing ->
+            _ ->
                 []
         , [ Menu.link (T.openOrder ctx.locale) (open "orders" g.order) ]
         , case g.members of
@@ -372,7 +462,16 @@ view ctx config model =
             ctx.locale
     in
     Layout.stack [ Layout.gap 4 ]
-        [ PageHeader.view [ PageHeader.title (T.title locale), PageHeader.subtitle (T.intro locale) ]
+        [ PageHeader.view
+            [ PageHeader.title (T.title locale)
+            , PageHeader.subtitle
+                (if List.any (mayMove ctx) columns then
+                    T.intro locale
+
+                 else
+                    T.introReading locale
+                )
+            ]
         , Layout.row [ Layout.gap 3, Layout.wrap ]
             [ DatePicker.view (DateMsg >> config.toMsg)
                 [ DatePicker.label (T.date locale)
@@ -432,30 +531,75 @@ boardView ctx config model board =
     in
     Layout.stack [ Layout.gap 2 ]
         [ ContextMenu.view (ContextMsg >> config.toMsg) [ ContextMenu.ariaLabel (T.groupMenu locale), ContextMenu.settings ctx.settings ] (groupItems ctx config) model.context
-        , Alert.view [ Alert.tone Theme.Info, Alert.settings ctx.settings ] (T.nextOnly locale)
-        , Kanban.view (KanbanMsg >> config.toMsg)
-            [ Kanban.settings ctx.settings
-            , Kanban.validateMove columnIds
-                (\change ->
-                    case actionFor (Kanban.source change) (Kanban.target change) of
-                        Just _ ->
+        , if List.any (mayMove ctx) columns then
+            Alert.view [ Alert.tone Theme.Info, Alert.settings ctx.settings ] (T.nextOnly locale)
+
+          else
+            Html.text ""
+        , if List.any (mayMove ctx) columns then
+            movable ctx config model board (List.map columnOf board.columns)
+
+          else
+            -- Nobody of this role moves a delivery, so the cards have no way to do it.
+            Layout.grid [ Layout.minColumn 180, Layout.gap 3 ]
+                (List.map
+                    (\name ->
+                        let
+                            cards =
+                                List.filter (\g -> g.status == name) board.groups
+                        in
+                        Card.view [ Card.title (T.column locale name ++ " (" ++ String.fromInt (List.length cards) ++ ")"), Card.id ("delivery-column-" ++ name) ]
+                            [ Layout.stack [ Layout.gap 4 ]
+                                (List.map (\g -> Layout.stack [ Layout.gap 1 ] [ Text.strong (g.number ++ " · " ++ g.orderTitle), card ctx config model g ]) cards)
+                            ]
+                    )
+                    board.columns
+                )
+        ]
+
+
+movable : Context -> { toMsg : Msg -> msg } -> Model -> Board -> List (Kanban.Column String Group) -> Html msg
+movable ctx config model board shown =
+    let
+        locale =
+            ctx.locale
+    in
+    Kanban.view (KanbanMsg >> config.toMsg)
+        [ Kanban.settings ctx.settings
+        , Kanban.validateMove columnIds
+            (\change ->
+                case actionFor (Kanban.source change) (Kanban.target change) of
+                    Just _ ->
+                        if model.busy then
+                            Just (T.stillMoving locale)
+
+                        else if mayMove ctx (Kanban.source change) then
                             Nothing
 
-                        Nothing ->
-                            Just (T.nextOnly locale)
-                )
-            , Kanban.disabled model.busy
-            ]
-            { label = T.boardLabel locale
-            , columns = Remote.Loaded (List.map columnOf board.columns)
-            , columnIds = columnIds
-            , cardIds = cardIds
-            , cardId = .delivery
-            , title = \g -> g.number ++ " · " ++ g.orderTitle
-            , content = card ctx config model
-            }
-            model.kanban
+                        else
+                            Just (T.mayNotMove locale)
+
+                    Nothing ->
+                        Just (T.nextOnly locale)
+            )
+        , Kanban.saves
+            (\number ->
+                if model.busy && model.moving == Just number then
+                    Remote.Loading
+
+                else
+                    Remote.NotAsked
+            )
         ]
+        { label = T.boardLabel locale
+        , columns = Remote.Loaded shown
+        , columnIds = columnIds
+        , cardIds = cardIds
+        , cardId = .delivery
+        , title = \g -> g.number ++ " · " ++ g.orderTitle
+        , content = card ctx config model
+        }
+        model.kanban
 
 
 card : Context -> { toMsg : Msg -> msg } -> Model -> Group -> Html msg

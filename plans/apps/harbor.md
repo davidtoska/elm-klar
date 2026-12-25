@@ -501,7 +501,7 @@ record page.
 | 48 | `/returns/{id}`, `/returns/new` | Return | steps, lines with disposition, credit note; new return in three steps | `Stepper`, `Table`, `Form` (`Spec.step`, `Spec.rows`), `Select`, `ConfirmDialog` | H31 |
 | 49 | `/incidents`, `/incidents/{id}` | Incidents | a quality problem, its hold and what it affects | `ServerList`, `DescriptionList`, `Table`, `Alert` | H31 |
 | 50 | `/admin/policies` | Approval policies | rules that add approval steps | `RuleBuilder`, `Rule`, `Sortable`, `Switch`, `Modal`, `Table` | H32 |
-| 51 | `/admin/integrations` | Integrations and matching settings | outbox list with its messages; match tolerances | `ServerList`, `Drawer`, `JsonViewer`, `Form`, `NumberInput`, `MoneyInput` | H32 |
+| 51 | `/admin/integrations` | Integrations and matching settings | outbox list with its messages; match tolerances | `ServerList`, `Drawer`, `DescriptionList`, `Form`, `NumberInput`, `MoneyInput` | H32 |
 | 52 | `/prices/{list}` | Price list | edit prices in a grid, adjust by rule, approve | `DataGrid`, `Tabs`, `Toolbar`, `Modal`, `Table`, `Alert`, `ApprovalFlow` | H37 |
 | 53 | `/stock/counts`, `/stock/counts/{id}` | Cycle counts | blind count sheet, variance approval | `ServerList`, `DataGrid`, `Table` (`groupBy`), `Stat`, `ApprovalFlow` | H38 |
 | 54 | `/orders/{id}/recovery` | Recovery plan | a disrupted order: options, approvals, customer | `Compare`, `AiReview`, `ApprovalFlow`, `Alert`, `Stat` | H41 |
@@ -722,7 +722,7 @@ retry and kept rows, forbidden as in section 2); only what is specific is writte
     shipments affected (the hold view of screen 11), actions resolve and release.
 50. **Approval policies.** Section 5 C.
 51. **Integrations and matching settings.** The outbox as a server list; a row opens a `Drawer`
-    with the message (`JsonViewer`). A form for the match tolerances (percent, amount, freight).
+    with the message (`DescriptionList`; raw JSON was no text for a person). A form for the match tolerances (percent, amount, freight).
 52. **Price list.** Section 5 H.
 53. **Cycle counts.** Section 5 I.
 54. **Recovery plan.** For an order with an exception: the facts, the options side by side in
@@ -1223,7 +1223,6 @@ not listed.
 | `CommentThread` | 7, 9, 27, 28 (H26) |
 | `Markdown` | 25 |
 | `UploadQueue` | 16, 19 (evidence) |
-| `JsonViewer` | 51 |
 | `FileDrop`, `AiReview` | 55; 54 (tail) |
 | `Workflow`, `Workflow.Codec`, `WorkflowBuilder`, `History`, `Menubar` | today's process editor on the generic record page (kept as it is, not a counted screen) |
 
@@ -1803,7 +1802,7 @@ every other slice of this plan is `[x]` (it is the fifth CSV import among the te
   Server: policy `create`, `edit`, `enable`, `disable`, `reorder`, `P/policies/count`,
   `PUT P/settings/matching`, the outbox list. Client: `Page/Policies.elm` (`RuleBuilder` with the
   fields of the facts table, `Rule.withOperators`, `matchCount`, `Sortable`, `Rule.describe` in the
-  list), `Page/Integrations.elm` (outbox list with `JsonViewer` drawer, the matching tolerance
+  list), `Page/Integrations.elm` (outbox list with a drawer of named fields, the matching tolerance
   form). Tests: the three H32 tests; browser J22. Done when: those pass; a rule with an operator
   outside the Go list cannot be built in the UI; Taylor sees the policies read-only. Run:
   `-run 'TestUnknownOperator|TestPolicyCount|TestMatchingSettings'`.

@@ -283,7 +283,7 @@ func (g *gen) openOrders() {
 					day := workday(workday(g.today, 0), planned%5).Format("2006-01-02")
 					planned++
 					site := str(lines[k], "site")
-					g.put(fmt.Sprintf("shipment-open-%03d-%d-%d", made, k, part), "shipments", joined("Delivery", siteName(g.tx, g.org, c.id, site), number), "planned", g.id(local), c.id, "", Object{"order": g.id(local), "line": str(lines[k], "id"), "product": cl.p.id, "site": site, "quantity": quantity, "due": day, "number": g.number("SHP-", 10001), "warehouse": g.whs[wh]})
+					g.put(fmt.Sprintf("shipment-open-%03d-%d-%d", made, k, part), "shipments", joined(titleDelivery, siteName(g.tx, g.org, c.id, site), number), "planned", g.id(local), c.id, "", Object{"order": g.id(local), "line": str(lines[k], "id"), "product": cl.p.id, "site": site, "quantity": quantity, "due": day, "number": g.number("SHP-", 10001), "warehouse": g.whs[wh]})
 				}
 			}
 		}

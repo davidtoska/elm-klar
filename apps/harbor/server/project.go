@@ -206,6 +206,10 @@ func flagsFor(r Record) string {
 		case "delivery failed":
 			add("exc:failed")
 		}
+		// Another exception (a later day the customer accepted, a delay) does not bring the missing goods.
+		if num(d, "unallocated") > 0 && contains([]string{"confirmed", "fulfilling", "on hold"}, r.Status) {
+			add("short")
+		}
 		if truthy(d, "rush") {
 			add("rush")
 		}

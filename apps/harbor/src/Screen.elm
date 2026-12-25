@@ -221,7 +221,11 @@ allowedScreen user route =
             ShowIntegrations
 
         Route.Kind "schedule" ->
-            ShowSchedule
+            if user.actor.role == "customer" then
+                ShowNoAccess "delivery.read"
+
+            else
+                ShowSchedule
 
         Route.Kind "shipments" ->
             ShowShipments

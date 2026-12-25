@@ -287,9 +287,12 @@ func orderView(db DB, org string, r Record, today time.Time) (Object, error) {
 		l.SiteName = names[l.Site]
 		l.LateQuantity, l.RevisedDue = lateUnits(stored[l.ID])
 	}
-	own := make([]demandLine, len(lines))
-	for i, l := range lines {
-		own[i] = demandLine{ID: l.ID, Product: l.Product, Warehouse: warehouse, Due: l.Due, Position: l.Position, Quantity: l.Quantity - l.Delivered, Reserved: l.Reserved, Own: true}
+	own := []demandLine{}
+	for _, l := range lines {
+		if r.Status == "cancelled" || r.Status == "closed" {
+			break // nothing more is delivered, so nothing is missing
+		}
+		own = append(own, demandLine{ID: l.ID, Product: l.Product, Warehouse: warehouse, Due: l.Due, Position: l.Position, Quantity: l.Quantity - l.Delivered, Reserved: l.Reserved, Own: true})
 	}
 	avail, e := availabilityOf(db, org, r.ID, own, today)
 	if e != nil {
@@ -299,6 +302,9 @@ func orderView(db DB, org string, r Record, today time.Time) (Object, error) {
 	for i := range lines {
 		l := &lines[i]
 		l.Availability = avail[l.ID]
+		if l.Availability.Incoming == nil {
+			l.Availability.Incoming = []incomingPart{}
+		}
 		net += l.Net
 		vat += (l.Net*l.Vat + 5000) / 10000
 		quotedCost += l.Cost * l.Quantity
@@ -338,7 +344,7 @@ func orderView(db DB, org string, r Record, today time.Time) (Object, error) {
 	}
 	return Object{
 		"lines": lines, "chain": chain, "documents": docs, "reserved": reserved, "short": short,
-		"fulfilment": r.Status, "financial": str(r.Data, "financial"), "exception": firstNonEmpty(str(r.Data, "exception"), "none"),
+		"fulfilment": r.Status, "financial": str(r.Data, "financial"), "exception": exceptionOf(r.Status, str(r.Data, "exception")),
 		"warehouse": warehouse, "currency": firstNonEmpty(str(r.Data, "currency"), "NOK"),
 		"net": net, "vat": vat, "gross": net + vat, "quotedCost": quotedCost, "currentCost": currentCost, "edit": edit,
 	}, nil
@@ -368,9 +374,18 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// exceptionOf is what stands in the way of an order, on its page and in the list; nothing does once it is
+// cancelled.
+func exceptionOf(status, stored string) string {
+	if status == "cancelled" {
+		return "none"
+	}
+	return firstNonEmpty(stored, "none")
+}
+
 // orderRow is an Orders list row with what puts the order at risk (screen 2): the units no
 // reservation or delivery covers within riskHorizon days, the first day they are due, and whether
-// the promised day has passed. The exception is in the flags.
+// the promised day has passed.
 type orderRow struct {
 	Row
 	Short   int64  `json:"short"`
@@ -378,6 +393,7 @@ type orderRow struct {
 	Late    bool   `json:"late"`
 	// Financial is the order's own word: not invoiced, invoiced, partially settled, settled or credited.
 	Financial string `json:"financial"`
+	Exception string `json:"exception"`
 }
 
 func orderRows(db DB, page any) (any, error) {
@@ -388,10 +404,11 @@ func orderRows(db DB, page any) (any, error) {
 	out := make([]any, 0, len(items))
 	for _, item := range items {
 		row := orderRow{Row: item.(Row)}
-		if e := db.QueryRow(`SELECT coalesce(json_extract(data,'$.financial'),'') FROM records WHERE id=?`, row.ID).Scan(&row.Financial); e != nil {
+		if e := db.QueryRow(`SELECT coalesce(json_extract(data,'$.financial'),''),coalesce(json_extract(data,'$.exception'),'') FROM records WHERE id=?`, row.ID).Scan(&row.Financial, &row.Exception); e != nil {
 			return nil, e
 		}
 		row.Financial = firstNonEmpty(row.Financial, "not invoiced")
+		row.Exception = exceptionOf(row.Status, row.Exception)
 		if contains([]string{"confirmed", "fulfilling", "on hold"}, row.Status) {
 			row.Late = row.Date != "" && row.Date < todayString()
 			if e := db.QueryRow(`SELECT coalesce(sum(quantity-delivered-reserved),0), coalesce(min(due),'') FROM order_lines WHERE order_id=? AND reserved+delivered<quantity AND due<=?`, row.ID, dayFrom(riskHorizon)).Scan(&row.Short, &row.ShortBy); e != nil {

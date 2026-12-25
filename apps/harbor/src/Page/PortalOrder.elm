@@ -63,7 +63,12 @@ type alias Order =
     , sites : List Site
     , events : List Event
     , changes : List Page.Portal.Card
+    , invoices : List Invoice
     }
+
+
+type alias Invoice =
+    { id : String, number : String, status : String, gross : Int, due : String }
 
 
 {-| What happened: the order placed, a shipment sent or delivered.
@@ -87,6 +92,7 @@ decoder =
         |> andMap (D.field "sites" (D.list siteDecoder))
         |> andMap (D.field "events" (D.list (D.map4 Event (D.field "at" D.string) (D.field "code" D.string) (D.field "number" D.string) (D.field "quantity" D.int))))
         |> andMap (D.field "changes" (D.list Page.Portal.cardDecoder))
+        |> andMap (D.field "invoices" (D.list (D.map5 Invoice (D.field "id" D.string) (D.field "number" D.string) (D.field "status" D.string) (D.field "gross" D.int) (D.field "due" D.string))))
 
 
 siteDecoder : Decoder Site
@@ -142,11 +148,33 @@ body ctx config order =
         ]
     , Page.Portal.section ctx ctx.user.actor.org "portal-delivery-changes" (P.deliveryChanges locale) order.changes (Page.Portal.changeFields ctx)
     , Progress.view [ Progress.label (P.deliveredOf locale order.delivered order.ordered), Progress.outOf order.delivered (max 1 order.ordered), Progress.showValue, Progress.settings ctx.settings ]
+    , invoicesCard ctx order
     , history ctx order.events
     , Text.heading (P.sitesTitle locale)
     , Layout.stack [ Layout.gap 4 ] (List.map (siteCard ctx config) order.sites)
     , config.discussion
     ]
+
+
+invoicesCard : Context -> Order -> Html msg
+invoicesCard ctx order =
+    let
+        locale =
+            ctx.locale
+
+        line invoice =
+            Layout.row [ Layout.gap 3, Layout.wrap ]
+                [ Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.forRecord ctx.user.actor.org "invoices" invoice.id))) (P.invoiceOf locale invoice.number)
+                , Text.paragraph (money ctx order.currency invoice.gross)
+                , Text.caption (P.payBy locale (Date.Text.short locale invoice.due))
+                , Badge.status (Ui.statusTone invoice.status) (Status.name locale invoice.status)
+                ]
+    in
+    if List.isEmpty order.invoices then
+        Html.text ""
+
+    else
+        Card.view [ Card.title (Copy.kind locale "invoices"), Card.id "portal-invoices" ] [ Layout.stack [ Layout.gap 2 ] (List.map line order.invoices) ]
 
 
 history : Context -> List Event -> Html msg

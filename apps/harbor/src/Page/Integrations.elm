@@ -10,17 +10,17 @@ import Api.Policies as Policies exposing (Limits, Message)
 import Context exposing (Context)
 import Copy.Policies as T
 import Copy.Sales
+import Date.Text
 import Dict exposing (Dict)
 import Html exposing (Html)
-import Json.Decode as D
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date
+import Klar.DescriptionList as DescriptionList
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
-import Klar.JsonViewer as JsonViewer
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
@@ -47,8 +47,7 @@ type alias Model =
     , asked : Bool
     , drawer : Drawer.State
     , open : Maybe Message
-    , content : Remote D.Value
-    , viewer : JsonViewer.State
+    , content : Remote (List { label : String, value : String })
     , limits : Remote Limits
     , form : Form
     , busy : Bool
@@ -67,10 +66,9 @@ type Msg
     | SetState String
     | ClearFilters
     | OpenMessage Message
-    | ContentCame String (Result Failure D.Value)
+    | ContentCame String (Result Failure (List { label : String, value : String }))
     | RetryContent
     | DrawerMsg Drawer.Msg
-    | ViewerMsg JsonViewer.Msg
     | LimitsCame (Result Failure Limits)
     | RetryLimits
     | PercentMsg NumberInput.Msg
@@ -98,7 +96,6 @@ init =
     , drawer = Drawer.init "outbox-drawer"
     , open = Nothing
     , content = Remote.NotAsked
-    , viewer = JsonViewer.init "outbox-content"
     , limits = Remote.NotAsked
     , form = emptyForm
     , busy = False
@@ -230,7 +227,7 @@ update ctx scope msg model =
         OpenMessage message ->
             Drawer.open "" model.drawer
                 |> (\( drawer, cmd ) ->
-                        ( { model | drawer = drawer, open = Just message, content = Remote.Loading, viewer = JsonViewer.init "outbox-content" }
+                        ( { model | drawer = drawer, open = Just message, content = Remote.Loading }
                         , Cmd.batch [ Cmd.map DrawerMsg cmd, getContent scope message ]
                         , Stay
                         )
@@ -253,9 +250,6 @@ update ctx scope msg model =
 
         DrawerMsg inner ->
             Drawer.update inner model.drawer |> (\( drawer, cmd ) -> ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, Stay ))
-
-        ViewerMsg inner ->
-            JsonViewer.update inner model.viewer |> (\( viewer, cmd ) -> ( { model | viewer = viewer }, Cmd.map ViewerMsg cmd, Stay ))
 
         LimitsCame result ->
             case result of
@@ -400,10 +394,10 @@ overlays ctx model =
                 (RemoteView.view [ RemoteView.id "outbox-message", RemoteView.onRetry RetryContent, RemoteView.settings ctx.settings ]
                     model.content
                     (\content ->
-                        [ JsonViewer.view ViewerMsg
-                            [ JsonViewer.ariaLabel (T.content ctx.locale), JsonViewer.rootLabel (T.content ctx.locale), JsonViewer.settings ctx.settings ]
-                            model.viewer
-                            content
+                        [ Card.view [ Card.id "outbox-content", Card.title (T.content ctx.locale) ]
+                            [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ]
+                                (List.map (\fact -> DescriptionList.text fact.label (Date.Text.either ctx.settings fact.value)) content)
+                            ]
                         ]
                     )
                 )

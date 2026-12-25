@@ -129,9 +129,11 @@ test('The order of the steps is moved with a button; Taylor reads the policies w
   await withPage(async page => {
     await harborSignIn(page, server.url, users.drew, '/#/harbor/policies');
     await page.wait(`!!document.querySelector('#policy-edit-${first[1]}')`, 'the second policy');
-    await page.evaluate(`(() => { let row = document.querySelector('#policy-edit-${first[1]}'); while (!row.querySelector('button[aria-label*="up" i]')) row = row.parentElement; row.querySelector('button[aria-label*="up" i]').id = 'up-under-test'; })()`);
-    await page.click('#up-under-test');
+    await page.evaluate(`(() => { let row = document.querySelector('#policy-edit-${first[1]}'); while (!row.querySelector('button[aria-label*="up" i]')) row = row.parentElement; row.querySelector('button[aria-label*="up" i]').dataset.test = 'up'; })()`);
+    await page.click('[data-test=up]');
     await until(purchases, ids => ids[0] === first[1] && ids[1] === first[0], 'moved');
+    await see(page, 'The policy is saved.');
+    assert.match(await page.evaluate('document.activeElement.getAttribute("aria-label") ?? ""'), / up$/, 'harbor-r-6: the focus stays on the button');
     assert.deepEqual(problems(page, allowed), []);
   });
   await withPage(async page => {
@@ -174,10 +176,12 @@ test('A placed purchase is a message in the outbox with its content; the limits 
     await page.click('#outbox-clear');
     await page.wait('document.querySelectorAll("tbody tr td:nth-child(1)").length === 1 && !document.querySelector("main [aria-busy=true]")', 'the message again');
     await page.click('tbody tr td:nth-child(1)');
-    await page.wait('!!document.querySelector("[role=tree]")', 'the content');
-    assert.match(await page.evaluate('document.querySelector("[role=dialog]").innerText'), /Queued/);
+    await page.wait('!!document.querySelector("#outbox-content")', 'the content');
+    const message = await page.evaluate('document.querySelector("[role=dialog]").innerText');
+    assert.match(message, /Queued[\s\S]*Purchase\s+PO-\d+ · [\s\S]*Total\s+[A-Z]{3} [\d,]+\.\d\d/, 'named fields, with the amount in money');
+    assert.doesNotMatch(message, /[{}"]|purchases_|harbor-/, 'no ids and no JSON');
     await page.key('Escape');
-    await page.wait('!document.querySelector("[role=tree]")', 'the drawer closed');
+    await page.wait('!document.querySelector("#outbox-content")', 'the drawer closed');
 
     // Outside the bounds: marked at the field, and nothing is sent.
     await fill(page, '#limit-amount', '20000');

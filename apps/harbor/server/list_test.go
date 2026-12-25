@@ -359,7 +359,7 @@ func httpGetBody(t *testing.T, base, who, path string) (int, string) {
 // TestStockListsScopedToWarehouses: sam (Oslo, Drammen) and ingrid (Bergen) never see another
 // warehouse's rows in stock levels, batches, movements or their exports; a manager sees all.
 func TestStockListsScopedToWarehouses(t *testing.T) {
-	_, base := listServer(t)
+	s, base := listServer(t)
 	own := map[string][]string{"sam": {"harbor-warehouse-0", "harbor-warehouse-3"}, "ingrid": {"harbor-warehouse-1"}}
 	for _, list := range []string{"stock-levels", "batches", "movements"} {
 		size := "?pageSize=100"
@@ -392,12 +392,16 @@ func TestStockListsScopedToWarehouses(t *testing.T) {
 			if e != nil || len(rows) < 2 {
 				t.Fatalf("%s export %s: %v rows %d", list, who, e, len(rows))
 			}
+			names := []string{}
+			for _, id := range warehouses {
+				names = append(names, text(record(t, s, id).Title, "").En)
+			}
 			for _, row := range rows[1:] {
 				column := 3
 				if list == "movements" {
 					column = 5
 				}
-				if !contains(warehouses, row[column]) {
+				if !contains(names, row[column]) {
 					t.Fatalf("%s export %s has another warehouse: %v", list, who, row)
 				}
 			}

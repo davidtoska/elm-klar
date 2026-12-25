@@ -88,6 +88,7 @@ test('An order without a quotation: New order, a product line, confirm; then the
   await page.wait(canSave, 'Save');
   await page.click(SAVE);
   await page.wait('!!document.querySelector("#order-amend")', 'the table again');
+  await page.wait('document.activeElement?.id === "order-amend"', 'harbor-r-6: the focus on the button that opened the editor');
   assert.equal((await orderOf(id)).view.reserved, 3);
   assert.deepEqual(problems(page, /401/), []);
 }));

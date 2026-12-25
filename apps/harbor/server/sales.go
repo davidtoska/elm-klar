@@ -155,8 +155,11 @@ func (o Operation) quotation(r Record) (Record, error) {
 		r.Status = map[string]string{"reject": "rejected", "decline": "declined"}[o.command.Action]
 		r.Data["lostReason"] = f["reasonCode"]
 		if o.command.Action == "decline" {
-			r.Data["reviewReason"] = f["reason"]
+			r.Data["reviewReason"], r.Data["declinedBy"] = strings.TrimSpace(f["reason"]), o.actor.ID
 			delete(r.Data, "approval")
+			if e := o.tellPreparer(r, "was declined", "ble avslått", firstNonEmpty(strings.TrimSpace(f["reason"]), codeName(f["reasonCode"]))); e != nil {
+				return r, e
+			}
 			break
 		}
 		o.sendBack(&r, "returned")
@@ -174,6 +177,9 @@ func (o Operation) quotation(r Record) (Record, error) {
 		backToDraft(&r)
 		delete(r.Data, "sentAt")
 		r.Data["changeRequest"] = Object{"text": message, "by": o.actor.ID, "byName": o.actor.Name, "at": now(), "revision": r.Revision}
+		if e := o.tellPreparer(r, "came back: the customer asks for a change", "kom tilbake: kunden ber om en endring", message); e != nil {
+			return r, e
+		}
 	case "send":
 		if str(r.Data, "validUntil") == "" {
 			return r, noValidity()
@@ -199,7 +205,7 @@ func (o Operation) quotation(r Record) (Record, error) {
 		data["quotationRevision"] = r.Revision
 		data["financial"] = "not invoiced"
 		data["exception"] = "none"
-		for _, k := range []string{"number", "previous", "revisionNumber", "validUntil", "approval", "changeRequest", "sentAt", "supersededBy", "underFloor", "underFloorLines"} {
+		for _, k := range []string{"number", "previous", "revisionNumber", "validUntil", "approval", "changeRequest", "sentAt", "supersededBy", "underFloor", "underFloorLines", "reviewReason"} {
 			delete(data, k)
 		}
 		order, e := o.addNumbered("orders", o.nameOf(r.Customer), "confirmed", r.ID, r.Customer, "", data)
@@ -330,12 +336,12 @@ func (o Operation) order(r Record) (Record, error) {
 		if n > 0 {
 			return r, fail(409, "exists", say("This order already has an installation project.", "Ordren har alt et monteringsprosjekt."))
 		}
-		project, e := o.addNumbered("projects", joined("Installation", o.nameOf(r.Customer)), "planned", r.ID, r.Customer, "", Object{"due": str(r.Data, "due"), "owner": "alex"})
+		project, e := o.addNumbered("projects", joined(titleProject, o.nameOf(r.Customer)), "planned", r.ID, r.Customer, "", Object{"due": str(r.Data, "due"), "owner": "alex"})
 		if e != nil {
 			return r, e
 		}
 		for _, l := range objects(r.Data, "lines") {
-			if _, e = o.addNumbered("work-items", joined("Install", o.siteName(r, str(l, "site"))), "ready", project.ID, r.Customer, "", Object{"owner": "alex", "due": str(r.Data, "due"), "site": str(l, "site"), "installation": 1, "order": r.ID, "dependencies": []string{}}); e != nil {
+			if _, e = o.addNumbered("work-items", joined(titleInstall, o.siteName(r, str(l, "site"))), "ready", project.ID, r.Customer, "", Object{"owner": "alex", "due": str(r.Data, "due"), "site": str(l, "site"), "installation": 1, "order": r.ID, "dependencies": []string{}}); e != nil {
 				return r, e
 			}
 		}
@@ -356,7 +362,7 @@ func (o Operation) order(r Record) (Record, error) {
 		if e = o.save(&r); e != nil {
 			return r, e
 		}
-		return invoice, nil
+		return invoice, o.tellCustomer(invoice, r)
 	case "cancel-remainder":
 		var active int
 		if e := o.db.QueryRow(`SELECT count(*) FROM records WHERE org=? AND kind='shipments' AND parent=? AND status NOT IN ('delivered','cancelled')`, r.Org, r.ID).Scan(&active); e != nil {
@@ -373,6 +379,7 @@ func (o Operation) order(r Record) (Record, error) {
 		}
 		r.Status = "cancelled"
 		r.Data["cancelReason"] = f["reason"]
+		r.Data["exception"], r.Data["unallocated"] = "none", 0 // nothing is waited for any more
 	}
 	return r, o.save(&r)
 }

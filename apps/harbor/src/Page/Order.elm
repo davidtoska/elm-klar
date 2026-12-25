@@ -29,6 +29,7 @@ import Copy.Work as W
 import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -127,6 +128,7 @@ type Msg
     | DrawerMsg Drawer.Msg
     | EditorMsg Lines.Msg
     | Amend Bool
+    | NoOp
 
 
 {-| What the page tells Main: nothing, or that the session ended.
@@ -167,6 +169,9 @@ update ctx scope msg model =
         DocumentsMsg _ ->
             ( model, Cmd.none, Stay )
 
+        NoOp ->
+            ( model, Cmd.none, Stay )
+
         Loaded (Ok (( detail, order ) as answer)) ->
             let
                 same =
@@ -188,7 +193,14 @@ update ctx scope msg model =
             case Remote.toMaybe model.order |> Maybe.andThen (Tuple.second >> .edit) of
                 Just edit ->
                     ( { model | amending = on, editor = Lines.received ctx edit.sites (currencyOf edit) False edit.lines (Lines.init "order-line-editor") }
-                    , Cmd.none
+                    , Klar.focus
+                        (if on then
+                            "order-amend-cancel"
+
+                         else
+                            "order-amend"
+                        )
+                        NoOp
                     , Stay
                     )
 
@@ -207,10 +219,10 @@ update ctx scope msg model =
                     in
                     case out of
                         Lines.Saved ->
-                            reload { model | editor = editor, amending = False }
+                            reload { model | editor = editor, amending = False } |> onAmend model
 
                         Lines.SavedForReview ->
-                            reload { model | editor = editor, amending = False }
+                            reload { model | editor = editor, amending = False } |> onAmend model
 
                         Lines.Stale ->
                             reload { model | editor = editor }
@@ -249,6 +261,17 @@ update ctx scope msg model =
                     ( model, Cmd.none, Stay )
 
 
+{-| The editor of a confirmed order closes when it is saved; the focus goes to the button that opened it.
+-}
+onAmend : Model -> ( Model, Cmd Msg, Out ) -> ( Model, Cmd Msg, Out )
+onAmend before ( model, cmd, out ) =
+    if before.amending then
+        ( model, Cmd.batch [ cmd, Klar.focus "order-amend" NoOp ], out )
+
+    else
+        ( model, cmd, out )
+
+
 {-| The `Mod+S` of the workspace: Save of the line editor.
 -}
 save : Msg
@@ -275,8 +298,8 @@ viewDecoder =
         |> field "net" D.int
         |> field "vat" D.int
         |> field "gross" D.int
-        |> field "quotedCost" D.int
-        |> field "currentCost" D.int
+        |> orZero "quotedCost"
+        |> orZero "currentCost"
         |> field "edit" (D.nullable (D.map3 Edit (D.field "lines" (D.list Lines.rowDecoder)) (D.field "sites" (D.list (D.map2 (\i n -> { id = i, name = n }) (D.field "id" D.string) (D.field "name" D.string)))) (D.field "currency" D.string)))
 
 
@@ -292,13 +315,20 @@ lineDecoder =
         |> field "reserved" D.int
         |> field "delivered" D.int
         |> field "net" D.int
-        |> field "cost" D.int
-        |> field "currentCost" D.int
+        |> orZero "cost"
+        |> orZero "currentCost"
         |> field "due" D.string
         |> field "availability" Availability.decoder
         |> field "siteName" D.string
         |> field "lateQuantity" D.int
         |> field "revisedDue" D.string
+
+
+{-| A cost: absent for a role that may not see it.
+-}
+orZero : String -> Decoder (Int -> b) -> Decoder b
+orZero name =
+    D.map2 (|>) (D.oneOf [ D.field name D.int, D.succeed 0 ])
 
 
 field : String -> Decoder a -> Decoder (a -> b) -> Decoder b
@@ -411,19 +441,23 @@ body ctx config model ( detail, order ) =
             (T.exception locale ++ ": " ++ Status.name locale order.exception)
         ]
     , creditHold ctx detail order
-    , Alert.view
-        [ Alert.tone
-            (if order.short > 0 then
-                Theme.Warning
+    , if List.member order.fulfilment [ "cancelled", "closed" ] then
+        Html.text ""
 
-             else
-                Theme.Success
-            )
-        , Alert.id "order-availability"
-        , Alert.title (T.reservedShort locale order.reserved order.short)
-        , Alert.settings ctx.settings
-        ]
-        (Availability.summary locale availability)
+      else
+        Alert.view
+            [ Alert.tone
+                (if order.short > 0 then
+                    Theme.Warning
+
+                 else
+                    Theme.Success
+                )
+            , Alert.id "order-availability"
+            , Alert.title (T.reservedShort locale order.reserved order.short)
+            , Alert.settings ctx.settings
+            ]
+            (Availability.summary locale availability)
     , Stepper.view [ Stepper.current 1, Stepper.nonLinear, Stepper.onSelect (SelectStep >> config.toMsg), Stepper.ariaLabel (T.documentChain locale), Stepper.settings ctx.settings ]
         [ quotationStep
         , Stepper.step (Copy.kind locale "orders") |> Stepper.withCount 1
@@ -639,10 +673,18 @@ moneyPanel ctx order =
             [ Stat.view [ Stat.label (T.net locale), Stat.money (nok order.net), Stat.settings ctx.settings ]
             , Stat.view [ Stat.label (T.vat locale), Stat.money (nok order.vat), Stat.settings ctx.settings ]
             , Stat.view [ Stat.label (T.gross locale), Stat.money (nok order.gross), Stat.settings ctx.settings ]
-            , Stat.view [ Stat.label (T.quotedMargin locale), Stat.decimal 1 (percent quoted), Stat.unit "%", Stat.settings ctx.settings ]
-            , Stat.view [ Stat.id "order-current-margin", Stat.label (T.currentMargin locale), Stat.decimal 1 (percent current), Stat.unit "%", Stat.deltaPoints (percent (current - quoted)), Stat.settings ctx.settings ]
             ]
-        , Html.text (T.costChanged locale (List.length changed))
+        , if ctx.can "margin.read" then
+            Layout.stack [ Layout.gap 4 ]
+                [ Stat.row
+                    [ Stat.view [ Stat.label (T.quotedMargin locale), Stat.decimal 1 (percent quoted), Stat.unit "%", Stat.settings ctx.settings ]
+                    , Stat.view [ Stat.id "order-current-margin", Stat.label (T.currentMargin locale), Stat.decimal 1 (percent current), Stat.unit "%", Stat.deltaPoints (percent (current - quoted)), Stat.settings ctx.settings ]
+                    ]
+                , Html.text (T.costChanged locale (List.length changed))
+                ]
+
+          else
+            Html.text ""
         ]
 
 

@@ -154,7 +154,7 @@ func TestProjectionMatchesData(t *testing.T) {
 	if e = saveRecord(s.db, &delayed); e != nil {
 		t.Fatal(e)
 	}
-	if e = s.db.QueryRow(`SELECT flags FROM records WHERE id=?`, order.ID).Scan(&flags); e != nil || flags != " exc:delay rush pinned " { // the order carries the pinned flag of its request
+	if e = s.db.QueryRow(`SELECT flags FROM records WHERE id=?`, order.ID).Scan(&flags); e != nil || flags != " exc:delay short rush pinned " { // the order carries the pinned flag of its request
 		t.Fatalf("flags %q %v", flags, e)
 	}
 }

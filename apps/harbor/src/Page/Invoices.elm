@@ -273,7 +273,13 @@ view ctx config model =
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title (T.invoices locale)
-            , PageHeader.subtitle (T.invoicesIntro locale)
+            , PageHeader.subtitle
+                (if customer then
+                    T.invoicesOwnIntro locale
+
+                 else
+                    T.invoicesIntro locale
+                )
             , PageHeader.actions
                 (List.filterMap identity
                     [ if ctx.can "export.csv" then
@@ -312,14 +318,26 @@ view ctx config model =
             [ Table.ariaLabel (T.invoicesList locale)
             , Table.settings settings
             , Table.columns
-                [ Table.link (Table.columnId "number") (T.numberLabel locale) { text = .number, target = \r -> Link.internal (Route.href (Route.forRecord org "invoices" r.id)) } [ Table.width 120 ]
-                , Table.text (Table.columnId "party") (T.partyLabel locale) .party [ Table.unsortable, Table.minWidth 160 ]
-                , Table.status (Table.columnId "status") (T.stateLabel locale) (\r -> ( Ui.statusTone r.status, T.stateName locale r.status )) [ Table.width 150 ]
-                , Table.text (Table.columnId "date") (T.dueLabel locale) (.date >> Date.Text.short locale) [ Table.width 120 ]
-                , Table.money (Table.columnId "amount") (T.netLabel locale) .amount []
-                , Table.money (Table.columnId "open") (T.openLabel locale) .open [ Table.unsortable ]
-                , Table.text (Table.columnId "variance") (I.variance locale) (.flags >> remark locale) [ Table.unsortable, Table.width 110 ]
-                ]
+                ([ Table.link (Table.columnId "number") (T.numberLabel locale) { text = .number, target = \r -> Link.internal (Route.href (Route.forRecord org "invoices" r.id)) } [ Table.width 120 ]
+                 ]
+                    ++ (if customer then
+                            []
+
+                        else
+                            [ Table.text (Table.columnId "party") (T.partyLabel locale) .party [ Table.unsortable, Table.minWidth 160 ] ]
+                       )
+                    ++ [ Table.status (Table.columnId "status") (T.stateLabel locale) (\r -> ( Ui.statusTone r.status, T.stateName locale r.status )) [ Table.width 150 ]
+                       , Table.text (Table.columnId "date") (T.dueLabel locale) (.date >> Date.Text.short locale) [ Table.width 120 ]
+                       , Table.money (Table.columnId "amount") (T.netLabel locale) .amount []
+                       , Table.money (Table.columnId "open") (T.openLabel locale) .open [ Table.unsortable ]
+                       ]
+                    ++ (if customer then
+                            []
+
+                        else
+                            [ Table.text (Table.columnId "variance") (I.variance locale) (.flags >> remark locale) [ Table.unsortable, Table.width 110 ] ]
+                       )
+                )
             , Table.rowId Ids.string .id
             , Table.rowLabel .title
             , Table.searchable

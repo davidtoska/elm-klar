@@ -377,8 +377,21 @@ func quotationView(db DB, org string, r Record, today time.Time) (Object, error)
 		"customerTitle": customer.Title, "language": firstNonEmpty(str(customer.Data, "language"), "en"), "priceList": str(customer.Data, "priceList"),
 		"validUntil": firstNonEmpty(str(r.Data, "validUntil"), str(r.Data, "date")), "paymentTerms": num(r.Data, "paymentTerms"), "note": str(r.Data, "note"),
 		"availability": Object{"inStock": inStock, "short": short, "shortUnits": shortUnits, "earliest": earliest},
-		"approval":     approval, "returned": returnedView(db, r), "changeRequest": objectOf(r.Data, "changeRequest"), "underFloor": objects(r.Data, "underFloorLines"), "editable": editable, "status": r.Status,
+		"approval":     approval, "returned": returnedView(db, r), "changeRequest": objectOf(r.Data, "changeRequest"), "declined": declinedView(db, r), "underFloor": objects(r.Data, "underFloorLines"), "editable": editable, "status": r.Status,
 	}, nil
+}
+
+// declinedView is why the customer said no: the code, the words that came with it and who wrote them. Nil for
+// every other quotation.
+func declinedView(db DB, r Record) any {
+	if r.Status != "declined" {
+		return nil
+	}
+	by := ""
+	if id := str(r.Data, "declinedBy"); id != "" {
+		by = memberName(db, r.Org, id)
+	}
+	return Object{"code": str(r.Data, "lostReason"), "reason": str(r.Data, "reviewReason"), "byName": by}
 }
 
 // quotationRow is a Quotations list row with the margin in basis points of the net (screen 6);

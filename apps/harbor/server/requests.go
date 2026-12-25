@@ -92,8 +92,21 @@ func (o Operation) changeRequest(r Record) (Record, error) {
 	return r, o.save(&r)
 }
 
+// shareOut divides whole units over `among` sites as evenly as they go: the first ones get one more when
+// something is left over, and with fewer units than sites the last ones get none.
+func shareOut(units int64, among int) []int64 {
+	out := make([]int64, among)
+	for i := range out {
+		out[i] = units / int64(among)
+		if int64(i) < units%int64(among) {
+			out[i]++
+		}
+	}
+	return out
+}
+
 // quoteRequest prepares the quotation of a request: the quantity shared out over the customer's
-// sites, with the price, the list, the VAT and the cost of today on every line, as in the line editor.
+// sites, which nobody was asked about and the draft's line editor can change, with the price, the list, the VAT and the cost of today on every line, as in the line editor.
 func (o Operation) quoteRequest(r Record) (Record, error) {
 	f := o.command.Fields
 	customer, e := o.sameKind(r.Customer, "customers")
@@ -105,16 +118,15 @@ func (o Operation) quoteRequest(r Record) (Record, error) {
 		return r, invalid("customer", say("Add at least one delivery site.", "Legg til minst ett leveringssted."))
 	}
 	q := num(r.Data, "quantity")
-	if q%int64(len(sites)) != 0 {
-		return r, invalid("quantity", say("The request quantity must divide evenly across its delivery sites before quotation. Adjust the request explicitly.", "Antallet i forespørselen må kunne deles likt på leveringsstedene før det lages et tilbud. Rett forespørselen først."))
-	}
 	discount, e := discountValue(f, "discount")
 	if e != nil {
 		return r, e
 	}
 	input := []lineInput{}
-	for _, site := range sites {
-		input = append(input, lineInput{Product: str(r.Data, "product"), Site: str(site, "id"), Quantity: q / int64(len(sites)), Price: num(r.Data, "price"), Discount: discount})
+	for i, units := range shareOut(q, len(sites)) {
+		if units > 0 {
+			input = append(input, lineInput{Product: str(r.Data, "product"), Site: str(sites[i], "id"), Quantity: units, Price: num(r.Data, "price"), Discount: discount})
+		}
 	}
 	resolved, problems, e := o.resolveLines(customer, map[string]Object{}, input, nil)
 	if e != nil {

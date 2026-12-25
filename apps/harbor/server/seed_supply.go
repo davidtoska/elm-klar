@@ -120,7 +120,7 @@ func (g *gen) supply() {
 				damagedUnits += damaged
 				parts = append(parts, part{pl, take - damaged, damaged, take})
 			}
-			g.put(receiptLocal, "receipts", "Receipt · "+g.number("PO-R", 1), "posted", g.id(local), "", supplier.id, Object{"number": fmt.Sprintf("RC-%d", 30000+receipts), "purchase": g.id(local), "quantity": units, "damaged": damagedUnits, "warehouse": g.whs[wh], "evidence": "Counted against the delivery note.", "receivedAt": g.at(day, 8, 30)})
+			g.put(receiptLocal, "receipts", joined(titleReceipt, g.number("PO-R", 1)), "posted", g.id(local), "", supplier.id, Object{"number": fmt.Sprintf("RC-%d", 30000+receipts), "purchase": g.id(local), "quantity": units, "damaged": damagedUnits, "warehouse": g.whs[wh], "evidence": "Counted against the delivery note.", "receivedAt": g.at(day, 8, 30)})
 			for _, pt := range parts {
 				batchNo++
 				g.addBatch(fmt.Sprintf("batch-r%03d", batchNo), pt.pl.p.title, pt.pl.p, wh, pt.good, day, "available", g.id(receiptLocal), g.id(receiptLocal), "receipt", "Purchase receipt", "Receiving")
@@ -188,7 +188,7 @@ func (g *gen) supply() {
 			if invoiceStatus == "settled" {
 				g.event(invoiceDay.AddDate(0, 0, 30).Format("2006-01-02"), 12, "priya", "settle", g.id(fmt.Sprintf("invoice-s%03d", invoices)), "invoices", ref, "Settled "+ref, "matched", "settled")
 				if paidOn := invoiceDay.AddDate(0, 0, 30); !paidOn.Before(g.today.AddDate(0, 0, -90)) {
-					g.put(fmt.Sprintf("payment-s%03d", invoices), "payments", "Settlement · Supplier invoice "+ref, "posted", g.id(fmt.Sprintf("invoice-s%03d", invoices)), "", supplier.id, Object{"amount": paid, "currency": currency, "paidAt": g.at(invoiceDay.AddDate(0, 0, 30).Format("2006-01-02"), 12, 0), "reason": "Bank transfer"})
+					g.put(fmt.Sprintf("payment-s%03d", invoices), "payments", joined(titleSettlement, say("Supplier invoice", "Leverandørfaktura")+" "+ref), "posted", g.id(fmt.Sprintf("invoice-s%03d", invoices)), "", supplier.id, Object{"amount": paid, "currency": currency, "paidAt": g.at(invoiceDay.AddDate(0, 0, 30).Format("2006-01-02"), 12, 0), "reason": "Bank transfer"})
 				}
 			}
 		}

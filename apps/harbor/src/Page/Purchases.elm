@@ -16,6 +16,7 @@ import Copy.Supply as T
 import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -69,6 +70,7 @@ type Msg
     | DialogMsg ConfirmDialog.Msg
     | Placed (Result Failure (List Released))
     | Dismiss
+    | NoOp
 
 
 {-| The states to filter by; a supplier sees a purchase from the day it is placed.
@@ -174,7 +176,7 @@ update seed scope msg model =
                 ( refreshed, listCmd, out ) =
                     follow scope closed (ServerList.refresh (ServerList.mapTable Table.clearSelection closed.list).state)
             in
-            ( refreshed, Cmd.batch [ closeCmd, listCmd ], out )
+            ( refreshed, Cmd.batch [ closeCmd, listCmd, Klar.focus "purchases-place-result" NoOp ], out )
 
         Placed (Err failure) ->
             if failure.status == 401 then
@@ -184,7 +186,10 @@ update seed scope msg model =
                 ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.dialog }, Cmd.none, Ok Nothing )
 
         Dismiss ->
-            ( { model | placed = Nothing }, Cmd.none, Ok Nothing )
+            ( { model | placed = Nothing }, Klar.focus "purchases-search" NoOp, Ok Nothing )
+
+        NoOp ->
+            ( model, Cmd.none, Ok Nothing )
 
 
 close : Model -> ( Model, Cmd Msg, Out )

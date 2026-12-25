@@ -504,7 +504,14 @@ screenView model ctx =
 
 ctxShipment : Context -> Model -> Html.Html Msg
 ctxShipment ctx model =
-    Page.Shipment.view ctx { toMsg = ShipmentMsg >> PagesMsg, refresh = Refresh } model.pages.shipment
+    Page.Shipment.view ctx
+        { toMsg = ShipmentMsg >> PagesMsg
+        , command = CommandMsg
+        , refresh = Refresh
+        , editor = editor model
+        , blocked = Command.isOpen model.command || Command.isBusy model.command
+        }
+        model.pages.shipment
 
 
 deskView : Model -> Context -> Html.Html Msg

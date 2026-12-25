@@ -2,13 +2,15 @@ module Page.Shipment exposing (Model, Msg, Out(..), init, load, update, view)
 
 {-| Screen 19, Shipment (H19): one shipment of a delivery with its state, its pick lines (oldest
 batch first, a held batch marked and not pickable), the quantity picked from each batch, and the
-two warehouse steps of the page: Start picking, and Confirm picked quantity. A quantity below
+two warehouse steps of the page: Start picking, and Confirm picked quantity. What comes after them (send,
+record the delivery or a failed one) are the server's own actions, with the day on the delivery board beside. A quantity below
 what was ordered is a short pick: the page says so and offers to plan the rest as a new
 delivery (a backorder) instead of refusing without a word.
 -}
 
 import Api exposing (Failure)
-import Api.Records exposing (Detail, Outcome)
+import Api.Records exposing (Action, Detail, Outcome)
+import Command
 import Context exposing (Context)
 import Copy.Delivery as T
 import Date.Text
@@ -22,13 +24,16 @@ import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Checkbox as Checkbox
 import Klar.DescriptionList as DescriptionList
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Table as Table
+import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
@@ -59,6 +64,7 @@ type alias Model =
     , problem : Maybe String
     , sequence : Int
     , filled : String
+    , moved : Bool
     }
 
 
@@ -82,7 +88,7 @@ type Out
 
 init : Model
 init =
-    { detail = Remote.NotAsked, typed = Dict.empty, scan = "", counting = False, scanNote = Nothing, reason = "", backorder = False, busy = False, problem = Nothing, sequence = 0, filled = "" }
+    { detail = Remote.NotAsked, typed = Dict.empty, scan = "", counting = False, scanNote = Nothing, reason = "", backorder = False, busy = False, problem = Nothing, sequence = 0, filled = "", moved = False }
 
 
 load : (String -> String) -> String -> Model -> ( Model, Cmd Msg )
@@ -170,8 +176,14 @@ update ctx scope msg model =
                         model.scanNote
                 , filled = detail.record.id ++ "/" ++ detail.record.status
                 , busy = False
+                , moved = False
               }
-            , Cmd.none
+            , if model.moved then
+                -- The button of the last step is gone; the focus goes to the next one.
+                Klar.focus (nextFocus detail) NoOp
+
+              else
+                Cmd.none
             , Stay
             )
 
@@ -234,7 +246,7 @@ update ctx scope msg model =
         Replied (Ok _) ->
             case Remote.toMaybe model.detail of
                 Just detail ->
-                    load scope detail.record.id { model | busy = False, problem = Nothing, reason = "", backorder = False } |> (\( m, cmd ) -> ( m, cmd, Stay ))
+                    load scope detail.record.id { model | problem = Nothing, reason = "", backorder = False, moved = True } |> (\( m, cmd ) -> ( m, cmd, Stay ))
 
                 Nothing ->
                     ( { model | busy = False }, Cmd.none, Stay )
@@ -248,6 +260,22 @@ update ctx scope msg model =
 
         NoOp ->
             ( model, Cmd.none, Stay )
+
+
+{-| Where the work goes on: the scan field while picking, then the first step that is left, else the board.
+-}
+nextFocus : Detail -> String
+nextFocus detail =
+    if detail.record.status == "picking" then
+        "shipment-scan"
+
+    else
+        List.head (laterSteps detail) |> Maybe.map (\a -> "action-" ++ a.id) |> Maybe.withDefault "shipment-board"
+
+
+laterSteps : Detail -> List Action
+laterSteps detail =
+    List.filter (\a -> List.member a.id [ "dispatch", "deliver", "retry-delivery", "fail-delivery", "return" ]) detail.actions
 
 
 isShort : Model -> Detail -> Bool
@@ -320,7 +348,16 @@ send ctx scope model action fields =
             ( model, Cmd.none, Stay )
 
 
-view : Context -> { toMsg : Msg -> msg, refresh : msg } -> Model -> Html msg
+type alias Config msg =
+    { toMsg : Msg -> msg
+    , command : Command.Msg -> msg
+    , refresh : msg
+    , editor : Html msg
+    , blocked : Bool
+    }
+
+
+view : Context -> Config msg -> Model -> Html msg
 view ctx config model =
     let
         locale =
@@ -332,6 +369,7 @@ view ctx config model =
             , PageHeader.subtitle (T.shipmentIntro locale)
             , PageHeader.backLink { href = Route.href (Route.forKind ctx.user.actor.org "shipments"), label = T.deliveries locale }
             ]
+            :: config.editor
             :: RemoteView.view
                 [ RemoteView.id "shipment-detail", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ]
                 model.detail
@@ -347,7 +385,7 @@ view ctx config model =
         )
 
 
-content : Context -> { a | toMsg : Msg -> msg } -> Model -> Detail -> Html msg
+content : Context -> Config msg -> Model -> Detail -> Html msg
 content ctx config model detail =
     let
         locale =
@@ -365,7 +403,7 @@ content ctx config model detail =
     case detail.record.status of
         "planned" ->
             Layout.stack [ Layout.gap 3 ]
-                [ Button.view [ Button.primary, Button.id "shipment-start", Button.disabled model.busy, Button.onClick (config.toMsg Start), Button.settings ctx.settings ] (T.startPicking locale)
+                [ Button.view [ Button.primary, Button.id "shipment-start", Button.loading model.busy, Button.onClick (config.toMsg Start), Button.settings ctx.settings ] (T.startPicking locale)
                 , problemView ctx model
                 ]
 
@@ -412,15 +450,58 @@ content ctx config model detail =
                   else
                     Html.text ""
                 , problemView ctx model
-                , Button.view [ Button.primary, Button.id "shipment-pack", Button.disabled model.busy, Button.onClick (config.toMsg Pack), Button.settings ctx.settings ] (T.confirmPicked locale)
+                , Button.view [ Button.primary, Button.id "shipment-pack", Button.loading model.busy, Button.onClick (config.toMsg Pack), Button.settings ctx.settings ] (T.confirmPicked locale)
                 ]
 
         _ ->
-            if List.isEmpty rows then
-                Html.text ""
+            Layout.stack [ Layout.gap 4 ]
+                [ if detail.record.status == "cancelled" then
+                    Html.text ""
 
-            else
-                pickTable ctx config model rows
+                  else
+                    nextStep ctx config detail
+                , if List.isEmpty rows then
+                    Html.text ""
+
+                  else
+                    pickTable ctx config model rows
+                ]
+
+
+{-| What the packed delivery waits for, the steps this person may take, and its day on the board.
+-}
+nextStep : Context -> Config msg -> Detail -> Html msg
+nextStep ctx config detail =
+    let
+        locale =
+            ctx.locale
+
+        day =
+            Api.Records.stringData "due" detail.record
+
+        step index action =
+            Button.view
+                [ if index == 0 then
+                    Button.primary
+
+                  else
+                    Button.secondary
+                , Button.id ("action-" ++ action.id)
+                , Button.disabled config.blocked
+                , Button.onClick (config.command (Command.OpenAction action))
+                , Button.settings ctx.settings
+                ]
+                action.label
+    in
+    Card.view [ Card.title (T.nextStep locale), Card.id "shipment-next" ]
+        [ Layout.stack [ Layout.gap 3 ]
+            [ Text.paragraph (T.nextStepOf locale detail.record.status)
+            , Layout.row [ Layout.gap 3, Layout.wrap ]
+                (List.indexedMap step (laterSteps detail)
+                    ++ [ Button.view [ Button.ghost, Button.icon Icon.calendar, Button.id "shipment-board", Button.href (Link.internal (Route.listHref ctx.user.actor.org "delivery-board" ("date=" ++ day))), Button.settings ctx.settings ] (T.openBoardDay locale (Date.Text.short locale day)) ]
+                )
+            ]
+        ]
 
 
 problemView : Context -> Model -> Html msg

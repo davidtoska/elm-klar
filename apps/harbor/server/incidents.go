@@ -107,6 +107,7 @@ func (o Operation) changeIncident(r Record) (Record, error) {
 
 // incidentView is the typed block of the page: the held batches with what each hold affects.
 func incidentView(db DB, a Actor, r Record) (Object, error) {
+	r = projected(a, r)
 	view := Object{"number": r.numberIn(db), "severity": firstNonEmpty(str(r.Data, "severity"), "medium"), "notes": str(r.Data, "notes"), "resolution": str(r.Data, "resolution"), "owner": "", "party": "", "target": nil, "batches": []Object{}}
 	if name := seedPersonaNames[str(r.Data, "owner")]; name != "" {
 		view["owner"] = name

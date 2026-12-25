@@ -151,6 +151,7 @@ test('J21: a return from the request to the credit note', { timeout: 300000 }, (
   await shots(page, 'return-inspect');
   await page.click('#inspect-save');
   await page.wait('!document.querySelector("#return-inspect") && document.body.innerText.includes("8 to stock, 2 scrapped, 10 credited")', 'the decision');
+  await page.wait('document.activeElement?.id === "return-decided"', 'harbor-r-6: the focus on the word that it is saved');
   await shots(page, 'return');
 
   // Priya makes the invoice and credits it: never more than it is for, on the field itself.

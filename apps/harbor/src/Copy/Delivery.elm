@@ -71,6 +71,49 @@ nextOnly locale =
     pick locale "A delivery moves one step at a time, to the next column." "En leveranse flyttes ett steg om gangen, til neste kolonne."
 
 
+stillMoving : Locale -> String
+stillMoving locale =
+    pick locale "Wait until the last move is saved." "Vent til den forrige flyttingen er lagret."
+
+
+mayNotMove : Locale -> String
+mayNotMove locale =
+    pick locale "Your role does not do this step." "Rollen din gjør ikke dette steget."
+
+
+introReading : Locale -> String
+introReading locale =
+    pick locale "One card per delivery: order, site and day." "Ett kort per leveranse: ordre, sted og dag."
+
+
+nextStep : Locale -> String
+nextStep locale =
+    pick locale "Next step" "Neste steg"
+
+
+{-| What the delivery waits for, by its state.
+-}
+nextStepOf : Locale -> String -> String
+nextStepOf locale state =
+    case state of
+        "packed" ->
+            pick locale "The goods are packed. The warehouse dispatches them when they leave." "Varene er pakket. Lageret sender dem når de drar."
+
+        "dispatched" ->
+            pick locale "The goods are on their way. Record the delivery when they have arrived." "Varene er på vei. Registrer leveringen når de er kommet fram."
+
+        "delivery failed" ->
+            pick locale "The goods did not arrive. The planner agrees a new day." "Varene kom ikke fram. Planleggeren avtaler en ny dag."
+
+        _ ->
+            pick locale "The goods have arrived. Nothing more is to be done here." "Varene er kommet fram. Det er ikke mer å gjøre her."
+
+
+openBoardDay : Locale -> String -> String
+openBoardDay locale day =
+    pick locale ("Delivery board, " ++ day) ("Leveringstavle, " ++ day)
+
+
 moved : Locale -> String -> String -> String
 moved locale number target =
     pick locale ("Delivery " ++ number ++ " is now " ++ String.toLower (column locale target) ++ ".") ("Leveranse " ++ number ++ " er nå " ++ String.toLower (column locale target) ++ ".")

@@ -97,6 +97,11 @@ save locale =
     pick locale "Save the count" "Lagre tellingen"
 
 
+saved : Locale -> String
+saved locale =
+    pick locale "The count is saved." "Tellingen er lagret."
+
+
 unsaved : Locale -> String
 unsaved locale =
     pick locale "Not saved yet." "Ikke lagret ennå."

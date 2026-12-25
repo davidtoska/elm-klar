@@ -146,11 +146,11 @@ messagesDecoder =
         (D.field "total" D.int)
 
 
-{-| The content of a message, as it is.
+{-| What a message says, in the server's words for the reader.
 -}
-messageDecoder : Decoder D.Value
+messageDecoder : Decoder (List { label : String, value : String })
 messageDecoder =
-    D.at [ "record", "data" ] D.value
+    D.field "facts" (D.list (D.map2 (\label value -> { label = label, value = value }) (D.field "label" D.string) (D.field "value" D.string)))
 
 
 {-| The limits of the matching: basis points and NOK minor units. Revision 0 is the built-in limits.

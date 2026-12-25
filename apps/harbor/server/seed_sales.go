@@ -246,7 +246,7 @@ func (g *gen) sales() {
 			ref := ""
 			if !toInvoice {
 				ref = g.number("INV-", 30001)
-				g.put(invoiceID, "invoices", "Invoice · "+ref, invoiceStatus, g.id(local), c.id, "", Object{"reference": ref, "direction": "customer", "order": g.id(local), "total": total, "vat": vatTotal, "gross": gross, "currency": currency, "issued": issued, "due": dueDay, "paid": paid})
+				g.put(invoiceID, "invoices", joined(titleInvoice, ref), invoiceStatus, g.id(local), c.id, "", Object{"reference": ref, "direction": "customer", "order": g.id(local), "total": total, "vat": vatTotal, "gross": gross, "currency": currency, "issued": issued, "due": dueDay, "paid": paid})
 			}
 			if invoiceStatus == "settled" {
 				paidOn := workday(mustDay(dueDay), -g.intn(4)).Format("2006-01-02")
@@ -257,7 +257,7 @@ func (g *gen) sales() {
 				g.event(paidOn, 13, "system", "close", g.id(local), "orders", number, "Closed "+number, "fulfilled", "closed")
 				if paidOn >= g.date(-90) {
 					payments++
-					g.put(fmt.Sprintf("payment-%03d", payments), "payments", "Settlement · Invoice "+ref, "posted", g.id(invoiceID), c.id, "", Object{"amount": gross, "currency": currency, "paidAt": g.at(paidOn, 12, 0), "reason": "Bank transfer"})
+					g.put(fmt.Sprintf("payment-%03d", payments), "payments", joined(titleSettlement, titleInvoice+" "+ref), "posted", g.id(invoiceID), c.id, "", Object{"amount": gross, "currency": currency, "paidAt": g.at(paidOn, 12, 0), "reason": "Bank transfer"})
 				}
 			}
 			g.event(lastDelivery, 15, "alex", "fulfil", g.id(local), "orders", number, "Fulfilled "+number, "fulfilling", "fulfilled")
@@ -268,7 +268,7 @@ func (g *gen) sales() {
 				paidOn := max(issued, g.date(-1-g.intn(10)))
 				g.event(paidOn, 12, "priya", "settle", g.id(invoiceID), "invoices", ref, "Part payment on "+ref, "issued", "partially settled")
 				payments++
-				g.put(fmt.Sprintf("payment-%03d", payments), "payments", "Settlement · Invoice "+ref, "posted", g.id(invoiceID), c.id, "", Object{"amount": paid, "currency": currency, "paidAt": g.at(paidOn, 12, 0), "reason": "Bank transfer, first part"})
+				g.put(fmt.Sprintf("payment-%03d", payments), "payments", joined(titleSettlement, titleInvoice+" "+ref), "posted", g.id(invoiceID), c.id, "", Object{"amount": paid, "currency": currency, "paidAt": g.at(paidOn, 12, 0), "reason": "Bank transfer, first part"})
 			}
 		}
 		data := Object{"number": number, "lines": lineData, "currency": currency, "total": total, "due": due, "warehouse": g.whs[spec.wh], "financial": financial, "exception": "none", "owner": c.manager, "placedAt": g.at(orderDay, 10, 0)}

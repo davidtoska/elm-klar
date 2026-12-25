@@ -250,6 +250,9 @@ deliveryBoardDid model ( board, cmd, out ) =
         Page.ShipmentBoard.Stay ->
             ( next, mapped )
 
+        Page.ShipmentBoard.Address query ->
+            listDid next mapped (Ok (Just query))
+
         Page.ShipmentBoard.SignedOut failure ->
             ( authenticationFailure failure next, mapped )
 
@@ -432,7 +435,7 @@ refreshPages screen base workspaceCmd =
                     ( base, Cmd.none )
 
         Just ShowDeliveryBoard ->
-            Page.ShipmentBoard.enter (scoped base) pages.deliveryBoard |> (\( m, cmd ) -> ( { base | pages = { pages | deliveryBoard = m } }, Cmd.batch [ workspaceCmd, Cmd.map (DeliveryBoardMsg >> PagesMsg) cmd ] ))
+            Page.ShipmentBoard.enter (scoped base) base.query pages.deliveryBoard |> (\( m, cmd ) -> ( { base | pages = { pages | deliveryBoard = m } }, Cmd.batch [ workspaceCmd, Cmd.map (DeliveryBoardMsg >> PagesMsg) cmd ] ))
 
         Just ShowReplenishment ->
             Page.Replenishment.enter (scoped base) base.query pages.replenishment |> (\( m, cmd ) -> ( { base | pages = { pages | replenishment = m } }, Cmd.batch [ workspaceCmd, Cmd.map (ReplenishmentMsg >> PagesMsg) cmd ] ))
@@ -471,6 +474,9 @@ sameRoutePages screen model =
 
         Just ShowShipments ->
             Page.Shipments.enter (scoped model) model.query model.pages.shipments |> shipmentsDid model
+
+        Just ShowDeliveryBoard ->
+            Page.ShipmentBoard.follow (scoped model) model.query model.pages.deliveryBoard |> (\( board, cmd ) -> deliveryBoardDid model ( board, cmd, Page.ShipmentBoard.Stay ))
 
         Just other ->
             case currentUser model |> Maybe.andThen (\user -> Desk.queryChanged (deskEnv model user) other model.pages.desk) of

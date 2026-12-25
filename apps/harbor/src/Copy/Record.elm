@@ -37,17 +37,17 @@ summary locale =
 
 noAction : Locale -> String
 noAction locale =
-    pick locale "No transition is available to your current role in this state. Related records and evidence remain available below." "Rollen din har ingen handling å utføre med denne statusen. Relaterte poster og dokumentasjon finner du nedenfor."
+    pick locale "There is nothing for you to do here now." "Det er ikke noe for deg å gjøre her nå."
 
 
 noRelated : Locale -> String
 noRelated locale =
-    pick locale "No related records yet. Business actions create linked records here." "Ingen relaterte poster ennå. De kommer her når handlinger oppretter dem."
+    pick locale "Nothing yet." "Ingenting ennå."
 
 
 historyNote : Locale -> String
 historyNote locale =
-    pick locale "Append-only action history · latest 100 events" "Alt som er gjort med posten · de siste 100 hendelsene"
+    pick locale "The last 100 things that were done" "De siste 100 tingene som er gjort"
 
 
 outcomeUnknown : Locale -> String

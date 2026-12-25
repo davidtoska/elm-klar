@@ -44,7 +44,7 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 		}
 		if contains(action.Roles, a.Role) && contains(action.States, record.Status) {
 			s.fillFields(a, record, &action)
-			actions = append(actions, action.inLanguage(s.languageOf(r, a)))
+			actions = append(actions, toCustomer(a, kind, action).inLanguage(s.languageOf(r, a)))
 		}
 	}
 	where, args := scopeSQL(a)
@@ -76,7 +76,7 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 	if kind == "work-items" {
 		facts = append(facts, s.bookedFacts(record)...)
 	}
-	out := Object{"record": visible, "actions": actions, "related": related, "history": history, "facts": facts, "sections": sections, "snapshot": now()}
+	out := Object{"record": visible, "actions": actions, "related": related, "history": costFree(a, kind, history), "facts": facts, "sections": sections, "snapshot": now()}
 	if kind == "customers" && a.Role != "customer" {
 		if out["view"], e = customerView(s.store.db, a.Org, record); e != nil {
 			return nil, e
@@ -99,7 +99,7 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 			return nil, e
 		}
 		view["editable"] = view["editable"] == true && can(a, "quotations.set-lines")
-		out["view"] = view
+		out["view"] = costFree(a, kind, view)
 	}
 	if kind == "products" {
 		if out["view"], e = productView(s.store.db, a, record); e != nil {
@@ -172,9 +172,11 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 		}
 	}
 	if kind == "orders" && a.Role != "customer" {
-		if out["view"], e = orderView(s.store.db, a.Org, record, clock()); e != nil {
+		view, e := orderView(s.store.db, a.Org, record, clock())
+		if e != nil {
 			return nil, e
 		}
+		out["view"] = costFree(a, kind, view)
 	}
 	return out, nil
 }

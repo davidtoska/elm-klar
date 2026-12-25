@@ -17,6 +17,13 @@ invoicesIntro locale =
     pick locale "Customer and supplier invoices with their state. Open one to see its lines, its match and its settlements." "Kunde- og leverandørfakturaer med status. Åpne en for linjer, avstemming og oppgjør."
 
 
+{-| What a customer reads over her own invoices.
+-}
+invoicesOwnIntro : Locale -> String
+invoicesOwnIntro locale =
+    pick locale "Your invoices from us, and what is left to pay on each." "Fakturaene dine fra oss, og hva som gjenstår å betale på hver."
+
+
 invoicesList : Locale -> String
 invoicesList locale =
     pick locale "Invoices" "Fakturaer"

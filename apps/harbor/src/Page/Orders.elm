@@ -20,6 +20,7 @@ import Copy.Status as Status
 import Date.Text
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -48,7 +49,7 @@ type alias Row =
     , number : String
     , title : String
     , status : String
-    , flags : List String
+    , exception : String
     , date : String
     , amount : Money
     , risk : Risk
@@ -88,6 +89,7 @@ type Msg
     | DialogMsg ConfirmDialog.Msg
     | ReleaseReply (Result Failure (List Delivery.Released))
     | DismissReleased
+    | NoOp
 
 
 quickFilters : List String
@@ -218,7 +220,7 @@ update ctx env msg model =
                 ( refreshed, listCmd, out ) =
                     follow env closed (ServerList.refresh cleared.state)
             in
-            ( refreshed, Cmd.batch [ closeCmd, listCmd ], out )
+            ( refreshed, Cmd.batch [ closeCmd, listCmd, Klar.focus "orders-release-result" NoOp ], out )
 
         ReleaseReply (Err failure) ->
             if failure.status == 401 then
@@ -228,7 +230,10 @@ update ctx env msg model =
                 ( { model | dialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.dialog }, Cmd.none, Ok Nothing )
 
         DismissReleased ->
-            ( { model | released = Nothing }, Cmd.none, Ok Nothing )
+            ( { model | released = Nothing }, Klar.focus "orders-search" NoOp, Ok Nothing )
+
+        NoOp ->
+            ( model, Cmd.none, Ok Nothing )
 
 
 closeDialog : Model -> ( Model, Cmd Msg, Out )
@@ -324,12 +329,12 @@ answerDecoder =
 
 rowDecoder : Decoder Row
 rowDecoder =
-    D.map8 (\id number title status flags date amount ( risk, financial ) -> Row id number title status flags date amount risk financial)
+    D.map8 (\id number title status exception date amount ( risk, financial ) -> Row id number title status exception date amount risk financial)
         (D.field "id" D.string)
         (D.field "number" D.string)
         (D.field "title" D.string)
         (D.field "status" D.string)
-        (D.field "flags" (D.list D.string))
+        (D.field "exception" D.string)
         (D.field "date" D.string)
         (D.field "amount" (Money.minorDecoder Money.nok))
         (D.map2 Tuple.pair (D.map3 Risk (D.field "short" D.int) (D.field "shortBy" D.string) (D.field "late" D.bool)) (D.field "financial" D.string))
@@ -349,19 +354,14 @@ whyAtRisk locale row =
 
       else
         Nothing
-    , if exceptionOf row == "none" || (exceptionOf row == "shortage" && row.risk.short > 0) then
+    , if List.member row.exception [ "none", "customer-approved schedule change" ] || (row.exception == "shortage" && row.risk.short > 0) then
         Nothing
 
       else
-        Just (String.toLower (R.code locale (exceptionCode (exceptionOf row))))
+        Just (String.toLower (R.code locale (exceptionCode row.exception)))
     ]
         |> List.filterMap identity
         |> String.join ", "
-
-
-exceptionOf : Row -> String
-exceptionOf row =
-    row.flags |> List.filter (String.startsWith "exc:") |> List.head |> Maybe.map (String.dropLeft 4) |> Maybe.withDefault "none"
 
 
 {-| The order's exception under the name the reports use for it.
@@ -419,7 +419,7 @@ view ctx config model =
 
                     else
                         [ Table.status (Table.columnId "financial") (T.financial locale) (\r -> ( Theme.Neutral, Status.name locale r.financial )) [ Table.unsortable, Table.width 120 ]
-                        , Table.status (Table.columnId "exception") (T.exception locale) (\r -> ( exceptionTone (exceptionOf r), Status.name locale (exceptionOf r) )) [ Table.unsortable, Table.width 110 ]
+                        , Table.status (Table.columnId "exception") (T.exception locale) (\r -> ( exceptionTone r.exception, Status.name locale r.exception )) [ Table.unsortable, Table.width 110, Table.wrap ]
                         ]
                    )
     in

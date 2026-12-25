@@ -87,7 +87,7 @@ func (o Operation) issueCreditOn(invoice Record, amount int64, from Record, reas
 	if e != nil {
 		return Record{}, e
 	}
-	credit := Record{Org: invoice.Org, Kind: "credits", Title: "Credit · " + number, Status: "posted", Parent: invoice.ID, Customer: invoice.Customer, CreatedBy: o.actor.ID,
+	credit := Record{Org: invoice.Org, Kind: "credits", Title: joined(titleCredit, number), Status: "posted", Parent: invoice.ID, Customer: invoice.Customer, CreatedBy: o.actor.ID,
 		Data: Object{"number": number, "amount": amount, "currency": currency, "return": from.ID, "reason": reason, "issued": todayString(), "owner": o.actor.ID}}
 	steps, e := approvalSteps(o.db, credit, clock())
 	if e != nil {
