@@ -30,6 +30,7 @@ It was built in slices. See [SPEC.md](SPEC.md) for the target and
   create, edit), settings (language, light/dark/system, density, kept with
   `Settings.encodePreferences`), English and Norwegian.
 
+- **Second final test (25 Dec 2026)**: quick create, "Open the full form" and "Leave" open the next page at its top with the focus at its start, also when the page before has a control with the same id. The report of a sprint that has not started says "Planned" and not "Committed", on the page and on paper, and days left are shown for the running sprint only. The audit log names the issue of a restore and of an edited or deleted comment. The cases carry the ids `tracker-f2-1` to `f2-3`.
 - **Final test (25 Dec 2026)**: removing a relation names the issue it is removed from (`DELETE /api/issues/{id}/links/{link}`) and answers that issue, whichever end it was. The backlog has its own project field, and the choice becomes the current project. When a button goes away with what it did (a row, a label, a member, a view, an inbox item), the keyboard goes to the row beside it (`Ui.beside`) or to the list. Deleted issues are not selected any more. `a` and `l` in a narrow triage queue open the control and leave the focus in it (`WorkQueue.showDetail`). A change of rank and a bulk edit that changed nothing no longer leave `request.write` in the audit log: the Go tests fail when any request does (`server/harness_test.go`). The cases carry the ids `tracker-f1-1` to `f1-6`.
 - **Role test (25 Dec 2026)**: two testers drove the app as all roles. One gate (`Navigation.refused`) answers an address a role may not have with the No access page before anything is asked for, and an unknown or hidden record is the page "This page does not exist". A guest reads neither the project pages nor the team's numbers, and gets no notification of an issue they may not see (`server/guest_view.go`). No estimate is told from 0. A comment, the new project and the dialogs ask before typed text is dropped (`Discard.elm`). The cases carry the testers' ids (`tracker-1-8`); what is left to the library is in FINDINGS.md, "The role test".
 - **Recheck of the role test (25 Dec 2026)**: Refresh in the "Someone changed things" notice keeps a comment and a description being written; the description is still saved from the version it was opened on, so a change by someone else is a conflict. A form and a changed comment ask first ("Refresh without saving?"). The sprint page, its plan and its report have an Idempotency-Key prefix each. The keys and the palette hold only what the person may use (`Shortcuts.all` takes `ctx.can`). The Live mark says "Not updated" while the poll gets no answer. The audit log names statuses and has no row for the remembered project (seed version 7: `node scripts/run.mjs --reset-demo`). The cases carry the ids `tracker-r-1` to `r-7`.
@@ -77,9 +78,9 @@ Every line of plan section 11, with the command that measured it.
 | Largest Elm module; Go file | 800; 600 | `Page/Board.elm` 793; `projects.go` 589 | `wc -l` |
 | Seed | 30 000 issues, 180 000 activity rows, 15 s, 80 MB | 30 060, 190 000, 11.5 s, 75 MB | `TestFullSeedSize`, `scripts/perf.mjs` |
 | Roles | 5 roles, 8 demo users | 5, 8; allowed and refused for every write | `TestEveryWriteNeedsItsPermission` |
-| Go tests | 125+ functions, 70 %, `-short` in 20 s idle | 181, 85.6 %, 34 s on a loaded machine (not measured idle); 190 functions after the final test | `go test -cover`, `go test -short` |
+| Go tests | 125+ functions, 70 %, `-short` in 20 s idle | 181, 85.6 %, 34 s on a loaded machine (not measured idle); 191 functions after the second final test | `go test -cover`, `go test -short` |
 | elm-test | 25+ | 218 | `npm run test:elm` |
-| Browser | 16 common and J1-J17, under 6 minutes idle | 131 cases in 20 files; the time was not measured idle, and with 20 files it is longer | `npm run test:browser` |
+| Browser | 16 common and J1-J17, under 6 minutes idle | 134 cases in 20 files; the time was not measured idle, and with 20 files it is longer | `npm run test:browser` |
 | Speed | COMMON 2.6 and section 6 | all within, see Speed below | `node scripts/perf.mjs` |
 | klar-lint | 0 errors, 0 unverified warnings | 0, 0 (one finding verified by hand) | `klar-lint` |
 | **`main.js`** (`--optimize`) | **3.5 MB** | **6.8 MB: not met.** 1.1 MB over the wire with gzip | `ls`, `gzip` |
@@ -180,7 +181,7 @@ npm test               # go test ./server, with the full seed (TestListBudgets, 
 node scripts/perf.mjs  # speed against the budgets, see above; needs npm run build first
 npm run test:elm       # elm-test --offline: 222 cases (tests/RouteTest.elm, ApiTest.elm, RuleParamsTest.elm, WorkflowTest.elm, ListContextTest.elm, IssueFormTest.elm, UiTest.elm and others)
 npm run test:browser   # browser.test.mjs, browser-journeys.test.mjs and browser-board.test.mjs (J7); browser.test.mjs has 14 cases: C1, C2, C3, C4, C4b, C4c, C4d, C5, C6, C7, C9, C10, C12, C13 (scripts/browser.test.mjs)
-node --test --test-concurrency=1 scripts/browser-journeys.test.mjs   # 30 cases, among them J2, J3, J4, J10, J12 (guest), quick create, title states, sprint and label edits with the leave question, list context, C8, comment reply/edit/delete, the thread at scale (WEB-8, WEB-9)
+node --test --test-concurrency=1 scripts/browser-journeys.test.mjs   # 32 cases, among them J2, J3, J4, J10, J12 (guest), quick create, title states, sprint and label edits with the leave question, list context, C8, comment reply/edit/delete, the thread at scale (WEB-8, WEB-9)
 npm run verify         # elm make (optimized), go test, elm-test and the browser file
 ```
 

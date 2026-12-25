@@ -693,7 +693,8 @@ completed (as a progress cell), a sparkline of the burndown. Filter by state, se
 name. "New sprint" suggests the two weeks after the last one and the next number. Start
 and close are on the sprint report.
 
-**15 Sprint report.** Tiles: committed, completed, added after start, removed, days left.
+**15 Sprint report.** Tiles: committed ("Planned" before the start), completed, added after start, removed,
+days left (while the sprint runs).
 Burndown: remaining points per day against the ideal line (a dashed second series),
 weekends flat. Table of the sprint's issues grouped by outcome with texts that sort
 right ("1 Completed", "2 Not completed", "3 Added after start", "4 Removed"), read from

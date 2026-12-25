@@ -102,7 +102,11 @@ func (s *Server) restoreIssue(c *Ctx) (any, error) {
 	if _, err = c.DB.Exec(`UPDATE issues SET deleted_at='',deleted_by=NULL WHERE id=?`, id); err != nil {
 		return nil, err
 	}
-	if err = c.Audit("restore", "issue", id, "Restored issue", request(c)); err != nil {
+	rec, err := loadIssue(c.DB, id)
+	if err != nil {
+		return nil, err
+	}
+	if err = c.Audit("restore", "issue", id, "Restored "+rec.key()+" "+rec.Title, request(c)); err != nil {
 		return nil, err
 	}
 	return visibleDetail(c, id)

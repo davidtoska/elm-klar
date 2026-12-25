@@ -46,7 +46,7 @@ type SprintReport struct {
 	Removed    int              `json:"removedPoints"`
 	RemovedN   int              `json:"removedIssues"`
 	Remaining  int              `json:"remainingPoints"`
-	DaysLeft   int              `json:"daysLeft"`
+	DaysLeft   int              `json:"daysLeft"` // of the sprint that runs; 0 for a planned or a closed one
 	Days       []ReportDay      `json:"days"`
 	Items      []ReportItem     `json:"items"`
 	Capacity   []ReportCapacity `json:"capacity"`

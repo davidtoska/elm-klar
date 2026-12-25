@@ -186,7 +186,7 @@ func ownComment(c *Ctx) (id, issue, author int64, version int, removed bool, err
 }
 
 func (s *Server) editComment(c *Ctx) (any, error) {
-	id, _, author, version, removed, err := ownComment(c)
+	id, issue, author, version, removed, err := ownComment(c)
 	if err != nil {
 		return nil, err
 	}
@@ -210,7 +210,7 @@ func (s *Server) editComment(c *Ctx) (any, error) {
 	if _, err = c.DB.Exec(`UPDATE comments SET body=?,edited_at=?,version=version+1 WHERE id=?`, body, stamp(c.Now()), id); err != nil {
 		return nil, err
 	}
-	if err = c.Audit("update", "comment", id, "Edited a comment", request(c)); err != nil {
+	if err = c.Audit("update", "comment", id, "Edited a comment on "+keyOf(c.DB, issue), request(c)); err != nil {
 		return nil, err
 	}
 	return oneComment(c, id)
@@ -236,7 +236,7 @@ func (s *Server) deleteComment(c *Ctx) (any, error) {
 		if _, err = c.DB.Exec(`UPDATE issues SET comment_count=MAX(comment_count-1,0) WHERE id=?`, issue); err != nil {
 			return nil, err
 		}
-		if err = c.Audit("delete", "comment", id, "Deleted a comment", request(c)); err != nil {
+		if err = c.Audit("delete", "comment", id, "Deleted a comment on "+keyOf(c.DB, issue), request(c)); err != nil {
 			return nil, err
 		}
 	}

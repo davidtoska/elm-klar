@@ -3,6 +3,7 @@ module Page.QuickCreate exposing
     , Model
     , Msg
     , init
+    , leads
     , open
     , overlays
     , update
@@ -49,6 +50,21 @@ type Event
     = Created Api.IssueDetail
     | FullForm E.Value
     | Expired
+
+
+{-| The dialog closed and another page opens: the new issue, or the full form.
+-}
+leads : Maybe Event -> Bool
+leads event =
+    case event of
+        Just (Created _) ->
+            True
+
+        Just (FullForm _) ->
+            True
+
+        _ ->
+            False
 
 
 type Msg

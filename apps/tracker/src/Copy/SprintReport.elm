@@ -19,6 +19,8 @@ module Copy.SprintReport exposing
     , noCommitment
     , overCapacity
     , planLink
+    , plannedOverCapacity
+    , plannedTile
     , points
     , printButton
     , printDocument
@@ -47,6 +49,13 @@ reportTitle l =
 committedTile : Locale -> String
 committedTile l =
     pick l "Committed" "Forpliktet"
+
+
+{-| In place of "Committed" for a sprint that has not started: nothing is frozen yet.
+-}
+plannedTile : Locale -> String
+plannedTile l =
+    pick l "Planned" "Planlagt"
 
 
 completedTile : Locale -> String
@@ -176,6 +185,13 @@ overCapacity l committed capacity =
     pick l
         ("The commitment of " ++ Count.points l committed ++ " is above the capacity of " ++ String.fromInt capacity ++ ".")
         ("Forpliktelsen på " ++ String.fromInt committed ++ " poeng er over kapasiteten på " ++ String.fromInt capacity ++ ".")
+
+
+plannedOverCapacity : Locale -> Int -> Int -> String
+plannedOverCapacity l planned capacity =
+    pick l
+        ("Planned: " ++ Count.points l planned ++ ", above the capacity of " ++ String.fromInt capacity ++ ".")
+        ("Planlagt: " ++ Count.points l planned ++ ", over kapasiteten på " ++ String.fromInt capacity ++ ".")
 
 
 noCommitment : Locale -> String

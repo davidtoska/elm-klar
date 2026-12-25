@@ -345,8 +345,9 @@ carryOut requests model =
                             { m | route = NewIssueRoute, draft = Just ( Route.href NewIssueRoute, typed ) }
                     in
                     if m.route == NewIssueRoute then
-                        -- The form is open already: it starts again with what was typed.
-                        enterRoute (clearPages opened) |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
+                        -- The form is open already: it starts again with what was typed, at its top (the
+                        -- address stays, so the shell does not scroll).
+                        enterRoute (clearPages opened) |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more, AppShell.resetScroll "tracker-shell" NoOp ])
 
                     else
                         ( { m | draft = opened.draft }, Cmd.batch [ cmd, Nav.pushUrl m.key (Route.href NewIssueRoute) ] )

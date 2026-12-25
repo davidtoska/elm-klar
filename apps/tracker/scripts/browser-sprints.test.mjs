@@ -158,6 +158,39 @@ test('C15 print: the report as a document has no shell and carries the numbers o
   assert.deepEqual(problems(page, refusals), []);
 });
 
+test('a sprint that has not started has planned points and no days left, on the page and on paper (tracker-f2-2)', { timeout: 180000 }, async () => {
+  const ivar = await apiSignIn(server.url, people.ivar);
+  const sprints = (await api(server.url, ivar, 'GET', '/api/sprints?project=WEB&pageSize=100')).body.items;
+  const waiting = sprints.find(s => s.state === 'planned');
+  const running = sprints.find(s => s.state === 'active');
+  const closed = sprints.find(s => s.state === 'closed');
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, server.url, people.ivar);
+  const read = async (path, ready) => {
+    await goto(page, server.url + path);
+    await page.wait(`!!document.querySelector('${ready}') && !document.querySelector('main [aria-busy=true]')`, path);
+    return page.evaluate('document.querySelector("main").innerText');
+  };
+  for (const [path, ready] of [['/sprints/', '#sprint-tile-committed'], ['/print/sprint/', '#print-sprint dl']]) {
+    const plan = await read(path + waiting.id, ready);
+    assert.ok(/^Planned$/m.test(plan) && !/^Committed$/m.test(plan) && !plan.includes('Days left'), `${path} of a planned sprint: ${plan.slice(0, 400)}`);
+    const run = await read(path + running.id, ready);
+    assert.ok(/^Committed$/m.test(run) && run.includes('Days left'), `${path} of the running sprint: ${run.slice(0, 400)}`);
+    const old = await read(path + closed.id, ready);
+    assert.ok(/^Committed$/m.test(old) && !old.includes('Days left'), `${path} of a closed sprint: ${old.slice(0, 400)}`);
+  }
+  // Over capacity: the warning speaks of what is planned, too.
+  const members = (await api(server.url, ivar, 'GET', `/api/sprints/${waiting.id}/report`)).body.capacity.map(({ user, points }) => ({ user, points }));
+  const give = async rows => assert.equal((await api(server.url, ivar, 'PUT', `/api/sprints/${waiting.id}/capacity`, { members: rows })).status, 200);
+  assert.ok(members.length > 0, 'the sprint has a capacity per person');
+  await give(members.map(({ user }, at) => ({ user, points: at === 0 ? 1 : 0 })));
+  const over = await read('/sprints/' + waiting.id, '#sprint-tile-committed');
+  assert.match(over, /Planned: \d+ points?, above the capacity of 1\./);
+  assert.doesNotMatch(over, /The commitment of/);
+  await give(members);
+  assert.deepEqual(problems(page, refusals), []);
+});
+
 test('S19 list: sprints of the current project in a server list, the form in a modal, a stale write refused', { timeout: 200000 }, async () => {
   const ada = await apiSignIn(server.url, people.ada);
   await page.send('Network.clearBrowserCookies');
@@ -279,6 +312,8 @@ test('Escape asks before a typed sprint is dropped (tracker-2-7)', { timeout: 18
   await clickInDialog('Keep editing');
   await page.wait('!document.body.innerText.includes("Discard the changes?")', 'the question to close');
   assert.equal(await page.evaluate('document.querySelector("[role=dialog] textarea").value'), 'A goal worth keeping');
+  // The question gives the focus back two frames after it closes; a key before that reaches no dialog.
+  await page.wait('!!document.activeElement.closest("[role=dialog]")', 'the focus back in the form');
   await page.key('Escape');
   await see(page, 'Discard the changes?');
   await clickInDialog('Discard');

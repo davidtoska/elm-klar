@@ -79,15 +79,22 @@ document ctx model report =
       else
         Text.paragraph sprint.goal
     , DescriptionList.view [ DescriptionList.columns 3, DescriptionList.settings settings ]
-        [ line (T.committedTile l) (T.points l report.committedPoints ++ ", " ++ Count.issues l report.committedIssues)
-        , line (T.completedTile l) (T.points l report.completedPoints ++ ", " ++ Count.issues l report.completedIssues)
-        , line (T.addedAfterStart l) (T.points l report.addedPoints ++ ", " ++ Count.issues l report.addedIssues)
-        , line (T.removedTile l) (T.points l report.removedPoints ++ ", " ++ Count.issues l report.removedIssues)
-        , line (T.remainingTile l) (T.points l report.remainingPoints)
-        , line (T.daysLeftTile l) (String.fromInt report.daysLeft)
-        , line (T.capacityTitle l) (T.capacityOf l report.committedPoints report.capacityTotal)
-        , line (Copy.sprints l) (T.velocityHint l report.velocity)
-        ]
+        ([ line (Report.committedLabel l report) (T.points l report.committedPoints ++ ", " ++ Count.issues l report.committedIssues)
+         , line (T.completedTile l) (T.points l report.completedPoints ++ ", " ++ Count.issues l report.completedIssues)
+         , line (T.addedAfterStart l) (T.points l report.addedPoints ++ ", " ++ Count.issues l report.addedIssues)
+         , line (T.removedTile l) (T.points l report.removedPoints ++ ", " ++ Count.issues l report.removedIssues)
+         , line (T.remainingTile l) (T.points l report.remainingPoints)
+         ]
+            ++ (if Report.showsDaysLeft report then
+                    [ line (T.daysLeftTile l) (String.fromInt report.daysLeft) ]
+
+                else
+                    []
+               )
+            ++ [ line (T.capacityTitle l) (T.capacityOf l report.committedPoints report.capacityTotal)
+               , line (Copy.sprints l) (T.velocityHint l report.velocity)
+               ]
+        )
     , Html.div [ Attr.class "print-row" ] [ Report.burndown settings True (Remote.Loaded report) ]
     , Report.groupedTable settings TableMsg model.table False report
     , Text.text (T.generatedOn l (Ui.dayText settings report.today))

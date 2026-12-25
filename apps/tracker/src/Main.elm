@@ -181,10 +181,12 @@ update msg model =
             in
             case decision of
                 Just answer ->
-                    -- "Leave": the unsaved description is given up with the page.
+                    -- "Leave": the unsaved description is given up with the page, and so is the focus in it
+                    -- (the next issue has a control with the same id).
                     ( { model | guard = guard }
                     , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
                     )
+                        |> toContent
 
                 Nothing ->
                     ( { model | guard = guard }, Cmd.map GuardMsg cmd )
@@ -288,8 +290,16 @@ update msg model =
 
                 ( done, doneCmd ) =
                     carryOut (Events.quickOuts (localeOf model) event) { model | quick = quick }
+
+                after =
+                    ( done, Cmd.batch [ Cmd.map QuickMsg cmd, doneCmd ] )
             in
-            ( done, Cmd.batch [ Cmd.map QuickMsg cmd, doneCmd ] )
+            -- The dialog gives the focus back by id, and the page it leads to may have a control with that id.
+            if QuickCreate.leads event then
+                toContent after
+
+            else
+                after
 
         ShortcutMsg inner ->
             let
@@ -479,7 +489,8 @@ update msg model =
             ( { model | settings = Settings.withNow now model.settings }, Cmd.none )
 
 
-{-| The Refresh button goes with the notice: the keyboard goes on in the page.
+{-| The control that had the focus goes with what was done (the Refresh button, a dialog that led to
+another page): the keyboard goes on at the start of the page.
 -}
 toContent : ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
 toContent ( model, cmd ) =

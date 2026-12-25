@@ -53,6 +53,11 @@ From the final test of the same day:
 
 - LIBRARY, trap: `FormLayout.unsavedFlag []` compiles without the settings and then says "Unsaved changes" on a Norwegian
   page. It stood so in four forms here and in other apps, and `klar-lint` does not name it (tracker-f1-4).
+- LIBRARY: a dialog that closes as the page changes gives the focus back by element id. When both pages are of the same kind
+  (issue to issue) the new page has that id, so it opens scrolled down with the focus in the middle. The app's own dialog can
+  send `AppShell.goToContent` in the same update and does (quick create). `LeaveGuard` does the same after "Leave", where the
+  page that had the focus is given up by definition; `Main` sends `goToContent` there too. Without that line: write a comment on
+  WEB-16, open WEB-12 with Ctrl+K, "Leave": WEB-12 opens with its title 1339 px above the window (tracker-f2-1).
 
 ## Open
 

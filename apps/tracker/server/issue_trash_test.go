@@ -149,6 +149,10 @@ func TestRestoreDeleted(t *testing.T) {
 	if a.count(`SELECT count(*) FROM klar_audit WHERE action IN ('delete','restore') AND entity_id=?`, id) != 2 {
 		t.Fatal("delete and restore are audited")
 	}
+	// The row of the log names the issue, as the one of the delete does (tracker-f2-3).
+	if a.count(`SELECT count(*) FROM klar_audit WHERE action='restore' AND entity_id=? AND summary=?`, id, "Restored "+a.keyOf(id)+" Restore probe") != 1 {
+		t.Fatal("the restore does not name its issue")
+	}
 }
 
 // httptestGet reads a path with an Accept-Language.

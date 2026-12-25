@@ -3,10 +3,12 @@ module Page.Sprints.Report exposing
     , Msg(..)
     , Update
     , burndown
+    , committedLabel
     , groupedTable
     , init
     , initPrint
     , overlays
+    , showsDaysLeft
     , tiles
     , update
     , view
@@ -359,7 +361,17 @@ content settings model report =
       else
         Html.text ""
     , if report.capacityTotal > 0 && report.committedPoints > report.capacityTotal then
-        Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (T.overCapacity l report.committedPoints report.capacityTotal)
+        Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ]
+            ((if report.sprint.state == "planned" then
+                T.plannedOverCapacity
+
+              else
+                T.overCapacity
+             )
+                l
+                report.committedPoints
+                report.capacityTotal
+            )
 
       else
         Html.text ""
@@ -374,7 +386,26 @@ content settings model report =
     ]
 
 
-{-| The tiles of a report: committed, completed, added after start, removed, days left.
+{-| What the first number is called: a sprint that has not started has planned points, no commitment.
+-}
+committedLabel : Locale -> Report -> String
+committedLabel l report =
+    if report.sprint.state == "planned" then
+        T.plannedTile l
+
+    else
+        T.committedTile l
+
+
+{-| Days left are counted for the sprint that runs, not for one that waits or is closed.
+-}
+showsDaysLeft : Report -> Bool
+showsDaysLeft report =
+    report.sprint.state == "active"
+
+
+{-| The tiles of a report: committed (or planned), completed, added after start, removed, remaining, and
+the days left of a sprint that runs.
 -}
 tiles : Settings -> Report -> Html msg
 tiles settings report =
@@ -386,13 +417,19 @@ tiles settings report =
             Stat.view [ Stat.id id, Stat.label label, Stat.int value, Stat.unit (Count.pointsWord l value), Stat.caption caption, Stat.settings settings ]
     in
     Stat.row
-        [ tile "sprint-tile-committed" (T.committedTile l) report.committedPoints (Count.issues l report.committedIssues)
-        , tile "sprint-tile-completed" (T.completedTile l) report.completedPoints (Count.issues l report.completedIssues)
-        , tile "sprint-tile-added" (T.addedAfterStart l) report.addedPoints (Count.issues l report.addedIssues)
-        , tile "sprint-tile-removed" (T.removedTile l) report.removedPoints (Count.issues l report.removedIssues)
-        , tile "sprint-tile-remaining" (T.remainingTile l) report.remainingPoints (T.velocityHint l report.velocity)
-        , Stat.view [ Stat.id "sprint-tile-days", Stat.label (T.daysLeftTile l), Stat.int report.daysLeft, Stat.settings settings ]
-        ]
+        ([ tile "sprint-tile-committed" (committedLabel l report) report.committedPoints (Count.issues l report.committedIssues)
+         , tile "sprint-tile-completed" (T.completedTile l) report.completedPoints (Count.issues l report.completedIssues)
+         , tile "sprint-tile-added" (T.addedAfterStart l) report.addedPoints (Count.issues l report.addedIssues)
+         , tile "sprint-tile-removed" (T.removedTile l) report.removedPoints (Count.issues l report.removedIssues)
+         , tile "sprint-tile-remaining" (T.remainingTile l) report.remainingPoints (T.velocityHint l report.velocity)
+         ]
+            ++ (if showsDaysLeft report then
+                    [ Stat.view [ Stat.id "sprint-tile-days", Stat.label (T.daysLeftTile l), Stat.int report.daysLeft, Stat.settings settings ] ]
+
+                else
+                    []
+               )
+        )
 
 
 {-| Remaining points per day against the ideal line (dashed), weekends flat.

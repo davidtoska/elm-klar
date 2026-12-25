@@ -414,6 +414,80 @@ test('quick create: c opens the dialog from any page, Enter creates the issue an
   assert.deepEqual(problems(page, refusals), []);
 });
 
+// The dialog gives the focus back by id, and the new issue's page has the same ids (tracker-f2-1).
+test('quick create from the middle of an issue opens the new issue at its top, and so does the full form (tracker-f2-1)', { timeout: 240000 }, async () => {
+  const { issue } = await newIssue('Quick create starts here');
+  const place = () => page.evaluate(`(() => {
+    const seen = e => { const r = e?.getBoundingClientRect(); return !!r && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; };
+    return { title: seen(document.querySelector('main h1')), notice: seen(document.querySelector('#app-notice')), focus: document.activeElement.tagName };
+  })()`);
+  const openQuick = async title => {
+    await press('c', 67);
+    await page.wait('document.activeElement.id === "quick-title"', 'the quick-create dialog');
+    await page.send('Input.insertText', { text: title });
+  };
+  await freshSession();
+  await page.setViewport(1280, 800);
+  await openIssue(people.mia, issue.key);
+  await page.click('#issue-relations-title');
+  await page.wait('document.activeElement.id === "issue-relations"', 'the focus on Relations');
+  await openQuick('Made from Relations');
+  await press('Enter', 13);
+  await page.wait(`location.pathname !== '/issues/${issue.key}' && document.querySelector('#issue-title-display')?.textContent.includes('Made from Relations')`, 'the new issue');
+  await page.wait('!document.querySelector("[role=dialog]")', 'the dialog to close');
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.deepEqual(await place(), { title: true, notice: true, focus: 'MAIN' }, 'the message and the title are in view, and the keyboard is at the start');
+
+  // The edit form and the form of a new issue share their ids too.
+  await goto(page, `${server.url}/issues/${issue.key}/edit`);
+  await page.click('#issue-due-date-button');
+  await page.wait('!!document.querySelector("[role=dialog]")', 'the calendar');
+  await page.key('Escape');
+  await page.wait('!document.querySelector("[role=dialog]")', 'the calendar to close');
+  await page.click('main h1');
+  await openQuick('On to the full form');
+  await page.click('#quick-open-form');
+  await page.wait('location.pathname === "/issues/new" && !document.querySelector("[role=dialog]")', 'the full form');
+  await new Promise(resolve => setTimeout(resolve, 600));
+  const form = await place();
+  assert.deepEqual([form.title, form.focus], [true, 'MAIN'], 'the form starts at its top');
+
+  // From the form of a new issue itself, scrolled down: it starts again, at its top.
+  await page.click('#issue-due-date-button');
+  await page.key('Escape');
+  await page.wait('!document.querySelector("[role=dialog]")', 'the calendar to close');
+  await page.evaluate('document.querySelector("#issue-due-date-button").scrollIntoView({ block: "start" })');
+  await page.click('main label');
+  await page.evaluate('document.activeElement.blur()');
+  await openQuick('The form once more');
+  await page.click('#quick-open-form');
+  await page.wait('!document.querySelector("[role=dialog]")', 'the dialog to close');
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.equal((await place()).title, true, 'the form starts again at its top');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('"Leave" on an unsaved comment opens the next issue at its top (tracker-f2-1)', { timeout: 180000 }, async () => {
+  const { issue } = await newIssue('Left with a comment');
+  const { issue: next } = await newIssue('Arrived at from a comment');
+  await freshSession();
+  await openIssue(people.mia, issue.key);
+  await page.wait('!!document.querySelector("#issue-thread-draft")', 'the comment box');
+  await page.text('#issue-thread-draft', 'Not posted');
+  await press('k', 75, 2);
+  await page.wait('!!document.querySelector("#palette-input")', 'the palette');
+  await page.send('Input.insertText', { text: next.key });
+  await page.wait(`Array.from(document.querySelectorAll('[role=option]')).some(e => e.textContent.includes('${next.key}'))`, 'the hit');
+  await press('Enter', 13);
+  await page.click('#leave-guard-leave');
+  await page.wait(`location.pathname === '/issues/${next.key}' && document.querySelector('#issue-title-display')?.textContent.includes('Arrived at')`, 'the next issue');
+  await new Promise(resolve => setTimeout(resolve, 800));
+  const [top, focus] = await page.evaluate('[document.querySelector("main h1").getBoundingClientRect().top, document.activeElement.tagName]');
+  assert.ok(top >= 0 && top < 400, `the title is in view: ${top}`);
+  assert.equal(focus, 'MAIN');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
 async function press(key, code, modifiers = 0) {
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key, ...(modifiers ? {} : key === 'Enter' ? { text: '\r' } : key.length === 1 ? { text: key } : {}), windowsVirtualKeyCode: code, modifiers });
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code, modifiers });
