@@ -128,6 +128,8 @@
   flex-direction: column;
   gap: var(--klar-gap, var(--klar-space-3));
 }
+/* A stack stretches its children, but a picture smaller than the stack keeps its own size. No specificity: a class of its own, or an alignment the application chose, wins. */
+:where(.klar-stack:not(.klar-stack--align-start, .klar-stack--align-center, .klar-stack--align-end, .klar-stack--align-stretch) > img) { align-self: flex-start; }
 .klar-row {
   display: flex;
   flex-direction: row;

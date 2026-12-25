@@ -856,11 +856,15 @@
   letter-spacing: -0.01em;
   color: var(--klar-text);
 }
+/* A caption wider than the ring's opening goes onto a second line before it is cut. */
 .klar-chart__center-caption {
   max-width: 100%;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   font-size: var(--klar-text-xs);
   color: var(--klar-text-muted);
 }
@@ -1775,6 +1779,8 @@
   gap: var(--klar-space-1);
   min-inline-size: 0;
 }
+/* Without the toolbar's buttons the box starts at the start of the bar. */
+.klar-json__find:first-child { justify-content: flex-start; }
 .klar-json__find-input { flex: 1 1 8rem; max-inline-size: 18rem; min-inline-size: 6rem; }
 .klar-json__find-count {
   min-inline-size: 4.5em;
