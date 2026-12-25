@@ -44,6 +44,25 @@ escape =
     Event.custom "keydown" (Encode.object [ ( "key", Encode.string "Escape" ) ])
 
 
+{-| A press on the stack while the element with these fields, inside a `div`, has focus.
+-}
+pressWith : List ( String, String ) -> Event.Event Msg
+pressWith fields =
+    let
+        parent =
+            Encode.object (( "parentElement", Encode.null ) :: List.map (Tuple.mapSecond Encode.string) fields)
+
+        active =
+            Encode.object [ ( "tagName", Encode.string "DIV" ), ( "className", Encode.string "" ), ( "parentElement", parent ) ]
+    in
+    drawn (stack [])
+        |> Query.find [ Selector.class "klar-toasts" ]
+        |> Event.simulate
+            (Event.custom "mousedown"
+                (Encode.object [ ( "target", Encode.object [ ( "ownerDocument", Encode.object [ ( "activeElement", active ) ] ) ] ) ])
+            )
+
+
 {-| What is left after a message of the stack.
 -}
 left : Toast.State Msg -> Result String Msg -> Result String Int
@@ -121,6 +140,15 @@ suite =
                     |> Event.toResult
                     |> left state
                     |> Expect.equal (Ok 0)
+        , test "a press while a form or a comment has the focus leaves it there, so the toast stays under the pointer" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> pressWith [ ( "tagName", "TEXTAREA" ), ( "className", "klar-comment-thread__composer" ) ] |> Event.expectPreventDefault
+                    , \_ -> pressWith [ ( "tagName", "INPUT" ), ( "className", "" ) ] |> Event.toResult |> Expect.err
+                    , \_ -> pressWith [ ( "tagName", "FORM" ) ] |> Event.expectPreventDefault
+                    , \_ -> pressWith [ ( "tagName", "BODY" ) ] |> Event.toResult |> Expect.err
+                    ]
+                    ()
         , test "the button keeps its name" <|
             \_ ->
                 closeButton (stack [ Toast.onDismiss Read ])

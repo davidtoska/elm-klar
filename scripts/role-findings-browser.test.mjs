@@ -1,6 +1,7 @@
 // What the role test of the ten example applications found, in a real browser: one small page
 // for each, compiled here against src/ (the Elm source is below; the address chooses the page).
-//   comment   a toast in a low window leaves the button of the comment being written free
+//   comment   a toast in a low window leaves the button of the comment being written free, and the
+//             field with it; one press on its Undo or its close button is enough (form: the same)
 //   grid      the all-day row and the label of now stay while a TimeGrid scrolls, the focus goes
 //             clear of them, and focusEvent for an event that is gone leaves the scroll alone
 //   rows      a new form row focuses its first field that is drawn
@@ -49,6 +50,7 @@ import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
+import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Klar.Toast as Toast
@@ -70,6 +72,7 @@ type alias Model =
     , filters : FilterBar.State
     , budget : Budget.State
     , read : Bool
+    , undone : Int
     }
 
 
@@ -86,6 +89,7 @@ type Msg
     | BudgetMsg Budget.Msg
     | Added (List File.File)
     | PushToast
+    | Undo
     | Ask
     | OpenDrawer
     | Read
@@ -153,6 +157,7 @@ main =
                                 )
                             |> Budget.setRows [ Budget.row [ ( "account", "Travel and training" ), ( "q1", "1" ), ( "q4", "4" ) ] ]
                   , read = False
+                  , undone = 0
                   }
                 , Cmd.none
                 )
@@ -199,8 +204,15 @@ update msg model =
             ( { model | added = model.added ++ List.map File.name files, picker = UploadQueue.clear model.picker }, Cmd.none )
 
         PushToast ->
-            Toast.push [ Toast.sticky, Toast.title "Note posted", Toast.message "Your team can read it now." ] model.toasts
+            Toast.push
+                ([ Toast.sticky, Toast.title "Note posted", Toast.message "Your team can read it now." ]
+                    ++ (if String.contains "undo" model.page then [ Toast.action "Undo" Undo ] else [])
+                )
+                model.toasts
                 |> Tuple.mapBoth (\s -> { model | toasts = s }) (Cmd.map ToastMsg)
+
+        Undo ->
+            ( { model | undone = model.undone + 1 }, Cmd.none )
 
         Ask ->
             ConfirmDialog.open (if String.contains "trail" model.page then "" else "ask") model.confirm |> Tuple.mapBoth (\s -> { model | confirm = s }) (Cmd.map ConfirmMsg)
@@ -260,6 +272,17 @@ page model =
 
           else
             Html.text ""
+        , Html.output [ Attr.id "undone" ] [ Html.text (String.fromInt model.undone) ]
+        ]
+
+    else if String.contains "form" model.page then
+        [ Button.view [ Button.id "push", Button.onClick PushToast ] "Toast"
+        , Html.div [ Attr.style "height" "900px" ] []
+        , Html.form (if String.contains "narrow" model.page then [ Attr.style "width" "320px" ] else [])
+            [ TextInput.view [ TextInput.id "name", TextInput.label "Name", TextInput.onInput (\_ -> NoOp) ]
+            , Button.view [ Button.id "send", Button.submit, Button.primary, Button.block ] "Send"
+            ]
+        , Html.output [ Attr.id "undone" ] [ Html.text (String.fromInt model.undone) ]
         ]
 
     else if String.contains "grid" model.page then
@@ -411,6 +434,59 @@ test('what the role test found', { timeout: 400000 }, async t => {
     }
   });
 
+  const box = selector => b.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; })()`);
+  const mouse = (type, { left, right, top, bottom }) => b.send('Input.dispatchMouseEvent', { type, x: (left + right) / 2, y: (top + bottom) / 2, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
+  const apart = (one, other) => one.bottom <= other.top || one.top >= other.bottom || one.right <= other.left || one.left >= other.right;
+  const written = { comment: '#notes-draft', form: '#name' };
+  const withToast = async (query, width, height, focus) => {
+    await go(query, width, height);
+    await b.evaluate(`document.getElementById('push').click()`);
+    await b.wait(`!!document.querySelector('.klar-toast')`, 'the toast');
+    await b.evaluate(`document.querySelector('${focus}').focus()`);
+    await b.evaluate('scrollTo(0, 99999)');
+    await wait(300);
+  };
+
+  await t.test('one press on a button of a toast is enough while something is being written', async () => {
+    const failed = [];
+    for (const [query, width, height] of [['comment-undo', 390, 844], ['comment-undo', 764, 485], ['comment-undo', 1280, 720], ['form-undo', 390, 844], ['form-undo', 1280, 720]]) {
+      for (const focus of [written[query.split('-')[0]], ...(query === 'form-undo' ? ['#send'] : [])]) for (const button of ['#toasts-1-action', '#toasts-1-close']) {
+        await withToast(query, width, height, focus);
+        const before = await box(button);
+        await mouse('mouseMoved', before);
+        await wait(60);
+        await mouse('mousePressed', before);
+        await wait(90);
+        const during = await box(button);
+        await mouse('mouseReleased', before);
+        await wait(250);
+        const after = { gone: !(await box('.klar-toast')), undone: await b.evaluate(`document.getElementById('undone').textContent`), focus: await b.evaluate(`document.activeElement.matches('${focus}')`) };
+        if (Math.abs(during.top - before.top) > 1 || !after.gone || !after.focus || after.undone !== (button.endsWith('action') ? '1' : '0')) failed.push(`${query} at ${width}x${height}, focus in ${focus}, ${button}: from ${before.top} to ${during.top} while pressed, ${JSON.stringify(after)}`);
+      }
+    }
+    assert.deepEqual(failed, []);
+  });
+
+  await t.test('a toast lies neither on the field being written in nor on the button that sends it', async () => {
+    const failed = [];
+    for (const [query, width, height] of [['comment-undo', 390, 844], ['comment-undo', 764, 485], ['comment-undo', 1280, 720], ['form-undo', 390, 844], ['form-undo', 764, 485], ['form-undo', 1280, 720], ['form-undo-narrow', 1280, 720]]) {
+      const kind = query.split('-')[0];
+      await withToast(query, width, height, written[kind]);
+      for (const up of [0, 150, 300]) {
+        await b.evaluate(`scrollTo(0, document.documentElement.scrollHeight - innerHeight - ${up})`);
+        await wait(250);
+        const [toast, field, send] = [await box('.klar-toast'), await box(written[kind]), await box(kind === 'form' ? '#send' : '.klar-comment-thread__footer')];
+        const inView = toast.top >= 0 && toast.bottom <= height && toast.left >= 0 && toast.right <= width;
+        if (!inView || !apart(toast, field) || !apart(toast, send)) failed.push(`${query} at ${width}x${height}, ${up}px up: ${JSON.stringify({ toast, field, send })}`);
+        if (query === 'form-undo-narrow' && toast.bottom < height - 40) failed.push(`${query}: there is room beside the form, so the toast stays in the corner: ${JSON.stringify(toast)}`);
+      }
+      await b.evaluate('scrollTo(0, 99999)');
+      await wait(200);
+      await shot(`writing-${query}-${width}`);
+    }
+    assert.deepEqual(failed, []);
+  });
+
   const gridParts = () => b.evaluate(`(() => { const r = s => { const e = document.querySelector(s); if (!e) return null; const x = e.getBoundingClientRect(); return { top: x.top, bottom: x.bottom, left: x.left, right: x.right }; };
     const body = document.getElementById('grid-body');
     return { scrollTop: body.scrollTop, scrollLeft: body.scrollLeft, body: r('#grid-body'), head: r('#grid-head'), row: r('.klar-time-grid__row--all-day'), holiday: r('#grid-event-holiday'), label: r('.klar-time-grid__now-label'), hours: r('#grid-time-600 [role=rowheader]'), focus: document.activeElement.id }; })()`);
@@ -535,6 +611,24 @@ test('what the role test found', { timeout: 400000 }, async t => {
     const cut = await b.evaluate(`['.klar-app-shell__user-name', '.klar-app-shell__user-role', '.klar-filterbar__chip-value'].map(s => { const e = document.querySelector(s); return [s, e.scrollHeight - e.clientHeight]; })`);
     assert.deepEqual(cut.filter(([, over]) => over > 0), []);
     await shot('words-1280');
+  });
+
+  await t.test('the line of a budget under the pointer is tinted from its name to its result', async () => {
+    try {
+      for (const scheme of ['light', 'dark']) {
+        await b.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+        await go('tables', 1280, 844);
+        const colors = () => b.evaluate(`[...document.querySelectorAll('.klar-budget__line:first-child > .klar-budget__cell')].slice(0, 2).map(e => getComputedStyle(e).backgroundColor)`);
+        const [plain] = await colors();
+        await mouse('mouseMoved', await box('.klar-budget__line:first-child > .klar-budget__cell:nth-child(2)'));
+        await wait(200);
+        const [name, amount] = await colors();
+        assert.equal(name, amount, scheme);
+        assert.notEqual(name, plain, scheme);
+      }
+    } finally {
+      await b.send('Emulation.setEmulatedMedia', { features: [] });
+    }
   });
 
   await t.test('the names of a budget and of a permission matrix can be read', async () => {

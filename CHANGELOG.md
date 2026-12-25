@@ -16,7 +16,8 @@ gallery first used. If you built against a source checkout, change these before 
 
 - A toast never lies on an open dialog or drawer: it stands beside it or in a band above it, and
   the dialog keeps its place until it closes. The button that sends a comment, a chat message
-  or a `form` stays free while the focus is in it.
+  or a `form` stays free while the focus is in it, and so does the field with the focus when
+  there is room; a press on a toast then leaves the focus in the field.
 - klar-go: the 403 text of `Ctx.Require` no longer ends with the code of the permission. The code
   is in the answer's `permission`; `Config.PermissionName` gives its name in words for the text.
 - `UploadQueue.canAdd` is `True` when a refused file stands beside accepted ones, and a file

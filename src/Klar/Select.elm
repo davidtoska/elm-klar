@@ -612,6 +612,7 @@ type Msg id
     | SearchFocused (Popup.Env id) Int
     | ListMsg VirtualList.Msg
     | Settle Int
+    | SearchNow
     | NoOp
 
 
@@ -712,8 +713,7 @@ update msg ((State state) as current) =
 
                     _ ->
                         if move == Popup.MoveChoose && waiting then
-                            -- Enter while the text waits for a pause: search now
-                            ( State { state | searched = state.query, wait = state.wait + 1 }, Cmd.none )
+                            update SearchNow current
 
                         else
                             ( current, Cmd.none )
@@ -793,6 +793,13 @@ update msg ((State state) as current) =
         Settle ticket ->
             if ticket == state.wait then
                 ( State { state | searched = state.query }, Cmd.none )
+
+            else
+                ( current, Cmd.none )
+
+        SearchNow ->
+            if state.open && state.query /= state.searched then
+                ( State { state | searched = state.query, wait = state.wait + 1 }, Cmd.none )
 
             else
                 ( current, Cmd.none )
@@ -1569,8 +1576,19 @@ viewPopup toMsg config t env (State state) =
 
             else
                 -- Enter never submits a surrounding form; it retries only
-                -- when "Try again" is on screen
-                { handled = [ ( "Enter", Maybe.withDefault (toMsg NoOp) retry ) ], whenEmpty = [] }
+                -- when "Try again" is on screen, and sends a search that waits for
+                -- a pause, also when that is typed after a failure
+                { handled =
+                    [ ( "Enter"
+                      , if state.query == state.searched then
+                            Maybe.withDefault (toMsg SearchNow) retry
+
+                        else
+                            toMsg SearchNow
+                      )
+                    ]
+                , whenEmpty = []
+                }
 
         -- The "Old data" notice above the list has a "Try again" button that
         -- Tab reaches.

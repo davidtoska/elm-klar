@@ -853,7 +853,9 @@ screen readers listen to. Of the attributes only `settings` has an effect here.
     ([`FormLayout.actions` or `stickyActions`](Klar-Form-Layout#stickyActions)) the
     stack stands above the place that row has at the bottom of the window, so Save can
     be pressed. While the focus is in a comment, a chat message or a `form`, the button
-    that sends it stays free too (in a browser with CSS anchor positioning). Any other
+    that sends it stays free too, and so does the field with the focus when the window
+    has room for the toasts elsewhere (in a browser with CSS anchor positioning). A press
+    on a toast leaves the focus in that field, so the writing goes on after Undo. Any other
     button in that corner is under a toast while it shows: say "saved" on the page
     (`FormLayout.status`) when the next click is likely there.
   - While a `Modal`, a `ConfirmDialog` or a `Drawer` is open: never on it, at any
@@ -902,6 +904,7 @@ viewStack toMsg attributes (State state) trap =
                 ]
             , Attr.id state.id
             , Event.on "focusin" (Decode.map (\from -> toMsg (Entered from)) (cameFromDecoder state.id))
+            , Event.preventDefaultOn "mousedown" (Decode.map (\_ -> ( toMsg Noop, True )) whileWriting)
             ]
             [ -- Keyed, so that a toast that goes away takes its own node with it: the
               -- others keep theirs (with the pointer and the focus on them), and the
@@ -960,6 +963,24 @@ viewStack toMsg attributes (State state) trap =
             Nothing ->
                 Html.text ""
         ]
+
+
+{-| Succeeds on a press while focus is in a comment, a chat message or a form. There the
+stylesheet places the stack by that focus (`css/Overlay.css`, the same three): a press that
+took it would move the toast before the release, and the browser would send no click.
+-}
+whileWriting : Decode.Decoder ()
+whileWriting =
+    Decode.at [ "target", "ownerDocument", "activeElement" ]
+        (Escape.within { tag = Just "FORM", classes = [ "klar-comment-thread__composer", "klar-ai-chat__composer" ] })
+        |> Decode.andThen
+            (\writing ->
+                if writing then
+                    Decode.succeed ()
+
+                else
+                    Decode.fail "nothing is being written"
+            )
 
 
 {-| Where focus came from when it comes into the stack from outside: the id of the

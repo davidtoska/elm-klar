@@ -1,4 +1,4 @@
-module Klar.Internal.Escape exposing (unused, withinClass)
+module Klar.Internal.Escape exposing (unused, within, withinClass)
 
 {-| The one definition of "an Escape that nothing used", shared by the page-level
 listeners that act on a leftover Escape: the tooltips of `AppShell` and
@@ -42,21 +42,35 @@ unused msg =
             )
 
 
-{-| Whether the element or one of its ancestors has the class. Walks up through
-`parentElement`; an element without `className` (a test event) has none.
+{-| Whether the element or one of its ancestors has the class.
 -}
 withinClass : String -> Decoder Bool
 withinClass name =
-    Decode.oneOf [ Decode.field "className" Decode.string, Decode.succeed "" ]
+    within { tag = Nothing, classes = [ name ] }
+
+
+{-| Whether the element or one of its ancestors has the tag (in capitals, as `tagName`
+gives it) or one of the classes. Walks up through `parentElement`; an element without
+`className` (a test event) has none.
+-}
+within : { tag : Maybe String, classes : List String } -> Decoder Bool
+within wanted =
+    Decode.map2
+        (\tagName className ->
+            (wanted.tag /= Nothing && wanted.tag == Just tagName)
+                || List.any (\name -> List.member name wanted.classes) (String.words className)
+        )
+        (Decode.oneOf [ Decode.field "tagName" Decode.string, Decode.succeed "" ])
+        (Decode.oneOf [ Decode.field "className" Decode.string, Decode.succeed "" ])
         |> Decode.andThen
-            (\className ->
-                if List.member name (String.words className) then
+            (\found ->
+                if found then
                     Decode.succeed True
 
                 else
                     Decode.oneOf
                         [ Decode.field "parentElement" (Decode.null False)
-                        , Decode.field "parentElement" (Decode.lazy (\_ -> withinClass name))
+                        , Decode.field "parentElement" (Decode.lazy (\_ -> within wanted))
                         , Decode.succeed False
                         ]
             )

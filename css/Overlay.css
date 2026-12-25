@@ -399,19 +399,33 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
   }
   :root:has(.klar-modal:not([inert])) .klar-toasts > :first-child { margin-top: auto; }
 }
-/* On a page, while the focus is in a comment, a chat message or a form without a row of form actions: the button that sends it stays free. The toasts stand in their corner, below that row, when there is room, else above it. */
+/* On a page, while the focus is in a comment, a chat message or a form without a row of form actions: the button that sends it stays free, and so does the field with the focus. The toasts stand in their corner when there is room for them below or beside both, else between the two, else above both. Only where none of these has room (a very low window, many toasts) do they lie on the field, above the button. A press on a toast leaves the focus where it is (Klar.Toast), so that these rules, and with them the place of the toast, hold until the release. */
 @supports (anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a) {
   .klar-comment-thread__composer:focus-within > .klar-comment-thread__footer,
   .klar-ai-chat__composer:focus-within,
   form:focus-within button[type="submit"] { anchor-name: --klar-send; }
+  :is(.klar-comment-thread__composer, .klar-ai-chat__composer, form) :focus:not(button[type="submit"]) { anchor-name: --klar-written; }
   :root:not(:has(.klar-modal:not([inert]), .klar-modal-lock, .klar-form-actions)):has(.klar-comment-thread__composer:focus-within, .klar-ai-chat__composer:focus-within, form:focus-within button[type="submit"]) .klar-toasts {
     position-anchor: --klar-send;
-    top: max(0px, calc(anchor(bottom, 0px) + var(--klar-space-2)));
+    top: max(0px, calc(anchor(bottom, 0px) + var(--klar-space-2)), calc(anchor(--klar-written bottom, 0px) + var(--klar-space-2)));
     align-self: end;
-    position-try-fallbacks: --klar-toasts-over-send;
+    position-try-fallbacks: --klar-toasts-beside-form, --klar-toasts-over-send, --klar-toasts-over-both, --klar-toasts-on-field;
   }
 }
+@position-try --klar-toasts-beside-form {
+  top: 0;
+  left: calc(max(anchor(right, 0px), anchor(--klar-written right, 0px)) + var(--klar-space-2));
+  justify-self: end;
+}
 @position-try --klar-toasts-over-send {
+  top: max(0px, calc(anchor(--klar-written bottom, 0px) + var(--klar-space-2)));
+  bottom: max(var(--klar-space-4), calc(anchor(top, 0px) + var(--klar-space-2)));
+}
+@position-try --klar-toasts-over-both {
+  top: 0;
+  bottom: max(var(--klar-space-4), calc(anchor(top, 0px) + var(--klar-space-2)), calc(anchor(--klar-written top, 0px) + var(--klar-space-2)));
+}
+@position-try --klar-toasts-on-field {
   top: 0;
   bottom: max(var(--klar-space-4), calc(anchor(top, 0px) + var(--klar-space-2)));
 }

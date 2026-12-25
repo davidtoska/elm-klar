@@ -8,6 +8,8 @@ module SelectKeysTest exposing (suite)
     an option, and the arrows choose a candidate, not a row.
   - Home and End move the caret in a search box with text, and go to the first
     and last row only while it is empty; Ctrl+Home and Ctrl+End always do.
+  - With `serverSearch`, Enter sends the typed search without the pause, whatever the
+    search before gave: no hits, or a failure (whose retry would ask for the old text).
   - `aria-activedescendant` names only a row that is on the page: the list draws
     the rows around the scroll position, and an id that is not there names
     nothing.
@@ -42,6 +44,7 @@ suite =
     describe "The keys and the focus path of the select family"
         [ compositionTests
         , homeEndTests
+        , searchNowTests
         , activeDescendantTests
         , staleNoticeTests
         , setValueTests
@@ -321,6 +324,71 @@ compositionTests =
 
 
 -- HOME AND END
+
+
+searchNowTests : Test
+searchNowTests =
+    let
+        afterEnter options =
+            let
+                attributes =
+                    [ Select.serverSearch, Select.remote options, Select.onRetry Retry ]
+
+                typed =
+                    selectView attributes openSelect
+                        |> Query.fromHtml
+                        |> Query.find search
+                        |> Event.simulate (Event.input "no")
+                        |> Event.toResult
+                        |> Result.map (\msg -> selectAfter [ msg ] openSelect)
+            in
+            typed
+                |> Result.andThen
+                    (\state ->
+                        selectView attributes state
+                            |> pressOn search (plain "Enter")
+                            |> Event.toResult
+                            |> Result.map (\msg -> ( Select.query state, Select.query (selectAfter [ msg ] state) ))
+                    )
+
+        multiAfterEnter options =
+            let
+                attributes =
+                    [ MultiSelect.serverSearch, MultiSelect.remote options, MultiSelect.onRetry Retry ]
+
+                typed =
+                    multiView attributes openMulti
+                        |> Query.fromHtml
+                        |> Query.find multiSearch
+                        |> Event.simulate (Event.input "no")
+                        |> Event.toResult
+                        |> Result.map (\msg -> multiAfter [ msg ] openMulti)
+            in
+            typed
+                |> Result.andThen
+                    (\state ->
+                        multiView attributes state
+                            |> pressOn multiSearch (plain "Enter")
+                            |> Event.toResult
+                            |> Result.map (\msg -> ( MultiSelect.query state, MultiSelect.query (multiAfter [ msg ] state) ))
+                    )
+
+        cases =
+            [ ( "hits", Loaded countries )
+            , ( "no hits", Loaded [] )
+            , ( "a failure", Failed (Remote.problem Remote.network) )
+            , ( "nothing yet", Loading )
+            ]
+    in
+    describe "serverSearch: Enter sends the typed search without the pause"
+        (List.concatMap
+            (\( name, options ) ->
+                [ test ("Select, after " ++ name) <| \_ -> afterEnter options |> Expect.equal (Ok ( "", "no" ))
+                , test ("MultiSelect, after " ++ name) <| \_ -> multiAfterEnter options |> Expect.equal (Ok ( "", "no" ))
+                ]
+            )
+            cases
+        )
 
 
 homeEndTests : Test

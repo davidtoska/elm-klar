@@ -5,7 +5,8 @@
 //      count from the chosen option, however few frames pass between them and Enter;
 //   2. keys in an open list without a frame between them add up;
 //   3. `serverSearch`: until the answer to a search comes, nothing is highlighted, so Enter at
-//      once never chooses a hit of the search before.
+//      once never chooses a hit of the search before; it sends the search without the pause,
+//      also when the search before had no hits.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -40,6 +41,7 @@ type alias Model =
     , customer : Select.State String
     , customers : Remote (List (Select.Option String))
     , people : MultiSelect.State String
+    , plain : Select.State String
     , found : Remote (List (Select.Option String))
     }
 
@@ -50,6 +52,7 @@ type Msg
     | Customer (Select.Msg String)
     | Answer String
     | People (MultiSelect.Msg String)
+    | Plain (Select.Msg String)
     | Found String
     | OpenPriority
     | OpenLabels
@@ -65,6 +68,7 @@ main =
                   , customer = Select.init "customer"
                   , customers = Remote.Loaded (search "")
                   , people = MultiSelect.init "people"
+                  , plain = Select.init "plain"
                   , found = Remote.Loaded (search "")
                   }
                 , Cmd.none
@@ -131,6 +135,9 @@ update msg model =
             else
                 ( { model | people = people }, Cmd.map People cmd )
 
+        Plain inner ->
+            Select.update inner model.plain |> Tuple.mapBoth (\s -> { model | plain = s }) (Cmd.map Plain)
+
         Found text ->
             ( if text == MultiSelect.query model.people then
                 { model | found = Remote.Loaded (search text) }
@@ -184,6 +191,8 @@ view model =
                     ]
                 )
             ]
+        , Html.output [ Attr.id "queries" ] [ Html.text (Select.query model.customer ++ "|" ++ MultiSelect.query model.people ++ "|" ++ Select.query model.plain) ]
+        , Select.view Plain [ Select.label "Plain", Select.serverSearch, Select.remote (Remote.Loaded []) ] model.plain
         ]
 
 
@@ -306,6 +315,23 @@ test('select: keys faster than the page is drawn', { timeout: 300000 }, async t 
       await b.evaluate('release()');
       // the "Create" row is the first of the customer's list
       assert.equal((await values())[place], id === 'customer' ? 'Alder Shipping' : 'Birch Foods');
+    });
+  }
+  for (const [id, place] of [['plain', 2], ['people', 1]]) {
+    await t.test(`${id}: Enter sends the search at once when the search before had no hits`, async () => {
+      if (id === 'people') await search(id, 'zz');
+      else {
+        await start();
+        await b.click('#plain');
+        await b.wait(`document.activeElement.id === 'plain-search'`, 'the search box');
+      }
+      assert.equal(await b.evaluate(`document.querySelectorAll('#${id}-popup [role=option]').length`), 0);
+      // the pause never ends, so only Enter can send the search
+      await b.evaluate(`window.realTimeout = window.realTimeout || setTimeout; window.setTimeout = (f, ms) => ms === 300 ? 0 : realTimeout(f, ms)`);
+      await type('q');
+      await b.key('Enter');
+      await b.evaluate('release()');
+      assert.equal((await b.evaluate(`document.getElementById('queries').textContent`)).split('|')[place], id === 'people' ? 'zzq' : 'q');
     });
   }
   await t.test('customer: a new name and Enter at once does not choose an earlier hit; Enter after the answer creates it', async () => {
