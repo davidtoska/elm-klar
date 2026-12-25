@@ -1,4 +1,4 @@
-module Api.Employee exposing (Access, ChainLink, Contact, Detail, Employee, EmployeeOption, HistoryEntry, JobRecord, PayBand, PayRecord, Records, Report, TrailEntry, Viewing, accessLogDecoder, canEdit, detailDecoder, employeeDecoder, employeeOptionsDecoder, employeePageDecoder, historyPageDecoder, recordsDecoder, reportsDecoder, seesPersonal, trailPageDecoder)
+module Api.Employee exposing (Abilities, Access, ChainLink, Contact, Detail, Employee, EmployeeOption, HistoryEntry, JobRecord, PayBand, PayRecord, Records, Report, TrailEntry, Viewing, accessLogDecoder, canEdit, detailDecoder, employeeDecoder, employeeOptionsDecoder, employeePageDecoder, historyPageDecoder, recordsDecoder, reportsDecoder, seesPersonal, trailPageDecoder)
 
 {-| The employee types of the server and their decoders.
 -}
@@ -52,7 +52,16 @@ type alias Detail =
     , updatedAt : Time.Posix
     , access : Access
     , chain : List ChainLink
+    , can : Abilities
+    , terminationDate : String
     }
+
+
+{-| What the server lets this viewer open or start from the record. A tab, a button or a form
+that it would refuse is not offered.
+-}
+type alias Abilities =
+    { leave : Bool, reviews : Bool, activity : Bool, reportAbsence : Bool, proposeChange : Bool, confirmPrinted : Bool }
 
 
 {-| The level of each field group for this viewer: "none", "limited", "view" or "edit".
@@ -134,6 +143,18 @@ detailDecoder =
                 (D.map3 Access (D.field "personal" D.string) (D.field "employment" D.string) (D.field "compensation" D.string))
             )
         |> andMap (D.oneOf [ D.field "chain" (D.list (D.map2 ChainLink (D.field "id" D.int) (D.field "name" D.string))), D.succeed [] ])
+        |> andMap
+            (D.field "can"
+                (D.map6 Abilities
+                    (D.field "leave" D.bool)
+                    (D.field "reviews" D.bool)
+                    (D.field "activity" D.bool)
+                    (D.field "reportAbsence" D.bool)
+                    (D.field "proposeChange" D.bool)
+                    (D.field "confirmPrinted" D.bool)
+                )
+            )
+        |> andMap (D.oneOf [ D.field "terminationDate" D.string, D.succeed "" ])
 
 
 contactDecoder : Decoder Contact
@@ -167,10 +188,11 @@ type alias PayRecord =
     { id : Int, effectiveFrom : String, effectiveTo : Maybe String, salaryMinor : Int, currency : String, bonusPercent : Int, reason : String, state : String }
 
 
-{-| The salary band of the person's job family, level and currency (pay group only).
+{-| The salary band of the person's job family and level, in the currency of the salary (pay
+group only). `convertedFrom` is the currency the band was made in when that is another one.
 -}
 type alias PayBand =
-    { minMinor : Int, midMinor : Int, maxMinor : Int, currency : String }
+    { minMinor : Int, midMinor : Int, maxMinor : Int, currency : String, convertedFrom : String }
 
 
 {-| Job records need the employment group, pay records the compensation group: a
@@ -211,7 +233,7 @@ recordsDecoder =
     D.map3 Records
         (optional "job" (D.list job))
         (optional "pay" (D.list pay))
-        (optional "band" (D.map4 PayBand (D.field "minMinor" D.int) (D.field "midMinor" D.int) (D.field "maxMinor" D.int) (D.field "currency" D.string)))
+        (optional "band" (D.map5 PayBand (D.field "minMinor" D.int) (D.field "midMinor" D.int) (D.field "maxMinor" D.int) (D.field "currency" D.string) (D.field "convertedFrom" D.string)))
 
 
 type alias Report =

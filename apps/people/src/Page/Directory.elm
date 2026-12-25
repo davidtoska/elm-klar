@@ -405,8 +405,7 @@ openBulk ctx model kind =
             | outcome =
                 Just
                     ( Theme.Warning
-                    , String.fromInt (bulkCount model)
-                        ++ Ui.pick ctx " personer passer. Høyst " " people match. At most "
+                    , Ui.count ctx (bulkCount model) ( "person passer. Høyst ", "personer passer. Høyst " ) ( "person matches. At most ", "people match. At most " )
                         ++ String.fromInt bulkCap
                         ++ Ui.pick ctx " kan endres samtidig: snevre inn filteret." " can be changed at once: narrow the filter."
                     )
@@ -490,7 +489,7 @@ queryOf url =
 
 changedText : Context -> Int -> String
 changedText ctx count =
-    String.fromInt count ++ Ui.pick ctx " personer endret eller planlagt." " people changed or scheduled."
+    Ui.count ctx count ( "person endret eller planlagt.", "personer endret eller planlagt." ) ( "person changed or scheduled.", "people changed or scheduled." )
 
 
 {-| The server's own words for a refusal: the field that names the person or the filter, else

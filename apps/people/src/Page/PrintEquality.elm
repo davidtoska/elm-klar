@@ -36,7 +36,7 @@ view ctx model =
                         , Text.muted (t "Tall per " "Figures as of " ++ L.date (Ui.lang ctx) report.asOf)
                         , Statement.table ctx TableMsg model.table report
                         , Html.div [ Attributes.class "print-row" ]
-                            [ Layout.stack [ Layout.gap 2 ] (Text.heading (t "Definisjoner" "Definitions") :: Statement.definitions ctx report) ]
+                            [ Layout.stack [ Layout.gap 2 ] [ Text.heading (t "Definisjoner" "Definitions"), Statement.definitions ctx report ] ]
                         ]
                     )
             )

@@ -46,7 +46,7 @@ init ctx =
             ctx.settings
 
         ( deputy, cmd ) =
-            if ctx.can "leave.approve" then
+            if Page.Deputy.offered ctx then
                 Page.Deputy.init ctx |> Tuple.mapBoth Just (Cmd.map DeputyMsg)
 
             else

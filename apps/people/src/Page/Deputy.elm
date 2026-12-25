@@ -1,4 +1,4 @@
-module Page.Deputy exposing (Model, Msg, init, update, view)
+module Page.Deputy exposing (Model, Msg, init, offered, update, view)
 
 {-| "My deputy for approvals" in Settings: a person and a date range. While it holds, a
 request of my team gets the deputy as a second approver of the manager step. The server
@@ -49,6 +49,13 @@ type Msg
     | Saved (Result Failure Delegation)
     | End Int
     | Ended (Result Failure ())
+
+
+{-| Whether the person can have a deputy: only somebody who approves needs one.
+-}
+offered : Context -> Bool
+offered ctx =
+    ctx.can "leave.approve"
 
 
 init : Context -> ( Model, Cmd Msg )

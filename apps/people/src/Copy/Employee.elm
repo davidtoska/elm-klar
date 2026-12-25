@@ -5,8 +5,9 @@ module Copy.Employee exposing
     , bankAccount
     , bankHint
     , cancelAndContinue
-    , cancelChangeFrom
     , cancelEdit
+    , cancelJobChangeFrom
+    , cancelPayChangeFrom
     , chainLabel
     , changeJobPay
     , chooseKindToSee
@@ -27,6 +28,7 @@ module Copy.Employee exposing
     , jobHistory
     , jobSection
     , lastDaySet
+    , lastDayUndone
     , level
     , nationalId
     , noContacts
@@ -41,14 +43,11 @@ module Copy.Employee exposing
     , payHistory
     , paySection
     , paySectionHint
-    , permissionName
     , privatePhone
     , recordFrom
     , recordReason
     , recordState
     , relation
-    , restricted
-    , restrictedNeeds
     , savedDetails
     , scheduledCancelled
     , scheduledChanges
@@ -60,6 +59,7 @@ module Copy.Employee exposing
     , theChangeHint
     , todayFacts
     , trail
+    , undoLastDay
     , whatWillChange
     , whoHasSeen
     , whoHasSeenHint
@@ -106,40 +106,6 @@ todayFacts l =
 datedFacts : Locale -> String
 datedFacts l =
     pick l "Daterte endringer" "Dated changes"
-
-
-restricted : Locale -> String
-restricted l =
-    pick l "Begrenset" "Restricted"
-
-
-restrictedNeeds : String -> Locale -> String
-restrictedNeeds permission l =
-    pick l ("Krever: " ++ permission) ("Needs: " ++ permission)
-
-
-{-| The name of a permission as a person reads it.
--}
-permissionName : String -> Locale -> String
-permissionName permission l =
-    case permission of
-        "personal.viewAll" ->
-            pick l "Personopplysninger: se alle" "Personal details: view all"
-
-        "personal.viewTeam" ->
-            pick l "Personopplysninger: se eget team" "Personal details: view team"
-
-        "employment.viewAll" ->
-            pick l "Ansettelse: se alle" "Employment: view all"
-
-        "compensation.viewTeam" ->
-            pick l "Lønn: se eget team" "Pay: view team"
-
-        "compensation.viewAll" ->
-            pick l "Lønn: se alle" "Pay: view all"
-
-        other ->
-            other
 
 
 groupName : String -> Locale -> String
@@ -361,17 +327,32 @@ lastDaySet l =
 
 scheduledCancelled : Locale -> String
 scheduledCancelled l =
-    pick l "Den planlagte endringen er avbrutt." "The scheduled change is cancelled."
+    pick l "Den planlagte endringen er avlyst." "The scheduled change is cancelled."
 
 
-cancelChangeFrom : String -> Locale -> String
-cancelChangeFrom from l =
-    pick l ("Avbryt endringen fra " ++ from) ("Cancel the change from " ++ from)
+cancelJobChangeFrom : String -> Locale -> String
+cancelJobChangeFrom from l =
+    pick l ("Avlys stillingsendringen fra " ++ from) ("Cancel the job change from " ++ from)
+
+
+cancelPayChangeFrom : String -> Locale -> String
+cancelPayChangeFrom from l =
+    pick l ("Avlys lønnsendringen fra " ++ from) ("Cancel the pay change from " ++ from)
+
+
+undoLastDay : Locale -> String
+undoLastDay l =
+    pick l "Angre siste arbeidsdag" "Undo the last day"
+
+
+lastDayUndone : Locale -> String
+lastDayUndone l =
+    pick l "Siste arbeidsdag er angret." "The last day is undone."
 
 
 cancelAndContinue : Locale -> String
 cancelAndContinue l =
-    pick l "Avbryt den og fortsett" "Cancel it and continue"
+    pick l "Avlys den og fortsett" "Cancel it and continue"
 
 
 jobChangeScheduled : String -> String -> Locale -> String
@@ -440,7 +421,7 @@ payChangeShort l =
 
 willBeCancelled : Locale -> String
 willBeCancelled l =
-    pick l "Disse planlagte endringene avbrytes:" "These scheduled changes will be cancelled:"
+    pick l "Disse planlagte endringene avlyses:" "These scheduled changes will be cancelled:"
 
 
 none : Locale -> String

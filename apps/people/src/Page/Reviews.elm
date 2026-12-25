@@ -261,7 +261,18 @@ minePanel ctx model =
 
 writePanel : Context -> Model -> Html Msg
 writePanel ctx model =
-    formsTable ctx WriteTable (Ui.pick ctx "Skjemaer jeg skriver" "Forms I write") True model.writeTable (Remote.map .toWrite model.mine)
+    let
+        waiting =
+            Remote.toMaybe model.mine |> Maybe.map .toWrite |> Maybe.withDefault [] |> List.any (\r -> r.cycleStatus == "self")
+    in
+    Layout.stack [ Layout.gap 4 ]
+        [ if waiting then
+            Text.muted (Ui.pick ctx "Skjemaer i fasen Egenvurdering kan skrives når egenvurderingene er ferdige." "Forms in the phase Self review can be written when the self reviews are done.")
+
+          else
+            Html.text ""
+        , formsTable ctx WriteTable (Ui.pick ctx "Skjemaer jeg skriver" "Forms I write") True model.writeTable (Remote.map .toWrite model.mine)
+        ]
 
 
 cyclesPanel : Context -> Model -> Html Msg

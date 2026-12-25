@@ -400,12 +400,23 @@ page ctx model f =
          , if f.canEdit then
             editor ctx model f
 
+           else if notOpenYet f then
+            Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.id "review-not-open", Alert.settings ctx.settings ]
+                (t "Du kan skrive denne når egenvurderingene er ferdige." "You can write this when the self reviews are done.")
+
            else
             readOnly ctx f
          ]
             ++ acknowledgement ctx model f
             ++ compare ctx f
         )
+
+
+{-| A manager's review that waits for the self reviews: there is nothing to read in it either.
+-}
+notOpenYet : Review.Form -> Bool
+notOpenYet f =
+    f.kind == "manager" && f.cycleStatus == "self" && f.status /= "submitted"
 
 
 editor : Context -> Model -> Review.Form -> Html Msg
@@ -489,7 +500,14 @@ readOnly ctx f =
                    , DescriptionList.text (t "Utviklingsområder" "Areas to grow") (orDash f.growth)
                    ]
             )
-        , Markdown.view [ Markdown.settings ctx.settings ] f.summary
+        , Layout.stack [ Layout.gap 2 ]
+            [ Text.strong (t "Oppsummering" "Summary")
+            , if f.summary == "" then
+                Text.muted "-"
+
+              else
+                Markdown.view [ Markdown.settings ctx.settings ] f.summary
+            ]
         ]
 
 

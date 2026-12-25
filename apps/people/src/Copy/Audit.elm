@@ -75,6 +75,7 @@ actionWords =
     , ( "comment", { nb = "Kommentert", en = "Commented" } )
     , ( "shorten", { nb = "Forkortet", en = "Shortened" } )
     , ( "return", { nb = "Tilbake på jobb", en = "Back at work" } )
+    , ( "followup.reopen", { nb = "Oppfølging åpnet igjen", en = "Follow-up reopened" } )
     , ( "followup", { nb = "Oppfølging gjort", en = "Follow-up done" } )
     , ( "adjust", { nb = "Saldo justert", en = "Balance adjusted" } )
     , ( "adjust.bulk", { nb = "Saldo justert for flere", en = "Balances adjusted" } )

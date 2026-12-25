@@ -743,6 +743,9 @@ overlays ctx page =
         Detail pm ->
             List.map (Overlay.map DetailMsg) (Page.Employee.overlays ctx pm)
 
+        Change pm ->
+            List.map (Overlay.map ChangeMsg) (Page.EmployeeChange.overlays ctx pm)
+
         LeaveRequest pm ->
             List.map (Overlay.map LeaveRequestMsg) (Page.LeaveRequest.overlays ctx pm)
 

@@ -1,7 +1,7 @@
 module Page.EmployeeActions exposing (chain, view)
 
 {-| The "Actions" menu of the employee record: change job or pay, history and compare, end
-employment, each by permission. The menu's id comes from `Menu.init` in the page, so the
+employment (or undo the last day, once it is set), each by permission. The menu's id comes from `Menu.init` in the page, so the
 trigger button has a stable DOM id (`Menu.triggerId`) that the browser test and the
 terminate dialog (focus returns to it) both use.
 -}
@@ -37,11 +37,11 @@ chain ctx detail =
 
 view :
     Context
-    -> { toMsg : Menu.Msg -> msg, go : Route.Route -> msg, terminate : msg }
+    -> { toMsg : Menu.Msg -> msg, go : Route.Route -> msg, terminate : msg, undoTermination : msg }
     -> Menu.State
     -> Detail
     -> Html msg
-view ctx { toMsg, go, terminate } menu detail =
+view ctx { toMsg, go, terminate, undoTermination } menu detail =
     let
         t =
             Ui.t ctx
@@ -50,10 +50,16 @@ view ctx { toMsg, go, terminate } menu detail =
             detail.employee
 
         change =
-            if ctx.can "employment.change" then
+            if e.status == "terminated" then
+                []
+
+            else if ctx.can "employment.change" then
                 [ Menu.item (t C.changeJobPay) (go (Route.EmployeeChange e.id)) |> Menu.withIcon Icon.edit ]
 
-            else if ctx.can "employment.propose" && e.status /= "terminated" && List.any (\m -> m.id == ctx.user.employeeId) detail.chain then
+            else if ctx.can "compensation.change" then
+                [ Menu.item (Ui.pick ctx "Endre lønn" "Change pay") (go (Route.EmployeeChange e.id)) |> Menu.withIcon Icon.edit ]
+
+            else if detail.can.proposeChange then
                 [ Menu.item (Ui.pick ctx "Foreslå endring" "Propose a change") (go (Route.EmployeeChange e.id)) |> Menu.withIcon Icon.edit ]
 
             else
@@ -67,7 +73,12 @@ view ctx { toMsg, go, terminate } menu detail =
                 []
 
         end =
-            if ctx.can "employment.change" && e.status /= "terminated" then
+            if ctx.can "employment.change" && e.state == "leaving" then
+                [ Menu.separator
+                , Menu.item (t C.undoLastDay) undoTermination |> Menu.withIcon Icon.undo
+                ]
+
+            else if ctx.can "employment.change" && e.status /= "terminated" && detail.terminationDate == "" then
                 [ Menu.separator
                 , Menu.item (t C.endEmployment) terminate |> Menu.danger
                 ]

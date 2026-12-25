@@ -255,7 +255,7 @@ entries lang permissions inbox =
         ++ only "leave.viewAll" [ item Balances (pick "Saldo" "Leave balances") Route.LeaveBalances Icon.list ]
         ++ only "leave.manage" [ item Policies (pick "Permisjonsregler" "Leave policies") Route.LeavePolicies Icon.settings ]
         ++ only "checklists.work" [ item Checklists (pick "Opplæring og avslutning" "Onboarding and offboarding") Route.Checklists Icon.check ]
-        ++ [ item Reviews (Copy.navReviews lang) Route.Reviews Icon.layers ]
+        ++ only "reviews.participate" [ item Reviews (Copy.navReviews lang) Route.Reviews Icon.layers ]
         ++ only "reports.view"
             [ item Workforce (pick "Ansatte og turnover" "Headcount and turnover") Route.ReportWorkforce Icon.barChart
             , item Absence (pick "Fravær (rapport)" "Absence report") Route.ReportAbsence Icon.pieChart

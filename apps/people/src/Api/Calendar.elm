@@ -31,6 +31,7 @@ type alias Absence =
     , startDate : String
     , endDate : String
     , status : String
+    , open : Bool
     }
 
 
@@ -108,7 +109,7 @@ personDecoder =
 
 absenceDecoder : Decoder Absence
 absenceDecoder =
-    D.map7 Absence
+    D.map8 Absence
         (D.field "requestId" D.int)
         (D.field "employeeId" D.int)
         (D.field "type" D.string)
@@ -116,6 +117,7 @@ absenceDecoder =
         (D.field "startDate" D.string)
         (D.field "endDate" D.string)
         (D.field "status" D.string)
+        (D.field "open" D.bool)
 
 
 holidayDecoder : Decoder Holiday

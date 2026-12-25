@@ -62,7 +62,7 @@ type alias Model =
 
 
 type Msg
-    = GotCalendar (Result Failure Calendar)
+    = GotCalendar String (Result Failure Calendar)
     | GotDepartments (Result Failure (List Api.Department))
     | ScopeMsg (Select.Msg String)
     | Previous
@@ -140,7 +140,12 @@ init ctx query =
 -}
 fetch : Context -> Model -> Maybe ( String, String ) -> Cmd Msg
 fetch ctx model month =
-    Api.get (Ui.lang ctx) (Calendar.calendarPath (scopeQuery model month)) Calendar.calendarDecoder GotCalendar
+    Api.get (Ui.lang ctx) (address model month) Calendar.calendarDecoder (GotCalendar (address model month))
+
+
+address : Model -> Maybe ( String, String ) -> String
+address model month =
+    Calendar.calendarPath (scopeQuery model month)
 
 
 scopeQuery : Model -> Maybe ( String, String ) -> { scope : String, department : Maybe Int, month : Maybe ( String, String ) }
@@ -173,17 +178,22 @@ stepMonth by shown =
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
 update ctx msg model =
     case msg of
-        GotCalendar result ->
-            let
-                shown =
-                    case result of
-                        Ok cal ->
-                            Just ( cal.from, cal.to )
+        GotCalendar asked result ->
+            if asked /= address model model.shown then
+                -- the answer of a group or a month that is no longer the chosen one
+                ( model, Cmd.none, False )
 
-                        Err _ ->
-                            model.shown
-            in
-            ( { model | data = Ui.settle model.data result, shown = shown }, Cmd.none, Ui.expired result )
+            else
+                let
+                    shown =
+                        case result of
+                            Ok cal ->
+                                Just ( cal.from, cal.to )
+
+                            Err _ ->
+                                model.shown
+                in
+                ( { model | data = Ui.settle model.data result, shown = shown }, Cmd.none, Ui.expired result )
 
         GotDepartments result ->
             ( { model | departments = Ui.settle model.departments result }, Cmd.none, Ui.expired result )
@@ -208,7 +218,8 @@ update ctx msg model =
                         next
             in
             if changed then
-                ( { back | data = Remote.refresh back.data }, Cmd.batch [ Cmd.map ScopeMsg cmd, fetch ctx back back.shown ], False )
+                -- another group: the rows of the last one would stand under the wrong name
+                ( { back | data = Remote.Loading }, Cmd.batch [ Cmd.map ScopeMsg cmd, fetch ctx back back.shown ], False )
 
             else
                 ( next, Cmd.map ScopeMsg cmd, False )
@@ -384,6 +395,9 @@ cellOf ctx absence =
             ++ (if absence.status == "pending" then
                     Ui.pick ctx " (venter)" " (pending)"
 
+                else if absence.open then
+                    Ui.pick ctx " (ingen siste dag ennå)" " (no last day yet)"
+
                 else
                     ""
                )
@@ -438,7 +452,7 @@ rowsOf ctx cal =
                     List.concatMap
                         (\a ->
                             days
-                                |> List.filter (\d -> Date.toIso d >= a.startDate && Date.toIso d <= a.endDate && working person d)
+                                |> List.filter (\d -> Date.toIso d >= a.startDate && (a.open || Date.toIso d <= a.endDate) && working person d)
                                 |> List.map (\d -> ( Date.toIso d, cellOf ctx a ))
                         )
                         mine
@@ -637,6 +651,17 @@ coverageAlert ctx cal =
                 ]
 
 
+{-| The last day to draw: an absence without one runs through the days that are shown.
+-}
+lastDayIn : Calendar -> Absence -> String
+lastDayIn cal a =
+    if a.open then
+        max a.endDate cal.to
+
+    else
+        a.endDate
+
+
 monthView : Context -> Model -> Html Msg
 monthView ctx model =
     let
@@ -644,7 +669,7 @@ monthView ctx model =
             cal.absences
                 |> List.indexedMap
                     (\i a ->
-                        case ( Date.fromIso a.startDate, Date.fromIso a.endDate ) of
+                        case ( Date.fromIso a.startDate, Date.fromIso (lastDayIn cal a) ) of
                             ( Just from, Just to ) ->
                                 let
                                     name =
@@ -717,7 +742,7 @@ absenceItem : Context -> Absence -> Html Msg
 absenceItem ctx absence =
     Layout.stack [ Layout.gap 1 ]
         [ Text.strong (absenceName ctx absence)
-        , Text.text (C.dateRange (Ui.lang ctx) absence.startDate absence.endDate)
+        , Text.text (C.period (Ui.lang ctx) absence)
         , Badge.view [ Badge.tone (Ui.statusTone absence.status), Badge.settings ctx.settings ] (C.statusLabel (Ui.lang ctx) absence.status)
         , if absence.requestId /= 0 then
             Link.view [ Link.id ("absence-request-" ++ String.fromInt absence.requestId), Link.settings ctx.settings ] (Link.internal (Route.href (Route.LeaveRequest absence.requestId))) (Ui.pick ctx "Åpne søknaden" "Open the request")

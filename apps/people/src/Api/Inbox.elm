@@ -49,13 +49,16 @@ decisionPath item =
             Round.decisionPath item.id
 
 
-{-| Only a leave decision can be taken back.
+{-| A leave decision can be taken back, and a follow-up that was marked as done.
 -}
 revokePath : Item -> Maybe String
 revokePath item =
     case item.kind of
         LeaveRequest _ ->
             Just (decisionPath item ++ "/revoke")
+
+        FollowUp _ ->
+            Just ("/api/leave/follow-ups/" ++ String.fromInt item.id ++ "/reopen")
 
         _ ->
             Nothing

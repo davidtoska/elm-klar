@@ -33,6 +33,7 @@ import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
 import Ui
+import Url.Builder
 
 
 type alias Fields =
@@ -155,14 +156,8 @@ query ctx model =
 askCount : Context -> String -> Cmd Msg
 askCount ctx q =
     Api.get (Ui.lang ctx)
-        ("/api/employees?pageSize=1"
-            ++ (if q == "" then
-                    ""
-
-                else
-                    "&" ++ q
-               )
-        )
+        -- the people who get forms: those of the filter who are employed today
+        (Url.Builder.absolute [ "api", "review-cycles", "audience" ] [ Url.Builder.string "audience" q ])
         (D.field "total" D.int)
         (GotCount q)
 

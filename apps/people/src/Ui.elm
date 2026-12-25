@@ -24,6 +24,7 @@ the page frame of the pages that stand outside the shell.
 
 import Api exposing (Failure)
 import Context exposing (Context)
+import Copy.Permission as Permission
 import Html exposing (Html)
 import Klar.Badge as Badge
 import Klar.Date as Date
@@ -240,31 +241,6 @@ restricted ctx label permission =
         (Html.span []
             [ Badge.view [ Badge.tone Theme.Neutral, Badge.settings ctx.settings ] (pick ctx "Begrenset" "Restricted")
             , Html.text " "
-            , Text.muted (pick ctx "Krever: " "Needs: " ++ permissionLabel ctx permission)
+            , Text.muted (pick ctx "Krever: " "Needs: " ++ Permission.name (lang ctx) permission)
             ]
         )
-
-
-permissionLabel : Context -> String -> String
-permissionLabel ctx permission =
-    case permission of
-        "personal.viewAll" ->
-            pick ctx "Personopplysninger: se alle" "Personal details: view all"
-
-        "personal.viewTeam" ->
-            pick ctx "Personopplysninger: se eget team" "Personal details: view team"
-
-        "employment.viewAll" ->
-            pick ctx "Ansettelse: se alle" "Employment: view all"
-
-        "compensation.viewTeam" ->
-            pick ctx "Lønn: se eget team" "Pay: view team"
-
-        "compensation.viewAll" ->
-            pick ctx "Lønn: se alle" "Pay: view all"
-
-        "documents.manage" ->
-            pick ctx "Administrere alle dokumenter" "Manage all documents"
-
-        other ->
-            other

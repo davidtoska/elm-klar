@@ -202,17 +202,26 @@ who acts for someone or was added. An override settles its step as `ApprovalFlow
 -}
 approval : Context -> { a | steps : List Step, flow : String } -> Html msg
 approval ctx d =
-    Layout.stack [ Layout.gap 3 ]
-        [ ApprovalFlow.view (personOf d.steps)
-            [ ApprovalFlow.id "leave-flow"
-            , ApprovalFlow.viewer (Just ctx.user.employeeId)
-            , ApprovalFlow.ariaLabel (Ui.pick ctx "Godkjenningstrinn" "Approval steps")
-            , ApprovalFlow.settings ctx.settings
+    if d.flow == "cancelled" then
+        Text.paragraph (Ui.pick ctx "Søknaden er trukket tilbake. Ingen skal ta stilling til den." "The request is cancelled. Nobody has to decide on it.")
+
+    else
+        Layout.stack [ Layout.gap 3 ]
+            [ ApprovalFlow.view (personOf d.steps)
+                [ ApprovalFlow.id "leave-flow"
+                , ApprovalFlow.viewer (Just ctx.user.employeeId)
+                , ApprovalFlow.ariaLabel (Ui.pick ctx "Godkjenningstrinn" "Approval steps")
+                , ApprovalFlow.settings ctx.settings
+                ]
+                (ApprovalFlow.flow (List.filterMap (stepOf ctx) d.steps))
+            , Text.muted (C.flowLabel (Ui.lang ctx) d.flow)
+            , case List.concatMap (approverNotes ctx) d.steps of
+                [] ->
+                    Html.text ""
+
+                notes ->
+                    DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ] notes
             ]
-            (ApprovalFlow.flow (List.filterMap (stepOf ctx) d.steps))
-        , Text.muted (C.flowLabel (Ui.lang ctx) d.flow)
-        , Layout.stack [ Layout.gap 1 ] (List.concatMap (approverNotes ctx) d.steps)
-        ]
 
 
 personOf : List Step -> Int -> Avatar.Entry
@@ -306,7 +315,7 @@ nonEmpty text =
 {-| Lines under the flow: who acts for whom, who was added, who decided as HR, and a
 step nobody is named for.
 -}
-approverNotes : Context -> Step -> List (Html msg)
+approverNotes : Context -> Step -> List (DescriptionList.Item msg)
 approverNotes ctx s =
     let
         lang =
@@ -321,11 +330,11 @@ approverNotes ctx s =
                     []
 
                 text ->
-                    [ Text.muted (label ++ ": " ++ a.name ++ ", " ++ text) ]
+                    [ DescriptionList.text label (a.name ++ ", " ++ text) ]
     in
     List.concatMap note s.approvers
         ++ (if List.isEmpty s.approvers then
-                [ Text.muted (label ++ ": " ++ Ui.pick ctx "ingen navngitt godkjenner, HR kan avgjøre." "no named approver, HR may decide.") ]
+                [ DescriptionList.text label (Ui.pick ctx "ingen navngitt godkjenner, HR kan avgjøre." "no named approver, HR may decide.") ]
 
             else
                 []

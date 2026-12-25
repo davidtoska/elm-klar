@@ -13,6 +13,7 @@ import Klar.Card as Card
 import Klar.Chart as Chart
 import Klar.Date as Date
 import Klar.DateRangePicker as DateRangePicker
+import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.PageHeader as PageHeader
@@ -199,7 +200,7 @@ body ctx model report =
             [ Stat.id "report-first-year"
             , Stat.label (t "Sluttet innen 12 måneder etter ansettelse" "Left within 12 months of hire")
             , Stat.int report.firstYearLeavers
-            , Stat.caption (t "av " "of " ++ String.fromInt report.totalLeavers ++ t " som sluttet (" " who left (" ++ share ++ ")")
+            , Stat.caption (t "av " "of " ++ Format.int (Ui.lang ctx) report.totalLeavers ++ t " som sluttet (" " who left (" ++ share ++ ")")
             , Stat.settings ctx.settings
             ]
         ]
@@ -218,9 +219,11 @@ body ctx model report =
     , Card.view [ Card.id "report-card-groups", Card.title (t "Etter " "By " ++ groupName ctx report.by) ]
         [ groupsTable ctx model report ]
     , Card.view [ Card.id "report-definitions", Card.title (t "Definisjoner" "Definitions") ]
-        [ Text.muted (t "Ansatte en dag: tilsatt senest den dagen og uten sluttdato før den." "Headcount of a day: hired on or before it and with no last day before it.")
-        , Text.muted (t "Turnover: avganger de siste 12 månedene / gjennomsnittlig antall ansatte ved månedsslutt i de samme 12 månedene." "Turnover: leavers in the last 12 months / average headcount at month end over the same 12 months.")
-        , Text.muted (t "Frivillig: oppsigelse fra ansatt og pensjon. Ufrivillig: oppsigelse fra arbeidsgiver, kontrakt utløpt og annet." "Voluntary: resignation and retirement. Involuntary: dismissal, contract end and other.")
+        [ Layout.stack [ Layout.gap 2 ]
+            [ Text.muted (t "Ansatte en dag: tilsatt senest den dagen og uten sluttdato før den." "Headcount of a day: hired on or before it and with no last day before it.")
+            , Text.muted (t "Turnover: avganger de siste 12 månedene / gjennomsnittlig antall ansatte ved månedsslutt i de samme 12 månedene." "Turnover: leavers in the last 12 months / average headcount at month end over the same 12 months.")
+            , Text.muted (t "Frivillig: oppsigelse fra ansatt og pensjon. Ufrivillig: oppsigelse fra arbeidsgiver, kontrakt utløpt og annet." "Voluntary: resignation and retirement. Involuntary: dismissal, contract end and other.")
+            ]
         ]
     ]
 

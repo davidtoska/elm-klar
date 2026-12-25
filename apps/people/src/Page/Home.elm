@@ -10,6 +10,7 @@ import Api exposing (Failure)
 import Api.Home as Home exposing (Activity, Company, Flow, MyBlock, Slice, TeamRow)
 import Browser.Navigation as Nav
 import Context exposing (Context)
+import Copy.Labels as Labels
 import Copy.Leave as C
 import Html exposing (Html)
 import Klar.Avatar as Avatar
@@ -385,7 +386,7 @@ myTimeOff ctx model =
                     Just next ->
                         Link.view [ Link.settings ctx.settings ]
                             (Link.internal (Route.href (Route.LeaveRequest next.id)))
-                            (t "Neste fravær: " "Next leave: " ++ C.kindName lang next.kind ++ ", " ++ C.dateRange lang next.startDate next.endDate ++ " (" ++ C.statusLabel lang next.status ++ ")")
+                            (t "Neste fravær: " "Next leave: " ++ C.kindName lang next.kind ++ ", " ++ C.period lang next ++ " (" ++ C.statusLabel lang next.status ++ ")")
 
                     Nothing ->
                         Text.muted (t "Ingen planlagt fravær." "No leave planned.")
@@ -470,7 +471,7 @@ scheduled ctx model =
                     [ ListItem.list [ ListItem.ariaLabel (t "Planlagte endringer" "Scheduled changes"), ListItem.undivided ]
                         (List.map
                             (\change ->
-                                ListItem.view [ ListItem.icon Icon.refresh, ListItem.secondary (Ui.day ctx change.effectiveFrom ++ " " ++ change.reason) ]
+                                ListItem.view [ ListItem.icon Icon.refresh, ListItem.secondary (Ui.day ctx change.effectiveFrom ++ " · " ++ Labels.reasonLabel (Ui.lang ctx) change.reason) ]
                                     (if change.kind == "pay" then
                                         t "Lønnsendring" "Pay change"
 
@@ -507,10 +508,10 @@ teamBlock ctx model =
                 [ Table.custom (Table.columnId "name") (t "Navn" "Name") (\r -> nameCell ctx r) [ Table.minWidth 200 ]
                 , Table.text (Table.columnId "title") (t "Stilling" "Job title") .title [ Table.minWidth 160 ]
                 , Table.status (Table.columnId "state") (t "Status" "Status") (\r -> ( Ui.statusTone r.state, stateLabel ctx r.state )) []
-                , Table.text (Table.columnId "away") (t "Borte til" "Away until") (\r -> r.awayUntil) []
+                , Table.text (Table.columnId "away") (t "Borte til" "Away until") (awayUntil ctx) []
                 , Table.text (Table.columnId "vacation") (t "Feriedager igjen" "Vacation days left") (\r -> C.amount lang r.vacationLeftC) [ Table.alignRight ]
                 , Table.text (Table.columnId "review") (t "Neste vurderingssteg" "Next review step") (\r -> reviewStep ctx r.reviewStatus) []
-                , Table.text (Table.columnId "probation") (t "Prøvetid slutter" "Probation ends") .probationEnd []
+                , Table.text (Table.columnId "probation") (t "Prøvetid slutter" "Probation ends") (.probationEnd >> Ui.day ctx) []
                 ]
             , Table.onRowClick OpenPerson
             , Table.settings ctx.settings
@@ -520,6 +521,17 @@ teamBlock ctx model =
             ]
             model.teamTable
         ]
+
+
+{-| The last day of today's absence; a sick leave without one says so.
+-}
+awayUntil : Context -> TeamRow -> String
+awayUntil ctx r =
+    if r.awayOpen then
+        Ui.pick ctx "Ingen siste dag ennå" "No last day yet"
+
+    else
+        Ui.day ctx r.awayUntil
 
 
 nameCell : Context -> TeamRow -> Html Msg

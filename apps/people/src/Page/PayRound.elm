@@ -332,7 +332,7 @@ update ctx msg model =
                     case result of
                         Ok done ->
                             Ui.pick ctx "Lønnsoppgjøret er gjennomført. Nye lønninger: " "The pay round is applied. New salaries: "
-                                ++ String.fromInt done.applied
+                                ++ Format.int (Ui.lang ctx) done.applied
                                 ++ "."
                                 ++ (if List.isEmpty done.skipped then
                                         ""
@@ -357,11 +357,7 @@ suggested l =
 
 savedText : Context -> Int -> String
 savedText ctx n =
-    if n == 1 then
-        Ui.pick ctx "1 linje lagret." "1 line saved."
-
-    else
-        String.fromInt n ++ Ui.pick ctx " linjer lagret." " lines saved."
+    Ui.count ctx n ( "linje lagret.", "linjer lagret." ) ( "line saved.", "lines saved." )
 
 
 closeApply : Model -> ( Model, Cmd Msg )
@@ -547,7 +543,7 @@ toolbar ctx model data =
             Ui.pick ctx
 
         sheet s =
-            Select.option s.id (s.name ++ " (" ++ String.fromInt s.changed ++ "/" ++ String.fromInt s.people ++ ")")
+            Select.option s.id (s.name ++ " (" ++ Format.int (Ui.lang ctx) s.changed ++ "/" ++ Format.int (Ui.lang ctx) s.people ++ ")")
     in
     Layout.row [ Layout.gap 3, Layout.alignEnd, Layout.wrap ]
         (Select.view SheetMsg
@@ -590,7 +586,7 @@ overlays ctx model =
             Remote.toMaybe model.data |> Maybe.map (.round >> .changed) |> Maybe.withDefault 0
     in
     [ ConfirmDialog.view ApplyMsg
-        [ ConfirmDialog.body [ Text.paragraph (t "Ny lønn planlegges for " "A new salary is scheduled for " ++ String.fromInt people ++ t " personer. Dette kan bare angres person for person." " people. This can only be undone one person at a time.") ]
+        [ ConfirmDialog.body [ Text.paragraph (t "Ny lønn planlegges for " "A new salary is scheduled for " ++ Ui.count ctx people ( "person", "personer" ) ( "person", "people" ) ++ t ". Dette kan bare angres person for person." ". This can only be undone one person at a time.") ]
         , ConfirmDialog.confirmLabel (t "Gjennomfør" "Apply")
         , ConfirmDialog.onConfirm Apply
         , ConfirmDialog.onCancel CloseApply

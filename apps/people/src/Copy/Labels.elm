@@ -1,4 +1,4 @@
-module Copy.Labels exposing (employmentLabel, field, jobFamilies, jobFamily, leaveKindLabel, leaveStatusLabel, reasonLabel, reviewStatusLabel, statusLabel)
+module Copy.Labels exposing (employmentLabel, field, jobFamilies, jobFamily, leaveKindLabel, leaveStatusLabel, reasonLabel, relation, reviewStatusLabel, statusLabel)
 
 {-| Labels of the codes the server sends: server field names, statuses and kinds.
 -}
@@ -78,6 +78,31 @@ jobFamily locale code =
 
         other ->
             other
+
+
+{-| How an emergency contact is related. The form takes any text; the words the demo and most
+people use have a translation.
+-}
+relation : Locale -> String -> String
+relation locale text =
+    case text of
+        "Spouse" ->
+            pick locale "Ektefelle" text
+
+        "Partner" ->
+            pick locale "Samboer" text
+
+        "Parent" ->
+            pick locale "Forelder" text
+
+        "Sibling" ->
+            pick locale "Søsken" text
+
+        "Friend" ->
+            pick locale "Venn" text
+
+        _ ->
+            text
 
 
 {-| Labels of server field names, for server errors in forms and the history list.

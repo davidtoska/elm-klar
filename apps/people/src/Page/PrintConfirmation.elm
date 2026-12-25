@@ -11,6 +11,7 @@ import Api.Employee exposing (Detail)
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Html.Attributes as Attributes
+import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
@@ -22,6 +23,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Text as Text
+import Klar.Theme as Theme
 import Ports
 import Ui
 
@@ -79,15 +81,59 @@ view ctx model =
     in
     Html.main_ [ Attributes.id "print-confirmation", Attributes.style "max-width" "720px", Attributes.style "margin" "0 auto", Attributes.style "padding" "24px" ]
         [ Layout.stack [ Layout.gap 6 ]
-            (Html.div [ Attributes.class "print-hide" ]
-                [ Button.view [ Button.primary, Button.icon Icon.print, Button.id "print-page", Button.onClick PrintClicked, Button.settings ctx.settings ]
-                    (words "Skriv ut" "Print" lang)
-                ]
+            ((if Remote.toMaybe model.detail |> Maybe.andThen (refusal ctx) |> (/=) Nothing then
+                Html.text ""
+
+              else
+                Html.div [ Attributes.class "print-hide" ]
+                    [ Button.view [ Button.primary, Button.icon Icon.print, Button.id "print-page", Button.onClick PrintClicked, Button.settings ctx.settings ]
+                        (words "Skriv ut" "Print" lang)
+                    ]
+             )
                 :: RemoteView.view [ RemoteView.id "print-confirmation-data", RemoteView.onRetry Reload, RemoteView.settings ctx.settings ]
                     model.detail
-                    (\detail -> [ document ctx detail ])
+                    (\detail ->
+                        case refusal ctx detail of
+                            Just reason ->
+                                [ reason ]
+
+                            Nothing ->
+                                [ document ctx detail ]
+                    )
             )
         ]
+
+
+{-| Why no confirmation is issued: the text of the document would not be true, or the viewer is
+not the one to vouch for it. The person, a manager above and those who change the record are.
+-}
+refusal : Context -> Detail -> Maybe (Html Msg)
+refusal ctx detail =
+    let
+        e =
+            detail.employee
+
+        name =
+            e.firstName ++ " " ++ e.lastName
+
+        note nb en =
+            Just (Alert.view [ Alert.tone Theme.Info, Alert.id "no-confirmation", Alert.title (Ui.pick ctx "Ingen bekreftelse" "No confirmation"), Alert.settings ctx.settings ] (Ui.pick ctx nb en))
+    in
+    if e.status == "terminated" then
+        if detail.terminationDate == "" then
+            note (name ++ " er ikke lenger ansatt i Nordvik Group AS.") (name ++ " no longer works at Nordvik Group AS.")
+
+        else
+            note (name ++ " sluttet i Nordvik Group AS " ++ Ui.day ctx detail.terminationDate ++ ".") (name ++ " left Nordvik Group AS on " ++ Ui.day ctx detail.terminationDate ++ ".")
+
+    else if e.state == "starting" then
+        note (name ++ " begynner " ++ Ui.day ctx e.hireDate ++ ". Bekreftelsen kan skrives ut fra den dagen.") (name ++ " starts on " ++ Ui.day ctx e.hireDate ++ ". The confirmation can be printed from that day.")
+
+    else if not detail.can.confirmPrinted then
+        note "Bekreftelsen kan skrives ut av personen selv, lederne over og de som endrer ansattopplysninger." "The confirmation can be printed by the person, the managers above and those who change employee records."
+
+    else
+        Nothing
 
 
 document : Context -> Detail -> Html Msg
@@ -115,10 +161,14 @@ document ctx detail =
             , DescriptionList.text (words "Avdeling" "Department" lang) e.departmentName
             , DescriptionList.text (words "Arbeidssted" "Location" lang) e.location
             , DescriptionList.text (words "Startdato" "Start date" lang) (date e.hireDate)
-            , DescriptionList.maybe (words "Stillingsprosent" "Employment share" lang) (detail.ftePercent |> Maybe.map (\p -> String.fromInt p ++ " %"))
-            , DescriptionList.maybe (words "Prøvetid til" "Probation until" lang) (detail.probationEnd |> Maybe.andThen nonEmpty |> Maybe.map date)
-            , DescriptionList.maybe (words "Årslønn" "Annual salary" lang) (detail.salaryMinor |> Maybe.map money)
             ]
+                -- What the viewer may not see is left out: "Not provided" would not be true.
+                ++ List.filterMap identity
+                    [ detail.terminationDate |> nonEmpty |> Maybe.map (date >> DescriptionList.text (words "Siste arbeidsdag" "Last day" lang))
+                    , detail.ftePercent |> Maybe.map (\p -> DescriptionList.text (words "Stillingsprosent" "Employment share" lang) (String.fromInt p ++ " %"))
+                    , detail.probationEnd |> Maybe.andThen nonEmpty |> Maybe.map (date >> DescriptionList.text (words "Prøvetid til" "Probation until" lang))
+                    , detail.salaryMinor |> Maybe.map (money >> DescriptionList.text (words "Årslønn" "Annual salary" lang))
+                    ]
     in
     Html.article [ Attributes.class "print-row" ]
         [ Layout.stack [ Layout.gap 6 ]

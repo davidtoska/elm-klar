@@ -21,6 +21,7 @@ import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -258,7 +259,7 @@ view ctx model =
                         [ CardList.field (t "Status" "Status") (\r -> Ui.Round.status ctx r.status |> (\( tone, label ) -> Badge.view [ Badge.tone tone, Badge.settings ctx.settings ] label))
                         , CardList.field (t "Gjelder fra" "Effective from") (\r -> Html.text (L.date (Ui.lang ctx) r.effectiveDate))
                         , CardList.field (t "Ramme" "Budget") (\r -> Html.text (Ui.Round.budgetText ctx r.budgetBp))
-                        , CardList.field (t "Ny lønn" "New salary") (\r -> Html.text (String.fromInt r.changed ++ t " av " " of " ++ String.fromInt r.people))
+                        , CardList.field (t "Ny lønn" "New salary") (\r -> Html.text (Format.int (Ui.lang ctx) r.changed ++ t " av " " of " ++ Format.int (Ui.lang ctx) r.people))
                         ]
                     }
                 ]

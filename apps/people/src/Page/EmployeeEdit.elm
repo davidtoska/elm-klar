@@ -50,6 +50,7 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
+import Page.NoAccess as NoAccess
 import Page.PendingChanges as PendingChanges
 import Route
 import Ui
@@ -569,7 +570,13 @@ view ctx model =
             ]
             :: RemoteView.view [ RemoteView.id "employee-form", RemoteView.onRetry Reload, RemoteView.settings ctx.settings ]
                 model.source
-                (\detail -> [ conflictView ctx model detail, formView ctx model detail backTo ])
+                (\detail ->
+                    if Api.Employee.canEdit detail then
+                        [ conflictView ctx model detail, formView ctx model detail backTo ]
+
+                    else
+                        [ NoAccess.view ctx.settings "personal.editAll" ]
+                )
         )
 
 

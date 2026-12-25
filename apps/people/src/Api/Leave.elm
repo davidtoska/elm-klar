@@ -145,6 +145,7 @@ type alias Detail =
     , comments : List Comment
     , trail : List Trail
     , canDecide : Bool
+    , canComment : Bool
     , canRevoke : Bool
     , questionAsked : Bool
     , certificate : Maybe Certificate
@@ -211,7 +212,7 @@ type alias YearUse =
 
 
 type alias Away =
-    { name : String, code : String, startDate : String, endDate : String, status : String }
+    { name : String, code : String, startDate : String, endDate : String, status : String, open : Bool }
 
 
 
@@ -453,6 +454,7 @@ detailDecoder =
         |> andMap (D.field "comments" (list commentDecoder))
         |> andMap (D.field "trail" (list trailDecoder))
         |> andMap (D.field "canDecide" D.bool)
+        |> andMap (D.field "canComment" D.bool)
         |> andMap (D.field "canRevoke" D.bool)
         |> andMap (D.field "questionAsked" D.bool)
         |> andMap (D.maybe (D.field "certificate" Api.Document.certificateDecoder))
@@ -494,7 +496,7 @@ previewDecoder =
         |> andMap (D.field "holidays" (list holidayDecoder))
         |> andMap (D.field "years" (list (D.map5 YearUse (D.field "year" D.int) (D.field "amountC" D.int) (D.field "availableC" D.int) (D.field "afterC" D.int) (D.field "projected" D.bool))))
         |> andMap (D.field "projected" D.bool)
-        |> andMap (D.field "teammates" (list (D.map5 Away (D.field "name" D.string) (D.field "type" D.string) (D.field "startDate" D.string) (D.field "endDate" D.string) (D.field "status" D.string))))
+        |> andMap (D.field "teammates" (list (D.map6 Away (D.field "name" D.string) (D.field "type" D.string) (D.field "startDate" D.string) (D.field "endDate" D.string) (D.field "status" D.string) (D.field "open" D.bool))))
         |> andMap (D.field "coverageDays" (list D.string))
         |> andMap (D.field "approvers" (list D.string))
         |> andMap (D.field "needsCertificate" D.bool)

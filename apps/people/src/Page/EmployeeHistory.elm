@@ -13,6 +13,7 @@ module Page.EmployeeHistory exposing (Model, Msg, init, update, view)
 import Api exposing (Failure, Page)
 import Api.Employee exposing (Detail, HistoryEntry, JobRecord, Records)
 import Context exposing (Context, Out(..))
+import Copy.Employee as C
 import Copy.Labels as Labels
 import Copy.Leave as L
 import Html exposing (Html)
@@ -37,6 +38,7 @@ import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Route
 import Ui
+import Ui.Change
 
 
 type alias Model =
@@ -217,7 +219,7 @@ view ctx model =
             ]
             :: RemoteView.view [ RemoteView.id "employee-history", RemoteView.onRetry Retry, RemoteView.settings ctx.settings ]
                 model.detail
-                (\detail -> [ asOfCard ctx model, timelineCard ctx model, compareCard ctx model detail ])
+                (\detail -> [ asOfCard ctx model, timelineCard ctx detail model, compareCard ctx model ])
         )
 
 
@@ -265,11 +267,26 @@ asOfFacts ctx d =
         ]
 
 
-timelineCard : Context -> Model -> Html Msg
-timelineCard ctx model =
+timelineCard : Context -> Detail -> Model -> Html Msg
+timelineCard ctx detail model =
     let
+        text h value =
+            if value == "" then
+                Ui.pick ctx "Ikke satt" "Not set"
+
+            else
+                Ui.Change.value ctx (Maybe.withDefault "" detail.currency) h.field value
+
+        -- "Created" has nothing before it: only what it was made as is said.
+        change h =
+            if h.field == "created" then
+                text h h.new
+
+            else
+                text h h.old ++ " → " ++ text h h.new
+
         event h =
-            Timeline.event (String.fromInt h.id) h.at (Labels.field (Ui.lang ctx) h.field ++ ": " ++ Ui.day ctx h.old ++ " → " ++ Ui.day ctx h.new)
+            Timeline.event (String.fromInt h.id) h.at (Labels.field (Ui.lang ctx) h.field ++ ": " ++ change h)
                 |> Timeline.withAuthor h.actor
                 |> Timeline.withOnClick (Pick h)
     in
@@ -289,13 +306,24 @@ timelineCard ctx model =
 
                 Just h ->
                     Diff.viewStatic [ Diff.ariaLabel (Ui.pick ctx "Valgt endring" "Chosen change"), Diff.settings ctx.settings ]
-                        (Diff.fields [ { label = Labels.field (Ui.lang ctx) h.field, before = Just (Ui.day ctx h.old), after = Just (Ui.day ctx h.new) } ])
+                        (Diff.fields
+                            [ { label = Labels.field (Ui.lang ctx) h.field
+                              , before =
+                                    if h.field == "created" then
+                                        Nothing
+
+                                    else
+                                        Just (text h h.old)
+                              , after = Just (text h h.new)
+                              }
+                            ]
+                        )
             ]
         ]
 
 
-compareCard : Context -> Model -> Detail -> Html Msg
-compareCard ctx model detail =
+compareCard : Context -> Model -> Html Msg
+compareCard ctx model =
     let
         title =
             Ui.pick ctx "Sammenlign poster" "Compare records"
@@ -323,7 +351,7 @@ compareCard ctx model detail =
                             [ Table.text (Table.columnId "from") (Ui.pick ctx "Fra" "From") .effectiveFrom [ Table.cell (\r -> Html.text (Ui.day ctx r.effectiveFrom)), Table.width 120 ]
                             , Table.text (Table.columnId "title") (Ui.pick ctx "Stilling" "Job title") .title []
                             , Table.text (Table.columnId "department") (Ui.pick ctx "Avdeling" "Department") .departmentName []
-                            , Table.text (Table.columnId "state") (Ui.pick ctx "Status" "State") .state []
+                            , Table.text (Table.columnId "state") (Ui.pick ctx "Status" "State") (\r -> C.recordState r.state (Ui.lang ctx)) []
                             ]
                         , Table.settings ctx.settings
                         , Table.onRetry Retry

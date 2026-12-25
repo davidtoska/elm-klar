@@ -418,26 +418,33 @@ view ctx model =
             ]
             model.list
         , ServerList.viewTable ListMsg
-            [ Table.rowId Ids.int .id
-            , Table.rowLabel (\r -> r.employeeName ++ ", " ++ C.kindName lang r.code)
-            , Table.columns
-                [ Table.text (Table.columnId "person") (t "Person" "Person") .employeeName [ Table.cell (personCell ctx), Table.minWidth 200 ]
-                , Table.text (Table.columnId "type") (t "Type" "Type") (\r -> C.kindName lang r.code) []
-                , Table.text (Table.columnId "start") (t "Periode" "Period") (\r -> C.period lang r) [ Table.minWidth 200 ]
-                , Table.text (Table.columnId "days") (t "Dager" "Days") (\r -> C.amount lang r.amountC) [ Table.alignRight ]
+            ([ Table.rowId Ids.int .id
+             , Table.rowLabel (\r -> r.employeeName ++ ", " ++ C.kindName lang r.code)
+             , Table.columns
+                [ Table.text (Table.columnId "person") (t "Person" "Person") .employeeName [ Table.cell (personCell ctx), Table.width 220 ]
+                , Table.text (Table.columnId "type") (t "Type" "Type") (\r -> C.kindName lang r.code) [ Table.width 170 ]
+                , Table.text (Table.columnId "start") (t "Periode" "Period") (\r -> C.period lang r) [ Table.minWidth 260, Table.wrap ]
+                , Table.text (Table.columnId "days") (t "Dager" "Days") (\r -> C.amount lang r.amountC) [ Table.alignRight, Table.width 110 ]
                 , Table.status (Table.columnId "status") (t "Status" "Status") (\r -> ( Ui.statusTone r.status, C.statusLabel lang r.status )) []
                 ]
-            , Table.selectable
-            , Table.bulkActions
-                [ Button.view [ Button.small, Button.id "bulk-approve", Button.icon Icon.check, Button.loading model.busy, Button.onClick ApproveSelected, Button.settings ctx.settings ] (t "Godkjenn valgte" "Approve selected") ]
-            , Table.onRowClick Open
-            , Table.searchable
-            , Table.searchPlaceholder (t "Søk etter person" "Search by person")
-            , Table.pageSizes [ 25, 50, 100 ]
-            , Table.settings ctx.settings
-            , Table.ariaLabel (t "Fraværssøknader" "Leave requests")
-            , Table.emptyState [ EmptyState.title (t "Ingen søknader" "No requests"), EmptyState.description (t "Ingen søknader passer til filteret." "No requests match the filter.") ]
-            ]
+             , Table.onRowClick Open
+             , Table.searchable
+             , Table.searchPlaceholder (t "Søk etter person" "Search by person")
+             , Table.pageSizes [ 25, 50, 100 ]
+             , Table.settings ctx.settings
+             , Table.ariaLabel (t "Fraværssøknader" "Leave requests")
+             , Table.emptyState [ EmptyState.title (t "Ingen søknader" "No requests"), EmptyState.description (t "Ingen søknader passer til filteret." "No requests match the filter.") ]
+             ]
+                ++ (if ctx.can "leave.approve" then
+                        [ Table.selectable
+                        , Table.bulkActions
+                            [ Button.view [ Button.small, Button.id "bulk-approve", Button.icon Icon.check, Button.loading model.busy, Button.onClick ApproveSelected, Button.settings ctx.settings ] (t "Godkjenn valgte" "Approve selected") ]
+                        ]
+
+                    else
+                        []
+                   )
+            )
             model.list
         ]
 

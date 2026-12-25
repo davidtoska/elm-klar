@@ -2,7 +2,7 @@ module Page.Inbox exposing (Model, Msg, init, overlays, refresh, update, view)
 
 {-| The Inbox (screen 3): what waits for the signed-in person, one request at a time in a
 `WorkQueue`. On the selected line `a` approves (or marks a follow-up as done), `x` rejects
-(a reason is required), `u` takes the last decision back and `e` opens it; the next line is selected after a
+(a reason is required; a follow-up has no such key), `u` takes the last one back and `e` opens it; the next line is selected after a
 decision, and the toast that follows has an Undo. The keys work only while the queue has
 focus and are listed under it.
 -}
@@ -30,6 +30,7 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Klar.WorkQueue as WorkQueue
+import Page.Deputy as Deputy
 import Palette
 import Route
 import Ui
@@ -84,7 +85,7 @@ init ctx =
     ( { items = Remote.Loading
       , total = 0
       , queue = WorkQueue.init "inbox-queue"
-      , rejectDialog = ConfirmDialog.init "inbox-reject-dialog"
+      , rejectDialog = ConfirmDialog.init "inbox-reject-dialog" |> ConfirmDialog.setInitialFocus [ "inbox-reject-reason" ]
       , rejectText = ""
       , rejectId = Nothing
       , note = ""
@@ -312,7 +313,7 @@ itemOf key model =
 
 lastOf : Kind -> Item -> Maybe Item
 lastOf kind item =
-    if kind == Undone || kind == Completed then
+    if kind == Undone then
         Nothing
 
     else
@@ -321,6 +322,14 @@ lastOf kind item =
 
 toast : Context -> Kind -> Item -> Toast.State Msg -> ( Toast.State Msg, Cmd Toast.Msg )
 toast ctx kind item toasts =
+    let
+        undo =
+            if Inbox.revokePath item == Nothing then
+                []
+
+            else
+                [ Toast.action (Ui.pick ctx "Angre" "Undo") UndoLast ]
+    in
     case kind of
         Approved ->
             Toast.push
@@ -328,23 +337,29 @@ toast ctx kind item toasts =
                  , Toast.message (Ui.pick ctx "Godkjent." "Approved.")
                  , Toast.settings ctx.settings
                  ]
-                    ++ (if Inbox.revokePath item == Nothing then
-                            []
-
-                        else
-                            [ Toast.action (Ui.pick ctx "Angre" "Undo") UndoLast ]
-                       )
+                    ++ undo
                 )
                 toasts
 
         Completed ->
-            Toast.push [ Toast.tone Theme.Success, Toast.message (Ui.pick ctx "Oppfølgingen er merket som gjort." "The follow-up is marked as done."), Toast.settings ctx.settings ] toasts
+            Toast.push ([ Toast.tone Theme.Success, Toast.message (Ui.pick ctx "Oppfølgingen er merket som gjort." "The follow-up is marked as done."), Toast.settings ctx.settings ] ++ undo) toasts
 
         Rejected ->
             Toast.push [ Toast.tone Theme.Info, Toast.message (Ui.pick ctx "Avslått." "Rejected."), Toast.settings ctx.settings ] toasts
 
         Undone ->
-            Toast.push [ Toast.tone Theme.Info, Toast.message (Ui.pick ctx "Avgjørelsen er trukket tilbake." "Decision undone."), Toast.settings ctx.settings ] toasts
+            Toast.push
+                [ Toast.tone Theme.Info
+                , Toast.message
+                    (if Ui.Inbox.isDecision item then
+                        Ui.pick ctx "Avgjørelsen er trukket tilbake." "Decision undone."
+
+                     else
+                        Ui.pick ctx "Oppfølgingen er åpen igjen." "The follow-up is open again."
+                    )
+                , Toast.settings ctx.settings
+                ]
+                toasts
 
 
 {-| The decision is sent now and the line after the decided one is selected when the
@@ -395,7 +410,7 @@ view ctx model =
     Layout.stack [ Layout.gap 6 ]
         (PageHeader.view
             [ PageHeader.title (Ui.pick ctx "Innboks" "Inbox")
-            , PageHeader.subtitle (String.fromInt model.total ++ Ui.pick ctx " venter på deg" " waiting for you")
+            , PageHeader.subtitle (Ui.pick ctx (String.fromInt model.total ++ " venter på deg") (String.fromInt model.total ++ " waiting for you"))
             ]
             :: (case model.notice of
                     Just text ->
@@ -410,6 +425,14 @@ view ctx model =
 
 queueList : Context -> Model -> Html Msg
 queueList ctx model =
+    let
+        -- The keys fit the chosen line: a follow-up is marked as done, not approved or rejected.
+        decides =
+            WorkQueue.selected Ids.string model.queue
+                |> Maybe.andThen (\key -> itemOf key model)
+                |> Maybe.map Ui.Inbox.isDecision
+                |> Maybe.withDefault True
+    in
     WorkQueue.view QueueMsg
         [ WorkQueue.settings ctx.settings
         , WorkQueue.onRetry Reload
@@ -418,16 +441,37 @@ queueList ctx model =
         , WorkQueue.emptyState
             [ EmptyState.icon Icon.check
             , EmptyState.title (Ui.pick ctx "Ingenting venter på deg" "Nothing is waiting for you")
-            , EmptyState.description (Ui.pick ctx "Søknader, forslag og oppfølginger du skal ta stilling til, kommer hit. Mens du er borte, kan en stedfortreder ta dem." "Requests, proposals and follow-ups that need you arrive here. While you are away, a deputy can take them.")
-            , EmptyState.actions [ Button.view [ Button.secondary, Button.href (Link.internal (Route.href Route.Settings)), Button.settings ctx.settings ] (Ui.pick ctx "Velg stedfortreder" "Choose a deputy") ]
+            , EmptyState.description
+                (Ui.pick ctx "Søknader, forslag og oppfølginger du skal ta stilling til, kommer hit." "Requests, proposals and follow-ups that need you arrive here."
+                    ++ (if Deputy.offered ctx then
+                            Ui.pick ctx " Mens du er borte, kan en stedfortreder ta dem." " While you are away, a deputy can take them."
+
+                        else
+                            ""
+                       )
+                )
+            , EmptyState.actions
+                (if Deputy.offered ctx then
+                    [ Button.view [ Button.secondary, Button.href (Link.internal (Route.href Route.Settings)), Button.settings ctx.settings ] (Ui.pick ctx "Velg stedfortreder" "Choose a deputy") ]
+
+                 else
+                    []
+                )
             ]
         , WorkQueue.meta (\i -> [ { text = Ui.Inbox.meta ctx i, tone = Nothing } ])
         , WorkQueue.onKey
-            [ { keys = Shortcut.char 'a', label = Ui.pick ctx "Godkjenn" "Approve", onPress = Approve }
-            , { keys = Shortcut.char 'x', label = Ui.pick ctx "Avslå" "Reject", onPress = OpenReject }
-            , { keys = Shortcut.char 'u', label = Ui.pick ctx "Angre siste avgjørelse" "Undo my last decision", onPress = \_ -> UndoLast }
-            , { keys = Shortcut.char 'e', label = Ui.pick ctx "Åpne" "Open", onPress = Open }
-            ]
+            ((if decides then
+                [ { keys = Shortcut.char 'a', label = Ui.pick ctx "Godkjenn" "Approve", onPress = Approve }
+                , { keys = Shortcut.char 'x', label = Ui.pick ctx "Avslå" "Reject", onPress = OpenReject }
+                ]
+
+              else
+                [ { keys = Shortcut.char 'a', label = Ui.pick ctx "Merk som gjort" "Mark as done", onPress = Approve } ]
+             )
+                ++ [ { keys = Shortcut.char 'u', label = Ui.pick ctx "Angre det siste jeg gjorde" "Undo my last decision", onPress = \_ -> UndoLast }
+                   , { keys = Shortcut.char 'e', label = Ui.pick ctx "Åpne" "Open", onPress = Open }
+                   ]
+            )
         ]
         { label = Ui.pick ctx "Venter på deg" "Waiting for you"
         , items = model.items

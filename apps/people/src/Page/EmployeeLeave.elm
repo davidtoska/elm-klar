@@ -1,4 +1,4 @@
-module Page.EmployeeLeave exposing (Model, Msg, init, load, shows, update, view)
+module Page.EmployeeLeave exposing (Model, Msg, init, load, update, view)
 
 {-| The Time off tab of a record: the balances of one person for the current leave year
 (`GET /employees/{id}/leave-balances`; the server refuses people the viewer may not see
@@ -34,13 +34,6 @@ type Msg
 init : Model
 init =
     { types = Remote.NotAsked, balances = Remote.NotAsked }
-
-
-{-| Whether the viewer is offered the tab: their own record, or leave of a team or of all.
--}
-shows : Context -> Int -> Bool
-shows ctx employeeId =
-    ctx.user.employeeId == employeeId || ctx.can "leave.viewTeam" || ctx.can "leave.viewAll"
 
 
 load : Context -> Int -> Model -> ( Model, Cmd Msg )

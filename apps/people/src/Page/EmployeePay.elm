@@ -93,10 +93,22 @@ positionCard ctx band current =
                             String.fromInt (round position) ++ " %"
                         )
                     ]
+                , if b.convertedFrom == "" then
+                    Html.text ""
+
+                  else
+                    Text.muted
+                        (t ("Båndet er fastsatt i " ++ b.convertedFrom ++ " og regnet om til " ++ b.currency ++ " med kursen til lønnsoppgjøret.")
+                            ("The band is set in " ++ b.convertedFrom ++ " and converted to " ++ b.currency ++ " at the rate of the pay round.")
+                        )
                 ]
 
             Nothing ->
-                [ Text.muted (t "Det finnes ikke noe lønnsbånd for denne stillingsfamilien og dette nivået." "There is no salary band for this job family and level.") ]
+                [ Text.muted
+                    (t ("Det finnes ikke noe lønnsbånd i " ++ current.currency ++ " for denne stillingsfamilien og dette nivået.")
+                        ("There is no salary band in " ++ current.currency ++ " for this job family and level.")
+                    )
+                ]
         )
 
 
@@ -138,8 +150,19 @@ chartCard ctx band current live =
     Card.view [ Card.title (t "Lønn over tid" "Salary over time"), Card.id "pay-chart-card" ]
         [ Chart.line
             [ Chart.id "pay-over-time"
-            , Chart.dates (List.map Tuple.first points)
-            , Chart.ariaLabel (t "Årslønn per ikrafttredelsesdato, med bånd, i " "Annual salary by effective date, with the band, in " ++ currency)
+            , if List.length points < 3 then
+                -- the axis of days writes no year when there are only two
+                Chart.categories (List.map (Tuple.first >> Format.date (Ui.lang ctx)) points)
+
+              else
+                Chart.dates (List.map Tuple.first points)
+            , Chart.ariaLabel
+                (if List.isEmpty bandSeries then
+                    t "Årslønn per ikrafttredelsesdato, i " "Annual salary by effective date, in " ++ currency
+
+                 else
+                    t "Årslønn per ikrafttredelsesdato, med bånd, i " "Annual salary by effective date, with the band, in " ++ currency
+                )
             , Chart.unit currency
             , Chart.showTable
             , Chart.settings ctx.settings

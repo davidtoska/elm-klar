@@ -1,4 +1,4 @@
-module Ui.Change exposing (bandText, facts, summary, title)
+module Ui.Change exposing (bandText, facts, summary, title, value)
 
 {-| How a change that waits for approval is shown: in the Inbox and on the record.
 -}
@@ -126,9 +126,24 @@ fieldLabel lang field =
             Labels.field lang other
 
 
+{-| A value of a change or of the history as the reader says it. `text` is never shown raw when
+it is a code or an amount.
+-}
 value : Context -> String -> String -> String -> String
 value ctx currency field text =
     case field of
+        "salary" ->
+            value ctx currency "salaryMinor" text
+
+        "status" ->
+            Labels.statusLabel (Ui.lang ctx) text
+
+        "jobFamily" ->
+            Labels.jobFamily (Ui.lang ctx) text
+
+        "ftePercent" ->
+            text ++ " %"
+
         "salaryMinor" ->
             Maybe.map2 Money.fromMinor (Money.currency currency) (String.toInt text)
                 |> Maybe.andThen identity
@@ -145,4 +160,4 @@ value ctx currency field text =
             L.weekdays (Ui.lang ctx) text
 
         _ ->
-            text
+            Ui.day ctx text

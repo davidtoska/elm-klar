@@ -211,10 +211,10 @@ view config model =
             , go (pick "Innboks" "Inbox") Icon.inbox Route.Inbox |> CommandPalette.withShortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char 'i' ])
             , go (pick "Ansatte" "Directory") Icon.users Route.Directory |> CommandPalette.withKeywords [ "employees", "people", "ansatte" ] |> CommandPalette.withShortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char 'p' ])
             , go (pick "Organisasjon" "Organization") Icon.building Route.Org |> CommandPalette.withKeywords [ "departments", "avdelinger" ] |> CommandPalette.withShortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char 'o' ])
-            , go (pick "Vurderinger" "Reviews") Icon.layers Route.Reviews |> CommandPalette.withShortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char 'r' ])
             , go (pick "Søk" "Search") Icon.search Route.Search
             , go (pick "Innstillinger" "Settings") Icon.settings Route.Settings
             ]
+                ++ permitted "reviews.participate" [ go (pick "Vurderinger" "Reviews") Icon.layers Route.Reviews |> CommandPalette.withShortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char 'r' ]) ]
                 ++ permitted "leave.request" [ go (pick "Mitt fravær" "My time off") Icon.calendar Route.Leave |> CommandPalette.withShortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char 'l' ]) ]
                 ++ (if can "leave.viewTeam" || can "leave.viewAll" then
                         [ go (pick "Fraværssøknader" "Leave requests") Icon.list Route.LeaveRequests ]
@@ -250,7 +250,7 @@ view config model =
 
         leave hits =
             List.map
-                (\l -> visit l.employeeName (C.kindName lang l.kind ++ ", " ++ C.dateRange lang l.startDate l.endDate) Icon.calendar (Route.LeaveRequest l.id))
+                (\l -> visit l.employeeName (C.kindName lang l.kind ++ ", " ++ C.period lang l) Icon.calendar (Route.LeaveRequest l.id))
                 (List.take perKind hits.leave)
 
         documents hits =
@@ -318,8 +318,13 @@ shortcuts lang permissions msgs =
     , sequence 'g' 'i' (pick "Navigasjon" "Navigation") (pick "Gå til innboksen" "Go to Inbox") (msgs.go Route.Inbox)
     , sequence 'g' 'p' (pick "Navigasjon" "Navigation") (pick "Gå til ansatte" "Go to People") (msgs.go Route.Directory)
     , sequence 'g' 'o' (pick "Navigasjon" "Navigation") (pick "Gå til organisasjonen" "Go to Organization") (msgs.go Route.Org)
-    , sequence 'g' 'r' (pick "Navigasjon" "Navigation") (pick "Gå til vurderinger" "Go to Reviews") (msgs.go Route.Reviews)
     ]
+        ++ (if List.member "reviews.participate" permissions then
+                [ sequence 'g' 'r' (pick "Navigasjon" "Navigation") (pick "Gå til vurderinger" "Go to Reviews") (msgs.go Route.Reviews) ]
+
+            else
+                []
+           )
         ++ (if List.member "calendar.view" permissions then
                 [ sequence 'g' 'c' (pick "Navigasjon" "Navigation") (pick "Gå til fraværskalenderen" "Go to the absence calendar") (msgs.go Route.LeaveCalendar) ]
 

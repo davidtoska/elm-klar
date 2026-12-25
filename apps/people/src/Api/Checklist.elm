@@ -65,7 +65,7 @@ type alias Task =
 
 
 type alias NodeInfo =
-    { id : String, status : String, visits : Int, openTasks : Int }
+    { id : String, status : String, visits : Int, openTasks : Int, owners : List String }
 
 
 type alias Step =
@@ -155,7 +155,7 @@ taskDecoder =
 
 nodeInfoDecoder : Decoder NodeInfo
 nodeInfoDecoder =
-    D.map4 NodeInfo (D.field "id" D.string) (D.field "status" D.string) (D.field "visits" D.int) (D.field "openTasks" D.int)
+    D.map5 NodeInfo (D.field "id" D.string) (D.field "status" D.string) (D.field "visits" D.int) (D.field "openTasks" D.int) (D.field "owners" (D.list D.string))
 
 
 stepDecoder : Decoder Step

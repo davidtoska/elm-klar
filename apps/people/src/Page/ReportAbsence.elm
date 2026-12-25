@@ -14,6 +14,7 @@ import Klar.Card as Card
 import Klar.Chart as Chart
 import Klar.Date as Date
 import Klar.DateRangePicker as DateRangePicker
+import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.PageHeader as PageHeader
@@ -140,7 +141,7 @@ body ctx model report =
             , Stat.label (t "Andel med sykmelding" "Share with a certificate")
             , Stat.decimal 1 tiles.certificateShare
             , Stat.unit "%"
-            , Stat.caption (String.fromInt tiles.certified ++ t " av " " of " ++ String.fromInt tiles.spells)
+            , Stat.caption (Format.int (Ui.lang ctx) tiles.certified ++ t " av " " of " ++ Format.int (Ui.lang ctx) tiles.spells)
             , Stat.settings ctx.settings
             ]
         ]
@@ -153,9 +154,11 @@ body ctx model report =
     , Card.view [ Card.id "absence-card-table", Card.title (t "Fravær etter type og avdeling" "Absence by type and department") ]
         [ typeTable ctx model report.rows ]
     , Card.view [ Card.id "absence-definitions", Card.title (t "Definisjoner" "Definitions") ]
-        [ Text.muted (t "Sykefraværsprosent: sykedager (en delvis dag teller sin del) / mulige arbeidsdager." "Sick-leave rate: sick days (a part day counts its part) / possible working days.")
-        , Text.muted (t "Mulige arbeidsdager følger hver persons arbeidsmønster fra tilsatt til sluttdato; helligdager trekkes ikke fra." "Possible working days follow each person's work pattern from hire to last day; public holidays are not taken off.")
-        , Text.muted (t "Fraværsperiode: et sykefravær med minst én dag i perioden. Andel med sykmelding: perioder som krever legeerklæring." "Spell: a sick-leave request with at least one day in the period. Share with a certificate: spells that need a medical certificate.")
+        [ Layout.stack [ Layout.gap 2 ]
+            [ Text.muted (t "Sykefraværsprosent: sykedager (en delvis dag teller sin del) / mulige arbeidsdager." "Sick-leave rate: sick days (a part day counts its part) / possible working days.")
+            , Text.muted (t "Mulige arbeidsdager følger hver persons arbeidsmønster fra tilsatt til sluttdato; helligdager trekkes ikke fra." "Possible working days follow each person's work pattern from hire to last day; public holidays are not taken off.")
+            , Text.muted (t "Fraværsperiode: et sykefravær med minst én dag i perioden. Andel med sykmelding: perioder som krever legeerklæring." "Spell: a sick-leave request with at least one day in the period. Share with a certificate: spells that need a medical certificate.")
+            ]
         ]
     ]
 

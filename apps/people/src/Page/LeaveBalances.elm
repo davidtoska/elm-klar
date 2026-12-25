@@ -261,8 +261,8 @@ update ctx msg model =
 
                         text =
                             Ui.pick ctx
-                                ("Justeringen er lagret for " ++ String.fromInt count ++ " person(er).")
-                                ("The adjustment is saved for " ++ String.fromInt count ++ " person(s).")
+                                ("Justeringen er lagret for " ++ Ui.count ctx count ( "person.", "personer." ) ( "person.", "people." ))
+                                ("The adjustment is saved for " ++ Ui.count ctx count ( "person.", "personer." ) ( "person.", "people." ))
 
                         ( refreshed, refreshCmd, outs ) =
                             follow ctx
@@ -425,8 +425,7 @@ yearEnd ctx model =
                 line total =
                     C.kindName lang total.code
                         ++ ": "
-                        ++ String.fromInt total.people
-                        ++ Ui.pick ctx " personer, " " people, "
+                        ++ Ui.count ctx total.people ( "person, ", "personer, " ) ( "person, ", "people, " )
                         ++ C.amount lang total.carryC
                         ++ Ui.pick ctx " overføres, " " carry over, "
                         ++ C.amount lang total.expiredC
@@ -464,7 +463,7 @@ overlays ctx model =
                     model.shown |> Maybe.map .name |> Maybe.withDefault ""
 
                 Many ids ->
-                    String.fromInt (List.length ids) ++ t " personer" " people"
+                    Ui.count ctx (List.length ids) ( "person", "personer" ) ( "person", "people" )
 
         options =
             Remote.Loaded [ Select.option "vacation" (C.kindName lang "vacation"), Select.option "care" (C.kindName lang "care") ]

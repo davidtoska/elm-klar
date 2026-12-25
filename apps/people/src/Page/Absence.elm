@@ -39,6 +39,7 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Page.LeavePreview as Facts
+import Page.NoAccess as NoAccess
 import Route
 import Ui
 
@@ -99,7 +100,7 @@ fields =
 
 type alias Model =
     { employee : Maybe Int
-    , name : Remote String
+    , name : Remote Person
     , form : Form.State ()
     , preview : Remote Preview
     , asked : Maybe String
@@ -108,9 +109,15 @@ type alias Model =
     }
 
 
+{-| The person the absence is for, and whether the viewer may register it.
+-}
+type alias Person =
+    { name : String, may : Bool }
+
+
 type Msg
     = FormMsg Form.Msg
-    | GotName (Result Failure String)
+    | GotName (Result Failure Person)
     | GotPreview Int (Result Failure Preview)
     | Reload
     | Save
@@ -120,7 +127,7 @@ type Msg
 init : Context -> Maybe Int -> ( Model, Cmd Msg )
 init ctx employee =
     ( { employee = employee
-      , name = employee |> Maybe.map (\_ -> Remote.Loading) |> Maybe.withDefault (Remote.Loaded ctx.user.name)
+      , name = employee |> Maybe.map (\_ -> Remote.Loading) |> Maybe.withDefault (Remote.Loaded { name = ctx.user.name, may = True })
       , form = Form.init form
       , preview = Remote.NotAsked
       , asked = Nothing
@@ -137,7 +144,11 @@ loadName ctx employee =
         Just id ->
             Api.get (Ui.lang ctx)
                 ("/api/employees/" ++ String.fromInt id)
-                (D.map2 (\first last -> first ++ " " ++ last) (D.field "firstName" D.string) (D.field "lastName" D.string))
+                (D.map3 (\first last may -> { name = first ++ " " ++ last, may = may })
+                    (D.field "firstName" D.string)
+                    (D.field "lastName" D.string)
+                    (D.at [ "can", "reportAbsence" ] D.bool)
+                )
                 GotName
 
         Nothing ->
@@ -319,8 +330,8 @@ view ctx model =
             [ PageHeader.title (t "Meld fravær" "Report absence")
             , PageHeader.subtitle
                 (case ( model.employee, Remote.toMaybe model.name ) of
-                    ( Just _, Just name ) ->
-                        t "For " "For " ++ name
+                    ( Just _, Just person ) ->
+                        t "For " "For " ++ person.name
 
                     ( Just _, Nothing ) ->
                         ""
@@ -332,7 +343,13 @@ view ctx model =
             ]
             :: RemoteView.view [ RemoteView.id "absence-form", RemoteView.onRetry Reload, RemoteView.settings ctx.settings ]
                 model.name
-                (\_ -> [ formView ctx model backTo ])
+                (\person ->
+                    if person.may then
+                        [ formView ctx model backTo ]
+
+                    else
+                        [ NoAccess.view ctx.settings "leave.override" ]
+                )
         )
 
 

@@ -25,6 +25,7 @@ import Klar.Link as Link
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
+import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
@@ -98,6 +99,22 @@ loadYear ctx year =
         ]
 
 
+{-| The month the calendar opens in: this one, or January of another year.
+-}
+openingMonth : Context -> Int -> Int
+openingMonth ctx year =
+    case Settings.today ctx.settings of
+        Just today ->
+            if Date.year today == year then
+                Date.month today
+
+            else
+                1
+
+        Nothing ->
+            1
+
+
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
 update ctx msg model =
     case msg of
@@ -107,7 +124,7 @@ update ctx msg model =
         GotBalances result ->
             case result of
                 Ok ( year, _ ) ->
-                    ( { model | balances = Ui.settle model.balances result, calendar = Calendar.showMonth year 1 model.calendar }, loadYear ctx year, False )
+                    ( { model | balances = Ui.settle model.balances result, calendar = Calendar.showMonth year (openingMonth ctx year) model.calendar }, loadYear ctx year, False )
 
                 Err _ ->
                     ( { model | balances = Ui.settle model.balances result }, Cmd.none, Ui.expired result )

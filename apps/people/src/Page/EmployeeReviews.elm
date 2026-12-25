@@ -1,4 +1,4 @@
-module Page.EmployeeReviews exposing (Model, Msg, init, load, overlays, shows, update, view)
+module Page.EmployeeReviews exposing (Model, Msg, init, load, overlays, update, view)
 
 {-| The Reviews tab of a record: the cycles of one person with the forms the viewer may
 open and, once shared, the final rating
@@ -38,13 +38,6 @@ type Msg
 init : Int -> Model
 init employeeId =
     { reviews = Remote.NotAsked, goals = Goals.init employeeId }
-
-
-{-| Whether the viewer is offered the tab: their own record, a team, or all reviews.
--}
-shows : Context -> Int -> Bool
-shows ctx employeeId =
-    ctx.user.employeeId == employeeId || ctx.can "reviews.manage" || ctx.can "leave.viewTeam"
 
 
 load : Context -> Int -> Model -> ( Model, Cmd Msg )

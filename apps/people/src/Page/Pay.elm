@@ -230,6 +230,11 @@ nameCell ctx p =
     Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.EmployeeJob p.id))) p.name
 
 
+people : Context -> Int -> String
+people ctx n =
+    Ui.count ctx n ( "person", "personer" ) ( "person", "people" )
+
+
 {-| One tile per currency over everything the filter matches: the people and their total.
 -}
 totalsView : Context -> Model -> Html Msg
@@ -244,7 +249,7 @@ totalsView ctx model =
                     Stat.view
                         [ Stat.label (Money.currencyCode (Money.currencyOf total.amount) ++ ": " ++ Ui.pick ctx "sum av årslønn" "total annual salary")
                         , Stat.value (Money.toString (Ui.lang ctx) total.amount)
-                        , Stat.caption (String.fromInt total.count ++ Ui.pick ctx " personer" " people")
+                        , Stat.caption (people ctx total.count)
                         , Stat.settings ctx.settings
                         ]
                 )

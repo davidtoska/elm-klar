@@ -87,7 +87,7 @@ facts ctx p =
 
                 else
                     [ Alert.view [ Alert.tone Theme.Warning, Alert.settings ctx.settings ]
-                        (Ui.pick ctx "Avdelingen kommer under minstebemanningen disse dagene: " "The department falls under its minimum cover on: " ++ String.join ", " p.coverageDays)
+                        (Ui.pick ctx "Avdelingen kommer under minstebemanningen disse dagene: " "The department falls under its minimum cover on: " ++ String.join ", " (List.map (Ui.day ctx) p.coverageDays))
                     ]
                )
             ++ [ awayView ctx p ]
@@ -147,6 +147,6 @@ awayView ctx p =
             [ Avatar.group [ Avatar.settings ctx.settings ] (List.map (\a -> Avatar.entry a.name) p.teammates)
             , Text.muted
                 (Ui.pick ctx "Borte samtidig: " "Away at the same time: "
-                    ++ String.join ", " (List.map (\a -> a.name ++ " (" ++ C.dateRange (Ui.lang ctx) a.startDate a.endDate ++ ")") p.teammates)
+                    ++ String.join ", " (List.map (\a -> a.name ++ " (" ++ C.period (Ui.lang ctx) a ++ ")") p.teammates)
                 )
             ]

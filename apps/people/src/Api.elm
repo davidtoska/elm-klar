@@ -32,6 +32,7 @@ The session is an HttpOnly cookie, so no token is handled here.
 -}
 
 import Browser.Navigation as Nav
+import Copy.Permission as Permission
 import Dict exposing (Dict)
 import Http
 import Json.Decode as D exposing (Decoder)
@@ -178,7 +179,7 @@ request locale method path key body tracker decoder toMsg =
                             D.decodeString
                                 (D.map3 (Failure metadata.statusCode)
                                     (D.field "code" D.string)
-                                    (D.field "message" D.string)
+                                    (D.field "message" D.string |> D.map (Permission.inWords locale))
                                     (D.oneOf [ D.field "fields" (D.dict D.string), D.succeed Dict.empty ])
                                 )
                                 raw
@@ -211,6 +212,10 @@ unreadable =
     Failure 0 "decode" "The server reply could not be read." Dict.empty
 
 
+{-| The failure as Klar shows it. The code is kept where somebody can use it: a session that
+ended (the shell reads it) and a fault to report. A refusal says what is wrong in its text,
+and a code beside it ("forbidden") would only be noise to the reader.
+-}
 toProblem : Failure -> Remote.Problem
 toProblem failure =
     Remote.problem
@@ -243,7 +248,12 @@ toProblem failure =
             _ ->
                 Remote.server
         )
-        |> Remote.withCode failure.code
+        |> (if failure.status == 401 || failure.status == 0 || failure.status >= 500 then
+                Remote.withCode failure.code
+
+            else
+                identity
+           )
         |> Remote.withDetail failure.message
 
 

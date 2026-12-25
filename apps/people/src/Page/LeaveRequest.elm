@@ -114,7 +114,7 @@ init ctx id =
       , sending = False
       , commentError = Nothing
       , cancelDialog = ConfirmDialog.init "cancel-leave-dialog"
-      , rejectDialog = ConfirmDialog.init "reject-leave-dialog"
+      , rejectDialog = ConfirmDialog.init "reject-leave-dialog" |> ConfirmDialog.setInitialFocus [ "reject-reason" ]
       , rejectText = ""
       , busy = False
       , notice = Nothing
@@ -454,8 +454,6 @@ content ctx model d =
                     [ Machine.id "leave-status"
                     , Machine.settings ctx.settings
                     , Machine.onTransition Happened
-                    , Machine.notAllowed Approve (Ui.pick ctx "Du kan ikke godkjenne denne nå." "You cannot approve this now.")
-                    , Machine.notAllowed Reject (Ui.pick ctx "Du kan ikke avslå denne nå." "You cannot reject this now.")
                     ]
                     (machine ctx d |> allowOnly d)
                 , Layout.row [ Layout.gap 3 ]
@@ -481,12 +479,17 @@ content ctx model d =
         [ Ui.Leave.approval ctx d ]
     , Card.view [ Card.title (Ui.pick ctx "Kommentarer" "Comments") ]
         [ Thread.view ThreadMsg
-            [ Thread.onSubmit PostComment
-            , Thread.sending model.sending
-            , Thread.errorMaybe model.commentError
-            , Thread.maxLength 2000
-            , Thread.settings ctx.settings
-            ]
+            (if d.canComment then
+                [ Thread.onSubmit PostComment
+                , Thread.sending model.sending
+                , Thread.errorMaybe model.commentError
+                , Thread.maxLength 2000
+                , Thread.settings ctx.settings
+                ]
+
+             else
+                [ Thread.settings ctx.settings ]
+            )
             { label = Ui.pick ctx "Kommentarer til søknaden" "Comments on the request"
             , ids = Ids.int
             , comments = Remote.Loaded (List.map (\c -> Thread.comment { id = c.id, author = c.authorName, body = c.body, at = c.createdAt }) d.comments)
@@ -555,8 +558,7 @@ certificateCard ctx r certificate =
 
 
 {-| What the viewer may do: the machine offers cancel when the server says so, and a
-decision when the viewer can decide. Without an enabled event the buttons stay disabled
-with the reason.
+decision when the viewer can decide. An event that is not theirs is not drawn.
 -}
 allowOnly : Detail -> Machine.Machine String Event -> Machine.Machine String Event
 allowOnly d m =
@@ -588,10 +590,16 @@ overlays ctx model =
         lang =
             Ui.lang ctx
 
+        shortens =
+            r |> Maybe.map .canShorten |> Maybe.withDefault False
+
         consequence =
             case r of
                 Just req ->
-                    if req.status == "approved" then
+                    if req.canShorten then
+                        [ Ui.pick ctx "Fraværet slutter i går. Dagene fra og med i dag kommer tilbake på saldoen." "The leave ends yesterday. The days from today on come back to the balance." ]
+
+                    else if req.status == "approved" then
                         [ C.amount lang req.amountC ++ Ui.pick ctx " kommer tilbake på saldoen." " come back to the balance." ]
 
                     else
@@ -602,15 +610,32 @@ overlays ctx model =
     in
     [ ConfirmDialog.view CancelDialogMsg
         [ ConfirmDialog.tone Theme.Danger
-        , ConfirmDialog.message (Ui.pick ctx "Er du sikker på at du vil trekke tilbake denne søknaden?" "Do you want to cancel this request?")
+        , ConfirmDialog.message
+            (if shortens then
+                Ui.pick ctx "Vil du korte ned dette fraværet?" "Do you want to shorten this leave?"
+
+             else
+                Ui.pick ctx "Er du sikker på at du vil trekke tilbake denne søknaden?" "Do you want to cancel this request?"
+            )
         , ConfirmDialog.consequences consequence
-        , ConfirmDialog.confirmLabel (Ui.pick ctx "Ja, trekk tilbake" "Yes, cancel it")
+        , ConfirmDialog.confirmLabel
+            (if shortens then
+                Ui.pick ctx "Ja, kort ned" "Yes, shorten it"
+
+             else
+                Ui.pick ctx "Ja, trekk tilbake" "Yes, cancel it"
+            )
         , ConfirmDialog.onConfirm ConfirmCancel
         , ConfirmDialog.onCancel CloseCancel
         , ConfirmDialog.settings ctx.settings
         ]
         model.cancelDialog
-        (Ui.pick ctx "Trekk tilbake søknaden?" "Cancel the request?")
+        (if shortens then
+            Ui.pick ctx "Korte ned fraværet?" "Shorten the leave?"
+
+         else
+            Ui.pick ctx "Trekk tilbake søknaden?" "Cancel the request?"
+        )
     , ConfirmDialog.view RejectDialogMsg
         [ ConfirmDialog.tone Theme.Danger
         , ConfirmDialog.body

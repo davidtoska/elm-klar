@@ -12,6 +12,7 @@ import Html exposing (Html)
 import Klar.Chart as Chart
 import Klar.Format as Format
 import Klar.Ids as Ids
+import Klar.Layout as Layout
 import Klar.Remote as Remote
 import Klar.Table as Table
 import Klar.Text as Text
@@ -151,7 +152,7 @@ chart ctx report =
         ]
 
 
-definitions : Context -> Report -> List (Html msg)
+definitions : Context -> Report -> Html msg
 definitions ctx report =
     let
         t =
@@ -160,7 +161,7 @@ definitions ctx report =
         day =
             L.date (Ui.lang ctx) report.asOf
     in
-    List.map Text.muted
+    (Layout.stack [ Layout.gap 2 ] << List.map Text.muted)
         [ t "Hvem: ansatte i Norge per " "Who: people employed in Norway on " ++ day ++ t ", uten innleide." ", without contractors."
         , t "Lønn: årslønn i full stilling den dagen, uten bonus; annen valuta er regnet om til kroner." "Pay: the annual salary for a full position on that day, without bonus; other currencies are converted to NOK."
         , t "Deltid: stillingsprosent under 100. Midlertidig: tidsbegrenset avtale eller praktikant." "Part-time: a position below 100 %. Temporary: a fixed-term contract or an internship."

@@ -25,7 +25,6 @@ import Copy.Labels as Labels
 import Copy.Leave as L
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
-import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -51,6 +50,7 @@ import Page.EmployeeDocuments as DocumentsTab
 import Page.EmployeeJob as JobTab
 import Page.EmployeeLeave as TimeOff
 import Page.EmployeeReviews as ReviewsTab
+import Page.EmployeeScheduled as Scheduled
 import Page.EmployeeTerminate as Terminate
 import Page.PendingChanges as PendingChanges
 import Route
@@ -80,7 +80,7 @@ type alias Model =
     , documents : DocumentsTab.Model
     , jobTable : Table.State Int
     , payTable : Table.State Int
-    , writes : Api.Writes
+    , scheduled : Scheduled.Model
     , notice : Maybe String
     , menu : Menu.State
     , terminate : Terminate.Model
@@ -111,8 +111,7 @@ type Msg
     | Go Route.Route
     | AskTerminate
     | TerminateMsg Terminate.Msg
-    | CancelScheduled String Int
-    | Cancelled (Result Failure ())
+    | ScheduledMsg Scheduled.Msg
     | PendingMsg PendingChanges.Msg
 
 
@@ -133,7 +132,7 @@ init ctx id tab =
             , documents = DocumentsTab.init
             , jobTable = Table.init "job-records"
             , payTable = Table.init "pay-records"
-            , writes = Api.noWrites
+            , scheduled = Scheduled.init
             , notice = Nothing
             , menu = Menu.init ("employee-actions-" ++ String.fromInt id)
             , terminate = Terminate.init id
@@ -171,12 +170,9 @@ get ctx url decoder toMsg =
     Api.get (Ui.lang ctx) url decoder toMsg
 
 
-{-| Whether the viewer may read the trail and the access log: one's own record, or
-`audit.view` (the server's rule).
--}
-seesActivity : Context -> Model -> Bool
-seesActivity ctx model =
-    ctx.user.employeeId == model.id || ctx.can "audit.view"
+seesTasks : Context -> Detail -> Bool
+seesTasks ctx detail =
+    Api.Employee.seesPersonal detail && ctx.can "checklists.work"
 
 
 seesRecords : Detail -> Bool
@@ -215,7 +211,7 @@ loadTab ctx model =
                                 ( m1, Cmd.none )
 
                         ( m3, c3 ) =
-                            if Api.Employee.seesPersonal detail && m2.tasks == Remote.NotAsked then
+                            if seesTasks ctx detail && m2.tasks == Remote.NotAsked then
                                 ( { m2 | tasks = Remote.Loading }, get ctx (path model.id ++ "/checklists") Api.Checklist.rowsDecoder GotTasks )
 
                             else
@@ -227,16 +223,16 @@ loadTab ctx model =
                     ( m1, c1 )
 
                 TimeOff ->
-                    TimeOff.load ctx model.id m1.leave |> Tuple.mapBoth (\l -> { m1 | leave = l }) (\c -> Cmd.batch [ c1, Cmd.map LeaveMsg c ])
+                    whenAllowed detail.can.leave ( m1, c1 ) <| \_ -> TimeOff.load ctx model.id m1.leave |> Tuple.mapBoth (\l -> { m1 | leave = l }) (\c -> Cmd.batch [ c1, Cmd.map LeaveMsg c ])
 
                 Reviews ->
-                    ReviewsTab.load ctx model.id m1.reviews |> Tuple.mapBoth (\r -> { m1 | reviews = r }) (\c -> Cmd.batch [ c1, Cmd.map ReviewsMsg c ])
+                    whenAllowed detail.can.reviews ( m1, c1 ) <| \_ -> ReviewsTab.load ctx model.id m1.reviews |> Tuple.mapBoth (\r -> { m1 | reviews = r }) (\c -> Cmd.batch [ c1, Cmd.map ReviewsMsg c ])
 
                 Documents ->
                     DocumentsTab.load ctx model.id m1.documents |> Tuple.mapBoth (\d -> { m1 | documents = d }) (\c -> Cmd.batch [ c1, Cmd.map DocumentsMsg c ])
 
                 Activity ->
-                    if seesActivity ctx m1 && m1.trail == Remote.NotAsked then
+                    if detail.can.activity && m1.trail == Remote.NotAsked then
                         ( { m1 | trail = Remote.Loading, seen = Remote.Loading }
                         , Cmd.batch
                             [ c1
@@ -247,6 +243,17 @@ loadTab ctx model =
 
                     else
                         ( m1, c1 )
+
+
+{-| A tab the viewer may not read asks for nothing.
+-}
+whenAllowed : Bool -> a -> (() -> a) -> a
+whenAllowed allowed otherwise ask =
+    if allowed then
+        ask ()
+
+    else
+        otherwise
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
@@ -392,27 +399,26 @@ update ctx msg model =
                 Terminate.Stay ->
                     ( next, Cmd.map TerminateMsg cmd, False )
 
-        CancelScheduled kind recordId ->
+        ScheduledMsg inner ->
             let
-                ( key, writes ) =
-                    Api.keyFor ctx.keySeed ("cancel" ++ kind ++ String.fromInt recordId) (E.object []) model.writes
-            in
-            ( { model | writes = writes, notice = Nothing }
-            , Api.send (Ui.lang ctx) "DELETE" (path model.id ++ "/changes/" ++ String.fromInt recordId ++ "?kind=" ++ kind) key (E.object []) (Json.Decode.succeed ()) Cancelled
-            , False
-            )
+                ( scheduled, cmd, out ) =
+                    Scheduled.update ctx inner model.scheduled
 
-        Cancelled result ->
-            let
-                writes =
-                    Api.settleWrite result model.writes
+                next =
+                    { model | scheduled = scheduled }
             in
-            case result of
-                Ok _ ->
-                    plain (loadTab ctx { model | writes = writes, records = Remote.NotAsked, notice = Just (Ui.t ctx C.scheduledCancelled) })
+            case out of
+                Scheduled.Changed text ->
+                    ( { next | detail = Remote.refresh model.detail, records = Remote.NotAsked, notice = Just text }
+                    , Cmd.batch [ Cmd.map ScheduledMsg cmd, get ctx (path model.id) Api.Employee.detailDecoder GotDetail ]
+                    , False
+                    )
 
-                Err failure ->
-                    ( { model | writes = writes, notice = Just failure.message }, Cmd.none, Ui.expired result )
+                Scheduled.Expired ->
+                    ( next, Cmd.map ScheduledMsg cmd, True )
+
+                Scheduled.Stay ->
+                    ( next, Cmd.map ScheduledMsg cmd, False )
 
 
 routeOf : Int -> Tab -> Route.Route
@@ -459,11 +465,21 @@ header ctx model =
         t =
             Ui.t ctx
 
-        tabStrip =
+        tabStrip detail =
             PageHeader.tabs
                 (Tabs.view TabsMsg
                     [ Tabs.ariaLabel (t Copy.navDirectory)
-                    , Tabs.tabs ([ Tabs.tab Overview (t C.overview), Tabs.tab JobPay (t C.jobAndPay), Tabs.tab Activity (t C.activity) ] ++ List.filter (\_ -> TimeOff.shows ctx model.id) [ Tabs.tab TimeOff (Ui.pick ctx "Fravær" "Time off") ] ++ List.filter (\_ -> ReviewsTab.shows ctx model.id) [ Tabs.tab Reviews (Ui.pick ctx "Vurderinger" "Reviews") ] ++ List.filter (\_ -> DocumentsTab.shows ctx model.id) [ Tabs.tab Documents (Ui.pick ctx "Dokumenter" "Documents") ])
+                    , Tabs.tabs
+                        ([ ( True, Overview, t C.overview )
+                         , ( True, JobPay, t C.jobAndPay )
+                         , ( detail.can.activity, Activity, t C.activity )
+                         , ( detail.can.leave, TimeOff, Ui.pick ctx "Fravær" "Time off" )
+                         , ( detail.can.reviews, Reviews, Ui.pick ctx "Vurderinger" "Reviews" )
+                         , ( DocumentsTab.shows ctx model.id, Documents, Ui.pick ctx "Dokumenter" "Documents" )
+                         ]
+                            |> List.filter (\( shown, tab, _ ) -> shown || tab == Tabs.active model.tabs)
+                            |> List.map (\( _, tab, label ) -> Tabs.tab tab label)
+                        )
                     , Tabs.settings ctx.settings
                     ]
                     model.tabs
@@ -479,7 +495,7 @@ header ctx model =
                 [ PageHeader.title (e.firstName ++ " " ++ e.lastName)
                 , PageHeader.breadcrumbs (Actions.chain ctx detail)
                 , PageHeader.subtitle (e.title ++ " · " ++ e.departmentName)
-                , PageHeader.badges [ Badge.status (Ui.statusTone e.status) (Labels.statusLabel (Ui.lang ctx) e.status) ]
+                , PageHeader.badges [ Badge.status (Ui.statusTone e.state) (Labels.statusLabel (Ui.lang ctx) e.state) ]
                 , PageHeader.meta [ PageHeader.metaItem (t Copy.number) e.number ]
                 , PageHeader.actions
                     ((if Api.Employee.canEdit detail then
@@ -488,11 +504,15 @@ header ctx model =
                       else
                         []
                      )
-                        ++ [ Button.view [ Button.secondary, Button.icon Icon.print, Button.id "print-confirmation-link", Button.href (Link.internal (Route.toPath (Route.PrintConfirmation e.id))), Button.newTab, Button.settings ctx.settings ] (Ui.pick ctx "Skriv ut bekreftelse" "Print confirmation")
-                           , Actions.view ctx { toMsg = MenuMsg, go = Go, terminate = AskTerminate } model.menu detail
-                           ]
+                        ++ (if detail.can.confirmPrinted then
+                                [ Button.view [ Button.secondary, Button.icon Icon.print, Button.id "print-confirmation-link", Button.href (Link.internal (Route.toPath (Route.PrintConfirmation e.id))), Button.newTab, Button.settings ctx.settings ] (Ui.pick ctx "Skriv ut bekreftelse" "Print confirmation") ]
+
+                            else
+                                []
+                           )
+                        ++ [ Actions.view ctx { toMsg = MenuMsg, go = Go, terminate = AskTerminate, undoTermination = ScheduledMsg (Scheduled.askUndo (Menu.triggerId model.menu) detail.terminationDate) } model.menu detail ]
                     )
-                , tabStrip
+                , tabStrip detail
                 ]
 
             Nothing ->
@@ -502,11 +522,12 @@ header ctx model =
         )
 
 
-{-| The terminate dialog.
+{-| The terminate dialog and the question before a scheduled change is cancelled.
 -}
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
     (Terminate.overlay ctx model.records model.terminate |> Klar.Overlay.map TerminateMsg)
+        :: (Scheduled.overlay ctx model.id model.scheduled |> Klar.Overlay.map ScheduledMsg)
         :: List.map (Klar.Overlay.map ReviewsMsg) (ReviewsTab.overlays ctx model.reviews)
         ++ List.map (Klar.Overlay.map DocumentsMsg) (DocumentsTab.overlays ctx model.documents)
 
@@ -520,9 +541,14 @@ subscriptions model =
 
 tabBody : Context -> Model -> Detail -> List (Html Msg)
 tabBody ctx model detail =
+    let
+        -- the address of a tab that is not offered
+        closed title permission =
+            [ Card.view [ Card.title title ] [ list ctx [ Ui.restricted ctx title permission ] ] ]
+    in
     (case model.notice of
         Just message ->
-            Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.onDismiss DismissNotice, Alert.settings ctx.settings ] message
+            Alert.view [ Alert.tone Theme.Success, Alert.id "employee-notice", Alert.polite, Alert.onDismiss DismissNotice, Alert.settings ctx.settings ] message
 
         Nothing ->
             Html.text ""
@@ -535,20 +561,28 @@ tabBody ctx model detail =
                     List.map (Html.map PendingMsg) (PendingChanges.view ctx [ "change" ] model.pending) ++ jobPay ctx model detail
 
                 Activity ->
-                    ActivityView.activity ctx { canSee = seesActivity ctx model, onRetry = RetryActivity } model.trail model.seen
+                    ActivityView.activity ctx { canSee = detail.can.activity, onRetry = RetryActivity } model.trail model.seen
 
                 TimeOff ->
-                    [ Html.map LeaveMsg (TimeOff.view ctx model.id model.leave) ]
+                    if detail.can.leave then
+                        [ Html.map LeaveMsg (TimeOff.view ctx model.id model.leave) ]
+
+                    else
+                        closed (Ui.pick ctx "Fravær" "Time off") "leave.viewAll"
 
                 Reviews ->
-                    [ Html.map ReviewsMsg (ReviewsTab.view ctx model.reviews) ]
+                    if detail.can.reviews then
+                        [ Html.map ReviewsMsg (ReviewsTab.view ctx model.reviews) ]
+
+                    else
+                        closed (Ui.pick ctx "Vurderinger" "Reviews") "reviews.manage"
 
                 Documents ->
                     if DocumentsTab.shows ctx model.id then
                         [ Html.map DocumentsMsg (DocumentsTab.view ctx model.documents) ]
 
                     else
-                        [ Card.view [ Card.title (Ui.pick ctx "Dokumenter" "Documents") ] [ list ctx [ Ui.restricted ctx (Ui.pick ctx "Dokumenter" "Documents") "documents.manage" ] ] ]
+                        closed (Ui.pick ctx "Dokumenter" "Documents") "documents.manage"
            )
 
 
@@ -637,7 +671,7 @@ overview ctx model detail =
                         else
                             [ DescriptionList.maybe (Ui.pick ctx "Stillingsprosent" "FTE") (detail.ftePercent |> Maybe.map (\p -> String.fromInt p ++ " %"))
                             , DescriptionList.maybe (Ui.pick ctx "Prøvetid til" "Probation until") (nonEmpty detail.probationEnd)
-                            , DescriptionList.maybe (Ui.pick ctx "Oppsigelsestid" "Notice") (detail.noticeMonths |> Maybe.map (\n -> String.fromInt n ++ Ui.pick ctx " mnd" " months"))
+                            , DescriptionList.maybe (Ui.pick ctx "Oppsigelsestid" "Notice") (detail.noticeMonths |> Maybe.map (\n -> Ui.count ctx n ( "måned", "måneder" ) ( "month", "months" )))
                             ]
                        )
                 )
@@ -662,74 +696,24 @@ overview ctx model detail =
                     Text.muted (t C.noContacts)
 
                 Just contacts ->
-                    list ctx (List.map (\c -> DescriptionList.text (c.name ++ " (" ++ c.relation ++ ")") c.phone) contacts)
+                    list ctx (List.map (\c -> DescriptionList.text (c.name ++ " (" ++ Labels.relation (Ui.lang ctx) c.relation ++ ")") c.phone) contacts)
             ]
         ]
     , Text.caption (t C.datedFacts)
     , Layout.grid [ Layout.minColumn 360, Layout.gap 6 ]
-        [ scheduledCard ctx model detail
+        [ if seesRecords detail then
+            Scheduled.card ctx { onRetry = RetryRecords, toMsg = ScheduledMsg } detail model.records
+
+          else
+            Card.view [ Card.title (t C.scheduledChanges) ] [ list ctx [ Ui.restricted ctx (t C.scheduledChanges) "employment.viewAll" ] ]
         , reportsCard ctx model
         ]
-    , if Api.Employee.seesPersonal detail then
+    , if seesTasks ctx detail then
         ActivityView.checklistsCard ctx { onRetry = RetryTasks } model.tasks
 
       else
         Html.text ""
     ]
-
-
-scheduledCard : Context -> Model -> Detail -> Html Msg
-scheduledCard ctx model detail =
-    let
-        t =
-            Ui.t ctx
-    in
-    Card.view [ Card.title (t C.scheduledChanges) ]
-        (if not (seesRecords detail) then
-            [ list ctx [ Ui.restricted ctx (t C.scheduledChanges) "employment.viewAll" ] ]
-
-         else
-            RemoteView.view [ RemoteView.id "scheduled", RemoteView.onRetry RetryRecords, RemoteView.settings ctx.settings ]
-                model.records
-                (\records ->
-                    let
-                        jobs =
-                            records.job |> Maybe.withDefault [] |> List.filter (\r -> r.state == "scheduled")
-
-                        pays =
-                            records.pay |> Maybe.withDefault [] |> List.filter (\r -> r.state == "scheduled")
-                    in
-                    if List.isEmpty jobs && List.isEmpty pays then
-                        [ Text.muted (t C.noScheduled) ]
-
-                    else
-                        [ list ctx
-                            (List.map (\r -> DescriptionList.text (t C.recordFrom ++ " " ++ L.date (Ui.lang ctx) r.effectiveFrom) (r.title ++ " · " ++ r.departmentName ++ " (" ++ Labels.reasonLabel (Ui.lang ctx) r.reason ++ ")")) jobs
-                                ++ List.map (\r -> DescriptionList.text (t C.recordFrom ++ " " ++ L.date (Ui.lang ctx) r.effectiveFrom) (money ctx (Just r.salaryMinor) (Just r.currency) ++ " (" ++ Labels.reasonLabel (Ui.lang ctx) r.reason ++ ")")) pays
-                            )
-                        , if ctx.can "employment.change" then
-                            Layout.row [ Layout.gap 2 ]
-                                (List.map (\r -> cancelButton ctx "job" r.id r.effectiveFrom) jobs
-                                    ++ List.map (\r -> cancelButton ctx "pay" r.id r.effectiveFrom) pays
-                                )
-
-                          else
-                            Html.text ""
-                        ]
-                )
-        )
-
-
-cancelButton : Context -> String -> Int -> String -> Html Msg
-cancelButton ctx kind id from =
-    Button.view
-        [ Button.secondary
-        , Button.small
-        , Button.id ("cancel-scheduled-" ++ kind ++ "-" ++ String.fromInt id)
-        , Button.onClick (CancelScheduled kind id)
-        , Button.settings ctx.settings
-        ]
-        (Ui.t ctx (C.cancelChangeFrom from))
 
 
 reportsCard : Context -> Model -> Html Msg

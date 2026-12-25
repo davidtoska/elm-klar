@@ -2,8 +2,8 @@ module Page.Checklist exposing (Model, Msg, init, overlays, refresh, update, vie
 
 {-| One checklist run (screen 23). The Tasks tab lists the tasks stage by stage with what
 each one is (a tick, a form to fill in, a text to accept), skip with a reason, and the
-decision as buttons. The Process tab draws the definition (read only) and the stages in
-order with the status the server gives each node: the client replays nothing, so both tabs
+decision as buttons. The Process tab, for those who run checklists, draws the stages in
+order with who does them and the status the server gives each node: the client replays nothing, so both tabs
 mark the same active stage.
 -}
 
@@ -18,7 +18,6 @@ import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
-import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.ListItem as ListItem
@@ -30,7 +29,6 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.Workflow as Workflow
-import Klar.WorkflowBuilder as Builder
 import Klar.WorkflowNode as WorkflowNode
 import Route
 import Ui
@@ -76,7 +74,7 @@ init ctx id =
       , writes = Api.noWrites
       , notice = Nothing
       , reading = Nothing
-      , skipDialog = ConfirmDialog.init "checklist-skip-dialog"
+      , skipDialog = ConfirmDialog.init "checklist-skip-dialog" |> ConfirmDialog.setInitialFocus [ "checklist-skip-reason" ]
       , skipId = Nothing
       , skipText = ""
       , busy = False
@@ -261,9 +259,17 @@ view ctx model =
                 , Tabs.view TabsMsg
                     [ Tabs.ariaLabel (t "Sjekkliste" "Checklist")
                     , Tabs.tabs
-                        [ Tabs.tab "tasks" (t "Oppgaver" "Tasks") |> Tabs.withPanel (\() -> tasksTab ctx model detail)
-                        , Tabs.tab "process" (t "Prosess" "Process") |> Tabs.withPanel (\() -> processTab ctx detail)
-                        ]
+                        (Tabs.tab "tasks" (t "Oppgaver" "Tasks")
+                            |> Tabs.withPanel (\() -> tasksTab ctx model detail)
+                            |> (\tasks ->
+                                    -- the definition speaks the language of those who run checklists
+                                    if detail.canManage then
+                                        [ tasks, Tabs.tab "process" (t "Prosess" "Process") |> Tabs.withPanel (\() -> processTab ctx detail) ]
+
+                                    else
+                                        [ tasks ]
+                               )
+                        )
                     , Tabs.settings ctx.settings
                     ]
                     model.tabs
@@ -520,7 +526,7 @@ actions ctx model detail task =
     case task.kind of
         "details" ->
             [ Button.view [ Button.primary, Button.id ("task-fill-" ++ id), Button.href (Link.internal (Route.href (Route.EmployeeEdit detail.employeeId))), Button.settings ctx.settings ] (t "Fyll inn" "Fill in")
-            , done
+            , Text.muted (t "Ferdig av seg selv når opplysningene er lagret." "Done by itself when the details are saved.")
             ]
                 ++ maySkip
 
@@ -571,11 +577,13 @@ processTab ctx detail =
                         Just n ->
                             { status = statusText n
                             , raw = n.status
-                            , detail = String.fromInt n.visits ++ t " besøk, " " visits, " ++ String.fromInt n.openTasks ++ t " åpne" " open"
+                            , owners = n.owners |> List.map (Texts.ownerLabel ctx) |> String.join ", "
+                            , detail =
+                                Ui.count ctx n.visits ( "besøk", "besøk" ) ( "visit", "visits" ) ++ ", " ++ String.fromInt n.openTasks ++ t " åpne" " open"
                             }
 
                         Nothing ->
-                            { status = "", raw = "waiting", detail = "" }
+                            { status = "", raw = "waiting", owners = "", detail = "" }
             in
             Html.div [ Attr.id ("stage-" ++ node.id), Attr.attribute "data-status" extra.raw ]
                 [ WorkflowNode.view
@@ -584,10 +592,7 @@ processTab ctx detail =
                     , WorkflowNode.selected (extra.raw == "active")
                     , WorkflowNode.settings ctx.settings
                     ]
-                    node
+                    { node | performerRole = extra.owners }
                 ]
     in
-    Layout.stack [ Layout.gap 6 ]
-        [ Builder.view Ids.string [ Builder.readOnly True, Builder.id "checklist-definition", Builder.settings ctx.settings ] definition
-        , Layout.stack [ Layout.gap 2 ] (List.map stage definition.nodes)
-        ]
+    Layout.stack [ Layout.gap 2 ] (List.map stage definition.nodes)

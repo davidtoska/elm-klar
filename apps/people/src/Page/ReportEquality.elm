@@ -151,5 +151,5 @@ body ctx model report =
     )
         ++ [ Card.view [ Card.id "equality-table-card", Card.title (t "Lønn og vilkår" "Pay and conditions") ] [ Statement.table ctx TableMsg model.table report ]
            , Card.view [ Card.id "equality-chart-card", Card.title (t "Kvinners lønn i prosent av menns" "Women's pay in percent of men's") ] [ Statement.chart ctx report ]
-           , Card.view [ Card.id "equality-definitions", Card.title (t "Definisjoner" "Definitions") ] (Statement.definitions ctx report)
+           , Card.view [ Card.id "equality-definitions", Card.title (t "Definisjoner" "Definitions") ] [ Statement.definitions ctx report ]
            ]

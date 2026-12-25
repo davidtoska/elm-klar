@@ -13,12 +13,12 @@ base =
 
 asManager : String
 asManager =
-    "{" ++ base ++ ""","access":{"public":"view","personal":"limited","employment":"view","compensation":"none","documents":"none"},"privatePhone":"+47 900","contacts":[{"position":1,"name":"Per","relation":"Brother","phone":"+47 911"}],"ftePercent":100}"""
+    "{" ++ base ++ ""","can":{"leave":false,"reviews":false,"activity":false,"reportAbsence":false,"proposeChange":false,"confirmPrinted":false},"access":{"public":"view","personal":"limited","employment":"view","compensation":"none","documents":"none"},"privatePhone":"+47 900","contacts":[{"position":1,"name":"Per","relation":"Brother","phone":"+47 911"}],"ftePercent":100}"""
 
 
 asStranger : String
 asStranger =
-    "{" ++ base ++ ""","access":{"public":"view","personal":"none","employment":"none","compensation":"none","documents":"none"}}"""
+    "{" ++ base ++ ""","can":{"leave":false,"reviews":false,"activity":false,"reportAbsence":false,"proposeChange":false,"confirmPrinted":false},"access":{"public":"view","personal":"none","employment":"none","compensation":"none","documents":"none"}}"""
 
 
 suite : Test

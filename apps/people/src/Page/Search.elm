@@ -215,7 +215,7 @@ results ctx text found =
                 [ ListItem.highlight text
                 , ListItem.icon Icon.calendar
                 , ListItem.href (Route.href (Route.LeaveRequest l.id))
-                , ListItem.secondary (C.kindName lang l.kind ++ ", " ++ C.dateRange lang l.startDate l.endDate ++ " (" ++ C.statusLabel lang l.status ++ ")")
+                , ListItem.secondary (C.kindName lang l.kind ++ ", " ++ C.period lang l ++ " (" ++ C.statusLabel lang l.status ++ ")")
                 ]
                 l.employeeName
 

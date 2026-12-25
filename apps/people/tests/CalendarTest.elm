@@ -12,7 +12,7 @@ sample : String
 sample =
     """{"from":"2026-07-01","to":"2026-07-31","scope":"department","total":2,
     "people":[{"id":1,"name":"Ada","departmentId":3,"departmentName":"Design","country":"NO"},{"id":2,"name":"Bo","departmentId":3,"departmentName":"Design","country":"NO"}],
-    "absences":[{"requestId":0,"employeeId":2,"type":"","private":true,"startDate":"2026-07-06","endDate":"2026-07-07","status":"approved"}],
+    "absences":[{"requestId":0,"employeeId":2,"type":"","private":true,"startDate":"2026-07-06","endDate":"2026-07-07","status":"approved","open":false}],
     "holidays":[],"coverage":[{"departmentId":3,"name":"Design","days":["2026-07-06"]}]}"""
 
 

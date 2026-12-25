@@ -163,6 +163,9 @@ flowLabel locale flow =
         "rejected" ->
             p "Avslått" "Rejected" locale
 
+        "cancelled" ->
+            p "Trukket tilbake" "Cancelled" locale
+
         _ ->
             p "Venter på godkjenning" "Waiting for approval" locale
 
@@ -217,6 +220,9 @@ trailAction locale action =
 
         "return" ->
             p "Tilbake på jobb" "Back at work" locale
+
+        "followup.reopen" ->
+            p "Oppfølging åpnet igjen" "Follow-up reopened" locale
 
         "followup" ->
             p "Oppfølging gjort" "Follow-up done" locale

@@ -51,8 +51,8 @@ requires can route =
             Just "roles.manage"
 
         Route.EmployeeChange _ ->
-            -- Whoever may not change a job may still propose it, to be approved.
-            if can "employment.propose" then
+            -- Whoever may not change a job may still propose it, or change the pay.
+            if can "employment.propose" || can "compensation.change" then
                 Nothing
 
             else
@@ -84,6 +84,18 @@ requires can route =
 
         Route.LeaveEdit _ ->
             Just "leave.request"
+
+        Route.Reviews ->
+            Just "reviews.participate"
+
+        Route.ReviewForm _ ->
+            Just "reviews.participate"
+
+        Route.Checklists ->
+            Just "checklists.work"
+
+        Route.Checklist _ ->
+            Just "checklists.work"
 
         Route.ReviewCycleNew ->
             Just "reviews.manage"

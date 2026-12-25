@@ -218,10 +218,10 @@ overlays ctx model =
             case detail of
                 Just d ->
                     if needsForce d then
-                        String.fromInt d.cycle.unfinished ++ t " skjemaer er ikke levert. Gå videre likevel?" " forms are not submitted. Move on anyway?"
+                        Ui.count ctx d.cycle.unfinished ( "skjema er ikke levert.", "skjemaer er ikke levert." ) ( "form is not submitted.", "forms are not submitted." ) ++ t " Gå videre likevel?" " Move on anyway?"
 
                     else if d.cycle.status == "draft" then
-                        t "Skjemaene opprettes for " "Forms are created for " ++ String.fromInt d.cycle.audienceCount ++ t " personer i målgruppen." " people in the audience."
+                        t "Skjemaene opprettes for " "Forms are created for " ++ Ui.count ctx d.cycle.audienceCount ( "person", "personer" ) ( "person", "people" ) ++ t " i målgruppen." " in the audience."
 
                     else
                         t "Du kan ikke gå tilbake til en tidligere fase." "There is no way back."

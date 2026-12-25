@@ -1,4 +1,4 @@
-module Page.EmployeeChange exposing (Model, Msg, init, isDirty, update, view)
+module Page.EmployeeChange exposing (Model, Msg, init, isDirty, overlays, update, view)
 
 {-| Change job or pay (screen 8): a kind, an effective date, then only the fields of
 that kind. A panel "What will change" is a `Diff.fields` of the record in force against
@@ -8,8 +8,9 @@ effective date before the latest record) come back on the fields they belong to.
   - The kind sets the reason the server wants (`promotion`, `transfer`, `contract`,
     `correction`; a pay change is a `merit` pay record).
   - Only fields that differ from the record in force are sent.
-  - A scheduled change shows an `Alert` with "Cancel it and continue": one write that
-    cancels it and keeps the draft.
+  - A scheduled change shows an `Alert` with "Cancel it and continue"
+    (`Page.EmployeeScheduled`): one write that cancels it and keeps the draft.
+  - Payroll may change pay and not the job: only the kinds that change pay are offered.
   - A manager who may only propose (S27) gets the same form with "Send for approval". The
     pay in force and the ends of the band are not theirs to see: the server says only on
     which side of the band the salary is.
@@ -26,7 +27,6 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
-import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date exposing (Date)
@@ -43,14 +43,16 @@ import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.NumberInput as NumberInput
+import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Text as Text
 import Klar.TextInput as TextInput
-import Klar.Theme as Theme
 import Klar.Validate as Validate
+import Page.EmployeeScheduled as Scheduled
+import Page.NoAccess as NoAccess
 import Route
 import Ui
 import Ui.Change
@@ -128,7 +130,7 @@ type alias Model =
     , names : Dict String String
     , form : Form.State ()
     , writes : Api.Writes
-    , cancelling : Bool
+    , scheduled : Scheduled.Model
     , band : Maybe String
     , bandAsked : Maybe String
     }
@@ -143,8 +145,7 @@ type Msg
     | Reload
     | Save
     | Replied Submission.Ticket (Result Failure ())
-    | CancelScheduled String Int
-    | Cancelled (Result Failure ())
+    | ScheduledMsg Scheduled.Msg
     | GotBand String (Result Failure (Maybe String))
 
 
@@ -158,7 +159,7 @@ init ctx id =
       , names = Dict.empty
       , form = Form.init form
       , writes = Api.noWrites
-      , cancelling = False
+      , scheduled = Scheduled.init
       , band = Nothing
       , bandAsked = Nothing
       }
@@ -203,14 +204,28 @@ fill d state =
         |> Form.markClean
 
 
-kinds : Locale -> List (Select.Option String)
-kinds l =
+{-| The kinds of change the viewer may make. Payroll changes pay, not the job.
+-}
+kinds : Context -> List (Select.Option String)
+kinds ctx =
+    let
+        l =
+            Ui.lang ctx
+    in
     [ Select.option "promotion" (words "Opprykk" "Promotion" l)
     , Select.option "transfer" (words "Overføring" "Transfer" l)
     , Select.option "pay" (words "Lønnsendring" "Pay change" l)
     , Select.option "contract" (words "Endring av kontrakt" "Contract change" l)
     , Select.option "correction" (words "Korrigering" "Correction" l)
     ]
+        |> List.filter (\o -> changesJob ctx || List.member (Select.optionValue o) [ "pay", "correction" ])
+
+
+{-| Whether the job fields are the viewer's to change or propose.
+-}
+changesJob : Context -> Bool
+changesJob ctx =
+    ctx.can "employment.change" || ctx.can "employment.propose"
 
 
 showsJob : String -> Bool
@@ -268,7 +283,7 @@ update ctx msg model =
                     ( { model | source = Ui.settle model.source result }, Cmd.none, Ui.expired result )
 
         GotRecords result ->
-            ( { model | records = Ui.settle model.records result, cancelling = False }, Cmd.none, Ui.expired result )
+            ( { model | records = Ui.settle model.records result }, Cmd.none, Ui.expired result )
 
         GotDepartments result ->
             ( { model | departments = Result.map (List.map (\d -> Select.option (String.fromInt d.id) d.name)) result |> Ui.settle model.departments }
@@ -337,18 +352,20 @@ update ctx msg model =
                 Err _ ->
                     ( { model | form = state, writes = writes }, Cmd.batch [ Cmd.map FormMsg cmd, loadRecords ctx model.id ], Ui.expired result )
 
-        CancelScheduled kind recordId ->
+        ScheduledMsg inner ->
             let
-                ( key, writes ) =
-                    Api.keyFor ctx.keySeed ("cancel" ++ kind ++ String.fromInt recordId) (E.object []) model.writes
-            in
-            ( { model | cancelling = True, writes = writes }
-            , Api.send (Ui.lang ctx) "DELETE" (path model.id ++ "/changes/" ++ String.fromInt recordId ++ "?kind=" ++ kind) key (E.object []) (D.succeed ()) Cancelled
-            , False
-            )
+                ( scheduled, cmd, out ) =
+                    Scheduled.update ctx inner model.scheduled
 
-        Cancelled result ->
-            ( { model | writes = Api.settleWrite result model.writes }, loadRecords ctx model.id, Ui.expired result )
+                next =
+                    { model | scheduled = scheduled }
+            in
+            case out of
+                Scheduled.Changed _ ->
+                    ( next, Cmd.batch [ Cmd.map ScheduledMsg cmd, loadRecords ctx model.id ], False )
+
+                _ ->
+                    ( next, Cmd.map ScheduledMsg cmd, out == Scheduled.Expired )
 
 
 {-| Whether the viewer can only propose: a manager without the right to change a job.
@@ -356,6 +373,16 @@ update ctx msg model =
 proposes : Context -> Bool
 proposes ctx =
     ctx.can "employment.propose" && not (ctx.can "employment.change")
+
+
+{-| Whether this viewer may change this person at all: nobody who has left, and a manager only
+in the own line.
+-}
+allowed : Context -> Detail -> Bool
+allowed ctx detail =
+    detail.employee.status
+        /= "terminated"
+        && (ctx.can "employment.change" || ctx.can "compensation.change" || detail.can.proposeChange)
 
 
 {-| Asks on which side of the band a proposed salary is, once for each thing asked.
@@ -407,16 +434,12 @@ askBand ctx model =
 -}
 fromServer : Failure -> Failure
 fromServer failure =
-    { failure | fields = failure.fields |> Dict.toList |> List.map (\( k, v ) -> ( rename k, v )) |> Dict.fromList }
+    case Dict.get "payReason" failure.fields of
+        Just text ->
+            { failure | fields = failure.fields |> Dict.remove "payReason" |> Dict.insert "reason" text }
 
-
-rename : String -> String
-rename key =
-    if key == "payReason" then
-        "reason"
-
-    else
-        key
+        Nothing ->
+            failure
 
 
 save : Context -> Detail -> Model -> ( Model, Cmd Msg, Bool )
@@ -433,7 +456,7 @@ save ctx detail model =
             Just request ->
                 let
                     payload =
-                        body detail request.values
+                        body (changesJob ctx) detail request.values
 
                     ( key, writes ) =
                         Api.keyFor ctx.keySeed "change" payload model.writes
@@ -465,8 +488,8 @@ save ctx detail model =
 
 {-| The date, the reason and the fields of the kind that differ from the record in force.
 -}
-body : Detail -> Values -> E.Value
-body d v =
+body : Bool -> Detail -> Values -> E.Value
+body withJob d v =
     let
         e =
             d.employee
@@ -502,7 +525,7 @@ body d v =
             String.toInt text
 
         job =
-            if showsJob v.kind || showsPart v.kind then
+            if withJob && (showsJob v.kind || showsPart v.kind) then
                 pair "title" E.string (changedText e.title v.title)
                     ++ pair "level" E.int (changedInt e.level v.level)
                     ++ pair "departmentId"
@@ -544,12 +567,11 @@ body d v =
                 []
 
         reason =
-            case v.kind of
-                "pay" ->
-                    []
+            if withJob && v.kind /= "pay" then
+                [ ( "reason", E.string v.kind ) ]
 
-                other ->
-                    [ ( "reason", E.string other ) ]
+            else
+                []
 
         payReason =
             case v.kind of
@@ -587,48 +609,37 @@ view ctx model =
                 (if proposes ctx then
                     Ui.pick ctx "Foreslå endring" "Propose a change"
 
-                 else
+                 else if changesJob ctx then
                     Ui.t ctx C.changeJobPay
+
+                 else
+                    Ui.pick ctx "Endre lønn" "Change pay"
                 )
             , PageHeader.subtitle (Remote.toMaybe model.source |> Maybe.map (\d -> d.employee.firstName ++ " " ++ d.employee.lastName) |> Maybe.withDefault "")
             , PageHeader.backLink { href = backTo, label = Ui.t ctx Copy.back }
             ]
             :: RemoteView.view [ RemoteView.id "employee-change", RemoteView.onRetry Reload, RemoteView.settings ctx.settings ]
                 model.source
-                (\detail -> [ scheduledAlert ctx model, formView ctx model detail backTo ])
+                (\detail ->
+                    if allowed ctx detail then
+                        [ model.records |> Remote.toMaybe |> Maybe.map (Scheduled.alerts ctx ScheduledMsg) |> Maybe.withDefault (Html.text "")
+                        , formView ctx model detail backTo
+                        ]
+
+                    else if detail.employee.status == "terminated" then
+                        [ Text.paragraph (Ui.pick ctx "Personen har sluttet. Stilling og lønn kan ikke endres." "This person has left. The job and pay cannot be changed.") ]
+
+                    else
+                        [ NoAccess.view ctx.settings "employment.propose" ]
+                )
         )
 
 
-scheduledAlert : Context -> Model -> Html Msg
-scheduledAlert ctx model =
-    case Remote.toMaybe model.records of
-        Nothing ->
-            Html.text ""
-
-        Just records ->
-            let
-                jobs =
-                    records.job |> Maybe.withDefault [] |> List.filter (\r -> r.state == "scheduled")
-
-                pays =
-                    records.pay |> Maybe.withDefault [] |> List.filter (\r -> r.state == "scheduled")
-
-                alert text kind recordId =
-                    Alert.view
-                        [ Alert.tone Theme.Warning
-                        , Alert.polite
-                        , Alert.settings ctx.settings
-                        , Alert.actions
-                            [ Button.view [ Button.secondary, Button.small, Button.id ("cancel-scheduled-" ++ kind), Button.loading model.cancelling, Button.onClick (CancelScheduled kind recordId), Button.settings ctx.settings ]
-                                (Ui.t ctx C.cancelAndContinue)
-                            ]
-                        ]
-                        text
-            in
-            Layout.stack [ Layout.gap 3 ]
-                (List.map (\r -> alert (Ui.t ctx (C.jobChangeScheduled (Ui.day ctx r.effectiveFrom) r.title)) "job" r.id) jobs
-                    ++ List.map (\r -> alert (Ui.t ctx (C.payChangeScheduled (Ui.day ctx r.effectiveFrom))) "pay" r.id) pays
-                )
+{-| The question before a scheduled change is cancelled.
+-}
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
+    [ Scheduled.overlay ctx model.id model.scheduled |> Klar.Overlay.map ScheduledMsg ]
 
 
 money : Context -> Int -> Maybe String -> String
@@ -664,10 +675,11 @@ formView ctx model detail backTo =
             proposes ctx
 
         canJob =
-            propose || ctx.can "employment.change"
+            changesJob ctx
 
+        -- Pay the viewer may not see: the row is there once something is entered for it.
         hidden before =
-            if propose && before == Nothing then
+            if before == Nothing then
                 Just (Ui.pick ctx "Skjult for deg" "Hidden from you")
 
             else
@@ -689,37 +701,41 @@ formView ctx model detail backTo =
             String.trim (Form.get field model.form)
 
         rows =
-            (if job then
+            List.filter (\r -> r.after /= Nothing && r.before /= r.after)
+                (jobRows ++ payRows)
+
+        jobRows =
+            if job then
                 [ { label = Copy.jobTitle (Ui.lang ctx), before = Just e.title, after = Just (text fields.title) }
                 , { label = Ui.t ctx C.level, before = Just (String.fromInt e.level), after = Form.get fields.level model.form |> Maybe.map (round >> String.fromInt) }
                 , { label = Copy.departmentName (Ui.lang ctx), before = Just e.departmentName, after = Form.get fields.department model.form |> Maybe.map departmentName }
                 , { label = Copy.manager (Ui.lang ctx), before = Just e.managerName, after = Form.get fields.manager model.form |> Maybe.map name }
                 ]
 
-             else
+            else
                 []
-            )
-                ++ (if pay then
-                        [ { label = Copy.salary (Ui.lang ctx)
-                          , before = hidden (detail.salaryMinor |> Maybe.map (\m -> money ctx m detail.currency))
-                          , after = Form.get fields.salary model.form |> Maybe.map (\s -> money ctx (round s * 100) detail.currency)
-                          }
-                        , { label = Copy.bonus (Ui.lang ctx)
-                          , before = hidden (detail.bonusPercent |> Maybe.map (\p -> String.fromInt p ++ " %"))
-                          , after = Form.get fields.bonus model.form |> Maybe.map (\p -> String.fromInt (round p) ++ " %")
-                          }
-                        ]
 
-                    else
-                        []
-                   )
+        payRows =
+            if pay then
+                [ { label = Copy.salary (Ui.lang ctx)
+                  , before = hidden (detail.salaryMinor |> Maybe.map (\m -> money ctx m detail.currency))
+                  , after = Form.get fields.salary model.form |> Maybe.map (\s -> money ctx (round s * 100) detail.currency)
+                  }
+                , { label = Copy.bonus (Ui.lang ctx)
+                  , before = hidden (detail.bonusPercent |> Maybe.map (\p -> String.fromInt p ++ " %"))
+                  , after = Form.get fields.bonus model.form |> Maybe.map (\p -> String.fromInt (round p) ++ " %")
+                  }
+                ]
+
+            else
+                []
     in
     FormLayout.view [ FormLayout.id "change", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings ctx.settings ]
         [ Form.summary v
         , FormLayout.section (Ui.t ctx C.theChange)
             (Ui.t ctx C.theChangeHint)
             [ FormLayout.grid 2
-                [ Form.select v fields.kind (Remote.Loaded (kinds (Ui.lang ctx))) [ Select.settings ctx.settings ]
+                [ Form.select v fields.kind (Remote.Loaded (kinds ctx)) [ Select.settings ctx.settings ]
                 , Form.datePicker v fields.effectiveFrom [ DatePicker.settings ctx.settings ]
                 ]
             ]
@@ -751,8 +767,11 @@ formView ctx model detail backTo =
         , FormLayout.section (Ui.t ctx C.noteSection) "" [ Form.textInput v fields.note [ TextInput.settings ctx.settings ] ]
         , Card.view [ Card.title (Ui.t ctx C.whatWillChange) ]
             [ Layout.stack [ Layout.gap 3 ]
-                [ if List.isEmpty rows then
+                [ if kind == "" then
                     Text.muted (Ui.t ctx C.chooseKindToSee)
+
+                  else if List.isEmpty rows then
+                    Text.muted (Ui.pick ctx "Ingenting er endret ennå." "Nothing is changed yet.")
 
                   else
                     Diff.viewStatic [ Diff.ariaLabel (Ui.t ctx C.whatWillChange), Diff.settings ctx.settings ] (Diff.fields rows)

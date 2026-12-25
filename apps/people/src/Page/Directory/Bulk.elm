@@ -201,7 +201,7 @@ overlays ctx departments count busy failure state =
             Ui.pick ctx
 
         people =
-            String.fromInt count ++ pick " personer" " people"
+            Ui.count ctx count ( "person", "personer" ) ( "person", "people" )
 
         title =
             case state.kind of
