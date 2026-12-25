@@ -79,7 +79,7 @@ test('J19 an overdue invoice is reminded once in 14 days, and the payer has the 
   await page.click('thead input[type=checkbox]');
   await present('#invoice-remind-selected');
   await page.click('#invoice-remind-selected');
-  await see(page, `${late.length - 1} sent, 1 were reminded in the last 14 days.`);
+  await see(page, `${late.length - 1} sent, 1 was reminded in the last 14 days.`);
   assert.deepEqual(problems(page, expected), []);
 });
 

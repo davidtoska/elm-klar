@@ -75,7 +75,7 @@ test('J4 gradebook conflict: a cell saved through the API meanwhile; the resolve
   await typeKey('1');
   await typeKey('5');
   await page.key('Enter');
-  await page.wait(`document.querySelector('#gradebook-status').innerText.includes('1 unsaved cells')`, 'one unsaved cell');
+  await page.wait(`document.querySelector('#gradebook-status').innerText.includes('1 unsaved cell.')`, 'one unsaved cell');
   const other = await api(server.url, astrid, 'PUT', `/api/sections/${row.id}/scores`, { cells: [{ studentId: gb.students[empty].studentId, assessmentId: test4.id, pointsX10: 110, flag: 'none', version: 0 }] });
   assert.equal(other.status, 200);
 
@@ -97,12 +97,70 @@ test('J4 gradebook conflict: a cell saved through the API meanwhile; the resolve
   await clickGradeCell(free + 1, column);
   await page.wait('!!document.querySelector("#gradebook-panel-title")', 'the side panel');
   await clickByText('#gradebook-panel label', 'Excused');
-  await page.wait(`document.querySelector('#gradebook-status').innerText.includes('1 unsaved cells')`, 'the flag makes the page dirty');
+  await page.wait(`document.querySelector('#gradebook-status').innerText.includes('1 unsaved cell.')`, 'the flag makes the page dirty');
   await page.wait('document.querySelector("#gradebook-save").disabled === false', 'Save enabled');
   await page.evaluate('document.querySelector("#gradebook-save").click()');
   const flagged = await serverHolds(row.id, ingrid, (b) => b.students[free].scores.find((c) => c.assessmentId === test4.id)?.flag === 'excused', 'the Excused flag');
   assert.equal(flagged.students[free].scores.find((c) => c.assessmentId === test4.id).flag, 'excused');
   await page.wait(`document.querySelector('#gradebook-status').innerText.includes('No unsaved cells')`, 'the save drawn');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+// ---- the testers' findings
+
+test('campus-1-5 a score typed in a cell flagged Excused takes the flag away and is stored; choosing Excused empties the cell', { timeout: 180000 }, async () => {
+  const ingrid = await apiSignIn(server.url, people.ingrid);
+  const row = (await api(server.url, ingrid, 'GET', '/api/gradebooks')).body.items.find((r) => r.name === 'Mathematics 10-2');
+  const gb = (await api(server.url, ingrid, 'GET', `/api/sections/${row.id}/gradebook`)).body;
+  const test4 = gb.assessments.find((a) => a.title === 'Test 4');
+  const cellIn = (book, student) => book.students[student].scores.find((c) => c.assessmentId === test4.id);
+  let excused = gb.students.findIndex((s, i) => cellIn(gb, i)?.flag === 'excused');
+  if (excused < 0) {
+    excused = gb.students.findIndex((s, i) => (cellIn(gb, i)?.pointsX10 ?? null) === null);
+    const set = await api(server.url, ingrid, 'PUT', `/api/sections/${row.id}/scores`, { cells: [{ studentId: gb.students[excused].studentId, assessmentId: test4.id, pointsX10: null, flag: 'excused', version: cellIn(gb, excused)?.version ?? 0 }] });
+    assert.equal(set.status, 200, JSON.stringify(set.body));
+  }
+  await signIn(page, server.url, people.ingrid, `/gradebook/${row.id}`);
+  await see(page, 'Scores: Mathematics 10-2');
+  await page.wait('document.querySelectorAll("#gradebook-grid [role=gridcell]").length > 20', 'the grid rows');
+  const column = await columnOfHeader('Test 4');
+  await clickGradeCell(excused + 1, column);
+  await typeKey('2');
+  await typeKey('0');
+  await page.key('Enter');
+  await page.wait(`document.querySelector('#gradebook-status').innerText.includes('1 unsaved cell.')`, 'one unsaved cell');
+  await page.key('s', ctrl);
+  const stored = await serverHolds(row.id, ingrid, (b) => cellIn(b, excused)?.pointsX10 === 200, 'the typed 20.0');
+  assert.equal(cellIn(stored, excused).flag, 'none');
+  await page.wait(`document.querySelector('#gradebook-status').innerText.includes('No unsaved cells')`, 'nothing left to save');
+  await see(page, '1 cell');
+
+  await clickGradeCell(excused + 1, column);
+  await clickByText('#gradebook-panel label', 'Excused');
+  await page.wait(`!${gridCell(excused + 1, column)}.innerText.includes('20')`, 'the score to go from the cell');
+  await clickByText('#gradebook-panel label', 'None');
+  await page.wait(`${gridCell(excused + 1, column)}.innerText.includes('20')`, 'the saved score to come back');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('campus-1-9 and 2-17: the report card gives the mark 1 no credits, as the transcript does; the grades report tells the courses of two years apart', { timeout: 150000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  let found;
+  for (let id = 1; id < 80; id++) {
+    const full = (await api(server.url, astrid, 'GET', `/api/report-cards/${id}`)).body;
+    const failed = full.lines?.find((l) => l.mark === '1');
+    if (failed) { found = { full, failed }; break; }
+  }
+  assert.ok(found, 'a card with the mark 1');
+  assert.equal(found.failed.credits, 0, JSON.stringify(found.failed));
+
+  await signIn(page, server.url, people.astrid, '/reports/grades');
+  // the text version of the chart: a row per course
+  const courses = `[...document.querySelectorAll('table')].find((t) => t.innerText.includes('ENG9'))`;
+  await page.wait(`!!${courses}`, 'the courses of the chart');
+  const names = await page.evaluate(`[...${courses}.querySelectorAll('tbody tr')].map((r) => r.cells[0].textContent.trim())`);
+  assert.ok(names.includes('ENG9') && names.includes('ENG10'), names.join(', '));
+  assert.equal(new Set(names).size, names.length, 'no course name stands twice: ' + names.join(', '));
   assert.deepEqual(problems(page, expected), []);
 });
 
@@ -298,7 +356,7 @@ test('J10 report cards: Marte publishes the cards of one group, the print route 
   await page.evaluate('localStorage.removeItem("campus.preferences")');
   await page.send('Page.navigate', { url: `${server.url}/print/report-card/${card.id}` });
   await page.wait('!!document.querySelector("#print-lines")', 'the printed card in Norwegian');
-  await see(page, 'Timer uten gyldig grunn');
+  await see(page, 'Timer med udokumentert fravær');
   const printedNb = await page.evaluate('[...document.querySelectorAll("#print-lines tbody tr")].map((r) => r.querySelectorAll("td")[3].innerText.trim())');
   assert.deepEqual(printedNb, card.lines.map((l) => l.mark));
   await englishBrowser(page);

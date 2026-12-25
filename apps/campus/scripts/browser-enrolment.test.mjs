@@ -117,3 +117,46 @@ test('J9 prerequisite: the registrar sees Selma Aas disabled with the reason; th
   assert.equal(selma.overrideReason, 'Took the course abroad');
   assert.deepEqual(problems(page, expected), []);
 });
+
+test('campus-1-4, 1-12 and 1-17: a teacher sees no marks of a student she does not teach, the tab stays in the address, and a staff page counts sections as sections', { timeout: 150000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const emma = (await api(server.url, astrid, 'GET', '/api/students?q=Emma%20Haugen')).body.items[0];
+  await signIn(page, server.url, people.astrid, `/students/${emma.id}?tab=enrolment`);
+  await page.wait('[...document.querySelectorAll("th")].some((h) => h.innerText.includes("Mark"))', 'the marks for the administrator');
+
+  await signIn(page, server.url, people.ingrid, `/students/${emma.id}`);
+  await page.click('[role=tab]', 'Enrolment');
+  await page.wait('location.search === "?tab=enrolment"', 'the tab in the address');
+  await page.wait('document.querySelectorAll("tbody tr").length > 0 && !document.querySelector("[aria-busy=true]")', 'the sections');
+  const headers = await page.evaluate('[...document.querySelectorAll("th")].map((h) => h.innerText.trim())');
+  assert.ok(!headers.some((h) => h.includes('Mark')), headers.join(', '));
+  await page.send('Page.reload');
+  await page.wait('document.querySelector("[role=tab][aria-selected=true]")?.innerText.includes("Enrolment")', 'the same tab after a reload');
+
+  const staff = (await api(server.url, astrid, 'GET', '/api/staff?pageSize=50')).body.items.find((s) => s.lastName === 'Solberg');
+  await goto(page, `${server.url}/staff/${staff.id}`);
+  await see(page, 'Sections this term');
+  const text = await page.evaluate('document.querySelector("main").innerText');
+  assert.doesNotMatch(text, /Lessons this term/);
+  assert.doesNotMatch(text, /\bprimary\b/, 'the role in words');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('campus-2-2, 2-20 and 2-28: the bursar has no chronic-absence filter and a reason that fits the role; a student who does not exist has no tabs', { timeout: 120000 }, async () => {
+  const henrik = await apiSignIn(server.url, people.henrik);
+  assert.equal((await api(server.url, henrik, 'GET', '/api/students?chronic=true')).status, 403);
+  await signIn(page, server.url, people.henrik, '/students?chronic=true');
+  await page.wait('document.querySelectorAll("tbody tr").length > 5', 'the students');
+  assert.equal(await page.evaluate('!!document.querySelector("#student-chronic")'), false);
+  assert.equal(await page.evaluate('document.body.innerText.includes("Chronic absence")'), false, 'nor as a saved view');
+  const first = (await api(server.url, henrik, 'GET', '/api/students')).body.items[0];
+  await goto(page, `${server.url}/students/${first.id}`);
+  await see(page, 'Your role does not');
+  assert.equal(await page.evaluate('document.body.innerText.includes("You do not teach")'), false);
+
+  await goto(page, `${server.url}/students/99999`);
+  await see(page, 'does not exist');
+  assert.equal(await page.evaluate('!!document.querySelector("[role=tab]")'), false);
+  assert.equal(await page.evaluate('document.querySelector("main").innerText.includes("notFound")'), false);
+  assert.deepEqual(problems(page, expected), []);
+});

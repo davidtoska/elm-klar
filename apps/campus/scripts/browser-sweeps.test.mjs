@@ -203,3 +203,19 @@ test('C11 keys alone: sign in, open the new student form with n, fill it, save w
   await page.wait('!document.querySelector("[role=dialog]")', 'the sheet to close');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+test('campus-1-11, 1-16 and 2-4: an address the role may not open says "No access", the print pages too', { timeout: 150000 }, async () => {
+  for (const [person, routes] of [
+    [people.ingrid, ['/print/invoice/1', '/terms/2/close']],
+    [people.kari, ['/print/transcript/19', '/print/statement/1', '/print/report-cards?term=1&group=1']],
+    [people.henrik, ['/print/report-card/10', '/print/transcript/6', '/print/report-cards?term=1&group=4']],
+  ]) {
+    await signIn(page, server.url, person, '/');
+    for (const route of routes) {
+      await goto(page, server.url + route);
+      await see(page, 'No access');
+      assert.ok(await page.evaluate('[...document.querySelectorAll("a[href], button")].some((e) => e.offsetWidth > 0)'), `${route} has a way back`);
+      assert.deepEqual(await checkPage(page), [], route);
+    }
+  }
+});

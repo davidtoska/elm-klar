@@ -4,7 +4,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, signIn, checkPage, problems, englishBrowser } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, signIn, toast, checkPage, problems, englishBrowser } from './server.mjs';
 
 let server;
 let page;
@@ -48,12 +48,14 @@ test('J15 messages: compose to a group, count, send, the guardian reads it, the 
     await page.click('[role=treeitem]', 'Group 10A');
   });
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
-  await see(page, `Recipients: ${asked.guardians} guardians; ${asked.norwegian} Norwegian, ${asked.english} English`);
+  await see(page, `Recipients: ${asked.guardians} ${asked.guardians === 1 ? 'guardian' : 'guardians'}; ${asked.norwegian} Norwegian, ${asked.english} English`);
 
   await page.click('#message-send');
   await see(page, 'Send the message?');
   await page.click('button', 'Send the message');
   await page.wait('/^\\/messages\\/\\d+$/.test(location.pathname)', 'the sent message');
+  await toast(page, 'Message sent');
+  assert.equal(await page.evaluate('document.body.innerText.includes("Student saved")'), false, 'the title is about the message (campus-1-10, 2-9)');
   await see(page, 'Read by recipients');
   await see(page, `0 / ${asked.guardians}`);
   const id = Number(await page.evaluate('location.pathname.split("/").pop()'));
@@ -80,6 +82,31 @@ test('J15 messages: compose to a group, count, send, the guardian reads it, the 
   assert.deepEqual(problems(page, expected), []);
 });
 
+test('campus-1-2 a saved draft is sent: the question closes, the sent message shows, with the school\'s time (campus-1-13) and no Sent date before that (campus-1-19)', { timeout: 120000 }, async () => {
+  const ingrid = await apiSignIn(server.url, people.ingrid);
+  const draft = (await api(server.url, ingrid, 'GET', '/api/messages')).body.items.find((m) => m.subject === 'Homework club moves to room B205');
+  assert.equal(draft.status, 'draft', 'the seeded draft');
+  await signIn(page, server.url, people.ingrid, '/messages');
+  await see(page, draft.subject);
+  const row = await page.evaluate(`[...document.querySelectorAll('tbody tr')].find((r) => r.innerText.includes(${JSON.stringify(draft.subject)})).innerText`);
+  assert.doesNotMatch(row, /2026/, 'a draft has no Sent date: ' + row);
+  await page.click('tbody a', draft.subject);
+  await page.wait(`location.pathname === "/messages/${draft.id}" && !!document.querySelector("#message-send")`, 'the draft in the form');
+  await page.click('#message-send');
+  await see(page, 'Send the message?');
+  await page.click('button', 'Send the message');
+  await toast(page, 'Message sent');
+  await page.wait('!document.querySelector("[role=alertdialog]")', 'the question to close');
+  await page.wait('!document.querySelector("#message-send") && document.body.innerText.includes("Read by recipients")', 'the sent message in place of the form');
+  assert.equal(await page.evaluate('location.pathname'), `/messages/${draft.id}`);
+  const text = await page.evaluate('document.querySelector("main").innerText');
+  assert.match(text, /10:20/, 'the time of the school\'s clock');
+  assert.doesNotMatch(text, /UTC/);
+  assert.equal((await api(server.url, ingrid, 'GET', `/api/messages/${draft.id}`)).body.status, 'sent');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, expected), []);
+});
+
 test('J15b messages: a guardian reads the Norwegian version, a student list selection starts a message, the tab lists it', { timeout: 120000 }, async () => {
   // the students list: select a row, "Message guardians" opens the composer with the selection
   await signIn(page, server.url, people.marte, '/students');
@@ -87,7 +114,7 @@ test('J15b messages: a guardian reads the Norwegian version, a student list sele
   await page.evaluate('document.querySelector("tbody input[type=checkbox]").click()');
   await page.click('#bulk-message');
   await page.wait('location.pathname === "/messages/new" && location.search.startsWith("?students=")', 'the composer');
-  await see(page, 'Also to the guardians of 1 selected students.');
+  await see(page, 'Also to the guardians of 1 selected student.');
   await see(page, 'Recipients: ');
 
   // the Messages tab of a student in 10A lists the message the guardian was sent

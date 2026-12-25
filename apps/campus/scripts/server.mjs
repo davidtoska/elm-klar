@@ -104,6 +104,9 @@ export async function goto(page, url) {
   await page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
 }
 
+// The toast or alert region says this, title and text: `see` would also find the words elsewhere on the page.
+export const toast = (page, title) => page.wait(`[...document.querySelectorAll('[role=status], [role=alert], [aria-live]')].some((e) => e.innerText.includes(${JSON.stringify(title)}))`, `the notice "${title}"`);
+
 // Opens an address and signs in as `person`: a session an earlier case left in the same browser is
 // ended first, so every case knows who it is.
 export async function signIn(page, url, person, path = '/') {

@@ -305,3 +305,45 @@ test('portal at 390 px: the home, the child page and Report absence do not scrol
   }
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+test('campus-1-6, 1-7, 1-8 and 1-20: the form starts with the child you came from and is empty after the report; the same days are refused; the calendar shows the last three months; Home names unread messages', { timeout: 150000 }, async () => {
+  const emma = await emmaOf();
+  await signIn(page, server.url, people.kari, '/portal');
+  await see(page, 'Your children');
+  const unread = (await api(server.url, await kariApi(), 'GET', '/api/portal/messages')).body.unread;
+  assert.ok(unread > 0, 'an unread message in the seed');
+  await page.wait('!!document.querySelector("#portal-unread")', 'the unread messages on Home');
+  assert.match(await page.evaluate('document.querySelector("#portal-unread").innerText'), new RegExp(`\\b${unread} unread message`));
+
+  await page.click(`#portal-open-${emma.id}`);
+  await page.wait('!!document.querySelector("#portal-report-absence")', 'the child page');
+  await page.click('[role=tab]', 'Attendance');
+  await see(page, 'October');
+  const months = await page.evaluate('document.querySelector("main").innerText');
+  assert.match(months, /November/);
+  assert.doesNotMatch(months, /(January|February) 2027/);
+
+  await page.click('#portal-report-absence');
+  await page.wait('!!document.querySelector("#portal-absence-form")', 'the form');
+  await page.wait('document.querySelector("#portal-absence-child").innerText.includes("Emma Haugen")', 'Emma chosen');
+  const report = async () => {
+    await page.text('#portal-absence-period-from', '2026-12-17');
+    await page.text('#portal-absence-period-to', '2026-12-17');
+    await page.click('#portal-absence-reason');
+    await page.click('[role=option]', 'Family');
+    await page.click('#portal-absence-save');
+  };
+  await report();
+  await see(page, 'The school has your report');
+  assert.equal(await page.evaluate('document.querySelector("#portal-absence-period-from").value'), '', 'the days are cleared');
+  assert.equal(await page.evaluate('document.body.innerText.includes("0 registers")'), false);
+  if (!(await page.evaluate('document.querySelector("#portal-absence-child").innerText.includes("Emma Haugen")'))) {
+    await page.click('#portal-absence-child');
+    await page.click('[role=option]', 'Emma Haugen');
+  }
+  await report();
+  await page.wait('document.querySelector("#portal-absence-period-from").getAttribute("aria-invalid") === "true"', 'the same day to be refused on the field');
+  const notices = (await api(server.url, await adminApi(), 'GET', '/api/absence-notices?q=Haugen')).body.items.filter((n) => n.from === '2026-12-17');
+  assert.equal(notices.length, 1);
+  assert.deepEqual(problems(page, /status of 4(0[13]|22)|Failed to load resource/), []);
+});

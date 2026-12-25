@@ -31,6 +31,51 @@ const openEvent = async (id) => {
   await page.wait('!!document.querySelector("#event-form")', 'the form of the event');
 };
 
+test('campus-2-1, 2-13 and 2-14: the school settings mark each refused field in its opened section, and ask before typed values are lost', { timeout: 180000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const school = async () => (await api(server.url, astrid, 'GET', '/api/school')).body;
+  const before = await school();
+  const invalid = (id) => page.wait(`document.querySelector('[id="${id}"]')?.getAttribute('aria-invalid') === 'true'`, `${id} to be marked`);
+  const openSection = async (name) => {
+    const button = `[...document.querySelectorAll('button[aria-expanded]')].find((b) => b.innerText.includes(${JSON.stringify(name)}))`;
+    await page.wait(`!!${button}`, `the section ${name}`);
+    if (!(await page.evaluate(`${button}.getAttribute('aria-expanded') === 'true'`))) await page.click('button[aria-expanded]', name);
+    await page.wait(`${button}.getAttribute('aria-expanded') === 'true' && document.getAnimations().every((a) => a.playState !== 'running')`, `the section ${name} to open`);
+  };
+  await signIn(page, server.url, people.astrid, '/admin/school');
+  await page.wait('!!document.querySelector("#school-save")', 'the settings');
+  await openSection('Grade bands');
+  await page.text('#band-5', '95');
+  await openSection('Absence rules and portal');
+  await page.text('#rule-limit', 'abc');
+  // closed again: the refusal has to open the section of the field
+  await page.click('button[aria-expanded]', 'Grade bands');
+  await page.click('#school-save');
+  await invalid('band-5');
+  await openSection('Grade bands');
+  await see(page, 'Must be lower than the limit of mark 6');
+  await invalid('rule-limit');
+  assert.deepEqual((await school()).bands, before.bands, 'nothing was saved');
+  assert.deepEqual(await checkPage(page), []);
+
+  // the menu asks before the typed values go; Stay keeps them
+  await page.click('nav a', 'Rooms');
+  await see(page, 'Leave without saving?');
+  await page.click('button', 'Stay');
+  assert.equal(await page.evaluate('document.querySelector("#band-5").value'), '95');
+
+  // corrected: the marks go and the settings are saved
+  const original = String(before.bands.find((b) => b.mark === '5').minBp / 100);
+  await page.text('#band-5', original);
+  await page.text('#rule-limit', '12');
+  await page.click('#school-save');
+  await see(page, 'Settings saved');
+  assert.equal((await school()).absenceLimitBp, 1200);
+  await page.click('nav a', 'Rooms');
+  await page.wait('location.pathname === "/rooms"', 'no question once everything is saved');
+  assert.deepEqual(problems(page, expected), []);
+});
+
 test('J20 a day is marked no school: the confirm names the lessons, they are cancelled, and unmarking restores them', { timeout: 240000 }, async () => {
   const marte = await apiSignIn(server.url, people.marte);
   const before = await lessonsOf(marte);

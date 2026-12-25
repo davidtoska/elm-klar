@@ -50,3 +50,39 @@ test('J16 follow-up: the queue, Contacted with a note, the note on the Notes tab
   await see(page, 'J16 called Omar Farah.');
   assert.deepEqual(problems(page, expected), []);
 });
+
+test('campus-2-21, 2-22 and 2-23: a typed note survives another row, "Contacted" marks the row, and the focus stays in the queue', { timeout: 150000 }, async () => {
+  const typed = 'Not sent yet.';
+  const rows = (id) => `[...document.querySelectorAll('#${id} li button[aria-controls]')]`;
+  const pick = async (id, index) => {
+    await page.evaluate(`${rows(id)}.forEach((o) => o.removeAttribute('data-row')), ${rows(id)}[${index}].setAttribute('data-row', '')`);
+    await page.click('[data-row]');
+    await page.wait(`${rows(id)}[${index}].getAttribute('aria-current') === 'true'`, 'the row to be chosen');
+  };
+  const note = (id) => page.evaluate(`document.querySelector('textarea#${id}, #${id} textarea').value`);
+
+  await signIn(page, server.url, people.marte, '/attendance/follow-up');
+  await page.wait(`${rows('followups-queue')}.length > 2`, 'the queue');
+  assert.match(await page.evaluate('document.querySelector("#followups-queue").innerText'), /Contacted/, 'the row of J16 says that the guardians are contacted');
+  await pick('followups-queue', 1);
+  await page.click('#followups-note textarea, textarea#followups-note');
+  await page.send('Input.insertText', { text: typed });
+  await pick('followups-queue', 2);
+  assert.equal(await note('followups-note'), '', 'the next student starts with an empty note');
+  await pick('followups-queue', 1);
+  assert.equal(await note('followups-note'), typed);
+
+  await signIn(page, server.url, people.marte, '/grades/approvals');
+  await page.wait(`${rows('approvals-queue')}.length > 1`, 'the sections to approve');
+  const before = await page.evaluate(`${rows('approvals-queue')}.length`);
+  await pick('approvals-queue', 0);
+  await page.click('#approvals-note textarea, textarea#approvals-note');
+  await page.send('Input.insertText', { text: typed });
+  await pick('approvals-queue', 1);
+  await pick('approvals-queue', 0);
+  assert.equal(await note('approvals-note'), typed);
+  await page.click('#approvals-approve');
+  await page.wait(`${rows('approvals-queue')}.length === ${before - 1}`, 'the approved section to leave the queue');
+  await page.wait('!!document.activeElement.closest("#approvals-queue")', 'the focus in the queue');
+  assert.deepEqual(problems(page, expected), []);
+});

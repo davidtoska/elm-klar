@@ -416,3 +416,84 @@ test('J3 gradebook: type three scores, paste five whole numbers into Test 4, 8 u
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, expected), []);
 });
+
+test('campus-1-3 "All present" keeps the noticed student excused also after the register is stored and opened again', { timeout: 150000 }, async () => {
+  const ingrid = await apiSignIn(server.url, people.ingrid);
+  const lessons = (await api(server.url, ingrid, 'GET', `/api/attendance/day?date=${today}`)).body.items.filter((l) => l.state === 'taken' || l.state === 'missing');
+  let lesson, noticed;
+  for (const l of lessons) {
+    const register = (await api(server.url, ingrid, 'GET', `/api/lessons/${l.id}/register`)).body;
+    const row = register.rows.find((r) => r.noticeId);
+    if (row) { lesson = l; noticed = row; break; }
+  }
+  assert.ok(lesson, 'a register with a noticed student');
+  await signIn(page, server.url, people.ingrid, `/attendance/lessons/${lesson.id}`);
+  const save = async () => {
+    await page.click('#register-all-present');
+    await page.wait('!document.querySelector("#register-save").disabled', 'something to save').catch(() => {});
+    if (!(await page.evaluate('document.querySelector("#register-save").disabled'))) {
+      await page.click('#register-save');
+      await see(page, 'Register saved');
+    }
+  };
+  await page.wait('!!document.querySelector("#register-all-present")', 'the register');
+  await save();
+  await page.send('Page.reload');
+  await page.wait('!!document.querySelector("#register-all-present")', 'the stored register');
+  await page.click('#register-all-present');
+  await frames();
+  const text = await page.evaluate(`[...document.querySelectorAll('#register-grid [role=row]')].find((r) => r.innerText.includes(${JSON.stringify(noticed.name)})).innerText`);
+  assert.doesNotMatch(text, /Present/, 'the noticed row on the page: ' + text);
+  const stored = (await api(server.url, ingrid, 'GET', `/api/lessons/${lesson.id}/register`)).body.rows.find((r) => r.studentId === noticed.studentId);
+  assert.equal(stored.status, 'excused');
+  assert.equal(stored.note, noticed.note);
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('campus-1-1 two teachers save one register: the later one sees both versions, chooses, and both marks are stored', { timeout: 180000 }, async () => {
+  const ingrid = await apiSignIn(server.url, people.ingrid);
+  const jonas = await apiSignIn(server.url, people.jonas);
+  const mine = (await api(server.url, jonas, 'GET', `/api/attendance/day?date=${today}`)).body.items;
+  const shared = (await api(server.url, ingrid, 'GET', `/api/attendance/day?date=${today}`)).body.items.filter((l) => mine.some((m) => m.id === l.id));
+  let lesson;
+  for (const day of [today, '2026-12-11', '2026-12-10', '2026-12-09', '2026-12-08', '2026-12-07']) {
+    const his = (await api(server.url, jonas, 'GET', `/api/attendance/day?date=${day}`)).body.items.filter((l) => l.section === 'Science 9-2' && (l.state === 'taken' || l.state === 'missing'));
+    if (his.length) { lesson = his[0]; break; }
+  }
+  lesson ??= shared[0];
+  assert.ok(lesson, 'a register of Science 9-2, which Ingrid and Jonas teach together');
+  const before = (await api(server.url, ingrid, 'GET', `/api/lessons/${lesson.id}/register`)).body;
+  const free = before.rows.map((r, i) => ({ ...r, i })).filter((r) => !r.noticeId);
+  const [one, two] = free;
+
+  await signIn(page, server.url, people.jonas, `/attendance/lessons/${lesson.id}`);
+  await page.wait('!!document.querySelector("#register-grid [role=gridcell]")', 'the register');
+  const spot = await page.evaluate(`(() => { const c = ${cellOf(one.i + 1, 1)}; c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...spot, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...spot, button: 'left', clickCount: 1 });
+  await frames();
+  await typeKey('A');
+  await page.key('Enter');
+
+  // Ingrid saves first: the first student late with a note (they disagree), the second one absent (only she has said so)
+  const marks = before.rows.map((r) => ({ studentId: r.studentId, status: r.status, minutesLate: r.minutesLate ?? null, note: r.note ?? '' }));
+  Object.assign(marks.find((m) => m.studentId === one.studentId), { status: 'late', minutesLate: 7 });
+  Object.assign(marks.find((m) => m.studentId === two.studentId), { status: 'absent' });
+  const hers = await api(server.url, ingrid, 'PUT', `/api/lessons/${lesson.id}/register`, { version: before.lesson.version, marks });
+  assert.equal(hers.status, 200, JSON.stringify(hers.body));
+
+  await page.click('#register-save');
+  await page.wait('!!document.querySelector("#register-conflict-alert")', 'the conflict');
+  const shown = await page.evaluate('document.querySelector("main").innerText');
+  assert.match(shown, /Late, 7 min/, 'her version');
+  assert.match(shown, /Absent/, 'his version');
+  await page.evaluate(`[...document.querySelectorAll('label')].filter((l) => l.innerText.includes('Yours')).slice(0, 1).forEach((l) => l.setAttribute('data-yours', ''))`);
+  await page.click('[data-yours]');
+  await page.click('button', 'Apply resolved values');
+  await see(page, 'Register saved');
+  const after = (await api(server.url, ingrid, 'GET', `/api/lessons/${lesson.id}/register`)).body.rows;
+  assert.equal(after.find((r) => r.studentId === one.studentId).status, 'absent', 'his mark, chosen');
+  assert.equal(after.find((r) => r.studentId === two.studentId).status, 'absent', 'her mark, kept');
+  assert.equal(await page.evaluate('!!document.querySelector("#register-conflict-alert")'), false);
+  assert.deepEqual(problems(page, expected), []);
+});

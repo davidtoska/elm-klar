@@ -239,3 +239,30 @@ test('in Norwegian the amounts are typed and shown the Norwegian way', { timeout
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, expected), []);
 });
+
+// (after the Norwegian case, so Henrik reads Norwegian)
+test('campus-2-3 "Select all matching" and "Issue" issue every draft of the list, not only the page', { timeout: 180000 }, async () => {
+  const henrik = await apiSignIn(server.url, people.henrik);
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const students = (await api(server.url, henrik, 'GET', '/api/students?pageSize=100')).body.items;
+  for (let left = 30 - (await invoices(henrik, 'status=draft')).total, i = 0; left > 0 && i < students.length; i++) {
+    const guardians = (await api(server.url, astrid, 'GET', `/api/students/${students[i].id}`)).body.guardians ?? [];
+    const payer = guardians.find((g) => g.isBilling) ?? guardians[0];
+    if (!payer) continue;
+    const made = await api(server.url, henrik, 'POST', '/api/invoices', { studentId: students[i].id, guardianId: payer.id, kind: 'other', currency: 'NOK', note: '', lines: [{ description: 'School trip', quantity: 1, unitMinor: 10000 }] });
+    assert.ok(made.status < 300, `${made.status} ${JSON.stringify(made.body)}`);
+    left--;
+  }
+  const drafts = (await invoices(henrik, 'status=draft')).total;
+  assert.ok(drafts > 25, 'more drafts than a page');
+  await signIn(page, server.url, people.henrik, '/fees/invoices?status=draft');
+  await present('tbody a');
+  await page.click('thead input[type=checkbox]');
+  await page.click('button', `Velg alle ${drafts} treff`);
+  await present('#invoice-issue-selected');
+  await page.click('#invoice-issue-selected');
+  await see(page, 'Fakturaer utstedt');
+  await see(page, `${drafts} utstedt`);
+  assert.equal((await invoices(henrik, 'status=draft')).total, 0);
+  assert.deepEqual(problems(page, expected), []);
+});
