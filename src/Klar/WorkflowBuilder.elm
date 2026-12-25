@@ -32,6 +32,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Klar.Button as Button
+import Klar.DescriptionList as DescriptionList
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
@@ -87,7 +88,9 @@ onChange value =
     Attribute (\c -> { c | onChange = Just value })
 
 
-{-| Disable design mutations while keeping inspection available. Default false.
+{-| Shows the definition to someone who cannot change it: the steps and their connections,
+without the palette, and the facts of the selected step in place of its fields. Leave
+`onSelect` and `selected` out for a drawing alone. Default false.
 -}
 readOnly : Bool -> Attribute id msg
 readOnly value =
@@ -147,24 +150,31 @@ view ids attributes definition =
                                             "↰"
                                         )
                                     ]
-                                , Button.view
-                                    ([ Button.ghost, Button.small ]
-                                        ++ (case c.onSelect of
-                                                Just send ->
-                                                    [ Button.onClick (send e.to) ]
+                                , if c.readOnly && c.onSelect == Nothing then
+                                    Html.span []
+                                        [ Html.span [ Attr.class "klar-sr-only" ] [ Html.text (tr "Goes to: " "Går til: ") ]
+                                        , Html.text (routeText (titleOf ids definition e.to) e)
+                                        ]
 
-                                                Nothing ->
-                                                    [ Button.disabled True ]
-                                           )
-                                        ++ (if Internal.nonEmpty e.label == Nothing then
-                                                -- The arrow is hidden from screen readers, so the name says what it shows.
-                                                [ Button.ariaLabel (tr "Goes to " "Går til " ++ titleOf ids definition e.to) ]
+                                  else
+                                    Button.view
+                                        ([ Button.ghost, Button.small ]
+                                            ++ (case c.onSelect of
+                                                    Just send ->
+                                                        [ Button.onClick (send e.to) ]
 
-                                            else
-                                                []
-                                           )
-                                    )
-                                    (routeText (titleOf ids definition e.to) e)
+                                                    Nothing ->
+                                                        [ Button.disabled True ]
+                                               )
+                                            ++ (if Internal.nonEmpty e.label == Nothing then
+                                                    -- The arrow is hidden from screen readers, so the name says what it shows.
+                                                    [ Button.ariaLabel (tr "Goes to " "Går til " ++ titleOf ids definition e.to) ]
+
+                                                else
+                                                    []
+                                               )
+                                        )
+                                        (routeText (titleOf ids definition e.to) e)
                                 , Html.small [] [ Html.text (e.maxVisits |> Maybe.map (\limit -> tr "max " "maks " ++ String.fromInt limit) |> Maybe.withDefault "") ]
                                 ]
                         )
@@ -173,46 +183,132 @@ view ids attributes definition =
                 ]
 
         inspect n =
-            inspector ids c editable definition n
-    in
-    Html.div [ Attr.class "klar-workflow-builder", Attr.id c.namespace, Attr.tabindex -1 ]
-        [ Html.aside [ Attr.class "klar-workflow-builder__palette", Attr.attribute "aria-label" (tr "Node palette" "Stegpalett") ]
-            [ Html.h3 [] [ Html.text (tr "Add a step" "Legg til steg") ]
-            , Html.div [ Attr.class "klar-workflow-builder__kinds" ]
-                (List.map
-                    (\kind ->
-                        Button.view
-                            ([ Button.secondary, Button.small, Button.icon (Workflow.kindIcon kind), Button.disabled (c.readOnly || c.onAdd == Nothing) ]
-                                ++ (case c.onAdd of
-                                        Just send ->
-                                            [ Button.onClick (send kind) ]
+            if c.readOnly then
+                facts ids c definition n
 
-                                        Nothing ->
-                                            []
-                                   )
-                            )
-                            (Workflow.kindLabel (Settings.locale c.settings) kind)
-                    )
-                    Workflow.kinds
-                )
-            , Html.p [] [ Html.text (tr "Select a step to edit its instructions, state and transitions." "Velg et steg for å redigere instruksjoner, tilstand og overganger.") ]
+            else
+                inspector ids c editable definition n
+
+        chosen =
+            c.selected |> Maybe.andThen (\key -> Workflow.find key definition)
+
+        -- a drawing alone: nothing is selected and nothing can be
+        drawingOnly =
+            c.readOnly && c.onSelect == Nothing && chosen == Nothing
+    in
+    Html.div
+        [ Attr.classList
+            [ ( "klar-workflow-builder", True )
+            , ( "klar-workflow-builder--reading", c.readOnly )
+            , ( "klar-workflow-builder--drawing", drawingOnly )
             ]
+        , Attr.id c.namespace
+        , Attr.tabindex -1
+        ]
+        [ if c.readOnly then
+            Html.text ""
+
+          else
+            Html.aside [ Attr.class "klar-workflow-builder__palette", Attr.attribute "aria-label" (tr "Node palette" "Stegpalett") ]
+                [ Html.h3 [] [ Html.text (tr "Add a step" "Legg til steg") ]
+                , Html.div [ Attr.class "klar-workflow-builder__kinds" ]
+                    (List.map
+                        (\kind ->
+                            Button.view
+                                ([ Button.secondary, Button.small, Button.icon (Workflow.kindIcon kind), Button.disabled (c.onAdd == Nothing) ]
+                                    ++ (case c.onAdd of
+                                            Just send ->
+                                                [ Button.onClick (send kind) ]
+
+                                            Nothing ->
+                                                []
+                                       )
+                                )
+                                (Workflow.kindLabel (Settings.locale c.settings) kind)
+                        )
+                        Workflow.kinds
+                    )
+                , Html.p [] [ Html.text (tr "Select a step to edit its instructions, state and transitions." "Velg et steg for å redigere instruksjoner, tilstand og overganger.") ]
+                ]
         , Html.div [ Attr.class "klar-workflow-builder__canvas" ]
             [ Html.div [ Attr.class "klar-workflow-builder__caption" ] [ Html.text (tr "PROCESS DEFINITION" "PROSESSDEFINISJON") ]
             , Html.h3 [] [ Html.text definition.title ]
             , Html.ol [ Attr.class "klar-workflow-builder__steps", Attr.attribute "aria-label" (tr "Process steps" "Prosessens steg") ] (List.indexedMap nodeRow definition.nodes ++ returnRails)
             ]
-        , Html.aside [ Attr.class "klar-workflow-builder__inspector", Attr.attribute "aria-label" (tr "Step inspector" "Steginspektør") ]
-            (case c.selected |> Maybe.andThen (\key -> Workflow.find key definition) of
-                Just n ->
-                    inspect n
+        , if drawingOnly then
+            Html.text ""
 
-                Nothing ->
-                    [ Html.h3 [] [ Html.text (tr "Step inspector" "Steginspektør") ], Html.p [] [ Html.text (tr "Select a node to begin." "Velg et steg for å begynne.") ] ]
-            )
+          else
+            Html.aside [ Attr.class "klar-workflow-builder__inspector", Attr.attribute "aria-label" (tr "Step inspector" "Steginspektør") ]
+                (case chosen of
+                    Just n ->
+                        inspect n
+
+                    Nothing ->
+                        [ Html.h3 [] [ Html.text (tr "Step inspector" "Steginspektør") ]
+                        , Html.p []
+                            [ Html.text
+                                (if c.readOnly then
+                                    tr "Select a step to see its details." "Velg et steg for å se detaljene."
+
+                                 else
+                                    tr "Select a node to begin." "Velg et steg for å begynne."
+                                )
+                            ]
+                        ]
+                )
         , Html.div [ Attr.class "klar-workflow-builder__validation", Attr.attribute "role" "status" ]
             [ Html.ul [] (List.map (\issue -> Html.li [] [ Html.text (Workflow.issueText (Settings.locale c.settings) definition issue) ]) (Workflow.validate definition)) ]
         ]
+
+
+{-| The selected step for someone who cannot change it: what is filled in, as text.
+-}
+facts : Ids id -> Config id msg -> Definition id -> Node id -> List (Html msg)
+facts ids c definition n =
+    let
+        tr en nb =
+            Locale.pick (Settings.locale c.settings) { en = en, nb = nb }
+
+        filled label value =
+            Internal.nonEmpty value |> Maybe.map (DescriptionList.text label >> DescriptionList.fullWidth)
+
+        route e =
+            Html.div []
+                [ Html.text
+                    (routeText (titleOf ids definition e.to) e
+                        ++ (e.maxVisits |> Maybe.map (\limit -> " (" ++ tr "max " "maks " ++ String.fromInt limit ++ ")") |> Maybe.withDefault "")
+                    )
+                ]
+    in
+    [ Html.h3 [] [ Html.text (titleOf ids definition n.id) ]
+    , DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings c.settings ]
+        (List.filterMap identity
+            [ Just (DescriptionList.text (tr "Step kind" "Type steg") (Workflow.kindLabel (Settings.locale c.settings) n.kind))
+            , filled (tr "Instructions / condition" "Instruksjoner / betingelse") n.instructions
+            , if n.kind == Workflow.wait then
+                Just (DescriptionList.text (tr "Wait seconds" "Ventetid i sekunder") (String.fromInt n.waitSeconds))
+
+              else
+                Nothing
+            , filled (tr "Performer role" "Utførende rolle") n.performerRole
+            , filled (tr "Approver role" "Godkjennende rolle") n.approverRole
+            , filled (tr "Input binding" "Input-binding") n.inputKey
+            , filled (tr "Output binding" "Resultat-binding") n.outputKey
+            , if String.trim n.state == "{}" then
+                Nothing
+
+              else
+                filled (tr "Initial state (JSON object)" "Starttilstand (JSON-objekt)") n.state
+            , case Workflow.outgoing n.id definition of
+                [] ->
+                    Nothing
+
+                routes ->
+                    Just (DescriptionList.html (tr "Transitions" "Overganger") (Html.div [] (List.map route routes)))
+            ]
+        )
+    ]
 
 
 inspector : Ids id -> Config id msg -> Bool -> Definition id -> Node id -> List (Html msg)

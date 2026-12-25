@@ -339,6 +339,21 @@ suite =
             ]
         , describe "Accessible rendering"
             [ test "node uses a real keyboard button" <| \_ -> Node.view [ Node.onSelect "select" ] (W.node "a" W.ai "Draw") |> Query.fromHtml |> Event.simulate Event.click |> Event.expect "select"
+            , test "a read-only builder draws no editor" <|
+                \_ ->
+                    let
+                        reading attributes =
+                            Builder.view Ids.string (Builder.readOnly True :: attributes) definition |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> reading [] |> Query.hasNot [ S.tag "aside" ]
+                        , \_ -> reading [] |> Query.hasNot [ S.tag "button" ]
+                        , \_ -> reading [ Builder.onSelect identity ] |> Query.has [ S.text "Select a step to see its details." ]
+                        , \_ -> reading [ Builder.onSelect identity ] |> Query.hasNot [ S.text "Add a step" ]
+                        , \_ -> reading [ Builder.onSelect identity, Builder.selected (Just "ai") ] |> Query.hasNot [ S.tag "textarea" ]
+                        , \_ -> reading [ Builder.onSelect identity, Builder.selected (Just "ai") ] |> Query.has [ S.tag "aside", S.containing [ S.text "Performer role" ] ]
+                        ]
+                        ()
             , test "builder preserves malformed JSON in the editor" <|
                 \_ ->
                     let

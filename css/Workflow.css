@@ -63,7 +63,10 @@ button.klar-workflow-node:focus-visible { outline:2px solid var(--klar-primary);
 .klar-state-machine__event .klar-button__label { min-width:0; overflow-wrap:anywhere; }
 .klar-state-machine__reason { max-width:100%; overflow-wrap:anywhere; color:var(--klar-text-muted); font-size:var(--klar-text-sm); padding-inline:var(--klar-space-2); }
 @media (min-width:760px) { .klar-workflow-builder { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); } .klar-workflow-builder__palette { grid-column:1/-1; } }
-@media (min-width:1100px) { .klar-workflow-builder__palette { grid-column:auto; } .klar-workflow-builder { grid-template-columns:minmax(9em,.65fr) minmax(15em,1.8fr) minmax(15em,1.1fr); } .klar-workflow-builder__kinds { flex-direction:column; align-items:stretch; } }
+@media (min-width:1100px) { .klar-workflow-builder__palette { grid-column:auto; } .klar-workflow-builder { grid-template-columns:minmax(9em,.65fr) minmax(15em,1.8fr) minmax(15em,1.1fr); } .klar-workflow-builder__kinds { flex-direction:column; align-items:stretch; }
+  .klar-workflow-builder--reading { grid-template-columns:minmax(15em,1.8fr) minmax(15em,1.1fr); } }
+/* A read-only definition with nothing to select: the steps alone. */
+.klar-workflow-builder--drawing { grid-template-columns:minmax(0,1fr); }
 @media (forced-colors: active) {
   .klar-workflow-node--selected { outline:3px solid Highlight; box-shadow:none; }
   .klar-workflow-node__icon { border:1px solid CanvasText; }
