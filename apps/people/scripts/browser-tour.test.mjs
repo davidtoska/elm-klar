@@ -233,6 +233,9 @@ test('TOUR the five-minute demo of the README, step by step', { timeout: 400000 
     await page.click(`#task-read-${handbook.id}`);
     await page.click(`#task-accept-${handbook.id}`);
     await page.wait('!!document.querySelector("#tasks-active-wait")', 'the next stage');
+    // The process is for those who run checklists.
+    await become(hr);
+    await page.navigate(server.url + '/checklists/' + run.id);
     await page.click('[role=tab]', 'Process');
     await page.wait('!!document.querySelector("#stage-wait")', 'the process');
   });

@@ -72,6 +72,9 @@ test('J20 a proposed promotion goes to the director and HR and is then scheduled
   await page.evaluate(`${item}.click()`);
   await page.wait('document.querySelector("#change-kind-of-change")', 'the form');
   await choose(page, 'change-kind-of-change', 0); // Promotion
+  // Only what is changed is listed: pay the manager may not see is not shown as removed.
+  await see(page, 'Nothing is changed yet.');
+  assert.ok(!(await page.evaluate('document.querySelector("main").innerText')).includes('Hidden from you'), 'no pay row before pay is touched');
   await fill(page, 'Effective from', '2026-07-01');
   await fill(page, 'Job title', 'J20 Lead Designer');
   await fill(page, 'Annual salary', String(person.salaryMinor / 100 + 1000));

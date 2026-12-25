@@ -67,8 +67,14 @@ test('K1 a manager approves from the Inbox: sign in, g i, a, u, then the help an
   const theirs = await sessionCookie(server.url, manager.email, manager.password);
   const made = await api(server.url, mine, 'POST', '/api/leave/requests', { type: 'vacation', startDate: '2027-02-01', endDate: '2027-02-03', reason: 'K1' });
   assert.equal(made.status, 201, JSON.stringify(made.body));
+  const next = await api(server.url, mine, 'POST', '/api/leave/requests', { type: 'vacation', startDate: '2027-02-08', endDate: '2027-02-09', reason: 'K1' });
+  assert.equal(next.status, 201, JSON.stringify(next.body));
   for (const i of (await api(server.url, theirs, 'GET', '/api/inbox')).body.items.filter(i => i.kind === 'followup')) {
     assert.equal((await api(server.url, theirs, 'POST', `/api/leave/follow-ups/${i.id}/done`, { note: '' })).status, 200);
+  }
+  // A seeded request of two steps stays pending after the manager's yes: this case takes the two above.
+  for (const i of (await api(server.url, theirs, 'GET', '/api/inbox')).body.items.filter(i => i.id !== made.body.id && i.id !== next.body.id)) {
+    assert.ok((await api(server.url, theirs, 'POST', `/api/leave/requests/${i.id}/decision`, { approve: true, comment: '' })).status < 300);
   }
   await keysIn(manager);
   await type(page, 'gi');

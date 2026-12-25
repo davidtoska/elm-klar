@@ -1,13 +1,14 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, cleanBuild, see, api, sessionCookie, signIn, checkPage, problems } from './server.mjs';
+import { startApp, cleanBuild, see, gone, type, api, sessionCookie, signIn, checkPage, problems } from './server.mjs';
 
 // The Inbox and the leave list (S11a): J3 approve from the Inbox with `a`, J6 reject and
 // undo, J19 a question on a pending request, J17 a saved view. One server, small seed.
 let server;
 let page;
 const employee = { email: 'employee@people.example', password: 'people-employee-1' };
+const auditor = { email: 'auditor@people.example', password: 'people-auditor-1' };
 const manager = { email: 'manager@people.example', password: 'people-manager-1' };
 const allowed = /status of (401|409|422)|[/]api[/](leave|inbox|saved-views)[/]?/;
 
@@ -56,6 +57,10 @@ test('J3 and J6: the manager approves with a, takes it back with u, rejects only
   for (const i of (await api(server.url, theirs, 'GET', '/api/inbox')).body.items.filter(i => i.kind === 'followup')) {
     assert.equal((await api(server.url, theirs, 'POST', `/api/leave/follow-ups/${i.id}/done`, { note: '' })).status, 200);
   }
+  // So is a seeded request of two steps, which is still pending after the manager's yes.
+  for (const i of (await api(server.url, theirs, 'GET', '/api/inbox')).body.items.filter(i => i.id !== first && i.id !== second)) {
+    assert.ok((await api(server.url, theirs, 'POST', `/api/leave/requests/${i.id}/decision`, { approve: true, comment: '' })).status < 300);
+  }
   const queued = (await api(server.url, theirs, 'GET', '/api/inbox')).body;
   assert.ok(queued.items.some(i => i.id === first) && queued.items.some(i => i.id === second), 'both requests are in the inbox');
   await signOutAndIn(manager);
@@ -93,8 +98,10 @@ test('J3 and J6: the manager approves with a, takes it back with u, rejects only
   const confirms = `Array.from(document.querySelectorAll('button')).filter(b => b.textContent.trim() === 'Reject' && b.id !== 'inbox-reject')`;
   const disabled = await page.evaluate(`${confirms}.length > 0 && ${confirms}.every(b => b.disabled || b.getAttribute('aria-disabled') === 'true')`);
   assert.ok(disabled, 'Reject is disabled without a reason');
-  await page.evaluate('document.querySelector("#inbox-reject-reason").focus()');
-  await page.send('Input.insertText', { text: 'Not that week' });
+  // The dialog opens in the reason: what is typed at once lands there, spaces too.
+  await page.wait('document.activeElement?.id === "inbox-reject-reason"', 'the focus in the reason');
+  await type(page, 'Not that week');
+  assert.equal(await page.evaluate('document.querySelector("#inbox-reject-reason").value'), 'Not that week');
   await page.wait(`${confirms}.some(b => !b.disabled && b.getAttribute('aria-disabled') !== 'true')`, 'Reject enabled');
   await page.click('button:not(#inbox-reject)', 'Reject');
   await see(page, 'Rejected.');
@@ -206,6 +213,56 @@ test('Select all N matching: 27 more requests wait, one click decides every row 
   const text = await page.evaluate('document.querySelector("#bulk-outcome").innerText');
   assert.ok(text.includes(`${waiting} approved.`), 'the server decided all ' + waiting + ' rows, not one page: ' + text);
   assert.equal((await api(server.url, theirs, 'GET', '/api/leave/requests?waitingFor=me&pageSize=1')).body.total, 0);
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, allowed), []);
+});
+
+test('The request page: the manager decides there, and a cancelled request waits for nobody', { timeout: 180000 }, async () => {
+  const mine = await sessionCookie(server.url, employee.email, employee.password);
+  const theirs = await sessionCookie(server.url, manager.email, manager.password);
+  const yes = await request(mine, '2027-05-03', '2027-05-04');
+  const no = await request(mine, '2027-05-10', '2027-05-11');
+  const gives = await request(mine, '2027-05-24', '2027-05-25');
+  await signOutAndIn(manager);
+  await page.navigate(server.url + `/leave/requests/${yes}`);
+  await page.wait('document.querySelector("h1")', 'the request');
+  await see(page, 'Waiting for approval');
+  assert.ok(!(await page.evaluate('document.body.innerText')).includes('You cannot'), 'the page does not say that the manager cannot decide');
+  await page.click('main button', 'Approve → Approved');
+  await gone(page, 'Waiting for approval');
+  assert.equal((await api(server.url, theirs, 'GET', `/api/leave/requests/${yes}`)).body.request.status, 'approved');
+  await page.navigate(server.url + `/leave/requests/${no}`);
+  await see(page, 'Waiting for approval');
+  await page.click('main button', 'Reject → Rejected');
+  await page.wait('document.activeElement?.id === "reject-reason"', 'the focus in the reason');
+  await type(page, 'Not that week');
+  await page.click('#reject-leave-dialog-confirm');
+  await gone(page, 'Waiting for approval');
+  const rejected = (await api(server.url, theirs, 'GET', `/api/leave/requests/${no}`)).body.request;
+  assert.deepEqual([rejected.status, rejected.decisionComment], ['rejected', 'Not that week']);
+  assert.deepEqual(await checkPage(page), []);
+  // The employee takes the third back.
+  await signOutAndIn(employee);
+  await page.navigate(server.url + `/leave/requests/${gives}`);
+  await see(page, 'Waiting for approval');
+  await page.click('main button', 'Cancel the request → Cancelled');
+  await page.click('#cancel-leave-dialog-confirm');
+  await see(page, 'Nobody has to decide on it.');
+  assert.ok(!/In progress|Waiting for approval/.test(await page.evaluate('document.querySelector("main").innerText')), 'the approval is over');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, allowed), []);
+});
+
+test('The auditor reads the requests without a way to decide or comment', { timeout: 120000 }, async () => {
+  await signOutAndIn(auditor);
+  await page.navigate(server.url + '/leave/requests');
+  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'the requests');
+  assert.equal(await page.evaluate('document.querySelectorAll("tbody input[type=checkbox], #bulk-approve").length'), 0, 'nothing to select or approve');
+  const cookie = await sessionCookie(server.url, auditor.email, auditor.password);
+  const some = (await api(server.url, cookie, 'GET', '/api/leave/requests?pageSize=1')).body.items[0];
+  await page.navigate(server.url + `/leave/requests/${some.id}`);
+  await see(page, 'Comments');
+  assert.equal(await page.evaluate('document.querySelectorAll("main textarea").length'), 0, 'no comment form');
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, allowed), []);
 });

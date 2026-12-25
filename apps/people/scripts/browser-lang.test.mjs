@@ -253,3 +253,27 @@ test('Audit log: a row opens a drawer with what changed and the raw detail, the 
   await page.wait('!document.querySelector("[role=dialog]")', 'the drawer closed');
   assert.deepEqual(problems(page, allowed), []);
 });
+
+test('Norwegian on the record: no English state, relation, reason or permission code', { timeout: 200000 }, async () => {
+  const cookie = await sessionCookie(server.url, 'manager@people.example', 'people-manager-1');
+  assert.ok((await api(server.url, cookie, 'PUT', '/api/me/preferences', { locale: 'nb', mode: 'light', density: 'normal' })).status < 300);
+  await page.navigate(server.url + '/');
+  await page.wait('document.querySelector("#sign-out") || document.querySelector("#sign-in")', 'the shell or the sign-in page');
+  if (await page.evaluate('!!document.querySelector("#sign-out")')) {
+    await page.click('#sign-out');
+    await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
+  }
+  await page.evaluate(`localStorage.setItem('people.preferences', JSON.stringify({ locale: 'nb' }))`);
+  await page.navigate(server.url + '/');
+  await fill(page, 'E-post', 'manager@people.example');
+  await fill(page, 'Passord', 'people-manager-1');
+  await page.click('#sign-in');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Oversikt")', 'Home in Norwegian');
+  const main = async (path, ready) => { await page.navigate(server.url + path); await see(page, ready); return page.evaluate('document.querySelector("main").innerText'); };
+  const history = await main('/people/20/history', 'Gjeldende');
+  assert.doesNotMatch(history, /\b(current|past|scheduled)\b/);
+  assert.doesNotMatch(await main('/people/20', 'Lunde'), /\((Parent|Sibling|Spouse|Partner|Friend)\)/);
+  const activity = await main('/people/20/activity', 'Begrenset');
+  assert.doesNotMatch(activity, /audit\.view|forbidden/);
+  assert.match(activity, /Krever: /);
+});

@@ -9,6 +9,7 @@ import { startApp, cleanBuild, see, api, sessionCookie, signIn, checkPage, probl
 let server;
 let page;
 const employee = { email: 'employee@people.example', password: 'people-employee-1' };
+const manager = { email: 'manager@people.example', password: 'people-manager-1' };
 const hr = { email: 'hr@people.example', password: 'people-hr-1' };
 const allowed = /status of (401|403|404|409|422)|[/]api[/](review|employees)/;
 
@@ -59,7 +60,8 @@ test('J13 Review: the employee saves a draft, a failed submit keeps it, then sub
   await page.evaluate(`(() => { const t = document.querySelector('textarea'); t.focus(); })()`);
   await page.send('Input.insertText', { text: 'Typed before the failed save.' });
   await page.click('#submit-review');
-  await see(page, 'Rate this before submitting');
+  await see(page, 'Rate Collaboration before submitting');
+  assert.ok(!(await page.evaluate('document.body.innerText')).includes('Rate Delivery'), 'the rated one is not named');
   assert.equal(await checked('review-competencies-1-rating-group'), 4, 'the rating survives a failed submit');
   assert.ok(await page.evaluate(`Array.from(document.querySelectorAll('textarea')).some(t => t.value.includes('Typed before the failed save.'))`), 'the typed text survives a failed submit');
 
@@ -101,7 +103,16 @@ test('J13 Visibility: the manager form is hidden in the open cycle and visible i
 test('Cycle: the audience count equals the employee list, launch, and advancing with unfinished forms asks', { timeout: 300000 }, async () => {
   const cookie = await sessionCookie(server.url, hr.email, hr.password);
   const audience = 'employmentType=permanent';
-  const total = (await api(server.url, cookie, 'GET', `/api/employees?${audience}&pageSize=1`)).body.total;
+  // Those who are employed today: somebody who has left or has not started gets no form.
+  const everyone = [];
+  for (let n = 1; ; n++) {
+    const { items } = (await api(server.url, cookie, 'GET', `/api/employees?${audience}&pageSize=100&page=${n}`)).body;
+    everyone.push(...items);
+    if (items.length < 100) break;
+  }
+  const employed = everyone.filter(e => e.status !== 'terminated' && e.hireDate <= '2026-06-10');
+  const total = employed.length;
+  assert.ok(total < everyone.length, 'the filter also finds people who get no form');
   const made = await api(server.url, cookie, 'POST', '/api/review-cycles', {
     name: 'Browser cycle', periodFrom: '2027-01-01', periodTo: '2027-06-30', selfDue: '2027-07-10', managerDue: '2027-07-20', calibrationDue: '2027-07-30', audience,
   });
@@ -113,14 +124,17 @@ test('Cycle: the audience count equals the employee list, launch, and advancing 
   // The form shows the count the server will use, from the employee list.
   await page.navigate(server.url + `/reviews/cycles/${id}/edit`);
   await page.wait('document.querySelector("#save-cycle")', 'the cycle form');
-  await see(page, `${total}`);
+  await see(page, `${total} matches`);
   await page.navigate(server.url + `/reviews/cycles/${id}`);
   await page.wait('document.querySelector("#advance-cycle")', 'the cycle page');
   await page.click('#advance-cycle');
   await page.wait('document.querySelector("dialog[open], [role=alertdialog], [role=dialog]")', 'the confirmation');
+  await see(page, `Forms are created for ${total} people in the audience.`);
   const press = label => page.evaluate(`Array.from(document.querySelectorAll('dialog button, [role=alertdialog] button, [role=dialog] button')).find(b => b.textContent.trim() === ${JSON.stringify(label)}).click()`);
   await press('Advance');
   await page.wait('document.querySelector("#advance-cycle")?.textContent.includes("Manager review")', 'the self phase is on');
+  const launched = (await api(server.url, cookie, 'GET', `/api/review-cycles/${id}`)).body;
+  assert.equal((launched.cycle ?? launched).formsTotal, total + employed.filter(e => e.managerId).length, 'a self form for each person the dialog counted, and one for the manager');
   await page.click('#advance-cycle');
   await page.wait('document.querySelector("dialog[open], [role=alertdialog], [role=dialog]")', 'the second confirmation');
   await press('Advance');
@@ -141,5 +155,25 @@ test('Reviews tab: the record lists the cycles and opens a form', { timeout: 180
   await see(page, '2027 goals check-in');
   await see(page, 'H1 2026');
   assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, allowed), []);
+});
+
+test('A manager form that waits for the self reviews says so, and a submitted form labels its summary', { timeout: 180000 }, async () => {
+  const cookie = await sessionCookie(server.url, manager.email, manager.password);
+  const waiting = (await api(server.url, cookie, 'GET', '/api/reviews/mine')).body.toWrite.find(f => f.cycleStatus === 'self');
+  assert.ok(waiting, 'a form in the self review phase');
+  await signOutIn(manager);
+  await page.navigate(server.url + '/reviews');
+  await page.click('main [role=tab]:nth-of-type(2)');
+  await see(page, 'can be written when the self reviews are done');
+  await page.navigate(server.url + `/reviews/forms/${waiting.id}`);
+  await see(page, 'You can write this when the self reviews are done.');
+  assert.ok(!(await page.evaluate('!!document.querySelector("#review-readonly")')), 'no form of dashes');
+  assert.deepEqual(await checkPage(page), []);
+  const own = (await api(server.url, await sessionCookie(server.url, employee.email, employee.password), 'GET', '/api/reviews/mine')).body.mine.find(f => f.status === 'submitted');
+  await signOutIn(employee);
+  await page.navigate(server.url + `/reviews/forms/${own.id}`);
+  await page.wait('document.querySelector("#review-readonly")', 'the submitted form');
+  assert.ok((await page.evaluate('document.querySelector("#review-readonly").innerText')).includes('Summary'), 'the summary has its label');
   assert.deepEqual(problems(page, allowed), []);
 });

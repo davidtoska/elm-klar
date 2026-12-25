@@ -231,6 +231,14 @@ test('Speed: a matrix of up to 60 people x 31 days draws within a second of the 
     const took = Date.now() - before;
     console.log(`matrix of ${got.body.total} people x 31 days, ${got.body.absences.length} absences: ${took} ms from the pick to the rows`);
     assert.ok(took < 1000, `drawn in ${took} ms`);
+    // A group over the limit says how large it is, and the last group does not stand under its name.
+    const crowd = (await api(big.url, cookie, 'GET', '/api/departments')).body.items.find(d => d.employeeCount > 60);
+    const shown = got.body.people[0].name;
+    await other.click('#calendar-scope');
+    await other.wait(`Array.from(document.querySelectorAll('[role=option]')).some(o => o.textContent.trim().startsWith(${JSON.stringify(crowd.name)}))`, 'the large department');
+    await other.evaluate(`Array.from(document.querySelectorAll('[role=option]')).find(o => o.textContent.trim().startsWith(${JSON.stringify(crowd.name)})).click()`);
+    await see(other, 'the calendar shows at most 60. Choose a smaller group.');
+    assert.ok(!(await other.evaluate('document.querySelector("main").innerText')).includes(shown), 'the people of the last group are gone');
   } finally {
     await other.close();
     await big.close();

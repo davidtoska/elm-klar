@@ -131,6 +131,20 @@ test('the follow-up plan of a long sick leave waits in the manager\'s Inbox', { 
   await page.evaluate(`${line}.click()`);
   await see(page, 'Make a follow-up plan with the person within four weeks');
   await looks();
+  // The keys fit the line: a marks it as done, there is no Reject, and u brings it back.
+  const hints = await page.evaluate('document.querySelector("#inbox-queue").innerText');
+  assert.ok(hints.includes('Mark as done') && !/Reject|Approve/.test(hints), hints);
+  const ofPlan = async () => (await api(server.url, await cookieOf('manager'), 'GET', '/api/inbox')).body.items.filter(i => i.kind === 'followup').length;
+  const waiting = await ofPlan();
+  await page.key('a');
+  await see(page, 'The follow-up is marked as done.');
+  assert.equal(await ofPlan(), waiting - 1);
+  await page.click('[role="status"] button, [aria-live] button', 'Undo');
+  await see(page, 'The follow-up is open again.');
+  assert.equal(await ofPlan(), waiting);
+  await page.wait(line, 'the line is back');
+  await page.evaluate(`${line}.click()`);
+  await page.wait('document.querySelector("#inbox-note")', 'the detail');
   await page.text('#inbox-note', 'Two short days a week');
   await page.click('#inbox-done');
   await see(page, 'The follow-up is marked as done.');
@@ -144,4 +158,26 @@ test('payroll cannot report an absence for somebody else', { timeout: 120000 }, 
   await see(page, 'No access');
   const refused = await api(server.url, await cookieOf('payroll'), 'POST', '/api/leave/requests', { employeeId: 20, type: 'sick', startDate: '2026-06-10', endDate: '' });
   assert.equal(refused.status, 403);
+});
+
+test('an open sick leave has no last day on Home, in the calendar and in the preview of a colleague', { timeout: 180000 }, async () => {
+  const day = '2026-06-10';
+  const made = await api(server.url, await cookieOf('manager'), 'POST', '/api/leave/requests', { employeeId: 10, type: 'sick', startDate: day, endDate: '' });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  await signOutAndIn('manager');
+  await page.wait(`[...document.querySelectorAll('main tbody tr')].some(r => r.innerText.includes('Ingrid') && r.innerText.includes('No last day yet'))`, 'the row of the team block');
+  await page.navigate(server.url + '/leave/calendar');
+  const marks = `[...([...document.querySelectorAll('tbody tr, [role=row]')].find(r => r.innerText.includes('Ingrid'))?.querySelectorAll('[data-absence]') ?? [])].length`;
+  await page.wait(`${marks} > 5`, 'marks on the days ahead');
+  await signOutAndIn('employee');
+  await page.navigate(server.url + '/leave/new');
+  for (const [id, day] of [['leave-period-from', '2026-06-22'], ['leave-period-to', '2026-06-23']]) {
+    await page.wait(`!!document.getElementById('${id}')`, id);
+    await page.evaluate(`(() => { const c = document.getElementById('${id}'); c.focus(); c.select(); })()`);
+    await page.send('Input.insertText', { text: day });
+    await page.evaluate(`document.getElementById('${id}').blur()`);
+  }
+  await see(page, 'Ingrid');
+  await see(page, 'no last day yet');
+  await looks();
 });

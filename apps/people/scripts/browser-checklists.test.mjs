@@ -46,10 +46,14 @@ test('J11 Checklist: a Fill in task refuses a tick and completes itself; the sta
   await signOutIn(newhire);
   await page.navigate(server.url + `/checklists/${run.id}`);
   await page.wait('document.querySelector("#tasks-active-before")', 'the Tasks tab marks the first stage');
-  // A manual tick of a self-completing task is refused with the server's reason.
-  await page.click(`#task-done-${bank.id}`);
-  await page.wait('document.querySelector("#checklist-notice")', 'the refusal');
-  await see(page, 'completes itself');
+  // A self-completing task has no tick and says why; the server refuses one all the same.
+  assert.ok(!(await page.evaluate(`!!document.querySelector('#task-done-${bank.id}')`)), 'no Mark as done');
+  await see(page, 'Done by itself when the details are saved.');
+  const ticked = await api(server.url, nhCookie, 'POST', `/api/checklist-tasks/${bank.id}/done`, {});
+  assert.ok(ticked.status === 409 || ticked.status === 422, String(ticked.status));
+  assert.match(ticked.body.message, /completes itself/);
+  // The process is for those who run checklists, not for the new employee.
+  assert.ok(!(await page.evaluate(`[...document.querySelectorAll('[role=tab]')].some(t => t.textContent.includes('Process'))`)), 'no Process tab for the new hire');
 
   // The details are saved on the record (the form is S6's); the task completes itself.
   const person = (await api(server.url, nhCookie, 'GET', '/api/employees/27')).body;
@@ -63,10 +67,13 @@ test('J11 Checklist: a Fill in task refuses a tick and completes itself; the sta
   await page.click(`#task-read-${handbook.id}`);
   await page.click(`#task-accept-${handbook.id}`);
   await page.wait('document.querySelector("#tasks-active-wait")', 'the wait is the active stage in the Tasks tab');
+  await signOutIn(hr);
+  await page.navigate(server.url + `/checklists/${run.id}`);
   await page.click('[role=tab]', 'Process');
   await page.wait('document.querySelector("#stage-wait")', 'the Process tab');
   assert.equal(await stageStatus('wait'), 'active');
   assert.equal(await stageStatus('before'), 'done');
+  assert.ok(!/operator/.test(await page.evaluate('document.querySelector("main").innerText')), 'the owners in the words of the app');
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, allowed), []);
 });

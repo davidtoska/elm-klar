@@ -130,6 +130,11 @@ test('As the auditor Home has no "My time off" block and no failed request', { t
   assert.equal((await api(server.url, cookie, 'GET', '/api/me/home/team')).status, 403);
   assert.equal((await api(server.url, cookie, 'GET', '/api/me/home/company')).status, 200);
   assert.deepEqual(problems(page, /status of 401/), [], 'no request failed on the page');
+  // Nothing leads to what the role cannot use: reviews, and a deputy for approvals it never gets.
+  assert.equal(await page.evaluate('!!document.querySelector("nav a[href=\\"/reviews\\"]")'), false, 'no Reviews in the navigation');
+  await page.click('nav a[href="/inbox"]');
+  await see(page, 'Nothing is waiting for you');
+  assert.ok(!/deputy/i.test(await page.evaluate('document.querySelector("main").innerText')), 'no deputy to choose');
 });
 
 test('The employee sees the personal blocks and no company figures', { timeout: 120000 }, async () => {
@@ -249,7 +254,7 @@ test('As manager both report routes show No access and the navigation has no rep
   for (const path of ['/reports/workforce', '/reports/absence']) {
     await page.navigate(server.url + path);
     await page.wait('!!document.getElementById("no-access")', 'No access');
-    await see(page, 'reports.view');
+    await see(page, 'See headcount, turnover and absence reports');
   }
   assert.deepEqual(problems(page, /status of (401|403)/), []);
 });

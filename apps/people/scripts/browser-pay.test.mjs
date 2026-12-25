@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, cleanBuild, see, api, sessionCookie, signIn, checkPage, problems } from './server.mjs';
+import { startApp, cleanBuild, fill, see, api, sessionCookie, signIn, checkPage, problems } from './server.mjs';
 
 // Pay and bands (S21): payroll reads everyone's pay with money columns, sorts it and sees totals
 // per currency; a band row with the minimum over the midpoint is refused in the grid before
@@ -121,7 +121,7 @@ test('Outside band filter and the record chart: present with pay access, absent 
 test('A manager gets No access on Pay and no entry in the navigation', { timeout: 300000 }, async () => {
   await page.navigate(server.url + '/pay');
   await see(page, 'No access');
-  await see(page, 'compensation.viewAll');
+  await see(page, "See everyone's pay");
   assert.ok(await page.evaluate('!document.querySelector("a[href=\\"/pay\\"]")'), 'no navigation entry');
   assert.equal((await api(server.url, cookies.manager, 'GET', '/api/pay/people')).status, 403);
 });
@@ -163,4 +163,47 @@ test('HR reads the bands and cannot change them', { timeout: 300000 }, async () 
   assert.ok(await page.evaluate('document.querySelector("#bands-save")?.disabled'), 'Save is off');
   assert.equal((await api(server.url, cookies.hr, 'PUT', '/api/pay/bands', { currency: 'NOK', rows: [{ id: 1, minMinor: 1, midMinor: 2, maxMinor: 3, version: 1 }] })).status, 403);
   assert.deepEqual(problems(page, allowed), []);
+});
+
+test('A salary in another currency is compared with the band in that currency', { timeout: 120000 }, async () => {
+  const records = (await api(server.url, cookies.hr, 'GET', '/api/employees/20/records')).body;
+  const pay = records.pay.find(r => r.state === 'current');
+  assert.deepEqual([pay.currency, records.band.currency, records.band.convertedFrom], ['DKK', 'DKK', 'NOK']);
+  await signOutAndIn('hr');
+  await page.navigate(server.url + '/people/20/job');
+  await page.wait('document.querySelector("#pay-band-card")', 'the band card');
+  const card = (await page.evaluate('document.querySelector("#pay-band-card").innerText')).replace(/\s/g, ' ');
+  assert.ok(!/NOK \d/.test(card) && /DKK \d/.test(card), card);
+  await see(page, 'The band is set in NOK and converted to DKK');
+  assert.ok(card.includes((pay.salaryMinor * 100 / records.band.midMinor).toFixed(1) + ' %'), 'the compa-ratio of the converted band: ' + card);
+  assert.deepEqual(await checkPage(page), []);
+});
+
+test('Payroll changes the pay of one person from the record, and not the job', { timeout: 150000 }, async () => {
+  // Somebody at work with no change ahead.
+  let id;
+  for (let n = 40; n <= 66 && !id; n++) {
+    const e = (await api(server.url, cookies.hr, 'GET', `/api/employees/${n}`)).body;
+    const records = (await api(server.url, cookies.hr, 'GET', `/api/employees/${n}/records`)).body;
+    if (e.state === 'active' && e.hireDate < '2026-01-01' && ![...records.job, ...records.pay].some(r => r.state === 'scheduled')) id = n;
+  }
+  assert.ok(id, 'an active person');
+  await signOutAndIn('payroll');
+  await page.navigate(`${server.url}/people/${id}`);
+  await page.click('button[aria-haspopup="menu"][id^="employee-actions-' + id + '"]');
+  await page.click('[role=menuitem]', 'Change pay');
+  await page.wait('document.querySelector("#change-kind-of-change")', 'the form');
+  await page.click('#change-kind-of-change');
+  await page.wait('document.querySelector("#change-kind-of-change-opt-0")', 'the kinds');
+  assert.deepEqual(await page.evaluate('[...document.querySelectorAll("[id^=change-kind-of-change-opt-]")].map(o => o.textContent.trim())'), ['Pay change', 'Correction']);
+  await page.click('#change-kind-of-change-opt-0');
+  await fill(page, 'Effective from', '2026-07-01');
+  const before = (await api(server.url, cookies.payroll, 'GET', `/api/employees/${id}`)).body;
+  await fill(page, 'Bonus percent', String(before.bonusPercent + 3));
+  assert.ok(!(await page.evaluate('document.querySelector("main").innerText')).includes('Job title'), 'no job field');
+  assert.deepEqual(await checkPage(page), []);
+  await page.click('#save-change');
+  await page.wait(`location.pathname === "/people/${id}/job"`, 'the record after saving');
+  const pay = (await api(server.url, cookies.payroll, 'GET', `/api/employees/${id}/records`)).body.pay.find(r => r.state === 'scheduled');
+  assert.deepEqual([pay.effectiveFrom, pay.bonusPercent, pay.salaryMinor], ['2026-07-01', before.bonusPercent + 3, before.salaryMinor]);
 });

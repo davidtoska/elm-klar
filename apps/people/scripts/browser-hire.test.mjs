@@ -113,3 +113,21 @@ test('C15 Print: the confirmation has no navigation and is light in dark mode', 
   assert.ok(r + g + b > 600, `a light background in dark mode: ${background}`);
   await page.evaluate(`localStorage.setItem('people.preferences', JSON.stringify({ locale: 'en' }))`);
 });
+
+test('A hire that is ahead is Starting on the record, cannot be cancelled there and has no confirmation yet', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  await page.navigate(server.url + '/people/27');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Sofie Dahl")', 'the record of the new hire');
+  await see(page, '(Hire)');
+  assert.ok((await page.evaluate('document.querySelector("main").innerText')).includes('Starting'), 'the status of the Directory');
+  assert.equal(await page.evaluate('document.querySelectorAll("[id^=cancel-scheduled-]").length'), 0, 'no way to cancel the hire');
+  assert.equal(await page.evaluate('!!document.querySelector("#print-confirmation-link")'), false, 'no confirmation before the first day');
+  for (const kind of ['job', 'pay']) {
+    const records = (await api(server.url, cookie, 'GET', '/api/employees/27/records')).body;
+    const refused = await api(server.url, cookie, 'DELETE', `/api/employees/27/changes/${records[kind][0].id}?kind=${kind}`, {});
+    assert.equal(refused.status, 409, kind);
+  }
+  await page.navigate(server.url + '/print/confirmation/27');
+  await see(page, 'The confirmation can be printed from that day.');
+  assert.ok(!(await page.evaluate('document.body.innerText')).includes('We confirm'));
+});

@@ -68,7 +68,7 @@ test('J16b Bulk adjustment: three selected people get the same days, or nobody d
   await fill(page, 'Days', '1');
   await fill(page, 'Note', 'Year end gesture');
   await page.click('#adjust-save');
-  await page.wait('document.querySelector("#balances-notice") && document.querySelector("#balances-notice").innerText.includes("3 person")', 'the notice for three people');
+  await page.wait('document.querySelector("#balances-notice") && document.querySelector("#balances-notice").innerText.includes("saved for 3 people")', 'the notice for three people');
   const after = (await api(server.url, cookie, 'GET', '/api/leave/balances?pageSize=25')).body.items.slice(0, 3).map(r => r.balances.find(b => b.type === 'vacation').availableC);
   assert.deepEqual(after, before.map(n => n + 100));
   assert.deepEqual(await checkPage(page), []);

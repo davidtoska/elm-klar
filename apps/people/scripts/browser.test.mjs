@@ -296,6 +296,8 @@ test('S6 Contacts: add a third emergency contact, remove the first, two rows are
 
 const employee = { email: 'employee@people.example', password: 'people-employee-1' };
 const auditor = { email: 'auditor@people.example', password: 'people-auditor-1' };
+const manager = { email: 'manager@people.example', password: 'people-manager-1' };
+const payroll = { email: 'payroll@people.example', password: 'people-payroll-1' };
 
 async function signOutAndIn(user) {
   await page.navigate(server.url + '/');
@@ -337,7 +339,7 @@ test('C8 Roles: the auditor cannot edit, the employee has no audit entry, and th
   assert.equal(await page.evaluate('!!document.querySelector(\'nav a[href="/audit"]\')'), false, 'no audit entry for the employee');
   await page.navigate(server.url + '/audit');
   await see(page, 'No access');
-  await see(page, 'audit.view');
+  await see(page, 'See the audit log');
   assert.deepEqual(await checkPage(page), []);
   const employeeCookie = await sessionCookie(server.url, employee.email, employee.password);
   assert.equal((await api(server.url, employeeCookie, 'PUT', '/api/employees/21', { phone: '+47 400 00 001', version: target.version })).status, 403, 'the API refuses the employee');
@@ -401,7 +403,7 @@ test('S6 Record: three tabs are addresses and clean; a manager sees pay as Restr
   await signOutAndIn({ email: 'manager@people.example', password: 'people-manager-1' });
   await page.navigate(server.url + '/people/20');
   await see(page, 'Restricted');
-  await see(page, 'Pay: view all');
+  await see(page, "Needs: See everyone's pay");
   assert.deepEqual(await checkPage(page), [], 'overview as manager');
   for (const [path, text] of [['/people/20/job', 'Job records'], ['/people/20/activity', 'Trail']]) {
     await page.navigate(server.url + path);
@@ -449,6 +451,7 @@ test('J1 Promote: a change next month is scheduled, a second shows it with "Canc
   for (let guard = 0; guard < 3 && (await page.evaluate('!!document.querySelector("[id^=cancel-scheduled-]")')); guard++) {
     const id = await page.evaluate('document.querySelector("[id^=cancel-scheduled-]").id');
     await page.click('#' + id);
+    await page.click('#scheduled-dialog-confirm');
     await page.wait(`!document.getElementById(${JSON.stringify(id)})`, 'the cancelled change to leave the alert');
     await frames(page);
   }
@@ -599,4 +602,129 @@ test('J4b A save that meets a newer version of the request shows the conflict re
   const text = await page.evaluate('document.querySelector("#leave-conflict-card").innerText');
   assert.ok(text.includes('Someone else changed this request'), text);
   assert.deepEqual(await checkPage(page), []);
+});
+
+// ---- What a role may do is what the page offers ----
+
+test('A last day is undone from the record after a question, with a message of success', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  let id;
+  for (let n = 41; n <= 66 && !id; n++) {
+    const e = (await api(server.url, cookie, 'GET', `/api/employees/${n}`)).body;
+    const reports = (await api(server.url, cookie, 'GET', `/api/employees/${n}/reports`)).body.items;
+    if (e.state === 'active' && !e.terminationDate && reports.length === 0) id = n;
+  }
+  assert.ok(id, 'an active person without reports');
+  await signOutAndIn(hr);
+  await openActionsOf(id, 'End employment');
+  await fill(page, 'Last day', '2026-06-30');
+  await choose(page, 'terminate-reason', 0);
+  await page.click('#terminate-save');
+  await page.wait('document.querySelector("#employee-notice")', 'the message');
+  assert.doesNotMatch(await page.evaluate('document.querySelector("#employee-notice").innerText'), /Error/, 'a success is not an error');
+  await see(page, 'Leaving');
+  // The record of the last day is not a change to cancel: it is undone as a whole.
+  await page.wait('document.querySelector("[id^=cancel-scheduled-job-]")', 'the button on the scheduled change');
+  assert.match(await page.evaluate('document.querySelector("[id^=cancel-scheduled-job-]").textContent'), /Undo the last day/);
+  await page.click('[id^=cancel-scheduled-job-]');
+  await see(page, 'Undo the last day?');
+  assert.deepEqual(await checkPage(page), []);
+  await page.click('#scheduled-dialog-confirm');
+  await see(page, 'The last day is undone.');
+  await gone(page, 'Leaving');
+  assert.equal((await api(server.url, cookie, 'GET', `/api/employees/${id}`)).body.terminationDate || '', '');
+  await openActionsOf(id, 'End employment');
+  await page.wait('document.querySelector("#terminate-save")', 'a new last day can be set');
+  await page.click('button', 'Cancel');
+  assert.deepEqual(problems(page, afterS7), []);
+});
+
+async function openActionsOf(id, item) {
+  await page.navigate(`${server.url}/people/${id}`);
+  await page.wait('document.querySelector("h1")', 'the record');
+  await openActions(id, item);
+}
+
+test('The buttons of a scheduled promotion name the job and the pay, and each asks first', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  await signOutAndIn(hr);
+  await page.navigate(server.url + '/people/10');
+  await see(page, 'Cancel the job change from 2026-07-01');
+  await see(page, 'Cancel the pay change from 2026-07-01');
+  await page.click('[id^=cancel-scheduled-pay-]');
+  await see(page, 'Cancel the pay change?');
+  await page.click('#scheduled-dialog-cancel');
+  await gone(page, 'Cancel the pay change?');
+  const kept = (await api(server.url, cookie, 'GET', '/api/employees/10/records')).body;
+  assert.ok(kept.pay.some(r => r.state === 'scheduled'), 'nothing is cancelled without a yes');
+  await page.click('[id^=cancel-scheduled-pay-]');
+  await page.click('#scheduled-dialog-confirm');
+  await see(page, 'The scheduled change is cancelled.');
+  const after = (await api(server.url, cookie, 'GET', '/api/employees/10/records')).body;
+  assert.ok(!after.pay.some(r => r.state === 'scheduled') && after.job.some(r => r.state === 'scheduled'), 'only the pay change');
+  assert.deepEqual(problems(page, afterS7), []);
+});
+
+test('A confirmation of employment is only for somebody employed, and only from those who may vouch for it', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  const left = (await api(server.url, cookie, 'GET', '/api/employees?state=terminated&pageSize=5')).body.items.find(e => e.status === 'terminated');
+  assert.ok(left, 'somebody who has left');
+  await signOutAndIn(hr);
+  await page.navigate(`${server.url}/people/${left.id}`);
+  await see(page, 'Terminated');
+  assert.equal(await page.evaluate('!!document.querySelector("#print-confirmation-link")'), false);
+  await page.navigate(`${server.url}/print/confirmation/${left.id}`);
+  await page.wait('document.querySelector("#no-confirmation")', 'the refusal');
+  await see(page, 'left Nordvik Group AS on');
+  assert.ok(!(await page.evaluate('document.body.innerText')).includes('We confirm'));
+  await signOutAndIn(employee);
+  await page.navigate(server.url + '/print/confirmation/21');
+  await page.wait('document.querySelector("#no-confirmation")', 'the refusal for a colleague');
+  await page.navigate(server.url + '/print/confirmation/20');
+  await see(page, 'We confirm that the person below is employed');
+  assert.ok(!(await page.evaluate('document.body.innerText')).includes('Not provided'), 'what is not shown is left out');
+  assert.deepEqual(problems(page, afterS7), []);
+});
+
+test('The address of a form for somebody else opens No access, not a form that cannot be saved', { timeout: 150000 }, async () => {
+  const closed = async path => {
+    await page.navigate(server.url + path);
+    await see(page, 'No access');
+    assert.equal(await page.evaluate('document.querySelectorAll("main input, main textarea").length'), 0, path);
+    assert.ok(!/forbidden|[a-z]+\.[a-z]+[A-Z]/.test(await page.evaluate('document.querySelector("main").innerText')), 'no code words on ' + path);
+  };
+  for (const [who, paths] of [[employee, ['/people/21/edit', '/people/21/absence', '/people/21/change']], [manager, ['/people/20/edit', '/people/22/absence', '/people/22/change']], [payroll, ['/people/11/edit']], [auditor, ['/people/11/edit']]]) {
+    await signOutAndIn(who);
+    for (const path of paths) await closed(path);
+  }
+});
+
+test('The record offers no tab that ends in a refusal', { timeout: 150000 }, async () => {
+  const tabs = () => page.evaluate('[...document.querySelectorAll("main [role=tab]")].map(t => t.textContent.trim())');
+  await signOutAndIn(manager);
+  await page.navigate(server.url + '/people/20');
+  await page.wait('document.querySelector("main [role=tab]")', 'the tabs');
+  assert.ok((await tabs()).includes('Time off') && (await tabs()).includes('Reviews'), 'the own line');
+  await page.navigate(server.url + '/people/22');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Astrid") && document.querySelector("main [role=tab]")', 'the record of the director');
+  assert.deepEqual(await tabs(), ['Overview', 'Job and pay']);
+  // The address of such a tab says what it takes.
+  await page.navigate(server.url + '/people/22/reviews');
+  await see(page, 'Restricted');
+  assert.ok(!(await page.evaluate('document.querySelector("main").innerText')).includes('New goal'));
+});
+
+test('The history agrees with the records and writes pay as money', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, employee.email, employee.password);
+  await signOutAndIn(employee);
+  await page.navigate(server.url + '/people/20/history');
+  await page.wait('document.querySelector("#history-timeline button")', 'the changes');
+  const text = (await page.evaluate('document.querySelector("#history-timeline").innerText')).replaceAll('\u00a0', ' ');
+  assert.doesNotMatch(text, /Annual salary: \d/, 'no raw number');
+  const pays = (await api(server.url, cookie, 'GET', '/api/employees/20/records')).body.pay.filter(r => r.state !== 'scheduled');
+  for (const r of pays.slice(0, -1)) {
+    const amount = 'DKK ' + (r.salaryMinor / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
+    assert.ok(text.includes(amount), `${amount} in ${text}`);
+  }
+  assert.doesNotMatch(text, /Created: →/);
 });

@@ -107,7 +107,8 @@ test('J7 Restricted pay: the manager sees Restricted, the preview changes before
   await page.evaluate('Array.from(document.querySelectorAll("[role=menuitemradio], [role=menuitem]")).find(i => i.textContent.includes("Henrik Solberg")).click()');
   await page.wait('document.body.innerText.includes("Henrik Solberg") && !!document.querySelector("nav")', 'signed in as the manager');
   assert.equal(await page.evaluate('location.pathname'), '/people/20/job', 'the address is kept');
-  await gone(page, 'Needs: Pay: view team');
+  await see(page, 'Pay records');
+  await gone(page, "Needs: See everyone's pay");
 
   // Revoke: back to the default for the other cases.
   await signOutAndIn(admin);
