@@ -94,8 +94,9 @@ import Klar.Internal as Internal
 
 
 {-| A plain text node, the same as `Html.text`: a piece of a line for the list of
-`paragraphWith`, when you do not import `Html`. It is not a line of its own. Two of them
-in a `Layout.stack` run together on one line, with no gap: use `paragraph` for each.
+`paragraphWith`, when you do not import `Html`. It is not an element of its own. Two of them
+side by side in a `Layout.row` or a `Layout.stack` are drawn as one word ("Closed2026-08-24"),
+whatever the gap: use `paragraph`, `secondary` or `strong` for each.
 
     Layout.stack []
         [ Text.paragraph "Packed by Kari."

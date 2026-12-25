@@ -51,6 +51,9 @@
 // - layout-step-not-pixels    (WARNING) `Layout.gap`/`Layout.padding` with a literal above 12: they count
 //                             steps of 4 px and end at 12, so `gap 16` is drawn as step 12 (48 px)
 //                             and nearly always meant 16 px, which is step 4.
+// - text-run-together         (WARNING) two `Text.text` or `Html.text` side by side in the literal
+//                             children of a `Layout` row, stack, grid or container: they are bare
+//                             text nodes, so the browser joins them to one word whatever the gap.
 // - form-label-not-declared   (WARNING) a `label` attribute in a control bound with Klar.Form
 //                             (`Form.textInput bound f [ TextInput.label ... ]`): the control ignores
 //                             it, so neither the field nor `Form.summary` shows it.
@@ -86,6 +89,7 @@ export const RULES = [
   'tabs-without-aria-label',
   'params-undeclared',
   'layout-step-not-pixels',
+  'text-run-together',
   'form-label-not-declared',
 ];
 
@@ -95,6 +99,7 @@ export const WARN_RULES = new Set([
   'table-without-aria-label',
   'tabs-without-aria-label',
   'layout-step-not-pixels',
+  'text-run-together',
   'form-label-not-declared',
 ]);
 
@@ -826,6 +831,46 @@ function layoutStepNotPixels(files) {
   return out;
 }
 
+function textRunTogether(files) {
+  const out = [];
+  for (const src of files) {
+    const texts = [...uses(src, 'Klar.Text', ['text']), ...uses(src, 'Html', ['text'])];
+    if (texts.length < 2) continue;
+    for (const site of uses(src, 'Klar.Layout', ['row', 'stack', 'grid', 'container'])) {
+      const attributes = src.code.slice(site.end).match(/^\s*\[/);
+      const first = attributes && balanced(src.code, site.end + attributes[0].length - 1);
+      const children = first && src.code.slice(first.end).match(/^\s*\[/);
+      const list = children && balanced(src.code, first.end + children[0].length - 1);
+      if (!list) continue;
+      // where each child starts
+      const starts = [];
+      let depth = 0;
+      for (let i = list.start; i < list.end; i++) {
+        const ch = src.code[i];
+        if ((i === list.start || (ch === ',' && depth === 1))) starts.push(i + 1 + src.code.slice(i + 1).match(/^\s*/)[0].length);
+        if ('([{'.includes(ch)) depth++;
+        else if (')]}'.includes(ch)) depth--;
+      }
+      const bare = (at) => {
+        const text = texts.find((t) => t.index === at);
+        return text && !/^\s*""/.test(src.text.slice(text.end)) ? text : null;
+      };
+      const second = starts.findIndex((at, n) => n > 0 && bare(at) && bare(starts[n - 1]));
+      if (second < 0) continue;
+      const name = src.text.slice(bare(starts[second]).index, bare(starts[second]).end);
+      const layout = src.text.slice(site.index, site.end);
+      out.push({
+        src,
+        index: starts[second],
+        rule: 'text-run-together',
+        message: `two ${name} side by side in ${layout} are drawn as one word, whatever the gap: they are bare text nodes`,
+        fix: 'Klar.Text "text": use an element for each, such as Text.paragraph, Text.secondary or Text.strong',
+      });
+    }
+  }
+  return out;
+}
+
 // The controls Klar.Form binds, and the module whose `label` they ignore.
 const BOUND_CONTROLS = {
   textInput: 'TextInput', textArea: 'TextArea', markdownEditor: 'MarkdownEditor', passwordInput: 'PasswordInput',
@@ -876,6 +921,7 @@ const CHECKS = [
   tabsWithoutAriaLabel,
   paramsUndeclared,
   layoutStepNotPixels,
+  textRunTogether,
   formLabelNotDeclared,
 ];
 
