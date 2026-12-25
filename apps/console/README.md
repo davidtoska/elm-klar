@@ -29,11 +29,12 @@ this file.
 Five minutes, the same steps as `scripts/browser-tour.test.mjs`. Start with `node scripts/run.mjs`, sign in
 with the demo users on the sign-in page; "Switch to ..." in the user menu changes person in one click.
 
-1. **Ingrid Solberg** (support). "Needs attention" on the Dashboard names a disabled endpoint of Nordlys Energi AS. Open it.
+1. **Ingrid Solberg** (support). "Needs attention" on the Dashboard names a disabled endpoint of Nordlys Energi AS. Open it. A tenant that is open has its
+   own group at the top of the side menu (Members, API keys, Billing and the rest the role may read), and its name stands above every page.
 2. The endpoint was disabled automatically after 72 hours of failures. Enable it, "Send test event": 200. On Deliveries choose
    Failed, tick the page, Resend selected. Open a delivery: the signed request, the payload, every attempt.
 3. Nordlys, Roles and permissions: take "Revoke API keys" from the custom role Integrations. The dialog says how many
-   members it touches. (Support may not take away "Create API keys"; an Owner may.)
+   members it touches.
 4. Members, Ola Hansen, "View as Ola", with a reason. A banner stays on every page and New key is gone. Stop. The audit log
    says "Ingrid Solberg as Ola Hansen".
 5. Switch to **Kari Nordmann** (Owner of Nordlys). Home: 83 % of the month's API calls used, the next invoice, what needs her. API

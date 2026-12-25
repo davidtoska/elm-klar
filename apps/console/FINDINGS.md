@@ -168,7 +168,7 @@ Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a PO
 ## E3 (outbox and administration)
 
 - `MarkdownEditor` previews the raw text, so the variables `{{tenant}}` show as written; the settings page shows a second preview under each template with the sample invoice filled in by a plain string replace in Elm. A request would be a "preview transform" attribute on `MarkdownEditor.preview`. No marker in the code.
-- The notes are a route with a link on the tenant overview, not a tab: the tenant sub-navigation is the side navigation here and a tab row would be a second one.
+- The notes are a route with a link on the tenant overview, not a tab: the tenant sub-navigation is the side navigation here and a tab row would be a second one. (25 Dec: that held only for the tenant's own members until the testers' round below; staff now get the open tenant's pages as the first group of the side menu.)
 - `PermissionMatrix` with only locked roles works read-only without `onChange`; the locked reason text shows per role.
 - The seeded seller number 923 456 789 failed the mod 11 check of `MaskedInput.norwegianOrganisationNumber`; the seed now holds 923 456 783.
 
@@ -248,3 +248,28 @@ was out of sight), and `App.Run` for the ticker's rounds. The cut `SegmentedCont
   space on both sides; the tree and every other search box start at the left.
 - Library (text): a form failure of the kind `Remote.conflict` is always titled "This conflicts with the current data", also for klar-go's own 409
   `alreadyDone`, where nothing conflicts. The detail under it is the application's.
+
+## After two testers drove the app (25 Dec)
+
+43 findings (console-1-1 to 1-20, console-2-1 to 2-23). All were real; what follows is what was decided, not what was mended.
+
+- **Idempotency keys.** A page used to start its counter again at every load. `Api.initKeys` now keeps the last key with the request it was for, and
+  `Api.takeKey context.keySeed` gives a new one for every deliberate action; the same key goes out again only while the answer to the same request is unknown.
+- **Questions.** `src/Ask.elm` asks before a void, an end of the subscription, a rotation without overlap, the removal of a domain, and leaving a started
+  endpoint form. `src/SecretDialog.elm` holds a new secret and does not close before "I have stored the secret" is ticked. The small dialogs with one or two
+  fields (add staff, plan a rollout) still close on Escape without a question.
+- **The upcoming invoice** is priced by the same code as the bill run (`termsAt`), and answers `{none: "ends" | "free", on}` when none will come. A tenant created
+  without a trial gets its first invoice at once.
+- **The invoice list of one organisation** is a condition of its rule (`Billing.TenantScope`), so it is a chip. `?tenant=12` is still read. The event log and
+  the delivery log keep their own line with "Show all".
+- **Audit sentences** are stored in English, since the log is a record. A Norwegian reader gets them from `Copy.AuditSentence`; a new sentence on the server
+  needs a line there, and is shown in English until it has one. A sentence written in a support session names the staff member first ("Astrid Lund as Kari Nordmann edited ...").
+- **Single sign-on follows the plan**: it cannot be configured when Features says it is not included. An organisation that already has a connection keeps it, and
+  Features then says that it is included.
+- **README, tour step 3** said that Support may not take "Create API keys" from a role. The server has no such rule and the plan asks for none, so the sentence is gone.
+
+Library and server library, not worked around further:
+
+- `Klar.Kanban.disabled True` keeps the line "Choose a move button. Arrow keys choose a stage ..." above a board on which nothing can be moved, and there is no way to
+  leave the move buttons out.
+- klar-go's 403 for a missing permission carries the raw code in its sentence ("It needs flag.write."), `klar-go/ctx.go`. `Api.plainRefusal` replaces it here.

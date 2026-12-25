@@ -577,7 +577,8 @@ Anchor records. Each seeder creates its part by name, in both sizes;
 ## 4. Screens
 
 39 required screens and three edge pages (S1-S22 and E1), and seven optional rows (E2-E7). T = the tenant sub-navigation
-(`PageHeader.tabs` over routes `/tenants/{id}/...`); a member sees the same pages as
+(built as the first group of the side menu while a tenant is open, headed by its name, with
+breadcrumbs on every page; not as tabs); a member sees the same pages as
 sidebar entries of their own tenant. Every screen uses `AppShell`, `PageHeader`,
 `RemoteView` or the component's own remote states, `Copy` in both languages and
 `X.settings`; those are not repeated in the table. Every screen has the four states of
@@ -1107,7 +1108,7 @@ idempotent by that key), Q query (a POST that only reads). All lists follow COMM
 | `POST /api/plans/price-preview` | S Q | - | S18 | metric, quantity, currency, plan → priced tier lines |
 | `GET T/usage/summary`, `/series`, `/heatmap`, `/by-key`, `GET T/usage/export.csv` | T R | `usage.read` (`usage.export` for the CSV) | S18 | `period` one of `thisMonth`, `lastMonth`, `last30`, `last12`; the series answers `granularity: day\|month`; the heat map is 7 x 24 counts from `api_requests` |
 | `GET /api/invoices`, `/export.csv`, `GET /api/invoices/{id}` | P R | `invoice.read` | S19 | filters status, currency, tenant, overdue, date; the list answer adds `totals: [{currency, netMinor, totalMinor, remainingMinor}]` |
-| `GET T/subscription`, `GET T/billing/upcoming` | T R | `billing.read` | S19 | subscription with pending change, payment method, credit balance; upcoming lines |
+| `GET T/subscription`, `GET T/billing/upcoming` | T R | `billing.read` | S19 | subscription with pending change, payment method, credit balance; upcoming lines with a scheduled change applied, or `{none: ends\|free, on}` when the bill run will make no invoice |
 | `GET T/invoices`, `GET T/invoices/{id}` | T R | `billing.invoices` | S19 | the tenant's invoices; one invoice (also what the print route reads) |
 | `POST T/subscription/preview-change` | T Q | `billing.changePlan` | S20 | plan, interval, seats → `{effect: now\|scheduled, effectiveOn, lines, totalMinor}` |
 | `POST T/subscription/change`, `POST T/subscription/cancel-change` | T W | `billing.changePlan` | S20 | F6; `previewChanged`; seats ≥ active members |
