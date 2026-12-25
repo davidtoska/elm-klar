@@ -675,7 +675,7 @@ overview ctx model detail =
 
                         else
                             [ DescriptionList.maybe (Ui.pick ctx "Stillingsprosent" "FTE") (detail.ftePercent |> Maybe.map (\p -> String.fromInt p ++ " %"))
-                            , DescriptionList.maybe (Ui.pick ctx "Prøvetid til" "Probation until") (nonEmpty detail.probationEnd)
+                            , DescriptionList.maybe (Ui.pick ctx "Prøvetid til" "Probation until") (nonEmpty detail.probationEnd |> Maybe.map (Ui.day ctx))
                             , DescriptionList.maybe (Ui.pick ctx "Oppsigelsestid" "Notice") (detail.noticeMonths |> Maybe.map (\n -> Ui.count ctx n ( "måned", "måneder" ) ( "month", "months" )))
                             ]
                        )

@@ -225,9 +225,11 @@ conflictVersions failure =
                     _ ->
                         Nothing
             )
+        |> List.sortBy (\( i, _, _ ) -> i)
 
 
 {-| The cells a 422 names: place in the request, column name (`min`, `mid`, `max`), message.
+In the order of the grid, so the first is where the focus goes.
 -}
 problemsOf : Failure -> List ( Int, String, String )
 problemsOf failure =
@@ -241,3 +243,17 @@ problemsOf failure =
                     _ ->
                         Nothing
             )
+        |> List.sortBy (\( i, field, _ ) -> ( i, columnOrder field ))
+
+
+columnOrder : String -> Int
+columnOrder field =
+    case field of
+        "min" ->
+            0
+
+        "mid" ->
+            1
+
+        _ ->
+            2

@@ -356,7 +356,7 @@ requestsCard ctx types model =
     Card.view [ Card.title (Ui.pick ctx "Mine søknader" "My requests") ]
         [ Table.view RequestsTableMsg
             [ Table.rowId Ids.int .id
-            , Table.rowLabel .startDate
+            , Table.rowLabel (C.period lang)
             , Table.remote model.requests
             , Table.columns
                 [ Table.link (Table.columnId "dates")

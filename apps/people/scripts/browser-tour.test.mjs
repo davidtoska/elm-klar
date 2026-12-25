@@ -213,7 +213,9 @@ test('TOUR the five-minute demo of the README, step by step', { timeout: 400000 
   await t.test("11 Sofie finishes the two open tasks of her checklist, and the next stage opens", async () => {
     const run = (await api(server.url, hrCookie, 'GET', '/api/employees/27/checklists')).body.items.find(r => r.kind === 'onboarding');
     await goTo('the checklists', '/checklists');
-    await page.click(`#checklist-${run.id} a, a#checklist-${run.id}`);
+    await page.click('main input[type=search], main .klar-table input');
+    await type(page, 'Sofie');
+    await page.click(`main a[href="/checklists/${run.id}"]`);
     await page.wait(`location.pathname === '/checklists/${run.id}' && document.querySelector('[id^=tasks-active-]')`, "Sofie's checklist");
     const tasks = (await api(server.url, hrCookie, 'GET', `/api/checklists/${run.id}`)).body.tasks;
     const bank = tasks.find(x => x.itemId === 'bank');

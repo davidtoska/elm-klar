@@ -46,7 +46,7 @@ view ctx config model =
                     remote ->
                         Table.view config.job
                             [ Table.rowId Ids.int .id
-                            , Table.rowLabel .effectiveFrom
+                            , Table.rowLabel (.effectiveFrom >> Ui.day ctx)
                             , Table.remote (Remote.map (Maybe.withDefault []) remote)
                             , Table.columns
                                 [ Table.text (Table.columnId "from") (t C.recordFrom) .effectiveFrom [ Table.cell (\r -> Html.text (Ui.day ctx r.effectiveFrom)), Table.width 120 ]
@@ -71,7 +71,7 @@ view ctx config model =
                     remote ->
                         Table.view config.pay
                             [ Table.rowId Ids.int .id
-                            , Table.rowLabel .effectiveFrom
+                            , Table.rowLabel (.effectiveFrom >> Ui.day ctx)
                             , Table.remote (Remote.map (Maybe.withDefault []) remote)
                             , Table.columns
                                 [ Table.text (Table.columnId "from") (t C.recordFrom) .effectiveFrom [ Table.cell (\r -> Html.text (Ui.day ctx r.effectiveFrom)), Table.width 120 ]

@@ -127,3 +127,4 @@ conflictVersions failure =
                     _ ->
                         Nothing
             )
+        |> List.sortBy (\( i, _, _ ) -> i)

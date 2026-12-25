@@ -60,6 +60,7 @@ test('an employee adds a goal, edits a title in place and updates the progress w
   await page.click('#goal-new-save');
   await see(page, 'The title is 1 to 120 characters.');
   await see(page, 'Choose a due date.');
+  await page.wait('document.activeElement?.id === "goal-new-title"', 'the focus on the first field that is wrong');
   await page.text('#goal-new-title', 'Speak at one conference');
   const due = await page.evaluate(`(document.querySelector('input#goal-due') ?? document.querySelector('[id^=goal-due] input') ?? document.querySelector('input[id^=goal-due]')).id`);
   await page.click('#' + due);

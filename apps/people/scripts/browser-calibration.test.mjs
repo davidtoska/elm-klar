@@ -88,6 +88,7 @@ test('J14 Calibration: two ratings change, the charts follow, leaving asks, the 
   assert.equal(unsaved[0].final, rows[0].final);
   await page.click('#calibration-save');
   await see(page, '2 ratings saved.');
+  await page.wait('document.activeElement?.id === "calibration-said"', 'the focus on the message');
   assert.equal(await page.evaluate('window.__puts'), 1, 'one request');
   const saved = (await api(server.url, cookie, 'GET', '/api/review-cycles/4/calibration')).body.rows;
   assert.equal(saved[0].final, wanted(rows[0]));
@@ -133,6 +134,7 @@ test('A stale row is marked with the other value and the other changed rows stay
   await page.click('#calibration-save');
   await page.wait('document.body.innerText.includes("changed by someone else")', 'the refusal');
   await see(page, 'The rating is now 1.');
+  await page.wait("document.activeElement?.closest('#calibration-grid [role=gridcell]')?.innerText.includes('The rating is now 1.')", 'the focus in the marked cell');
   // nothing of mine was saved, the other row still shows my typed value and the page is dirty
   const now = (await api(server.url, cookie, 'GET', '/api/review-cycles/4/calibration')).body.rows;
   assert.equal(now[0].final, mine[0].final, 'the fresh row was not saved either');

@@ -204,6 +204,16 @@ problems failure =
                     _ ->
                         Nothing
             )
+        |> List.sortBy
+            (\( i, field, _ ) ->
+                ( i
+                , if field == "note" then
+                    1
+
+                  else
+                    0
+                )
+            )
 
 
 {-| The newer versions a 409 names, by place in the request.

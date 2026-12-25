@@ -222,7 +222,11 @@ init ctx route query current =
                 wrap Inbox InboxMsg (Page.Inbox.init ctx)
 
             Route.Checklists ->
-                wrap Checklists ChecklistsMsg (Page.Checklists.init ctx query)
+                let
+                    ( pm, cmd, _ ) =
+                        Page.Checklists.init ctx query
+                in
+                ( Checklists pm, Cmd.map ChecklistsMsg cmd )
 
             Route.Checklist id ->
                 wrap Checklist ChecklistMsg (Page.Checklist.init ctx id)

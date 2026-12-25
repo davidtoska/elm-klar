@@ -270,7 +270,8 @@ update ctx msg model =
             ( markDirty ctx { model | grid = Grid.setCells (gridAttributes ctx model) cells model.grid }, Cmd.none, [] )
 
         Discard ->
-            ( { model | grid = Grid.revertAll model.grid, versions = Dict.empty, dirty = False, notice = Nothing }, Cmd.none, [] )
+            -- the button is disabled now, so the focus goes to the grid
+            ( { model | grid = Grid.revertAll model.grid, versions = Dict.empty, dirty = False, notice = Nothing }, Cmd.map GridMsg (Grid.focus model.grid), [] )
 
         Save ->
             let
@@ -305,10 +306,14 @@ update ctx msg model =
                 next =
                     { model | saving = False, writes = Api.settleWrite (Ok ()) model.writes, notice = Just ( Theme.Success, savedText ctx (List.length sent) ), data = Remote.refresh model.data }
             in
-            ( next, load ctx next, [] )
+            ( next, Cmd.batch [ load ctx next, Klar.focus "round-said" NoOp ], [] )
 
         Saved sent (Err failure) ->
-            ( markDirty ctx (rejectedBy ctx sent failure { model | saving = False, writes = Api.settleWrite (Err failure) model.writes }), Cmd.none, ended failure )
+            let
+                ( next, cmd ) =
+                    rejectedBy ctx sent failure { model | saving = False, writes = Api.settleWrite (Err failure) model.writes }
+            in
+            ( markDirty ctx next, cmd, ended failure )
 
         Submit ->
             run ctx "submit" (D.succeed ()) Submitted model
@@ -419,7 +424,23 @@ answered ctx text result model =
             ( { next | notice = Just ( Theme.Danger, failure.message ) }, Cmd.none, ended failure )
 
 
-rejectedBy : Context -> List Line -> Failure -> Model -> Model
+{-| Where the focus goes when a save is refused: the first marked cell, else the message.
+-}
+refused : Context -> List { row : Line, column : Grid.ColumnId, problem : String } -> Model -> ( Model, Cmd Msg )
+refused ctx cells model =
+    case cells of
+        first :: _ ->
+            let
+                ( grid, cmd ) =
+                    Grid.focusCell (gridAttributes ctx model) first.row.id first.column model.grid
+            in
+            ( { model | grid = grid }, Cmd.map GridMsg cmd )
+
+        [] ->
+            ( model, Klar.focus "round-said" NoOp )
+
+
+rejectedBy : Context -> List Line -> Failure -> Model -> ( Model, Cmd Msg )
 rejectedBy ctx sent failure model =
     let
         at i =
@@ -449,6 +470,7 @@ rejectedBy ctx sent failure model =
         , versions = Round.conflicts failure |> List.foldl (\( i, v ) acc -> at i |> Maybe.map (\r -> Dict.insert r.id v acc) |> Maybe.withDefault acc) model.versions
         , notice = Just ( Theme.Danger, failure.message )
     }
+        |> refused ctx cells
 
 
 ended : Failure -> List Out

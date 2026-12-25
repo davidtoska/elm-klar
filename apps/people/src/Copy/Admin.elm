@@ -230,7 +230,11 @@ saveFailed =
 
 unsaved : Int -> Locale -> String
 unsaved n =
-    pick (String.fromInt n ++ " ulagrede endringer") (String.fromInt n ++ " unsaved changes")
+    if n == 1 then
+        pick "1 ulagret endring" "1 unsaved change"
+
+    else
+        pick (String.fromInt n ++ " ulagrede endringer") (String.fromInt n ++ " unsaved changes")
 
 
 lockedAdmin : Locale -> String

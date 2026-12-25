@@ -150,8 +150,53 @@ test('J12 Terminate: the person has an offboarding run, and the list shows it', 
   assert.ok(runs.some(r => r.kind === 'offboarding' && r.status === 'running'), 'an offboarding run');
   await page.navigate(server.url + '/checklists?kind=offboarding');
   await page.wait('document.querySelector("h1")?.textContent.includes("Onboarding and offboarding")', 'the list');
-  await see(page, 'Last day 2026-06-30');
-  await page.evaluate(`Array.from(document.querySelectorAll('[role=tab]')).find(t => t.textContent.startsWith('Onboarding')).click()`);
-  await see(page, 'First day ');
+  await page.click('main input[type=search], main .klar-table input');
+  await page.send('Input.insertText', { text: 'Maja Lunde' });
+  await page.wait('/search=Maja/.test(location.search)', 'the search in the address');
+  assert.match((await page.rows('main')).join(' '), /^Maja Lunde 2026-06-30 /);
+  await page.click('main [role=tab]:nth-child(1)');
+  await page.wait(`[...document.querySelectorAll('main th')].some(h => h.innerText.includes('First day'))`, 'the first day in the other tab');
   assert.deepEqual(await checkPage(page), []);
+});
+
+test('Every running checklist of the full company is counted and reached: the last page, the search, and one that starts now', { timeout: 400000 }, async () => {
+  const big = await startApp({ seedSize: 'full', args: ['--clock', '2026-12-14T09:00:00+01:00'] });
+  const other = await browser({ waitMs: 30000 });
+  try {
+    await other.navigate(big.url + '/');
+    await other.evaluate(`localStorage.setItem('people.preferences', JSON.stringify({ locale: 'en' }))`);
+    await signIn(other, big.url, hr, 'Home');
+    const cookie = await sessionCookie(big.url, hr.email, hr.password);
+    const running = async (kind, more = '') => (await api(big.url, cookie, 'GET', `/api/checklists?status=running&kind=${kind}${more}`)).body;
+    const [joining, leaving] = [(await running('onboarding')).total, (await running('offboarding')).total];
+    assert.ok(joining > 200, 'more than one answer of the server can hold: ' + joining);
+    const tabs = (a, b) => other.wait(`[...document.querySelectorAll('main [role=tab]')].map(t => t.innerText.replace(/\\D/g, '')).join() === '${a},${b}'`, `${a} and ${b} on the tabs`);
+    await other.navigate(big.url + '/checklists');
+    await tabs(joining, leaving);
+    // The last page ends with the last person to start.
+    const last = (await running('onboarding', '&sort=anchorDate&dir=desc&pageSize=1')).items[0];
+    await other.rows('main', { atLeast: 25 });
+    const pages = Math.ceil(joining / 25);
+    await other.evaluate(`[...document.querySelectorAll('main nav button')].find(b => b.innerText.trim() === '${pages}').scrollIntoView({ block: 'center' })`);
+    await other.click('main nav button', String(pages));
+    await other.wait(`location.search.includes('page=${pages}')`, 'the last page');
+    assert.ok((await other.rows('main')).at(-1).startsWith(last.employeeName), 'the last to start: ' + last.employeeName);
+    // Sofie Dahl of the guided tour starts on 23 December, after the first 200.
+    await other.click('main input[type=search], main .klar-table input');
+    await other.send('Input.insertText', { text: 'Sofie Dahl' });
+    await other.wait('/search=Sofie/.test(location.search) && !location.search.includes("page=")', 'the search on its first page');
+    assert.match((await other.rows('main')).join(' | '), /^Sofie Dahl 2026-12-23 /);
+    await tabs(joining, leaving);
+    // An employment that ends is in the list and in the count.
+    const ended = await api(big.url, cookie, 'POST', '/api/employees/20/termination', { lastDay: '2027-01-31', reason: 'resignation' });
+    assert.equal(ended.status, 200, JSON.stringify(ended.body));
+    await other.navigate(big.url + '/checklists?kind=offboarding&search=Maja%20Lunde');
+    await tabs(joining, leaving + 1);
+    assert.match((await other.rows('main')).join(' | '), /Maja Lunde 2027-01-31 /);
+    assert.deepEqual(await checkPage(other), []);
+    assert.deepEqual(problems(other, allowed), []);
+  } finally {
+    await other.close();
+    await big.close();
+  }
 });

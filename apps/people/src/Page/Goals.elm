@@ -14,6 +14,7 @@ import Copy.Leave as L
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -86,6 +87,7 @@ type Msg
     | DueMsg DatePicker.Msg
     | Create
     | Created (Result Failure Goal)
+    | NoOp
 
 
 init : Int -> Model
@@ -296,20 +298,24 @@ update ctx msg model =
                 Err failure ->
                     failed result failure model
 
+        NoOp ->
+            ( model, Cmd.none, False )
+
 
 failed : Result Failure a -> Failure -> Model -> ( Model, Cmd Msg, Bool )
 failed result failure model =
-    ( { model
-        | sending = False
-        , writes = Api.settleWrite result model.writes
-        , errors =
+    let
+        errors =
             if Dict.isEmpty failure.fields then
                 Dict.singleton "" failure.message
 
             else
                 failure.fields
-      }
-    , Cmd.none
+    in
+    ( { model | sending = False, writes = Api.settleWrite result model.writes, errors = errors }
+    , Ui.focusFirst NoOp
+        [ ( "", "goal-said" ), ( "title", "goal-new-title" ), ( "description", "goal-new-description" ), ( "dueDate", "goal-due" ), ( "note", "goal-note" ) ]
+        errors
     , Ui.expired result
     )
 
@@ -495,7 +501,7 @@ overlays ctx model =
         general =
             case Dict.get "" model.errors of
                 Just text ->
-                    [ Alert.view [ Alert.tone Theme.Danger, Alert.id "goal-problem", Alert.settings ctx.settings ] text ]
+                    [ Ui.landing "goal-said" [ Alert.view [ Alert.tone Theme.Danger, Alert.id "goal-problem", Alert.settings ctx.settings ] text ] ]
 
                 Nothing ->
                     []

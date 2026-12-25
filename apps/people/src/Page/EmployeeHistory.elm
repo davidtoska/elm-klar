@@ -344,7 +344,7 @@ compareCard ctx model =
                 [ Layout.stack [ Layout.gap 3 ]
                     ([ Table.view TableMsg
                         [ Table.rowId Ids.int .id
-                        , Table.rowLabel .effectiveFrom
+                        , Table.rowLabel (.effectiveFrom >> Ui.day ctx)
                         , Table.maxSelection maxCompared
                         , Table.remote (Remote.map (Maybe.withDefault []) remote)
                         , Table.columns

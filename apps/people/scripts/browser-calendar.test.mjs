@@ -161,6 +161,9 @@ test('J5 Two steps and a deputy: the manager names the director, the director ap
   await signOutAndIn(manager);
   await page.navigate(server.url + '/settings');
   await page.wait('document.querySelector("#deputy-save")', 'the deputy form');
+  await page.click('#deputy-save');
+  await see(page, 'Choose who acts for you.');
+  await page.wait('document.activeElement?.id === "deputy-person"', 'the focus on the first field that is wrong');
   await page.click('#deputy-person');
   await page.wait('document.querySelector("[role=dialog] input, [role=listbox] input, input[role=combobox]")', 'the search field of the select');
   await page.send('Input.insertText', { text: 'Astrid' });

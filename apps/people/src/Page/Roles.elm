@@ -15,6 +15,7 @@ import Copy.Admin as A
 import Copy.Permission as Permission
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -78,6 +79,7 @@ type Msg
     | GotChosen Int (Result Failure Detail)
     | GotPreview Int Int (Result Failure Detail)
     | OnlyDifferences Bool
+    | NoOp
 
 
 init : Context -> Maybe Int -> ( Model, Cmd Msg )
@@ -336,7 +338,8 @@ update ctx msg model =
                         ( next, cmd ) =
                             refreshPreviews ctx { model | roles = Remote.Loaded roles, saved = Just roles, saving = False, writes = writes, message = Just (Ui.t ctx A.saved) }
                     in
-                    ( next, cmd, False )
+                    -- nothing is left to save, so the button is disabled
+                    ( next, Cmd.batch [ cmd, Klar.focus "roles-said" NoOp ], False )
 
                 Err failure ->
                     ( { model | saving = False, writes = writes, problem = Just (Ui.t ctx A.saveFailed ++ " " ++ failure.message) }, Cmd.none, Ui.expired result )
@@ -346,7 +349,10 @@ update ctx msg model =
                 ( next, cmd ) =
                     refreshPreviews ctx { model | roles = model.saved |> Maybe.map Remote.Loaded |> Maybe.withDefault model.roles, message = Nothing, problem = Nothing }
             in
-            ( next, cmd, False )
+            ( next, Cmd.batch [ cmd, Klar.focus "role-matrix" NoOp ], False )
+
+        NoOp ->
+            ( model, Cmd.none, False )
 
         PickerMsg inner ->
             let
@@ -596,7 +602,7 @@ notice ctx model =
             Alert.view [ Alert.tone Theme.Danger, Alert.settings ctx.settings ] text
 
         ( Nothing, Just text ) ->
-            Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.settings ctx.settings ] text
+            Ui.landing "roles-said" [ Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.settings ctx.settings ] text ]
 
         _ ->
             Html.text ""

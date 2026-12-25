@@ -12,6 +12,7 @@ import Api.Calibration as Calibration exposing (Calibration, Row)
 import Context exposing (Context, Out(..))
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -53,6 +54,7 @@ type Msg
     | Save
     | Saved (List Row) (Result Failure (List Row))
     | Discard
+    | NoOp
 
 
 init : Context -> Int -> ( Model, Cmd Msg )
@@ -292,7 +294,11 @@ update ctx msg model =
                     ( { model | department = select }, Cmd.map DepartmentMsg cmd, [] )
 
         Discard ->
-            ( { model | grid = Grid.revertAll model.grid, versions = Dict.empty, dirty = False, notice = Nothing }, Cmd.none, [] )
+            -- the button is disabled now, so the focus goes to the grid
+            ( { model | grid = Grid.revertAll model.grid, versions = Dict.empty, dirty = False, notice = Nothing }, Cmd.map GridMsg (Grid.focus model.grid), [] )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
 
         Save ->
             let
@@ -345,19 +351,54 @@ update ctx msg model =
                         next =
                             { replaced | grid = Grid.accept (gridAttributes ctx replaced) replaced.grid }
                     in
-                    ( markDirty ctx { next | notice = Just ( Theme.Success, String.fromInt (List.length saved) ++ Ui.pick ctx " vurderinger lagret." " ratings saved." ) }
-                    , Cmd.none
+                    ( markDirty ctx { next | notice = Just ( Theme.Success, savedText ctx (Numbers.savedAs (rows model) sent) (List.length saved) ) }
+                    , Klar.focus "calibration-said" NoOp
                     , [ RefreshPages [ "review" ] ]
                     )
 
                 Err failure ->
-                    ( markDirty ctx (rejectedBy ctx sent failure base), Cmd.none, ended failure )
+                    let
+                        ( next, cmd ) =
+                            rejectedBy ctx sent failure base
+                    in
+                    ( markDirty ctx next, cmd, ended failure )
+
+
+{-| What was saved, by its name: ratings, notes alone, or rows when it was some of each.
+-}
+savedText : Context -> Numbers.Saved -> Int -> String
+savedText ctx what n =
+    case what of
+        Numbers.Ratings ->
+            Ui.count ctx n ( "vurdering lagret.", "vurderinger lagret." ) ( "rating saved.", "ratings saved." )
+
+        Numbers.Notes ->
+            Ui.count ctx n ( "notat lagret.", "notater lagret." ) ( "note saved.", "notes saved." )
+
+        Numbers.Mixed ->
+            Ui.count ctx n ( "rad lagret.", "rader lagret." ) ( "row saved.", "rows saved." )
+
+
+{-| Where the focus goes when a save is refused: the first marked cell, else the message.
+-}
+refused : Context -> List { row : Row, column : Grid.ColumnId, problem : String } -> Model -> ( Model, Cmd Msg )
+refused ctx cells model =
+    case cells of
+        first :: _ ->
+            let
+                ( grid, cmd ) =
+                    Grid.focusCell (gridAttributes ctx model) first.row.employeeId first.column model.grid
+            in
+            ( { model | grid = grid }, Cmd.map GridMsg cmd )
+
+        [] ->
+            ( model, Klar.focus "calibration-said" NoOp )
 
 
 {-| A refused save: the stale rows (409) get the other value as the problem of their final
 cell and the version they have now; the cells the server found wrong (422) their message.
 -}
-rejectedBy : Context -> List Row -> Failure -> Model -> Model
+rejectedBy : Context -> List Row -> Failure -> Model -> ( Model, Cmd Msg )
 rejectedBy ctx sent failure model =
     let
         at i =
@@ -376,13 +417,16 @@ rejectedBy ctx sent failure model =
                         (\( key, message ) ->
                             case String.split "." key of
                                 [ "rows", n, field ] ->
-                                    Maybe.map2 (\row column -> { row = row, column = column, problem = message })
+                                    Maybe.map3 (\i row column -> ( i, { row = row, column = column, problem = message } ))
+                                        (String.toInt n)
                                         (String.toInt n |> Maybe.andThen at)
                                         (columnOf field)
 
                                 _ ->
                                     Nothing
                         )
+                    |> List.sortBy Tuple.first
+                    |> List.map Tuple.second
 
         versions =
             List.foldl (\( i, _, v ) acc -> at i |> Maybe.map (\r -> Dict.insert r.employeeId v acc) |> Maybe.withDefault acc) model.versions stale
@@ -399,6 +443,7 @@ rejectedBy ctx sent failure model =
         , versions = versions
         , notice = Just ( Theme.Danger, text )
     }
+        |> refused ctx cells
 
 
 columnOf : String -> Maybe Grid.ColumnId
@@ -446,7 +491,7 @@ view ctx model =
             ]
          , case model.notice of
             Just ( tone, text ) ->
-                Alert.view [ Alert.tone tone, Alert.id "calibration-notice", Alert.settings ctx.settings ] text
+                Ui.landing "calibration-said" [ Alert.view [ Alert.tone tone, Alert.id "calibration-notice", Alert.settings ctx.settings ] text ]
 
             Nothing ->
                 Html.text ""

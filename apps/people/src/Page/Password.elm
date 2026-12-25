@@ -43,6 +43,7 @@ type Msg
     | AgainMsg PasswordInput.Msg
     | Save
     | Saved (Result Failure ())
+    | NoOp
 
 
 {-| `first` is true after a sign-in with a one-time password.
@@ -158,7 +159,7 @@ update config msg model =
                 ( model, Cmd.none, [] )
 
             else if not (List.isEmpty errors) then
-                ( { model | errors = Dict.fromList errors, problem = Nothing }, Cmd.none, [] )
+                ( { model | errors = Dict.fromList errors, problem = Nothing }, toField (Dict.fromList errors), [] )
 
             else
                 let
@@ -213,13 +214,21 @@ update config msg model =
                     else
                         Nothing
               }
-            , Cmd.none
+            , toField failure.fields
             , if failure.status == 401 then
                 [ SessionEnded ]
 
               else
                 []
             )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
+
+
+toField : Dict String String -> Cmd Msg
+toField =
+    Ui.focusFirst NoOp [ ( "current", "password-current" ), ( "password", "password-new" ), ( "again", "password-again" ) ]
 
 
 {-| The card in Settings.

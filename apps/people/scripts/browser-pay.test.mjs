@@ -138,6 +138,7 @@ test('Bands: a minimum over the midpoint is refused in the grid before saving; a
   await page.click('#bands-save');
   await see(page, 'in the wrong order');
   await see(page, 'The minimum cannot be above the midpoint.');
+  await page.wait(`document.activeElement?.closest('#bands-grid [role=gridcell]')?.innerText.includes('The minimum cannot be above')`, 'the focus in the first marked cell');
   assert.equal(await page.evaluate('window.__puts'), 0, 'nothing was sent');
   assert.equal((await api(server.url, cookies.payroll, 'GET', '/api/pay/bands?currency=NOK')).body.rows[0].minMinor, before[0].minMinor);
   // the same request straight at the server is refused as well
@@ -148,7 +149,11 @@ test('Bands: a minimum over the midpoint is refused in the grid before saving; a
   await setMin(1, '1000');
   await page.wait('document.querySelector("#bands-save") && !document.querySelector("#bands-save").disabled', 'save enabled');
   await page.click('#bands-save');
-  await see(page, '1 bands saved.');
+  await see(page, '1 band saved.');
+  await page.wait('document.activeElement?.id === "bands-said"', 'the focus on the message');
+  await setMin(1, '2000');
+  await page.click('#bands-discard');
+  await page.wait("document.activeElement?.closest('#bands-grid')", 'the focus in the grid after Discard');
   assert.equal(await page.evaluate('window.__puts'), 1);
   const after = (await api(server.url, cookies.payroll, 'GET', '/api/pay/bands?currency=NOK')).body.rows;
   assert.equal(after[0].minMinor, 100000);

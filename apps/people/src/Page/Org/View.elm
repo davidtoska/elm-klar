@@ -166,7 +166,7 @@ banner ctx model =
                             (List.map
                                 (\p ->
                                     Layout.stack [ Layout.gap 1 ]
-                                        [ Link.view [ Link.settings ctx.settings ] (Link.internal (Route.toPath (Route.Employee p.employeeId))) (p.number ++ " " ++ p.name ++ " · " ++ p.effectiveFrom)
+                                        [ Link.view [ Link.settings ctx.settings ] (Link.internal (Route.toPath (Route.Employee p.employeeId))) (p.number ++ " " ++ p.name ++ " · " ++ Ui.day ctx p.effectiveFrom)
                                         , Diff.viewStatic [ Diff.settings ctx.settings ] (Diff.fields (Org.plannedRows labels p))
                                         ]
                                 )

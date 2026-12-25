@@ -14,6 +14,7 @@ import Context exposing (Context, Out(..))
 import Copy.Labels as Labels
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.DataGrid as Grid
@@ -50,6 +51,7 @@ type Msg
     | Save
     | Saved (List Band) (Result Failure (List Band))
     | Discard
+    | NoOp
 
 
 init : Context -> String -> ( Model, Cmd Msg )
@@ -277,7 +279,11 @@ update ctx msg model =
                     ( { model | select = select }, Cmd.map CurrencyMsg cmd, [] )
 
         Discard ->
-            ( { model | grid = Grid.revertAll model.grid, versions = Dict.empty, dirty = False, notice = Nothing }, Cmd.none, [] )
+            -- the button is disabled now, so the focus goes to the grid
+            ( { model | grid = Grid.revertAll model.grid, versions = Dict.empty, dirty = False, notice = Nothing }, Cmd.map GridMsg (Grid.focus model.grid), [] )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
 
         Save ->
             let
@@ -305,13 +311,12 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else if not (List.isEmpty wrong) then
-                ( { model
+                { model
                     | grid = Grid.rejected (gridAttributes ctx model) wrong model.grid
                     , notice = Just ( Theme.Danger, Ui.pick ctx "Noen bånd er i feil rekkefølge og er markert. Ingenting ble lagret." "Some bands are in the wrong order and are marked. Nothing was saved." )
-                  }
-                , Cmd.none
-                , []
-                )
+                }
+                    |> refused ctx wrong
+                    |> (\( next, cmd ) -> ( next, cmd, [] ))
 
             else
                 ( { model | saving = True, writes = writes, notice = Nothing }
@@ -342,16 +347,41 @@ update ctx msg model =
                         next =
                             { replaced | grid = Grid.accept (gridAttributes ctx replaced) replaced.grid }
                     in
-                    ( markDirty ctx { next | notice = Just ( Theme.Success, String.fromInt (List.length saved) ++ Ui.pick ctx " bånd lagret." " bands saved." ) }
-                    , Cmd.none
+                    ( markDirty ctx { next | notice = Just ( Theme.Success, savedText ctx (List.length saved) ) }
+                    , Klar.focus "bands-said" NoOp
                     , []
                     )
 
                 Err failure ->
-                    ( markDirty ctx (rejectedBy ctx sent failure base), Cmd.none, ended failure )
+                    let
+                        ( next, cmd ) =
+                            rejectedBy ctx sent failure base
+                    in
+                    ( markDirty ctx next, cmd, ended failure )
 
 
-rejectedBy : Context -> List Band -> Failure -> Model -> Model
+savedText : Context -> Int -> String
+savedText ctx n =
+    Ui.count ctx n ( "bånd lagret.", "bånd lagret." ) ( "band saved.", "bands saved." )
+
+
+{-| Where the focus goes when a save is refused: the first marked cell, else the message.
+-}
+refused : Context -> List { row : Band, column : Grid.ColumnId, problem : String } -> Model -> ( Model, Cmd Msg )
+refused ctx cells model =
+    case cells of
+        first :: _ ->
+            let
+                ( grid, cmd ) =
+                    Grid.focusCell (gridAttributes ctx model) first.row.id first.column model.grid
+            in
+            ( { model | grid = grid }, Cmd.map GridMsg cmd )
+
+        [] ->
+            ( model, Klar.focus "bands-said" NoOp )
+
+
+rejectedBy : Context -> List Band -> Failure -> Model -> ( Model, Cmd Msg )
 rejectedBy ctx sent failure model =
     let
         at i =
@@ -386,6 +416,7 @@ rejectedBy ctx sent failure model =
         , versions = versions
         , notice = Just ( Theme.Danger, text )
     }
+        |> refused ctx cells
 
 
 columnOf : String -> Maybe Grid.ColumnId
@@ -452,7 +483,7 @@ view ctx model =
             ]
         , case model.notice of
             Just ( tone, text ) ->
-                Alert.view [ Alert.tone tone, Alert.id "bands-notice", Alert.settings ctx.settings ] text
+                Ui.landing "bands-said" [ Alert.view [ Alert.tone tone, Alert.id "bands-notice", Alert.settings ctx.settings ] text ]
 
             Nothing ->
                 Html.text ""

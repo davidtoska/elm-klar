@@ -305,6 +305,14 @@ S11b (absence calendar, deputy, CSV). Notes:
   than 480 px, and there is no way to keep a short name column in view on a phone. Three grids have a second set of columns there
   (`Context.phone`): the name and the cells to fill in first, with fixed widths. (2) `RuleBuilder` has no way to offer "All" only,
   for an application whose stored filter has no "Any"; `noNegation` and `maxDepth` cover the rest.
+- **A third fresh tester (25 Dec 2026).** 5 findings, all real, all fixed. The list of running checklists asked for one page of
+  200 and said nothing about the rest; it is now a `ServerList`, and the numbers on its tabs are the totals of the server. No other
+  list of the app reaches its limit in the full company (the longest Inbox has 10 lines of 100). The rest had
+  causes that stood in more than one place: Save and Discard of a sheet are disabled by what they did, so the focus fell to the page
+  body (bands, pay round, calibration and the roles; now the message, the first marked cell or the grid); a form that is not a
+  `Klar.Form` marked its fields and left the focus on the button (documents, goals, deputy, password; now `Ui.focusFirst`); a day or
+  a count was written without `Ui.day` or `Ui.count` (probation, planned moves, the names of record rows for a screen reader; bands,
+  ratings, days off, unsaved changes).
 - **The Process tab** drew a read-only `WorkflowBuilder` (with its disabled palette) above the stages, so the process stood there
   twice. The builder is gone, the tab is only for those who run checklists, and each stage names who works on it.
 

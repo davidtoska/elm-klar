@@ -5,6 +5,7 @@ module Ui exposing
     , count
     , day
     , expired
+    , focusFirst
     , formatAmount
     , landing
     , lang
@@ -26,8 +27,10 @@ the page frame of the pages that stand outside the shell.
 import Api exposing (Failure)
 import Context exposing (Context)
 import Copy.Permission as Permission
+import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Klar
 import Klar.Badge as Badge
 import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
@@ -128,6 +131,18 @@ away with what it did, so a keyboard user goes on from there and not from the to
 landing : String -> List (Html msg) -> Html msg
 landing id =
     Html.div [ Attr.id id, Attr.tabindex -1 ]
+
+
+{-| A form that was refused takes the user to the first field that says why, which on a phone
+may be scrolled out of view: the fields in the order of the page, each with its DOM id.
+-}
+focusFirst : msg -> List ( String, String ) -> Dict String String -> Cmd msg
+focusFirst done fields errors =
+    fields
+        |> List.filter (\( field, _ ) -> Dict.member field errors)
+        |> List.head
+        |> Maybe.map (\( _, id ) -> Klar.focus id done)
+        |> Maybe.withDefault Cmd.none
 
 
 settle : Remote a -> Result Failure a -> Remote a

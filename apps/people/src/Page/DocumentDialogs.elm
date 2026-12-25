@@ -489,7 +489,24 @@ sendAll ctx wanted model =
             )
 
         _ ->
-            ( { model | errors = Dict.fromList missing }, Cmd.none, Stay )
+            let
+                errors =
+                    Dict.fromList missing
+            in
+            ( { model | errors = errors }, toField errors, Stay )
+
+
+{-| To the first field that is wrong, in the order of the dialog.
+-}
+toField : Dict String String -> Cmd Msg
+toField =
+    Ui.focusFirst NoOp
+        [ ( "person", "document-person" )
+        , ( "category", "document-category" )
+        , ( "expiresOn", "document-expires" )
+        , ( "title", "document-title" )
+        , ( "file", queueId ++ "-choose" )
+        ]
 
 
 uploaded : Context -> Int -> Int -> Result Failure Document -> Model -> ( Model, Cmd Msg, Out )
@@ -523,12 +540,20 @@ uploaded ctx id ticket result model =
             let
                 reason =
                     Dict.get "file" failure.fields |> Maybe.withDefault failure.message
+
+                errors =
+                    Dict.remove "file" failure.fields
             in
             ( current id
                 ticket
                 (\e -> { e | status = UploadQueue.failed (Api.toProblem { failure | message = reason }), sending = False, writes = Api.settleWrite result e.writes })
-                { model | errors = Dict.remove "file" failure.fields }
-            , Cmd.none
+                { model | errors = errors }
+            , if Dict.isEmpty model.errors then
+                toField errors
+
+              else
+                -- every file is refused for the same field: the first answer moved the focus
+                Cmd.none
             , outOf result
             )
 

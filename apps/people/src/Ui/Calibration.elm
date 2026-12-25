@@ -1,10 +1,12 @@
 module Ui.Calibration exposing
-    ( bucket
+    ( Saved(..)
+    , bucket
     , distribution
     , guide
     , nineBox
     , onlyManager
     , percentages
+    , savedAs
     )
 
 {-| The numbers behind the two charts of the calibration screen (21). They are worked out
@@ -13,6 +15,30 @@ change.
 -}
 
 import Api.Calibration exposing (Row)
+
+
+{-| What a save held: a rating (or a potential) in every row, only notes, or some of each.
+-}
+type Saved
+    = Ratings
+    | Notes
+    | Mixed
+
+
+savedAs : List Row -> List Row -> Saved
+savedAs before sent =
+    let
+        rated row =
+            List.any (\r -> r.employeeId == row.employeeId && (r.final /= row.final || r.potential /= row.potential)) before
+    in
+    if List.all rated sent then
+        Ratings
+
+    else if List.any rated sent then
+        Mixed
+
+    else
+        Notes
 
 
 {-| The share of each final rating the guide asks for, in percent (ratings 1 to 5).

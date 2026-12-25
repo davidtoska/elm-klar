@@ -80,6 +80,30 @@ const documents = async (who, id) => (await api(server.url, cookies[who], 'GET',
 const uploads = () => page.evaluate(`performance.getEntriesByType('resource').filter(r => /employees\\/\\d+\\/documents$/.test(r.name)).length`);
 const looks = async () => { assert.deepEqual(await checkPage(page), []); assert.deepEqual(problems(page, allowed), []); };
 
+test('On a phone an upload without a category takes the focus and the view to the field, with the files kept', { timeout: 180000 }, async () => {
+  await signOutAndIn('employee');
+  await page.setViewport(390, 844, { mobile: true });
+  try {
+    await page.navigate(server.url + '/people/20/documents');
+    await page.click('#upload-document');
+    await page.wait('document.querySelector("#document-upload-send")', 'the dialog');
+    const three = ['one.txt', 'two.txt', 'three.txt'].map(name => { const f = path.join(folder, name); fs.writeFileSync(f, name + '\n'); return f; });
+    await page.setFileInputFiles(input, three);
+    await see(page, 'three.txt');
+    // down to the files, with a wheel, as a finger does
+    for (let i = 0; i < 3; i++) { await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 190, y: 400, deltaX: 0, deltaY: 1500 }); await frames(page); }
+    await page.wait('document.querySelector("#document-category").getBoundingClientRect().bottom < 0', 'the category out of view');
+    await page.click('#document-upload-send');
+    await see(page, 'Choose a category.');
+    await page.wait('document.activeElement?.id === "document-category"', 'the focus on the category');
+    const seen = await page.evaluate(`(() => { const e = [...document.querySelectorAll('[aria-modal=true] *')].find(e => !e.children.length && e.textContent.trim() === 'Choose a category.'); const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.x + 5, r.y + r.height / 2); return top === e || e.contains(top) || top.contains(e); })()`);
+    assert.ok(seen, 'the reason is on the screen');
+    await see(page, 'three.txt');
+    await page.click('#document-upload-cancel');
+    await page.wait('!document.querySelector("#document-upload-send")', 'the dialog to close');
+  } finally { await page.setViewport(1280, 900, { mobile: false }); }
+});
+
 test('J15 an employee uploads a certificate with an expiry, it is listed, the download has the same bytes, a stranger gets 404', { timeout: 180000 }, async () => {
   await signOutAndIn('employee');
   await page.navigate(server.url + '/people/20/documents');

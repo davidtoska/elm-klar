@@ -68,6 +68,10 @@ suite =
             \_ ->
                 Pay.problemsOf (failure [ ( "rows.1.mid", "too high" ), ( "currency", "x" ) ])
                     |> Expect.equal [ ( 1, "mid", "too high" ) ]
+        , test "the cells come in the order of the grid, so the first is where the focus goes" <|
+            \_ ->
+                Pay.problemsOf (failure [ ( "rows.10.min", "c" ), ( "rows.2.max", "b" ), ( "rows.2.min", "a" ) ])
+                    |> Expect.equal [ ( 2, "min", "a" ), ( 2, "max", "b" ), ( 10, "min", "c" ) ]
         , test "the record's band is optional and absent for a viewer without the pay group" <|
             \_ ->
                 D.decodeString Api.Employee.recordsDecoder """{"employeeId":1,"job":[]}"""

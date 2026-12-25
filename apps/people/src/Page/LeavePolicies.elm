@@ -390,8 +390,8 @@ update ctx msg model =
 
                         text =
                             Ui.pick ctx
-                                ("Fridagen er lagt til. " ++ String.fromInt added.requests ++ " søknader fikk " ++ C.amount (Ui.lang ctx) added.returnedC ++ " tilbake.")
-                                ("The day off is added. " ++ String.fromInt added.requests ++ " requests got " ++ C.amount (Ui.lang ctx) added.returnedC ++ " back.")
+                                ("Fridagen er lagt til. " ++ Ui.count ctx added.requests ( "søknad", "søknader" ) ( "request", "requests" ) ++ " fikk " ++ C.amount (Ui.lang ctx) added.returnedC ++ " tilbake.")
+                                ("The day off is added. " ++ Ui.count ctx added.requests ( "søknad", "søknader" ) ( "request", "requests" ) ++ " got " ++ C.amount (Ui.lang ctx) added.returnedC ++ " back.")
 
                         shown =
                             if added.country == model.country then

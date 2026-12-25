@@ -91,6 +91,17 @@ suite =
                     , fields = Dict.fromList [ ( "rows.2.final", "Now 4" ), ( "rows.2.version", "7" ), ( "rows.0.final", "no version" ) ]
                     }
                     |> Expect.equal [ ( 2, "Now 4", 7 ) ]
+        , test "a save is named after what it changed: ratings, notes or some of each" <|
+            \_ ->
+                let
+                    rated =
+                        person 1 10 5 "medium"
+
+                    noted =
+                        person 2 10 4 "high" |> (\p -> { p | note = "Agreed" })
+                in
+                List.map (Numbers.savedAs team) [ [ rated ], [ noted ], [ rated, noted ], [ person 5 11 3 "low" ] ]
+                    |> Expect.equal [ Numbers.Ratings, Numbers.Notes, Numbers.Mixed, Numbers.Ratings ]
         , test "the save body carries the version each row was read at" <|
             \_ ->
                 Calibration.bodyOf (\id -> id * 10) [ person 2 10 4 "high" ]

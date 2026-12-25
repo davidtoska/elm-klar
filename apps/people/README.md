@@ -79,8 +79,9 @@ below; without `--clock` they follow today. `scripts/browser-tour.test.mjs` does
    save. Henrik now sees the pay, and Maja's "Who has seen my data" lists him.
 10. Switch to Kari Moen. Reviews, "H2 2026", Calibration: change two ratings, the distribution
     follows, save.
-11. Sofie Dahl's checklist (Onboarding): her two open tasks are her own. Switch to Sofie, fill in
-    the bank account, accept the handbook: the stage is done and the next one opens.
+11. Onboarding and offboarding: search for Sofie Dahl and open her checklist. Her two open tasks
+    are her own. Switch to Sofie, fill in the bank account, accept the handbook:
+    the stage is done and the next one opens.
 12. Settings: Norwegian, dark, compact. Everything follows, also after a reload.
 
 ## The demo company

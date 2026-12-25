@@ -86,10 +86,12 @@ test('J21 a manager fills the sheet, over budget blocks Submit, two approvals, a
   await type('Maja Lunde', units - 1000);
   await page.click('#round-save');
   await see(page, 'The new pay cannot be below the current one.');
+  await page.wait("document.activeElement?.closest('#round-grid [role=gridcell]')?.innerText.includes('cannot be below')", 'the focus in the marked cell');
   await type('Maja Lunde', Math.round(units * 1.9));
   await see(page, 'over by');
   await page.click('#round-save');
   await see(page, '1 line saved.');
+  await page.wait('document.activeElement?.id === "round-said"', 'the focus on the message');
 
   // Payroll cannot submit: the raise of one person is over nobody's budget but the currency's.
   await signOutAndIn('payroll');

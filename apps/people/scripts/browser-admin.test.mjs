@@ -92,12 +92,14 @@ test('J7 Restricted pay: the manager sees Restricted, the preview changes before
   await page.click('#roles-discard');
   await page.wait(`(${previewCell('Salary', 'Manager')}).includes('Restricted')`, 'Restricted again after Discard');
   await page.wait('document.querySelector("#roles-save").disabled', 'Save disabled after Discard');
+  await page.wait('document.activeElement?.id === "role-matrix"', 'the focus on the matrix after Discard');
 
   // Tick again and save: the real manager now sees the amount.
   await page.evaluate(`${matrixCell('Manager', "See the team's pay")}.click()`);
   await page.wait(`!(${previewCell('Salary', 'Manager')}).includes('Restricted')`, 'an amount again');
   await page.click('#roles-save');
   await see(page, 'The permissions are saved.');
+  await page.wait('document.activeElement?.id === "roles-said"', 'the focus on the message');
   assert.ok((await api(server.url, cookie, 'GET', '/api/employees/20')).body.salaryMinor > 0, 'the saved cell reaches the manager');
 
   // Switch demo user to the manager: an amount on the record, the page stays on its address.
@@ -183,6 +185,7 @@ test('A one-time password opens only the choice of a password; Settings changes 
   await fill(page, 'New password', 'correct horse');
   await page.click('#password-save');
   await see(page, 'The two passwords are not the same.');
+  await page.wait('document.activeElement?.id === "password-again"', 'the focus on the field that is wrong');
   await fill(page, 'New password again', 'correct horse');
   await page.click('#password-save');
   await page.wait('document.querySelector("nav") && location.pathname === "/leave"', 'the page asked for');

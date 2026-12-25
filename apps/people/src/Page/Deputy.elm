@@ -142,8 +142,8 @@ update ctx msg model =
                         )
 
                 _ ->
-                    ( { model
-                        | errors =
+                    let
+                        errors =
                             Dict.fromList
                                 (( "delegateId", Ui.pick ctx "Velg hvem som handler for deg." "Choose who acts for you." )
                                     :: (if DateRangePicker.value model.range == Nothing then
@@ -154,10 +154,8 @@ update ctx msg model =
                                        )
                                     |> List.filter (\( field, _ ) -> field /= "delegateId" || Select.value model.person == Nothing)
                                 )
-                      }
-                    , Cmd.none
-                    , []
-                    )
+                    in
+                    ( { model | errors = errors }, toField errors, [] )
 
         Saved (Ok _) ->
             ( { model | saving = False, writes = Api.settleWrite (Ok ()) model.writes, person = Select.clear model.person, range = DateRangePicker.clear model.range, deputies = Remote.refresh model.deputies }
@@ -167,7 +165,7 @@ update ctx msg model =
 
         Saved (Err failure) ->
             ( { model | saving = False, writes = Api.settleWrite (Err failure) model.writes, errors = failure.fields }
-            , Cmd.none
+            , toField failure.fields
             , if failure.status == 401 then
                 [ SessionEnded ]
 
@@ -200,6 +198,11 @@ update ctx msg model =
 
         NoOp ->
             ( model, Cmd.none, [] )
+
+
+toField : Dict String String -> Cmd Msg
+toField =
+    Ui.focusFirst NoOp [ ( "delegateId", "deputy-person" ), ( "fromDate", "deputy-range-from" ), ( "toDate", "deputy-range-from" ) ]
 
 
 ended : Result Failure a -> List Out
