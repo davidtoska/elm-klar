@@ -72,8 +72,9 @@ bound to the rules under which it began. Changing a rule disables adding that
 batch, with an explicit message to clear it and choose files again. Files remain
 visible; no selection is discarded or silently reinterpreted. `canAdd` exposes
 the same check for application submission controls.
-The add action is unavailable until rejections are resolved and actual browser
-files exist. Limits apply to each staged batch, not completed queue history.
+The add action takes the accepted files: a rejected one does not hold them back, and
+is gone from staging when you `clear` it. It is unavailable while no actual browser file
+is accepted. Limits apply to each staged batch, not completed queue history.
 A failed row's reason (the problem's title and explanation) has the id
 `<queue id>-<key>-problem`, and its buttons name it
 with `aria-describedby`, so a screen reader says why it failed at the button. Row
@@ -89,7 +90,7 @@ puts nothing in `uploads` it goes away: run `Klar.focus "<init id>-choose" NoOp`
 
 **One tap.** On a phone, choosing a photo is the decision; a second press of
 "Add files to queue" is one step too many. With `addImmediately`, files that are
-chosen, dropped or pasted go straight to `onAdd` when the whole batch is accepted,
+chosen, dropped or pasted and accepted go straight to `onAdd`,
 and the add button is hidden while staging is empty. Your `onAdd` handler is the
 same: keep the files, add `upload` values, `clear` the staging (required: it also
 ends the drop zone's drag highlight, because the drop went to `onAdd`, not to
@@ -97,11 +98,9 @@ staging) and, if you like, start the transfers there. As without the attribute, 
 file's name, size and type from the `File` that `onAdd` receives, not from `files`
 (see `view`). Also return
 `Klar.focus "<init id>-choose" NoOp`, the file chooser: after a press of "Add
-files to queue" that button goes away, and focus must not fall to the page. A
-batch with a rejected file stays in staging, shown with its reasons as without
-the attribute; once the person removes the rejected files (or clears the
-selection and chooses again) the "Add files to queue" button adds the rest; files
-chosen meanwhile join that staging and are added with it. `maxFiles` limits what
+files to queue" that button goes away, and focus must not fall to the page. The
+rejected files of a choice stay in staging, shown with their reasons, until the person
+removes them or chooses again; they hold back nothing. `maxFiles` limits what
 is staged at once; files already in the queue are not counted. The queue's live
 region then also ends with how many files are in the queue ("3 files in the
 queue"), after any failure it says, so a screen reader hears every arrival.
@@ -295,8 +294,8 @@ pickerEmpty picker =
 
 
 {-| Whether staging can be added under the current rules: actual browser files
-exist, no rejected selections remain, the original policy still matches and the
-component is enabled. Use this alongside `rawFiles` for a custom submit action.
+exist, the original policy still matches and the component is enabled. A rejected
+file does not hold back the others: it is never in `rawFiles`. Use this alongside `rawFiles` for a custom submit action.
 -}
 canAdd : List (Attribute id msg) -> State -> Bool
 canAdd attributes ((State state) as staging) =
@@ -309,7 +308,6 @@ canAdd attributes ((State state) as staging) =
         && state.policy
         == Just (policyOf c)
         && not (List.isEmpty (rawFiles staging))
-        && List.isEmpty (rejected staging)
 
 
 {-| Clears only staging; it never removes queued transfers or moves focus. Call
@@ -512,10 +510,10 @@ disabled value =
 "Add files to queue" press: one tap for a photo on a phone. Off by default, so
 staging waits for the explicit add.
 
-Files go to `onAdd` only when the batch they make would be added by the button:
-every file accepted, real browser files, the rules unchanged, not `disabled`.
-Otherwise they stay in staging with their reasons, and the button (shown again
-while staging has files) adds them once the rejected ones are removed. Removing a
+The accepted files of a choice go to `onAdd`; the rejected ones stay in staging
+with their reasons until the person removes them or chooses again, and hold back
+nothing. When the button could not add the files (the rules changed, `disabled`)
+they stay in staging, and the button is shown again. Removing a
 staged file never adds by itself. The view does not keep the files: your `onAdd`
 handler does, as without the attribute. It must call `clear`, which also ends the
 drop zone's drag highlight (the drop went to `onAdd`, so staging never saw it end),
@@ -842,7 +840,7 @@ view toMsg attributes data ((State state) as staging) =
             )
             state.picker
         , Html.div [ Internal.cls [ "klar-upload-queue__staging-actions" ] ]
-            [ if not hasStaging && (c.addImmediately || List.isEmpty data.uploads) then
+            [ if (c.addImmediately && List.isEmpty (files staging)) || (not hasStaging && List.isEmpty data.uploads) then
                 Html.text ""
 
               else

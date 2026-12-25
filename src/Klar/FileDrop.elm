@@ -451,6 +451,7 @@ give it; hand them to `update` when they come back.
 type Msg
     = Picked Rules (List Incoming)
     | Dropped Rules (List Incoming)
+    | Refusals Int Rules (List Incoming)
     | Remove Rules Int
     | DragEntered
     | DragLeft
@@ -470,6 +471,15 @@ update msg (State state) =
 
         Dropped rules incoming ->
             ( State (add rules incoming { state | dragging = 0, touched = True }), Cmd.none )
+
+        Refusals firstKey rules incoming ->
+            -- the choice is in the list already, unless the application took its
+            -- accepted files out of the message and never gave it to `update`
+            if firstKey == state.nextKey then
+                ( State (addRefused rules incoming state), Cmd.none )
+
+            else
+                ( State state, Cmd.none )
 
         Remove rules key ->
             let
@@ -557,6 +567,17 @@ add rules incoming state =
     }
 
 
+{-| The files of a choice that are refused, without the accepted ones.
+-}
+addRefused : Rules -> List Incoming -> Fields -> Fields
+addRefused rules incoming state =
+    let
+        next =
+            add rules incoming { state | touched = True }
+    in
+    { next | entries = List.filter (\entry -> entry.key < state.nextKey || entry.problem /= Nothing) next.entries }
+
+
 {-| The new files, each checked against the rules and the files before it. In a
 single-file field the new file replaces the old ones when it is accepted; a
 refused one is shown next to the accepted file instead, which stays.
@@ -566,9 +587,20 @@ addFiles rules firstKey incoming existing =
     let
         entry index item entries =
             { key = firstKey + index, file = item.info, raw = item.raw, problem = check rules entries item.info }
+
+        -- choosing a refused file again is a new try: it is judged anew, in the old one's place
+        withoutRefused file =
+            List.filter (\old -> old.problem == Nothing || not (sameFile old.file file))
     in
     if rules.multiple then
-        List.foldl (\( index, item ) entries -> entries ++ [ entry index item entries ])
+        List.foldl
+            (\( index, item ) entries ->
+                let
+                    others =
+                        withoutRefused item.info entries
+                in
+                others ++ [ entry index item others ]
+            )
             existing
             (List.indexedMap Tuple.pair incoming)
 
@@ -589,9 +621,14 @@ addFiles rules firstKey incoming existing =
                 existing
 
 
+sameFile : FileInfo -> FileInfo -> Bool
+sameFile a b =
+    a.name == b.name && a.size == b.size
+
+
 check : Rules -> List Entry -> FileInfo -> Maybe Problem
 check rules existing file =
-    if List.any (\entry -> entry.file.name == file.name && entry.file.size == file.size) existing then
+    if List.any (\entry -> sameFile entry.file file) existing then
         Just Duplicate
 
     else if not (isAccepted rules.accept file) then
@@ -1053,6 +1090,11 @@ view toMsg attributes (State state) =
                   else
                     ""
                 ]
+
+            -- The event bubbles here after the zone and the input have sent it: see refusals
+            , Internal.attrIf (not config.disabled) (Event.on "change" (refusalsDecoder toMsg rules state (Decode.at [ "target", "files" ] (Decode.list fileDecoder))))
+            , Internal.attrIf (not config.disabled) (Event.on "drop" (refusalsDecoder toMsg rules state (Decode.at [ "dataTransfer", "files" ] (Decode.list fileDecoder))))
+            , Internal.attrIf (not config.disabled) (Event.on "paste" (refusalsDecoder toMsg rules state (Decode.at [ "clipboardData", "files" ] (Decode.list fileDecoder))))
             ]
             (hintBefore
                 ++ [ viewZone toMsg config rules field state.id dragging
@@ -1219,6 +1261,29 @@ pasteDecoder toMsg =
 
                 else
                     Decode.succeed ( toMsg pasted, True )
+            )
+
+
+{-| A second message for a choice with both accepted and refused files. An
+`UploadQueue.addImmediately` sends the accepted ones to the application instead of
+to `update`, which would never hear of the refused ones; this one brings them. In
+every other field the choice is in the list by then, and `update` does nothing.
+-}
+refusalsDecoder : (Msg -> msg) -> Rules -> Fields -> Decoder (List Incoming) -> Decoder msg
+refusalsDecoder toMsg rules state incomingDecoder =
+    incomingDecoder
+        |> Decode.andThen
+            (\incoming ->
+                case (add rules incoming state).change of
+                    Added { accepted, refused } ->
+                        if accepted > 0 && not (List.isEmpty refused) then
+                            Decode.succeed (toMsg (Refusals state.nextKey rules incoming))
+
+                        else
+                            Decode.fail "nothing refused beside an accepted file"
+
+                    _ ->
+                        Decode.fail "no choice"
             )
 
 

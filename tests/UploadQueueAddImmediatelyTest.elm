@@ -3,7 +3,7 @@ module UploadQueueAddImmediatelyTest exposing (suite)
 {-| `UploadQueue.addImmediately`: chosen files go straight to `onAdd`. A test cannot
 make a real browser `File` (the events here are plain JSON), so the decision is
 proved on `Klar.UploadQueue.Pick` and the view is proved around it: nothing is
-invented without real files, a rejected batch stays staged with its add button,
+invented without real files, a rejected file stays staged with its reason,
 and the live region counts the queue.
 -}
 
@@ -142,7 +142,7 @@ suite =
 
                         Err message ->
                             Expect.fail message
-            , test "a rejected batch stays staged with its reason and a disabled add button" <|
+            , test "a rejected file stays staged with its reason, with nothing for an add button to add" <|
                 \_ ->
                     let
                         attributes =
@@ -153,7 +153,8 @@ suite =
                     in
                     Expect.all
                         [ \s -> Upload.rejected s |> List.length |> Expect.equal 1
-                        , \s -> view attributes [] s |> Query.fromHtml |> Query.find addButton |> Query.has [ S.disabled True ]
+                        , \s -> view attributes [] s |> Query.fromHtml |> Query.has [ S.text "File is too large (max 1.2\u{00A0}kB)" ]
+                        , \s -> view attributes [] s |> Query.fromHtml |> Query.findAll addButton |> Query.count (Expect.equal 0)
                         ]
                         state
             , test "the add button goes away once the app clears the added staging" <|

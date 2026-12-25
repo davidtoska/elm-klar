@@ -13,8 +13,9 @@ is `canAdd` of the staging after it.
 
 Only a choice, drop or paste that brings new accepted files adds: the entries
 did not become fewer (a removal does) and the accepted files changed (a drag over
-the zone changes nothing). A batch that is not ready (a rejected file, changed
-rules, no browser files) stays in staging, to be fixed and added by hand.
+the zone changes nothing). The refused files of the choice stay in staging:
+`FileDrop` brings them in a message of their own. A batch that is not ready
+(changed rules, no browser files) stays in staging, to be fixed and added by hand.
 
 -}
 addsAtOnce : { before : { accepted : List a, count : Int }, after : { accepted : List a, count : Int }, ready : Bool } -> Bool
