@@ -18,7 +18,7 @@ import Klar.Layout as Layout
 import Klar.Money as Money
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
-import Ledger.InvoiceTotals exposing (Line, Totals)
+import Ledger.InvoiceTotals as InvoiceTotals exposing (Line, Totals)
 import Page.InvoiceForm exposing (LineFields)
 import Ui
 
@@ -114,7 +114,8 @@ conflict settings reload shown =
 
 
 {-| The lines as the totals function wants them. A line's rate is its VAT code's when the user
-may choose one, 0 for a customer outside Norway, else the product's.
+may choose one, 0 for a customer outside Norway, else the product's. A line whose numbers cannot be saved
+is left out.
 -}
 totalLines :
     { mayCode : Bool, foreign : Bool, vatCodes : List Api.Products.VatCode, productBp : Int -> Maybe Int }
@@ -138,11 +139,10 @@ totalLines ctx rows state =
                     else
                         Form.get r.product state |> Maybe.andThen ctx.productBp |> Maybe.withDefault 2500
 
+        number field =
+            Form.get field state |> Maybe.withDefault 0
+
         line r =
-            { quantity = Form.get r.quantity state |> Maybe.withDefault 0 |> round
-            , unitMinor = Form.get r.unitPrice state |> Maybe.withDefault 0 |> (\p -> round (p * 100))
-            , discountBp = Form.get r.discount state |> Maybe.withDefault 0 |> (\d -> round (d * 100))
-            , rateBp = rateOf r
-            }
+            InvoiceTotals.line { quantity = number r.quantity, unitPrice = number r.unitPrice, discount = number r.discount, rateBp = rateOf r }
     in
-    List.map line rows
+    List.filterMap line rows

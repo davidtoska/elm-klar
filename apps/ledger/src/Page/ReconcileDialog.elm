@@ -107,9 +107,12 @@ emptyRow =
 
 {-| Open a dialog for a line, returning focus to the element `opener`.
 -}
-open : String -> Mode -> Line -> Model -> ( Model, Cmd Msg )
-open opener mode line model =
+open : Locale -> String -> Mode -> Line -> Model -> ( Model, Cmd Msg )
+open locale opener mode line model =
     let
+        amount =
+            Split.amountText locale (Money.toMinor line.amount)
+
         ( modal, cmd ) =
             Modal.open opener model.modal
 
@@ -122,7 +125,7 @@ open opener mode line model =
                 , vat = Select.init "reconcile-vat"
                 , memo = line.description
                 , rows = [ emptyRow, emptyRow ]
-                , query = format (Money.toMinor line.amount)
+                , query = amount
                 , results = Remote.NotAsked
                 , failure = Nothing
                 , busy = False
@@ -141,7 +144,7 @@ open opener mode line model =
         [ Cmd.map ModalMsg cmd
         , loadMeta
         , if mode == Finding then
-            search (format (Money.toMinor line.amount))
+            search amount
 
           else
             Cmd.none
@@ -158,25 +161,6 @@ leftText locale minor =
 
     else
         Money.fromMinor Money.nok minor |> Maybe.map (Money.toString locale)
-
-
-format : Int -> String
-format minor =
-    let
-        a =
-            abs minor
-
-        cents =
-            modBy 100 a
-    in
-    String.fromInt (a // 100)
-        ++ ","
-        ++ (if cents < 10 then
-                "0" ++ String.fromInt cents
-
-            else
-                String.fromInt cents
-           )
 
 
 search : String -> Cmd Msg

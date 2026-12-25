@@ -27,9 +27,13 @@ module Copy.Admin exposing
     , profileNew
     , profileSaved
     , roleLabel
+    , rolesChanged
+    , rolesChangedText
+    , rolesGiven
     , rolesIntro
     , rolesSaveFailed
     , rolesSaved
+    , rolesTaken
     , rolesTitle
     , save
     , selfReason
@@ -217,6 +221,39 @@ rolesSaved locale =
 rolesSaveFailed : Locale -> String
 rolesSaveFailed locale =
     Locale.pick locale { nb = "Rollene ble ikke lagret.", en = "The roles were not saved." }
+
+
+rolesChanged : Locale -> String
+rolesChanged locale =
+    Locale.pick locale { nb = "Noen andre har endret rollene", en = "Someone else changed the roles" }
+
+
+{-| What to do after a save that was refused because the roles had changed. `unsaved`: the person's own
+changes say something the roles do not say already.
+-}
+rolesChangedText : Locale -> Bool -> String
+rolesChangedText locale stillUnsaved =
+    if stillUnsaved then
+        Locale.pick locale
+            { nb = "Ingenting er lagret ennå. Endringene deres er lagt inn i tabellen, og dine står der fortsatt. Se over og lagre igjen."
+            , en = "Nothing is saved yet. Their changes are now in the table, and yours are still there. Look them over and save again."
+            }
+
+    else
+        Locale.pick locale
+            { nb = "Endringene deres er lagt inn i tabellen, og du har ingen flere å lagre."
+            , en = "Their changes are now in the table, and you have none left to save."
+            }
+
+
+rolesGiven : Locale -> { role : String, permission : String } -> String
+rolesGiven locale r =
+    Locale.pick locale { nb = r.role ++ " har fått " ++ r.permission, en = r.role ++ " was given " ++ r.permission }
+
+
+rolesTaken : Locale -> { role : String, permission : String } -> String
+rolesTaken locale r =
+    Locale.pick locale { nb = r.role ++ " har mistet " ++ r.permission, en = r.role ++ " lost " ++ r.permission }
 
 
 permissionName : Locale -> String -> String

@@ -76,7 +76,8 @@ test('the matrix draws, a permission taken from a role hides the button after re
 
   const matrix = (await api(app.url, admin, 'GET', '/api/roles')).body;
   const without = matrix.permissions.map(p => ({ permission: p.permission, roles: p.permission === 'invoice.issue' ? p.roles.filter(r => r !== 'accountant') : p.roles }));
-  assert.equal((await api(app.url, admin, 'PUT', '/api/roles', { permissions: without })).status, 200);
+  assert.equal((await api(app.url, admin, 'PUT', '/api/roles', { permissions: without, version: matrix.version })).status, 200);
+  const saved = (await api(app.url, admin, 'GET', '/api/roles')).body.version;
   try {
     await page.navigate(app.url + path);
     await page.wait(`document.querySelector('h1') && !document.body.innerText.includes('Loading')`, 'the invoice');
@@ -84,7 +85,7 @@ test('the matrix draws, a permission taken from a role hides the button after re
     assert.equal(await page.evaluate(`!!document.getElementById('invoice-issue')`), false, 'Issue is gone after reload');
     assert.equal((await api(app.url, anna, 'POST', `/api/invoices/${drafts[0].id}/issue`, {})).status, 403);
   } finally {
-    assert.equal((await api(app.url, admin, 'PUT', '/api/roles', { permissions: matrix.permissions })).status, 200);
+    assert.equal((await api(app.url, admin, 'PUT', '/api/roles', { permissions: matrix.permissions, version: saved })).status, 200);
   }
   await page.navigate(app.url + path);
   await page.wait(`!!document.getElementById('invoice-issue')`, 'Issue is back');
@@ -197,4 +198,50 @@ test('ledger-2-4: unsaved roles are asked about before the page is left', { time
   await see(page, 'Leave without saving?');
   await shoot(page, 'roles-leave');
   assert.equal(await page.evaluate('location.pathname'), '/admin/roles');
+});
+
+test('ledger-r-1: a save made from an old matrix is refused, their change comes in, and a second save keeps both', { timeout: 180000 }, async () => {
+  const henrik = await sessionCookie(app.url, { email: 'henrik.admin@ledger.example', password: 'ledger-admin-2' });
+  const roles = async () => (await api(app.url, henrik, 'GET', '/api/roles')).body;
+  const holds = (matrix, permission) => matrix.permissions.find(p => p.permission === permission).roles;
+  const before = await roles();
+  assert.ok(!holds(before, 'bank.read').includes('sales'));
+  await signInAs(INGRID);
+  await open('/admin/roles', 'Roles');
+  const boxes = `[...[...document.querySelectorAll('main tr')].find(r => /account\\.manage/.test(r.innerText)).querySelectorAll('input[type=checkbox]')]`;
+  await page.wait(`document.querySelectorAll('main input[type=checkbox]:not([disabled])').length > 3`, 'the matrix');
+
+  const given = before.permissions.map(p => ({ permission: p.permission, roles: p.permission === 'bank.read' ? [...p.roles, 'sales'] : p.roles }));
+  assert.equal((await api(app.url, henrik, 'PUT', '/api/roles', { permissions: given, version: before.version })).status, 200);
+  await press(`${boxes}.at(-1)`);
+  await page.wait(`/\\d+ unsaved change/.test(document.body.innerText)`, 'the change is unsaved');
+  await page.click('#roles-save');
+  await page.wait(`!!document.getElementById('roles-changed')`, 'the warning');
+  await see(page, 'Sales was given bank.read');
+  assert.ok(await page.evaluate(`/\\d+ unsaved change/.test(document.body.innerText)`), 'the own change is still there');
+  await shoot(page, 'roles-changed');
+  let now = await roles();
+  assert.ok(holds(now, 'bank.read').includes('sales'), 'what Henrik gave is still given');
+  assert.deepEqual(holds(now, 'account.manage'), holds(before, 'account.manage'), 'nothing of the refused save is stored');
+
+  await page.click('#roles-save');
+  await page.wait(`!!document.getElementById('roles-saved')`, 'the second save');
+  now = await roles();
+  assert.ok(holds(now, 'bank.read').includes('sales'));
+  assert.notDeepEqual(holds(now, 'account.manage'), holds(before, 'account.manage'));
+  assert.equal((await api(app.url, henrik, 'PUT', '/api/roles', { permissions: before.permissions, version: now.version })).status, 200);
+});
+
+test('ledger-r-5: Enter in a password field saves, and says what is wrong', { timeout: 120000 }, async () => {
+  const OLA = { email: 'ola.accountant@ledger.example', password: 'ledger-accountant-2' };
+  await signInAs(OLA);
+  await open('/settings/profile', 'Profile');
+  await fill(page, 'Current password', 'not-the-password');
+  await fill(page, 'New password', 'another-long-one-1');
+  await page.key('Enter');
+  await see(page, 'That is not your current password.');
+  await fill(page, 'Current password', OLA.password);
+  await page.key('Enter');
+  await page.wait(`!!document.getElementById('profile-password-saved')`, 'the password saved');
+  await signInAs({ ...OLA, password: 'another-long-one-1' });
 });

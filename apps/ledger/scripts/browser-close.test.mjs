@@ -131,4 +131,8 @@ test('ledger-1-14: only the next period can be asked for in the list', { timeout
   await open('/periods', 'Periods');
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('[id^="period-request-close-"]')].map(b => b.textContent.trim())`), ['Request close 2026-11']);
   await shoot(page, 'periods');
+  // ledger-r-3: it is in view without scrolling the table sideways.
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await frames(page);
+  assert.ok(await page.evaluate(`(() => { const e = document.querySelector('[id^="period-request-close-"]'); const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()`), 'the button is in view at 1280 px');
 });

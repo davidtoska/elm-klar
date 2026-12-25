@@ -69,7 +69,7 @@ type Route
     | VatReturn String
     | PrintVat String
     | Bank
-    | BankImport
+    | BankImport (Maybe Int)
     | BankRules
     | Reconcile Int
     | Periods
@@ -174,7 +174,7 @@ section route =
         Profile ->
             Settings
 
-        BankImport ->
+        BankImport _ ->
             Bank
 
         BankRules ->
@@ -330,8 +330,11 @@ toString route =
         Bank ->
             "bank"
 
-        BankImport ->
+        BankImport Nothing ->
             "bank/import"
+
+        BankImport (Just id) ->
+            "bank/import/" ++ String.fromInt id
 
         BankRules ->
             "bank/rules"
@@ -460,7 +463,8 @@ parser =
         , Parser.map VatReturn (Parser.s "reports" </> Parser.s "vat" </> Parser.string)
         , Parser.map PrintVat (Parser.s "print" </> Parser.s "vat" </> Parser.string)
         , Parser.map Bank (Parser.s "bank")
-        , Parser.map BankImport (Parser.s "bank" </> Parser.s "import")
+        , Parser.map (BankImport Nothing) (Parser.s "bank" </> Parser.s "import")
+        , Parser.map (\id -> BankImport (Just id)) (Parser.s "bank" </> Parser.s "import" </> Parser.int)
         , Parser.map BankRules (Parser.s "bank" </> Parser.s "rules")
         , Parser.map Reconcile (Parser.s "bank" </> Parser.s "reconcile" </> Parser.int)
         , Parser.map Periods (Parser.s "periods")
@@ -611,7 +615,7 @@ title locale route =
         Bank ->
             Bank.bank locale
 
-        BankImport ->
+        BankImport _ ->
             Bank.bankImport locale
 
         BankRules ->

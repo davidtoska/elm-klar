@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, click, fill, frames, problems, see, sessionCookie, startApp } from './server.mjs';
+import { api, click, fill, frames, problems, see, sessionCookie, shoot, startApp } from './server.mjs';
 
 const ANNA = { email: 'anna.accountant@ledger.example', password: 'ledger-accountant-1' };
 const VERA = { email: 'vera.auditor@ledger.example', password: 'ledger-auditor-1' };
@@ -155,4 +155,59 @@ test('S14 roles: an auditor reads the bank and has no import button; the import 
   const refused = await fetch(`${app.url}/api/bank/imports/1/commit`, { method: 'POST',
     headers: { Cookie: auditor, 'Content-Type': 'application/json', 'Idempotency-Key': 'vera-1' }, body: '{}' });
   assert.equal(refused.status, 403);
+});
+
+test('ledger-r-2: an import that was left is continued or discarded from the list', { timeout: 60000 * 4 }, async () => {
+  const files = ['first', 'second'].map((name, i) => {
+    const file = path.join(folder, `left-${name}.csv`);
+    fs.writeFileSync(file, `date,text,amount,reference,kid\n2026-12-1${i},Left ${name},-10.00,,\n2026-12-12,Left twice,-20.00,,\n`);
+    return file;
+  });
+  await signInAt('/bank/import', ANNA);
+  const ids = [];
+  for (const file of files) {
+    await upload(file);
+    ids.push((await lastImport()).id);
+    await click(page, 'link', 'Bank accounts');
+    await page.wait(`!!document.getElementById('bank-import-continue-${ids.at(-1)}')`, 'Continue on the waiting import');
+    if (file === files[0]) await click(page, 'link', 'Import statement');
+  }
+  // The buttons are in view, not at the end of a table that has to be scrolled.
+  assert.ok(await page.evaluate(`(() => { const e = document.getElementById('bank-import-discard-${ids[0]}'); e.scrollIntoView({ block: 'center', inline: 'nearest' });
+    const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()`), 'Discard can be pressed');
+  await shoot(page, 'bank-imports-waiting');
+
+  await page.click(`#bank-import-continue-${ids[0]}`);
+  await page.wait(`location.pathname === '/bank/import/${ids[0]}' && !!document.getElementById('bank-import-columns')`, 'the columns step of that import');
+  await see(page, 'left-first.csv');
+  await see(page, 'Left first');
+  await click(page, 'button', 'Continue to review');
+  await page.click('#bank-import-commit');
+  await page.wait(`!!document.getElementById('bank-import-result')`, 'the result');
+
+  // The other one has a line that is imported now, and it can be dropped.
+  await click(page, 'link', 'Go to the bank page');
+  await page.wait(`!!document.getElementById('bank-import-discard-${ids[1]}')`, 'Discard on the other');
+  const other = (await api(app.url, cookie, 'GET', `/api/bank/imports/${ids[1]}`)).body;
+  assert.deepEqual([other.newCount, other.duplicateCount], [1, 1]);
+  await page.click(`#bank-import-discard-${ids[1]}`);
+  await see(page, 'Discard the import?');
+  await page.click('[role=alertdialog] button, [role=dialog] button', 'Discard import');
+  await page.wait(`!document.getElementById('bank-import-discard-${ids[1]}')`, 'the row is gone');
+  assert.equal((await api(app.url, cookie, 'GET', `/api/bank/imports/${ids[1]}`)).body.status, 'discarded');
+
+  await visit(`/bank/import/${ids[0]}`);
+  await see(page, 'This file is imported already.');
+  await visit('/bank/import/99999');
+  await see(page, 'There is nothing at this address.');
+
+  // The auditor reads the list and is offered nothing.
+  const waiting = await api(app.url, cookie, 'GET', '/api/bank/imports?status=staged');
+  assert.equal(waiting.status, 200);
+  await signInAt('/bank', VERA);
+  await see(page, 'left-first.csv');
+  assert.equal(await page.evaluate(`document.querySelectorAll('[id^="bank-import-continue-"],[id^="bank-import-discard-"]').length`), 0);
+  await visit(`/bank/import/${ids[0]}`);
+  await page.wait(`document.body.innerText.includes('bank.import')`, 'No access for the auditor');
+  assert.deepEqual(problems(page, /401|404|Failed to load resource/), []);
 });

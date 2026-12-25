@@ -303,7 +303,7 @@ update settings msg model =
                 ( "open", Just line ) ->
                     let
                         ( dialog, cmd ) =
-                            Dialog.open (openerOf mode) mode line model.dialog
+                            Dialog.open locale (openerOf mode) mode line model.dialog
                     in
                     ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, NoEffect )
 

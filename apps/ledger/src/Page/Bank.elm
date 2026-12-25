@@ -1,7 +1,8 @@
-module Page.Bank exposing (Model, Msg, init, update, view)
+module Page.Bank exposing (Model, Msg, init, overlays, update, view)
 
 {-| The bank accounts (screen 15): a card per account with the four figures of the bank
-identity, what is left to reconcile and the last import, and below them the list of imports.
+identity, what is left to reconcile and the last import, and below them the list of imports. An import that
+was left before it was finished waits there to be continued or discarded.
 -}
 
 import Api
@@ -11,16 +12,22 @@ import Copy
 import Copy.Bank as T
 import Copy.BankRules as Rules
 import Copy.Reconcile as Reconcile
+import Copy.Reports as Reports
 import Html exposing (Html)
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Klar
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
 import Klar.Icon.Business as Business
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale
+import Klar.Overlay exposing (Overlay)
 import Klar.Progress as Progress
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -37,6 +44,9 @@ type alias Model =
     { accounts : Remote (List Api.Bank.BankAccount)
     , imports : Remote (List Api.Bank.Import)
     , table : Table.State Int
+    , confirm : ConfirmDialog.State
+    , discarding : Maybe Api.Bank.Import
+    , keys : Api.Keys
     }
 
 
@@ -45,13 +55,22 @@ type Msg
     | GotImports (Result Api.Failure (List Api.Bank.Import))
     | Reload
     | TableMsg Table.Msg
+    | AskDiscard Api.Bank.Import
+    | Discard
+    | Keep
+    | ConfirmMsg ConfirmDialog.Msg
+    | Discarded (Result Api.Failure ())
+    | NoOp
 
 
-init : ( Model, Cmd Msg )
-init =
+init : String -> ( Model, Cmd Msg )
+init seed =
     ( { accounts = Remote.NotAsked |> Remote.refresh
       , imports = Remote.NotAsked |> Remote.refresh
       , table = Table.init "bank-imports"
+      , confirm = ConfirmDialog.init "bank-import-discard-dialog"
+      , discarding = Nothing
+      , keys = Api.initKeys (seed ++ "-bank")
       }
     , load
     )
@@ -59,15 +78,73 @@ init =
 
 load : Cmd Msg
 load =
-    Cmd.batch
-        [ Ui.get "/api/bank/accounts" Api.Bank.accountsDecoder GotAccounts
-        , Ui.get "/api/bank/imports?pageSize=25" Api.Bank.importsDecoder GotImports
-        ]
+    Cmd.batch [ Ui.get "/api/bank/accounts" Api.Bank.accountsDecoder GotAccounts, loadImports ]
 
 
-update : Msg -> Model -> ( Model, Cmd Msg, Effect )
-update msg model =
+loadImports : Cmd Msg
+loadImports =
+    Ui.get "/api/bank/imports?pageSize=25" Api.Bank.importsDecoder GotImports
+
+
+update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
+update settings msg model =
     case msg of
+        NoOp ->
+            ( model, Cmd.none, NoEffect )
+
+        AskDiscard import_ ->
+            ConfirmDialog.open (discardId import_) (ConfirmDialog.clearFailure model.confirm)
+                |> dialog { model | discarding = Just import_ }
+
+        Keep ->
+            if ConfirmDialog.isBusy model.confirm then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                ConfirmDialog.close model.confirm |> dialog model
+
+        ConfirmMsg inner ->
+            ConfirmDialog.update inner model.confirm |> dialog model
+
+        Discard ->
+            case ( ConfirmDialog.isBusy model.confirm, model.discarding ) of
+                ( False, Just import_ ) ->
+                    let
+                        ( key, keys ) =
+                            Api.takeKey model.keys
+                    in
+                    ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }
+                    , Api.requestIn (Settings.locale settings)
+                        { method = "POST"
+                        , path = "/api/bank/imports/" ++ String.fromInt import_.id ++ "/discard"
+                        , key = key
+                        , body = Just (Encode.object [])
+                        , decoder = Decode.succeed ()
+                        , toMsg = Discarded
+                        }
+                    , NoEffect
+                    )
+
+                _ ->
+                    ( model, Cmd.none, NoEffect )
+
+        Discarded result ->
+            let
+                settled =
+                    { model | keys = Api.settleKey result model.keys }
+            in
+            case result of
+                Ok () ->
+                    let
+                        ( closed, cmd, effect ) =
+                            ConfirmDialog.close model.confirm |> dialog { settled | imports = Remote.refresh model.imports }
+                    in
+                    -- the button that opened the dialog leaves with its row
+                    ( closed, Cmd.batch [ cmd, loadImports, Klar.focus "bank-imports-card" NoOp ], effect )
+
+                Err failure ->
+                    ( { settled | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, loadImports, Ui.unauthorized failure )
+
         GotAccounts result ->
             let
                 ( accounts, effect ) =
@@ -93,8 +170,38 @@ update msg model =
             ( { model | table = table }, Cmd.map TableMsg cmd, NoEffect )
 
 
+dialog : Model -> ( ConfirmDialog.State, Cmd ConfirmDialog.Msg ) -> ( Model, Cmd Msg, Effect )
+dialog model ( confirm, cmd ) =
+    ( { model | confirm = confirm }, Cmd.map ConfirmMsg cmd, NoEffect )
+
+
+discardId : Api.Bank.Import -> String
+discardId import_ =
+    "bank-import-discard-" ++ String.fromInt import_.id
+
+
 
 -- VIEW
+
+
+overlays : Settings -> Model -> List (Overlay Msg)
+overlays settings model =
+    let
+        locale =
+            Settings.locale settings
+    in
+    [ ConfirmDialog.view ConfirmMsg
+        [ ConfirmDialog.tone Theme.Danger
+        , ConfirmDialog.message (T.discardText locale (model.discarding |> Maybe.map .filename |> Maybe.withDefault ""))
+        , ConfirmDialog.confirmLabel (T.discard locale)
+        , ConfirmDialog.cancelLabel (T.keepImport locale)
+        , ConfirmDialog.onConfirm Discard
+        , ConfirmDialog.onCancel Keep
+        , ConfirmDialog.settings settings
+        ]
+        model.confirm
+        (T.discardTitle locale)
+    ]
 
 
 view : Context -> Model -> Html Msg
@@ -117,7 +224,7 @@ view context model =
                     [ Button.primary
                     , Button.id "bank-import"
                     , Button.icon Business.landmark
-                    , Button.href (Link.internal (Route.href Route.BankImport))
+                    , Button.href (Link.internal (Route.href (Route.BankImport Nothing)))
                     , Button.settings settings
                     ]
                     (T.importButton locale)
@@ -139,7 +246,15 @@ view context model =
             [ Table.view TableMsg
                 [ Table.ariaLabel (T.importsHeading locale)
                 , Table.settings settings
-                , Table.columns (columns settings)
+                , Table.columns
+                    (columns settings
+                        ++ (if Context.can context "bank.import" && List.any isWaiting (Remote.toMaybe model.imports |> Maybe.withDefault []) then
+                                [ Table.actions (Table.columnId "actions") (Reports.colActions locale) (rowActions settings) [ Table.width 200, Table.pinnedEnd ] ]
+
+                            else
+                                []
+                           )
+                    )
                 , Table.rowId Ids.int .id
                 , Table.remote model.imports
                 , Table.onRefresh Reload
@@ -148,7 +263,7 @@ view context model =
                         ++ (if Context.can context "bank.import" then
                                 [ EmptyState.actions
                                     [ Button.view
-                                        [ Button.primary, Button.href (Link.internal (Route.href Route.BankImport)), Button.settings settings ]
+                                        [ Button.primary, Button.href (Link.internal (Route.href (Route.BankImport Nothing))), Button.settings settings ]
                                         (T.importButton locale)
                                     ]
                                 ]
@@ -248,6 +363,7 @@ columns settings =
             Settings.locale settings
     in
     [ Table.text (Table.columnId "filename") (T.colFile locale) .filename [ Table.minWidth 160 ]
+    , Table.badge (Table.columnId "status") (T.colStatus locale) (\i -> ( statusTone i.status, T.statusName locale i.status )) [ Table.width 110 ]
     , Table.text (Table.columnId "account") (T.colAccount locale) (\i -> Locale.pick locale { nb = i.bankAccountNameNb, en = i.bankAccountName }) []
     , Table.dateTime (Table.columnId "uploadedAt") (T.colUploaded locale) .uploadedAt [ Table.width 170 ]
     , Table.text (Table.columnId "by") (T.colBy locale) .uploadedBy []
@@ -256,8 +372,45 @@ columns settings =
     , Table.int (Table.columnId "new") (T.colNew locale) .newCount [ Table.alignRight, Table.width 80 ]
     , Table.int (Table.columnId "duplicates") (T.colDuplicates locale) .duplicateCount [ Table.alignRight, Table.width 100 ]
     , Table.int (Table.columnId "errors") (T.colProblems locale) .errorCount [ Table.alignRight, Table.width 80 ]
-    , Table.badge (Table.columnId "status") (T.colStatus locale) (\i -> ( statusTone i.status, T.statusName locale i.status )) [ Table.width 110 ]
     ]
+
+
+isWaiting : Api.Bank.Import -> Bool
+isWaiting import_ =
+    import_.status == "staged"
+
+
+{-| An import that was left before it was finished: take it up again, or drop it.
+-}
+rowActions : Settings -> Api.Bank.Import -> List (Html Msg)
+rowActions settings import_ =
+    let
+        locale =
+            Settings.locale settings
+    in
+    if isWaiting import_ then
+        [ Button.view
+            [ Button.small
+            , Button.secondary
+            , Button.id ("bank-import-continue-" ++ String.fromInt import_.id)
+            , Button.href (Link.internal (Route.href (Route.BankImport (Just import_.id))))
+            , Button.ariaLabel (T.continueImportOf locale import_.filename)
+            , Button.settings settings
+            ]
+            (T.continueImport locale)
+        , Button.view
+            [ Button.small
+            , Button.ghost
+            , Button.id (discardId import_)
+            , Button.onClick (AskDiscard import_)
+            , Button.ariaLabel (T.discardImportOf locale import_.filename)
+            , Button.settings settings
+            ]
+            (T.discardShort locale)
+        ]
+
+    else
+        []
 
 
 periodText : Settings -> Api.Bank.Import -> String

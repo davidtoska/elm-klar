@@ -102,7 +102,11 @@ test('the filter bar narrows the list by country, a saved view survives, and the
   await open(`/suppliers/${row.id}/edit`, 'Edit supplier');
   await see(page, 'Default account');
   await see(page, row.defaultAccount.split(' ')[0]);
-  await page.navigate(app.url + `/suppliers/${row.id}`);
+  // ledger-r-6: a saved edit is seen on the supplier's page.
+  await fill(page, 'City', 'Molde');
+  await click(page, 'button', 'Save');
+  await page.wait(`location.pathname === '/suppliers/${row.id}'`, 'the page of the supplier');
+  await see(page, 'Molde');
   await page.wait(`!!document.getElementById('supplier-facts')`, 'facts');
   await see(page, 'Default account');
 });

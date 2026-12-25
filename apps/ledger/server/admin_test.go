@@ -62,7 +62,7 @@ func TestRolePermissionsTakeEffect(t *testing.T) {
 	if r := h.send("controller", "PUT", "/api/roles", map[string]any{"permissions": out}); r.status != 403 {
 		t.Fatalf("a controller changes roles: %d", r.status)
 	}
-	if r := h.send("admin", "PUT", "/api/roles", map[string]any{"permissions": out}); r.status != 200 {
+	if r := h.send("admin", "PUT", "/api/roles", map[string]any{"permissions": out, "version": got.str("version")}); r.status != 200 {
 		t.Fatalf("put roles: %d %v", r.status, r.body)
 	}
 	if r := h.send("sales", "POST", "/api/invoices/bulk/issue", map[string]any{"ids": []int64{}}); r.status != 403 {
@@ -79,6 +79,45 @@ func TestRolePermissionsTakeEffect(t *testing.T) {
 	}
 	if r := h.send("admin", "PUT", "/api/roles", map[string]any{"permissions": out}); r.status != 422 || r.str("code") != "adminFixed" {
 		t.Fatalf("admin dropped: %d %v", r.status, r.body)
+	}
+}
+
+// ledger-r-1: the second of two administrators does not undo what the first one saved.
+func TestRolesSavedFromAnOldMatrixAreRefused(t *testing.T) {
+	h := newHarness(t, 10)
+	old := h.get("admin", "/api/roles")
+	with := func(permission string, r reply) []map[string]any {
+		var out []map[string]any
+		for _, p := range r.items2("permissions") {
+			held := append([]any{}, p["roles"].([]any)...)
+			if p["permission"] == permission {
+				held = append(held, "sales")
+			}
+			out = append(out, map[string]any{"permission": p["permission"], "roles": held})
+		}
+		return out
+	}
+	first := h.send("admin", "PUT", "/api/roles", map[string]any{"permissions": with("bank.read", old), "version": old.str("version")})
+	if first.status != 200 || first.str("version") == old.str("version") || first.str("version") == "" {
+		t.Fatalf("the first save: %d, version %q after %q", first.status, first.str("version"), old.str("version"))
+	}
+	second := map[string]any{"permissions": with("account.manage", old), "version": old.str("version")}
+	r := h.send("admin", "PUT", "/api/roles", second)
+	current, _ := r.body["current"].(map[string]any)
+	if r.status != 409 || r.str("code") != "conflict" || current["version"] != first.str("version") {
+		t.Fatalf("the second save: %d %v", r.status, r.body)
+	}
+	if h.count(`SELECT COUNT(*) FROM role_permissions WHERE role='sales' AND permission='bank.read'`) != 1 {
+		t.Fatal("the permission the first save gave is gone")
+	}
+	if nb := h.sendLang("admin", "nb", "PUT", "/api/roles", second); !strings.Contains(nb.str("message"), "endret rollene") {
+		t.Fatalf("not in Norwegian: %v", nb.body)
+	}
+	if r := h.send("admin", "PUT", "/api/roles", map[string]any{"permissions": with("account.manage", first), "version": first.str("version")}); r.status != 200 {
+		t.Fatalf("saved again from the new matrix: %d %v", r.status, r.body)
+	}
+	if h.count(`SELECT COUNT(*) FROM role_permissions WHERE role='sales' AND permission IN ('bank.read','account.manage')`) != 2 {
+		t.Fatal("both changes should stand")
 	}
 }
 

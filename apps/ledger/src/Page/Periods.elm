@@ -265,17 +265,23 @@ statusName settings status =
 columns : Settings -> List String -> String -> List (Table.Column Api.Reports.Period Msg)
 columns settings permissions me =
     [ Table.text (Table.columnId "label") (Reports.colPeriod (Settings.locale settings)) .label [ Table.width 110, Table.cell (\p -> Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.PeriodDetail p.id))) p.label) ]
-    , Table.badge (Table.columnId "status") (Reports.colStatus (Settings.locale settings)) (\p -> statusName settings p.status) []
+    , Table.badge (Table.columnId "status") (Reports.colStatus (Settings.locale settings)) (\p -> statusName settings p.status) [ Table.width 160 ]
     , Table.int (Table.columnId "entries") (Reports.colEntries (Settings.locale settings)) .entries [ Table.alignRight, Table.width 90 ]
     , Table.int (Table.columnId "drafts") (Reports.colDrafts (Settings.locale settings)) .drafts [ Table.alignRight, Table.width 90 ]
     , Table.text (Table.columnId "requestedBy") (Reports.colRequestedBy (Settings.locale settings)) .requestedBy [ Table.unsortable ]
     , Table.text (Table.columnId "closedBy") (Reports.colClosedBy (Settings.locale settings)) .closedBy [ Table.unsortable ]
     , Table.text (Table.columnId "note") (Reports.colNote (Settings.locale settings)) (.note >> P.note (Settings.locale settings)) [ Table.unsortable, Table.minWidth 160 ]
-    , Table.text (Table.columnId "actions") (Reports.colActions (Settings.locale settings)) (\_ -> "") [ Table.unsortable, Table.minWidth 220, Table.cell (actions settings permissions me) ]
     ]
+        ++ (if Ui.roleOf permissions "period.requestClose" || Ui.roleOf permissions "period.approve" then
+                -- pinned: the seven columns before it are wider than the page at 1280 px
+                [ Table.actions (Table.columnId "actions") (Reports.colActions (Settings.locale settings)) (actions settings permissions me) [ Table.width 230, Table.wrap, Table.pinnedEnd ] ]
+
+            else
+                []
+           )
 
 
-actions : Settings -> List String -> String -> Api.Reports.Period -> Html Msg
+actions : Settings -> List String -> String -> Api.Reports.Period -> List (Html Msg)
 actions settings permissions me p =
     let
         button action label tone =
@@ -291,14 +297,14 @@ actions settings permissions me p =
     case p.status of
         "open" ->
             if p.next && Ui.roleOf permissions "period.requestClose" then
-                button DoRequest (Reports.requestClose (Settings.locale settings)) Button.secondary
+                [ button DoRequest (Reports.requestClose (Settings.locale settings)) Button.secondary ]
 
             else
-                Html.text ""
+                []
 
         "closing" ->
             if Ui.roleOf permissions "period.approve" then
-                Layout.row [ Layout.gap 2, Layout.wrap ]
+                [ Layout.row [ Layout.gap 2, Layout.wrap ]
                     [ if p.requestedBy == me then
                         Text.caption (Reports.ownRequestHint (Settings.locale settings))
 
@@ -306,12 +312,13 @@ actions settings permissions me p =
                         button DoApprove (Reports.approveClose (Settings.locale settings)) Button.primary
                     , button DoReject (Reports.rejectClose (Settings.locale settings)) Button.secondary
                     ]
+                ]
 
             else
-                Html.text ""
+                []
 
         _ ->
-            Html.text ""
+            []
 
 
 view : Settings -> List String -> String -> Model -> Html Msg

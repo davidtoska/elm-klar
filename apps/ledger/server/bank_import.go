@@ -435,6 +435,9 @@ func commitImport(c *Ctx) (any, error) {
 		c.stamp(), written, written, id); err != nil {
 		return nil, err
 	}
+	if err := c.recountWaiting(accountID, id); err != nil {
+		return nil, err
+	}
 	if err := c.audit("bank.import", "bank_import", id, fmt.Sprintf("%d new lines", written)); err != nil {
 		return nil, err
 	}
@@ -463,6 +466,21 @@ func commitImport(c *Ctx) (any, error) {
 		}
 	}
 	return out, nil
+}
+
+// recountWaiting marks the lines this import wrote as duplicates in the imports of the same account that
+// still wait, so one that is taken up again later says how many lines are left to import.
+func (c *Ctx) recountWaiting(accountID, id int64) error {
+	if _, err := c.db.Exec(`UPDATE bank_import_rows SET duplicate=1 WHERE duplicate=0 AND problem=''
+   AND import_id IN (SELECT id FROM bank_imports WHERE bank_account_id=? AND status='staged')
+   AND fingerprint IN (SELECT fingerprint FROM bank_transactions WHERE bank_account_id=? AND import_id=?)`, accountID, accountID, id); err != nil {
+		return err
+	}
+	_, err := c.db.Exec(`UPDATE bank_imports SET
+   new_count=(SELECT COUNT(*) FROM bank_import_rows r WHERE r.import_id=bank_imports.id AND r.problem='' AND r.duplicate=0),
+   duplicate_count=(SELECT COUNT(*) FROM bank_import_rows r WHERE r.import_id=bank_imports.id AND r.problem='' AND r.duplicate=1)
+ WHERE bank_account_id=? AND status='staged'`, accountID)
+	return err
 }
 
 // acceptImported matches the lines of an import that have an exact match, as one batch.

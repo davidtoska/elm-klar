@@ -7,6 +7,7 @@ current one asked for. The server refuses a wrong current password and one under
 import Api
 import Copy.Admin as A
 import Html exposing (Html)
+import Html.Events
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
@@ -24,10 +25,12 @@ type alias Model =
     { name : String
     , nameFailure : Maybe Api.Failure
     , nameSaved : Bool
+    , nameBusy : Bool
     , current : PasswordInput.State
     , next : PasswordInput.State
     , passwordFailure : Maybe Api.Failure
     , passwordSaved : Bool
+    , passwordBusy : Bool
     , keys : Api.Keys
     }
 
@@ -48,10 +51,12 @@ init seed =
     ( { name = ""
       , nameFailure = Nothing
       , nameSaved = False
+      , nameBusy = False
       , current = PasswordInput.init "profile-current"
       , next = PasswordInput.init "profile-new"
       , passwordFailure = Nothing
       , passwordSaved = False
+      , passwordBusy = False
       , keys = Api.initKeys (seed ++ "-profile")
       }
     , Ui.get "/api/session" (Decode.at [ "user", "name" ] Decode.string) GotName
@@ -71,27 +76,31 @@ update settings msg model =
             ( { model | name = v, nameFailure = Nothing, nameSaved = False }, Cmd.none, NoEffect )
 
         SaveName ->
-            let
-                ( key, keys ) =
-                    Api.takeKey model.keys
-            in
-            ( { model | keys = keys, nameFailure = Nothing, nameSaved = False }
-            , Api.requestIn (Settings.locale settings)
-                { method = "PUT"
-                , path = "/api/session/profile"
-                , key = key
-                , body = Just (Encode.object [ ( "name", Encode.string model.name ) ])
-                , decoder = Decode.oneOf [ Decode.field "name" Decode.string, Decode.succeed (String.trim model.name) ]
-                , toMsg = NameDone
-                }
-            , NoEffect
-            )
+            if model.nameBusy || model.passwordBusy then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                let
+                    ( key, keys ) =
+                        Api.takeKey model.keys
+                in
+                ( { model | keys = keys, nameFailure = Nothing, nameSaved = False, nameBusy = True }
+                , Api.requestIn (Settings.locale settings)
+                    { method = "PUT"
+                    , path = "/api/session/profile"
+                    , key = key
+                    , body = Just (Encode.object [ ( "name", Encode.string model.name ) ])
+                    , decoder = Decode.oneOf [ Decode.field "name" Decode.string, Decode.succeed (String.trim model.name) ]
+                    , toMsg = NameDone
+                    }
+                , NoEffect
+                )
 
         NameDone (Ok name) ->
-            ( { model | name = name, nameSaved = True, keys = Api.settleKey (Ok ()) model.keys }, Cmd.none, Renamed name )
+            ( { model | name = name, nameSaved = True, nameBusy = False, keys = Api.settleKey (Ok ()) model.keys }, Cmd.none, Renamed name )
 
         NameDone (Err failure) ->
-            ( { model | nameFailure = Just failure, keys = Api.settleKey (Err failure) model.keys }, Cmd.none, unauthorized failure )
+            ( { model | nameFailure = Just failure, nameBusy = False, keys = Api.settleKey (Err failure) model.keys }, Cmd.none, unauthorized failure )
 
         CurrentMsg inner ->
             let
@@ -108,31 +117,36 @@ update settings msg model =
             ( { model | next = state, passwordFailure = Nothing, passwordSaved = False }, Cmd.map NextMsg cmd, NoEffect )
 
         SavePassword ->
-            let
-                ( key, keys ) =
-                    Api.takeKey model.keys
-            in
-            ( { model | keys = keys, passwordFailure = Nothing, passwordSaved = False }
-            , Api.requestIn (Settings.locale settings)
-                { method = "POST"
-                , path = "/api/session/password"
-                , key = key
-                , body =
-                    Just
-                        (Encode.object
-                            [ ( "current", Encode.string (PasswordInput.value model.current) )
-                            , ( "new", Encode.string (PasswordInput.value model.next) )
-                            ]
-                        )
-                , decoder = Decode.succeed ()
-                , toMsg = PasswordDone
-                }
-            , NoEffect
-            )
+            if model.nameBusy || model.passwordBusy then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                let
+                    ( key, keys ) =
+                        Api.takeKey model.keys
+                in
+                ( { model | keys = keys, passwordFailure = Nothing, passwordSaved = False, passwordBusy = True }
+                , Api.requestIn (Settings.locale settings)
+                    { method = "POST"
+                    , path = "/api/session/password"
+                    , key = key
+                    , body =
+                        Just
+                            (Encode.object
+                                [ ( "current", Encode.string (PasswordInput.value model.current) )
+                                , ( "new", Encode.string (PasswordInput.value model.next) )
+                                ]
+                            )
+                    , decoder = Decode.succeed ()
+                    , toMsg = PasswordDone
+                    }
+                , NoEffect
+                )
 
         PasswordDone (Ok ()) ->
             ( { model
                 | passwordSaved = True
+                , passwordBusy = False
                 , current = PasswordInput.clear model.current
                 , next = PasswordInput.clear model.next
                 , keys = Api.settleKey (Ok ()) model.keys
@@ -142,7 +156,7 @@ update settings msg model =
             )
 
         PasswordDone (Err failure) ->
-            ( { model | passwordFailure = Just failure, keys = Api.settleKey (Err failure) model.keys }, Cmd.none, unauthorized failure )
+            ( { model | passwordFailure = Just failure, passwordBusy = False, keys = Api.settleKey (Err failure) model.keys }, Cmd.none, unauthorized failure )
 
 
 unauthorized : Api.Failure -> Effect
@@ -185,7 +199,7 @@ view settings model =
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings { title = A.profile locale, subtitle = "", back = Nothing, actions = [], badges = [] }
         , Card.view [ Card.title (A.nameLabel locale), Card.headingLevel 2 ]
-            [ Layout.stack [ Layout.gap 3 ]
+            [ enterSaves SaveName
                 [ TextInput.view
                     [ TextInput.id "profile-name"
                     , TextInput.label (A.nameLabel locale)
@@ -196,11 +210,11 @@ view settings model =
                     ]
                 , saved "profile-name-saved" model.nameSaved
                 , refused "profile-name-failed" model.nameFailure [ "name" ]
-                , Button.view [ Button.primary, Button.id "profile-save-name", Button.onClick SaveName, Button.settings settings ] (A.save locale)
+                , Button.view [ Button.primary, Button.submit, Button.id "profile-save-name", Button.loading model.nameBusy, Button.settings settings ] (A.save locale)
                 ]
             ]
         , Card.view [ Card.title (A.passwordLabel locale), Card.headingLevel 2 ]
-            [ Layout.stack [ Layout.gap 3 ]
+            [ enterSaves SavePassword
                 [ PasswordInput.view CurrentMsg
                     [ PasswordInput.label (A.profileCurrent locale)
                     , PasswordInput.currentPassword
@@ -218,7 +232,14 @@ view settings model =
                     model.next
                 , saved "profile-password-saved" model.passwordSaved
                 , refused "profile-password-failed" model.passwordFailure [ "current", "new" ]
-                , Button.view [ Button.primary, Button.id "profile-save-password", Button.onClick SavePassword, Button.settings settings ] (A.save locale)
+                , Button.view [ Button.primary, Button.submit, Button.id "profile-save-password", Button.loading model.passwordBusy, Button.settings settings ] (A.save locale)
                 ]
             ]
         ]
+
+
+{-| The fields of one card as a form of their own, so that Enter in any of them saves.
+-}
+enterSaves : Msg -> List (Html Msg) -> Html Msg
+enterSaves save fields =
+    Html.form [ Html.Events.onSubmit save ] [ Layout.stack [ Layout.gap 3 ] fields ]

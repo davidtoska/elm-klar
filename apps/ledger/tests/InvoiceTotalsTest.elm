@@ -37,15 +37,26 @@ vectors =
 suite : Test
 suite =
     describe "the editor's totals against the server's rounding rule"
-        (vectors
-            |> List.map
-                (\v ->
-                    test v.name <|
-                        \_ ->
-                            let
-                                t =
-                                    InvoiceTotals.totals v.lines
-                            in
-                            Expect.equal ( v.net, v.vat ) ( t.net, t.vat )
-                )
+        (List.map
+            (\( name, typed, expected ) ->
+                test name <| \_ -> InvoiceTotals.line typed |> Expect.equal expected
+            )
+            [ ( "a typed line in the units of the server", { quantity = 3, unitPrice = 8400.5, discount = 12.5, rateBp = 2500 }, Just (line 3 840050 1250 2500) )
+            , ( "an empty line counts nothing", { quantity = 1, unitPrice = 0, discount = 0, rateBp = 2500 }, Just (line 1 0 0 2500) )
+            , ( "ledger-r-4: 2.5 units are left out, not counted as 3", { quantity = 2.5, unitPrice = 8400, discount = 0, rateBp = 2500 }, Nothing )
+            , ( "ledger-r-4: nor 1.4 as 1", { quantity = 1.4, unitPrice = 8400, discount = 0, rateBp = 2500 }, Nothing )
+            , ( "a discount over 100 percent is left out", { quantity = 1, unitPrice = 8400, discount = 120, rateBp = 2500 }, Nothing )
+            ]
+            ++ (vectors
+                    |> List.map
+                        (\v ->
+                            test v.name <|
+                                \_ ->
+                                    let
+                                        t =
+                                            InvoiceTotals.totals v.lines
+                                    in
+                                    Expect.equal ( v.net, v.vat ) ( t.net, t.vat )
+                        )
+               )
         )

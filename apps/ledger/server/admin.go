@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"fmt"
 	"sort"
 	"strings"
@@ -370,13 +372,28 @@ func changeOwnPassword(c *Ctx) (any, error) {
 
 // ---- roles ----
 
-func listRoles(c *Ctx) (any, error) {
+// rolesOut is the matrix, and the version a save has to name: a digest of what the matrix says, so it
+// changes with every permission and needs no counter.
+type rolesOut struct {
+	Roles       []string   `json:"roles"`
+	Permissions []grantOut `json:"permissions"`
+	Version     string     `json:"version"`
+}
+
+type grantOut struct {
+	Permission string   `json:"permission"`
+	Roles      []string `json:"roles"`
+}
+
+func listRoles(_ *Ctx) (any, error) { return currentRoles(), nil }
+
+func currentRoles() rolesOut {
 	keys := make([]string, 0, len(permissions))
 	for p := range permissions {
 		keys = append(keys, p)
 	}
 	sort.Strings(keys)
-	items := []map[string]any{}
+	items, digest := []grantOut{}, sha256.New()
 	for _, p := range keys {
 		held := []string{}
 		for _, r := range roles {
@@ -384,19 +401,22 @@ func listRoles(c *Ctx) (any, error) {
 				held = append(held, r)
 			}
 		}
-		items = append(items, map[string]any{"permission": p, "roles": held})
+		items = append(items, grantOut{Permission: p, Roles: held})
+		fmt.Fprintf(digest, "%s:%s\n", p, strings.Join(held, ","))
 	}
-	return map[string]any{"roles": roles, "permissions": items}, nil
+	return rolesOut{Roles: roles, Permissions: items, Version: hex.EncodeToString(digest.Sum(nil))[:16]}
 }
 
 // putRoles replaces the matrix. The admin keeps every permission; unknown roles and permissions
-// are refused; the cache is reloaded before the answer.
+// are refused, and so is a save made from a matrix that someone else has changed since; the cache is
+// reloaded before the answer.
 func putRoles(c *Ctx) (any, error) {
 	var in struct {
 		Permissions []struct {
 			Permission string   `json:"permission"`
 			Roles      []string `json:"roles"`
 		} `json:"permissions"`
+		Version string `json:"version"`
 	}
 	if err := c.decode(&in); err != nil {
 		return nil, err
@@ -420,6 +440,11 @@ func putRoles(c *Ctx) (any, error) {
 	}
 	if len(seen) != len(permissions) {
 		return nil, fail(422, "incomplete", "Send every permission.")
+	}
+	if cur := currentRoles(); in.Version != cur.Version {
+		p := fail(409, "conflict", "Someone else changed the roles. Review their changes before saving.").(*Problem)
+		p.Current = cur
+		return nil, p
 	}
 	var before, after []string
 	old, _ := c.db.Query(`SELECT role||':'||permission FROM role_permissions`)

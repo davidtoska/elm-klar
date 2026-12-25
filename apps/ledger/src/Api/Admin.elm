@@ -22,7 +22,7 @@ type alias Grant =
 
 
 type alias Grants =
-    { roles : List String, permissions : List Grant }
+    { roles : List String, permissions : List Grant, version : String }
 
 
 userDecoder : Decoder UserRow
@@ -52,3 +52,4 @@ grantsDecoder =
                     (Decode.field "roles" (Decode.list Decode.string))
                 )
             )
+        |> req "version" Decode.string

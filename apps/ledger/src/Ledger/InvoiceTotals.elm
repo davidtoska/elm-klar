@@ -1,4 +1,4 @@
-module Ledger.InvoiceTotals exposing (Line, Totals, totals)
+module Ledger.InvoiceTotals exposing (Line, Totals, line, totals)
 
 {-| The totals card of the invoice editor, as the server computes them (`priceLines` in
 `server/invoices.go`): a line's net is quantity times unit price (minor units) less the
@@ -22,6 +22,29 @@ type alias Totals =
     , groups : List ( Int, Int, Int )
     , vat : Int
     }
+
+
+{-| A line as it is typed, or nothing while one of its numbers cannot be saved (2.5 units, a discount of
+120 percent): the totals leave it out rather than count a number nobody typed.
+-}
+line : { quantity : Float, unitPrice : Float, discount : Float, rateBp : Int } -> Maybe Line
+line typed =
+    if
+        (typed.quantity == toFloat (round typed.quantity))
+            && (typed.quantity >= 0)
+            && (typed.unitPrice >= 0)
+            && (typed.discount >= 0)
+            && (typed.discount <= 100)
+    then
+        Just
+            { quantity = round typed.quantity
+            , unitMinor = round (typed.unitPrice * 100)
+            , discountBp = round (typed.discount * 100)
+            , rateBp = typed.rateBp
+            }
+
+    else
+        Nothing
 
 
 lineNet : Line -> Int

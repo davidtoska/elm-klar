@@ -4,21 +4,20 @@ module Page.BankImport exposing (Model, Msg, init, subscriptions, update, view)
 `UploadQueue` (recipe 9): the file goes up as multipart with one Idempotency-Key, and the server
 stages its rows. (2) The columns the server guessed, as settings the person corrects; every
 change reads the file again and shows the first rows as they are now read, with a problem on
-the row that has one. (3) The counts, and the import itself, which writes the new lines.
+the row that has one. (3) The counts, and the import itself, which writes the new lines. An import that
+was left has an address of its own, `/bank/import/:id`, which opens at step 2.
 -}
 
 import Api
 import Api.Bank
+import Copy
 import Copy.Bank as T
-import Copy.Reconcile as Reconcile
-import Dict
 import File exposing (File)
 import Html exposing (Html)
 import Http
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
-import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Ids as Ids
@@ -26,6 +25,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale
 import Klar.Remote as Remote exposing (Remote)
+import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Stat as Stat
@@ -34,6 +34,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.UploadQueue as UploadQueue
+import Page.BankImportParts as Parts
 import Page.BankMapping as Mapping
 import Route
 import Ui exposing (Effect(..))
@@ -58,6 +59,8 @@ type alias Model =
     , uploads : List Entry
     , nextId : Int
     , uploadProblem : Maybe Api.Failure
+    , resumed : Maybe Int
+    , left : Remote Api.Bank.Import
     , staged : Maybe Api.Bank.Import
     , fields : Mapping.Fields
     , phase : Phase
@@ -69,7 +72,9 @@ type alias Model =
 
 
 type Msg
-    = GotAccounts (Result Api.Failure (List Api.Bank.BankAccount))
+    = GotLeft (Result Api.Failure Api.Bank.Import)
+    | ReloadLeft
+    | GotAccounts (Result Api.Failure (List Api.Bank.BankAccount))
     | AccountMsg (Select.Msg Int)
     | QueueMsg UploadQueue.Msg
     | Add (List File)
@@ -93,8 +98,10 @@ type Msg
     | NoOp
 
 
-init : String -> ( Model, Cmd Msg )
-init seed =
+{-| `resumed` is the import of the address, one that was left before it was finished.
+-}
+init : String -> Maybe Int -> ( Model, Cmd Msg )
+init seed resumed =
     ( { keys = Api.initKeys seed
       , accounts = Remote.NotAsked |> Remote.refresh
       , account = Select.init "bank-import-account"
@@ -102,6 +109,13 @@ init seed =
       , uploads = []
       , nextId = 1
       , uploadProblem = Nothing
+      , resumed = resumed
+      , left =
+            if resumed == Nothing then
+                Remote.NotAsked
+
+            else
+                Remote.refresh Remote.NotAsked
       , staged = Nothing
       , fields = Mapping.init
       , phase = Choose
@@ -110,8 +124,18 @@ init seed =
       , writeFailure = Nothing
       , table = Table.init "bank-import-rows"
       }
-    , loadAccounts
+    , Cmd.batch [ loadAccounts, loadLeft resumed ]
     )
+
+
+loadLeft : Maybe Int -> Cmd Msg
+loadLeft resumed =
+    case resumed of
+        Just id ->
+            Ui.get ("/api/bank/imports/" ++ String.fromInt id) Api.Bank.importDecoder GotLeft
+
+        Nothing ->
+            Cmd.none
 
 
 loadAccounts : Cmd Msg
@@ -138,6 +162,28 @@ update settings msg model =
     case msg of
         NoOp ->
             ( model, Cmd.none, NoEffect )
+
+        GotLeft result ->
+            let
+                ( left, effect ) =
+                    Ui.settle model.left result
+            in
+            case result of
+                Ok found ->
+                    if found.status == "staged" then
+                        ( { model | left = left, staged = Just found, fields = Mapping.sync found.mapping model.fields, phase = Columns }
+                        , Klar.focus "bank-import-columns" NoOp
+                        , effect
+                        )
+
+                    else
+                        ( { model | left = left }, Cmd.none, effect )
+
+                Err _ ->
+                    ( { model | left = left }, Cmd.none, effect )
+
+        ReloadLeft ->
+            ( { model | left = Remote.refresh model.left }, loadLeft model.resumed, NoEffect )
 
         GotAccounts result ->
             let
@@ -350,13 +396,13 @@ update settings msg model =
             in
             case result of
                 Ok () ->
-                    ( reset { model | keys = keys }, Klar.focus "bank-upload" NoOp, NoEffect )
+                    startOver { model | keys = keys }
 
                 Err failure ->
                     ( { model | keys = keys, busy = False, writeFailure = Just failure }, Cmd.none, Ui.unauthorized failure )
 
         Another ->
-            ( reset model, loadAccounts, NoEffect )
+            startOver model
 
         TableMsg inner ->
             let
@@ -364,6 +410,17 @@ update settings msg model =
                     Table.update inner model.table
             in
             ( { model | table = table }, Cmd.map TableMsg cmd, NoEffect )
+
+
+{-| Back to the first step. At the address of one import that is another address.
+-}
+startOver : Model -> ( Model, Cmd Msg, Effect )
+startOver model =
+    if model.resumed == Nothing then
+        ( reset model, Cmd.batch [ loadAccounts, Klar.focus "bank-upload" NoOp ], NoEffect )
+
+    else
+        ( model, Cmd.none, GoTo (Route.href (Route.BankImport Nothing)) )
 
 
 reset : Model -> Model
@@ -508,9 +565,14 @@ view settings model =
             , actions = []
             , badges = []
             }
-        , Stepper.progress
-            [ Stepper.current step, Stepper.ariaLabel (T.stepLabel locale), Stepper.settings settings ]
-            [ Stepper.step (T.stepFile locale), Stepper.step (T.stepColumns locale), Stepper.step (T.stepReview locale) ]
+        , if model.phase == Choose && model.resumed /= Nothing then
+            -- on its way, or not waiting any more: there is no step to be at
+            Html.text ""
+
+          else
+            Stepper.progress
+                [ Stepper.current step, Stepper.ariaLabel (T.stepLabel locale), Stepper.settings settings ]
+                [ Stepper.step (T.stepFile locale), Stepper.step (T.stepColumns locale), Stepper.step (T.stepReview locale) ]
         , case ( model.phase, model.staged ) of
             ( Columns, Just staged ) ->
                 columnsStep settings model staged
@@ -519,10 +581,19 @@ view settings model =
                 reviewStep settings model staged
 
             ( Done, Just staged ) ->
-                doneStep settings staged
+                Parts.doneStep settings Another staged
 
             _ ->
-                chooseStep settings model
+                if model.resumed == Nothing then
+                    chooseStep settings model
+
+                else
+                    Layout.stack [ Layout.gap 4 ]
+                        (RemoteView.view
+                            [ RemoteView.onRetry ReloadLeft, RemoteView.loadingLabel (Copy.loading locale), RemoteView.settings settings ]
+                            model.left
+                            (\left -> [ Parts.notWaiting settings left ])
+                        )
         ]
 
 
@@ -566,34 +637,11 @@ chooseStep settings model =
                 { label = T.uploadLabel locale, ids = Ids.int, uploads = List.map toUpload model.uploads, onAdd = Add }
                 model.queue
             , Text.caption (T.fileHelp locale)
-            , failureAlert settings (T.uploadFailed locale) model.uploadProblem
+            , Parts.failureAlert settings (T.uploadFailed locale) model.uploadProblem
             , Layout.stack [ Layout.gap 1 ]
                 (Text.caption (T.sampleHeading locale) :: List.map sample [ "utf8", "cp1252", "iso" ])
             ]
         ]
-
-
-{-| What the server said went wrong: its message and the text of each field.
--}
-failureAlert : Settings -> String -> Maybe Api.Failure -> Html Msg
-failureAlert settings title failure =
-    case failure of
-        Nothing ->
-            Html.text ""
-
-        Just f ->
-            let
-                reasons =
-                    Dict.values f.fields
-            in
-            Alert.view
-                [ Alert.tone Theme.Danger, Alert.title title, Alert.id "bank-import-failure", Alert.settings settings ]
-                (if List.isEmpty reasons then
-                    f.message
-
-                 else
-                    String.join " " reasons
-                )
 
 
 columnsStep : Settings -> Model -> Api.Bank.Import -> Html Msg
@@ -616,15 +664,15 @@ columnsStep settings model staged =
 
                   else
                     Html.text ""
-                , failureAlert settings (T.saveFailed locale) model.writeFailure
+                , Parts.failureAlert settings (T.saveFailed locale) model.writeFailure
                 ]
             ]
-        , problemsAlert settings staged
+        , Parts.problemsAlert settings staged
         , Card.view [ Card.title (T.previewHeading locale), Card.headingLevel 2, Card.id "bank-import-preview" ]
             [ Table.view TableMsg
                 [ Table.ariaLabel (T.previewHeading locale)
                 , Table.settings settings
-                , Table.columns (previewColumns settings)
+                , Table.columns (Parts.previewColumns settings)
                 , Table.rowId Ids.int .rowNo
                 , Table.remote (Remote.Loaded staged.rows)
                 , Table.rowTone
@@ -660,48 +708,6 @@ guard model msg =
         msg
 
 
-problemsAlert : Settings -> Api.Bank.Import -> Html Msg
-problemsAlert settings staged =
-    if staged.errorCount == 0 then
-        Html.text ""
-
-    else
-        Alert.viewWith [ Alert.tone Theme.Warning, Alert.id "bank-import-problems", Alert.settings settings ]
-            [ Text.paragraph (T.problemsAlert (Settings.locale settings) staged.errorCount)
-            , Layout.stack [ Layout.gap 1 ]
-                (List.map (\r -> Text.caption (T.colRow (Settings.locale settings) ++ " " ++ String.fromInt r.rowNo ++ ": " ++ r.problem)) staged.problems)
-            ]
-
-
-previewColumns : Settings -> List (Table.Column Api.Bank.ImportRow Msg)
-previewColumns settings =
-    let
-        locale =
-            Settings.locale settings
-    in
-    [ Table.int (Table.columnId "rowNo") (T.colRow locale) .rowNo [ Table.alignRight, Table.width 70, Table.unsortable ]
-    , Table.text (Table.columnId "date") (T.colDate locale) (\r -> Ui.date settings r.date) [ Table.width 120, Table.unsortable ]
-    , Table.text (Table.columnId "text") (T.colText locale) .text [ Table.minWidth 200, Table.unsortable ]
-    , Table.money (Table.columnId "amount") (T.colAmount locale) .amount [ Table.unsortable ]
-    , Table.text (Table.columnId "reference") (T.colReference locale) .reference [ Table.unsortable ]
-    , Table.text (Table.columnId "kid") "KID" .kid [ Table.unsortable ]
-    , Table.text (Table.columnId "counterparty") (T.colCounterparty locale) .counterparty [ Table.unsortable, Table.minWidth 160 ]
-    , Table.badge (Table.columnId "status")
-        (T.colStatus locale)
-        (\r ->
-            if not (String.isEmpty r.problem) then
-                ( Theme.Danger, r.problem )
-
-            else if r.duplicate then
-                ( Theme.Neutral, T.rowDuplicate locale )
-
-            else
-                ( Theme.Success, T.rowNew locale )
-        )
-        [ Table.minWidth 200, Table.unsortable ]
-    ]
-
-
 reviewStep : Settings -> Model -> Api.Bank.Import -> Html Msg
 reviewStep settings model staged =
     let
@@ -730,8 +736,8 @@ reviewStep settings model staged =
                     , Stat.view [ Stat.label (T.exactLabel locale), Stat.int staged.exactCount, Stat.caption (T.exactOf locale staged.exactCount staged.newCount), Stat.settings settings ]
                     , Stat.view [ Stat.label (T.colPeriod locale), Stat.value period, Stat.settings settings ]
                     ]
-                , problemsAlert settings staged
-                , failureAlert settings (T.cannotImport locale) model.writeFailure
+                , Parts.problemsAlert settings staged
+                , Parts.failureAlert settings (T.cannotImport locale) model.writeFailure
                 ]
             ]
         , Layout.row [ Layout.gap 3, Layout.wrap ]
@@ -764,29 +770,3 @@ acceptButton settings model staged =
 
     else
         Html.text ""
-
-
-doneStep : Settings -> Api.Bank.Import -> Html Msg
-doneStep settings staged =
-    let
-        locale =
-            Settings.locale settings
-    in
-    Card.view [ Card.title (T.doneTitle locale), Card.headingLevel 2, Card.id "bank-import-done" ]
-        [ Layout.stack [ Layout.gap 3 ]
-            [ Alert.view
-                [ Alert.tone Theme.Success, Alert.id "bank-import-result", Alert.settings settings ]
-                (T.doneText locale staged.newCount staged.duplicateCount (Locale.pick locale { nb = staged.bankAccountNameNb, en = staged.bankAccountName })
-                    ++ T.postedText locale staged.acceptedCount staged.rulesCount
-                )
-            , Layout.row [ Layout.gap 3, Layout.wrap ]
-                [ Button.view
-                    [ Button.primary, Button.id "bank-import-to-bank", Button.href (Link.internal (Route.href Route.Bank)), Button.settings settings ]
-                    (T.goToBank locale)
-                , Button.view
-                    [ Button.secondary, Button.id "bank-import-reconcile", Button.href (Link.internal (Route.href (Route.Reconcile staged.bankAccountId))), Button.settings settings ]
-                    (Reconcile.reconcileLink locale)
-                , Button.view [ Button.secondary, Button.id "bank-import-another", Button.onClick Another, Button.settings settings ] (T.importAnother locale)
-                ]
-            ]
-        ]

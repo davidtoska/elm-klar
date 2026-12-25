@@ -438,7 +438,7 @@ update settings msg model =
                 Ok saved ->
                     ( { model | form = Form.markClean state, keys = keys, base = Just saved }
                     , Cmd.map FormMsg cmd
-                    , GoTo (Route.href Route.Suppliers)
+                    , GoTo (leaveTo model)
                     )
 
                 Err failure ->
@@ -558,6 +558,13 @@ viewConflict settings model =
                 ]
 
 
+{-| Where Save and Cancel go: the page of the supplier that was edited, the list from a new one.
+-}
+leaveTo : Model -> String
+leaveTo model =
+    Route.href (model.id |> Maybe.map Route.SupplierDetail |> Maybe.withDefault Route.Suppliers)
+
+
 
 -- VIEW
 
@@ -576,7 +583,7 @@ view settings model =
                 S.editSupplier locale
 
         cancel =
-            Route.href Route.Suppliers
+            leaveTo model
 
         frame =
             [ Ui.formFrame settings
@@ -593,7 +600,21 @@ view settings model =
             ]
     in
     Layout.stack [ Layout.gap 4 ]
-        [ Ui.pageHeader settings { title = title, subtitle = "", back = Just ( cancel, S.suppliers locale ), actions = [], badges = [] }
+        [ Ui.pageHeader settings
+            { title = title
+            , subtitle = ""
+            , back =
+                Just
+                    ( cancel
+                    , if model.mode == New then
+                        S.suppliers locale
+
+                      else
+                        Words.back locale
+                    )
+            , actions = []
+            , badges = []
+            }
         , Card.view [ Card.title title, Card.headingLevel 2, Card.id "supplier-body" ]
             (if model.mode == New then
                 frame

@@ -275,6 +275,9 @@ test('ledger-1-5: a decimal quantity stays as typed and is refused in words', { 
   await page.key('Tab');
   await frames(page);
   assert.equal(await shown('Line 1, Quantity'), '2.5');
+  // ledger-r-4: the totals do not count 3 of what is not a number of units
+  const totals = () => page.evaluate(`document.getElementById('invoice-totals').innerText`);
+  assert.doesNotMatch(await totals(), /25,200|16,800/);
   await click(page, 'button', 'Save draft');
   await see(page, 'Use a whole number.');
   await shoot(page, 'editor-quantity');

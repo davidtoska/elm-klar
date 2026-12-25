@@ -2,6 +2,8 @@ module Copy.Bank exposing
     ( acceptedText
     , accountNo
     , accountsLabel
+    , alreadyDiscarded
+    , alreadyImported
     , amountColumn
     , back
     , bank
@@ -24,6 +26,8 @@ module Copy.Bank exposing
     , colStatus
     , colText
     , colUploaded
+    , continueImport
+    , continueImportOf
     , continueToReview
     , counterpartyColumn
     , dateColumn
@@ -32,6 +36,10 @@ module Copy.Bank exposing
     , decimalLabel
     , decimalName
     , discard
+    , discardImportOf
+    , discardShort
+    , discardText
+    , discardTitle
     , doneText
     , doneTitle
     , duplicateLines
@@ -53,6 +61,7 @@ module Copy.Bank exposing
     , inColumn
     , inLedgerNotOnStatement
     , introText
+    , keepImport
     , kidColumn
     , lastImport
     , ledgerBalance
@@ -539,6 +548,54 @@ back locale =
 discard : Locale -> String
 discard locale =
     Locale.pick locale { nb = "Forkast importen", en = "Discard import" }
+
+
+continueImport : Locale -> String
+continueImport locale =
+    Locale.pick locale { nb = "Fortsett", en = "Continue" }
+
+
+continueImportOf : Locale -> String -> String
+continueImportOf locale filename =
+    Locale.pick locale { nb = "Fortsett importen av " ++ filename, en = "Continue the import of " ++ filename }
+
+
+discardShort : Locale -> String
+discardShort locale =
+    Locale.pick locale { nb = "Forkast", en = "Discard" }
+
+
+discardImportOf : Locale -> String -> String
+discardImportOf locale filename =
+    Locale.pick locale { nb = "Forkast importen av " ++ filename, en = "Discard the import of " ++ filename }
+
+
+discardTitle : Locale -> String
+discardTitle locale =
+    Locale.pick locale { nb = "Forkaste importen?", en = "Discard the import?" }
+
+
+discardText : Locale -> String -> String
+discardText locale filename =
+    Locale.pick locale
+        { nb = filename ++ ": ingen av linjene er importert, og filen må lastes opp på nytt om du trenger den."
+        , en = filename ++ ": none of its lines are imported, and the file has to be uploaded again if you need it."
+        }
+
+
+keepImport : Locale -> String
+keepImport locale =
+    Locale.pick locale { nb = "Behold", en = "Keep" }
+
+
+alreadyImported : Locale -> String
+alreadyImported locale =
+    Locale.pick locale { nb = "Filen er importert allerede.", en = "This file is imported already." }
+
+
+alreadyDiscarded : Locale -> String
+alreadyDiscarded locale =
+    Locale.pick locale { nb = "Importen er forkastet. Last opp filen på nytt om du trenger den.", en = "This import was discarded. Upload the file again if you need it." }
 
 
 reviewHeading : Locale -> String

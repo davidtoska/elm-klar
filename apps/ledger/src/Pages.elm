@@ -247,7 +247,7 @@ update settings msg model =
             embed PeriodsPage PeriodsMsg (Page.Periods.update settings inner page) model
 
         ( BankMsg inner, BankPage page ) ->
-            embed BankPage BankMsg (Page.Bank.update inner page) model
+            embed BankPage BankMsg (Page.Bank.update settings inner page) model
 
         ( SearchMsg inner, SearchPage page ) ->
             embed SearchPage SearchMsg (Page.Search.update inner page) model
@@ -497,10 +497,10 @@ openRoute permissions seed settings query route model =
             Page.Profile.init seed |> open ProfilePage ProfileMsg
 
         Route.Bank ->
-            Page.Bank.init |> open BankPage BankMsg
+            Page.Bank.init seed |> open BankPage BankMsg
 
-        Route.BankImport ->
-            Page.BankImport.init seed |> open BankImportPage BankImportMsg
+        Route.BankImport resumed ->
+            Page.BankImport.init seed resumed |> open BankImportPage BankImportMsg
 
         Route.Search ->
             (case model.page of
@@ -574,6 +574,9 @@ overlays settings model =
 
                 ReconcilePage page ->
                     List.map (Overlay.map ReconcileMsg) (Page.Reconcile.overlays settings page)
+
+                BankPage page ->
+                    List.map (Overlay.map BankMsg) (Page.Bank.overlays settings page)
 
                 AuditPage page ->
                     List.map (Overlay.map AuditMsg) (Page.Audit.overlays settings page)

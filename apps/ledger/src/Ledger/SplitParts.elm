@@ -1,4 +1,4 @@
-module Ledger.SplitParts exposing (Row, difference, parseMinor, sumOf, toParts)
+module Ledger.SplitParts exposing (Row, amountText, difference, parseMinor, sumOf, toParts)
 
 {-| The pure part of the split modal: rows typed as text (an amount, an invoice number or an
 account code, a VAT code) become the parts a match sends, and the sum of the rows is compared with
@@ -6,6 +6,7 @@ the line so the modal can show the difference before anything is sent.
 -}
 
 import Api.Reconcile exposing (Part(..))
+import Klar.Locale as Locale exposing (Locale)
 
 
 type alias Row =
@@ -13,6 +14,16 @@ type alias Row =
     , target : String
     , vat : String
     }
+
+
+{-| Minor units as a person types them in a field, without a sign and without spaces between the
+thousands: "23260.00", in Norwegian "23260,00". `parseMinor` and the server's search read both.
+-}
+amountText : Locale -> Int -> String
+amountText locale minor =
+    String.fromInt (abs minor // 100)
+        ++ Locale.pick locale { nb = ",", en = "." }
+        ++ String.padLeft 2 '0' (String.fromInt (modBy 100 (abs minor)))
 
 
 {-| Read "1234", "1234.5", "1 234,50" as minor units (hundredths); anything else is Nothing.

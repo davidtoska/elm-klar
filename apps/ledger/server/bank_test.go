@@ -270,6 +270,29 @@ func TestImportMappingIsCorrectedAndRereads(t *testing.T) {
 	}
 }
 
+// ledger-r-2: an import that was left can be read again and finished, and it says what is left of it when
+// the same lines came in with another import meanwhile.
+func TestWaitingImportIsTakenUpAgain(t *testing.T) {
+	h := newHarness(t, 25)
+	first := h.stage([]byte("Dato;Tekst;Beløp\n01.12.2026;One;100,00\n02.12.2026;Two;200,00\n"), "left.csv")
+	second := h.stage([]byte("Dato;Tekst;Beløp\n01.12.2026;One;100,00\n03.12.2026;Three;300,00\n"), "other.csv")
+	path := fmt.Sprintf("/api/bank/imports/%d", int64(first.num("id")))
+	if r := h.get("controller", path); r.status != 200 || r.str("status") != "staged" || r.num("newCount") != 2 || len(rowsOf(r)) != 2 {
+		t.Fatalf("read again: %d %v", r.status, r.body)
+	}
+	h.commit(second.num("id"))
+	r := h.get("accountant", path)
+	if r.num("newCount") != 1 || r.num("duplicateCount") != 1 {
+		t.Fatalf("what is left: %v new, %v duplicates", r.num("newCount"), r.num("duplicateCount"))
+	}
+	if row := rowsOf(r)[0]; row["duplicate"] != true {
+		t.Fatalf("the row that came in with the other import: %v", row)
+	}
+	if done := h.commit(first.num("id")); done.status != 200 || done.num("newCount") != 1 || done.num("duplicateCount") != 1 {
+		t.Fatalf("finished: %d %v", done.status, done.body)
+	}
+}
+
 func TestUploadRoute(t *testing.T) {
 	h := newHarness(t, 25)
 	file := h.sample("utf8")

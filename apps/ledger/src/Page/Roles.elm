@@ -1,8 +1,10 @@
-module Page.Roles exposing (Model, Msg, init, isDirty, update, view)
+module Page.Roles exposing (Cells, Model, Msg, init, isDirty, rebase, update, view)
 
 {-| The roles (screen 27, S22): the `PermissionMatrix` of the permissions by the five roles. The
-administrator's column is locked. Save sends the whole matrix; the server reloads its cache in the
-same request, so a change takes effect on the next request.
+administrator's column is locked. Save sends the whole matrix with the version it was read at; the
+server reloads its cache in the same request, so a change takes effect on the next request. When
+someone else saved in between, the server refuses: their changes go into the table, this person's stay
+on top as unsaved, and a second Save sends both.
 -}
 
 import Api
@@ -17,6 +19,7 @@ import Klar.Layout as Layout
 import Klar.PermissionMatrix as PermissionMatrix
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Text as Text
 import Klar.Theme as Theme
 import Set exposing (Set)
 import Ui exposing (Effect(..))
@@ -32,9 +35,16 @@ type alias Model =
     , draft : Cells
     , access : PermissionMatrix.State
     , saving : Bool
-    , notice : Maybe (Result Api.Failure ())
+    , notice : Notice
     , keys : Api.Keys
     }
+
+
+type Notice
+    = Quiet
+    | SavedNow
+    | Refused Api.Failure
+    | ChangedMeanwhile { given : Cells, taken : Cells }
 
 
 type Msg
@@ -53,7 +63,7 @@ init seed =
       , draft = Set.empty
       , access = PermissionMatrix.init "role-matrix"
       , saving = False
-      , notice = Nothing
+      , notice = Quiet
       , keys = Api.initKeys (seed ++ "-roles")
       }
     , load
@@ -103,7 +113,20 @@ update settings msg model =
             ( { model | access = access }, Cmd.map MatrixMsg cmd, NoEffect )
 
         CellsChanged changes ->
-            ( { model | draft = List.foldl store model.draft changes, notice = Nothing }, Cmd.none, NoEffect )
+            ( { model
+                | draft = List.foldl store model.draft changes
+                , notice =
+                    case model.notice of
+                        -- what the other person changed stays in view until the next save
+                        ChangedMeanwhile _ ->
+                            model.notice
+
+                        _ ->
+                            Quiet
+              }
+            , Cmd.none
+            , NoEffect
+            )
 
         Save ->
             case Remote.toMaybe model.grants of
@@ -126,9 +149,10 @@ update settings msg model =
                                         )
                                         grants.permissions
                                   )
+                                , ( "version", Encode.string grants.version )
                                 ]
                     in
-                    ( { model | saving = True, keys = keys, notice = Nothing }
+                    ( { model | saving = True, keys = keys, notice = Quiet }
                     , Api.requestIn (Settings.locale settings)
                         { method = "PUT"
                         , path = "/api/roles"
@@ -148,20 +172,42 @@ update settings msg model =
                 cells =
                     cellsOf grants
             in
-            ( { model | saving = False, grants = Remote.Loaded grants, saved = cells, draft = cells, notice = Just (Ok ()), keys = Api.settleKey (Ok ()) model.keys }
+            ( { model | saving = False, grants = Remote.Loaded grants, saved = cells, draft = cells, notice = SavedNow, keys = Api.settleKey (Ok ()) model.keys }
             , Cmd.none
             , NoEffect
             )
 
         Saved (Err failure) ->
-            ( { model | saving = False, notice = Just (Err failure), keys = Api.settleKey (Err failure) model.keys }
-            , Cmd.none
-            , if failure.status == 401 then
-                Unauthorized
+            let
+                settled =
+                    { model | saving = False, keys = Api.settleKey (Err failure) model.keys }
+            in
+            case ( failure.status, Api.current Api.Admin.grantsDecoder failure ) of
+                ( 409, Just theirs ) ->
+                    let
+                        cells =
+                            cellsOf theirs
+                    in
+                    ( { settled
+                        | grants = Remote.Loaded theirs
+                        , saved = cells
+                        , draft = rebase { from = model.saved, onto = cells } model.draft
+                        , notice = ChangedMeanwhile { given = Set.diff cells model.saved, taken = Set.diff model.saved cells }
+                      }
+                    , Cmd.none
+                    , NoEffect
+                    )
 
-              else
-                NoEffect
-            )
+                _ ->
+                    ( { settled | notice = Refused failure }, Cmd.none, Ui.unauthorized failure )
+
+
+{-| The changes a draft makes to the matrix it was read `from`, made to another one. Two people can
+never want different things of one cell: both saw the same, and a cell is only on or off.
+-}
+rebase : { from : Cells, onto : Cells } -> Cells -> Cells
+rebase { from, onto } draft =
+    Set.diff (Set.union onto (Set.diff draft from)) (Set.diff from draft)
 
 
 store : PermissionMatrix.Change String String -> Cells -> Cells
@@ -228,13 +274,16 @@ view settings model =
         [ Ui.pageHeader settings
             { title = A.rolesTitle locale, subtitle = A.rolesIntro locale, back = Nothing, actions = [], badges = [] }
         , case model.notice of
-            Just (Ok ()) ->
+            SavedNow ->
                 Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id "roles-saved", Alert.settings settings ] (A.rolesSaved locale)
 
-            Just (Err failure) ->
+            Refused failure ->
                 Alert.view [ Alert.tone Theme.Danger, Alert.title (A.rolesSaveFailed locale), Alert.id "roles-failed", Alert.settings settings ] (Api.explain locale failure)
 
-            Nothing ->
+            ChangedMeanwhile changes ->
+                changedAlert settings dirty changes
+
+            Quiet ->
                 Html.text ""
         , PermissionMatrix.viewRemote MatrixMsg
             [ PermissionMatrix.ariaLabel (A.matrixLabel locale)
@@ -256,4 +305,21 @@ view settings model =
             ]
             model.access
             (Remote.map (toMatrix settings model.draft) model.grants)
+        ]
+
+
+changedAlert : Settings -> Bool -> { given : Cells, taken : Cells } -> Html Msg
+changedAlert settings dirty { given, taken } =
+    let
+        locale =
+            Settings.locale settings
+
+        lines say cells =
+            Set.toList cells
+                |> List.map (\( role, permission ) -> Text.caption (say locale { role = Copy.roleName locale role, permission = A.permissionName locale permission }))
+    in
+    Alert.viewWith
+        [ Alert.tone Theme.Warning, Alert.title (A.rolesChanged locale), Alert.id "roles-changed", Alert.settings settings ]
+        [ Text.paragraph (A.rolesChangedText locale dirty)
+        , Layout.stack [ Layout.gap 1 ] (lines A.rolesGiven given ++ lines A.rolesTaken taken)
         ]

@@ -74,6 +74,7 @@ Repairs after the closing slices:
 - [x] R6 7335fbed (24 Dec): every main screen read as a picture at 1280 and 390 px. Fixed: the tiles of profit and loss and balance sheet showed a dash in place of the amount whenever a comparison was on (the default); group sums were cut in the statements; the audit log's filters (kind, dates) sent no request, and the kinds lacked bills, suppliers, bank and more; at 390 px the chart of accounts, the invoice editor, the dashboard charts and three choices; a checklist line said twice; seeded bill approvals dated at the bill. Cases in browser-statements, browser-admin, browser-narrow and TestAuditFilterKnowsEveryKind
 - [x] R7 (25 Dec): the improved library is used and its workarounds are gone (FINDINGS, "The improved library"); one `KLAR GAP` is left (one action per `Toast`). Fixed: the totals rows of profit and loss and balance sheet, "Unknown value" after a cancelled new customer, undo after a currency change, sessions that outlived a new password.
 - [x] Q1 (25 Dec): two testers used the app with every role; 43 of their 44 findings are fixed in the app and one belongs to the library (`Klar.Budget` at 390 px). FINDINGS, "Two testers with every role". Go cases in `server/qa_test.go`, browser cases named `ledger-1-*` and `ledger-2-*`.
+- [x] Q2 (25 Dec): the recheck found seven more (`ledger-r-1` to `ledger-r-7`: roles overwritten, imports that could not be resumed, five small ones); all fixed in the app. FINDINGS, "The recheck".
 
 Rules for the orchestrator:
 
@@ -1074,7 +1075,7 @@ COMMON 1.12 exactly; "list" below means that contract plus the named filters.
 | POST `/api/invoices/:id/refund` ; `.../apply-advance` ; `.../write-off` | `payment.register` ; `payment.register` ; `invoice.credit` | S30 | refund <= the negative part; advance <= the customer's advance and the outstanding; write-off needs a reason and an open date |
 | GET `/api/bank/accounts` ; GET `/api/bank/transactions` (list: account, status, direction, import; `q` matches text, KID and, when a number, the amount) ; GET `/api/bank/transactions/:id` (line, matches, posted entries) ; GET `/api/bank/imports` ; GET `/api/bank/imports/:id` (rows paged) | `bank.read` | S14 (`:id` S15) | |
 | POST `/api/bank/imports` (upload) | `bank.import` | S14 | the one multipart write of the core (see below); 5 MiB cap; text; at most 20 000 rows |
-| PUT `/api/bank/imports/:id/mapping` ; POST `.../commit` ; POST `.../discard` ; GET `/api/bank/sample.csv?variant=` | `bank.import` | S14 | mapping names existing columns; encoding `utf8` or `cp1252`; commit only from `staged` |
+| PUT `/api/bank/imports/:id/mapping` ; POST `.../commit` ; POST `.../discard` ; GET `/api/bank/sample.csv?variant=` | `bank.import` | S14 | mapping names existing columns; encoding `utf8` or `cp1252`; commit only from `staged`; a staged one is resumed at `/bank/import/:id` |
 | GET `/api/bank/transactions/:id/suggestions` | `bank.read` | S15 | the scored candidates of 5.2 |
 | POST `/api/bank/transactions/:id/match` ; `.../unmatch` ; `.../ignore` ; `.../restore` | `bank.reconcile` | S15 (entry, transfer and advance parts S16) | version; parts sum to the amount; each part valid by its own rule; unmatch only when what it reverses is in an open period |
 | POST `/api/bank/transactions/accept-exact` ; POST `/api/bank/batches/:id/undo` | `bank.reconcile` | S15 | body: bank account, optional import id; answers count and sum |
@@ -1089,7 +1090,7 @@ COMMON 1.12 exactly; "list" below means that contract plus the named filters.
 | POST `/api/periods/:id/request-close` ; `.../approve-close` ; `.../reject-close` ; `.../reopen` | `period.requestClose` ; `period.approve` ; `period.approve` ; `period.reopen` | S21 | checklist blocks; earlier periods closed; pool not empty (409 `noApprover`); four eyes; reject and reopen need a reason |
 | GET `/api/audit` (list: user, entity, action) ; `/export.csv` | `audit.read` | S22 (list exists) | |
 | GET `/api/users` ; POST ; PUT `/:id` ; POST `/:id/deactivate` ; `/:id/activate` ; `/:id/password` | `user.manage` | S22 | email unique; role exists; last admin; not self |
-| GET `/api/roles` ; PUT `/api/roles` | `user.manage` ; `role.manage` | S22 | only known roles and permissions; admin's row fixed |
+| GET `/api/roles` ; PUT `/api/roles` | `user.manage` ; `role.manage` | S22 | only known roles and permissions; admin's row fixed; PUT names the `version` it was made from, else 409 with `current` |
 | GET `/api/company` | any | S12 | |
 | PUT `/api/company` | `company.manage` | S31 | org number, bank account valid; version |
 | GET `/api/changes?since=` | any | S23 | COMMON 1.17 |

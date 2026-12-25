@@ -38,7 +38,8 @@ everyRoute =
     , PrintStatement 3
     , Aged
     , Bank
-    , BankImport
+    , BankImport Nothing
+    , BankImport (Just 5)
     , Periods
     , PeriodDetail 7
     , VatTerms

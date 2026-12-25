@@ -619,7 +619,7 @@ sections settings permissions model =
             [ action "journal.post" (T.newEntry locale) Route.JournalNew Icon.plus
             , action "invoice.draft" (T.newInvoice locale) Route.InvoiceNew Icon.plus
             , action "customer.manage" (T.newCustomer locale) Route.CustomerNew Icon.plus
-            , action "bank.import" (T.importStatement locale) Route.BankImport Icon.upload
+            , action "bank.import" (T.importStatement locale) (Route.BankImport Nothing) Icon.upload
             , action "bank.read" (T.reconcileBank locale) Route.Bank Business.landmark
             , if allowed "bill.approve" then
                 [ CommandPalette.item (Copy.Bills.awaitingMe locale) (Navigate (Route.href Route.Bills ++ "?view=" ++ Url.percentEncode (Copy.Bills.awaitingMe locale)))

@@ -58,6 +58,9 @@ backTo page =
         VatReturnPage p ->
             when (isMissing p.ret) Route.VatTerms
 
+        BankImportPage p ->
+            when (isMissing p.left) Route.Bank
+
         ReconcilePage p ->
             -- the server lists the accounts, and this one is not among them
             when (Remote.toMaybe p.accounts |> Maybe.map (List.all (\a -> a.id /= p.account)) |> Maybe.withDefault False) Route.Bank

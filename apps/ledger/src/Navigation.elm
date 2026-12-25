@@ -19,7 +19,7 @@ navigation it belongs to.
 requires : Route -> Maybe String
 requires route =
     case route of
-        Route.BankImport ->
+        Route.BankImport _ ->
             Just "bank.import"
 
         Route.AccountNew ->

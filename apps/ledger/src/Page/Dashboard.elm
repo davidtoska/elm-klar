@@ -744,7 +744,7 @@ emptyCompany settings =
         , EmptyState.description (T.emptyDescription locale)
         , EmptyState.settings settings
         , EmptyState.actions
-            [ Button.view [ Button.settings settings, Button.href (Link.internal (Route.href Route.BankImport)) ] (T.importBank locale)
+            [ Button.view [ Button.settings settings, Button.href (Link.internal (Route.href (Route.BankImport Nothing))) ] (T.importBank locale)
             , Button.view [ Button.settings settings, Button.href (Link.internal (Route.href Route.InvoiceNew)) ] (T.createInvoice locale)
             ]
         ]

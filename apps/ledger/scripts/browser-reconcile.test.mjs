@@ -238,4 +238,11 @@ test('ledger-1-1: a refused match names its cause; ledger-1-17: the difference o
   await page.wait(`!!document.getElementById('reconcile-split-difference')`, 'the split');
   await see(page, 'Difference from the bank line: NOK\u00a0971.25');
   await shoot(page, 'reconcile-split');
+
+  // ledger-r-7: the amount searched for is written as this language writes it, and finds the invoice.
+  await page.key('Escape');
+  await page.wait(`!document.getElementById('reconcile-split-difference')`, 'the split closed');
+  await page.key('f');
+  await page.wait(`document.querySelector('[role=dialog] input')?.value === '971.25'`, 'the amount in English');
+  await page.wait(`document.querySelector('[role=dialog]').innerText.includes(${JSON.stringify(young.number)})`, 'the invoice');
 });

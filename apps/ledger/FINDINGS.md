@@ -338,3 +338,17 @@ In the library, not worked around unless said:
    figures of a quarter belong to no account. `/budget` as Kari, 390 px, scroll the table right (`ledger-2-16`).
 2. **`Spec.whole` rounds before its rule can speak.** It sets the decimals of the control to 0, so 2.5 becomes 3 when the field is left,
    and "Must be a whole number" never shows for typed text. `Ui.wholeNumber` is a `Spec.rule` instead (`ledger-1-5`).
+
+### The recheck (25 December 2026)
+
+Seven more findings (`ledger-r-1` to `ledger-r-7`), all in the app and all fixed. Their causes:
+
+- **A whole matrix was sent without saying which one it was made from**, so the second of two administrators undid the first
+  (`ledger-r-1`). The matrix has a version now. A cell is only on or off, so two drafts never contradict each other: the page
+  puts their changes in, keeps this person's on top (`Page.Roles.rebase`) and asks for a second Save.
+- **A staged import had no address**, so nothing led back to it (`ledger-r-2`). It is `/bank/import/:id`. An import that waits while
+  the same lines come in with another one is counted again, so it says what is left.
+- **Two answers to one number**: the quantity field refused 2.5 and the totals rounded it to 3 (`ledger-r-4`);
+  `InvoiceTotals.line` leaves such a line out.
+- **Small habits not kept everywhere**: pinned actions (`ledger-r-3`), Enter in a form (`ledger-r-5`), back to the record
+  after an edit (`ledger-r-6`), an amount in the language of the person (`ledger-r-7`, `SplitParts.amountText`).
