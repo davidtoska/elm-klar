@@ -43,7 +43,7 @@ import Page.Calendar.Draft as Draft
 import Page.Calendar.Load as Load
 import Page.Calendar.Move as Move
 import Page.Calendar.Narrow as Narrow
-import Page.Calendar.Range exposing (fetchRange, step)
+import Page.Calendar.Range exposing (fetchRange, newDay, step)
 import Page.Calendar.State as State exposing (occurrences, primaryId, replaceEntry, showFocus)
 import Route exposing (Mode(..), modeFromKey)
 import Task
@@ -76,6 +76,7 @@ type Msg
     | GotListEntry (Result Problem CalendarEntry)
     | OpenOccurrence Occurrence
     | OpenNew
+    | OpenNewOn Date
     | LoadMore
     | GotMore Int (Result Api.Failure Served.Answer)
     | ContextMsg (ContextMenu.Msg String)
@@ -137,13 +138,21 @@ enter model =
 {-| The first load of a demo opens the week the demo data lives in, unless the
 address named a date.
 -}
-openDemoWeek : String -> Date -> Model -> ( Model, Cmd Msg )
-openDemoWeek zoneName date model =
+openDemoWeek : { zoneName : String, today : Date } -> Date -> Model -> ( Model, Cmd Msg )
+openDemoWeek { zoneName, today } week model =
     if model.routed || model.demoOpened then
         ( model, Cmd.none )
 
     else
         let
+            -- The demo data's own week is this week as a rule: the calendar then stands on today in it.
+            date =
+                if Date.diffDays week today >= 0 && Date.diffDays week today < 7 then
+                    today
+
+                else
+                    week
+
             next =
                 showFocus { model | focus = date, demoOpened = True, mini = model.mini |> Calendar.setValue (Just date) |> Calendar.showDate date }
         in
@@ -525,10 +534,18 @@ handle ctx msg model =
                         |> plain
 
         OpenNew ->
-            ( { model | returnTo = Nothing }
-            , Cmd.none
-            , [ OpenEditor (newEditor ctx.eventMinutes model.focus (Draft.nextHour ctx) (primaryId model)) "create-event" ]
-            )
+            openNew ctx (newDay ctx.today model) model
+
+        OpenNewOn date ->
+            openNew ctx date model
+
+
+openNew : Context -> Date -> Model -> ( Model, Cmd Msg, List Out )
+openNew ctx date model =
+    ( { model | returnTo = Nothing }
+    , Cmd.none
+    , [ OpenEditor (newEditor ctx.eventMinutes date (Draft.nextHour ctx) (primaryId model)) "create-event" ]
+    )
 
 
 plain : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )

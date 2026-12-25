@@ -26,6 +26,7 @@ import Klar.RemoteView as RemoteView
 import Klar.Table as Table
 import Klar.Text as Text
 import Page.EventEdit.Wall exposing (queryPairs)
+import Page.Status as Status
 
 
 type alias Model =
@@ -71,6 +72,11 @@ update msg model =
 
 view : Context -> Model -> Html Msg
 view ctx model =
+    Status.ofRecord ctx { href = "#/rooms/list", label = Copy.back (Context.locale ctx) } model.detail (\_ -> viewRecord ctx model)
+
+
+viewRecord : Context -> Model -> Html Msg
+viewRecord ctx model =
     let
         l =
             Context.locale ctx

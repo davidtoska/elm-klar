@@ -375,6 +375,7 @@ attendee line =
     , self = False
     , organizer = False
     , optional = param "ROLE" line == "OPT-PARTICIPANT"
+    , resource = False
     , responseStatus =
         case String.toUpper (param "PARTSTAT" line) of
             "ACCEPTED" ->
@@ -753,7 +754,7 @@ reply { zoneName, now, email, name, status } event =
             now
             { event
                 | attendees =
-                    [ { email = email, displayName = name, self = True, organizer = False, optional = False, responseStatus = status } ]
+                    [ { email = email, displayName = name, self = True, organizer = False, optional = False, responseStatus = status, resource = False } ]
                 , description = ""
                 , recurrence = List.filter (String.startsWith "RRULE") event.recurrence
             }

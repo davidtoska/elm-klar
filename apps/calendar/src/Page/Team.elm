@@ -144,6 +144,21 @@ enter ctx target query model =
                     -- The meetings of another day would be drawn on the wrong one.
                     Remote.NotAsked
         }
+        |> (\( next, cmd ) ->
+                -- A day that was read before is drawn at once, in a new grid that starts at midnight.
+                if Remote.toMaybe next.day == Nothing then
+                    ( next, cmd )
+
+                else
+                    ( next, Cmd.batch [ cmd, toWorkingHours next ] )
+           )
+
+
+{-| Scrolls the hours to the morning.
+-}
+toWorkingHours : Model -> Cmd Msg
+toWorkingHours model =
+    Cmd.map GridMsg (TimeGrid.reveal (7 * 60) model.grid)
 
 
 options : List ( String, String ) -> List String -> List (Select.Option String)
@@ -241,7 +256,7 @@ update ctx key msg model =
                             MultiSelect.setOptions (options names model.people) model.select
                   }
                 , if Remote.toMaybe model.day == Nothing then
-                    Cmd.map GridMsg (TimeGrid.reveal (7 * 60) model.grid)
+                    toWorkingHours model
 
                   else
                     Cmd.none

@@ -10,6 +10,7 @@ import Api.Organization as Organization exposing (Organization, Site)
 import Api.Write as Write
 import Context exposing (Context, Out(..))
 import Copy.Settings as Copy
+import Discard
 import Html exposing (Html)
 import Json.Decode as Decode
 import Klar.Alert as Alert
@@ -25,7 +26,7 @@ import Klar.Layout as Layout
 import Klar.ListItem as ListItem
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal as Modal
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -111,6 +112,7 @@ type alias Model =
     , sites : Remote (List Site)
     , zones : Remote (List String)
     , modal : Modal.State
+    , discard : Discard.Model
     , editing : Maybe Site
     , siteForm : Form.State ()
     , siteElsewhere : Bool
@@ -129,6 +131,8 @@ type Msg
     | ShowSaved Organization
     | Edit Site
     | ModalMsg Modal.Msg
+    | CloseAsked
+    | DiscardMsg Discard.Msg
     | SiteFormMsg Form.Msg
     | SaveSite
     | SavedSite Submission.Ticket (Result Failure Site)
@@ -146,6 +150,7 @@ init =
     , sites = Remote.NotAsked
     , zones = Remote.NotAsked
     , modal = Modal.init "site-dialog"
+    , discard = Discard.init "site-discard"
     , editing = Nothing
     , siteForm = Form.init siteForm
     , siteElsewhere = False
@@ -257,6 +262,21 @@ update ctx msg model =
 
         ModalMsg inner ->
             Modal.update inner model.modal |> (\( modal, cmd ) -> ( { model | modal = modal }, Cmd.map ModalMsg cmd, [] ))
+
+        CloseAsked ->
+            if Form.isDirty model.siteForm then
+                Discard.ask model.modal model.discard |> (\( discard, cmd ) -> ( { model | discard = discard }, Cmd.map DiscardMsg cmd, [] ))
+
+            else
+                Modal.close model.modal |> (\( modal, cmd ) -> ( { model | modal = modal }, Cmd.map ModalMsg cmd, [] ))
+
+        DiscardMsg inner ->
+            case Discard.update inner model.discard of
+                ( discard, _, True ) ->
+                    Modal.close model.modal |> (\( modal, cmd ) -> ( { model | modal = modal, discard = discard }, Cmd.map ModalMsg cmd, [] ))
+
+                ( discard, cmd, False ) ->
+                    ( { model | discard = discard }, Cmd.map DiscardMsg cmd, [] )
 
         SiteFormMsg inner ->
             Form.update siteForm inner model.siteForm |> (\( state, cmd ) -> ( { model | siteForm = state }, Cmd.map SiteFormMsg cmd, [] ))
@@ -443,7 +463,7 @@ overlays ctx model =
                     Form.bind l SiteFormMsg siteForm model.siteForm
             in
             [ Modal.view ModalMsg
-                [ Modal.settings ctx.settings ]
+                [ Modal.settings ctx.settings, Modal.onRequestClose CloseAsked ]
                 model.modal
                 (Copy.editSite l site.name)
                 [ FormLayout.view [ FormLayout.id "site-form", FormLayout.onSubmit SaveSite, FormLayout.settings ctx.settings ]
@@ -467,4 +487,5 @@ overlays ctx model =
                         ]
                     ]
                 ]
+            , Discard.view ctx model.discard |> Overlay.map DiscardMsg
             ]

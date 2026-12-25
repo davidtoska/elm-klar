@@ -33,9 +33,11 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Klar.Validate as Validate
 import Links
 import Page.Booking.Offer as Offer
 import Page.People.HourRows as HourRows
+import Page.Status as Status
 import Slots
 import WriteKey
 
@@ -97,7 +99,7 @@ form =
     Spec.define "booking" Fields make
         |> Spec.step PageStep Copy.steps.page
         |> Spec.with (Spec.text "Title" |> Spec.label Copy.title |> Spec.required |> Spec.serverKey "title")
-        |> Spec.with (Spec.text "Address" |> Spec.label Copy.slugLabel |> Spec.required |> Spec.serverKey "slug")
+        |> Spec.with (Spec.text "Address" |> Spec.label Copy.slugLabel |> Spec.required |> Spec.rules [ Validate.custom Slots.isSlug Copy.slugShape ] |> Spec.serverKey "slug")
         |> Spec.with (Spec.text "Description" |> Spec.label Copy.description |> Spec.serverKey "description")
         |> Spec.with (Spec.text "Where" |> Spec.label Copy.where_ |> Spec.serverKey "location")
         |> Spec.with (Spec.choice Ids.string "Room" |> Spec.label Copy.room |> Spec.required |> Spec.initial (Just "") |> Spec.serverKey "roomId")
@@ -360,6 +362,11 @@ follow old state =
 
 view : Context -> Model -> Html Msg
 view ctx model =
+    Status.ofRecord ctx { href = Links.bookingPages, label = Copy.back (Context.locale ctx) } model.base (\_ -> viewRecord ctx model)
+
+
+viewRecord : Context -> Model -> Html Msg
+viewRecord ctx model =
     let
         l =
             Context.locale ctx

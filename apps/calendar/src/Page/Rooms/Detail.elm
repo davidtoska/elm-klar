@@ -36,6 +36,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Links
 import Page.Reports.HeatMap as HeatMap
+import Page.Status as Status
 import Time
 import WriteKey
 
@@ -130,6 +131,11 @@ update ctx msg model =
 
 view : Context -> Model -> Html Msg
 view ctx model =
+    Status.ofRecord ctx { href = "#/rooms/list", label = Copy.back (Context.locale ctx) } model.detail (\_ -> viewRecord ctx model)
+
+
+viewRecord : Context -> Model -> Html Msg
+viewRecord ctx model =
     Layout.stack [ Layout.gap 4 ]
         (header ctx model
             :: RemoteView.view [ RemoteView.id "room-detail", RemoteView.onRetry ReadDetail, RemoteView.settings ctx.settings ]

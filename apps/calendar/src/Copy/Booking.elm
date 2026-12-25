@@ -1,4 +1,4 @@
-module Copy.Booking exposing (active, activeHelp, after, askDelete, back, before, bookings, changedElsewhere, confirmDelete, created, daysAhead, daysAheadHelp, deleteHelp, deletePage, deleted, description, descriptionHelp, details, duration, edit, email, everybody, filters, form, held, history, historyLine, isBooked, isCancelled, isPast, keep, lengthOf, limit, limitHelp, limitOf, link, linkHelp, listSubtitle, listTitle, mine, minutes, minutesHelp, new, next, noBookings, noHistory, noMatch, noNotice, noPages, noPagesHelp, noRoom, note, notice, noticeHelp, noticeOf, openPage, owner, period, previous, recent, review, reviewHelp, room, roomHelp, roomProblem, rules, save, saved, search, searchBookings, showSaved, slug, slugHelp, slugLabel, status, step, stepHelp, steps, times, timesHelp, title, titleHelp, turned, unitless, upcoming, weekly, when, whereHelp, where_, who, zone, zoneHelp)
+module Copy.Booking exposing (active, activeHelp, after, askDelete, back, before, bookings, changedElsewhere, confirmDelete, created, daysAhead, daysAheadHelp, deleteHelp, deletePage, deleted, description, descriptionHelp, details, duration, edit, email, everybody, filters, form, held, history, historyLine, isBooked, isCancelled, isPast, keep, lengthOf, limit, limitHelp, limitOf, link, linkHelp, listSubtitle, listTitle, mine, minutes, minutesHelp, new, next, noBookings, noHistory, noMatch, noNotice, noPages, noPagesHelp, noRoom, note, notice, noticeHelp, noticeOf, openPage, owner, ownerLeft, period, previous, recent, review, reviewHelp, room, roomHelp, roomProblem, rules, save, saved, search, searchBookings, showSaved, slug, slugHelp, slugLabel, slugShape, status, step, stepHelp, steps, times, timesHelp, title, titleHelp, turned, unitless, upcoming, weekly, when, whereHelp, where_, who, zone, zoneHelp)
 
 {-| The texts of booking pages as their owner keeps them, in English and Norwegian (E1).
 -}
@@ -109,6 +109,20 @@ titleHelp =
 slugLabel : Locale -> String
 slugLabel =
     t "Address" "Adresse"
+
+
+{-| The same words as the server's.
+-}
+slugShape : Locale -> String
+slugShape =
+    t "Use 3 to 40 small letters (a to z), digits and hyphens." "Bruk 3 til 40 små bokstaver (a til z), sifre og bindestreker."
+
+
+{-| In place of the switch: the page is closed, whatever its owner chose.
+-}
+ownerLeft : Locale -> String
+ownerLeft =
+    t "Closed: the owner is not active" "Stengt: eieren er ikke aktiv"
 
 
 slugHelp : Locale -> String -> String

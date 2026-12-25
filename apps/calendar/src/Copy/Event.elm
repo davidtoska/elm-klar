@@ -33,9 +33,12 @@ module Copy.Event exposing
     , organiser
     , pageTitle
     , place
+    , recordMissingHelp
+    , recordMissingTitle
     , repeats
     , replyLabel
     , room
+    , roomAnswer
     , roomWith
     , status
     , statusName
@@ -127,6 +130,16 @@ notFoundTitle l =
 notFoundDescription : Locale -> String
 notFoundDescription l =
     t l "There is no such page or event, or you may not see it." "Det finnes ingen slik side eller hendelse, eller du har ikke tilgang til å se den."
+
+
+recordMissingTitle : Locale -> String
+recordMissingTitle l =
+    t l "We couldn't find that" "Vi fant den ikke"
+
+
+recordMissingHelp : Locale -> String
+recordMissingHelp l =
+    t l "It does not exist, or you may not see it." "Den finnes ikke, eller du har ikke tilgang til å se den."
 
 
 noAccessTitle : Locale -> String
@@ -351,9 +364,45 @@ statusName l state =
             t l "Confirmed" "Bekreftet"
 
 
-trailAction : Locale -> String -> String -> String
-trailAction l action summary =
-    case action of
+{-| What an answer for a room is called; an approved room needs no word.
+-}
+roomAnswer : Locale -> String -> String
+roomAnswer l response =
+    case response of
+        "declined" ->
+            t l "Declined" "Avslått"
+
+        "needsAction" ->
+            t l "Waiting for approval" "Venter på godkjenning"
+
+        _ ->
+            ""
+
+
+{-| A line of the history: what was done, and to which room when it was about one.
+-}
+trailAction : Locale -> { a | action : String, summary : String, room : String, reason : String } -> String
+trailAction l entry =
+    case entry.action of
+        "room.accepted" ->
+            t l "Approved " "Godkjente " ++ entry.room
+
+        "room.declined" ->
+            t l "Declined " "Avslo "
+                ++ entry.room
+                ++ (if entry.reason == "" then
+                        ""
+
+                    else
+                        ": " ++ entry.reason
+                   )
+
+        "room.released" ->
+            t l (entry.room ++ " was released: nobody checked in") (entry.room ++ " ble frigitt: ingen sjekket inn")
+
+        "room.checkIn" ->
+            t l "Checked in to " "Sjekket inn i " ++ entry.room
+
         "event.create" ->
             t l "Created the event" "Opprettet hendelsen"
 
@@ -373,4 +422,4 @@ trailAction l action summary =
             t l "Cancelled the event" "Avlyste hendelsen"
 
         _ ->
-            summary
+            entry.summary

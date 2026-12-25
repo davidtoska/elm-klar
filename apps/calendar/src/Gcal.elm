@@ -84,6 +84,7 @@ type alias Attendee =
     , organizer : Bool
     , optional : Bool
     , responseStatus : ResponseStatus
+    , resource : Bool
     }
 
 
@@ -290,13 +291,14 @@ personDecoder =
 
 attendeeDecoder : Decoder Attendee
 attendeeDecoder =
-    Decode.map6 Attendee
+    Decode.map7 Attendee
         (optional "email" Decode.string "")
         (optional "displayName" Decode.string "")
         (optional "self" Decode.bool False)
         (optional "organizer" Decode.bool False)
         (optional "optional" Decode.bool False)
         (optional "responseStatus" (Decode.map responseFromString Decode.string) NeedsAction)
+        (optional "resource" Decode.bool False)
 
 
 eventTimeDecoder : Decoder EventTime
@@ -495,6 +497,11 @@ encodeAttendee attendee =
                 []
             , if attendee.organizer then
                 [ ( "organizer", Encode.bool True ) ]
+
+              else
+                []
+            , if attendee.resource then
+                [ ( "resource", Encode.bool True ) ]
 
               else
                 []

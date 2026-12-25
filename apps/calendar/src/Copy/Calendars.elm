@@ -25,6 +25,7 @@ module Copy.Calendars exposing
     , roleEdit
     , roleFreeBusy
     , roleOwner
+    , roleReads
     , roleText
     , saveNameAndDescription
     , saved
@@ -140,6 +141,11 @@ export l =
 saveNameAndDescription : Locale -> String
 saveNameAndDescription l =
     t l "Save name and description" "Lagre navn og beskrivelse"
+
+
+roleReads : Locale -> String
+roleReads l =
+    t l "Your role reads calendars and does not change them." "Rollen din leser kalendere og endrer dem ikke."
 
 
 sharedWithYou : Locale -> String

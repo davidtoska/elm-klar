@@ -219,7 +219,7 @@ view ctx model =
                     [ PageHeader.title (Copy.calendars l)
                     , PageHeader.subtitle (Copy.calendarsSubtitle l)
                     , PageHeader.actions
-                        (if mayWrite ctx then
+                        (if Context.mayWrite ctx then
                             [ Button.view [ Button.primary, Button.icon Icon.plus, Button.id "calendars-new", Button.onClick New, Button.settings ctx.settings ] (Copy.Calendars.newCalendar l) ]
 
                          else
@@ -249,7 +249,7 @@ view ctx model =
                                 Just item ->
                                     [ Layout.stack [ Layout.gap 5 ]
                                         [ CalendarSettings.viewPage ctx model.form |> Html.map FormMsg
-                                        , if hasFeeds item && mayWrite ctx then
+                                        , if hasFeeds item && Context.mayWrite ctx then
                                             Feeds.view ctx model.feeds |> Html.map FeedsMsg
 
                                           else
@@ -272,11 +272,6 @@ view ctx model =
 remote : Context -> List (RemoteView.Attribute Msg)
 remote ctx =
     [ RemoteView.onRetry Retry, RemoteView.settings ctx.settings, RemoteView.id "calendars-read" ]
-
-
-mayWrite : Context -> Bool
-mayWrite ctx =
-    List.member "calendar.write" ctx.permissions
 
 
 facts : Locale -> Item -> String
@@ -341,7 +336,7 @@ row ctx l model item =
         , ListItem.id ("calendar-row-" ++ Ui.domId item.id)
         , ListItem.href (Route.href (Route.Calendars (Just item.id)))
         , ListItem.trailing
-            (if item.role == Owner || not (mayWrite ctx) then
+            (if item.role == Owner || not (Context.mayWrite ctx) then
                 if item.primary then
                     [ Badge.view [ Badge.settings ctx.settings ] (Copy.Calendars.ownerYou l) ]
 

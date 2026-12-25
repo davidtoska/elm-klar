@@ -1,4 +1,4 @@
-module EventDetails exposing (isEditable, isGuest, view)
+module EventDetails exposing (answers, isEditable, view)
 
 {-| The dialog that shows an event: when, where, who is invited and how they answered,
 with the actions the person may take on it.
@@ -28,18 +28,23 @@ import Occurrence exposing (Occurrence)
 import Ui
 
 
-{-| The person is invited to it by somebody else.
+{-| The person is invited to it by somebody else, and may answer.
 -}
+answers : { a | permissions : List String } -> Occurrence -> Bool
+answers ctx occ =
+    Context.mayWrite ctx && isGuest occ
+
+
 isGuest : Occurrence -> Bool
 isGuest occ =
     Gcal.selfAttendee occ.event |> Maybe.map (not << .organizer) |> Maybe.withDefault False
 
 
-{-| The person may change and delete it here.
+{-| The person may change and delete it here. `ctx` has the permissions of the person's role.
 -}
-isEditable : Occurrence -> Bool
-isEditable occ =
-    Gcal.canEdit occ.calendar && not (isGuest occ) && occ.calendar.accessRole /= FreeBusyReader && not (Occurrence.isUnsupported occ)
+isEditable : { a | permissions : List String } -> Occurrence -> Bool
+isEditable ctx occ =
+    Context.mayWrite ctx && Gcal.canEdit occ.calendar && not (isGuest occ) && occ.calendar.accessRole /= FreeBusyReader && not (Occurrence.isUnsupported occ)
 
 
 view :
@@ -90,10 +95,10 @@ view ctx config details =
                 , Modal.medium
                 , Modal.footerStart
                     (openPage
-                        :: (if isEditable occ then
+                        :: (if isEditable ctx occ then
                                 [ Button.view [ Button.settings ctx.settings, Button.danger, Button.ghost, Button.icon Icon.trash, Button.onClick (config.onDelete occ), Button.id "details-delete" ] (Copy.delete l) ]
 
-                            else if isGuest occ then
+                            else if answers ctx occ then
                                 [ Button.view [ Button.settings ctx.settings, Button.ghost, Button.icon Icon.trash, Button.onClick (config.onRespond event Declined), Button.id "details-delete" ] (Copy.removeDeclines l) ]
 
                             else
@@ -101,7 +106,7 @@ view ctx config details =
                            )
                     )
                 , Modal.footer
-                    (if isEditable occ then
+                    (if isEditable ctx occ then
                         [ Button.view [ Button.settings ctx.settings, Button.primary, Button.icon Icon.edit, Button.onClick (config.onEdit occ) ] (Copy.edit l) ]
 
                      else
@@ -161,7 +166,7 @@ view ctx config details =
                             Just (viewGuests ctx event)
                         , case me of
                             Just a ->
-                                if a.organizer then
+                                if not (answers ctx occ) then
                                     Nothing
 
                                 else
@@ -199,8 +204,12 @@ viewGuests ctx event =
         l =
             Context.locale ctx
 
+        -- A room is a place, not somebody who comes; the event page counts the same people.
+        ( rooms, people ) =
+            List.partition .resource event.attendees
+
         count status =
-            List.length (List.filter (\a -> a.responseStatus == status) event.attendees)
+            List.length (List.filter (\a -> a.responseStatus == status) people)
 
         summary =
             [ ( count Accepted, Copy.yes l ), ( count Tentative, Copy.maybe l ), ( count Declined, Copy.no l ), ( count NeedsAction, Copy.awaiting l ) ]
@@ -209,9 +218,26 @@ viewGuests ctx event =
                 |> String.join ", "
     in
     Layout.stack [ Layout.gap 2 ]
-        [ Layout.row [ Layout.gap 2, Layout.alignCenter ]
+        [ Layout.stack [ Layout.gap 1 ]
+            (List.map
+                (\room ->
+                    Layout.row [ Layout.gap 2, Layout.alignCenter ]
+                        [ Icon.view Icon.building
+                        , Html.text
+                            (if room.displayName == "" then
+                                room.email
+
+                             else
+                                room.displayName
+                            )
+                        , Text.muted (Copy.Event.roomAnswer l (Gcal.responseToString room.responseStatus))
+                        ]
+                )
+                rooms
+            )
+        , Layout.row [ Layout.gap 2, Layout.alignCenter ]
             [ Icon.view Icon.users
-            , Text.strong (Copy.Event.guestCount l (List.length event.attendees))
+            , Text.strong (Copy.Event.guestCount l (List.length people))
             , Text.muted summary
             ]
         , ListItem.list [ ListItem.density Theme.Compact, ListItem.ariaLabel (Copy.guests l) ]
@@ -240,7 +266,7 @@ viewGuests ctx event =
                             a.displayName
                         )
                 )
-                event.attendees
+                people
             )
         ]
 

@@ -13,7 +13,7 @@ import Occurrence exposing (Occurrence)
 
 
 items :
-    Locale
+    { locale : Locale, mayWrite : Bool }
     ->
         { open : Occurrence -> msg
         , openPage : Occurrence -> msg
@@ -22,8 +22,11 @@ items :
         }
     -> Occurrence
     -> List (Menu.Item msg)
-items l config occ =
+items { locale, mayWrite } config occ =
     let
+        l =
+            locale
+
         invited =
             occ.served |> Maybe.map .invited |> Maybe.withDefault False
 
@@ -41,7 +44,7 @@ items l config occ =
     [ Menu.item (Copy.open l) (config.open occ) |> Menu.withIcon Icon.externalLink
     , Menu.item (Copy.openPage l) (config.openPage occ) |> Menu.withIcon Icon.fileText
     ]
-        ++ (if invited && not organiser then
+        ++ (if mayWrite && invited && not organiser then
                 [ Menu.separator
                 , Menu.heading (Copy.reply l)
                 , reply (Copy.yes l) Accepted
@@ -52,7 +55,7 @@ items l config occ =
             else
                 []
            )
-        ++ (if Gcal.canEdit occ.calendar && not (invited && not organiser) && not (Occurrence.isHoliday occ) then
+        ++ (if mayWrite && Gcal.canEdit occ.calendar && not (invited && not organiser) && not (Occurrence.isHoliday occ) then
                 [ Menu.separator
                 , Menu.item (Copy.delete l) (config.delete occ) |> Menu.danger |> Menu.withIcon Icon.trash
                 ]

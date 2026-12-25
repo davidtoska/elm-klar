@@ -347,7 +347,7 @@ ownStats ctx model =
         ]
 
 
-{-| The meeting itself when there is one, else the list of all meetings without a room.
+{-| The meeting itself when there is one, else the list of the meetings that are counted.
 -}
 noRoomLink : Context -> Remote NoRoom -> Stat.Attribute Msg
 noRoomLink ctx found =
@@ -356,7 +356,7 @@ noRoomLink ctx found =
             Stat.href (Link.internal (Links.event only))
 
         _ ->
-            savedView Copy.Events.withoutRoom ctx
+            savedView Copy.Events.roomNeededView ctx
 
 
 comingCard : Context -> Model -> Html Msg

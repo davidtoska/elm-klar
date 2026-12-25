@@ -114,9 +114,12 @@ update msg model =
 {-| The keys of the dialog while it is open: `e` and Delete for one's own event, `y`, `m` and `n`
 for an invitation. The dialog has no text field, so they may fire inside it.
 -}
-shortcuts : (Msg -> msg) -> Locale -> Model -> List (Shortcut msg)
-shortcuts toMsg l model =
+shortcuts : (Msg -> msg) -> { a | locale : Locale, permissions : List String } -> Model -> List (Shortcut msg)
+shortcuts toMsg person model =
     let
+        l =
+            person.locale
+
         on keys label msg =
             Shortcut.shortcut keys (Copy.Event.pageTitle l) label (toMsg msg) |> Shortcut.inInputs
 
@@ -125,10 +128,10 @@ shortcuts toMsg l model =
     in
     case ( Modal.isOpen model.modal, model.shown ) of
         ( True, Just occ ) ->
-            if EventDetails.isEditable occ then
+            if EventDetails.isEditable person occ then
                 [ on (Shortcut.char 'e') (Copy.Event.edit l) (Edit occ), on Shortcut.delete (Copy.Search.deleteEvent l) (Delete occ) ]
 
-            else if EventDetails.isGuest occ then
+            else if EventDetails.answers person occ then
                 [ reply 'y' "accepted" Accepted occ, reply 'm' "tentative" Tentative occ, reply 'n' "declined" Declined occ ]
 
             else

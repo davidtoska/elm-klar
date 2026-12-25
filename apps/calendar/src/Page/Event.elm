@@ -339,7 +339,7 @@ editButton ctx detail =
             else
                 ""
     in
-    if (o.role == "writer" || o.role == "owner") && not o.unsupported then
+    if Context.mayWrite ctx && (o.role == "writer" || o.role == "owner") && not o.unsupported then
         [ Button.view
             [ Button.settings ctx.settings
             , Button.id "event-edit"
@@ -413,18 +413,7 @@ detailsPanel ctx model detail =
                     [ Text.muted (Copy.noRoom l) ]
 
                  else
-                    List.map
-                        (\room ->
-                            Html.div []
-                                [ Html.text (Copy.roomWith l room.name room.capacity)
-                                , if room.response == "declined" then
-                                    Text.muted (" - " ++ Copy.noRoomOnDate l)
-
-                                  else
-                                    Html.text ""
-                                ]
-                        )
-                        detail.rooms
+                    List.map (roomView l o.recurring) detail.rooms
                 )
             , DescriptionList.maybe (Copy.place l) (nonEmpty o.location)
             , DescriptionList.text (Copy.visibility l) (Copy.visibilityName l detail.visibility)
@@ -449,6 +438,37 @@ detailsPanel ctx model detail =
             Html.text ""
         , guestsView ctx model detail
         ]
+
+
+{-| A room and what became of the request for it. One date of a series can lose the room alone.
+-}
+roomView : Locale -> Bool -> EventDetail.Room -> Html msg
+roomView l recurring room =
+    let
+        lost =
+            List.filter ((/=) "")
+                [ if recurring then
+                    Copy.noRoomOnDate l
+
+                  else
+                    ""
+                , room.comment
+                ]
+                |> String.join ". "
+    in
+    Layout.row [ Layout.gap 2, Layout.alignCenter, Layout.wrap ]
+        (Html.text (Copy.roomWith l room.name room.capacity)
+            :: (case room.response of
+                    "declined" ->
+                        [ Badge.status Theme.Danger (Copy.roomAnswer l room.response), Text.muted lost ]
+
+                    "needsAction" ->
+                        [ Badge.status Theme.Warning (Copy.roomAnswer l room.response) ]
+
+                    _ ->
+                        []
+               )
+        )
 
 
 nonEmpty : String -> Maybe String
@@ -685,7 +705,7 @@ historyPanel ctx detail =
             Context.locale ctx
 
         entry row =
-            AuditLog.entry { id = row.id, actor = row.actor, action = Copy.trailAction l row.action row.summary, at = Time.millisToPosix row.atMs }
+            AuditLog.entry { id = row.id, actor = row.actor, action = Copy.trailAction l row, at = Time.millisToPosix row.atMs }
                 |> (if List.isEmpty row.changes then
                         identity
 

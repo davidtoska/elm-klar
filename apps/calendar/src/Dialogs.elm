@@ -199,21 +199,20 @@ ask pending opener model =
 
 {-| The keys of the dialog on top: the event details have some, the question before a deletion has none.
 -}
-shortcuts : (Msg -> msg) -> Locale -> Model -> List (Shortcut msg)
-shortcuts toMsg l model =
+shortcuts : (Msg -> msg) -> { a | locale : Locale, permissions : List String } -> Model -> List (Shortcut msg)
+shortcuts toMsg person model =
     if DeleteConfirm.isOpen model.confirm then
         []
 
     else
-        Details.shortcuts (DetailsMsg >> toMsg) l model.details
+        Details.shortcuts (DetailsMsg >> toMsg) person model.details
 
 
 {-| For `AppShell.overlays`, in the order they are laid over the page.
 -}
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
-    [ Details.view ctx model.details |> Overlay.map DetailsMsg
-    , Quick.view ctx model.quick |> Overlay.map QuickMsg
-    , CalendarSettings.view ctx model.settings |> Overlay.map SettingsMsg
-    , DeleteConfirm.view ctx model.confirm |> Overlay.map ConfirmMsg
-    ]
+    (Details.view ctx model.details |> Overlay.map DetailsMsg)
+        :: List.map (Overlay.map QuickMsg) (Quick.view ctx model.quick)
+        ++ List.map (Overlay.map SettingsMsg) (CalendarSettings.view ctx model.settings)
+        ++ [ DeleteConfirm.view ctx model.confirm |> Overlay.map ConfirmMsg ]

@@ -8,6 +8,7 @@ grid) is asked of the shell as an `Out`.
 import Api
 import Context exposing (Context, Out(..))
 import Copy.Calendar as Copy
+import Discard
 import Editor exposing (Editor, fromWall, newEditor, toWall)
 import Gcal
 import Html
@@ -21,7 +22,7 @@ import Klar.DateTimePicker as DateTimePicker
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Modal as Modal
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.RecurrencePicker as RecurrencePicker
 import Klar.Remote exposing (Problem)
 import Klar.Select as Select
@@ -39,12 +40,16 @@ import WriteKey
 type alias Model =
     { modal : Modal.State
     , editor : Editor
+    , opened : Editor
+    , discard : Discard.Model
     , writeKey : WriteKey.State
     }
 
 
 type Msg
     = ModalMsg Modal.Msg
+    | CloseAsked
+    | DiscardMsg Discard.Msg
     | Summary String
     | AllDay Bool
     | StartMsg DateTimePicker.Msg
@@ -66,6 +71,8 @@ init : Model
 init =
     { modal = Modal.init "event-editor"
     , editor = newEditor 60 (Date.fromEpochDay 0) 540 ""
+    , opened = newEditor 60 (Date.fromEpochDay 0) 540 ""
+    , discard = Discard.init "event-discard"
     , writeKey = WriteKey.init "calendar"
     }
 
@@ -85,7 +92,19 @@ open editor opener model =
         ( modal, cmd ) =
             Modal.open opener (Modal.setInitialFocus [ "event-title" ] model.modal)
     in
-    ( { model | editor = editor, modal = modal }, Cmd.map ModalMsg cmd )
+    ( { model | editor = editor, opened = editor, modal = modal }, Cmd.map ModalMsg cmd )
+
+
+{-| Has the form other values than it opened with?
+-}
+isChanged : Model -> Bool
+isChanged model =
+    Editor.written model.editor /= Editor.written model.opened
+
+
+close : Model -> ( Model, Cmd Msg, List Out )
+close model =
+    Modal.close model.modal |> (\( modal, cmd ) -> ( { model | modal = modal }, Cmd.map ModalMsg cmd, [ ModalClosed ] ))
 
 
 primaryId : Context -> String
@@ -123,6 +142,21 @@ update ctx msg model =
               else
                 []
             )
+
+        CloseAsked ->
+            if isChanged model then
+                Discard.ask model.modal model.discard |> (\( discard, cmd ) -> ( { model | discard = discard }, Cmd.map DiscardMsg cmd, [] ))
+
+            else
+                close model
+
+        DiscardMsg m ->
+            case Discard.update m model.discard of
+                ( discard, _, True ) ->
+                    close { model | discard = discard }
+
+                ( discard, cmd, False ) ->
+                    ( { model | discard = discard }, Cmd.map DiscardMsg cmd, [] )
 
         Summary text ->
             edited (\e -> { e | summary = text })
@@ -321,8 +355,13 @@ update ctx msg model =
             ( { model | editor = { editor | busy = False, problem = Just (Api.message l problem) } }, Cmd.none, [] )
 
 
-view : Context -> Model -> Overlay Msg
+view : Context -> Model -> List (Overlay Msg)
 view ctx model =
+    [ viewEditor ctx model, Discard.view ctx model.discard |> Overlay.map DiscardMsg ]
+
+
+viewEditor : Context -> Model -> Overlay Msg
+viewEditor ctx model =
     let
         l =
             Context.locale ctx
@@ -340,6 +379,7 @@ view ctx model =
         [ Modal.settings ctx.settings
         , Modal.large
         , Modal.busy editor.busy
+        , Modal.onRequestClose CloseAsked
         , Modal.footer
             ((if editing then
                 []
@@ -370,18 +410,18 @@ view ctx model =
                     ]
                 , Switch.view [ Switch.settings ctx.settings, Switch.label (Copy.allDay l), Switch.checked editor.allDay, Switch.onCheck AllDay, Switch.id "event-all-day" ]
                 , if editor.allDay then
-                    Layout.grid [ Layout.columns 2, Layout.gap 3 ]
+                    Layout.grid pair
                         [ DatePicker.view StartDayMsg [ DatePicker.label (Copy.firstDay l), DatePicker.settings ctx.settings ] editor.startDay
                         , DatePicker.view EndDayMsg [ DatePicker.label (Copy.lastDay l), DatePicker.settings ctx.settings ] editor.endDay
                         ]
 
                   else
-                    Layout.grid [ Layout.columns 2, Layout.gap 3 ]
+                    Layout.grid pair
                         [ DateTimePicker.view StartMsg [ DateTimePicker.label (Copy.starts l), DateTimePicker.settings ctx.settings, DateTimePicker.step 15 ] editor.start
                         , DateTimePicker.view EndMsg [ DateTimePicker.label (Copy.ends l), DateTimePicker.settings ctx.settings, DateTimePicker.step 15 ] editor.end
                         ]
                 , RecurrencePicker.view RepeatMsg [ RecurrencePicker.label (Copy.repeat l), RecurrencePicker.settings ctx.settings ] editor.repeat
-                , Layout.grid [ Layout.columns 2, Layout.gap 3 ]
+                , Layout.grid pair
                     [ Select.view CalendarMsg
                         [ Select.settings ctx.settings
                         , Select.label (Copy.calendar l)
@@ -457,6 +497,13 @@ view ctx model =
                 ]
             ]
         ]
+
+
+{-| Two fields beside each other where both can be read: on a phone they stand below each other.
+-}
+pair : List (Layout.Attribute msg)
+pair =
+    [ Layout.columns 2, Layout.minColumn 260, Layout.gap 3 ]
 
 
 guestHint : Context -> String

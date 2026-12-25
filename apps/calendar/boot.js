@@ -7,6 +7,15 @@
   } catch (e) {
     kept = null;
   }
+  // A screen reader reads the page, and its title, in the language of the root element.
+  function speak(text) {
+    var locale = /^(nb|nn|no)\b/i.test(navigator.language || "") ? "nb" : "en";
+    try {
+      locale = JSON.parse(text).locale || locale;
+    } catch (e) {}
+    document.documentElement.lang = locale;
+  }
+  speak(kept);
   var app = Elm.Main.init({
     flags: {
       seed: window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2),
@@ -16,6 +25,7 @@
   });
   if (app.ports && app.ports.savePreferences) {
     app.ports.savePreferences.subscribe(function (text) {
+      speak(text);
       try {
         window.localStorage.setItem(key, text);
       } catch (e) {}

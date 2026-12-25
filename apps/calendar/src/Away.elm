@@ -10,6 +10,7 @@ import Api.Write as Write
 import Context exposing (Context, Out(..))
 import Copy.Away as Copy
 import Dict
+import Discard
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Button as Button
@@ -21,7 +22,7 @@ import Klar.Layout as Layout
 import Klar.ListItem as ListItem
 import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Text as Text
 import Klar.TextArea as TextArea
@@ -31,6 +32,7 @@ import WriteKey
 
 type alias Model =
     { modal : Modal.State
+    , discard : Discard.Model
     , items : Remote (List Stretch)
     , days : DateRangePicker.State
     , note : String
@@ -42,6 +44,7 @@ type alias Model =
 
 type Msg
     = ModalMsg Modal.Msg
+    | DiscardMsg Discard.Msg
     | Got (Result Failure (List Stretch))
     | Retry
     | DaysMsg DateRangePicker.Msg
@@ -58,6 +61,7 @@ type Msg
 init : Int -> Model
 init session =
     { modal = Modal.init "away-dialog"
+    , discard = Discard.init "away-discard"
     , items = Remote.NotAsked
     , days = DateRangePicker.init "away-days"
     , note = ""
@@ -140,8 +144,25 @@ update ctx msg model =
             failed ctx failure model
 
         Close ->
-            Modal.close model.modal
-                |> (\( s, cmd ) -> ( { model | modal = s }, Cmd.map ModalMsg cmd, [] ))
+            if DateRangePicker.value model.days /= Nothing || String.trim model.note /= "" then
+                Discard.ask model.modal model.discard |> (\( s, cmd ) -> ( { model | discard = s }, Cmd.map DiscardMsg cmd, [] ))
+
+            else
+                close model
+
+        DiscardMsg m ->
+            case Discard.update m model.discard of
+                ( s, _, True ) ->
+                    close { model | discard = s, days = DateRangePicker.clear model.days, note = "" }
+
+                ( s, cmd, False ) ->
+                    ( { model | discard = s }, Cmd.map DiscardMsg cmd, [] )
+
+
+close : Model -> ( Model, Cmd Msg, List Out )
+close model =
+    Modal.close model.modal
+        |> (\( s, cmd ) -> ( { model | modal = s }, Cmd.map ModalMsg cmd, [] ))
 
 
 save : Context -> Model -> ( Model, Cmd Msg, List Out )
@@ -206,14 +227,20 @@ failed ctx failure model =
     )
 
 
-view : Context -> Model -> Overlay Msg
+view : Context -> Model -> List (Overlay Msg)
 view ctx model =
+    [ viewDialog ctx model, Discard.view ctx model.discard |> Overlay.map DiscardMsg ]
+
+
+viewDialog : Context -> Model -> Overlay Msg
+viewDialog ctx model =
     let
         l =
             Context.locale ctx
     in
     Modal.view ModalMsg
         [ Modal.settings ctx.settings
+        , Modal.onRequestClose Close
         , Modal.footer
             [ Button.view [ Button.secondary, Button.settings ctx.settings, Button.onClick Close ] (Copy.close l)
             , Button.view [ Button.primary, Button.settings ctx.settings, Button.loading model.sending, Button.onClick Save ] (Copy.add l)

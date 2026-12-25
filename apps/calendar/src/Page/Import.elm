@@ -231,7 +231,7 @@ withAnswer user status event =
         }
 
     else
-        { event | attendees = event.attendees ++ [ { email = user.email, displayName = user.name, self = True, organizer = False, optional = False, responseStatus = status } ] }
+        { event | attendees = event.attendees ++ [ { email = user.email, displayName = user.name, self = True, organizer = False, optional = False, responseStatus = status, resource = False } ] }
 
 
 readImport : Locale -> String -> String -> Result String ImportContent

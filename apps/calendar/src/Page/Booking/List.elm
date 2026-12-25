@@ -13,6 +13,7 @@ import Copy.Booking as Copy
 import Copy.Events
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
@@ -282,33 +283,38 @@ switch ctx turning page =
         now =
             Dict.get page.id turning
     in
-    Switch.view
-        [ Switch.id ("booking-active-" ++ page.slug)
-        , Switch.ariaLabel (Copy.activeHelp (Context.locale ctx) page.title)
-        , Switch.checked
-            (case now of
-                Just (Turning on) ->
-                    on
+    if not page.ownerActive then
+        -- Closed for visitors whatever the switch says.
+        Badge.view [ Badge.tone Theme.Warning, Badge.settings ctx.settings ] (Copy.ownerLeft (Context.locale ctx))
 
-                _ ->
-                    page.active
-            )
-        , Switch.loading
-            (case now of
-                Just (Turning _) ->
-                    True
+    else
+        Switch.view
+            [ Switch.id ("booking-active-" ++ page.slug)
+            , Switch.ariaLabel (Copy.activeHelp (Context.locale ctx) page.title)
+            , Switch.checked
+                (case now of
+                    Just (Turning on) ->
+                        on
 
-                _ ->
-                    False
-            )
-        , Switch.errorMaybe
-            (case now of
-                Just (Refused why) ->
-                    Just why
+                    _ ->
+                        page.active
+                )
+            , Switch.loading
+                (case now of
+                    Just (Turning _) ->
+                        True
 
-                _ ->
-                    Nothing
-            )
-        , Switch.onCheck (Turn page)
-        , Switch.settings ctx.settings
-        ]
+                    _ ->
+                        False
+                )
+            , Switch.errorMaybe
+                (case now of
+                    Just (Refused why) ->
+                        Just why
+
+                    _ ->
+                        Nothing
+                )
+            , Switch.onCheck (Turn page)
+            , Switch.settings ctx.settings
+            ]

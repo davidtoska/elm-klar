@@ -12,6 +12,7 @@ import Copy.Admin
 import Copy.Booking as Copy
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
@@ -37,6 +38,7 @@ import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Links
 import Page.Booking.Offer as Offer
+import Page.Status as Status
 import Time
 import WriteKey
 
@@ -218,6 +220,11 @@ titleOf model =
 
 view : Context -> Model -> Html Msg
 view ctx model =
+    Status.ofRecord ctx { href = Links.bookingPages, label = Copy.back (Context.locale ctx) } model.detail (\_ -> viewRecord ctx model)
+
+
+viewRecord : Context -> Model -> Html Msg
+viewRecord ctx model =
     Layout.stack [ Layout.gap 4 ]
         (header ctx model
             :: RemoteView.view [ RemoteView.id "booking-detail", RemoteView.onRetry Read, RemoteView.settings ctx.settings ]
@@ -271,14 +278,18 @@ about ctx turning page =
             Copy.minutes l page.minutes ++ " · " ++ page.ownerName
         )
     , PageHeader.actions
-        [ Switch.view
-            [ Switch.id "booking-active"
-            , Switch.label (Copy.active l)
-            , Switch.checked (Maybe.withDefault page.active turning)
-            , Switch.loading (turning /= Nothing)
-            , Switch.onCheck (Turn page)
-            , Switch.settings ctx.settings
-            ]
+        [ if not page.ownerActive then
+            Badge.view [ Badge.tone Theme.Warning, Badge.settings ctx.settings ] (Copy.ownerLeft l)
+
+          else
+            Switch.view
+                [ Switch.id "booking-active"
+                , Switch.label (Copy.active l)
+                , Switch.checked (Maybe.withDefault page.active turning)
+                , Switch.loading (turning /= Nothing)
+                , Switch.onCheck (Turn page)
+                , Switch.settings ctx.settings
+                ]
         , Button.view [ Button.id "booking-delete", Button.icon Icon.trash, Button.onClick AskDelete, Button.settings ctx.settings ] (Copy.deletePage l)
         , Button.view [ Button.primary, Button.id "booking-edit", Button.icon Icon.edit, Button.href (Link.internal (Links.bookingPageEdit page.id)), Button.settings ctx.settings ] (Copy.edit l)
         ]
@@ -305,7 +316,7 @@ link ctx page =
                 , TextInput.verbatim
                 , TextInput.settings ctx.settings
                 ]
-            , if page.active then
+            , if page.active && page.ownerActive then
                 Layout.row [] [ Button.view [ Button.id "booking-open", Button.icon Icon.externalLink, Button.href (Link.internal (Links.publicPageHere page.slug)), Button.newTab, Button.settings ctx.settings ] (Copy.openPage l) ]
 
               else

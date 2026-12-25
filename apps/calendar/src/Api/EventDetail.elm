@@ -52,6 +52,7 @@ type alias Room =
     , name : String
     , capacity : Int
     , response : String
+    , comment : String
     }
 
 
@@ -77,6 +78,8 @@ type alias TrailEntry =
     , action : String
     , summary : String
     , changes : List Change
+    , room : String
+    , reason : String
     }
 
 
@@ -135,11 +138,12 @@ guestDecoder =
 
 roomDecoder : Decoder Room
 roomDecoder =
-    Decode.map4 Room
+    Decode.map5 Room
         (Decode.field "id" Decode.string)
         (Decode.field "name" Decode.string)
         (optional "capacity" 0 Decode.int)
         (Decode.field "response" Decode.string)
+        (optional "comment" "" Decode.string)
 
 
 tallyDecoder : Decoder Tally
@@ -161,13 +165,15 @@ changeDecoder =
 
 trailDecoder : Decoder TrailEntry
 trailDecoder =
-    Decode.map6 TrailEntry
+    Decode.map8 TrailEntry
         (Decode.field "id" Decode.int)
         (Decode.field "atMs" Decode.int)
         (optional "actor" "" Decode.string)
         (Decode.field "action" Decode.string)
         (optional "summary" "" Decode.string)
         (optional "changes" [] (Decode.list changeDecoder))
+        (optional "room" "" Decode.string)
+        (optional "reason" "" Decode.string)
 
 
 decoder : Decoder Detail

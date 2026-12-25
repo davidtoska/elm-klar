@@ -14,6 +14,7 @@ import Api.Rooms exposing (Room)
 import Context exposing (Context, Out(..))
 import Copy.Rooms as Copy
 import Dict
+import Discard
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Button as Button
@@ -59,6 +60,7 @@ type alias Model =
     , datePicker : DatePicker.State
     , draft : Maybe Draft
     , modal : Modal.State
+    , discard : Discard.Model
     , title : String
     , titleMissing : Bool
     , saving : Bool
@@ -79,6 +81,8 @@ type Msg
     | SetPage Int
     | GoTo Date
     | ModalMsg Modal.Msg
+    | CloseAsked
+    | DiscardMsg Discard.Msg
     | CloseDialog
     | TitleTyped String
     | Book
@@ -103,6 +107,7 @@ init =
     , datePicker = DatePicker.init "rooms-date"
     , draft = Nothing
     , modal = Modal.init "rooms-book" |> Modal.setInitialFocus [ "rooms-title" ]
+    , discard = Discard.init "rooms-discard"
     , title = ""
     , titleMissing = False
     , saving = False
@@ -124,6 +129,16 @@ enter ctx shown target model =
 
                 Nothing ->
                     ( model.site, shown )
+
+        -- A board that was read before is drawn at once, in a new grid that starts at midnight.
+        withHours ( next, cmd ) =
+            ( next
+            , if Remote.toMaybe next.board == Nothing then
+                cmd
+
+              else
+                Cmd.batch [ cmd, toWorkingHours next ]
+            )
     in
     ask ctx
         { model
@@ -149,6 +164,14 @@ enter ctx shown target model =
                 else
                     Remote.NotAsked
         }
+        |> withHours
+
+
+{-| Scrolls the hours to the start of the working day.
+-}
+toWorkingHours : Model -> Cmd Msg
+toWorkingHours model =
+    Cmd.map GridMsg (TimeGrid.reveal (8 * 60) model.grid)
 
 
 refresh : Context -> Model -> ( Model, Cmd Msg )
@@ -204,7 +227,7 @@ update ctx msg model =
                     , siteSelect = Select.setValue (Just site) model.siteSelect
                   }
                 , if first then
-                    Cmd.map GridMsg (TimeGrid.reveal (8 * 60) model.grid)
+                    toWorkingHours model
 
                   else
                     Cmd.none
@@ -311,6 +334,21 @@ update ctx msg model =
 
         CloseDialog ->
             closeDialog model |> plain
+
+        CloseAsked ->
+            if String.trim model.title == "" then
+                closeDialog model |> plain
+
+            else
+                Discard.ask model.modal model.discard |> Tuple.mapBoth (\s -> { model | discard = s }) (Cmd.map DiscardMsg) |> plain
+
+        DiscardMsg inner ->
+            case Discard.update inner model.discard of
+                ( discard, _, True ) ->
+                    closeDialog { model | discard = discard } |> plain
+
+                ( discard, cmd, False ) ->
+                    ( { model | discard = discard }, Cmd.map DiscardMsg cmd, [] )
 
         TitleTyped title ->
             ( { model | title = title, titleMissing = False }, Cmd.none, [] )
@@ -698,6 +736,7 @@ overlays ctx model =
         [ Modal.small
         , Modal.settings ctx.settings
         , Modal.busy model.saving
+        , Modal.onRequestClose CloseAsked
         , Modal.footer
             [ Button.view [ Button.settings ctx.settings, Button.disabled model.saving, Button.onClick CloseDialog ] (Copy.cancel l)
             , Button.view [ Button.id "rooms-book-save", Button.primary, Button.settings ctx.settings, Button.loading model.saving, Button.onClick Book ] (Copy.bookIt l)
@@ -732,4 +771,5 @@ overlays ctx model =
                 ]
             ]
         ]
+    , Discard.view ctx model.discard |> Overlay.map DiscardMsg
     ]

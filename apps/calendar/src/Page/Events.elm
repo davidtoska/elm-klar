@@ -136,7 +136,7 @@ fieldsOf ctx =
         (Copy.calendarFilter l)
         (List.map (\entry -> { value = entry.id, label = entry.summary }) ctx.calendars)
         (\row -> row.occurrence.calendarId)
-    , one "hasRoom" (Copy.hasRoom l) (Copy.yesNoChoices l) (\row -> yesNo row.occurrence.hasRoom)
+    , one "hasRoom" (Copy.hasRoom l) (Copy.yesNoChoices l ++ [ { value = "needed", label = Copy.roomNeeded l } ]) (\row -> yesNo row.occurrence.hasRoom)
     , one "repeats" (Copy.repeats l) (Copy.yesNoChoices l) (\row -> yesNo row.occurrence.recurring)
     , one "conflict" (Copy.conflict l) (Copy.yesNoChoices l) (\row -> yesNo row.conflict)
     , one "organizer" (Copy.organiser l) [ { value = "me", label = ctx.user.name } ] (\_ -> "")
@@ -144,7 +144,7 @@ fieldsOf ctx =
     ]
 
 
-{-| The four views every person has; they cannot be renamed or deleted.
+{-| The views every person has; they cannot be renamed or deleted.
 -}
 builtinViews : Locale -> List SavedView
 builtinViews l =
@@ -156,6 +156,7 @@ builtinViews l =
     in
     [ built "unanswered" (Copy.unanswered l) (Rule.is "response" "needsAction")
     , built "without-room" (Copy.withoutRoom l) (Rule.is "hasRoom" "no")
+    , built "room-needed" (Copy.roomNeededView l) (Rule.is "hasRoom" "needed")
     , built "i-organise" (Copy.iOrganise l) (Rule.is "organizer" "me")
     , built "conflicts-this-week" (Copy.conflictsThisWeek l) (Rule.allOf [ Rule.is "conflict" "yes", Rule.is "period" "week" ])
     ]
@@ -466,13 +467,15 @@ columns ctx =
                 |> Maybe.withDefault ""
     in
     [ text "start" (Copy.start l) 140 (startText l ctx)
-    , text "end" (Copy.end l) 140 (endText l ctx)
+
+    -- The title is the link to the event: a phone shows two columns.
     , Table.link (Table.columnId "title")
         (Copy.title l)
         { text = .occurrence >> .title
         , target = \row -> Link.internal (Route.href (Route.EventDetail { calendarId = row.occurrence.calendarId, eventId = row.occurrence.eventId, at = Just row.occurrence.startMs }))
         }
         [ Table.minWidth 200 ]
+    , text "end" (Copy.end l) 140 (endText l ctx)
     , text "calendar" (Copy.calendar l) 130 .calendar
     , text "organizer" (Copy.organiser l) 120 (.occurrence >> .organizerName)
     , text "room" (Copy.room l) 70 (.occurrence >> .hasRoom >> Copy.yes l)

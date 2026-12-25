@@ -1,4 +1,4 @@
-module Copy.Schedule exposing (firstOf, freeOf, guestHint, heading, localTime, statusName, unknown, you)
+module Copy.Schedule exposing (firstOf, freeOf, goToEvents, guestHint, heading, localTime, pageTitle, savedWith, statusName, unknown, you)
 
 {-| The words of the availability list, English and Norwegian.
 -}
@@ -13,6 +13,29 @@ guestHint l =
         { en = "Search a person by name or address, or a whole team or department; an outside address is added as typed."
         , nb = "Søk etter en person på navn eller adresse, eller et helt team eller en avdeling; en ekstern adresse legges til som den er skrevet."
         }
+
+
+goToEvents : Locale -> String
+goToEvents l =
+    Locale.pick l { en = "Go to the events", nb = "Gå til hendelsene" }
+
+
+{-| The heading of the full editor, of a new event or one that exists.
+-}
+pageTitle : Locale -> Bool -> String
+pageTitle l new =
+    if new then
+        Locale.pick l { en = "New event", nb = "Ny hendelse" }
+
+    else
+        Locale.pick l { en = "Edit event", nb = "Rediger hendelse" }
+
+
+{-| Before the warnings of a save: the event is there, and the next Save changes it.
+-}
+savedWith : Locale -> String
+savedWith l =
+    Locale.pick l { en = "The event is saved, and the guests have been told.", nb = "Hendelsen er lagret, og gjestene har fått beskjed." }
 
 
 heading : Locale -> String

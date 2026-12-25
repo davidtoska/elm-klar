@@ -16,6 +16,7 @@ import Api.EventEdit
 import Context exposing (Context, Out(..))
 import Copy.Calendars as Copy
 import Copy.Settings
+import Discard
 import Gcal exposing (AccessRole(..), CalendarEntry, Event)
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -35,7 +36,7 @@ import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Problem, Remote(..))
 import Klar.RemoteView as RemoteView
 import Klar.SegmentedControl as SegmentedControl
@@ -70,12 +71,15 @@ type alias Form =
 type alias Model =
     { modal : Modal.State
     , form : Form
+    , discard : Discard.Model
     , writeKey : WriteKey.State
     }
 
 
 type Msg
     = ModalMsg Modal.Msg
+    | CloseAsked
+    | DiscardMsg Discard.Msg
     | OpenNew
     | OpenSettings CalendarEntry
     | Name String
@@ -130,6 +134,7 @@ init : Model
 init =
     { modal = Modal.init "calendar-settings"
     , form = emptyForm dialogIds
+    , discard = Discard.init "calendar-discard"
     , writeKey = WriteKey.init "calendar-settings"
     }
 
@@ -140,6 +145,7 @@ initPage : Model
 initPage =
     { modal = Modal.init "calendar-page-dialog"
     , form = emptyForm pageIds
+    , discard = Discard.init "calendar-page-discard"
     , writeKey = WriteKey.init "calendar-page"
     }
 
@@ -173,6 +179,13 @@ openPage entry model =
 isOpen : Model -> Bool
 isOpen model =
     Modal.isOpen model.modal
+
+
+{-| Has the name or the description other text than the dialog opened with?
+-}
+isChanged : Form -> Bool
+isChanged form =
+    form.name /= (Maybe.map .summary form.entry |> Maybe.withDefault "") || form.description /= (Maybe.map .description form.entry |> Maybe.withDefault "")
 
 
 {-| Closes the dialog (a calendar was deleted from it).
@@ -295,6 +308,21 @@ update ctx msg model =
             in
             ( { model | modal = modal }, Cmd.map ModalMsg cmd, [] )
 
+        CloseAsked ->
+            if isChanged form then
+                Discard.ask model.modal model.discard |> (\( discard, cmd ) -> ( { model | discard = discard }, Cmd.map DiscardMsg cmd, [] ))
+
+            else
+                close model |> withNoOut
+
+        DiscardMsg m ->
+            case Discard.update m model.discard of
+                ( discard, _, True ) ->
+                    close { model | discard = discard } |> withNoOut
+
+                ( discard, cmd, False ) ->
+                    ( { model | discard = discard }, Cmd.map DiscardMsg cmd, [] )
+
         Name text ->
             updateForm (\f -> { f | name = text, problem = Nothing }) model
 
@@ -365,7 +393,14 @@ update ctx msg model =
             updateForm (\f -> { f | busy = False, problem = Just (Api.message l problem) }) model
 
         GotSaved (Ok ()) ->
-            ( { model | form = { form | busy = False } }
+            ( { model
+                | form =
+                    { form
+                        | busy = False
+                        , entry = Maybe.map (\entry -> { entry | summary = String.trim form.name, description = form.description }) form.entry
+                        , name = String.trim form.name
+                    }
+              }
             , Cmd.none
             , [ Notify Theme.Success (Copy.saved l), Reload ]
             )
@@ -477,8 +512,13 @@ started ctx =
 -- VIEW
 
 
-view : Context -> Model -> Overlay Msg
+view : Context -> Model -> List (Overlay Msg)
 view ctx model =
+    [ viewDialog ctx model, Discard.view ctx model.discard |> Overlay.map DiscardMsg ]
+
+
+viewDialog : Context -> Model -> Overlay Msg
+viewDialog ctx model =
     let
         l =
             Context.locale ctx
@@ -492,6 +532,7 @@ view ctx model =
                 [ Modal.settings ctx.settings
                 , Modal.small
                 , Modal.busy form.busy
+                , Modal.onRequestClose CloseAsked
                 , Modal.footer [ Button.view [ Button.settings ctx.settings, Button.primary, Button.onClick Save, Button.loading form.busy ] (Copy.createCalendar l) ]
                 ]
                 model.modal
@@ -510,6 +551,7 @@ view ctx model =
                 [ Modal.settings ctx.settings
                 , Modal.subtitle (Copy.roleText l entry.accessRole)
                 , Modal.large
+                , Modal.onRequestClose CloseAsked
                 , Modal.footerStart (leaving ctx l form entry)
                 , Modal.footer (exporting ctx l form entry)
                 ]
@@ -542,7 +584,10 @@ viewPage ctx model =
 -}
 leaving : Context -> Locale -> Form -> CalendarEntry -> List (Html Msg)
 leaving ctx l form entry =
-    if entry.accessRole == Owner && not entry.primary then
+    if entry.accessRole == Owner && not (Context.mayWrite ctx) then
+        []
+
+    else if entry.accessRole == Owner && not entry.primary then
         [ Button.view [ Button.settings ctx.settings, Button.danger, Button.ghost, Button.icon Icon.trash, Button.onClick (AskDelete entry), Button.id (form.ids ++ "-delete") ] (Copy.deleteCalendar l) ]
 
     else if entry.accessRole /= Owner then
@@ -587,7 +632,7 @@ settingsForm ctx model entry =
             model.form
 
         owner =
-            entry.accessRole == Owner
+            entry.accessRole == Owner && Context.mayWrite ctx
     in
     Layout.stack [ Layout.gap 5 ]
         [ Layout.stack [ Layout.gap 3 ]
@@ -609,7 +654,10 @@ settingsForm ctx model entry =
 
              else
                 [ Text.paragraph
-                    (if entry.description == "" then
+                    (if entry.accessRole == Owner then
+                        Copy.roleReads l
+
+                     else if entry.description == "" then
                         Copy.sharedWithYou l
 
                      else

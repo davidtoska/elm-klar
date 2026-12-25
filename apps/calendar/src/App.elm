@@ -356,6 +356,9 @@ missingPermission model =
         EventEditPage ->
             lacking "calendar.write" model
 
+        ImportPage ->
+            lacking "import.run" model
+
         _ ->
             Nothing
 

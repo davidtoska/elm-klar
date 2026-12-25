@@ -35,6 +35,7 @@ import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Links
 import Page.People.Hours as Hours
+import Page.Status as Status
 import Route
 import Time
 import Zone
@@ -236,6 +237,11 @@ update ctx msg model =
 
 view : Context -> Model -> Html Msg
 view ctx model =
+    Status.ofRecord ctx { href = Route.href Route.People, label = Copy.back (Context.locale ctx) } model.detail (\_ -> viewRecord ctx model)
+
+
+viewRecord : Context -> Model -> Html Msg
+viewRecord ctx model =
     Layout.stack [ Layout.gap 4 ] <|
         header ctx model
             :: RemoteView.view [ RemoteView.id "person", RemoteView.onRetry RetryDetail, RemoteView.settings ctx.settings ]

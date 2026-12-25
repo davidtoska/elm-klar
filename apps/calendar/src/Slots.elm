@@ -1,4 +1,4 @@
-module Slots exposing (byDay, on, slugOf, window, zoneFor)
+module Slots exposing (byDay, isSlug, on, slugOf, window, zoneFor)
 
 {-| The free times of a booking page (E2), as moments from the server, on the visitor's own calendar,
 and the address a page gets from its title (E1).
@@ -87,6 +87,17 @@ slugOf title =
         |> String.join "-"
         |> String.left 40
         |> trimHyphen
+
+
+{-| May this be the address of a page? The server asks for the same.
+-}
+isSlug : String -> Bool
+isSlug text =
+    let
+        slug =
+            String.toLower (String.trim text)
+    in
+    String.length slug >= 3 && String.length slug <= 40 && String.all (\c -> Char.isLower c && Char.toCode c < 128 || Char.isDigit c || c == '-') slug
 
 
 trimHyphen : String -> String

@@ -28,7 +28,7 @@ import Klar.Alert as Alert
 import Klar.Autocomplete as Autocomplete
 import Klar.Button as Button
 import Klar.ConflictResolver as ConflictResolver
-import Klar.Date as Date exposing (Date)
+import Klar.Date as Date
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
@@ -48,13 +48,14 @@ import Klar.Settings as Settings
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Page.EventEdit.Availability as Availability
-import Page.EventEdit.Fields exposing (Values, fields, fill, form, newForm, prefill)
+import Page.EventEdit.Fields as Fields exposing (Values, fields, fill, follow, form, newForm, prefill, startWall)
 import Page.EventEdit.FindTime as FindTime
 import Page.EventEdit.FindTimeView as FindTimeView
 import Page.EventEdit.Merge as Merge
 import Page.EventEdit.Rooms as Rooms
 import Page.EventEdit.Scope as Scope
-import Page.EventEdit.Wall exposing (FieldId, dateOf, fieldIds, repeatFor, timeOf, timedText, windowOf, withRule)
+import Page.EventEdit.Wall exposing (FieldId, dateOf, fieldIds, repeatFor, timeOf, windowOf, withRule)
+import Page.Status as Status
 import Route
 import Time
 import Url
@@ -88,6 +89,8 @@ type alias Model =
     , repeat : RecurrencePicker.State
     , repeatEdited : Bool
     , warnings : List String
+    , told : Maybe { target : Target, warnings : List String }
+    , start : Maybe Int
     , at : Maybe Int
     , query : String
     , scope : String
@@ -134,6 +137,8 @@ init =
     , repeat = RecurrencePicker.init "event-repeat" (Date.fromEpochDay 0)
     , repeatEdited = False
     , warnings = []
+    , told = Nothing
+    , start = Nothing
     , at = Nothing
     , query = ""
     , scope = "this"
@@ -154,13 +159,26 @@ giveUp model =
 
 
 {-| The page opened on an address: a new event starts at the next full hour in the person's
-zone; an edit asks the server for the stored event.
+zone; an edit asks the server for the stored event. After a save that came with warnings the page
+is the editor of the saved event, and the warnings (`told`) are shown there once.
 -}
 enter : Context -> String -> Target -> Model -> ( Model, Cmd Msg )
 enter ctx query target model =
     let
         fresh =
-            { init | target = target, keys = WriteKey.start (millisOf ctx) model.keys, zones = model.zones, sites = sitesNow, at = Scope.atOf query, query = query }
+            { init | target = target, keys = WriteKey.start (millisOf ctx) model.keys, zones = model.zones, sites = sitesNow, at = Scope.atOf query, query = query, warnings = warnings }
+
+        warnings =
+            case model.told of
+                Just told ->
+                    if told.target == target then
+                        told.warnings
+
+                    else
+                        []
+
+                Nothing ->
+                    []
 
         sitesNow =
             if Remote.isLoaded model.sites then
@@ -267,28 +285,11 @@ millisOf ctx =
     Time.posixToMillis ctx.now
 
 
-{-| The body of a save: the stored rule and calendar are kept, the version is the one the
-form was loaded at.
+{-| The body of a save (`Page.EventEdit.Fields`).
 -}
 toBody : Maybe Editor -> String -> Values -> EventEdit.Body
-toBody base ownCalendar v =
-    { calendarId = base |> Maybe.map .calendarId |> Maybe.withDefault ownCalendar
-    , title = v.title
-    , allDay = v.allDay
-    , start = timedText v.allDay v.startDate v.startTime
-    , end = timedText v.allDay v.endDate v.endTime
-    , from = Date.toIso v.startDate
-    , to = Date.toIso v.endDate
-    , zone = v.zone
-    , rrule = base |> Maybe.map .rrule |> Maybe.withDefault ""
-    , guests = v.guests
-    , rooms = base |> Maybe.map .rooms |> Maybe.withDefault []
-    , skipRoomOn = []
-    , location = Maybe.withDefault "" v.location
-    , visibility = v.visibility
-    , description = Maybe.withDefault "" v.description
-    , version = base |> Maybe.map .version
-    }
+toBody =
+    Fields.toBody
 
 
 {-| An occurrence of a series named in the address: the form shows that date's time.
@@ -403,7 +404,7 @@ step ctx msg model =
                     Form.query fields.guests state
             in
             if text == Form.query fields.guests model.form then
-                ( synced (Settings.locale ctx.settings) { model | form = state }, Cmd.map FormMsg cmd, [] )
+                ( synced (Settings.locale ctx.settings) { model | form = follow model.start state }, Cmd.map FormMsg cmd, [] )
 
             else
                 searchGuests text (synced (Settings.locale ctx.settings) { model | form = state })
@@ -497,16 +498,27 @@ step ctx msg model =
             in
             case result of
                 Ok saved ->
-                    ( { model | form = Form.markClean state, repeatEdited = False, keys = WriteKey.confirm model.keys, warnings = saved.warnings }
-                    , Cmd.map FormMsg cmd
-                    , Notify Theme.Success said
-                        :: (if List.isEmpty saved.warnings then
-                                [ Go (Route.href (Route.EventDetail { calendarId = saved.event.calendarId, eventId = saved.event.id, at = Nothing })) ]
+                    let
+                        id =
+                            { calendarId = saved.event.calendarId, eventId = saved.event.id }
 
-                            else
-                                []
-                           )
-                    )
+                        next =
+                            { model | form = Form.markClean state, repeatEdited = False, keys = WriteKey.confirm model.keys }
+                    in
+                    if List.isEmpty saved.warnings then
+                        ( next, Cmd.map FormMsg cmd, [ Notify Theme.Success said, Go (Route.href (Route.EventDetail { calendarId = id.calendarId, eventId = id.eventId, at = Nothing })) ] )
+
+                    else
+                        -- The event is made: from here on Save changes it, and never makes it once more.
+                        let
+                            told =
+                                { next | told = Just { target = Just id, warnings = saved.warnings } }
+                        in
+                        if model.target == Just id && model.query == "" then
+                            enter ctx "" (Just id) told |> (\( m, c ) -> ( m, c, [ Notify Theme.Success said ] ))
+
+                        else
+                            ( told, Cmd.map FormMsg cmd, [ Notify Theme.Success said, Go (Route.href (Route.EventEdit (Just id))) ] )
 
                 Err failure ->
                     if failure.status == 401 then
@@ -630,7 +642,19 @@ synced locale model =
                 Nothing ->
                     []
     in
-    { model | repeat = picker, form = Form.outside form problems model.form, location = shownLocation model }
+    { model
+        | repeat = picker
+        , form = Form.outside form problems model.form
+        , location = shownLocation model
+        , start =
+            case startWall model.form of
+                Just start ->
+                    Just start
+
+                Nothing ->
+                    -- Half typed: the end follows from the last whole start.
+                    model.start
+    }
 
 
 {-| The location field shows the form's text when it was set from outside (a stored event, the
@@ -666,17 +690,17 @@ targetPath target =
 
 view : Context -> Model -> Html Msg
 view ctx model =
+    Status.ofRecord ctx { href = "#/events", label = Copy.goToEvents (Context.locale ctx) } model.base (\_ -> viewRecord ctx model)
+
+
+viewRecord : Context -> Model -> Html Msg
+viewRecord ctx model =
     let
         locale =
             Settings.locale ctx.settings
 
         heading =
-            case model.target of
-                Nothing ->
-                    Locale.pick locale { en = "New event", nb = "Ny hendelse" }
-
-                Just _ ->
-                    Locale.pick locale { en = "Edit event", nb = "Rediger hendelse" }
+            Copy.pageTitle locale (model.target == Nothing)
     in
     if model.finding && (model.target == Nothing || Remote.isLoaded model.base) then
         Html.map FindMsg (FindTimeView.view ctx (needOf ctx model) model.find)
@@ -718,7 +742,7 @@ editor ctx locale model =
             Html.text ""
 
           else
-            Alert.view [ Alert.tone Theme.Warning, Alert.settings ctx.settings ] (String.join " " model.warnings)
+            Alert.view [ Alert.tone Theme.Warning, Alert.settings ctx.settings ] (String.join " " (Copy.savedWith locale :: model.warnings))
         , if Remote.isNotAsked model.latest then
             Html.text ""
 

@@ -1,12 +1,12 @@
-module Page.EventEdit.Fields exposing (Fields, Values, fields, fill, form, newForm, prefill)
+module Page.EventEdit.Fields exposing (Fields, Values, fields, fill, follow, form, newForm, prefill, startWall, toBody)
 
 {-| The fields of the event editor and the three ways they get their first values: a new event,
 a stored one, and the text the quick dialog had.
 -}
 
-import Api.EventEdit exposing (Editor)
+import Api.EventEdit as EventEdit exposing (Editor)
 import Context exposing (Context)
-import Klar.Date exposing (Date)
+import Klar.Date as Date exposing (Date)
 import Klar.Form as Form
 import Klar.Form.Spec as Spec
 import Klar.Ids as Ids
@@ -14,7 +14,7 @@ import Klar.Locale as Locale
 import Klar.Select as Select
 import Klar.TimePicker as TimePicker
 import Klar.Validate as Validate
-import Page.EventEdit.Wall exposing (dateOf, endOf, orHour, queryPairs, startOf, timeOf)
+import Page.EventEdit.Wall exposing (dateOf, endOf, orHour, queryPairs, startOf, timeOf, timedText)
 
 
 type alias Fields =
@@ -122,6 +122,65 @@ prefill query state =
                     s
     in
     List.foldl apply state pairs
+
+
+{-| The body of a save: the stored rule and calendar are kept, the version is the one the
+form was loaded at.
+-}
+toBody : Maybe Editor -> String -> Values -> EventEdit.Body
+toBody base ownCalendar v =
+    { calendarId = base |> Maybe.map .calendarId |> Maybe.withDefault ownCalendar
+    , title = v.title
+    , allDay = v.allDay
+    , start = timedText v.allDay v.startDate v.startTime
+    , end = timedText v.allDay v.endDate v.endTime
+    , from = Date.toIso v.startDate
+    , to = Date.toIso v.endDate
+    , zone = v.zone
+    , rrule = base |> Maybe.map .rrule |> Maybe.withDefault ""
+    , guests = v.guests
+    , rooms = base |> Maybe.map .rooms |> Maybe.withDefault []
+    , skipRoomOn = []
+    , location = Maybe.withDefault "" v.location
+    , visibility = v.visibility
+    , description = Maybe.withDefault "" v.description
+    , version = base |> Maybe.map .version
+    }
+
+
+{-| The start in the form as minutes on the wall, when its date and its time are both there.
+-}
+startWall : Form.State () -> Maybe Int
+startWall state =
+    wallMinutes (Form.get fields.startDate state) (Form.get fields.startTime state)
+
+
+wallMinutes : Maybe Date -> Maybe TimePicker.Time -> Maybe Int
+wallMinutes =
+    Maybe.map2 (\date time -> Date.toEpochDay date * 1440 + time.hour * 60 + time.minute)
+
+
+{-| The person moved the start: the end moves as far, so the event keeps its length. `before` is
+the last whole start the form had.
+-}
+follow : Maybe Int -> Form.State () -> Form.State ()
+follow before state =
+    case ( before, startWall state, wallMinutes (Form.get fields.endDate state) (Form.get fields.endTime state) ) of
+        ( Just old, Just new, Just end ) ->
+            if old == new then
+                state
+
+            else
+                let
+                    wall =
+                        end + new - old
+                in
+                state
+                    |> Form.set fields.endDate (Just (Date.fromEpochDay (wall // 1440)))
+                    |> Form.set fields.endTime (Just { hour = modBy 1440 wall // 60, minute = modBy 60 wall })
+
+        _ ->
+            state
 
 
 newForm : Context -> Form.State ()

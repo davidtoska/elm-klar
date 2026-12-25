@@ -435,7 +435,7 @@ update msg model =
                 ( withDemo, demoCmd ) =
                     case session.demoWeek |> Maybe.andThen Date.fromIso of
                         Just week ->
-                            Calendar.openDemoWeek model.clock.zoneName week model.calendar
+                            Calendar.openDemoWeek { zoneName = model.clock.zoneName, today = model.clock.today } week model.calendar
 
                         Nothing ->
                             ( model.calendar, Cmd.none )

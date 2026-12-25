@@ -1,4 +1,4 @@
-module Editor exposing (Editor, buildEvent, editorFor, exdateLine, fromWall, newEditor, toWall)
+module Editor exposing (Editor, Written, buildEvent, editorFor, exdateLine, fromWall, newEditor, toWall, written)
 
 {-| The event editor's form: the fields of the dialog, how an event or the click of
 an empty slot fills them, and how they become an event to save.
@@ -33,6 +33,32 @@ type alias Editor =
     , guests : TagInput.State
     , problem : Maybe String
     , busy : Bool
+    }
+
+
+{-| What the person has chosen and typed, without the state of the fields: two of them tell whether a
+form was changed.
+-}
+type alias Written =
+    { texts : List String
+    , guests : List String
+    , allDay : Bool
+    , times : List (Maybe DateTimePicker.DateTime)
+    , days : List (Maybe Date)
+    , repeat : Maybe Recurrence.Rule
+    , choices : List (Maybe String)
+    }
+
+
+written : Editor -> Written
+written editor =
+    { texts = [ editor.summary, editor.location, editor.description ]
+    , guests = TagInput.values editor.guests
+    , allDay = editor.allDay
+    , times = [ DateTimePicker.value editor.start, DateTimePicker.value editor.end ]
+    , days = [ DatePicker.value editor.startDay, DatePicker.value editor.endDay ]
+    , repeat = RecurrencePicker.value editor.repeat
+    , choices = [ Select.value editor.calendar, Select.value editor.color ]
     }
 
 
@@ -100,7 +126,7 @@ editorFor occ =
         , location = event.location
         , description = event.description
         , color = Select.init "event-color" |> Select.setValue (Just event.colorId)
-        , guests = TagInput.init "event-guests" |> TagInput.setValues (List.filter (not << .organizer) event.attendees |> List.map .email)
+        , guests = TagInput.init "event-guests" |> TagInput.setValues (List.filter (not << kept) event.attendees |> List.map .email)
     }
         |> (\e ->
                 case ( event.start, event.end ) of
@@ -204,12 +230,12 @@ buildEvent env editor =
                 |> List.map
                     (\email ->
                         previousAnswer email
-                            |> Maybe.withDefault { email = email, displayName = "", self = False, organizer = False, optional = False, responseStatus = NeedsAction }
+                            |> Maybe.withDefault { email = email, displayName = "", self = False, organizer = False, optional = False, responseStatus = NeedsAction, resource = False }
                     )
                 |> (\guests ->
                         case original of
                             Just o ->
-                                List.filter .organizer o.attendees ++ guests
+                                List.filter kept o.attendees ++ guests
 
                             Nothing ->
                                 guests
@@ -246,6 +272,14 @@ buildEvent env editor =
                             )
                         )
             )
+
+
+{-| An attendee the form does not show and a save keeps: the organiser, and a room (it is booked in
+the full editor).
+-}
+kept : Gcal.Attendee -> Bool
+kept attendee =
+    attendee.organizer || attendee.resource
 
 
 exdateLine : String -> Occurrence -> String

@@ -37,6 +37,8 @@ module Copy.Events exposing
     , repeats
     , replyChoices
     , room
+    , roomNeeded
+    , roomNeededView
     , searchPlaceholder
     , start
     , title
@@ -212,6 +214,18 @@ unanswered l =
 withoutRoom : Locale -> String
 withoutRoom l =
     t l "Without a room" "Uten rom"
+
+
+roomNeeded : Locale -> String
+roomNeeded l =
+    t l "Needed: 3 or more guests at one site" "Trengs: 3 eller flere gjester på ett sted"
+
+
+{-| The view behind the tile of the dashboard, by the name of the tile.
+-}
+roomNeededView : Locale -> String
+roomNeededView l =
+    t l "Meetings without a room" "Møter uten rom"
 
 
 iOrganise : Locale -> String

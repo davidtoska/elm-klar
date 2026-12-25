@@ -40,6 +40,7 @@ import Klar.TimeGrid as TimeGrid
 import Klar.Toolbar as Toolbar
 import Klar.WorkQueue as WorkQueue
 import Page.Inbox.Parts as Parts
+import Queue
 import Route
 import Time
 import When
@@ -447,11 +448,11 @@ replied ctx from response ids model =
         items =
             List.map mark (rows model)
 
-        afterThis =
-            items |> dropUntil (\i -> List.member (Replies.key i) ids)
-
         next =
-            (afterThis ++ items) |> List.filter isWaiting |> List.head |> Maybe.map Replies.key
+            (Queue.after (\i -> List.member (Replies.key i) ids) items ++ items)
+                |> List.filter (\i -> isWaiting i && Queue.found (WorkQueue.query model.queue) (summary ctx i :: i.occurrence.title :: List.map .text (Parts.facts l i)))
+                |> List.head
+                |> Maybe.map Replies.key
 
         text =
             case List.filter (\i -> List.member (Replies.key i) ids) items of
@@ -489,20 +490,6 @@ replied ctx from response ids model =
                     WorkQueue.focusDetail opened.queue
     in
     ( opened, Cmd.batch [ cmd, Cmd.map QueueMsg focus ], [ Notify Theme.Success text, Reload ] )
-
-
-dropUntil : (a -> Bool) -> List a -> List a
-dropUntil test items =
-    case items of
-        first :: rest ->
-            if test first then
-                rest
-
-            else
-                dropUntil test rest
-
-        [] ->
-            []
 
 
 {-| Another invitation is open than before: an empty note, and its day.
@@ -688,10 +675,15 @@ queueView ctx model =
         , ids = Ids.string
         , id = Replies.key
         , title = \i -> i.occurrence.title
-        , summary = \i -> When.range ctx i.occurrence ++ " · " ++ i.organizerName
+        , summary = summary ctx
         , detail = detail ctx model
         }
         model.queue
+
+
+summary : Context -> Invitation -> String
+summary ctx invitation =
+    When.range ctx invitation.occurrence ++ " · " ++ invitation.organizerName
 
 
 detail : Context -> Model -> Invitation -> Html Msg

@@ -97,7 +97,12 @@ viewSidebar ctx config model =
     , calendarSection ctx
         config
         (Copy.myCalendars l)
-        (Just (Button.iconOnly [ Button.ghost, Button.small, Button.onClick config.onNewCalendar, Button.id "new-calendar" ] Icon.plus (Copy.newCalendar l)))
+        (if Context.mayWrite ctx then
+            Just (Button.iconOnly [ Button.ghost, Button.small, Button.onClick config.onNewCalendar, Button.id "new-calendar" ] Icon.plus (Copy.newCalendar l))
+
+         else
+            Nothing
+        )
         mine
     , if List.isEmpty others then
         Html.text ""
@@ -179,7 +184,11 @@ dayList ctx config model =
 
               else
                 ListItem.list [ ListItem.bordered, ListItem.ariaLabel (Copy.eventsOn l (Format.dateShort l model.focus)) ] (List.map row ofDay)
-            , Button.view [ Button.settings ctx.settings, Button.onClick (config.toMsg OpenNew), Button.block, Button.icon Icon.plus, Button.id "create-on-day" ] (Copy.newEventOn l (Format.dateShort l model.focus))
+            , if Context.mayWrite ctx then
+                Button.view [ Button.settings ctx.settings, Button.onClick (config.toMsg (OpenNewOn model.focus)), Button.block, Button.icon Icon.plus, Button.id "create-on-day" ] (Copy.newEventOn l (Format.dateShort l model.focus))
+
+              else
+                Html.text ""
             ]
         ]
 
@@ -475,7 +484,7 @@ view ctx model =
                     , SegmentedControl.labelHidden
                     ]
                 , Choices.view ctx model.choices |> Html.map ChoicesMsg
-                , if List.member "calendar.write" ctx.permissions then
+                , if Context.mayWrite ctx then
                     Button.view [ Button.settings ctx.settings, Button.primary, Button.icon Icon.plus, Button.onClick OpenNew, Button.id "create-event" ] (Copy.create l)
 
                   else
@@ -502,7 +511,7 @@ view ctx model =
             (\key ->
                 case List.filter (\o -> o.key == key) occurrences of
                     occ :: _ ->
-                        RowMenu.items l { open = OpenOccurrence, openPage = OpenPage, reply = Reply, delete = DeleteOccurrence } occ
+                        RowMenu.items { locale = l, mayWrite = Context.mayWrite ctx } { open = OpenOccurrence, openPage = OpenPage, reply = Reply, delete = DeleteOccurrence } occ
 
                     [] ->
                         []
@@ -533,6 +542,7 @@ view ctx model =
                              , TimeGrid.slotMinutes model.choices.value.slotMinutes
                              , TimeGrid.maxHeight 640
                              , TimeGrid.workingHours (WorkingHours.shades model.hours)
+                             , TimeGrid.readOnly (not (Context.mayWrite ctx))
                              , TimeGrid.onOpen OpenGridEvent
                              , TimeGrid.onOpenDay GoDay
                              , TimeGrid.onRetry Retry

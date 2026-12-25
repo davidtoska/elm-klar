@@ -19,7 +19,7 @@ import Route exposing (Page(..))
 shortcuts : Model -> List (Shortcut Msg)
 shortcuts model =
     if isSignedIn model then
-        case Dialogs.shortcuts DialogsMsg (Settings.locale model.settings) model.dialogs of
+        case Dialogs.shortcuts DialogsMsg { locale = Settings.locale model.settings, permissions = model.permissions } model.dialogs of
             [] ->
                 general model ++ ofPage model
 

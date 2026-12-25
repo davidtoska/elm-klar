@@ -35,6 +35,7 @@ type alias Page =
     , dailyCap : Int
     , windows : List Hour
     , active : Bool
+    , ownerActive : Bool
     , version : Int
     , upcoming : Int
     , problem : String
@@ -100,6 +101,7 @@ pageDecoder =
         |> and "dailyCap" Decode.int
         |> and "windows" (Decode.list (Decode.map3 Hour (Decode.field "weekday" Decode.int) (Decode.field "from" Decode.string) (Decode.field "to" Decode.string)))
         |> and "active" Decode.bool
+        |> and "ownerActive" Decode.bool
         |> and "version" Decode.int
         |> and "upcoming" Decode.int
         |> and "problem" Decode.string

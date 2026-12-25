@@ -151,8 +151,9 @@ places config =
         , [ place PeoplePage Pages.people "#/people" Icon.users (Just 'p')
           , place WorkplacePage Pages.workplace "#/workplace" Icon.briefcase (Just 'w')
           , place InvitationsPage Pages.invitations "#/invitations" Icon.mail (Just 'i')
-          , place ImportPage Pages.importing "#/import" Icon.upload Nothing
-          , place CalendarsPage Pages.calendars "#/calendars" CalendarIcon.calendarDays (Just 'k')
+          ]
+        , may "import.run" (place ImportPage Pages.importing "#/import" Icon.upload Nothing)
+        , [ place CalendarsPage Pages.calendars "#/calendars" CalendarIcon.calendarDays (Just 'k')
           ]
         , may "booking.manage" (place BookingPagesPage Pages.bookingPages "#/booking-pages" CalendarIcon.calendarPlus (Just 'x'))
         , [ place SettingsPage Pages.settings "#/settings" Icon.settings (Just 's')

@@ -33,6 +33,7 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Klar.WorkQueue as WorkQueue
+import Queue
 import Time
 import WriteKey
 
@@ -44,6 +45,8 @@ type alias Model =
     , loadingMore : Bool
     , queue : WorkQueue.State
     , panel : Panel
+    , from : From
+    , refocus : Bool
     , reason : String
     , missing : Bool
     , other : Select.State String
@@ -64,6 +67,14 @@ type Panel
     | OtherRoom
 
 
+{-| Where a decision was begun, which says where the focus goes on: a key goes on from the row of the
+next request, a button in the detail from its detail (which is what a phone shows).
+-}
+type From
+    = Row
+    | Detail
+
+
 type alias Page =
     { items : List Request, total : Int }
 
@@ -78,12 +89,12 @@ type Msg
     | GotDay { room : String, date : Date } (Result Failure Board)
     | RetryDay
     | GridMsg TimeGrid.Msg
-    | Show Panel
+    | Show From Panel
     | ReasonTyped String
     | OtherMsg (Select.Msg String)
     | GotRooms String (Result Failure (List Room))
     | RetryRooms
-    | Approve
+    | Approve From
     | Decline
     | MoveIt
     | Decided String Request (Result Failure Int)
@@ -97,6 +108,8 @@ init =
     , loadingMore = False
     , queue = WorkQueue.init "room-queue"
     , panel = Buttons
+    , from = Row
+    , refocus = False
     , reason = ""
     , missing = False
     , other = Select.init "request-other-room"
@@ -158,7 +171,7 @@ shortcuts toMsg ctx model =
             Shortcut.shortcut (Shortcut.char char) (Copy.shortcutGroup l) label (toMsg msg)
     in
     if selectedKey model /= Nothing && List.member "room.decide" ctx.permissions then
-        [ on 'a' (Copy.approve l) Approve, on 'x' (Copy.decline l) (Show Reason), on 'm' (Copy.move l) (Show OtherRoom) ]
+        [ on 'a' (Copy.approve l) (Approve Row), on 'x' (Copy.decline l) (Show Row Reason), on 'm' (Copy.move l) (Show Row OtherRoom) ]
 
     else
         []
@@ -182,18 +195,29 @@ update ctx msg model =
                 -- The open request is gone (decided here or by somebody else): the one after it opens.
                 let
                     still =
-                        List.map keyOf (rows counted)
+                        shown ctx counted
 
                     after =
                         rows model
-                            |> dropUntil (\r -> Just (keyOf r) == selectedKey model)
+                            |> Queue.after (\r -> Just (keyOf r) == selectedKey model)
                             |> List.map keyOf
                             |> List.filter (\key -> List.member key still)
                 in
-                openRequest ctx { counted | queue = WorkQueue.setSelected Ids.string (List.head (after ++ still)) counted.queue }
+                openRequest ctx { counted | queue = WorkQueue.setSelected Ids.string (List.head (after ++ still)) counted.queue, refocus = False }
+                    |> (\( next, cmd, outs ) ->
+                            ( next
+                            , if model.refocus then
+                                -- An approval declined the request that had the focus.
+                                Cmd.batch [ cmd, goOn next ]
+
+                              else
+                                cmd
+                            , outs
+                            )
+                       )
 
             else
-                openDay ctx counted
+                openDay ctx { counted | refocus = False }
 
         GotMore (Ok page) ->
             ( { model
@@ -247,10 +271,10 @@ update ctx msg model =
         GridMsg inner ->
             TimeGrid.update inner model.grid |> Tuple.mapBoth (\grid -> { model | grid = grid }) (Cmd.map GridMsg) |> plain
 
-        Show panel ->
+        Show from panel ->
             let
                 next =
-                    { model | panel = panel, missing = False }
+                    { model | panel = panel, from = from, missing = False }
             in
             case panel of
                 OtherRoom ->
@@ -280,8 +304,8 @@ update ctx msg model =
         RetryRooms ->
             askRooms model |> plain
 
-        Approve ->
-            send ctx "accept" "" model
+        Approve from ->
+            send ctx "accept" "" { model | from = from }
 
         Decline ->
             if String.trim model.reason == "" then
@@ -363,14 +387,14 @@ decided ctx decision request others model =
         l =
             Context.locale ctx
 
-        after =
-            dropUntil (\r -> keyOf r == keyOf request) (rows model)
-
         left =
             List.filter (\r -> keyOf r /= keyOf request) (rows model)
 
         next =
-            (after ++ left) |> List.head |> Maybe.map keyOf
+            (Queue.after (\r -> keyOf r == keyOf request) (rows model) ++ left)
+                |> List.map keyOf
+                |> List.filter (\key -> List.member key (shown ctx { model | items = Remote.map (\_ -> left) model.items }))
+                |> List.head
 
         name =
             if decision == "move" then
@@ -395,21 +419,70 @@ decided ctx decision request others model =
         ( loading, loadCmd ) =
             load opened
     in
-    ( loading, Cmd.batch [ cmd, loadCmd ], [ Notify Theme.Success text ] )
+    ( { loading | refocus = True }, Cmd.batch [ cmd, loadCmd, goOn loading ], [ Notify Theme.Success text ] )
 
 
-dropUntil : (a -> Bool) -> List a -> List a
-dropUntil test items =
-    case items of
-        first :: rest ->
-            if test first then
-                rest
+{-| The button or the row that had the focus went with the request: the next one takes it.
+-}
+goOn : Model -> Cmd Msg
+goOn model =
+    if List.isEmpty (rows model) then
+        Klar.focus queueCardId NoOp
+
+    else
+        Cmd.map QueueMsg
+            (case model.from of
+                Row ->
+                    WorkQueue.focusSelected model.queue
+
+                Detail ->
+                    WorkQueue.focusDetail model.queue
+            )
+
+
+queueCardId : String
+queueCardId =
+    "room-queue-card"
+
+
+{-| The keys of the rows that the search of the queue shows.
+-}
+shown : Context -> Model -> List String
+shown ctx model =
+    rows model
+        |> List.filter (\r -> Queue.found (WorkQueue.query model.queue) (summary ctx r :: r.title :: List.map .text (facts ctx r)))
+        |> List.map keyOf
+
+
+summary : Context -> Request -> String
+summary ctx request =
+    request.room ++ " · " ++ timeOf ctx request
+
+
+{-| What a row says beside its title: how long it has waited, and whether the room is taken.
+-}
+facts : Context -> Request -> List { text : String, tone : Maybe Theme.Tone }
+facts ctx request =
+    let
+        l =
+            Context.locale ctx
+    in
+    { text = Copy.age l request.ageDays
+    , tone =
+        Just
+            (if request.late then
+                Theme.Warning
+
+             else
+                Theme.Neutral
+            )
+    }
+        :: (if request.clashes > 0 then
+                [ { text = Copy.clashTag l, tone = Just Theme.Danger } ]
 
             else
-                dropUntil test rest
-
-        [] ->
-            []
+                []
+           )
 
 
 {-| Another request is open: nothing typed for the one before stays.
@@ -467,7 +540,7 @@ view ctx model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view [ PageHeader.title (Copy.requests l), PageHeader.subtitle (Copy.requestsHelp l) ]
-        , Card.view []
+        , Card.view [ Card.id queueCardId ]
             [ case model.items of
                 Remote.Loaded [] ->
                     EmptyState.view
@@ -493,25 +566,7 @@ queueView ctx model =
         ([ WorkQueue.settings ctx.settings
          , WorkQueue.searchable
          , WorkQueue.onRetry Retry
-         , WorkQueue.meta
-            (\r ->
-                { text = Copy.age l r.ageDays
-                , tone =
-                    Just
-                        (if r.late then
-                            Theme.Warning
-
-                         else
-                            Theme.Neutral
-                        )
-                }
-                    :: (if r.clashes > 0 then
-                            [ { text = Copy.clashTag l, tone = Just Theme.Danger } ]
-
-                        else
-                            []
-                       )
-            )
+         , WorkQueue.meta (facts ctx)
          ]
             ++ (if List.length (rows model) < model.total then
                     [ WorkQueue.onLoadMore LoadMore, WorkQueue.loadingMore model.loadingMore, WorkQueue.totalCount model.total ]
@@ -525,7 +580,7 @@ queueView ctx model =
         , ids = Ids.string
         , id = keyOf
         , title = .title
-        , summary = \r -> r.room ++ " · " ++ timeOf ctx r
+        , summary = summary ctx
         , detail = detail ctx model
         }
         model.queue
@@ -587,14 +642,14 @@ decisionForm ctx model =
             Button.view (Button.settings ctx.settings :: Button.onClick msg :: attributes) label
 
         cancel =
-            button [ Button.disabled model.sending ] (Show Buttons) (Copy.cancel l)
+            button [ Button.disabled model.sending ] (Show Detail Buttons) (Copy.cancel l)
     in
     case model.panel of
         Buttons ->
             Layout.row [ Layout.gap 2, Layout.wrap ]
-                [ button [ Button.id "request-approve", Button.primary, Button.loading model.sending ] Approve (Copy.approve l)
-                , button [ Button.id "request-decline", Button.disabled model.sending ] (Show Reason) (Copy.decline l)
-                , button [ Button.id "request-move", Button.disabled model.sending ] (Show OtherRoom) (Copy.move l)
+                [ button [ Button.id "request-approve", Button.primary, Button.loading model.sending ] (Approve Detail) (Copy.approve l)
+                , button [ Button.id "request-decline", Button.disabled model.sending ] (Show Detail Reason) (Copy.decline l)
+                , button [ Button.id "request-move", Button.disabled model.sending ] (Show Detail OtherRoom) (Copy.move l)
                 ]
 
         Reason ->

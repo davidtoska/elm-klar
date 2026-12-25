@@ -12,6 +12,7 @@ import Api.Write as Write
 import Context exposing (Context)
 import Copy.Admin as Copy
 import Copy.People
+import Discard
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -24,7 +25,7 @@ import Klar.Form.Submission as Submission
 import Klar.Ids as Ids
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal as Modal
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
@@ -119,12 +120,15 @@ type alias Model =
     , new : Form.State ()
     , change : Form.State ()
     , leave : Form.State ()
+    , discard : Discard.Model
     , keys : WriteKey.State
     }
 
 
 type Msg
     = ModalMsg Modal.Msg
+    | CloseAsked
+    | DiscardMsg Discard.Msg
     | NewMsg Form.Msg
     | ChangeMsg Form.Msg
     | LeaveMsg Form.Msg
@@ -154,6 +158,7 @@ init =
     , new = Form.init newForm
     , change = Form.init changeForm
     , leave = Form.init (leaveForm False)
+    , discard = Discard.init "user-discard"
     , keys = WriteKey.init "users"
     }
 
@@ -182,6 +187,24 @@ openLeave opener person model =
     opened opener (Leave { person = person, plan = Remote.Loading }) (Admin.plan person.email GotPlan) { model | leave = Form.init (leaveForm False) }
 
 
+{-| Was anything written in the dialog on screen?
+-}
+isChanged : Model -> Bool
+isChanged model =
+    case model.dialog of
+        Just New ->
+            Form.isDirty model.new
+
+        Just (Change _) ->
+            Form.isDirty model.change
+
+        Just (Leave _) ->
+            Form.isDirty model.leave
+
+        Nothing ->
+            False
+
+
 asksOf : Remote Plan -> Bool
 asksOf plan =
     Remote.toMaybe plan |> Maybe.map (\p -> p.meetings > 0) |> Maybe.withDefault False
@@ -199,6 +222,21 @@ update ctx msg model =
     case ( msg, model.dialog ) of
         ( ModalMsg inner, _ ) ->
             Modal.update inner model.modal |> Tuple.mapBoth (\modal -> { model | modal = modal }) (Cmd.map ModalMsg) |> quiet
+
+        ( CloseAsked, _ ) ->
+            if isChanged model then
+                Discard.ask model.modal model.discard |> Tuple.mapBoth (\s -> { model | discard = s }) (Cmd.map DiscardMsg) |> quiet
+
+            else
+                Modal.close model.modal |> Tuple.mapBoth (\s -> { model | modal = s }) (Cmd.map ModalMsg) |> quiet
+
+        ( DiscardMsg inner, _ ) ->
+            case Discard.update inner model.discard of
+                ( discard, _, True ) ->
+                    Modal.close model.modal |> Tuple.mapBoth (\s -> { model | modal = s, discard = discard }) (Cmd.map ModalMsg) |> quiet
+
+                ( discard, cmd, False ) ->
+                    ( { model | discard = discard }, Cmd.map DiscardMsg cmd ) |> quiet
 
         ( NewMsg inner, _ ) ->
             Form.update newForm inner model.new |> Tuple.mapBoth (\s -> { model | new = s }) (Cmd.map NewMsg) |> quiet
@@ -364,7 +402,9 @@ overlays ctx choices model =
             Context.locale ctx
 
         modal title body =
-            [ Modal.view ModalMsg [ Modal.settings ctx.settings ] model.modal title body ]
+            [ Modal.view ModalMsg [ Modal.settings ctx.settings, Modal.onRequestClose CloseAsked ] model.modal title body
+            , Discard.view ctx model.discard |> Overlay.map DiscardMsg
+            ]
     in
     case model.dialog of
         Nothing ->

@@ -34,6 +34,7 @@ import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Theme as Theme
 import Links
+import Page.Status as Status
 import WriteKey
 
 
@@ -347,6 +348,11 @@ floorsOf site model =
 
 view : Context -> Model -> Html Msg
 view ctx model =
+    Status.ofRecord ctx { href = "#/rooms/list", label = Copy.back (Context.locale ctx) } model.base (\_ -> viewRecord ctx model)
+
+
+viewRecord : Context -> Model -> Html Msg
+viewRecord ctx model =
     let
         l =
             Context.locale ctx

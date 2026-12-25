@@ -9,6 +9,9 @@ module Copy exposing
     , createAccount
     , createAccountButton
     , demoPeople
+    , discard
+    , discardHelp
+    , discardTitle
     , downloadReply
     , email
     , eventCount
@@ -28,6 +31,7 @@ module Copy exposing
     , invitationFrom
     , invitations
     , invitationsSubtitle
+    , keepEditing
     , maybe
     , name
     , no
@@ -301,6 +305,26 @@ eventsIn l count where_ =
 firstEvents : Locale -> String
 firstEvents l =
     t l "First events" "De første hendelsene"
+
+
+discardTitle : Locale -> String
+discardTitle l =
+    t l "Discard what you have written?" "Forkaste det du har skrevet?"
+
+
+discardHelp : Locale -> String
+discardHelp l =
+    t l "It has not been saved." "Det er ikke lagret."
+
+
+discard : Locale -> String
+discard l =
+    t l "Discard" "Forkast"
+
+
+keepEditing : Locale -> String
+keepEditing l =
+    t l "Keep editing" "Fortsett å skrive"
 
 
 into : Locale -> String

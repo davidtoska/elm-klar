@@ -1,4 +1,4 @@
-module Context exposing (Context, Out(..), Undoable, Visitor, locale)
+module Context exposing (Context, Out(..), Undoable, Visitor, locale, mayWrite)
 
 {-| What every signed-in page is given, and what a page may ask of the shell. `eventMinutes` is how
 long a new event is: the person's own choice, shortened by "speedy meetings".
@@ -43,7 +43,7 @@ type alias Visitor =
 
 {-| A write the person may take back from its toast: `undoOf` is the Idempotency-Key of the
 write (PATCH with `undoOf`); an empty key means a new event that Undo cancels (quick create
-writes through the Google-shaped route, whose audit row names no event).
+writes through the Google-shaped route, which has no undo of its own).
 -}
 type alias Undoable =
     { calendarId : String, eventId : String, title : String, undoOf : String }
@@ -78,3 +78,11 @@ type Out
 locale : Context -> Locale
 locale ctx =
     Settings.locale ctx.settings
+
+
+{-| Does the person's role write in calendars at all? A calendar's own access list says which ones;
+an auditor owns a calendar and writes in none, and the server refuses it too.
+-}
+mayWrite : { a | permissions : List String } -> Bool
+mayWrite { permissions } =
+    List.member "calendar.write" permissions

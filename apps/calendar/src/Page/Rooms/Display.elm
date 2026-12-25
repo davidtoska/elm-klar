@@ -13,6 +13,7 @@ import Api.Door as Api exposing (Booking, Door)
 import Api.Write as Write
 import Context exposing (Context, Out)
 import Copy.Door as Copy
+import Copy.RoomRecords
 import Copy.Rooms
 import Door
 import Html exposing (Html)
@@ -27,6 +28,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Status as Status
 import Time
 import WriteKey
 
@@ -130,6 +132,11 @@ request id action =
 
 view : Context -> Model -> Html Msg
 view ctx model =
+    Status.ofRecord ctx { href = "#/rooms/list", label = Copy.RoomRecords.back (Context.locale ctx) } model.door (\_ -> viewRecord ctx model)
+
+
+viewRecord : Context -> Model -> Html Msg
+viewRecord ctx model =
     Html.main_ []
         [ Layout.container [ Layout.maxWidth 880, Layout.padding 8 ]
             [ Layout.stack [ Layout.gap 6 ]

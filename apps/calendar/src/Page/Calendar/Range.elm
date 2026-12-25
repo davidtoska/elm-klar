@@ -1,5 +1,6 @@
 module Page.Calendar.Range exposing
     ( fetchRange
+    , newDay
     , spanOf
     , step
     , visibleRange
@@ -101,6 +102,22 @@ visibleRange model =
                     TimeGrid.visibleRange model.grid
             in
             ( range.from, Date.addDays 1 range.to )
+
+
+{-| The day a new event is proposed on: the day the person stands on. A week that was only paged to
+stands on its first day, which nobody chose, so today is proposed when it is in that week.
+-}
+newDay : Date -> Shown a -> Date
+newDay today model =
+    let
+        ( from, to ) =
+            visibleRange model
+    in
+    if model.mode /= MonthMode && model.focus == from && Date.compare today from /= LT && Date.compare today to == LT then
+        today
+
+    else
+        model.focus
 
 
 {-| What is fetched: the six weeks of the month around the period on screen, so
