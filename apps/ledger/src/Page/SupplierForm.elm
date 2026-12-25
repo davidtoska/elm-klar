@@ -587,21 +587,6 @@ view settings model =
                 , onSave = Save
                 , saveLabel = Words.saveLabel locale
                 , cancel = Just cancel
-                , labels =
-                    [ ( Form.domId fields.name, Lists.name locale )
-                    , ( Form.domId fields.country, Lists.country locale )
-                    , ( Form.domId fields.orgNo, Words.orgNo locale )
-                    , ( Form.domId fields.email, Words.email locale )
-                    , ( Form.domId fields.address, Words.address locale )
-                    , ( Form.domId fields.postalCode, Words.postalCode locale )
-                    , ( Form.domId fields.city, Words.city locale )
-                    , ( Form.domId fields.currency, Lists.currency locale )
-                    , ( Form.domId fields.bankAccountNo, S.bankAccount locale )
-                    , ( Form.domId fields.iban, S.iban locale )
-                    , ( Form.domId fields.paymentDays, Words.paymentDays locale )
-                    , ( Form.domId fields.defaultAccount, S.defaultAccount locale )
-                    , ( Form.domId fields.defaultVatCode, S.vatCode locale )
-                    ]
                 , body = sections settings model.accounts
                 }
             , viewConflict settings model
@@ -630,36 +615,36 @@ sections settings accounts bound f =
     [ FormLayout.section (Words.sectionCompany locale)
         ""
         [ FormLayout.grid 2
-            [ Form.textInput bound f.name [ TextInput.label (Lists.name locale), TextInput.autofocus, TextInput.settings settings ]
-            , Form.textInput bound f.country [ TextInput.label (Lists.country locale), TextInput.hint (Words.countryHint locale), TextInput.maxLength 2, TextInput.settings settings ]
-            , Form.maskedInput bound f.orgNo [ MaskedInput.label (Words.orgNo locale), MaskedInput.settings settings ]
+            [ Form.textInput bound f.name [ TextInput.autofocus, TextInput.settings settings ]
+            , Form.textInput bound f.country [ TextInput.hint (Words.countryHint locale), TextInput.maxLength 2, TextInput.settings settings ]
+            , Form.maskedInput bound f.orgNo [ MaskedInput.settings settings ]
             ]
         ]
     , FormLayout.section (Words.sectionContact locale)
         ""
         [ FormLayout.grid 2
-            [ Form.textInput bound f.email [ TextInput.label (Words.email locale), TextInput.email, TextInput.settings settings ]
-            , Form.textInput bound f.address [ TextInput.label (Words.address locale), TextInput.settings settings ]
-            , Form.textInput bound f.postalCode [ TextInput.label (Words.postalCode locale), TextInput.settings settings ]
-            , Form.textInput bound f.city [ TextInput.label (Words.city locale), TextInput.settings settings ]
+            [ Form.textInput bound f.email [ TextInput.email, TextInput.settings settings ]
+            , Form.textInput bound f.address [ TextInput.settings settings ]
+            , Form.textInput bound f.postalCode [ TextInput.settings settings ]
+            , Form.textInput bound f.city [ TextInput.settings settings ]
             ]
         ]
     , FormLayout.section (S.sectionPayment locale)
         ""
         [ FormLayout.grid 2
-            [ Form.textInput bound f.bankAccountNo [ TextInput.label (S.bankAccount locale), TextInput.settings settings ]
-            , Form.textInput bound f.iban [ TextInput.label (S.iban locale), TextInput.settings settings ]
+            [ Form.textInput bound f.bankAccountNo [ TextInput.settings settings ]
+            , Form.textInput bound f.iban [ TextInput.settings settings ]
             , Form.select bound
                 f.currency
                 (Remote.Loaded (List.map (\c -> Select.option c c) Api.currencies))
-                [ Select.label (Lists.currency locale), Select.settings settings ]
-            , Form.numberInput bound f.paymentDays [ NumberInput.label (Words.paymentDays locale), NumberInput.decimals 0, NumberInput.settings settings ]
+                [ Select.settings settings ]
+            , Form.numberInput bound f.paymentDays [ NumberInput.decimals 0, NumberInput.settings settings ]
             , Form.select bound
                 f.defaultAccount
                 (Remote.map (List.map (\a -> Select.option a.id (a.code ++ " " ++ Locale.pick locale { nb = a.nameNb, en = a.name }))) accounts)
-                [ Select.label (S.defaultAccount locale), Select.clearable, Select.settings settings ]
-            , Form.textInput bound f.defaultVatCode [ TextInput.label (S.vatCode locale), TextInput.settings settings ]
-            , Form.switch bound f.active [ Switch.label (Words.activeLabel locale), Switch.settings settings ]
+                [ Select.clearable, Select.settings settings ]
+            , Form.textInput bound f.defaultVatCode [ TextInput.settings settings ]
+            , Form.switch bound f.active [ Switch.settings settings ]
             ]
         ]
     ]

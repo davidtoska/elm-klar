@@ -491,7 +491,7 @@ tiles settings model =
                 , Stat.id "tile-result"
                 , Stat.onRetry (Reload TResult)
                 , Stat.remote model.result
-                    (\r -> [ Stat.money r.result, Stat.moneyChange { current = r.result, previous = r.previous }, Stat.caption (T.margin locale (percent locale r.marginBp)), link (Route.href Route.Journal) ])
+                    (\r -> [ Stat.moneyChange { current = r.result, previous = r.previous }, Stat.caption (T.margin locale (percent locale r.marginBp)), link (Route.href Route.Journal) ])
                 , Stat.settings settings
                 ]
             , Stat.view
@@ -507,8 +507,7 @@ tiles settings model =
                 , Stat.onRetry (Reload TInvoiced)
                 , Stat.remote model.invoiced
                     (\i ->
-                        [ Stat.money i.amount
-                        , Stat.moneyChange { current = i.amount, previous = i.previous }
+                        [ Stat.moneyChange { current = i.amount, previous = i.previous }
                         , Stat.caption (T.invoicedCaption locale i.count)
                         , link (Route.href Route.Invoices ++ Url.Builder.toQuery [ Url.Builder.string "from" i.from, Url.Builder.string "to" i.to ])
                         ]

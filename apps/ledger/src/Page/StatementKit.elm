@@ -9,8 +9,9 @@ module Page.StatementKit exposing
     , pairs
     , query
     , rangeValue
+    , sectionFooter
+    , sectionTotal
     , statusBadge
-    , sumOf
     )
 
 {-| What the three statements share (S19): the address (`?from=&to=&at=&compare=`), the link
@@ -130,17 +131,31 @@ statusBadge ok text =
         text
 
 
-{-| The sum of a column in NOK, on each group and in the totals row, written as the amounts above it.
+{-| `sectionTotal` under a column of a statement: on each section's row and on the totals row.
 -}
-sumOf : Settings -> (row -> Money) -> Table.ColumnAttribute row msg
-sumOf settings get =
-    -- KLAR GAP: Table.footerSum writes "SUM NOK 6,952,620.35" and cuts it in a column that fits the amount
-    Table.footer
-        (\rows ->
-            Money.sum Money.nok (List.map get rows)
-                |> Result.map (Ui.amount settings)
-                |> Result.withDefault ""
-        )
+sectionFooter : Settings -> String -> ({ r | section : String } -> Money) -> Table.ColumnAttribute { r | section : String } msg
+sectionFooter settings first get =
+    Table.footer (sectionTotal first get >> Ui.money settings)
+
+
+{-| The sum of the rows of one section. Over several sections it is the `first` one less the others,
+since every section is written as a positive amount: revenue less costs is the result, and assets
+less liabilities and equity are 0.
+-}
+sectionTotal : String -> ({ r | section : String } -> Money) -> List { r | section : String } -> Money
+sectionTotal first get rows =
+    let
+        ( leading, others ) =
+            List.partition (\r -> r.section == first) rows
+
+        sum =
+            List.map get >> Money.sum Money.nok >> Result.withDefault (Money.zero Money.nok)
+    in
+    if List.isEmpty leading then
+        sum others
+
+    else
+        Money.subtract (sum leading) (sum others) |> Result.withDefault (Money.zero Money.nok)
 
 
 {-| Change in percent of the comparison, "-" when there is nothing to compare with.

@@ -465,15 +465,11 @@ viewReverse settings model =
                 , onSave = Ask
                 , saveLabel = Words.reverseEntry locale
                 , cancel = Nothing
-                , labels =
-                    [ ( Form.domId fields.date, Words.date locale )
-                    , ( Form.domId fields.reason, Words.reason locale )
-                    ]
                 , body =
                     \bound f ->
                         [ Layout.grid [ Layout.columns 2, Layout.gap 4 ]
-                            [ Form.datePicker bound f.date [ DatePicker.label (Words.date locale), DatePicker.settings settings ]
-                            , Form.textInput bound f.reason [ TextInput.label (Words.reason locale), TextInput.settings settings ]
+                            [ Form.datePicker bound f.date [ DatePicker.settings settings ]
+                            , Form.textInput bound f.reason [ TextInput.settings settings ]
                             ]
                         ]
                 }

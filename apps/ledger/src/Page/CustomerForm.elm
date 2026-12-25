@@ -27,7 +27,6 @@ import Copy.Lists as Lists
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar.Alert as Alert
-import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConflictResolver as ConflictResolver
 import Klar.Form as Form
@@ -569,22 +568,6 @@ view settings model =
                 , onSave = Save
                 , saveLabel = Words.saveLabel locale
                 , cancel = Just cancel
-                , labels =
-                    [ ( Form.domId fields.name, Lists.name locale )
-                    , ( Form.domId fields.email, Words.email locale )
-                    , ( Form.domId fields.country, Lists.country locale )
-                    , ( Form.domId fields.currency, Lists.currency locale )
-                    , ( Form.domId fields.vatNo, Words.vatNo locale )
-                    , ( Form.domId fields.paymentDays, Words.paymentDays locale )
-                    , ( Form.domId fields.orgNo, Words.orgNo locale )
-                    , ( Form.domId fields.address, Words.address locale )
-                    , ( Form.domId fields.postalCode, Words.postalCode locale )
-                    , ( Form.domId fields.city, Words.city locale )
-                    , ( Form.domId fields.contactName, Words.contactName locale )
-                    , ( Form.domId fields.phone, Words.phone locale )
-                    , ( Form.domId fields.language, Words.language locale )
-                    , ( Form.domId fields.creditLimit, Words.creditLimit locale )
-                    ]
                 , body = sections settings
                 }
             , viewConflict settings model
@@ -613,21 +596,21 @@ sections settings bound f =
     [ FormLayout.section (Words.sectionCompany locale)
         ""
         [ FormLayout.grid 2
-            [ Form.textInput bound f.name [ TextInput.label (Lists.name locale), TextInput.autofocus, TextInput.settings settings ]
-            , Form.textInput bound f.country [ TextInput.label (Lists.country locale), TextInput.hint (Words.countryHint locale), TextInput.maxLength 2, TextInput.settings settings ]
-            , Form.maskedInput bound f.orgNo [ MaskedInput.label (Words.orgNo locale), MaskedInput.settings settings ]
-            , Form.textInput bound f.vatNo [ TextInput.label (Words.vatNo locale), TextInput.settings settings ]
+            [ Form.textInput bound f.name [ TextInput.autofocus, TextInput.settings settings ]
+            , Form.textInput bound f.country [ TextInput.hint (Words.countryHint locale), TextInput.maxLength 2, TextInput.settings settings ]
+            , Form.maskedInput bound f.orgNo [ MaskedInput.settings settings ]
+            , Form.textInput bound f.vatNo [ TextInput.settings settings ]
             ]
         ]
     , FormLayout.section (Words.sectionContact locale)
         ""
         [ FormLayout.grid 2
-            [ Form.textInput bound f.contactName [ TextInput.label (Words.contactName locale), TextInput.settings settings ]
-            , Form.textInput bound f.email [ TextInput.label (Words.email locale), TextInput.email, TextInput.settings settings ]
-            , Form.textInput bound f.phone [ TextInput.label (Words.phone locale), TextInput.settings settings ]
-            , Form.textInput bound f.address [ TextInput.label (Words.address locale), TextInput.settings settings ]
-            , Form.textInput bound f.postalCode [ TextInput.label (Words.postalCode locale), TextInput.settings settings ]
-            , Form.textInput bound f.city [ TextInput.label (Words.city locale), TextInput.settings settings ]
+            [ Form.textInput bound f.contactName [ TextInput.settings settings ]
+            , Form.textInput bound f.email [ TextInput.email, TextInput.settings settings ]
+            , Form.textInput bound f.phone [ TextInput.settings settings ]
+            , Form.textInput bound f.address [ TextInput.settings settings ]
+            , Form.textInput bound f.postalCode [ TextInput.settings settings ]
+            , Form.textInput bound f.city [ TextInput.settings settings ]
             ]
         ]
     , FormLayout.section (Words.sectionTerms locale)
@@ -636,14 +619,14 @@ sections settings bound f =
             [ Form.select bound
                 f.currency
                 (Remote.Loaded (List.map (\c -> Select.option c c) Api.currencies))
-                [ Select.label (Lists.currency locale), Select.settings settings ]
-            , Form.numberInput bound f.paymentDays [ NumberInput.label (Words.paymentDays locale), NumberInput.decimals 0, NumberInput.settings settings ]
+                [ Select.settings settings ]
+            , Form.numberInput bound f.paymentDays [ NumberInput.decimals 0, NumberInput.settings settings ]
             , Form.select bound
                 f.language
                 (Remote.Loaded [ Select.option "nb" (Words.languageNb locale), Select.option "en" (Words.languageEn locale) ])
-                [ Select.label (Words.language locale), Select.settings settings ]
-            , Form.numberInput bound f.creditLimit [ NumberInput.label (Words.creditLimit locale), NumberInput.decimals 2, NumberInput.settings settings ]
-            , Form.switch bound f.active [ Switch.label (Words.activeLabel locale), Switch.settings settings ]
+                [ Select.settings settings ]
+            , Form.numberInput bound f.creditLimit [ NumberInput.decimals 2, NumberInput.settings settings ]
+            , Form.switch bound f.active [ Switch.settings settings ]
             ]
         ]
     ]

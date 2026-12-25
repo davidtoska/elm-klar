@@ -108,13 +108,6 @@ lineForm =
 
 form : Form.Form () Fields Values
 form =
-    formIn Locale.en
-
-
-{-| Every text follows the language by itself; the argument is not used.
--}
-formIn : Locale -> Form.Form () Fields Values
-formIn locale =
     Spec.define "bill" Fields Values
         |> Spec.with (Spec.choice Ids.int "Supplier" |> Spec.required |> Spec.serverKey "supplierId" |> Spec.label B.supplier)
         |> Spec.with (Spec.text "Supplier invoice number" |> Spec.required |> Spec.serverKey "supplierRef" |> Spec.rules [ Validate.maxLength 40 ] |> Spec.label B.supplierRef)
@@ -450,7 +443,7 @@ update settings msg model =
         FormMsg inner ->
             let
                 ( state, cmd ) =
-                    Form.update (formIn (Settings.locale settings)) inner model.form
+                    Form.update form inner model.form
             in
             ( { model | form = prefill model state }, Cmd.map FormMsg cmd, NoEffect )
 
@@ -461,7 +454,7 @@ update settings msg model =
             else
                 let
                     attempt =
-                        Form.submit (Settings.locale settings) (formIn (Settings.locale settings)) model.form
+                        Form.submit (Settings.locale settings) form model.form
 
                     ( key, keys ) =
                         Api.takeKey model.keys
@@ -497,7 +490,7 @@ update settings msg model =
                 ( state, cmd ) =
                     Form.finish ticket
                         (result |> Result.map (\_ -> Words.saved (Settings.locale settings)) |> Result.mapError Api.submissionError)
-                        (formIn (Settings.locale settings))
+                        form
                         model.form
 
                 keys =
@@ -691,20 +684,12 @@ view settings model =
         frame _ =
             [ Ui.formFrame settings
                 { id = "bill-form"
-                , form = formIn locale
+                , form = form
                 , state = model.form
                 , toMsg = FormMsg
                 , onSave = Save
                 , saveLabel = B.saveDraft locale
                 , cancel = Just cancel
-                , labels =
-                    [ ( Form.domId fields.supplier, B.supplier locale )
-                    , ( Form.domId fields.supplierRef, B.supplierRef locale )
-                    , ( Form.domId fields.billDate, B.billDate locale )
-                    , ( Form.domId fields.dueDate, B.dueDate locale )
-                    , ( Form.domId fields.memo, B.memo locale )
-                    , ( Form.domId fields.kid, B.kid locale )
-                    ]
                 , body = sections settings model
                 }
             , viewConflict settings model
@@ -746,10 +731,10 @@ sections settings model bound f =
         line index r =
             Layout.stack [ Layout.gap 2 ]
                 [ FormLayout.grid 4
-                    [ Form.textInput bound r.description [ TextInput.label (B.description locale), TextInput.settings settings ]
-                    , Form.select bound r.account (Remote.Loaded accountOptions) [ Select.label (B.account locale), Select.settings settings ]
-                    , Form.select bound r.vatCode (Remote.Loaded vatOptions) [ Select.label (B.vatCode locale), Select.clearable, Select.settings settings ]
-                    , Form.numberInput bound r.amount [ NumberInput.label (B.amount locale), NumberInput.decimals 2, NumberInput.min 0, NumberInput.settings settings ]
+                    [ Form.textInput bound r.description [ TextInput.settings settings ]
+                    , Form.select bound r.account (Remote.Loaded accountOptions) [ Select.settings settings ]
+                    , Form.select bound r.vatCode (Remote.Loaded vatOptions) [ Select.clearable, Select.settings settings ]
+                    , Form.numberInput bound r.amount [ NumberInput.decimals 2, NumberInput.min 0, NumberInput.settings settings ]
                     ]
                 , Form.removeRow bound f.lines index []
                 ]
@@ -760,12 +745,12 @@ sections settings model bound f =
             [ Form.select bound
                 f.supplier
                 (Remote.map (List.map (\o -> Select.option o.id o.label)) model.suppliers)
-                [ Select.label (B.supplier locale), Select.settings settings ]
-            , Form.textInput bound f.supplierRef [ TextInput.label (B.supplierRef locale), TextInput.settings settings ]
-            , Form.datePicker bound f.billDate [ DatePicker.label (B.billDate locale), DatePicker.settings settings ]
-            , Form.datePicker bound f.dueDate [ DatePicker.label (B.dueDate locale), DatePicker.settings settings ]
-            , Form.textInput bound f.kid [ TextInput.label (B.kid locale), TextInput.hint (B.kidHint locale), TextInput.settings settings ]
-            , Form.textInput bound f.memo [ TextInput.label (B.memo locale), TextInput.settings settings ]
+                [ Select.settings settings ]
+            , Form.textInput bound f.supplierRef [ TextInput.settings settings ]
+            , Form.datePicker bound f.billDate [ DatePicker.settings settings ]
+            , Form.datePicker bound f.dueDate [ DatePicker.settings settings ]
+            , Form.textInput bound f.kid [ TextInput.hint (B.kidHint locale), TextInput.settings settings ]
+            , Form.textInput bound f.memo [ TextInput.settings settings ]
             ]
         ]
     , FormLayout.section (B.lines locale)

@@ -10,7 +10,6 @@ module Page.InvoiceForm exposing
     , fill
     , fillInvoice
     , form
-    , formIn
     , retag
     , sample
     , setDue
@@ -30,7 +29,6 @@ import Klar.Date as Date
 import Klar.Form as Form
 import Klar.Form.Spec as Spec
 import Klar.Ids as Ids
-import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
@@ -103,13 +101,6 @@ type alias Values =
 
 form : Form.Form () Fields Values
 form =
-    formIn Locale.en
-
-
-{-| Every text follows the language by itself; the argument is not used.
--}
-formIn : Locale -> Form.Form () Fields Values
-formIn locale =
     Spec.define "invoice" Fields Values
         |> Spec.with (Spec.choice Ids.int "Customer" |> Spec.required |> Spec.serverKey "customerId" |> Spec.label W.customer)
         |> Spec.with (Spec.date "Issue date" |> Spec.required |> Spec.serverKey "issueDate" |> Spec.label W.issueDate)

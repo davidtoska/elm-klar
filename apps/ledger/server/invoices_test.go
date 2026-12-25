@@ -234,8 +234,7 @@ func TestCustomersAndNotFound(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: h.as("accountant")})
 	req.Header.Set(idempotencyHeader, "form-1")
 	rec := httptest.NewRecorder()
-	h.server.ServeHTTP(rec, req)
-	recordRoute(req)
+	h.serve(rec, req)
 	if rec.Code != 415 {
 		t.Fatalf("form post = %d", rec.Code)
 	}

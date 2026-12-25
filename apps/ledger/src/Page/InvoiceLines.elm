@@ -60,19 +60,18 @@ view settings mayCode h bound f index r =
                 [ Select.serverSearch
                 , Select.onRetry h.retry
                 , Select.clearable
-                , Select.label (W.product locale)
                 , Select.searchPlaceholder (W.productSearch locale)
                 , Select.settings settings
                 ]
-             , Form.textInput bound r.description [ TextInput.label (W.description locale), TextInput.settings settings ]
-             , Form.numberInput bound r.quantity [ NumberInput.label (W.quantity locale), NumberInput.decimals 0, NumberInput.min 1, NumberInput.settings settings ]
-             , Form.textInput bound r.unit [ TextInput.label (W.unit locale), TextInput.settings settings ]
-             , Form.numberInput bound r.unitPrice [ NumberInput.label (W.unitPrice locale), NumberInput.decimals 2, NumberInput.min 0, NumberInput.settings settings ]
-             , Form.numberInput bound r.discount [ NumberInput.label (W.discount locale), NumberInput.decimals 2, NumberInput.min 0, NumberInput.settings settings ]
+             , Form.textInput bound r.description [ TextInput.settings settings ]
+             , Form.numberInput bound r.quantity [ NumberInput.decimals 0, NumberInput.min 1, NumberInput.settings settings ]
+             , Form.textInput bound r.unit [ TextInput.settings settings ]
+             , Form.numberInput bound r.unitPrice [ NumberInput.decimals 2, NumberInput.min 0, NumberInput.settings settings ]
+             , Form.numberInput bound r.discount [ NumberInput.decimals 2, NumberInput.min 0, NumberInput.settings settings ]
              ]
                 ++ (if mayCode then
-                        [ Form.select bound r.vatCode (Remote.Loaded vatOptions) [ Select.label (W.vatCode locale), Select.clearable, Select.settings settings ]
-                        , Form.select bound r.account (Remote.Loaded accountOptions) [ Select.label (W.account locale), Select.clearable, Select.settings settings ]
+                        [ Form.select bound r.vatCode (Remote.Loaded vatOptions) [ Select.clearable, Select.settings settings ]
+                        , Form.select bound r.account (Remote.Loaded accountOptions) [ Select.clearable, Select.settings settings ]
                         ]
 
                     else

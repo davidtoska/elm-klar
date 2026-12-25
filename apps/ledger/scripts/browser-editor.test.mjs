@@ -166,7 +166,6 @@ test('S13 new customer: Create in the customer select opens a dialog; the custom
   await page.wait(`!!document.querySelector('#invoice-form')`, 'the editor');
   await click(page, 'combobox', 'Customer');
   await page.send('Input.insertText', { text: 'Brand New Customer AS' });
-  await new Promise(r => setTimeout(r, 600)); // Form.query follows the box after a 300 ms pause
   await frames(page);
   const option = `Array.from(document.querySelectorAll('[role=option]')).find(e => e.textContent.includes('Create'))`;
   await page.wait(`!!(${option})`, 'the Create row');
@@ -182,6 +181,22 @@ test('S13 new customer: Create in the customer select opens a dialog; the custom
   await page.wait(`document.body.innerText.includes('Brand New Customer AS')`, 'the customer chosen');
   const made = (await api(app.url, cookie, 'GET', '/api/customers?pageSize=5&q=Brand%20New%20Customer')).body.items;
   assert.equal(made.length, 1, 'one customer was made');
+  assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});
+
+// A customer that is no longer among the hits stays chosen, with its name, when the new customer is cancelled.
+test('S13 new customer cancelled: the customer chosen before stays', { timeout: 60000 * 4 }, async () => {
+  // the select's first 25 customers go by name, so this one is found only by searching
+  const customer = (await api(app.url, cookie, 'POST', '/api/customers', { name: 'Zz Last In The List AS', email: 'zz@example.com', country: 'NO', currency: 'NOK', paymentDays: 30, language: 'nb' })).body;
+  assert.ok(customer.number, 'a customer');
+  await signInAt('/invoices/new');
+  await page.wait(`!!document.querySelector('#invoice-form')`, 'the editor');
+  await pick('Customer', customer.number, customer.name);
+  await pick('Customer', 'Nobody Yet AS', 'Create');
+  await page.wait(`Array.from(document.querySelectorAll('[role=dialog] input')).some(i => i.value === 'Nobody Yet AS')`, 'the typed name in the dialog');
+  await page.key('Escape');
+  await page.wait(`!document.querySelector('[role=dialog]')`, 'the dialog closed');
+  await page.wait(`document.querySelector('#invoice-form').innerText.includes(${JSON.stringify(customer.name)}) || Array.from(document.querySelectorAll('#invoice-form input')).some(i => i.value.includes(${JSON.stringify(customer.name)}))`, 'the customer chosen before');
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
 

@@ -37,7 +37,6 @@ import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
-import Klar.Locale as Locale
 import Klar.Picking as Picking
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -630,14 +629,6 @@ view settings model =
                 , onSave = Save
                 , saveLabel = Words.saveLabel locale
                 , cancel = Just cancel
-                , labels =
-                    [ ( Form.domId fields.code, Lists.code locale )
-                    , ( Form.domId fields.name, Words.nameEnglish locale )
-                    , ( Form.domId fields.nameNb, Words.nameNorwegian locale )
-                    , ( Form.domId fields.kind, Lists.kind locale )
-                    , ( Form.domId fields.vatCode, Words.defaultVat locale )
-                    , ( "account-parent", Words.parentLabel locale )
-                    ]
                 , body = sections settings model meta
                 }
             , viewConflict settings model
@@ -698,8 +689,7 @@ sections settings model meta bound f =
         [ FormLayout.grid 2
             [ Form.textInput bound
                 f.code
-                [ TextInput.label (Lists.code locale)
-                , TextInput.hint (lockedHint (Words.lockedCode locale) (Words.codeHint locale))
+                [ TextInput.hint (lockedHint (Words.lockedCode locale) (Words.codeHint locale))
                 , TextInput.readOnly locked
                 , TextInput.autofocus
                 , TextInput.settings settings
@@ -707,13 +697,12 @@ sections settings model meta bound f =
             , Form.select bound
                 f.kind
                 (Remote.Loaded (List.map (\k -> Select.option k (Lists.accountKind locale k)) kinds))
-                [ Select.label (Lists.kind locale)
-                , Select.hint (lockedHint (Words.lockedKind locale) (Words.kindLockedWhy locale))
+                [ Select.hint (lockedHint (Words.lockedKind locale) (Words.kindLockedWhy locale))
                 , Select.readOnly locked
                 , Select.settings settings
                 ]
-            , Form.textInput bound f.name [ TextInput.label (Words.nameEnglish locale), TextInput.settings settings ]
-            , Form.textInput bound f.nameNb [ TextInput.label (Words.nameNorwegian locale), TextInput.settings settings ]
+            , Form.textInput bound f.name [ TextInput.settings settings ]
+            , Form.textInput bound f.nameNb [ TextInput.settings settings ]
             ]
         ]
     , FormLayout.section (Words.sectionPlacement locale)
@@ -738,13 +727,12 @@ sections settings model meta bound f =
             [ Form.select bound
                 f.vatCode
                 (Remote.Loaded (List.map (\v -> Select.option v.code (v.code ++ " " ++ vatName locale v)) meta.vatCodes))
-                [ Select.label (Words.defaultVat locale)
-                , Select.hint (Words.defaultVatHint locale)
+                [ Select.hint (Words.defaultVatHint locale)
                 , Select.clearable
                 , Select.settings settings
                 ]
-            , Form.switch bound f.postable [ Switch.label (Lists.postable locale), Switch.hint (Words.postableHint locale), Switch.disabled locked, Switch.settings settings ]
-            , Form.switch bound f.active [ Switch.label (Words.activeLabel locale), Switch.disabled locked, Switch.settings settings ]
+            , Form.switch bound f.postable [ Switch.hint (Words.postableHint locale), Switch.disabled locked, Switch.settings settings ]
+            , Form.switch bound f.active [ Switch.disabled locked, Switch.settings settings ]
             ]
         ]
     ]

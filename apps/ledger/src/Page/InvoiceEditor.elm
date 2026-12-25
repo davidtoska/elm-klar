@@ -22,11 +22,9 @@ import Api.Invoices
 import Api.Products
 import Copy
 import Copy.InvoiceEditor as W
-import Copy.Lists as Lists
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as Decode
-import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date
@@ -43,10 +41,9 @@ import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.TextInput as TextInput
-import Klar.Theme as Theme
 import Ledger.InvoiceTotals as InvoiceTotals
 import Page.InvoiceCustomer as InvoiceCustomer
-import Page.InvoiceForm as F exposing (Fields, LineFields, fields, form, formIn)
+import Page.InvoiceForm as F exposing (Fields, LineFields, fields, form)
 import Page.InvoiceLines as InvoiceLines
 import Page.InvoiceSide as InvoiceSide
 import Route
@@ -78,7 +75,6 @@ type alias Model =
     , conflict : Bool
     , current : Maybe Api.Invoices.Invoice
     , newCustomer : InvoiceCustomer.Model
-    , typed : String
     , keys : Api.Keys
     }
 
@@ -154,7 +150,6 @@ init seed settings mode id query =
       , conflict = False
       , current = Nothing
       , newCustomer = InvoiceCustomer.init seed
-      , typed = ""
       , keys = Api.initKeys seed
       }
     , Cmd.batch
@@ -258,7 +253,7 @@ update settings msg model =
         FormMsg inner ->
             let
                 ( state, cmd ) =
-                    Form.update (formIn locale) inner model.form
+                    Form.update form inner model.form
             in
             afterForm settings state (Cmd.map FormMsg cmd) model
 
@@ -331,7 +326,7 @@ update settings msg model =
             else
                 let
                     attempt =
-                        Form.submit locale (formIn locale) model.form
+                        Form.submit locale form model.form
 
                     ( key, keys ) =
                         Api.takeKey model.keys
@@ -374,7 +369,7 @@ update settings msg model =
                 ( state, cmd ) =
                     Form.finish ticket
                         (result |> Result.map (\_ -> W.savedDraft locale) |> Result.mapError Api.submissionError)
-                        (formIn locale)
+                        form
                         model.form
 
                 keys =
@@ -484,15 +479,14 @@ afterForm settings state formCmd model =
         creating =
             Form.get fields.customer state == Just -1
 
-        -- KLAR GAP: the Create row gives the form only the value, and Form.query follows the box after a
-        -- 300 ms pause and is empty once the row is chosen: the last text it held is the name
         typedName =
-            case String.trim (Form.query fields.customer state) of
-                "" ->
-                    model.typed
+            Form.chosenOption fields.customer state |> Maybe.map (Select.optionLabel >> String.trim) |> Maybe.withDefault ""
 
-                text ->
-                    text
+        -- the customer chosen before, with its option: it need not be among the hits of the search
+        restoreCustomer =
+            Form.chosenOption fields.customer old
+                |> Maybe.map (Form.setOption fields.customer)
+                |> Maybe.withDefault (Form.set fields.customer (Form.get fields.customer old))
 
         ( opened, openCmd ) =
             if creating then
@@ -504,10 +498,9 @@ afterForm settings state formCmd model =
         withCustomer =
             { model
                 | newCustomer = opened
-                , typed = typedName
                 , form =
                     if creating then
-                        Form.set fields.customer (Form.get fields.customer old) afterProducts
+                        restoreCustomer afterProducts
 
                     else
                         afterProducts
@@ -667,20 +660,12 @@ view settings allowed model =
         frame _ =
             [ Ui.formFrame settings
                 { id = "invoice-form"
-                , form = formIn locale
+                , form = form
                 , state = model.form
                 , toMsg = FormMsg
                 , onSave = Save
                 , saveLabel = W.saveDraft locale
                 , cancel = Just cancel
-                , labels =
-                    [ ( Form.domId fields.customer, W.customer locale )
-                    , ( Form.domId fields.issueDate, W.issueDate locale )
-                    , ( Form.domId fields.dueDate, W.dueDate locale )
-                    , ( Form.domId fields.currency, Lists.currency locale )
-                    , ( Form.domId fields.rate, W.rate locale )
-                    , ( Form.domId fields.note, W.note locale )
-                    ]
                 , body = sections settings mayCode (List.member "customer.manage" allowed) model
                 }
             ]
@@ -735,7 +720,6 @@ sections settings mayCode mayCreate model bound f =
                 (Remote.map (List.map (\c -> Select.option c.id (customerLabel c))) customerHits)
                 ([ Select.serverSearch
                  , Select.onRetry (RetryCustomers customerText)
-                 , Select.label (W.customer locale)
                  , Select.searchPlaceholder (W.customerSearch locale)
                  , Select.settings settings
                  ]
@@ -746,18 +730,17 @@ sections settings mayCode mayCreate model bound f =
                             []
                        )
                 )
-            , Form.select bound f.currency currencyOptions [ Select.label (Lists.currency locale), Select.settings settings ]
-            , Form.datePicker bound f.issueDate [ DatePicker.label (W.issueDate locale), DatePicker.settings settings ]
-            , Form.datePicker bound f.dueDate [ DatePicker.label (W.dueDate locale), DatePicker.settings settings ]
+            , Form.select bound f.currency currencyOptions [ Select.settings settings ]
+            , Form.datePicker bound f.issueDate [ DatePicker.settings settings ]
+            , Form.datePicker bound f.dueDate [ DatePicker.settings settings ]
             , Form.numberInput bound
                 f.rate
-                [ NumberInput.label (W.rate locale)
-                , NumberInput.hint (W.rateHint locale (Form.get f.currency model.form |> Maybe.withDefault "NOK"))
+                [ NumberInput.hint (W.rateHint locale (Form.get f.currency model.form |> Maybe.withDefault "NOK"))
                 , NumberInput.decimals 6
                 , NumberInput.min 0
                 , NumberInput.settings settings
                 ]
-            , Form.textInput bound f.note [ TextInput.label (W.note locale), TextInput.settings settings ]
+            , Form.textInput bound f.note [ TextInput.settings settings ]
             ]
         ]
     , FormLayout.section (W.lines locale)

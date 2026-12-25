@@ -347,7 +347,6 @@ overlay settings invoice model =
             , onSave = Save
             , saveLabel = button
             , cancel = Nothing
-            , labels = []
             , body =
                 \bound f ->
                     [ Layout.grid [ Layout.columns 2, Layout.gap 4 ]

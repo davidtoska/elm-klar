@@ -185,7 +185,6 @@ formFrame :
         , onSave : msg
         , saveLabel : String
         , cancel : Maybe String
-        , labels : List ( String, String )
         , body : Form.View msg -> fields -> List (Html msg)
         }
     -> Html msg
@@ -201,7 +200,6 @@ formFrame settings config =
         [ FormLayout.id config.id
         , FormLayout.onSubmit config.onSave
         , FormLayout.saving saving
-        , FormLayout.labels config.labels
         , FormLayout.settings settings
         ]
         ([ FormLayout.requiredNote [ FormLayout.settings settings ]

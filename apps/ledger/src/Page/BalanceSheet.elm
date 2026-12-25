@@ -186,13 +186,13 @@ columns settings b =
                 else
                     Html.text (Ui.amount settings (get r))
     in
-    [ Table.text (Table.columnId "section") (S.colName locale) (\r -> S.section locale r.section) [ Table.hiddenByDefault ]
+    [ Table.text (Table.columnId "section") (S.colName locale) (\r -> S.section locale r.section) []
     , Table.text (Table.columnId "code") (S.colAccount locale) .code [ Table.width 100 ]
     , Table.text (Table.columnId "name") (S.colName locale) (Kit.nameOf locale) [ Table.minWidth 240 ]
-    , Table.money (Table.columnId "amount") (Ui.date settings b.at) .amount [ Kit.sumOf settings .amount, Table.cell (linked b.at .amount) ]
+    , Table.money (Table.columnId "amount") (Ui.date settings b.at) .amount [ Kit.sectionFooter settings "asset" .amount, Table.cell (linked b.at .amount) ]
     ]
         ++ (if b.compared then
-                [ Table.money (Table.columnId "compare") (Ui.date settings b.compareAt) .compare [ Kit.sumOf settings .compare, Table.cell (linked b.compareAt .compare) ] ]
+                [ Table.money (Table.columnId "compare") (Ui.date settings b.compareAt) .compare [ Kit.sectionFooter settings "asset" .compare, Table.cell (linked b.compareAt .compare) ] ]
 
             else
                 []
@@ -218,7 +218,7 @@ tile settings remote id label now before =
             (\b ->
                 [ Stat.label label, Stat.id id, Stat.settings settings ]
                     ++ (if b.compared then
-                            [ Stat.money (now b), Stat.moneyChange { current = now b, previous = before b } ]
+                            [ Stat.moneyChange { current = now b, previous = before b } ]
 
                         else
                             [ Stat.money (now b) ]

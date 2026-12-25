@@ -219,7 +219,7 @@ func updateUser(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if in.Password != "" {
-		if _, err := c.db.Exec(`UPDATE users SET password=? WHERE id=?`, hashPassword(in.Password), id); err != nil {
+		if err := storePassword(c.db, id, in.Password); err != nil {
 			return nil, err
 		}
 	}
@@ -263,12 +263,23 @@ func setUserActive(active bool) handler {
 		action := "user.activate"
 		if !active {
 			action = "user.deactivate"
+			if err := klar.EndSessions(c.db, id); err != nil {
+				return nil, err
+			}
 		}
 		if err := c.audit(action, "user", id, cur.Name); err != nil {
 			return nil, err
 		}
 		return loadUserRow(c.db, id)
 	}
+}
+
+// storePassword gives a user a new password and signs them out everywhere.
+func storePassword(db DB, id int64, password string) error {
+	if _, err := db.Exec(`UPDATE users SET password=? WHERE id=?`, hashPassword(password), id); err != nil {
+		return err
+	}
+	return klar.EndSessions(db, id)
 }
 
 func setUserPassword(c *Ctx) (any, error) {
@@ -289,8 +300,13 @@ func setUserPassword(c *Ctx) (any, error) {
 	if len([]rune(in.Password)) < 10 {
 		return nil, fieldErrors{"password": "Use at least 10 characters."}.err()
 	}
-	if _, err := c.db.Exec(`UPDATE users SET password=? WHERE id=?`, hashPassword(in.Password), id); err != nil {
+	if err := storePassword(c.db, id, in.Password); err != nil {
 		return nil, err
+	}
+	if id == c.user.ID {
+		if err := c.SignIn(id); err != nil {
+			return nil, err
+		}
 	}
 	return cur, c.audit("user.password", "user", id, cur.Name)
 }
@@ -340,7 +356,10 @@ func changeOwnPassword(c *Ctx) (any, error) {
 	if err := v.err(); err != nil {
 		return nil, err
 	}
-	if _, err := c.db.Exec(`UPDATE users SET password=? WHERE id=?`, hashPassword(in.New), c.user.ID); err != nil {
+	if err := storePassword(c.db, c.user.ID, in.New); err != nil {
+		return nil, err
+	}
+	if err := c.SignIn(c.user.ID); err != nil { // this browser stays signed in, the others do not
 		return nil, err
 	}
 	if err := c.audit("user.password", "user", c.user.ID, c.user.Name); err != nil {

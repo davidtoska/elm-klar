@@ -155,7 +155,7 @@ Format: what, where, workaround. Nothing in the library was changed.
 
 ## Slice S10, run B16
 
-25. **`SegmentedControl` offers no overflow for many options.** The journal's source filter has six choices and fits only on a wide
+25. **(answered: the segments wrap) `SegmentedControl` offers no overflow for many options.** The journal's source filter has six choices and fits only on a wide
     window; there is no collapse into a `Select`. Workaround: six short labels. Wanted: a `SegmentedControl` that falls back to a menu when it does not fit.
 26. **`SavedViews` still cannot show the filters (finding 19) and the journal repeats the customers page's 60 lines of rule-to-filter
     mapping.** `ruleOf`, `filtersOf` and `fields` are copied between `Page.Customers` and `Page.Journal`. Wanted: `ServerList` or `FilterBar`
@@ -185,7 +185,7 @@ Format: what, where, workaround. Nothing in the library was changed.
     row by dropping it from the rows, `Grid.revertRow` and `Grid.focusAfterRemoval`. Works; a `Grid.addRows` or a paste that grows the grid
     would remove the page's own bookkeeping (a paste skips cells beyond the last row; the example's 6 lines fit the 8 rows, and the
     read-only name column makes the status line say "Pasted 30 of 36 cells").
-32. **(answered in the library at c7f17302 or before: columns read at view time, 7a444c59; the app's own workaround is replaced only where a later line says so) A foreign currency rebuilds the money columns.** `Grid.money` takes the currency when the column is made, so changing the
+32. **(answered: the columns are read at view time; used since 25 December) A foreign currency rebuilds the money columns.** `Grid.money` takes the currency when the column is made, so changing the
     currency writes the typed text into the rows, reads it again in the new currency and calls `Grid.revertAll` (which also ends the
     undo history). Wanted: a column whose currency follows the row or the page without losing typed text.
 33. **(answered in the library at c7f17302 or before: Remote.map3, 4ffba0c9 (used in InvoicePrint); the app's own workaround is replaced only where a later line says so) No `Remote.map3`, and no tuple of four** (S12). The print page needs three loads (invoice, customer, company) before it can
@@ -199,12 +199,12 @@ Format: what, where, workaround. Nothing in the library was changed.
     base amount on its own, so `backfillInvoiceBases` computes `base_claim` and `base_settled` from the posted lines after the seed.
     S17 should make the seed call the cores.
 36. **Invoice editor (S13).** No library gap found. `Page.InvoiceEditor` is 1001 lines after `elm-format` (bar 800): the view and update want one module because they share the model; the totals and the line view could move out once `Select` hits are a small type of their own. The totals are computed in the client with the server's rule (VAT per rate group on the group net) and `Ledger.Vat` is not used; a test that the client and the server agree on a mixed-rate draft is left.
-37. **The Create row gives the form no text** (S13, B19 L21). `Select.creatable` on a form select writes only the value the function
+37. **(answered: `Form.chosenOption`; used since 25 December) The Create row gives the form no text** (S13, B19 L21). `Select.creatable` on a form select writes only the value the function
     makes of the text (`"-1"` here); `Form.query` follows the box after a 300 ms pause and is empty once the row is chosen. The
-    editor keeps the last non-empty `Form.query` as the name for the new-customer dialog (`-- KLAR GAP` in `Page.InvoiceEditor`), so a
+    editor kept the last non-empty `Form.query` as the name for the new-customer dialog, so a
     click inside 300 ms of the last key opens the dialog with an empty name. Wanted: `Form.select` that hands the typed text to the
     app (a message on create), or `Form.query` that keeps the text for the create step.
-38. **Row labels are not translated** (S13). `Spec.rows { item = "Line" }` gives "Line 1, Produkt" in Norwegian: the row prefix stays English.
+38. **(answered: `item` follows the locale) Row labels are not translated** (S13). `Spec.rows { item = "Line" }` gives "Line 1, Produkt" in Norwegian: the row prefix stays English.
     Wanted: a localized item label on `Spec.rows`.
 39. **Editor split (S13, B19 L21).** `Page.InvoiceEditor` 1001 -> 792 lines: totals are a pure module (`Ledger.InvoiceTotals`, held to the
     server's rounding by six shared vectors), the card, warnings and conflict notice are `Page.InvoiceSide`, one line is `Page.InvoiceLines`,
@@ -245,13 +245,13 @@ Format: what, where, workaround. Nothing in the library was changed.
 
 - S29: no gap that stopped the slice. Notes: (1) `Chart.valueLabels` on upright bars lie on top of each other at 390 px (five buckets with amounts); `Chart.horizontal` reads well at both widths; (2) a `SegmentedControl` with four long labels cuts them all at 390 px ("A...", "First re...") instead of wrapping, so the page has shorter labels; (3) a `Button.link` in a right-aligned money cell stands about 9 px left of the plain amounts above and below it, because it keeps the padding of a button. Deviations from the plan: the due date of the invoice does not change, or the aged report would lose the age; the new deadline is on the reminder. No e-mail is sent, as everywhere in this application.
 
-- S30: one gap: `Spec.step` and the `item` of `Spec.rows` take a plain `String`, so a stepper and "Line 2" cannot follow the language of a constant declaration; `Page.CreditNote.form` is therefore a function of the locale (`-- KLAR GAP`). Notes: (1) a `Stepper` with three short labels runs past its card at 390 px; (2) `StateMachine` does not wrap a long transition ("Write off -> Written off") inside its box at 390 px, so the event is called "Loss"; (3) `Compare` shows only the baseline column at 390 px and scrolls, so the review also says the new outstanding amount in words; (4) six statuses do not fit a `SegmentedControl` at 390 px, the filter is a horizontal `Radio`; (5) `Klar.focus` on the id of a `Card` does nothing without a word; a region needs `RemoteView.id` or the like.
+- S30: one gap (answered: both are functions of the locale, and `Page.CreditNote.form` is a constant again): `Spec.step` and the `item` of `Spec.rows` take a plain `String`, so a stepper and "Line 2" cannot follow the language of a constant declaration; `Page.CreditNote.form` was therefore a function of the locale. Notes: (1) a `Stepper` with three short labels runs past its card at 390 px; (2) `StateMachine` does not wrap a long transition ("Write off -> Written off") inside its box at 390 px, so the event is called "Loss"; (3) `Compare` shows only the baseline column at 390 px and scrolls, so the review also says the new outstanding amount in words; (4) six statuses do not fit a `SegmentedControl` at 390 px, the filter is a horizontal `Radio`; (5) `Klar.focus` on the id of a `Card` does nothing without a word; a region needs `RemoteView.id` or the like.
 - Bugs found with S30: credit notes were posted without VAT code and basis on their VAT lines, so the VAT return missed their basis; an exact bank match compared with the gross amount less payments and forgot fees and credits.
 
 - S33: found and fixed: fields declared without `Spec.label` showed their Norwegian label but stood in English in the error summary (a label given to the control does not reach `Form.summary`); "Line 1" in Norwegian forms (the `item` gap of S30, `formIn locale`); amounts and fixed words of the audit log (`Copy.Trail.detail`); the id `reconcile-split` twice; the customer's history used the action as the id of an event. No new library gap.
 
 - S34: (1) `main.js` is 6.7 MB of the 3.5 the plan allows: 4.4 MB is Klar (0.5 MB of it `Klar.Internal.Css`), so no application of this size can meet the bar by its own work; gzip makes it 1.07 MB. (2) `database/sql` starts a goroutine for each query of a `*sql.Tx`, a third of the time of the full seed on a busy machine; the seed runs `BEGIN` on a `*sql.Conn` instead. (3) `klar.List` with a window function in its `From` cost 0.9 s on the busiest account; the running balance is now one sum and an addition per line. (4) One reminder route had no test until `TestEveryRouteIsHitByATest` said so. The routes come from `App.Routes()` and the hits from `http.Request.Pattern`; klar-go could offer that as a test helper.
-- R6 (24 Dec), found by reading the screens: (1) `Table.footerSum` on a `Table.money` column writes "SUM NOK 6,952,620.35" on a group row and cuts it in the 136 px the column gets, so the figure that matters is the one that cannot be read; `Kit.sumOf` writes the sum with `Table.footer` instead (`-- KLAR GAP`). (2) `Stat.moneyChange { current, previous }` alone draws a dash for the number although it is given `current`; the page read as if it had no data. (3) `SegmentedControl` with more options than fit cuts every word ("j...", "Not...") and neither wraps nor scrolls; the texts were shortened and the audit log uses a `Select`. (4) `ServerList.mapTable (Table.setPage 1)` on page 1 asks for nothing, which is documented; the way for a page's own filter is `setParams`. (5) A line chart over dates at 390 px draws the first two labels on top of each other ("15 Oct28 Oct").
+- R6 (24 Dec), found by reading the screens: (1) `Table.footerSum` on a `Table.money` column writes "SUM NOK 6,952,620.35" on a group row and cuts it in the 136 px the column gets, so the figure that matters is the one that cannot be read; `Kit.sumOf` wrote the sum with `Table.footer` instead (answered: the word gives way to the amount, `Kit.sumOf` is gone). (2) `Stat.moneyChange { current, previous }` alone draws a dash for the number although it is given `current`; the page read as if it had no data. (3) `SegmentedControl` with more options than fit cuts every word ("j...", "Not...") and neither wraps nor scrolls; the texts were shortened and the audit log uses a `Select`. (4) `ServerList.mapTable (Table.setPage 1)` on page 1 asks for nothing, which is documented; the way for a page's own filter is `setParams`. (5) A line chart over dates at 390 px draws the first two labels on top of each other ("15 Oct28 Oct").
 
 - S34, second part (24 December): the seed is inside its 15 s when the machine is not full, and every report inside 150 ms. No library gap. SQLite builds an automatic index for a join against a CTE at every call; reading both sides and joining in a Go map was twice as fast for the 31 000 entries of the aged report.
 
@@ -279,4 +279,36 @@ Format: what, where, workaround. Nothing in the library was changed.
 | 12 StateMachine has no disabled event | struck: `notAllowed` |
 | 13 Shortcut cannot tell a focused grid cell | struck: single keys skip an editable cell |
 | 14 Budget: fixed rows, a problem per cell, totals per column | a problem per cell struck (`Budget.rejected`); a read-only column and totals per column confirmed |
-| Found on the way | `Spec.step` and `Spec.rows` in one language (S30); one action per `Toast` (S28); the typed text of a Create row (S13); chart labels at 390 px (S29, S31); the size of `main.js` (S34) |
+| Found on the way | struck: `Spec.step` and `Spec.rows` in one language (S30), the typed text of a Create row (S13), chart labels at 390 px (S29, S31). Confirmed: one action per `Toast` (S28), the size of `main.js` (S34) |
+
+## The improved library (25 December 2026)
+
+Workarounds removed, because the library answers them now:
+
+- The 79 labels given to controls of `Klar.Form` and the `labels` list of `Ui.formFrame`: `Spec.label` names the field on the
+  control, in the summary and in the row. klar-lint's `form-label-not-declared` is silent.
+- The forms of the invoice, the bill and the credit note are constants (`Spec.step` and the `item` of `Spec.rows` follow the language).
+- The name in the new-customer dialog comes from `Form.chosenOption`; the model no longer keeps the typed text (finding 37).
+- `Kit.sumOf` and the cut sums: `Table.footerSum` on the trial balance and the VAT return. The group column hides itself while the
+  table is grouped, so `hiddenByDefault` is gone from the four statements.
+- A currency change in the journal grid no longer writes the typed text into the rows: the grid reads it again (finding 32).
+- `Stat.moneyChange` draws its own current amount, so the `Stat.money` beside it is gone.
+- The list of routes the tests hit is `klartest.Hits`. It counts only calls that were answered, and named eight routes that
+  the tests had only seen refused; `server/routes_test.go` covers them.
+- `AppShell.pageKey` (the route without its record number) replaces a page's elements when the kind of page changes.
+
+Left, the only `KLAR GAP` in the source: a `Toast` has one action, so a line coded by hand gives two toasts (`Page.Reconcile`).
+
+Met on the way in the library:
+
+1. **Enter chooses a hit of the search before, in a `Select.serverSearch`.** Until the 300 ms pause and the answer, the highlight
+   stays on the first old hit, also when its text has nothing to do with what is typed and "Create ..." is the first row.
+   `/invoices/new`, Customer: type "Nobody Yet AS" and press Enter at once: the first customer of the list is chosen, not
+   "Create". After about a second the highlight is on "Create". No workaround here.
+2. **The word "Sum" in group rows comes and goes from cell to cell** in one column of the trial balance (it is left out where the amount
+   is long), which looks accidental. All or none of a column would read better.
+
+Faults of the app found and fixed: the totals row of the profit and loss added revenue and costs, and that of the balance sheet
+both sides (now the result, and 0: `Kit.sectionTotal`); a customer found by searching read "Unknown value" after the
+new-customer dialog was cancelled; a currency change emptied the undo steps of the journal grid; a new password (set by the user or an
+administrator) and a deactivation left the person's other sessions signed in.

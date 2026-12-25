@@ -198,8 +198,7 @@ func (h *harness) login(email, password string) reply {
 	req := httptest.NewRequest("POST", "/api/session", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
-	h.server.ServeHTTP(rec, req)
-	recordRoute(req)
+	h.serve(rec, req)
 	out := reply{status: rec.Code, header: rec.Header(), raw: rec.Body.String()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
 	for _, c := range rec.Result().Cookies() {
@@ -249,8 +248,7 @@ func (h *harness) call(token, method, path string, body any, key string) reply {
 		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
 	}
 	rec := httptest.NewRecorder()
-	h.server.ServeHTTP(rec, req)
-	recordRoute(req)
+	h.serve(rec, req)
 	out := reply{status: rec.Code, header: rec.Header(), raw: rec.Body.String()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
 	return out

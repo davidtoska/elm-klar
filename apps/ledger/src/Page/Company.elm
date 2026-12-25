@@ -490,7 +490,6 @@ view settings model =
                         , onSave = Save
                         , saveLabel = Words.saveLabel locale
                         , cancel = Nothing
-                        , labels = []
                         , body = body settings
                         }
                     , case model.latest of

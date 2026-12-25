@@ -123,7 +123,7 @@ test('J1 journal entry: six lines in EUR, the difference, balance on last line, 
   await clickElement(gridCell(7, 'memo'));
   await page.key('Delete');
   assert.equal(await cellText(7, 'memo'), '', 'Delete empties the cell');
-  // The focus is on a cell that is not being edited: the grid swallows Mod+Enter (KLAR GAP), the page takes it.
+  // The focus is on a cell that is not being edited: Mod+Enter goes past the grid to the page.
   await clickElement(gridCell(1, 'memo'));
   await page.key('Enter', CTRL);
   await page.wait(`/^\\/journal\\/\\d+$/.test(location.pathname)`, 'the posted entry');
@@ -229,6 +229,29 @@ test('J2 grid paste and errors: example in two languages, unknown code, server 4
   await visit('/settings');
   await choose('settings-language', 'Engelsk');
   await page.wait(`document.querySelector('h1')?.textContent.trim() === 'Settings'`, 'back in English');
+  assert.deepEqual(problems(page, /401|403|422|Failed to load resource/), []);
+});
+
+// A currency change keeps what was typed, the grid's undo steps and the leave guard, there and back.
+test('a currency change keeps the typed amounts, undo and the unsaved mark', { timeout: 60000 * 3 }, async () => {
+  await signInAsOn(ANNA, '/journal/new');
+  await typeCell(1, 'account', '6800');
+  await typeCell(1, 'debit', '12.50');
+  await chooseCurrency('EUR');
+  assert.equal(await cellText(1, 'debit'), '12.50', 'the typed amount is read in EUR');
+  assert.match(await page.evaluate(`document.getElementById('total-debit').textContent`), /EUR\s12\.50/, 'the total follows');
+  await clickElement('entry-currency');
+  await page.wait(`!!${byRole('option', 'NOK')}`, 'the option NOK');
+  await click(page, 'option', 'NOK');
+  await frames(page);
+  await clickElement(gridCell(1, 'debit'));
+  await page.key('z', CTRL);
+  assert.equal(await cellText(1, 'debit'), '', 'undo takes the amount back');
+  // only the grid holds typing now; leaving still asks
+  await click(page, 'link', 'Customers');
+  await page.wait(`!!document.querySelector('[role=alertdialog],[role=dialog]')`, 'the question before leaving');
+  assert.equal(await page.evaluate('location.pathname'), '/journal/new');
+  await page.key('Escape');
   assert.deepEqual(problems(page, /401|403|422|Failed to load resource/), []);
 });
 

@@ -29,6 +29,18 @@ suite =
                     |> List.filterMap (\path -> Url.fromString ("http://localhost" ++ path))
                     |> List.map Route.parse
                     |> Expect.equal [ Route.TrialBalance, Route.ProfitLoss, Route.BalanceSheet, Route.PrintTrialBalance ]
+        , test "the total of the sections is the first less the others, and of one section its sum" <|
+            \_ ->
+                let
+                    row section minor =
+                        { section = section, amount = Money.fromMinor Money.nok minor |> Maybe.withDefault (Money.zero Money.nok) }
+
+                    rows =
+                        [ row "revenue" 1000, row "goods" 300, row "payroll" 200, row "goods" 50 ]
+                in
+                [ rows, List.take 1 rows, List.filter (\r -> r.section == "goods") rows ]
+                    |> List.map (Kit.sectionTotal "revenue" .amount >> Money.toMinor)
+                    |> Expect.equal [ 450, 1000, 350 ]
         , test "no change in percent without a comparison" <|
             \_ ->
                 Kit.compareText Locale.en (Money.zero Money.nok) (Money.zero Money.nok) |> Expect.equal "-"

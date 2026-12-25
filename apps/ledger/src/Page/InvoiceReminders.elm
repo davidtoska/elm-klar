@@ -375,7 +375,6 @@ holdOverlay settings model =
                 , onSave = Hold
                 , saveLabel = R.hold locale
                 , cancel = Nothing
-                , labels = []
                 , body =
                     \bound f ->
                         [ Form.datePicker bound f.until [ DatePicker.settings settings ]

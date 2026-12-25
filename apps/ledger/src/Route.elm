@@ -1,4 +1,4 @@
-module Route exposing (Route(..), all, href, ids, parse, queryOf, section, title, toString)
+module Route exposing (Route(..), all, href, ids, kind, parse, queryOf, section, title, toString)
 
 {-| The addresses of the application: real paths (`/journal/12`), parsed with `Url.Parser`
 (recipe 10). `parse (hrefOf route)` is the route for every route; an address no screen owns is
@@ -382,6 +382,23 @@ toString route =
 href : Route -> String
 href route =
     "/" ++ toString route
+
+
+{-| The kind of page, the same for every record: the shell replaces the page's elements when it changes.
+-}
+kind : Route -> String
+kind route =
+    toString route
+        |> String.split "/"
+        |> List.map
+            (\part ->
+                if String.toInt part == Nothing then
+                    part
+
+                else
+                    "id"
+            )
+        |> String.join "/"
 
 
 {-| The side navigation knows only its own entries.

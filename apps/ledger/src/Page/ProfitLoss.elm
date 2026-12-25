@@ -199,19 +199,19 @@ columns settings budget p =
                 EQ ->
                     0
     in
-    [ Table.text (Table.columnId "section") (S.colName locale) (\r -> S.section locale r.section) [ Table.hiddenByDefault ]
+    [ Table.text (Table.columnId "section") (S.colName locale) (\r -> S.section locale r.section) []
     , Table.text (Table.columnId "code") (S.colAccount locale) .code [ Table.width 100 ]
     , Table.text (Table.columnId "name") (S.colName locale) (Kit.nameOf locale) [ Table.minWidth 220 ]
-    , Table.money (Table.columnId "amount") (S.colAmount locale) .amount [ Kit.sumOf settings .amount, Table.cell (linked p.from p.to .amount) ]
+    , Table.money (Table.columnId "amount") (S.colAmount locale) .amount [ Kit.sectionFooter settings "revenue" .amount, Table.cell (linked p.from p.to .amount) ]
     ]
         ++ (if p.compared && budget then
                 [ Table.money (Table.columnId "compare")
                     (BC.colBudget locale)
                     .compare
-                    [ Kit.sumOf settings .compare
+                    [ Kit.sectionFooter settings "revenue" .compare
                     , Table.cell (\r -> Kit.amountLink settings (Route.href (Route.Budget (String.toInt (String.left 4 p.from)))) r.compare)
                     ]
-                , Table.money (Table.columnId "change") (S.colChange locale) change [ Kit.sumOf settings change, Table.cell (change >> Ui.amount settings >> Html.text) ]
+                , Table.money (Table.columnId "change") (S.colChange locale) change [ Kit.sectionFooter settings "revenue" change, Table.cell (change >> Ui.amount settings >> Html.text) ]
                 , Table.text (Table.columnId "percent")
                     (S.colChangePercent locale)
                     (\r -> BC.varianceText locale (variance r) (Kit.compareText locale r.amount r.compare))
@@ -219,8 +219,8 @@ columns settings budget p =
                 ]
 
             else if p.compared then
-                [ Table.money (Table.columnId "compare") (S.colComparison locale) .compare [ Kit.sumOf settings .compare, Table.cell (linked p.compareFrom p.compareTo .compare) ]
-                , Table.money (Table.columnId "change") (S.colChange locale) change [ Kit.sumOf settings change, Table.cell (change >> Ui.amount settings >> Html.text) ]
+                [ Table.money (Table.columnId "compare") (S.colComparison locale) .compare [ Kit.sectionFooter settings "revenue" .compare, Table.cell (linked p.compareFrom p.compareTo .compare) ]
+                , Table.money (Table.columnId "change") (S.colChange locale) change [ Kit.sectionFooter settings "revenue" change, Table.cell (change >> Ui.amount settings >> Html.text) ]
                 , Table.text (Table.columnId "percent") (S.colChangePercent locale) (\r -> Kit.compareText locale r.amount r.compare) [ Table.unsortable, Table.alignRight ]
                 ]
 
@@ -264,7 +264,7 @@ statRow settings remote =
                         , Stat.settings settings
                         ]
                             ++ (if p.compared then
-                                    [ Stat.money (pick p.totals), Stat.moneyChange { current = pick p.totals, previous = pick p.compareTotals } ]
+                                    [ Stat.moneyChange { current = pick p.totals, previous = pick p.compareTotals } ]
 
                                 else
                                     [ Stat.money (pick p.totals) ]

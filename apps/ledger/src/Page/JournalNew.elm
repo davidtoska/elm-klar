@@ -394,7 +394,7 @@ update settings msg model =
             if Form.get fields.currency state /= Form.get fields.currency model.form then
                 let
                     converted =
-                        convert settings model next
+                        convert settings next
                 in
                 ( converted, Cmd.batch [ Cmd.map FormMsg cmd, rateCmd converted ], NoEffect )
 
@@ -513,24 +513,16 @@ balanceLast settings model =
             ( model, Cmd.none, NoEffect )
 
 
-{-| A new currency: what was typed is written into the rows and read again in the currency (all
-the currencies of the app have two decimals), and the grid forgets its typed text and its undo
-steps. `old` is the model before the currency changed, `next` the one after.
+{-| A new currency: the grid reads what was typed again in it by itself; the amounts of a copied
+entry, which are the rows' own, move with it here (all the currencies of the app have two decimals).
 -}
-convert : Settings -> Model -> Model -> Model
-convert settings old next =
+convert : Settings -> Model -> Model
+convert settings model =
     let
-        currency =
-            currencyOf next
-
-        again m =
-            m |> Maybe.andThen (\amount -> Money.fromMinor currency (Money.toMinor amount))
+        again =
+            Maybe.andThen (Money.toMinor >> Money.fromMinor (currencyOf model))
     in
-    settleGrid settings
-        { next
-            | rows = effective settings old |> List.map (\r -> { r | debit = again r.debit, credit = again r.credit })
-            , grid = Grid.revertAll old.grid
-        }
+    settleGrid settings { model | rows = List.map (\r -> { r | debit = again r.debit, credit = again r.credit }) model.rows }
 
 
 save : Settings -> Bool -> Model -> ( Model, Cmd Msg, Effect )

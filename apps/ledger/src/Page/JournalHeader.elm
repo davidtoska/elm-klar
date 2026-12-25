@@ -72,27 +72,20 @@ view settings toMsg onSubmit state =
     FormLayout.view
         [ FormLayout.id "entry-header"
         , FormLayout.onSubmit onSubmit
-        , FormLayout.labels
-            [ ( Form.domId f.date, Words.date locale )
-            , ( Form.domId f.memo, Words.memo locale )
-            , ( Form.domId f.currency, Lists.currency locale )
-            , ( Form.domId f.rate, Words.rate locale )
-            ]
         , FormLayout.settings settings
         ]
         [ FormLayout.requiredNote [ FormLayout.settings settings ]
         , Form.summary bound
         , Layout.grid [ Layout.columns 2, Layout.gap 4 ]
-            [ Form.datePicker bound f.date [ DatePicker.label (Words.date locale), DatePicker.settings settings ]
-            , Form.textInput bound f.memo [ TextInput.label (Words.memo locale), TextInput.autofocus, TextInput.settings settings ]
+            [ Form.datePicker bound f.date [ DatePicker.settings settings ]
+            , Form.textInput bound f.memo [ TextInput.autofocus, TextInput.settings settings ]
             , Form.select bound
                 f.currency
                 (Remote.Loaded (List.map (\c -> Select.option c c) Api.currencies))
-                [ Select.label (Lists.currency locale), Select.settings settings ]
+                [ Select.settings settings ]
             , Form.numberInput bound
                 f.rate
-                [ NumberInput.label (Words.rate locale)
-                , NumberInput.hint (Text_.rateHint locale (Form.get f.currency state |> Maybe.withDefault "NOK"))
+                [ NumberInput.hint (Text_.rateHint locale (Form.get f.currency state |> Maybe.withDefault "NOK"))
                 , NumberInput.decimals 6
                 , NumberInput.min 0
                 , NumberInput.settings settings

@@ -16,7 +16,6 @@ import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Ids as Ids
-import Klar.Locale as Locale
 import Klar.Modal as Modal
 import Klar.NumberInput as NumberInput
 import Klar.Overlay exposing (Overlay)
@@ -223,12 +222,6 @@ overlay settings model =
             , onSave = Save
             , saveLabel = W.save locale
             , cancel = Nothing
-            , labels =
-                [ ( Form.domId fields.name, W.name locale )
-                , ( Form.domId fields.country, W.country locale )
-                , ( Form.domId fields.paymentDays, W.paymentDays locale )
-                , ( Form.domId fields.language, W.language locale )
-                ]
             , body = fieldViews settings
             }
         ]
@@ -240,12 +233,12 @@ fieldViews settings bound f =
         locale =
             Settings.locale settings
     in
-    [ Form.textInput bound f.name [ TextInput.label (W.name locale), TextInput.autofocus, TextInput.settings settings ]
-    , Form.textInput bound f.country [ TextInput.label (W.country locale), TextInput.hint (W.countryHint locale), TextInput.maxLength 2, TextInput.settings settings ]
-    , Form.select bound f.currency (Remote.Loaded (List.map (\c -> Select.option c c) Api.currencies)) [ Select.label (Lists.currency locale), Select.settings settings ]
-    , Form.numberInput bound f.paymentDays [ NumberInput.label (W.paymentDays locale), NumberInput.decimals 0, NumberInput.min 0, NumberInput.settings settings ]
+    [ Form.textInput bound f.name [ TextInput.autofocus, TextInput.settings settings ]
+    , Form.textInput bound f.country [ TextInput.hint (W.countryHint locale), TextInput.maxLength 2, TextInput.settings settings ]
+    , Form.select bound f.currency (Remote.Loaded (List.map (\c -> Select.option c c) Api.currencies)) [ Select.settings settings ]
+    , Form.numberInput bound f.paymentDays [ NumberInput.decimals 0, NumberInput.min 0, NumberInput.settings settings ]
     , Form.select bound
         f.language
         (Remote.Loaded [ Select.option "nb" (W.norwegian locale), Select.option "en" (W.english locale) ])
-        [ Select.label (W.language locale), Select.settings settings ]
+        [ Select.settings settings ]
     ]

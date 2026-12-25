@@ -98,10 +98,8 @@ rowForm =
         |> Spec.build
 
 
-{-| Every text follows the language by itself; the argument is not used.
--}
-form : Locale -> Form.Form Step Fields Values
-form locale =
+form : Form.Form Step Fields Values
+form =
     Spec.define "credit" Fields Values
         |> Spec.step Lines C.stepLines
         |> Spec.with (Spec.rows { label = "Lines", item = C.line } rowForm |> Spec.label C.lines)
@@ -114,7 +112,7 @@ form locale =
 
 fields : Fields
 fields =
-    Form.fields (form Locale.en)
+    Form.fields form
 
 
 type alias Model =
@@ -139,7 +137,7 @@ init : String -> Settings -> Int -> ( Model, Cmd Msg )
 init seed settings id =
     ( { id = id
       , invoice = Remote.NotAsked |> Remote.refresh
-      , form = Form.init (form (Settings.locale settings)) |> Form.set fields.date (Settings.today settings) |> Form.markClean
+      , form = Form.init form |> Form.set fields.date (Settings.today settings) |> Form.markClean
       , none = False
       , keys = Api.initKeys (seed ++ "-credit")
       }
@@ -227,14 +225,14 @@ update settings msg model =
             ( { model | invoice = Remote.refresh model.invoice }, load model.id, NoEffect )
 
         FormMsg inner ->
-            Form.update (form locale) inner model.form
+            Form.update form inner model.form
                 |> (\( state, cmd ) -> ( { model | form = state, none = False }, Cmd.map FormMsg cmd, NoEffect ))
 
         Back ->
-            Form.back (form locale) model.form |> (\( state, cmd ) -> ( { model | form = state }, Cmd.map FormMsg cmd, NoEffect ))
+            Form.back form model.form |> (\( state, cmd ) -> ( { model | form = state }, Cmd.map FormMsg cmd, NoEffect ))
 
         Next ->
-            case Form.currentStep (form locale) model.form of
+            case Form.currentStep form model.form of
                 Just Review ->
                     submit locale model
 
@@ -245,14 +243,14 @@ update settings msg model =
                     else
                         let
                             next =
-                                Form.advance (form locale) model.form
+                                Form.advance form model.form
                         in
                         ( { model | form = next.state, none = False }, Cmd.map FormMsg next.cmd, NoEffect )
 
         Created ticket result ->
             let
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> C.created locale) |> Result.mapError Api.submissionError) (form locale) model.form
+                    Form.finish ticket (result |> Result.map (\_ -> C.created locale) |> Result.mapError Api.submissionError) form model.form
 
                 settled =
                     { model | form = state, keys = Api.settleKey result model.keys }
@@ -269,7 +267,7 @@ submit : Locale -> Model -> ( Model, Cmd Msg, Effect )
 submit locale model =
     let
         attempt =
-            Form.submit locale (form locale) model.form
+            Form.submit locale form model.form
     in
     case attempt.request of
         Just r ->
@@ -345,10 +343,10 @@ viewForm settings invoice model =
             Settings.locale settings
 
         bound =
-            Form.bind locale FormMsg (form locale) model.form
+            Form.bind locale FormMsg form model.form
 
         current =
-            Form.currentStep (form locale) model.form
+            Form.currentStep form model.form
 
         saving =
             Submission.status (Form.submission model.form) == FormLayout.Submitting

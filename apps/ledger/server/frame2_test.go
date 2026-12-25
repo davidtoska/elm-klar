@@ -23,8 +23,7 @@ func (h *harness) sendLang(role, lang, method, path string, body any) reply {
 	req.Header.Set("Accept-Language", lang)
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: h.as(role)})
 	rec := httptest.NewRecorder()
-	h.server.ServeHTTP(rec, req)
-	recordRoute(req)
+	h.serve(rec, req)
 	out := reply{status: rec.Code, header: rec.Header()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
 	return out
@@ -261,8 +260,7 @@ func TestNorwegianMessages(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/journal", nil)
 	req.Header.Set("Accept-Language", "nb")
 	rec := httptest.NewRecorder()
-	h.server.ServeHTTP(rec, req)
-	recordRoute(req)
+	h.serve(rec, req)
 	if rec.Code != 401 || bytes.Contains(rec.Body.Bytes(), []byte("Sign in to continue")) {
 		t.Fatalf("401 text: %d %s", rec.Code, rec.Body.String())
 	}

@@ -151,6 +151,7 @@ shell map parts session =
         , AppShell.searchPlaceholder (Shell.search locale)
         , AppShell.actions (List.map (Html.map map.frame) (Frame.actions settings parts.frame))
         , AppShell.pageTitle (Route.title locale parts.route)
+        , AppShell.pageKey (Route.kind parts.route)
         , AppShell.contentMaxWidth 1400
         , AppShell.overlays
             (parts.leave

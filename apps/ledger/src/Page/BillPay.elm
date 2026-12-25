@@ -226,19 +226,13 @@ viewForm settings bill model =
         , onSave = Save
         , saveLabel = B.payBill locale
         , cancel = Nothing
-        , labels =
-            [ ( Form.domId payFields.date, B.payDate locale )
-            , ( Form.domId payFields.amount, B.payAmount locale )
-            , ( Form.domId payFields.account, T.bankAccount locale )
-            ]
         , body =
             \bound f ->
                 [ Layout.grid [ Layout.columns 2, Layout.gap 4 ]
-                    [ Form.datePicker bound f.date [ DatePicker.label (B.payDate locale), DatePicker.settings settings ]
+                    [ Form.datePicker bound f.date [ DatePicker.settings settings ]
                     , Form.numberInput bound
                         f.amount
-                        [ NumberInput.label (B.payAmount locale)
-                        , NumberInput.hint (B.outstanding locale ++ ": " ++ Ui.money settings bill.outstanding)
+                        [ NumberInput.hint (B.outstanding locale ++ ": " ++ Ui.money settings bill.outstanding)
                         , NumberInput.decimals 2
                         , NumberInput.alignRight
                         , NumberInput.settings settings
@@ -249,7 +243,7 @@ viewForm settings bill model =
                             (List.map (\a -> Select.option (String.fromInt a.id) (T.bankAccountName locale a.code a.name a.nameNb)))
                             model.accounts
                         )
-                        [ Select.label (T.bankAccount locale), Select.settings settings ]
+                        [ Select.settings settings ]
                     ]
                 ]
         }

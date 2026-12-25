@@ -670,19 +670,13 @@ viewPay settings invoice model =
         , onSave = Pay
         , saveLabel = C.registerPayment locale
         , cancel = Nothing
-        , labels =
-            [ ( Form.domId payFields.date, C.date locale )
-            , ( Form.domId payFields.amount, C.amount locale )
-            , ( Form.domId payFields.account, T.bankAccount locale )
-            ]
         , body =
             \bound f ->
                 [ Layout.grid [ Layout.columns 2, Layout.gap 4 ]
-                    [ Form.datePicker bound f.date [ DatePicker.label (C.date locale), DatePicker.settings settings ]
+                    [ Form.datePicker bound f.date [ DatePicker.settings settings ]
                     , Form.numberInput bound
                         f.amount
-                        [ NumberInput.label (C.amount locale ++ " (" ++ invoice.row.currency ++ ")")
-                        , NumberInput.hint (C.outstanding locale ++ ": " ++ Ui.money settings invoice.row.outstanding)
+                        [ NumberInput.hint (C.outstanding locale ++ ": " ++ Ui.money settings invoice.row.outstanding)
                         , NumberInput.decimals 2
                         , NumberInput.alignRight
                         , NumberInput.settings settings
@@ -693,7 +687,7 @@ viewPay settings invoice model =
                             (List.map (\a -> Select.option (String.fromInt a.id) (T.bankAccountName locale a.code a.name a.nameNb)))
                             model.accounts
                         )
-                        [ Select.label (T.bankAccount locale), Select.settings settings ]
+                        [ Select.settings settings ]
                     ]
                 ]
         }

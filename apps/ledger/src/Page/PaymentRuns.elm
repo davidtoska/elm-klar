@@ -439,18 +439,14 @@ viewForm settings accounts model =
             , onSave = Save
             , saveLabel = P.create locale
             , cancel = Nothing
-            , labels =
-                [ ( Form.domId fields.date, P.payDate locale )
-                , ( Form.domId fields.account, P.payFrom locale )
-                ]
             , body =
                 \bound f ->
                     [ Layout.grid [ Layout.columns 2, Layout.gap 4 ]
-                        [ Form.datePicker bound f.date [ DatePicker.label (P.payDate locale), DatePicker.settings settings ]
+                        [ Form.datePicker bound f.date [ DatePicker.settings settings ]
                         , Form.select bound
                             f.account
                             (Remote.Loaded (List.map (\a -> Select.option (String.fromInt a.id) (name a)) accounts))
-                            [ Select.label (P.payFrom locale), Select.settings settings ]
+                            [ Select.settings settings ]
                         ]
                     ]
             }

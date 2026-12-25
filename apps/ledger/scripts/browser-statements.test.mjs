@@ -112,6 +112,18 @@ test('with a comparison every tile keeps its amount, and no sum is cut at 1280 p
   }
 });
 
+// The totals row of a statement of several sections is its result, not revenue and costs added up.
+test('the totals row says the result of the profit and loss, and 0 under a balance sheet', { timeout: 120000 }, async () => {
+  const totals = () => page.evaluate(`(() => { const rows = [...document.querySelectorAll('table tr')]; const row = rows.find(r => /^total/i.test(r.innerText.trim())); return [...row.querySelectorAll('td,th')].map(c => (c.innerText.match(/−?NOK\\s[\\d,.]+/) || [''])[0].replace(/\\s/g, ' ')).filter(Boolean); })()`);
+  await open('/reports/profit-loss?from=2026-01-01&to=2026-12-13&compare=lastYear', 'Profit and loss');
+  const result = (await page.evaluate(`document.getElementById('pl-result').innerText`)).match(/−?NOK\s[\d,.]+/)[0].replace(/\s/g, ' ');
+  const shown = await totals();
+  assert.equal(shown.length, 3, 'amount, comparison and change');
+  assert.equal(shown[0], result);
+  await open('/reports/balance-sheet?at=2026-12-13&compare=lastYear', 'Balance sheet');
+  assert.deepEqual(await totals(), ['NOK 0.00', 'NOK 0.00']);
+});
+
 test('S19 trial balance is Balanced, exports and prints; the balance sheet is Balanced in each seeded year', { timeout: 180000 }, async () => {
   await open('/reports/trial-balance', 'Trial balance');
   await see(page, 'Balanced');
