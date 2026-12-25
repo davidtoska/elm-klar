@@ -204,6 +204,14 @@ gridTests =
                     |> Query.findAll [ S.class "klar-time-grid__now" ]
                     |> Expect.all
                         [ Query.count (Expect.equal 1)
+                        , Query.first >> Query.has [ attr "aria-hidden" "true" ]
+                        ]
+        , test "its time stands once, over the hours that stay while the days scroll sideways" <|
+            \_ ->
+                render morning state
+                    |> Query.findAll [ S.class "klar-time-grid__now-gutter" ]
+                    |> Expect.all
+                        [ Query.count (Expect.equal 1)
                         , Query.first >> Query.has [ attr "aria-hidden" "true", S.text "10:30" ]
                         ]
         , test "draws no now line when now is outside the shown hours" <|

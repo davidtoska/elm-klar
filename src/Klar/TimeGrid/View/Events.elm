@@ -47,12 +47,14 @@ viewEvents frame settled _ =
             -- of a resource being drawn once per day), so the focused one stays itself
             -- when the data changes around it
             (( "\u{0001}toggle", viewAllDayToggle frame )
+                -- the row header again, over the bars that pass under it sideways
+                :: ( "\u{0001}label", Html.div [ Internal.cls [ "klar-time-grid__all-day-label" ], Attr.attribute "aria-hidden" "true" ] [ Html.text frame.t.allDay ] )
                 :: List.filterMap
                     (\s -> viewSegment frame s |> Maybe.map (\html -> ( segmentKey s, html )))
                     frame.segments
             )
         , Html.div [ Internal.cls [ "klar-time-grid__columns" ] ]
-            (List.indexedMap (viewColumn frame) frame.columns)
+            (List.indexedMap (viewColumn frame) frame.columns ++ [ viewNowLabel frame ])
         ]
 
 
@@ -145,7 +147,7 @@ viewColumn frame c col =
                         Nothing
                 )
                 frame.more
-            ++ [ ( "\u{0001}preview", viewPreview frame c ), ( "\u{0001}edge", viewEdge frame c ), ( "\u{0001}now", viewNow frame c col ) ]
+            ++ [ ( "\u{0001}preview", viewPreview frame c ), ( "\u{0001}edge", viewEdge frame c ), ( "\u{0001}now", viewNow frame col ) ]
         )
 
 
@@ -612,6 +614,13 @@ eventButton frame p classes position continues endShown shownTime =
             else
                 []
 
+        barMark =
+            if List.member "klar-time-grid__event--bar" classes then
+                [ Html.span [ Attr.attribute "id" (Core.barMarkId (Core.eventDomId model.id p.key)), Attr.hidden True ] [] ]
+
+            else
+                []
+
         internalKeys =
             case spot of
                 Just s ->
@@ -654,7 +663,7 @@ eventButton frame p classes position continues endShown shownTime =
          ]
             ++ menu.attrs
         )
-        (eventContent frame p shownTime ++ handle)
+        (eventContent frame p shownTime ++ handle ++ barMark)
 
 
 {-| The items of an event's actions menu (`TimeGrid.menu`): none for an event without
@@ -998,12 +1007,46 @@ eventLabel frame p continues =
         |> String.join ", "
 
 
-{-| The now line in today's columns when now is inside the shown hours; its time is
-written once, in the first of them. Hidden from screen readers (today's header says
-`aria-current`).
+{-| The now line in today's columns when now is inside the shown hours. Its time is
+`viewNowLabel`. Hidden from screen readers (today's header says `aria-current`).
 -}
-viewNow : Frame id msg -> Int -> Shown -> Html msg
-viewNow frame c col =
+viewNow : Frame id msg -> Shown -> Html msg
+viewNow frame col =
+    case nowMinute frame col of
+        Just minute ->
+            Html.div
+                [ Internal.cls [ "klar-time-grid__now" ]
+                , Attr.attribute "aria-hidden" "true"
+                , Internal.styleVars [ ( "--klar-time-grid-top", slots frame (minute - frame.hours.from) ) ]
+                ]
+                []
+
+        Nothing ->
+            Html.text ""
+
+
+{-| The time of the now line, once, over the hours: they stay while the columns scroll
+sideways, so it is not in the column of today.
+-}
+viewNowLabel : Frame id msg -> Html msg
+viewNowLabel frame =
+    case ( Settings.now frame.settings, frame.columns |> List.filterMap (nowMinute frame) |> List.head ) of
+        ( Just now, Just minute ) ->
+            Html.div
+                [ Internal.cls [ "klar-time-grid__now-gutter" ]
+                , Attr.attribute "aria-hidden" "true"
+                , Internal.styleVars [ ( "--klar-time-grid-top", slots frame (minute - frame.hours.from) ) ]
+                ]
+                [ Html.span [ Internal.cls [ "klar-time-grid__now-label" ] ] [ Html.text (Settings.time frame.settings now) ] ]
+
+        _ ->
+            Html.text ""
+
+
+{-| The minute of the day it is now, in a column of today, when the shown hours hold it.
+-}
+nowMinute : Frame id msg -> Shown -> Maybe Int
+nowMinute frame col =
     case Settings.now frame.settings of
         Just now ->
             let
@@ -1012,32 +1055,15 @@ viewNow frame c col =
 
                 minute =
                     Wall.minuteOfDay wall
-
-                firstToday =
-                    frame.columns
-                        |> List.indexedMap Tuple.pair
-                        |> List.filter (\( _, other ) -> other.date == col.date)
-                        |> List.head
-                        |> Maybe.map Tuple.first
             in
             if Wall.dayOf wall == col.date && frame.hours.from <= minute && minute < frame.hours.to then
-                Html.div
-                    [ Internal.cls [ "klar-time-grid__now" ]
-                    , Attr.attribute "aria-hidden" "true"
-                    , Internal.styleVars [ ( "--klar-time-grid-top", slots frame (minute - frame.hours.from) ) ]
-                    ]
-                    [ if firstToday == Just c then
-                        Html.span [ Internal.cls [ "klar-time-grid__now-label" ] ] [ Html.text (Settings.time frame.settings now) ]
-
-                      else
-                        Html.text ""
-                    ]
+                Just minute
 
             else
-                Html.text ""
+                Nothing
 
         Nothing ->
-            Html.text ""
+            Nothing
 
 
 {-| The window layer of a mouse drag: one cursor and no text selection over the whole

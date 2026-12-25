@@ -29,7 +29,9 @@ module Klar.TimeGrid.Core exposing
     , Spot
     , State(..)
     , Surface(..)
+    , allDayRowId
     , allDayToggleId
+    , barMarkId
     , bodyId
     , cellId
     , cellIdOf
@@ -738,7 +740,8 @@ focusClear id ids =
 {-| Scrolls the body by what an element is past the visible part of it: beside the
 sticky hours (the corner of the header is as wide; on the left, or on the right in a
 right-to-left page, read from where the corner is in the body) and under the sticky
-header, to the scrollport's far edges. An element larger than the visible part shows
+header and the all-day row that stays below it, to the scrollport's far edges (an all-day bar
+is in that row: it only moves sideways). An element larger than the visible part shows
 its start. Less than a pixel is not a move. Fails, and so does nothing, when an
 element is not there (a month has no corner).
 -}
@@ -747,8 +750,8 @@ scrollClear id target =
     Task.map2 Tuple.pair (Dom.getElement (bodyId id)) (Dom.getElement (cornerId id))
         |> Task.andThen
             (\( outer, corner ) ->
-                Task.map3
-                    (\head body element ->
+                Task.map5
+                    (\head body element pinned isBar ->
                         let
                             along start size first last =
                                 if start < first then
@@ -774,16 +777,22 @@ scrollClear id target =
                                 along element.element.x element.element.width inlineFirst inlineLast
 
                             dy =
-                                along element.element.y
-                                    element.element.height
-                                    (head.element.y + head.element.height)
-                                    (head.element.y + body.viewport.height)
+                                if isBar && pinned > 0 then
+                                    0
+
+                                else
+                                    along element.element.y
+                                        element.element.height
+                                        (head.element.y + head.element.height + pinned)
+                                        (head.element.y + body.viewport.height)
                         in
                         { x = body.viewport.x + dx, y = body.viewport.y + dy, moved = abs dx >= 1 || abs dy >= 1 }
                     )
                     (Dom.getElement (headId id))
                     (Dom.getViewportOf (bodyId id))
                     (Dom.getElement target)
+                    (pinnedHeight id)
+                    (Dom.getElement (barMarkId target) |> Task.map (\_ -> True) |> Task.onError (\_ -> Task.succeed False))
             )
         |> Task.andThen
             (\to ->
@@ -793,6 +802,17 @@ scrollClear id target =
                 else
                     Task.succeed ()
             )
+
+
+{-| The height of the all-day row when it stays under the header while the hours scroll;
+0 when it scrolls with them (all its lanes are shown, which could fill the grid: then it
+is drawn without the id).
+-}
+pinnedHeight : String -> Task.Task x Float
+pinnedHeight id =
+    Dom.getElement (allDayRowId id)
+        |> Task.map (\row -> row.element.height)
+        |> Task.onError (\_ -> Task.succeed 0)
 
 
 {-| The events: focus, moves between events, and the keyboard grab. The targets come
@@ -2247,7 +2267,7 @@ dayTabStop model =
 
 
 {-| Scrolls the body so the hour that holds a minute of the day is at its top, under
-the sticky header. While that hour is not on the page (the grid is not drawn yet), it is
+the sticky header and the all-day row. While that hour is not on the page (the grid is not drawn yet), it is
 tried again for a while: see `updateReveal`.
 -}
 reveal : Int -> State -> Cmd Msg
@@ -2270,10 +2290,11 @@ reveal minuteOfTheDay (State model) =
 tryReveal : String -> Reveal -> Task.Task Never RevealMsg
 tryReveal id r =
     -- the sideways scroll stays where it is (a week of resources is wider than the body)
-    Task.map3 (\viewport row head -> { x = viewport.viewport.x, y = viewport.viewport.y + row.element.y - head.element.y - head.element.height })
+    Task.map4 (\viewport row head pinned -> { x = viewport.viewport.x, y = viewport.viewport.y + row.element.y - head.element.y - head.element.height - pinned })
         (Dom.getViewportOf (bodyId id))
         (Dom.getElement (rowId id r.row))
         (Dom.getElement (headId id))
+        (pinnedHeight id)
         |> Task.andThen (\to -> Dom.setViewportOf (bodyId id) to.x to.y)
         |> Task.map (\_ -> RevealDone r.asked)
         |> Task.onError (\_ -> scrolledTo id |> Task.map (\top -> RevealWaiting { r | top = top }))
@@ -2376,6 +2397,20 @@ bodyId id =
 headId : String -> String
 headId id =
     id ++ "-head"
+
+
+{-| The all-day row, while it stays under the header (see `pinnedHeight`).
+-}
+allDayRowId : String -> String
+allDayRowId id =
+    id ++ "-all-day"
+
+
+{-| A mark inside an event's button that says it is an all-day bar, from the button's id.
+-}
+barMarkId : String -> String
+barMarkId target =
+    target ++ "-bar"
 
 
 {-| The corner of the header, as wide as the sticky hours.

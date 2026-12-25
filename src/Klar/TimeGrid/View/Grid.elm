@@ -257,7 +257,11 @@ reach them, so a click must not leave the focus on a cell with no name and no ke
 -}
 viewAllDayRow : Frame id msg -> Html msg
 viewAllDayRow frame =
-    Html.div [ Attr.attribute "role" "row", Internal.cls [ "klar-time-grid__row", "klar-time-grid__row--all-day" ] ]
+    Html.div
+        [ Attr.attribute "role" "row"
+        , Internal.attrIf (not frame.model.allDayOpen) (Attr.attribute "id" (Core.allDayRowId frame.model.id))
+        , Internal.cls [ "klar-time-grid__row", "klar-time-grid__row--all-day" ]
+        ]
         (Html.div [ Attr.attribute "role" "rowheader", Internal.cls [ "klar-time-grid__time", "klar-time-grid__time--all-day" ] ]
             [ Html.text frame.t.allDay ]
             :: List.indexedMap

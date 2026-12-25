@@ -340,9 +340,10 @@ test('the time grid with the keyboard, the mouse and the screen reader', { timeo
     const start = await parts();
     assert.equal(start.colcount, '13', 'the hours and twelve docks');
     // TimeGrid.reveal (7 * 60), sent before the page was drawn: 07:00 is the first hour, whole,
-    // right under the sticky header
+    // right under the sticky header and the all-day row
     const revealed = await b.evaluate(`(() => {
-      const head = document.querySelector('#timegrid-docks-grid .klar-time-grid__head').getBoundingClientRect();
+      // the all-day row stays under the header while the hours scroll
+      const head = (document.querySelector('#timegrid-docks-grid .klar-time-grid__row--all-day') || document.querySelector('#timegrid-docks-grid .klar-time-grid__head')).getBoundingClientRect();
       const row = document.getElementById('timegrid-docks-time-420').getBoundingClientRect();
       return { gap: row.top - head.bottom, scrollTop: document.getElementById('timegrid-docks-body').scrollTop };
     })()`);

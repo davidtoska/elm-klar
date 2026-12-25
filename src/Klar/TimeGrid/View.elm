@@ -367,6 +367,7 @@ view toMsg config (State model) =
             [ "klar-time-grid"
             , flag (dragging model) "klar-time-grid--dragging"
             , flag split "klar-time-grid--split-head"
+            , flag (not model.allDayOpen) "klar-time-grid--all-day-stays"
             ]
         , Internal.styleVars
             ([ ( "--klar-time-grid-columns", String.fromInt (max 1 (List.length columns)) )
@@ -385,12 +386,7 @@ view toMsg config (State model) =
         (spokenText frame stated)
         (Html.p [ Attr.attribute "id" (Core.helpId model.id), Internal.cls [ "klar-time-grid__help" ] ]
             [ Html.text
-                ((if config.readOnly then
-                    frame.t.helpReadOnly
-
-                  else
-                    frame.t.help
-                 )
+                (frame.t.help { opens = config.onOpen /= Nothing, edits = not config.readOnly }
                     ++ openDayHelp config frame.t.openDayHelp
                     ++ menuHelp config frame.t
                 )

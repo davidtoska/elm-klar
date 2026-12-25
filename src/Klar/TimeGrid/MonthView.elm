@@ -210,7 +210,7 @@ view toMsg config (State model) =
         (Core.liveText locale settings model (remoteText frame settled))
         (Html.p [ Attr.attribute "id" (Core.helpId model.id), Internal.cls [ "klar-time-grid__help" ] ]
             [ Html.text
-                (frame.t.monthHelp
+                (frame.t.monthHelp (config.onOpen /= Nothing)
                     -- said only when an event of the month can be moved
                     ++ (if List.any (movable config) unique then
                             " " ++ frame.t.monthHelpMove

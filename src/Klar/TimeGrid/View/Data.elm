@@ -916,8 +916,7 @@ type alias Texts =
     , declined : String
     , readOnly : String
     , saving : String
-    , help : String
-    , helpReadOnly : String
+    , help : { opens : Bool, edits : Bool } -> String
     , badSlot : String -> String
     , badHours : String
     , badWorkingHours : String
@@ -930,7 +929,7 @@ type alias Texts =
     , noResource : String -> String
     , duplicates : String
     , tooManyCells : String -> String
-    , monthHelp : String
+    , monthHelp : Bool -> String
     , monthEmpty : String
     , dayEvents : Int -> String
     , menuHelp : String
@@ -977,11 +976,31 @@ texts locale =
     , readOnly = pick "read only" "skrivebeskyttet"
     , saving = pick "saving" "lagrer"
     , help =
-        pick "Events: arrow keys go between events, Enter opens, Space picks one up to move it. Time slots: arrow keys move, Enter starts a new event, Page Up and Page Down change the period."
-            "Hendelser: piltastene går mellom hendelser, Enter åpner, mellomrom plukker en opp for å flytte den. Tidsluker: piltastene flytter, Enter starter en ny hendelse, Page Up og Page Down bytter periode."
-    , helpReadOnly =
-        pick "Events: arrow keys go between events, Enter opens. Time slots: arrow keys move, Page Up and Page Down change the period."
-            "Hendelser: piltastene går mellom hendelser, Enter åpner. Tidsluker: piltastene flytter, Page Up og Page Down bytter periode."
+        -- a key that does nothing here is not promised
+        \{ opens, edits } ->
+            let
+                only yes words =
+                    if yes then
+                        words
+
+                    else
+                        ""
+            in
+            pick
+                ("Events: arrow keys go between events"
+                    ++ only opens ", Enter opens"
+                    ++ only edits ", Space picks one up to move it"
+                    ++ ". Time slots: arrow keys move"
+                    ++ only edits ", Enter starts a new event"
+                    ++ ", Page Up and Page Down change the period."
+                )
+                ("Hendelser: piltastene går mellom hendelser"
+                    ++ only opens ", Enter åpner"
+                    ++ only edits ", mellomrom plukker en opp for å flytte den"
+                    ++ ". Tidsluker: piltastene flytter"
+                    ++ only edits ", Enter starter en ny hendelse"
+                    ++ ", Page Up og Page Down bytter periode."
+                )
     , badSlot =
         \given ->
             pick ("TimeGrid.slotMinutes takes 5, 10, 15, 20, 30 or 60, not " ++ given ++ ": drawing 30.")
@@ -1015,8 +1034,17 @@ texts locale =
             pick ("The grid draws " ++ n ++ " cells: bound it with TimeGrid.hours, a larger slot or fewer days.")
                 ("Rutenettet tegner " ++ n ++ " celler: begrens det med TimeGrid.hours, større tidsluker eller færre dager.")
     , monthHelp =
-        pick "Events: arrow keys go between events, Enter opens. Days: arrow keys move by a day or a week, Home and End go to the start and end of the week, Page Up and Page Down change the month, Enter lists the events of the day."
-            "Hendelser: piltastene går mellom hendelser, Enter åpner. Dager: piltastene flytter en dag eller en uke, Home og End går til starten og slutten av uka, Page Up og Page Down bytter måned, Enter viser hendelsene den dagen."
+        \opens ->
+            let
+                enter =
+                    if opens then
+                        pick ", Enter opens" ", Enter åpner"
+
+                    else
+                        ""
+            in
+            pick ("Events: arrow keys go between events" ++ enter ++ ". Days: arrow keys move by a day or a week, Home and End go to the start and end of the week, Page Up and Page Down change the month, Enter lists the events of the day.")
+                ("Hendelser: piltastene går mellom hendelser" ++ enter ++ ". Dager: piltastene flytter en dag eller en uke, Home og End går til starten og slutten av uka, Page Up og Page Down bytter måned, Enter viser hendelsene den dagen.")
     , monthEmpty = pick "No events this month" "Ingen hendelser denne måneden"
     , dayEvents =
         \n ->

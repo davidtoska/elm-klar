@@ -44,7 +44,8 @@
   background: var(--klar-surface);/* a slot or event the keyboard focuses is scrolled clear of the sticky header and hours, not under them */
   scroll-padding-block-start: var(--klar-time-grid-head-h);
   scroll-padding-inline-start: var(--klar-time-grid-gutter-w);
-}/* focused only by a mouse drag held into another period (to keep Escape), never by Tab */
+}
+.klar-time-grid--all-day-stays .klar-time-grid__body { scroll-padding-block-start: calc(var(--klar-time-grid-head-h) + var(--klar-time-grid-lanes) * var(--klar-time-grid-lane-h)); }/* focused only by a mouse drag held into another period (to keep Escape), never by Tab */
 .klar-time-grid__body:focus { outline: none; }
 .klar-time-grid__canvas {
   display: grid;
@@ -210,6 +211,20 @@
   block-size: calc(var(--klar-time-grid-lanes) * var(--klar-time-grid-lane-h));
   border-block-end: 1px solid var(--klar-border);
 }
+/* The all-day row stays under the header while the hours scroll, so an all-day event is never out of sight: the row with its opaque background, over the hours and the label of now, and the bars of the events layer over the row. Not while all its lanes are shown ("+n more" was pressed): they could fill the grid. */
+.klar-time-grid--all-day-stays .klar-time-grid__row--all-day {
+  position: sticky;
+  inset-block-start: var(--klar-time-grid-head-h);
+  z-index: calc(var(--klar-z-sticky) + 1);
+  background: var(--klar-surface);
+}
+.klar-time-grid--all-day-stays .klar-time-grid__all-day {
+  position: sticky;
+  inset-block-start: var(--klar-time-grid-head-h);
+  z-index: calc(var(--klar-z-sticky) + 2);
+}
+/* focusing a bar scrolls nothing up or down: it is where the scroll padding begins, in sight already */
+.klar-time-grid--all-day-stays .klar-time-grid__event--bar { scroll-margin-block-start: calc(-1 * var(--klar-time-grid-lanes) * var(--klar-time-grid-lane-h)); }
 .klar-time-grid__time {
   position: sticky;
   inset-inline-start: 0;
@@ -261,7 +276,27 @@
   grid-auto-rows: var(--klar-time-grid-lane-h);
   block-size: calc(var(--klar-time-grid-lanes) * var(--klar-time-grid-lane-h));
 }
-.klar-time-grid__columns { block-size: calc(var(--klar-time-grid-rows) * var(--klar-time-grid-slot-h)); }
+/* the row header once more, over the bars: it stays at the start of the line while they pass under it */
+.klar-time-grid__all-day-label {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  grid-row: 1 / span var(--klar-time-grid-lanes);
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  inline-size: var(--klar-time-grid-gutter-w);
+  block-size: calc(100% - 1px);
+  margin-inline-start: calc(-1 * var(--klar-time-grid-gutter-w));
+  padding-inline-end: var(--klar-space-2);
+  background: var(--klar-surface);
+  color: var(--klar-text-secondary);
+  font-size: var(--klar-text-xs);
+  line-height: 1;
+}
+.klar-time-grid__columns { position: relative; block-size: calc(var(--klar-time-grid-rows) * var(--klar-time-grid-slot-h)); }
 .klar-time-grid__column { position: relative; min-inline-size: 0; }
 .klar-time-grid__event {
   pointer-events: auto;
@@ -487,12 +522,24 @@
   border-block-start: 2px solid var(--klar-danger);
   pointer-events: none;
 }
+/* as wide as the hours and the columns, and no higher than the line, so the label can stay at the start of the line while the columns scroll sideways */
+.klar-time-grid__now-gutter {
+  position: absolute;
+  inset-inline: calc(-1 * var(--klar-time-grid-gutter-w)) 0;
+  inset-block-start: calc(var(--klar-time-grid-top) * var(--klar-time-grid-slot-h));
+  display: flex;
+  block-size: 0;
+  pointer-events: none;
+}
 .klar-time-grid__now-label {
-  position: absolute;/* over the sticky hours (the header, later in the page, stays over it) */
+  position: sticky;/* over the sticky hours (the header and the all-day row, later in the page, stay over it) */
   z-index: calc(var(--klar-z-sticky) + 1);
-  inset-inline-end: 100%;
-  inset-block-start: 0;
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  inline-size: var(--klar-time-grid-gutter-w);
+  block-size: fit-content;
   transform: translateY(-50%);
+  text-align: end;
   padding-inline: var(--klar-space-1);
   background: var(--klar-surface);
   color: var(--klar-danger);
@@ -649,7 +696,7 @@
   .klar-time-grid__event--grabbed { outline: 2px dashed Highlight; }
   .klar-time-grid__event--menu-open { outline: 2px solid Highlight; }
   .klar-time-grid__event--color:focus-visible, .klar-time-grid__event--color.klar-time-grid__event--menu-open { box-shadow: none; }/* the sticky header, corner and hours stay opaque, so the slots and events that scroll under them do not show through */
-  .klar-time-grid__head, .klar-time-grid__corner, .klar-time-grid__time { background-color: Canvas; }/* outside working hours: one look for a whole slot and the band of a partial one, a flat GrayText tint (a pattern cannot be cut to the minute), apart from the hatching of an hour that does not exist */
+  .klar-time-grid__head, .klar-time-grid__corner, .klar-time-grid__time, .klar-time-grid__row--all-day, .klar-time-grid__all-day-label { background-color: Canvas; }/* outside working hours: one look for a whole slot and the band of a partial one, a flat GrayText tint (a pattern cannot be cut to the minute), apart from the hatching of an hour that does not exist */
   .klar-time-grid__cell--off-hours, .klar-time-grid__cell--off-part {
     forced-color-adjust: none;
     --klar-time-grid-off-bg: color-mix(in srgb, GrayText 40%, Canvas);
