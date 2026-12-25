@@ -480,20 +480,9 @@ update env msg state =
         ProcessAdded kind ->
             case state.editor of
                 Just editor ->
-                    let
-                        definition =
-                            Process.decode (Dict.get "nodes" editor.fields |> Maybe.withDefault "[]") (Dict.get "edges" editor.fields |> Maybe.withDefault "")
-
-                        node =
-                            Workflow.node (env.nonce ++ "-node-" ++ String.fromInt state.sequence) kind (Workflow.kindLabel env.locale kind)
-
-                        nodes =
-                            definition.nodes ++ [ node ]
-
-                        edges =
-                            definition.edges ++ (List.reverse definition.nodes |> List.head |> Maybe.map (\previous -> [ Workflow.edge previous.id node.id "" ]) |> Maybe.withDefault [])
-                    in
-                    update env (ProcessChanged { definition | nodes = nodes, edges = edges }) { state | sequence = state.sequence + 1 }
+                    update env
+                        (ProcessChanged (Process.add env.locale (env.nonce ++ "-node-" ++ String.fromInt state.sequence) kind (Dict.get "nodes" editor.fields |> Maybe.withDefault "[]") (Dict.get "edges" editor.fields |> Maybe.withDefault "")))
+                        { state | sequence = state.sequence + 1 }
 
                 Nothing ->
                     ( state, Cmd.none, [] )

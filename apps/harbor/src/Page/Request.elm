@@ -102,7 +102,7 @@ view ctx config request =
         [ PageHeader.view
             [ PageHeader.title (Remote.toMaybe request |> Maybe.map .title |> Maybe.withDefault (Copy.kind locale "requests"))
             , PageHeader.backLink { href = Route.href (Route.forKind org "requests"), label = Copy.kind locale "requests" }
-            , PageHeader.subtitle (P.requestIntro locale)
+            , PageHeader.subtitle (P.requestIntro (Context.outside ctx) locale)
             , PageHeader.actions (Remote.toMaybe request |> Maybe.map (\r -> List.concatMap (\id -> List.filter (\a -> a.id == id) r.actions) [ "quote", "edit" ] |> List.map (actionButton ctx config)) |> Maybe.withDefault [])
             ]
         , config.editor
@@ -137,16 +137,32 @@ body ctx request =
 
         org =
             ctx.user.actor.org
+
+        outside =
+            Context.outside ctx
+
+        prepared =
+            if outside then
+                P.offerMade
+
+            else
+                P.preparedFrom
     in
     [ Layout.row [ Layout.gap 3, Layout.wrap ] [ Badge.status (Ui.statusTone request.status) (Copy.state locale ++ ": " ++ Status.name locale request.status) ]
     , if request.quotation /= "" then
         Alert.view [ Alert.tone Theme.Success, Alert.id "request-quotation", Alert.settings ctx.settings ]
-            (P.preparedFrom locale request.quotationTitle)
-            |> (\alert -> Layout.stack [ Layout.gap 2 ] [ alert, Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.forRecord org "quotations" request.quotation))) (Copy.kind locale "quotations" ++ ": " ++ Status.name locale request.quotationStatus) ])
+            (prepared locale request.quotationTitle)
+            |> (\alert -> Layout.stack [ Layout.gap 2 ] [ alert, Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.forPerson ctx.user.actor.role org "quotations" request.quotation))) (Copy.kind locale "quotations" ++ ": " ++ Status.name locale request.quotationStatus) ])
 
       else
-        Alert.view [ Alert.tone Theme.Info, Alert.id "request-not-prepared", Alert.settings ctx.settings ] (P.workflowNotPrepared locale ++ " " ++ P.prepareHint locale)
-    , Card.view [ Card.title (P.original locale), Card.id "request-original" ] [ Markdown.view [ Markdown.idPrefix "request-original-text", Markdown.settings ctx.settings ] request.original ]
+        Alert.view [ Alert.tone Theme.Info, Alert.id "request-not-prepared", Alert.settings ctx.settings ]
+            (if outside then
+                P.offerWaits { request = request.status, offer = request.quotationStatus } locale
+
+             else
+                P.workflowNotPrepared locale ++ " " ++ P.prepareHint locale
+            )
+    , Card.view [ Card.title (P.original outside locale), Card.id "request-original" ] [ Markdown.view [ Markdown.idPrefix "request-original-text", Markdown.settings ctx.settings ] request.original ]
     , Card.view [ Card.title (P.requestFacts locale), Card.id "request-facts" ]
         [ DescriptionList.view [ DescriptionList.columns 3, DescriptionList.settings ctx.settings ]
             [ DescriptionList.html (P.customerFact locale) (Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.forRecord org "customers" request.customerId))) request.customerTitle)

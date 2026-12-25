@@ -1,4 +1,4 @@
-module Api.Records exposing (Action, Change, Credit, Detail, Event, Field, Outcome, Page, Record, Section, Workspace, actionDecoder, detailDecoder, eventDecoder, outcomeDecoder, pageDecoder, recordDecoder, stringData, workspaceDecoder)
+module Api.Records exposing (Action, Change, Credit, Detail, Event, Field, Outcome, Page, Record, Section, Workspace, actionDecoder, detailDecoder, eventDecoder, outcomeDecoder, pageDecoder, personOf, recordDecoder, stringData, workspaceDecoder)
 
 {-| Today's generic record, action and detail types with their decoders.
 -}
@@ -137,6 +137,17 @@ type alias Event =
 
 type alias Change =
     { field : String, from : Maybe String, to : Maybe String }
+
+
+{-| The name of the person; an event from before names were kept has the login id alone.
+-}
+personOf : Event -> String
+personOf event =
+    if event.actorName == "" then
+        event.actor
+
+    else
+        event.actorName
 
 
 eventDecoder : Decoder Event

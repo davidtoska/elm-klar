@@ -99,14 +99,15 @@ type movementRow struct {
 	UnitCost       int64  `json:"unitCost"` // 0 for a role without margin.read
 	Reason         string `json:"reason"`
 	Actor          string `json:"actor"`
+	ActorName      string `json:"actorName"`
 	WarehouseTitle string `json:"warehouseTitle"`
 	BatchNumber    string `json:"batchNumber"`
 }
 
 func movementsList(a Actor) *List {
 	l := &List{
-		Columns: `m.id,m.at,m.batch,m.product,coalesce(p.number,''),coalesce(p.title,''),m.warehouse,m.record,m.kind,m.quantity,m.unit_cost,m.reason,m.actor,coalesce(w.title,m.warehouse),coalesce(nullif(b.number,''),m.batch)`,
-		From:    `movements m LEFT JOIN records b ON b.id=m.batch LEFT JOIN records p ON p.id=m.product LEFT JOIN records w ON w.id=m.warehouse`,
+		Columns: `m.id,m.at,m.batch,m.product,coalesce(p.number,''),coalesce(p.title,''),m.warehouse,m.record,m.kind,m.quantity,m.unit_cost,m.reason,m.actor,coalesce(a.name,m.actor),coalesce(w.title,m.warehouse),coalesce(nullif(b.number,''),m.batch)`,
+		From:    `movements m LEFT JOIN records b ON b.id=m.batch LEFT JOIN records p ON p.id=m.product LEFT JOIN records w ON w.id=m.warehouse LEFT JOIN memberships a ON a.org=m.org AND a.actor=m.actor`,
 		Counted: `movements m`,
 		Find: func(l *List, pattern string) {
 			// The products first, so the ledger is read without its joins.
@@ -129,12 +130,20 @@ func scanMovement(a Actor) func(*sql.Rows) (any, error) {
 
 func ledgerRow(rows *sql.Rows, priced bool) (any, error) {
 	var r movementRow
-	e := rows.Scan(&r.ID, &r.At, &r.Batch, &r.Product, &r.Number, &r.Title, &r.Warehouse, &r.Record, &r.Kind, &r.Quantity, &r.UnitCost, &r.Reason, &r.Actor, &r.WarehouseTitle, &r.BatchNumber)
-	r.Reason = movementText(r.Reason)
+	e := rows.Scan(&r.ID, &r.At, &r.Batch, &r.Product, &r.Number, &r.Title, &r.Warehouse, &r.Record, &r.Kind, &r.Quantity, &r.UnitCost, &r.Reason, &r.Actor, &r.ActorName, &r.WarehouseTitle, &r.BatchNumber)
+	r.Reason, r.ActorName = movementText(r.Reason), movedBy(r.ActorName)
 	if !priced {
 		r.UnitCost = 0
 	}
 	return r, e
+}
+
+// movedBy is who made a movement: a person, or the system for the opening stock and the timed work.
+func movedBy(name string) string {
+	if name == "seed" || name == "system" {
+		return say("The system", "Systemet")
+	}
+	return name
 }
 
 func auditList(a Actor) *List {

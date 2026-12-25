@@ -260,6 +260,11 @@ freight locale =
     pick locale "Freight" "Frakt"
 
 
+noFreight : Locale -> String
+noFreight locale =
+    pick locale "Not on a receipt" "Står ikke på mottaket"
+
+
 reference : Locale -> String
 reference locale =
     pick locale "Reference" "Referanse"

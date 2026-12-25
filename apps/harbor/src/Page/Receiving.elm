@@ -39,7 +39,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Klar.UploadQueue as UploadQueue
-import Page.ReceivingParts exposing (Desk, Row, Up, UpState(..), postedRows, rowsOf, scanNote, successorOf, toUpload)
+import Page.ReceivingParts exposing (Desk, Row, Up, UpState(..), nextAfter, postedRows, rowsOf, scanNote, successorOf, toUpload)
 import Scan
 
 
@@ -62,6 +62,7 @@ type alias Model =
     , problems : List String
     , notice : Maybe String
     , successor : Maybe String
+    , posted : Bool
     , toast : Toast.State Msg
     , desks : Dict String Desk
     }
@@ -116,6 +117,7 @@ init =
     , problems = []
     , notice = Nothing
     , successor = Nothing
+    , posted = False
     , toast = Toast.init "receiving-toast"
     , desks = Dict.empty
     }
@@ -260,6 +262,21 @@ itemFocus id =
     Klar.focus ("receiving-item-" ++ id) NoOp
 
 
+{-| For when no purchase is left to choose, or the list did not come: the button that was pressed is
+gone, so the focus must have somewhere to go.
+-}
+listFocus : Cmd Msg
+listFocus =
+    Klar.focus "receiving-items" NoOp
+
+
+{-| A refusal stands above the lines, which may be scrolled out of sight: the focus brings it into view.
+-}
+noticeFocus : Cmd Msg
+noticeFocus =
+    Klar.focus "receiving-notice" NoOp
+
+
 update : Context -> (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out )
 update ctx scope msg model =
     case msg of
@@ -270,42 +287,39 @@ update ctx scope msg model =
                         ( model, Cmd.none, SignedOut failure )
 
                     else
-                        ( { model | items = Remote.settle model.items (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
+                        ( { model | items = Remote.settle model.items (Err (Api.failureProblem failure)) }
+                        , if model.posted then
+                            listFocus
+
+                          else
+                            Cmd.none
+                        , Stay
+                        )
 
                 Ok items ->
                     let
                         settled =
-                            { model | items = Remote.settle model.items (Ok items) }
+                            { model | items = Remote.settle model.items (Ok items), successor = Nothing, posted = False }
 
-                        wanted =
-                            case model.successor of
-                                Just id ->
-                                    Just id
-
-                                Nothing ->
-                                    model.selected
+                        among id =
+                            List.filter (\i -> i.id == id) items |> List.head
                     in
-                    case wanted |> Maybe.andThen (\id -> List.filter (\i -> i.id == id) items |> List.head) of
-                        Just item ->
-                            if model.successor /= Nothing || itemOf settled == Nothing then
-                                ( choose item.id { settled | successor = Nothing }, itemFocus item.id, Stay )
+                    if model.posted then
+                        case nextAfter model.successor items of
+                            Just item ->
+                                ( choose item.id settled, itemFocus item.id, Stay )
 
-                            else
-                                ( settled, Cmd.none, Stay )
+                            Nothing ->
+                                ( settled, listFocus, Stay )
 
-                        Nothing ->
-                            case ( model.successor, items ) of
-                                ( Just _, first :: _ ) ->
-                                    ( choose first.id { settled | successor = Nothing }, itemFocus first.id, Stay )
-
-                                _ ->
-                                    ( { settled | successor = Nothing, selected = Maybe.andThen (\id -> List.filter (\i -> i.id == id) items |> List.head |> Maybe.map .id) model.selected }, Cmd.none, Stay )
+                    else
+                        ( { settled | selected = model.selected |> Maybe.andThen among |> Maybe.map .id }, Cmd.none, Stay )
 
         Retry ->
             ( { model | items = Remote.Loading }, load scope, Stay )
 
         Choose id ->
-            ( choose id model, Cmd.none, Stay )
+            ( choose id { model | successor = Nothing, posted = False }, Cmd.none, Stay )
 
         GridMsg inner ->
             Grid.update inner model.grid |> (\( grid, cmd ) -> ( { model | grid = grid }, Cmd.map GridMsg cmd, Stay ))
@@ -393,17 +407,7 @@ update ctx scope msg model =
         PostReply title result ->
             case result of
                 Ok _ ->
-                    let
-                        forgotten =
-                            forget model
-
-                        ( toast, toastCmd ) =
-                            Toast.push [ Toast.message (T.posted ctx.locale title), Toast.tone Theme.Success, Toast.settings ctx.settings ] model.toast
-                    in
-                    ( { forgotten | busy = False, toast = toast, items = Remote.refresh model.items, successor = model.selected |> Maybe.andThen (\id -> successorOf id (itemsOf model)), selected = Nothing, rows = [] }
-                    , Cmd.batch [ Cmd.map ToastMsg toastCmd, load scope ]
-                    , Stay
-                    )
+                    landed ctx scope (T.posted ctx.locale title) model
 
                 Err failure ->
                     failed ctx model failure
@@ -426,17 +430,7 @@ update ctx scope msg model =
         TransferReply title result ->
             case result of
                 Ok _ ->
-                    let
-                        forgotten =
-                            forget model
-
-                        ( toast, toastCmd ) =
-                            Toast.push [ Toast.message (T.transferReceived ctx.locale title), Toast.tone Theme.Success, Toast.settings ctx.settings ] model.toast
-                    in
-                    ( { forgotten | busy = False, toast = toast, items = Remote.refresh model.items, successor = model.selected |> Maybe.andThen (\id -> successorOf id (itemsOf model)), selected = Nothing, rows = [] }
-                    , Cmd.batch [ Cmd.map ToastMsg toastCmd, load scope ]
-                    , Stay
-                    )
+                    landed ctx scope (T.transferReceived ctx.locale title) model
 
                 Err failure ->
                     failed ctx model failure
@@ -448,6 +442,23 @@ update ctx scope msg model =
             ( model, Cmd.none, Stay )
 
 
+{-| Goods are booked in: the list is read again, and `Loaded` takes the focus on from there.
+-}
+landed : Context -> (String -> String) -> String -> Model -> ( Model, Cmd Msg, Out )
+landed ctx scope message model =
+    let
+        forgotten =
+            forget model
+
+        ( toast, toastCmd ) =
+            Toast.push [ Toast.message message, Toast.tone Theme.Success, Toast.settings ctx.settings ] model.toast
+    in
+    ( { forgotten | busy = False, toast = toast, items = Remote.refresh model.items, successor = model.selected |> Maybe.andThen (\id -> successorOf id (itemsOf model)), posted = True, selected = Nothing, rows = [] }
+    , Cmd.batch [ Cmd.map ToastMsg toastCmd, load scope ]
+    , Stay
+    )
+
+
 failed : Context -> Model -> Failure -> ( Model, Cmd Msg, Out )
 failed ctx model failure =
     if failure.status == 401 then
@@ -455,6 +466,9 @@ failed ctx model failure =
 
     else
         let
+            notice =
+                Api.message ctx.locale failure
+
             posted =
                 postedRows (current ctx model)
 
@@ -466,7 +480,14 @@ failed ctx model failure =
                     _ ->
                         message
         in
-        ( { model | busy = False, notice = Just (Api.message ctx.locale failure), problems = List.map (\( k, v ) -> line k v) (Dict.toList failure.fields) |> List.filter (\_ -> not (List.isEmpty posted)) }, Cmd.none, Stay )
+        ( { model
+            | busy = False
+            , notice = Just notice
+            , problems = List.map (\( k, v ) -> line k v) (Dict.toList failure.fields) |> List.filter (\problem -> problem /= notice && not (List.isEmpty posted))
+          }
+        , noticeFocus
+        , Stay
+        )
 
 
 setUpload : Int -> (Up -> Up) -> Model -> Model
@@ -519,7 +540,7 @@ post ctx scope model =
                 ( model, Cmd.none, Stay )
 
             else if List.isEmpty rows then
-                ( { model | notice = Just (T.received ctx.locale), problems = [] }, Cmd.none, Stay )
+                ( { model | notice = Just (T.noQuantity ctx.locale), problems = [] }, noticeFocus, Stay )
 
             else
                 ( { model | busy = True, sequence = model.sequence + 1, notice = Nothing, problems = [] }

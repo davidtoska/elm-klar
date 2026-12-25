@@ -548,6 +548,11 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 			return nil, e
 		}
 	}
+	if kind == "requests" {
+		if page.Items, e = requestRows(s.store.db, a, page.Items); e != nil {
+			return nil, e
+		}
+	}
 	if kind == "returns" {
 		if page.Items, e = returnRows(s.store.db, a, page.Items); e != nil {
 			return nil, e
@@ -581,7 +586,7 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 	var create *Action
 	if action, ok := createAction(kind); ok && contains(action.Roles, a.Role) {
 		s.fillFields(a, Record{Org: a.Org, Kind: kind, Data: Object{}}, &action)
-		action = action.inLanguage(s.languageOf(kc.R, a))
+		action = toCustomer(a, kind, action).inLanguage(s.languageOf(kc.R, a))
 		create = &action
 	}
 	return Object{"items": page.Items, "total": page.Total, "page": page.Page, "pageSize": page.PageSize, "snapshot": now(), "create": create}, nil

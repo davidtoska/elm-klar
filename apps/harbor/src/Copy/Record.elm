@@ -1,4 +1,4 @@
-module Copy.Record exposing (choosePurchase, command, download, historyNote, invoiceLinesHint, invoicePrice, invoiceQuantity, noAction, noRelated, noteTitle, outcomeText, outcomeUnknown, revisionOf, summary, tryAnother, upload)
+module Copy.Record exposing (choosePurchase, command, download, historyNote, invoiceLinesHint, invoicePrice, invoiceQuantity, noAction, noRelated, noteTitle, outcomeText, outcomeUnknown, revisionOf, summary, tryAnother, unfinishedProcess, upload)
 
 {-| Texts of the generic list and record page and of the action form they share.
 -}
@@ -9,6 +9,11 @@ import Klar.Locale as Locale exposing (Locale)
 pick : Locale -> String -> String -> String
 pick locale en nb =
     Locale.pick locale { en = en, nb = nb }
+
+
+unfinishedProcess : Locale -> String
+unfinishedProcess locale =
+    pick locale "You can save the draft as it is. The points under the drawing must be put right before it can be published." "Du kan lagre utkastet slik det er. Punktene under tegningen må rettes før det kan publiseres."
 
 
 tryAnother : Locale -> Bool -> String

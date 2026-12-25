@@ -118,8 +118,8 @@ test('J27: Morgan rejects the wrong suggestions, proposes a later day, two peopl
   await signOut(page);
 
   await harborSignIn(page, server.url, users.riley, `/#/harbor/order-changes/${change}`);
-  await page.wait('!!document.querySelector("#action-accept") || [...document.querySelectorAll("button")].some(b => b.innerText.trim() === "Accept revised delivery")', 'the change in the portal');
-  await page.click('button', 'Accept revised delivery');
+  await page.wait('!!document.querySelector("#action-accept") || [...document.querySelectorAll("button")].some(b => b.innerText.trim() === "Accept the new delivery")', 'the change in the portal');
+  await page.click('button', 'Accept the new delivery');
   await page.wait('!!document.querySelector("form textarea")', 'the reason');
   await page.text('form textarea', 'That is fine');
   await page.evaluate('document.querySelector("form textarea").closest("form").querySelector("button[type=submit]")?.click() ?? document.querySelector("form textarea").closest("form").requestSubmit()');

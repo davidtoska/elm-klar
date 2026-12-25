@@ -36,6 +36,7 @@ type alias Row =
     { id : String
     , number : String
     , title : String
+    , party : String
     , status : String
     , owner : String
     , date : String
@@ -167,10 +168,11 @@ answerDecoder =
 
 rowDecoder : Decoder Row
 rowDecoder =
-    D.map7 Row
+    D.map8 Row
         (D.field "id" D.string)
         (D.field "number" D.string)
-        (D.field "title" D.string)
+        (D.map2 (\number title -> String.replace (number ++ " · ") "" title) (D.field "number" D.string) (D.field "title" D.string))
+        (D.field "party" D.string)
         (D.field "status" D.string)
         (D.oneOf [ D.field "owner" D.string, D.succeed "" ])
         (D.field "date" D.string)
@@ -215,13 +217,21 @@ view ctx config model =
             [ Table.ariaLabel (P.requestsList locale)
             , Table.settings settings
             , Table.columns
-                [ Table.text (Table.columnId "number") (T.number locale) .number [ Table.width 110 ]
-                , Table.link (Table.columnId "title") (P.customerFact locale) { text = .title, target = \r -> Link.internal (Route.href (Route.forRecord org "requests" r.id)) } [ Table.minWidth 240 ]
-                , Table.money (Table.columnId "amount") (P.amount locale) .amount []
-                , Table.text (Table.columnId "date") (P.due locale) (.date >> Date.Text.short locale) [ Table.width 120 ]
-                , Table.status (Table.columnId "status") (P.status locale) (\r -> ( Ui.statusTone r.status, Status.name locale r.status )) [ Table.width 140 ]
-                , Table.text (Table.columnId "owner") (P.owner locale) .owner [ Table.width 110 ]
-                ]
+                ([ Table.text (Table.columnId "number") (T.number locale) .number [ Table.width 110 ]
+                 , Table.link (Table.columnId "title") (P.requestColumn locale) { text = .title, target = \r -> Link.internal (Route.href (Route.forRecord org "requests" r.id)) } [ Table.minWidth 240 ]
+                 ]
+                    ++ (if Context.outside ctx then
+                            []
+
+                        else
+                            [ Table.text (Table.columnId "party") (P.customerFact locale) .party [ Table.minWidth 180, Table.unsortable ] ]
+                       )
+                    ++ [ Table.money (Table.columnId "amount") (P.amount locale) .amount []
+                       , Table.text (Table.columnId "date") (P.due locale) (.date >> Date.Text.short locale) [ Table.width 120 ]
+                       , Table.status (Table.columnId "status") (P.status locale) (\r -> ( Ui.statusTone r.status, Status.name locale r.status )) [ Table.width 140 ]
+                       , Table.text (Table.columnId "owner") (P.owner locale) .owner [ Table.width 110 ]
+                       ]
+                )
             , Table.rowId Ids.string .id
             , Table.rowLabel .title
             , Table.searchable

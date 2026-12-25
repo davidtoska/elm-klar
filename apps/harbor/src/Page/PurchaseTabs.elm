@@ -5,7 +5,7 @@ invoices are the purchase's child records (the `related` list of its detail), th
 append-only audit of the record.
 -}
 
-import Api.Records exposing (Event, Record)
+import Api.Records exposing (Event, Record, personOf)
 import Api.Supply exposing (Purchase)
 import Context exposing (Context)
 import Copy
@@ -84,7 +84,7 @@ history ctx purchase =
 event : Context -> Event -> Html msg
 event ctx e =
     Layout.stack [ Layout.gap 1 ]
-        [ Layout.row [ Layout.gap 3, Layout.wrap ] [ Text.strong (e.actor ++ " · " ++ e.action), Text.caption (Copy.Record.revisionOf ctx.locale e.revision ++ " · " ++ Date.Text.moment ctx.settings e.at) ]
+        [ Layout.row [ Layout.gap 3, Layout.wrap ] [ Text.strong (personOf e ++ " · " ++ e.action), Text.caption (Copy.Record.revisionOf ctx.locale e.revision ++ " · " ++ Date.Text.moment ctx.settings e.at) ]
         , Text.paragraph e.summary
         , Layout.divider
         ]

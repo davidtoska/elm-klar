@@ -286,7 +286,14 @@ update ctx currency env msg model =
                     summary =
                         List.map (\f -> { field = cellOf f.row f.column, message = T.lineProblem ctx.locale (position model.rows f.row) (columnLabel ctx f.name) f.message }) found
                 in
-                ( { model | saving = False, grid = grid, problems = summary, cells = List.map (\f -> { field = cellOf f.row f.column, row = f.row.id, column = f.column }) found, notice = Just (Api.message ctx.locale failure) }, Cmd.none, Idle )
+                ( { model | saving = False, grid = grid, problems = summary, cells = List.map (\f -> { field = cellOf f.row f.column, row = f.row.id, column = f.column }) found, notice = Just (Api.message ctx.locale failure) }
+                , if List.isEmpty summary then
+                    Klar.focus "purchase-lines-notice" NoOp
+
+                  else
+                    Klar.focus "purchase-lines-problems" NoOp
+                , Idle
+                )
 
         FocusCell id ->
             case List.filter (\cell -> cell.field == id) model.cells of

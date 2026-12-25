@@ -90,8 +90,11 @@ matchPanel ctx config invoice match =
         charged =
             List.sum (List.map .amount match.charges)
 
+        ordered =
+            shown match.purchaseCurrency match.orderedFreight
+
         sides =
-            [ { id = "purchase", name = I.purchaseColumn locale, party = invoice.partyTitle, currency = match.purchaseCurrency, goods = shown match.purchaseCurrency match.purchaseNet, freight = shown match.purchaseCurrency match.orderedFreight, reference = String.split " " invoice.sourceTitle |> List.head |> Maybe.withDefault "" }
+            [ { id = "purchase", name = I.purchaseColumn locale, party = invoice.partyTitle, currency = match.purchaseCurrency, goods = shown match.purchaseCurrency match.purchaseNet, freight = ordered, reference = String.split " " invoice.sourceTitle |> List.head |> Maybe.withDefault "" }
             , { id = "receipts", name = I.receiptsColumn locale, party = invoice.partyTitle, currency = match.purchaseCurrency, goods = shown match.purchaseCurrency match.receivedNet, freight = "", reference = I.receipts locale match.receipts }
             , { id = "invoice", name = I.invoiceColumn locale, party = invoice.partyTitle, currency = invoice.currency, goods = shown invoice.currency (invoice.net - charged), freight = shown invoice.currency charged, reference = match.reference }
             ]
@@ -131,8 +134,23 @@ matchPanel ctx config invoice match =
                         []
 
                     else
-                        -- A receipt has no freight, so its empty cell is not a difference.
-                        [ Compare.notCompared (Compare.text (I.freight locale) .freight) ]
+                        -- A receipt has no freight, which is not a difference: it is compared as the purchase's own.
+                        [ Compare.html (I.freight locale)
+                            (\side ->
+                                if side.freight == "" then
+                                    ordered
+
+                                else
+                                    side.freight
+                            )
+                            (\side ->
+                                if side.freight == "" then
+                                    Text.caption (I.noFreight locale)
+
+                                else
+                                    Html.text side.freight
+                            )
+                        ]
                    )
         }
         sides

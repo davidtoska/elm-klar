@@ -83,7 +83,7 @@ movementDecoder =
         |> andMap (D.field "kind" D.string)
         |> andMap (D.field "quantity" D.int)
         |> andMap (D.field "reason" D.string)
-        |> andMap (D.field "actor" D.string)
+        |> andMap (D.field "actorName" D.string)
 
 
 type alias Reservation =
@@ -135,7 +135,7 @@ batchDecoder =
                     |> andMap (D.field "kind" D.string)
                     |> andMap (D.field "quantity" D.int)
                     |> andMap (D.field "reason" D.string)
-                    |> andMap (D.field "actor" D.string)
+                    |> andMap (D.field "actorName" D.string)
                 )
                 (D.field "balance" D.int)
     in

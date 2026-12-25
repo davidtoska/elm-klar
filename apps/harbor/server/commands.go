@@ -114,7 +114,7 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 		return out, o.flushLevels()
 	}
 	var r Record
-	var done string
+	var done Action
 	if c.Action == "create" {
 		definition, ok := createAction(kind)
 		if !ok {
@@ -126,7 +126,7 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 		if e = checkFields(definition.Fields, c.Fields); e != nil {
 			return out, e
 		}
-		done = definition.name()
+		done = definition
 		r, e = o.create(kind)
 	} else {
 		r, e = o.get(id)
@@ -163,7 +163,7 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 		if e = checkFields(definition.Fields, c.Fields); e != nil {
 			return out, e
 		}
-		done = definition.name()
+		done = *definition
 		r, e = o.change(r)
 	}
 	if e != nil {
@@ -172,7 +172,7 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 	if e = o.flushLevels(); e != nil {
 		return out, e
 	}
-	out = Outcome{Record: r.ID, Kind: r.Kind, Revision: r.Revision, Message: say("Saved: ", "Lagret: ") + done + " (" + firstNonEmpty(r.numberIn(tx), r.Title) + ").", Command: c.ID}
+	out = Outcome{Record: r.ID, Kind: r.Kind, Revision: r.Revision, Message: doneText(a, kind, done, firstNonEmpty(r.numberIn(tx), r.Title)), Command: c.ID}
 	if c.Action == "reserve" && r.Revision == c.Revision {
 		out.Message = say("No free stock was found for this order. Nothing is changed.", "Det finnes ingen ledige varer til denne ordren. Ingenting er endret.")
 	}

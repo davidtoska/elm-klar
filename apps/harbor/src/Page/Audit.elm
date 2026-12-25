@@ -399,21 +399,30 @@ time ctx row =
 
 overlays : Context -> (String -> String -> String) -> Model -> List (Overlay.Overlay Msg)
 overlays ctx href model =
-    case model.open of
-        Nothing ->
-            []
+    let
+        subtitle row =
+            String.join " " (List.filter ((/=) "") [ Copy.kind ctx.locale row.kind, row.number ])
 
-        Just row ->
-            [ Drawer.view DrawerMsg
-                [ Drawer.settings ctx.settings
-                , Drawer.subtitle (String.join " " (List.filter ((/=) "") [ Copy.kind ctx.locale row.kind, row.number ]))
-                , Drawer.footer
+        -- A sign-in or a change of person is about no record, so there is nothing to open.
+        footer row =
+            if row.record == "" || not (List.member row.kind Route.kinds) then
+                []
+
+            else
+                [ Drawer.footer
                     [ Button.view [ Button.secondary, Button.id "audit-open-record", Button.href (Link.internal (href row.kind row.record)), Button.settings ctx.settings ] (T.openRecord ctx.locale) ]
                 ]
-                model.drawer
-                row.actionLabel
-                [ entryView ctx model.detail row ]
-            ]
+    in
+    -- Always in the list: the closed drawer is what remembers the row that gets the focus back.
+    [ Drawer.view DrawerMsg
+        (Drawer.settings ctx.settings
+            :: Drawer.subtitle (model.open |> Maybe.map subtitle |> Maybe.withDefault "")
+            :: (model.open |> Maybe.map footer |> Maybe.withDefault [])
+        )
+        model.drawer
+        (model.open |> Maybe.map .actionLabel |> Maybe.withDefault "")
+        (model.open |> Maybe.map (\row -> [ entryView ctx model.detail row ]) |> Maybe.withDefault [])
+    ]
 
 
 entryView : Context -> Remote AuditDetail -> AuditRow -> Html Msg

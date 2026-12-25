@@ -49,6 +49,26 @@ func (o Operation) createRequest() (Record, error) {
 	return o.addNumbered("requests", strings.TrimSpace(f["title"]), "received", "", c.ID, "", data)
 }
 
+// requestRow is a row of the requests list with the name of the customer who asks.
+type requestRow struct {
+	Row
+	Party string `json:"party"`
+}
+
+func requestRows(db DB, a Actor, page any) (any, error) {
+	items, ok := page.([]any)
+	if !ok {
+		return page, nil
+	}
+	out := make([]any, 0, len(items))
+	for _, item := range items {
+		row := requestRow{Row: item.(Row)}
+		row.Party = titleOf(db, a.Org, row.Customer, "")
+		out = append(out, row)
+	}
+	return out, nil
+}
+
 func (o Operation) requestedProduct(id string) (Record, error) {
 	p, e := getRecord(o.db, o.actor.Org, id)
 	if e != nil || p.Kind != "products" {

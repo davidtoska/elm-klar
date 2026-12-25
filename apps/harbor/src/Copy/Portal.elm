@@ -27,7 +27,9 @@ module Copy.Portal exposing
     , noShipments
     , offerIntro
     , offerLines
+    , offerMade
     , offerOf
+    , offerWaits
     , offersTitle
     , orderIntro
     , orderOf
@@ -44,6 +46,7 @@ module Copy.Portal exposing
     , quotationFact
     , reason
     , remark
+    , requestColumn
     , requestFacts
     , requestIntro
     , requestsList
@@ -314,14 +317,24 @@ noShipments locale =
     pick locale "No shipment is planned for this site yet." "Ingen forsendelse er planlagt for dette stedet ennå."
 
 
-requestIntro : Locale -> String
-requestIntro locale =
-    pick locale "The request as the customer wrote it, and what it was understood as." "Forespørselen slik kunden skrev den, og hvordan den ble forstått."
+{-| The request page read by the customer who asks (outside), or by the staff.
+-}
+requestIntro : Bool -> Locale -> String
+requestIntro outside locale =
+    if outside then
+        pick locale "What you asked us for." "Dette har du bedt oss om."
+
+    else
+        pick locale "The request as the customer wrote it, and what it was understood as." "Forespørselen slik kunden skrev den, og hvordan den ble forstått."
 
 
-original : Locale -> String
-original locale =
-    pick locale "Original text" "Opprinnelig tekst"
+original : Bool -> Locale -> String
+original outside locale =
+    if outside then
+        pick locale "What you wrote" "Det du skrev"
+
+    else
+        pick locale "Original text" "Opprinnelig tekst"
 
 
 requestFacts : Locale -> String
@@ -344,6 +357,25 @@ preparedFrom locale title =
     pick locale ("A quotation is prepared from this request: " ++ title) ("Et tilbud er laget fra denne forespørselen: " ++ title)
 
 
+offerMade : Locale -> String -> String
+offerMade locale title =
+    pick locale ("We have made you an offer: " ++ title) ("Vi har gitt deg et tilbud: " ++ title)
+
+
+{-| How far a request without an offer to read has come, by its state and that of the offer.
+-}
+offerWaits : { request : String, offer : String } -> Locale -> String
+offerWaits state locale =
+    if state.offer == "declined" then
+        pick locale "You declined our offer. Send a new request if you still need this." "Du takket nei til tilbudet vårt. Send en ny forespørsel hvis du fortsatt trenger dette."
+
+    else if state.request == "quoted" then
+        pick locale "We are working on your offer. You find it in the customer portal when it is ready." "Vi arbeider med tilbudet ditt. Du finner det i kundeportalen når det er klart."
+
+    else
+        pick locale "We have not made you an offer yet. You can still change the request." "Vi har ikke gitt deg et tilbud ennå. Du kan fortsatt endre forespørselen."
+
+
 prepareHint : Locale -> String
 prepareHint locale =
     pick locale "Prepare a draft with a line for each delivery site. The original text stays here." "Lag et utkast med en linje per leveringssted. Den opprinnelige teksten blir stående her."
@@ -352,6 +384,11 @@ prepareHint locale =
 workflowNotPrepared : Locale -> String
 workflowNotPrepared locale =
     pick locale "No quotation is prepared yet." "Ingen tilbud er laget ennå."
+
+
+requestColumn : Locale -> String
+requestColumn locale =
+    pick locale "Request" "Forespørsel"
 
 
 requestsList : Locale -> String

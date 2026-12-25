@@ -158,7 +158,16 @@ func (g *gen) work() {
 		for i, kind := range t.Steps {
 			nodes = append(nodes, Object{"id": fmt.Sprintf("step-%d", i), "kind": kind, "label": fmt.Sprintf("%d · %s", i+1, kind), "action": "record-evidence", "role": "manager"})
 		}
-		g.put(t.ID, "workflow-definitions", t.ID+" · "+t.Title, "draft", "", "", "", Object{"nodes": nodes, "version": 1, "notes": "Template scaffold: configure domain bindings and review roles before publishing."})
+		edges := []Object{}
+		for i, kind := range t.Steps[:len(t.Steps)-1] {
+			next := Object{"from": fmt.Sprintf("step-%d", i), "to": fmt.Sprintf("step-%d", i+1), "label": "", "maxVisits": nil}
+			if kind == "decision" { // a choice needs two ways on: ahead, or back to the first review
+				next["label"] = "Ready"
+				edges = append(edges, Object{"from": next["from"], "to": "step-2", "label": "Look again", "maxVisits": 2})
+			}
+			edges = append(edges, next)
+		}
+		g.put(t.ID, "workflow-definitions", t.ID+" · "+t.Title, "draft", "", "", "", Object{"nodes": nodes, "edges": edges, "version": 1, "notes": "Template scaffold: configure domain bindings and review roles before publishing."})
 	}
 	g.put("connector-supplier", "connectors", "Simulated supplier outbox", "healthy", "", "", "", Object{"configuration": 1, "notes": "Local delivery only. Queued messages retain their configuration version."})
 	g.put("notification-welcome", "notifications", "Start with the twelve-location request", "unread", g.id("request-beacon"), "", "", Object{"owner": "morgan", "notes": "Prepare the quotation, ask Noor to review it, then accept as Riley in the customer portal."})

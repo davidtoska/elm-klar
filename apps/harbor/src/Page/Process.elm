@@ -1,15 +1,21 @@
-module Page.Process exposing (decode, encodeEdges, encodeNodes, view)
+module Page.Process exposing (add, decode, encodeEdges, encodeNodes, view)
 
 {-| The workflow builder on a workflow definition's action form: the nodes and edges are
 two text fields of the action, decoded here into a `Workflow.Definition` and encoded back.
+What an action step does (record-evidence, reserve, place, send or match) stands in its state, a JSON
+object, where the builder lets the planner change it.
 -}
 
+import Copy.Record as T
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Alert as Alert
 import Klar.Ids as Ids
+import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Settings as Settings
+import Klar.Theme as Theme
 import Klar.Workflow as Workflow
 import Klar.WorkflowBuilder as WorkflowBuilder
 
@@ -27,7 +33,49 @@ view :
     -> String
     -> Html msg
 view config rawNodes rawEdges =
-    WorkflowBuilder.view Ids.string [ WorkflowBuilder.id "process-builder", WorkflowBuilder.selected config.selected, WorkflowBuilder.onSelect config.onSelect, WorkflowBuilder.onChange config.onChange, WorkflowBuilder.onAdd config.onAdd, WorkflowBuilder.settings (Settings.withLocale config.locale Settings.default) ] (decode rawNodes rawEdges)
+    let
+        settings =
+            Settings.withLocale config.locale Settings.default
+
+        definition =
+            decode rawNodes rawEdges
+    in
+    Layout.stack [ Layout.gap 3 ]
+        [ if List.isEmpty (Workflow.validate definition) then
+            Html.text ""
+
+          else
+            Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.id "process-unfinished", Alert.settings settings ] (T.unfinishedProcess config.locale)
+        , WorkflowBuilder.view Ids.string [ WorkflowBuilder.id "process-builder", WorkflowBuilder.selected config.selected, WorkflowBuilder.onSelect config.onSelect, WorkflowBuilder.onChange config.onChange, WorkflowBuilder.onAdd config.onAdd, WorkflowBuilder.settings settings ] definition
+        ]
+
+
+{-| The raw fields with one more step at the end, joined to the step before it.
+-}
+add : Locale -> String -> Workflow.Kind -> String -> String -> Workflow.Definition String
+add locale id kind rawNodes rawEdges =
+    let
+        definition =
+            decode rawNodes rawEdges
+
+        node =
+            Workflow.node id kind (Workflow.kindLabel locale kind)
+
+        way =
+            List.reverse definition.nodes |> List.head |> Maybe.map (\previous -> [ Workflow.edge previous.id id "" ]) |> Maybe.withDefault []
+    in
+    { definition | nodes = definition.nodes ++ [ { node | outputKey = outputOf (Workflow.kindKey kind) id } ], edges = definition.edges ++ way }
+
+
+{-| The name an AI step's answer gets until somebody gives it a better one: its own id.
+-}
+outputOf : String -> String -> String
+outputOf kind id =
+    if kind == Workflow.kindKey Workflow.ai then
+        id
+
+    else
+        ""
 
 
 decode : String -> String -> Workflow.Definition String
@@ -45,21 +93,48 @@ decode rawNodes rawEdges =
 
 nodeDecoder : D.Decoder (Workflow.Node String)
 nodeDecoder =
-    D.map7
-        (\id kind title role action instructions seconds ->
-            let
-                node =
-                    Workflow.node id (List.filter (\k -> kindKey k == kind) Workflow.kinds |> List.head |> Maybe.withDefault Workflow.task) title
-            in
-            { node | approverRole = role, performerRole = role, state = action, instructions = instructions, waitSeconds = seconds }
-        )
-        (D.field "id" D.string)
-        (D.field "kind" D.string)
-        (D.field "label" D.string)
-        (D.oneOf [ D.field "role" D.string, D.succeed "manager" ])
-        (D.oneOf [ D.field "action" D.string, D.succeed "record-evidence" ])
-        (D.oneOf [ D.field "instructions" D.string, D.succeed "" ])
-        (D.oneOf [ D.field "waitSeconds" D.int, D.succeed 0 ])
+    let
+        optional key fallback =
+            D.oneOf [ D.field key D.string, D.succeed fallback ]
+
+        start id kind title =
+            Workflow.node id (List.filter (\k -> kindKey k == kind) Workflow.kinds |> List.head |> Maybe.withDefault Workflow.task) title
+
+        withRole node role instructions seconds =
+            { node | approverRole = role, performerRole = role, instructions = instructions, waitSeconds = seconds }
+
+        withKeys node kind =
+            D.map3 (\state input output -> { node | state = state, inputKey = input, outputKey = output })
+                (optional "action" recordEvidence |> D.andThen (stateOf kind >> optional "state"))
+                (optional "inputKey" "")
+                (optional "outputKey" (outputOf kind node.id))
+    in
+    D.map3 start (D.field "id" D.string) (D.field "kind" D.string) (D.field "label" D.string)
+        |> D.andThen (\node -> D.map3 (withRole node) (optional "role" "manager") (optional "instructions" "") (D.oneOf [ D.field "waitSeconds" D.int, D.succeed 0 ]))
+        |> D.andThen (\node -> withKeys node (kindKey node.kind))
+
+
+recordEvidence : String
+recordEvidence =
+    "record-evidence"
+
+
+{-| The state of a step that has none of its own: what an action step does, nothing for the others.
+-}
+stateOf : String -> String -> String
+stateOf kind action =
+    if kind == kindKey Workflow.task then
+        E.encode 0 (E.object [ ( "action", E.string action ) ])
+
+    else
+        "{}"
+
+
+{-| What a step does, read from its state.
+-}
+actionOf : Workflow.Node String -> String
+actionOf node =
+    D.decodeString (D.field "action" D.string) node.state |> Result.withDefault recordEvidence
 
 
 edgeDecoder : D.Decoder (Workflow.Edge String)
@@ -101,15 +176,10 @@ encodeNodes definition =
                             node.performerRole
                         )
                   )
-                , ( "action"
-                  , E.string
-                        (if node.state == "" then
-                            "record-evidence"
-
-                         else
-                            node.state
-                        )
-                  )
+                , ( "action", E.string (actionOf node) )
+                , ( "state", E.string node.state )
+                , ( "inputKey", E.string node.inputKey )
+                , ( "outputKey", E.string node.outputKey )
                 , ( "waitSeconds", E.int node.waitSeconds )
                 ]
         )

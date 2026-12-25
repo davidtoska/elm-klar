@@ -18,6 +18,15 @@ independent first-time builder trial.
 - Library: `ApprovalFlow` has no state for a flow nobody has sent for approval. A draft that shows the steps to come always reads "In progress: step 1 of n" and "Pending". The page writes the steps as a plain list (`Page/Approval.elm`) until there is one.
 - Library (klar-go): `Ctx.Require` writes the permission's name in the message a person reads ("It needs customers.create."). Harbor asks `Require` and answers in its own words (`forbidden` in `server/permissions.go`).
 
+## The last round of the testers (25 Dec 2026)
+
+- A drawer that is in the `overlays` list only after it was first opened cannot give the focus back that first time: `Klar.Overlay` says to keep every overlay in the list, also a closed one. The audit log and the outbox did not. It looked like a fault of the library, because the second opening was right.
+- A row of a `Compare` table that is `notCompared` for one record is not compared for any. A receipt has no freight, and so the invoice's freight went unmarked under an alert about it. Library request: one cell that does not apply, in a row that is compared. Until then the receipt's cell counts as equal, and a screen reader hears "Same as baseline: Not on a receipt".
+- `WorkflowBuilder` showed eight errors for a draft nobody had touched. They were true of the data: the app kept an action's name where the library expects a JSON object, and dropped the bindings when it saved. The errors were the only sign of it.
+- A queue built from exceptions misses the ordinary hand-over. My work asked "what is wrong for this role" and not "whose step is next".
+- A message at the top of a pane that scrolls by itself is out of sight when the button is at the bottom. It takes the focus now, which also scrolls it into view.
+- The words of the catalogue are the staff's. Each action a customer may take has its own, and a test compares the two lists.
+
 ## Confirmed application findings
 
 | Requirement | Observation and classification | Resolution and verification |

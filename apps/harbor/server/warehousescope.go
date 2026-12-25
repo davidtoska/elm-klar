@@ -70,6 +70,8 @@ type ledgerLine struct {
 	Record   string `json:"record"`
 	Reason   string `json:"reason"`
 	Actor    string `json:"actor"`
+	// ActorName is the person's name, for the reader.
+	ActorName string `json:"actorName"`
 }
 
 type batchReservation struct {
@@ -91,7 +93,7 @@ type batchShipment struct {
 // orders that have not left yet.
 func batchView(db DB, a Actor, r Record) (Object, error) {
 	org := a.Org
-	rows, e := db.Query(`SELECT id,at,kind,quantity,record,reason,actor FROM movements WHERE org=? AND batch=? ORDER BY at,id`, org, r.ID)
+	rows, e := db.Query(`SELECT m.id,m.at,m.kind,m.quantity,m.record,m.reason,m.actor,coalesce(a.name,m.actor) FROM movements m LEFT JOIN memberships a ON a.org=m.org AND a.actor=m.actor WHERE m.org=? AND m.batch=? ORDER BY m.at,m.id`, org, r.ID)
 	if e != nil {
 		return nil, e
 	}
@@ -99,10 +101,11 @@ func batchView(db DB, a Actor, r Record) (Object, error) {
 	var balance int64
 	for rows.Next() {
 		var l ledgerLine
-		if e = rows.Scan(&l.ID, &l.At, &l.Kind, &l.Quantity, &l.Record, &l.Reason, &l.Actor); e != nil {
+		if e = rows.Scan(&l.ID, &l.At, &l.Kind, &l.Quantity, &l.Record, &l.Reason, &l.Actor, &l.ActorName); e != nil {
 			rows.Close()
 			return nil, e
 		}
+		l.ActorName = movedBy(l.ActorName)
 		balance += l.Quantity
 		l.Balance = balance
 		ledger = append(ledger, l)

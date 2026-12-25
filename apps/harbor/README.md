@@ -56,10 +56,10 @@ Jamie decides on a return line by line; an order with something missing has a *R
 | Screens with an address of their own | 55, all of the plan | 24+ |
 | Elm | 52 636 lines in 175 modules | 8 000+ |
 | Go | 24 530 lines and 10 201 lines of tests | 6 000+ / 2 000+ |
-| Go tests | 240; 83 % of the statements with `-short` (measured after H36); every route is asked for | 60+, 70 % |
+| Go tests | 253; 83 % of the statements with `-short` (measured after H36); every route is asked for | 60+, 70 % |
 | `go test -short` | 26 to 51 s while other builds ran | 20 s on an idle machine |
-| elm-test | 78 | 15+ |
-| Browser cases | 129 in 30 files | 22+ |
+| elm-test | 88 | 15+ |
+| Browser cases | 131 in 32 files | 22+ |
 | Seed, full | about 198 000 rows, `movements` 63 079, 6.6 s, under 80 MB | 120 000+, largest 50 000+, 15 s |
 | Roles and demo users | 12 roles, 16 hand-written permissions and one per action, 13 demo users in Harbor Supply and one in Cove | 4+, 12+, 6+ |
 | Forms on `Klar.Form` | 13, four of them with rows, a new return in three steps, the price import in five | 4, one with rows, one with steps |
@@ -109,12 +109,20 @@ What they found is in FINDINGS.md, "Two testers"; what it changed for the reader
 - `server/costs.go`: what something costs to buy, and a margin, leaves the server only for a role with `margin.read`: in data, lines, views and history. A purchase keeps its prices.
 - `server/requests.go` (`shareOut`): any quantity becomes a draft quotation. What does not divide goes to the first sites, and the line editor changes it.
 - `server/approvals.go` (`tellPreparer`, `tellCustomer`): the preparer hears when a customer asks for a change or declines; the customer hears of an invoice, and finds it on the order and in the menu.
-- `server/portal.go` (`customerWords`): actions the catalogue describes to the staff, said to the customer.
+- `server/customerwords.go`: every action of a customer has a name, a help text and an answer in the customer's words; a test finds an action that lacks them.
 - `Page/Shipment.elm`: every step from picking to delivery is on the page. The day of the delivery board is in its address (`?date=`).
 - After a save that removes its own button, the focus goes to the result or the next step (`Klar.focus`).
 - A refused command (403) stays in the form. Only a 401, or a 403 that says the access was taken away, ends the session (`Api.endsSession`).
 
-Tests: `server/roles_test.go` and `server/recheck_test.go` (one case per finding of the server), `browser-focus`, and cases in the browser files named after what they press.
+Tests: `server/roles_test.go`, `server/recheck_test.go` and `server/finalround_test.go` (one case per finding of the server), `browser-focus`, `browser-lastround`, and cases in the browser files named after what they press.
+
+The last round (harbor-f1):
+
+- My work follows the next step: an inspected return is with finance until it is credited, an authorized return with the warehouse until it is received, an approved purchase with procurement until it is placed.
+- `server/stock.go` (`markShortage`): every order that lacks goods says shortage, also one made from a quotation.
+- A person in a ledger, a history or on a customer page has a name (`actorName`, `Api.Records.personOf`); what the seed and the simulation did is by "The system".
+- `Page/Process.elm`: the action of a step stands in its `state` as `{"action": "..."}`, and the builder keeps `state`, `inputKey` and `outputKey`. `publish` refuses a state that is no JSON object and a decision with fewer than two named exits. The seeded drafts can be published.
+- A refusal on the receiving page and on the line editors takes the focus, and a posted receipt gives it to the next purchase in the list.
 
 ## Speed and hardening (H35)
 
@@ -212,7 +220,7 @@ Server (`server/orderentry.go`): order commands `create`, `copy`, `amend-lines`,
 
 ## Status (H26, My work and discussions)
 
-Server: `GET P/work` (`server/worklist.go`: approvals the person has a seat for, their own tasks, and the exceptions of their role, counted with the same filters as the lists; at most 25 per source, `more` says there were others), `GET P/work-outcome/{id}` (who decided a record last), `POST P/{quotations,purchases}/bulk/approve` (each record for itself, with the revision the person saw), `GET` and `POST P/{orders,quotations}/{id}/comments` (`server/discussion.go`, migration 8 `comments`, permission `comments.write`). An external contact receives shared comments only and writes shared ones only. A shared comment tells the record's owner. A purchase that waits for approval can now also be returned to its requester (`purchases.reject`). Client: `Page/Work.elm` (`g w`; `a` approve, `r` return with a reason, `o` open, `x` tick for "Approve selected"), `Page/Discussion.elm` on the order, the quotation and the two portal pages, `Api/Work.elm`, `Copy/Work.elm`. Seeded offers in review now always have a person who can approve them. Tests: `-run 'TestWork|TestAlreadyDecided|TestPurchaseReturned|TestInternalComments|TestSharedComment'` and `scripts/browser-work.test.mjs` (J17).
+Server: `GET P/work` (`server/worklist.go`: approvals the person has a seat for, their own tasks, the exceptions of their role and the next step that is theirs (credit an inspected return, receive an authorized one, place an approved purchase), counted with the same filters as the lists; at most 25 per source, `more` says there were others), `GET P/work-outcome/{id}` (who decided a record last), `POST P/{quotations,purchases}/bulk/approve` (each record for itself, with the revision the person saw), `GET` and `POST P/{orders,quotations}/{id}/comments` (`server/discussion.go`, migration 8 `comments`, permission `comments.write`). An external contact receives shared comments only and writes shared ones only. A shared comment tells the record's owner. A purchase that waits for approval can now also be returned to its requester (`purchases.reject`). Client: `Page/Work.elm` (`g w`; `a` approve, `r` return with a reason, `o` open, `x` tick for "Approve selected"), `Page/Discussion.elm` on the order, the quotation and the two portal pages, `Api/Work.elm`, `Copy/Work.elm`. Seeded offers in review now always have a person who can approve them. Tests: `-run 'TestWork|TestAlreadyDecided|TestPurchaseReturned|TestInternalComments|TestSharedComment'` and `scripts/browser-work.test.mjs` (J17).
 
 ## Status (H25, people, permission matrix, audit log)
 

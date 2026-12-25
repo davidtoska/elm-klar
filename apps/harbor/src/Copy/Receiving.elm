@@ -13,6 +13,7 @@ module Copy.Receiving exposing
     , intro
     , lateCount
     , listTitle
+    , noQuantity
     , note
     , noteHint
     , nothingExpected
@@ -77,6 +78,11 @@ bucket locale name =
 lateCount : Locale -> Int -> String
 lateCount locale n =
     pick locale (String.fromInt n ++ " late") (String.fromInt n ++ " forsinket")
+
+
+noQuantity : Locale -> String
+noQuantity locale =
+    pick locale "Enter how many were received on at least one line." "Skriv hvor mange som er mottatt på minst én linje."
 
 
 nothingExpected : Locale -> String

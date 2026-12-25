@@ -1,4 +1,4 @@
-module Page.ReceivingParts exposing (Desk, Row, Up, UpState(..), postedRows, rowsOf, scanNote, successorOf, toUpload)
+module Page.ReceivingParts exposing (Desk, Row, Up, UpState(..), nextAfter, postedRows, rowsOf, scanNote, successorOf, toUpload)
 
 {-| What the receiving desk keeps of a purchase, and what is worked out from it: the typed rows, the
 files, and what is put aside for a purchase that is not on screen.
@@ -78,6 +78,19 @@ successorOf id items =
 
         Nothing ->
             before
+
+
+{-| What is chosen in the list that came after a posting: the successor, else the first that is left. A
+purchase received in part stays in the list, also when it is the only one.
+-}
+nextAfter : Maybe String -> List Item -> Maybe Item
+nextAfter successor items =
+    case List.filter (\item -> Just item.id == successor) items of
+        item :: _ ->
+            Just item
+
+        [] ->
+            List.head items
 
 
 postedRows : List Row -> List Posted

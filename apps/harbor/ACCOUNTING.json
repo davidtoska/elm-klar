@@ -64,7 +64,7 @@
     {
       "file": "src/Api/Records.elm",
       "bucket": "boundary adapters",
-      "lines": 129
+      "lines": 137
     },
     {
       "file": "src/Api/Recovery.elm",
@@ -144,7 +144,7 @@
     {
       "file": "src/Command.elm",
       "bucket": "lifecycle glue and application types",
-      "lines": 640
+      "lines": 632
     },
     {
       "file": "src/Context.elm",
@@ -174,12 +174,12 @@
     {
       "file": "src/Copy/Counts.elm",
       "bucket": "declarative UI",
-      "lines": 168
+      "lines": 171
     },
     {
       "file": "src/Copy/Delivery.elm",
       "bucket": "declarative UI",
-      "lines": 231
+      "lines": 259
     },
     {
       "file": "src/Copy/Failure.elm",
@@ -189,7 +189,7 @@
     {
       "file": "src/Copy/Finance.elm",
       "bucket": "declarative UI",
-      "lines": 96
+      "lines": 101
     },
     {
       "file": "src/Copy/Find.elm",
@@ -204,7 +204,7 @@
     {
       "file": "src/Copy/Invoice.elm",
       "bucket": "declarative UI",
-      "lines": 240
+      "lines": 243
     },
     {
       "file": "src/Copy/Live.elm",
@@ -224,7 +224,7 @@
     {
       "file": "src/Copy/Portal.elm",
       "bucket": "declarative UI",
-      "lines": 261
+      "lines": 296
     },
     {
       "file": "src/Copy/Pricing.elm",
@@ -239,17 +239,17 @@
     {
       "file": "src/Copy/Quotation.elm",
       "bucket": "declarative UI",
-      "lines": 205
+      "lines": 218
     },
     {
       "file": "src/Copy/Receiving.elm",
       "bucket": "declarative UI",
-      "lines": 156
+      "lines": 160
     },
     {
       "file": "src/Copy/Record.elm",
       "bucket": "declarative UI",
-      "lines": 80
+      "lines": 83
     },
     {
       "file": "src/Copy/Recovery.elm",
@@ -314,7 +314,7 @@
     {
       "file": "src/Copy/Work.elm",
       "bucket": "declarative UI",
-      "lines": 163
+      "lines": 171
     },
     {
       "file": "src/Copy.elm",
@@ -384,7 +384,7 @@
     {
       "file": "src/Page/Audit.elm",
       "bucket": "declarative UI",
-      "lines": 368
+      "lines": 374
     },
     {
       "file": "src/Page/Batch.elm",
@@ -394,7 +394,7 @@
     {
       "file": "src/Page/Count.elm",
       "bucket": "declarative UI",
-      "lines": 414
+      "lines": 419
     },
     {
       "file": "src/Page/Counts.elm",
@@ -404,7 +404,7 @@
     {
       "file": "src/Page/Customer.elm",
       "bucket": "declarative UI",
-      "lines": 235
+      "lines": 231
     },
     {
       "file": "src/Page/CustomerForm.elm",
@@ -449,7 +449,7 @@
     {
       "file": "src/Page/Integrations.elm",
       "bucket": "declarative UI",
-      "lines": 447
+      "lines": 442
     },
     {
       "file": "src/Page/Invoice.elm",
@@ -459,12 +459,12 @@
     {
       "file": "src/Page/InvoiceParts.elm",
       "bucket": "declarative UI",
-      "lines": 195
+      "lines": 210
     },
     {
       "file": "src/Page/Invoices.elm",
       "bucket": "declarative UI",
-      "lines": 310
+      "lines": 325
     },
     {
       "file": "src/Page/Ledger.elm",
@@ -474,7 +474,7 @@
     {
       "file": "src/Page/Lines.elm",
       "bucket": "declarative UI",
-      "lines": 613
+      "lines": 622
     },
     {
       "file": "src/Page/List.elm",
@@ -499,12 +499,12 @@
     {
       "file": "src/Page/Order.elm",
       "bucket": "declarative UI",
-      "lines": 627
+      "lines": 660
     },
     {
       "file": "src/Page/Orders.elm",
       "bucket": "declarative UI",
-      "lines": 435
+      "lines": 436
     },
     {
       "file": "src/Page/People.elm",
@@ -534,12 +534,12 @@
     {
       "file": "src/Page/PortalOffer.elm",
       "bucket": "declarative UI",
-      "lines": 248
+      "lines": 259
     },
     {
       "file": "src/Page/PortalOrder.elm",
       "bucket": "declarative UI",
-      "lines": 180
+      "lines": 202
     },
     {
       "file": "src/Page/PriceChange.elm",
@@ -559,7 +559,7 @@
     {
       "file": "src/Page/Process.elm",
       "bucket": "declarative UI",
-      "lines": 101
+      "lines": 153
     },
     {
       "file": "src/Page/Product.elm",
@@ -584,12 +584,12 @@
     {
       "file": "src/Page/PurchaseLines.elm",
       "bucket": "declarative UI",
-      "lines": 313
+      "lines": 319
     },
     {
       "file": "src/Page/Purchases.elm",
       "bucket": "declarative UI",
-      "lines": 298
+      "lines": 302
     },
     {
       "file": "src/Page/PurchaseTabs.elm",
@@ -599,27 +599,27 @@
     {
       "file": "src/Page/Quotation.elm",
       "bucket": "declarative UI",
-      "lines": 276
+      "lines": 284
     },
     {
       "file": "src/Page/Quotations.elm",
       "bucket": "declarative UI",
-      "lines": 234
+      "lines": 235
     },
     {
       "file": "src/Page/Receiving.elm",
       "bucket": "declarative UI",
-      "lines": 601
+      "lines": 617
     },
     {
       "file": "src/Page/ReceivingParts.elm",
       "bucket": "declarative UI",
-      "lines": 93
+      "lines": 103
     },
     {
       "file": "src/Page/Record.elm",
       "bucket": "declarative UI",
-      "lines": 211
+      "lines": 205
     },
     {
       "file": "src/Page/Recovery.elm",
@@ -654,12 +654,12 @@
     {
       "file": "src/Page/Request.elm",
       "bucket": "declarative UI",
-      "lines": 129
+      "lines": 154
     },
     {
       "file": "src/Page/Requests.elm",
       "bucket": "declarative UI",
-      "lines": 195
+      "lines": 204
     },
     {
       "file": "src/Page/ReservationForm.elm",
@@ -669,7 +669,7 @@
     {
       "file": "src/Page/Return.elm",
       "bucket": "declarative UI",
-      "lines": 247
+      "lines": 256
     },
     {
       "file": "src/Page/ReturnForm.elm",
@@ -734,12 +734,12 @@
     {
       "file": "src/Page/Shipment.elm",
       "bucket": "declarative UI",
-      "lines": 398
+      "lines": 464
     },
     {
       "file": "src/Page/ShipmentBoard.elm",
       "bucket": "declarative UI",
-      "lines": 424
+      "lines": 541
     },
     {
       "file": "src/Page/Shipments.elm",
@@ -799,7 +799,7 @@
     {
       "file": "src/PagesUpdate.elm",
       "bucket": "lifecycle glue and application types",
-      "lines": 429
+      "lines": 433
     },
     {
       "file": "src/Palette.elm",
@@ -844,7 +844,7 @@
     {
       "file": "src/Screen.elm",
       "bucket": "lifecycle glue and application types",
-      "lines": 285
+      "lines": 288
     },
     {
       "file": "src/Sourcing.elm",
@@ -869,7 +869,7 @@
     {
       "file": "src/View.elm",
       "bucket": "declarative UI",
-      "lines": 421
+      "lines": 428
     },
     {
       "file": "src/Views.elm",
@@ -894,7 +894,7 @@
     {
       "file": "server/allocation.go",
       "bucket": "domain logic",
-      "lines": 284
+      "lines": 279
     },
     {
       "file": "server/allocation_test.go",
@@ -904,7 +904,7 @@
     {
       "file": "server/approvals.go",
       "bucket": "domain logic",
-      "lines": 86
+      "lines": 109
     },
     {
       "file": "server/audit.go",
@@ -967,6 +967,11 @@
       "lines": 49
     },
     {
+      "file": "server/costs.go",
+      "bucket": "domain logic",
+      "lines": 49
+    },
+    {
       "file": "server/counts.go",
       "bucket": "domain logic",
       "lines": 400
@@ -990,6 +995,11 @@
       "file": "server/customers_test.go",
       "bucket": "tests and fixtures",
       "lines": 149
+    },
+    {
+      "file": "server/customerwords.go",
+      "bucket": "domain logic",
+      "lines": 58
     },
     {
       "file": "server/dashboard.go",
@@ -1029,17 +1039,22 @@
     {
       "file": "server/export.go",
       "bucket": "boundary adapters",
-      "lines": 194
+      "lines": 214
     },
     {
       "file": "server/facts.go",
       "bucket": "domain logic",
-      "lines": 74
+      "lines": 89
     },
     {
       "file": "server/files.go",
       "bucket": "boundary adapters",
       "lines": 128
+    },
+    {
+      "file": "server/finalround_test.go",
+      "bucket": "tests and fixtures",
+      "lines": 203
     },
     {
       "file": "server/finance.go",
@@ -1079,7 +1094,7 @@
     {
       "file": "server/incidents.go",
       "bucket": "domain logic",
-      "lines": 181
+      "lines": 182
     },
     {
       "file": "server/invariants.go",
@@ -1119,17 +1134,17 @@
     {
       "file": "server/list.go",
       "bucket": "boundary adapters",
-      "lines": 506
+      "lines": 511
     },
     {
       "file": "server/list_stock.go",
       "bucket": "boundary adapters",
-      "lines": 251
+      "lines": 258
     },
     {
       "file": "server/list_test.go",
       "bucket": "tests and fixtures",
-      "lines": 380
+      "lines": 384
     },
     {
       "file": "server/lookups.go",
@@ -1159,7 +1174,7 @@
     {
       "file": "server/naming.go",
       "bucket": "domain logic",
-      "lines": 40
+      "lines": 51
     },
     {
       "file": "server/notifications.go",
@@ -1169,7 +1184,7 @@
     {
       "file": "server/offered.go",
       "bucket": "domain logic",
-      "lines": 60
+      "lines": 63
     },
     {
       "file": "server/orderchanges.go",
@@ -1189,7 +1204,7 @@
     {
       "file": "server/orders.go",
       "bucket": "domain logic",
-      "lines": 384
+      "lines": 398
     },
     {
       "file": "server/orders_test.go",
@@ -1224,7 +1239,7 @@
     {
       "file": "server/policies.go",
       "bucket": "domain logic",
-      "lines": 448
+      "lines": 451
     },
     {
       "file": "server/policies_test.go",
@@ -1244,7 +1259,7 @@
     {
       "file": "server/portal.go",
       "bucket": "domain logic",
-      "lines": 322
+      "lines": 330
     },
     {
       "file": "server/portal_test.go",
@@ -1259,7 +1274,7 @@
     {
       "file": "server/presentation.go",
       "bucket": "domain logic",
-      "lines": 421
+      "lines": 431
     },
     {
       "file": "server/priceimport.go",
@@ -1284,7 +1299,7 @@
     {
       "file": "server/process.go",
       "bucket": "domain logic",
-      "lines": 265
+      "lines": 283
     },
     {
       "file": "server/process_test.go",
@@ -1309,7 +1324,7 @@
     {
       "file": "server/project.go",
       "bucket": "boundary adapters",
-      "lines": 495
+      "lines": 498
     },
     {
       "file": "server/project_test.go",
@@ -1329,12 +1344,12 @@
     {
       "file": "server/quickfilters.go",
       "bucket": "domain logic",
-      "lines": 202
+      "lines": 203
     },
     {
       "file": "server/quotations.go",
       "bucket": "domain logic",
-      "lines": 396
+      "lines": 406
     },
     {
       "file": "server/quotations_test.go",
@@ -1355,6 +1370,11 @@
       "file": "server/receiving_test.go",
       "bucket": "tests and fixtures",
       "lines": 158
+    },
+    {
+      "file": "server/recheck_test.go",
+      "bucket": "tests and fixtures",
+      "lines": 231
     },
     {
       "file": "server/recovery.go",
@@ -1389,7 +1409,7 @@
     {
       "file": "server/requests.go",
       "bucket": "domain logic",
-      "lines": 128
+      "lines": 154
     },
     {
       "file": "server/returns.go",
@@ -1434,7 +1454,7 @@
     {
       "file": "server/sales.go",
       "bucket": "domain logic",
-      "lines": 386
+      "lines": 393
     },
     {
       "file": "server/schedule.go",
@@ -1519,7 +1539,7 @@
     {
       "file": "server/seed_work.go",
       "bucket": "tests and fixtures",
-      "lines": 193
+      "lines": 203
     },
     {
       "file": "server/sourcing.go",
@@ -1534,7 +1554,7 @@
     {
       "file": "server/stock.go",
       "bucket": "domain logic",
-      "lines": 207
+      "lines": 217
     },
     {
       "file": "server/stock_test.go",
@@ -1544,7 +1564,7 @@
     {
       "file": "server/store.go",
       "bucket": "boundary adapters",
-      "lines": 369
+      "lines": 365
     },
     {
       "file": "server/supplierportal.go",
@@ -1584,7 +1604,7 @@
     {
       "file": "server/warehousescope.go",
       "bucket": "domain logic",
-      "lines": 130
+      "lines": 132
     },
     {
       "file": "server/work.go",
@@ -1594,7 +1614,7 @@
     {
       "file": "server/worklist.go",
       "bucket": "domain logic",
-      "lines": 162
+      "lines": 163
     },
     {
       "file": "server/worklist_test.go",
@@ -1634,7 +1654,7 @@
     {
       "file": "scripts/browser-counts.test.mjs",
       "bucket": "tests and fixtures",
-      "lines": 156
+      "lines": 157
     },
     {
       "file": "scripts/browser-delivery.test.mjs",
@@ -1645,6 +1665,11 @@
       "file": "scripts/browser-finance.test.mjs",
       "bucket": "tests and fixtures",
       "lines": 135
+    },
+    {
+      "file": "scripts/browser-focus.test.mjs",
+      "bucket": "tests and fixtures",
+      "lines": 143
     },
     {
       "file": "scripts/browser-home.test.mjs",
@@ -1662,6 +1687,11 @@
       "lines": 198
     },
     {
+      "file": "scripts/browser-lastround.test.mjs",
+      "bucket": "tests and fixtures",
+      "lines": 152
+    },
+    {
       "file": "scripts/browser-live.test.mjs",
       "bucket": "tests and fixtures",
       "lines": 77
@@ -1674,12 +1704,12 @@
     {
       "file": "scripts/browser-orders.test.mjs",
       "bucket": "tests and fixtures",
-      "lines": 161
+      "lines": 162
     },
     {
       "file": "scripts/browser-policies.test.mjs",
       "bucket": "tests and fixtures",
-      "lines": 187
+      "lines": 191
     },
     {
       "file": "scripts/browser-portal.test.mjs",
@@ -1694,7 +1724,7 @@
     {
       "file": "scripts/browser-quality.test.mjs",
       "bucket": "tests and fixtures",
-      "lines": 252
+      "lines": 255
     },
     {
       "file": "scripts/browser-receiving.test.mjs",
@@ -1714,7 +1744,7 @@
     {
       "file": "scripts/browser-returns.test.mjs",
       "bucket": "tests and fixtures",
-      "lines": 206
+      "lines": 207
     },
     {
       "file": "scripts/browser-sales.test.mjs",
@@ -1793,18 +1823,18 @@
     }
   ],
   "totals": {
-    "boundary adapters": 7193,
-    "lifecycle glue and application types": 6085,
-    "declarative UI": 30956,
-    "domain logic": 16023,
-    "tests and fixtures": 16568,
+    "boundary adapters": 7232,
+    "lifecycle glue and application types": 6084,
+    "declarative UI": 31490,
+    "domain logic": 16288,
+    "tests and fixtures": 17321,
     "build and verification tooling": 329
   },
   "sourceHashes": {
-    "klar": "409721a1ab1bcee37068be0915f5b6f93d1efe704d6180b155e5218fe873735d",
-    "publicDocs": "2245efedf04b766d399cfdfeb7f5ee3a516ab14b7171fbc0e6bfeaee189888c0",
-    "spec": "cc9a98b68cbdb737f6fa6357344257f694e29b1432037f6a77e040c6c0bc5ea5",
-    "app": "9341ceae5eb1712c5a5eaf9d5501e0246beb9a8ecbf91abd39d4af36015980bf"
+    "klar": "77f79791d9f9ad2eb5ec725ed34d677038866f6d97739fb9831d4ad59590c95f",
+    "publicDocs": "17b7d8011b0ea2c75d2c5377fa5d325b2072630c944717a1fabbf7b8949940e1",
+    "spec": "1e586e7a9cc5ff17687b983d0966e32444d67076b04b5d1ad2ff39c8be17d11d",
+    "app": "7a36eb5eb9d38b8aeeaf150564b95efc02a400c717db8084efb45f6645e058d0"
   },
   "environment": {
     "platform": "win32",
@@ -1814,6 +1844,6 @@
     "memoryGiB": 16,
     "node": "v24.14.0"
   },
-  "bundleBytes": 8261103,
+  "bundleBytes": 8247700,
   "limits": "This is implementation accounting, not a preregistered independent builder trial or a standard-profile performance result."
 }

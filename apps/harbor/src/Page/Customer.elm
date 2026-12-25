@@ -216,12 +216,7 @@ entry : Int -> Event -> AuditLog.Entry Int
 entry index event =
     AuditLog.entry
         { id = index
-        , actor =
-            if event.actorName == "" then
-                event.actor
-
-            else
-                event.actorName
+        , actor = Api.Records.personOf event
         , action = event.action
         , at = Date.posixFromIso event.at |> Maybe.withDefault (Time.millisToPosix 0)
         }

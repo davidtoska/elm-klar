@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -24,6 +25,9 @@ func validateNodes(nodes []Object) error {
 		}
 		if str(n, "kind") == "review" && !contains([]string{"sales", "commercial", "procurement", "warehouse", "planner", "quality", "finance", "manager"}, str(n, "role")) {
 			return invalid("nodes", say("A review node needs an eligible internal role.", "Et kontrolltrinn trenger en intern rolle som kan kontrollere."))
+		}
+		if state := str(n, "state"); state != "" && json.Unmarshal([]byte(state), &Object{}) != nil {
+			return invalid("nodes", sayf("The initial state of %q must be a JSON object.", "Starttilstanden til %q må være et JSON-objekt.", str(n, "label")))
 		}
 		if _, exists := n["next"]; exists {
 			return invalid("nodes", say("Connections belong in the definition's edges, not in a node's next field.", "Forbindelser hører hjemme i definisjonens edges, ikke i et trinns next-felt."))
@@ -215,6 +219,20 @@ func (o Operation) run(r Record) (Record, error) {
 }
 
 func validateEdges(nodes, edges []Object) error {
+	for _, n := range nodes {
+		if str(n, "kind") != "decision" {
+			continue
+		}
+		labels := map[string]bool{}
+		for _, edge := range edges {
+			if label := strings.TrimSpace(str(edge, "label")); str(edge, "from") == str(n, "id") && label != "" {
+				labels[label] = true
+			}
+		}
+		if len(labels) < 2 {
+			return invalid("nodes", sayf("The decision %q needs at least two ways on, each with its own name.", "Valget %q trenger minst to veier videre, hver med sitt eget navn.", str(n, "label")))
+		}
+	}
 	if len(edges) == 0 {
 		return nil
 	}

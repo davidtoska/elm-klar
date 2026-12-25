@@ -378,9 +378,10 @@ overlays ctx model =
         toast =
             Toast.view ToastMsg [ Toast.settings ctx.settings ] model.toast
     in
+    -- The drawer is always in the list: the closed one is what remembers the row that gets the focus back.
     case model.open of
         Nothing ->
-            [ toast ]
+            [ Drawer.view DrawerMsg [ Drawer.settings ctx.settings ] model.drawer "" [], toast ]
 
         Just message ->
             [ Drawer.view DrawerMsg

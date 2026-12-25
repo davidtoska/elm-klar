@@ -294,12 +294,7 @@ func (o Operation) saveReservation(r *Record, before, after int64, summary strin
 		return e
 	}
 	was := firstNonEmpty(str(r.Data, "exception"), "none")
-	switch {
-	case short > 0 && was == "none":
-		r.Data["exception"] = "shortage"
-	case short == 0 && was == "shortage":
-		r.Data["exception"] = "none"
-	}
+	markShortage(r, short)
 	r.Data["unallocated"] = max(0, num(r.Data, "unallocated")+before-after)
 	changes := []Object{{"field": "reserved", "from": before, "to": after}}
 	if is := firstNonEmpty(str(r.Data, "exception"), "none"); is != was {

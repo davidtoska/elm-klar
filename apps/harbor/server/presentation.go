@@ -72,6 +72,9 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 			visible.Data["sku"], visible.Data["ean"] = str(product.Data, "sku"), productEAN(product.Data)
 		}
 	}
+	if kind == "customers" && a.Role == "customer" {
+		visible.Data["accountManager"] = memberName(s.store.db, a.Org, str(record.Data, "accountManager"))
+	}
 	facts, sections := s.presentation(a, visible)
 	if kind == "work-items" {
 		facts = append(facts, s.bookedFacts(record)...)
@@ -88,8 +91,13 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 			return nil, e
 		}
 		if a.Role == "customer" {
-			// The customer reads its own request, never the draft that was prepared from it.
-			view["quotation"], view["quotationStatus"], view["quotationTitle"] = "", "", ""
+			// The customer reads its own request and the offer it has been sent, never the draft of one.
+			if offer, e := authorized(s.store.db, a, str(view, "quotation")); e != nil || offer.Kind != "quotations" {
+				view["quotation"], view["quotationTitle"] = "", ""
+				if view["quotationStatus"] != "declined" { // the customer's own decision is no secret to it
+					view["quotationStatus"] = ""
+				}
+			}
 		}
 		out["view"] = view
 	}
@@ -194,7 +202,7 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 			}
 		}
 		if f.Key == "title" {
-			f.Value = r.Title
+			f.Value = aboutOf(r) // the number is the record's own, and it is put back when the title is saved
 		}
 		if f.Key == "reason" {
 			f.Value = ""

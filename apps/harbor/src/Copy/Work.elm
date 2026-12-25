@@ -59,6 +59,15 @@ why locale code =
         "late" ->
             pick locale "Late from supplier" "Forsinket fra leverandør"
 
+        "place" ->
+            pick locale "Approved, to place" "Godkjent, skal bestilles"
+
+        "take-in" ->
+            pick locale "Return to receive" "Retur som skal mottas"
+
+        "to-credit" ->
+            pick locale "Return to credit" "Retur som skal krediteres"
+
         "failed" ->
             pick locale "Failed delivery" "Mislykket levering"
 

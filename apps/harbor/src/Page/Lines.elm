@@ -527,7 +527,14 @@ update ctx sites currency env msg model =
                     summary =
                         List.map (\( row, column, problem ) -> { field = Grid.cellId Ids.string grid row.id column, message = Q.problemLine ctx.locale (position model.rows row) (columnLabel ctx column) problem }) found
                 in
-                ( { model | saving = False, review = False, grid = grid, problems = summary, cells = List.map (\( row, column, _ ) -> { field = Grid.cellId Ids.string grid row.id column, row = row.id, column = column }) found, notice = Just (Api.message ctx.locale failure) }, Cmd.none, Idle )
+                ( { model | saving = False, review = False, grid = grid, problems = summary, cells = List.map (\( row, column, _ ) -> { field = Grid.cellId Ids.string grid row.id column, row = row.id, column = column }) found, notice = Just (Api.message ctx.locale failure) }
+                , if List.isEmpty summary then
+                    Klar.focus "lines-notice" NoOp
+
+                  else
+                    Klar.focus "lines-problems" NoOp
+                , Idle
+                )
 
         FocusCell id ->
             -- Grid.focusCell, not Klar.focus: the grid keeps its focus in the cell's text box, where a paste lands.

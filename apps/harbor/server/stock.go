@@ -143,7 +143,20 @@ FROM records b WHERE b.org=? AND b.kind='stock' AND b.status='available' AND b.p
 		missing += max(0, n)
 	}
 	r.Data["unallocated"] = missing
+	markShortage(r, missing)
 	return o.touchOrder(r.ID)
+}
+
+// markShortage says on the order that goods are missing, or no longer are. Another exception (a hold, a
+// delay) is not touched.
+func markShortage(r *Record, missing int64) {
+	was := firstNonEmpty(str(r.Data, "exception"), "none")
+	switch {
+	case missing > 0 && was == "none":
+		r.Data["exception"] = "shortage"
+	case missing == 0 && was == "shortage":
+		r.Data["exception"] = "none"
+	}
 }
 
 func (o Operation) stock(r Record) (Record, error) {

@@ -218,17 +218,8 @@ detailView ctx config route blocked detail =
 
       else
         Card.view [ Card.title (Copy.evidenceHistory locale), Card.subtitle (T.historyNote locale) ]
-            (List.map (\event -> Layout.stack [ Layout.gap 1 ] [ Layout.row [ Layout.gap 3, Layout.wrap ] [ Text.strong (who event ++ " · " ++ event.action), Text.caption (T.revisionOf locale event.revision ++ " · " ++ Date.Text.moment settings event.at) ], Text.paragraph event.summary, Text.caption (T.command locale event.command), Layout.divider ]) detail.history)
+            (List.map (\event -> Layout.stack [ Layout.gap 1 ] [ Layout.row [ Layout.gap 3, Layout.wrap ] [ Text.strong (Api.Records.personOf event ++ " · " ++ event.action), Text.caption (T.revisionOf locale event.revision ++ " · " ++ Date.Text.moment settings event.at) ], Text.paragraph event.summary, Text.caption (T.command locale event.command), Layout.divider ]) detail.history)
     ]
-
-
-who : Api.Records.Event -> String
-who event =
-    if event.actorName == "" then
-        event.actor
-
-    else
-        event.actorName
 
 
 sectionView : Settings -> Config msg -> Int -> Api.Records.Section -> Html msg

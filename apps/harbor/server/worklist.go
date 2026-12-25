@@ -17,7 +17,7 @@ type workItem struct {
 	Number   string   `json:"number"`
 	Title    string   `json:"title"`
 	Status   string   `json:"status"`
-	Why      string   `json:"why"`   // approve, change, asked, send, task, late, failed, short, return, incident, credit, disputed, shortage, hold
+	Why      string   `json:"why"`   // approve, change, asked, send, task, late, place, failed, short, return, take-in, to-credit, incident, credit, disputed, shortage, hold
 	Party    string   `json:"party"` // the customer or supplier
 	Amount   int64    `json:"amount"`
 	Currency string   `json:"currency"`
@@ -35,11 +35,11 @@ type workSource struct{ why, kind, query string }
 var workSources = map[string][]workSource{
 	"sales":       {{"asked", "quotations", "quick=asked&owner=me"}, {"send", "quotations", "status=approved&owner=me"}, {"shortage", "orders", "quick=shortage&owner=me"}},
 	"commercial":  {{"approve", "quotations", "status=in+review"}, {"approve", "price-changes", "status=in+review"}, {"change", "order-changes", "status=commercial+review"}},
-	"procurement": {{"late", "purchases", "quick=late"}},
-	"warehouse":   {{"failed", "shipments", "quick=failed"}, {"short", "shipments", "quick=short-week"}, {"count", "counts", "status=open"}},
+	"procurement": {{"late", "purchases", "quick=late"}, {"place", "purchases", "status=approved"}},
+	"warehouse":   {{"failed", "shipments", "quick=failed"}, {"short", "shipments", "quick=short-week"}, {"take-in", "returns", "status=authorized"}, {"count", "counts", "status=open"}},
 	"planner":     {{"change", "order-changes", "status=planning+review"}, {"failed", "shipments", "quick=failed"}},
 	"quality":     {{"incident", "incidents", "status=open"}, {"return", "returns", "quick=open"}, {"post-count", "counts", "status=counted"}},
-	"finance":     {{"approve", "purchases", "status=awaiting+approval"}, {"approve", "credits", "status=awaiting+approval"}, {"approve", "price-changes", "status=in+review"}, {"credit", "orders", "quick=credit"}, {"disputed", "invoices", "status=disputed"}},
+	"finance":     {{"approve", "purchases", "status=awaiting+approval"}, {"approve", "credits", "status=awaiting+approval"}, {"approve", "price-changes", "status=in+review"}, {"credit", "orders", "quick=credit"}, {"to-credit", "returns", "status=inspected"}, {"disputed", "invoices", "status=disputed"}},
 	"manager":     {{"approve", "quotations", "status=in+review"}, {"approve", "purchases", "status=awaiting+approval"}, {"approve", "credits", "status=awaiting+approval"}, {"approve", "price-changes", "status=in+review"}, {"change", "order-changes", "status=commercial+review&status=planning+review"}, {"post-count", "counts", "status=counted"}, {"hold", "orders", "quick=hold"}},
 }
 
@@ -147,7 +147,8 @@ func (s *Server) workItem(db DB, a Actor, language, why, id string) (workItem, b
 	}
 	visible := projected(a, r)
 	for _, action := range actionCatalog(r.Kind) {
-		wanted := map[string][]string{"approve": {"approve", "reject"}, "change": {"commercial-review", "planning-review", "reject"}, "task": {"start", "complete"}, "send": {"send"}, "credit": {"release-credit"}}[why]
+		wanted := map[string][]string{"approve": {"approve", "reject"}, "change": {"commercial-review", "planning-review", "reject"}, "task": {"start", "complete"}, "send": {"send"}, "credit": {"release-credit"},
+			"place": {"place"}, "take-in": {"receive"}, "to-credit": {"credit"}}[why]
 		if contains(wanted, action.ID) && contains(action.Roles, a.Role) && contains(action.States, r.Status) {
 			s.fillFields(a, visible, &action)
 			item.Actions = append(item.Actions, action.inLanguage(language))
