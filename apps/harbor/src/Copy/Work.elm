@@ -167,17 +167,12 @@ formOpen locale =
 
 mark : Locale -> String
 mark locale =
-    pick locale "Select for Approve selected" "Velg for Godkjenn valgte"
+    pick locale "Tick several approvals to approve them together." "Kryss av flere godkjenninger for å godkjenne dem samlet."
 
 
-marked : Locale -> String
-marked locale =
-    pick locale "Selected" "Valgt"
-
-
-markedCount : Locale -> Int -> String
-markedCount locale count =
-    pick locale (String.fromInt count ++ " selected") (String.fromInt count ++ " valgt")
+decided : Locale -> String
+decided locale =
+    pick locale "Already decided" "Allerede avgjort"
 
 
 approveMarked : Locale -> String
@@ -185,9 +180,9 @@ approveMarked locale =
     pick locale "Approve selected" "Godkjenn valgte"
 
 
-clearMarked : Locale -> String
-clearMarked locale =
-    pick locale "Clear selection" "Fjern valget"
+onlyApprovals : Locale -> String
+onlyApprovals locale =
+    pick locale "Some of these are not for you to approve." "Noen av disse er ikke til godkjenning hos deg."
 
 
 oneKind : Locale -> String

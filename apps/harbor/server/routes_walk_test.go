@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -12,7 +11,7 @@ import (
 // not is refused with 403. The rules behind them have their own tests.
 func TestReadRoutesByRoleOverHTTP(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	var shipment, delivery, day string
 	if e := s.db.QueryRow(`SELECT id, CASE WHEN COALESCE(json_extract(data,'$.delivery'),'')='' THEN id ELSE json_extract(data,'$.delivery') END, date FROM records WHERE org='harbor' AND kind='shipments' AND status IN ('planned','picking') ORDER BY date LIMIT 1`).Scan(&shipment, &delivery, &day); e != nil {
@@ -63,7 +62,7 @@ func TestReadRoutesByRoleOverHTTP(t *testing.T) {
 // klar-go's own sign-in route and the contract are open to everybody.
 func TestOpenRoutes(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	answer := httpCall(t, http.DefaultClient, "GET", server.URL+"/api/v1/contract", nil)
 	var body map[string]any
@@ -85,7 +84,7 @@ func TestOpenRoutes(t *testing.T) {
 // client), its scripts and its style sheet, and nothing else of the folder.
 func TestEmbeddedClientIsServed(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "", true))
+	server := serve(newServer(s, "", true))
 	defer server.Close()
 	for path, want := range map[string]int{"/": 200, "/orders/harbor-order-1": 200, "/boot.js": 200, "/print.css": 200, "/embed.go": 404, "/missing.js": 404, "/..%2fgo.mod": 404} {
 		response, e := http.Get(server.URL + path)
@@ -105,7 +104,7 @@ func TestEmbeddedClientIsServed(t *testing.T) {
 // A body over the limit is refused before it is read into a command.
 func TestLargeBodyIsRefused(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	morgan := clientFor(t, server.URL, "morgan", "harbor")
 	answer := httpCall(t, morgan, "POST", server.URL+"/api/v1/scope/harbor/morgan/customers/harbor-customer-beacon/commands",

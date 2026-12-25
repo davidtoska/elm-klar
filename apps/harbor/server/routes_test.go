@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,7 +17,7 @@ import (
 
 func TestHealth(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	response, e := http.Get(server.URL + "/api/health")
 	if e != nil {
@@ -38,7 +37,7 @@ func TestHealth(t *testing.T) {
 
 func TestSecurityHeaders(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	want := map[string]string{
 		"X-Content-Type-Options":     "nosniff",
@@ -74,7 +73,7 @@ func TestSecurityHeaders(t *testing.T) {
 
 func TestOriginMismatchRefused(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	send := func(origin string) (int, string) {
 		request, _ := http.NewRequest("POST", server.URL+"/api/v1/session", bytes.NewBufferString(encoded(signInBody("morgan", "harbor"))))
@@ -103,7 +102,7 @@ func TestOriginMismatchRefused(t *testing.T) {
 
 func TestUnknownApiPathIsJson404(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	for _, path := range []string{"/api/nothing", "/api/v1", "/api/v1/scope/harbor/morgan"} {
 		response, e := http.Get(server.URL + path)
@@ -122,7 +121,7 @@ func TestUnknownApiPathIsJson404(t *testing.T) {
 // outcome, no record. The other write routes need a session and nothing else.
 func TestEveryWriteNeedsItsPermission(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	count := func() (n int) {
 		// The test's own sign-ins are recorded, so they do not count.

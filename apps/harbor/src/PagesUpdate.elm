@@ -54,6 +54,7 @@ import Page.Shipments
 import Page.SignIn as SignIn
 import Page.StockLevels
 import Pages exposing (Pages, PagesMsg(..))
+import Process
 import Route exposing (Route)
 import Screen exposing (Screen(..), screenOf)
 import Task
@@ -514,6 +515,10 @@ deskDid model ( desk, cmd, out ) =
 
         Desk.Open address ->
             ( next, Cmd.batch [ mapped, Nav.pushUrl model.key address ] )
+
+        Desk.Act action ->
+            -- The queue shows its detail pane and gives it the focus; the heading of the form takes it after that.
+            ( next, Cmd.batch [ mapped, Task.perform (\_ -> CommandMsg (Command.OpenAction action)) (Process.sleep 100) ] )
 
         Desk.CloseForm ->
             ( { next | command = Command.closeEditor next.command }, mapped )

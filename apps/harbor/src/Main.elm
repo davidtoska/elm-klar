@@ -585,8 +585,8 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
-        FocusOn id ->
-            ( model, Klar.focus id NoOp )
+        FocusOn ids ->
+            ( model, Cmd.batch (List.map (\id -> Klar.focus id NoOp) ids) )
 
         NoOp ->
             ( model, Cmd.none )

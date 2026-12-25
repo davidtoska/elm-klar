@@ -272,8 +272,7 @@ open ctx scope from policy model =
                 ( modal, cmd ) =
                     Modal.open from model.modal
             in
-            -- A notice of an earlier refusal would lie over the buttons of the dialog.
-            ( { model | form = Just form, modal = modal, toast = Toast.dismissAll model.toast }, Cmd.batch [ Cmd.map FormMsg formCmd, Cmd.map ModalMsg cmd ], Stay )
+            ( { model | form = Just form, modal = modal }, Cmd.batch [ Cmd.map FormMsg formCmd, Cmd.map ModalMsg cmd ], Stay )
 
         Nothing ->
             ( model, Cmd.none, Stay )

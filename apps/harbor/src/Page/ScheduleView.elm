@@ -98,7 +98,7 @@ view ctx model =
         , toolbar ctx model
         , utilisation ctx model
         , Splitter.view SplitMsg
-            [ Splitter.height 760, Splitter.stackBelow 760, Splitter.settings ctx.settings ]
+            [ Splitter.height 760, Splitter.stackBelow 760, Splitter.stackedAsContent, Splitter.settings ctx.settings ]
             model.split
             [ Splitter.pane (T.toSchedule locale) (aside ctx model) |> Splitter.minPixels 270
             , Splitter.pane (T.plan locale) (gridView ctx model) |> Splitter.minPixels 420

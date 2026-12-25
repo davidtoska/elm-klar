@@ -517,6 +517,7 @@ deskView model ctx =
         , blocked = Command.isOpen model.command || Command.isBusy model.command
         , noOp = NoOp
         }
+        (shortcuts model)
         (scoped model)
         (screenOf ctx.user model.route)
         model.pages.desk

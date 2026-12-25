@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -99,7 +98,7 @@ func TestPolicyChangesTheSteps(t *testing.T) {
 
 func TestPolicyCountEndpoint(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	client := clientFor(t, server.URL, "drew", "harbor")
 	base := server.URL + "/api/v1/scope/harbor/drew/policies/"
@@ -143,7 +142,7 @@ func TestPolicyCountEndpoint(t *testing.T) {
 
 func TestMatchingSettingsBounds(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	put := func(who string, body Object) (int, string) {
 		response := httpCall(t, clientFor(t, server.URL, who, "harbor"), "PUT", server.URL+"/api/v1/scope/harbor/"+who+"/settings/matching", body)

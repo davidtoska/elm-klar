@@ -149,9 +149,14 @@ isDirty state =
     state.editor |> Maybe.map .dirty |> Maybe.withDefault False
 
 
-openedBy : State -> String
+openedBy : State -> List String
 openedBy state =
-    state.editor |> Maybe.map (\editor -> "action-" ++ editor.action.id) |> Maybe.withDefault ""
+    case state.editor of
+        Just editor ->
+            List.map (\page -> page ++ "-" ++ editor.action.id) [ "action", "work", "portal" ]
+
+        Nothing ->
+            []
 
 
 closeEditor : State -> State

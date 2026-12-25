@@ -5,13 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/davidtoska/elm-klar/klar-go/klartest"
 )
 
 // The budgets of COMMON 2.6 and of plans/apps/harbor.md section 6, inside the server and at the
@@ -61,7 +60,7 @@ func fullSeedServer(t *testing.T) (*Store, *httptest.Server) {
 			t.Fatal(e)
 		}
 	}
-	server := httptest.NewServer(newServer(full.store, "../public", true))
+	server := serve(newServer(full.store, "../public", true))
 	t.Cleanup(server.Close)
 	return full.store, server
 }
@@ -108,67 +107,36 @@ func TestListBudgets(t *testing.T) {
 }
 
 // TestDefaultListsUseIndexes explains the first page of every list in its default order, as the
-// route runs it: no table of more than 5 000 rows is read from end to end.
+// route runs it: no table of more than 5 000 rows is read from end to end. The stock ledger
+// scrolls with a query of its own, so its export, the same list in the same order, stands for it.
 func TestDefaultListsUseIndexes(t *testing.T) {
 	s, server := fullSeedServer(t)
-	scanned := regexp.MustCompile(`^SCAN (\w+)`)
+	unpaged := map[string]bool{"replenishment": true, "receiving": true, "work": true}
 	for _, list := range budgetLists {
-		var seen []List
-		listSeen = func(l *List) { seen = append(seen, *l) }
-		response := httpCall(t, clientFor(t, server.URL, list.who, "harbor"), "GET", server.URL+"/api/v1/scope/harbor/"+list.who+"/"+list.path, nil)
-		listSeen = nil
-		response.Body.Close()
-		if len(seen) == 0 {
-			t.Logf("%s: not a paged list; TestListBudgets holds it", list.path)
+		if unpaged[list.path] {
+			continue // no klar.List; TestListBudgets holds it
 		}
-		for _, l := range seen {
-			order, e := l.orderBy(url.Values{})
-			if e != nil {
-				t.Fatal(e)
-			}
-			query := "SELECT " + l.Columns + " FROM " + l.From + " WHERE " + strings.Join(l.where, " AND ") + " ORDER BY " + order + " LIMIT 50"
-			plan := explained(t, s, query, append(append([]any{}, l.FromArgs...), l.args...))
-			t.Logf("%s: %s", list.path, strings.Join(plan, " | "))
-			for _, line := range plan {
-				hit := scanned.FindStringSubmatch(line)
-				if hit == nil || strings.Contains(line, "USING") || strings.Contains(line, "VIRTUAL TABLE") {
-					continue
-				}
-				table := hit[1]
-				if named := regexp.MustCompile(`(\w+) (?:AS )?` + table + `\b`).FindStringSubmatch(query); named != nil && !strings.EqualFold(named[1], "from") && !strings.EqualFold(named[1], "join") {
-					table = named[1]
-				}
-				var rows int
-				if e := s.db.QueryRow("SELECT count(*) FROM " + table).Scan(&rows); e != nil {
-					t.Errorf("%s: which table is %s? %v", list.path, hit[1], e)
-				} else if rows > 5000 {
-					t.Errorf("%s reads all %d rows of %s: %s", list.path, rows, table, strings.Join(plan, " | "))
-				}
+		path := list.path
+		if path == "movements" {
+			path += "/export.csv"
+		}
+		r := httptest.NewRequest("GET", server.URL+"/api/v1/scope/harbor/"+list.who+"/"+path, nil)
+		for _, cookie := range clientFor(t, server.URL, list.who, "harbor").Jar.Cookies(r.URL) {
+			r.AddCookie(cookie)
+		}
+		scans, e := klartest.Scans(server.Config.Handler, r)
+		if e != nil {
+			t.Error(e)
+		}
+		for _, table := range scans {
+			var rows int
+			if e := s.db.QueryRow("SELECT count(*) FROM " + table).Scan(&rows); e != nil {
+				t.Errorf("%s: %v", list.path, e)
+			} else if rows > 5000 {
+				t.Errorf("%s reads all %d rows of %s", list.path, rows, table)
 			}
 		}
 	}
-}
-
-func explained(t *testing.T, s *Store, query string, args []any) []string {
-	t.Helper()
-	rows, e := s.db.Query("EXPLAIN QUERY PLAN "+query, args...)
-	if e != nil {
-		t.Fatalf("%v: %s", e, query)
-	}
-	defer rows.Close()
-	plan := []string{}
-	for rows.Next() {
-		var id, parent, unused int
-		var detail string
-		if e = rows.Scan(&id, &parent, &unused, &detail); e != nil {
-			t.Fatal(e)
-		}
-		plan = append(plan, detail)
-	}
-	if e = rows.Err(); e != nil {
-		t.Fatal(e)
-	}
-	return plan
 }
 
 // TestCommandBudgetOnFullSeed runs journey J01, then a quotation of 250 lines through to the

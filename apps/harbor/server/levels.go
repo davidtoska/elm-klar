@@ -79,14 +79,15 @@ func (o Operation) flushLevels() error {
 
 const openPurchaseStates = `'placed','acknowledged','delayed','partially received'`
 
-// recomputeLevels rebuilds the rows of the pairs, with statements prepared once (an order of 250
+// recomputeLevels rebuilds the rows of the pairs, with each statement prepared once (an order of 250
 // lines touches as many pairs). on_hand is every ledger unit of the pair, held the part of it in
 // batches that are not available, reserved what reservations hold (their batches come from the
 // ledger lines: a batch that holds a reservation has some), incoming what open purchases still
 // owe plus transfers in transit toward the warehouse, value the ledger quantity at each
 // movement's unit cost. A pair with nothing in it has no row.
 func recomputeLevels(db DB, org string, pairs []pair) error {
-	// KLAR-GO GAP: klar.DB has no Prepare; both values behind it (*sql.DB and *sql.Tx) do.
+	// KLAR-GO GAP: a change keeps the statement of an Exec, not of a QueryRow, and klar.DB has no
+	// Prepare; the values behind it do. The four reads of a pair are prepared here.
 	ready, ok := db.(interface {
 		Prepare(string) (*sql.Stmt, error)
 	})
@@ -102,13 +103,10 @@ func recomputeLevels(db DB, org string, pairs []pair) error {
 		defer statement.Close()
 		read[i] = statement
 	}
-	write, e := ready.Prepare(`INSERT INTO stock_levels(org,product,warehouse,on_hand,held,reserved,incoming,value) VALUES(?,?,?,?,?,?,?,?)
-ON CONFLICT(org,product,warehouse) DO UPDATE SET on_hand=excluded.on_hand,held=excluded.held,reserved=excluded.reserved,incoming=excluded.incoming,value=excluded.value`)
-	if e != nil {
-		return e
-	}
-	defer write.Close()
+	const write = `INSERT INTO stock_levels(org,product,warehouse,on_hand,held,reserved,incoming,value) VALUES(?,?,?,?,?,?,?,?)
+ON CONFLICT(org,product,warehouse) DO UPDATE SET on_hand=excluded.on_hand,held=excluded.held,reserved=excluded.reserved,incoming=excluded.incoming,value=excluded.value`
 	for _, p := range pairs {
+		var e error
 		var onHand, value, held, reserved, transit, owed int64
 		for i, into := range [][]any{{&onHand, &value, &held}, {&reserved}, {&transit}, {&owed}} {
 			if e := read[i].QueryRow(org, p[0], p[1]).Scan(into...); e != nil {
@@ -118,7 +116,7 @@ ON CONFLICT(org,product,warehouse) DO UPDATE SET on_hand=excluded.on_hand,held=e
 		if onHand == 0 && held == 0 && reserved == 0 && transit+owed == 0 && value == 0 {
 			_, e = db.Exec(`DELETE FROM stock_levels WHERE org=? AND product=? AND warehouse=?`, org, p[0], p[1])
 		} else {
-			_, e = write.Exec(org, p[0], p[1], onHand, held, reserved, transit+owed, value)
+			_, e = db.Exec(write, org, p[0], p[1], onHand, held, reserved, transit+owed, value)
 		}
 		if e != nil {
 			return e

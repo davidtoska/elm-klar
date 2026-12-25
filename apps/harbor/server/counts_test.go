@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -71,7 +70,7 @@ func counted(lines []countLine, differences ...int64) string {
 
 func TestBlindCountHidesExpected(t *testing.T) {
 	s, _ := testStore(t)
-	app := httptest.NewServer(newServer(s, "../public", true))
+	app := serve(newServer(s, "../public", true))
 	defer app.Close()
 	r := newCount(t, s, "sam", firstBin(t, s))
 	r = command(t, s, "sam", r, "enter", fields("lines", counted(readLines(t, s, r), 1)))
@@ -115,7 +114,7 @@ func TestCountEnterTwice(t *testing.T) {
 	lines := readLines(t, s, r)
 	mustError(t, tryCommand(s, "sam", r, "submit", nil), "notCounted")
 	c := Command{ID: newID("test-count"), Action: "enter", Revision: r.Revision, Fields: fields("lines", counted(lines[:1], 2))}
-	app := httptest.NewServer(newServer(s, "../public", true))
+	app := serve(newServer(s, "../public", true))
 	defer app.Close()
 	sam := clientFor(t, app.URL, "sam", "harbor")
 	for range 2 { // an unanswered save is sent again with the same id

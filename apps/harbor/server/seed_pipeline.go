@@ -318,6 +318,9 @@ func (g *gen) openPurchases() {
 			due = g.wd(1 + g.intn(15))
 			if i-awaiting < dueToday {
 				due = g.wd(0)
+			} else if end := g.date(14); i-awaiting < 6 && due > end {
+				// Each warehouse has two inside the two weeks the receiving desk shows, also over the holidays.
+				due = workday(mustDay(end).AddDate(0, 0, 1), -1).Format("2006-01-02")
 			}
 		}
 		for k, p := range g.pickDistinct(pool, g.between(1, 4)) {

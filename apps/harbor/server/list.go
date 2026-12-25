@@ -44,15 +44,9 @@ type List struct {
 // Page is one answer of a paged list.
 type Page = klar.Page
 
-// listSeen is set by TestDefaultListsUseIndexes only: it explains each list a route runs.
-var listSeen func(*List)
-
 // toKlar is the list as klar-go runs it (Ctx.Page, Ctx.All): Harbor's filters, dates and search
 // are already conditions of the list (apply, Search).
 func (l *List) toKlar() *klar.List {
-	if listSeen != nil {
-		listSeen(l)
-	}
 	k := &klar.List{Columns: l.Columns, From: l.From, FromArgs: l.FromArgs, Sorts: l.Sorts, Sort: l.Sort, Desc: l.Desc, Key: l.Key, PageSize: 50, MaxPageSize: 100}
 	if len(l.where) > 0 {
 		k.Where(strings.Join(l.where, " AND "), l.args...)
@@ -315,8 +309,8 @@ func (s *Server) paged(kc *klar.Ctx[*Member], l *List, search []string, scan fun
 	return kc.Page(l.toKlar(), scan)
 }
 
-// KLAR-GO GAP: klar.List pages only; a scrolling block (offset, limit) with the sum of a column
-// over the rows it matches is Harbor's own query below.
+// KLAR-GO GAP: Ctx.Page answers page and pageSize; it has no offset and limit, so the stock ledger's
+// block is Harbor's own query. Its conditions are klar-go's (Ctx.Filter), and so could the sum be.
 // scrolled runs a list as blocks: offset (from 0) and limit (1 to 200, 100 when absent).
 func (s *Server) scrolled(kc *klar.Ctx[*Member], l *List, search []string, sumOf string, scan func(*sql.Rows) (any, error)) (Object, error) {
 	v := kc.R.URL.Query()

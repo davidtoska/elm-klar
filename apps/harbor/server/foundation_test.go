@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -104,7 +103,7 @@ func TestIdempotencyRestartAndKeyReuse(t *testing.T) {
 	// answer back and runs nothing; the same id with other content is refused.
 	c := Command{ID: "durable-placement-key", Action: "place", Revision: p.Revision, Fields: map[string]string{}}
 	route := "/api/v1/purchases/" + p.ID + "/commands"
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	response := httpCall(t, clientFor(t, server.URL, "lin", "harbor"), "POST", server.URL+route, c)
 	first := bodyText(t, response)
 	server.Close()
@@ -117,7 +116,7 @@ func TestIdempotencyRestartAndKeyReuse(t *testing.T) {
 		t.Fatal(e)
 	}
 	s.db = reopened.db
-	server = httptest.NewServer(newServer(reopened, "../public", true))
+	server = serve(newServer(reopened, "../public", true))
 	defer server.Close()
 	lin := clientFor(t, server.URL, "lin", "harbor")
 	if second := bodyText(t, httpCall(t, lin, "POST", server.URL+route, c)); second != first {
@@ -137,7 +136,7 @@ func TestIdempotencyRestartAndKeyReuse(t *testing.T) {
 
 func TestHTTPScopesCSRFExpiryAndRevocation(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	riley := clientFor(t, server.URL, "riley", "harbor")
 	for _, path := range []string{"/api/v1/documents/harbor-document-001", "/api/v1/customers/cove-customer-beacon", "/api/v1/stock/harbor-batch-000"} {
@@ -185,7 +184,7 @@ func TestHTTPScopesCSRFExpiryAndRevocation(t *testing.T) {
 
 func TestLostHTTPAcknowledgementReconciles(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	client := clientFor(t, server.URL, "morgan", "harbor")
 	c := Command{ID: "lost-response-create-customer", Action: "create", Fields: fields("title", "One customer", "orgNumber", "987654031", "email", "one@example.invalid")}
@@ -218,7 +217,7 @@ func TestLostHTTPAcknowledgementReconciles(t *testing.T) {
 
 func TestClientWorkspaceBindingPreventsCrossTabDisclosure(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	client := clientFor(t, server.URL, "drew", "cove")
 	response := httpCall(t, client, "GET", server.URL+"/api/v1/scope/harbor/morgan/orders", nil)

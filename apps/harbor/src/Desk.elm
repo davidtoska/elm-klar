@@ -12,6 +12,7 @@ import Context exposing (Context)
 import Html exposing (Html)
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote exposing (Remote)
+import Klar.Shortcut exposing (Shortcut)
 import Page.Audit
 import Page.Discussion as Discussion
 import Page.Home
@@ -81,6 +82,7 @@ type Out
     = Stay
     | CloseForm
     | Open String
+    | Act Action
     | Replace String
     | SignedOut Failure
 
@@ -492,6 +494,9 @@ update env msg model =
                 Page.Work.Open address ->
                     Open address
 
+                Page.Work.Act action ->
+                    Act action
+
                 Page.Work.SignedOut failure ->
                     SignedOut failure
             )
@@ -730,14 +735,14 @@ overlays ctx screen model =
                 []
 
 
-view : Context -> (Msg -> msg) -> Parts.Config msg -> (String -> String) -> Screen -> Model -> Html msg
-view ctx toMsg config scope screen model =
+view : Context -> (Msg -> msg) -> Parts.Config msg -> List (Shortcut msg) -> (String -> String) -> Screen -> Model -> Html msg
+view ctx toMsg config shortcuts scope screen model =
     case screen of
         ShowHome ->
             Page.Home.view ctx model.home |> Html.map (HomeMsg >> toMsg)
 
         ShowWork ->
-            Page.Work.view ctx (WorkMsg >> toMsg) config model.work
+            Page.Work.view ctx (WorkMsg >> toMsg) config shortcuts model.work
 
         ShowAudit ->
             Page.Audit.view ctx scope model.audit |> Html.map (AuditMsg >> toMsg)

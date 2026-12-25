@@ -94,11 +94,11 @@ test('Approve selected: Taylor picks two purchases, reads the total and approves
   assert.ok(wanted.length >= 1);
   await withPage(async page => {
     await harborSignIn(page, server.url, { email: 'taylor@harborsupply.example', password: 'harbor-manager-1', name: 'Taylor' }, '/#/harbor/work');
+    // Each row has a checkbox; ticking it does not open the item.
     for (const item of wanted) {
-      await page.click(`#work-queue-item-${item.id}`);
-      await see(page, 'Select for Approve selected');
-      await page.wait(`document.querySelector("main h2")?.innerText.includes("${item.number}")`, 'the item');
-      await page.evaluate('document.querySelector("#work-mark").click()');
+      await page.wait(`!!document.querySelector("#work-queue-item-${item.id}")`, item.number);
+      await page.click(`#work-queue-check-${item.id}`);
+      await page.wait(`document.querySelector("#work-queue-check-${item.id}").checked`, 'the tick');
     }
     await see(page, `${wanted.length} selected`);
     await page.click('#work-approve-marked');
@@ -106,6 +106,8 @@ test('Approve selected: Taylor picks two purchases, reads the total and approves
     for (const item of wanted) await page.wait(`(document.querySelector("[role=alertdialog], [role=dialog]").innerText.includes("${item.number}"))`, item.number);
     await page.click('[role=alertdialog] button, [role=dialog] button', 'Approve selected');
     await see(page, `${wanted.length} approved, 0 refused`);
+    await page.wait('document.activeElement?.closest("#work-queue") !== null && document.activeElement !== document.body', 'the focus in the queue');
+    assert.equal(await page.evaluate('document.querySelectorAll("[id^=work-queue-check-]:checked").length'), 0, 'no tick is left');
     for (const item of wanted) assert.notEqual((await getApi(server.url, taylor, `purchases/${item.id}`)).body.view.approval.current, 0);
     assert.deepEqual(problems(page, /401/), []);
   });
@@ -152,6 +154,18 @@ test('My work in Norwegian at 390 px has no sideways scroll, and an auditor has 
     await harborSignIn(page, server.url, users.noor, '/#/harbor/work');
     await page.wait('!!document.querySelector("[id^=work-queue-item-], #work-empty")', 'the queue');
     assert.ok(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'));
+  });
+  // A narrow queue shows the list or the detail: R opens its form there, and Cancel gives the focus back.
+  await withPage(async page => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 640, height: 844, deviceScaleFactor: 1, mobile: false });
+    await offerInReview('Offer on a narrow screen');
+    await harborSignIn(page, server.url, users.noor, '/#/harbor/work');
+    await page.wait('!!document.querySelector("[id^=work-queue-item-]")', 'the queue');
+    await page.evaluate('document.querySelector("[id^=work-queue-item-]").focus()');
+    await press(page, 'r');
+    await page.wait('document.activeElement?.id === "action-heading" && document.activeElement.offsetParent !== null', 'the form is shown with the focus');
+    await page.click('button', 'Cancel editing');
+    await page.wait('document.activeElement?.id === "work-reject"', 'the focus on the button of the form');
   });
   await withPage(async page => {
     await harborSignIn(page, server.url, users.ellis);

@@ -587,7 +587,7 @@ view ctx config model =
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view [ PageHeader.title (T.listTitle locale), PageHeader.subtitle (T.intro locale) ]
         , Splitter.view (SplitMsg >> config.toMsg)
-            [ Splitter.height 720, Splitter.stackBelow 800, Splitter.settings ctx.settings ]
+            [ Splitter.height 720, Splitter.stackBelow 800, Splitter.stackedAsContent, Splitter.settings ctx.settings ]
             model.split
             [ Splitter.pane "receiving-list-pane" (listPane ctx config model)
             , Splitter.pane "receiving-work-pane" (workPane ctx config model)

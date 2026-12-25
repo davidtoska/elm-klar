@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -51,7 +50,7 @@ func deliveredToBeacon(t *testing.T, s *Store) (Record, Object) {
 // The form "New return" lists the orders goods can come back from; the parameter is for orders only.
 func TestLookupOfDeliveredOrders(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	order, _ := deliveredToBeacon(t, s)
 	riley := clientFor(t, server.URL, "riley", "harbor")
@@ -317,7 +316,7 @@ func TestIncidentHoldListsAffected(t *testing.T) {
 
 func TestReturnableRouteAndCustomerScope(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	order, line := deliveredToBeacon(t, s)
 	other, _, _ := deliveredOrder(t, s, 1)

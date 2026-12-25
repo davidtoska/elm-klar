@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -114,7 +113,7 @@ func TestPurchaseReturned(t *testing.T) {
 func TestAlreadyDecidedItem(t *testing.T) {
 	s, _ := testStore(t)
 	quote := command(t, s, "morgan", draftQuote(t, s), "submit", nil)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	noor := clientFor(t, server.URL, "noor", "harbor")
 	at := server.URL + "/api/v1/scope/harbor/noor/"

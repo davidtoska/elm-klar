@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -192,7 +191,7 @@ func TestSupplierOnTimeByMonth(t *testing.T) {
 
 func TestSupplierCreateAndEdit(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	good := fields("title", "Fjord Components", "currency", "EUR", "leadDays", "9", "minOrder", "20", "contact", "Ada", "email", "ada@fjord.example", "phone", "+47 22 00 00 00")
 	create := func(who string, f map[string]string) (Outcome, error) {
@@ -255,7 +254,7 @@ func TestSupplierCreateAndEdit(t *testing.T) {
 
 func TestBulkPlacePurchases(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	rfq := newRfq(t, s, "quantity", "10")
 	offer := answers(t, s, "casey", rfq, "", "5000", "NOK", deadline(0))

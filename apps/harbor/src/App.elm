@@ -136,7 +136,7 @@ type Msg
     | ShortcutMsg Shortcut.Msg
     | PaletteMsg Palette.Msg
     | PagesMsg PagesMsg
-    | FocusOn String
+    | FocusOn (List String)
     | NoOp
 
 
@@ -270,9 +270,8 @@ shortcuts : Model -> List (Shortcut.Shortcut Msg)
 shortcuts model =
     case currentUser model of
         Just user ->
-            Palette.shortcuts PaletteMsg
-                (context model user)
-                { search = searchBox model /= Nothing, create = createAction model /= Nothing, edit = editHref model }
+            List.map (Shortcut.map PaletteMsg)
+                (Palette.shortcuts (context model user) { search = searchBox model /= Nothing, create = createAction model /= Nothing, edit = editHref model })
                 ++ (if screen model == Just Screen.ShowQuotation then
                         [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 's')) (Copy.kind (Settings.locale model.settings) "quotations") (T.save (Settings.locale model.settings)) (QuotationMsg Page.Quotation.save) |> Shortcut.inInputs ]
 

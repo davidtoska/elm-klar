@@ -1,4 +1,4 @@
-module Page.Count exposing (Config, Model, Msg, Out(..), enter, init, isDirty, loaded, update, view)
+module Page.Count exposing (Config, Model, Msg, Out(..), enter, init, isDirty, leave, loaded, update, view)
 
 {-| Screen 53, one cycle count (H38, signature I): a sheet with one editable column while the count is
 open, and the lines by bin with their differences when it is counted. The warehouse counts blind:
@@ -71,6 +71,13 @@ type Out
 init : Model
 init =
     { count = "", rows = [], grid = Grid.init "count-grid", review = Table.init "count-review-table", saving = False, sequence = 0, problems = [], notice = Nothing }
+
+
+{-| The page is left: as new, but the sequence goes on, so no command id is used twice.
+-}
+leave : Model -> Model
+leave model =
+    { init | sequence = model.sequence + 1 }
 
 
 {-| Another count starts empty.
@@ -404,8 +411,7 @@ reviewCard ctx config model count =
                 field
 
         number id label get =
-            -- KLAR GAP: a Table column for a whole number that may be missing (there is maybeDate, no maybeInt)
-            Table.text (Table.columnId id) label (get >> Maybe.map (Format.int locale) >> Maybe.withDefault "") [ Table.alignRight, Table.sortMaybeNumber (get >> Maybe.map toFloat), Table.width 110 ]
+            Table.maybeInt (Table.columnId id) label get [ Table.width 110 ]
     in
     Card.view [ Card.title (T.lines locale), Card.id "count-review" ]
         [ Table.view (ReviewMsg >> config.toMsg)

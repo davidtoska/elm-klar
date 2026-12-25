@@ -216,8 +216,8 @@ places ctx =
     List.concatMap Tuple.second (Ui.places ctx)
 
 
-shortcuts : (Msg -> msg) -> Context -> Here -> List (Shortcut msg)
-shortcuts toMsg ctx page =
+shortcuts : Context -> Here -> List (Shortcut Msg)
+shortcuts ctx page =
     let
         locale =
             ctx.locale
@@ -233,20 +233,20 @@ shortcuts toMsg ctx page =
             places ctx
     in
     List.concat
-        [ [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) (T.groupMain locale) (T.open locale) (toMsg Open) |> Shortcut.inInputs
-          , Shortcut.shortcut (Shortcut.char '?') (T.groupMain locale) (T.help locale) (toMsg Help)
+        [ [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) (T.groupMain locale) (T.open locale) Open |> Shortcut.inInputs
+          , Shortcut.shortcut (Shortcut.char '?') (T.groupMain locale) (T.help locale) Help
           ]
-        , when page.search (Shortcut.shortcut (Shortcut.char '/') (T.groupHere locale) (T.focusSearch locale) (toMsg (Run FocusSearch)))
-        , when page.create (Shortcut.shortcut (Shortcut.char 'n') (T.groupHere locale) (T.newHere locale) (toMsg (Run (Create ""))))
+        , when page.search (Shortcut.shortcut (Shortcut.char '/') (T.groupHere locale) (T.focusSearch locale) (Run FocusSearch))
+        , when page.create (Shortcut.shortcut (Shortcut.char 'n') (T.groupHere locale) (T.newHere locale) (Run (Create "")))
         , case page.edit of
             Just href ->
-                [ Shortcut.shortcut (Shortcut.char 'e') (T.groupHere locale) (T.editRecord locale) (toMsg (Go href)) ]
+                [ Shortcut.shortcut (Shortcut.char 'e') (T.groupHere locale) (T.editRecord locale) (Go href) ]
 
             Nothing ->
                 []
         , goKeys
             |> List.filter (\( _, kind ) -> List.member kind visible)
-            |> List.map (\( key, kind ) -> Shortcut.shortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char key ]) (T.groupGo locale) (Copy.kind locale kind) (toMsg (Go (pageHref ctx kind))))
+            |> List.map (\( key, kind ) -> Shortcut.shortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char key ]) (T.groupGo locale) (Copy.kind locale kind) (Go (pageHref ctx kind)))
         ]
 
 

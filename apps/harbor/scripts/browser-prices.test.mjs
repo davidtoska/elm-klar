@@ -117,6 +117,25 @@ test('J23: a price change from the grid to the approval, and a quotation that ke
   assert.deepEqual(problems(page, allowed), []);
 }));
 
+test('Prices saved, the page left and opened again: the next save is a command of its own', { timeout: 180000 }, () => withPage(async page => {
+  const session = await apiLogin(server.url, lin);
+  const id = (await command(server.url, session, 'price-lists', standard, 'change-prices', { validFrom: await day(20) })).body.record;
+  const written = async () => (await getApi(server.url, session, `price-changes/${id}/prices?changed=true`)).body.items.length;
+  const category = (await getApi(server.url, session, `price-changes/${id}`)).body.view.categories[0].id;
+  const lines = (await getApi(server.url, session, `price-changes/${id}/prices?category=${category}`)).body.items;
+  await harborSignIn(page, server.url, lin, `/#/harbor/price-changes/${id}`);
+  for (const [row, line] of lines.slice(0, 2).entries()) {
+    await price(page, row, String(line.price / 100 + 10));
+    await page.click('#price-save');
+    for (let i = 0; i < 100 && await written() !== row + 1; i++) await new Promise(done => setTimeout(done, 100));
+    assert.equal(await written(), row + 1, `save ${row + 1} is written`);
+    await page.navigate(`${server.url}/#/harbor/price-lists/${standard}`);
+    await page.wait('!!document.querySelector("#list-prices-card")', 'the list');
+    await page.navigate(`${server.url}/#/harbor/price-changes/${id}`);
+  }
+  assert.deepEqual(problems(page, /401/), []);
+}));
+
 test('Price lists: who may read and write, in Norwegian', { timeout: 120000 }, () => withPage(async page => {
   const sam = await apiLogin(server.url, users.sam ?? { email: 'sam@harborsupply.example', password: 'harbor-warehouse-1' });
   assert.equal((await getApi(server.url, sam, `price-lists/${standard}`)).status, 403);

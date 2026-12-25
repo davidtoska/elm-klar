@@ -314,7 +314,7 @@ view ctx toMsg model =
             T.live locale
         )
     , Indicator.count
-        [ Indicator.id "notifications-unread", Indicator.tone Theme.Danger, Indicator.max 99, Indicator.ariaLabel (T.unread locale unread), Indicator.settings settings ]
+        [ Indicator.id "notifications-unread", Indicator.round, Indicator.tone Theme.Danger, Indicator.max 99, Indicator.ariaLabel (T.unread locale unread), Indicator.settings settings ]
         unread
         (Popover.view (PopoverMsg >> toMsg)
             [ Popover.icon Icon.bell

@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { browser } from '../../../scripts/lib/browser.mjs';
-import { startHarbor, users, harborSignIn, see, problems, apiLogin, getApi, checkClean, lowContrast } from './lib-harbor.mjs';
+import { browser, checkPage } from '../../../scripts/lib/browser.mjs';
+import { startHarbor, users, harborSignIn, see, problems, apiLogin, getApi, lowContrast } from './lib-harbor.mjs';
 
 // The sweep of H34: C3 in light and dark, normal and compact, on every page of the menu and a
 // record of each kind; the same pages on a phone and at 200 % zoom; where the focus is after a
@@ -50,9 +50,9 @@ async function sweep(page, hrefs, { contrast = false } = {}) {
       await open(page, href);
       const text = await page.evaluate('document.querySelector("main").innerText');
       if (/No access|Page not found/.test(text)) wrong.push(`${href}: an error page`);
-      await checkClean(page, href);
+      await checkPage(page, href);
       // The dash of an empty table cell is Klar's own faint colour (FINDINGS, H34).
-      if (contrast) wrong.push(...(await lowContrast(page)).filter(c => !c.includes('klar-table__empty')).map(c => `${href}: contrast ${c}`));
+      if (contrast) wrong.push(...(await lowContrast(page)).map(c => `${href}: contrast ${c}`));
     } catch (error) { wrong.push(error.message.split('\n').slice(0, 6).join('\n')); }
   }
   assert.deepEqual(wrong, []);

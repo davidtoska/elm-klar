@@ -1,4 +1,4 @@
-module Page.PriceChange exposing (Config, Env, Model, Msg, Out(..), init, isDirty, loaded, overlays, update, view)
+module Page.PriceChange exposing (Config, Env, Model, Msg, Out(..), init, isDirty, leave, loaded, overlays, update, view)
 
 {-| Screen 52, one price change (H37, signature H): the prices of a category in a `DataGrid`, "Adjust"
 for a whole category or list (the server does it), and the review of every changed price by category.
@@ -124,6 +124,13 @@ init =
     }
 
 
+{-| The page is left: as new, but the sequence goes on, so no command id is used twice.
+-}
+leave : Model -> Model
+leave model =
+    { init | sequence = model.sequence + 1 }
+
+
 {-| The change of the page came, new or changed: its open category and its review are read again.
 -}
 loaded : Env -> PriceChange -> Model -> ( Model, Cmd Msg )
@@ -220,9 +227,8 @@ attributes code locale sheet =
     [ Grid.ariaLabel (T.grid locale)
     , Grid.rowId Ids.string (.line >> .product)
     , Grid.remote sheet.rows
-    , -- KLAR GAP: a DataGrid column has no width, so a long product name is cut while numbers have room to spare
-      Grid.columns
-        [ Grid.computed (Grid.columnId "product") { header = T.product locale, get = \r -> r.line.sku ++ " · " ++ r.line.title } |> Grid.pinned
+    , Grid.columns
+        [ Grid.computed (Grid.columnId "product") { header = T.product locale, get = \r -> r.line.sku ++ " · " ++ r.line.title } |> Grid.width 290 |> Grid.pinned
         , amount "cost" (T.cost locale) (.line >> .cost)
         , amount "price" (T.today locale) (.line >> .price)
         , Grid.money currency nextColumn { header = T.next locale ++ " (" ++ code ++ ")", get = .next >> Maybe.andThen (Money.fromMinor currency), set = \value row -> { row | next = Maybe.map Money.toMinor value } } |> Grid.required

@@ -2,15 +2,14 @@ module Page.Work exposing (Model, Msg, Out(..), decided, enter, init, overlays, 
 
 {-| Screen 38, My work (H26): what waits for the person as a work queue. `a` approves the selected item,
 `r` opens the form that returns it, `o` opens the record. An item that another person decided
-meanwhile stays on screen and says who decided it. Several approvals of one kind can be selected
-and approved together.
+meanwhile stays on screen and says who decided it. Several approvals of one kind can be ticked
+(the checkboxes, or `x`) and approved together.
 -}
 
 import Api exposing (Failure)
 import Api.Finance as Finance
 import Api.Records exposing (Action)
 import Api.Work as Work exposing (Item, Outcome)
-import Browser.Dom as Dom
 import Command
 import Context exposing (Context)
 import Copy
@@ -18,12 +17,15 @@ import Copy.Work as T
 import Date.Text
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Klar
 import Klar.Alert as Alert
+import Klar.BulkBar as BulkBar
 import Klar.Button as Button
-import Klar.Checkbox as Checkbox
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
+import Klar.EmptyState as EmptyState
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -36,12 +38,12 @@ import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Klar.Toolbar as Toolbar
 import Klar.WorkQueue as WorkQueue
 import Page.Approval
 import Page.InvoiceParts as Parts
 import Route
-import Set exposing (Set)
-import Task
+import Set
 
 
 type alias Model =
@@ -53,7 +55,6 @@ type alias Model =
     , done : Maybe String
     , failed : Maybe String
     , outcomes : Dict String Outcome
-    , marks : Set String
     , dialog : ConfirmDialog.State
     , results : List Work.BulkLine
     , sequence : Int
@@ -66,8 +67,8 @@ type Msg
     | Approve String
     | Approved Item (Result Failure ())
     | GotOutcome String (Result Failure Outcome)
-    | Mark String Bool
-    | ClearMarks
+    | Return String
+    | ClearChecked
     | AskAll
     | ApproveAll
     | ApprovedAll (Result Failure (List Work.BulkLine))
@@ -82,6 +83,7 @@ type Out
     = Stay
     | CloseForm
     | Open String
+    | Act Action
     | SignedOut Failure
 
 
@@ -89,22 +91,16 @@ type alias Scope =
     String -> String
 
 
-queueId : String
-queueId =
-    "work-queue"
-
-
 init : Model
 init =
     { items = Remote.NotAsked
     , more = False
-    , queue = WorkQueue.init queueId
+    , queue = WorkQueue.init "work-queue"
     , held = False
     , busy = Nothing
     , done = Nothing
     , failed = Nothing
     , outcomes = Dict.empty
-    , marks = Set.empty
     , dialog = ConfirmDialog.init "work-approve-dialog"
     , results = []
     , sequence = 0
@@ -218,26 +214,22 @@ update locked ctx scope msg model =
         GotOutcome id result ->
             case result of
                 Ok outcome ->
-                    ( { model | outcomes = Dict.insert id outcome model.outcomes, marks = Set.remove id model.marks }, Cmd.none, Stay )
+                    ( uncheck id { model | outcomes = Dict.insert id outcome model.outcomes }, Cmd.none, Stay )
 
                 Err failure ->
                     ( { model | failed = Just (Api.message ctx.locale failure) }, Cmd.none, Stay )
 
-        Mark id on ->
-            ( { model
-                | marks =
-                    if on then
-                        Set.insert id model.marks
+        Return id ->
+            -- The form opens in the detail pane, which a narrow queue shows instead of the list.
+            case find id model |> Maybe.andThen (actionOf "reject") of
+                Just action ->
+                    ( model, Cmd.map QueueMsg (WorkQueue.focusDetail model.queue), Act action )
 
-                    else
-                        Set.remove id model.marks
-              }
-            , Cmd.none
-            , Stay
-            )
+                Nothing ->
+                    ( model, Cmd.none, Stay )
 
-        ClearMarks ->
-            ( { model | marks = Set.empty }, Cmd.none, Stay )
+        ClearChecked ->
+            ( setChecked [] model, Klar.focus barId Focused, Stay )
 
         AskAll ->
             ConfirmDialog.open "work-approve-marked" model.dialog
@@ -266,15 +258,15 @@ update locked ctx scope msg model =
                     { model
                         | dialog = dialog
                         , results = results
-                        , marks = Set.empty
                         , sequence = model.sequence + 1
                         , items = Remote.map (List.filter (\item -> not (List.member item.id gone))) model.items
                     }
 
                 ( next, cmd ) =
-                    enter scope (selectSomething left)
+                    enter scope (selectSomething (setChecked [] left))
             in
-            ( next, Cmd.batch [ Cmd.map DialogMsg dialogCmd, cmd ], CloseForm )
+            -- The button that opened the question goes away with the ticks.
+            ( next, Cmd.batch [ Cmd.map DialogMsg dialogCmd, cmd, focusQueue next ], CloseForm )
 
         ApprovedAll (Err failure) ->
             if failure.status == 401 then
@@ -344,11 +336,10 @@ got scope answer model =
             { model
                 | items = Remote.Loaded items
                 , more = answer.more
-                , marks = Set.filter known model.marks
                 , outcomes = Dict.filter (\id _ -> not (known id)) model.outcomes
             }
     in
-    ( selectSomething next
+    ( selectSomething (setChecked (List.filter known (checked model)) next)
     , case vanished of
         Just item ->
             if Dict.member item.id model.outcomes then
@@ -418,19 +409,34 @@ goOn scope id model =
             enter scope
                 { model
                     | items = Remote.map (List.filter (\item -> item.id /= id)) model.items
-                    , marks = Set.remove id model.marks
                     , queue = WorkQueue.setSelected Ids.string next model.queue
                 }
     in
-    ( asked, Cmd.batch [ cmd, next |> Maybe.map focusRow |> Maybe.withDefault Cmd.none ] )
+    ( uncheck id asked, Cmd.batch [ cmd, focusQueue asked ] )
 
 
-{-| -- KLAR GAP: WorkQueue has no command that moves the focus to the selected row after `setSelected`,
-so the row's id is written out here.
+{-| To the row of the selected item; to the queue itself when nothing is left.
 -}
-focusRow : String -> Cmd Msg
-focusRow id =
-    Task.attempt (\_ -> Focused) (Dom.focus (queueId ++ "-item-" ++ id))
+focusQueue : Model -> Cmd Msg
+focusQueue model =
+    Cmd.map QueueMsg (WorkQueue.focusSelected model.queue)
+
+
+{-| The ids of the ticked items on screen.
+-}
+checked : Model -> List String
+checked model =
+    WorkQueue.checkedIds Ids.string (List.map .id (loaded model)) model.queue
+
+
+setChecked : List String -> Model -> Model
+setChecked ids model =
+    { model | queue = WorkQueue.setCheckedIds Ids.string ids model.queue }
+
+
+uncheck : String -> Model -> Model
+uncheck id model =
+    setChecked (List.filter ((/=) id) (checked model)) model
 
 
 {-| A form of the selected item (return it, start a task) is saved: on to the next item.
@@ -455,51 +461,65 @@ canApprove model item =
     isApproval item && not (Dict.member item.id model.outcomes)
 
 
+{-| The ticked items that can be approved.
+-}
 marked : Model -> List Item
 marked model =
-    loaded model |> List.filter (\item -> Set.member item.id model.marks && canApprove model item)
+    let
+        ids =
+            checked model
+    in
+    loaded model |> List.filter (\item -> List.member item.id ids && canApprove model item)
 
 
-view : Context -> (Msg -> msg) -> Parts.Config msg -> Model -> Html msg
-view ctx toMsg config model =
+{-| `shortcuts` is the application's list, so that the rows leave `g o` to it.
+-}
+view : Context -> (Msg -> msg) -> Parts.Config msg -> List (Shortcut.Shortcut any) -> Model -> Html msg
+view ctx toMsg config shortcuts model =
     let
         locale =
             ctx.locale
 
-        rejectOf id =
-            find id model
-                |> Maybe.andThen (\item -> actionOf "reject" item)
-                |> Maybe.map (Command.OpenAction >> config.command)
-                |> Maybe.withDefault config.noOp
+        severalToApprove =
+            List.any isApproval (loaded model)
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view [ PageHeader.title (T.work locale), PageHeader.subtitle (T.intro locale) ]
         , notices ctx toMsg model
-        , markedBar ctx toMsg model
-        , if Remote.toMaybe model.items == Just [] then
-            Alert.view [ Alert.tone Theme.Success, Alert.id "work-empty", Alert.settings ctx.settings ] (T.empty locale)
+        , if severalToApprove then
+            checkedBar ctx toMsg model
 
           else
-            WorkQueue.view (QueueMsg >> toMsg)
-                [ WorkQueue.searchable
-                , WorkQueue.settings ctx.settings
-                , WorkQueue.onRetry config.refresh
-                , WorkQueue.meta (meta ctx model)
-                , WorkQueue.onKey
-                    [ { keys = Shortcut.char 'a', label = T.approve locale, onPress = Approve >> toMsg }
-                    , { keys = Shortcut.char 'r', label = T.reject locale, onPress = rejectOf }
-                    , { keys = Shortcut.char 'o', label = T.open locale, onPress = OpenItem >> toMsg }
-                    ]
+            Html.text ""
+        , WorkQueue.view (QueueMsg >> toMsg)
+            ([ WorkQueue.searchable
+             , WorkQueue.settings ctx.settings
+             , WorkQueue.onRetry config.refresh
+             , WorkQueue.emptyState [ EmptyState.icon Icon.checkCircle, EmptyState.title (T.empty locale) ]
+             , WorkQueue.meta (meta ctx model)
+             , WorkQueue.appShortcuts shortcuts
+             , WorkQueue.onKey
+                [ { keys = Shortcut.char 'a', label = T.approve locale, onPress = Approve >> toMsg }
+                , { keys = Shortcut.char 'r', label = T.reject locale, onPress = Return >> toMsg }
+                , { keys = Shortcut.char 'o', label = T.open locale, onPress = OpenItem >> toMsg }
                 ]
-                { label = T.queue locale
-                , items = model.items
-                , ids = Ids.string
-                , id = .id
-                , title = name
-                , summary = \item -> T.why locale item.why ++ " · " ++ firstOf item.party item.title
-                , detail = detail ctx toMsg config model
-                }
-                model.queue
+             ]
+                ++ (if severalToApprove then
+                        [ WorkQueue.selectable ]
+
+                    else
+                        []
+                   )
+            )
+            { label = T.queue locale
+            , items = model.items
+            , ids = Ids.string
+            , id = .id
+            , title = name
+            , summary = \item -> T.why locale item.why ++ " · " ++ firstOf item.party item.title
+            , detail = detail ctx toMsg config model
+            }
+            model.queue
         , if model.more then
             Text.caption (T.more locale)
 
@@ -545,21 +565,30 @@ meta ctx model item =
                     Nothing
             }
           ]
-        , if Set.member item.id model.marks then
-            [ { text = T.marked ctx.locale, tone = Just Theme.Info } ]
+        , if Dict.member item.id model.outcomes then
+            [ { text = T.decided ctx.locale, tone = Just Theme.Warning } ]
 
           else
             []
         ]
 
 
+{-| What a key or a button led to. Above the queue, where it is seen also when a narrow queue shows the
+list alone.
+-}
 notices : Context -> (Msg -> msg) -> Model -> Html msg
 notices ctx toMsg model =
     let
         refused =
             List.filter (.done >> not) model.results
     in
-    if not (List.isEmpty model.results) then
+    if model.held then
+        Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.id "work-held", Alert.settings ctx.settings ] (T.formOpen ctx.locale)
+
+    else if model.failed /= Nothing then
+        Alert.view [ Alert.tone Theme.Danger, Alert.id "work-failed", Alert.settings ctx.settings ] (Maybe.withDefault "" model.failed)
+
+    else if not (List.isEmpty model.results) then
         Alert.view
             [ Alert.tone
                 (if List.isEmpty refused then
@@ -587,39 +616,51 @@ notices ctx toMsg model =
                 Html.text ""
 
 
-{-| -- KLAR GAP: a WorkQueue row takes no checkbox, so items are selected from the detail pane and the selection is
-summed up in a bar above the queue.
+barId : String
+barId =
+    "work-bulk"
+
+
+{-| The ticked items: the sum, and one decision for all of them when they are approvals of one kind.
 -}
-markedBar : Context -> (Msg -> msg) -> Model -> Html msg
-markedBar ctx toMsg model =
+checkedBar : Context -> (Msg -> msg) -> Model -> Html msg
+checkedBar ctx toMsg model =
     let
         items =
             marked model
 
+        count =
+            List.length (checked model)
+
         oneKind =
             List.map .kind items |> Set.fromList |> Set.size |> (==) 1
+
+        -- Tasks in the queue can be ticked too; they are not approved.
+        obstacle =
+            if List.length items < count then
+                Just (T.onlyApprovals ctx.locale)
+
+            else if count > 0 && not oneKind then
+                Just (T.oneKind ctx.locale)
+
+            else
+                Nothing
     in
-    if List.isEmpty items then
-        Html.text ""
-
-    else
-        Layout.row [ Layout.gap 3, Layout.wrap ]
-            [ Text.strong (T.markedCount ctx.locale (List.length items) ++ " · " ++ total ctx.locale items)
-            , Button.view
-                [ Button.primary
-                , Button.id "work-approve-marked"
-                , Button.disabled (not oneKind)
-                , Button.onClick (toMsg AskAll)
-                , Button.settings ctx.settings
-                ]
-                (T.approveMarked ctx.locale)
-            , Button.view [ Button.ghost, Button.id "work-clear-marked", Button.onClick (toMsg ClearMarks), Button.settings ctx.settings ] (T.clearMarked ctx.locale)
-            , if oneKind then
-                Html.text ""
-
-              else
-                Text.caption (T.oneKind ctx.locale)
+    BulkBar.view [ BulkBar.id barId, BulkBar.settings ctx.settings ]
+        { toolbar = Toolbar.view [ Toolbar.ariaLabel (T.approveMarked ctx.locale) ] [ Toolbar.label (T.mark ctx.locale) ]
+        , selected = count
+        , onClear = toMsg ClearChecked
+        }
+        [ Button.view
+            [ Button.primary
+            , Button.id "work-approve-marked"
+            , Button.disabled (obstacle /= Nothing)
+            , Button.onClick (toMsg AskAll)
+            , Button.settings ctx.settings
             ]
+            (T.approveMarked ctx.locale)
+        , Text.caption (obstacle |> Maybe.withDefault (total ctx.locale items))
+        ]
 
 
 {-| The sum per currency: "NOK 12 000.00 + EUR 300.00".
@@ -652,21 +693,10 @@ detail ctx toMsg config model item =
     in
     Layout.stack [ Layout.gap 4 ]
         [ Text.heading (item.title |> orNumber item.number)
-        , if model.held then
-            Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.id "work-held", Alert.settings ctx.settings ] (T.formOpen locale)
-
-          else
-            Html.text ""
         , case outcome of
             Just decision ->
                 Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.id "work-decided", Alert.settings ctx.settings ]
                     (T.alreadyDecided locale { by = decision.by, action = decision.action, at = Date.posixFromIso decision.at |> Maybe.map (Settings.dateTime ctx.settings) |> Maybe.withDefault decision.at })
-
-            Nothing ->
-                Html.text ""
-        , case model.failed of
-            Just message ->
-                Alert.view [ Alert.tone Theme.Danger, Alert.id "work-failed", Alert.settings ctx.settings ] message
 
             Nothing ->
                 Html.text ""
@@ -693,16 +723,6 @@ detail ctx toMsg config model item =
                 , fact (T.waited locale) (T.age locale item.age)
                 ]
             )
-        , if canApprove model item then
-            Checkbox.view
-                [ Checkbox.id "work-mark"
-                , Checkbox.label (T.mark locale)
-                , Checkbox.checked (Set.member item.id model.marks)
-                , Checkbox.onCheck (Mark item.id >> toMsg)
-                ]
-
-          else
-            Html.text ""
         , item.approval |> Maybe.map (Page.Approval.view ctx) |> Maybe.withDefault (Html.text "")
         ]
 

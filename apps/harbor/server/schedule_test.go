@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -132,7 +131,7 @@ type scheduleAnswer struct {
 
 func TestBacklogListsUnbookedWork(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	client := clientFor(t, server.URL, "alex", "harbor")
 	base := server.URL + "/api/v1/scope/harbor/alex/"

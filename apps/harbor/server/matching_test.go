@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -156,7 +155,7 @@ func TestSettlementNeverExceedsTotal(t *testing.T) {
 
 func TestMatchLinesAndRoles(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	// A six-line invoice where one line differs: exactly that line carries a code.
 	var id string
@@ -204,7 +203,7 @@ func TestMatchLinesAndRoles(t *testing.T) {
 // second run refuses the order by name.
 func TestCreateInvoicesBulk(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	ready, e := recordsWhere(s.db, `org='harbor' AND kind='orders' AND status='fulfilled' AND json_extract(data,'$.financial')='not invoiced' ORDER BY id LIMIT 2`)
 	if e != nil || len(ready) == 0 {

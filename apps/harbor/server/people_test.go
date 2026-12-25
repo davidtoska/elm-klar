@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/csv"
 	"encoding/json"
-	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -25,7 +24,7 @@ func fieldProblem(t *testing.T, e error, field string) {
 
 func TestInviteAndDeactivate(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	invite := func(who string, f map[string]string) (Outcome, error) {
 		return s.execute(actor(who), "memberships", "", Command{ID: newID("test"), Action: "create", Fields: f})
@@ -164,7 +163,7 @@ func TestRoleAndLimitRules(t *testing.T) {
 
 func TestPermissionsMatrixEndpoint(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	for _, p := range personas {
 		client := clientFor(t, server.URL, p.ID, "harbor")
@@ -232,7 +231,7 @@ func TestPermissionsMatrixEndpoint(t *testing.T) {
 
 func TestAuditListFilters(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	command(t, s, "morgan", record(t, s, "harbor-customer-beacon"), "edit-site", fields("site", "site-12", "contact", "Ada, facilities", "access", "Weekdays 09:00–16:00"))
 	command(t, s, "drew", membershipOf(t, s, "noor"), "set-limit", fields("limit", "100", "reason", "Less for now"))
@@ -325,7 +324,7 @@ func TestAuditListFilters(t *testing.T) {
 
 func TestAuditExportCsv(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	command(t, s, "morgan", record(t, s, "harbor-customer-beacon"), "edit-site", fields("site", "site-12", "contact", "Ada", "access", "Weekdays 09:00–16:00"))
 	ellis := clientFor(t, server.URL, "ellis", "harbor")

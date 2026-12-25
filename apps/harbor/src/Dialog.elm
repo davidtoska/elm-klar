@@ -3,7 +3,9 @@ module Dialog exposing (Command, Config, Model, Msg, Out(..), init, isDirty, ope
 {-| A form in a dialog that sends one business action: open, submit, wait, close. The page that uses it
 gives the `Klar.Form` and draws the fields; this keeps the state, the command id and the focus.
 
-    -- KLAR GAP: Klar.Form and Klar.Modal have no state machine of their own for a form in a dialog.
+    -- KLAR GAP: no module holds a form in a dialog as one state: `Klar.Form` ends a submission and `Klar.Modal`
+    -- opens and closes, but the ticket, the command id that a lost answer keeps, the closing after a success
+    -- and the refusal shown in the open dialog are wired here.
 
 
 

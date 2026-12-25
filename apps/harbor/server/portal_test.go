@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -39,7 +38,7 @@ func walkKeys(t *testing.T, path string, v any) {
 func TestPortalNeverReturnsCostMarginSupplier(t *testing.T) {
 	s, _ := testStore(t)
 	q := sentQuote(t, s)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	riley := clientFor(t, server.URL, "riley", "harbor")
 	base := server.URL + "/api/v1/scope/harbor/riley/"

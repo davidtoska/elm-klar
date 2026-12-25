@@ -120,7 +120,7 @@ Go tests at the full seed, skipped by `-short` (`server/budget_test.go`): `TestL
 
 ## Status (H34, dark, density, keyboard, accessibility)
 
-`scripts/browser-quality.test.mjs` (10) sweeps the app: every page of the manager's menu in light and dark, normal and compact, with a record of each kind and the forms; the administrator, a customer, a supplier and a buyer; all of it on a phone (390 px) and at 200 % zoom (640 px wide). On each page `checkClean` (one `h1`, one `main`, names, no double id, no sideways scroll) and `lowContrast` (WCAG AA, measured on what is painted) must find nothing. It also follows the focus over page changes, forms and overlays, and uses the receiving desk and the delivery board with keys alone. What the sweep found and what was changed is in [FINDINGS.md](FINDINGS.md).
+`scripts/browser-quality.test.mjs` (10) sweeps the app: every page of the manager's menu in light and dark, normal and compact, with a record of each kind and the forms; the administrator, a customer, a supplier and a buyer; all of it on a phone (390 px) and at 200 % zoom (640 px wide). On each page `checkPage` (one `h1`, one `main`, names, no double id, no sideways scroll) and `lowContrast` (WCAG AA, measured on what is painted) must find nothing. It also follows the focus over page changes, forms and overlays, and uses the receiving desk and the delivery board with keys alone. What the sweep found and what was changed is in [FINDINGS.md](FINDINGS.md).
 
 ## H33, both languages everywhere
 
@@ -192,7 +192,7 @@ Server (`server/orderentry.go`): order commands `create`, `copy`, `amend-lines`,
 
 ## Status (H26, My work and discussions)
 
-Server: `GET P/work` (`server/worklist.go`: approvals the person has a seat for, their own tasks, and the exceptions of their role, counted with the same filters as the lists; at most 25 per source, `more` says there were others), `GET P/work-outcome/{id}` (who decided a record last), `POST P/{quotations,purchases}/bulk/approve` (each record for itself, with the revision the person saw), `GET` and `POST P/{orders,quotations}/{id}/comments` (`server/discussion.go`, migration 8 `comments`, permission `comments.write`). An external contact receives shared comments only and writes shared ones only. A shared comment tells the record's owner. A purchase that waits for approval can now also be returned to its requester (`purchases.reject`). Client: `Page/Work.elm` (`g w`; `a` approve, `r` return with a reason, `o` open), `Page/Discussion.elm` on the order, the quotation and the two portal pages, `Api/Work.elm`, `Copy/Work.elm`. Seeded offers in review now always have a person who can approve them. Tests: `-run 'TestWork|TestAlreadyDecided|TestPurchaseReturned|TestInternalComments|TestSharedComment'` and `scripts/browser-work.test.mjs` (J17).
+Server: `GET P/work` (`server/worklist.go`: approvals the person has a seat for, their own tasks, and the exceptions of their role, counted with the same filters as the lists; at most 25 per source, `more` says there were others), `GET P/work-outcome/{id}` (who decided a record last), `POST P/{quotations,purchases}/bulk/approve` (each record for itself, with the revision the person saw), `GET` and `POST P/{orders,quotations}/{id}/comments` (`server/discussion.go`, migration 8 `comments`, permission `comments.write`). An external contact receives shared comments only and writes shared ones only. A shared comment tells the record's owner. A purchase that waits for approval can now also be returned to its requester (`purchases.reject`). Client: `Page/Work.elm` (`g w`; `a` approve, `r` return with a reason, `o` open, `x` tick for "Approve selected"), `Page/Discussion.elm` on the order, the quotation and the two portal pages, `Api/Work.elm`, `Copy/Work.elm`. Seeded offers in review now always have a person who can approve them. Tests: `-run 'TestWork|TestAlreadyDecided|TestPurchaseReturned|TestInternalComments|TestSharedComment'` and `scripts/browser-work.test.mjs` (J17).
 
 ## Status (H25, people, permission matrix, audit log)
 
@@ -385,7 +385,8 @@ API shape now:
   `detail` beside `changes`. The tables `audit`, `sessions` and `commands` are gone.
 - Paged lists run through `Ctx.Page` (`pageSize` 50 when absent, at most 100) and exports
   through `Ctx.All`. The scrolling ledger (`P/movements`, offset/limit with a sum) takes its
-  conditions from `Ctx.Filter` and runs its own block query (`// KLAR-GO GAP`).
+  conditions from `Ctx.Filter` and runs its own block query (`// KLAR-GO GAP`: `Ctx.Page` has no
+  offset and limit).
 
 ## Status (H9, lists, lookup, export)
 

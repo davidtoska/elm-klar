@@ -362,7 +362,7 @@ view ctx toMsg scope model =
             , PageHeader.actions (createButton ++ exportButton)
             ]
         , Splitter.view (SplitMsg >> toMsg)
-            [ Splitter.height 720, Splitter.stackBelow 760, Splitter.settings settings ]
+            [ Splitter.height 720, Splitter.stackBelow 760, Splitter.stackedAsContent, Splitter.settings settings ]
             model.split
             [ Splitter.pane (T.categories locale) (treeView ctx toMsg model) |> Splitter.minPixels 220
             , Splitter.pane (T.products locale) (listView ctx toMsg createButton model) |> Splitter.minPixels 420

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/http/httptest"
 	"testing"
 )
 
@@ -51,7 +50,7 @@ func (r recoveryAnswer) option(id string) recoveryOption {
 func TestRecoveryOptions(t *testing.T) {
 	s, _ := testStore(t)
 	order := approvedOrder(t, s) // 120 docks, 80 reserved in Trondheim, 40 missing
-	app := httptest.NewServer(newServer(s, "../public", true))
+	app := serve(newServer(s, "../public", true))
 	defer app.Close()
 
 	got := recoveryOf(t, app.URL, "morgan", order.ID)
@@ -142,7 +141,7 @@ func TestWrongProposalCannotBeApplied(t *testing.T) {
 	if n, e := countWhere(s.db, "harbor", "stock", func() (string, []any) { return `status='quarantined'`, nil }); e != nil || n == 0 {
 		t.Fatalf("held batches %d %v", n, e)
 	}
-	app := httptest.NewServer(newServer(s, "../public", true))
+	app := serve(newServer(s, "../public", true))
 	defer app.Close()
 	got := recoveryOf(t, app.URL, "morgan", order.ID)
 	if len(got.Suggestions) != 2 {

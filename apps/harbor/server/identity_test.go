@@ -81,7 +81,7 @@ func TestRefusesLearningDatabase(t *testing.T) {
 func identityServer(t *testing.T, demo bool) (*Store, *httptest.Server) {
 	t.Helper()
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", demo))
+	server := serve(newServer(s, "../public", demo))
 	t.Cleanup(server.Close)
 	return s, server
 }

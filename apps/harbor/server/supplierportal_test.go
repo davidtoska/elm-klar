@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +24,7 @@ func TestSupplierPortalScope(t *testing.T) {
 	if e := s.db.QueryRow(`SELECT id FROM records WHERE org='harbor' AND kind='purchases' AND status IN ('placed','acknowledged','received') AND supplier!='harbor-supplier-north' LIMIT 1`).Scan(&foreign); e != nil {
 		t.Fatal(e)
 	}
-	app := httptest.NewServer(newServer(s, "../public", true))
+	app := serve(newServer(s, "../public", true))
 	defer app.Close()
 	casey := clientFor(t, app.URL, "casey", "harbor")
 	base := app.URL + "/api/v1/scope/harbor/casey/"
@@ -125,7 +124,7 @@ func TestDelayRaisesOrderException(t *testing.T) {
 		t.Fatalf("exception %q", x)
 	}
 	purchase = command(t, s, "casey", purchase, "report-delay", later(8)) // later still: the same task
-	app := httptest.NewServer(newServer(s, "../public", true))
+	app := serve(newServer(s, "../public", true))
 	defer app.Close()
 	var queue struct{ Items []workItem }
 	getJSON(t, clientFor(t, app.URL, "lin", "harbor"), app.URL+"/api/v1/scope/harbor/lin/work", &queue)

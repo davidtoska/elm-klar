@@ -33,13 +33,6 @@ view ctx config weeks suppliers delivery =
 
         settings =
             ctx.settings
-
-        whole v =
-            if toFloat (round v) == v then
-                Format.int locale (round v)
-
-            else
-                ""
     in
     Layout.stack [ Layout.gap 5 ]
         [ Stat.row
@@ -69,7 +62,6 @@ view ctx config weeks suppliers delivery =
                     , Chart.horizontal
                     , Chart.valueLabels
                     , Chart.categories (List.map (.label >> Copy.Reports.code locale) delivery.reasons)
-                    , Chart.valueFormat whole
                     , Chart.onSelect (\i -> delivery.reasons |> List.drop i |> List.head |> Maybe.map (\p -> config.open p.kind p.query) |> Maybe.withDefault (config.open "orders" "reason=any"))
                     , Chart.settings settings
                     , Chart.emptyText (T.nothing locale)

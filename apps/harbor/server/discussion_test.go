@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -9,7 +8,7 @@ import (
 func TestInternalCommentsHiddenFromExternal(t *testing.T) {
 	s, _ := testStore(t)
 	order := approvedOrder(t, s)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	at := func(who, kind, id string) string {
 		return server.URL + "/api/v1/scope/harbor/" + who + "/" + kind + "/" + id + "/comments"

@@ -72,7 +72,7 @@ title ctx invoice =
 
 
 type alias Side =
-    { id : String, name : String, party : String, currency : String, goods : String, reference : String }
+    { id : String, name : String, party : String, currency : String, goods : String, freight : String, reference : String }
 
 
 matchPanel : Context -> Config msg -> Invoice -> Match -> List (Html msg)
@@ -91,9 +91,9 @@ matchPanel ctx config invoice match =
             List.sum (List.map .amount match.charges)
 
         sides =
-            [ { id = "purchase", name = I.purchaseColumn locale, party = invoice.partyTitle, currency = match.purchaseCurrency, goods = shown match.purchaseCurrency match.purchaseNet, reference = String.split " " invoice.sourceTitle |> List.head |> Maybe.withDefault "" }
-            , { id = "receipts", name = I.receiptsColumn locale, party = invoice.partyTitle, currency = match.purchaseCurrency, goods = shown match.purchaseCurrency match.receivedNet, reference = I.receipts locale match.receipts }
-            , { id = "invoice", name = I.invoiceColumn locale, party = invoice.partyTitle, currency = invoice.currency, goods = shown invoice.currency (invoice.net - charged), reference = match.reference }
+            [ { id = "purchase", name = I.purchaseColumn locale, party = invoice.partyTitle, currency = match.purchaseCurrency, goods = shown match.purchaseCurrency match.purchaseNet, freight = shown match.purchaseCurrency match.orderedFreight, reference = String.split " " invoice.sourceTitle |> List.head |> Maybe.withDefault "" }
+            , { id = "receipts", name = I.receiptsColumn locale, party = invoice.partyTitle, currency = match.purchaseCurrency, goods = shown match.purchaseCurrency match.receivedNet, freight = "", reference = I.receipts locale match.receipts }
+            , { id = "invoice", name = I.invoiceColumn locale, party = invoice.partyTitle, currency = invoice.currency, goods = shown invoice.currency (invoice.net - charged), freight = shown invoice.currency charged, reference = match.reference }
             ]
     in
     [ if match.waitsForManager then
@@ -127,20 +127,20 @@ matchPanel ctx config invoice match =
             , Compare.text (I.currency locale) .currency
             , Compare.text (I.goods locale) .goods
             ]
+                ++ (if charged == 0 && match.orderedFreight == 0 then
+                        []
+
+                    else
+                        -- A receipt has no freight, so its empty cell is not a difference.
+                        [ Compare.notCompared (Compare.text (I.freight locale) .freight) ]
+                   )
         }
         sides
     , matchTable ctx config invoice match
     , Layout.stack [ Layout.gap 1 ]
-        ((if charged == 0 && match.orderedFreight == 0 then
-            []
-
-          else
-            [ Text.paragraph (I.freightLine locale (shown invoice.currency charged) (shown match.purchaseCurrency match.orderedFreight)) ]
-         )
-            ++ [ Text.caption (I.tolerances locale (Format.percent locale 1 (toFloat match.pricePercentBp / 10000)) (shown "NOK" match.amountMinor) (shown "NOK" match.freightMinor))
-               , Text.caption (I.vatNote locale)
-               ]
-        )
+        [ Text.caption (I.tolerances locale (Format.percent locale 1 (toFloat match.pricePercentBp / 10000)) (shown "NOK" match.amountMinor) (shown "NOK" match.freightMinor))
+        , Text.caption (I.vatNote locale)
+        ]
     ]
 
 

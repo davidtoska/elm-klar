@@ -358,7 +358,7 @@ func seedDemo(s *Store, today time.Time, size seedSize) error {
 	}()
 	for oi, org := range []string{"harbor", "cove"} {
 		g := &gen{tx: tx, sqlTx: tx, stmts: stmts, titles: map[string]string{}, rates: map[string]int64{}, pools: map[int][]gProduct{},
-			org: org, oi: oi, size: size, today: today, stamp: today.Format("2006-01-02") + "T08:00:00Z",
+			org: org, oi: oi, size: size, today: today, stamp: today.AddDate(0, 0, -1).Format("2006-01-02") + "T16:00:00Z", // never later than the clock
 			rng: rand.New(rand.NewPCG(20260101, 7+uint64(oi))), counters: map[string]int{}, batches: map[string][]*gBatch{},
 			shipMoves: map[string][]Object{}, shipAt: map[string]string{}, shipLines: map[string][]Object{}}
 		if org == "cove" {

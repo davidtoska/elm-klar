@@ -39,14 +39,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveLostReply(w, r)
 	default:
 		s.store.app.ServeHTTP(w, r)
-		if routeSeen != nil && r.Pattern != "" {
-			routeSeen(r.Pattern)
-		}
 	}
 }
-
-// routeSeen is set by the tests only: TestEveryRouteIsHitByATest counts the patterns they reach.
-var routeSeen func(pattern string)
 
 // clientFiles is the built client klar-go serves (Config.Files): the embedded files, or the
 // --public directory, set by newServer. Only the page, scripts and style sheet are served.

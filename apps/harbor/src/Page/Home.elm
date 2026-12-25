@@ -301,17 +301,6 @@ chartView ctx id remote =
         seriesOf chart =
             List.indexedMap (\i name -> Chart.seriesMaybe (T.series locale name) (List.map (.values >> List.drop i >> List.head >> Maybe.andThen identity >> Maybe.map (scaled chart.unit)) chart.points)) chart.series
 
-        -- Counts: no "0.4" between two whole orders on the axis.
-        whole =
-            Chart.valueFormat
-                (\v ->
-                    if toFloat (round v) == v then
-                        Format.int locale (round v)
-
-                    else
-                        ""
-                )
-
         numbers =
             Chart.valueFormat (\v -> Format.decimalUpTo locale 1 v)
 
@@ -351,10 +340,10 @@ chartView ctx id remote =
                 (Remote.map (.points >> List.head >> Maybe.andThen (.values >> List.head) >> Maybe.andThen identity >> Maybe.withDefault (0 / 0)) remote)
 
         "late-reasons" ->
-            Chart.barRemote (Chart.horizontal :: Chart.valueLabels :: whole :: common ++ selecting) (byName (T.code locale))
+            Chart.barRemote (Chart.horizontal :: Chart.valueLabels :: common ++ selecting) (byName (T.code locale))
 
         "returns-cause" ->
-            Chart.barRemote (Chart.horizontal :: Chart.valueLabels :: whole :: common ++ selecting) (byName (T.code locale))
+            Chart.barRemote (Chart.horizontal :: Chart.valueLabels :: common ++ selecting) (byName (T.code locale))
 
         "purchases-supplier" ->
             Chart.barRemote (Chart.horizontal :: numbers :: common ++ selecting) (byName identity)
@@ -366,7 +355,7 @@ chartView ctx id remote =
             Chart.barRemote (Chart.horizontal :: Chart.stacked :: Chart.unit "h" :: common) (byName identity)
 
         "picks-hour" ->
-            Chart.barRemote (whole :: common) (byName identity)
+            Chart.barRemote common (byName identity)
 
         "cash-in" ->
             Chart.barRemote (numbers :: common) byDay
@@ -375,4 +364,4 @@ chartView ctx id remote =
             Chart.lineRemote (Chart.unit "%" :: Chart.yMin 0 :: Chart.yMax 100 :: common) byDay
 
         _ ->
-            Chart.lineRemote (Chart.includeZero :: whole :: common) byDay
+            Chart.lineRemote (Chart.includeZero :: common) byDay

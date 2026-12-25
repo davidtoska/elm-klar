@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
+	"github.com/davidtoska/elm-klar/klar-go/klartest"
 )
 
 // seedToday is the day the test seed is dated by: 13 Dec 2026.
@@ -37,6 +39,11 @@ var (
 )
 
 func init() { klar.PasswordRounds = 1000 }
+
+// hits notes the routes the tests of this run called; every test server is made by serve.
+var hits klartest.Hits
+
+func serve(app http.Handler) *httptest.Server { return httptest.NewServer(hits.Wrap(app)) }
 
 func TestMain(m *testing.M) {
 	code := m.Run()

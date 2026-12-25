@@ -616,7 +616,7 @@ matrixView ctx model =
 
         toMatrix data =
             PermissionMatrix.matrix
-                { roles = List.map (\role -> PermissionMatrix.role role (T.roleName locale role)) data.roles
+                { roles = List.map (\role -> PermissionMatrix.role role (T.roleName locale role) |> PermissionMatrix.locked (T.matrixLocked locale)) data.roles
                 , roleKey = identity
                 , permissions =
                     List.map

@@ -64,7 +64,7 @@ leave screen model =
                 model.changePage
 
             else
-                Page.PriceChange.init
+                Page.PriceChange.leave model.changePage
         , imports =
             if screen == ShowImportPrices then
                 model.imports

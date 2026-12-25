@@ -115,7 +115,7 @@ leave screen model =
                 model.countPage
 
             else
-                Page.Count.init
+                Page.Count.leave model.countPage
         , returnForm =
             if screen == ShowReturnForm then
                 model.returnForm

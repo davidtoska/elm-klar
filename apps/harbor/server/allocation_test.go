@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -63,7 +62,7 @@ func TestProductTransferTakesTheOldestBatchFirst(t *testing.T) {
 
 func TestTransferOptions(t *testing.T) {
 	s, _ := testStore(t)
-	app := httptest.NewServer(newServer(s, "../public", true))
+	app := serve(newServer(s, "../public", true))
 	defer app.Close()
 	for who, want := range map[string]int{"sam": 200, "alex": 403, "ellis": 403, "riley": 403, "casey": 403} {
 		var out struct {

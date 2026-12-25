@@ -33,8 +33,8 @@ test('J7 Delivery board: a planned delivery is on its day, its pick lines are li
 
   await harborSignIn(page, server.url, sam, '/#/harbor/shipments/board');
   await page.wait('!!document.querySelector("#delivery-day")', 'the day field');
+  // A whole ISO date is taken as it is typed; Enter would then open the calendar over the board.
   await page.text('#delivery-day', day);
-  await page.key('Enter');
   await see(page, card.number);
   await see(page, 'Pick list');
   await page.wait(`!!document.getElementById(${JSON.stringify('delivery-' + card.delivery)})`, 'the card itself');

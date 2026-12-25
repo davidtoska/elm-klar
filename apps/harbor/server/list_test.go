@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/csv"
 	"encoding/json"
-	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -26,7 +25,7 @@ type listAnswer struct {
 func listServer(t *testing.T) (*Store, string) {
 	t.Helper()
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	t.Cleanup(server.Close)
 	return s, server.URL
 }

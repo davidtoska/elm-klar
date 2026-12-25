@@ -94,7 +94,7 @@ func (g *gen) sales() {
 	}
 	acceptedQuotes := size.Quotations - size.Quotations*22/100
 	var quotes []string
-	orders, shipments, invoices, payments, waiting, late := 2, 0, 0, 0, 0, 0
+	orders, shipments, invoices, payments, waiting, late, partly := 2, 0, 0, 0, 0, 0, 0
 	var sold []soldOrder
 	for _, spec := range specs {
 		if g.err != nil {
@@ -227,9 +227,10 @@ func (g *gen) sales() {
 			invoiceStatus, paid := "issued", int64(0)
 			gross := total + vatTotal
 			switch {
-			case age > 60 || g.chance(70):
+			case age > 60 || partly > 0 && g.chance(70):
 				invoiceStatus, paid = "settled", gross
-			case g.chance(33):
+			case partly == 0 || g.chance(33): // every day's seed has one
+				partly++
 				invoiceStatus, paid = "partially settled", gross/2
 			}
 			if invoiceStatus == "settled" {

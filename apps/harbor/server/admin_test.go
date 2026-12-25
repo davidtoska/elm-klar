@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"mime/multipart"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -67,7 +66,7 @@ func TestCapturedBulkFailuresAndMembershipRevocation(t *testing.T) {
 
 func TestStagedFilesRequireExplicitAttachAndRespectScope(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	client := clientFor(t, server.URL, "morgan", "harbor")
 	upload := func(id string) Record {

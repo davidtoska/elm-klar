@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -15,7 +14,7 @@ func createProduct(s *Store, who string, f map[string]string) (Outcome, error) {
 
 func TestCategoryTreeCounts(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	client := clientFor(t, server.URL, "morgan", "harbor")
 	base := server.URL + "/api/v1/scope/harbor/morgan/"

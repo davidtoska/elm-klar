@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,7 +31,7 @@ func TestSayKeepsBothLanguages(t *testing.T) {
 // than the English, and no answer carries the marks of language.go.
 func TestNorwegianMessages(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	ask := func(client *http.Client, language, method, path string, body any) (int, Problem) {
 		t.Helper()
@@ -171,7 +170,7 @@ func TestEveryMessageIsInBothLanguages(t *testing.T) {
 // record page are Norwegian for a Norwegian reader.
 func TestAnswersCarryNoLanguageMarks(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	for _, who := range []string{"sam", "taylor"} {
 		client := clientFor(t, server.URL, who, "harbor")

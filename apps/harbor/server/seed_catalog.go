@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 func (g *gen) warehouses() {
@@ -21,7 +22,8 @@ func (g *gen) catalog() {
 	g.productList()
 	g.priceLists()
 	for m := -26; m <= 1; m++ {
-		month := g.today.AddDate(0, m, 0).Format("2006-01")
+		// From the first of the month: the 31st less one month would name the same month twice.
+		month := time.Date(g.today.Year(), g.today.Month()+time.Month(m), 1, 0, 0, 0, 0, time.UTC).Format("2006-01")
 		g.exec(`INSERT INTO rates(org,currency,month,rate_ppm) VALUES(?,?,?,?)`, g.org, "EUR", month, eurRate(-m+30))
 	}
 	g.ratesWritten = true

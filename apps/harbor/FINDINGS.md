@@ -30,7 +30,7 @@ independent first-time builder trial.
 | H10 / 409 with rows | `Api.Failure` carries no `current` from the 409 body, so the form asks `GET P/customers/{id}` for the server's version, as recipe 14 does. The resolver merges the account fields; the sites are not offered field by field (the run-38 recipe `fieldWith` per stored row + `Form.fillRows` would do it). Application scope cut. | C6 merges a name changed by Noor with an email changed by Morgan. |
 | H10 / Main size | Main grew to 792 lines with the list. Split: `App.elm` (model, messages, session helpers), `View.elm` (shell and screen switch); Main 580. Application concern. | Build and the browser file pass. |
 | H7 / zone | `Time.customZone` applies an era from the minute after its start. Library-adjacent (elm/time), not Klar. | `Zone.toZone` passes the server's start minus one minute; `ZoneTest` checks both clock changes of 2027. |
-| K1 / klar-go | The server moved onto klar-go (16 Dec 2026). Library shortfalls met on the way, each reported. (1) An application route could not end only its own session; fixed in klar-go bb127558 (`Ctx.SignOut`), used by `DELETE /api/v1/session`. (2) A list's page size was fixed at 25/200; fixed in bb127558 (`List.PageSize`, `MaxPageSize`), Harbor uses 50/100. (3) A list's conditions were not readable for a summary query; fixed in bb127558 (`Ctx.Filter`), used by the stock ledger. (4) Still open (`// KLAR-GO GAP` in `server/list.go`): `klar.List` pages only; a scrolling block (offset, limit) with the sum of a column is Harbor's own query over `Ctx.Filter`'s conditions. (5) Text ids: the tenant wildcard must be a positive number, so Harbor checks its own `{org}/{actor}` in `Config.Tenant` and answers the organisation's rowid; doc note, no request. (6) Sign-in by email alone does not fit an address that belongs to two organisations; Harbor keeps its own sign-in route calling `Ctx.SignIn` (`Credentials` finds nobody). (7) A request sorted without `dir` keeps the list's default direction in klar-go (Harbor used ascending); the client always sends both. | Go tests and the browser file pass on klar-go; the plan's K1 report lists the steps. |
+| K1 / klar-go | The server moved onto klar-go (16 Dec 2026). Library shortfalls met on the way, each reported. (1) An application route could not end only its own session; fixed in klar-go bb127558 (`Ctx.SignOut`), used by `DELETE /api/v1/session`. (2) A list's page size was fixed at 25/200; fixed in bb127558 (`List.PageSize`, `MaxPageSize`), Harbor uses 50/100. (3) A list's conditions were not readable for a summary query; fixed in bb127558 (`Ctx.Filter`), used by the stock ledger. (4) Still open (`// KLAR-GO GAP` in `server/list.go`): `Ctx.Page` answers `page` and `pageSize` only; the ledger's block (offset, limit) is Harbor's own query over `Ctx.Filter`'s conditions. klar-go now documents a scrolling list as pages with a sum over `Ctx.Filter`; Harbor keeps the wire contract its clients and tests use. (5) Text ids: the tenant wildcard must be a positive number, so Harbor checks its own `{org}/{actor}` in `Config.Tenant` and answers the organisation's rowid; doc note, no request. (6) Sign-in by email alone does not fit an address that belongs to two organisations; Harbor keeps its own sign-in route calling `Ctx.SignIn` (`Credentials` finds nobody). (7) A request sorted without `dir` keeps the list's default direction in klar-go (Harbor used ascending); the client always sends both. | Go tests and the browser file pass on klar-go; the plan's K1 report lists the steps. |
 | H11 / quantity control | `QuantityInput` needs an `Ids` table and a unit list even for one fixed unit ("units"); the catalogue's quantities are whole units of the record's product. Library request: a unitless whole-number mode, or document NumberInput as the quantity control. | `Ui/TypedField.elm` draws quantities as `NumberInput` with no decimals and min 0. **Answered in run 39** (one fixed unit = `NumberInput` with `suffixText`): the marker is gone and the control says "units"/"stk" (H13). |
 | H11 / raw number text | `NumberInput` has no accessor for the text the person typed (MoneyInput has `text`, DatePicker has `text`). An invalid number goes out as an empty value, so the server says "required" while the control says "Must be a number". Library request: `NumberInput.text`. | The control's own message stays under it; the server message is the second line. **Answered in run 39** (`NumberInput.text`): typed text that is not a number is sent as typed and the server says "Enter a whole number" (H13; J13 waits for that). |
 | H11 / server messages rewritten | A 422 field message "This field is required." shows as "<Label> is required." in the summary and under the control (the form layer words it). Good for the person; tests must look for the label form. Library: document it on `FormLayout.errorSummary`. | Browser J13/J13b wait for "Quantity is required.". |
@@ -86,6 +86,22 @@ need a domain-distinct second composition and matched evaluation as specified.
 - Library request: in a `Stat.row` a short value ("0,00 kr") is drawn larger than its longer neighbours, because the size follows the length of each value. One size for the whole row would be calmer.
 - `WorkQueue` has no way to put the focus in its detail pane; the page focuses the first decision by id (`Klar.focus`).
 
+## Notes of 25 Dec (after three rounds of library work)
+
+Found on the way and corrected in Harbor:
+
+- The demo server did not start with an empty database on the 29th, 30th or 31st of a month: the seed counted months back from today, and "the 30th of February" is a day in March, a month it had already written (`UNIQUE constraint failed: rates`). It counts from the first of the month now.
+- The seed of some days had no partly settled customer invoice, and over the holidays only one purchase to receive in Oslo within the two weeks the desk shows. Both are there on every day now (`TestSeedOnAnyDay`).
+- The seed dated every record 08:00 UTC of today. Before that hour a record a person had just changed sorted under the whole seed. The records are dated the afternoon before now.
+- Prices and counts: the page started its command counter again when it was left, so the first save after coming back carried the id of an earlier one and was refused. `leave` keeps the counter (`Page.PriceChange`, `Page.Count`).
+- "Cancel editing" in My work left the focus on the page: the button that opens the form has another id there. The same in the portal.
+
+Library, still open:
+
+- `DatePicker`: a whole ISO date is taken as it is typed, and the Enter that people press after it then opens the calendar over the page. Documented, but it covers what the date was typed to see (the delivery board). Library request: an Enter right after a typed date should do nothing.
+- `Tabs`: see H37, a menu of the tabs that do not fit.
+- `WorkQueue.focusDetail` and a form that opens in the detail in the same step both want the focus; the page waits 100 ms before it opens the form (`Desk.Act` in `PagesUpdate.elm`).
+
 ## H27 notes (order entry, amendment, credit hold)
 
 - `DataGrid` has everything a merge after a conflict needs (`changes`, `accept`, `cellId`, `focusCell`), but the merge itself is the application's: `Lines.replay` is forty lines that know nothing of Harbor. Library request: a function on the grid's own columns that puts `changes` onto fresh rows and names the cells both sides changed; Klar has `ConflictResolver` for one record only.
@@ -94,8 +110,8 @@ need a domain-distinct second composition and matched evaluation as specified.
 
 ## H26 notes (My work, discussions)
 
-- KLAR GAP: `WorkQueue.setSelected` moves the selection without the focus, so after "approve" the next key press went nowhere. The page focuses `<queue id>-item-<record id>` itself, an id the documentation does not promise. A `WorkQueue.focusSelected : Ids -> State -> Cmd Msg` would close it.
-- KLAR GAP: a `WorkQueue` row takes no checkbox, so several items are picked in the detail pane and summed up in a bar above the queue (Calendar's inbox met the same).
+- FIXED (25 Dec, library: `WorkQueue.focusSelected`, `focusDetail`): the page focused `<queue id>-item-<record id>` itself after "approve".
+- FIXED (25 Dec, library: `WorkQueue.selectable`, `checkedIds`): several items were picked in the detail pane. The rows have checkboxes now, `x` ticks one, and a `BulkBar` stands above the queue. On a phone the queue shows the list or the detail, so `r` opens the detail first and then its form.
 - `CommentThread` with `acknowledge` kept text written while a comment was on its way, with no code in the app.
 - A `Tabs.withCount` tab reads "Discussion 3", so a test that looks for the exact text of a tab must not include the count.
 - Found with My work and corrected: the seed left offers in review that nobody could approve (the only commercial seat had prepared them, or the total was over the limit), and a purchase awaiting approval could be approved but not returned.
@@ -122,7 +138,7 @@ Walking the whole chain in one browser found what each slice's own test had step
 - Eight choices in a `SegmentedControl` are single letters on a phone; the ledger's type is a `Select`.
 - A shipment dispatched by a person kept no time; `dispatchedAt` is written now, as the seed did.
 
-`KLAR GAP` marks left in the source: `Dialog.elm` (a form in a dialog has no state machine), `Page/Count.elm` (no table column for a number that may be missing), `Page/PriceChange.elm` (no width on a `DataGrid` column), `Page/Work.elm` (no focus command and no checkbox on a `WorkQueue` row).
+`KLAR GAP` marks left in the source: `src/Dialog.elm` (a form in a dialog has no state machine). `KLAR-GO GAP`: `server/list.go` (no scrolling block with offset and limit) and `server/levels.go` (no prepared reads in a change).
 
 ## H41 notes (recovery plan)
 
@@ -144,15 +160,15 @@ Walking the whole chain in one browser found what each slice's own test had step
 
 ## H38 notes (cycle counts)
 
-- `DataGrid` loses Enter when it comes in the same frame as the last digit: the number stays in the cell's text box and the next number is written after it ("19", Enter, "46" became 1946). A person does not type that fast; a hand scanner with a keypad sends its digits and Enter within a few milliseconds. Library request (bug). The browser test waits a frame.
-- KLAR GAP: `Table` has `maybeDate` and no `maybeInt`; a number that may be missing is a text column with `alignRight` and `sortMaybeNumber`.
+- FIXED (25 Dec, library): `DataGrid` lost an Enter that came in the same frame as the last digit. The browser test no longer waits a frame.
+- FIXED (25 Dec, library: `Table.maybeInt`): the counted number was a text column with `alignRight` and `sortMaybeNumber`.
 - Order of columns in a `DataGrid` decides what a phone shows; the pinned bin and the number to type come first.
 - The action form offered "Create ..." in a search for a record (warehouse, customer); only free text with suggestions has it now.
 
 ## H37 notes (price lists)
 
 - `Grid.changes`, `Grid.rejected` and `Grid.accept` carried the whole save: one command with all typed prices, a refusal on its cell, and the good cells still typed. `computed` shows change and margin while the person types.
-- KLAR GAP: a `DataGrid` column has no width (`Table.minWidth` has no counterpart), so a product name is cut at 190 px while number columns have room to spare. Library request.
+- FIXED (25 Dec, library: `DataGrid.width`): a product name was cut at 190 px. The column is 290 px, which leaves room for the other columns beside it at 1280 px.
 - KLAR GAP: `Tabs` with nine categories scrolls sideways; the last ones are found only by scrolling. A menu of the tabs that do not fit would help. Library request (minor).
 - `Form.segmented` with four options cuts its texts to "Whole ..." at 390 px; use `Form.select` for more than three. Worth a line in the module's docs.
 
@@ -173,7 +189,7 @@ Walking the whole chain in one browser found what each slice's own test had step
 ## H32 notes (approval policies, outbox)
 
 - `RuleBuilder` with `Rule.bareField` and `withOperators` was enough for a rule that runs in Go: the stored JSON, the sentence in both languages, the count and the errors came without code of our own but the debounce of the count.
-- A `Toast` lies over a `Modal`. The notice of a refused switch covered "Save policy" and took its clicks, with nothing to see but a button that did not answer. The page now dismisses its notices when a dialog opens. Library request: keep the toasts clear of an open modal's footer, or say so in the documentation of both.
+- FIXED (25 Dec, library: toasts stay clear of an open modal's footer): a notice covered "Save policy" and took its clicks, so the page dismissed its notices when a dialog opened.
 - `Sortable.reorder` gives the new list, not which item moved to which place. A server command of the form "move this one to place 3" has to work it out (`movedOne`, twelve lines).
 - A field with `min` and `max` shows its own range error in place of `errorMaybe`, so the page's text for the same mistake is never seen. The page keeps it for an empty field.
 
@@ -188,7 +204,7 @@ Walking the whole chain in one browser found what each slice's own test had step
 ## H28 notes (catalogue)
 
 - `Splitter` with a `Tree` and a `ServerList` needed no code between them but the parameter `branch`. The tree keeps its own selection, so the page sets it from the address after every step.
-- Library request: with `Splitter.stackBelow` every pane is as high as the splitter, so on a phone a short navigator fills the first screen and the list starts below it. A height for a pane when stacked (or "as high as its content") would fix it.
+- FIXED (25 Dec, library: `Splitter.stackedAsContent`): stacked on a phone, a short navigator filled the first screen. Used by the catalogue, the receiving desk and the schedule.
 - FIXED (24 Dec, library: `Spec.step` and the `item` of `Spec.rows` take a `Locale -> String`): "Warehouse 1, Reorder point" stayed English in a Norwegian form.
 - `Form.setCurrency` made one currency field govern two amounts in three lines.
 - Found and corrected: a second customer entered in the same session would send the command id of the first with another body, which the server refuses. The form's ids now carry the visit. The page a person signed in on was not marked in the side menu; `AppShell.setPage` is now called at sign-in too.
@@ -202,9 +218,9 @@ The tests of the full seed found these; each is fixed.
 - Accepting an order read the documents of all available batches, and rebuilt the stock level of each product with five statements prepared each time: 3.1 s for 250 lines. Now one query gives what is free in the batches of the needed products, and the statements are prepared once: 0.3 s.
 - The replenishment list started from all order lines (1.3 s) and starts now from the open orders (0.07 s). The chart of shipped value priced every order ever placed and prices only those that shipped in the period.
 - The sum under the stock ledger read each movement through the index of the organisation, one by one (0.8 s). The index of the pair now holds the quantity, and a search reads the table in order.
-- **KLAR-GO GAP**: `klar.DB` has `Exec`, `Query` and `QueryRow`, but not `Prepare`. A command that runs the same statement some hundred times pays for parsing each time. Workaround: a type assertion in `recomputeLevels` (`server/levels.go`); both values behind the interface have the method.
-- **KLAR-GO GAP**: nothing tells which routes the tests reached. Workaround: `routeSeen` in `server/http.go`, set by `zz_routes_test.go`.
-- **KLAR-GO GAP**: a test cannot see the query a `List` runs, so every application writes its own way to `EXPLAIN` it. Workaround: `listSeen` in `server/list.go`.
+- **KLAR-GO GAP**, narrower since 25 Dec: a change now keeps the statement of each `Exec` text, so the write of `recomputeLevels` needs nothing. Its four reads per pair are still parsed on every `QueryRow`, and `klar.DB` has no `Prepare`. Workaround: a type assertion in `server/levels.go`; the values behind the interface have the method.
+- FIXED (25 Dec, klar-go: `klartest.Hits`): `routeSeen` in the server is gone. `Hits` counts only a call that was answered without an error, and so found five routes that the tests had only seen refused; `TestWriteRoutesOverHTTP` sends them now.
+- FIXED (25 Dec, klar-go: `klartest.Scans`): `listSeen` in the server is gone. `Scans` does not see the ledger's own block query; its export, the same list in the same order, stands for it.
 
 ## H34 notes (dark, density, keyboard, accessibility)
 
@@ -218,8 +234,8 @@ Changed after the sweep:
 
 Findings about Klar and the test tools:
 
-- Library finding: the dash of an empty table cell (`klar-table__empty`) has a contrast of 2.2 to 2.3 in light and 3.2 to 3.5 in dark, under the 4.5 of WCAG AA. It is the only text of 60 pages in four appearances that is under. The case leaves this one class out.
-- Test tools: `checkPage` counts `id=""` as an id used twice. Elm leaves the empty id behind when an element that had one is reused on the next page. And it calls the expander of a `Tree` row an unnamed button (H33 notes). `checkClean` in `scripts/lib-harbor.mjs` leaves out these two.
+- FIXED (25 Dec, library): the dash of an empty table cell was under the contrast of WCAG AA. The case has no exception any more.
+- FIXED (25 Dec, `scripts/lib/browser.mjs`): `checkPage` counted `id=""` as an id used twice and the expander of a `Tree` row as an unnamed button. `checkClean` is gone.
 - Nothing else had to change: no page of the menu scrolls sideways at 390 px or at 640 px, and AppShell puts the focus on `main` after every page change.
 - `Kanban` can be worked with keys alone through its own "Move to…" button; the page's context menu opens with Shift+F10, which the browser driver cannot send as a real menu key.
 
@@ -234,14 +250,14 @@ Findings about Klar and the test tools:
 ## H25 notes (people, matrix, audit)
 
 - `Spec.shownWhen` with a mode the form is built for gave six dialogs from one `Form.Spec`; `ConfirmDialog.body` takes a field of the same form.
-- Library request: `PermissionMatrix.locked` with the same reason on every role writes the reason once per role under the grid (twelve equal lines). One line for equal reasons would let a wholly read-only matrix use it; the page says it above the grid instead.
+- FIXED (25 Dec, library): `PermissionMatrix.locked` writes a reason that all roles share once. The matrix uses it.
 - `ServerList.toQueryString` always writes the page size, so a plain address becomes `?size=25` as soon as the list has asked. A test compares the part before the `?`.
 - The seeded orders are dated ahead, and so were their audit rows; nothing in the log is later than yesterday now.
 
 ## H24 notes (search, palette, saved views)
 
 - `CommandPalette.section` filters its items by the words typed, `CommandPalette.remote` does not: hits of a server search belong in `remote`, also when they are loaded.
-- KLAR GAP: `Shortcut` has no `map`, so a module that owns a set of shortcuts must take the parent's message as an argument.
+- FIXED (25 Dec, library: `Shortcut.map`): `Palette.shortcuts` took the parent's message as an argument.
 - `AppShell.actions` do not collapse: with five buttons the logo disappears under them at 390 px. Sign out went to the account menu.
 
 ## H23 notes (reports)
@@ -253,10 +269,10 @@ Findings about Klar and the test tools:
 ## H22 notes (dashboards)
 
 - `Stat.remote` with `href` and `onRetry`, and the `Chart.*Remote` views, gave a tile and a chart every state without a branch in the page; `Chart.gaugeRemote` takes `0 / 0` for "nothing to measure", which its page says.
-- Library request: a count axis has no "whole numbers only". With one or two orders the ticks read 0.2, 0.4; the page writes the fractions as empty text through `Chart.valueFormat`, which leaves grid lines without a number.
+- FIXED (25 Dec, library: a chart of whole numbers has whole ticks): the pages wrote the fractions as empty text through `Chart.valueFormat`.
 - Library request: `SegmentedControl` cuts its labels to "A.", "For..." when six options stand in 360 px. It has no scroll or wrap; a page has to change to `Select` itself.
 - A list opened from a number needs a word about the filter it came with. `ServerList.setParamNames` keeps the parameters in the address, but there is no view of the ones that have no control; `Narrowed.note` is that view here.
-- Harbor's own `POST /session` never wrote the audit row that klar-go's sign-in writes, so no real sign-in was in the trail; the "Signed in today" tile showed it. An application with its own sign-in route has to call `Ctx.Audit("auth.login", ...)` itself.
+- FIXED (25 Dec, klar-go: `Ctx.SignIn` writes `auth.login`): Harbor's own `POST /session` had to write the audit row of a sign-in itself.
 - The credit exposure read EUR invoices as if they were NOK. It now shares the receivables query, which converts at the invoice's rate.
 
 ## H21 notes (live updates)

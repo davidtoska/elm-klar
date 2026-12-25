@@ -41,8 +41,6 @@ async function typeCounts(page, row, values) {
   await page.click(`[id="${await page.evaluate(`${cellAt(row)}.id`)}"]`);
   for (const [i, value] of values.entries()) {
     await page.send('Input.insertText', { text: String(value) });
-    // A frame between the last digit and Enter: faster than that the grid drops the Enter (FINDINGS, H38).
-    await page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
     await page.key('Enter');
     await page.wait(`${cellAt(row + i)}.innerText.replace(/\\D/g, "").includes("${value}")`, 'the cell is written');
   }

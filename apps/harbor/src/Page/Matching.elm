@@ -235,6 +235,11 @@ view ctx toMsg config model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view [ PageHeader.title (I.matching locale), PageHeader.subtitle (I.matchingIntro locale) ]
+        , if model.held then
+            Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.id "matching-held", Alert.settings ctx.settings ] (I.formOpen ctx.locale)
+
+          else
+            Html.text ""
         , if Remote.toMaybe model.items == Just [] then
             Alert.view [ Alert.tone Theme.Success, Alert.id "matching-empty", Alert.settings ctx.settings ] (I.queueEmpty locale)
 
@@ -283,12 +288,7 @@ view ctx toMsg config model =
 detail : Context -> Parts.Config msg -> Model -> Html msg
 detail ctx config model =
     Layout.stack [ Layout.gap 4 ]
-        [ if model.held then
-            Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.id "matching-held", Alert.settings ctx.settings ] (I.formOpen ctx.locale)
-
-          else
-            Html.text ""
-        , Layout.stack []
+        [ Layout.stack []
             (RemoteView.view [ RemoteView.id "matching-detail", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ]
                 model.invoice
                 (\invoice ->

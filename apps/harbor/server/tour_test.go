@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -10,7 +9,7 @@ import (
 // Beacon Offices only.
 func TestTourStartsAgainWithACopy(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	beacon := record(t, s, "harbor-customer-beacon")
 	first := record(t, s, "harbor-request-beacon")
@@ -57,7 +56,7 @@ func TestTourStartsAgainWithACopy(t *testing.T) {
 // The customer reads when the order was placed and what has left and arrived.
 func TestPortalOrderTellsWhatHappened(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	order := approvedOrder(t, s)
 	shipment := command(t, s, "sam", record(t, s, order.ID), "shipment", fields("line", str(objects(order.Data, "lines")[0], "id"), "quantity", "10"))
@@ -93,7 +92,7 @@ func TestPortalOrderTellsWhatHappened(t *testing.T) {
 // the rest of the order, also when the order names no warehouse.
 func TestShortagePurchaseReachesTheDesk(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	order := approvedOrder(t, s)
 	purchase := command(t, s, "lin", record(t, s, order.ID), "purchase", fields("supplier", "harbor-supplier-north", "quantity", "40", "cost", "140000", "due", workday(clock(), 5).Format("2006-01-02")))

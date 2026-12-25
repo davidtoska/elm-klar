@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -204,7 +203,7 @@ func TestPublishOnDate(t *testing.T) {
 
 func TestPriceRoutes(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "../public", true))
+	server := serve(newServer(s, "../public", true))
 	defer server.Close()
 	change := priceDraft(t, s, "lin", "harbor-pricelist-partner", 3)
 	for who, status := range map[string]int{"lin": 200, "noor": 200, "ellis": 200, "sam": 403, "jamie": 403, "riley": 403, "casey": 403, "drew": 403} {

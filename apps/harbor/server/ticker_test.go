@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -109,7 +108,7 @@ func TestSystemCannotSignInOrDoOtherActions(t *testing.T) {
 	invoice := record(t, s, "harbor-request-beacon")
 	_, e := s.execute(system, invoice.Kind, invoice.ID, Command{ID: newID("test"), Action: "qualify", Revision: invoice.Revision, Fields: fields("reason", "No")})
 	mustError(t, e, "forbidden")
-	server := httptest.NewServer(newServer(s, "", true))
+	server := serve(newServer(s, "", true))
 	defer server.Close()
 	client := server.Client()
 	for _, body := range []Object{{"org": "harbor", "email": "", "password": ""}, {"org": "harbor", "email": "system@harborsupply.example", "password": "harbor-system-1"}, {"org": "harbor", "email": "system", "password": ""}} {
@@ -122,7 +121,7 @@ func TestSystemCannotSignInOrDoOtherActions(t *testing.T) {
 
 func TestChangesSince(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "", true))
+	server := serve(newServer(s, "", true))
 	defer server.Close()
 	type answer struct {
 		Latest int64    `json:"latest"`
@@ -160,7 +159,7 @@ func TestChangesSince(t *testing.T) {
 
 func TestNotificationsForOwner(t *testing.T) {
 	s, _ := testStore(t)
-	server := httptest.NewServer(newServer(s, "", true))
+	server := serve(newServer(s, "", true))
 	defer server.Close()
 	request := record(t, s, "harbor-request-beacon")
 	if e := notifyOwner(s.db, "sim-test-000001", request, text("Something happened", "Noe skjedde")); e != nil {

@@ -175,7 +175,14 @@ matrix locale =
 
 matrixIntro : Locale -> String
 matrixIntro locale =
-    pick locale "What each role may do. The server checks every request against this table. Roles are defined by the application." "Hva hver rolle kan gjøre. Serveren sjekker hver forespørsel mot denne tabellen. Rollene er definert av applikasjonen."
+    pick locale "What each role may do. The server checks every request against this table." "Hva hver rolle kan gjøre. Serveren sjekker hver forespørsel mot denne tabellen."
+
+
+{-| Why no role can be changed here.
+-}
+matrixLocked : Locale -> String
+matrixLocked locale =
+    pick locale "Roles are defined by the application." "Rollene er definert av applikasjonen."
 
 
 areas : Locale -> String
