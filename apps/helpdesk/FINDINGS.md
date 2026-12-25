@@ -537,3 +537,15 @@ Six findings, `helpdesk-f2-1` to `f2-6`, all real; five fixed here and `f2-3` re
 Library:
 
 - KLAR GAP: a toast lies on the open list of a `Select`. At 1280 x 800 the toast of a save covers the last options and the foot of the list of Tags and Followers on the ticket page, which stays open so that several can be chosen; each choice brings the toast back for 15 s. `css/Overlay.css` keeps the stack off dialogs, off the button that sends and off the field in a form, not off an open popup, and `Klar.Toast` has no place to choose. Not worked around.
+
+## A third fresh tester (25 Dec 2026)
+
+Three new findings, `helpdesk-f3-1` to `f3-3`, and `f2-3` once more. `f3-1` and `f3-2` are fixed here (browser cases at the end of `browser-qa.test.mjs`, `AutomationWireTest.elm`, `TestMatchCountWithoutConditions`); `f2-3` and `f3-3` are the library's.
+
+- A rule without conditions was "Every open ticket" in the wizard and in the list, and "All rows" in the review step. It has no filter: a solved ticket starts it, and so does a closed one that gets a rating. All three places say "Every ticket" (`Automations.sentence`), and the text beside the count and the dry run says that closed tickets are left out unless the status must be Closed.
+- The colour of a tag was a tone of the theme, and `Theme.Info` follows the brand, which is purple. A tag has a dot now (`Tag.color`) in the same colour as in the list of colours. No other text in the application names the colour of a tone.
+
+Library:
+
+- KLAR GAP: `f2-3` was seen again and is unchanged; see the section above.
+- KLAR GAP (minor): in Norwegian `RuleBuilder` calls a condition "regel" ("0 regler", "+ Regel", "Felt, regel 1"), in English "condition". In a page where the whole is a rule and the step is called "Betingelser", one word means two things. The words are in `Klar/RuleBuilder/Texts.elm`, and there is no attribute to change them. Not worked around.

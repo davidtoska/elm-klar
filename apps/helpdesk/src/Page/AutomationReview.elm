@@ -49,7 +49,7 @@ view settings r =
                 [ RemoteView.onRetry r.retry, RemoteView.id "dry-run-region", RemoteView.loadingLabel (Copy.p l "Prøvekjører" "Running the rule"), RemoteView.settings settings ]
                 r.dry
                 (\dry ->
-                    Text.paragraph (Copy.counted l dry.total { nb = ( "sak passer nå", "saker passer nå" ), en = ( "ticket matches now", "tickets match now" ) } ++ Copy.p l ". Ingenting er endret." ". Nothing has been changed.")
+                    Text.paragraph (Copy.counted l dry.total { nb = ( "sak passer nå", "saker passer nå" ), en = ( "ticket matches now", "tickets match now" ) } ++ Copy.p l ". Ingenting er endret. " ". Nothing has been changed. " ++ Automations.closedNote l)
                         :: (if List.isEmpty dry.items then
                                 []
 

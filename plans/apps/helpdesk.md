@@ -1966,6 +1966,7 @@ scrolls sideways and the month span ignores resources), previous/next day and a 
 - [x] R1 The improved library, and lost text in the reply box (not in the plan): the workarounds are gone, see FINDINGS.md; browser-drafts 4 cases, browser-twice 4 cases.
 - [x] R2 What two testers found in all roles (not in the plan): 30 findings, see FINDINGS.md; who can have a ticket (`server/assignees.go`), public articles at `/help/<token>` (migration 30), changes named in History, the focus after a save; `assignees_test.go`, `help_test.go`, browser-qa 12 cases.
 - [x] R3 What a fresh tester found in the inbox (not in the plan): `helpdesk-f2-1` to `f2-6`, see FINDINGS.md; the open ticket is held while others change it, `snoozedUntilAt` on the ticket, system lines in both languages (migration 31); `HeldTest.elm`, `merge_test.go`, `problems_test.go`, `inbox_test.go`, browser-qa 7 cases. `f2-3` waits for the library.
+- [x] R4 What a third fresh tester found (not in the plan): `helpdesk-f3-1` and `f3-2`, see FINDINGS.md; a rule without conditions is "Every ticket" in every place, a tag has the colour the list names; `TestMatchCountWithoutConditions`, `AutomationWireTest.elm`, browser-qa 2 cases. `f3-3` and `f2-3` wait for the library.
 
 Discovered:
 

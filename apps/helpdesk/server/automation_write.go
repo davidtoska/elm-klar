@@ -219,7 +219,8 @@ func orderAutomations(c *Ctx) (any, error) {
 	return listAutomations(c)
 }
 
-// matchingTickets are the open tickets (not closed) a rule's conditions hold for, by id,
+// matchingTickets are the tickets a rule's conditions hold for, solved ones too but closed ones
+// only when an "all" rule names that status (Automations.closedNote says so), by id,
 // and whether the candidate list hit the cap. The SQL pre-selects by the statuses and the
 // hours in status an "all" rule names; the evaluator of the engine decides the rest.
 func matchingTickets(c *Ctx, in Automation) ([]int64, *slaEnv, bool, error) {

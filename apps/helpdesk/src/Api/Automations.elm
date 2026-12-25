@@ -7,18 +7,21 @@ module Api.Automations exposing
     , actionName
     , actionValueChoices
     , automation
+    , closedNote
     , conditionOperators
     , decodeCount
     , decodeDryRun
     , emptyOptions
     , encode
     , events
+    , everyTicket
     , fields
     , fromWire
     , kindName
     , list
     , optionRequests
     , replyText
+    , sentence
     , summary
     , toWire
     , wireOperator
@@ -409,6 +412,35 @@ fields l o =
     , number "hoursSinceCustomerReply" (Copy.p l "Timer siden kunden skrev" "Hours since the customer wrote" ++ " (" ++ hours ++ ")")
     , choice "businessHours" (Copy.p l "Åpningstid" "Business hours") [ ( "inside", Copy.p l "Innenfor" "Inside" ), ( "outside", Copy.p l "Utenfor" "Outside" ) ] [ Is ]
     ]
+
+
+{-| What a rule applies to, in words. A rule without conditions has no filter at all: an event
+on a solved or a closed ticket (a rating) starts it too.
+-}
+sentence : Locale -> Options -> Rule.Rule -> String
+sentence l options rule =
+    let
+        words =
+            Rule.describe l (fields l options)
+    in
+    -- the library says "All rows" when nothing is left to say
+    if words rule == words Rule.emptyGroup then
+        everyTicket l
+
+    else
+        words rule
+
+
+everyTicket : Locale -> String
+everyTicket l =
+    Copy.p l "Alle saker" "Every ticket"
+
+
+{-| What the count and the dry run leave out (`matchingTickets` on the server).
+-}
+closedNote : Locale -> String
+closedNote l =
+    Copy.p l "Tallet tar ikke med lukkede saker, med mindre statusen må være Lukket." "The count leaves out closed tickets, unless the status must be Closed."
 
 
 

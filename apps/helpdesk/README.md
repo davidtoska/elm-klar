@@ -97,9 +97,9 @@ Section 11 of the plan, measured 24 December 2026. The machine was running other
 | Seed | 30 000 tickets, 102 000 messages, 80 MB, 15 s (25 s accepted) | 30 000, 118 520, 67 MB; **11.3 s with other builds running** (24 December; it was 28 to 42 s before the seeding connection got a page cache) |
 | Wire format | milliseconds in `...At` fields | `TestMomentsAreMillis` walks every GET route |
 | Roles | 5 roles, 35 permissions, 7 demo users | the same; `TestEveryWriteNeedsItsPermission`, `TestRestrictedQueueNeverLeaks` |
-| Go tests | 95 functions, 70 % coverage, `-short` under 20 s idle | 242 functions, 80.6 % (measured after X5); `-short` takes 22 to 34 s with other builds running and **was not measured alone** |
-| elm-test | 35 | 145 |
-| Browser | 43 cases | 167 cases in 32 files; the time of all files together was not measured |
+| Go tests | 95 functions, 70 % coverage, `-short` under 20 s idle | 243 functions, 80.6 % (measured after X5); `-short` takes 22 to 34 s with other builds running and **was not measured alone** |
+| elm-test | 35 | 147 |
+| Browser | 43 cases | 176 cases in 32 files; the time of all files together was not measured |
 | Demo script | all 8 steps | all 8, in one sitting: `browser-tour.test.mjs` |
 | Speed | COMMON 2.6 | every budget holds but the seed time and the size of `main.js`; see "Speed" |
 | Lint and format | clean | klar-lint, elm-format, gofmt, go vet and check-text say nothing |
@@ -184,7 +184,7 @@ Oslo `zone`. A scheduler goroutine sweeps the clocks every minute (also without 
     npm run verify        # Elm build, the Go tests, then browser.test.mjs
     node scripts/perf.mjs # the budgets, at the full seed
 
-`scripts/browser-qa.test.mjs` holds what two testers found on 25 December in all roles, by their ids (`helpdesk-1-*`, `helpdesk-2-*`), the recheck after it (`helpdesk-r-*`), and what two fresh testers found then (`helpdesk-f1-*`, `helpdesk-f2-*`).
+`scripts/browser-qa.test.mjs` holds what two testers found on 25 December in all roles, by their ids (`helpdesk-1-*`, `helpdesk-2-*`), the recheck after it (`helpdesk-r-*`), and what two fresh testers found then (`helpdesk-f1-*`, `helpdesk-f2-*`), and a third (`helpdesk-f3-*`).
 
 The Go tests cover sign-in and roles, paging, sorting and filtering, validation per field, idempotent writes, version conflicts,
 the SLA clocks, the rules of automation, the audit row of every write, migrations, and the size and determinism of the seed.

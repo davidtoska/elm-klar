@@ -13,7 +13,7 @@ import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
-import Klar.Color as Color
+import Klar.Color as Color exposing (Color)
 import Klar.EmptyState as EmptyState
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
@@ -107,25 +107,6 @@ open l state =
     )
 
 
-tone : String -> Theme.Tone
-tone color =
-    case color of
-        "info" ->
-            Theme.Info
-
-        "success" ->
-            Theme.Success
-
-        "warning" ->
-            Theme.Warning
-
-        "danger" ->
-            Theme.Danger
-
-        _ ->
-            Theme.Neutral
-
-
 colorName : Locale -> String -> String
 colorName l color =
     case color of
@@ -143,6 +124,14 @@ colorName l color =
 
         _ ->
             Copy.p l "Grå" "Grey"
+
+
+{-| The colour as a dot, the same in the list of tags and in the list of colours. A tone of the
+theme will not do: `Theme.Info` follows the brand, which is purple here.
+-}
+dot : String -> Maybe Color
+dot color =
+    Color.hex (colorHex color)
 
 
 colorHex : String -> String
@@ -167,7 +156,7 @@ colorHex color =
 colorOption : Locale -> String -> Select.Option String
 colorOption l color =
     Select.option color (colorName l color)
-        |> (\option -> Color.hex (colorHex color) |> Maybe.map (\c -> Select.withColor c option) |> Maybe.withDefault option)
+        |> (\option -> dot color |> Maybe.map (\c -> Select.withColor c option) |> Maybe.withDefault option)
 
 
 {-| The third part is `True` when the session ended.
@@ -402,7 +391,7 @@ columns settings =
         id name =
             Table.columnId name
     in
-    [ Table.text (id "name") (Copy.p l "Merke" "Tag") .name [ Table.cell (\t -> Tag.view [ Tag.tone (tone t.color), Tag.settings settings ] t.name), Table.minWidth 180 ]
+    [ Table.text (id "name") (Copy.p l "Merke" "Tag") .name [ Table.cell (\t -> Tag.view [ Tag.settings settings, dot t.color |> Maybe.map Tag.color |> Maybe.withDefault (Tag.tone Theme.Neutral) ] t.name), Table.minWidth 180 ]
     , Table.text (id "color") (Copy.p l "Farge" "Colour") (.color >> colorName l) []
     , Table.int (id "uses") (Copy.p l "Brukt på saker" "Used on tickets") .uses []
     , Table.badge (id "status")

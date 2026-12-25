@@ -28,7 +28,6 @@ import Klar.Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
-import Klar.Rule as Rule
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Sortable as Sortable
@@ -341,11 +340,7 @@ ruleCard settings canWrite state r =
             Settings.locale settings
 
         sentence =
-            if List.isEmpty r.conditions then
-                Copy.p l "Alle åpne saker" "Every open ticket"
-
-            else
-                Rule.describe l (Automations.fields l state.options) (Automations.fromWire r.combinator r.conditions)
+            Automations.sentence l state.options (Automations.fromWire r.combinator r.conditions)
     in
     Card.view [ Card.title r.name, Card.headingLevel 3 ]
         [ Layout.stack [ Layout.gap 6 ]

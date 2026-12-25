@@ -54,6 +54,33 @@ func TestMatchCountEqualsDryRun(t *testing.T) {
 	}
 }
 
+// The words of the page ("Every ticket", "The count leaves out closed tickets, unless the status
+// must be Closed") are what the server counts.
+func TestMatchCountWithoutConditions(t *testing.T) {
+	e := newAutoEnv(t)
+	lead := e.lead()
+	if _, err := e.store.db.Exec(`UPDATE tickets SET status='solved' WHERE id=(SELECT MIN(id) FROM tickets WHERE status='open')`); err != nil {
+		t.Fatal(err)
+	}
+	matches := func(conditions ...map[string]any) int {
+		t.Helper()
+		status, out := lead.do("POST", "/api/automations/match-count", map[string]any{"name": "Any", "kind": "trigger", "event": "ticket.created", "combinator": "all",
+			"conditions": append([]map[string]any{}, conditions...)}, "")
+		if status != 200 {
+			t.Fatalf("match-count: %d %s", status, out)
+		}
+		var mc struct{ Count int }
+		decodeInto(t, out, &mc)
+		return mc.Count
+	}
+	if got, want := matches(), count(t, e, `SELECT COUNT(*) FROM tickets WHERE status IN ('new','open','pending','solved')`); got != want {
+		t.Errorf("without conditions %d, want every ticket that is not closed: %d", got, want)
+	}
+	if got, want := matches(map[string]any{"field": "status", "op": "is", "values": []string{"closed"}}), count(t, e, `SELECT COUNT(*) FROM tickets WHERE status='closed'`); got != want || want == 0 {
+		t.Errorf("with the status Closed %d, want %d", got, want)
+	}
+}
+
 func TestOrderSave(t *testing.T) {
 	e := newAutoEnv(t)
 	lead := e.lead()

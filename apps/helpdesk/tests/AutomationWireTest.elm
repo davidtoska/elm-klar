@@ -60,6 +60,15 @@ suite =
                     |> List.concatMap Rule.fieldOperators
                     |> List.all (\op -> Automations.wireOperator op /= Nothing)
                     |> Expect.equal True
+        , test "a rule without a finished condition is about every ticket, not about open ones or rows" <|
+            \_ ->
+                [ [], [ { field = "subject", op = "contains", values = [ "" ] } ] ]
+                    |> List.concatMap (\conditions -> List.map (\l -> Automations.sentence l Automations.emptyOptions (Automations.fromWire "all" conditions)) [ Locale.en, Locale.nb ])
+                    |> Expect.equal [ "Every ticket", "Alle saker", "Every ticket", "Alle saker" ]
+        , test "a rule with a condition is that condition in words" <|
+            \_ ->
+                Automations.sentence Locale.en Automations.emptyOptions (Automations.fromWire "all" [ { field = "status", op = "is", values = [ "solved" ] } ])
+                    |> Expect.equal "Status is Solved"
         , test "the order of the conditions is kept" <|
             \_ ->
                 Automations.fromWire "all" [ condition "tag" "is", condition "status" "isNot", condition "subject" "contains" ]

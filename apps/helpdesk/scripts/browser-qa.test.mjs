@@ -847,3 +847,53 @@ test('helpdesk-f2-6: the line a merge writes is in the language of the reader', 
     await has(target, 'main');
   }
 });
+
+test('helpdesk-f3-1: a rule without conditions says every ticket, and what the count leaves out, in every place', { timeout: 150000 }, async () => {
+  for (const [locale, w] of [
+    ['en', { name: 'Name', kind: ['Kind of rule', 'Trigger'], event: ['Event', 'Ticket created'], all: 'Every ticket', closed: 'leaves out closed tickets', never: /open ticket|All rows/i }],
+    ['nb', { name: 'Navn', kind: ['Type regel', 'Utløser'], event: ['Hendelse', 'Ny sak'], all: 'Alle saker', closed: 'tar ikke med lukkede saker', never: /åpne saker|Alle rader/i }],
+  ]) {
+    const cookie = await openAs('lead', '/automations/new', locale);
+    await fill(page, w.name, 'Without conditions ' + locale);
+    await choose(...w.kind);
+    await choose(...w.event);
+    await page.click('#automation-next');
+    const { count } = (await api(server.url, cookie, 'POST', '/api/automations/match-count', { kind: 'trigger', event: 'ticket.created', combinator: 'all', conditions: [] })).body;
+    await has(w.all, '#automation-form-body');
+    await has(String(count), '#automation-form-body');
+    await has(w.closed, '#automation-form-body');
+    assert.doesNotMatch(await text('#automation-form-body'), w.never);
+    await page.click('#automation-next');
+    const [action, value] = locale === 'en' ? ['Action 1, Action', 'Action 1, Value'] : ['Handling 1, Handling', 'Handling 1, Verdi'];
+    await choose(action, locale === 'en' ? 'Set priority' : 'Sett prioritet');
+    await choose(value, locale === 'en' ? 'Normal' : 'Normal');
+    await page.click('#automation-next');
+    await has(String(count), '#automation-dry-run');
+    await has(w.all, '#automation-review');
+    await has(w.closed, '#automation-dry-run');
+    assert.doesNotMatch(await text('#automation-review'), w.never);
+    await page.click('#automation-save');
+    await page.wait('location.pathname === "/automations"', 'the list');
+    await has('Without conditions ' + locale, 'main');
+    await has(w.all, 'main');
+    assert.doesNotMatch(await text('main'), w.never);
+  }
+});
+
+test('helpdesk-f3-2: a tag has the colour that the list of colours shows and names', { timeout: 120000 }, async () => {
+  const dot = where => page.evaluate(`getComputedStyle(${where}.querySelector(".klar-dot")).backgroundColor`);
+  for (const mode of ['light', 'dark']) {
+    const cookie = await openAs('lead', '/', 'en');
+    assert.ok((await api(server.url, cookie, 'PUT', '/api/preferences', { locale: 'en', mode, density: 'normal' })).status < 300);
+    await open('/admin/tags');
+    await page.rows('table', { atLeast: 5 });
+    const shown = await page.evaluate(`Object.fromEntries(Array.from(document.querySelectorAll('tbody tr')).map(r => [r.cells[1].innerText.trim(), getComputedStyle(r.cells[0].querySelector('.klar-tag .klar-dot')).backgroundColor]))`);
+    assert.deepEqual(Object.keys(shown).sort(), ['Amber', 'Blue', 'Green', 'Grey', 'Red']);
+    assert.equal(shown.Blue, 'rgb(37, 99, 235)');
+    await page.evaluate('Array.from(document.querySelectorAll("main button")).find(b => b.innerText.trim() === "New tag").click()');
+    await page.wait(`!!${control('Colour')}`, 'the dialog');
+    await page.evaluate(`(() => { const c = ${control('Colour')}; c.focus(); c.click(); })()`);
+    await page.wait(`!!${option('Blue')}`, 'the colours');
+    for (const name of Object.keys(shown)) assert.equal(await dot(option(name)), shown[name], `${mode}: ${name}`);
+  }
+});

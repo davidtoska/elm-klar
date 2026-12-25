@@ -665,7 +665,7 @@ stepContent settings options state step =
             ]
 
         Conditions ->
-            [ Text.paragraph (Copy.p l "Regelen gjelder saker som oppfyller betingelsene. Timer regnes i kalendertid." "The rule applies to tickets that meet the conditions. Hours are calendar time.")
+            [ Text.paragraph (Copy.p l "Regelen gjelder saker som oppfyller betingelsene. Timer regnes i kalendertid. " "The rule applies to tickets that meet the conditions. Hours are calendar time. " ++ Automations.closedNote l)
             , Form.ruleBuilder bound
                 f.conditions
                 (Automations.fields l options)
@@ -673,7 +673,7 @@ stepContent settings options state step =
                 , RuleBuilder.noNegation
                 , RuleBuilder.matchCount (Remote.map identity state.count)
                 , RuleBuilder.onRetry CountRetry
-                , RuleBuilder.emptyText (Copy.p l "Alle åpne saker" "Every open ticket")
+                , RuleBuilder.emptyText (Automations.everyTicket l)
                 , RuleBuilder.settings settings
                 ]
             ]
@@ -752,7 +752,7 @@ review settings options state =
                     else
                         ""
                    )
-        , sentence = Rule.describe l (Automations.fields l options) d.rule
+        , sentence = Automations.sentence l options d.rule
         , actions = Automations.summary l options d.actions
         , dry = state.dry
         , retry = Next
