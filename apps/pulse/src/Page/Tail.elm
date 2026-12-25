@@ -268,7 +268,8 @@ visible model =
     List.filter (\line -> List.member line.level model.levels) model.lines
 
 
-{-| Puts the newest line in view, when the person follows and is not reading a paused page.
+{-| Puts the newest line in view, when the person follows and is not reading a paused page. The active row stays theirs;
+56 px is the tallest a row can be, so the offset is past the end, where the list stops.
 -}
 follow : Model -> ( Model, Cmd Msg, List Out )
 follow model =
@@ -277,7 +278,7 @@ follow model =
             List.length (visible model)
     in
     if model.follow && not model.paused && count > 0 then
-        VirtualList.reveal listAttributes { row = count - 1, count = count } model.list
+        VirtualList.scrollTo (toFloat (count * 56)) model.list
             |> (\( list, cmd ) -> ( { model | list = list }, Cmd.map ListMsg cmd, [] ))
 
     else

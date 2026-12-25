@@ -100,11 +100,7 @@ init ctx query =
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 urlChanged ctx query model =
-    if query == ServerList.toQueryString model.list then
-        ( model, Cmd.none, [] )
-
-    else
-        follow ctx model (ServerList.fromQueryString query model.list)
+    follow ctx model (ServerList.fromQueryString query model.list)
 
 
 loadViews : Context -> Cmd Msg
@@ -122,8 +118,7 @@ saveViews ctx model views =
         "PUT"
         "/saved-views/deploys"
         (ctx.keySeed ++ "-deploy-views-" ++ String.fromInt model.counter)
-        -- the shared, locked views are the server's: they are not sent back
-        (Just (E.list SavedViews.encode (List.filter (.isLocked >> not) views)))
+        (Just (E.list SavedViews.encode views))
         (D.succeed ())
         SavedViewsDone
     )
@@ -258,7 +253,7 @@ update ctx msg model =
 
         RollbackConfirmed id ->
             ( { model | confirm = ConfirmDialog.setBusy model.confirm, counter = model.counter + 1 }
-            , Api.send l "POST" ("/deploys/" ++ String.fromInt id ++ "/rollback") (ctx.keySeed ++ "-deploy-rollback-" ++ String.fromInt model.counter) (Just (E.object [])) (D.succeed ()) RolledBack
+            , Api.send l "POST" ("/deploys/" ++ String.fromInt id ++ "/rollback") (ctx.keySeed ++ "-deploy-rollback-" ++ String.fromInt model.counter) Nothing (D.succeed ()) RolledBack
             , []
             )
 

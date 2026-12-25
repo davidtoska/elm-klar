@@ -119,8 +119,12 @@ func scanServiceRow(rows interface{ Scan(...any) error }) (serviceRow, error) {
 
 // servicesList reads the request of the list and of its CSV export, which share every parameter.
 func (c *Ctx) servicesList() (*klar.List, error) {
+	from := serviceFrom
+	if sort := c.Param("sort"); strings.Contains(sort, "errorRate") || strings.Contains(sort, "p95") {
+		from += telemetryJoin(c.Now()) // it reads an hour of points per service: only for the sorts that need it
+	}
 	l := &klar.List{
-		Columns: serviceColumns, From: serviceFrom + telemetryJoin(c.Now()), Key: "s.id",
+		Columns: serviceColumns, From: from, Key: "s.id",
 		Sorts: map[string]string{
 			"name": "s.name COLLATE NOCASE", "key": "s.key", "tier": "s.tier", "kind": "s.kind", "team": "t.name COLLATE NOCASE",
 			"status":    "CASE COALESCE(st.status,'operational') WHEN 'outage' THEN 0 WHEN 'degraded' THEN 1 WHEN 'maintenance' THEN 2 ELSE 3 END",

@@ -96,6 +96,7 @@ test('J13b a line of a request: Correlated shows two services with the time from
   await page.wait('document.querySelector("#only-host").disabled || document.querySelector("#only-host").getAttribute("aria-disabled") === "true"', 'the plus is used up');
   // the trace as a chip finds the same lines without the typed query
   await s.open('/logs?range=1h');
+  await page.wait('/[0-9]\\s+match/.test(document.body.innerText)', 'the count of the lines');
   const n = await matches();
   assert.ok(n > trace.length);
   s.clean();

@@ -7,7 +7,7 @@ const people = {
 };
 
 // The accessible name of an element, near enough for these pages: its label, or its text. The name of a form
-// row ("# 1, ") is hidden text in the label, so a label is read by its textContent.
+// row ("Layer 1, ") is hidden text in the label, so a label is read by its textContent.
 const nameOf = `(e => (e.getAttribute('aria-label')
   || (e.getAttribute('aria-labelledby') || '').split(' ').map(i => (document.getElementById(i)?.textContent || '').replace(/\\s+/g, ' ')).join(' ').trim()
   || (e.labels && e.labels.length ? e.labels[0].textContent.replace(/\\s+/g, ' ') : '')

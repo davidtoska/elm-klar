@@ -10,7 +10,6 @@ import Api.Reports as Reports exposing (Reliability)
 import Context exposing (Context, Out(..))
 import Copy.Reports as Copy
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Klar.Chart as Chart
 import Klar.Date as Date
 import Klar.EmptyState as EmptyState
@@ -25,7 +24,6 @@ import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Stat as Stat
 import Klar.Table as Table
-import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
 import Ui.Report as Report
@@ -130,7 +128,7 @@ view ctx model =
             [ PageHeader.title (Copy.reliabilityTitle l)
             , PageHeader.subtitle (Copy.reliabilityLead l)
             , PageHeader.actions
-                [ Html.a [ Attr.href (Report.csvHref path model.period), Attr.attribute "download" "reliability.csv", Attr.id "report-csv" ] [ Text.text (Copy.exportCsv l) ] ]
+                [ Link.view [ Link.id "report-csv", Link.settings ctx.settings ] (Link.serverFile { url = Report.csvHref path model.period, fileName = "reliability.csv" }) (Copy.exportCsv l) ]
             ]
     , body =
         Layout.stack [ Layout.gap 3 ]

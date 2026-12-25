@@ -88,14 +88,14 @@ open until S8 (metrics chart) and S10 (log explorer) meet them again. Entry 5 is
 2. `/` redirects to `/services` until S8 builds the overview; `/services/new` and `/services/:key/edit` are known addresses (Planned, permission `service.edit`) without a screen: a permitted person sees Not found until S5. The New service button (service.edit only) points at `/services/new`.
 3. The small seed has 15 services, so C4's "page 2" cannot be shown on /services; it is checked when a list with more than 25 rows exists (deploys, S10 logs).
 4. The shell has no user menu with "Switch demo user" yet (COMMON 1.5): Sign out and in is the way to change person; C8 does that.
-5. KLAR GAP candidates: the CSV link is a plain `a[download]` (Link.external takes absolute addresses only; not verified).
+5. Answered gap (see "Improved library"): the CSV link is a plain `a[download]` (Link.external takes absolute addresses only; not verified).
 
 ## Slice S4 repair and S5 start (run B12)
 
 1. The browser file opened addresses with `page.navigate`, which waits for the exact href; Pulse rewrites `/services` (its list query) and a service (its tab), so C3, C4, C15 and the palette timed out. The file now loads an address and waits for the new document (`open`, the Console pattern); no app change was needed.
-2. The filter bar's editor controls are `<bar>-draft-n<node>-field`, `-op` and `-v0` (the value of a choice field); C4 finds them by those suffixes inside the editor dialog. The ids are not in `ai/modules/Klar.FilterBar.md`: a test that drives the bar has to guess them (KLAR GAP candidate: document the control ids, or give them accessible names a test can find).
+2. The filter bar's editor controls are `<bar>-draft-n<node>-field`, `-op` and `-v0` (the value of a choice field); C4 finds them by those suffixes inside the editor dialog. The ids are not in `ai/modules/Klar.FilterBar.md`: a test that drives the bar has to guess them (answered: the page documents them now).
 3. `Api.Failure` carries `current` (the record sent with a 409 `conflict`), so the service form can open `Klar.ConflictResolver` with base (as loaded), yours (the form) and theirs (`current`). Lists and tags are compared as comma-joined text, since the resolver takes `Maybe String` per field.
-4. KLAR GAP: `Klar.Select` has no way to read the id of an `Option` (no `optionValue`), so filtering a list of options (a service may not depend on itself) keeps the raw pairs and builds options last.
+4. Answered gap (see "Improved library"): `Klar.Select` had no way to read the id of an `Option` (no `optionValue`), so filtering a list of options (a service may not depend on itself) keeps the raw pairs and builds options last.
 5. `/services/new` and `/services/:key/edit` are routes now (`Route.ServiceNew`, `Route.ServiceEdit`), no longer Planned. Main.elm is at 599 lines: the next page must first move code out of Main (for example the page dispatch into a `Pages` module).
 6. The page dispatch moved from Main into `Pages.elm` (page type, messages, open by route, address changes, view, `isDirty`); Main is 592 lines with the leave guard. A new page now adds lines to Pages, not Main.
 7. LeaveGuard is wired as its docs describe for an AppShell: `onUrlRequest` is Main's `LinkClicked` (asks `LeaveGuard.request`, then `AppShell.follow`), the address the shell reports goes to `LeaveGuard.onUrlChange Route.parse`, and a page's own `Go` asks too. The target is the `Route`, so a query change on the same page is `SamePage`. The dirty flag is set in the page step from `Form.isDirty`. Browser case C5b checks Stay and Leave.
@@ -103,7 +103,7 @@ open until S8 (metrics chart) and S10 (log explorer) meet them again. Entry 5 is
 ## Slice S8 (run B14)
 
 1. `Chart.byTime` / `Chart.times` exist now, so gap G2 (a time axis finer than a day) needs no `categories` fallback: `Ui.Signals.data` hands the server's bucket starts to `byTime`. `Chart.referenceLine` and `Chart.annotations` also exist (G3, G5 could use them; the latency chart uses a combo with deploys as bars, as the plan says).
-2. KLAR GAP candidate: the hidden data table of a chart lists at most 120 rows (7 d hourly has 168 points; the table shows 120). The plan's J1 asked for 168; the browser case asserts 120 or more in the table and 168 points from the API.
+2. Answered: the table has every point now. The hidden data table of a chart lists at most 120 rows (7 d hourly has 168 points; the table shows 120). The plan's J1 asked for 168; the browser case asserts 120 or more in the table and 168 points from the API.
 3. `Klar.SegmentedControl` has no `settings` attribute (every other control takes one): the range bar's three segmented controls ignore density and locale-dependent text sizing. The options are radios with labels; a test clicks the label.
 4. A frozen server clock (`--clock`) shows as mode `frozen` in `GET /api/simulator`; the page offers "Advance one minute" only then.
 5. Main.elm is 617 lines (was 592): the Live poll, its mark and the page timers added 25. The next slice should move the session functions (`enter`, `signedOut`, `endSession`, `remember`) into a `Session.elm` before it adds to Main.
@@ -148,8 +148,8 @@ K1 (B18, B19): the server runs on klar-go. Tables `klar_sessions`, `klar_idempot
 
 - S18 (B22): no new library gap that needed a workaround. Four traps worth a sentence in the docs: (1) `SavedViews.encode` does not write `isLocked`, so "save what the list holds" (`ServerList.Step.save`) sends the locked views back as if they were the person's own; the app filters `.isLocked` before encoding and the server ignores views with a shared key. (2) `Shortcut.subscription` hears only keys pressed while nothing has focus; after a route change the AppShell focuses its content area, so a page's keys must be in the list given to `AppShell.shortcuts` (the Shortcut doc says so; a first version with the page's own subscription never fired). (3) `ServerList.toQueryString` names the typed search `search=`, not `q=`; a hand-written link with `q=` is ignored without a word. (4) `Timeline` takes events newest first and `loadMore` wants a `Remote Bool`, which fits a cursor API (`nextBefore`) well. Page-level `ConfirmDialog` opened from a `StateMachine` button works with `Machine.eventId` as the opener.
 
-- S14 (B23): KLAR GAP, `RuleBuilder` in a narrow column: in a column of about 400 px (the form beside a 340 px preview at a 1024 px window) the value input of a text field ("Service is ...") gets a width of 0, so a click on it lands on the builder's root (`tabindex=-1`) and typing is lost; number values keep their width. Workaround in `Page/AlertRuleForm.elm`: the form keeps 640 px (`Layout.width`) and the preview wraps under it when both do not fit. Asked: a minimum width for the value column, or the row wrapping its value under field and operator.
-- S14 (B23): KLAR GAP (text only), the rule builder's words are about rows: an empty builder says "No conditions yet. Every row is included." and the summary "All rows". For a scope of services that is wrong twice: the server refuses an empty scope. Asked: `RuleBuilder.emptyText` / `allText` (or a noun for what the rule counts, also used by `matchCount`). Not worked around.
+- S14 (B23): Answered gap (see "Improved library"), `RuleBuilder` in a narrow column: in a column of about 400 px (the form beside a 340 px preview at a 1024 px window) the value input of a text field ("Service is ...") gets a width of 0, so a click on it lands on the builder's root (`tabindex=-1`) and typing is lost; number values keep their width. Workaround in `Page/AlertRuleForm.elm`: the form keeps 640 px (`Layout.width`) and the preview wraps under it when both do not fit. Asked: a minimum width for the value column, or the row wrapping its value under field and operator.
+- S14 (B23): Answered gap (see "Improved library"), text only: the rule builder's words are about rows: an empty builder says "No conditions yet. Every row is included." and the summary "All rows". For a scope of services that is wrong twice: the server refuses an empty scope. Asked: `RuleBuilder.emptyText` / `allText` (or a noun for what the rule counts, also used by `matchCount`). Not worked around.
 - S14 (B23): trap, `NumberInput` ignores a Ctrl+A that is not a real keystroke in the browser harness, and `Input.insertText` leaves it unchanged; the browser file selects with `element.select()` and types key events. Not a library fault as far as a person is concerned.
 - S14 (B23): `Spec.conditions` takes its fields in the declaration, where the language is not known; the declaration holds English fields without options and the view passes the person's fields (the doc allows it). The problems the builder shows use the view's fields as far as the lane saw.
 
@@ -169,7 +169,7 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 
 - X11 (B27): no KLAR GAP marker. Notes: (1) `ServerList.State` carries the row id type, so a list of rows with an int id is `State Int row` (the services list uses String); (2) `Tree` node ids must be unique, so a service reachable two ways needs a path id (`orders/orders-db`); the lazy children of every level are kept by that id in the page model.
 
-- X7 (24 Dec): one KLAR GAP marker in `Page/PostmortemForm.elm`: the `item` name of `Spec.rows` is a String, not a function of the locale, and it is written before every label of the row ("Action item 1, Eier" in Norwegian); worked around with "#". Notes: `MarkdownEditor.sideBySide` stays side by side at 390 px, the default layout follows the width and is right here; the row menu gave its focus back to the row after the dialog without extra work.
+- X7 (24 Dec): Answered gap (see "Improved library") in `Page/PostmortemForm.elm`: the `item` name of `Spec.rows` is a String, not a function of the locale, and it is written before every label of the row ("Action item 1, Eier" in Norwegian); worked around with "#". Notes: `MarkdownEditor.sideBySide` stays side by side at 390 px, the default layout follows the width and is right here; the row menu gave its focus back to the row after the dialog without extra work.
 - X4 (24 Dec): (1) the contents recipe in `Klar.Markdown` ("headings") scrolls the window; inside `AppShell` the main column scrolls, so it moves nothing. `Klar.focus` on the heading's id does both. (2) `ApprovalFlow` gives its buttons only to a viewer who is one of its approvers; a lead who may decide without being named gets the app's own two buttons. (3) `CommentThread` writes "1 loaded comments". (4) The incident page's side cards fell under the timeline at 1280 px (three columns of at least 320 do not fit beside the navigation); they stand beside it now, and the overview's pairs of charts and lists are one column at 390 px.
 - X3 (24 Dec): server only, no KLAR GAP marker. klar-go refuses a POST without a JSON body with 415; an action with no arguments (publish) still has to send `{}`.
 - X2 (24 Dec): no KLAR GAP marker; server and seed only, plus one sentence in the incident's chart card.
@@ -210,7 +210,7 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 
 ## X13 (24 Dec 2026)
 
-- `Chart.maxLabels` below the default makes a line chart over times wider than its box: each label's box is as wide as its share of the axis and the last one is centred on the right edge, so at 6 labels on a 1,000 px chart the page scrolls sideways (measured: 1105 of 1038 px). `Ui/PanelChart.elm` uses it on narrow panels only (KLAR GAP).
+- `Chart.maxLabels` below the default makes a line chart over times wider than its box: each label's box is as wide as its share of the axis and the last one is centred on the right edge, so at 6 labels on a 1,000 px chart the page scrolls sideways (measured: 1105 of 1038 px). Answered, see "Improved library".
 - With the default labels the times of a line chart on a phone read "12:...": no count of labels fits every width.
 - `Chart.gauge` with `thresholds` draws each border between two zones as a thin line from the middle of the circle, across the number's area, in light and dark mode. Left as it is.
 - `Chart.area` with several series fills each to the axis; `Chart.stacked` is for bars only and is ignored without a word on a line chart. The kind is called "Areas" for that reason.
@@ -234,8 +234,8 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 
 ## Z2 (24 Dec 2026)
 
-- `StateMachine` lets an event button ("Acknowledge → Acknowledged") run out of its state's box when the box is narrower than the text, over the neighbour and at 390 px out of the card. The incident page uses plain buttons under 1200 px (KLAR GAP, `Page/Incident/Status.elm`).
-- `Chart.thresholds` on a gauge: the app now picks one `Chart.tone` from the value instead (KLAR GAP, `Ui/PanelChart.elm`).
+- `StateMachine` lets an event button ("Acknowledge → Acknowledged") run out of its state's box when the box is narrower than the text, over the neighbour and at 390 px out of the card. The incident page uses plain buttons under 1200 px (answered, see "Improved library").
+- `Chart.thresholds` on a gauge: the app now picks one `Chart.tone` from the value instead (answered, see "Improved library").
 - `Rule.describe` leaves out a condition whose operator the field does not offer, and an "all of" with nothing left reads "All rows". A silence of one service, stored with `anyOf` on a text field, was therefore described as covering everything. The seed writes `is` now, but a sentence that says the opposite of the rule should at least be visible.
 - `SegmentedControl` cuts its labels ("Criti…") in half a form row instead of wrapping; the rule form gives it the whole row.
 - `checkPage` in `scripts/lib/browser.mjs` reports the `aria-hidden` openers of `Tree` as unnamed buttons; the roles test gives them a title first.
@@ -245,7 +245,7 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 
 ## Slice W1 (24 Dec 2026)
 
-- KLAR GAP, a lost click in `Select`: a long list draws only the rows near the view, and its rows are not keyed. When a scroll makes it draw again, the elements stay and their contents move (the element that was "Orders database" becomes "Payments"). If that redraw falls between press and release, mousedown and mouseup are on two elements, the browser sends the click to the listbox, and nothing is chosen. Recorded in the browser: mousedown on Payments, scroll, the redraw 6 ms later, mouseup on Payments, click on `simulator-service-listbox`. 1 of 60 and at least 3 of 150 tries of the test helper's scroll-and-press; 0 of 200 with 200 ms between scroll and press. A person who clicks while the list still rolls can meet it. Wanted: keyed rows, so an element keeps its option.
+- Answered gap (see "Improved library"), a lost click in `Select`: a long list draws only the rows near the view, and its rows are not keyed. When a scroll makes it draw again, the elements stay and their contents move (the element that was "Orders database" becomes "Payments"). If that redraw falls between press and release, mousedown and mouseup are on two elements, the browser sends the click to the listbox, and nothing is chosen. Recorded in the browser: mousedown on Payments, scroll, the redraw 6 ms later, mouseup on Payments, click on `simulator-service-listbox`. 1 of 60 and at least 3 of 150 tries of the test helper's scroll-and-press; 0 of 200 with 200 ms between scroll and press. A person who clicks while the list still rolls can meet it. Wanted: keyed rows, so an element keeps its option.
 - `page.click` in `scripts/lib/browser.mjs` scrolls the target into view and presses in the same moment. A wait for the next frames after a scroll that moved something would keep every virtual list out of this.
 - `Table.minWidth` on several columns: every column without a `width` gets the same share, so the largest `minWidth` counts for all of them (180, 320 and 160 became three times 320 and a table of 1586 px). The page "How many columns fit" says to lower `minWidth`; what helps is one column with `minWidth` and a `width` on the rest.
 - A table whose widths add up to between the box less a scrollbar and the box can keep an empty horizontal scrollbar (seen at 995 of 998 px: `clientHeight` 10 px below `offsetHeight` and nothing to scroll). The widths here stay under 988.
@@ -253,5 +253,34 @@ X1: `Form.addRow` keeps the id of its group (`Form.domId`), so a `Button.id` giv
 
 ## Slice W2 (24 Dec 2026)
 
-- KLAR GAP, a chart in time makes the page scroll sideways: a tick's label box is as wide as its share of the axis and is centred on the tick, so with few ticks and one of them near the right edge the box runs out of the chart. It happens with the default `maxLabels`, by the time of day: at 12:31 the log histogram of an hour (13 bars, 4 labels) made the page 55 px too wide at 1600 px and 30 px at 1280 px; at 12:00 nothing. 8 of 408 combinations of page, range, width and clock scrolled, and 47 more ran out within the page's own margin. More labels make narrower boxes, so the wide charts ask for 16 and 26 now (`Page/Logs.elm`, `Ui/PanelChart.elm`) and none of 90 scrolled. Wanted: a label box no wider than its text, or the last one aligned to the edge. A test at a fixed round hour never sees it.
+- Answered gap (see "Improved library"), a chart in time makes the page scroll sideways: a tick's label box is as wide as its share of the axis and is centred on the tick, so with few ticks and one of them near the right edge the box runs out of the chart. It happens with the default `maxLabels`, by the time of day: at 12:31 the log histogram of an hour (13 bars, 4 labels) made the page 55 px too wide at 1600 px and 30 px at 1280 px; at 12:00 nothing. 8 of 408 combinations of page, range, width and clock scrolled, and 47 more ran out within the page's own margin. More labels make narrower boxes, so the wide charts ask for 16 and 26 now (`Page/Logs.elm`, `Ui/PanelChart.elm`) and none of 90 scrolled. Wanted: a label box no wider than its text, or the last one aligned to the edge. A test at a fixed round hour never sees it.
 - Ten minutes with the simulator running, in the browser: the incident page kept a half-written note, its focus and its scroll for 200 s of live updates, the log explorer and the live tail ran 160 s and 90 s; no failed request, no growth in elements or memory (7 to 10 MB).
+
+## Improved library (25 Dec 2026)
+
+The library and klar-go were improved after Pulse was built. Every gap above that they answer is used and its workaround is gone:
+
+- `StateMachine` wraps its event buttons: the incident page draws the machine at every width.
+- `RuleBuilder` wraps the value under field and operator, and `emptyText` says what an empty scope is: the rule form is an ordinary grid.
+- Chart labels stay inside the chart: no `maxLabels` in the app. `Chart.thresholds` on a gauge gives the zones and the color.
+- `item` of `Spec.rows` takes the locale ("Layer 1", "Lag 1"), `Spec.step` too, so the declare form is one constant.
+- `Select` keeps the option under a press; the test helper no longer waits between scroll and press.
+- `Select.optionValue`, `Form.setOptions` and `ConflictResolver.fieldWith` / `resolvedValue`: the two conflicts compare typed values (`Merge.elm`), nothing is read back from text.
+- `Link.serverFile` for the CSV files, `WorkQueue.focusSelected` in the inbox, `VirtualList.scrollTo` in the live tail (the active row stays the reader's), `Splitter.stackedAsContent` for the dependencies.
+- `SavedViews` steps hold only the person's own views, `ServerList` ignores its own address, and klar-go takes a POST without a body.
+- `Config.Language`: the server answers in the language chosen in the app.
+
+Still open:
+
+- KLAR GAP, `Toast` over a dialog in a low window: at 764 x 485 px the toast ("Undone.") can lie over the first field of a small `Modal`, although the page of `Klar.Toast` says it never does. Measured: dialog 191-398, field 280-306, toast 284-336. Seen when the page behind had been scrolled and a toast was up when the dialog opened; the same steps on a fresh page put the toast above the dialog. Workaround in `browser-postmortems.test.mjs` only: the notice is closed first.
+- `SegmentedControl` in half a form row puts an option that does not fit on a second line ("Page on-call"). Better than cut, but the action of a rule keeps the whole row.
+- `Timeline.compact` still cuts a description (it is documented now); the public page keeps the ordinary timeline.
+- `RecurrencePicker` cannot leave out Monthly, Yearly or the end; the row's rule refuses them.
+- No `Rule.and`, no action in a chart's head, no whole-number axis, no width of the window in `Settings` (the incident's side cards are an `Accordion` when narrow), no helper that carries a draft across an ended session.
+
+The app's own faults, found on the way:
+
+- After a conflict on a service, "Apply" saved how it depends on others (mode, critical) from the version first loaded: what the other person had changed there was undone.
+- A conflict appeared at the top of the form while the person stood at Save at the bottom: on a phone nothing seemed to happen. The focus goes to it now.
+- Files the browser fetches itself (CSV) followed the browser's language, not the one chosen in the app.
+- The services list read an hour of measurements for every request, for two sorts that are seldom used.

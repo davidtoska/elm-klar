@@ -101,8 +101,6 @@ const sweep = async (role) => {
       refused++;
       assert.ok(body.includes('No access') && body.includes(permission), `${role} on ${path} is told that ${permission} is missing: ${body.slice(0, 1200)}`);
     }
-    // the opener of a Tree row is hidden from assistive technology (the row itself opens), so it needs no name
-    await page.evaluate(`document.querySelectorAll('button[aria-hidden=true]').forEach((e) => { e.title = 'hidden'; })`);
     await checkPage(page, `${role} on ${path}`);
     s.clean();
   }

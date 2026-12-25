@@ -1,4 +1,4 @@
-module Copy.Dashboards exposing (added, aggregation, aggregationName, back, backToView, cancel, columns, conflict, create, created, dashboard, delete, deleteBody, deleteTitle, deleted, description, didDescription, didRemove, didRename, didReorder, didSpan, didTitle, edit, editQuery, editQueryOf, editing, empty, emptyBody, explore, exploreLead, filterService, groupLabel, groupName, keepMine, kindLabel, kindName, latestValue, lead, lengthPanel, lengthTitle, meanOver, metricLabel, metricName, newDashboard, noDashboards, noDashboardsBody, noServices, noneOfYours, oneNumber, openExplorer, openPanel, owner, panelGone, panelTitle, panelTitleOf, panels, panelsAria, preview, rateNote, remove, save, saveTo, saved, scopeAria, shownOf, star, starShort, starred, team, title, titleBy, updatePanel, updated, updating, useTheirs, width)
+module Copy.Dashboards exposing (added, aggregation, aggregationName, back, backToView, cancel, columns, conflict, create, created, dashboard, delete, deleteBody, deleteTitle, deleted, description, didDescription, didRemove, didRename, didReorder, didSpan, didTitle, edit, editQuery, editQueryOf, editing, empty, emptyBody, explore, exploreLead, filterService, groupLabel, groupName, keepMine, kindLabel, kindName, latestValue, lead, lengthPanel, lengthTitle, loadCritical, loadHigh, loadNormal, meanOver, metricLabel, metricName, newDashboard, noDashboards, noDashboardsBody, noServices, noneOfYours, oneNumber, openExplorer, openPanel, owner, panelGone, panelTitle, panelTitleOf, panels, panelsAria, preview, rateNote, remove, save, saveTo, saved, scopeAria, shownOf, star, starShort, starred, team, title, titleBy, updatePanel, updated, updating, useTheirs, width)
 
 {-| The words of the metricLabel explorer and the dashboards (screen 27).
 -}
@@ -347,6 +347,23 @@ shownOf l n m =
 latestValue : Locale -> String
 latestValue l =
     pick l "Latest" "Siste"
+
+
+{-| The zones of a load gauge.
+-}
+loadNormal : Locale -> String
+loadNormal l =
+    pick l "Normal" "Normal"
+
+
+loadHigh : Locale -> String
+loadHigh l =
+    pick l "High" "Høy"
+
+
+loadCritical : Locale -> String
+loadCritical l =
+    pick l "Critical" "Kritisk"
 
 
 meanOver : Locale -> String

@@ -14,6 +14,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Button as Button
 import Klar.ConflictResolver as Conflict
 import Klar.Form as Form
@@ -35,6 +36,7 @@ import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
+import Merge
 import Route
 import Url
 
@@ -152,8 +154,7 @@ type alias Model =
     , loaded : Remote ()
     , version : Int
     , modes : Dict String ( String, Bool )
-    , services : Remote (List ( String, String ))
-    , known : Dict String String
+    , services : Remote (List (Select.Option String))
     , counter : Int
     , base : Maybe Values
     , conflict : Maybe ServiceDetail
@@ -171,7 +172,8 @@ type Msg
     | Replied Submission.Ticket String (Result Api.Failure ServiceDetail)
     | Cancel
     | ConflictMsg Conflict.Msg
-    | Merged (List ( String, Maybe String ))
+    | ConflictShown
+    | Merged
 
 
 init : Context -> Maybe String -> ( Model, Cmd Msg, List Out )
@@ -200,7 +202,6 @@ init ctx editing =
       , version = 0
       , modes = Dict.empty
       , services = Remote.Loading
-      , known = Dict.empty
       , counter = 0
       , base = Nothing
       , conflict = Nothing
@@ -258,11 +259,10 @@ update ctx msg model =
                 ( Ok d, True ) ->
                     ( { model
                         | loaded = Remote.Loaded ()
-                        , form = Form.init form |> fill (fromDetail d) |> Form.markClean
+                        , form = Form.init form |> fill (fromDetail d) |> Form.setOptions fields.dependsOn (dependencies d) |> Form.markClean
                         , version = d.row.version
                         , base = Just (fromDetail d)
-                        , modes = Dict.fromList (List.map (\dep -> ( dep.key, ( dep.mode, dep.critical ) )) d.dependsOn)
-                        , known = List.foldl (\dep -> Dict.insert dep.key dep.name) model.known d.dependsOn
+                        , modes = modesOf d
                       }
                     , Cmd.none
                     , []
@@ -279,13 +279,7 @@ update ctx msg model =
             else
                 case result of
                     Ok answer ->
-                        ( { model
-                            | services = Remote.Loaded (List.map (\r -> ( r.key, r.name )) answer.rows)
-                            , known = List.foldl (\r -> Dict.insert r.key r.name) model.known answer.rows
-                          }
-                        , Cmd.none
-                        , []
-                        )
+                        ( { model | services = Remote.Loaded (List.map (\r -> Select.option r.key r.name) answer.rows) }, Cmd.none, [] )
 
                     Err failure ->
                         failed failure ( { model | services = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
@@ -331,7 +325,10 @@ update ctx msg model =
                     in
                     case ( failure.code, Maybe.andThen (D.decodeValue Catalogue.serviceDecoder >> Result.toMaybe) failure.current ) of
                         ( "conflict", Just theirs ) ->
-                            ( { model | form = state, conflict = Just theirs, resolver = Conflict.reset model.resolver }, Cmd.map FormMsg cmd, [] )
+                            ( { model | form = state, conflict = Just theirs, resolver = Conflict.reset model.resolver }
+                            , Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "service-conflict" ConflictShown ]
+                            , []
+                            )
 
                         _ ->
                             failed failure ( { model | form = state }, Cmd.map FormMsg cmd, [] )
@@ -343,10 +340,22 @@ update ctx msg model =
             in
             ( { model | resolver = resolver }, Cmd.map ConflictMsg cmd, [] )
 
-        Merged choices ->
+        ConflictShown ->
+            ( model, Cmd.none, [] )
+
+        Merged ->
             case model.conflict of
                 Just theirs ->
-                    update ctx Save { model | form = List.foldl merge model.form choices, version = theirs.row.version, base = Just (fromDetail theirs), conflict = Nothing }
+                    -- how a service depends on another is not in this form: it is the latest version's
+                    update ctx
+                        Save
+                        { model
+                            | form = Merge.take model.resolver (compared l model) model.form
+                            , version = theirs.row.version
+                            , base = Just (fromDetail theirs)
+                            , modes = modesOf theirs
+                            , conflict = Nothing
+                        }
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -355,75 +364,56 @@ update ctx msg model =
             ( model, Cmd.none, [ Go (Maybe.map Route.Service model.editing |> Maybe.withDefault Route.Services) ] )
 
 
-{-| The fields a conflict compares, as text: the id, the label, and the value of a record.
+{-| The fields of the conflict that is open.
 -}
-compared : Locale -> List ( String, String, Values -> String )
-compared l =
-    [ ( "name", pick l "Name" "Navn", .name )
-    , ( "kind", pick l "Kind" "Type", .kind )
-    , ( "tier", pick l "Tier" "Nivå", .tier >> String.fromInt )
-    , ( "team", pick l "Team" "Team", .team )
-    , ( "language", pick l "Language" "Språk", .language >> Maybe.withDefault "" )
-    , ( "description", pick l "Description" "Beskrivelse", .description >> Maybe.withDefault "" )
-    , ( "runbookUrl", pick l "Runbook" "Driftshåndbok", .runbookUrl >> Maybe.withDefault "" )
-    , ( "repo", pick l "Repository" "Kodelager", .repo >> Maybe.withDefault "" )
-    , ( "tags", pick l "Tags" "Etiketter", .tags >> String.join ", " )
-    , ( "dependsOn", pick l "Depends on" "Avhenger av", .dependsOn >> String.join ", " )
-    ]
-
-
-conflictFields : Locale -> Model -> List (Conflict.Field String)
-conflictFields l model =
+compared : Locale -> Model -> List Merge.Part
+compared l model =
     case ( model.base, model.conflict, Result.toMaybe (Form.toValues l form model.form) ) of
         ( Just base, Just theirs, Just yours ) ->
-            List.map (\( id, label, get ) -> Conflict.field id label { base = Just (get base), yours = Just (get yours), theirs = Just (get (fromDetail theirs)) }) (compared l)
+            let
+                optional =
+                    Maybe.withDefault ""
+
+                part toText id en nb get set =
+                    Merge.field { base = base, yours = yours, theirs = fromDetail theirs } toText ( id, pick l en nb ) get set
+            in
+            [ part identity "name" "Name" "Navn" .name (Form.set fields.name)
+            , part (Copy.kindName l) "kind" "Kind" "Type" .kind (Just >> Form.set fields.kind)
+            , part (Copy.tierName l) "tier" "Tier" "Nivå" .tier (Just >> Form.set fields.tier)
+            , part identity "team" "Team" "Team" .team (Just >> Form.set fields.team)
+            , part optional "language" "Language" "Språk" .language (optional >> Form.set fields.language)
+            , part optional "description" "Description" "Beskrivelse" .description (optional >> Form.set fields.description)
+            , part optional "runbookUrl" "Runbook" "Driftshåndbok" .runbookUrl (optional >> Form.set fields.runbookUrl)
+            , part optional "repo" "Repository" "Kodelager" .repo (optional >> Form.set fields.repo)
+            , part (String.join ", ") "tags" "Tags" "Etiketter" .tags (Form.set fields.tags)
+            , part (String.join ", ") "dependsOn" "Depends on" "Avhenger av" .dependsOn (dependsOn theirs)
+            ]
 
         _ ->
             []
 
 
-merge : ( String, Maybe String ) -> Form.State () -> Form.State ()
-merge ( id, value ) state =
-    let
-        v =
-            Maybe.withDefault "" value
+{-| The winning dependencies, with the names of those only the latest version has.
+-}
+dependsOn : ServiceDetail -> List String -> Form.State () -> Form.State ()
+dependsOn theirs keys state =
+    if keys == List.map .key theirs.dependsOn then
+        Form.setOptions fields.dependsOn (dependencies theirs) state
 
-        list =
-            String.split "," v |> List.map String.trim |> List.filter (not << String.isEmpty)
-    in
-    case id of
-        "name" ->
-            Form.set fields.name v state
+    else
+        Form.set fields.dependsOn keys state
 
-        "kind" ->
-            Form.set fields.kind (Just v) state
 
-        "tier" ->
-            Form.set fields.tier (String.toInt v) state
+dependencies : ServiceDetail -> List (Select.Option String)
+dependencies d =
+    List.map (\dep -> Select.option dep.key dep.name) d.dependsOn
 
-        "team" ->
-            Form.set fields.team (Just v) state
 
-        "language" ->
-            Form.set fields.language v state
-
-        "description" ->
-            Form.set fields.description v state
-
-        "runbookUrl" ->
-            Form.set fields.runbookUrl v state
-
-        "repo" ->
-            Form.set fields.repo v state
-
-        "tags" ->
-            Form.set fields.tags list state
-
-        "dependsOn" ->
-            Form.set fields.dependsOn list state
-
-        _ ->
-            state
+{-| How the service depends on each of the others: the mode, and whether it goes down with it.
+-}
+modesOf : ServiceDetail -> Dict String ( String, Bool )
+modesOf d =
+    Dict.fromList (List.map (\dep -> ( dep.key, ( dep.mode, dep.critical ) )) d.dependsOn)
 
 
 failed : Api.Failure -> ( Model, Cmd Msg, List Out ) -> ( Model, Cmd Msg, List Out )
@@ -518,10 +508,10 @@ view ctx model =
                     case model.conflict of
                         Just _ ->
                             [ Conflict.view ConflictMsg
-                                [ Conflict.onApply Merged, Conflict.settings ctx.settings ]
+                                [ Conflict.onApply (\_ -> Merged), Conflict.settings ctx.settings ]
                                 { label = pick l "Someone else saved this service first. Choose what to keep." "Noen andre lagret denne tjenesten først. Velg hva som skal beholdes."
                                 , ids = Ids.string
-                                , fields = Remote.Loaded (conflictFields l model)
+                                , fields = Remote.Loaded (Merge.fields (compared l model))
                                 }
                                 model.resolver
                             , formView ctx model
@@ -533,27 +523,6 @@ view ctx model =
             )
     , overlays = []
     }
-
-
-{-| The latest hits (never the service itself), then the chosen services the hits do not hold, so a
-chosen one keeps its label whatever the next search returns.
--}
-dependencyOptions : Model -> Remote (List (Select.Option String))
-dependencyOptions model =
-    let
-        chosen =
-            Form.get fields.dependsOn model.form
-
-        withChosen hits =
-            let
-                shown =
-                    List.map Tuple.first hits
-            in
-            (hits ++ List.filterMap (\k -> Dict.get k model.known |> Maybe.map (\n -> ( k, n ))) (List.filter (\k -> not (List.member k shown)) chosen))
-                |> List.filter (\( k, _ ) -> Just k /= model.editing)
-                |> List.map (\( k, n ) -> Select.option k n)
-    in
-    Remote.map withChosen model.services
 
 
 formView : Context -> Model -> Html Msg
@@ -597,7 +566,7 @@ formView ctx model =
                 [ Form.textInput v fields.runbookUrl []
                 , Form.textInput v fields.repo []
                 , FormLayout.fullRow (Form.tagInput v fields.tags [])
-                , FormLayout.fullRow (Form.multiSelect v fields.dependsOn (dependencyOptions model) [ MultiSelect.serverSearch, MultiSelect.onRetry RetryServices ])
+                , FormLayout.fullRow (Form.multiSelect v fields.dependsOn (Remote.map (List.filter (\o -> Just (Select.optionValue o) /= model.editing)) model.services) [ MultiSelect.serverSearch, MultiSelect.onRetry RetryServices ])
                 ]
             ]
         , FormLayout.unsavedFlag [] (Form.isDirty model.form)

@@ -31,7 +31,6 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextArea as TextArea
-import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Page.PublicStatus as PublicStatus
 import Route

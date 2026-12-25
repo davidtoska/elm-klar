@@ -398,4 +398,4 @@ preview locale key q toMsg =
 
 endSilence : Locale -> String -> Int -> (Result Api.Failure Silence -> msg) -> Cmd msg
 endSilence locale key id toMsg =
-    Api.send locale "POST" ("/silences/" ++ String.fromInt id ++ "/end") key (Just (E.object [])) silenceDecoder toMsg
+    Api.send locale "POST" ("/silences/" ++ String.fromInt id ++ "/end") key Nothing silenceDecoder toMsg

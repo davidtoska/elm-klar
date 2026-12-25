@@ -2210,3 +2210,6 @@ plan is a way to keep the slice moving, not the end state. Follow COMMON.md 3.3 
 shortfalls": mark the workaround `-- KLAR GAP: <what>`, write it in FINDINGS.md and the report,
 and replace it when the library change arrives. This holds for gaps this plan did not foresee
 too. The closing slice lists every `KLAR GAP` still in the app and why.
+
+25 Dec 2026: done against the improved library. One marker is left, in `browser-postmortems.test.mjs` (a toast over a dialog in a
+low window); the open wishes are in `apps/pulse/FINDINGS.md`, "Improved library".

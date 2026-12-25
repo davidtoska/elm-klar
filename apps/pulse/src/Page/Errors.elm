@@ -69,11 +69,7 @@ init ctx query =
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 urlChanged ctx query model =
-    if query == ServerList.toQueryString model.list then
-        ( model, Cmd.none, [] )
-
-    else
-        follow ctx model (ServerList.fromQueryString query model.list)
+    follow ctx model (ServerList.fromQueryString query model.list)
 
 
 follow : Context -> Model -> ServerList.Step Int Row -> ( Model, Cmd Msg, List Out )

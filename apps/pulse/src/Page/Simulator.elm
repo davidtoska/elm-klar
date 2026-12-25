@@ -151,7 +151,7 @@ update ctx msg model =
             failed failure
 
         EndFault id ->
-            write ctx model "POST" ("/simulator/faults/" ++ String.fromInt id ++ "/end") (Just (E.object [])) Ended
+            write ctx model "POST" ("/simulator/faults/" ++ String.fromInt id ++ "/end") Nothing Ended
 
         Ended (Ok ()) ->
             done [ Notify Theme.Success (Copy.faultEnded l) ]

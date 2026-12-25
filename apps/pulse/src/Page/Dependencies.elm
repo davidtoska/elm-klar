@@ -272,7 +272,7 @@ view ctx model =
                 , SegmentedControl.settings ctx.settings
                 ]
             , Splitter.view SplitMsg
-                [ Splitter.height 560, Splitter.stackBelow 800, Splitter.settings ctx.settings ]
+                [ Splitter.height 560, Splitter.stackBelow 800, Splitter.stackedAsContent, Splitter.settings ctx.settings ]
                 model.split
                 [ Splitter.pane (Copy.dependenciesAria l) (treeView ctx model) |> Splitter.minPixels 240
                 , Splitter.pane (Copy.factsHeading l) (detail ctx model) |> Splitter.minPixels 240

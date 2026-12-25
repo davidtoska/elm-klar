@@ -204,9 +204,11 @@ test('S22 incident in Bokmål: the system events are Norwegian and INC-1001 open
       assert.ok(!body.includes(sentence), `"${sentence}" is English in the timeline`);
     }
     assert.ok(/bekreftet hendelsen/.test(body) && /Varslet /.test(body), 'the timeline says it in Bokmål');
-    // the API answers the same sentences by Accept-Language, English by default
-    const english = await page.evaluate(`fetch('/api/incidents/1001/events').then(r => r.json())`);
-    assert.ok(english.items.some((e) => /acknowledged the incident/.test(e.body)), 'English by default');
+    // the API answers in the language the person chose, whatever the browser asks for (klar.Config.Language)
+    const events = (browserLanguage) => page.evaluate(`fetch('/api/incidents/1001/events', { headers: { 'Accept-Language': '${browserLanguage}' } }).then(r => r.json())`);
+    assert.ok((await events('en')).items.some((e) => /bekreftet hendelsen/.test(e.body)), 'Bokmål, the chosen one');
+    assert.equal(await setPreferences({ locale: 'en', mode: 'light', density: 'compact' }), 200);
+    assert.ok((await events('nb')).items.some((e) => /acknowledged the incident/.test(e.body)), 'English, the chosen one');
   } finally {
     await setPreferences({ locale: 'en', mode: 'light', density: 'compact' });
   }

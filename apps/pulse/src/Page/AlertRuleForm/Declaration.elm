@@ -1,4 +1,4 @@
-module Page.AlertRuleForm.Declaration exposing (Fields, Values, compared, fields, fill, form, fromDetail, previewQuery, setFrom)
+module Page.AlertRuleForm.Declaration exposing (Fields, Values, compared, fields, fill, form, fromDetail, previewQuery)
 
 {-| The rule editor's form (screen 13) as one `Spec`: both rule builders are `Spec.conditions`, so
 their problems, dirty state and the server's refusals (`fields.scope`, `fields.condition`) are the
@@ -14,6 +14,7 @@ import Klar.Ids as Ids
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Rule as Rule exposing (Rule)
 import Klar.Validate as Validate
+import Merge
 import Ui.Rules as Rules
 
 
@@ -185,75 +186,37 @@ complete known rule =
             List.any (complete known) g.children
 
 
-compared : Locale -> Context -> List ( String, String, Values -> String )
-compared l ctx =
+{-| The fields a conflict compares, as the person reads them.
+-}
+compared : Locale -> Context -> { base : Values, yours : Values, theirs : Values } -> List Merge.Part
+compared l ctx sides =
     let
         teams =
             List.map (\t -> { key = t.key, name = t.name }) ctx.teams
 
         mins n =
             String.fromInt (round n)
+
+        optional =
+            Maybe.withDefault ""
+
+        part toText id en nb get set =
+            Merge.field sides toText ( id, pick l en nb ) get set
     in
-    [ ( "name", pick l "Name" "Navn", .name )
-    , ( "team", pick l "Team" "Team", .team )
-    , ( "level", pick l "Level" "Nivå", .level >> Copy.levelName l )
-    , ( "description", pick l "Description" "Beskrivelse", .description >> Maybe.withDefault "" )
-    , ( "scope", pick l "Services" "Tjenester", .scope >> Rules.describeScope l teams )
-    , ( "condition", pick l "Condition" "Vilkår", .condition >> Rule.describe l (Rules.conditionFields l) )
-    , ( "agg", pick l "Aggregation" "Aggregering", .agg >> Copy.aggName l )
-    , ( "window", pick l "Window" "Vindu", .window >> String.fromInt )
-    , ( "for", pick l "For (minutes)" "I minst (minutter)", .forMinutes >> mins )
-    , ( "recover", pick l "Recovers after (minutes)" "Friskmeldes etter (minutter)", .recoverMinutes >> mins )
-    , ( "action", pick l "Action" "Handling", .action >> Copy.actionName l )
-    , ( "severity", pick l "Incident severity" "Alvorlighet", .severity >> Maybe.withDefault "" )
-    , ( "runbook", pick l "Runbook" "Driftshåndbok", .runbook >> Maybe.withDefault "" )
+    [ part identity "name" "Name" "Navn" .name (Form.set fields.name)
+    , part identity "team" "Team" "Team" .team (Just >> Form.set fields.team)
+    , part (Copy.levelName l) "level" "Level" "Nivå" .level (Just >> Form.set fields.level)
+    , part optional "description" "Description" "Beskrivelse" .description (optional >> Form.set fields.description)
+    , part (Rules.describeScope l teams) "scope" "Services" "Tjenester" .scope (Form.set fields.scope)
+    , part (Rule.describe l (Rules.conditionFields l)) "condition" "Condition" "Vilkår" .condition (Form.set fields.condition)
+    , part (Copy.aggName l) "agg" "Aggregation" "Aggregering" .agg (Just >> Form.set fields.agg)
+    , part String.fromInt "window" "Window" "Vindu" .window (Just >> Form.set fields.window)
+    , part mins "for" "For (minutes)" "I minst (minutter)" .forMinutes (Just >> Form.set fields.forMinutes)
+    , part mins "recover" "Recovers after (minutes)" "Friskmeldes etter (minutter)" .recoverMinutes (Just >> Form.set fields.recoverMinutes)
+    , part (Copy.actionName l) "action" "Action" "Handling" .action (Just >> Form.set fields.action)
+    , part (optional >> String.toUpper) "severity" "Incident severity" "Alvorlighet" .severity (Form.set fields.severity)
+    , part optional "runbook" "Runbook" "Driftshåndbok" .runbook (optional >> Form.set fields.runbook)
     ]
-
-
-setFrom : String -> Values -> Form.State () -> Form.State ()
-setFrom id v state =
-    case id of
-        "name" ->
-            Form.set fields.name v.name state
-
-        "team" ->
-            Form.set fields.team (Just v.team) state
-
-        "level" ->
-            Form.set fields.level (Just v.level) state
-
-        "description" ->
-            Form.set fields.description (Maybe.withDefault "" v.description) state
-
-        "scope" ->
-            Form.set fields.scope v.scope state
-
-        "condition" ->
-            Form.set fields.condition v.condition state
-
-        "agg" ->
-            Form.set fields.agg (Just v.agg) state
-
-        "window" ->
-            Form.set fields.window (Just v.window) state
-
-        "for" ->
-            Form.set fields.forMinutes (Just v.forMinutes) state
-
-        "recover" ->
-            Form.set fields.recoverMinutes (Just v.recoverMinutes) state
-
-        "action" ->
-            Form.set fields.action (Just v.action) state
-
-        "severity" ->
-            Form.set fields.severity v.severity state
-
-        "runbook" ->
-            Form.set fields.runbook (Maybe.withDefault "" v.runbook) state
-
-        _ ->
-            state
 
 
 pick : Locale -> String -> String -> String

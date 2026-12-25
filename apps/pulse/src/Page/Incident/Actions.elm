@@ -272,7 +272,7 @@ update ctx d msg model =
                 ( model, Cmd.none, ( [], False ) )
 
             else
-                ( counted, post ctx model "POST" (path ++ "/escalate") (Just (E.object [])), ( [], False ) )
+                ( counted, post ctx model "POST" (path ++ "/escalate") Nothing, ( [], False ) )
 
         Applied result ->
             let
@@ -303,7 +303,7 @@ update ctx d msg model =
 
         RollbackConfirmed id ->
             ( { counted | rollback = ConfirmDialog.setBusy model.rollback }
-            , Api.send l "POST" ("/deploys/" ++ String.fromInt id ++ "/rollback") (ctx.keySeed ++ "-rollback-" ++ String.fromInt model.counter) (Just (E.object [])) (D.succeed ()) RolledBack
+            , Api.send l "POST" ("/deploys/" ++ String.fromInt id ++ "/rollback") (ctx.keySeed ++ "-rollback-" ++ String.fromInt model.counter) Nothing (D.succeed ()) RolledBack
             , ( [], False )
             )
 

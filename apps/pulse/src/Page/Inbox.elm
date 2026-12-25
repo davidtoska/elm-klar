@@ -16,7 +16,6 @@ import Copy.Inbox as Copy
 import Copy.Incidents as Incidents
 import Html exposing (Html)
 import Json.Encode as E
-import Klar
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
@@ -85,7 +84,6 @@ type Msg
     | OpenRow String
     | Acked Row (Result Api.Failure (List Int))
     | Silenced Row (Result Api.Failure Alerts.Silence)
-    | Focused
 
 
 init : Context -> ( Model, Cmd Msg, List Out )
@@ -263,9 +261,6 @@ update ctx msg model =
         Silenced _ (Err failure) ->
             refused ctx failure model
 
-        Focused ->
-            ( model, Cmd.none, [] )
-
 
 {-| Somebody else may have been first: say so, and read the list again.
 -}
@@ -359,7 +354,7 @@ open row =
 
 
 {-| A row was handled: take away what is gone, choose the next one and read the list again. The button or row that had
-the focus may be gone too, so the focus goes to the queue.
+the focus may be gone too, so the focus goes to the next row.
 -}
 leave : Context -> Row -> (Row -> Bool) -> (Row -> Row) -> Model -> ( Model, Cmd Msg, List Out )
 leave ctx row gone taken model =
@@ -382,10 +377,16 @@ leave ctx row gone taken model =
                     List.reverse kept |> List.head |> Maybe.map .key
     in
     ( { model | busy = False, rows = Remote.map (\_ -> kept) model.rows |> Remote.refresh }
-    , Cmd.batch [ Inbox.get (Settings.locale ctx.settings) GotRows, Klar.focus "alert-inbox" Focused ]
+    , Inbox.get (Settings.locale ctx.settings) GotRows
     , []
     )
         |> andSelect ctx next
+        |> focusChosen
+
+
+focusChosen : ( Model, Cmd Msg, List Out ) -> ( Model, Cmd Msg, List Out )
+focusChosen ( model, cmd, outs ) =
+    ( model, Cmd.batch [ cmd, Cmd.map QueueMsg (WorkQueue.focusSelected model.queue) ], outs )
 
 
 dropTo : String -> List Row -> List Row

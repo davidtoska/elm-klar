@@ -84,7 +84,7 @@ form =
         |> Spec.with (Spec.text "Name" |> Spec.label Copy.name |> Spec.required |> Spec.rules [ Validate.maxLength 120 ] |> Spec.serverKey "name")
         |> Spec.with (Spec.choice Ids.int "Team" |> Spec.label Copy.team |> Spec.required |> Spec.serverKey "teamId")
         |> Spec.with (Spec.number "Start over" |> Spec.label Copy.repeats |> Spec.initial (Just 1) |> Spec.whole |> Spec.range 0 5 |> Spec.required |> Spec.serverKey "repeat")
-        |> Spec.with (Spec.rows { label = "Levels", item = \_ -> "#" } levelForm |> Spec.label Copy.levels |> Spec.atLeast 1 |> Spec.atMost 5 |> Spec.serverKey "levels")
+        |> Spec.with (Spec.rows { label = "Levels", item = Copy.levelRow } levelForm |> Spec.label Copy.levels |> Spec.atLeast 1 |> Spec.atMost 5 |> Spec.serverKey "levels")
         |> Spec.build
 
 

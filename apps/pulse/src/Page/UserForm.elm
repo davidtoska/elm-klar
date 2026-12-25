@@ -29,7 +29,6 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings
-import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
@@ -86,7 +85,7 @@ form =
         |> Spec.with (Spec.choice Ids.string "Role" |> Spec.label (named "Role" "Rolle") |> Spec.required |> Spec.serverKey "role")
         |> Spec.with (Spec.text "Job title" |> Spec.label (named "Job title" "Stilling") |> Spec.rules [ Validate.maxLength 120 ] |> Spec.serverKey "title")
         |> Spec.with (Spec.choice Ids.string "Time zone" |> Spec.label (named "Time zone" "Tidssone") |> Spec.required |> Spec.serverKey "timeZone")
-        |> Spec.with (Spec.rows { label = "Teams", item = \_ -> "Team" } teamForm |> Spec.atMost 20 |> Spec.serverKey "teams")
+        |> Spec.with (Spec.rows { label = "Teams", item = named "Team" "Team" } teamForm |> Spec.label (named "Teams" "Team") |> Spec.atMost 20 |> Spec.serverKey "teams")
         |> Spec.build
 
 

@@ -57,6 +57,7 @@ type User struct {
 	TimeZone string     `json:"timeZone"`
 	Version  int        `json:"version"`
 	Teams    []UserTeam `json:"teams"`
+	Language string     `json:"-"` // the one chosen in the app, which a file the browser fetches itself follows too
 }
 
 type UserTeam struct {
@@ -92,8 +93,9 @@ func credentials(db DB, email string) (int64, string, error) {
 // loadUser is the signed-in user of a request; an inactive account is signed out.
 func loadUser(db DB, id int64) (*User, error) {
 	var u User
-	err := db.QueryRow(`SELECT id,name,email,role,title,time_zone,version FROM users WHERE id=? AND active=1`, id).
-		Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Title, &u.TimeZone, &u.Version)
+	err := db.QueryRow(`SELECT u.id,u.name,u.email,u.role,u.title,u.time_zone,u.version,COALESCE(json_extract(p.json,'$.locale'),'en')
+		FROM users u LEFT JOIN preferences p ON p.user_id=u.id WHERE u.id=? AND u.active=1`, id).
+		Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Title, &u.TimeZone, &u.Version, &u.Language)
 	if err != nil {
 		return nil, err
 	}

@@ -179,9 +179,20 @@ func (x *testServer) do(r req) *httptest.ResponseRecorder {
 	} else if r.as != "" {
 		hr.AddCookie(&http.Cookie{Name: sessionCookie, Value: x.login(r.as)})
 	}
+	if r.as != "" && r.lang != "" { // a signed-in person's language is the one they saved, not the browser's
+		x.saveLanguage(r.as, r.lang)
+		defer x.saveLanguage(r.as, "en")
+	}
 	w := httptest.NewRecorder()
 	x.s.ServeHTTP(w, hr)
 	return w
+}
+
+func (x *testServer) saveLanguage(role, lang string) {
+	x.t.Helper()
+	if _, err := x.store.db.Exec(`UPDATE preferences SET json=json_set(json,'$.locale',?) WHERE user_id=(SELECT id FROM users WHERE email=?)`, lang, demoLogin[role][0]); err != nil {
+		x.t.Fatal(err)
+	}
 }
 
 // login signs the demo user of a role in (once) and returns the session token.

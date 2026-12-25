@@ -9,7 +9,6 @@ import Api.Admin as Admin exposing (AuditRow)
 import Context exposing (Context, Out(..))
 import Copy.Admin as Copy
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
 import Klar.Diff as Diff
@@ -17,6 +16,7 @@ import Klar.Drawer as Drawer
 import Klar.FilterBar as FilterBar
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Rule as Rule
@@ -73,11 +73,7 @@ init ctx query =
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 urlChanged ctx query model =
-    if query == ServerList.toQueryString model.list then
-        ( model, Cmd.none, [] )
-
-    else
-        follow ctx model (ServerList.fromQueryString query model.list)
+    follow ctx model (ServerList.fromQueryString query model.list)
 
 
 follow : Context -> Model -> ServerList.Step Int AuditRow -> ( Model, Cmd Msg, List Out )
@@ -193,7 +189,7 @@ view ctx model =
             [ PageHeader.title (Copy.auditTitle l)
             , PageHeader.subtitle (Copy.auditLead l)
             , PageHeader.actions
-                [ Html.a [ Attr.href ("/api" ++ csv), Attr.attribute "download" "audit.csv", Attr.id "audit-csv" ] [ Text.text (Copy.exportCsv l) ] ]
+                [ Link.view [ Link.id "audit-csv", Link.settings ctx.settings ] (Link.serverFile { url = "/api" ++ csv, fileName = "audit.csv" }) (Copy.exportCsv l) ]
             ]
     , body =
         Layout.stack [ Layout.gap 3 ]

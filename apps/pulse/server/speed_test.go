@@ -23,7 +23,7 @@ func TestDefaultListsUseIndexes(t *testing.T) {
 		sorted      bool // may sort what an index has already narrowed
 	}{
 		{name: "audit", query: `SELECT ` + auditColumns + ` FROM klar_audit ORDER BY at DESC,id DESC LIMIT 25`},
-		{name: "services", query: `SELECT ` + serviceColumns + ` FROM ` + serviceFrom + telemetryJoin(testNow) + ` ORDER BY s.name COLLATE NOCASE,s.id LIMIT 25`, sorted: true},
+		{name: "services", query: `SELECT ` + serviceColumns + ` FROM ` + serviceFrom + ` ORDER BY s.name COLLATE NOCASE,s.id LIMIT 25`, sorted: true},
 		{name: "incidents", query: `SELECT ` + incidentColumns + ` FROM ` + incidentFrom + ` ORDER BY i.opened_at DESC,i.id DESC LIMIT 25`},
 		{name: "deploys", query: `SELECT ` + deployColumns + ` FROM ` + deployFeedFrom + ` WHERE d.at<=? ORDER BY d.at DESC,d.id DESC LIMIT 25`, args: []any{stamp(testNow)}},
 		{name: "a rule's events", query: `SELECT ` + alertEventColumns + ` FROM ` + alertEventFrom + ` WHERE e.rule_id=? ORDER BY e.at DESC,e.id DESC LIMIT 25`, args: []any{1}, sorted: true},

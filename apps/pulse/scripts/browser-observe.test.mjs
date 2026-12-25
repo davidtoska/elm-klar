@@ -33,15 +33,11 @@ async function open(path) {
   await page.wait('!window.__old && document.readyState === "complete"', `the page at ${path} to load`);
 }
 
-// Picks an option of a long Select as a person does: scroll to it, then press. The list draws its rows again after
-// a scroll and moves them between the elements, so a press begun before that redraw ends on another element and
-// the browser sends no click to the option (KLAR GAP, FINDINGS "Slice W1"). page.click scrolls and presses at once.
+// Picks an option of a long Select by its text.
 async function pickOption(id, words) {
   await page.click('#' + id);
   const option = `Array.from(document.querySelectorAll('#${id}-listbox [role=option]')).find(o => o.textContent.trim() === ${JSON.stringify(words)})`;
   await page.wait(`!!(${option})`, `the option ${words}`);
-  await page.evaluate(`(${option}).scrollIntoView({ block: 'center' })`);
-  await sleep(200);
   await page.click(`#${id}-listbox [role=option]`, words);
   await page.wait(`document.querySelector('#${id}').textContent.includes(${JSON.stringify(words)})`, `${words} chosen in ${id}`);
 }

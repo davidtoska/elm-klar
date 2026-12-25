@@ -15,7 +15,6 @@ import Copy.LogDetail as DetailCopy
 import Copy.Logs as Copy
 import Copy.Tail as TailCopy
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Json.Decode as D
 import Json.Encode as E
 import Klar
@@ -337,9 +336,6 @@ urlChanged ctx query model =
     if range /= model.range then
         newRange ctx range model
 
-    else if ServerList.toQueryString model.list == String.join "&" (List.filter (\p -> not (String.startsWith "range=" p || String.startsWith "since=" p || String.startsWith "until=" p || String.startsWith "refresh=" p || String.startsWith "compare=" p)) (String.split "&" (String.replace "?" "" query))) then
-        ( model, Cmd.none, [] )
-
     else
         follow ctx model (withWindow model.window (ServerList.fromQueryString query model.list))
 
@@ -610,10 +606,6 @@ histogramView ctx model =
             , Chart.ariaLabel (Copy.histogramAria l)
             , Chart.height 140
             , Chart.stacked
-
-            -- KLAR GAP: a time label is as wide as its share of the axis, so one of few under the newest bar runs out of
-            -- the page and makes it scroll sideways; with room for 16, each of the 13 bars of an hour has its own
-            , Chart.maxLabels 16
             , Chart.onRetry RetryHistogram
             , Chart.onSelect PickPoint
             , Chart.settings ctx.settings
@@ -692,7 +684,7 @@ view ctx model =
                             (List.map Text.paragraph (Copy.queryHelpBody l))
                         )
                     , if ctx.can "logs.export" then
-                        Just (Html.a [ Attr.href ("/api" ++ csv), Attr.attribute "download" "logs.csv", Attr.id "export-logs" ] [ Text.text (Copy.exportCsv l) ])
+                        Just (Link.view [ Link.id "export-logs", Link.settings ctx.settings ] (Link.serverFile { url = "/api" ++ csv, fileName = "logs.csv" }) (Copy.exportCsv l))
 
                       else
                         Nothing

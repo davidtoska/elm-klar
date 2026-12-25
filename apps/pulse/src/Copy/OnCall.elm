@@ -1,4 +1,4 @@
-module Copy.OnCall exposing (addLayer, addLevel, back, cancel, conflict, description, edit, editNamed, editPolicy, editSchedule, endBeforeStart, firstDay, firstDayHint, firstDayMisses, gapsBody, gapsTitle, handoff, lastDay, layers, layersHint, levels, levelsHint, members, more, name, newPolicy, newSchedule, nextHandoffs, noHandoffs, notYours, openSchedule, order, orderHint, ownedBy, person, preview, previewHint, repeat, repeats, repeatsHint, save, saved, savedNamed, schedule, targetKind, targetPerson, targetSchedule, team, thePolicy, thePolicyHint, theSchedule, theScheduleHint, timeZone, useTheirs, usedBy, wait, windowBoth, windowFrom, windowHint, windowSame, windowTo)
+module Copy.OnCall exposing (addLayer, addLevel, back, cancel, conflict, description, edit, editNamed, editPolicy, editSchedule, endBeforeStart, firstDay, firstDayHint, firstDayMisses, gapsBody, gapsTitle, handoff, lastDay, layerRow, layers, layersHint, levelRow, levels, levelsHint, members, more, name, newPolicy, newSchedule, nextHandoffs, noHandoffs, notYours, openSchedule, order, orderHint, ownedBy, person, preview, previewHint, repeat, repeats, repeatsHint, save, saved, savedNamed, schedule, targetKind, targetPerson, targetSchedule, team, thePolicy, thePolicyHint, theSchedule, theScheduleHint, timeZone, useTheirs, usedBy, wait, windowBoth, windowFrom, windowHint, windowSame, windowTo)
 
 {-| The words of the rotation editor and the escalation policy editor (screen 24).
 -}
@@ -154,6 +154,18 @@ endBeforeStart l =
 firstDayMisses : Locale -> String
 firstDayMisses l =
     pick l "The repeat does not include this day. Choose a day it includes." "Gjentakelsen omfatter ikke denne dagen. Velg en dag den omfatter."
+
+
+{-| What a row of the form is called, before its number: "Layer 2".
+-}
+layerRow : Locale -> String
+layerRow l =
+    pick l "Layer" "Lag"
+
+
+levelRow : Locale -> String
+levelRow l =
+    pick l "Level" "Nivå"
 
 
 addLayer : Locale -> String

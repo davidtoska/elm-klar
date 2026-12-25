@@ -58,17 +58,17 @@ type alias Values =
     { title : String, severity : String, service : String, customerImpact : Bool, summary : Maybe String }
 
 
-form : Locale -> Form.Form Step Fields Values
-form l =
+form : Form.Form Step Fields Values
+form =
     Spec.define "declare" Fields Values
-        |> Spec.step What (\_ -> pick l "What happened" "Hva skjedde")
+        |> Spec.step What (named "What happened" "Hva skjedde")
         |> Spec.with (Spec.text "Title" |> Spec.label (named "Title" "Tittel") |> Spec.required |> Spec.rules [ Validate.minLength 5, Validate.maxLength 140 ] |> Spec.serverKey "title")
         |> Spec.with (Spec.choice Ids.string "Severity" |> Spec.label (named "Severity" "Alvorlighet") |> Spec.required |> Spec.serverKey "severity")
         |> Spec.with (Spec.choice Ids.string "Service" |> Spec.label (named "Service" "Tjeneste") |> Spec.required |> Spec.serverKey "serviceKey")
-        |> Spec.step Impact (\_ -> pick l "Impact" "Konsekvens")
+        |> Spec.step Impact (named "Impact" "Konsekvens")
         |> Spec.with (Spec.toggle "Customers are affected" |> Spec.label (named "Customers are affected" "Kunder er berørt") |> Spec.serverKey "customerImpact")
         |> Spec.with (Spec.text "Summary" |> Spec.label (named "Summary" "Sammendrag") |> Spec.rules [ Validate.maxLength 4000 ] |> Spec.serverKey "summary")
-        |> Spec.step Review (\_ -> pick l "Review" "Kontroll")
+        |> Spec.step Review (named "Review" "Kontroll")
         |> Spec.build
 
 
@@ -84,7 +84,7 @@ pick l en nb =
 
 fields : Fields
 fields =
-    Form.fields (form Locale.en)
+    Form.fields form
 
 
 type alias Level =
@@ -129,7 +129,7 @@ init ctx query =
             asked "service"
     in
     ( { form =
-            Form.init (form Locale.en)
+            Form.init form
                 |> Form.set fields.title (Maybe.withDefault "" (asked "title"))
                 |> Form.set fields.service service
                 |> Form.markClean
@@ -208,7 +208,7 @@ update ctx msg model =
         FormMsg inner ->
             let
                 ( state, cmd ) =
-                    Form.update (form l) inner model.form
+                    Form.update form inner model.form
 
                 text =
                     Form.query fields.service state
@@ -291,7 +291,7 @@ update ctx msg model =
             else
                 let
                     next =
-                        Form.advance (form l) model.form
+                        Form.advance form model.form
                 in
                 case next.submit of
                     Just values ->
@@ -301,7 +301,7 @@ update ctx msg model =
                         ( { model | form = next.state }, Cmd.map FormMsg next.cmd, [] )
 
         Previous ->
-            Form.back (form l) model.form |> (\( state, cmd ) -> ( { model | form = state }, Cmd.map FormMsg cmd, [] ))
+            Form.back form model.form |> (\( state, cmd ) -> ( { model | form = state }, Cmd.map FormMsg cmd, [] ))
 
         Declared (Ok detail) ->
             ( { model | sending = False, form = Form.markClean model.form }
@@ -322,7 +322,7 @@ update ctx msg model =
                          else
                             problems
                         )
-                        (form l)
+                        form
                         model.form
             in
             ( { model | sending = False, counter = model.counter + 1, form = state }, Cmd.map FormMsg cmd, failed failure )
@@ -381,13 +381,13 @@ view ctx model =
             Settings.locale ctx.settings
 
         v =
-            Form.bind l FormMsg (form l) model.form
+            Form.bind l FormMsg form model.form
 
         severities =
             List.map (\s -> Select.option s (severityName l s)) [ "sev1", "sev2", "sev3", "sev4" ]
 
         step =
-            Form.currentStep (form l) model.form
+            Form.currentStep form model.form
     in
     { header =
         PageHeader.view

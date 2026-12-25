@@ -8,6 +8,12 @@ See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the fri
 while using Klar. The build plan is [plans/apps/pulse.md](../../plans/apps/pulse.md).
 Start with [the tour](#guided-tour), or see what is met and what is not under [Against the bar](#against-the-bar).
 
+## Improved library (25 Dec 2026)
+
+Pulse uses what the library and klar-go gained after it was built; the workarounds are gone but one, in a browser test (FINDINGS,
+"Improved library"). New for people: the incident page has the state machine at every width, a conflict takes the focus when it appears and
+no longer undoes a changed dependency, and exported files are in the language chosen in the app. Both conflicts go through `src/Merge.elm`.
+
 ## Slice W2 (24 Dec 2026)
 
 W2 finishes screen 6 as the plan has it: the blast radius follows critical dependencies. `GET /services/:key/impact` answers `critical` for
@@ -29,7 +35,7 @@ of the simulator case is explained (FINDINGS, W1): a click soon after a scroll i
 
 Z2 measures Pulse against the bar (the table at the end) and closes what the measuring found: every role goes through 47 addresses
 in `scripts/browser-roles.test.mjs`; a viewer no longer asks for alert rules on a service page; the overview's "For you", open
-incidents and on call now follow its refresh; the incident page has plain buttons under 1 200 px; seeded alerts no longer fire twice without
+incidents and on call now follow its refresh; seeded alerts no longer fire twice without
 an end between; silences say which service they cover; the Norwegian word for a silence is "demping" everywhere (outage is "stans");
 the slow Go tests run in parallel. `invariants_test.go` holds the rules a database must keep after any time of simulation.
 

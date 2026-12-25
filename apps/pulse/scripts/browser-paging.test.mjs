@@ -193,13 +193,17 @@ test('Z2 the overview keeps up: an incident declared meanwhile is listed at the 
   await see(title);
   assert.equal(await page.evaluate('window.__same'), true, 'the page was not loaded again');
 
-  // the buttons of the state machine stay inside their state's box; a smaller window has plain buttons instead
+  // the buttons of the state machine stay inside their state's box, in a smaller window too
   await open(`/incidents/${made.body.number}`);
   await page.wait('!!document.querySelector("#incident-machine button")', 'the state machine');
-  const outside = await page.evaluate(`Array.from(document.querySelectorAll('#incident-machine button')).filter(b => { const box = b.closest('li') ?? b.parentElement.parentElement; return b.getBoundingClientRect().right > box.getBoundingClientRect().right + 1; }).map(b => b.innerText)`);
-  assert.deepEqual(outside, []);
+  const outside = () => page.evaluate(`Array.from(document.querySelectorAll('#incident-machine button')).filter(b => { const box = b.closest('li') ?? b.parentElement.parentElement; return b.getBoundingClientRect().right > box.getBoundingClientRect().right + 1; }).map(b => b.innerText)`);
+  assert.deepEqual(await outside(), []);
+  for (const width of [1024, 390]) {
+    await page.setViewport(width, 768);
+    await page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    assert.deepEqual(await outside(), [], `at ${width} px`);
+  }
   await page.setViewport(1024, 768);
-  await page.wait('!document.querySelector("#incident-machine")', 'the plain actions');
-  await page.click(`#${await page.evaluate(`Array.from(document.querySelectorAll('button[id^=incident-machine]')).find(b => b.innerText === 'Acknowledge').id`)}`);
+  await page.click(`#${await page.evaluate(`Array.from(document.querySelectorAll('#incident-machine button')).find(b => b.innerText.startsWith('Acknowledge')).id`)}`);
   await see('Mark mitigated');
 });

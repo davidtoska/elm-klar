@@ -272,7 +272,7 @@ panelView ctx model panel =
     in
     Layout.stack [ Layout.gap 1, Layout.columnSpan panel.span, Layout.id ("panel-" ++ String.fromInt panel.id) ]
         [ PanelChart.view ctx.settings
-            { id = "panel-chart-" ++ String.fromInt panel.id, title = panel.title, height = 220, narrow = panel.span == 1, query = panel.query, retry = Retry panel.id, onPick = Pick panel.id }
+            { id = "panel-chart-" ++ String.fromInt panel.id, title = panel.title, height = 220, query = panel.query, retry = Retry panel.id, onPick = Pick panel.id }
             answer
         , Layout.row [ Layout.gap 2, Layout.alignCenter ]
             [ if total > most then

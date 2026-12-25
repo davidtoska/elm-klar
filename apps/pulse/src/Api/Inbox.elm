@@ -96,7 +96,7 @@ get locale toMsg =
 
 ackAlert : Locale -> String -> Int -> (Result Api.Failure (List Int) -> msg) -> Cmd msg
 ackAlert locale key id toMsg =
-    Api.send locale "POST" ("/alerts/" ++ String.fromInt id ++ "/ack") key (Just (E.object [])) (D.succeed [ id ]) toMsg
+    Api.send locale "POST" ("/alerts/" ++ String.fromInt id ++ "/ack") key Nothing (D.succeed [ id ]) toMsg
 
 
 {-| Everything of one service, or of one rule; the answer is the events that were taken, which Undo gives back.
@@ -108,4 +108,4 @@ ackMany locale key target toMsg =
 
 ackIncident : Locale -> String -> Int -> (Result Api.Failure (List Int) -> msg) -> Cmd msg
 ackIncident locale key number toMsg =
-    Api.send locale "POST" ("/incidents/" ++ String.fromInt number ++ "/ack") key (Just (E.object [])) (D.succeed []) toMsg
+    Api.send locale "POST" ("/incidents/" ++ String.fromInt number ++ "/ack") key Nothing (D.succeed []) toMsg

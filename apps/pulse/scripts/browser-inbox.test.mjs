@@ -54,6 +54,7 @@ test('J12 `e` acknowledges two alerts and the next is chosen each time; Undo bri
   await pick(order[0]);
   await page.key('e');
   await chosenIs(order[1]);
+  await page.wait(`(document.activeElement?.closest('[role=option]') ?? document.activeElement)?.innerText.includes(${JSON.stringify(order[1])})`, 'the focus on the next row');
   await page.wait(`!Array.from(document.querySelectorAll('#alert-inbox [role=option], #alert-inbox li')).some(e => e.innerText.includes(${JSON.stringify(order[0])}))`, 'the first row is gone');
   await page.key('e');
   await chosenIs(order[2]);

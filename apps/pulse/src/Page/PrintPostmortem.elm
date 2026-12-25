@@ -18,7 +18,6 @@ import Klar.Markdown as Markdown
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
-import Page.PostmortemParts as Parts
 import Ui
 
 

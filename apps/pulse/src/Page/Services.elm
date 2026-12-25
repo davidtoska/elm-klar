@@ -10,7 +10,6 @@ import Context exposing (Context, Out(..))
 import Copy
 import Copy.Catalogue as Copy
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Klar.Button as Button
 import Klar.Chart as Chart
 import Klar.FilterBar as FilterBar
@@ -25,7 +24,6 @@ import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
-import Klar.Text as Text
 import Route
 import Ui
 
@@ -65,11 +63,7 @@ init ctx query =
 -}
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 urlChanged ctx query model =
-    if query == ServerList.toQueryString model.list then
-        ( model, Cmd.none, [] )
-
-    else
-        follow ctx model (ServerList.fromQueryString query model.list)
+    follow ctx model (ServerList.fromQueryString query model.list)
 
 
 follow : Context -> Model -> ServerList.Step String ServiceRow -> ( Model, Cmd Msg, List Out )
@@ -182,7 +176,7 @@ view ctx model =
             , PageHeader.actions
                 (List.filterMap identity
                     [ if ctx.can "export.csv" then
-                        Just (Html.a [ Attr.href ("/api" ++ csv), Attr.attribute "download" "services.csv" ] [ Text.text (Copy.exportCsv l) ])
+                        Just (Link.view [ Link.id "services-csv", Link.settings ctx.settings ] (Link.serverFile { url = "/api" ++ csv, fileName = "services.csv" }) (Copy.exportCsv l))
 
                       else
                         Nothing

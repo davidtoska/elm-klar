@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -41,6 +43,27 @@ func TestNorwegianMessages(t *testing.T) {
 	w := x.do(req{method: "POST", path: "/api/session", body: map[string]string{"email": "", "password": ""}, key: "-", lang: "nb"})
 	if f := asMap(t, w)["fields"].(map[string]any)["email"]; f != "Skriv inn en e-postadresse." {
 		t.Errorf("field message %v", f)
+	}
+}
+
+// The language a person chose in the app wins over the browser's, in messages and in files the browser fetches itself.
+func TestChosenLanguageWins(t *testing.T) {
+	t.Parallel()
+	x := newTestServer(t)
+	get := func(path, header string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Header.Set("Accept-Language", header)
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: x.login("engineer")})
+		w := httptest.NewRecorder()
+		x.s.ServeHTTP(w, r)
+		return w
+	}
+	for _, c := range []struct{ chosen, browser, column string }{{"nb", "en-US,en;q=0.9", "Nøkkel"}, {"en", "nb-NO,nb;q=0.9", "Key"}} {
+		expect(t, x.send("engineer", "PUT", "/api/preferences", map[string]string{"locale": c.chosen, "mode": "light", "density": "normal"}), 200)
+		w := get("/api/services/export.csv", c.browser)
+		if line, _, _ := strings.Cut(w.Body.String(), "\n"); !strings.Contains(line, c.column) || w.Header().Get("Content-Language") != c.chosen {
+			t.Errorf("chosen %s, browser %s: %q (%s)", c.chosen, c.browser, line, w.Header().Get("Content-Language"))
+		}
 	}
 }
 

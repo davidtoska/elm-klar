@@ -156,3 +156,27 @@ test('S14 duplicate and edit: the rule page opens a copy and the editor; an edit
   assert.equal(saved.version, rule.version + 1);
   assert.deepEqual([saved.agg, saved.windowMinutes, saved.forMinutes], [rule.agg, rule.windowMinutes, rule.forMinutes]);
 });
+
+test('S14 conflict: a rule changed meanwhile keeps the typed values of both sides', { timeout: 90000 }, async () => {
+  await engineer();
+  const { id } = await ruleNamed('Payments error rate');
+  const before = (await call('GET', `/alert-rules/${id}`)).body;
+  await open(`/alert-rules/${id}/edit`);
+  await page.wait('document.querySelector("#alert-rule-name")?.value === "Payments error rate"', 'the loaded rule');
+  const condition = { type: 'group', combinator: 'all', not: false, children: [{ type: 'condition', field: 'error_rate', operator: 'gt', values: ['7'] }] };
+  const theirs = await call('PUT', `/alert-rules/${id}`, {
+    name: before.name, description: 'Theirs', teamKey: before.team.key, level: before.level, scope: before.scope, condition, agg: before.agg, windowMinutes: before.windowMinutes, forMinutes: 9,
+    recoverMinutes: before.recoverMinutes, noData: before.noData, action: before.action, incidentSeverity: before.incidentSeverity, runbookMd: before.runbookMd, version: before.version,
+  });
+  assert.equal(theirs.status, 200, JSON.stringify(theirs.body));
+  await page.text('#alert-rule-name', 'Payments error rate, mine');
+  await page.click('#rule-save');
+  await see('Someone else saved this rule first.');
+  await page.wait('document.activeElement?.id === "rule-conflict" && document.activeElement.getBoundingClientRect().top < innerHeight && document.activeElement.getBoundingClientRect().bottom > 0', 'the focus on the conflict, in view');
+  await page.evaluate(`(() => { const b = Array.from(document.querySelectorAll('button')).find(b => /^apply/i.test(b.textContent.trim()) && !b.disabled); b.setAttribute('data-apply', '1'); })()`);
+  await page.click('[data-apply]');
+  await page.wait(`location.pathname === "/alert-rules/${id}"`, 'back on the rule page');
+  const saved = (await call('GET', `/alert-rules/${id}`)).body;
+  assert.deepEqual([saved.name, saved.description, saved.forMinutes, saved.condition.children[0].values], ['Payments error rate, mine', 'Theirs', 9, ['7']]);
+  assert.deepEqual(saved.scope, before.scope);
+});

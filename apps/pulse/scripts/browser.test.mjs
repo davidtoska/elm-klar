@@ -343,6 +343,7 @@ test('C6 conflict: a change made meanwhile by Marcus shows both versions; the me
   await fillField('Language', 'Yours C6');
   await page.click('#service-save');
   await page.wait('!!document.querySelector("#service-conflict")', 'the conflict view');
+  await page.wait('document.activeElement?.id === "service-conflict" && document.activeElement.getBoundingClientRect().top < innerHeight && document.activeElement.getBoundingClientRect().bottom > 0', 'the focus on the conflict, in view');
   await see('Theirs C6');
   await see('Mine C6');
   await mark(`(() => {
@@ -360,6 +361,33 @@ test('C6 conflict: a change made meanwhile by Marcus shows both versions; the me
   const saved = (await getJson(`/api/services/${target.key}`)).body;
   assert.equal(saved.description, 'Theirs C6');
   assert.equal(saved.language, 'Yours C6');
+  assert.deepEqual(problems(/409/), []);
+});
+
+test('C6b conflict: how a service depends on another, changed meanwhile by Marcus, is not undone by a save', { timeout: 60000 }, async () => {
+  const marcus = await apiAs('marcus.lindqvist@brygga.example', 'pulse-lead-1');
+  const all = (await marcus('GET', '/api/services?pageSize=200')).body.items.filter(r => r.team.key === 'payments' && r.key !== 'c5-ledger');
+  let theirs;
+  for (const r of all) { const s = (await marcus('GET', `/api/services/${r.key}`)).body; if (s.dependsOn.length > 0) { theirs = s; break; } }
+  assert.ok(theirs, 'a Payments service that depends on another');
+  await signInAs('ingrid');
+  await open(`/services/${theirs.key}/edit`);
+  await page.wait(`${control('Name')}?.value === ${JSON.stringify(theirs.name)}`, 'the loaded record');
+  const [first, ...rest] = serviceBody(theirs).dependsOn;
+  const added = ['search', 'web', 'orders-db'].find(k => k !== theirs.key && !theirs.dependsOn.some(d => d.key === k));
+  const turned = [{ ...first, mode: first.mode === 'sync' ? 'async' : 'sync', critical: !first.critical }, ...rest, { key: added, mode: 'async', critical: true }];
+  const changed = await marcus('PUT', `/api/services/${theirs.key}`, { ...serviceBody(theirs), dependsOn: turned });
+  assert.equal(changed.status, 200, JSON.stringify(changed.body));
+  await fillField('Language', 'Yours C6b');
+  await page.click('#service-save');
+  await page.wait('!!document.querySelector("#service-conflict")', 'the conflict view');
+  await mark(`Array.from(document.querySelectorAll('#service-conflict button')).filter(b => !b.disabled).find(b => /^apply/i.test(b.textContent.trim()))`);
+  await page.click('[data-t="1"]');
+  await page.wait(`location.pathname === ${JSON.stringify('/services/' + theirs.key)}`, 'the saved service');
+  const saved = (await getJson(`/api/services/${theirs.key}`)).body;
+  assert.equal(saved.language, 'Yours C6b');
+  const sorted = list => list.map(({ key, mode, critical }) => ({ key, mode, critical })).sort((a, b) => a.key.localeCompare(b.key));
+  assert.deepEqual(sorted(saved.dependsOn), sorted(turned));
   assert.deepEqual(problems(/409/), []);
 });
 

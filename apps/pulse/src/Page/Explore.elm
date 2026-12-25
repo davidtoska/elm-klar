@@ -18,7 +18,6 @@ import Json.Decode as D
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.FilterBar as FilterBar
-import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
@@ -512,7 +511,7 @@ view ctx model =
               else
                 Html.text ""
             , FilterBar.view FilterMsg [ FilterBar.fields (fieldsOf ctx model), FilterBar.ariaLabel (Copy.scopeAria l), FilterBar.settings ctx.settings ] model.filter
-            , PanelChart.view ctx.settings { id = "explore-chart", title = titleOf ctx { model | target = Nothing }, height = 340, narrow = False, query = q, retry = Retry, onPick = Pick } model.answer
+            , PanelChart.view ctx.settings { id = "explore-chart", title = titleOf ctx { model | target = Nothing }, height = 340, query = q, retry = Retry, onPick = Pick } model.answer
             , if total > Explore.limit q.kind then
                 Text.caption (Copy.shownOf l (Explore.limit q.kind) total)
 

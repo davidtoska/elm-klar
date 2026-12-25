@@ -14,11 +14,11 @@ import Context exposing (Context, Out(..))
 import Copy.Alerts as Copy
 import Html exposing (Html)
 import Json.Decode as D
+import Klar
 import Klar.Button as Button
 import Klar.ConflictResolver as Conflict
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
-import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -35,8 +35,8 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
-import Klar.Validate as Validate
-import Page.AlertRuleForm.Declaration exposing (Values, compared, fields, fill, form, fromDetail, previewQuery, setFrom)
+import Merge
+import Page.AlertRuleForm.Declaration as Declaration exposing (Values, fields, fill, form, fromDetail, previewQuery)
 import Page.AlertRuleForm.Panel as Panel
 import Process
 import Route
@@ -83,7 +83,8 @@ type Msg
     | Replied Submission.Ticket (Result Api.Failure RuleDetail)
     | Cancel
     | ConflictMsg Conflict.Msg
-    | Merged (List ( String, Maybe String ))
+    | ConflictShown
+    | Merged
 
 
 {-| `Just id` edits rule `id`; `Nothing` is a new rule, a copy of another one when the query has `from=`.
@@ -384,7 +385,10 @@ update ctx msg model =
                     in
                     case ( failure.code, Maybe.andThen (D.decodeValue Alerts.ruleDetailDecoder >> Result.toMaybe) failure.current ) of
                         ( "conflict", Just theirs ) ->
-                            ( { model | form = state, conflict = Just theirs, resolver = Conflict.reset model.resolver }, Cmd.map FormMsg cmd, [] )
+                            ( { model | form = state, conflict = Just theirs, resolver = Conflict.reset model.resolver }
+                            , Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "rule-conflict" ConflictShown ]
+                            , []
+                            )
 
                         _ ->
                             failed failure ( { model | form = state }, Cmd.map FormMsg cmd, [] )
@@ -396,26 +400,13 @@ update ctx msg model =
             in
             ( { model | resolver = resolver }, Cmd.map ConflictMsg cmd, [] )
 
-        Merged choices ->
+        ConflictShown ->
+            ( model, Cmd.none, [] )
+
+        Merged ->
             case model.conflict of
                 Just theirs ->
-                    let
-                        their =
-                            fromDetail theirs
-
-                        take ( id, chosen ) state =
-                            case List.filter (\( fid, _, _ ) -> fid == id) (compared l ctx) of
-                                ( _, _, shown ) :: _ ->
-                                    if chosen == Just (shown their) then
-                                        setFrom id their state
-
-                                    else
-                                        state
-
-                                [] ->
-                                    state
-                    in
-                    update ctx Save { model | form = List.foldl take model.form choices, version = theirs.row.version, base = Just their, conflict = Nothing }
+                    update ctx Save { model | form = Merge.take model.resolver (compared l ctx model) model.form, version = theirs.row.version, base = Just (fromDetail theirs), conflict = Nothing }
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -435,13 +426,13 @@ update ctx msg model =
             )
 
 
-{-| The fields a conflict compares, as the person reads them.
+{-| The fields of the conflict that is open.
 -}
-conflictFields : Locale -> Context -> Model -> List (Conflict.Field String)
-conflictFields l ctx model =
+compared : Locale -> Context -> Model -> List Merge.Part
+compared l ctx model =
     case ( model.base, model.conflict, Result.toMaybe (Form.toValues l form model.form) ) of
         ( Just base, Just theirs, Just yours ) ->
-            List.map (\( id, label, get ) -> Conflict.field id label { base = Just (get base), yours = Just (get yours), theirs = Just (get (fromDetail theirs)) }) (compared l ctx)
+            Declaration.compared l ctx { base = base, yours = yours, theirs = fromDetail theirs }
 
         _ ->
             []
@@ -524,10 +515,10 @@ view ctx model =
                     (case model.conflict of
                         Just _ ->
                             [ Conflict.view ConflictMsg
-                                [ Conflict.onApply Merged, Conflict.settings ctx.settings ]
+                                [ Conflict.onApply (\_ -> Merged), Conflict.settings ctx.settings ]
                                 { label = pick l "Someone else saved this rule first. Choose what to keep." "Noen andre lagret denne regelen først. Velg hva som skal beholdes."
                                 , ids = Ids.string
-                                , fields = Remote.Loaded (conflictFields l ctx model)
+                                , fields = Remote.Loaded (Merge.fields (compared l ctx model))
                                 }
                                 model.resolver
                             ]
@@ -535,11 +526,9 @@ view ctx model =
                         Nothing ->
                             []
                     )
-                        ++ [ Layout.row [ Layout.gap 4, Layout.alignStart, Layout.wrap ]
-                                [ -- KLAR GAP: RuleBuilder squeezes a text value to 0 px in a column of about 400 px, so the form keeps
-                                  -- 640 px and the preview wraps below it when both do not fit
-                                  Layout.stack [ Layout.width 640 ] [ formView ctx model ]
-                                , Layout.stack [ Layout.width 340 ]
+                        ++ [ Layout.grid [ Layout.columns 3, Layout.minColumn 280, Layout.gap 4, Layout.alignStart ]
+                                [ Layout.stack [ Layout.columnSpan 2 ] [ formView ctx model ]
+                                , Layout.stack []
                                     [ Panel.view ctx.settings { preview = model.preview, asked = model.asked /= Nothing, total = model.total, onRetry = RetryPreview } ]
                                 ]
                            ]
@@ -587,7 +576,7 @@ formView ctx model =
             [ FormLayout.grid 2
                 [ FormLayout.fullRow (Form.textInput v fields.name [])
                 , Form.select v fields.team (Remote.Loaded (List.map (\t -> Select.option t.key t.name) ctx.teams)) []
-                , FormLayout.fullRow (Form.segmented v fields.level (options (List.map (\k -> ( k, Copy.levelName l k )) [ "critical", "warning", "info" ])) [])
+                , Form.segmented v fields.level (options (List.map (\k -> ( k, Copy.levelName l k )) [ "critical", "warning", "info" ])) []
                 , FormLayout.fullRow (Form.textArea v fields.description [ TextArea.rows 2 ])
                 ]
             ]
@@ -597,6 +586,7 @@ formView ctx model =
                 fields.scope
                 (Rules.scopeFields l teams)
                 ([ RuleBuilder.maxDepth 3
+                 , RuleBuilder.emptyText (Copy.scopeEmpty l)
                  , RuleBuilder.matchCount
                     (if model.asked == Nothing then
                         Remote.NotAsked
@@ -615,6 +605,7 @@ formView ctx model =
                 fields.condition
                 (Rules.conditionFields l)
                 ([ RuleBuilder.maxDepth 3
+                 , RuleBuilder.emptyText (Copy.conditionEmpty l)
                  , RuleBuilder.matchCount
                     (if model.asked == Nothing then
                         Remote.NotAsked

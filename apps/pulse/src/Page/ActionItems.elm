@@ -13,7 +13,6 @@ import Copy.Incidents as Incidents
 import Copy.Postmortems as Copy
 import Dict
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Json.Encode as E
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -34,7 +33,6 @@ import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Stat as Stat
 import Klar.Table as Table
-import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Page.PostmortemParts as Parts
@@ -125,11 +123,7 @@ init ctx query =
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 urlChanged ctx query model =
-    if query == ServerList.toQueryString model.list then
-        ( model, Cmd.none, [] )
-
-    else
-        follow ctx model (ServerList.fromQueryString query model.list)
+    follow ctx model (ServerList.fromQueryString query model.list)
 
 
 follow : Context -> Model -> ServerList.Step Int ActionItem -> ( Model, Cmd Msg, List Out )
@@ -474,7 +468,7 @@ view ctx model =
             , PageHeader.subtitle (Copy.itemsLead l)
             , PageHeader.actions
                 (if ctx.can "export.csv" then
-                    [ Html.a [ Attr.id "items-csv", Attr.href csv, Attr.attribute "download" "action-items.csv" ] [ Text.text (Copy.exportCsv l) ] ]
+                    [ Link.view [ Link.id "items-csv", Link.settings ctx.settings ] (Link.serverFile { url = csv, fileName = "action-items.csv" }) (Copy.exportCsv l) ]
 
                  else
                     []

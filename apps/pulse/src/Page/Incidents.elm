@@ -11,7 +11,6 @@ import Api.Incidents as Incidents exposing (Row)
 import Context exposing (Context, Out(..))
 import Copy.Incidents as Copy
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Button as Button
@@ -33,7 +32,6 @@ import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
-import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.Incident.Cards as Cards
 import Route
@@ -105,11 +103,7 @@ init ctx query =
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 urlChanged ctx query model =
-    if query == ServerList.toQueryString model.list then
-        ( model, Cmd.none, [] )
-
-    else
-        follow ctx model (ServerList.fromQueryString query model.list)
+    follow ctx model (ServerList.fromQueryString query model.list)
 
 
 loadViews : Context -> Cmd Msg
@@ -127,8 +121,7 @@ saveViews ctx model views =
         "PUT"
         "/saved-views/incidents"
         (ctx.keySeed ++ "-views-" ++ String.fromInt model.counter)
-        -- the shared, locked views are the server's: SavedViews.encode does not carry the lock, so they are not sent back
-        (Just (E.list SavedViews.encode (List.filter (.isLocked >> not) views)))
+        (Just (E.list SavedViews.encode views))
         (D.succeed ())
         SavedViewsDone
     )
@@ -480,7 +473,7 @@ view ctx model =
             , PageHeader.subtitle (Copy.listLead l)
             , PageHeader.actions
                 (List.filterMap identity
-                    [ Just (Html.a [ Attr.id "incidents-csv", Attr.href ("/api" ++ csv), Attr.attribute "download" "incidents.csv" ] [ Text.text (Copy.exportCsv l) ])
+                    [ Just (Link.view [ Link.id "incidents-csv", Link.settings ctx.settings ] (Link.serverFile { url = "/api" ++ csv, fileName = "incidents.csv" }) (Copy.exportCsv l))
                     , if ctx.can "incident.declare" then
                         Just (Button.view [ Button.primary, Button.id "declare-incident", Button.href (Link.internal (Route.href Route.IncidentNew)), Button.settings ctx.settings ] (Locale.pick l { en = "Declare incident", nb = "Erklær hendelse" }))
 

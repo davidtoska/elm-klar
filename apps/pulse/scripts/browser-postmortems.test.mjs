@@ -204,7 +204,7 @@ async function choose(selector, name) {
 }
 
 // The control whose label starts with the text, marked so that the mouse can press it. The name of a form row
-// ("# 1, ") is hidden text in the label.
+// ("Action item 1, ") is hidden text in the label.
 async function field(label, mark) {
   await page.wait(`Array.from(document.querySelectorAll('label')).some(e => e.textContent.trim().startsWith(${JSON.stringify(label)}))`, `the field ${label}`);
   await page.evaluate(`(() => { const all = Array.from(document.querySelectorAll('label')).filter(e => e.textContent.trim().startsWith(${JSON.stringify(label)})); const l = all[all.length - 1]; document.getElementById(l.htmlFor).setAttribute('data-x7', ${JSON.stringify(mark)}); })()`);
@@ -253,9 +253,9 @@ test('J11 the editor inserts the timeline and saves an action item, warns before
   await page.click('#postmortem-save');
   await page.wait('document.querySelectorAll("#postmortem-form [aria-invalid=true]").length > 0', 'the fields to be refused');
   assert.equal(await page.evaluate('location.pathname'), `/postmortems/${own}/edit`);
-  await page.text(await field('# 1, What should be done', 'title'), 'Alert when a refund waits');
-  await choose(await field('# 1, Owner', 'owner'), 'Aisha Rahman');
-  await page.text(await field('# 1, Due', 'due'), '2027-01-15');
+  await page.text(await field('Action item 1, What should be done', 'title'), 'Alert when a refund waits');
+  await choose(await field('Action item 1, Owner', 'owner'), 'Aisha Rahman');
+  await page.text(await field('Action item 1, Due', 'due'), '2027-01-15');
   await page.key('Tab');
   await choose(await field('Root cause', 'cause'), 'Configuration');
   await page.click('#postmortem-save');
@@ -340,7 +340,8 @@ test('X7 the tiles filter the action items, a reason is demanded, and marking do
   await page.wait('!!document.getElementById("item-apply")', 'the person dialog');
   await page.click('#item-apply');
   await see('Choose a person.');
-  // In this low window the notice of the undo lies over the dialog: closed as a person closes it.
+  // KLAR GAP: in a window of 764 x 485 the notice of the undo can lie over the dialog's first field (the library
+  // promises it never does; FINDINGS, "Improved library"), so it is closed as a person closes it.
   await page.evaluate(`document.querySelectorAll('.klar-toast').forEach(t => t.querySelector('button:last-of-type')?.setAttribute('data-x7-toast', '1'))`);
   if (await page.evaluate(`!!document.querySelector('[data-x7-toast]')`)) await page.click('[data-x7-toast]');
   await page.wait(`!document.querySelector('.klar-toast')`, 'the notice closed');

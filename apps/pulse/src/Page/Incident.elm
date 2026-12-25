@@ -14,7 +14,6 @@ import Browser.Events
 import Context exposing (Context, Out(..))
 import Copy.Incidents as Copy
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Accordion as Accordion
@@ -25,6 +24,7 @@ import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Format as Format
 import Klar.InlineEdit as InlineEdit
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Overlay as Overlay exposing (Overlay)
@@ -67,7 +67,6 @@ type alias Model =
     , actions : Actions.Model
     , title : InlineEdit.State
     , narrow : Bool
-    , medium : Bool
     , side : Accordion.State Side.Group
     , publicUpdate : PublicUpdate.Model
     }
@@ -114,7 +113,6 @@ init ctx number =
       , actions = Actions.init
       , title = InlineEdit.init "incident-title" ""
       , narrow = False
-      , medium = False
       , side = Accordion.init "incident-side"
       , publicUpdate = PublicUpdate.init
       }
@@ -268,7 +266,7 @@ update ctx msg model =
                         ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, endsOn failure )
 
         Width w ->
-            ( { model | narrow = w < Side.narrowBelow, medium = w < Status.machineFrom }, Cmd.none, [] )
+            ( { model | narrow = w < Side.narrowBelow }, Cmd.none, [] )
 
         UpdateMsg inner ->
             let
@@ -582,7 +580,7 @@ view ctx model =
                             , PageHeader.subtitle (Copy.openedAgo l (Ui.timeText ctx.settings x.row.openedAt) (age x.row) (x.row.resolvedAt /= Nothing))
                             , PageHeader.actions
                                 [ Html.map ActionsMsg (Actions.menu ctx x model.actions)
-                                , Html.a [ Attr.id "print-incident", Attr.href (Route.href (Route.PrintIncident model.number)), Attr.target "_blank", Attr.rel "noopener" ] [ Html.text (Copy.print l) ]
+                                , Link.view [ Link.id "print-incident", Link.newTab, Link.settings ctx.settings ] (Link.internal (Route.href (Route.PrintIncident model.number))) (Copy.print l)
                                 ]
                             ]
 
@@ -631,7 +629,7 @@ columns ctx model d =
             Side.view ctx model.narrow SideMsg model.side d (Html.map ActionsMsg (Actions.rollbackButton ctx d))
 
         state =
-            Status.card ctx { busy = model.busy, asButtons = model.medium, onAction = Do } d.row.status
+            Status.card ctx { busy = model.busy, onAction = Do } d.row.status
     in
     if model.narrow then
         -- one column: the timeline and its cards first, the side cards in the accordion after them

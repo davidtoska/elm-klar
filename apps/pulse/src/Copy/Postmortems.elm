@@ -28,6 +28,7 @@ module Copy.Postmortems exposing
     , incidentColumn
     , insertTimeline
     , itemColumn
+    , itemRow
     , itemStatusName
     , items
     , itemsHint
@@ -564,6 +565,13 @@ markDone l =
 reopen : Locale -> String
 reopen l =
     pick l "Reopen" "Åpne igjen"
+
+
+{-| What a row of the form is called, before its number: "Action item 2".
+-}
+itemRow : Locale -> String
+itemRow l =
+    pick l "Action item" "Tiltak"
 
 
 whatLabel : Locale -> String

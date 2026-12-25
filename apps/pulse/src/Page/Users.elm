@@ -10,7 +10,6 @@ import Context exposing (Context, Out(..))
 import Copy
 import Copy.Admin as Copy
 import Html exposing (Html)
-import Json.Encode as E
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -68,11 +67,7 @@ init ctx query =
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 urlChanged ctx query model =
-    if query == ServerList.toQueryString model.list then
-        ( model, Cmd.none, [] )
-
-    else
-        follow ctx model (ServerList.fromQueryString query model.list)
+    follow ctx model (ServerList.fromQueryString query model.list)
 
 
 follow : Context -> Model -> ServerList.Step Int UserRow -> ( Model, Cmd Msg, List Out )
@@ -133,7 +128,7 @@ update ctx msg model =
             case model.asking of
                 Just row ->
                     ( { model | confirm = ConfirmDialog.setBusy model.confirm, counter = model.counter + 1 }
-                    , Api.send l "POST" ("/users/" ++ String.fromInt row.id ++ "/deactivate") (ctx.keySeed ++ "-deactivate-" ++ String.fromInt model.counter) (Just (E.object [])) Admin.userDecoder Deactivated
+                    , Api.send l "POST" ("/users/" ++ String.fromInt row.id ++ "/deactivate") (ctx.keySeed ++ "-deactivate-" ++ String.fromInt model.counter) Nothing Admin.userDecoder Deactivated
                     , []
                     )
 

@@ -6,6 +6,7 @@ module Copy.Alerts exposing
     , appliesColumn
     , backToRules
     , cancel
+    , conditionEmpty
     , conflictToggled
     , createSilence
     , duplicateRule
@@ -48,6 +49,7 @@ module Copy.Alerts exposing
     , rulesTitle
     , runbookHeading
     , saveSilenceButton
+    , scopeEmpty
     , scopeFieldLabel
     , scopeLabel
     , searchPlaceholder
@@ -561,6 +563,18 @@ silenceEndsLabel l =
 silenceStatusPageLabel : Locale -> String
 silenceStatusPageLabel l =
     pick l "Show as maintenance on the status page" "Vis som vedlikehold på statussiden"
+
+
+{-| An empty scope covers nothing: the server refuses it.
+-}
+scopeEmpty : Locale -> String
+scopeEmpty l =
+    pick l "No services chosen yet." "Ingen tjenester valgt ennå."
+
+
+conditionEmpty : Locale -> String
+conditionEmpty l =
+    pick l "No condition yet." "Ingen vilkår ennå."
 
 
 scopeLabel : Locale -> String

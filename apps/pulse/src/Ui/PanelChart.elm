@@ -12,6 +12,7 @@ import Explore
 import Html exposing (Html)
 import Klar.Chart as Chart
 import Klar.Format as Format
+import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Stat as Stat
@@ -21,9 +22,9 @@ import Ui
 import Ui.Signals as Signals
 
 
-{-| `narrow` is a panel of one column, with room for few times under it. `onPick` gets the index of the point that was chosen; only the charts over time have one.
+{-| `onPick` gets the index of the point that was chosen; only the charts over time have one.
 -}
-view : Settings -> { id : String, title : String, height : Int, narrow : Bool, query : Explore.Query, retry : msg, onPick : Int -> msg } -> Remote Query -> Html msg
+view : Settings -> { id : String, title : String, height : Int, query : Explore.Query, retry : msg, onPick : Int -> msg } -> Remote Query -> Html msg
 view settings config remote =
     let
         l =
@@ -48,15 +49,7 @@ view settings config remote =
             ]
 
         overTime =
-            -- KLAR GAP: a label is as wide as its share of the axis, so the last of few runs out beside a wide chart and
-            -- the page scrolls sideways: only the narrow charts ask for few, the wide ones for more than usual
-            Chart.onSelect config.onPick
-                :: (if config.narrow then
-                        Chart.maxLabels 5 :: common
-
-                    else
-                        Chart.maxLabels 26 :: common
-                   )
+            Chart.onSelect config.onPick :: common
 
         cut =
             Remote.map (\q -> { q | series = Explore.chosen query.kind q.series }) remote
@@ -97,7 +90,7 @@ view settings config remote =
                         number (List.filterMap identity >> List.maximum) |> Maybe.withDefault 1 |> max 1
                     )
                     :: Chart.centerCaption (Copy.latestValue l)
-                    :: zoneTone query.metric latest
+                    :: zones l query.metric
                     ++ common
                 )
                 (Remote.map (always (Maybe.withDefault (0 / 0) latest)) remote)
@@ -182,30 +175,16 @@ places metric =
             1
 
 
-{-| The load a gauge shows, colored by how much is left.
-
-KLAR GAP: `Chart.thresholds` on a gauge draws the borders of its zones as lines from under the middle to the arc,
-across the number, so the zone is chosen here and given as `Chart.tone`.
-
+{-| The zones of a load gauge: how much is left decides the color and the word.
 -}
-zoneTone : String -> Maybe Float -> List (Chart.Attribute msg)
-zoneTone metric latest =
+zones : Locale -> String -> List (Chart.Attribute msg)
+zones l metric =
     if List.member metric [ "cpu", "memory", "saturation" ] then
-        [ Chart.tone
-            (case latest of
-                Just value ->
-                    if value > 90 then
-                        Theme.Danger
-
-                    else if value > 70 then
-                        Theme.Warning
-
-                    else
-                        Theme.Success
-
-                Nothing ->
-                    Theme.Neutral
-            )
+        [ Chart.thresholds
+            [ { upTo = 70, label = Copy.loadNormal l, tone = Theme.Success }
+            , { upTo = 90, label = Copy.loadHigh l, tone = Theme.Warning }
+            , { upTo = 100, label = Copy.loadCritical l, tone = Theme.Danger }
+            ]
         ]
 
     else

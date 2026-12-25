@@ -28,7 +28,7 @@ const pathIs = (path) => page.wait(`location.pathname === ${JSON.stringify(path)
 const pressRadio = async (name) => page.click(await s.mark(`Array.from(document.querySelectorAll('label')).filter(e => e.getClientRects().length > 0).find(e => e.innerText.trim() === ${JSON.stringify(name)})`, `the choice "${name}"`));
 // The members field stays open between picks: type, press the option.
 async function addPerson(name) {
-  await s.press('field', '# 1, People');
+  await s.press('field', 'Layer 1, People');
   await page.send('Input.insertText', { text: name });
   const marked = await s.mark(`Array.from(document.querySelectorAll('[role=option]')).find(o => o.innerText.includes(${JSON.stringify(name)}))`, `the option "${name}"`);
   await page.click(marked);
@@ -45,7 +45,7 @@ test('X15 a rotation: monthly refused at the row, two people in the chosen order
   await s.press('link', 'New schedule');
   await pathIs('/oncall/schedules/new');
   await s.fill('Name', 'Payments weekends');
-  await s.fill('# 1, Name', 'Every second week');
+  await s.fill('Layer 1, Name', 'Every second week');
   await pressRadio('Monthly');
   await s.see('A rotation is daily or weekly. Choose Daily or Weekly.');
   await page.click('#schedule-save');
@@ -80,11 +80,11 @@ test('X15 a gap: office hours are saved, the hours without anyone are listed, an
   await s.open(`/oncall/schedules/${made}`);
   await s.press('link', 'Edit');
   await pathIs(`/oncall/schedules/${made}/edit`);
-  await s.fill('# 1, On call only from', '08:00');
+  await s.fill('Layer 1, On call only from', '08:00');
   await page.key('Tab');
   await page.click('#schedule-save');
   await s.see('Give both times, or neither.');
-  await s.fill('# 1, On call only until', '16:00');
+  await s.fill('Layer 1, On call only until', '16:00');
   await page.key('Tab');
   await page.click('#schedule-save');
   await page.wait('!!document.getElementById("schedule-gaps")', 'the list of gaps');
@@ -104,12 +104,12 @@ test('X15 a policy: a schedule, then a person; edited; a save over someone else\
   await pathIs('/oncall/policies/new');
   await s.fill('Name', 'Payments nights');
   await page.click('#policy-save');
-  await s.see('# 1, Schedule');
+  await s.see('Level 1, Schedule');
   assert.equal(await s.where(), '/oncall/policies/new', 'a level without a schedule is not saved');
-  await s.choose('# 1, Schedule', 'Payments primary');
+  await s.choose('Level 1, Schedule', 'Payments primary');
   await s.press('button', 'Add level');
-  await s.choose('# 2, Page', 'A person');
-  await s.choose('# 2, Person', 'Marcus Lindqvist');
+  await s.choose('Level 2, Page', 'A person');
+  await s.choose('Level 2, Person', 'Marcus Lindqvist');
   await checkPage(page, 'the policy editor');
   await page.click('#policy-save');
   await pathIs('/oncall');
@@ -119,8 +119,6 @@ test('X15 a policy: a schedule, then a person; edited; a save over someone else\
   await s.press('link', 'Edit Payments nights');
   await pathIs(`/oncall/policies/${policy.id}/edit`);
   await page.wait('!!document.getElementById("policy-save")', 'the form');
-  // The toast of the save lies over the Save button for a moment.
-  await s.gone('Saved Payments nights.');
   const admin = await s.other('admin');
   const body = { name: 'Payments nights', teamId: policy.teamId, repeat: 3, version: policy.version, levels: policy.levels.map((x) => ({ delayMinutes: 7, targetKind: x.targetKind, scheduleId: x.scheduleId, userId: x.userId })) };
   assert.equal((await admin('PUT', `/policies/${policy.id}`, body)).status, 200);
