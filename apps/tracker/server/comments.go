@@ -20,15 +20,19 @@ type ActivityRow struct {
 	Field      string `json:"field"`
 	OldValue   string `json:"oldValue"`
 	NewValue   string `json:"newValue"`
+	OldName    string `json:"oldName"` // the project's name for a status; "" for any other value
+	NewName    string `json:"newName"`
 	At         Moment `json:"at"`
 }
 
-const activityColumns = `a.id,a.issue,p.key||'-'||i.number,i.title,a.actor,u.name,a.kind,a.field,a.old_value,a.new_value,a.at`
+const activityColumns = `a.id,a.issue,p.key||'-'||i.number,i.title,a.actor,u.name,a.kind,a.field,a.old_value,a.new_value,
+ CASE WHEN a.field='status' OR a.kind='reopened' THEN COALESCE((SELECT w.name FROM workflow_statuses w WHERE w.project=i.project AND w.key=a.old_value),'') ELSE '' END,
+ CASE WHEN a.field='status' OR a.kind='reopened' THEN COALESCE((SELECT w.name FROM workflow_statuses w WHERE w.project=i.project AND w.key=a.new_value),'') ELSE '' END,a.at`
 const activityJoins = `JOIN issues i ON i.id=a.issue JOIN projects p ON p.id=i.project JOIN users u ON u.id=a.actor`
 
 func scanActivity(rows *sql.Rows) (any, error) {
 	var r ActivityRow
-	err := rows.Scan(&r.ID, &r.IssueID, &r.IssueKey, &r.IssueTitle, &r.ActorID, &r.ActorName, &r.Kind, &r.Field, &r.OldValue, &r.NewValue, &r.At)
+	err := rows.Scan(&r.ID, &r.IssueID, &r.IssueKey, &r.IssueTitle, &r.ActorID, &r.ActorName, &r.Kind, &r.Field, &r.OldValue, &r.NewValue, &r.OldName, &r.NewName, &r.At)
 	return r, err
 }
 

@@ -131,6 +131,9 @@ func (s *Server) listProjects(c *Ctx) (any, error) {
 	today := asOf(c)
 	for i := range items {
 		withHealth(c.DB, &items[i], today)
+		if err = narrowProjects(c, &items[i]); err != nil {
+			return nil, err
+		}
 	}
 	return map[string]any{"items": items, "total": len(items)}, nil
 }
@@ -165,7 +168,11 @@ func (s *Server) listLabels(c *Ctx) (any, error) {
 	if !ok {
 		return nil, c.Invalid("project", "Name the project.", "Oppgi prosjektet.")
 	}
+	if err := requireProjectVisible(c, id); err != nil {
+		return nil, err
+	}
 	items, err := labelsOf(c.DB, id)
+	narrowLabels(c, items)
 	return map[string]any{"items": items, "total": len(items)}, err
 }
 
@@ -231,7 +238,11 @@ func (s *Server) getProject(c *Ctx) (any, error) {
 	if err = requireProjectVisible(c, id); err != nil {
 		return nil, err
 	}
-	return projectDetail(c.DB, id)
+	d, err := projectDetail(c.DB, id)
+	if err != nil {
+		return nil, err
+	}
+	return d, narrowProject(c, d)
 }
 
 var projectKeyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,5}$`)

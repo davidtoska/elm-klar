@@ -89,6 +89,7 @@ func (s *Server) listSprints(c *Ctx) (any, error) {
 			}
 		}
 		d.Close()
+		narrowSprint(c, r)
 	}
 	return page, nil
 }

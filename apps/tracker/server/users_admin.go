@@ -183,11 +183,19 @@ func (s *Server) updateUser(c *Ctx) (any, error) {
 		var others int
 		_ = c.DB.QueryRow(`SELECT count(*) FROM users WHERE role='admin' AND active=1 AND id<>? AND workspace=?`, id, c.User.Workspace).Scan(&others)
 		if others == 0 {
-			return nil, c.Fail(http.StatusConflict, "lastAdmin", "The workspace needs at least one active administrator.", "Arbeidsområdet trenger minst én aktiv administrator.")
+			p := c.Fail(http.StatusConflict, "lastAdmin", "The workspace needs at least one active administrator.", "Arbeidsområdet trenger minst én aktiv administrator.")
+			if next.Role != roleAdmin {
+				p.Fields = map[string]string{"role": p.Message}
+			}
+			return nil, p
 		}
 	}
 	if id == c.User.ID && (next.Role != cur.Role || !next.Active) {
-		return nil, c.Fail(http.StatusConflict, "self", "You cannot change your own role or deactivate yourself.", "Du kan ikke endre din egen rolle eller deaktivere deg selv.")
+		p := c.Fail(http.StatusConflict, "self", "You cannot change your own role or deactivate yourself.", "Du kan ikke endre din egen rolle eller deaktivere deg selv.")
+		if next.Role != cur.Role {
+			p.Fields = map[string]string{"role": p.Message}
+		}
+		return nil, p
 	}
 	stamp := stamp(c.Now())
 	deactivated := ""

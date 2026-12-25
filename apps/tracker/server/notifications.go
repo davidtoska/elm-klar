@@ -20,6 +20,7 @@ type NotificationItem struct {
 	Key      string   `json:"key"`
 	Kind     string   `json:"kind"`
 	Title    string   `json:"title"`
+	To       string   `json:"to"` // where a "change" moved the issue: the status's name, or the sprint's
 	At       Moment   `json:"at"`
 	Unread   int      `json:"unread"` // rows not read in the group
 	Count    int      `json:"count"`  // rows in the group
@@ -30,14 +31,19 @@ type NotificationItem struct {
 // unreadItems counts the groups with an unread row: the number the bell and the Inbox entry show.
 func unreadItems(db DB, user int64) int {
 	var n int
-	_ = db.QueryRow(`SELECT count(*) FROM (SELECT 1 FROM notifications WHERE user=? AND read_at='' AND dismissed_at='' GROUP BY COALESCE(issue,-id))`, user).Scan(&n)
+	shown, args := shownNotifications(db, user, "n")
+	_ = db.QueryRow(`SELECT count(*) FROM (SELECT 1 FROM notifications n WHERE n.user=? AND n.read_at='' AND n.dismissed_at='' AND `+shown+` GROUP BY COALESCE(n.issue,-n.id))`, append([]any{user}, args...)...).Scan(&n)
 	return n
 }
 
 func (s *Server) listNotifications(c *Ctx) (any, error) {
 	onlyUnread := c.Param("unread") == "1"
-	rows, err := c.DB.Query(`SELECT n.id,n.issue,n.kind,n.title,n.body,n.at,n.read_at,COALESCE(a.name,'') FROM notifications n LEFT JOIN users a ON a.id=n.actor
- WHERE n.user=? AND n.dismissed_at='' ORDER BY n.id DESC LIMIT 600`, c.User.ID)
+	shown, args := shownNotifications(c.DB, c.User.ID, "n")
+	// A row of before the names were written has the status key in its title: the name is looked up.
+	rows, err := c.DB.Query(`SELECT n.id,n.issue,n.kind,n.title,n.body,n.at,n.read_at,COALESCE(a.name,''),
+ COALESCE((SELECT w.name FROM issues i JOIN workflow_statuses w ON w.project=i.project WHERE i.id=n.issue AND n.kind='change' AND w.key=substr(n.title,instr(n.title,?)+length(?))),'')
+ FROM notifications n LEFT JOIN users a ON a.id=n.actor
+ WHERE n.user=? AND n.dismissed_at='' AND `+shown+` ORDER BY n.id DESC LIMIT 600`, append([]any{movedTo, movedTo, c.User.ID}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -47,8 +53,8 @@ func (s *Server) listNotifications(c *Ctx) (any, error) {
 	for rows.Next() {
 		var id int64
 		var issue sql.NullInt64
-		var kind, title, body, at, readAt, actor string
-		if err = rows.Scan(&id, &issue, &kind, &title, &body, &at, &readAt, &actor); err != nil {
+		var kind, title, body, at, readAt, actor, status string
+		if err = rows.Scan(&id, &issue, &kind, &title, &body, &at, &readAt, &actor, &status); err != nil {
 			return nil, err
 		}
 		group := -id
@@ -58,6 +64,12 @@ func (s *Server) listNotifications(c *Ctx) (any, error) {
 		it := byGroup[group]
 		if it == nil {
 			it = &NotificationItem{ID: id, Kind: kind, Title: title, Key: body, At: Moment(at), Actors: []string{}}
+			if key, to, moved := strings.Cut(title, movedTo); moved && kind == "change" {
+				if status != "" {
+					to = status
+				}
+				it.Title, it.To = key+movedTo+to, to
+			}
 			if issue.Valid {
 				v := issue.Int64
 				it.Issue = &v

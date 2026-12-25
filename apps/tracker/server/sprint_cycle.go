@@ -25,7 +25,8 @@ func syncSprintMembership(db DB, c *Ctx, issue int64, from, to sql.NullInt64) er
 	if from.Valid {
 		switch sprintState(db, from.Int64) {
 		case "planned":
-			if _, err := db.Exec(`UPDATE sprint_issues SET removed_at=? WHERE sprint=? AND issue=? AND removed_at=''`, at, from.Int64, issue); err != nil {
+			// Planning leaves no trace: only what is taken out after the start is removed scope.
+			if _, err := db.Exec(`DELETE FROM sprint_issues WHERE sprint=? AND issue=?`, from.Int64, issue); err != nil {
 				return err
 			}
 		case "active":
@@ -153,6 +154,10 @@ func freezeCommitment(db DB, c *Ctx, sprint int64) (points, issues int, err erro
 	if err = ensureSprintRows(db, c, sprint); err != nil {
 		return
 	}
+	// Rows of issues taken out while the sprint was planned, written before planning left no trace.
+	if _, err = db.Exec(`DELETE FROM sprint_issues WHERE sprint=? AND removed_at<>''`, sprint); err != nil {
+		return
+	}
 	if _, err = db.Exec(`UPDATE sprint_issues SET committed=1, points_at_start=COALESCE((SELECT estimate FROM issues WHERE id=issue),0) WHERE sprint=? AND removed_at=''`, sprint); err != nil {
 		return
 	}
@@ -173,9 +178,10 @@ func freezeOutcome(db DB, sprint int64) (completedPoints int, err error) {
 	return
 }
 
-// notifySprint tells the people who work in a sprint (assignees and reporters of its issues).
+// notifySprint tells the people who work in a sprint (assignees and reporters of its issues); not a
+// customer, who has no sprint pages.
 func notifySprint(db DB, c *Ctx, kind string, sp *SprintRow) error {
-	rows, err := db.Query(`SELECT i.assignee FROM sprint_issues r JOIN issues i ON i.id=r.issue WHERE r.sprint=? AND i.assignee IS NOT NULL UNION SELECT i.reporter FROM sprint_issues r JOIN issues i ON i.id=r.issue WHERE r.sprint=?`, sp.ID, sp.ID)
+	rows, err := db.Query(`SELECT i.assignee FROM sprint_issues r JOIN issues i ON i.id=r.issue WHERE r.sprint=? AND i.assignee IS NOT NULL UNION SELECT i.reporter FROM sprint_issues r JOIN issues i ON i.id=r.issue JOIN users u ON u.id=i.reporter WHERE r.sprint=? AND u.role<>'guest'`, sp.ID, sp.ID)
 	if err != nil {
 		return err
 	}

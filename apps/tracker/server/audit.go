@@ -29,7 +29,7 @@ type AuditRow struct {
 	Detail     json.RawMessage `json:"detail"`
 }
 
-var auditSorts = map[string]string{"at": "a.id", "action": "a.action", "entity": "a.entity", "user": "u.name COLLATE NOCASE"}
+var auditSorts = map[string]string{"at": "a.at", "action": "a.action", "entity": "a.entity", "user": "u.name COLLATE NOCASE"}
 
 // auditMethod and auditPath read the request from the row's detail (see request); the rows klar
 // writes for sign-in and sign-out have none and are known by their action.

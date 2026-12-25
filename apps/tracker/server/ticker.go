@@ -132,7 +132,7 @@ func (s *simulation) notify(user, actor int64, kind string, issue int64, key, ti
 	var off, recent int
 	_ = s.db.QueryRow(`SELECT count(*) FROM notification_settings WHERE user=? AND kind=? AND enabled=0`, user, kind).Scan(&off)
 	_ = s.db.QueryRow(`SELECT count(*) FROM notifications WHERE user=? AND at>?`, user, stamp(s.now.Add(-90*time.Second))).Scan(&recent)
-	if off > 0 || recent > 0 || user == actor {
+	if off > 0 || recent > 0 || user == actor || !mayRead(s.db, user, issue) {
 		return nil
 	}
 	var by any

@@ -221,7 +221,7 @@ func (h *history) change(is *seedIssue, actor int64, field, old, new string, t t
 			summary: fmt.Sprintf("%s: %s %s -> %s", is.keyText(), field, orDash(old), orDash(new))})
 	}
 	if field == "status" || field == "sprint" {
-		h.notify(is, actor, "change", fmt.Sprintf("%s moved to %s", is.keyText(), new), t)
+		h.notify(is, actor, "change", is.keyText()+movedTo+new, t)
 	}
 }
 

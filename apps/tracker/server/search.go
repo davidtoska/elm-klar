@@ -32,7 +32,7 @@ func (s *Server) search(c *Ctx) (any, error) {
 			offset = (n - 1) * searchPageSize
 		}
 	}
-	counts := map[string]int{}
+	counts := map[string]int{"issues": 0, "projects": 0, "people": 0, "comments": 0}
 	var nissues, nprojects, npeople int
 	out["counts"] = counts
 
@@ -89,6 +89,10 @@ func (s *Server) search(c *Ctx) (any, error) {
 	}
 	out["comments"], counts["comments"] = comments, ncomments
 
+	// A customer finds no projects and no people: the project pages and the directory are the team's.
+	if c.User.Role == roleGuest {
+		return out, nil
+	}
 	pw := &where{}
 	pw.scopeProjects(c, "p")
 	pw.add(`p.archived=0 AND (p.name LIKE ? ESCAPE '\' OR p.key LIKE ? ESCAPE '\')`, likePattern(q), likePattern(q))
@@ -116,34 +120,31 @@ func (s *Server) search(c *Ctx) (any, error) {
 		out["projects"] = projects
 	}
 
-	// A customer finds no people: the directory is the team's.
-	if c.User.Role != roleGuest {
-		uw := &where{}
-		uw.add("active=1")
-		uw.add(`(name LIKE ? ESCAPE '\' OR email LIKE ? ESCAPE '\')`, likePattern(q), likePattern(q))
-		if err := c.DB.QueryRow(`SELECT count(*) FROM users`+uw.sql(), uw.args...).Scan(&npeople); err != nil {
+	uw := &where{}
+	uw.add("active=1")
+	uw.add(`(name LIKE ? ESCAPE '\' OR email LIKE ? ESCAPE '\')`, likePattern(q), likePattern(q))
+	if err := c.DB.QueryRow(`SELECT count(*) FROM users`+uw.sql(), uw.args...).Scan(&npeople); err != nil {
+		return nil, err
+	}
+	counts["people"] = npeople
+	if kind == "" || kind == "people" {
+		urows, err := c.DB.Query(`SELECT id,name,email,role FROM users`+uw.sql()+` ORDER BY name LIMIT ? OFFSET ?`, append(append([]any{}, uw.args...), limit, offset)...)
+		if err != nil {
 			return nil, err
 		}
-		counts["people"] = npeople
-		if kind == "" || kind == "people" {
-			urows, err := c.DB.Query(`SELECT id,name,email,role FROM users`+uw.sql()+` ORDER BY name LIMIT ? OFFSET ?`, append(append([]any{}, uw.args...), limit, offset)...)
-			if err != nil {
+		defer urows.Close()
+		people := []UserRow{}
+		for urows.Next() {
+			var u UserRow
+			if err = urows.Scan(&u.ID, &u.Name, &u.Email, &u.Role); err != nil {
 				return nil, err
 			}
-			defer urows.Close()
-			people := []UserRow{}
-			for urows.Next() {
-				var u UserRow
-				if err = urows.Scan(&u.ID, &u.Name, &u.Email, &u.Role); err != nil {
-					return nil, err
-				}
-				people = append(people, u)
-			}
-			if err = urows.Err(); err != nil {
-				return nil, err
-			}
-			out["people"] = people
+			people = append(people, u)
 		}
+		if err = urows.Err(); err != nil {
+			return nil, err
+		}
+		out["people"] = people
 	}
 	return out, nil
 }

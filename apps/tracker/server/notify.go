@@ -1,7 +1,8 @@
 package main
 
 // notify writes one notification for each receiver, in the caller's transaction. Never to the
-// actor, never for a kind the receiver switched off in notification_settings.
+// actor, never for a kind the receiver switched off in notification_settings, and never to someone
+// who may not see the issue (a customer mentioned on another customer's request).
 func notify(db DB, c *Ctx, kind string, issue int64, key, title string, receivers []int64) error {
 	seen := map[int64]bool{c.User.ID: true}
 	for _, u := range receivers {
@@ -11,7 +12,7 @@ func notify(db DB, c *Ctx, kind string, issue int64, key, title string, receiver
 		seen[u] = true
 		var off int
 		_ = db.QueryRow(`SELECT count(*) FROM notification_settings WHERE user=? AND kind=? AND enabled=0`, u, kind).Scan(&off)
-		if off > 0 {
+		if off > 0 || !mayRead(db, u, issue) {
 			continue
 		}
 		if _, err := db.Exec(`INSERT INTO notifications(user,kind,issue,actor,title,body,at) VALUES(?,?,?,?,?,?,?)`,
@@ -20,6 +21,16 @@ func notify(db DB, c *Ctx, kind string, issue int64, key, title string, receiver
 		}
 	}
 	return nil
+}
+
+// movedTo stands between the key and the new place in the title of a "change".
+const movedTo = " moved to "
+
+// statusName is the project's name for a status key; a key it does not have is answered as it is.
+func statusName(db DB, project int64, key string) string {
+	name := key
+	_ = db.QueryRow(`SELECT name FROM workflow_statuses WHERE project=? AND key=?`, project, key).Scan(&name)
+	return name
 }
 
 // watchersAndOwners are the watchers plus the reporter and the assignee (they watch automatically).
@@ -72,7 +83,7 @@ func notifyAfterWrite(db DB, c *Ctx, before, rec *issueRec) error {
 	if err != nil {
 		return err
 	}
-	if err = notify(db, c, "change", rec.ID, rec.key(), rec.key()+" moved to "+rec.Status, ws); err != nil {
+	if err = notify(db, c, "change", rec.ID, rec.key(), rec.key()+movedTo+statusName(db, rec.Project, rec.Status), ws); err != nil {
 		return err
 	}
 	catBefore, _ := statusCategory(db, rec.Project, before.Status)
@@ -102,9 +113,15 @@ func notifyAfterWrite(db DB, c *Ctx, before, rec *issueRec) error {
 		if n > 0 {
 			continue
 		}
-		tw, err := watchersOnly(db, t)
+		all, err := watchersOnly(db, t)
 		if err != nil {
 			return err
+		}
+		var tw []int64
+		for _, u := range all {
+			if mayRead(db, u, rec.ID) { // the sentence names the blocker
+				tw = append(tw, u)
+			}
 		}
 		if err = notify(db, c, "blocker", t, rec.key(), "A blocker of this issue is closed: "+rec.key(), tw); err != nil {
 			return err

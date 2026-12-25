@@ -67,7 +67,8 @@ func buildReport(c *Ctx, id int64) (*SprintReport, error) {
 	_ = c.DB.QueryRow(`SELECT name FROM projects WHERE id=?`, sp.ProjectID).Scan(&r.Project)
 	r.CanManage = sp.State != "closed" && requireProject(c, "sprint.manage", sp.ProjectID) == nil
 	closed := sp.State == "closed"
-	// planned sprints have no frozen rows yet: their issues are read live
+	// planned sprints have no frozen rows yet: their issues are read live. A row removed without an
+	// outcome was taken out before the start (older data keeps some): it was never in the sprint.
 	source := `FROM sprint_issues r`
 	arg := `r.sprint=?`
 	if sp.State == "planned" {
@@ -76,7 +77,7 @@ func buildReport(c *Ctx, id int64) (*SprintReport, error) {
 	}
 	rows, err := c.DB.Query(`SELECT i.id,p.key||'-'||i.number,i.title,i.status,COALESCE(ws.category,'todo')='done',COALESCE(u.name,''),
  r.committed,r.removed_at,r.outcome,r.points_at_start,r.points_at_end,i.estimate `+source+` JOIN issues i ON i.id=r.issue JOIN projects p ON p.id=i.project
- LEFT JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=i.status LEFT JOIN users u ON u.id=i.assignee WHERE `+arg+`
+ LEFT JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=i.status LEFT JOIN users u ON u.id=i.assignee WHERE `+arg+` AND NOT (r.committed=0 AND r.removed_at<>'' AND r.outcome='')
  ORDER BY i.rank, i.id`, id)
 	if err != nil {
 		return nil, err
@@ -96,15 +97,13 @@ func buildReport(c *Ctx, id int64) (*SprintReport, error) {
 		it.Outcome = outcome
 		if closed && outcome != "" {
 			it.Points = atEnd
-			if outcome == "removed" {
-				it.Points = it.AtStart
-			}
 			it.Done = outcome == "completed"
 		}
 		removed := removedAt != "" || outcome == "removed"
 		switch {
 		case removed:
 			it.Group = 4
+			it.Points = it.AtStart // what left the commitment: the tile, the group and the total agree
 		case committed == 0 && sp.State != "planned":
 			it.Group = 3
 		case it.Done:
@@ -130,7 +129,7 @@ func buildReport(c *Ctx, id int64) (*SprintReport, error) {
 				r.CompletedN++
 			}
 		case 4:
-			r.Removed += it.AtStart
+			r.Removed += it.Points
 			r.RemovedN++
 		}
 		if it.Group != 4 && !it.Done {
