@@ -14,11 +14,17 @@ import (
 // totals per currency, and the salary bands per currency. Both are for `compensation.viewAll`;
 // saving bands needs `bands.manage`.
 
-// bandCurrencies are the currencies that have bands. A person paid in another currency
-// (DKK, EUR, USD) is measured against the NOK band, as the seed does.
+// bandCurrencies are the currencies that have bands of their own.
 var bandCurrencies = []string{"NOK", "SEK", "GBP"}
 
-const bandCurrencyOf = `CASE WHEN e.currency IN ('DKK','EUR','USD') THEN 'NOK' ELSE e.currency END`
+// allBands is the bands a salary may be measured against, in the currency of the salary: the
+// bands of bandCurrencies as they stand, and the NOK bands converted, to whole units, for a
+// currency that has none but has a rate (DKK). A currency with neither has no band: a salary
+// is never compared with an amount in another currency.
+const allBands = `(SELECT id,job_family,level,currency,min_minor,mid_minor,max_minor,'' AS converted FROM salary_bands
+	UNION ALL SELECT b.id,b.job_family,b.level,f.currency,
+		b.min_minor*f.nok_denominator/f.nok_numerator/100*100,b.mid_minor*f.nok_denominator/f.nok_numerator/100*100,b.max_minor*f.nok_denominator/f.nok_numerator/100*100,b.currency
+		FROM fx_rates f JOIN salary_bands b ON b.currency='NOK' WHERE f.currency NOT IN (SELECT o.currency FROM salary_bands o))`
 
 // payList is the list of people with pay. today is the server's own date, not input.
 func payList(today string) klar.List {
@@ -26,7 +32,7 @@ func payList(today string) klar.List {
 		Columns: `e.id,e.number,e.first_name||' '||e.last_name,e.title,d.name,e.job_family,e.level,e.salary_minor,e.currency,
 			COALESCE(b.min_minor,0),COALESCE(b.mid_minor,0),COALESCE(b.max_minor,0),COALESCE(lc.last_from,'')`,
 		From: `employees e JOIN departments d ON d.id=e.department_id
-			LEFT JOIN salary_bands b ON b.job_family=e.job_family AND b.level=e.level AND b.currency=(` + bandCurrencyOf + `)
+			LEFT JOIN ` + allBands + ` b ON b.job_family=e.job_family AND b.level=e.level AND b.currency=e.currency
 			LEFT JOIN (SELECT employee_id,MAX(effective_from) AS last_from FROM compensation_records
 				WHERE cancelled_at IS NULL AND effective_from<='` + today + `' GROUP BY employee_id) lc ON lc.employee_id=e.id`,
 		Sorts: map[string]string{
@@ -339,15 +345,13 @@ func (s *Server) putBands(q *req, db DB) (any, error) {
 }
 
 // bandOfEmployee is the band of a person's family, level and currency for the record's
-// chart, or nil.
+// chart, or nil. convertedFrom names the currency the band was made in, when it is not the
+// one of the salary.
 func bandOfEmployee(db DB, e *employeeRecord) any {
-	cur := e.Currency
-	if cur == "DKK" || cur == "EUR" || cur == "USD" {
-		cur = "NOK"
-	}
-	_, lo, mid, hi, ok := bandFor(db, e.JobFamily, e.Level, cur)
-	if !ok {
+	var lo, mid, hi int
+	var from string
+	if err := db.QueryRow(`SELECT min_minor,mid_minor,max_minor,converted FROM `+allBands+` WHERE job_family=? AND level=? AND currency=?`, e.JobFamily, e.Level, e.Currency).Scan(&lo, &mid, &hi, &from); err != nil {
 		return nil
 	}
-	return map[string]any{"minMinor": lo, "midMinor": mid, "maxMinor": hi, "currency": cur}
+	return map[string]any{"minMinor": lo, "midMinor": mid, "maxMinor": hi, "currency": e.Currency, "convertedFrom": from}
 }

@@ -11,7 +11,9 @@ import (
 
 // seedVersion rises when the shape of the demo company changes. A database
 // seeded with another version is left alone and the start says so.
-const seedVersion = "14"
+const seedVersion = "15"
+
+const insertHistorySQL = `INSERT INTO history(employee_id,at,actor,field,old_value,new_value) VALUES(?,?,?,?,?,?)`
 
 // seedSize is the number of rows a seed makes. smallSeed is for tests and browser
 // files; fullSeed is the demo company.
@@ -175,7 +177,7 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 		return err
 	}
 	defer insertEmployee.Close()
-	insertHistory, err := tx.Prepare(`INSERT INTO history(employee_id,at,actor,field,old_value,new_value) VALUES(?,?,?,?,?,?)`)
+	insertHistory, err := tx.Prepare(insertHistorySQL)
 	if err != nil {
 		return err
 	}
@@ -326,47 +328,49 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 			if manager != 0 {
 				managerValue = manager
 			}
-			if _, err := insertEmployee.Exec(id, fmt.Sprint(10000+id), first, last, email, fmt.Sprintf("+47 4%02d %02d %03d", r.intn(100), r.intn(100), r.intn(1000)), title, deptID[d.name], managerValue,
+			phone := fmt.Sprintf("+47 4%02d %02d %03d", r.intn(100), r.intn(100), r.intn(1000))
+			if _, err := insertEmployee.Exec(id, fmt.Sprint(10000+id), first, last, email, phone, title, deptID[d.name], managerValue,
 				status, location, kind, hire.Format("2006-01-02"), birth.Format("2006-01-02"), address, salary, currency, r.intn(4)*5, emergency[0], emergency[1], emergency[2], 1, seedToday+"T08:00:00Z"); err != nil {
 				return err
 			}
 			people = append(people, person{id, manager, deptID[d.name], hire, status, false})
 
-			// Change history: one creation entry and a few later changes in date order.
-			hire8 := hire.Format("2006-01-02") + "T09:00:00Z"
-			if _, err := insertHistory.Exec(id, hire8, "System import", "created", "", title); err != nil {
-				return err
-			}
+			// Phone changes over the years, each from the number before it to the next, the last one
+			// to the number of today. What happened to the job and the pay is written with the
+			// records it comes from (seedRecords), so the history cannot say something else. The
+			// other kinds only take their numbers here, which keeps the demo company as it is.
 			changes := 2 + r.intn(4)
 			span := int(anchor.Sub(hire).Hours() / 24)
 			at := hire
-			currentSalary := salary
+			type phoneChange struct{ day, old, next string }
+			var phones []phoneChange
+			drawn := func() string {
+				return fmt.Sprintf("+47 4%02d %02d %03d", r.intn(100), r.intn(100), r.intn(1000))
+			}
 			for c := 0; c < changes; c++ {
-				step := 20 + r.intn(max(21, span/changes))
-				at = at.AddDate(0, 0, step)
-				if at.After(anchor) {
-					at = anchor
-				}
-				stamp := at.Format("2006-01-02") + "T10:00:00Z"
-				actor := "Hanne Berg"
-				var field, oldV, newV string
+				at = at.AddDate(0, 0, 20+r.intn(max(21, span/changes)))
 				switch r.intn(4) {
-				case 0:
-					field, oldV, newV = "title", title, title
-				case 1:
-					field, oldV, newV = "salary", fmt.Sprint(currentSalary*95/100), fmt.Sprint(currentSalary)
+				case 0, 1:
 				case 2:
-					field, oldV, newV = "location", r.pick(locations), location
+					r.pick(locations)
 				default:
-					field, oldV, newV = "phone", fmt.Sprintf("+47 4%02d %02d %03d", r.intn(100), r.intn(100), r.intn(1000)), fmt.Sprintf("+47 4%02d %02d %03d", r.intn(100), r.intn(100), r.intn(1000))
-				}
-				if field == "title" {
-					oldV = strings.TrimPrefix(strings.TrimPrefix(title, "Senior "), "Lead ")
-					if oldV == title {
-						oldV = "Junior " + title
+					change := phoneChange{at.Format(dateLayout) + "T10:00:00Z", drawn(), drawn()}
+					if at.Before(anchor) {
+						phones = append(phones, change)
 					}
 				}
-				if _, err := insertHistory.Exec(id, stamp, actor, field, oldV, newV); err != nil {
+			}
+			for i, change := range phones {
+				if id == 3 || id == 5 {
+					break // no phone at all, and a history of its own (seedLongHistory)
+				}
+				if i > 0 {
+					change.old = phones[i-1].next
+				}
+				if i == len(phones)-1 {
+					change.next = phone
+				}
+				if _, err := insertHistory.Exec(id, change.day, first+" "+last, "phone", change.old, change.next); err != nil {
 					return err
 				}
 			}

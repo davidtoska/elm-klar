@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 )
@@ -27,6 +28,8 @@ type calAbsence struct {
 	StartDate  string `json:"startDate"`
 	EndDate    string `json:"endDate"`
 	Status     string `json:"status"`
+	// Open is a sick leave without a last day: endDate is today, and the person is away until further notice.
+	Open bool `json:"open"`
 }
 
 type calHoliday struct {
@@ -127,7 +130,12 @@ func (s *Server) leaveCalendar(q *req, db DB) (any, error) {
 	}
 	rows.Close()
 	if len(people) > calendarMaxPeople {
-		return nil, fieldErrors(map[string]string{"scope": q.say("This shows at most 60 people; choose a smaller group.", "Dette viser høyst 60 personer; velg en mindre gruppe.")})
+		n := count(db, `SELECT COUNT(*) FROM employees e WHERE e.status<>'terminated' AND `+where, args...)
+		e := httpErr(422, "groupTooLarge", q.say(
+			fmt.Sprintf("This group has %d people, and the calendar shows at most %d. Choose a smaller group.", n, calendarMaxPeople),
+			fmt.Sprintf("Denne gruppen har %d personer, og kalenderen viser høyst %d. Velg en mindre gruppe.", n, calendarMaxPeople)))
+		e.Fields["scope"] = e.Message
+		return nil, e
 	}
 	out := map[string]any{"from": from, "to": to, "scope": scope, "total": len(people), "people": people,
 		"absences": []calAbsence{}, "holidays": []calHoliday{}, "coverage": []calCoverage{}}
@@ -140,8 +148,8 @@ func (s *Server) leaveCalendar(q *req, db DB) (any, error) {
 		ids[i], countries[p.Country], depts[p.DepartmentID] = p.ID, true, p.DepartmentName
 	}
 	cond, cargs := inList("r.employee_id", ids)
-	arows, err := db.Query(`SELECT r.id,r.employee_id,r.kind,r.start_date,r.end_date,r.status,COALESCE(t.private,0) FROM leave_requests r LEFT JOIN leave_types t ON t.code=r.kind
-		WHERE `+cond+` AND r.status IN ('pending','approved') AND r.start_date<=? AND r.end_date>=? ORDER BY r.employee_id,r.start_date,r.id`, append(cargs, to, from)...)
+	arows, err := db.Query(`SELECT r.id,r.employee_id,r.kind,r.start_date,r.end_date,r.status,COALESCE(t.private,0),r.is_open FROM leave_requests r LEFT JOIN leave_types t ON t.code=r.kind
+		WHERE `+cond+` AND r.status IN ('pending','approved') AND r.start_date<=? AND (r.end_date>=? OR r.is_open=1) ORDER BY r.employee_id,r.start_date,r.id`, append(cargs, to, from)...)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +157,7 @@ func (s *Server) leaveCalendar(q *req, db DB) (any, error) {
 	for arows.Next() {
 		var a calAbsence
 		var private int
-		if err := arows.Scan(&a.RequestID, &a.EmployeeID, &a.Type, &a.StartDate, &a.EndDate, &a.Status, &private); err != nil {
+		if err := arows.Scan(&a.RequestID, &a.EmployeeID, &a.Type, &a.StartDate, &a.EndDate, &a.Status, &private, &a.Open); err != nil {
 			arows.Close()
 			return nil, err
 		}

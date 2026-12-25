@@ -27,7 +27,7 @@ type cycle struct {
 	Audience       string `json:"audience"`
 	Status         string `json:"status"`
 	Version        int    `json:"version"`
-	// AudienceCount is the total of GET /employees for the audience.
+	// AudienceCount is how many people of the audience get forms (activeAudience).
 	AudienceCount  int `json:"audienceCount"`
 	FormsTotal     int `json:"formsTotal"`
 	FormsSubmitted int `json:"formsSubmitted"`
@@ -79,12 +79,29 @@ func audienceList(q *req, audience string) (klar.List, error) {
 	})
 }
 
-func (q *req) audienceCount(audience string) (int, error) {
+// activeAudience is the people of an audience who get forms at launch: those who are employed
+// today. Somebody who has left or has not started yet is in the list, not in the cycle.
+func activeAudience(q *req, audience string) (klar.List, error) {
 	l, err := audienceList(q, audience)
+	if err != nil {
+		return l, err
+	}
+	l.Where(`e.status<>'terminated' AND e.hire_date<=?`, q.today())
+	return l, nil
+}
+
+func (q *req) audienceCount(audience string) (int, error) {
+	l, err := activeAudience(q, audience)
 	if err != nil {
 		return 0, err
 	}
 	return q.All(&l, 0, nil)
+}
+
+// audienceSize says how many people a filter would give forms, before the cycle is saved.
+func (s *Server) audienceSize(q *req, db DB) (any, error) {
+	n, err := q.audienceCount(q.param("audience"))
+	return map[string]int{"total": n}, err
 }
 
 func (s *Server) listCycles(q *req, db DB) (any, error) {
@@ -367,12 +384,11 @@ func (s *Server) advanceCycle(q *req, db DB) (any, error) {
 // launchCycle creates the forms of a cycle: a self form for every active person of the
 // audience and a manager form for each who has a manager.
 func (s *Server) launchCycle(q *req, db DB, c *cycle) (int, error) {
-	l, err := audienceList(q, c.Audience)
+	l, err := activeAudience(q, c.Audience)
 	if err != nil {
 		return 0, err
 	}
 	l.Columns = `e.id,COALESCE(e.manager_id,0)`
-	l.Where(`e.status<>'terminated' AND e.hire_date<=?`, q.today())
 	type person struct{ id, manager int64 }
 	var people []person
 	if _, err := q.All(&l, 100000, func(rows *sql.Rows) error {

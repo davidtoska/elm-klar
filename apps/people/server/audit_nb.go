@@ -64,6 +64,7 @@ var trailRules = trailPatterns([][2]string{
 	{`^Ended the (\w+) leave of (.+) on (\S+); (\S+) days came back$`, "Avsluttet {1} for $2 den $3; $4 dager ble ført tilbake"},
 	{`^(.+) is back at work; the last day of absence was (\S+)$`, "$1 er tilbake på jobb; siste fraværsdag var $2"},
 	{`^Marked the (follow-up plan|dialogue meeting) for (.+) as done$`, "Merket {1} for $2 som gjort"},
+	{`^Reopened the (follow-up plan|dialogue meeting) for (.+)$`, "Åpnet {1} for $2 igjen"},
 	{`^Received a medical certificate$`, "Mottok en sykmelding"},
 	{`^Adjusted the (\w+) balance of (\d+) people by (\S+) days: (.*)$`, "Justerte saldoen for {1} for $2 personer med $3 dager: $4"},
 	{`^Adjusted the (\w+) balance of (.+) by (\S+) days: (.*)$`, "Justerte saldoen for {1} for $2 med $3 dager: $4"},
@@ -183,5 +184,7 @@ var trailWords = map[string]string{
 	"firstName": "fornavn", "lastName": "etternavn", "preferredName": "foretrukket navn", "phone": "telefon", "privatePhone": "privat telefon",
 	"email": "e-post", "address": "adresse", "birthDate": "fødselsdato",
 	"nationalId": "fødselsnummer", "bankAccount": "bankkonto", "gender": "kjønn",
+	"first name": "fornavn", "last name": "etternavn", "preferred name": "foretrukket navn", "private phone": "privat telefon", "birth date": "fødselsdato",
+	"national ID": "fødselsnummer", "bank account": "bankkonto", "emergency contacts": "nærmeste pårørende",
 	"emergencyName": "nærmeste pårørende, navn", "emergencyPhone": "nærmeste pårørende, telefon", "emergencyRelation": "nærmeste pårørende, relasjon",
 }

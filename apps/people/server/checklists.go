@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -202,6 +203,8 @@ type nodeView struct {
 	Status    string `json:"status"` // waiting, active, done
 	Visits    int    `json:"visits"`
 	OpenTasks int    `json:"openTasks"`
+	// Owners have the tasks of the stage, also of one that is ahead and has no task yet.
+	Owners []string `json:"owners"`
 }
 
 type stepView struct {
@@ -231,6 +234,24 @@ func (s *Server) canDecide(q *req, db DB, r *runRow) bool {
 		return true
 	}
 	return count(db, `SELECT COUNT(*) FROM employees WHERE id=? AND manager_id=?`, r.employee, q.user.EmployeeID) > 0
+}
+
+// ownersOf names who works on a stage. A decision is made by the manager or HR (canDecide),
+// and HR starts and ends a run.
+func ownersOf(n defNode, items []item) []string {
+	if n.Kind == "decision" {
+		return []string{"manager", "hr"}
+	}
+	owners := []string{}
+	for _, i := range items {
+		if !slices.Contains(owners, i.Owner) {
+			owners = append(owners, i.Owner)
+		}
+	}
+	if len(owners) == 0 {
+		return []string{"hr"}
+	}
+	return owners
 }
 
 // runDetail is the run as the client draws it: the definition, the status of every node,
@@ -301,7 +322,7 @@ func (s *Server) runDetail(q *req, db DB, id int64) (any, error) {
 	nodes := []nodeView{}
 	exits := []string{}
 	for _, n := range r.def.Nodes {
-		v := nodeView{ID: n.ID, Visits: visited[n.ID], OpenTasks: open[n.ID], Status: "waiting"}
+		v := nodeView{ID: n.ID, Visits: visited[n.ID], OpenTasks: open[n.ID], Status: "waiting", Owners: ownersOf(n, r.items[n.ID])}
 		if n.ID == r.active {
 			v.Visits++
 			v.Status = "active"

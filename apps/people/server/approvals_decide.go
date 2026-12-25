@@ -366,8 +366,12 @@ type commentInput struct {
 	Body string `json:"body"`
 }
 
-// addComment lets the requester, an approver or a holder of leave.override write on a
-// request. The request stays pending; the other side gets a notification.
+// mayComment: the requester, an approver and a holder of leave.override write on a request.
+func mayComment(db DB, u *User, l *leaveRequest) bool {
+	return l.EmployeeID == u.EmployeeID || isApprover(db, l.ID, u.EmployeeID) || u.can("leave.override")
+}
+
+// addComment writes a comment on a request (mayComment). The request stays pending; the other side gets a notification.
 func (s *Server) addComment(q *req, db DB) (any, error) {
 	id, err := q.pathID("id")
 	if err != nil {
@@ -382,7 +386,7 @@ func (s *Server) addComment(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	me := q.user.EmployeeID
-	if l.EmployeeID != me && !isApprover(db, id, me) && !q.user.can("leave.override") {
+	if !mayComment(db, q.user, l) {
 		if !canSeeLeaveOf(db, q.user, l.EmployeeID) {
 			return nil, notFound("The leave request")
 		}

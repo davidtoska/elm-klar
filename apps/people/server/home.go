@@ -63,6 +63,7 @@ type homeLeave struct {
 	EndDate   string `json:"endDate"`
 	AmountC   int    `json:"amountC"`
 	Status    string `json:"status"`
+	Open      bool   `json:"open"`
 }
 
 type homeChange struct {
@@ -98,9 +99,9 @@ func (s *Server) homeMe(q *req, db DB) (any, error) {
 	out["vacation"] = map[string]any{"year": year, "availableC": a.AvailableC, "balanceC": a.BalanceC, "pendingC": a.PendingC, "grantedC": a.GrantedC}
 	// the next leave of mine, pending or approved, from today on
 	var next homeLeave
-	err = db.QueryRow(`SELECT id,kind,start_date,end_date,amount_c,status FROM leave_requests
+	err = db.QueryRow(`SELECT id,kind,start_date,end_date,amount_c,status,is_open FROM leave_requests
 		WHERE employee_id=? AND status IN ('pending','approved') AND end_date>=? ORDER BY start_date,id LIMIT 1`, e.ID, today).
-		Scan(&next.ID, &next.Type, &next.StartDate, &next.EndDate, &next.AmountC, &next.Status)
+		Scan(&next.ID, &next.Type, &next.StartDate, &next.EndDate, &next.AmountC, &next.Status, &next.Open)
 	switch {
 	case err == sql.ErrNoRows:
 		out["nextLeave"] = nil
@@ -165,11 +166,13 @@ func homeChanges(db DB, employee int64, today string) ([]homeChange, error) {
 }
 
 type teamRow struct {
-	ID              int64  `json:"id"`
-	Name            string `json:"name"`
-	Title           string `json:"title"`
-	State           string `json:"state"`
-	AwayUntil       string `json:"awayUntil"`
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Title     string `json:"title"`
+	State     string `json:"state"`
+	AwayUntil string `json:"awayUntil"`
+	// AwayOpen: the absence of today has no last day yet, so awayUntil is empty.
+	AwayOpen        bool   `json:"awayOpen"`
 	VacationLeftC   int    `json:"vacationLeftC"`
 	ReviewStatus    string `json:"reviewStatus"`
 	ProbationEnd    string `json:"probationEnd"`
@@ -208,6 +211,9 @@ func (s *Server) homeTeam(q *req, db DB) (any, error) {
 		// without its name SQLite takes the index on the status and reads every approved request
 		_ = db.QueryRow(`SELECT COALESCE(MAX(end_date),'') FROM leave_requests INDEXED BY leave_employee WHERE employee_id=? AND status='approved' AND start_date<=? AND end_date>=? AND EXISTS (SELECT 1 FROM leave_days d WHERE d.request_id=leave_requests.id AND d.day=?)`,
 			e.ID, today, today, today).Scan(&r.AwayUntil)
+		if openSpellOf(db, e.ID) != nil {
+			r.AwayUntil, r.AwayOpen = "", true
+		}
 		_ = db.QueryRow(`SELECT f.status FROM review_cycles c CROSS JOIN review_forms f ON f.cycle_id=c.id AND f.employee_id=? AND f.kind='manager' ORDER BY c.id DESC LIMIT 1`, e.ID).Scan(&r.ReviewStatus)
 		le, err := loadLeaveEmployee(db, e.ID)
 		if err != nil {

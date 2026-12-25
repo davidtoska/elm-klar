@@ -178,8 +178,56 @@ func cancelChange(db DB, table string, emp, id int64, now string) error {
 	return err
 }
 
-// applySnapshot copies the records that cover today to the employee row.
-func applySnapshot(db DB, emp int64, today, now string) error {
+// snapshotFields are the job and pay facts of an employee row, by the name the history uses.
+var snapshotFields = []string{"title", "department", "manager", "location", "employmentType", "jobFamily", "level", "ftePercent", "workDays", "salary", "currency", "bonusPercent"}
+
+func snapshotOf(db DB, emp int64) ([]string, error) {
+	out := make([]string, len(snapshotFields))
+	into := make([]any, len(out))
+	for i := range out {
+		into[i] = &out[i]
+	}
+	err := db.QueryRow(`SELECT e.title,d.name,COALESCE(m.first_name||' '||m.last_name,''),e.location,e.employment_type,e.job_family,e.level,e.fte_percent,e.work_days,e.salary_minor,e.currency,e.bonus_percent
+		FROM employees e JOIN departments d ON d.id=e.department_id LEFT JOIN employees m ON m.id=e.manager_id WHERE e.id=?`, emp).Scan(into...)
+	return out, err
+}
+
+// applySnapshot copies the records that cover today to the employee row, and writes what that
+// changed to the history: the history says what happened on the day it took effect, so it
+// agrees with the records. actor is who did it; empty (roll-forward) means whoever made the
+// record that starts to count.
+func applySnapshot(db DB, emp int64, actor, today, now string) error {
+	before, err := snapshotOf(db, emp)
+	if err != nil {
+		return err
+	}
+	if err := copySnapshot(db, emp, today, now); err != nil {
+		return err
+	}
+	after, err := snapshotOf(db, emp)
+	if err != nil {
+		return err
+	}
+	for i, field := range snapshotFields {
+		if before[i] == after[i] {
+			continue
+		}
+		by := actor
+		if by == "" {
+			table := jobTable
+			if oneOf(field, []string{"salary", "currency", "bonusPercent"}) {
+				table = payTable
+			}
+			by = lookupName(db, `SELECT u.first_name||' '||u.last_name FROM `+table+` r JOIN employees u ON u.id=r.created_by WHERE r.id=?`, recordAt(db, table, emp, today))
+		}
+		if _, err := db.Exec(`INSERT INTO history(employee_id,at,actor,field,old_value,new_value) VALUES(?,?,?,?,?,?)`, emp, now, by, field, before[i], after[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copySnapshot(db DB, emp int64, today, now string) error {
 	if id := recordAt(db, jobTable, emp, today); id != 0 {
 		if _, err := db.Exec(`UPDATE employees SET
 			department_id=r.department_id,title=r.title,job_family=r.job_family,level=r.level,manager_id=r.manager_id,
@@ -249,9 +297,10 @@ func codedErr(code, field, msg string) *apiErr {
 	return e
 }
 
-// bandFor finds the salary band of a family, level and currency.
+// bandFor finds the salary band of a family and level in a currency, converted when the
+// currency has no bands of its own (allBands).
 func bandFor(db DB, family string, level int, currency string) (id int64, lo, mid, hi int, ok bool) {
-	err := db.QueryRow(`SELECT id,min_minor,mid_minor,max_minor FROM salary_bands WHERE job_family=? AND level=? AND currency=?`, family, level, currency).Scan(&id, &lo, &mid, &hi)
+	err := db.QueryRow(`SELECT id,min_minor,mid_minor,max_minor FROM `+allBands+` WHERE job_family=? AND level=? AND currency=?`, family, level, currency).Scan(&id, &lo, &mid, &hi)
 	return id, lo, mid, hi, err == nil
 }
 

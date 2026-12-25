@@ -275,8 +275,11 @@ func (s *Server) leaveDetail(q *req, db DB, id int64) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if l.Status == "cancelled" {
+		flow = "cancelled" // whoever had not answered will not be asked any more
+	}
 	return map[string]any{"request": l, "spell": spell, "certificate": certificate, "steps": steps, "flow": flow, "comments": comments, "trail": trail,
-		"canDecide": canDecide, "canRevoke": canRevoke(steps, q.user.EmployeeID, l, s.today()), "questionAsked": question}, rows.Err()
+		"canDecide": canDecide, "canComment": mayComment(db, q.user, l), "canRevoke": canRevoke(steps, q.user.EmployeeID, l, s.today()), "questionAsked": question}, rows.Err()
 }
 
 // actingFor resolves who a request is made for: oneself, a direct report whose sick or

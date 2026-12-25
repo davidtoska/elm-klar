@@ -224,7 +224,7 @@ func makeRound(db DB, name, day string, budgetBp int, by int64, now string) (int
 			SELECT e.id,e.department_id,e.manager_id,e.salary_minor,e.currency,COALESCE(rr.final,0) AS rating,
 				CASE WHEN COALESCE(b.mid_minor,0)=0 THEN 'mid' WHEN e.salary_minor*100<b.mid_minor*90 THEN 'low' WHEN e.salary_minor*100>b.mid_minor*110 THEN 'high' ELSE 'mid' END AS place
 			FROM employees e
-			LEFT JOIN salary_bands b ON b.job_family=e.job_family AND b.level=e.level AND b.currency=(`+bandCurrencyOf+`)
+			LEFT JOIN `+allBands+` b ON b.job_family=e.job_family AND b.level=e.level AND b.currency=e.currency
 			LEFT JOIN review_results rr ON rr.employee_id=e.id AND rr.cycle_id=(SELECT id FROM review_cycles WHERE status='closed' ORDER BY period_to DESC,id DESC LIMIT 1)
 			WHERE e.status<>'terminated' AND e.salary_minor>0 AND e.hire_date<=?2) x
 		LEFT JOIN merit_guide g ON g.rating=x.rating AND g.ratio_band=x.place`, id, day)
@@ -232,7 +232,7 @@ func makeRound(db DB, name, day string, budgetBp int, by int64, now string) (int
 }
 
 const meritLineSelect = `SELECT l.employee_id,e.first_name||' '||e.last_name,e.title,l.currency,l.current_minor,l.proposed_minor,l.rating,l.suggested_bp,COALESCE(b.mid_minor,0),l.note,l.version
-	FROM merit_lines l JOIN employees e ON e.id=l.employee_id LEFT JOIN salary_bands b ON b.job_family=e.job_family AND b.level=e.level AND b.currency=(` + bandCurrencyOf + `)`
+	FROM merit_lines l JOIN employees e ON e.id=l.employee_id LEFT JOIN ` + allBands + ` b ON b.job_family=e.job_family AND b.level=e.level AND b.currency=e.currency`
 
 func (s *Server) meritLines(q *req, db DB, r *meritRound, where string, args ...any) ([]meritLine, error) {
 	rows, err := db.Query(meritLineSelect+` WHERE l.round_id=? AND `+belowOf(r.all, q.user.EmployeeID)+` AND `+where+` ORDER BY `+byPerson+`,e.id`, append([]any{r.ID}, args...)...)
@@ -410,7 +410,7 @@ func (s *Server) submitRound(q *req, db DB) (any, error) {
 	}
 	var names sql.NullString
 	if err := db.QueryRow(`SELECT GROUP_CONCAT(name,', ') FROM (SELECT e.first_name||' '||e.last_name AS name FROM merit_lines l JOIN employees e ON e.id=l.employee_id
-		JOIN salary_bands b ON b.job_family=e.job_family AND b.level=e.level AND b.currency=(`+bandCurrencyOf+`)
+		JOIN `+allBands+` b ON b.job_family=e.job_family AND b.level=e.level AND b.currency=e.currency
 		WHERE l.round_id=? AND l.proposed_minor<>l.current_minor AND l.note='' AND (l.proposed_minor<b.min_minor OR l.proposed_minor>b.max_minor) ORDER BY e.last_name,e.id LIMIT 5)`, r.ID).Scan(&names); err != nil {
 		return nil, err
 	}

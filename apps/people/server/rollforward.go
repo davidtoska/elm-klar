@@ -33,7 +33,7 @@ func rollForward(db *sql.DB, today, now string) error {
 			return err
 		}
 		for _, id := range ids {
-			if err := applySnapshot(tx, id, today, now); err != nil {
+			if err := applySnapshot(tx, id, "", today, now); err != nil {
 				return err
 			}
 		}

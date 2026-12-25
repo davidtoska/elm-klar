@@ -187,4 +187,15 @@ func fmtDays(c int) string {
 	return fmt.Sprintf("%.1f", float64(c)/100)
 }
 
+// fmtDaysNB is fmtDays with the decimal comma of Norwegian.
+func fmtDaysNB(c int) string { return strings.Replace(fmtDays(c), ".", ",", 1) }
+
+// dayNB is a day of the API as Norwegian texts write it: 10.06.2026.
+func dayNB(iso string) string {
+	if t, ok := parseDate(iso); ok {
+		return t.Format("02.01.2006")
+	}
+	return iso
+}
+
 // avail is the balance of one type in one leave year.

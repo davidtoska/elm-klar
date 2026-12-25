@@ -42,14 +42,14 @@ func TestLaunchCreatesFormsForAudience(t *testing.T) {
 	id := newCycle(t, r, audience)
 	got := r.hr.get(fmt.Sprintf("/api/review-cycles/%d", id))
 	cycle := got.body["cycle"].(map[string]any)
-	list := r.hr.get("/api/employees?" + audience + "&pageSize=1")
-	if cycle["audienceCount"] != list.body["total"] {
-		t.Fatalf("audience count %v, list total %v", cycle["audienceCount"], list.body["total"])
-	}
 	if got := stepCycle(r, id, false); got.status != 200 || got.body["status"] != "self" {
 		t.Fatalf("launch: %d %s", got.status, got.raw)
 	}
 	want := count(s.db, `SELECT COUNT(*) FROM employees WHERE employment_type='permanent' AND status<>'terminated' AND hire_date<=?`, "2026-12-01")
+	// The number before the launch is the number of people who get a form: nobody who has left.
+	if cycle["audienceCount"] != float64(want) {
+		t.Fatalf("audience count %v, want %d", cycle["audienceCount"], want)
+	}
 	if n := count(s.db, `SELECT COUNT(*) FROM review_forms WHERE cycle_id=? AND kind='self'`, id); n != want || n == 0 {
 		t.Fatalf("self forms %d, want %d", n, want)
 	}

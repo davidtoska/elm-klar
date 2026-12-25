@@ -19,6 +19,7 @@ type searchLeave struct {
 	StartDate    string `json:"startDate"`
 	EndDate      string `json:"endDate"`
 	Status       string `json:"status"`
+	Open         bool   `json:"open"`
 }
 
 func (s *Server) search(q *req, db DB) (any, error) {
@@ -60,7 +61,7 @@ func (s *Server) search(q *req, db DB) (any, error) {
 		scope, args = `(e.manager_id=? OR e.id=?)`, []any{q.user.EmployeeID, q.user.EmployeeID}
 	}
 	args = append(append(args, p), searchLimit)
-	lrows, err := db.Query(`SELECT r.id,r.employee_id,e.first_name||' '||e.last_name,r.kind,r.start_date,r.end_date,r.status
+	lrows, err := db.Query(`SELECT r.id,r.employee_id,e.first_name||' '||e.last_name,r.kind,r.start_date,r.end_date,r.status,r.is_open
 		FROM leave_requests r JOIN employees e ON e.id=r.employee_id
 		WHERE `+scope+` AND lower(e.first_name||' '||e.last_name) LIKE ? ESCAPE '\' ORDER BY r.start_date DESC,r.id DESC LIMIT ?`, args...)
 	if err != nil {
@@ -70,7 +71,7 @@ func (s *Server) search(q *req, db DB) (any, error) {
 	leave := []searchLeave{}
 	for lrows.Next() {
 		var l searchLeave
-		if err := lrows.Scan(&l.ID, &l.EmployeeID, &l.EmployeeName, &l.Type, &l.StartDate, &l.EndDate, &l.Status); err != nil {
+		if err := lrows.Scan(&l.ID, &l.EmployeeID, &l.EmployeeName, &l.Type, &l.StartDate, &l.EndDate, &l.Status, &l.Open); err != nil {
 			return nil, err
 		}
 		leave = append(leave, l)

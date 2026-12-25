@@ -279,7 +279,7 @@ func (s *Server) submitForm(q *req, db DB) (any, error) {
 	}
 	for i, name := range competencies {
 		if !rated[name] {
-			fe[fmt.Sprintf("competencies.%d.rating", i)] = q.say("Rate this before submitting.", "Vurder dette før du leverer.")
+			fe[fmt.Sprintf("competencies.%d.rating", i)] = q.say("Rate "+competencyNames[i][0]+" before submitting.", "Vurder "+competencyNames[i][1]+" før du leverer.")
 		}
 	}
 	if len(fe) > 0 {

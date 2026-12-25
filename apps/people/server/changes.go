@@ -297,17 +297,17 @@ func (s *Server) scheduleChange(q *req, db DB, e *employeeRecord, in *changeInpu
 	}
 	now := q.s.stamp()
 	if job != nil {
-		if err := writeJob(db, q, e.ID, job, curJob, jobMode, d, now, diff); err != nil {
+		if err := writeJob(db, q, e.ID, job, curJob, jobMode, d, now); err != nil {
 			return nil, err
 		}
 	}
 	if pay != nil {
-		if err := writePay(db, q, e.ID, pay, payMode, d, now, payDiff); err != nil {
+		if err := writePay(db, q, e.ID, pay, payMode, d, now); err != nil {
 			return nil, err
 		}
 	}
 	if d <= today {
-		if err := applySnapshot(db, e.ID, today, now); err != nil {
+		if err := applySnapshot(db, e.ID, q.user.Name, today, now); err != nil {
 			return nil, err
 		}
 	}
@@ -319,18 +319,11 @@ func historyRow(db DB, q *req, emp int64, now, field, old, nw string) error {
 	return err
 }
 
-func writeJob(db DB, q *req, emp int64, n *jobRecord, cur jobRecord, mode, d, now string, diff []diffRow) error {
+func writeJob(db DB, q *req, emp int64, n *jobRecord, cur jobRecord, mode, d, now string) error {
 	if mode == "correct" {
 		if _, err := db.Exec(`UPDATE employment_records SET department_id=?,title=?,job_family=?,level=?,manager_id=?,location_id=?,employment_type=?,fte_percent=?,work_days=?,note=? WHERE id=?`,
 			n.DepartmentID, n.Title, n.JobFamily, n.Level, nullable(n.ManagerID), nullable(n.LocationID), n.EmploymentType, n.FtePercent, n.WorkDays, n.Note, cur.ID); err != nil {
 			return err
-		}
-		for _, r := range diff {
-			if r.Kind == "job" {
-				if err := historyRow(db, q, emp, now, r.Field, r.Old, r.New); err != nil {
-					return err
-				}
-			}
 		}
 		return nil
 	}
@@ -343,7 +336,7 @@ func writeJob(db DB, q *req, emp int64, n *jobRecord, cur jobRecord, mode, d, no
 	return err
 }
 
-func writePay(db DB, q *req, emp int64, n *payRecord, mode, d, now string, diff []diffRow) error {
+func writePay(db DB, q *req, emp int64, n *payRecord, mode, d, now string) error {
 	cur, err := openPay(db, emp, q.today())
 	if err != nil {
 		return err
@@ -352,11 +345,6 @@ func writePay(db DB, q *req, emp int64, n *payRecord, mode, d, now string, diff 
 		if _, err := db.Exec(`UPDATE compensation_records SET salary_minor=?,currency=?,bonus_percent=?,band_id=?,note=? WHERE id=?`,
 			n.SalaryMinor, n.Currency, n.BonusPercent, nullable(n.BandID), n.Note, cur.ID); err != nil {
 			return err
-		}
-		for _, r := range diff {
-			if err := historyRow(db, q, emp, now, strings.Replace(r.Field, "salaryMinor", "salary", 1), r.Old, r.New); err != nil {
-				return err
-			}
 		}
 		return nil
 	}
@@ -513,8 +501,12 @@ func (s *Server) cancelScheduled(q *req, db DB) (any, error) {
 	if from <= q.today() {
 		return nil, httpErr(409, "notScheduled", "Only a change that has not started can be cancelled.")
 	}
-	if reason == "termination" {
-		return nil, httpErr(409, "notScheduled", "Undo the termination instead.")
+	switch reason {
+	case "termination":
+		return nil, httpErr(409, "notScheduled", q.say("This is the last day of the person. Use Undo the last day instead.", "Dette er siste arbeidsdag for personen. Bruk Angre siste arbeidsdag i stedet."))
+	case "hire":
+		// Without its first records a person has no job and no pay, and nothing could be changed after.
+		return nil, httpErr(409, "notScheduled", q.say("This is how the person is hired and cannot be cancelled. Change the record instead, or end the employment.", "Dette er selve ansettelsen og kan ikke avlyses. Endre posten i stedet, eller avslutt ansettelsen."))
 	}
 	if err := cancelChange(db, table, id, rid, q.s.stamp()); err != nil {
 		return nil, err

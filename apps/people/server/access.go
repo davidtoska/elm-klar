@@ -153,6 +153,34 @@ type employeeDetail struct {
 	UpdatedAt         Moment      `json:"updatedAt"`
 	Access            groups      `json:"access"`
 	Chain             []chainLink `json:"chain"`
+	Can               abilities   `json:"can"`
+}
+
+// abilities is what the viewer may open or start from the record, so that the client offers
+// no tab, button or form that the routes refuse. Each repeats the rule of its route.
+type abilities struct {
+	Leave          bool `json:"leave"`          // the Time off tab
+	Reviews        bool `json:"reviews"`        // the Reviews tab
+	Activity       bool `json:"activity"`       // the trail and the access log
+	ReportAbsence  bool `json:"reportAbsence"`  // register sick or care leave for the person
+	ProposeChange  bool `json:"proposeChange"`  // propose a job or pay change
+	ConfirmPrinted bool `json:"confirmPrinted"` // issue the employment confirmation
+}
+
+func (s *Server) abilitiesFor(db DB, u *User, e *employeeRecord) abilities {
+	self, gone := u.EmployeeID == e.ID, e.Status == "terminated"
+	employed := !gone && e.HireDate <= s.today()
+	above := !self && isAbove(db, u.EmployeeID, e.ID)
+	return abilities{
+		Leave:         canSeeLeaveOf(db, u, e.ID),
+		Reviews:       u.can("reviews.participate") && (self || u.can("reviews.manage") || e.ManagerID == u.EmployeeID),
+		Activity:      self || u.can("audit.view"),
+		ReportAbsence: !self && !gone && (u.can("leave.override") || (e.ManagerID == u.EmployeeID && u.can("leave.viewTeam"))),
+		ProposeChange: !gone && above && u.can("employment.propose"),
+		// The person, a manager above and those who change the record: they answer for its text,
+		// which says that the person is employed.
+		ConfirmPrinted: employed && (self || (above && u.can("personal.viewTeam")) || u.can("employment.change") || u.can("compensation.change")),
+	}
 }
 
 // chainLink is one manager above an employee, nearest first.
@@ -181,9 +209,9 @@ func managerChain(db DB, id int64) ([]chainLink, error) {
 	return out, rows.Err()
 }
 
-func (s *Server) detailFor(db DB, e *employeeRecord, g groups) (employeeDetail, error) {
+func (s *Server) detailFor(db DB, u *User, e *employeeRecord, g groups) (employeeDetail, error) {
 	d := employeeDetail{listedEmployee: e.listed(), PreferredName: e.PreferredName, State: e.state(s.today()), Country: e.Country,
-		Version: e.Version, UpdatedAt: Moment(e.UpdatedAt), Access: g}
+		Version: e.Version, UpdatedAt: Moment(e.UpdatedAt), Access: g, Can: s.abilitiesFor(db, u, e)}
 	chain, err := managerChain(db, e.ID)
 	if err != nil {
 		return d, err
@@ -237,7 +265,7 @@ func (s *Server) getEmployee(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	g := s.groupsFor(db, viewer, e)
-	d, err := s.detailFor(db, e, g)
+	d, err := s.detailFor(db, viewer, e, g)
 	if err != nil {
 		return nil, err
 	}
@@ -325,8 +353,8 @@ func (s *Server) employeeHistory(q *req, db DB) (any, error) {
 	l := klar.List{
 		Columns: `id,at,actor,field,old_value,new_value`,
 		From:    `history`,
-		Sorts:   map[string]string{"id": "id"},
-		Sort:    "id", Desc: true, Key: "id",
+		Sorts:   map[string]string{"at": "at"},
+		Sort:    "at", Desc: true, Key: "id",
 	}
 	l.Where(`employee_id=?`, id)
 	if g.Compensation == accNone {

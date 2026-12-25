@@ -180,7 +180,7 @@ func (s *Server) terminate(q *req, db DB) (any, error) {
 			return nil, err
 		}
 		if after <= today {
-			if err := applySnapshot(db, r, today, now); err != nil {
+			if err := applySnapshot(db, r, q.user.Name, today, now); err != nil {
 				return nil, err
 			}
 		}

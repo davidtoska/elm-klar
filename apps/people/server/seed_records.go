@@ -110,9 +110,6 @@ func seedRecords(tx *seedTx, today time.Time, n int) error {
 			p.gender = "x"
 		}
 		cur := p.currency
-		if cur == "DKK" || cur == "EUR" || cur == "USD" {
-			cur = "NOK"
-		}
 		_, _, mid, _, ok := bandFor(bands, p.family, p.level, cur)
 		if !ok {
 			mid = 60000000
@@ -231,6 +228,27 @@ func seedRecords(tx *seedTx, today time.Time, n int) error {
 		return err
 	}
 	defer insPay.Close()
+	insHistory, err := tx.Prepare(insertHistorySQL)
+	if err != nil {
+		return err
+	}
+	defer insHistory.Close()
+	// The history says what the records say: the change on the day it took effect. Records that
+	// start after today have not happened yet.
+	happened := func(p *seedPerson, on time.Time, actor, field, old, next string) error {
+		if on.After(today) || old == next {
+			return nil
+		}
+		_, err := insHistory.Exec(p.id, fmtd(on)+"T09:00:00Z", actor, field, old, next)
+		return err
+	}
+	// stamp is when a record was made: on its first day, or yesterday for one that is ahead.
+	stamp := func(on time.Time) string {
+		if !on.Before(today) {
+			on = day(-1)
+		}
+		return fmtd(on) + "T09:00:00Z"
+	}
 	type payDay struct {
 		emp  int64
 		from time.Time
@@ -276,6 +294,7 @@ func seedRecords(tx *seedTx, today time.Time, n int) error {
 			return "promotion"
 		}
 		k := len(jd)
+		titleWas, levelWas := "", 0
 		starts := append([]time.Time{p.hire}, jd...)
 		for j := 0; j <= k; j++ {
 			back := k - j
@@ -289,11 +308,15 @@ func seedRecords(tx *seedTx, today time.Time, n int) error {
 			if reason == "transfer" || reason == "contract" {
 				level, title = max(1, p.level-max(0, back-1)), p.title
 			}
+			if titleWas == p.title { // nobody goes back to the title they had before
+				title = p.title
+			}
+			level = max(level, levelWas)
 			var to any
 			if j < k {
 				to = fmtd(starts[j+1].AddDate(0, 0, -1))
 			}
-			created := fmtd(starts[j]) + "T09:00:00Z"
+			created := stamp(starts[j])
 			by := int64(23)
 			if j == 0 {
 				by = 0
@@ -304,10 +327,19 @@ func seedRecords(tx *seedTx, today time.Time, n int) error {
 			if _, err := insJob.Exec(p.id, fmtd(starts[j]), to, p.dept, title, p.family, level, nullable(p.manager), nullable(p.locID), p.etype, p.fte, p.workDays, reason, "", by, created); err != nil {
 				return err
 			}
+			if j == 0 {
+				err = happened(p, starts[0], "System", "created", "", title)
+			} else if err = happened(p, starts[j], "Kari Moen", "title", titleWas, title); err == nil {
+				err = happened(p, starts[j], "Kari Moen", "level", fmt.Sprint(levelWas), fmt.Sprint(level))
+			}
+			if err != nil {
+				return err
+			}
+			titleWas, levelWas = title, level
 		}
 		if p.term != "" {
 			after := dayAfter(p.term)
-			if _, err := insJob.Exec(p.id, after, nil, p.dept, p.title, p.family, p.level, nullable(p.manager), nullable(p.locID), p.etype, p.fte, p.workDays, "termination", "", int64(23), p.term+"T09:00:00Z"); err != nil {
+			if _, err := insJob.Exec(p.id, after, nil, p.dept, p.title, p.family, p.level, nullable(p.manager), nullable(p.locID), p.etype, p.fte, p.workDays, "termination", "", int64(23), stamp(realEnd)); err != nil {
 				return err
 			}
 		}
@@ -323,7 +355,7 @@ func seedRecords(tx *seedTx, today time.Time, n int) error {
 				to = fmtd(pstarts[j+1].AddDate(0, 0, -1))
 			}
 			band := nullable(0)
-			if id, _, _, _, ok := bandFor(bands, p.family, p.level, strings.NewReplacer("DKK", "NOK").Replace(p.currency)); ok && j == pk {
+			if id, _, _, _, ok := bandFor(bands, p.family, p.level, p.currency); ok && j == pk {
 				band = id
 			}
 			by := int64(24)
@@ -332,10 +364,18 @@ func seedRecords(tx *seedTx, today time.Time, n int) error {
 			} else if d := pstarts[j]; d.After(day(-300)) {
 				recentPay = append(recentPay, payDay{p.id, d})
 			}
-			if _, err := insPay.Exec(p.id, fmtd(pstarts[j]), to, sal, p.currency, p.bonus, band, reason, "", by, fmtd(pstarts[j])+"T09:00:00Z"); err != nil {
+			if _, err := insPay.Exec(p.id, fmtd(pstarts[j]), to, sal, p.currency, p.bonus, band, reason, "", by, stamp(pstarts[j])); err != nil {
 				return err
 			}
+			if j > 0 {
+				if err := happened(p, pstarts[j], "Erik Lindqvist", "salary", fmt.Sprint(p.salary*(100-4*(pk-j+1))/100), fmt.Sprint(sal)); err != nil {
+					return err
+				}
+			}
 		}
+	}
+	if err := seedLongHistory(tx, today); err != nil {
+		return err
 	}
 	if err := seedScheduled(tx, today, people, n); err != nil {
 		return err
@@ -357,6 +397,7 @@ func seedRecords(tx *seedTx, today time.Time, n int) error {
 // first of next month, and about 1 in 90 of the others.
 func seedScheduled(tx *seedTx, today time.Time, people []*seedPerson, n int) error {
 	next := time.Date(today.Year(), today.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+	made := today.AddDate(0, 0, -1).Format(dateLayout) + "T09:00:00Z"
 	for _, p := range people {
 		if p.id != 10 && !(p.id > 28 && p.id%91 == 7 && p.status == "active" && p.term == "" && p.hire.Before(today.AddDate(0, 0, -90))) {
 			continue
@@ -371,7 +412,7 @@ func seedScheduled(tx *seedTx, today time.Time, people []*seedPerson, n int) err
 		}
 		if _, err := tx.Exec(`INSERT INTO employment_records(employee_id,effective_from,effective_to,department_id,title,job_family,level,manager_id,location_id,employment_type,fte_percent,work_days,reason,note,created_by,created_at)
 			SELECT employee_id,?,NULL,department_id,'Senior '||REPLACE(title,'Senior ',''),job_family,MIN(7,level+1),manager_id,location_id,employment_type,fte_percent,work_days,'promotion','Scheduled promotion',23,?
-			FROM employment_records WHERE employee_id=? AND effective_to=?`, day, today.Format(dateLayout)+"T09:00:00Z", p.id, before); err != nil {
+			FROM employment_records WHERE employee_id=? AND effective_to=?`, day, made, p.id, before); err != nil {
 			return err
 		}
 		if p.salary > 0 {
@@ -380,7 +421,7 @@ func seedScheduled(tx *seedTx, today time.Time, people []*seedPerson, n int) err
 			}
 			if _, err := tx.Exec(`INSERT INTO compensation_records(employee_id,effective_from,effective_to,salary_minor,currency,bonus_percent,band_id,reason,note,created_by,created_at)
 				SELECT employee_id,?,NULL,salary_minor*106/100,currency,bonus_percent,band_id,'promotion','Scheduled promotion',24,? FROM compensation_records WHERE employee_id=? AND effective_to=?`,
-				day, today.Format(dateLayout)+"T09:00:00Z", p.id, before); err != nil {
+				day, made, p.id, before); err != nil {
 				return err
 			}
 		}
@@ -406,14 +447,34 @@ func seedNamed(tx *seedTx, today time.Time) error {
 			return err
 		}
 	}
-	// 10005: 210 history rows
-	for i, have := 0, count(tx, `SELECT COUNT(*) FROM history WHERE employee_id=5`); have+i < 210; i++ {
-		at := today.AddDate(0, 0, -3000+i*14).Format(dateLayout) + "T10:00:00Z"
-		field, o, nw := "phone", fmt.Sprintf("+47 400 %02d %03d", i%100, i), fmt.Sprintf("+47 401 %02d %03d", i%100, i+1)
+	return nil
+}
+
+// seedLongHistory fills the history of number 10005 up to 210 rows: phone and address in turn,
+// each from the value before it, the last ones to the values of today.
+func seedLongHistory(tx *seedTx, today time.Time) error {
+	var phone, address string
+	if err := tx.QueryRow(`SELECT phone,address FROM employees WHERE id=5`).Scan(&phone, &address); err != nil {
+		return err
+	}
+	rows := 210 - count(tx, `SELECT COUNT(*) FROM history WHERE employee_id=5`)
+	value := func(i int) (string, string) {
 		if i%2 == 1 {
-			field, o, nw = "address", fmt.Sprintf("Storgata %d, 0150 Oslo", i), fmt.Sprintf("Storgata %d, 0150 Oslo", i+1)
+			if i+2 >= rows {
+				return "address", address
+			}
+			return "address", fmt.Sprintf("Storgata %d, 0150 Oslo", i+2)
 		}
-		if _, err := tx.Exec(`INSERT INTO history(employee_id,at,actor,field,old_value,new_value) VALUES(5,?,?,?,?,?)`, at, "Kari Moen", field, o, nw); err != nil {
+		if i+2 >= rows {
+			return "phone", phone
+		}
+		return "phone", fmt.Sprintf("+47 401 %02d %03d", (i+2)%100, i+2)
+	}
+	for i := 0; i < rows; i++ {
+		_, old := value(i - 2)
+		field, next := value(i)
+		at := today.AddDate(0, 0, -3000+i*14).Format(dateLayout) + "T10:00:00Z"
+		if _, err := tx.Exec(insertHistorySQL, 5, at, "Kari Moen", field, old, next); err != nil {
 			return err
 		}
 	}

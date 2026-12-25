@@ -388,6 +388,34 @@ func (s *Server) completeFollowUp(q *req, db DB) (any, error) {
 	return s.scanFollowUp(db.QueryRow(followUpSelect+` WHERE f.id=?`, id), q.user)
 }
 
+// reopenFollowUp takes back a "done" by whoever said it (or a holder of leave.override), while
+// the person is still away. The note stays, for the next time.
+func (s *Server) reopenFollowUp(q *req, db DB) (any, error) {
+	id, err := q.pathID("id")
+	if err != nil {
+		return nil, err
+	}
+	f, err := s.scanFollowUp(db.QueryRow(followUpSelect+` WHERE f.id=?`, id), q.user)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && f.assignee != q.user.EmployeeID && !q.user.can("leave.override")) {
+		return nil, notFound("The follow-up")
+	}
+	if err != nil {
+		return nil, err
+	}
+	mine := count(db, `SELECT COUNT(*) FROM sick_followups WHERE id=? AND done_by=?`, id, q.user.EmployeeID) > 0
+	if f.Status != "done" || openSpellOf(db, f.EmployeeID) != any(int(f.RequestID)) || (!mine && !q.user.can("leave.override")) {
+		return nil, httpErr(409, "nothingToRevoke", q.say("This follow-up can no longer be reopened.", "Denne oppfølgingen kan ikke lenger åpnes igjen."))
+	}
+	if _, err := db.Exec(`UPDATE sick_followups SET status='open',done_by=NULL,done_at=NULL WHERE id=?`, id); err != nil {
+		return nil, err
+	}
+	what := map[string]string{"plan": "follow-up plan", "meeting": "dialogue meeting"}[f.Kind]
+	if err := q.audit(db, "followup.reopen", "leave", f.RequestID, fmt.Sprintf("Reopened the %s for %s", what, f.Name)); err != nil {
+		return nil, err
+	}
+	return s.scanFollowUp(db.QueryRow(followUpSelect+` WHERE f.id=?`, id), q.user)
+}
+
 // seedSick gives the demo company sick leave that is still open: two reports of the
 // `manager` demo user (one in the employer's period, one past four weeks) and, in the full
 // company, one past seven weeks and some thirty more.

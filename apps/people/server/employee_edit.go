@@ -27,6 +27,20 @@ var (
 	legacyContact = map[string]string{"emergencyName": "contacts.1.name", "emergencyPhone": "contacts.1.phone", "emergencyRelation": "contacts.1.relation"}
 )
 
+// editWords are the words of the trail for the fields; the others are words already.
+var editWords = map[string]string{"firstName": "first name", "lastName": "last name", "preferredName": "preferred name", "birthDate": "birth date",
+	"nationalId": "national ID", "privatePhone": "private phone", "bankAccount": "bank account"}
+
+func editWord(field string) string {
+	if contactKey.MatchString(field) {
+		return "emergency contacts"
+	}
+	if word, ok := editWords[field]; ok {
+		return word
+	}
+	return field
+}
+
 func oldValue(e *employeeRecord, key string) string {
 	switch key {
 	case "firstName":
@@ -149,7 +163,7 @@ func (s *Server) updateEmployee(q *req, db DB) (any, error) {
 		return nil, forbidden()
 	}
 	if version != old.Version {
-		d, err := s.detailFor(db, old, g)
+		d, err := s.detailFor(db, q.user, old, g)
 		if err != nil {
 			return nil, err
 		}
@@ -188,7 +202,7 @@ func (s *Server) updateEmployee(q *req, db DB) (any, error) {
 	}
 	changed = append(changed, cChanges...)
 	if len(changed) == 0 {
-		return s.detailFor(db, old, g)
+		return s.detailFor(db, q.user, old, g)
 	}
 	// A new account of one's own waits for Payroll, the old one stays in force; the first
 	// account of a new employee has nothing to protect and is saved at once.
@@ -208,7 +222,7 @@ func (s *Server) updateEmployee(q *req, db DB) (any, error) {
 			return nil, err
 		}
 		if len(changed) == 0 {
-			return s.detailFor(db, old, g)
+			return s.detailFor(db, q.user, old, g)
 		}
 	}
 	stamp := s.stamp()
@@ -237,7 +251,10 @@ func (s *Server) updateEmployee(q *req, db DB) (any, error) {
 		if err := historyRow(db, q, id, stamp, c.field, o, n); err != nil {
 			return nil, err
 		}
-		names = append(names, c.field)
+		name := editWord(c.field) // a group once; the log has each field
+		if !oneOf(name, names) {
+			names = append(names, name)
+		}
 	}
 	if err := q.auditChanges(db, "update", "employee", id, fmt.Sprintf("Changed %s %s: %s", old.FirstName, old.LastName, strings.Join(names, ", ")), detail...); err != nil {
 		return nil, err
@@ -249,7 +266,7 @@ func (s *Server) updateEmployee(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.detailFor(db, updated, g)
+	return s.detailFor(db, q.user, updated, g)
 }
 
 type fieldChange struct{ field, old, new string }

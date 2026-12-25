@@ -7,6 +7,9 @@ import (
 // competencies are the five rows of every review form (plan 3.1).
 var competencies = []string{"delivery", "collaboration", "craft", "ownership", "leadership"}
 
+// competencyNames are the words of the form for them, English and Norwegian.
+var competencyNames = [][2]string{{"Delivery", "Levering"}, {"Collaboration", "Samarbeid"}, {"Craft", "Håndverk"}, {"Ownership", "Eierskap"}, {"Leadership", "Lederskap"}}
+
 type seedCycle struct {
 	name, from, to, selfDue, managerDue, calibrationDue, status string
 }

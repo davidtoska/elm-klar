@@ -144,7 +144,7 @@ func (s *Server) updatePolicy(q *req, db DB) (any, error) {
 	if p.StatutoryMinC > 0 && p.AnnualC < p.StatutoryMinC {
 		warnings = append(warnings, map[string]string{"field": "annualC", "message": q.say(
 			fmt.Sprintf("%s days a year is below the statutory minimum of %s days in %s.", fmtDays(p.AnnualC), fmtDays(p.StatutoryMinC), p.Country),
-			fmt.Sprintf("%s dager i året er under lovens minimum på %s dager i %s.", fmtDays(p.AnnualC), fmtDays(p.StatutoryMinC), p.Country))})
+			fmt.Sprintf("%s dager i året er under lovens minimum på %s dager i %s.", fmtDaysNB(p.AnnualC), fmtDaysNB(p.StatutoryMinC), p.Country))})
 	}
 	return map[string]any{"policy": p, "warnings": warnings}, nil
 }

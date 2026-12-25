@@ -175,6 +175,7 @@ type awayRow struct {
 	StartDate string `json:"startDate"`
 	EndDate   string `json:"endDate"`
 	Status    string `json:"status"`
+	Open      bool   `json:"open"`
 }
 
 type leaveCheck struct {
@@ -263,6 +264,10 @@ func (q *req) checkLeave(db DB, e *leaveEmployee, in leaveInput, today string, e
 	switch {
 	case end.Before(start):
 		f["endDate"] = q.say("The last day cannot be before the first day.", "Siste dag kan ikke være før første dag.")
+	case in.StartDate < e.HireDate:
+		f["startDate"] = q.say(fmt.Sprintf("The employment starts on %s; leave cannot start before that.", e.HireDate), fmt.Sprintf("Ansettelsen starter %s; fravær kan ikke starte før det.", dayNB(e.HireDate)))
+	case e.TerminationDate != "" && in.EndDate > e.TerminationDate:
+		f["endDate"] = q.say(fmt.Sprintf("The last day of the employment is %s; leave cannot go past it.", e.TerminationDate), fmt.Sprintf("Siste arbeidsdag er %s; fravær kan ikke vare lenger enn det.", dayNB(e.TerminationDate)))
 	case start.Before(todayT.AddDate(0, 0, -30)):
 		f["startDate"] = q.say("Leave cannot start more than 30 days in the past.", "Fravær kan ikke starte mer enn 30 dager tilbake i tid.")
 	case end.After(todayT.AddDate(0, 0, 400)):
@@ -321,7 +326,7 @@ func (q *req) checkLeave(db DB, e *leaveEmployee, in leaveInput, today string, e
 			c.Projected = c.Projected || a.Projected
 			if use.AfterC < -p.NegativeLimitC {
 				f["endDate"] = q.say(fmt.Sprintf("This needs %s days but only %s remain in %d.", fmtDays(use.AmountC), fmtDays(max(0, use.AvailableC)), y),
-					fmt.Sprintf("Dette trenger %s dager, men bare %s er igjen i %d.", fmtDays(use.AmountC), fmtDays(max(0, use.AvailableC)), y))
+					fmt.Sprintf("Dette trenger %s dager, men bare %s er igjen i %d.", fmtDaysNB(use.AmountC), fmtDaysNB(max(0, use.AvailableC)), y))
 			}
 		}
 	}
@@ -356,9 +361,9 @@ func sortedYears(m map[int]int) []int {
 // departments under their coverage rule and who will approve.
 func (q *req) previewFacts(db DB, e *leaveEmployee, in leaveInput, c *leaveCheck) error {
 	if e.ManagerID != 0 {
-		rows, err := db.Query(`SELECT e.first_name||' '||e.last_name,r.kind,r.start_date,r.end_date,r.status,COALESCE(t.private,0)
+		rows, err := db.Query(`SELECT e.first_name||' '||e.last_name,r.kind,r.start_date,r.end_date,r.status,COALESCE(t.private,0),r.is_open
 			FROM leave_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN leave_types t ON t.code=r.kind
-			WHERE e.manager_id=? AND e.id<>? AND r.status IN ('pending','approved') AND r.start_date<=? AND r.end_date>=? ORDER BY r.start_date,r.id LIMIT 10`,
+			WHERE e.manager_id=? AND e.id<>? AND r.status IN ('pending','approved') AND r.start_date<=? AND (r.end_date>=? OR r.is_open=1) ORDER BY r.start_date,r.id LIMIT 10`,
 			e.ManagerID, e.ID, in.EndDate, in.StartDate)
 		if err != nil {
 			return err
@@ -366,7 +371,7 @@ func (q *req) previewFacts(db DB, e *leaveEmployee, in leaveInput, c *leaveCheck
 		for rows.Next() {
 			var a awayRow
 			var private int
-			if err := rows.Scan(&a.Name, &a.Type, &a.StartDate, &a.EndDate, &a.Status, &private); err != nil {
+			if err := rows.Scan(&a.Name, &a.Type, &a.StartDate, &a.EndDate, &a.Status, &private, &a.Open); err != nil {
 				rows.Close()
 				return err
 			}

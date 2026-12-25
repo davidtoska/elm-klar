@@ -106,8 +106,9 @@ func seedLeave(rawTx *seedTx, today time.Time) error {
 			if typ == "sick" { // nobody is ill three weeks ahead
 				created = start + "T07:30:00Z"
 			}
-			if created > todayS+"T08:00:00Z" {
-				created = todayS + "T08:00:00Z"
+			// Nothing in the demo happened later than the start of today: the clock may be early.
+			if created >= todayS {
+				created = dayBefore(todayS) + "T09:00:00Z"
 			}
 		}
 		batch.request++

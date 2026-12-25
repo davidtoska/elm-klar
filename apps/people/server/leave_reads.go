@@ -130,6 +130,28 @@ func (s *Server) employeeLeaveBalances(q *req, db DB) (any, error) {
 		"canRegister": id != q.user.EmployeeID && e.Status != "terminated" && (q.user.can("leave.override") || mayRegisterFor(q, e, "sick"))}, err
 }
 
+// ledgerNote is the note of a posting in the language of the request. The app's own notes are
+// stored in English; what a person wrote stays as written.
+func (q *req) ledgerNote(note string) string {
+	if nb, ok := ledgerNotesNB[note]; ok {
+		return q.say(note, nb)
+	}
+	if day, ok := strings.CutPrefix(note, "Company day off: "); ok {
+		return q.say(note, "Bedriftens fridag: "+day)
+	}
+	return note
+}
+
+var ledgerNotesNB = map[string]string{
+	"Carried over from the previous year": "Overført fra året før",
+	"Over the carry-over cap":             "Over grensen for overføring",
+	"Carried days expired":                "Overførte dager er utløpt",
+	"Shortened":                           "Kortet ned",
+	"Employment ends":                     "Ansettelsen avsluttes",
+	"Back at work":                        "Tilbake på jobb",
+	"Decision taken back":                 "Avgjørelsen er trukket tilbake",
+}
+
 func (s *Server) leaveLedger(q *req, db DB) (any, error) {
 	year, err := q.yearParam()
 	if err != nil {
@@ -160,6 +182,7 @@ func (s *Server) leaveLedger(q *req, db DB) (any, error) {
 		if err := rows.Scan(&r.ID, &r.Type, &r.Kind, &r.Effective, &r.AmountC, &r.RequestID, &r.Note, &r.CreatedAt); err != nil {
 			return nil, err
 		}
+		r.Note = q.ledgerNote(r.Note)
 		items = append(items, r)
 	}
 	return map[string]any{"year": year, "employeeId": e.ID, "items": items}, rows.Err()

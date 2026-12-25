@@ -61,9 +61,10 @@ func TestManagerEditsOnlyOwnLines(t *testing.T) {
 	if got := setLine(r.manager, path, s, id, 20, 1000_00); got.status != 200 || got.body["changed"].(float64) != 1 {
 		t.Fatalf("own report: %d %v", got.status, got.body)
 	}
-	stale := map[string]any{"rows": []any{map[string]any{"employeeId": 20, "proposedMinor": 99_000_000, "version": 1}}}
+	raised := count(s.db, `SELECT current_minor FROM merit_lines WHERE round_id=? AND employee_id=20`, id) + 2000_00
+	stale := map[string]any{"rows": []any{map[string]any{"employeeId": 20, "proposedMinor": raised, "version": 1}}}
 	if got := r.hr.write("PUT", path+"/lines", stale); got.status != 409 {
-		t.Fatalf("a stale line: %d", got.status)
+		t.Fatalf("a stale line: %d %s", got.status, got.raw)
 	}
 	if got := setLine(r.manager, path, s, id, 20, -100); got.status != 422 {
 		t.Fatalf("a cut: %d", got.status)

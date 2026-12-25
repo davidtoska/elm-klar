@@ -43,6 +43,18 @@ func nodeStatus(d map[string]any, node string) (string, int) {
 	return "", 0
 }
 
+// Every stage names who works on it, also the ones ahead.
+func TestStagesHaveOwners(t *testing.T) {
+	_, r := setup(t)
+	for _, x := range detail(t, r.hr, float64(1))["nodes"].([]any) {
+		n := x.(map[string]any)
+		owners := fmt.Sprint(n["owners"])
+		if owners == "[]" || (n["id"] == "probation" && owners != "[manager hr]") {
+			t.Errorf("%v: %v", n["id"], owners)
+		}
+	}
+}
+
 func TestHireStartsRun(t *testing.T) {
 	s, r := setup(t)
 	body := hireBody(s, "run.starter@people.example")
