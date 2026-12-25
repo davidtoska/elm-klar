@@ -1,6 +1,6 @@
 module Klar.WorkQueue exposing
     ( view
-    , State, init, Msg, update, selected, setSelected, query, focusSelected, focusDetail, checkedIds, setCheckedIds
+    , State, init, Msg, update, selected, setSelected, query, focusSelected, focusDetail, showDetail, checkedIds, setCheckedIds
     , Attribute, meta, assignee, onKey, appShortcuts, selectable, searchable, onLoadMore, loadingMore, totalCount, onRetry, emptyState, settings
     )
 
@@ -245,7 +245,7 @@ when a view should start from no record. The queue's own search is not part of a
 
 # State
 
-@docs State, init, Msg, update, selected, setSelected, query, focusSelected, focusDetail, checkedIds, setCheckedIds
+@docs State, init, Msg, update, selected, setSelected, query, focusSelected, focusDetail, showDetail, checkedIds, setCheckedIds
 
 
 # Attributes
@@ -494,10 +494,30 @@ record's decision, say.
 
     ( model, Cmd.map QueueMsg (WorkQueue.focusDetail model.queue) )
 
+When something in the detail is to have the focus instead (a form or a list the same update
+opens), use `showDetail`: `focusDetail` would take the focus from it.
+
 -}
 focusDetail : State -> Cmd Msg
 focusDetail _ =
     Task.succeed () |> Task.perform (\_ -> FocusDetail)
+
+
+{-| Makes a narrow queue show the detail pane, without moving the focus; where both panes
+have room it changes nothing. For an update that puts the focus in the detail itself, such
+as a shortcut that opens the assignee's list of the selected record:
+
+    AssignPressed ->
+        let
+            ( assignee, cmd ) =
+                Select.open model.assignee
+        in
+        ( { model | queue = WorkQueue.showDetail model.queue, assignee = assignee }, Cmd.map AssigneeMsg cmd )
+
+-}
+showDetail : State -> State
+showDetail (State state) =
+    State { state | pane = DetailPane }
 
 
 {-| The checked records of a `selectable` queue, among the ids you give (those of the

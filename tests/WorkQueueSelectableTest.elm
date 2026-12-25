@@ -259,6 +259,10 @@ suite =
                 \_ ->
                     after [] [ S.id "q-back" ] Event.click chosen
                         |> Expect.all [ showsList, Queue.selected Ids.string >> Expect.equal (Just "a2") ]
+            , test "showDetail shows the detail of the selection, for an update that puts the focus in it itself" <|
+                \_ ->
+                    Queue.showDetail init
+                        |> Expect.all [ showsDetail, Queue.selected Ids.string >> Expect.equal (Just "a1") ]
             , test "setSelected with a record keeps the pane, with Nothing it shows the list" <|
                 \_ ->
                     Expect.all
