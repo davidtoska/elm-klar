@@ -1,7 +1,7 @@
 module Klar.RuleBuilder.Count exposing (view)
 
 {-| The match count of `Klar.RuleBuilder` and `Klar.FilterBar`: "1,482 of 3,000
-matches", from a `Remote Int`, in every state. The live region is in the page
+matches" ("1 match", "1 of 1 match"), from a `Remote Int`, in every state. The live region is in the page
 from the start, so the first count is announced. The retry button is there for a
 failed count and an old one (`Kept`); while the retry of an old count runs it
 stays, busy, so focus stays on it and a second click sends nothing. A failed
@@ -41,6 +41,9 @@ view config =
         number =
             Format.int config.locale
 
+        hits n =
+            Format.plural config.locale n { one = t.hit, other = t.hits }
+
         ( settled, freshness ) =
             Freshness.settle config.count
 
@@ -48,12 +51,12 @@ view config =
             case config.total of
                 Just total ->
                     [ Html.strong [] [ Html.text (number n) ]
-                    , Html.text (" " ++ t.of_ ++ " " ++ number total ++ " " ++ t.hits)
+                    , Html.text (" " ++ t.of_ ++ " " ++ number total ++ " " ++ hits total)
                     ]
 
                 Nothing ->
                     [ Html.strong [] [ Html.text (number n) ]
-                    , Html.text (" " ++ t.hits)
+                    , Html.text (" " ++ hits n)
                     ]
 
         hasRetry =
@@ -134,6 +137,7 @@ view config =
 
 type alias Texts =
     { of_ : String
+    , hit : String
     , hits : String
     , counting : String
     , failed : String
@@ -147,6 +151,7 @@ texts locale =
     Locale.pick locale
         { nb =
             { of_ = "av"
+            , hit = "treff"
             , hits = "treff"
             , counting = "Teller ..."
             , failed = "Tellingen feilet"
@@ -155,6 +160,7 @@ texts locale =
             }
         , en =
             { of_ = "of"
+            , hit = "match"
             , hits = "matches"
             , counting = "Counting ..."
             , failed = "The count failed"

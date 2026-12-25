@@ -671,6 +671,9 @@ onOpen toMsg =
 
 
 {-| Prevents new moves and confirmation. Existing cards remain readable. Defaults to `False`.
+The help line above the board then says that cards cannot be moved now, instead of how to
+move them. The move buttons stay, unavailable, so nothing jumps on a board that is disabled
+only while a save runs.
 -}
 disabled : Bool -> Attribute cardId msg
 disabled value =
@@ -976,7 +979,15 @@ view toMsg attributes data (State state) =
             )
         , Internal.attrIf state.away (Event.on "focusin" (Decode.succeed (toMsg (Msg (FocusAway False)))))
         ]
-        [ Html.p [ Attr.id helpId, Internal.cls [ "klar-kanban__help" ] ] [ Html.text (pick "Choose a move button. Arrow keys choose a stage and position; Enter confirms, Escape or Tab cancels. Destination controls also work with a pointer." "Velg en flytteknapp. Piltastene velger kolonne og plassering; Enter bekrefter, Escape eller Tab avbryter. Mål og plassering kan også velges med pekeren.") ]
+        [ Html.p [ Attr.id helpId, Internal.cls [ "klar-kanban__help" ] ]
+            [ Html.text
+                (if c.disabled then
+                    pick "Cards cannot be moved now." "Kortene kan ikke flyttes nå."
+
+                 else
+                    pick "Choose a move button. Arrow keys choose a stage and position; Enter confirms, Escape or Tab cancels. Destination controls also work with a pointer." "Velg en flytteknapp. Piltastene velger kolonne og plassering; Enter bekrefter, Escape eller Tab avbryter. Mål og plassering kan også velges med pekeren."
+                )
+            ]
         , Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status", Attr.attribute "aria-live" "polite", Attr.attribute "aria-atomic" "true" ] [ Html.text announce ]
         , Html.div [ Internal.cls [ "klar-kanban__save-status" ], Attr.attribute "role" "status" ] [ Html.text saveStatus ]
         , Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "alert" ] [ Html.text boardAlert ]

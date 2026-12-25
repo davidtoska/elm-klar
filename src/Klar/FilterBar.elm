@@ -756,7 +756,7 @@ quick value =
 
 
 {-| How many rows the filters let through, shown at the end of the bar as
-"1,482 matches". Give `Remote.Loaded n` for a count you have (`Rule.matches`), or
+"1,482 matches" ("1 match" for one). Give `Remote.Loaded n` for a count you have (`Rule.matches`), or
 the `Remote` of a count that takes time:
 
   - `Loading`: a spinner and "Counting ...".
