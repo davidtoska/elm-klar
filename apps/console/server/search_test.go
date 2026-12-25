@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -110,6 +111,43 @@ func TestSearchRespectsScope(t *testing.T) {
 	}
 	if n := len(ts.searchItems(t, a, "no")); n > 2*searchPerKind {
 		t.Errorf("more than %d hits: %d", 2*searchPerKind, n)
+	}
+}
+
+// console-f3-5: a last name, or a later word in the name of an organisation, is found; names that start with the text come first.
+func TestSearchFindsAWordInsideTheName(t *testing.T) {
+	ts := newTestServer(t)
+	a, k := ts.as(astrid), ts.as(kari)
+	labels := func(c *client, q, kind string) []string {
+		out := []string{}
+		for _, h := range ts.searchItems(t, c, q) {
+			if h["kind"] == kind {
+				out = append(out, h["label"].(string))
+			}
+		}
+		return out
+	}
+	nordlys := ts.tenantID("nordlys")
+	if _, err := ts.store.db.Exec(`UPDATE users SET name='Hansen Berg' WHERE id=(SELECT id FROM users WHERE tenant_id=? AND name NOT LIKE '%Hansen%' AND email NOT IN (?,?) ORDER BY id LIMIT 1)`, nordlys, kari, ola); err != nil {
+		t.Fatal(err)
+	}
+	got := labels(k, "hansen", "member")
+	if len(got) < 2 || got[0] != "Hansen Berg" || !slices.Contains(got, "Ola Hansen") {
+		t.Errorf("Kari searching hansen: %v", got)
+	}
+	if got := labels(k, "ansen", "member"); len(got) != 0 {
+		t.Errorf("the middle of a word matched: %v", got)
+	}
+	if _, err := ts.store.db.Exec(`UPDATE tenants SET name='Nordlys Østre Energi AS' WHERE id=?`, nordlys); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"energi", "østre", "Østre en"} {
+		if got := labels(a, q, "tenant"); !slices.Contains(got, "Nordlys Østre Energi AS") {
+			t.Errorf("staff searching %q: %v", q, got)
+		}
+	}
+	for _, h := range ts.searchItems(t, k, "logistikk") {
+		t.Errorf("Kari finds another organisation by a later word: %v", h)
 	}
 }
 

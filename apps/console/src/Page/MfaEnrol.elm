@@ -166,7 +166,7 @@ update context state msg model =
                         ( settled, Cmd.none, [ SessionEnded ] )
 
                     else
-                        ( { settled | error = Just failure.message, pin = PinInput.clear model.pin }, Cmd.none, [] )
+                        ( { settled | error = Just failure.message, pin = PinInput.clear model.pin }, Cmd.none, [ FocusOn "mfa-code" ] )
 
 
 view : Context -> String -> Model -> { header : Html Msg, body : Html Msg }

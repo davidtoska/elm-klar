@@ -1,4 +1,4 @@
-module Api.Plans exposing (Limit, Plan, Preview, Price, Tier, Version, decoder, listDecoder, previewBody, previewDecoder, tiersOf, unitPriceText)
+module Api.Plans exposing (Limit, Plan, Preview, Price, Tier, Version, decoder, listDecoder, previewBody, previewDecoder, tiersOf)
 
 {-| The plans (`GET /api/plans`) with their prices, limits, usage tiers, included features and
 price history, and the price preview (`POST /api/plans/price-preview`). How many organisations are on
@@ -41,6 +41,7 @@ type alias Version =
     , current : Bool
     , subscriptions : Maybe Int
     , prices : List Price
+    , tiers : List Tier
     }
 
 
@@ -97,12 +98,13 @@ tierDecoder =
 
 versionDecoder : Decoder Version
 versionDecoder =
-    Decode.map5 Version
+    Decode.map6 Version
         (Decode.field "version" Decode.int)
         (Decode.field "effectiveFrom" Json.day)
         (Decode.field "current" Decode.bool)
         (Decode.maybe (Decode.field "subscriptions" Decode.int))
         (Decode.field "prices" (Decode.list priceDecoder))
+        (Decode.field "tiers" (Decode.list tierDecoder))
 
 
 decoder : Decoder Plan
@@ -142,36 +144,6 @@ tiersOf metric currency plan =
     plan.tiers
         |> List.filter (\t -> t.metric == metric && t.currency == currency)
         |> List.map (\t -> { upTo = t.upTo, unitMicro = t.unitMicro })
-
-
-{-| A unit price in millionths as text: 400 is "0.0004".
--}
-unitPriceText : Int -> String
-unitPriceText micro =
-    let
-        whole =
-            micro // 1000000
-
-        fraction =
-            String.padLeft 6 '0' (String.fromInt (modBy 1000000 micro))
-                |> dropZeros
-    in
-    String.fromInt whole
-        ++ (if String.isEmpty fraction then
-                ""
-
-            else
-                "." ++ fraction
-           )
-
-
-dropZeros : String -> String
-dropZeros text =
-    if String.endsWith "0" text then
-        dropZeros (String.dropRight 1 text)
-
-    else
-        text
 
 
 previewBody : { plan : String, metric : String, quantity : Int, currency : String } -> Encode.Value

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -24,6 +25,22 @@ const searchPerKind = 8
 // likePrefix is the escaped LIKE pattern for "starts with text".
 func likePrefix(text string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text) + "%"
+}
+
+// wordStarts is the condition that a word in the column starts with the text ("hansen" finds Ola Hansen), and its
+// arguments. LIKE folds the case of A to Z only, so a word is also tried with a capital: "øst" finds Østlandet.
+func wordStarts(column, text string) (string, []any) {
+	patterns := []string{likePrefix(text)}
+	r, size := utf8.DecodeRuneInString(text)
+	if capital := string(unicode.ToUpper(r)) + strings.ToLower(text[size:]); size > 1 && capital != text {
+		patterns = append(patterns, likePrefix(capital))
+	}
+	conds, args := []string{}, []any{}
+	for _, p := range patterns {
+		conds = append(conds, column+` LIKE ? ESCAPE '\'`, column+` LIKE ? ESCAPE '\'`)
+		args = append(args, p, "% "+p)
+	}
+	return strings.Join(conds, " OR "), args
 }
 
 func digitsOnly(text string) string {
@@ -49,7 +66,8 @@ func (c *Ctx) searchScope() (tenants bool, members bool, only int64) {
 }
 
 // search: GET /api/search?q=. Two characters at least (shorter answers an empty list). Exact
-// resolvers first, then at most eight per kind by prefix; only what the caller may read.
+// resolvers first, then at most eight per kind where a word of the name, or the slug or
+// email, starts with the text, names that start with it first; only what the caller may read.
 func search(c *Ctx) (any, error) {
 	q := c.Param("q")
 	hits := []searchHit{}
@@ -230,8 +248,9 @@ func search(c *Ctx) (any, error) {
 	}
 	pattern := likePrefix(q)
 	if tenants {
-		rows, err := c.DB.Query(tenantCols+`(t.name LIKE ? ESCAPE '\' OR t.slug LIKE ? ESCAPE '\')`+tenantCond+` ORDER BY t.name LIMIT ?`,
-			append(append([]any{pattern, pattern}, tenantArgs...), searchPerKind)...)
+		cond, args := wordStarts("t.name", q)
+		rows, err := c.DB.Query(tenantCols+`(`+cond+` OR t.slug LIKE ? ESCAPE '\')`+tenantCond+` ORDER BY t.name LIKE ? ESCAPE '\' DESC,t.name LIMIT ?`,
+			append(append(append(args, pattern), tenantArgs...), pattern, searchPerKind)...)
 		if err != nil {
 			return nil, err
 		}
@@ -240,8 +259,9 @@ func search(c *Ctx) (any, error) {
 		}
 	}
 	if members {
-		rows, err := c.DB.Query(memberCols+`(u.name LIKE ? ESCAPE '\' OR u.email LIKE ? ESCAPE '\')`+memberCond+` ORDER BY u.name LIMIT ?`,
-			append(append([]any{pattern, pattern}, memberArgs...), searchPerKind)...)
+		cond, args := wordStarts("u.name", q)
+		rows, err := c.DB.Query(memberCols+`(`+cond+` OR u.email LIKE ? ESCAPE '\')`+memberCond+` ORDER BY u.name LIKE ? ESCAPE '\' DESC,u.name LIMIT ?`,
+			append(append(append(args, pattern), memberArgs...), pattern, searchPerKind)...)
 		if err != nil {
 			return nil, err
 		}

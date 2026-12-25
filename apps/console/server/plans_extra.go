@@ -27,6 +27,7 @@ type planVersion struct {
 	Current       bool        `json:"current"`
 	Subscriptions *int        `json:"subscriptions,omitempty"`
 	Prices        []planPrice `json:"prices"`
+	Tiers         []planTier  `json:"tiers"`
 }
 
 func (c *Ctx) fillPlanMore(p *planItem) error {
@@ -74,11 +75,14 @@ ORDER BY metric,currency,up_to IS NULL,up_to`, p.ID, today)
 		if n := len(p.History); n > 0 && p.History[n-1].Version == v.Version {
 			p.History[n-1].Prices = append(p.History[n-1].Prices, x)
 		} else {
-			v.Prices = []planPrice{x}
+			v.Prices, v.Tiers = []planPrice{x}, []planTier{}
 			p.History = append(p.History, v)
 		}
 	}
 	if err := hist.Err(); err != nil {
+		return err
+	}
+	if err := c.fillVersionTiers(p); err != nil {
 		return err
 	}
 	for i := range p.History {
@@ -102,6 +106,28 @@ ORDER BY metric,currency,up_to IS NULL,up_to`, p.ID, today)
 	}
 	p.Tenants = new(int)
 	return c.DB.QueryRow(`SELECT COUNT(*) FROM tenants WHERE plan_key=? AND status IN ('trial','active','suspended')`, p.Key).Scan(p.Tenants)
+}
+
+// fillVersionTiers gives every version in the history its usage tiers, so that two versions can be compared.
+func (c *Ctx) fillVersionTiers(p *planItem) error {
+	rows, err := c.DB.Query(`SELECT version,metric,currency,up_to,unit_price_micro FROM plan_tiers WHERE plan_id=? ORDER BY version,metric,currency,up_to IS NULL,up_to`, p.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var version int
+		var t planTier
+		if err := rows.Scan(&version, &t.Metric, &t.Currency, &t.UpTo, &t.UnitMicro); err != nil {
+			return err
+		}
+		for i := range p.History {
+			if p.History[i].Version == version {
+				p.History[i].Tiers = append(p.History[i].Tiers, t)
+			}
+		}
+	}
+	return rows.Err()
 }
 
 type previewIn struct {

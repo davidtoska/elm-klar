@@ -180,7 +180,7 @@ func putStaff(c *Ctx) (any, error) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		current, _ := loadStaff(c.DB, id)
 		return nil, &Problem{Status: 409, Code: "conflict", Fields: map[string]string{}, Current: current,
-			Message: c.Say("Someone else changed this person. Reload to see it.", "Noen andre har endret denne personen. Last inn på nytt.")}
+			Message: c.Say("Someone else changed this person. Compare and choose.", "Noen andre har endret denne personen. Sammenlign og velg.")}
 	}
 	diff := []change{}
 	if old.Name != in.Name {

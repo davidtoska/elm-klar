@@ -329,9 +329,26 @@ closedTitle locale =
     pick locale "Organisasjonen er stengt" "Organisation closed"
 
 
-closedBody : Locale -> String -> String -> String
-closedBody locale name date =
-    pick locale (name ++ " ble stengt " ++ date ++ ". Du kan laste ned dataene dine eller gjenopprette organisasjonen.") (name ++ " was closed on " ++ date ++ ". You can download your data or restore the organisation.")
+{-| What the person may do is in the text: download, restore, both or neither.
+-}
+closedBody : Locale -> { download : Bool, restore : Bool } -> String -> String -> String
+closedBody locale may name date =
+    let
+        offer =
+            case ( may.download, may.restore ) of
+                ( True, True ) ->
+                    pick locale " Du kan laste ned dataene dine eller gjenopprette organisasjonen." " You can download your data or restore the organisation."
+
+                ( True, False ) ->
+                    pick locale " Du kan laste ned dataene dine." " You can download your data."
+
+                ( False, True ) ->
+                    pick locale " Du kan gjenopprette organisasjonen." " You can restore the organisation."
+
+                ( False, False ) ->
+                    ""
+    in
+    pick locale (name ++ " ble stengt " ++ date ++ ".") (name ++ " was closed on " ++ date ++ ".") ++ offer
 
 
 closedDelete : Locale -> String -> String

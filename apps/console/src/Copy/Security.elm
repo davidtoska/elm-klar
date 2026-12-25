@@ -24,6 +24,7 @@ module Copy.Security exposing
     , newPassword
     , noDomains
     , noSessions
+    , onOff
     , passwordChanged
     , passwordTitle
     , remove
@@ -115,6 +116,15 @@ sessionsRuleTitle locale =
 sessionHours : Locale -> String
 sessionHours locale =
     pick locale "Levetid i timer (1 til 12)" "Lifetime in hours (1 to 12)"
+
+
+onOff : Locale -> Bool -> String
+onOff locale on =
+    if on then
+        pick locale "På" "On"
+
+    else
+        pick locale "Av" "Off"
 
 
 idleMinutes : Locale -> String

@@ -9,8 +9,8 @@ shown once, in a dialog, and is kept nowhere.
 import Api
 import Api.Webhooks as Hooks exposing (Endpoint, EventType)
 import Ask
+import Conflict
 import Context exposing (Context, Out(..))
-import Copy.EventTypes as EventTypes
 import Copy.Webhooks as Texts
 import Dict
 import Html exposing (Html)
@@ -37,6 +37,7 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Tree as Tree
+import Page.Webhooks.Draft as Draft exposing (Draft)
 import Route
 import SecretDialog
 import Ui
@@ -55,6 +56,7 @@ type alias Model =
     , allTypes : Bool
     , tree : Tree.State String
     , failure : Maybe Api.Failure
+    , conflict : Conflict.State Endpoint
     , busy : Bool
     , dirty : Bool
     , keys : Api.Keys
@@ -82,6 +84,7 @@ type Msg
     | Save
     | Created (Result Api.Failure Hooks.Made)
     | Updated (Result Api.Failure Endpoint)
+    | ConflictMsg Conflict.Msg
     | Toggle Endpoint
     | Toggled (Result Api.Failure Endpoint)
     | Ask Endpoint
@@ -108,6 +111,7 @@ init =
     , allTypes = True
     , tree = Tree.init "webhook-types"
     , failure = Nothing
+    , conflict = Conflict.init "webhook-conflict"
     , busy = False
     , dirty = False
     , keys = Api.initKeys
@@ -197,38 +201,6 @@ write context model method suffix payload decoder toMsg =
     )
 
 
-groupId : String -> String
-groupId name =
-    "group:" ++ name
-
-
-nodes : Locale -> List EventType -> List (Tree.Node String)
-nodes locale types =
-    let
-        groups =
-            List.foldl
-                (\t acc ->
-                    if List.member t.group acc then
-                        acc
-
-                    else
-                        acc ++ [ t.group ]
-                )
-                []
-                types
-    in
-    List.map
-        (\g ->
-            Tree.branch Ids.string
-                (groupId g)
-                (EventTypes.groupName locale g)
-                (List.filter (\t -> t.group == g) types
-                    |> List.map (\t -> Tree.leaf Ids.string t.key t.key |> Tree.withDescription (EventTypes.description locale t))
-                )
-        )
-        groups
-
-
 chosenTypes : Model -> List String
 chosenTypes model =
     if model.allTypes then
@@ -249,33 +221,37 @@ openForm locale editing model =
                 Just _ ->
                     Drawer.open "" model.drawer
 
-        everything =
-            case editing of
-                Just e ->
-                    e.eventTypes == [ "*" ]
-
-                Nothing ->
-                    True
-
-        tree =
-            Tree.init "webhook-types"
-                |> Tree.expandAll (nodes locale model.types)
-                |> Tree.setCheckedIds Ids.string (Maybe.map .eventTypes editing |> Maybe.withDefault [])
+        filled =
+            fill locale
+                (Maybe.map Draft.ofEndpoint editing |> Maybe.withDefault { url = "", description = "", eventTypes = [ "*" ], behaviour = "healthy" })
+                model
     in
-    ( { model
-        | drawer = drawer
-        , editing = editing
-        , url = Maybe.map .url editing |> Maybe.withDefault ""
-        , description = Maybe.map .description editing |> Maybe.withDefault ""
-        , behaviour = Maybe.map .simBehaviour editing |> Maybe.withDefault "healthy"
-        , allTypes = everything
-        , tree = tree
-        , failure = Nothing
-        , busy = False
-        , dirty = False
-      }
+    ( { filled | drawer = drawer, editing = editing, failure = Nothing, conflict = Conflict.close model.conflict, busy = False, dirty = False }
     , Cmd.map DrawerMsg cmd
     )
+
+
+{-| A draft written into the form.
+-}
+fill : Locale -> Draft -> Model -> Model
+fill locale draft model =
+    { model
+        | url = draft.url
+        , description = draft.description
+        , behaviour = draft.behaviour
+        , allTypes = draft.eventTypes == [ "*" ]
+        , tree =
+            Tree.init "webhook-types"
+                |> Tree.expandAll (Draft.nodes locale model.types)
+                |> Tree.setCheckedIds Ids.string (List.filter ((/=) "*") draft.eventTypes)
+    }
+
+
+{-| The form as it will be sent.
+-}
+draftOf : Model -> Draft
+draftOf model =
+    { url = String.trim model.url, description = String.trim model.description, eventTypes = chosenTypes model, behaviour = model.behaviour }
 
 
 closeForm : Model -> ( Model, Cmd Msg )
@@ -284,7 +260,7 @@ closeForm model =
         ( drawer, cmd ) =
             Drawer.close model.drawer
     in
-    ( { model | drawer = drawer, editing = Nothing, busy = False, dirty = False, failure = Nothing }, Cmd.map DrawerMsg cmd )
+    ( { model | drawer = drawer, editing = Nothing, busy = False, dirty = False, failure = Nothing, conflict = Conflict.close model.conflict }, Cmd.map DrawerMsg cmd )
 
 
 edited : Model -> Model
@@ -380,12 +356,15 @@ update context msg model =
 
             else
                 let
+                    draft =
+                        draftOf model
+
                     payload =
                         Hooks.body
-                            { url = String.trim model.url
-                            , description = String.trim model.description
-                            , eventTypes = chosenTypes model
-                            , behaviour = model.behaviour
+                            { url = draft.url
+                            , description = draft.description
+                            , eventTypes = draft.eventTypes
+                            , behaviour = draft.behaviour
                             , version = Maybe.map .version model.editing
                             }
 
@@ -434,7 +413,17 @@ update context msg model =
             in
             case result of
                 Err failure ->
-                    ( { settled | failure = Just failure }, Cmd.none, refused failure )
+                    case ( model.editing, Api.changedMeanwhile Hooks.endpointDecoder failure ) of
+                        ( Just base, Just latest ) ->
+                            if Conflict.nothingNew (Draft.subject locale) base latest then
+                                update context Save { settled | editing = Just latest }
+
+                            else
+                                refresh { settled | conflict = Conflict.open base latest failure.message settled.conflict }
+                                    |> (\( next, cmd ) -> ( next, cmd, [ FocusOn "webhook-conflict" ] ))
+
+                        _ ->
+                            ( { settled | failure = Just failure }, Cmd.none, refused failure )
 
                 Ok endpoint ->
                     let
@@ -445,6 +434,14 @@ update context msg model =
                             refresh closed
                     in
                     ( listed, Cmd.batch [ closeCmd, listCmd ], [ Notify Theme.Success (Texts.saved locale endpoint.host) ] )
+
+        ConflictMsg inner ->
+            case Conflict.update (Draft.subject locale) (draftOf model) inner model.conflict of
+                ( conflict, cmd, Just ( latest, draft ) ) ->
+                    ( fill locale draft { model | conflict = conflict, editing = Just latest, failure = Nothing }, Cmd.map ConflictMsg cmd, [ FocusOn "webhook-save" ] )
+
+                ( conflict, cmd, Nothing ) ->
+                    ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, [] )
 
         Toggle endpoint ->
             write context model "POST" ("/" ++ String.fromInt endpoint.id ++ "/" ++ toggleVerb endpoint) Nothing Hooks.endpointDecoder Toggled
@@ -689,6 +686,7 @@ formDrawer context model =
         )
         [ Layout.stack [ Layout.gap 3 ]
             (general
+                ++ Conflict.view context.settings ConflictMsg (Draft.subject locale) (draftOf model) model.conflict
                 ++ [ Text.caption (Texts.simulatedNote locale)
                    , TextInput.view
                         [ TextInput.id "webhook-url"
@@ -717,7 +715,7 @@ formDrawer context model =
                         [ Tree.view TreeMsg
                             [ Tree.ariaLabel (Texts.typesLabel locale), Tree.checkboxes, Tree.compact, Tree.maxHeight 280, Tree.settings context.settings ]
                             model.tree
-                            (nodes locale model.types)
+                            (Draft.nodes locale model.types)
                         , case field "eventTypes" of
                             Just message ->
                                 Alert.view [ Alert.tone Theme.Danger, Alert.id "webhook-types-error", Alert.settings context.settings ] message

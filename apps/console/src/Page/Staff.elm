@@ -7,6 +7,7 @@ platform, with invite, role and deactivate, and the five fixed staff roles as a 
 
 import Api
 import Api.Admin as Admin exposing (Staff, StaffData)
+import Conflict
 import Context exposing (Context, Out(..))
 import Copy.Admin as Texts
 import Copy.Members as MemberTexts
@@ -20,6 +21,7 @@ import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
@@ -48,6 +50,8 @@ type alias Model =
     , role : Select.State String
     , errors : Dict String String
     , busy : Bool
+    , conflict : Conflict.State Staff
+    , toggled : Maybe Int
     , keys : Api.Keys
     }
 
@@ -65,6 +69,7 @@ type Msg
     | EmailInput String
     | PasswordMsg PasswordInput.Msg
     | RoleMsg (Select.Msg String)
+    | ConflictMsg Conflict.Msg
     | Submit
     | Saved Bool (Result Api.Failure Staff)
     | Toggle Staff
@@ -84,6 +89,8 @@ init =
     , role = Select.init "staff-role" |> Select.setValue (Just "viewer")
     , errors = Dict.empty
     , busy = False
+    , conflict = Conflict.init "staff-conflict"
+    , toggled = Nothing
     , keys = Api.initKeys
     }
 
@@ -115,6 +122,25 @@ failed failure =
         [ Notify Theme.Danger failure.message ]
 
 
+type alias Draft =
+    { name : String, role : String }
+
+
+draftOf : Model -> Draft
+draftOf model =
+    { name = model.name, role = Select.value model.role |> Maybe.withDefault "viewer" }
+
+
+subject : Locale -> Conflict.Subject Staff Draft
+subject locale =
+    { draftOf = \person -> { name = person.name, role = person.role }
+    , parts =
+        [ Conflict.part "name" (Texts.colName locale) .name (\from into -> { into | name = from.name })
+        , Conflict.part "role" (Texts.roleLabel locale) (.role >> Texts.roleName locale) (\from into -> { into | role = from.role })
+        ]
+    }
+
+
 roles : List String
 roles =
     [ "admin", "support", "billing", "engineer", "viewer" ]
@@ -130,7 +156,11 @@ update context msg model =
         Got result ->
             case result of
                 Ok data ->
-                    ( { model | data = Remote.settle model.data (Ok data) }, Cmd.none, [] )
+                    -- the active come first, so the row of a person who was switched off or on moves, and its menu button loses the focus
+                    ( { model | data = Remote.settle model.data (Ok data), toggled = Nothing }
+                    , Cmd.none
+                    , Maybe.map (\id -> [ FocusOn (Table.rowActionsId Ids.int id model.table) ]) model.toggled |> Maybe.withDefault []
+                    )
 
                 Err failure ->
                     if failure.status == 401 then
@@ -169,6 +199,7 @@ update context msg model =
                 , password = PasswordInput.clear model.password
                 , role = Select.setValue (Just "viewer") model.role
                 , errors = Dict.empty
+                , conflict = Conflict.close model.conflict
                 , busy = False
               }
             , Cmd.map ModalMsg cmd
@@ -188,6 +219,7 @@ update context msg model =
                 , password = PasswordInput.clear model.password
                 , role = Select.setValue (Just person.role) model.role
                 , errors = Dict.empty
+                , conflict = Conflict.close model.conflict
                 , busy = False
               }
             , Cmd.map ModalMsg cmd
@@ -227,6 +259,17 @@ update context msg model =
                     Select.update inner model.role
             in
             ( { model | role = role }, Cmd.map RoleMsg cmd, [] )
+
+        ConflictMsg inner ->
+            case Conflict.update (subject locale) (draftOf model) inner model.conflict of
+                ( conflict, cmd, Just ( latest, draft ) ) ->
+                    ( { model | conflict = conflict, editing = Just latest, name = draft.name, role = Select.setValue (Just draft.role) model.role }
+                    , Cmd.map ConflictMsg cmd
+                    , [ FocusOn "staff-save" ]
+                    )
+
+                ( conflict, cmd, Nothing ) ->
+                    ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, [] )
 
         Submit ->
             if model.busy then
@@ -300,6 +343,21 @@ update context msg model =
                     if failure.status == 422 then
                         ( { settled | errors = failure.fields }, Cmd.none, Context.refused (List.map (\field -> ( field, "staff-" ++ field )) [ "name", "email", "role", "password" ]) failure )
 
+                    else if failure.code == "conflict" then
+                        case ( model.editing, Api.changedMeanwhile Admin.staffDecoder failure ) of
+                            ( Just base, Just latest ) ->
+                                if Conflict.nothingNew (subject locale) base latest then
+                                    update context Submit { settled | editing = Just latest }
+
+                                else
+                                    ( { settled | conflict = Conflict.open base latest failure.message settled.conflict, data = Remote.refresh settled.data }
+                                    , fetch context
+                                    , [ FocusOn "staff-conflict" ]
+                                    )
+
+                            _ ->
+                                ( settled, Cmd.none, failed failure )
+
                     else if failure.status == 409 then
                         ( { settled | errors = Dict.singleton "role" failure.message, data = Remote.refresh settled.data }, fetch context, [ FocusOn "staff-role" ] )
 
@@ -339,7 +397,7 @@ update context msg model =
             in
             case result of
                 Ok person ->
-                    ( { settled | data = Remote.refresh settled.data }
+                    ( { settled | data = Remote.refresh settled.data, toggled = Just person.id }
                     , fetch context
                     , [ Notify Theme.Success
                             (if wasActive then
@@ -461,39 +519,40 @@ overlays context model =
             Texts.addStaff locale
         )
         [ Layout.stack [ Layout.gap 3 ]
-            ([ TextInput.view
-                [ TextInput.id "staff-name"
-                , TextInput.label (Texts.colName locale)
-                , TextInput.value model.name
-                , TextInput.onInput NameInput
-                , TextInput.errorMaybe (Dict.get "name" model.errors)
-                , TextInput.settings context.settings
-                ]
-             , TextInput.view
-                [ TextInput.id "staff-email"
-                , TextInput.label (Texts.colEmail locale)
-                , TextInput.email
-                , TextInput.value model.email
-                , TextInput.onInput EmailInput
-                , TextInput.readOnly editing
-                , TextInput.errorMaybe (Dict.get "email" model.errors)
-                , TextInput.settings context.settings
-                ]
-             , Select.view RoleMsg
-                ([ Select.options (List.map (\r -> Select.option r (Texts.roleName locale r)) roles)
-                 , Select.label (Texts.roleLabel locale)
-                 , Select.errorMaybe (Dict.get "role" model.errors)
-                 , Select.settings context.settings
-                 ]
-                    ++ (if Maybe.map .id model.editing == Just context.user.id then
-                            [ Select.disabled True, Select.hint (MemberTexts.ownRole locale) ]
+            (Conflict.view context.settings ConflictMsg (subject locale) (draftOf model) model.conflict
+                ++ [ TextInput.view
+                        [ TextInput.id "staff-name"
+                        , TextInput.label (Texts.colName locale)
+                        , TextInput.value model.name
+                        , TextInput.onInput NameInput
+                        , TextInput.errorMaybe (Dict.get "name" model.errors)
+                        , TextInput.settings context.settings
+                        ]
+                   , TextInput.view
+                        [ TextInput.id "staff-email"
+                        , TextInput.label (Texts.colEmail locale)
+                        , TextInput.email
+                        , TextInput.value model.email
+                        , TextInput.onInput EmailInput
+                        , TextInput.readOnly editing
+                        , TextInput.errorMaybe (Dict.get "email" model.errors)
+                        , TextInput.settings context.settings
+                        ]
+                   , Select.view RoleMsg
+                        ([ Select.options (List.map (\r -> Select.option r (Texts.roleName locale r)) roles)
+                         , Select.label (Texts.roleLabel locale)
+                         , Select.errorMaybe (Dict.get "role" model.errors)
+                         , Select.settings context.settings
+                         ]
+                            ++ (if Maybe.map .id model.editing == Just context.user.id then
+                                    [ Select.disabled True, Select.hint (MemberTexts.ownRole locale) ]
 
-                        else
-                            []
-                       )
-                )
-                model.role
-             ]
+                                else
+                                    []
+                               )
+                        )
+                        model.role
+                   ]
                 ++ (if editing then
                         []
 

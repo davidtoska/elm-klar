@@ -274,7 +274,7 @@ update context msg model =
                     else if failure.status == 422 then
                         ( { settled | planError = Api.fieldMessage "planKey" failure, seatsError = Api.fieldMessage "seats" failure }
                         , Cmd.none
-                        , Context.unshown [ "planKey", "seats" ] failure
+                        , Context.refused [ ( "planKey", "change-plan-plan" ), ( "seats", "change-plan-seats" ) ] failure
                         )
 
                     else

@@ -242,7 +242,7 @@ allowed_ips=excluded.allowed_ips,version=security_policies.version+1 WHERE secur
 			return nil, err
 		}
 		return nil, &Problem{Status: 409, Code: "conflict", Fields: map[string]string{}, Current: cur,
-			Message: c.Say("Someone else changed the security policy. Reload and try again.", "Noen andre har endret sikkerhetspolicyen. Last inn på nytt og prøv igjen.")}
+			Message: c.Say("Someone else changed the security settings. Compare and choose.", "Noen andre har endret sikkerhetsinnstillingene. Sammenlign og velg.")}
 	}
 	if err := c.audit("security.update", "tenant", c.Tenant(), c.User.Name+" changed the "+in.Section+" security settings", changes(policyDiff(in.Section, old, next)...)); err != nil {
 		return nil, err

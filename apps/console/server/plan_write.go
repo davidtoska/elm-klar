@@ -61,7 +61,7 @@ func (c *Ctx) conflictPlan(p *planItem) error {
 		return err
 	}
 	return &Problem{Status: 409, Code: "conflict", Fields: map[string]string{}, Current: cur,
-		Message: c.Say("Someone else changed this plan. Reload it and try again.", "Noen andre endret denne planen. Last den på nytt og prøv igjen.")}
+		Message: c.Say("Someone else changed this plan. What you have written is kept.", "Noen andre endret denne planen. Det du har skrevet, er beholdt.")}
 }
 
 func (c *Ctx) checkNameText(v *klar.Fields, name, description string) {
@@ -221,7 +221,7 @@ func addPrices(c *Ctx) (any, error) {
 	if when, perr := time.Parse("2006-01-02", in.EffectiveFrom); perr != nil || when.Before(now) {
 		v.Add("effectiveFrom", "Choose a date that is today or later.", "Velg en dato som er i dag eller senere.")
 	} else if in.EffectiveFrom <= last {
-		v.Add("effectiveFrom", "The date must be later than the date of the version before ("+last+").", "Datoen må være senere enn datoen til forrige versjon ("+last+").")
+		v.Add("effectiveFrom", "The date must be later than the date of the version before ("+last+").", "Datoen må være senere enn datoen til forrige versjon ("+mustDay(last).Format("02.01.2006")+").")
 	}
 	have := map[string]planPriceIn{}
 	for _, x := range in.Prices {

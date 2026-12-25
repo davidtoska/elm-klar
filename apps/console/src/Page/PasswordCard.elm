@@ -97,7 +97,7 @@ update context msg model =
                         ( settled, Cmd.none, [ SessionEnded ] )
 
                     else
-                        ( { settled | errors = failure.fields }, Cmd.none, [] )
+                        ( { settled | errors = failure.fields }, Cmd.none, Context.refused [ ( "current", "profile-current-password" ), ( "new", "profile-new-password" ) ] failure )
 
 
 view : Context -> Model -> Html Msg

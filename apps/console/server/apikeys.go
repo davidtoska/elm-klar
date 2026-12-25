@@ -385,7 +385,7 @@ func putKey(c *Ctx) (any, error) {
 			return nil, err
 		}
 		return nil, &Problem{Status: 409, Code: "conflict", Fields: map[string]string{}, Current: current,
-			Message: c.Say("Someone else changed this key. Compare and choose.", "Noen andre har endret nøkkelen. Sammenlign og velg.")}
+			Message: c.Say("Someone else changed this key. Look at it again before you go on.", "Noen andre har endret nøkkelen. Se på den igjen før du går videre.")}
 	}
 	if err := c.audit("apikey.rename", "apiKey", id, c.User.Name+" renamed the key "+old.Prefix+" to "+name, changes(change{Field: "name", From: old.Name, To: name})); err != nil {
 		return nil, err
@@ -419,7 +419,7 @@ func rotateKey(c *Ctx) (any, error) {
 	}
 	if in.Version != old.Version {
 		return nil, &Problem{Status: 409, Code: "conflict", Fields: map[string]string{}, Current: old,
-			Message: c.Say("Someone else changed this key. Compare and choose.", "Noen andre har endret nøkkelen. Sammenlign og velg.")}
+			Message: c.Say("Someone else changed this key. Look at it again before you go on.", "Noen andre har endret nøkkelen. Se på den igjen før du går videre.")}
 	}
 	var expires *time.Time
 	if old.ExpiresAt != nil {

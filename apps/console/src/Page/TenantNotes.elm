@@ -93,6 +93,10 @@ update context msg model =
 
             else
                 []
+
+        -- the button that posts is disabled while it does, and the focus went with it
+        writeOn =
+            FocusOn "tenant-notes-draft"
     in
     case msg of
         Got id result ->
@@ -154,11 +158,11 @@ update context msg model =
                 Ok notes ->
                     ( { settled | notes = Remote.Loaded notes, thread = Thread.acknowledge submission settled.thread }
                     , Cmd.none
-                    , [ Notify Theme.Success (Texts.noteAdd locale) ]
+                    , [ Notify Theme.Success (Texts.noteAdd locale), writeOn ]
                     )
 
                 Err f ->
-                    ( { settled | problem = Just f.message }, Cmd.none, failure f )
+                    ( { settled | problem = Just f.message }, Cmd.none, writeOn :: failure f )
 
         Resolve id flag ->
             let

@@ -8,6 +8,7 @@ the domains with the TXT record to publish, and the live sessions of the members
 import Api
 import Api.Json as Json
 import Ask
+import Conflict
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Security as Texts
@@ -22,6 +23,7 @@ import Klar.Card as Card
 import Klar.CodeBlock as CodeBlock
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -31,20 +33,10 @@ import Klar.TagInput as TagInput
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.Security.Policy as Policy exposing (Draft, Policy)
 import Route
 import Time
 import Ui
-
-
-type alias Policy =
-    { minLength : Int
-    , requireMfa : Bool
-    , graceDays : Int
-    , sessionHours : Int
-    , idleMinutes : Int
-    , ips : List String
-    , version : Int
-    }
 
 
 type alias Domain =
@@ -87,6 +79,7 @@ type alias Model =
     , newDomain : String
     , removing : Ask.State Domain
     , errors : Dict String String
+    , conflict : Conflict.State Policy
     , busy : Bool
     , next : { domains : Maybe String, sessions : Maybe String }
     , keys : Api.Keys
@@ -107,7 +100,8 @@ type Msg
     | IpsMsg TagInput.Msg
     | NewDomain String
     | Save String
-    | Saved (Result Api.Failure Policy)
+    | Saved String (Result Api.Failure Policy)
+    | ConflictMsg Conflict.Msg
     | AddDomain
     | Verify Int
     | AskRemove Domain
@@ -132,6 +126,7 @@ init =
     , newDomain = ""
     , removing = Ask.init "security-domain-dialog"
     , errors = Dict.empty
+    , conflict = Conflict.init "security-conflict"
     , busy = False
     , next = { domains = Nothing, sessions = Nothing }
     , keys = Api.initKeys
@@ -141,18 +136,6 @@ init =
 base : Int -> String -> String
 base tenantId tail =
     "/api/tenants/" ++ String.fromInt tenantId ++ "/" ++ tail
-
-
-policyDecoder : Decoder Policy
-policyDecoder =
-    Decode.map7 Policy
-        (Decode.field "minPasswordLength" Decode.int)
-        (Decode.field "requireMfa" Decode.bool)
-        (Decode.field "mfaGraceDays" Decode.int)
-        (Decode.field "sessionHours" Decode.int)
-        (Decode.field "idleMinutes" Decode.int)
-        (Decode.field "allowedIps" (Decode.list Decode.string))
-        (Decode.field "version" Decode.int)
 
 
 impactDecoder : Decoder Impact
@@ -199,7 +182,7 @@ get context path decoder toMsg =
 fetchAll : Context -> Int -> Cmd Msg
 fetchAll context id =
     Cmd.batch
-        [ get context (base id "security") policyDecoder (GotPolicy id)
+        [ get context (base id "security") Policy.decoder (GotPolicy id)
         , get context (base id "security/impact") impactDecoder GotImpact
         , get context (base id "domains") (Decode.field "items" (Decode.list domainDecoder)) GotDomains
         , get context (base id "sessions") (Decode.field "items" (Decode.list liveDecoder)) GotSessions
@@ -210,25 +193,38 @@ enter : Context -> Int -> Model -> ( Model, Cmd Msg, List Out )
 enter context id model =
     let
         next =
-            if model.tenantId == id then
-                model
+            case ( model.tenantId == id, Remote.toMaybe model.policy ) of
+                ( True, Just policy ) ->
+                    fill (Settings.locale context.settings) policy { model | conflict = Conflict.close model.conflict, errors = Dict.empty }
 
-            else
-                { init | tenantId = id, keys = Api.initKeys }
+                ( True, Nothing ) ->
+                    model
+
+                ( False, _ ) ->
+                    { init | tenantId = id, keys = Api.initKeys }
     in
     ( { next | policy = Remote.refresh next.policy }, fetchAll context id, [] )
 
 
-fill : Policy -> Model -> Model
-fill policy model =
+draftOf : Model -> Draft
+draftOf model =
+    Draft model.minLength model.requireMfa model.graceDays model.sessionHours model.idleMinutes (TagInput.values model.ips)
+
+
+fill : Locale -> Policy -> Model -> Model
+fill locale policy model =
+    writeDraft ((Policy.subject locale).draftOf policy) { model | policy = Remote.Loaded policy }
+
+
+writeDraft : Draft -> Model -> Model
+writeDraft draft model =
     { model
-        | policy = Remote.Loaded policy
-        , minLength = String.fromInt policy.minLength
-        , graceDays = String.fromInt policy.graceDays
-        , sessionHours = String.fromInt policy.sessionHours
-        , idleMinutes = String.fromInt policy.idleMinutes
-        , requireMfa = policy.requireMfa
-        , ips = TagInput.setValues policy.ips model.ips
+        | minLength = draft.minLength
+        , graceDays = draft.graceDays
+        , sessionHours = draft.sessionHours
+        , idleMinutes = draft.idleMinutes
+        , requireMfa = draft.requireMfa
+        , ips = TagInput.setValues draft.ips model.ips
     }
 
 
@@ -297,11 +293,20 @@ update context msg model =
     in
     case msg of
         GotPolicy id (Ok policy) ->
-            if id == model.tenantId then
-                ( fill policy model, Cmd.none, [] )
+            case ( id == model.tenantId, Remote.toMaybe model.policy ) of
+                ( True, Just before ) ->
+                    if draftOf model == (Policy.subject locale).draftOf before then
+                        ( fill locale policy model, Cmd.none, [] )
 
-            else
-                ( model, Cmd.none, [] )
+                    else
+                        -- what is written stays, with the version it was written against
+                        ( { model | policy = Remote.Loaded before }, Cmd.none, [] )
+
+                ( True, Nothing ) ->
+                    ( fill locale policy model, Cmd.none, [] )
+
+                ( False, _ ) ->
+                    ( model, Cmd.none, [] )
 
         GotPolicy _ (Err failure) ->
             if failure.status == 401 then
@@ -361,19 +366,31 @@ update context msg model =
                 Remote.Loaded policy ->
                     let
                         ( next, cmd ) =
-                            write context model "PUT" "security" (Just (sectionBody model policy.version section)) policyDecoder Saved
+                            write context model "PUT" "security" (Just (sectionBody model policy.version section)) Policy.decoder (Saved section)
                     in
                     ( next, cmd, [] )
 
                 _ ->
                     ( model, Cmd.none, [] )
 
-        Saved result ->
+        ConflictMsg inner ->
+            case Conflict.update (Policy.subject locale) (draftOf model) inner model.conflict of
+                ( conflict, cmd, Just ( latest, draft ) ) ->
+                    ( writeDraft draft { model | conflict = conflict, policy = Remote.Loaded latest }, Cmd.map ConflictMsg cmd, [ FocusOn ("security-save-" ++ Policy.firstToSave locale latest draft) ] )
+
+                ( conflict, cmd, Nothing ) ->
+                    ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, [] )
+
+        Saved section result ->
             case result of
                 Ok policy ->
                     let
+                        answered =
+                            settle result model
+
                         settled =
-                            fill policy (settle result model)
+                            writeDraft (Policy.keepOthers locale section (Remote.toMaybe model.policy |> Maybe.withDefault policy) policy (draftOf model))
+                                { answered | conflict = Conflict.close model.conflict, policy = Remote.Loaded policy }
                     in
                     ( settled
                     , Cmd.batch [ get context (base model.tenantId "security/impact") impactDecoder GotImpact ]
@@ -388,11 +405,13 @@ update context msg model =
                     if failure.status == 401 then
                         ( settled, Cmd.none, [ SessionEnded ] )
 
-                    else if failure.status == 409 then
-                        ( settled, fetchAll context model.tenantId, [ Notify Theme.Danger failure.message ] )
-
                     else
-                        ( { settled | errors = failure.fields }, Cmd.none, [ Notify Theme.Danger failure.message ] )
+                        case ( Remote.toMaybe model.policy, Api.changedMeanwhile Policy.decoder failure ) of
+                            ( Just before, Just latest ) ->
+                                ( { settled | conflict = Conflict.open before latest failure.message settled.conflict }, Cmd.none, [ FocusOn "security-conflict" ] )
+
+                            _ ->
+                                ( { settled | errors = failure.fields }, Cmd.none, refused failure )
 
         AddDomain ->
             let
@@ -445,7 +464,26 @@ update context msg model =
                         settled =
                             settle result model
                     in
-                    ( { settled | errors = failure.fields, next = init.next }, Cmd.none, failed failure )
+                    ( { settled | errors = failure.fields, next = init.next }
+                    , Cmd.none
+                    , if Dict.isEmpty failure.fields then
+                        failed failure
+
+                      else
+                        refused failure
+                    )
+
+
+refused : Api.Failure -> List Out
+refused =
+    Context.refused
+        [ ( "minPasswordLength", "security-min-length" )
+        , ( "mfaGraceDays", "security-grace" )
+        , ( "sessionHours", "security-hours" )
+        , ( "idleMinutes", "security-idle" )
+        , ( "allowedIps", "security-ips" )
+        , ( "name", "security-new-domain" )
+        ]
 
 
 {-| The rows are drawn again without the one that was removed, and its button went with the focus: on to this element.
@@ -654,6 +692,7 @@ content context model _ =
      else
         [ Layout.stack [ Layout.id "security-readonly" ] [ Text.caption (Copy.readOnlyPage locale) ] ]
     )
+        ++ Conflict.view context.settings ConflictMsg (Policy.subject locale) (draftOf model) model.conflict
         ++ sections context model enabled
         ++ [ Card.view [ Card.title (Texts.domainsTitle locale) ]
                 [ Layout.stack [ Layout.gap 3, Layout.id "security-domains" ]

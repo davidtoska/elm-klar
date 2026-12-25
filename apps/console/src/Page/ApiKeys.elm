@@ -41,6 +41,7 @@ import Klar.Tag as Tag
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.ApiKeys.Filter as Filter
 import Route
 import SecretDialog
 import Time
@@ -264,7 +265,7 @@ update context msg model =
 
                 Err failure ->
                     ( settled
-                    , if failure.code == "alreadyDone" then
+                    , if failure.status == 409 then
                         fetch context settled.tenantId
 
                       else
@@ -325,7 +326,14 @@ update context msg model =
             in
             case result of
                 Err failure ->
-                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) settled.dialog }, Cmd.none, failed failure |> List.filter ((==) SessionEnded) )
+                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) settled.dialog }
+                    , if failure.status == 409 then
+                        fetch context model.tenantId
+
+                      else
+                        Cmd.none
+                    , failed failure |> List.filter ((==) SessionEnded)
+                    )
 
                 Ok key ->
                     let
@@ -473,35 +481,6 @@ tone status =
 
         _ ->
             Theme.Neutral
-
-
-within14Days : Settings -> ApiKey -> Bool
-within14Days settings key =
-    case ( Settings.now settings, key.expiresAt ) of
-        ( Just now, Just at ) ->
-            key.status == "active" && Time.posixToMillis at - Time.posixToMillis now <= 14 * 24 * 3600 * 1000 && Time.posixToMillis at > Time.posixToMillis now
-
-        _ ->
-            False
-
-
-matches : Settings -> String -> ApiKey -> Bool
-matches settings pill key =
-    case pill of
-        "active" ->
-            key.status == "active" || key.status == "rotating"
-
-        "soon" ->
-            within14Days settings key
-
-        "never" ->
-            key.lastUsedAt == Nothing && (key.status == "active" || key.status == "rotating")
-
-        "revoked" ->
-            key.status == "revoked"
-
-        _ ->
-            True
 
 
 {-| A key works through the day that was chosen for it, and that day ends in UTC. The moment in the
@@ -699,7 +678,7 @@ body context model listing =
             Settings.locale context.settings
 
         shown =
-            List.filter (matches context.settings model.pill) listing.items
+            List.filter (Filter.matches context.settings model.pill) listing.items
     in
     [ Text.caption (Texts.limitLine locale listing.active listing.limit)
     , Radio.view

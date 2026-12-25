@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, checkPage, click, fill, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { api, checkPage, click, fill, focusSeen, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
 import { driver } from './drive.mjs';
 
 const KARI = { email: 'kari@nordlys.example', password: 'console-owner-1' };
@@ -117,6 +117,46 @@ test('console-2-13: Escape in a started endpoint form asks, and keeps what was t
   await page.key('Escape');
   await page.wait(`!document.getElementById('webhook-leave-dialog')?.getBoundingClientRect().width`, 'back in the form');
   assert.equal(await page.evaluate(`document.querySelector('[role=dialog] input').value`), 'https://kept.example/hook');
+});
+
+test('console-f3-1: an endpoint someone else changed is compared in the drawer, and the next save goes through', { timeout: 300000 }, async () => {
+  await go.as('kari');
+  const path = `/api/tenants/${nordlys}/webhooks`;
+  const find = async () => (await api(app.url, cookie, 'GET', path)).body.items.find(e => e.host === 'erp.nordlys.example');
+  const write = async change => {
+    const { id, url, description, eventTypes, simBehaviour, version } = await find();
+    assert.equal((await api(app.url, cookie, 'PUT', `${path}/${id}`, { url, description, eventTypes, simBehaviour, version, ...change })).status, 200);
+  };
+  const { id } = await find();
+  await go.open(`/tenants/${nordlys}/webhooks`);
+  await go.id(`webhooks-rowmenu-${id}-trigger`);
+  await go.press('Edit endpoint');
+  await go.dialog();
+  await write({ description: 'Theirs', simBehaviour: 'slow' });
+  await fill(page, 'Description', 'Mine');
+  await go.id('webhook-save');
+  await page.wait(`!!document.getElementById('webhook-conflict')`, 'the two versions');
+  await focusSeen(page, 'webhook-conflict');
+  const compared = await page.evaluate(`document.getElementById('webhook-conflict').innerText`);
+  assert.ok(compared.includes('Mine') && compared.includes('Theirs') && compared.includes('Slow'), compared);
+  assert.deepEqual(await checkPage(page), []);
+  await go.press('Use all yours');
+  await go.press('Apply resolved values');
+  await page.wait(`!document.getElementById('webhook-conflict')`, 'the choice made');
+  await page.wait(`document.activeElement?.id === 'webhook-save'`, 'the focus on Save');
+  assert.equal(await page.evaluate(`document.getElementById('webhook-description').value`), 'Mine');
+  await go.id('webhook-save');
+  await go.noDialog();
+  assert.equal((await find()).description, 'Mine');
+  // a change to something the form does not show asks nothing
+  await go.id(`webhooks-rowmenu-${id}-trigger`);
+  await go.press('Edit endpoint');
+  await go.dialog();
+  await write({});
+  await fill(page, 'Description', 'Mine again');
+  await go.id('webhook-save');
+  await go.noDialog();
+  assert.equal((await find()).description, 'Mine again');
 });
 
 test('console-f2-2: the event types are explained in Norwegian on the Norwegian page, every one', { timeout: 300000 }, async () => {

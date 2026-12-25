@@ -11,26 +11,24 @@ The version is a `Form` (`Page.PlanEdit.Version`); the tiers beside it are kept 
 -}
 
 import Api
-import Api.PlanWrite exposing (TierRow, currencies, detailsBody, metrics, money, tiersOk, versionBody)
+import Api.PlanWrite as PlanWrite exposing (TierRow, currencies, detailsBody, versionBody)
 import Api.Plans as Plans exposing (Plan)
+import Conflict
 import Context exposing (Context, Out(..))
 import Copy.Billing as BillingTexts
 import Copy.PlanEdit as Texts
 import Dict exposing (Dict)
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
-import Klar.Compare as Compare
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DatePicker as DatePicker
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
-import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
@@ -43,6 +41,10 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.PlanEdit.Comparison as Comparison
+import Page.PlanEdit.Details as Details
+import Page.PlanEdit.Stay as Stay
+import Page.PlanEdit.Tiers as Tiers
 import Page.PlanEdit.Version as Version
 import Route
 import Ui
@@ -59,12 +61,15 @@ type alias Model =
     , name : String
     , description : String
     , limits : Dict String String
+    , conflict : Conflict.State Plan
+    , written : Locale
     , version : Form.State ()
     , tiers : Dict String (List TierRow)
     , tierMetric : Select.State String
     , tierCurrency : Select.State String
     , cmpA : Select.State Int
     , cmpB : Select.State Int
+    , onlyDifferences : Bool
     , confirm : ConfirmDialog.State
     , keys : Api.Keys
     , busy : Bool
@@ -88,6 +93,8 @@ type Msg
     | CurrencyMsg (Select.Msg String)
     | CmpAMsg (Select.Msg Int)
     | CmpBMsg (Select.Msg Int)
+    | OnlyDifferences Bool
+    | ConflictMsg Conflict.Msg
     | SaveDetails
     | SaveVersion
     | Archive
@@ -107,12 +114,15 @@ init =
     , name = ""
     , description = ""
     , limits = Dict.empty
+    , conflict = Conflict.init "planedit-conflict"
+    , written = Klar.Locale.default
     , version = Form.init (Version.versionForm Klar.Locale.default)
     , tiers = Dict.empty
     , tierMetric = Select.init "planedit-tier-metric" |> Select.setValue (Just "api_calls")
     , tierCurrency = Select.init "planedit-tier-currency" |> Select.setValue (Just "NOK")
     , cmpA = Select.init "planedit-cmp-a"
     , cmpB = Select.init "planedit-cmp-b"
+    , onlyDifferences = False
     , confirm = ConfirmDialog.init "planedit-move-dialog"
     , keys = Api.initKeys
     , busy = False
@@ -147,7 +157,7 @@ fetch context id =
 
 enter : Context -> Int -> Model -> ( Model, Cmd Msg, List Out )
 enter context id model =
-    ( { init | id = id, plan = Remote.refresh Remote.NotAsked, keys = Api.initKeys, tierMetric = model.tierMetric, tierCurrency = model.tierCurrency }
+    ( { init | id = id, written = Settings.locale context.settings, plan = Remote.refresh Remote.NotAsked, keys = Api.initKeys, tierMetric = model.tierMetric, tierCurrency = model.tierCurrency }
     , fetch context id
     , []
     )
@@ -157,12 +167,44 @@ enter context id model =
 -}
 loadDetails : Plan -> Model -> Model
 loadDetails plan model =
-    { model | name = plan.name, description = plan.description, limits = limitTexts plan }
+    writeDetails (Details.ofPlan model.written plan) model
 
 
-limitTexts : Plan -> Dict String String
-limitTexts plan =
-    List.map (\l -> ( l.metric, String.fromInt l.included )) plan.limits |> Dict.fromList
+writeDetails : Details.Draft -> Model -> Model
+writeDetails draft model =
+    { model | name = draft.name, description = draft.description, limits = draft.limits }
+
+
+{-| The numbers that are written as text follow the language of the screen, and what is typed goes with them.
+-}
+inLanguage : Locale -> Model -> Model
+inLanguage locale model =
+    if locale == model.written then
+        model
+
+    else
+        let
+            count =
+                PlanWrite.rewrite model.written locale 0 PlanWrite.countText
+
+            unit =
+                PlanWrite.rewrite model.written locale 6 PlanWrite.unitText
+        in
+        { model
+            | written = locale
+            , limits = Dict.map (\_ -> count) model.limits
+            , tiers = Dict.map (\_ -> List.map (\row -> { upTo = count row.upTo, unit = unit row.unit })) model.tiers
+        }
+
+
+subject : Locale -> Plan -> Conflict.Subject Plan Details.Draft
+subject locale plan =
+    Details.subject locale (List.map .metric plan.limits)
+
+
+detailsDraft : Model -> Details.Draft
+detailsDraft model =
+    { name = model.name, description = model.description, limits = model.limits }
 
 
 {-| The new version starts as a copy of the version in effect.
@@ -174,7 +216,7 @@ loadVersion locale plan model =
             Form.init (Version.versionForm locale)
                 |> Version.fill locale { effective = Nothing, prices = List.concatMap (\code -> List.filter (\p -> p.currency == code) plan.prices) currencies |> List.filterMap priceRow }
                 |> Form.markClean
-        , tiers = tierTexts plan
+        , tiers = PlanWrite.tierTexts locale plan.tiers
         , tierProblem = False
     }
 
@@ -189,16 +231,6 @@ priceRow p =
                     (Money.fromMinor currency p.annualMinor)
                     (Money.fromMinor currency p.seatMinor)
             )
-
-
-tierTexts : Plan -> Dict String (List TierRow)
-tierTexts plan =
-    let
-        add t =
-            Dict.update (t.metric ++ "/" ++ t.currency)
-                (\old -> Just (Maybe.withDefault [] old ++ [ { upTo = Maybe.map String.fromInt t.upTo |> Maybe.withDefault "", unit = Plans.unitPriceText t.unitMicro } ]))
-    in
-    List.foldl add Dict.empty plan.tiers
 
 
 {-| The plan as the server has it now, with the two versions to compare.
@@ -226,7 +258,7 @@ detailsDirty : Model -> Bool
 detailsDirty model =
     case Remote.toMaybe model.plan of
         Just plan ->
-            model.name /= plan.name || model.description /= plan.description || model.limits /= limitTexts plan
+            detailsDraft model /= Details.ofPlan model.written plan
 
         Nothing ->
             False
@@ -236,7 +268,7 @@ versionDirty : Model -> Bool
 versionDirty model =
     case Remote.toMaybe model.plan of
         Just plan ->
-            Form.isDirty model.version || model.tiers /= tierTexts plan
+            Form.isDirty model.version || model.tiers /= PlanWrite.tierTexts model.written plan.tiers
 
         Nothing ->
             False
@@ -315,28 +347,40 @@ arrived locale plan model =
             else
                 change next
     in
-    hold plan model
-        |> part (detailsDirty model) (loadDetails plan)
+    newer (Texts.changedMeanwhile locale) plan model
         |> part (versionDirty model) (loadVersion locale plan)
         |> (\next -> { next | busy = False, problem = Nothing })
 
 
-{-| The plan a 409 answer carries.
+{-| A plan that may be newer than the one the details were written against. Details nobody has touched follow it. Those that are written
+stay, and when someone else changed them too the two are set side by side.
 -}
-current : Api.Failure -> Maybe Plan
-current failure =
-    if failure.status == 409 then
-        failure.current |> Maybe.andThen (Decode.decodeValue Plans.decoder >> Result.toMaybe)
+newer : String -> Plan -> Model -> Model
+newer message plan model =
+    let
+        held =
+            hold plan model
+    in
+    case ( detailsDirty model, Remote.toMaybe model.plan ) of
+        ( True, Just before ) ->
+            if Conflict.nothingNew (subject model.written plan) before plan then
+                held
 
-    else
-        Nothing
+            else
+                { held | conflict = Conflict.open before plan message model.conflict }
+
+        _ ->
+            loadDetails plan held
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
-update context msg model =
+update context msg shown =
     let
         locale =
             Settings.locale context.settings
+
+        model =
+            inLanguage locale shown
 
         plain next =
             ( next, Cmd.none, [] )
@@ -409,12 +453,26 @@ update context msg model =
         CmpBMsg inner ->
             Select.update inner model.cmpB |> (\( next, cmd ) -> ( { model | cmpB = next }, Cmd.map CmpBMsg cmd, [] ))
 
+        OnlyDifferences on ->
+            plain { model | onlyDifferences = on }
+
+        ConflictMsg inner ->
+            case Remote.toMaybe model.plan |> Maybe.map (\plan -> Conflict.update (subject locale plan) (detailsDraft model) inner model.conflict) of
+                Just ( conflict, cmd, Just ( _, draft ) ) ->
+                    ( writeDetails draft { model | conflict = conflict }, Cmd.map ConflictMsg cmd, [ FocusOn "planedit-save-details" ] )
+
+                Just ( conflict, cmd, Nothing ) ->
+                    ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, [] )
+
+                Nothing ->
+                    plain model
+
         SaveDetails ->
             case Remote.toMaybe model.plan of
                 Just plan ->
-                    case detailsBody plan model of
-                        Just payload ->
-                            send context model "PUT" (planPath model "") payload Plans.decoder (Written Details)
+                    case PlanWrite.readLimits locale plan model.limits of
+                        Just limits ->
+                            send context model "PUT" (planPath model "") (detailsBody plan model limits) Plans.decoder (Written Details)
                                 |> (\( next, cmd ) -> ( next, cmd, [] ))
 
                         Nothing ->
@@ -424,24 +482,25 @@ update context msg model =
                     plain model
 
         SaveVersion ->
-            if not (tiersOk model.tiers) then
-                plain { model | tierProblem = True }
+            case PlanWrite.readTiers locale model.tiers of
+                Nothing ->
+                    ( { model | tierProblem = True }, Cmd.none, [ FocusOn "planedit-tier-problem" ] )
 
-            else
-                let
-                    attempt =
-                        Form.submit locale (Version.versionForm locale) model.version
+                Just tiers ->
+                    let
+                        attempt =
+                            Form.submit locale (Version.versionForm locale) model.version
 
-                    tried =
-                        { model | version = attempt.state, tierProblem = False }
-                in
-                case ( Remote.toMaybe model.plan, attempt.request ) of
-                    ( Just plan, Just r ) ->
-                        send context tried "POST" (planPath model "/prices") (versionBody plan r.values model.tiers) Plans.decoder (Added r.ticket)
-                            |> (\( next, cmd ) -> ( next, Cmd.batch [ Cmd.map VersionMsg attempt.cmd, cmd ], [] ))
+                        tried =
+                            { model | version = attempt.state, tierProblem = False }
+                    in
+                    case ( Remote.toMaybe model.plan, attempt.request ) of
+                        ( Just plan, Just r ) ->
+                            send context tried "POST" (planPath model "/prices") (versionBody plan r.values tiers) Plans.decoder (Added r.ticket)
+                                |> (\( next, cmd ) -> ( next, Cmd.batch [ Cmd.map VersionMsg attempt.cmd, cmd ], [] ))
 
-                    _ ->
-                        ( tried, Cmd.map VersionMsg attempt.cmd, [] )
+                        _ ->
+                            ( tried, Cmd.map VersionMsg attempt.cmd, [] )
 
         Added ticket result ->
             let
@@ -453,11 +512,11 @@ update context msg model =
             in
             case result of
                 Ok plan ->
-                    ( hold plan settled |> loadVersion locale plan, Cmd.map VersionMsg cmd, [ Notify Theme.Success (Texts.versionAdded locale) ] )
+                    ( newer (Texts.changedMeanwhile locale) plan settled |> loadVersion locale plan, Cmd.map VersionMsg cmd, [ Notify Theme.Success (Texts.versionAdded locale) ] )
 
                 Err failure ->
                     -- a plan someone else changed: the draft stays, the next try carries the newer version
-                    ( current failure |> Maybe.map (\plan -> hold plan settled) |> Maybe.withDefault settled, Cmd.map VersionMsg cmd, ended failure )
+                    ( Api.changedMeanwhile Plans.decoder failure |> Maybe.map (\plan -> newer failure.message plan settled) |> Maybe.withDefault settled, Cmd.map VersionMsg cmd, ended failure )
 
         Archive ->
             send context model "POST" (planPath model "/archive") (Encode.object []) Plans.decoder (Written Archiving)
@@ -470,7 +529,12 @@ update context msg model =
             in
             case result of
                 Ok plan ->
-                    ( hold plan settled |> loadDetails plan
+                    ( case kind of
+                        Details ->
+                            hold plan { settled | conflict = Conflict.close settled.conflict } |> loadDetails plan
+
+                        Archiving ->
+                            newer (Texts.changedMeanwhile locale) plan settled
                     , Cmd.none
                     , [ Notify Theme.Success
                             (case kind of
@@ -484,13 +548,21 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( current failure
-                        |> Maybe.map (\plan -> hold plan settled |> loadDetails plan)
-                        |> Maybe.withDefault settled
-                        |> (\next -> { next | problem = Just (failureText failure) })
-                    , Cmd.none
-                    , ended failure
-                    )
+                    case Api.changedMeanwhile Plans.decoder failure of
+                        Just plan ->
+                            let
+                                next =
+                                    newer failure.message plan settled
+                            in
+                            if Conflict.isOpen next.conflict then
+                                ( next, Cmd.none, [ FocusOn "planedit-conflict" ] )
+
+                            else
+                                -- the other change was not to the details
+                                update context SaveDetails next
+
+                        Nothing ->
+                            ( { settled | problem = Just (failureText failure) }, Cmd.none, ended failure )
 
         AskMove ->
             ConfirmDialog.open "" model.confirm
@@ -536,23 +608,15 @@ update context msg model =
 -- VIEW
 
 
-textField : Context -> { id : String, label : String, value : String, onInput : String -> Msg, placeholder : Maybe String } -> Html Msg
+textField : Context -> { id : String, label : String, value : String, onInput : String -> Msg } -> Html Msg
 textField context f =
     TextInput.view
-        ([ TextInput.id f.id
-         , TextInput.label f.label
-         , TextInput.value f.value
-         , TextInput.onInput f.onInput
-         , TextInput.settings context.settings
-         ]
-            ++ (case f.placeholder of
-                    Just text ->
-                        [ TextInput.placeholder text ]
-
-                    Nothing ->
-                        []
-               )
-        )
+        [ TextInput.id f.id
+        , TextInput.label f.label
+        , TextInput.value f.value
+        , TextInput.onInput f.onInput
+        , TextInput.settings context.settings
+        ]
 
 
 detailsCard : Context -> Model -> Plan -> Html Msg
@@ -567,14 +631,14 @@ detailsCard context model plan =
                 , label = Texts.limitLabel locale metric
                 , value = Dict.get metric model.limits |> Maybe.withDefault ""
                 , onInput = LimitInput metric
-                , placeholder = Nothing
                 }
     in
     Card.view [ Card.title (Texts.detailsTitle locale) ]
         [ Layout.stack [ Layout.gap 3 ]
-            ([ textField context { id = "planedit-name", label = Texts.name locale, value = model.name, onInput = NameInput, placeholder = Nothing }
-             , textField context { id = "planedit-description", label = Texts.description locale, value = model.description, onInput = DescriptionInput, placeholder = Nothing }
-             ]
+            (Conflict.view context.settings ConflictMsg (subject locale plan) (detailsDraft model) model.conflict
+                ++ [ textField context { id = "planedit-name", label = Texts.name locale, value = model.name, onInput = NameInput }
+                   , textField context { id = "planedit-description", label = Texts.description locale, value = model.description, onInput = DescriptionInput }
+                   ]
                 ++ List.map (.metric >> limit) plan.limits
                 ++ [ Layout.row [ Layout.gap 2 ]
                         [ Button.view [ Button.primary, Button.id "planedit-save-details", Button.loading model.busy, Button.onClick SaveDetails, Button.settings context.settings ] (Texts.saveDetails locale)
@@ -583,93 +647,6 @@ detailsCard context model plan =
                    ]
             )
         ]
-
-
-stragglers : Plan -> List ( Int, Int )
-stragglers plan =
-    let
-        newest =
-            List.maximum (List.map .version plan.history) |> Maybe.withDefault 0
-    in
-    plan.history
-        |> List.filter (\v -> v.version /= newest && Maybe.withDefault 0 v.subscriptions > 0)
-        |> List.map (\v -> ( v.version, Maybe.withDefault 0 v.subscriptions ))
-
-
-stayCard : Context -> Plan -> Html Msg
-stayCard context plan =
-    let
-        locale =
-            Settings.locale context.settings
-
-        lines =
-            stragglers plan
-    in
-    Card.view [ Card.title (Texts.moveButton locale) ]
-        [ Layout.stack [ Layout.gap 3 ]
-            [ Html.div [ Attr.id "planedit-stay" ]
-                (if List.isEmpty lines then
-                    [ Text.paragraph (Texts.noStragglers locale) ]
-
-                 else
-                    List.map (\( version, n ) -> Html.p [] [ Html.text (Texts.stayOn locale n version) ]) lines
-                )
-            , if List.isEmpty lines then
-                Html.text ""
-
-              else
-                Button.view [ Button.secondary, Button.id "planedit-move", Button.onClick AskMove, Button.settings context.settings ] (Texts.moveButton locale)
-            ]
-        ]
-
-
-tierRows : Context -> Model -> Html Msg
-tierRows context model =
-    let
-        locale =
-            Settings.locale context.settings
-
-        rows =
-            Dict.get (tierKey model) model.tiers |> Maybe.withDefault []
-
-        row index r =
-            Layout.row [ Layout.gap 2, Layout.alignEnd ]
-                [ textField context
-                    { id = "planedit-tier-upto-" ++ String.fromInt (index + 1)
-                    , label = Texts.tierUpTo locale (index + 1)
-                    , value = r.upTo
-                    , onInput = UpToInput index
-                    , placeholder = Just (Texts.openEnded locale)
-                    }
-                , textField context
-                    { id = "planedit-tier-unit-" ++ String.fromInt (index + 1)
-                    , label = Texts.tierUnit locale (index + 1)
-                    , value = r.unit
-                    , onInput = UnitInput index
-                    , placeholder = Nothing
-                    }
-                , Button.view [ Button.secondary, Button.id ("planedit-tier-remove-" ++ String.fromInt (index + 1)), Button.onClick (RemoveTier index), Button.settings context.settings ] (Texts.removeTier locale (index + 1))
-                ]
-    in
-    Layout.stack [ Layout.gap 2 ]
-        ([ Layout.row [ Layout.gap 2 ]
-            [ Select.view MetricMsg
-                [ Select.options (List.map (\m -> Select.option m (Texts.limitLabel locale m)) metrics)
-                , Select.label (Texts.tierMetric locale)
-                , Select.settings context.settings
-                ]
-                model.tierMetric
-            , Select.view CurrencyMsg
-                [ Select.options (List.map (\c -> Select.option c c) currencies)
-                , Select.label (Texts.tierCurrency locale)
-                , Select.settings context.settings
-                ]
-                model.tierCurrency
-            ]
-         ]
-            ++ List.indexedMap row rows
-            ++ [ Layout.row [ Layout.gap 2 ] [ Button.view [ Button.secondary, Button.id "planedit-tier-add", Button.onClick AddTier, Button.settings context.settings ] (Texts.addTier locale) ] ]
-        )
 
 
 versionCard : Context -> Model -> Html Msg
@@ -689,7 +666,17 @@ versionCard context model =
                 , Layout.row [] [ Form.datePicker v (Form.fields (Version.versionForm locale)).effective [ DatePicker.settings context.settings ] ]
                 , Version.pricesView context.settings locale VersionMsg model.version
                 , Text.headingAt 3 (Texts.tiersTitle locale)
-                , tierRows context model
+                , Tiers.view context.settings
+                    { metric = model.tierMetric
+                    , currency = model.tierCurrency
+                    , onMetric = MetricMsg
+                    , onCurrency = CurrencyMsg
+                    , onUpTo = UpToInput
+                    , onUnit = UnitInput
+                    , onRemove = RemoveTier
+                    , onAdd = AddTier
+                    }
+                    (Dict.get (tierKey model) model.tiers |> Maybe.withDefault [])
                 , if model.tierProblem then
                     Alert.view [ Alert.tone Theme.Danger, Alert.id "planedit-tier-problem", Alert.settings context.settings ] (Texts.badTiers locale)
 
@@ -716,12 +703,6 @@ compareCard context model plan =
         chosen =
             List.filterMap Select.value [ model.cmpA, model.cmpB ]
                 |> List.filterMap (\n -> List.filter (\v -> v.version == n) plan.history |> List.head)
-
-        priceOf currency v =
-            List.filter (\p -> p.currency == currency) v.prices
-                |> List.head
-                |> Maybe.map (\p -> money locale currency p.monthlyMinor)
-                |> Maybe.withDefault "-"
     in
     Card.view [ Card.title (Texts.compareTitle locale) ]
         [ Layout.stack [ Layout.gap 3 ]
@@ -729,14 +710,7 @@ compareCard context model plan =
                 [ Select.view CmpAMsg [ Select.options options, Select.label (Texts.compareA locale), Select.settings context.settings ] model.cmpA
                 , Select.view CmpBMsg [ Select.options options, Select.label (Texts.compareB locale), Select.settings context.settings ] model.cmpB
                 ]
-            , Compare.view [ Compare.settings context.settings, Compare.id "planedit-compare" ]
-                { ariaLabel = Texts.compareTitle locale
-                , ids = Ids.int
-                , id = .version
-                , header = \v -> Html.text (Texts.versionWord locale v.version v.effectiveFrom)
-                , fields = List.map (\c -> Compare.text (c ++ ": " ++ Texts.monthly locale) (priceOf c)) currencies
-                }
-                chosen
+            , Comparison.view context.settings { onlyDifferences = model.onlyDifferences, onOnlyDifferences = OnlyDifferences } chosen
             ]
         ]
 
@@ -750,17 +724,20 @@ cards context model plan =
         Nothing ->
             Html.text ""
     , detailsCard context model plan
-    , stayCard context plan
+    , Stay.view context.settings AskMove plan
     , versionCard context model
     , compareCard context model plan
     ]
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg }
-view context model =
+view context shown =
     let
         locale =
             Settings.locale context.settings
+
+        model =
+            inLanguage locale shown
     in
     { header =
         Ui.pageHeader

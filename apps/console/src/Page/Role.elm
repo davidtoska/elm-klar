@@ -9,6 +9,7 @@ cannot be deleted: the dialog shows the server's `roleInUse` message with the co
 import Api
 import Api.Members as MembersApi exposing (Member)
 import Api.Roles as Roles exposing (Role)
+import Conflict
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Roles as Texts
@@ -47,6 +48,7 @@ type alias Model =
     , description : String
     , base : Select.State Int
     , errors : Dict String String
+    , conflict : Conflict.State Role
     , busy : Bool
     , dialog : ConfirmDialog.State
     , drawer : Drawer.State
@@ -66,6 +68,7 @@ type Msg
     | BaseMsg (Select.Msg Int)
     | SaveRole
     | RoleSaved (Result Api.Failure Role)
+    | ConflictMsg Conflict.Msg
     | AskDelete
     | DialogMsg ConfirmDialog.Msg
     | ConfirmDelete
@@ -90,6 +93,7 @@ init =
     , description = ""
     , base = Select.init "role-base"
     , errors = Dict.empty
+    , conflict = Conflict.init "role-conflict"
     , busy = False
     , dialog = ConfirmDialog.init "role-delete-dialog"
     , drawer = Drawer.init "role-add-drawer"
@@ -164,8 +168,12 @@ enter context tenantId id model =
 
             else
                 { init | tenantId = tenantId, id = id, keys = Api.initKeys }
+
+        -- the page starts from what is saved
+        opened =
+            Remote.toMaybe base.role |> Maybe.map (\role -> withRole role base) |> Maybe.withDefault base
     in
-    ( { base | role = Remote.refresh base.role, members = Remote.refresh base.members }
+    ( { opened | role = Remote.refresh base.role, members = Remote.refresh base.members }
     , Cmd.batch [ fetchRole context tenantId id, fetchMembers context tenantId id ]
     , []
     )
@@ -180,7 +188,36 @@ withRole role model =
         , base = model.base |> Select.setValue role.baseId
         , busy = False
         , errors = Dict.empty
+        , conflict = Conflict.close model.conflict
     }
+
+
+type alias Draft =
+    { name : String, description : String, base : Maybe Int }
+
+
+draftOf : Model -> Draft
+draftOf model =
+    { name = model.name, description = model.description, base = Select.value model.base }
+
+
+subject : Locale -> Conflict.Subject Role Draft
+subject locale =
+    { draftOf = \role -> { name = role.name, description = role.description, base = role.baseId }
+    , parts =
+        [ Conflict.part "name" (Texts.nameLabel locale) .name (\from into -> { into | name = from.name })
+        , Conflict.part "description" (Texts.descriptionLabel locale) .description (\from into -> { into | description = from.description })
+        , Conflict.part "baseRoleId" (Texts.baseLabel locale) (.base >> baseName locale) (\from into -> { into | base = from.base })
+        ]
+    }
+
+
+baseName : Locale -> Maybe Int -> String
+baseName locale base =
+    List.filter (\( id, _ ) -> Just id == base) systemRoles
+        |> List.head
+        |> Maybe.map (Tuple.second >> Copy.tenantRoleName locale)
+        |> Maybe.withDefault "-"
 
 
 failed : Api.Failure -> List Out
@@ -206,7 +243,13 @@ update context msg model =
             else
                 case result of
                     Ok role ->
-                        ( withRole role model, Cmd.none, [] )
+                        case ( isDirty model, Remote.toMaybe model.role ) of
+                            ( True, Just before ) ->
+                                -- what is written stays, with the version it was written against
+                                ( { model | role = Remote.Loaded before }, Cmd.none, [] )
+
+                            _ ->
+                                ( withRole role model, Cmd.none, [] )
 
                     Err failure ->
                         if failure.status == 401 then
@@ -291,18 +334,41 @@ update context msg model =
                     ( withRole role settled, Cmd.none, [ Notify Theme.Success (Texts.saved locale) ] )
 
                 Err failure ->
-                    ( { settled | errors = failure.fields }
-                    , if failure.status == 409 then
-                        fetchRole context model.tenantId model.id
+                    case ( Remote.toMaybe model.role, Api.changedMeanwhile (Decode.field "role" Roles.roleDecoder) failure ) of
+                        ( Just before, Just latest ) ->
+                            if Conflict.nothingNew (subject locale) before latest then
+                                update context SaveRole { settled | role = Remote.Loaded latest }
 
-                      else
-                        Cmd.none
-                    , if failure.status == 422 then
-                        Context.refused [ ( "name", "role-name" ), ( "description", "role-description" ), ( "baseRoleId", "role-base" ) ] failure
+                            else
+                                ( { settled | conflict = Conflict.open before latest failure.message settled.conflict }, Cmd.none, [ FocusOn "role-conflict" ] )
 
-                      else
-                        failed failure
+                        _ ->
+                            ( { settled | errors = failure.fields }
+                            , Cmd.none
+                            , if failure.status == 422 then
+                                Context.refused [ ( "name", "role-name" ), ( "description", "role-description" ), ( "baseRoleId", "role-base" ) ] failure
+
+                              else
+                                failed failure
+                            )
+
+        ConflictMsg inner ->
+            case Conflict.update (subject locale) (draftOf model) inner model.conflict of
+                ( conflict, cmd, Just ( latest, draft ) ) ->
+                    ( { model | conflict = conflict, role = Remote.Loaded latest, name = draft.name, description = draft.description, base = Select.setValue draft.base model.base }
+                    , Cmd.map ConflictMsg cmd
+                    , [ FocusOn
+                            (if draft == (subject locale).draftOf latest then
+                                "role-name"
+
+                             else
+                                "role-save"
+                            )
+                      ]
                     )
+
+                ( conflict, cmd, Nothing ) ->
+                    ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, [] )
 
         AskDelete ->
             let
@@ -590,6 +656,7 @@ body context model role =
               else
                 []
              )
+                ++ Conflict.view context.settings ConflictMsg (subject locale) (draftOf model) model.conflict
                 ++ [ TextInput.view
                         [ TextInput.id "role-name"
                         , TextInput.label (Texts.nameLabel locale)
@@ -692,12 +759,18 @@ body context model role =
     ]
 
 
+{-| The five system roles have the ids 1 to 5 on every tenant.
+-}
+systemRoles : List ( Int, String )
+systemRoles =
+    [ ( 1, "Owner" ), ( 2, "Admin" ), ( 3, "Developer" ), ( 4, "Billing" ), ( 5, "Member" ) ]
+
+
 baseOptions : Locale -> Role -> List (Select.Option Int)
 baseOptions locale role =
-    -- the five system roles have the ids 1 to 5 on every tenant
     List.filterMap
         (\( id, name ) -> Just (Select.option id (Copy.tenantRoleName locale name)))
-        [ ( 1, "Owner" ), ( 2, "Admin" ), ( 3, "Developer" ), ( 4, "Billing" ), ( 5, "Member" ) ]
+        systemRoles
         |> (\options ->
                 if role.system then
                     []

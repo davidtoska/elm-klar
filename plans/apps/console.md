@@ -1056,7 +1056,7 @@ idempotent by that key), Q query (a POST that only reads). All lists follow COMM
 | `GET /api/saved-views/{list}`, `PUT` the same | S R, S W | - | S4 | list name from a fixed set; the answer is the person's views followed by the shared views of that list (Go constants; the client marks them `SavedViews.asShared |> SavedViews.asLocked`); PUT stores only the person's own, JSON under 64 KiB |
 | `GET /api/changes?since=` | S R | - | S9 | COMMON 1.17; a member gets only entities of the own tenant |
 | `GET /api/notifications`, `POST /api/notifications/read` | S R, S W | - | S10 | own rows; ids or `all` |
-| `GET /api/search?q=` | S R | - | S10 | 2+ characters; exact resolvers first, then at most 8 per kind by prefix; only kinds and tenants the caller may read |
+| `GET /api/search?q=` | S R | - | S10 | 2+ characters; exact resolvers first, then at most 8 per kind where a word of the name starts with the text; only kinds and tenants the caller may read |
 | `GET /api/event-types` | S R | - | S16 | the 18 types with group, description, example |
 | `GET /api/tenants`, `GET /api/tenants/export.csv` | P R | `tenant.read` | S1, S4 | filters status, plan, country, region, tag, industry, `from`/`to` on created, `mrrMin`, `mrrMax`; sorts name, status, plan, seats, mrr, created, lastActivity |
 | `GET /api/tenants/tags`, `GET /api/tenants/options?q=` | P R | `tenant.read` | S4, S13 | distinct tags; id, name, slug of at most 25 tenants for pickers |
@@ -2401,3 +2401,4 @@ too. The closing slice lists every `KLAR GAP` still in the app and why.
 - [x] console-f1-2 to f1-10 mended in the app, with tests. This changes two rules of the plan: a person cannot change their own role (section 3 only kept the last
   administrator and the last Owner), and seeded moments end at the start of the seed day.
 - [ ] console-f1-1 (closing a row menu scrolls the table sideways) belongs to the library: `css/Table.css`, cause and a tried rule are in `apps/console/FINDINGS.md`.
+- [x] console-f3-1 to f3-9 mended in the app, with tests. This changes one rule of the plan: the search finds a word inside a name too, not only the start of it.

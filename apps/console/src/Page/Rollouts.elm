@@ -494,7 +494,7 @@ update context msg model =
 
         Create ->
             if String.isEmpty (String.trim model.flagKey) then
-                ( { model | errors = Dict.singleton "flagKey" (Texts.createFailedKey locale) }, Cmd.none, [] )
+                ( { model | errors = Dict.singleton "flagKey" (Texts.createFailedKey locale) }, Cmd.none, [ FocusOn "rollout-flag" ] )
 
             else if model.busy then
                 ( model, Cmd.none, [] )
@@ -534,7 +534,7 @@ update context msg model =
                         ( { settled | errors = failure.fields }, Cmd.none, Context.refused [ ( "flagKey", "rollout-flag" ), ( "variation", "rollout-variation" ) ] failure )
 
                     else if failure.status == 409 then
-                        ( { settled | errors = Dict.singleton "flagKey" failure.message }, Cmd.none, [] )
+                        ( { settled | errors = Dict.singleton "flagKey" failure.message }, Cmd.none, [ FocusOn "rollout-flag" ] )
 
                     else
                         ( settled, Cmd.none, failed failure )

@@ -129,7 +129,7 @@ update context msg model =
                     else
                         ( { model | saving = False, keys = keys, nameError = Just (Maybe.withDefault failure.message (Api.fieldMessage "name" failure)) }
                         , Cmd.none
-                        , []
+                        , [ FocusOn "profile-name" ]
                         )
 
         GotSessions (Ok sessions) ->
@@ -234,27 +234,28 @@ view context model =
     , body =
         Layout.stack [ Layout.gap 4 ]
             [ Card.view [ Card.title (Texts.nameLabel locale) ]
-                [ Layout.row [ Layout.gap 3, Layout.alignEnd ]
-                    [ Layout.stack [ Layout.grow ]
-                        [ TextInput.view
-                            [ TextInput.id "profile-name"
-                            , TextInput.label (Texts.nameLabel locale)
-                            , TextInput.value name
-                            , TextInput.onInput NameInput
-                            , TextInput.onEnter SaveClicked
-                            , TextInput.errorMaybe model.nameError
-                            , TextInput.maxLength 120
-                            , TextInput.settings context.settings
+                [ Layout.stack [ Layout.gap 3 ]
+                    [ TextInput.view
+                        [ TextInput.id "profile-name"
+                        , TextInput.label (Texts.nameLabel locale)
+                        , TextInput.value name
+                        , TextInput.onInput NameInput
+                        , TextInput.onEnter SaveClicked
+                        , TextInput.errorMaybe model.nameError
+                        , TextInput.maxLength 120
+                        , TextInput.settings context.settings
+                        ]
+                    , -- under the field, as on the other cards: beside it the counter and an error would push it down
+                      Layout.row []
+                        [ Button.view
+                            [ Button.primary
+                            , Button.id "profile-save"
+                            , Button.onClick SaveClicked
+                            , Button.loading model.saving
+                            , Button.settings context.settings
                             ]
+                            (Texts.save locale)
                         ]
-                    , Button.view
-                        [ Button.primary
-                        , Button.id "profile-save"
-                        , Button.onClick SaveClicked
-                        , Button.loading model.saving
-                        , Button.settings context.settings
-                        ]
-                        (Texts.save locale)
                     ]
                 ]
             , Html.map PasswordMsg (Page.PasswordCard.view context model.password)

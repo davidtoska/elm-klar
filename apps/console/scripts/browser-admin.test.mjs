@@ -219,6 +219,47 @@ test('console-f1-4: nobody changes their own role, and a role changed by a colle
   await page.wait(`!!document.querySelector('nav a[href="/settings/platform"]') && !!document.querySelector('#staff-add')`, 'the menu and the page of an administrator');
 });
 
+test('console-f3-3: the focus stays on the row menu of a person who is switched off or on, and in the note after it is posted', { timeout: 240000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await open('/staff');
+  await settled('Staff');
+  const { id } = (await api(app.url, astridCookie, 'GET', '/api/staff')).body.items.find((s) => s.name === 'Silje Haugen');
+  const trigger = `staff-rowmenu-${id}-trigger`;
+  for (const [item, active] of [['Deactivate', false], ['Reactivate', true]]) {
+    await page.click('#' + trigger);
+    await press(item);
+    await page.wait(`Array.from(document.querySelectorAll('main tbody tr')).find(r => r.innerText.includes('Silje Haugen')).innerText.includes(${JSON.stringify(active ? 'Active' : 'Deactivated')})`, item);
+    await focusSeen(page, trigger);
+  }
+  await open(`/tenants/${tenantId}/notes`);
+  await settled('Internal notes');
+  await typeInto('#tenant-notes-draft', 'The focus comes back.');
+  await press('Post');
+  await see(page, 'Note posted');
+  await focusSeen(page, 'tenant-notes-draft');
+});
+
+test('console-f3-1 on Staff: a person someone else changed is compared, and the next save goes through', { timeout: 240000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await open('/staff');
+  await settled('Staff');
+  const find = async () => (await api(app.url, astridCookie, 'GET', '/api/staff')).body.items.find((s) => s.name.startsWith('Tobias S'));
+  const { id, name, version } = await find();
+  await page.click(`#staff-rowmenu-${id}-trigger`);
+  await press('Edit');
+  await page.wait(`!!document.querySelector('#staff-role')`, 'the form');
+  assert.equal((await api(app.url, astridCookie, 'PUT', `/api/staff/${id}`, { name, role: 'viewer', version })).status, 200);
+  await typeInto('#staff-name', 'Tobias S.');
+  await page.click('#staff-save');
+  await focusSeen(page, 'staff-conflict');
+  await press('Apply resolved values');
+  await focusSeen(page, 'staff-save');
+  await page.click('#staff-save');
+  await page.wait(`!document.querySelector('#staff-role')?.getBoundingClientRect().width`, 'the dialog closed');
+  const saved = await find();
+  assert.deepEqual([saved.name, saved.role], ['Tobias S.', 'viewer']);
+});
+
 test('Notes: written by staff, hidden from the customer', { timeout: 240000 }, async () => {
   await signedInAs(INGRID, 'Ingrid Solberg');
   await open(`/tenants/${tenantId}/notes`);

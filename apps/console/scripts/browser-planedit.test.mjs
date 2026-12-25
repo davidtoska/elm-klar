@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, CLOCK, checkPage, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { api, CLOCK, checkPage, focusSeen, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
 
 const ASTRID = { email: 'astrid@fjordbase.example', password: 'console-admin-1' };
 const TODAY = CLOCK.slice(0, 10);
@@ -112,4 +112,48 @@ test('S23 an amount that is no amount is said at its field; leaving asks once, a
   await settled('Plans');
   await go('/audit');
   await settled('Audit log');
+});
+
+test('console-f3-1 on a plan: details someone else changed are compared, and nothing that is written is lost', { timeout: 240000 }, async () => {
+  await open('/plans');
+  await settled('Plans');
+  const cookie = await sessionCookie(app.url, ASTRID);
+  const plan = (await api(app.url, cookie, 'GET', '/api/plans')).body.items.find((p) => p.key === 'growth');
+  await open(`/plans/${plan.id}/edit`);
+  await settled('Growth');
+  const { version, name, limits, features } = plan;
+  assert.equal((await api(app.url, cookie, 'PUT', `/api/plans/${plan.id}`, { version, name, description: 'Theirs', limits, features })).status, 200);
+  await page.text('#planedit-description', 'Mine');
+  await page.text('#planedit-limit-storage_gb', '1,250');
+  await page.click('#planedit-save-details');
+  await focusSeen(page, 'planedit-conflict');
+  const press = (text) => page.evaluate(`Array.from(document.querySelectorAll('#planedit-conflict button')).find((b) => b.textContent.trim() === ${JSON.stringify(text)}).click()`);
+  await press('Use all yours');
+  await frames(page);
+  await press('Apply resolved values');
+  await focusSeen(page, 'planedit-save-details');
+  await page.click('#planedit-save-details');
+  await see(page, 'The plan is saved.');
+  const saved = (await api(app.url, cookie, 'GET', `/api/plans/${plan.id}`)).body;
+  assert.deepEqual([saved.description, saved.limits.find((l) => l.metric === 'storage_gb').included], ['Mine', 1250]);
+});
+
+test('console-f3-4, console-f3-8: a yearly price and a tier count in the comparison, and the numbers follow the language', { timeout: 240000 }, async () => {
+  const cookie = await sessionCookie(app.url, ASTRID);
+  const plan = (await api(app.url, cookie, 'GET', '/api/plans')).body.items.find((p) => p.key === 'growth');
+  await open(`/plans/${plan.id}/edit`);
+  await settled('Growth');
+  const compared = () => page.evaluate(`document.getElementById('planedit-compare').innerText`);
+  assert.match(await compared(), /0 of \d+ fields/);
+  await page.text('#' + (await field('Price 1, Per year')), '15500');
+  assert.equal(await page.evaluate(`document.getElementById('planedit-tier-upto-1').value`), '10,000,000');
+  await page.text('#planedit-tier-unit-1', 'many');
+  await page.click('#planedit-add-version');
+  await focusSeen(page, 'planedit-tier-problem');
+  await page.text('#planedit-tier-unit-1', '0.0005');
+  await page.click('#planedit-add-version');
+  await see(page, 'The price version is added.');
+  await page.wait(`/2 of \\d+ fields/.test(document.getElementById('planedit-compare').innerText)`, 'two differences');
+  assert.ok((await compared()).includes('up to 10,000,000: 0.0005'), await compared());
+  assert.deepEqual(await checkPage(page), []);
 });

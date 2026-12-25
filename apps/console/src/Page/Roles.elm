@@ -557,7 +557,14 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { settled | newErrors = failure.fields }, Cmd.none, failed failure )
+                    ( { settled | newErrors = failure.fields }
+                    , Cmd.none
+                    , if failure.status == 422 then
+                        Context.refused [ ( "name", "new-role-name" ), ( "description", "new-role-description" ), ( "baseRoleId", "new-role-base" ) ] failure
+
+                      else
+                        failed failure
+                    )
 
 
 defaultBase : Model -> Select.State Int

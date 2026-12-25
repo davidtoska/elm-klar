@@ -1,6 +1,7 @@
 module Api exposing
     ( Failure
     , Keys
+    , changedMeanwhile
     , fieldMessage
     , fieldUnder
     , fingerprint
@@ -46,6 +47,17 @@ type alias Failure =
     , fields : Dict String String
     , current : Maybe Encode.Value
     }
+
+
+{-| The record as it is now, when the server refused a save because someone else saved the record first.
+-}
+changedMeanwhile : Decoder a -> Failure -> Maybe a
+changedMeanwhile decoder failure =
+    if failure.status == 409 && failure.code == "conflict" then
+        failure.current |> Maybe.andThen (Decode.decodeValue decoder >> Result.toMaybe)
+
+    else
+        Nothing
 
 
 fieldMessage : String -> Failure -> Maybe String

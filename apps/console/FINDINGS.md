@@ -329,3 +329,22 @@ Library, not worked around:
 - `Klar.Modal.close` in the same update as a focus that is sent somewhere else: its documentation says that focus outside the dialog stays there. When the opener is
   gone, the dialog's own way back can run some 10 ms after the other focus and move it to the start of the page. Seen in three of five removals of a domain on
   Security, where the focus is sent to the domain field when the new list comes. The focus is not lost, only further away.
+
+## After a third fresh tester (25 Dec)
+
+Ten findings (console-f1-1 again, console-f3-1 to f3-9). The first is the library fault above and still stands. The other nine are mended:
+
+- **Someone else saved first.** `src/Conflict.elm` shows the two versions over the form and gives the merged draft back; the next save carries the newer version. A change to
+  something the form does not show asks nothing: the save goes again by itself. The endpoint drawer said "Compare and choose" with nothing to compare, and so did the role of a staff
+  member. A role's name, Security and a plan's details took the other version and threw away what was written. They all use the same module now.
+  The tenant, the platform settings and the flag editor had views of their own, and keep them.
+- **Security** saves one card at a time. What is written on the other cards stays; a save used to reset them.
+- **The focus**: a wrong two-step code goes back to the first box. A staff member who is switched off or on moves in the list (the active come first), so the menu
+  button lost the focus when its row moved; it is given back when the new list comes. The same goes for a note after it is posted. A refused save on Security, the
+  password, the name on Profile, a new role, a plan change and a new rollout goes to its field.
+- **The search** finds a word inside a name, not only the start of it. The middle of a word is still no hit. A key found by its prefix opened an organisation with the
+  key's number, and keys and requests were left out of the Search page; both are mended.
+- **Compare versions** has every price in every currency and the tiers of each metric, with a switch for the differences only.
+- **Numbers in the plan editor** are written in the reader's language, and follow a change of language while something is typed.
+- **A closed organisation** offers a member only what the member may do.
+- **English dates in a server message** stay ISO, as the English date field writes them; the Norwegian message has the Norwegian form.

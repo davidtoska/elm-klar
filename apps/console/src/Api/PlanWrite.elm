@@ -1,15 +1,17 @@
-module Api.PlanWrite exposing (TierRow, currencies, detailsBody, metrics, money, parseDecimal, tiersOk, versionBody)
+module Api.PlanWrite exposing (TierRow, countText, currencies, detailsBody, limitTexts, metrics, money, parseDecimal, readLimits, readTiers, rewrite, tierTexts, unitText, versionBody)
 
-{-| The numbers and bodies of the plan editor (E5): decimal texts as whole minor units, and the JSON of
-a plan update and of a new price version. A text that does not parse gives `Nothing`, so nothing is sent.
+{-| The numbers and bodies of the plan editor (E5): the numbers of a plan written as the reader writes them and
+read back, and the JSON of a plan update and of a new price version. A text that does not parse gives `Nothing`, so nothing is sent.
 -}
 
-import Api.Plans exposing (Plan)
+import Api.Plans exposing (Limit, Plan, Tier)
 import Dict exposing (Dict)
 import Json.Encode as Encode
 import Klar.Date as Date exposing (Date)
+import Klar.Format as Format
 import Klar.Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
+import Klar.NumberInput as NumberInput
 
 
 type alias TierRow =
@@ -28,29 +30,93 @@ metrics =
     [ "api_calls", "events_delivered", "storage_gb" ]
 
 
-parseDecimal : Int -> String -> Maybe Int
-parseDecimal places raw =
+{-| A number from 0 with at most so many decimals, as a whole number of its smallest part.
+-}
+parseDecimal : Locale -> Int -> String -> Maybe Int
+parseDecimal locale places raw =
+    NumberInput.parse locale raw
+        |> Maybe.andThen
+            (\number ->
+                let
+                    scaled =
+                        number * toFloat (10 ^ places)
+                in
+                if number >= 0 && abs (scaled - toFloat (round scaled)) < 0.001 then
+                    Just (round scaled)
+
+                else
+                    Nothing
+            )
+
+
+countText : Locale -> Int -> String
+countText =
+    Format.int
+
+
+{-| A unit price in millionths: 400 is "0.0004", and "0,0004" in Norwegian.
+-}
+unitText : Locale -> Int -> String
+unitText locale micro =
+    Format.decimalUpTo locale 6 (toFloat micro / 1000000)
+
+
+{-| The same number after a change of language; a text that is no number stays as it is.
+-}
+rewrite : Locale -> Locale -> Int -> (Locale -> Int -> String) -> String -> String
+rewrite from to places write text =
+    parseDecimal from places text |> Maybe.map (write to) |> Maybe.withDefault text
+
+
+limitTexts : Locale -> Plan -> Dict String String
+limitTexts locale plan =
+    List.map (\l -> ( l.metric, countText locale l.included )) plan.limits |> Dict.fromList
+
+
+readLimits : Locale -> Plan -> Dict String String -> Maybe (List Limit)
+readLimits locale plan texts =
+    List.map (\l -> Dict.get l.metric texts |> Maybe.andThen (parseDecimal locale 0) |> Maybe.map (\included -> { l | included = included })) plan.limits
+        |> every
+
+
+{-| The tiers of every metric and currency; the key is the two with a slash between.
+-}
+tierTexts : Locale -> List Tier -> Dict String (List TierRow)
+tierTexts locale tiers =
     let
-        digits text =
-            not (String.isEmpty text) && String.all Char.isDigit text
+        add t =
+            Dict.update (t.metric ++ "/" ++ t.currency)
+                (\old -> Just (Maybe.withDefault [] old ++ [ { upTo = Maybe.map (countText locale) t.upTo |> Maybe.withDefault "", unit = unitText locale t.unitMicro } ]))
     in
-    case String.split "." (String.replace "," "." (String.trim raw)) of
-        [ whole ] ->
-            if digits whole then
-                Maybe.map (\w -> w * 10 ^ places) (String.toInt whole)
+    List.foldl add Dict.empty tiers
 
-            else
-                Nothing
 
-        [ whole, fraction ] ->
-            if digits whole && (fraction == "" || digits fraction) && String.length fraction <= places then
-                Maybe.map2 (\w f -> w * 10 ^ places + f) (String.toInt whole) (String.toInt (String.padRight places '0' fraction) |> Maybe.withDefault 0 |> Just)
+{-| Nothing when one of them is no number the server can take: whole limits, unit prices with up to six decimals.
+-}
+readTiers : Locale -> Dict String (List TierRow) -> Maybe (List Tier)
+readTiers locale tiers =
+    let
+        tier key row =
+            case String.split "/" key of
+                [ metric, currency ] ->
+                    Maybe.map2 (Tier metric currency)
+                        (if String.isEmpty (String.trim row.upTo) then
+                            Just Nothing
 
-            else
-                Nothing
+                         else
+                            parseDecimal locale 0 row.upTo |> Maybe.map Just
+                        )
+                        (parseDecimal locale 6 row.unit)
 
-        _ ->
-            Nothing
+                _ ->
+                    Nothing
+    in
+    Dict.toList tiers |> List.concatMap (\( key, rows ) -> List.map (tier key) rows) |> every
+
+
+every : List (Maybe a) -> Maybe (List a)
+every =
+    List.foldr (Maybe.map2 (::)) (Just [])
 
 
 money : Locale -> String -> Int -> String
@@ -61,79 +127,29 @@ money locale currency minor =
         |> Maybe.withDefault (String.fromInt minor)
 
 
-detailsBody : Plan -> { a | name : String, description : String, limits : Dict String String } -> Maybe Encode.Value
-detailsBody plan model =
+detailsBody : Plan -> { a | name : String, description : String } -> List Limit -> Encode.Value
+detailsBody plan model limits =
     let
         limit l =
-            Dict.get l.metric model.limits
-                |> Maybe.andThen (parseDecimal 0)
-                |> Maybe.map
-                    (\included ->
-                        Encode.object
-                            [ ( "metric", Encode.string l.metric )
-                            , ( "included", Encode.int included )
-                            , ( "hardCap", Encode.bool l.hardCap )
-                            ]
-                    )
-
-        encoded =
-            List.map limit plan.limits
-    in
-    if List.any ((==) Nothing) encoded then
-        Nothing
-
-    else
-        Just
-            (Encode.object
-                [ ( "version", Encode.int plan.version )
-                , ( "name", Encode.string model.name )
-                , ( "description", Encode.string model.description )
-                , ( "limits", Encode.list identity (List.filterMap identity encoded) )
-                , ( "features", Encode.list Encode.string plan.featureKeys )
+            Encode.object
+                [ ( "metric", Encode.string l.metric )
+                , ( "included", Encode.int l.included )
+                , ( "hardCap", Encode.bool l.hardCap )
                 ]
-            )
-
-
-{-| Every tier is a number the server can take: whole limits, unit prices with up to six decimals.
--}
-tiersOk : Dict String (List TierRow) -> Bool
-tiersOk tiers =
-    List.all ((/=) Nothing) (tierValues tiers)
-
-
-tierValues : Dict String (List TierRow) -> List (Maybe Encode.Value)
-tierValues tiers =
-    let
-        tier key row =
-            case String.split "/" key of
-                [ metric, currency ] ->
-                    Maybe.map2
-                        (\upTo unit ->
-                            Encode.object
-                                [ ( "metric", Encode.string metric )
-                                , ( "currency", Encode.string currency )
-                                , ( "upTo", upTo )
-                                , ( "unitPriceMicro", Encode.int unit )
-                                ]
-                        )
-                        (if String.isEmpty (String.trim row.upTo) then
-                            Just Encode.null
-
-                         else
-                            parseDecimal 0 row.upTo |> Maybe.map Encode.int
-                        )
-                        (parseDecimal 6 row.unit)
-
-                _ ->
-                    Nothing
     in
-    Dict.toList tiers |> List.concatMap (\( key, rows ) -> List.map (tier key) rows)
+    Encode.object
+        [ ( "version", Encode.int plan.version )
+        , ( "name", Encode.string model.name )
+        , ( "description", Encode.string model.description )
+        , ( "limits", Encode.list limit limits )
+        , ( "features", Encode.list Encode.string plan.featureKeys )
+        ]
 
 
 versionBody :
     Plan
     -> { effective : Maybe Date, prices : List { code : String, monthly : Money, annual : Money, seat : Money } }
-    -> Dict String (List TierRow)
+    -> List Tier
     -> Encode.Value
 versionBody plan values tiers =
     let
@@ -144,10 +160,18 @@ versionBody plan values tiers =
                 , ( "annualMinor", Money.encodeMinor p.annual )
                 , ( "seatMinor", Money.encodeMinor p.seat )
                 ]
+
+        tier t =
+            Encode.object
+                [ ( "metric", Encode.string t.metric )
+                , ( "currency", Encode.string t.currency )
+                , ( "upTo", Maybe.map Encode.int t.upTo |> Maybe.withDefault Encode.null )
+                , ( "unitPriceMicro", Encode.int t.unitMicro )
+                ]
     in
     Encode.object
         [ ( "version", Encode.int plan.version )
         , ( "effectiveFrom", Encode.string (Maybe.map Date.toIso values.effective |> Maybe.withDefault "") )
         , ( "prices", Encode.list price values.prices )
-        , ( "tiers", Encode.list identity (List.filterMap identity (tierValues tiers)) )
+        , ( "tiers", Encode.list tier tiers )
         ]

@@ -167,6 +167,9 @@ test('a role in use cannot be deleted: the dialog says how many; a new role can'
   const night = roles.find((r) => r.name === 'Night crew');
   await open(`/tenants/${tenantId}/roles/${night.id}`);
   await page.wait(`!!document.getElementById('role-add-members-open')`, 'the add members button');
+  // the cards above grow when they are read: a press on the way would land beside the button
+  await page.wait(`!document.querySelector('main [aria-busy="true"]')`, 'loading to end');
+  await frames(page);
   await press('Add members');
   await page.wait(`!!document.getElementById('role-add-members')`, 'the picker');
   const at = await page.evaluate(`(() => { const r = document.getElementById('role-add-members').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);

@@ -132,7 +132,7 @@ func putRole(c *Ctx) (any, error) {
 			return nil, err
 		}
 		return nil, &Problem{Status: 409, Code: "conflict", Fields: map[string]string{}, Current: current,
-			Message: c.Say("Someone else changed this role. Reload and try again.", "Noen andre har endret denne rollen. Last inn på nytt og prøv igjen.")}
+			Message: c.Say("Someone else changed this role. Compare and choose.", "Noen andre har endret denne rollen. Sammenlign og velg.")}
 	}
 	var cs []change
 	if in.Name != m.Name {

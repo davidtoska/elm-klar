@@ -6,6 +6,7 @@ module Copy.PlanEdit exposing
     , archived
     , badNumbers
     , badTiers
+    , changedMeanwhile
     , compareA
     , compareB
     , compareTitle
@@ -34,6 +35,7 @@ module Copy.PlanEdit exposing
     , seat
     , stayOn
     , tierCurrency
+    , tierLine
     , tierMetric
     , tierUnit
     , tierUpTo
@@ -250,6 +252,23 @@ versionAdded locale =
 badNumbers : Locale -> String
 badNumbers locale =
     pick locale "Sjekk grensene: hele tall fra 0." "Check the limits: whole numbers from 0."
+
+
+{-| One tier in a line of the comparison.
+-}
+tierLine : Locale -> Maybe String -> String -> String
+tierLine locale upTo unit =
+    case upTo of
+        Just limit ->
+            pick locale ("opp til " ++ limit ++ ": " ++ unit) ("up to " ++ limit ++ ": " ++ unit)
+
+        Nothing ->
+            pick locale ("over: " ++ unit) ("above: " ++ unit)
+
+
+changedMeanwhile : Locale -> String
+changedMeanwhile locale =
+    pick locale "Noen andre endret denne planen. Det du har skrevet, er beholdt." "Someone else changed this plan. What you have written is kept."
 
 
 compareTitle : Locale -> String

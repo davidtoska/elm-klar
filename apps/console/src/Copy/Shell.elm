@@ -231,6 +231,12 @@ hitKind locale kind =
         "tenantDelivery" ->
             Locale.pick locale { nb = "Levering", en = "Delivery" }
 
+        "apiKey" ->
+            Locale.pick locale { nb = "API-nøkkel", en = "API key" }
+
+        "apiRequest" ->
+            Locale.pick locale { nb = "API-forespørsel", en = "API request" }
+
         "webhookEndpoint" ->
             Locale.pick locale { nb = "Endepunkt", en = "Endpoint" }
 
@@ -352,4 +358,4 @@ searchEmptyTitle locale =
 
 searchEmptyText : Locale -> String
 searchEmptyText locale =
-    Locale.pick locale { nb = "Du ser bare det rollen din har tilgang til. Prøv et annet ord.", en = "You see only what your role may read. Try another word." }
+    Locale.pick locale { nb = "Søket ser etter ord som begynner med teksten, i det rollen din har tilgang til. Prøv et annet ord.", en = "The search looks for words that start with the text, in what your role may read. Try another word." }

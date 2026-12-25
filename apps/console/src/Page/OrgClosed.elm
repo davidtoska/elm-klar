@@ -168,6 +168,12 @@ view context model =
         locale =
             Settings.locale context.settings
 
+        mayDownload =
+            Context.can context "org.update"
+
+        mayRestore =
+            Context.can context "billing.cancel"
+
         download id label name tail =
             Button.view
                 [ Button.secondary
@@ -186,7 +192,7 @@ view context model =
                 (\info ->
                     [ Card.view [ Card.title (Texts.closedTitle locale) ]
                         [ Layout.stack [ Layout.gap 3, Layout.id "org-closed" ]
-                            ([ Text.paragraph (Texts.closedBody locale info.name (info.closedAt |> Maybe.map (Format.date locale << Date.fromPosix (Settings.zone context.settings)) |> Maybe.withDefault "-")) ]
+                            ([ Text.paragraph (Texts.closedBody locale { download = mayDownload, restore = mayRestore } info.name (info.closedAt |> Maybe.map (Format.date locale << Date.fromPosix (Settings.zone context.settings)) |> Maybe.withDefault "-")) ]
                                 ++ (case info.deleteAfter of
                                         Just day ->
                                             [ Text.caption (Texts.closedDelete locale (Date.fromIso day |> Maybe.map (Format.date locale) |> Maybe.withDefault day)) ]
@@ -194,18 +200,19 @@ view context model =
                                         Nothing ->
                                             []
                                    )
-                                ++ [ Text.strong (Texts.closedDownloads locale)
-                                   , Layout.row [ Layout.gap 2, Layout.wrap ]
-                                        (if Context.can context "org.update" then
+                                ++ (if mayDownload then
+                                        [ Text.strong (Texts.closedDownloads locale)
+                                        , Layout.row [ Layout.gap 2, Layout.wrap ]
                                             [ download "closed-members" (Texts.downloadMembers locale) "members.csv" "members.csv"
                                             , download "closed-invoices" (Texts.downloadInvoices locale) "invoices.csv" "invoices.csv"
                                             , download "closed-audit" (Texts.downloadAudit locale) "audit.csv" "audit.csv"
                                             ]
+                                        ]
 
-                                         else
-                                            []
-                                        )
-                                   , if Context.can context "billing.cancel" then
+                                    else
+                                        []
+                                   )
+                                ++ [ if mayRestore then
                                         Layout.stack [ Layout.gap 2, Layout.alignStart ]
                                             [ Text.paragraph (Texts.restoreBilling locale)
                                             , Button.view [ Button.primary, Button.id "closed-restore", Button.loading model.busy, Button.onClick Restore, Button.settings context.settings ] (Texts.restore locale)

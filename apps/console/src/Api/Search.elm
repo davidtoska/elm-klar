@@ -1,6 +1,6 @@
 module Api.Search exposing (Hit, hitHref, request)
 
-{-| `GET /api/search?q=`: the exact "Go to" hits first, then at most eight per kind by prefix,
+{-| `GET /api/search?q=`: the exact "Go to" hits first, then at most eight per kind where a word starts with the text,
 only what the caller may read. The palette and the Search page both ask through here.
 -}
 
@@ -43,6 +43,9 @@ hitHref hit =
     case hit.kind of
         "member" ->
             Route.href (Route.TenantMember hit.tenantId hit.id)
+
+        "apiKey" ->
+            Route.href (Route.TenantApiKeys hit.tenantId)
 
         "delivery" ->
             Route.href (Route.Delivery hit.label)
