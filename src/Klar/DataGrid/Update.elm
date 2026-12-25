@@ -402,7 +402,7 @@ acted msg state =
                     )
                     s.typed
                 )
-                { s | cell = Just { row = cell.row, column = cell.column }, anchor = Nothing }
+                (leftEmpty [ cell ] { s | cell = Just { row = cell.row, column = cell.column }, anchor = Nothing })
             , Cmd.none
             )
 
@@ -418,7 +418,16 @@ acted msg state =
                     ( s, Cmd.none )
 
                 Nothing ->
-                    ( writeBlock how writes s, Cmd.none )
+                    ( writeBlock how
+                        writes
+                        (if how == Clear then
+                            leftEmpty writes.cells s
+
+                         else
+                            s
+                        )
+                    , Cmd.none
+                    )
 
         Copying rangeText ->
             ( { s | clip = Just rangeText, rounds = s.rounds + 1 }, Cmd.none )
@@ -516,6 +525,23 @@ writeBlock how writes s =
             record (Cells how writes.done) writes.at.row writes.at.column s.typed next (pinAll writes.pins { s | rounds = s.rounds + 1 })
     in
     { recorded | said = Just { what = SaidWrite how { done = writes.done, total = writes.total }, flip = nextFlip s } }
+
+
+{-| Emptying a cell answers a problem the server found in it (`rejected`) also when the
+cell was empty already, as the cells of an import that hold an unread text are: the user
+says that it is to be empty. Such a problem would otherwise show for as long as the cell is.
+-}
+leftEmpty : List { a | row : String, column : String } -> StateData -> StateData
+leftEmpty cells s =
+    let
+        forget cell =
+            Dict.update cell.row (Maybe.map (Dict.filter (\column found -> column /= cell.column || found.shown /= "")))
+    in
+    if Dict.isEmpty s.server then
+        s
+
+    else
+        { s | server = List.foldl forget s.server cells }
 
 
 {-| Every other announcement ends differently, so the same words are read again.

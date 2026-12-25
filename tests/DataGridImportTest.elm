@@ -6,10 +6,12 @@ server found is shown with `rejected` before anything is edited.
 
 import Dict
 import Expect
+import Json.Encode as Encode
 import Klar.DataGrid as Grid
 import Klar.Ids as Ids
 import Klar.Remote as Remote exposing (Remote)
 import Test exposing (Test, describe, test)
+import Test.Html.Event as Event
 import Test.Html.Query as Query
 import Test.Html.Selector as S
 
@@ -110,6 +112,40 @@ suite =
                 Expect.equal
                     ( True, [ { id = "1", item = "Hammer", count = Just 3 }, { id = "2", item = "Saw", count = Just 12 } ] )
                     ( Grid.canSave (gridAttributes done) done.grid, corrected done preview.lines )
+        , test "Delete on the empty cell leaves it empty: the problem is answered, with nothing changed" <|
+            \_ ->
+                let
+                    read =
+                        fileRead preview { lines = Remote.NotAsked, grid = Grid.init "import-grid" }
+
+                    keyDown =
+                        Event.custom "keydown"
+                            (Encode.object
+                                [ ( "key", Encode.string "Delete" )
+                                , ( "ctrlKey", Encode.bool False )
+                                , ( "metaKey", Encode.bool False )
+                                , ( "shiftKey", Encode.bool False )
+                                , ( "altKey", Encode.bool False )
+                                ]
+                            )
+                in
+                Grid.view identity (gridAttributes read) read.grid
+                    |> Query.fromHtml
+                    |> Query.find [ S.id (Grid.cellId Ids.string read.grid "2" count) ]
+                    |> Event.simulate keyDown
+                    |> Event.toResult
+                    |> Result.map
+                        (\msg ->
+                            let
+                                after =
+                                    Tuple.first (Grid.update msg read.grid)
+                            in
+                            { problems = Grid.problems (gridAttributes read) after |> List.length
+                            , canSave = Grid.canSave (gridAttributes read) after
+                            , changes = Grid.changes (gridAttributes read) after |> List.length
+                            }
+                        )
+                    |> Expect.equal (Ok { problems = 0, canSave = True, changes = 0 })
         , test "filling an empty grid with setCells is the user's change, which an undo takes away" <|
             \_ ->
                 let

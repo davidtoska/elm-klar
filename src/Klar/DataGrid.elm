@@ -293,7 +293,9 @@ text in the problem, so the user can see what the file said.
         , Cmd.none
         )
 
-A problem goes away when the user corrects its cell, and `canSave` is `False` until all are.
+A problem goes away when the user corrects its cell, or presses Delete on it to leave an
+optional value out (say so in the problem: "“12 pcs” is not a number. Delete leaves it
+empty"), and `canSave` is `False` until all are.
 A rule of the column that the cell breaks is shown before the server's problem, so an empty
 cell of a `required` column says that it is required: leave `required` off a column whose
 raw text you quote (the server's problem holds the cell back just as well). To save, send
@@ -2045,7 +2047,8 @@ marked invalid (`aria-invalid`, described by the message), it is listed by
 cell the user changed while the request was on its way shows nothing, and so does a
 cell whose row the application refreshed with another value. Typing, a paste, a fill
 or emptying the cell hides it at once; an undo, or typing the same value again,
-shows it again (the server refused that value).
+shows it again (the server refused that value). Delete on a cell that is empty already
+answers its problem for good: the user wants it empty.
 
 The problems of the rows named replace what those rows had; other rows keep theirs,
 so rows saved one by one each keep their own answer. They are forgotten by `accept`
