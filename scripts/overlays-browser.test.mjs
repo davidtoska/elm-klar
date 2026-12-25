@@ -3,8 +3,9 @@
 //   1. Focus after a close: back to the opener (or to klar-page-start when that is gone),
 //      but never away from an element that the same update sent it to. Modal, Drawer,
 //      ConfirmDialog, a ConfirmDialog over a Modal, and Popover; both orders of the batch.
-//   2. Toasts never lie on the title, the close button, the first field or the footer of the
-//      open dialog, in browsers with and without CSS anchor positioning.
+//   2. Toasts never lie on the open dialog, in browsers with and without CSS anchor
+//      positioning, whether they or the dialog came first; and the dialog does not move when
+//      they go away.
 //   3. The page does not move when a dialog opens: an AppShell and a page that scrolls.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -482,7 +483,10 @@ test('a dialog and the page around it', { timeout: 600000 }, async t => {
         return [0.02, 0.5, 0.98].every(x => { const p = document.elementFromPoint(r.x + r.width * x, r.y + r.height / 2); return p && dialog.contains(p) && (e.contains(p) || p.contains(e)); }); };
       const stack = document.querySelector('.klar-toasts').getBoundingClientRect();
       const whole = [...document.querySelectorAll('.klar-toast')].map(e => e.getBoundingClientRect()).filter(r => r.top >= stack.top - 1 && r.bottom <= stack.bottom + 1 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight).length;
-      return { title: free('.klar-modal__header'), close: free('.klar-modal__close button'), field: free('#first'), footer: free('.klar-modal__footer'), seen: whole > 0 };
+      const d = dialog.querySelector('.klar-modal__dialog').getBoundingClientRect();
+      const beside = [...document.querySelectorAll('.klar-toast')].map(e => e.getBoundingClientRect()).every(r => Math.min(r.right, stack.right) <= d.left || r.left >= d.right || Math.min(r.bottom, stack.bottom) <= d.top || Math.max(r.top, stack.top) >= d.bottom);
+      const inside = d.top >= 0 && d.left >= 0 && d.bottom <= innerHeight && d.right <= innerWidth;
+      return { title: free('.klar-modal__header'), close: free('.klar-modal__close button'), field: free('#first'), footer: free('.klar-modal__footer'), dialog: beside, inside, seen: whole > 0 };
     })()`);
     if (process.env.KLAR_SHOTS) {
       const shot = await b.send('Page.captureScreenshot', { format: 'png' });
@@ -541,6 +545,43 @@ test('a dialog and the page around it', { timeout: 600000 }, async t => {
       }
       free();
     } finally {
+      await b.setViewport(1024, 768);
+    }
+  });
+
+  await t.test('a toast that comes while a dialog is open makes room, and the dialog stays where it is when it goes', async () => {
+    const box = () => b.evaluate(`(() => { const d = document.querySelector('.klar-modal__dialog').getBoundingClientRect(), toast = document.querySelector('.klar-toast')?.getBoundingClientRect(); return { top: d.top, bottom: d.bottom, left: d.left, right: d.right, toast: toast && { top: toast.top, bottom: toast.bottom, left: toast.left, right: toast.right } }; })()`);
+    const failed = [];
+    try {
+      for (const reduced of [false, true]) {
+        await b.send('Emulation.setEmulatedMedia', { features: reduced ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : [] });
+        for (const [width, height] of [[1280, 900], [764, 485], [390, 844]]) {
+          for (const query of ['kind=modal&size=sm', 'kind=modal&size=lg&tall', 'kind=modal&size=md&tall&actions=body', 'kind=drawer&tall', 'kind=confirm']) {
+            await b.setViewport(width, height);
+            await go(query);
+            await b.evaluate(`document.getElementById('opener').click()`);
+            await b.wait(`!!document.querySelector('.klar-modal__dialog')?.contains(document.activeElement)`, 'the dialog');
+            await wait(300);
+            const before = await box();
+            await b.evaluate(`document.getElementById('push').click()`);
+            await b.wait(`!!document.querySelector('.klar-toast')`, 'the toast');
+            await wait(300);
+            const during = await box();
+            const { toast } = during;
+            const clear = toast.right <= during.left || toast.left >= during.right || toast.bottom <= during.top || toast.top >= during.bottom;
+            if (!clear || toast.top < 0 || toast.bottom > height || toast.left < 0 || toast.right > width) failed.push(`${query} at ${width}x${height}: ${JSON.stringify(during)}`);
+            if (/tall/.test(query) && Math.abs(before.bottom - during.bottom) > 1) failed.push(`${query} at ${width}x${height}: the footer moved from ${before.bottom} to ${during.bottom}`);
+            await b.evaluate(`document.querySelector('.klar-toast button[aria-label]').click()`);
+            await b.wait(`!document.querySelector('.klar-toast')`, 'the toast went');
+            await wait(150);
+            const after = await box();
+            if (Math.abs(after.top - during.top) > 1 || Math.abs(after.bottom - during.bottom) > 1) failed.push(`${query} at ${width}x${height}${reduced ? ', reduced motion' : ''}: the dialog moved from ${during.top} to ${after.top} when the toast went`);
+          }
+        }
+      }
+      assert.deepEqual(failed, []);
+    } finally {
+      await b.send('Emulation.setEmulatedMedia', { features: [] });
       await b.setViewport(1024, 768);
     }
   });

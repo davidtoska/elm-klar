@@ -164,7 +164,7 @@ onDismiss toMsg =
 
 
 {-| Adds "Mark loaded as read", sending only the ids of loaded unread items.
-The action is disabled when there are none.
+The action is inactive when there are none, and keeps the focus of whoever pressed it.
 -}
 onReadAll : (List id -> msg) -> Attribute id msg
 onReadAll toMsg =
@@ -285,7 +285,7 @@ view attributes data =
                             Html.text ""
                     , case c.onReadAll of
                         Just toMsg ->
-                            Button.view [ Button.small, Button.disabled (List.isEmpty unread), Button.onClick (toMsg (List.map (\(Notification item) -> item.id) unread)) ] (pick "Mark loaded as read" "Merk innlastede som lest")
+                            Button.view [ Button.small, Button.ariaDisabled (List.isEmpty unread), Button.onClick (toMsg (List.map (\(Notification item) -> item.id) unread)) ] (pick "Mark loaded as read" "Merk innlastede som lest")
 
                         Nothing ->
                             Html.text ""

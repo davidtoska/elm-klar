@@ -54,9 +54,8 @@ forget one:
     content, so the next `Tab` does not start at the top of the window. Focus that the
     application moved in the same update stays where it put it
     ([`Modal.close`](Klar-Modal#close)).
-  - **The toasts stay reachable.** While a dialog is open they stand beside it,
-    above it or over the end of its body (they never cover the title, the close
-    button, the first field or the footer), and are the last stop of the
+  - **The toasts stay reachable.** While a dialog is open they stand beside it
+    or above it, never on it, and are the last stop of the
     `Tab` loop of the dialog: after the footer, `Tab` goes through the buttons of
     the toasts and then back to the first element of the dialog.
 

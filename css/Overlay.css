@@ -28,10 +28,36 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
   position: fixed;
   inset: 0;
   z-index: var(--klar-z-modal);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--klar-space-6);
+  --_edge: var(--klar-space-6);
+  --_band: var(--_edge);
+  --klar-toast-band: 128px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(var(--_band), 1fr) minmax(0, auto) minmax(var(--_edge), 1fr);
+  justify-items: center;
+  padding-inline: var(--_edge);
+  /* A band that opened stays until the dialog closes: the wait never ends while it is open, and a dialog that opens starts without one. So nothing moves under the pointer when a toast goes away. The delay is !important against the one of reduced motion. */
+  transition: grid-template-rows 0s linear 100000s, padding-top 0s linear 100000s;
+  transition-delay: 100000s !important;
+}
+/* The band: a dialog in the middle of the window stays there when it has that much room above it, and else begins below it. One toast high (104px), with the space around it. Only while there are toasts, and only in a window that has no room for them beside the dialog: its width, and 280px and the space around them, on each side for a dialog and on one for a drawer. */
+@media (max-width: 1023px) {
+  :root:has(.klar-toast) .klar-modal--sm:not(.klar-modal--side) { --_band: var(--klar-toast-band); transition: none; }
+}
+@media (max-width: 1183px) {
+  :root:has(.klar-toast) .klar-modal--md:not(.klar-modal--side) { --_band: var(--klar-toast-band); transition: none; }
+}
+@media (max-width: 1423px) {
+  :root:has(.klar-toast) .klar-modal--lg:not(.klar-modal--side) { --_band: var(--klar-toast-band); transition: none; }
+}
+@media (max-width: 671px) {
+  :root:has(.klar-toast) .klar-modal--side.klar-modal--sm { --_band: var(--klar-toast-band); transition: none; }
+}
+@media (max-width: 791px) {
+  :root:has(.klar-toast) .klar-modal--side.klar-modal--md { --_band: var(--klar-toast-band); transition: none; }
+}
+@media (max-width: 1031px) {
+  :root:has(.klar-toast) .klar-modal--side.klar-modal--lg { --_band: var(--klar-toast-band); transition: none; }
 }
 .klar-modal--sm { --klar-modal-w: 400px; }
 .klar-modal--md { --klar-modal-w: 560px; }
@@ -53,6 +79,10 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
 :root:not(:has(.klar-modal__dialog:focus-within, .klar-palette__panel:focus-within, .klar-toasts:focus-within, .klar-popover__popup:focus-within, .klar-toasts--recover, .klar-modal-lock))
   .klar-popover__popup:not(:has(.klar-popover__popup)) > .klar-modal__guard {
   animation: klar-focus-lost 1ms 60ms;
+}/* A dialog takes focus back sooner: until then Escape does not reach it. It looks where focus is before it moves it, so a dialog that is just opening is left alone. */
+:root:not(:has(.klar-modal__dialog:focus-within, .klar-palette__panel:focus-within, .klar-toasts:focus-within, .klar-popover__popup:focus-within, .klar-toasts--recover))
+  .klar-modal__dialog:not(:has(.klar-popover__popup)) > .klar-modal__guard.klar-modal__guard {
+  animation-delay: 16ms;
 }/* The guard of the toast stack is drawn only while the stack brings back the focus of a toast that went away, and it runs whatever has focus: it decides once. Focus on the body is brought back; focus anywhere else (a dialog the action opened, a field the application focused) ends the watch, so the stack never keeps the other guards waiting for good. */
 .klar-toasts > .klar-modal__guard {
   animation: klar-focus-lost 1ms 60ms;
@@ -102,6 +132,7 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
 }
 .klar-modal__dialog {
   position: relative;
+  grid-row: 2;
   display: flex;
   flex-direction: column;
   width: var(--klar-modal-w);
@@ -114,6 +145,9 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
   color: var(--klar-text);
   animation: klar-modal-in var(--klar-dur-slow) var(--klar-ease);
   outline: none;
+}
+.klar-modal--tall:not(.klar-modal--side) {
+  grid-template-rows: var(--_band) minmax(0, 1fr) var(--_edge);
 }
 .klar-modal--tall > .klar-modal__dialog {
   height: 100%;
@@ -198,8 +232,10 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
 .klar-modal__footer { flex-wrap: wrap; }
 .klar-modal__footer-start { flex: 1 1 auto; }/* Side panel (drawer) */
 .klar-modal--side {
-  padding: 0;
+  --_edge: 0px;
+  display: flex;
   align-items: stretch;
+  padding: var(--_band) 0 0;
 }
 .klar-modal--side > .klar-modal__dialog {
   height: 100%;
@@ -233,11 +269,8 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
   40% { transform: scale(1.012); }
 }
 @media (max-width: 640px) {
-  .klar-modal {
-    padding: var(--klar-space-2);
-  }
-  .klar-modal--side {
-    padding: 0;
+  .klar-modal:not(.klar-modal--side) {
+    --_edge: var(--klar-space-2);
   }
   .klar-modal__header,
   .klar-modal__footer {
@@ -345,13 +378,10 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
   overflow: hidden auto;
 }
 :root:has(.klar-modal-lock) .klar-toast { flex: none; }
-/* While a dialog or a drawer is open (the one on top: the others are inert) the toasts never lie on its title, its close button, its first field or its footer. The first of these places with room is taken: beside it, at the bottom of the window (from 280px to the 380px they have on a page); above it, for a dialog with room for one toast there; or over the end of its body, just above the footer. Without a footer the form's own row of actions may stand at the end of the body: its height (--_actions) is kept free there. The row scrolls with the body, so it cannot be the anchor itself. The stack fills the place, takes no clicks itself, stands at the bottom of it and scrolls when there are more toasts than that. */
+/* While a dialog or a drawer is open (the one on top: the others are inert) no toast ever lies on it. The first of these places with room is taken: beside it, at the bottom of the window (from 280px to the 380px they have on a page), or above it. Where there is no room beside it, the dialog leaves a band at the top of the window while there are toasts (see .klar-modal), so there is always room above. The stack fills the place, takes no clicks itself, stands at the bottom of it and scrolls when there are more toasts than that. */
 @supports (anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a) {
   .klar-modal:not([inert]) > .klar-modal__dialog { anchor-name: --klar-dialog; }
-  .klar-modal:not([inert]) > .klar-modal__dialog > .klar-modal__header { anchor-name: --klar-dialog-header; }
-  .klar-modal:not([inert]) > .klar-modal__dialog > .klar-modal__footer { anchor-name: --klar-dialog-footer; }
   :root:has(.klar-modal:not([inert])) .klar-toasts {
-    --_actions: 0px;
     top: var(--klar-space-4);
     bottom: var(--klar-space-4);
     left: calc(anchor(--klar-dialog right, 100vw) + var(--klar-space-4));
@@ -360,32 +390,30 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
     justify-self: end;
     max-width: none;
     max-height: none;
+    position-try-fallbacks: --klar-toasts-beside, --klar-toasts-above;
   }
   :root:has(.klar-modal--right:not([inert])) .klar-toasts {
     left: var(--klar-space-4);
     right: calc(anchor(--klar-dialog left, 100vw) + var(--klar-space-4));
     justify-self: start;
   }
-  /* Only with a toast in it: the browser remembers the place the stack took last, and one that an empty stack took in a low window (without the band below) can lie on the first field. A drawer fills the height, so there is never room above it, and a list of its own makes the browser forget its place when a dialog opens. */
-  :root:has(.klar-modal:not([inert])) .klar-toasts:has(.klar-toast) { position-try-fallbacks: --klar-toasts-beside, --klar-toasts-above, --klar-toasts-over-body, --klar-toasts-over-end; }
-  :root:has(.klar-modal--side:not([inert])) .klar-toasts:has(.klar-toast) { position-try-fallbacks: --klar-toasts-beside, --klar-toasts-over-body, --klar-toasts-over-end; }
   :root:has(.klar-modal:not([inert])) .klar-toasts > :first-child { margin-top: auto; }
-  /* `.klar-modal__end` is in the body only when there is no footer. The padding of the body and the row, and one line of buttons; on a phone two. */
-  :root:has(.klar-modal:not([inert]) .klar-form-actions):has(.klar-modal:not([inert]) > .klar-modal__dialog > .klar-modal__body > .klar-modal__end) .klar-toasts {
-    --_actions: calc(2 * var(--klar-space-4) + var(--klar-control));
+}
+/* On a page, while the focus is in a comment, a chat message or a form without a row of form actions: the button that sends it stays free. The toasts stand in their corner, below that row, when there is room, else above it. */
+@supports (anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a) {
+  .klar-comment-thread__composer:focus-within > .klar-comment-thread__footer,
+  .klar-ai-chat__composer:focus-within,
+  form:focus-within button[type="submit"] { anchor-name: --klar-send; }
+  :root:not(:has(.klar-modal:not([inert]), .klar-modal-lock, .klar-form-actions)):has(.klar-comment-thread__composer:focus-within, .klar-ai-chat__composer:focus-within, form:focus-within button[type="submit"]) .klar-toasts {
+    position-anchor: --klar-send;
+    top: max(0px, calc(anchor(bottom, 0px) + var(--klar-space-2)));
+    align-self: end;
+    position-try-fallbacks: --klar-toasts-over-send;
   }
-  @media (max-width: 640px) {
-    :root:has(.klar-modal:not([inert]) .klar-form-actions):has(.klar-modal:not([inert]) > .klar-modal__dialog > .klar-modal__body > .klar-modal__end) .klar-toasts {
-      --_actions: calc(2 * var(--klar-space-4) + 2 * var(--klar-control) + var(--klar-space-2));
-    }
-  }
-  /* A low window with no room beside the dialog (the width of the dialog and 312px on each side): a short dialog has no room above it either, and the end of its body is its first field. While there are toasts the dialog keeps below a band at the top of the window, one toast high, and the toasts stand in it. */
-  @media (max-height: 560px) and (max-width: 1183px) {
-    :root:has(.klar-toast) .klar-modal:not(.klar-modal--side) { padding-top: calc(104px + var(--klar-space-4) + var(--klar-space-2)); }
-  }
-  @media (max-height: 560px) and (max-width: 1423px) {
-    :root:has(.klar-toast) .klar-modal--lg:not(.klar-modal--side) { padding-top: calc(104px + var(--klar-space-4) + var(--klar-space-2)); }
-  }
+}
+@position-try --klar-toasts-over-send {
+  top: 0;
+  bottom: max(var(--klar-space-4), calc(anchor(top, 0px) + var(--klar-space-2)));
 }
 /* Beside the dialog, narrower than on a page. */
 @position-try --klar-toasts-beside {
@@ -394,36 +422,16 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
   min-width: 280px;
 }
 @position-try --klar-toasts-above {
-  bottom: calc(anchor(--klar-dialog-header top, 100dvh) + var(--klar-space-2));
-  left: var(--klar-space-4);
-  right: var(--klar-space-4);
-  justify-self: center;
-  max-width: calc(100% - 2 * var(--klar-space-4));
-  min-height: 96px;
-}
-/* From below the first field (96px: the padding, a label and a control), when there are 64px for it. The browser remembers the place it took last and keeps it while it fits, also for the next dialog, so this one must not fit a dialog where it would lie on the field. Without an anchor: as for a dialog that fills the window. */
-@position-try --klar-toasts-over-body {
-  top: calc(anchor(--klar-dialog-header bottom, 82px) + 96px);
-  bottom: calc(anchor(--klar-dialog-footer top, anchor(--klar-dialog bottom, 82px)) + var(--_actions, 0px) + var(--klar-space-2));
-  left: var(--klar-space-4);
-  right: var(--klar-space-4);
-  justify-self: center;
-  max-width: calc(100% - 2 * var(--klar-space-4));
-  min-height: 64px;
-}
-/* No room anywhere (a drawer in a very low window): the last 64px of the body. */
-@position-try --klar-toasts-over-end {
-  top: min(calc(anchor(--klar-dialog-header bottom, 82px) + 96px), calc(anchor(--klar-dialog-footer top, anchor(--klar-dialog bottom, calc(100dvh - 82px))) - var(--_actions, 0px) - 64px - var(--klar-space-2)));
-  bottom: calc(anchor(--klar-dialog-footer top, anchor(--klar-dialog bottom, 82px)) + var(--_actions, 0px) + var(--klar-space-2));
+  bottom: calc(anchor(--klar-dialog top, 100dvh) + var(--klar-space-2));
   left: var(--klar-space-4);
   right: var(--klar-space-4);
   justify-self: center;
   max-width: calc(100% - 2 * var(--klar-space-4));
 }
-/* A browser without anchor positioning cannot tell where the dialog is: while there are toasts the dialog keeps below a band at the top of the window, one toast high, and the toasts stand (and scroll) in it. */
+/* A browser without anchor positioning cannot tell where the dialog is: the band is there at every width, and the toasts stand (and scroll) in it. */
 @supports not ((anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a)) {
   :root:has(.klar-modal) .klar-toasts { max-height: 104px; }
-  :root:has(.klar-toast) .klar-modal { padding-top: calc(104px + 2 * var(--klar-space-4)); }
+  :root:has(.klar-toast) .klar-modal { --_band: var(--klar-toast-band); transition: none; }
 }
 .klar-toast {
   --_accent: var(--klar-blue-600);

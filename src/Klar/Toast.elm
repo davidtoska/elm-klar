@@ -852,19 +852,17 @@ screen readers listen to. Of the attributes only `settings` has an effect here.
   - On a page: the bottom right corner. When the page has a row of form actions
     ([`FormLayout.actions` or `stickyActions`](Klar-Form-Layout#stickyActions)) the
     stack stands above the place that row has at the bottom of the window, so Save can
-    be pressed. Any other button in that corner is under a toast while it shows: say
-    "saved" on the page (`FormLayout.status`) when the next click is likely there.
-  - While a `Modal`, a `ConfirmDialog` or a `Drawer` is open: never over its title, its
-    close button, its first field or its footer, at any width. The stack takes the
-    first of these places that has room: beside the dialog, at the bottom of the
-    window (of the side a drawer leaves free), narrowed to 280px if need be; above a
-    small dialog; or over the end of the dialog's body, just above the footer, where
-    it can cover what is written there until it goes. In a dialog without a footer
-    the row of `FormLayout.actions` at the end of the body stays free in the same
-    way; a button there that is not in such a row does not. More toasts than fit
-    scroll. In a low window (a phone on its side), and in a browser without CSS
-    anchor positioning, the dialog moves down while there are toasts, and they
-    stand above it.
+    be pressed. While the focus is in a comment, a chat message or a `form`, the button
+    that sends it stays free too (in a browser with CSS anchor positioning). Any other
+    button in that corner is under a toast while it shows: say "saved" on the page
+    (`FormLayout.status`) when the next click is likely there.
+  - While a `Modal`, a `ConfirmDialog` or a `Drawer` is open: never on it, at any
+    width. The stack stands beside the dialog, at the bottom of the window (of the
+    side a drawer leaves free), narrowed to 280px if need be. Where there is no room
+    beside it, and in a browser without CSS anchor positioning, the dialog leaves a
+    band at the top of the window while there are toasts, and they stand in it. The
+    dialog keeps that place until it closes, so that nothing moves under the pointer
+    when a toast goes. More toasts than fit scroll.
   - While the command palette is open: the top of the window, in the middle.
 
 It becomes the last stop of the dialog's
