@@ -11,6 +11,7 @@ import Api.Review as Review exposing (CycleDetail, Participant)
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -54,6 +55,7 @@ type Msg
     | CloseAdvance
     | Advanced (Result Failure Review.Cycle)
     | Retry
+    | NoOp
 
 
 init : Context -> Int -> ( Model, Cmd Msg )
@@ -175,9 +177,17 @@ update ctx msg model =
 
                         step =
                             ServerList.refresh model.list
+
+                        focus =
+                            if (Remote.toMaybe model.detail |> Maybe.andThen (.cycle >> .status >> Review.nextPhase)) == Just "closed" then
+                                -- nothing comes after the last phase, so its button goes away
+                                Klar.focus "open-calibration" NoOp
+
+                            else
+                                Cmd.none
                     in
                     ( { model | writes = writes, dialog = dialog, detail = Remote.refresh model.detail, list = step.state }
-                    , Cmd.batch [ Cmd.map DialogMsg cmd, load ctx model.id, Cmd.map ListMsg step.cmd, Cmd.batch (List.map (fetch ctx model.id) step.requests) ]
+                    , Cmd.batch [ Cmd.map DialogMsg cmd, focus, load ctx model.id, Cmd.map ListMsg step.cmd, Cmd.batch (List.map (fetch ctx model.id) step.requests) ]
                     , [ RefreshPages [ "review" ] ]
                     )
 
@@ -186,6 +196,9 @@ update ctx msg model =
 
         Retry ->
             ( { model | detail = Remote.refresh model.detail }, load ctx model.id, [] )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
 
 
 ended : Result Failure a -> List Out

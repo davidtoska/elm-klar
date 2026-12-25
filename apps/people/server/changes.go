@@ -48,7 +48,8 @@ type changeResult struct {
 	Diff      []diffRow  `json:"diff"`
 	Warnings  []string   `json:"warnings"`
 	Scheduled bool       `json:"scheduled"`
-	Band      string     `json:"band,omitempty"` // of a proposal: inside or outside
+	Band      string     `json:"band,omitempty"`     // of a proposal: inside or outside
+	Currency  string     `json:"currency,omitempty"` // of a proposed salary, for a reader who does not see the pay in force
 	Job       *jobRecord `json:"job,omitempty"`
 	Pay       *payRecord `json:"pay,omitempty"`
 }

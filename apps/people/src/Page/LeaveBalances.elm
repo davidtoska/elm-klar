@@ -13,6 +13,7 @@ import Context exposing (Context, Out(..))
 import Copy.Leave as C
 import Html exposing (Html)
 import Json.Decode as D
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Drawer as Drawer
@@ -72,6 +73,7 @@ type Msg
     | DiscardMsg Discard.Msg
     | ExportCsv
     | DismissNotice
+    | NoOp
 
 
 init : Context -> String -> ( Model, Cmd Msg, List Out )
@@ -294,8 +296,17 @@ update ctx msg model =
 
                                 Nothing ->
                                     Cmd.none
+
+                        focus =
+                            case model.target of
+                                One _ ->
+                                    Cmd.none
+
+                                Many _ ->
+                                    -- the button that opened the dialog goes away with the selection
+                                    Klar.focus "balances-notice" NoOp
                     in
-                    ( again, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg mcmd, refreshCmd, againCmd, ledgerCmd, fetchTotals ctx ], outs )
+                    ( again, Cmd.batch [ focus, Cmd.map FormMsg cmd, Cmd.map ModalMsg mcmd, refreshCmd, againCmd, ledgerCmd, fetchTotals ctx ], outs )
 
                 Err _ ->
                     ( { model | form = state, writes = writes }, Cmd.map FormMsg cmd, endOf result )
@@ -310,6 +321,9 @@ update ctx msg model =
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, [] )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
 
 
 openAdjust : Model -> Target -> ( Model, Cmd Msg, List Out )

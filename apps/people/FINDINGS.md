@@ -297,6 +297,14 @@ S11b (absence calendar, deputy, CSV). Notes:
   (1) a toast lies over the decision buttons in the detail of a `WorkQueue` in a narrow window; only a row of form actions lifts
   it, so the Inbox says what it did in an `Alert` above the queue. (2) The bulk bar of a `Table` with the id `x` takes the id
   `x-bulk` without saying so; our dialog had the same id and opened without the focus, and no check of the library says it.
+- **A second fresh tester (25 Dec 2026).** 9 findings, all real, all fixed. The causes that stood in more than one place: a rule
+  that the stored query cannot say was left out in silence, so an unfinished condition, "Any" over two fields, "Not" and a group
+  all became everyone (now refused with a reason, `Api.Review.audienceProblem`); the button that goes away took the focus with it in
+  bulk changes, deleted documents, removed days off, cancelled changes and the last phase of a cycle; the audit drawer wrote the
+  amounts of a band in minor units and days in hundredths. On Klar, still open: (1) `DataGrid.pinned` lets go in a grid narrower
+  than 480 px, and there is no way to keep a short name column in view on a phone. Three grids have a second set of columns there
+  (`Context.phone`): the name and the cells to fill in first, with fixed widths. (2) `RuleBuilder` has no way to offer "All" only,
+  for an application whose stored filter has no "Any"; `noNegation` and `maxDepth` cover the rest.
 - **The Process tab** drew a read-only `WorkflowBuilder` (with its disabled palette) above the stages, so the process stood there
   twice. The builder is gone, the tab is only for those who run checklists, and each stage names who works on it.
 

@@ -181,6 +181,13 @@ How some of it works:
 - **A salary in DKK, SEK or GBP** is compared with the NOK band converted at `fx_rates`; the page says so.
 - **Permissions have names.** `Copy/Permission.elm` and `permissionTable` hold the same names in both
   languages (a test compares them); a key such as `audit.view` is never shown.
+- **The outcome of a probation** is asked about before it is saved, with the person and what follows, and stands
+  on the checklist afterwards with who chose it and when. It cannot be changed. Tasks that come again after
+  "Extended" count their days from that day.
+- **The search of the audit log** finds the words that stand on the page, in the language of the reader (the trail is
+  stored in English): `people_trail_en` and `people_trail_nb` in `server/audit_nb.go` are functions of the database.
+- **An audience** is what the query of the employee list can say: all of the conditions, each with one or more values.
+  A cycle with an unfinished condition, or with "Any" over several fields, is not saved.
 
 ## Patterns
 
@@ -228,18 +235,18 @@ Measured 24 December 2026 on a shared machine at 70 to 90 % load.
 | | Bar | People |
 | --- | --- | --- |
 | Routes with their own content | 24 | 46, sign-in, and Not found and No access |
-| Code without tests | 18,000 | Elm 35,600 lines, Go 19,000 lines, Go tests 7,700 lines |
+| Code without tests | 18,000 | Elm 37,800 lines, Go 19,700 lines, Go tests 8,300 lines |
 | Rows, full seed | 120,000 in all, 50,000 in one table, three over 5,000 | 393,000, 109,367, eleven |
 | Full seed | 15 s, 80 MB | 57 MB; 5 to 17 s depending on the load, see "Open" |
 | Small seed | 600 rows, 1 s | at most 600; about 0.3 s |
 | Roles, permissions, demo users | 4, 12, 6 | 6, 32, 8 and a deactivated one |
-| Go tests | 60 functions, 70 % coverage | 234 functions, 81.0 % with `-short` |
+| Go tests | 60 functions, 70 % coverage | 237 functions, 81.0 % with `-short` |
 | `go test -short` | 60 s with other work running | 47 to 113 s depending on the load, see "Open" |
-| elm-test | 15 | 151 |
-| Browser cases | 22 | 139 tests in 25 files, 9 to 17 minutes in all depending on the load, see "Open" |
+| elm-test | 15 | 160 |
+| Browser cases | 22 | 146 tests in 25 files, 9 to 17 minutes in all depending on the load, see "Open" |
 | Languages | client and server | both; the audit trail too |
 | klar-lint | 0 errors, 0 warnings | 0, 0 |
-| Largest Elm module / Go file | 800 / 600 lines | 786 / 594 |
+| Largest Elm module / Go file | 800 / 600 lines | 800 / 594 |
 | Klar modules in use | 85 | 98 |
 | `main.js`, optimized, not minified | 3.5 MB | 7.1 MB, see "Open" |
 

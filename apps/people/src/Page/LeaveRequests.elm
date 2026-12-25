@@ -14,6 +14,7 @@ import Copy.Leave as C
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
@@ -53,6 +54,7 @@ type Msg
     | Bulk (Result Failure (List BulkRow))
     | Open Request
     | DismissOutcome
+    | NoOp
 
 
 init : Context -> String -> ( Model, Cmd Msg, List Out )
@@ -150,7 +152,8 @@ update ctx msg model =
                         ( refreshed, refreshCmd, _ ) =
                             follow ctx cleared (ServerList.refresh cleared.list)
                     in
-                    ( refreshed, Cmd.batch [ clearCmd, refreshCmd ], InboxStale :: outs )
+                    -- the button goes away with the selection
+                    ( refreshed, Cmd.batch [ clearCmd, refreshCmd, Klar.focus "bulk-outcome" NoOp ], InboxStale :: outs )
 
                 Err failure ->
                     ( { model | busy = False, writes = writes, outcome = Just ( Theme.Danger, failure.message ) }, Cmd.none, endOf result )
@@ -160,6 +163,9 @@ update ctx msg model =
 
         DismissOutcome ->
             ( { model | outcome = Nothing }, Cmd.none, [] )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
 
 
 endOf : Result Failure a -> List Out

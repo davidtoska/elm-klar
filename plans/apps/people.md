@@ -593,7 +593,9 @@ by the client (no library format is stored):
 
 Onboarding: Before the first day -> wait until the start date -> First day -> First week
 -> First month -> decision "Probation" (`Confirmed` -> Done; `Extended` -> back to First
-month, `maxVisits` 1; `Ended` -> Done). Offboarding: Notice -> Before the last day ->
+month, `maxVisits` 1, its due days counted from the day of the decision; `Ended` -> Done).
+The outcome is confirmed in a dialog that names it and the person, and is shown on the
+checklist afterwards. Offboarding: Notice -> Before the last day ->
 wait until the last day -> After the last day -> Done. When a stage becomes active the
 server opens its items as tasks (all at once, any order). Task kinds: `tick` (done by
 hand); `document` (completes itself when a document of category `param` is uploaded for
@@ -938,7 +940,8 @@ Per screen (S = states beyond the common four; K = keys; N = what makes a practi
     with form states, "Advance to next phase" with the count of unfinished forms. The
     cycle form (new, edit in `draft`) has the audience as a `RuleBuilder` over
     `Rule.bareField`s limited with `Rule.withOperators`, `matchCount` from the employees
-    list total, and shows the stored audience as `Rule.describe` text.
+    list total, and shows the stored audience as `Rule.describe` text. An unfinished rule, and
+    one the query cannot say ("Any" over several fields), is not saved.
 20. **Review form.** Competency rows with a 1 to 5 rating and a comment each, overall
     rating, a Markdown summary and two text fields, and from S19b the period's goals with
     their final status beside it. Draft saves; Submit locks. From `shared`, the employee sees self

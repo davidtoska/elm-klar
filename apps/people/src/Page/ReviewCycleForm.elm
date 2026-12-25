@@ -90,6 +90,7 @@ type alias Model =
     , departments : List ( String, String )
     , count : Remote Int
     , asked : String
+    , saved : String
     , writes : Api.Writes
     }
 
@@ -122,6 +123,7 @@ init ctx id =
             , departments = []
             , count = Remote.Loading
             , asked = ""
+            , saved = ""
             , writes = Api.noWrites
             }
     in
@@ -140,12 +142,17 @@ init ctx id =
 
 isDirty : Model -> Bool
 isDirty model =
-    Form.isDirty model.form
+    Form.isDirty model.form || model.asked /= model.saved
 
 
 audienceFields : Context -> Model -> List (Rule.Field ())
 audienceFields ctx model =
     Review.audienceFields (Ui.lang ctx) model.departments
+
+
+audienceProblem : Context -> Model -> Maybe String
+audienceProblem ctx model =
+    Review.audienceProblem (Ui.lang ctx) (audienceFields ctx model) (RuleBuilder.rule model.rules)
 
 
 query : Context -> Model -> String
@@ -211,7 +218,7 @@ update ctx msg model =
                                 |> Form.set fields.calibrationDue (Date.fromIso c.calibrationDue)
                                 |> Form.markClean
                     in
-                    ( { model | source = Remote.Loaded (Just c), form = filled, rules = RuleBuilder.setRule (Review.audienceRule c.audience) model.rules, asked = c.audience }
+                    ( { model | source = Remote.Loaded (Just c), form = filled, rules = RuleBuilder.setRule (Review.audienceRule c.audience) model.rules, asked = c.audience, saved = c.audience }
                     , askCount ctx c.audience
                     , []
                     )
@@ -237,9 +244,19 @@ update ctx msg model =
                 let
                     attempt =
                         Form.submit (Ui.lang ctx) form model.form
+
+                    audienceFine =
+                        List.isEmpty (RuleBuilder.issues (Ui.lang ctx) (audienceFields ctx model) model.rules) && audienceProblem ctx model == Nothing
+
+                    marked =
+                        { model | rules = RuleBuilder.showIssues model.rules }
                 in
-                case attempt.request of
-                    Just request ->
+                case ( attempt.request, audienceFine ) of
+                    ( Just _, False ) ->
+                        -- A condition that is left out would send the forms to more people than it names.
+                        ( marked, Cmd.map RulesMsg (RuleBuilder.focusIssue (audienceFields ctx model) model.rules), [] )
+
+                    ( Just request, True ) ->
                         let
                             payload =
                                 body (query ctx model) (Remote.toMaybe model.source |> Maybe.andThen identity) request.values
@@ -260,8 +277,8 @@ update ctx msg model =
                         , []
                         )
 
-                    Nothing ->
-                        ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
+                    ( Nothing, _ ) ->
+                        ( { marked | form = attempt.state }, Cmd.map FormMsg attempt.cmd, [] )
 
         Replied ticket result ->
             let
@@ -273,7 +290,7 @@ update ctx msg model =
             in
             case result of
                 Ok c ->
-                    ( { model | form = Form.markClean state, writes = writes }, Cmd.map FormMsg cmd, [ Go (Route.ReviewCycle c.id) ] )
+                    ( { model | form = Form.markClean state, writes = writes, saved = model.asked }, Cmd.map FormMsg cmd, [ Go (Route.ReviewCycle c.id) ] )
 
                 Err failure ->
                     ( { model | form = state, writes = writes }, Cmd.map FormMsg cmd, ended failure )
@@ -343,6 +360,9 @@ formView ctx model source =
         rule =
             RuleBuilder.rule model.rules
 
+        problem =
+            audienceProblem ctx model
+
         date field =
             Form.datePicker v field [ DatePicker.disabled locked, DatePicker.settings ctx.settings ]
     in
@@ -362,17 +382,27 @@ formView ctx model source =
         , FormLayout.section (t "Målgruppe" "Audience")
             (t "Alle aktive personer som passer til filteret får skjemaer når syklusen starter." "Every active person the filter matches gets forms when the cycle starts.")
             [ RuleBuilder.view RulesMsg
-                [ RuleBuilder.fields fieldList
-                , RuleBuilder.matchCount model.count
-                , RuleBuilder.onRetry RetryCount
-                , RuleBuilder.ariaLabel (t "Målgruppe" "Audience")
-                , RuleBuilder.emptyText (t "Alle ansatte" "Everyone")
-                , RuleBuilder.settings ctx.settings
-                ]
+                ([ RuleBuilder.fields fieldList
+
+                 -- the stored audience has no "not" and no groups in groups
+                 , RuleBuilder.noNegation
+                 , RuleBuilder.maxDepth 1
+                 , RuleBuilder.errorMaybe problem
+                 , RuleBuilder.ariaLabel (t "Målgruppe" "Audience")
+                 , RuleBuilder.emptyText (t "Alle ansatte" "Everyone")
+                 , RuleBuilder.settings ctx.settings
+                 ]
+                    ++ (if problem == Nothing then
+                            [ RuleBuilder.matchCount model.count, RuleBuilder.onRetry RetryCount ]
+
+                        else
+                            []
+                       )
+                )
                 model.rules
             , Text.muted (t "Målgruppen: " "Audience: " ++ describe ctx fieldList rule)
             ]
-        , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (Form.isDirty model.form)
+        , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (isDirty model)
         , FormLayout.actions
             [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
             , Layout.spacer
@@ -384,7 +414,7 @@ formView ctx model source =
 
 describe : Context -> List (Rule.Field ()) -> Rule.Rule -> String
 describe ctx fieldList rule =
-    if Rule.isEmpty rule then
+    if Rule.isEmpty (Rule.settled fieldList rule) then
         Ui.pick ctx "alle ansatte" "everyone"
 
     else

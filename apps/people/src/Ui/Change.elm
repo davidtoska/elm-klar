@@ -13,6 +13,7 @@ import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.DescriptionList as DescriptionList
 import Klar.Diff as Diff
+import Klar.Format as Format
 import Klar.Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.Theme as Theme
@@ -148,7 +149,7 @@ value ctx currency field text =
             Maybe.map2 Money.fromMinor (Money.currency currency) (String.toInt text)
                 |> Maybe.andThen identity
                 |> Maybe.map (Money.toString (Ui.lang ctx))
-                |> Maybe.withDefault text
+                |> Maybe.withDefault (String.toInt text |> Maybe.map (\minor -> Format.int (Ui.lang ctx) (minor // 100)) |> Maybe.withDefault text)
 
         "bonusPercent" ->
             text ++ " %"

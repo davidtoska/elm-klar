@@ -10,7 +10,6 @@ and the other filters also decide what the CSV button downloads.
 import Api exposing (Failure, Page)
 import Context exposing (Context)
 import Copy.Audit as Words
-import Copy.Labels as Labels
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Button as Button
@@ -388,7 +387,7 @@ view ctx model =
                     ]
                 ]
             , Table.searchable
-            , Table.searchPlaceholder (Ui.pick ctx "Søk etter person eller navn" "Search summary and actor")
+            , Table.searchPlaceholder (Ui.pick ctx "Søk i sammendrag og utført av" "Search summary and actor")
             , Table.pageSizes [ 25, 50, 100 ]
             , Table.columnChooser
             , Table.settings ctx.settings
@@ -427,7 +426,7 @@ drawerBody ctx model entry =
             Ui.pick ctx
 
         fields =
-            List.map (\c -> { label = Labels.field (Ui.lang ctx) c.field, before = Just (Ui.day ctx c.from), after = Just (Ui.day ctx c.to) }) entry.changes
+            List.map (\c -> { label = Words.fieldLabel (Ui.lang ctx) c.field, before = Just (Words.fieldValue (Ui.lang ctx) c.field c.from), after = Just (Words.fieldValue (Ui.lang ctx) c.field c.to) }) entry.changes
     in
     Layout.stack [ Layout.gap 4 ]
         [ Text.strong entry.summary

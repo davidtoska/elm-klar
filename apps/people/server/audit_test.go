@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -103,5 +104,37 @@ func TestAuditExport(t *testing.T) {
 	}
 	if got := r.employee.get("/api/audit/export.csv"); got.status != 403 {
 		t.Errorf("employee: %d", got.status)
+	}
+}
+
+// TestAuditSearchReadsWhatIsShown: the search finds the words of the summary column in the
+// language of the reader, and not the ones of the stored sentence behind it.
+func TestAuditSearchReadsWhatIsShown(t *testing.T) {
+	s, r := setup(t)
+	if _, err := s.db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary) VALUES
+		('1999-05-05T08:00:00Z',NULL,'Østen Ås','approve','leave',1,'Approved the parental leave of Ylva Finstad from 2026-12-23'),
+		('1999-05-05T09:00:00Z',NULL,'System','reopen','leave',1,'Reopened the dialogue meeting for Ylva Finstad'),
+		('1999-05-05T10:00:00Z',NULL,'System','create','leave',1,'Requested 1.5 days of vacation leave for Ylva Finstad from 2027-01-07'),
+		('1999-05-05T11:00:00Z',NULL,'System','create','leave',1,'Requested 1 days of vacation leave for Ylva Finstad from 2027-01-07')`); err != nil {
+		t.Fatal(err)
+	}
+	total := func(lang, q string) int {
+		got := r.hr.sendWith("GET", "/api/audit?from=1999-05-05&to=1999-05-05&q="+url.QueryEscape(q), nil, "", map[string]string{"Accept-Language": lang})
+		if got.status != 200 {
+			t.Fatalf("%s %q: %d %s", lang, q, got.status, got.raw)
+		}
+		return int(got.body["total"].(float64))
+	}
+	for _, c := range []struct {
+		lang, q string
+		want    int
+	}{
+		{"nb", "foreldrepermisjon", 1}, {"nb", "FORELDRE", 1}, {"nb", "parental", 0}, {"nb", "23.12.2026", 1},
+		{"nb", "åpnet dialogmøtet", 1}, {"nb", "1,5 dager", 1}, {"nb", "østen", 1}, {"nb", "100%", 0},
+		{"en", "parental", 1}, {"en", "foreldre", 0}, {"en", "1 day of", 1}, {"en", "1.5 days", 1}, {"en", "ØSTEN", 1},
+	} {
+		if n := total(c.lang, c.q); n != c.want {
+			t.Errorf("%s %q: %d rows, want %d", c.lang, c.q, n, c.want)
+		}
 	}
 }

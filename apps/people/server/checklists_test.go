@@ -237,9 +237,14 @@ func TestDecisionLoopsOnce(t *testing.T) {
 	if st, visits := nodeStatus(got.body, "month1"); st != "active" || visits != 2 {
 		t.Fatalf("month1: %s %d", st, visits)
 	}
+	// The tasks that come again count their days from today: none is overdue when it is made.
+	due := map[string]string{"goals": "2026-12-22", "benefits": "2026-12-29"}
 	for _, x := range got.body["tasks"].([]any) {
 		m := x.(map[string]any)
 		if m["status"] == "open" {
+			if m["overdue"] != false || m["dueDate"] != due[m["itemId"].(string)] {
+				t.Errorf("%v again: due %v, overdue %v", m["itemId"], m["dueDate"], m["overdue"])
+			}
 			if g := r.hr.write("POST", fmt.Sprintf("/api/checklist-tasks/%d/done", int64(m["id"].(float64))), map[string]any{}); g.status != 200 {
 				t.Fatalf("task: %d %s", g.status, g.raw)
 			}
@@ -255,6 +260,16 @@ func TestDecisionLoopsOnce(t *testing.T) {
 	got = r.hr.write("POST", path, map[string]any{"label": "Confirmed"})
 	if got.status != 200 || got.body["status"] != "done" {
 		t.Fatalf("confirmed: %d %s", got.status, got.raw)
+	}
+	// Both answers can be read afterwards, with who gave them.
+	answers := []string{}
+	for _, x := range got.body["steps"].([]any) {
+		if m := x.(map[string]any); m["outcome"] == "chosen" {
+			answers = append(answers, fmt.Sprint(m["label"], " by ", m["byName"]))
+		}
+	}
+	if fmt.Sprint(answers) != "[Extended by Kari Moen Confirmed by Kari Moen]" {
+		t.Errorf("the answers: %v", answers)
 	}
 }
 

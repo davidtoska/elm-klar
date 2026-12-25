@@ -75,8 +75,11 @@ func TestTrailInNorwegian(t *testing.T) {
 		"Changed the account of Ola Berg: role Manager to HR, deactivated": "Endret kontoen til Ola Berg: rolle fra Leder til HR, deaktivert",
 		"Adjusted the vacation balance of 4 people by 1 days: Moving":      "Justerte saldoen for ferie for 4 personer med 1 dag: Moving",
 		"Pay record from 2025-03-25 (merit), cancelled":                    "Lønnspost fra 25.03.2025 (lønnsregulering), avlyst",
-		"Cancelled the vacation leave of Ola Berg; 2.5 days came back":     "Avlyste ferie for Ola Berg; 2.5 dager ble ført tilbake",
+		"Cancelled the vacation leave of Ola Berg; 2.5 days came back":     "Avlyste ferie for Ola Berg; 2,5 dager ble ført tilbake",
 		"Skipped the task \"Order laptop and accounts\"":                   "Hoppet over oppgaven «Order laptop and accounts»",
+		"Requested 1.5 days of care leave for Maja Lunde from 2027-01-07":  "Søkte om 1,5 dager omsorgspermisjon for Maja Lunde fra 07.01.2027",
+		"Adjusted the vacation balance of Ola Berg by -0.5 days: See v1.5": "Justerte saldoen for ferie for Ola Berg med -0,5 dager: See v1.5",
+		"Answered \"Ended\" at Probation":                                  "Svarte «Avsluttet» på Prøvetid",
 		"A sentence nobody has written a rule for":                         "A sentence nobody has written a rule for",
 	} {
 		if got := trailNB(en); got != want {
@@ -87,7 +90,7 @@ func TestTrailInNorwegian(t *testing.T) {
 	for stored, want := range map[string][2]string{
 		"Registered 1 days of sick leave for Ola Berg from 2026-12-12":             {"Registered 1 day of sick leave for Ola Berg from 2026-12-12", "Registrerte 1 dag sykefravær for Ola Berg fra 12.12.2026"},
 		"Registered 11 days of sick leave for Ola Berg from 2026-12-12":            {"Registered 11 days of sick leave for Ola Berg from 2026-12-12", "Registrerte 11 dager sykefravær for Ola Berg fra 12.12.2026"},
-		"Registered 0.5 days of sick leave for Ola Berg from 2026-12-12":           {"Registered 0.5 days of sick leave for Ola Berg from 2026-12-12", "Registrerte 0.5 dager sykefravær for Ola Berg fra 12.12.2026"},
+		"Registered 0.5 days of sick leave for Ola Berg from 2026-12-12":           {"Registered 0.5 days of sick leave for Ola Berg from 2026-12-12", "Registrerte 0,5 dager sykefravær for Ola Berg fra 12.12.2026"},
 		"Ended the sick leave of Ola Berg on 2026-12-12; 1 days came back":         {"Ended the sick leave of Ola Berg on 2026-12-12; 1 day came back", "Avsluttet sykefravær for Ola Berg den 12.12.2026; 1 dag ble ført tilbake"},
 		"Adjusted the vacation balance of 1 people by -1 days: by 1 days: ok":      {"Adjusted the vacation balance of 1 person by -1 day: by 1 days: ok", "Justerte saldoen for ferie for 1 person med -1 dag: by 1 days: ok"},
 		"Added Closed (2026-12-24) as a day off in NO; 1 requests got 1 days back": {"Added Closed (2026-12-24) as a day off in NO; 1 request got 1 day back", "La til Closed (24.12.2026) som fridag i NO; 1 søknad fikk 1 dag tilbake"},

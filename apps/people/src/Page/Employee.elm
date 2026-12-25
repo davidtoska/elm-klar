@@ -25,6 +25,7 @@ import Copy.Labels as Labels
 import Copy.Leave as L
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -107,6 +108,7 @@ type Msg
     | RetryActivity
     | RetryTasks
     | DismissNotice
+    | NoOp
     | MenuMsg Menu.Msg
     | Go Route.Route
     | AskTerminate
@@ -361,6 +363,9 @@ update ctx msg model =
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, False )
 
+        NoOp ->
+            plain ( model, Cmd.none )
+
         MenuMsg inner ->
             let
                 ( menu, cmd ) =
@@ -410,7 +415,7 @@ update ctx msg model =
             case out of
                 Scheduled.Changed text ->
                     ( { next | detail = Remote.refresh model.detail, records = Remote.NotAsked, notice = Just text }
-                    , Cmd.batch [ Cmd.map ScheduledMsg cmd, get ctx (path model.id) Api.Employee.detailDecoder GotDetail ]
+                    , Cmd.batch [ Cmd.map ScheduledMsg cmd, get ctx (path model.id) Api.Employee.detailDecoder GotDetail, Klar.focus "employee-notice" NoOp ]
                     , False
                     )
 

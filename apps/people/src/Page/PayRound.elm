@@ -150,6 +150,35 @@ gridAttributes ctx model =
 
             else
                 "-"
+
+        name =
+            Grid.text (Grid.columnId "name") { header = t "Navn" "Name", get = .name, set = \_ l -> l } |> Grid.readOnly |> Grid.pinned
+
+        salary =
+            Grid.moneyIn .currency proposedColumn { header = t "Ny lønn" "New salary", get = .proposed, set = \v l -> { l | proposed = v } }
+                |> Grid.whole
+                |> Grid.required
+                |> Grid.readOnlyWhen (\l -> not l.canEdit)
+
+        note =
+            Grid.text noteColumn { header = t "Merknad" "Note", get = .note, set = \v l -> { l | note = v } } |> Grid.readOnlyWhen (\l -> not l.canEdit)
+
+        facts =
+            [ Grid.moneyIn .currency (Grid.columnId "current") { header = t "Dagens lønn" "Current", get = .current >> Just, set = \_ l -> l } |> Grid.readOnly
+            , Grid.computed (Grid.columnId "increase") { header = t "Økning" "Increase", get = \l -> percent ((Money.toFloat (proposed l) / Money.toFloat l.current - 1) * 100) }
+            , Grid.computed (Grid.columnId "suggested") { header = t "Foreslått" "Suggested", get = \l -> l.suggestedBp |> Maybe.map (\bp -> percent (toFloat bp / 100)) |> Maybe.withDefault "-" }
+            , Grid.computed (Grid.columnId "rating")
+                { header = t "Vurdering" "Rating"
+                , get =
+                    \l ->
+                        if l.rating == 0 then
+                            "-"
+
+                        else
+                            String.fromInt l.rating
+                }
+            , Grid.computed (Grid.columnId "ratio") { header = t "Ny compa-ratio" "New compa-ratio", get = ratio }
+            ]
     in
     [ Grid.ariaLabel (t "Lønnsark" "Pay sheet")
     , Grid.settings ctx.settings
@@ -157,27 +186,13 @@ gridAttributes ctx model =
     , Grid.remote (Remote.map .lines model.data)
     , Grid.onRetry Retry
     , Grid.columns
-        [ Grid.text (Grid.columnId "name") { header = t "Navn" "Name", get = .name, set = \_ l -> l } |> Grid.readOnly |> Grid.pinned
-        , Grid.moneyIn .currency proposedColumn { header = t "Ny lønn" "New salary", get = .proposed, set = \v l -> { l | proposed = v } }
-            |> Grid.whole
-            |> Grid.required
-            |> Grid.readOnlyWhen (\l -> not l.canEdit)
-        , Grid.moneyIn .currency (Grid.columnId "current") { header = t "Dagens lønn" "Current", get = .current >> Just, set = \_ l -> l } |> Grid.readOnly
-        , Grid.computed (Grid.columnId "increase") { header = t "Økning" "Increase", get = \l -> percent ((Money.toFloat (proposed l) / Money.toFloat l.current - 1) * 100) }
-        , Grid.computed (Grid.columnId "suggested") { header = t "Foreslått" "Suggested", get = \l -> l.suggestedBp |> Maybe.map (\bp -> percent (toFloat bp / 100)) |> Maybe.withDefault "-" }
-        , Grid.computed (Grid.columnId "rating")
-            { header = t "Vurdering" "Rating"
-            , get =
-                \l ->
-                    if l.rating == 0 then
-                        "-"
+        (if ctx.phone then
+            -- nothing stays pinned there, so the name and the two cells to fill in stand side by side
+            [ Grid.width 118 name, Grid.width 112 salary, Grid.width 128 note ] ++ facts
 
-                    else
-                        String.fromInt l.rating
-            }
-        , Grid.computed (Grid.columnId "ratio") { header = t "Ny compa-ratio" "New compa-ratio", get = ratio }
-        , Grid.text noteColumn { header = t "Merknad" "Note", get = .note, set = \v l -> { l | note = v } } |> Grid.readOnlyWhen (\l -> not l.canEdit)
-        ]
+         else
+            name :: salary :: facts ++ [ note ]
+        )
     ]
 
 

@@ -115,7 +115,16 @@ update ctx msg model =
                             refresh ctx next
                     in
                     ( asked
-                    , Cmd.batch [ Cmd.map DialogMsg cmd, ask ]
+                    , Cmd.batch
+                        [ Cmd.map DialogMsg cmd
+                        , ask
+                        , if model.dialogs.doomed == Nothing then
+                            Cmd.none
+
+                          else
+                            -- the row with the menu is gone
+                            Cmd.map ListMsg (ServerList.focus asked.list)
+                        ]
                     , if text == "" then
                         []
 

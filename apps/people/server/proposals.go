@@ -178,6 +178,7 @@ func (s *Server) planProposal(q *req, db DB, e *employeeRecord, in *changeInput)
 		} else if res.Pay.BandID != 0 {
 			res.Band = "inside"
 		}
+		res.Currency = res.Pay.Currency
 	}
 	if blind {
 		res.Pay, res.Warnings = nil, []string{}

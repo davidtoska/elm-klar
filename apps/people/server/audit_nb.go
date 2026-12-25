@@ -1,8 +1,11 @@
 package main
 
 import (
+	"database/sql/driver"
 	"regexp"
 	"strings"
+
+	"modernc.org/sqlite"
 )
 
 // The audit trail is stored in English, one sentence per write, so that the record reads the
@@ -37,6 +40,23 @@ var trailOnes = func(patterns ...string) []*regexp.Regexp {
 	`^(?:Calibrated|Applied) 1 (ratings|raises) `,
 	`^Exported (?:pay of |the leave balances of )?1 (audit rows|people|leave requests) as CSV$`,
 )
+
+// foldText is a text as a search compares it: LIKE folds only the letters of ASCII, and an
+// Å at the start of a sentence is typed as an å.
+func foldText(text string) string { return strings.ToLower(text) }
+
+func init() {
+	// The search of the audit log reads the sentence that stands on the page, not the stored one.
+	text := func(read func(string) string) func(*sqlite.FunctionContext, []driver.Value) (driver.Value, error) {
+		return func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+			s, _ := args[0].(string)
+			return foldText(read(s)), nil
+		}
+	}
+	sqlite.MustRegisterDeterministicScalarFunction("people_fold", 1, text(func(s string) string { return s }))
+	sqlite.MustRegisterDeterministicScalarFunction("people_trail_en", 1, text(trailEN))
+	sqlite.MustRegisterDeterministicScalarFunction("people_trail_nb", 1, text(trailNB))
+}
 
 func trailEN(summary string) string {
 	for _, one := range trailOnes {
@@ -115,7 +135,7 @@ var trailRules = trailPatterns([][2]string{
 	{`^(.+) ended the deputy (.+)$`, "$1 avsluttet stedfortrederen $2"},
 
 	{`^(Completed|Skipped|Accepted) the task "(.+)"$`, "{1} oppgaven «$2»"},
-	{`^Answered "(.+)" at (.+)$`, "Svarte «$1» på $2"},
+	{`^Answered "(.+)" at (.+)$`, "Svarte «{1}» på {2}"},
 	{`^Added a document \((\w+)\) for (.+)$`, "La til et dokument ({1}) for $2"},
 	{`^Deleted a document \((\w+)\) of (.+)$`, "Slettet et dokument ({1}) for $2"},
 
@@ -177,6 +197,7 @@ func trailNB(summary string) string {
 				return trailWord(text)
 			case '#':
 				words := trailSlot.FindStringSubmatch(slot)
+				text = strings.Replace(text, ".", ",", 1) // half a day
 				if text == "1" || text == "-1" {
 					return text + " " + words[4]
 				}
@@ -218,6 +239,7 @@ var trailWords = map[string]string{
 	"": "", ", cancelled": ", avlyst",
 	"vacation": "ferie", "sick": "sykefravær", "care": "omsorgspermisjon", "parental": "foreldrepermisjon", "unpaid": "ulønnet permisjon",
 	"Requested": "Søkte om", "Registered": "Registrerte", "Approved": "Godkjente", "Rejected": "Avslo", "Submitted": "Sendte inn",
+	"Confirmed": "Bekreftet", "Extended": "Forlenget", "Ended": "Avsluttet", "Probation": "Prøvetid",
 	"Completed": "Fullførte", "Skipped": "Hoppet over", "Accepted": "Godtok",
 	"job": "stilling", "pay": "lønn", "job and pay": "stilling og lønn", "manager": "leder", "department": "avdeling",
 	"hire": "ansettelse", "promotion": "opprykk", "transfer": "overføring", "reorganisation": "omorganisering", "contract": "kontrakt",

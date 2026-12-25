@@ -41,7 +41,6 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
-import Klar.Money as Money
 import Klar.NumberInput as NumberInput
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
@@ -132,6 +131,7 @@ type alias Model =
     , writes : Api.Writes
     , scheduled : Scheduled.Model
     , band : Maybe String
+    , currency : Maybe String
     , bandAsked : Maybe String
     }
 
@@ -146,7 +146,7 @@ type Msg
     | Save
     | Replied Submission.Ticket (Result Failure ())
     | ScheduledMsg Scheduled.Msg
-    | GotBand String (Result Failure (Maybe String))
+    | GotBand String (Result Failure ( Maybe String, Maybe String ))
 
 
 init : Context -> Int -> ( Model, Cmd Msg )
@@ -161,6 +161,7 @@ init ctx id =
       , writes = Api.noWrites
       , scheduled = Scheduled.init
       , band = Nothing
+      , currency = Nothing
       , bandAsked = Nothing
       }
     , Cmd.batch
@@ -272,7 +273,11 @@ update ctx msg model =
                 ( model, Cmd.none, False )
 
             else
-                ( { model | band = result |> Result.toMaybe |> Maybe.andThen identity }, Cmd.none, Ui.expired result )
+                let
+                    ( band, currency ) =
+                        Result.withDefault ( Nothing, model.currency ) result
+                in
+                ( { model | band = band, currency = currency }, Cmd.none, Ui.expired result )
 
         GotDetail result ->
             case result of
@@ -362,7 +367,7 @@ update ctx msg model =
             in
             case out of
                 Scheduled.Changed _ ->
-                    ( next, Cmd.batch [ Cmd.map ScheduledMsg cmd, loadRecords ctx model.id ], False )
+                    ( next, Cmd.batch [ Cmd.map ScheduledMsg cmd, loadRecords ctx model.id, Form.focus fields.kind |> Cmd.map FormMsg ], False )
 
                 _ ->
                     ( next, Cmd.map ScheduledMsg cmd, out == Scheduled.Expired )
@@ -423,7 +428,7 @@ askBand ctx model =
         ( { model | bandAsked = asked, band = Nothing }
         , case asked of
             Just query ->
-                Api.get (Ui.lang ctx) (path model.id ++ "/change-preview" ++ query) (D.maybe (D.field "band" D.string)) (GotBand query)
+                Api.get (Ui.lang ctx) (path model.id ++ "/change-preview" ++ query) (D.map2 Tuple.pair (D.maybe (D.field "band" D.string)) (D.maybe (D.field "currency" D.string))) (GotBand query)
 
             Nothing ->
                 Cmd.none
@@ -642,14 +647,6 @@ overlays ctx model =
     [ Scheduled.overlay ctx model.id model.scheduled |> Klar.Overlay.map ScheduledMsg ]
 
 
-money : Context -> Int -> Maybe String -> String
-money ctx minor code =
-    code
-        |> Maybe.andThen (\c -> Money.currency c |> Maybe.andThen (\cur -> Money.fromMinor cur minor))
-        |> Maybe.map (Money.toString (Ui.lang ctx))
-        |> Maybe.withDefault (String.fromInt (minor // 100))
-
-
 formView : Context -> Model -> Detail -> String -> Html Msg
 formView ctx model detail backTo =
     let
@@ -685,6 +682,10 @@ formView ctx model detail backTo =
             else
                 before
 
+        -- in the hidden pay's currency, which the server names with the side of the band
+        salary minor =
+            Ui.Change.value ctx (List.filterMap identity [ detail.currency, model.currency ] |> List.head |> Maybe.withDefault "") "salaryMinor" (String.fromInt minor)
+
         job =
             kind /= "" && canJob && (showsJob kind || showsPart kind)
 
@@ -718,8 +719,8 @@ formView ctx model detail backTo =
         payRows =
             if pay then
                 [ { label = Copy.salary (Ui.lang ctx)
-                  , before = hidden (detail.salaryMinor |> Maybe.map (\m -> money ctx m detail.currency))
-                  , after = Form.get fields.salary model.form |> Maybe.map (\s -> money ctx (round s * 100) detail.currency)
+                  , before = hidden (Maybe.map salary detail.salaryMinor)
+                  , after = Form.get fields.salary model.form |> Maybe.map (\s -> salary (round s * 100))
                   }
                 , { label = Copy.bonus (Ui.lang ctx)
                   , before = hidden (detail.bonusPercent |> Maybe.map (\p -> String.fromInt p ++ " %"))

@@ -135,6 +135,38 @@ gridAttributes ctx model =
             Grid.money cur column { header = header ++ " (" ++ model.currency ++ ")", get = get, set = set }
                 |> Grid.required
                 |> Grid.readOnlyWhen (\_ -> locked)
+
+        -- the same amount without decimals: seven figures fit in the narrow column
+        units column header get set =
+            Grid.number column
+                { header = header ++ " (" ++ model.currency ++ ")"
+                , get = get >> Maybe.map Money.toFloat
+                , set = Maybe.andThen (\value -> Money.fromMinor cur (round (value * 100))) >> set
+                }
+                |> Grid.whole
+                |> Grid.required
+                |> Grid.readOnlyWhen (\_ -> locked)
+                |> Grid.width 85
+
+        edge =
+            if ctx.phone then
+                units
+
+            else
+                amount
+
+        family =
+            .jobFamily >> Labels.jobFamily (Ui.lang ctx)
+
+        -- On a phone nothing stays pinned, so the band is one short column and the whole row fits.
+        bandColumns =
+            if ctx.phone then
+                [ Grid.computed (Grid.columnId "band") { header = t "Bånd" "Band", get = \r -> family r ++ " " ++ String.fromInt r.level } |> Grid.width 103 ]
+
+            else
+                [ Grid.text (Grid.columnId "family") { header = t "Stillingsfamilie" "Job family", get = family, set = \_ r -> r } |> Grid.readOnly |> Grid.pinned
+                , Grid.text (Grid.columnId "level") { header = t "Nivå" "Level", get = \r -> String.fromInt r.level, set = \_ r -> r } |> Grid.readOnly
+                ]
     in
     [ Grid.ariaLabel (t "Lønnsbånd" "Salary bands")
     , Grid.settings ctx.settings
@@ -142,12 +174,12 @@ gridAttributes ctx model =
     , Grid.remote (Remote.map .rows model.data)
     , Grid.onRetry Retry
     , Grid.columns
-        [ Grid.text (Grid.columnId "family") { header = t "Stillingsfamilie" "Job family", get = .jobFamily >> Labels.jobFamily (Ui.lang ctx), set = \_ r -> r } |> Grid.readOnly |> Grid.pinned
-        , Grid.text (Grid.columnId "level") { header = t "Nivå" "Level", get = \r -> String.fromInt r.level, set = \_ r -> r } |> Grid.readOnly
-        , amount minColumn (t "Minimum" "Minimum") .min (\v r -> { r | min = v })
-        , amount midColumn (t "Midtpunkt" "Midpoint") .mid (\v r -> { r | mid = v })
-        , amount maxColumn (t "Maksimum" "Maximum") .max (\v r -> { r | max = v })
-        ]
+        (bandColumns
+            ++ [ edge minColumn (t "Minimum" "Minimum") .min (\v r -> { r | min = v })
+               , edge midColumn (t "Midtpunkt" "Midpoint") .mid (\v r -> { r | mid = v })
+               , edge maxColumn (t "Maksimum" "Maximum") .max (\v r -> { r | max = v })
+               ]
+        )
     ]
 
 

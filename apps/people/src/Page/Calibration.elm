@@ -126,6 +126,55 @@ gridAttributes ctx model =
             , Select.option "medium" (t "Middels" "Medium")
             , Select.option "high" (t "Høy" "High")
             ]
+
+        name =
+            Grid.text (Grid.columnId "name") { header = t "Person" "Person", get = .name, set = \_ r -> r } |> Grid.readOnly |> Grid.pinned
+
+        level =
+            Grid.text (Grid.columnId "level") { header = t "Nivå" "Level", get = \r -> String.fromInt r.level, set = \_ r -> r } |> Grid.readOnly
+
+        facts =
+            [ Grid.computed (Grid.columnId "tenure") { header = t "Ansiennitet" "Tenure", get = \r -> tenure ctx r.tenureMonths }
+            , Grid.text (Grid.columnId "manager") { header = t "Leder" "Manager", get = .managerName, set = \_ r -> r } |> Grid.readOnly
+            , Grid.text (Grid.columnId "proposed") { header = t "Lederens forslag" "Manager's rating", get = \r -> rating r.proposed, set = \_ r -> r } |> Grid.readOnly
+            ]
+
+        finalRating =
+            Grid.choice Ids.int
+                final
+                { header = t "Endelig vurdering" "Final rating"
+                , options = ratings
+                , get =
+                    \r ->
+                        if r.final == 0 then
+                            Nothing
+
+                        else
+                            Just r.final
+                , set = \v r -> { r | final = Maybe.withDefault 0 v }
+                }
+                |> Grid.required
+                |> Grid.readOnlyWhen (\_ -> locked)
+
+        potentialLevel =
+            Grid.choice Ids.string
+                potential
+                { header = t "Potensial" "Potential"
+                , options = levels
+                , get =
+                    \r ->
+                        if r.potential == "" then
+                            Nothing
+
+                        else
+                            Just r.potential
+                , set = \v r -> { r | potential = Maybe.withDefault "" v }
+                }
+                |> Grid.readOnlyWhen (\_ -> locked)
+
+        note =
+            Grid.text (Grid.columnId "note") { header = t "Notat" "Note", get = .note, set = \v r -> { r | note = v } }
+                |> Grid.readOnlyWhen (\_ -> locked)
     in
     [ Grid.ariaLabel (t "Kalibrering" "Calibration")
     , Grid.settings ctx.settings
@@ -133,43 +182,13 @@ gridAttributes ctx model =
     , Grid.remote (Remote.map .rows model.data)
     , Grid.onRetry Retry
     , Grid.columns
-        [ Grid.text (Grid.columnId "name") { header = t "Person" "Person", get = .name, set = \_ r -> r } |> Grid.readOnly |> Grid.pinned
-        , Grid.text (Grid.columnId "level") { header = t "Nivå" "Level", get = \r -> String.fromInt r.level, set = \_ r -> r } |> Grid.readOnly
-        , Grid.computed (Grid.columnId "tenure") { header = t "Ansiennitet" "Tenure", get = \r -> tenure ctx r.tenureMonths }
-        , Grid.text (Grid.columnId "manager") { header = t "Leder" "Manager", get = .managerName, set = \_ r -> r } |> Grid.readOnly
-        , Grid.text (Grid.columnId "proposed") { header = t "Lederens forslag" "Manager's rating", get = \r -> rating r.proposed, set = \_ r -> r } |> Grid.readOnly
-        , Grid.choice Ids.int
-            final
-            { header = t "Endelig vurdering" "Final rating"
-            , options = ratings
-            , get =
-                \r ->
-                    if r.final == 0 then
-                        Nothing
+        (if ctx.phone then
+            -- nothing stays pinned there, so the name stands beside the cells to fill in
+            [ Grid.width 100 name, Grid.width 84 finalRating, Grid.width 84 potentialLevel, Grid.width 90 note, level ] ++ facts
 
-                    else
-                        Just r.final
-            , set = \v r -> { r | final = Maybe.withDefault 0 v }
-            }
-            |> Grid.required
-            |> Grid.readOnlyWhen (\_ -> locked)
-        , Grid.choice Ids.string
-            potential
-            { header = t "Potensial" "Potential"
-            , options = levels
-            , get =
-                \r ->
-                    if r.potential == "" then
-                        Nothing
-
-                    else
-                        Just r.potential
-            , set = \v r -> { r | potential = Maybe.withDefault "" v }
-            }
-            |> Grid.readOnlyWhen (\_ -> locked)
-        , Grid.text (Grid.columnId "note") { header = t "Notat" "Note", get = .note, set = \v r -> { r | note = v } }
-            |> Grid.readOnlyWhen (\_ -> locked)
-        ]
+         else
+            name :: level :: facts ++ [ finalRating, potentialLevel, note ]
+        )
     ]
 
 

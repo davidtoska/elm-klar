@@ -8,6 +8,7 @@ import Api exposing (Failure)
 import Api.Document as Document exposing (Document)
 import Context exposing (Context)
 import Html exposing (Html)
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
@@ -35,6 +36,7 @@ type Msg
     | AskDelete Document
     | DialogMsg Dialogs.Msg
     | DismissSaid
+    | NoOp
 
 
 init : Model
@@ -105,10 +107,25 @@ update ctx employeeId msg model =
                     ( next, Cmd.map DialogMsg cmd, True )
 
                 Dialogs.Changed text ->
-                    ( { next | said = text, list = Remote.refresh model.list }, Cmd.batch [ Cmd.map DialogMsg cmd, fetch ctx employeeId ], False )
+                    ( { next | said = text, list = Remote.refresh model.list }
+                    , Cmd.batch
+                        [ Cmd.map DialogMsg cmd
+                        , fetch ctx employeeId
+                        , if model.dialogs.doomed == Nothing then
+                            Cmd.none
+
+                          else
+                            -- the row with the button is gone
+                            Klar.focus "documents-said" NoOp
+                        ]
+                    , False
+                    )
 
         DismissSaid ->
             ( { model | said = "" }, Cmd.none, False )
+
+        NoOp ->
+            ( model, Cmd.none, False )
 
 
 dialog : Model -> ( Dialogs.Model, Cmd Dialogs.Msg ) -> ( Model, Cmd Msg, Bool )

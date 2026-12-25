@@ -117,12 +117,28 @@ test('J11 Probation: HR answers Extended and First month is active a second time
   await page.navigate(server.url + `/checklists/${run.id}`);
   await page.wait('document.querySelector("#decide-Extended")', 'the decision buttons');
   await page.click('#decide-Extended');
+  // One press decides nothing: the question names the outcome and the person.
+  const question = `document.querySelector('[aria-modal=true]')`;
+  await page.wait(`${question}?.innerText.includes(${JSON.stringify('Extend the probation of ' + run.employeeName + '?')})`, 'the question');
+  await page.wait(`${question}.contains(document.activeElement)`, 'the focus in the question');
+  await page.key('Escape');
+  await page.wait(`!${question}`, 'the question to close');
+  assert.equal((await api(server.url, cookie, 'GET', `/api/checklists/${run.id}`)).body.activeNode, 'probation', 'Escape decides nothing');
+  await page.click('#decide-Extended');
+  await page.click('#checklist-decision-dialog-confirm');
   await page.wait('document.querySelector("#tasks-active-month1")', 'First month is active in the Tasks tab');
+  await page.wait('document.activeElement?.id === "checklist-answers"', 'the focus on the saved outcome');
+  const fresh = (await api(server.url, cookie, 'GET', `/api/checklists/${run.id}`)).body.tasks.filter(t => t.nodeId === 'month1' && t.status === 'open');
+  assert.ok(fresh.length > 0 && fresh.every(t => !t.overdue && t.dueDate > '2026-06-10'), 'the tasks that come again are due after today: ' + JSON.stringify(fresh.map(t => t.dueDate)));
+  await page.navigate(server.url + `/checklists/${run.id}`);
+  await page.wait('document.querySelector("#checklist-answers")', 'the outcome after a reload');
+  assert.match(await page.evaluate('document.querySelector("#checklist-answers").innerText'), /Extended · Kari Moen/);
   await page.click('[role=tab]', 'Process');
   await page.wait('document.querySelector("#stage-month1")', 'the Process tab');
   assert.equal(await stageStatus('month1'), 'active');
   await see(page, '2 visits');
   assert.equal(await stageStatus('probation'), 'done');
+  assert.match(await page.evaluate('document.querySelector("#stage-probation").innerText'), /Extended/);
   assert.deepEqual(await checkPage(page), []);
 });
 

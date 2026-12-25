@@ -180,8 +180,14 @@ func startRun(db DB, kind string, emp int64, anchor, today, now string, by int64
 }
 
 // openTasks makes the tasks of a stage. A "details" task whose fields are already filled
-// in, and a "document" task whose document is there, is done at once.
-func openTasks(db DB, r *runRow, node, now string) error {
+// in, and a "document" task whose document is there, is done at once. The days count from
+// the anchor of the run; a stage that comes again (an extended probation) counts them from
+// today, for its first dates have passed.
+func openTasks(db DB, r *runRow, node, today, now string) error {
+	from := r.anchor
+	if today > from && count(db, `SELECT COUNT(*) FROM checklist_steps WHERE run_id=? AND node_id=?`, r.id, node) > 0 {
+		from = today
+	}
 	var manager sql.NullInt64
 	if err := db.QueryRow(`SELECT manager_id FROM employees WHERE id=?`, r.employee).Scan(&manager); err != nil {
 		return err
@@ -201,7 +207,7 @@ func openTasks(db DB, r *runRow, node, now string) error {
 			status, doneAt = "done", now
 		}
 		if _, err := db.Exec(`INSERT INTO checklist_tasks(run_id,node_id,item_id,title_en,title_nb,owner,assignee_id,due_date,kind,param,status,done_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, r.id, node, it.ID, it.TitEN, it.TitNB, it.Owner, assignee, dayShift(r.anchor, it.Due), it.Kind, it.Param, status, doneAt); err != nil {
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, r.id, node, it.ID, it.TitEN, it.TitNB, it.Owner, assignee, dayShift(from, it.Due), it.Kind, it.Param, status, doneAt); err != nil {
 			return err
 		}
 	}
@@ -260,7 +266,7 @@ func refreshDetails(db DB, emp int64, today, now string) error {
 }
 
 // move records the step out of the active node along an edge and enters the next node.
-func move(db DB, r *runRow, e defEdge, outcome, now string, by int64) error {
+func move(db DB, r *runRow, e defEdge, outcome, today, now string, by int64) error {
 	seq := count(db, `SELECT COALESCE(MAX(seq),0)+1 FROM checklist_steps WHERE run_id=?`, r.id)
 	if _, err := db.Exec(`INSERT INTO checklist_steps(run_id,seq,node_id,outcome,label,by_id,at) VALUES(?,?,?,?,?,?,?)`, r.id, seq, r.active, outcome, e.Label, by, now); err != nil {
 		return err
@@ -270,7 +276,7 @@ func move(db DB, r *runRow, e defEdge, outcome, now string, by int64) error {
 	}
 	r.active = e.To
 	if n := r.def.node(e.To); n != nil && n.Kind == "task" {
-		return openTasks(db, r, e.To, now)
+		return openTasks(db, r, e.To, today, now)
 	}
 	return nil
 }
@@ -305,7 +311,7 @@ func advance(db DB, id int64, today, now string, by int64) error {
 				return nil
 			}
 		}
-		if err = move(db, r, r.def.exits(n.ID)[0], "completed", now, by); err != nil {
+		if err = move(db, r, r.def.exits(n.ID)[0], "completed", today, now, by); err != nil {
 			return err
 		}
 	}

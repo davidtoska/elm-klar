@@ -213,6 +213,7 @@ test('Bulk approve: three rows selected, one is decided meanwhile; the outcome n
   await page.wait('document.querySelector("#bulk-outcome")', 'the outcome');
   const text = await page.evaluate('document.querySelector("#bulk-outcome").innerText');
   assert.ok(text.includes('2 approved, 1 refused'), text);
+  await page.wait('document.activeElement?.id === "bulk-outcome"', 'the focus on the outcome, since the button is gone');
   assert.ok(text.includes(`#${ids[1]}: already decided`), text);
   assert.ok(!text.includes(`#${ids[0]}:`) && !text.includes(`#${ids[2]}:`), 'only the decided row is named: ' + text);
   for (const id of ids) assert.equal((await api(server.url, theirs, 'GET', `/api/leave/requests/${id}`)).body.request.status, 'approved');

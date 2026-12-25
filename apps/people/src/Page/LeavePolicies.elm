@@ -13,6 +13,7 @@ import Copy.Leave as C
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Compare as Compare
@@ -126,6 +127,7 @@ type Msg
     | CancelRemove
     | Removed (Result Failure ())
     | DismissNotice
+    | NoOp
 
 
 init : Context -> ( Model, Cmd Msg )
@@ -460,7 +462,7 @@ update ctx msg model =
             case result of
                 Ok () ->
                     ( { model | confirm = dialog, writes = writes, removing = Nothing, notice = Just ( Theme.Success, Ui.pick ctx "Fridagen er fjernet." "The day off is removed." ) }
-                    , Cmd.batch [ Cmd.map ConfirmMsg cmd, fetchHolidays ctx model.country model.year ]
+                    , Cmd.batch [ Cmd.map ConfirmMsg cmd, fetchHolidays ctx model.country model.year, Klar.focus "policies-notice" NoOp ]
                     , False
                     )
 
@@ -469,6 +471,9 @@ update ctx msg model =
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, False )
+
+        NoOp ->
+            ( model, Cmd.none, False )
 
 
 

@@ -69,6 +69,7 @@ test('J13 Review: the employee saves a draft, a failed submit keeps it, then sub
   await page.evaluate(`document.querySelectorAll('#review-overall-rating-group input')[3].click()`);
   await page.click('#submit-review');
   await see(page, 'The form was submitted.');
+  await page.wait('document.activeElement?.id === "review-said"', 'the focus on what was said, since the button is gone');
   await page.wait('document.querySelector("#review-readonly") && !document.querySelector("#submit-review")', 'the read-only form');
   const stored = (await api(server.url, cookie, 'GET', `/api/review-forms/${draft.id}`)).body;
   assert.equal(stored.status, 'submitted');
@@ -145,6 +146,51 @@ test('Cycle: the audience count equals the employee list, launch, and advancing 
   await press('Advance');
   await page.wait('document.querySelector("#advance-cycle")?.textContent.includes("Shared")', 'calibration is on');
   assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, allowed), []);
+});
+
+test('Cycle: an audience that is not finished, or that cannot be stored, is not saved', { timeout: 240000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  const count = async () => (await api(server.url, cookie, 'GET', '/api/review-cycles')).body.items.length;
+  const before = await count();
+  await signOutIn(hr);
+  await page.navigate(server.url + '/reviews/cycles/new');
+  await page.wait('document.querySelector("#save-cycle")', 'the cycle form');
+  await page.text('#review-cycle-name', 'Half an audience');
+  for (const [field, day] of [['period-from', '2028-01-01'], ['period-to', '2028-06-30'], ['self-reviews-due', '2028-06-10'], ['manager-reviews-due', '2028-06-20'], ['calibration-due', '2028-06-30']]) {
+    await page.text('#review-cycle-' + field, day);
+    await page.key('Tab');
+  }
+  const choose = async (id, label) => {
+    await page.click('#' + id);
+    await page.wait(`Array.from(document.querySelectorAll('[id^="${id}-opt-"]')).some(o => o.innerText.trim() === ${JSON.stringify(label)})`, 'the option ' + label);
+    await page.click(`[id^="${id}-opt-"]`, label);
+  };
+  const stays = async () => {
+    assert.equal(await page.evaluate('location.pathname'), '/reviews/cycles/new');
+    assert.equal(await count(), before, 'nothing is saved');
+  };
+  await page.click('#review-audience-n0-add-rule');
+  await page.click('#save-cycle');
+  await page.wait('document.activeElement?.id === "review-audience-n1-v0"', 'the focus on the unfinished condition');
+  await stays();
+  // "Any" over two fields has no query of the employee list: it would become everyone.
+  await choose('review-audience-n1-v0', 'Platform');
+  await page.click('#review-audience-n0-add-rule');
+  await choose('review-audience-n2-field', 'Location');
+  await choose('review-audience-n2-v0', 'Oslo');
+  await page.click('#review-audience-n0-combinator-option-1');
+  await see(page, 'Choose "All".');
+  await page.click('#save-cycle');
+  await stays();
+  await page.click('#review-audience-n0-combinator-option-0');
+  await page.wait('!document.body.innerText.includes("Choose \\"All\\".")', 'the problem to go');
+  assert.deepEqual(await checkPage(page), []);
+  await page.click('#save-cycle');
+  await page.wait('/^[/]reviews[/]cycles[/]\\d+$/.test(location.pathname)', 'the saved cycle');
+  const id = await page.evaluate('location.pathname.split("/").pop()');
+  const saved = (await api(server.url, cookie, 'GET', '/api/review-cycles/' + id)).body;
+  assert.match((saved.cycle ?? saved).audience, /^department=\d+&location=Oslo$/);
   assert.deepEqual(problems(page, allowed), []);
 });
 

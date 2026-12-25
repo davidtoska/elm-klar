@@ -2,9 +2,10 @@ module Page.Checklist exposing (Model, Msg, init, overlays, refresh, update, vie
 
 {-| One checklist run (screen 23). The Tasks tab lists the tasks stage by stage with what
 each one is (a tick, a form to fill in, a text to accept), skip with a reason, and the
-decision as buttons. The Process tab, for those who run checklists, draws the stages in
-order with who does them and the status the server gives each node: the client replays nothing, so both tabs
-mark the same active stage.
+decision as buttons, asked about before it is saved and written above the tabs after. The
+Process tab, for those who run checklists, draws the stages in order with who does them and
+the status the server gives each node: the client replays nothing, so both tabs mark the
+same active stage.
 -}
 
 import Api exposing (Failure)
@@ -19,12 +20,14 @@ import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
+import Klar.DescriptionList as DescriptionList
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings
 import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.TextArea as TextArea
@@ -46,6 +49,8 @@ type alias Model =
     , skipDialog : ConfirmDialog.State
     , skipId : Maybe Int
     , skipText : String
+    , decision : ConfirmDialog.State
+    , chosen : Maybe String
     , busy : Bool
     , acted : Maybe Int
     }
@@ -64,7 +69,10 @@ type Msg
     | SkipText String
     | ConfirmSkip
     | CloseSkip
-    | Decide String
+    | AskDecision String
+    | DecisionMsg ConfirmDialog.Msg
+    | ConfirmDecision
+    | CloseDecision
     | DismissNotice
     | NoOp
 
@@ -80,6 +88,8 @@ init ctx id =
       , skipDialog = ConfirmDialog.init "checklist-skip-dialog" |> ConfirmDialog.setInitialFocus [ "checklist-skip-reason" ]
       , skipId = Nothing
       , skipText = ""
+      , decision = ConfirmDialog.init "checklist-decision-dialog"
+      , chosen = Nothing
       , busy = False
       , acted = Nothing
       }
@@ -125,9 +135,28 @@ update ctx msg model =
                     let
                         ( dialog, cmd ) =
                             ConfirmDialog.close model.skipDialog
+
+                        ( decision, decisionCmd ) =
+                            ConfirmDialog.close model.decision
+
+                        focus =
+                            if model.chosen == Nothing then
+                                nextFocus ctx detail model.acted
+
+                            else
+                                answersId
                     in
-                    ( { model | detail = Remote.Loaded detail, writes = writes, busy = False, reading = Nothing, skipDialog = dialog, skipId = Nothing }
-                    , Cmd.batch [ Cmd.map SkipDialogMsg cmd, Klar.focus (nextFocus ctx detail model.acted) NoOp ]
+                    ( { model
+                        | detail = Remote.Loaded detail
+                        , writes = writes
+                        , busy = False
+                        , reading = Nothing
+                        , skipDialog = dialog
+                        , skipId = Nothing
+                        , decision = decision
+                        , chosen = Nothing
+                      }
+                    , Cmd.batch [ Cmd.map SkipDialogMsg cmd, Cmd.map DecisionMsg decisionCmd, Klar.focus focus NoOp ]
                     , [ InboxStale ]
                     )
 
@@ -135,7 +164,19 @@ update ctx msg model =
                     ( { model
                         | writes = writes
                         , busy = False
-                        , notice = Just failure.message
+                        , notice =
+                            -- a dialog says it itself
+                            if model.skipId == Nothing && model.chosen == Nothing then
+                                Just failure.message
+
+                            else
+                                Nothing
+                        , decision =
+                            if model.chosen /= Nothing then
+                                ConfirmDialog.setFailed (Api.toProblem failure) model.decision
+
+                            else
+                                model.decision
                         , skipDialog =
                             if model.skipId /= Nothing then
                                 ConfirmDialog.setFailed (Api.toProblem failure) model.skipDialog
@@ -202,8 +243,38 @@ update ctx msg model =
                 in
                 ( { model | skipDialog = dialog, skipId = Nothing }, Cmd.map SkipDialogMsg cmd, [] )
 
-        Decide label ->
-            write ctx ("decide" ++ label) ("/api/checklists/" ++ String.fromInt model.id ++ "/decision") (E.object [ ( "label", E.string label ) ]) { model | acted = Nothing }
+        AskDecision label ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.open ("decide-" ++ label) model.decision
+            in
+            ( { model | decision = dialog, chosen = Just label }, Cmd.map DecisionMsg cmd, [] )
+
+        DecisionMsg inner ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.update inner model.decision
+            in
+            ( { model | decision = dialog }, Cmd.map DecisionMsg cmd, [] )
+
+        ConfirmDecision ->
+            case model.chosen of
+                Just label ->
+                    write ctx ("decide" ++ label) ("/api/checklists/" ++ String.fromInt model.id ++ "/decision") (E.object [ ( "label", E.string label ) ]) { model | acted = Nothing, decision = ConfirmDialog.setBusy model.decision }
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        CloseDecision ->
+            if ConfirmDialog.isBusy model.decision then
+                ( model, Cmd.none, [] )
+
+            else
+                let
+                    ( dialog, cmd ) =
+                        ConfirmDialog.close model.decision
+                in
+                ( { model | decision = dialog, chosen = Nothing }, Cmd.map DecisionMsg cmd, [] )
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, [] )
@@ -294,6 +365,25 @@ overlays ctx model =
         ]
         model.skipDialog
         (Ui.pick ctx "Hoppe over oppgaven?" "Skip the task?")
+    , case ( model.chosen, Remote.toMaybe model.detail ) of
+        ( Just label, Just detail ) ->
+            let
+                question =
+                    Texts.question ctx detail label
+            in
+            ConfirmDialog.view DecisionMsg
+                [ ConfirmDialog.tone question.tone
+                , ConfirmDialog.consequences question.consequences
+                , ConfirmDialog.confirmLabel question.confirm
+                , ConfirmDialog.onConfirm ConfirmDecision
+                , ConfirmDialog.onCancel CloseDecision
+                , ConfirmDialog.settings ctx.settings
+                ]
+                model.decision
+                question.title
+
+        _ ->
+            ConfirmDialog.view DecisionMsg [ ConfirmDialog.settings ctx.settings ] model.decision ""
     ]
 
 
@@ -313,7 +403,7 @@ view ctx model =
 
                     Nothing ->
                         Html.text ""
-                , decisionCard ctx model detail
+                , decisionCard ctx detail
                 , Tabs.view TabsMsg
                     [ Tabs.ariaLabel (t "Sjekkliste" "Checklist")
                     , Tabs.tabs
@@ -396,33 +486,79 @@ stageTitle ctx detail id =
         |> Maybe.withDefault id
 
 
-decisionCard : Context -> Model -> Detail -> Html Msg
-decisionCard ctx model detail =
-    if detail.status == "running" && not (List.isEmpty detail.exits) then
-        let
-            t =
-                Ui.pick ctx
-        in
-        Card.view [ Card.id "checklist-decision", Card.title (stageTitle ctx detail detail.activeNode) ]
-            (if detail.canDecide then
-                [ Layout.stack [ Layout.gap 3 ]
-                    [ Text.paragraph (t "Velg utfallet:" "Choose the outcome:")
-                    , Layout.row [ Layout.gap 2 ]
-                        (List.map
-                            (\label ->
-                                Button.view [ Button.primary, Button.id ("decide-" ++ label), Button.loading model.busy, Button.onClick (Decide label), Button.settings ctx.settings ] (Texts.exitLabel ctx label)
-                            )
-                            detail.exits
-                        )
+{-| The steps where somebody chose the way out, first to last.
+-}
+answers : Detail -> List Checklist.Step
+answers detail =
+    List.filter (\step -> step.outcome == "chosen") detail.steps
+
+
+{-| Where the focus goes when an outcome is saved and its buttons are gone.
+-}
+answersId : String
+answersId =
+    "checklist-answers"
+
+
+{-| The decision of the checklist: the outcomes that were chosen, with who and when, and the
+question while the run waits for one.
+-}
+decisionCard : Context -> Detail -> Html Msg
+decisionCard ctx detail =
+    let
+        t =
+            Ui.pick ctx
+
+        given =
+            answers detail
+
+        waits =
+            detail.status == "running" && not (List.isEmpty detail.exits)
+
+        node =
+            if waits then
+                detail.activeNode
+
+            else
+                List.reverse given |> List.head |> Maybe.map .nodeId |> Maybe.withDefault ""
+
+        when step =
+            String.join ", " (List.filter ((/=) "") [ step.byName, step.at |> Maybe.map (Settings.dateTime ctx.settings) |> Maybe.withDefault "" ])
+
+        saved =
+            if List.isEmpty given then
+                []
+
+            else
+                [ Ui.landing answersId
+                    [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ]
+                        (List.map (\step -> DescriptionList.text (t "Utfall" "Outcome") (Texts.exitLabel ctx step.label ++ " · " ++ when step)) given)
                     ]
                 ]
 
-             else
+        asked =
+            if not waits then
+                []
+
+            else if detail.canDecide then
+                [ Text.paragraph (t "Velg utfallet:" "Choose the outcome:")
+                , Layout.row [ Layout.gap 2 ]
+                    (List.map
+                        (\label ->
+                            Button.view [ Button.secondary, Button.id ("decide-" ++ label), Button.onClick (AskDecision label), Button.settings ctx.settings ] (Texts.exitLabel ctx label)
+                        )
+                        detail.exits
+                    )
+                ]
+
+            else
                 [ Text.muted (t "Venter på en avgjørelse fra leder eller HR." "Waiting for a decision from the manager or HR.") ]
-            )
+    in
+    if List.isEmpty (saved ++ asked) then
+        Html.text ""
 
     else
-        Html.text ""
+        Card.view [ Card.id "checklist-decision", Card.title (stageTitle ctx detail node) ] [ Layout.stack [ Layout.gap 3 ] (saved ++ asked) ]
 
 
 tasksTab : Context -> Model -> Detail -> Html Msg
@@ -637,7 +773,11 @@ processTab ctx detail =
                             , raw = n.status
                             , owners = n.owners |> List.map (Texts.ownerLabel ctx) |> String.join ", "
                             , detail =
-                                Ui.count ctx n.visits ( "besøk", "besøk" ) ( "visit", "visits" ) ++ ", " ++ String.fromInt n.openTasks ++ t " åpne" " open"
+                                String.concat (answers detail |> List.filter (\step -> step.nodeId == n.id) |> List.map (\step -> Texts.exitLabel ctx step.label ++ ", "))
+                                    ++ Ui.count ctx n.visits ( "besøk", "besøk" ) ( "visit", "visits" )
+                                    ++ ", "
+                                    ++ String.fromInt n.openTasks
+                                    ++ t " åpne" " open"
                             }
 
                         Nothing ->

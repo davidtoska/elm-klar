@@ -117,6 +117,7 @@ test('J9 Bulk reassign: select all matching, change manager from next month; the
   await page.wait('document.querySelector("#bulk-outcome")', 'the outcome');
   const text = await page.evaluate('document.querySelector("#bulk-outcome").innerText');
   assert.ok(text.includes(String(boss.list.length)), text);
+  await page.wait('document.activeElement?.id === "bulk-outcome"', 'the focus on the outcome, since the button is gone');
 
   const planned = (await api(server.url, cookie, 'GET', `/api/org/planned?asOf=${day}`)).body.items.filter(m => m.effectiveFrom === day && boss.list.some(p => p.id === m.employeeId));
   assert.equal(planned.length, boss.list.length, 'one scheduled record each');

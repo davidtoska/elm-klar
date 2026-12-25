@@ -8,6 +8,8 @@ preferences in the browser, so the sign-in page already has the person's languag
 import Api exposing (Failure)
 import Api.Session as Session exposing (Me)
 import Browser
+import Browser.Dom
+import Browser.Events
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
 import Copy
@@ -66,6 +68,7 @@ type alias Model =
     , userMenu : Menu.State
     , demoUsers : List Session.DemoUser
     , live : Live.Model
+    , width : Int
     }
 
 
@@ -97,6 +100,7 @@ type Msg
     | GotZone Time.Zone
     | GotClock Time.Posix Time.Posix
     | Tick Time.Posix
+    | GotWidth Int
 
 
 port savePreferences : String -> Cmd msg
@@ -106,6 +110,7 @@ subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
         [ Shortcut.subscription ShortcutMsg (shortcuts model) model.shortcut
+        , Browser.Events.onResize (\width _ -> GotWidth width)
         , if Remote.toMaybe model.session == Nothing then
             Sub.none
 
@@ -159,8 +164,9 @@ init flags url key =
       , userMenu = Menu.init "user-menu"
       , demoUsers = []
       , live = Live.init
+      , width = 1280
       }
-    , Cmd.batch [ Api.get (Settings.locale settings) "/api/me" Session.meDecoder GotSession, Cmd.map SignInMsg signInCmd, Task.perform GotZone Time.here ]
+    , Cmd.batch [ Api.get (Settings.locale settings) "/api/me" Session.meDecoder GotSession, Cmd.map SignInMsg signInCmd, Task.perform GotZone Time.here, Task.perform (.viewport >> .width >> round >> GotWidth) Browser.Dom.getViewport ]
     )
 
 
@@ -199,6 +205,7 @@ context model =
                 -- A page counts its writes from 0 each time it opens, so the visit is part of
                 -- the key: the second request of a day is not the first one again.
                 , keySeed = model.keySeed ++ "." ++ String.fromInt model.visits
+                , phone = model.width < 520
                 }
             )
 
@@ -460,6 +467,9 @@ update msg model =
         GotZone zone ->
             ( { model | settings = Settings.withZone zone model.settings }, Cmd.none )
 
+        GotWidth width ->
+            ( { model | width = width }, Cmd.none )
+
         GotClock server browser ->
             ( { model | ahead = Time.posixToMillis server - Time.posixToMillis browser }, Cmd.none )
 
@@ -637,7 +647,7 @@ shellView model me =
                , AppShell.contentMaxWidth 1500
                , AppShell.pageKey (Pages.Rules.key model.route)
                , AppShell.actions
-                    (Live.view LiveMsg { key = model.key, settings = model.settings, me = me, user = me.user, can = \p -> List.member p me.permissions, keySeed = model.keySeed } model.live
+                    (Live.view LiveMsg { key = model.key, settings = model.settings, me = me, user = me.user, can = \p -> List.member p me.permissions, keySeed = model.keySeed, phone = model.width < 520 } model.live
                         ++ Shell.actions model.settings SignOut
                     )
                ]

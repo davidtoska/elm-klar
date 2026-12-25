@@ -207,3 +207,19 @@ test('Payroll changes the pay of one person from the record, and not the job', {
   const pay = (await api(server.url, cookies.payroll, 'GET', `/api/employees/${id}/records`)).body.pay.find(r => r.state === 'scheduled');
   assert.deepEqual([pay.effectiveFrom, pay.bonusPercent, pay.salaryMinor], ['2026-07-01', before.bonusPercent + 3, before.salaryMinor]);
 });
+
+test('Bands at 390 px: the band and its three amounts stand side by side, also while one is changed', { timeout: 180000 }, async () => {
+  await signOutAndIn('payroll');
+  await page.setViewport(390, 844, { mobile: true });
+  try {
+    await openBands();
+    await page.click('#bands-grid [role=row]:nth-child(1) [role=gridcell]:nth-child(2)');
+    const row = await page.evaluate(`Array.from(document.querySelectorAll('#bands-grid [role=row]')[1].querySelectorAll('[role=gridcell]')).map(c => { const r = c.getBoundingClientRect(); return { x: r.x, right: r.right, text: c.innerText.trim(), cut: c.scrollWidth > c.clientWidth }; })`);
+    assert.equal(row.length, 4, JSON.stringify(row));
+    assert.match(row[0].text, /^\D+ \d$/, 'the job family and the level');
+    assert.ok(row[0].x >= 0 && row[2].right <= 390, 'the name stays in view: ' + JSON.stringify(row));
+    assert.deepEqual(await checkPage(page), []);
+  } finally {
+    await page.setViewport(1280, 900);
+  }
+});

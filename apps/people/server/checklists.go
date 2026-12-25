@@ -498,7 +498,7 @@ func (s *Server) checklistDecision(q *req, db DB) (any, error) {
 		return nil, httpErr(409, "loopExhausted", q.say("This exit has been used the most times it allows.", "Denne utgangen er brukt så mange ganger den tillater."))
 	}
 	now := s.stamp()
-	if err := move(db, r, *edge, "chosen", now, q.user.EmployeeID); err != nil {
+	if err := move(db, r, *edge, "chosen", q.today(), now, q.user.EmployeeID); err != nil {
 		return nil, err
 	}
 	if err := advance(db, id, q.today(), now, q.user.EmployeeID); err != nil {

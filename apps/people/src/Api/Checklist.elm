@@ -70,7 +70,7 @@ type alias NodeInfo =
 
 
 type alias Step =
-    { seq : Int, nodeId : String, outcome : String, label : String, byName : String }
+    { seq : Int, nodeId : String, outcome : String, label : String, byName : String, at : Maybe Time.Posix }
 
 
 type alias DefNode =
@@ -162,7 +162,7 @@ nodeInfoDecoder =
 
 stepDecoder : Decoder Step
 stepDecoder =
-    D.map5 Step (D.field "seq" D.int) (D.field "nodeId" D.string) (D.field "outcome" D.string) (D.field "label" D.string) (D.field "byName" D.string)
+    D.map6 Step (D.field "seq" D.int) (D.field "nodeId" D.string) (D.field "outcome" D.string) (D.field "label" D.string) (D.field "byName" D.string) (D.field "at" (D.nullable Api.moment))
 
 
 {-| The definition JSON of a template or a run.

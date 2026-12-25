@@ -11,6 +11,7 @@ module Api.Review exposing
     , MyResult
     , Participant
     , audienceFields
+    , audienceProblem
     , audienceQuery
     , audienceRule
     , competencyIds
@@ -388,21 +389,57 @@ audienceQuery fields rule =
 
         hired =
             Rule.conditionsOn fields "hireDate" rule
-                |> List.filterMap
-                    (\c ->
-                        case c.values of
-                            [ day ] ->
-                                if String.length day == 10 then
-                                    Just ("to=" ++ day)
-
-                                else
-                                    Nothing
-
-                            _ ->
-                                Nothing
-                    )
+                |> List.concatMap .values
+                |> List.filter (\day -> String.length day == 10)
+                -- the address holds one day; who was hired before two days was hired before the first
+                |> List.minimum
+                |> Maybe.map (\day -> [ "to=" ++ day ])
+                |> Maybe.withDefault []
     in
     (List.filterMap choice choiceNames ++ hired) |> String.join "&"
+
+
+{-| Why a rule cannot be stored as an audience. The query holds one list of values for each field,
+all of which must fit, so what it cannot say would be left out and the cycle would go to more
+people than the rule names. An unfinished condition is not one of these: `RuleBuilder.issues` has it.
+-}
+audienceProblem : Locale -> List (Rule.Field ()) -> Rule.Rule -> Maybe String
+audienceProblem lang fields rule =
+    let
+        oneField children =
+            case List.filterMap conditionField children of
+                first :: rest ->
+                    List.all ((==) first) rest && List.member first choiceNames
+
+                [] ->
+                    True
+
+        conditionField child =
+            case child of
+                Rule.ConditionRule c ->
+                    Just c.field
+
+                Rule.GroupRule _ ->
+                    Nothing
+
+        fits =
+            case Rule.settled fields rule of
+                Rule.GroupRule g ->
+                    not g.negated
+                        && List.all (\child -> conditionField child /= Nothing) g.children
+                        && (g.combinator == Rule.All || List.length g.children < 2 || oneField g.children)
+
+                Rule.ConditionRule _ ->
+                    True
+    in
+    if not fits then
+        Just (Locale.pick lang { nb = "Målgruppen er de som oppfyller alle vilkårene. Velg «Alle».", en = "The audience is the people who meet all the conditions. Choose \"All\"." })
+
+    else if List.any (\name -> Rule.valuesOf fields name rule == Just []) choiceNames then
+        Just (Locale.pick lang { nb = "Ingen kan passe til begge vilkårene. Velg flere verdier i ett vilkår i stedet.", en = "Nobody can fit both conditions. Choose several values in one condition instead." })
+
+    else
+        Nothing
 
 
 audienceRule : String -> Rule.Rule

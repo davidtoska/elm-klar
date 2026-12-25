@@ -12,6 +12,7 @@ import Api.Admin as Admin exposing (Account, Roles)
 import Api.Employee as Employee exposing (Detail, EmployeeOption)
 import Context exposing (Context)
 import Copy.Admin as A
+import Copy.Permission as Permission
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -427,7 +428,7 @@ seenList model =
 
 hidden : Context -> String -> String
 hidden ctx permission =
-    Ui.t ctx (A.restricted permission)
+    Ui.t ctx (A.restricted (Permission.name (Ui.lang ctx) permission))
 
 
 {-| The area of a permission as the server names it, in the language of the page.

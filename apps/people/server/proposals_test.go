@@ -51,6 +51,11 @@ func TestManagerProposalRunsScheduleChangeOnApproval(t *testing.T) {
 	if got := r.manager.write("POST", "/api/employees/22/change-requests", body); got.status != 403 {
 		t.Fatalf("a manager may not propose for their own manager: %d", got.status)
 	}
+	// The preview names the currency of the proposed salary, and still not the pay in force.
+	preview := r.manager.get("/api/employees/8/change-preview?effectiveFrom=2027-01-01&reason=promotion&payReason=promotion&salaryMinor=90000000")
+	if preview.status != 200 || preview.body["currency"] != "GBP" || preview.body["pay"] != nil {
+		t.Fatalf("preview: %d %s", preview.status, preview.raw)
+	}
 	p := propose(t, r, 8, body)
 	path := fmt.Sprintf("/api/change-requests/%v", p["id"])
 	// The proposer sees which side of the band, not the pay in force.

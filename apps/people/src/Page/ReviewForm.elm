@@ -284,7 +284,12 @@ update ctx msg model =
                                     Ui.pick ctx "Utkastet er lagret." "The draft was saved."
                                 )
                       }
-                    , Cmd.map FormMsg cmd
+                    , if f.status == "submitted" then
+                        -- the form is locked, and its buttons are gone
+                        Cmd.batch [ Cmd.map FormMsg cmd, Klar.focus "review-said" NoOp ]
+
+                      else
+                        Cmd.map FormMsg cmd
                     , []
                     )
 

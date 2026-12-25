@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
@@ -38,7 +39,7 @@ func scanAudit(rows *sql.Rows) (auditEntry, error) {
 }
 
 // auditFilter is the list of the log with its filters: entity, action, actor (an employee
-// id), entityId, from and to (days) and q over the summary and the actor.
+// id), entityId, from and to (days) and q over the actor and the summary as the reader sees it.
 func (s *Server) auditFilter(q *req) (klar.List, error) {
 	l := klar.List{
 		Columns: auditColumns,
@@ -72,7 +73,14 @@ func (s *Server) auditFilter(q *req) (klar.List, error) {
 	if toDay != "" {
 		l.Where(`a.at<=?`, toDay+"~")
 	}
-	l.Search(q.param("q"), "a.summary", "a.user_name")
+	if v := strings.TrimSpace(q.param("q")); v != "" {
+		shown := "people_trail_en"
+		if norwegian(q.R) {
+			shown = "people_trail_nb"
+		}
+		pattern := klar.LikePattern(foldText(v))
+		l.Where(`(people_fold(a.user_name) LIKE ? ESCAPE '\' OR `+shown+`(a.summary) LIKE ? ESCAPE '\')`, pattern, pattern)
+	}
 	return l, nil
 }
 

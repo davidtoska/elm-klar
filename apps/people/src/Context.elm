@@ -18,6 +18,9 @@ type alias Context =
     , user : User
     , can : String -> Bool
     , keySeed : String
+
+    -- a window so narrow that a DataGrid lets its pinned columns scroll away
+    , phone : Bool
     }
 
 

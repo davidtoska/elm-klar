@@ -1,10 +1,13 @@
-module Copy.Audit exposing (action, actions, entities, entity)
+module Copy.Audit exposing (action, actions, entities, entity, fieldLabel, fieldValue)
 
 {-| The codes of the audit log in words: what was done, and to which kind of record. The
 lists are also the choices of the log's two filters, in the order the filters show them.
 -}
 
+import Copy.Labels as Labels
 import Dict exposing (Dict)
+import Klar.Date as Date
+import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -30,6 +33,56 @@ entity locale code =
 action : Locale -> String -> String
 action locale code =
     find (Dict.fromList actionWords) locale code
+
+
+{-| The field of a change. The four corners of a salary band come as "engineering level 3 NOK min".
+-}
+fieldLabel : Locale -> String -> String
+fieldLabel locale field =
+    case String.words field of
+        [ family, "level", level, currency, edge ] ->
+            Labels.jobFamily locale family ++ " " ++ level ++ ", " ++ edgeLabel locale edge ++ " (" ++ currency ++ ")"
+
+        _ ->
+            Labels.field locale field
+
+
+edgeLabel : Locale -> String -> String
+edgeLabel locale edge =
+    case edge of
+        "min" ->
+            Locale.pick locale { nb = "minimum", en = "minimum" }
+
+        "mid" ->
+            Locale.pick locale { nb = "midtpunkt", en = "midpoint" }
+
+        "max" ->
+            Locale.pick locale { nb = "maksimum", en = "maximum" }
+
+        _ ->
+            edge
+
+
+{-| A value of a change as the language writes it: a day, days counted in hundredths ("annualC"),
+an amount of a salary band, yes or no. Anything else stands as it is.
+-}
+fieldValue : Locale -> String -> String -> String
+fieldValue locale field value =
+    let
+        number digits =
+            String.toFloat value |> Maybe.map (\n -> Format.decimalUpTo locale digits (n / 100)) |> Maybe.withDefault value
+    in
+    if value == "true" then
+        Locale.pick locale { nb = "Ja", en = "Yes" }
+
+    else if value == "false" then
+        Locale.pick locale { nb = "Nei", en = "No" }
+
+    else if String.contains " level " field || List.member field [ "annualC", "extraC", "carryCapC", "negativeLimitC" ] then
+        number 2
+
+    else
+        Date.fromIso value |> Maybe.map (Format.date locale) |> Maybe.withDefault value
 
 
 find : Dict String { nb : String, en : String } -> Locale -> String -> String

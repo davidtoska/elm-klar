@@ -21,6 +21,7 @@ import Dict
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Avatar as Avatar
 import Klar.Button as Button
@@ -71,6 +72,7 @@ type Msg
     | BulkMsg Bulk.Msg
     | BulkDone (Result Failure Int)
     | DismissOutcome
+    | NoOp
 
 
 {-| The address of the directory with these conditions in its filter bar: the link of a
@@ -212,7 +214,8 @@ update ctx msg model =
                         ( refreshed, refreshCmd, _ ) =
                             follow ctx cleared (ServerList.refresh cleared.list)
                     in
-                    ( refreshed, Cmd.batch [ Cmd.map BulkMsg closeCmd, clearCmd, refreshCmd ], outs )
+                    -- the button that opened the dialog goes away with the selection
+                    ( refreshed, Cmd.batch [ Cmd.map BulkMsg closeCmd, clearCmd, refreshCmd, Klar.focus "bulk-outcome" NoOp ], outs )
 
                 Err failure ->
                     ( { model | busy = False, writes = writes, outcome = Just ( Theme.Danger, reasonOf failure ) }
@@ -222,6 +225,9 @@ update ctx msg model =
 
         DismissOutcome ->
             ( { model | outcome = Nothing }, Cmd.none, [] )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
 
         GotDepartments result ->
             let
