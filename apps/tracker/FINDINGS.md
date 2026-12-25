@@ -33,6 +33,22 @@ not yet been driven in a browser (S3 forms, projects and sprints included).
   segmented controls of the settings page have an id on a wrapper whose children are not
   reachable as `#setting-theme *`, so C10 clicks `label, button, span` by text.
 
+## The role test (25 Dec 2026)
+
+Two testers drove the app as all roles. What was wrong in the app is fixed; these are the library's, met in Klar as it is
+today and not worked around, because no role is blocked:
+
+- LIBRARY: `FileUpload` disables "Add file to queue" while one chosen file is refused, although it says "1 file added.
+  Refused: ...". The good file goes only after the refused one is removed. WEB-3, a.txt and a file of 2.2 MB together (tracker-1-12).
+- LIBRARY: after a choice in a searchable `Select` that a shortcut opened, the next letter is typed into the same select and
+  not taken as a shortcut: WEB-4, `p`, arrow, Enter, then `a` opens the priority again with "a" in its search (tracker-1-24).
+- LIBRARY: `.klar-filterbar__chip-value` is 12 px high for text that is 14 px, and cuts g, p and q: the chip "Open" (tracker-1-25).
+- LIBRARY: the filter bar writes "1 matches" (tracker-1-26).
+- LIBRARY: `Tooltip.wrap` makes its id from its text, so two tooltips with the same text on a page have one id: `/views` with
+  two shared views of one owner (tracker-1-27).
+- LIBRARY, trap: `Text.text` is a bare text node, so two of them side by side in a `Layout.row` become one word whatever the
+  gap ("Closed2026-08-24"). Join the parts, or use `Text.paragraph` or `Text.caption` (tracker-1-14, 1-18, 2-13).
+
 ## Open
 
 1. **Icon names cannot be searched from the module reference.** I guessed `Icon.listChecks`
