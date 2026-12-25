@@ -1,5 +1,6 @@
 module Page.AccountForm exposing
-    ( Mode(..)
+    ( Draft
+    , Mode(..)
     , Model
     , Msg
     , Values
@@ -8,6 +9,7 @@ module Page.AccountForm exposing
     , form
     , init
     , isDirty
+    , parts
     , sample
     , update
     , view
@@ -35,8 +37,9 @@ import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
-import Klar.Ids as Ids exposing (Ids)
+import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Picking as Picking
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -47,6 +50,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.TreeSelect as TreeSelect
 import Klar.Validate as Validate
+import Ledger.Merge as Merge
 import Page.AccountMeta exposing (Header, Meta, headerName, metaDecoder, vatName)
 import Route
 import Ui exposing (Effect(..))
@@ -168,37 +172,6 @@ blank =
         |> Form.markClean
 
 
-type ConflictField
-    = CCode
-    | CName
-    | CNameNb
-    | CKind
-
-
-conflictIds : Ids ConflictField
-conflictIds =
-    Ids.list
-        (\id ->
-            case id of
-                CCode ->
-                    "code"
-
-                CName ->
-                    "name"
-
-                CNameNb ->
-                    "nameNb"
-
-                CKind ->
-                    "kind"
-        )
-        [ CCode, CName, CNameNb, CKind ]
-
-
-
--- MODEL
-
-
 type alias Model =
     { mode : Mode
     , id : Maybe Int
@@ -225,7 +198,7 @@ type Msg
     | Saved Submission.Ticket (Result Api.Failure Api.Accounts.Account)
     | GotLatest (Result Api.Failure Api.Accounts.Account)
     | ConflictMsg ConflictResolver.Msg
-    | Merged (List ( ConflictField, Maybe String ))
+    | Merged
     | ReloadLatest
 
 
@@ -345,7 +318,7 @@ update settings msg model =
                         , base = Just loaded
                         , parent = TreeSelect.setValue Ids.int loaded.parentId model.parent
                         , parentBase = loaded.parentId
-                        , form = Form.markClean (fill (valuesOf loaded) (Form.init form))
+                        , form = Form.markClean (draftOf loaded).form
                       }
                     , Cmd.none
                     , effect
@@ -469,7 +442,8 @@ update settings msg model =
 
                 Err failure ->
                     if failure.status == 401 then
-                        ( model, Cmd.none, Unauthorized )
+                        -- the draft stays; the form is no longer busy when the same person signs in again
+                        ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd, Unauthorized )
 
                     else if failure.status == 409 then
                         case Api.current Api.Accounts.accountDecoder failure of
@@ -508,16 +482,23 @@ update settings msg model =
             in
             ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, NoEffect )
 
-        Merged choices ->
+        Merged ->
             case Remote.toMaybe model.latest of
                 Just theirs ->
+                    let
+                        merged =
+                            Merge.apply (Settings.locale settings) (parts (parentName model)) model.conflict (versions model theirs)
+                    in
                     ( { model
-                        | form = List.foldl applyChoice model.form choices
+                        | form = merged.form
+                        , parent = TreeSelect.setValue Ids.int merged.parent model.parent
+                        , parentBase = theirs.parentId
                         , base = Just theirs
                         , latest = Remote.NotAsked
                         , conflict = ConflictResolver.reset model.conflict
                       }
-                    , Cmd.none
+                      -- the panel goes away with the button that was pressed
+                    , Form.focus fields.name |> Cmd.map FormMsg
                     , NoEffect
                     )
 
@@ -558,36 +539,49 @@ latestCmd id =
             Cmd.none
 
 
-applyChoice : ( ConflictField, Maybe String ) -> Form.State () -> Form.State ()
-applyChoice ( field, value ) state =
-    case field of
-        CCode ->
-            Form.set fields.code (Maybe.withDefault "" value) state
-
-        CName ->
-            Form.set fields.name (Maybe.withDefault "" value) state
-
-        CNameNb ->
-            Form.set fields.nameNb (Maybe.withDefault "" value) state
-
-        CKind ->
-            Form.set fields.kind value state
+{-| What an edit changes: the form and, beside it, the header account it stands under.
+-}
+type alias Draft =
+    { form : Form.State (), parent : Maybe Int }
 
 
-conflictFields : Settings -> Model -> Api.Accounts.Account -> List (ConflictResolver.Field ConflictField)
-conflictFields settings model theirs =
+draftOf : Api.Accounts.Account -> Draft
+draftOf account =
+    { form = fill (valuesOf account) (Form.init form), parent = account.parentId }
+
+
+{-| The three versions: as loaded, as typed here, and as the other person saved it.
+-}
+versions : Model -> Api.Accounts.Account -> Merge.Versions Draft
+versions model theirs =
+    { base = Maybe.map draftOf model.base
+    , yours = { form = model.form, parent = TreeSelect.value model.parent }
+    , theirs = draftOf theirs
+    }
+
+
+{-| Every value of the page, as a conflict settles it, with the name of a header account.
+-}
+parts : (Locale -> Int -> String) -> List (Merge.Part Draft)
+parts header =
     let
-        locale =
-            Settings.locale settings
-
-        one id label mine base their =
-            ConflictResolver.field id label { base = Maybe.map base model.base, yours = mine, theirs = Just (their theirs) }
+        inForm =
+            Merge.within .form (\state draft -> { draft | form = state })
     in
-    [ one CCode (Lists.code locale) (Just (Form.get fields.code model.form)) .code .code
-    , one CName (Words.nameEnglish locale) (Just (Form.get fields.name model.form)) .name .name
-    , one CNameNb (Words.nameNorwegian locale) (Just (Form.get fields.nameNb model.form)) .nameNb .nameNb
-    , one CKind (Lists.kind locale) (Form.get fields.kind model.form) .kind .kind
+    [ inForm (Merge.text "code" Lists.code fields.code)
+    , inForm (Merge.choice "kind" Lists.kind Lists.accountKind fields.kind)
+    , inForm (Merge.text "name" Words.nameEnglish fields.name)
+    , inForm (Merge.text "nameNb" Words.nameNorwegian fields.nameNb)
+    , Merge.part "parent" Words.parentLabel header .parent (\parent draft -> { draft | parent = parent })
+    , inForm (Merge.choice "vatCode" Words.defaultVat (\_ -> identity) fields.vatCode)
+    , inForm (Merge.toggle "postable" Lists.postable fields.postable)
+    , inForm (Merge.toggle "active" Words.activeLabel fields.active)
     ]
+
+
+parentName : Model -> Locale -> Int -> String
+parentName model locale id =
+    headerOf model id |> Maybe.map (\h -> h.code ++ " " ++ headerName locale h) |> Maybe.withDefault (String.fromInt id)
 
 
 
@@ -752,10 +746,10 @@ viewConflict settings model =
             Layout.stack [ Layout.gap 3 ]
                 [ Alert.view [ Alert.tone Theme.Warning, Alert.title (Words.conflictTitle locale), Alert.settings settings ] (Words.conflictText locale)
                 , ConflictResolver.view ConflictMsg
-                    [ ConflictResolver.onApply Merged, ConflictResolver.onRetry ReloadLatest, ConflictResolver.settings settings ]
+                    [ ConflictResolver.onApply (\_ -> Merged), ConflictResolver.onRetry ReloadLatest, ConflictResolver.settings settings ]
                     { label = Words.conflictTitle locale
-                    , ids = conflictIds
-                    , fields = Remote.map (conflictFields settings model) model.latest
+                    , ids = Ids.string
+                    , fields = Remote.map (versions model >> Merge.fields locale (parts (parentName model))) model.latest
                     }
                     model.conflict
                 ]

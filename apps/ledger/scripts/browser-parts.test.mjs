@@ -150,3 +150,22 @@ test('S16 J7: create an entry with VAT, split an overpayment, unmatch from the M
   assert.equal((await invoiceNow()).status, 'paid');
   assert.deepEqual(problems(page, /401|409|422|Failed to load resource/), []);
 });
+
+test('ledger-f1-4: a row added to a split has the focus, and so has the row left after one is removed', { timeout: 120000 }, async () => {
+  await signInAt('/bank/reconcile/2');
+  await page.wait(`!!document.querySelector('[id^="reconcile-line-"]')`, 'the lines');
+  await page.click('[id^="reconcile-line-"]');
+  await page.key('s');
+  await page.wait(`!!document.getElementById('reconcile-add-row')`, 'the split');
+  await page.evaluate(`document.getElementById('reconcile-add-row').focus()`);
+  await page.key('Enter');
+  const focused = id => page.wait(`document.activeElement?.id === '${id}'`, `focus in ${id}`);
+  await focused('reconcile-row-amount-2');
+  await page.key('Tab');
+  await focused('reconcile-row-target-2');
+  await page.click('#reconcile-row-remove-2');
+  await focused('reconcile-row-amount-1');
+  await page.click('#reconcile-row-remove-0');
+  await focused('reconcile-row-amount-0');
+  assert.equal(await page.evaluate(`document.querySelectorAll('input[id^="reconcile-row-amount-"]').length`), 1);
+});

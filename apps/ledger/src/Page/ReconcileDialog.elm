@@ -15,6 +15,7 @@ import Copy.ReconcileParts as T
 import Dict
 import Html exposing (Html)
 import Json.Encode as Encode
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Layout as Layout
@@ -64,7 +65,8 @@ type Outcome
 
 
 type Msg
-    = ModalMsg Modal.Msg
+    = NoOp
+    | ModalMsg Modal.Msg
     | Close
     | GotMeta (Result Api.Failure Lines.Meta)
     | AccountMsg (Select.Msg String)
@@ -181,6 +183,9 @@ update settings msg model =
             ( m, Cmd.none, Stay )
     in
     case msg of
+        NoOp ->
+            same model
+
         ModalMsg inner ->
             let
                 ( modal, cmd ) =
@@ -228,10 +233,11 @@ update settings msg model =
             same { model | rows = editRow i (\r -> { r | vat = text }) model.rows }
 
         AddRow ->
-            same { model | rows = model.rows ++ [ emptyRow ] }
+            ( { model | rows = model.rows ++ [ emptyRow ] }, focusRow (List.length model.rows), Stay )
 
         RemoveRow i ->
-            same { model | rows = List.indexedMap Tuple.pair model.rows |> List.filter (\( j, _ ) -> j /= i) |> List.map Tuple.second }
+            -- the button that was pressed may be gone: the row that took its place, else the last one
+            ( { model | rows = List.take i model.rows ++ List.drop (i + 1) model.rows }, focusRow (min i (List.length model.rows - 2)), Stay )
 
         Query text ->
             ( { model | query = text, results = Remote.refresh model.results }, search text, Stay )
@@ -343,6 +349,16 @@ partMessage failure =
 
         Nothing ->
             failure
+
+
+amountId : Int -> String
+amountId index =
+    "reconcile-row-amount-" ++ String.fromInt index
+
+
+focusRow : Int -> Cmd Msg
+focusRow index =
+    Klar.focus (amountId index) NoOp
 
 
 editRow : Int -> (Split.Row -> Split.Row) -> List Split.Row -> List Split.Row
@@ -546,7 +562,7 @@ splitBody settings model =
             Layout.row [ Layout.gap 2, Layout.alignEnd ]
                 [ TextInput.view
                     [ TextInput.label (T.amount locale ++ " " ++ String.fromInt (i + 1))
-                    , TextInput.id ("reconcile-row-amount-" ++ String.fromInt i)
+                    , TextInput.id (amountId i)
                     , TextInput.value r.amount
                     , TextInput.onInput (RowAmount i)
                     , TextInput.inputMode "decimal"

@@ -1,9 +1,10 @@
-module Page.ProfitLoss exposing (Model, Msg, init, update, view)
+module Page.ProfitLoss exposing (Model, Msg, comparable, init, update, view)
 
 {-| Profit and loss (screen 19): revenue and costs by section for a range, against the previous
 period or the same period last year. The subtotals (gross profit, operating result, result) are a
 `Stat` row above the table; every amount, in both columns, links to the account ledger of the
-range it was computed over. Range and comparison live in the address.
+range it was computed over. Range and comparison live in the address; a range that is not whole months has
+no budget, so there the comparison is None.
 -}
 
 import Api
@@ -59,13 +60,25 @@ compareOf params =
         params.compare
 
 
+{-| The budget is per month, so a range that is not whole months is shown with no comparison, whether
+it was picked here or stands in an address.
+-}
+comparable : Params -> Params
+comparable params =
+    if params.compare == "budget" && not (Sheet.wholeMonths params.from params.to) then
+        { params | compare = "none" }
+
+    else
+        params
+
+
 init : String -> ( Model, Cmd Msg )
 init queryText =
     let
         params =
-            Kit.fromQuery queryText
+            comparable (Kit.fromQuery queryText)
     in
-    ( { params = params, data = Remote.NotAsked |> Remote.refresh, table = Table.init "profit-loss", range = DateRangePicker.init "pl-range" }
+    ( { params = params, data = Remote.NotAsked |> Remote.refresh, table = Table.init "profit-loss", range = DateRangePicker.setValue (Kit.rangeValue params.from params.to) (DateRangePicker.init "pl-range") }
     , load params
     )
 
@@ -140,7 +153,7 @@ update msg model =
                     model.params
             in
             if from /= "" && to /= "" && ( from, to ) /= ( shown model .from params.from, shown model .to params.to ) then
-                ( { model | range = range }, Cmd.map RangeMsg cmd, GoTo (address { params | from = from, to = to }) )
+                ( { model | range = range }, Cmd.map RangeMsg cmd, GoTo (address (comparable { params | from = from, to = to })) )
 
             else
                 ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )

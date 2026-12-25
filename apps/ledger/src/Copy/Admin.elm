@@ -38,6 +38,7 @@ module Copy.Admin exposing
     , save
     , selfReason
     , unsaved
+    , userConflict
     , usersIntro
     , usersTitle
     )
@@ -274,3 +275,8 @@ profileNew locale =
 profileSaved : Locale -> String
 profileSaved locale =
     Locale.pick locale { nb = "Lagret.", en = "Saved." }
+
+
+userConflict : Locale -> String
+userConflict locale =
+    Locale.pick locale { nb = "Noen andre endret denne brukeren først", en = "Someone else changed this user first" }

@@ -8,6 +8,7 @@ module Page.SupplierForm exposing
     , form
     , init
     , isDirty
+    , parts
     , sample
     , update
     , view
@@ -15,7 +16,7 @@ module Page.SupplierForm exposing
 
 {-| The supplier form (screens 31, new and edit): the customer form's pattern with a bank account
 number (the server checks the MOD11 digit and the error lands on the field), an IBAN for foreign
-suppliers and the default VAT code. A 409 is an `Alert` with Reload; `isDirty` feeds the
+suppliers and the default VAT code. A 409 opens the `ConflictResolver`; `isDirty` feeds the
 application's `LeaveGuard`.
 -}
 
@@ -36,9 +37,9 @@ import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
-import Klar.Ids as Ids exposing (Ids)
+import Klar.Ids as Ids
 import Klar.Layout as Layout
-import Klar.Locale as Locale
+import Klar.Locale as Locale exposing (Locale)
 import Klar.MaskedInput as MaskedInput
 import Klar.NumberInput as NumberInput
 import Klar.Remote as Remote exposing (Remote)
@@ -49,6 +50,7 @@ import Klar.Switch as Switch
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
+import Ledger.Merge as Merge
 import Route
 import Ui exposing (Effect(..))
 
@@ -192,6 +194,11 @@ valuesOf s =
     }
 
 
+stateOf : Supplier -> Form.State ()
+stateOf record =
+    fill (valuesOf record) (Form.init form)
+
+
 {-| A new supplier starts in Norway, in kroner, with 30 days.
 -}
 blank : Form.State ()
@@ -216,33 +223,6 @@ blank =
         |> Form.markClean
 
 
-type ConflictField
-    = CName
-    | CEmail
-    | CBank
-    | CCountry
-
-
-conflictIds : Ids ConflictField
-conflictIds =
-    Ids.list
-        (\id ->
-            case id of
-                CName ->
-                    "name"
-
-                CEmail ->
-                    "email"
-
-                CBank ->
-                    "bankAccountNo"
-
-                CCountry ->
-                    "country"
-        )
-        [ CName, CEmail, CBank, CCountry ]
-
-
 type alias Model =
     { mode : Mode
     , id : Maybe Int
@@ -263,7 +243,7 @@ type Msg
     | FormMsg Form.Msg
     | GotLatest (Result Api.Failure Supplier)
     | ConflictMsg ConflictResolver.Msg
-    | Merged (List ( ConflictField, Maybe String ))
+    | Merged
     | ReloadLatest
     | Save
     | Saved Submission.Ticket (Result Api.Failure Supplier)
@@ -359,7 +339,7 @@ update settings msg model =
                         , base = Just loaded
                         , latest = Remote.NotAsked
                         , conflict = ConflictResolver.reset model.conflict
-                        , form = Form.markClean (fill (valuesOf loaded) (Form.init form))
+                        , form = Form.markClean (stateOf loaded)
                       }
                     , Cmd.none
                     , effect
@@ -476,16 +456,17 @@ update settings msg model =
             in
             ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, NoEffect )
 
-        Merged choices ->
+        Merged ->
             case Remote.toMaybe model.latest of
                 Just theirs ->
                     ( { model
-                        | form = List.foldl applyChoice model.form choices
+                        | form = Merge.apply (Settings.locale settings) (parts (accountName model)) model.conflict (versions model theirs)
                         , base = Just theirs
                         , latest = Remote.NotAsked
                         , conflict = ConflictResolver.reset model.conflict
                       }
-                    , Cmd.none
+                      -- the panel goes away with the button that was pressed
+                    , Form.focus fields.name |> Cmd.map FormMsg
                     , NoEffect
                     )
 
@@ -503,36 +484,46 @@ latestCmd id =
             Cmd.none
 
 
-applyChoice : ( ConflictField, Maybe String ) -> Form.State () -> Form.State ()
-applyChoice ( field, value ) state =
-    case field of
-        CName ->
-            Form.set fields.name (Maybe.withDefault "" value) state
-
-        CEmail ->
-            Form.set fields.email (Maybe.withDefault "" value) state
-
-        CBank ->
-            Form.set fields.bankAccountNo (Maybe.withDefault "" value) state
-
-        CCountry ->
-            Form.set fields.country (Maybe.withDefault "" value) state
+{-| The form's three versions: as loaded, as typed here, and as the other person saved it.
+-}
+versions : Model -> Supplier -> Merge.Versions (Form.State ())
+versions model theirs =
+    { base = Maybe.map stateOf model.base, yours = model.form, theirs = stateOf theirs }
 
 
-conflictFields : Settings -> Model -> Supplier -> List (ConflictResolver.Field ConflictField)
-conflictFields settings model theirs =
-    let
-        locale =
-            Settings.locale settings
-
-        one id label mine base their =
-            ConflictResolver.field id label { base = Maybe.map base model.base, yours = mine, theirs = Just (their theirs) }
-    in
-    [ one CName (Lists.name locale) (Just (Form.get fields.name model.form)) .name .name
-    , one CEmail (Words.email locale) (Just (Form.get fields.email model.form)) .email .email
-    , one CBank (S.bankAccount locale) (Just (Form.get fields.bankAccountNo model.form)) .bankAccountNo .bankAccountNo
-    , one CCountry (Lists.country locale) (Just (Form.get fields.country model.form)) .country .country
+{-| Every field of the form, as a conflict settles it, with the name of an account.
+-}
+parts : (Locale -> Int -> String) -> List (Merge.Part (Form.State ()))
+parts account =
+    [ Merge.text "name" Lists.name fields.name
+    , Merge.text "country" Lists.country fields.country
+    , Merge.choice "orgNo" Words.orgNo (\_ -> identity) fields.orgNo
+    , Merge.text "email" Words.email fields.email
+    , Merge.text "address" Words.address fields.address
+    , Merge.text "postalCode" Words.postalCode fields.postalCode
+    , Merge.text "city" Words.city fields.city
+    , Merge.choice "currency" Lists.currency (\_ -> identity) fields.currency
+    , Merge.text "bankAccountNo" S.bankAccount fields.bankAccountNo
+    , Merge.text "iban" S.iban fields.iban
+    , Merge.number "paymentDays" Words.paymentDays fields.paymentDays
+    , Merge.choice "defaultAccount" S.defaultAccount account fields.defaultAccount
+    , Merge.text "defaultVatCode" S.vatCode fields.defaultVatCode
+    , Merge.toggle "active" Words.activeLabel fields.active
     ]
+
+
+accountName : Model -> Locale -> Int -> String
+accountName model locale id =
+    Remote.withDefault [] model.accounts
+        |> List.filter (\a -> a.id == id)
+        |> List.head
+        |> Maybe.map (accountLabel locale)
+        |> Maybe.withDefault (String.fromInt id)
+
+
+accountLabel : Locale -> Api.Accounts.Account -> String
+accountLabel locale a =
+    a.code ++ " " ++ Locale.pick locale { nb = a.nameNb, en = a.name }
 
 
 viewConflict : Settings -> Model -> Html Msg
@@ -549,10 +540,10 @@ viewConflict settings model =
             Layout.stack [ Layout.gap 3 ]
                 [ Alert.view [ Alert.tone Theme.Warning, Alert.id "supplier-conflict-alert", Alert.title (S.conflict locale), Alert.settings settings ] (Words.conflictText locale)
                 , ConflictResolver.view ConflictMsg
-                    [ ConflictResolver.onApply Merged, ConflictResolver.onRetry ReloadLatest, ConflictResolver.settings settings ]
+                    [ ConflictResolver.onApply (\_ -> Merged), ConflictResolver.onRetry ReloadLatest, ConflictResolver.settings settings ]
                     { label = S.conflict locale
-                    , ids = conflictIds
-                    , fields = Remote.map (conflictFields settings model) model.latest
+                    , ids = Ids.string
+                    , fields = Remote.map (versions model >> Merge.fields locale (parts (accountName model))) model.latest
                     }
                     model.conflict
                 ]
@@ -662,7 +653,7 @@ sections settings accounts bound f =
             , Form.numberInput bound f.paymentDays [ NumberInput.settings settings ]
             , Form.select bound
                 f.defaultAccount
-                (Remote.map (List.map (\a -> Select.option a.id (a.code ++ " " ++ Locale.pick locale { nb = a.nameNb, en = a.name }))) accounts)
+                (Remote.map (List.map (\a -> Select.option a.id (accountLabel locale a))) accounts)
                 [ Select.clearable, Select.settings settings ]
             , Form.textInput bound f.defaultVatCode [ TextInput.settings settings ]
             , Form.switch bound f.active [ Switch.settings settings ]

@@ -136,8 +136,8 @@ Idempotency is as in `server/wrappers.go` (per user, with a body hash). Lists (S
 an unknown `sort`, `dir`, `page`, `pageSize`, `from`, `to` or enum filter value (status, kind,
 source, currency, entity, and the true/false filters) is a 422 naming the parameter. Messages
 (COMMON 1.13): every message has a Norwegian text (`server/messages.go`; a Go test parses the
-sources to hold it), chosen by `Accept-Language`; the client sends `Accept-Language` from
-`Settings.locale` on every change (`Api.requestIn`), while reads go with the browser's own header.
+sources to hold it), chosen by the language stored with the person's preferences (`Config.Language`), else by
+`Accept-Language`: `Settings.locale` on every change (`Api.requestIn`), the browser's own header on a read.
 Server flags: `--seed-size empty|small|full` and `--clock <RFC 3339>` (only with `--demo`), as in
 the README; the seed runs on `stmtTx`, which prepares each statement text once.
 Customers (S7, migration 6): columns `org_no`, `address`, `postal_code`, `city`, `contact_name`,

@@ -8,6 +8,7 @@ module Page.BillForm exposing
     , form
     , init
     , isDirty
+    , parts
     , sample
     , update
     , view
@@ -24,6 +25,7 @@ import Api.Bills exposing (Bill)
 import Copy
 import Copy.Bills as B
 import Copy.Customers as Words
+import Dict
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -37,7 +39,8 @@ import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
-import Klar.Ids as Ids exposing (Ids)
+import Klar.Format as Format
+import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money
@@ -49,6 +52,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
+import Ledger.Merge as Merge
 import Route
 import Ui exposing (Effect(..))
 
@@ -193,37 +197,6 @@ type alias Option =
     { id : Int, label : String, account : Maybe Int, vat : Maybe String, paymentDays : Int }
 
 
-type ConflictField
-    = CRef
-    | CDue
-    | CMemo
-    | CKid
-    | CLines
-
-
-conflictIds : Ids ConflictField
-conflictIds =
-    Ids.list
-        (\id ->
-            case id of
-                CRef ->
-                    "supplierRef"
-
-                CDue ->
-                    "dueDate"
-
-                CMemo ->
-                    "memo"
-
-                CKid ->
-                    "kid"
-
-                CLines ->
-                    "lines"
-        )
-        [ CRef, CDue, CMemo, CKid, CLines ]
-
-
 type alias Model =
     { mode : Mode
     , id : Maybe Int
@@ -247,7 +220,7 @@ type Msg
     | FormMsg Form.Msg
     | GotLatest (Result Api.Failure Bill)
     | ConflictMsg ConflictResolver.Msg
-    | Merged (List ( ConflictField, Maybe String ))
+    | Merged
     | ReloadLatest
     | Save
     | Saved Submission.Ticket (Result Api.Failure Bill)
@@ -405,6 +378,15 @@ valuesOf b =
         (Date.fromIso b.dueDate)
 
 
+stateOf : Bill -> Form.State ()
+stateOf b =
+    let
+        empty =
+            Form.init form
+    in
+    valuesOf b |> Maybe.map (\v -> fill v empty) |> Maybe.withDefault empty
+
+
 filled : String -> Maybe String
 filled text =
     if String.isEmpty text then
@@ -437,12 +419,7 @@ update settings msg model =
                         | bill = bill
                         , base = Just loaded
                         , form =
-                            case valuesOf loaded of
-                                Just v ->
-                                    Form.markClean (fill v (Form.init form))
-
-                                Nothing ->
-                                    model.form
+                            Form.markClean (stateOf loaded)
                       }
                     , Cmd.none
                     , effect
@@ -571,16 +548,17 @@ update settings msg model =
             in
             ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, NoEffect )
 
-        Merged choices ->
+        Merged ->
             case Remote.toMaybe model.latest of
                 Just theirs ->
                     ( { model
-                        | form = List.foldl (applyChoice (accountCode model) theirs) model.form choices
+                        | form = Merge.apply (Settings.locale settings) (parts (namesOf model)) model.conflict (versions model theirs)
                         , base = Just theirs
                         , latest = Remote.NotAsked
                         , conflict = ConflictResolver.reset model.conflict
                       }
-                    , Cmd.none
+                      -- the panel goes away with the button that was pressed
+                    , Form.focus fields.supplierRef |> Cmd.map FormMsg
                     , NoEffect
                     )
 
@@ -598,29 +576,51 @@ latestCmd id =
             Cmd.none
 
 
-{-| The lines are one choice: mine stay as they are typed, theirs replace them all.
+{-| The form's three versions: as loaded, as typed here, and as the other person saved it.
 -}
-applyChoice : (Int -> String) -> Bill -> ( ConflictField, Maybe String ) -> Form.State () -> Form.State ()
-applyChoice codeOf theirs ( field, value ) state =
-    case field of
-        CRef ->
-            Form.set fields.supplierRef (Maybe.withDefault "" value) state
+versions : Model -> Bill -> Merge.Versions (Form.State ())
+versions model theirs =
+    { base = Maybe.map stateOf model.base, yours = model.form, theirs = stateOf theirs }
 
-        CDue ->
-            Form.set fields.dueDate (Maybe.andThen Date.fromIso value) state
 
-        CMemo ->
-            Form.set fields.memo (Maybe.withDefault "" value) state
+{-| The names of what the form holds as ids: a supplier and the code of an account.
+-}
+type alias Names =
+    { supplier : Int -> String, account : Int -> String }
 
-        CKid ->
-            Form.set fields.kid (Maybe.withDefault "" value) state
 
-        CLines ->
-            if value == Just (linesText codeOf (List.map lineOf theirs.lines)) then
-                Form.fillRows fields.lines fillLine (List.map lineOf theirs.lines) state
+namesOf : Model -> Names
+namesOf model =
+    let
+        -- a supplier that is not active is not in the list, but it is on the bill
+        onBills =
+            [ model.base, Remote.toMaybe model.latest ] |> List.filterMap identity |> List.map (\b -> ( b.supplierId, b.supplierName ))
 
-            else
-                state
+        listed =
+            Remote.withDefault [] model.suppliers |> List.map (\o -> ( o.id, o.label ))
+    in
+    { supplier = \id -> Dict.get id (Dict.fromList (onBills ++ listed)) |> Maybe.withDefault (String.fromInt id)
+    , account = accountCode model
+    }
+
+
+{-| Every field of the form, as a conflict settles it. The lines are one choice: mine stay as they are
+typed, theirs replace them all.
+-}
+parts : Names -> List (Merge.Part (Form.State ()))
+parts names =
+    [ Merge.choice "supplier" B.supplier (\_ -> names.supplier) fields.supplier
+    , Merge.text "supplierRef" B.supplierRef fields.supplierRef
+    , Merge.choice "billDate" B.billDate Format.date fields.billDate
+    , Merge.choice "dueDate" B.dueDate Format.date fields.dueDate
+    , Merge.text "kid" B.kid fields.kid
+    , Merge.text "memo" B.memo fields.memo
+    , Merge.part "lines"
+        B.lines
+        (\_ -> linesText names.account)
+        (typedLines >> Just)
+        (Maybe.withDefault [] >> Form.fillRows fields.lines fillLine)
+    ]
 
 
 {-| The lines as the resolver shows and compares them.
@@ -653,26 +653,6 @@ typedLines state =
             )
 
 
-conflictFields : Settings -> Model -> Bill -> List (ConflictResolver.Field ConflictField)
-conflictFields settings model theirs =
-    let
-        locale =
-            Settings.locale settings
-
-        one id label mine base their =
-            ConflictResolver.field id label { base = Maybe.map base model.base, yours = mine, theirs = Just (their theirs) }
-
-        text =
-            linesText (accountCode model)
-    in
-    [ one CRef (B.supplierRef locale) (Just (Form.get fields.supplierRef model.form)) .supplierRef .supplierRef
-    , one CDue (B.dueDate locale) (Form.get fields.dueDate model.form |> Maybe.map Date.toIso) .dueDate .dueDate
-    , one CMemo (B.memo locale) (Just (Form.get fields.memo model.form)) .memo .memo
-    , one CKid (B.kid locale) (Just (Form.get fields.kid model.form)) .kid .kid
-    , one CLines (B.lines locale) (Just (text (typedLines model.form))) (.lines >> List.map lineOf >> text) (.lines >> List.map lineOf >> text)
-    ]
-
-
 viewConflict : Settings -> Model -> Html Msg
 viewConflict settings model =
     let
@@ -687,10 +667,10 @@ viewConflict settings model =
             Layout.stack [ Layout.gap 3 ]
                 [ Alert.view [ Alert.tone Theme.Warning, Alert.id "bill-conflict-alert", Alert.title (B.conflict locale), Alert.settings settings ] (Words.conflictText locale)
                 , ConflictResolver.view ConflictMsg
-                    [ ConflictResolver.onApply Merged, ConflictResolver.onRetry ReloadLatest, ConflictResolver.settings settings ]
+                    [ ConflictResolver.onApply (\_ -> Merged), ConflictResolver.onRetry ReloadLatest, ConflictResolver.settings settings ]
                     { label = B.conflict locale
-                    , ids = conflictIds
-                    , fields = Remote.map (conflictFields settings model) model.latest
+                    , ids = Ids.string
+                    , fields = Remote.map (versions model >> Merge.fields locale (parts (namesOf model))) model.latest
                     }
                     model.conflict
                 ]

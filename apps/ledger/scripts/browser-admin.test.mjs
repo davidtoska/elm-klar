@@ -106,6 +106,35 @@ test('the users page lists the demo users, the own account cannot be deactivated
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
 
+test('ledger-f1-2: a user someone else changed meanwhile is settled in the dialog, and the role they took stays taken', { timeout: 240000 }, async () => {
+  const admin = await sessionCookie(app.url, INGRID);
+  const ola = async () => (await api(app.url, admin, 'GET', '/api/users')).body.items.find(u => u.email === 'ola.accountant@ledger.example');
+  await signInAs(INGRID);
+  await open('/admin/users', 'Users');
+  await click(page, 'button', 'Actions for Ola');
+  await click(page, 'menuitem', 'Edit');
+  await page.wait(`document.getElementById('user-name')?.value === 'Ola Nilsen'`, 'the dialog');
+  const before = await ola();
+  const theirs = await api(app.url, admin, 'PUT', `/api/users/${before.id}`, { name: before.name, email: before.email, role: 'sales', version: before.version });
+  assert.equal(theirs.status, 200, theirs.text);
+  await fill(page, 'Name', 'Ola Ny');
+  await page.click('#user-save');
+  await see(page, 'Someone else changed this user first');
+  assert.equal((await ola()).name, 'Ola Nilsen', 'nothing is saved yet');
+  const panel = await page.evaluate(`document.getElementById('user-conflict').innerText`);
+  assert.ok(panel.includes('Role') && panel.includes('Sales') && panel.includes('Accountant'), panel);
+  assert.deepEqual(await checkPage(page), [], 'the dialog is clean');
+  await shoot(page, 'user-conflict');
+  await click(page, 'button', 'Apply resolved values');
+  await page.wait(`!document.getElementById('user-conflict') && document.activeElement?.id === 'user-name'`, 'the panel is gone, the focus is in the dialog');
+  await page.click('#user-save');
+  await page.wait(`!document.querySelector('[role=dialog]')`, 'saved');
+  const after = await ola();
+  assert.deepEqual([after.name, after.role], ['Ola Ny', 'sales']);
+  assert.deepEqual(problems(page, /401|409/), [], 'the refused save is the only one');
+  page.errors.length = 0; // it was meant, and the cases after this one refuse nothing
+});
+
 test('the profile changes the name and the password', { timeout: 240000 }, async () => {
   await signInAs(SARA);
   await open('/settings/profile', 'Profile');

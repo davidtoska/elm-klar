@@ -1,6 +1,7 @@
 // S31 T5 products: a price is changed in the drawer and a new draft picks it up; the kind filter; a stale
 // save offers the other version; sales reads only. C6 on the company form: field errors, unsaved typing,
-// and a conflict settled field by field. The exchange rates of a currency as a chart and a table.
+// and a conflict settled field by field; the same on a customer, supplier, account and bill, where the other
+// person changed a field this one did not. The exchange rates of a currency as a chart and a table.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -165,13 +166,57 @@ test('C6 the company: errors on their fields, unsaved typing is guarded, a confl
   await page.evaluate(`[...document.querySelectorAll('#company-conflict button, #company-conflict input[type=radio], #company-conflict [role=radio]')].find(e => /yours|your/i.test(e.innerText || e.getAttribute('aria-label') || e.closest('label')?.innerText || '')).click()`);
   await frames(page);
   await page.evaluate(`[...document.querySelectorAll('#company-conflict button')].filter(b => /apply|use/i.test(b.innerText) && b.getAttribute('aria-disabled') !== 'true').pop().click()`);
-  await page.wait(`!document.getElementById('company-conflict-alert')`, 'the conflict is settled');
+  await page.wait(`!document.getElementById('company-conflict-alert') && document.activeElement?.tagName === 'INPUT'`, 'the conflict is settled, the focus is in the form');
   await click(page, 'button', 'Save');
   await see(page, 'Saved');
   const saved = (await api(app.url, ingrid, 'GET', '/api/company')).body;
   assert.equal(saved.address, 'Strandkaien 20', 'the address typed here');
   assert.equal(saved.invoiceTermsDays, 21, 'the terms they changed are kept');
   await shoot('company');
+});
+
+// ledger-f1-1: what somebody else changed stands in the panel, whichever field it is, and survives the save.
+async function settle({ address, heading, record, change, label, value, says }) {
+  const before = (await api(app.url, anna, 'GET', record)).body;
+  await open(address, heading);
+  const theirs = await api(app.url, ingrid, 'PUT', record, change(before));
+  assert.equal(theirs.status, 200, theirs.text);
+  await fill(page, label, value);
+  await click(page, 'button', 'Save');
+  await page.wait(`!!document.querySelector('.klar-conflict-resolver')`, 'the panel');
+  const panel = await page.evaluate(`document.querySelector('.klar-conflict-resolver').innerText`);
+  for (const words of says) assert.ok(panel.includes(words), `"${words}" in the panel of ${address}: ${panel}`);
+  await shoot('conflict-' + record.split('/').at(-2));
+  await click(page, 'button', 'Apply resolved values');
+  await page.wait(`!document.querySelector('.klar-conflict-resolver') && ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)`, 'the panel is gone and the focus is in the form');
+  await click(page, 'button', 'Save');
+  await page.wait(`location.pathname === ${JSON.stringify(address.replace('/edit', ''))}`, 'saved, on the page of the record');
+  return (await api(app.url, anna, 'GET', record)).body;
+}
+
+const only = (record, ...names) => Object.fromEntries(names.map(name => [name, record[name]]));
+
+test('ledger-f1-1: a conflict shows every field the other person changed, and keeps it', { timeout: 240000 }, async () => {
+  await as(ANNA);
+  const customer = await settle({ address: '/customers/3/edit', heading: 'Edit customer', record: '/api/customers/3', label: 'Name', value: 'Third Customer', says: ['City', 'Moss', 'Phone', '99887766'],
+    change: c => ({ ...only(c, 'name', 'email', 'country', 'currency', 'vatNo', 'paymentDays', 'active', 'version', 'orgNo', 'address', 'postalCode', 'contactName', 'language', 'creditLimit', 'notes'), city: 'Moss', phone: '99887766' }) });
+  assert.deepEqual(only(customer, 'name', 'city', 'phone'), { name: 'Third Customer', city: 'Moss', phone: '99887766' });
+
+  const supplier = await settle({ address: '/suppliers/2/edit', heading: 'Edit supplier', record: '/api/suppliers/2', label: 'Name', value: 'Second Supplier', says: ['City', 'Bergen', 'Payment days', '21'],
+    change: s => ({ ...only(s, 'name', 'country', 'orgNo', 'email', 'address', 'postalCode', 'currency', 'bankAccountNo', 'iban', 'defaultAccountId', 'defaultVatCode', 'active', 'version'), city: 'Bergen', paymentDays: 21 }) });
+  assert.deepEqual(only(supplier, 'name', 'city', 'paymentDays'), { name: 'Second Supplier', city: 'Bergen', paymentDays: 21 });
+
+  const account = await settle({ address: '/accounts/82/edit', heading: 'Edit account', record: '/api/accounts/82', label: 'Name (English)', value: 'Rent of offices', says: ['Active', 'Yes', 'No', 'Default VAT code'],
+    change: a => ({ ...only(a, 'code', 'name', 'nameNb', 'kind', 'parentId', 'postable', 'version'), active: false, vatCode: '' }) });
+  assert.deepEqual(only(account, 'name', 'active', 'vatCode'), { name: 'Rent of offices', active: false, vatCode: '' });
+
+  const drafted = await api(app.url, anna, 'POST', '/api/bills', { supplierId: 1, supplierRef: 'F1-1', billDate: '2026-12-10', dueDate: '2027-01-09', memo: '', kid: '', version: 0, lines: [{ description: 'Paper', accountId: 85, vatCode: '1', net: 100000 }] });
+  assert.equal(drafted.status, 201, drafted.text);
+  const address = `/bills/${drafted.body.id}`;
+  const bill = await settle({ address: address + '/edit', heading: 'Edit bill', record: '/api' + address, label: 'Note', value: 'Typed here', says: ['Bill date'],
+    change: b => ({ ...only(b, 'supplierId', 'supplierRef', 'dueDate', 'memo', 'kid', 'version'), billDate: '2026-12-04', lines: b.lines.map(l => only(l, 'description', 'accountId', 'vatCode', 'net')) }) });
+  assert.deepEqual(only(bill, 'billDate', 'dueDate', 'memo'), { billDate: '2026-12-04', dueDate: '2027-01-09', memo: 'Typed here' });
+  assert.equal(bill.lines.length, 1);
 });
 
 test('S31 roles: sales reads products and has no company or rates; the auditor changes nothing', { timeout: 240000 }, async () => {

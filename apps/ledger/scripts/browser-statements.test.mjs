@@ -91,6 +91,29 @@ test('S19 same period last year shows last year, not zeros; the comparison is a 
 });
 
 // The words of the tiles and cells that show less than they hold, and the tiles without an amount.
+test('ledger-f1-3: with the budget chosen, a range that is not whole months is shown without a comparison', { timeout: 120000 }, async () => {
+  const seen = () => page.evaluate(`({ from: document.getElementById('pl-range-from').value, to: document.getElementById('pl-range-to').value, address: location.search,
+    chosen: [...document.querySelectorAll('input[type=radio]')].find(e => e.checked)?.closest('label')?.innerText.trim() })`);
+  await open('/reports/profit-loss?from=2026-11-01&to=2026-11-30', 'Profit and loss');
+  await page.click('main label', 'Budget');
+  await page.wait(`location.search.includes('compare=budget') && [...document.querySelectorAll('th')].some(t => t.innerText.trim() === 'Budget')`, 'the budget');
+  const whole = await seen();
+  await page.text('#pl-range-to', '2026-11-15');
+  await page.key('Enter');
+  await page.wait(`location.search.includes('to=2026-11-15') && document.querySelectorAll('table tbody a').length > 0 && !document.querySelector('[aria-busy="true"]')`, 'the report of the new range');
+  const part = await seen();
+  assert.ok(part.address.includes('compare=none'), part.address);
+  assert.equal(part.chosen, 'None');
+  assert.equal(part.from, whole.from);
+  assert.ok(part.to && part.to !== whole.to, 'the period stays in the field');
+  const text = await page.evaluate('document.body.innerText');
+  assert.ok(text.includes('whole months') && !text.includes('was rejected'), 'the caption explains, nothing failed');
+  // an address someone kept
+  await open('/reports/profit-loss?from=2026-11-01&to=2026-11-15&compare=budget', 'Profit and loss');
+  await page.wait(`document.querySelectorAll('table tbody a').length > 0`, 'the report');
+  assert.equal((await seen()).chosen, 'None');
+});
+
 const unreadable = () => page.evaluate(`(() => {
   const out = [];
   for (const id of ['pl-revenue', 'pl-gross', 'pl-operating', 'pl-result', 'bs-assets', 'bs-liabilities', 'bs-equity']) {

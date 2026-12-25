@@ -1,7 +1,8 @@
 module Page.Users exposing (Model, Msg, init, overlays, update, view)
 
 {-| The users (screen 26, S22): a table, a modal to create or edit one, and a confirmation to
-deactivate or activate. Your own account and the last administrator show the action as disabled
+deactivate or activate. A user that somebody else changed meanwhile (a 409) is settled in the modal
+field by field, with the `ConflictResolver`. Your own account and the last administrator show the action as disabled
 with the reason in its label; the server refuses them as well.
 -}
 
@@ -10,12 +11,15 @@ import Api.Admin exposing (UserRow)
 import Api.Session
 import Copy
 import Copy.Admin as A
+import Copy.Customers as Words
 import Html exposing (Html)
 import Json.Encode as Encode
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
+import Klar.ConflictResolver as ConflictResolver
 import Klar.Date as Date
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -30,17 +34,24 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Ledger.Merge as Merge
 import Ui exposing (Effect(..))
+
+
+{-| What the modal edits, beside a new password.
+-}
+type alias Draft =
+    { name : String, email : String, role : String }
 
 
 type alias Model =
     { users : Remote (List UserRow)
     , table : Table.State Int
     , modal : Modal.State
-    , editing : Maybe Int
-    , name : String
-    , email : String
-    , role : String
+    , editing : Maybe UserRow
+    , draft : Draft
+    , latest : Maybe UserRow
+    , conflict : ConflictResolver.State
     , password : PasswordInput.State
     , failure : Maybe Api.Failure
     , saving : Bool
@@ -51,7 +62,8 @@ type alias Model =
 
 
 type Msg
-    = GotUsers (Result Api.Failure (List UserRow))
+    = NoOp
+    | GotUsers (Result Api.Failure (List UserRow))
     | Reload
     | TableMsg Table.Msg
     | NewUser
@@ -60,6 +72,8 @@ type Msg
     | EmailChanged String
     | RoleChosen String
     | PasswordMsg PasswordInput.Msg
+    | ConflictMsg ConflictResolver.Msg
+    | Merged
     | Save
     | Saved (Result Api.Failure UserRow)
     | CloseModal
@@ -77,9 +91,9 @@ init seed =
       , table = Table.init "users-table"
       , modal = Modal.init "user-modal"
       , editing = Nothing
-      , name = ""
-      , email = ""
-      , role = "accountant"
+      , draft = newDraft
+      , latest = Nothing
+      , conflict = ConflictResolver.init "user-conflict"
       , password = PasswordInput.init "user-password"
       , failure = Nothing
       , saving = False
@@ -91,6 +105,16 @@ init seed =
     )
 
 
+newDraft : Draft
+newDraft =
+    { name = "", email = "", role = "accountant" }
+
+
+draftOf : UserRow -> Draft
+draftOf user =
+    { name = user.name, email = user.email, role = user.role }
+
+
 load : Cmd Msg
 load =
     Ui.get "/api/users" Api.Admin.usersDecoder GotUsers
@@ -99,6 +123,9 @@ load =
 update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
 update settings msg model =
     case msg of
+        NoOp ->
+            ( model, Cmd.none, NoEffect )
+
         GotUsers result ->
             let
                 ( users, effect ) =
@@ -117,19 +144,19 @@ update settings msg model =
             ( { model | table = table }, Cmd.map TableMsg cmd, NoEffect )
 
         NewUser ->
-            openModal Nothing "" "" "accountant" model
+            openModal Nothing newDraft model
 
         EditUser user ->
-            openModal (Just user.id) user.name user.email user.role model
+            openModal (Just user) (draftOf user) model
 
         NameChanged v ->
-            ( { model | name = v, failure = Nothing }, Cmd.none, NoEffect )
+            ( edited (\draft -> { draft | name = v }) model, Cmd.none, NoEffect )
 
         EmailChanged v ->
-            ( { model | email = v, failure = Nothing }, Cmd.none, NoEffect )
+            ( edited (\draft -> { draft | email = v }) model, Cmd.none, NoEffect )
 
         RoleChosen v ->
-            ( { model | role = v, failure = Nothing }, Cmd.none, NoEffect )
+            ( edited (\draft -> { draft | role = v }) model, Cmd.none, NoEffect )
 
         PasswordMsg inner ->
             let
@@ -137,6 +164,30 @@ update settings msg model =
                     PasswordInput.update inner model.password
             in
             ( { model | password = password, failure = Nothing }, Cmd.map PasswordMsg cmd, NoEffect )
+
+        ConflictMsg inner ->
+            let
+                ( conflict, cmd ) =
+                    ConflictResolver.update inner model.conflict
+            in
+            ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, NoEffect )
+
+        Merged ->
+            case model.latest of
+                Just theirs ->
+                    ( { model
+                        | draft = Merge.apply (Settings.locale settings) parts model.conflict (versions model theirs)
+                        , editing = Just theirs
+                        , latest = Nothing
+                        , conflict = ConflictResolver.reset model.conflict
+                      }
+                      -- the panel goes away with the button that was pressed
+                    , Klar.focus "user-name" NoOp
+                    , NoEffect
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none, NoEffect )
 
         Save ->
             if model.saving then
@@ -149,13 +200,13 @@ update settings msg model =
 
                     ( method, path ) =
                         case model.editing of
-                            Just id ->
-                                ( "PUT", "/api/users/" ++ String.fromInt id )
+                            Just user ->
+                                ( "PUT", "/api/users/" ++ String.fromInt user.id )
 
                             Nothing ->
                                 ( "POST", "/api/users" )
                 in
-                ( { model | saving = True, keys = keys, failure = Nothing }
+                ( { model | saving = True, keys = keys, failure = Nothing, latest = Nothing, conflict = ConflictResolver.reset model.conflict }
                 , Api.requestIn (Settings.locale settings)
                     { method = method
                     , path = path
@@ -163,9 +214,10 @@ update settings msg model =
                     , body =
                         Just
                             (Encode.object
-                                [ ( "name", Encode.string model.name )
-                                , ( "email", Encode.string model.email )
-                                , ( "role", Encode.string model.role )
+                                [ ( "name", Encode.string model.draft.name )
+                                , ( "email", Encode.string model.draft.email )
+                                , ( "role", Encode.string model.draft.role )
+                                , ( "version", Encode.string (model.editing |> Maybe.map .version |> Maybe.withDefault "") )
                                 , ( "password", Encode.string (PasswordInput.value model.password) )
                                 ]
                             )
@@ -186,7 +238,16 @@ update settings msg model =
             )
 
         Saved (Err failure) ->
-            ( { model | saving = False, failure = Just failure, keys = Api.settleKey (Err failure) model.keys }
+            let
+                next =
+                    { model | saving = False, keys = Api.settleKey (Err failure) model.keys }
+            in
+            ( case Api.current Api.Admin.userDecoder failure of
+                Just theirs ->
+                    { next | latest = Just theirs }
+
+                Nothing ->
+                    { next | failure = Just failure }
             , Cmd.none
             , if failure.status == 401 then
                 Unauthorized
@@ -281,8 +342,28 @@ update settings msg model =
             )
 
 
-openModal : Maybe Int -> String -> String -> String -> Model -> ( Model, Cmd Msg, Effect )
-openModal editing name email role model =
+{-| Every value of the modal, as a conflict settles it.
+-}
+parts : List (Merge.Part Draft)
+parts =
+    [ Merge.part "name" A.nameLabel (\_ -> identity) (.name >> Just) (\v draft -> { draft | name = Maybe.withDefault "" v })
+    , Merge.part "email" A.emailLabel (\_ -> identity) (.email >> Just) (\v draft -> { draft | email = Maybe.withDefault "" v })
+    , Merge.part "role" A.roleLabel Copy.roleName (.role >> Just) (\v draft -> { draft | role = Maybe.withDefault draft.role v })
+    ]
+
+
+versions : Model -> UserRow -> Merge.Versions Draft
+versions model theirs =
+    { base = Maybe.map draftOf model.editing, yours = model.draft, theirs = draftOf theirs }
+
+
+edited : (Draft -> Draft) -> Model -> Model
+edited change model =
+    { model | draft = change model.draft, failure = Nothing }
+
+
+openModal : Maybe UserRow -> Draft -> Model -> ( Model, Cmd Msg, Effect )
+openModal editing draft model =
     let
         ( modal, cmd ) =
             Modal.open "" model.modal
@@ -290,9 +371,9 @@ openModal editing name email role model =
     ( { model
         | modal = modal
         , editing = editing
-        , name = name
-        , email = email
-        , role = role
+        , draft = draft
+        , latest = Nothing
+        , conflict = ConflictResolver.reset model.conflict
         , password = PasswordInput.clear model.password
         , failure = Nothing
       }
@@ -415,6 +496,23 @@ overlays settings model =
                 Nothing ->
                     Html.text ""
 
+        conflict =
+            case model.latest of
+                Just theirs ->
+                    Layout.stack [ Layout.gap 3 ]
+                        [ Alert.view [ Alert.tone Theme.Warning, Alert.id "user-conflict-alert", Alert.title (A.userConflict locale), Alert.settings settings ] (Words.conflictText locale)
+                        , ConflictResolver.view ConflictMsg
+                            [ ConflictResolver.onApply (\_ -> Merged), ConflictResolver.settings settings ]
+                            { label = A.userConflict locale
+                            , ids = Ids.string
+                            , fields = Remote.Loaded (Merge.fields locale parts (versions model theirs))
+                            }
+                            model.conflict
+                        ]
+
+                Nothing ->
+                    Html.text ""
+
         ( title, message, confirm ) =
             case model.target of
                 Just ( u, True ) ->
@@ -444,14 +542,15 @@ overlays settings model =
         )
         [ Layout.stack [ Layout.gap 3 ]
             [ refused
-            , TextInput.view [ TextInput.id "user-name", TextInput.label (A.nameLabel locale), TextInput.required, TextInput.value model.name, TextInput.onInput NameChanged, TextInput.errorMaybe (problem "name"), TextInput.settings settings ]
-            , TextInput.view [ TextInput.id "user-email", TextInput.label (A.emailLabel locale), TextInput.required, TextInput.value model.email, TextInput.onInput EmailChanged, TextInput.errorMaybe (problem "email"), TextInput.settings settings ]
+            , conflict
+            , TextInput.view [ TextInput.id "user-name", TextInput.label (A.nameLabel locale), TextInput.required, TextInput.value model.draft.name, TextInput.onInput NameChanged, TextInput.errorMaybe (problem "name"), TextInput.settings settings ]
+            , TextInput.view [ TextInput.id "user-email", TextInput.label (A.emailLabel locale), TextInput.required, TextInput.value model.draft.email, TextInput.onInput EmailChanged, TextInput.errorMaybe (problem "email"), TextInput.settings settings ]
             , SegmentedControl.view
                 [ SegmentedControl.settings settings
                 , SegmentedControl.label (A.roleLabel locale)
                 , SegmentedControl.id "user-role"
                 , SegmentedControl.options (List.map (\r -> SegmentedControl.option r (Copy.roleName locale r)) roles)
-                , SegmentedControl.selected model.role
+                , SegmentedControl.selected model.draft.role
                 , SegmentedControl.onChange RoleChosen
                 ]
             , PasswordInput.view PasswordMsg

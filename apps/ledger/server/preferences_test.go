@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // S6: preferences are stored per user (COMMON 1.14), come back in GET /api/session and in a
 // new sign-in, accept only the nine tokens, and belong to one user only.
@@ -41,5 +44,26 @@ func TestPreferencesPerUser(t *testing.T) {
 	}
 	if r := h.get("accountant", "/api/session"); r.str("preferences", "locale") != "nb" {
 		t.Fatalf("a refused save changed them: %v", r.body["preferences"])
+	}
+}
+
+// ledger-f1-3: a read has no language but the browser's, so the chosen one answers for it.
+func TestARefusedReadIsInTheChosenLanguage(t *testing.T) {
+	h := newHarness(t, 10)
+	const path = "/api/reports/profit-loss?from=2026-11-01&to=2026-11-15&compare=budget"
+	ask := func(header, want string) {
+		t.Helper()
+		if r := h.sendLang("controller", header, "GET", path, nil); r.status != 422 || !strings.Contains(r.field("compare"), want) {
+			t.Fatalf("%s: %d %v", header, r.status, r.body)
+		}
+	}
+	ask("en-GB,en", "whole months")
+	ask("nb-NO,nb", "hele måneder")
+	for locale, want := range map[string]string{"nb": "hele måneder", "en": "whole months"} {
+		if r := h.send("controller", "PUT", "/api/preferences", map[string]any{"locale": locale}); r.status != 200 {
+			t.Fatalf("store %s: %d %v", locale, r.status, r.body)
+		}
+		ask("en-GB,en", want)
+		ask("nb-NO,nb", want)
 	}
 }

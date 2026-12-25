@@ -61,7 +61,7 @@ init queryText =
         params =
             Kit.fromQuery queryText
     in
-    ( { params = params, data = Remote.NotAsked |> Remote.refresh, table = Table.init "balance-sheet", date = DatePicker.init "bs-date" }
+    ( { params = params, data = Remote.NotAsked |> Remote.refresh, table = Table.init "balance-sheet", date = DatePicker.setValue (Date.fromIso params.at) (DatePicker.init "bs-date") }
     , load params
     )
 

@@ -3,6 +3,7 @@ module StatementKitTest exposing (suite)
 import Expect
 import Klar.Locale as Locale
 import Klar.Money as Money
+import Page.ProfitLoss as ProfitLoss
 import Page.StatementKit as Kit
 import Route
 import Test exposing (Test, describe, test)
@@ -16,6 +17,16 @@ suite =
             \_ ->
                 Kit.fromQuery "from=2026-01-01&to=nope&compare=lastYear&at=2026-06-30"
                     |> Expect.equal { from = "2026-01-01", to = "", at = "2026-06-30", compare = "lastYear" }
+        , test "ledger-f1-3: the budget is compared for whole months only, any other range has no comparison" <|
+            \_ ->
+                [ "from=2026-11-01&to=2026-11-30&compare=budget"
+                , "from=2026-11-01&to=2026-11-15&compare=budget"
+                , "from=2026-10-31&to=2026-11-30&compare=budget"
+                , "compare=budget"
+                , "from=2026-11-01&to=2026-11-15&compare=lastYear"
+                ]
+                    |> List.map (Kit.fromQuery >> ProfitLoss.comparable >> .compare)
+                    |> Expect.equal [ "budget", "none", "none", "none", "lastYear" ]
         , test "an amount links to the ledger of the same range" <|
             \_ ->
                 Kit.ledgerHref 12 "2026-01-01" "2026-12-13"

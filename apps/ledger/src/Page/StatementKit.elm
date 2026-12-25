@@ -116,7 +116,12 @@ nameOf locale row =
 
 rangeValue : String -> String -> Maybe ( Date.Date, Date.Date )
 rangeValue from to =
-    Maybe.map2 Tuple.pair (Date.fromIso from) (Date.fromIso to)
+    -- the picker would turn a range around that the server refuses, and show dates nobody asked for
+    if from > to then
+        Nothing
+
+    else
+        Maybe.map2 Tuple.pair (Date.fromIso from) (Date.fromIso to)
 
 
 statusBadge : Bool -> String -> Html msg

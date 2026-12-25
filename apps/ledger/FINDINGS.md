@@ -352,3 +352,21 @@ Seven more findings (`ledger-r-1` to `ledger-r-7`), all in the app and all fixed
   `InvoiceTotals.line` leaves such a line out.
 - **Small habits not kept everywhere**: pinned actions (`ledger-r-3`), Enter in a form (`ledger-r-5`), back to the record
   after an edit (`ledger-r-6`), an amount in the language of the person (`ledger-r-7`, `SplitParts.amountText`).
+
+### The final test (25 December 2026)
+
+Four findings (`ledger-f1-1` to `ledger-f1-4`), all in the app and all fixed. Their causes:
+
+- **A conflict panel that knew some of the fields.** Four forms listed their fields three times (the ids, the comparison, the
+  answer), and the lists had stopped at four or five. A field left out was sent back with its old value, under "0 unresolved"
+  (`ledger-f1-1`). `Ledger.Merge` takes one list per form, `parts`; `tests/MergeCheck.elm` lets the other person change every
+  value of the form's sample and expects all of them back, so a new field that is not in the list fails.
+- **The user dialog saved without saying which version it was made from** (`ledger-f1-2`): the fault of `ledger-r-1` in the next
+  dialog. Every other PUT of a shared record was looked through: products, bank rules, invoices, budgets, the company and the
+  roles name a version, and load or compare all of the other version.
+- **A choice that was valid for the old range was sent with the new one** (`ledger-f1-3`). `ProfitLoss.comparable` settles the
+  two together, also for an address someone kept. The three statements now take their dates from the address, so a refused report keeps them.
+- **A read was answered in the browser's language, not the page's**, on every page (also `ledger-f1-3`). The server now asks the
+  stored preferences first (`Config.Language` of klar-go).
+- **Focus lost with the button that was pressed**: adding or removing a row of a split (`ledger-f1-4`), and "Apply resolved
+  values" in the forms of accounts, bills, the company, customers and suppliers. The focus goes to the row, or to the form.

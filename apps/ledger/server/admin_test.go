@@ -211,3 +211,41 @@ func TestAuditFilterKnowsEveryKind(t *testing.T) {
 		t.Fatalf("sales: %d", r.status)
 	}
 }
+
+// ledger-f1-2: a save from an old dialog does not give back a role someone else has taken.
+func TestUserSavedFromAnOldDialogIsRefused(t *testing.T) {
+	h := newHarness(t, 10)
+	var ola map[string]any
+	for _, row := range itemsOf(h.get("admin", "/api/users")) {
+		if row["email"] == "ola.accountant@ledger.example" {
+			ola = row
+		}
+	}
+	path := fmt.Sprintf("/api/users/%v", ola["id"])
+	body := func(name, role string, version any) map[string]any {
+		return map[string]any{"name": name, "email": ola["email"], "role": role, "version": version}
+	}
+	// A sign-in in between is no change of what the dialog edits.
+	if r := h.login("ola.accountant@ledger.example", "ledger-accountant-2"); r.status != 200 {
+		t.Fatalf("Ola signs in: %d", r.status)
+	}
+	first := h.send("admin", "PUT", path, body("Ola Nilsen", "sales", ola["version"]))
+	if first.status != 200 || first.str("version") == "" || first.str("version") == ola["version"] {
+		t.Fatalf("the first save: %d %v", first.status, first.body)
+	}
+	old := body("Ola Ny", "accountant", ola["version"])
+	r := h.send("admin", "PUT", path, old)
+	current, _ := r.body["current"].(map[string]any)
+	if r.status != 409 || r.str("code") != "conflict" || current["role"] != "sales" || current["version"] != first.str("version") {
+		t.Fatalf("the second save: %d %v", r.status, r.body)
+	}
+	if h.count(`SELECT COUNT(*) FROM users WHERE email='ola.accountant@ledger.example' AND role='sales' AND name='Ola Nilsen'`) != 1 {
+		t.Fatal("the refused save changed the user")
+	}
+	if nb := h.sendLang("admin", "nb", "PUT", path, old); !strings.Contains(nb.str("message"), "endret brukeren") {
+		t.Fatalf("not in Norwegian: %v", nb.body)
+	}
+	if r := h.send("admin", "PUT", path, body("Ola Ny", "sales", first.str("version"))); r.status != 200 || r.str("role") != "sales" || r.str("name") != "Ola Ny" {
+		t.Fatalf("saved again from the new version: %d %v", r.status, r.body)
+	}
+}

@@ -76,7 +76,8 @@ func cachedGrant(role, permission string) (allowed, known bool) {
 
 // ---- users ----
 
-// UserRow is one line of the users table.
+// UserRow is one line of the users table. Version is a digest of what the user form edits: a save names
+// the one it was made from, and a sign-in, which also writes the row, does not change it.
 type UserRow struct {
 	ID        int64  `json:"id"`
 	Email     string `json:"email"`
@@ -85,6 +86,7 @@ type UserRow struct {
 	Active    bool   `json:"active"`
 	LastLogin string `json:"lastLoginAt"`
 	Created   string `json:"createdAt"`
+	Version   string `json:"version"`
 }
 
 const userColumns = `id,email,name,role,active,COALESCE(last_login_at,''),created_at`
@@ -92,6 +94,8 @@ const userColumns = `id,email,name,role,active,COALESCE(last_login_at,''),create
 func scanUser(r interface{ Scan(...any) error }) (*UserRow, error) {
 	var u UserRow
 	err := r.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.Active, &u.LastLogin, &u.Created)
+	digest := sha256.Sum256([]byte(u.Name + "\n" + u.Email + "\n" + u.Role))
+	u.Version = hex.EncodeToString(digest[:])[:16]
 	return &u, err
 }
 
@@ -125,6 +129,7 @@ type userInput struct {
 	Email    string `json:"email"`
 	Role     string `json:"role"`
 	Password string `json:"password"`
+	Version  string `json:"version"`
 }
 
 func (in *userInput) validate(db DB, id int64, needPassword bool) error {
@@ -216,6 +221,11 @@ func updateUser(c *Ctx) (any, error) {
 		} else if n == 0 && cur.Active {
 			return nil, fail(409, "lastAdmin", "The last administrator keeps the role.")
 		}
+	}
+	if in.Version != cur.Version {
+		p := fail(409, "conflict", "Someone else changed this user. Review their version before saving.").(*Problem)
+		p.Current = cur
+		return nil, p
 	}
 	if _, err := c.db.Exec(`UPDATE users SET name=?,email=?,role=? WHERE id=?`, in.Name, in.Email, in.Role, id); err != nil {
 		return nil, err

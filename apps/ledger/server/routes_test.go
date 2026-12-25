@@ -12,7 +12,13 @@ func TestAdminEditsActivatesAndSetsPassword(t *testing.T) {
 	h := newHarness(t, 10)
 	const email = "tone.former@ledger.example" // deactivated in the seed
 	path := fmt.Sprintf("/api/users/%d", h.count(`SELECT id FROM users WHERE email=?`, email))
-	if r := h.send("admin", "PUT", path, map[string]any{"name": "Tone Ny", "email": email, "role": "accountant"}); r.status != 200 || r.str("name") != "Tone Ny" || r.str("role") != "accountant" {
+	var version any
+	for _, row := range itemsOf(h.get("admin", "/api/users")) {
+		if row["email"] == email {
+			version = row["version"]
+		}
+	}
+	if r := h.send("admin", "PUT", path, map[string]any{"name": "Tone Ny", "email": email, "role": "accountant", "version": version}); r.status != 200 || r.str("name") != "Tone Ny" || r.str("role") != "accountant" {
 		t.Fatalf("edit: %d %v", r.status, r.body)
 	}
 	if r := h.send("admin", "POST", path+"/password", map[string]any{"password": "short"}); r.status != 422 || r.field("password") == "" {

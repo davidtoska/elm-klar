@@ -42,6 +42,9 @@ type User struct {
 	Email string `json:"email"`
 	Name  string `json:"name"`
 	Role  string `json:"role"`
+	// Language is the one stored with the preferences ("en" or "nb"), empty before one is chosen. The client
+	// has it in the preferences of the session.
+	Language string `json:"-"`
 }
 
 func (u *User) Can(permission string) bool { return roleHas(u.Role, permission) }
@@ -155,6 +158,8 @@ func newServer(database, publicDir string, demo bool) (*Server, error) {
 		LoadUser:    loadUserByID,
 		Credentials: credentials,
 		Session:     s.handle(s.sessionBody),
+		// A read carries only the browser's language, which is not always the one the page is in.
+		Language: func(c *klar.Ctx[*User]) string { return c.User.Language },
 	})
 	if err != nil {
 		return nil, err

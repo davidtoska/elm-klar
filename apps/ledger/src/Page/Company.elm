@@ -384,7 +384,8 @@ update settings msg model =
                         , latest = Nothing
                         , conflict = ConflictResolver.reset model.conflict
                       }
-                    , Cmd.none
+                      -- the panel goes away with the button that was pressed
+                    , Form.focus fields.name |> Cmd.map FormMsg
                     , NoEffect
                     )
 

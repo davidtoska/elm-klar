@@ -60,6 +60,7 @@ var nbMessages = map[string]string{
 	"Another product already uses this number.":                                                   "Et annet produkt bruker allerede dette nummeret.",
 	"That product does not exist.":                                                                "Produktet finnes ikke.",
 	"Someone else changed this product. Review their version before saving.":                      "Noen andre har endret produktet. Se over deres versjon før du lagrer.",
+	"Someone else changed this user. Review their version before saving.":                         "Noen andre har endret brukeren. Se over deres versjon før du lagrer.",
 	"Someone else changed the roles. Review their changes before saving.":                         "Noen andre har endret rollene. Se over endringene deres før du lagrer.",
 	"Someone else changed the company. Review their version before saving.":                       "Noen andre har endret selskapet. Se over deres versjon før du lagrer.",
 	"Enter the company name.":                                                                     "Skriv inn selskapets navn.",

@@ -52,7 +52,7 @@ init print queryText =
         params =
             Kit.fromQuery queryText
     in
-    ( { params = params, trial = Remote.NotAsked |> Remote.refresh, table = Table.init "trial-balance", range = DateRangePicker.init "trial-range", print = print }
+    ( { params = params, trial = Remote.NotAsked |> Remote.refresh, table = Table.init "trial-balance", range = DateRangePicker.setValue (Kit.rangeValue params.from params.to) (DateRangePicker.init "trial-range"), print = print }
     , load params
     )
 

@@ -19,7 +19,8 @@ func credentials(db DB, email string) (int64, string, error) {
 // loadUserByID is the signed-in user of a request; a deactivated account is signed out.
 func loadUserByID(db DB, id int64) (*User, error) {
 	var u User
-	err := db.QueryRow(`SELECT id,email,name,role FROM users WHERE id=? AND active=1`, id).Scan(&u.ID, &u.Email, &u.Name, &u.Role)
+	err := db.QueryRow(`SELECT id,email,name,role,COALESCE((SELECT json_extract(json,'$.locale') FROM preferences WHERE user_id=users.id),'')
+ FROM users WHERE id=? AND active=1`, id).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.Language)
 	if err != nil {
 		return nil, err
 	}

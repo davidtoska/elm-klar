@@ -8,6 +8,7 @@ module Page.CustomerForm exposing
     , form
     , init
     , isDirty
+    , parts
     , sample
     , update
     , view
@@ -34,8 +35,9 @@ import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
-import Klar.Ids as Ids exposing (Ids)
+import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.MaskedInput as MaskedInput
 import Klar.NumberInput as NumberInput
 import Klar.Remote as Remote exposing (Remote)
@@ -46,6 +48,7 @@ import Klar.Switch as Switch
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
+import Ledger.Merge as Merge
 import Route
 import Ui exposing (Effect(..))
 
@@ -203,6 +206,11 @@ valuesOf c =
     }
 
 
+stateOf : Api.Customers.Customer -> Form.State ()
+stateOf record =
+    fill (valuesOf record) (Form.init form)
+
+
 {-| A new customer starts in Norway, in kroner, with 30 days (until the company's own terms are
 known) and Norwegian documents.
 -}
@@ -229,33 +237,6 @@ blank =
         |> Form.markClean
 
 
-type ConflictField
-    = CName
-    | CEmail
-    | CCountry
-    | CCurrency
-
-
-conflictIds : Ids ConflictField
-conflictIds =
-    Ids.list
-        (\id ->
-            case id of
-                CName ->
-                    "name"
-
-                CEmail ->
-                    "email"
-
-                CCountry ->
-                    "country"
-
-                CCurrency ->
-                    "currency"
-        )
-        [ CName, CEmail, CCountry, CCurrency ]
-
-
 type alias Model =
     { mode : Mode
     , id : Maybe Int
@@ -277,7 +258,7 @@ type Msg
     | Saved Submission.Ticket (Result Api.Failure Api.Customers.Customer)
     | GotLatest (Result Api.Failure Api.Customers.Customer)
     | ConflictMsg ConflictResolver.Msg
-    | Merged (List ( ConflictField, Maybe String ))
+    | Merged
     | ReloadLatest
 
 
@@ -353,7 +334,7 @@ update settings msg model =
                     ( { model
                         | customer = customer
                         , base = Just loaded.customer
-                        , form = Form.markClean (fill (valuesOf loaded.customer) (Form.init form))
+                        , form = Form.markClean (stateOf loaded.customer)
                       }
                     , Cmd.none
                     , effect
@@ -493,16 +474,17 @@ update settings msg model =
             in
             ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, NoEffect )
 
-        Merged choices ->
+        Merged ->
             case Remote.toMaybe model.latest of
                 Just theirs ->
                     ( { model
-                        | form = List.foldl applyChoice model.form choices
+                        | form = Merge.apply (Settings.locale settings) parts model.conflict (versions model theirs)
                         , base = Just theirs
                         , latest = Remote.NotAsked
                         , conflict = ConflictResolver.reset model.conflict
                       }
-                    , Cmd.none
+                      -- the panel goes away with the button that was pressed
+                    , Form.focus fields.name |> Cmd.map FormMsg
                     , NoEffect
                     )
 
@@ -520,36 +502,42 @@ latestCmd id =
             Cmd.none
 
 
-applyChoice : ( ConflictField, Maybe String ) -> Form.State () -> Form.State ()
-applyChoice ( field, value ) state =
-    case field of
-        CName ->
-            Form.set fields.name (Maybe.withDefault "" value) state
-
-        CEmail ->
-            Form.set fields.email (Maybe.withDefault "" value) state
-
-        CCountry ->
-            Form.set fields.country (Maybe.withDefault "" value) state
-
-        CCurrency ->
-            Form.set fields.currency value state
+{-| The form's three versions: as loaded, as typed here, and as the other person saved it.
+-}
+versions : Model -> Api.Customers.Customer -> Merge.Versions (Form.State ())
+versions model theirs =
+    { base = Maybe.map stateOf model.base, yours = model.form, theirs = stateOf theirs }
 
 
-conflictFields : Settings -> Model -> Api.Customers.Customer -> List (ConflictResolver.Field ConflictField)
-conflictFields settings model theirs =
-    let
-        locale =
-            Settings.locale settings
-
-        one id label mine base their =
-            ConflictResolver.field id label { base = Maybe.map base model.base, yours = mine, theirs = Just (their theirs) }
-    in
-    [ one CName (Lists.name locale) (Just (Form.get fields.name model.form)) .name .name
-    , one CEmail (Words.email locale) (Just (Form.get fields.email model.form)) .email .email
-    , one CCountry (Lists.country locale) (Just (Form.get fields.country model.form)) .country .country
-    , one CCurrency (Lists.currency locale) (Form.get fields.currency model.form) .currency .currency
+{-| Every field of the form, as a conflict settles it.
+-}
+parts : List (Merge.Part (Form.State ()))
+parts =
+    [ Merge.text "name" Lists.name fields.name
+    , Merge.text "country" Lists.country fields.country
+    , Merge.choice "orgNo" Words.orgNo (\_ -> identity) fields.orgNo
+    , Merge.text "vatNo" Words.vatNo fields.vatNo
+    , Merge.text "contactName" Words.contactName fields.contactName
+    , Merge.text "email" Words.email fields.email
+    , Merge.text "phone" Words.phone fields.phone
+    , Merge.text "address" Words.address fields.address
+    , Merge.text "postalCode" Words.postalCode fields.postalCode
+    , Merge.text "city" Words.city fields.city
+    , Merge.choice "currency" Lists.currency (\_ -> identity) fields.currency
+    , Merge.number "paymentDays" Words.paymentDays fields.paymentDays
+    , Merge.choice "language" Words.language languageName fields.language
+    , Merge.number "creditLimit" Words.creditLimit fields.creditLimit
+    , Merge.toggle "active" Words.activeLabel fields.active
     ]
+
+
+languageName : Locale -> String -> String
+languageName locale code =
+    if code == "nb" then
+        Words.languageNb locale
+
+    else
+        Words.languageEn locale
 
 
 
@@ -664,10 +652,10 @@ viewConflict settings model =
             Layout.stack [ Layout.gap 3 ]
                 [ Alert.view [ Alert.tone Theme.Warning, Alert.title (Words.conflictTitle locale), Alert.settings settings ] (Words.conflictText locale)
                 , ConflictResolver.view ConflictMsg
-                    [ ConflictResolver.onApply Merged, ConflictResolver.onRetry ReloadLatest, ConflictResolver.settings settings ]
+                    [ ConflictResolver.onApply (\_ -> Merged), ConflictResolver.onRetry ReloadLatest, ConflictResolver.settings settings ]
                     { label = Words.conflictTitle locale
-                    , ids = conflictIds
-                    , fields = Remote.map (conflictFields settings model) model.latest
+                    , ids = Ids.string
+                    , fields = Remote.map (versions model >> Merge.fields locale parts) model.latest
                     }
                     model.conflict
                 ]

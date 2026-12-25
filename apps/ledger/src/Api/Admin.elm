@@ -14,6 +14,7 @@ type alias UserRow =
     , role : String
     , active : Bool
     , lastLogin : String
+    , version : String
     }
 
 
@@ -34,6 +35,7 @@ userDecoder =
         |> req "role" Decode.string
         |> req "active" Decode.bool
         |> req "lastLoginAt" Decode.string
+        |> req "version" Decode.string
 
 
 usersDecoder : Decoder (List UserRow)
