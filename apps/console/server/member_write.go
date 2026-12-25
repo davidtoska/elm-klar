@@ -54,7 +54,8 @@ func (c *Ctx) roleName(roleID int64) (string, bool, error) {
 	return name, err == nil, err
 }
 
-// setRole is the one place a member's role changes (the page and the bulk action).
+// setRole is the one place a member's role changes (the page and the bulk action). Nobody changes
+// their own: a role given away by oneself cannot be taken back.
 func (c *Ctx) setRole(m *memberRow, roleID int64, roleName string) error {
 	if m.Active && m.RoleID == ownerRoleID && roleID != ownerRoleID {
 		n, err := c.otherOwners(m.ID)
@@ -67,6 +68,9 @@ func (c *Ctx) setRole(m *memberRow, roleID int64, roleName string) error {
 	}
 	if m.RoleID == roleID {
 		return nil
+	}
+	if m.ID == c.User.ID {
+		return c.Fail(409, "self", "You cannot change your own role. Ask someone else who may.", "Du kan ikke endre din egen rolle. Be en annen med tilgang om det.")
 	}
 	if _, err := c.DB.Exec(`UPDATE users SET role_id=?,version=version+1 WHERE id=?`, roleID, m.ID); err != nil {
 		return err

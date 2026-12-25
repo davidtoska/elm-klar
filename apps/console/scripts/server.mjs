@@ -131,6 +131,12 @@ export async function api(url, cookie, method, path, body) {
 }
 
 // The accessibility checks of COMMON 2.8 that hold today; returns a list of problems.
+/** Waits until the focus is on the element with this id, and all or the top of it is in view. */
+export async function focusSeen(page, id) {
+  const place = `(e => e && { on: e.contains(document.activeElement), top: Math.round(e.getBoundingClientRect().top), height: innerHeight })(document.getElementById(${JSON.stringify(id)}))`;
+  await page.wait(`(p => !!p && p.on && p.top >= 40 && p.top < p.height - 60)(${place})`, `the focus on #${id}, in view`);
+}
+
 export async function checkPage(page) {
   return page.evaluate(`(() => {
     const out = [];

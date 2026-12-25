@@ -36,9 +36,22 @@ type gen struct {
 
 func (g *gen) day(back int) time.Time { return g.today.AddDate(0, 0, -back) }
 
-// at puts a time of day on a date, deterministic from the stream.
+// at puts a time of day on a date, deterministic from the stream. The seed's day has only begun, so
+// nothing has happened later than its start: a time on that day falls on the day before.
 func (g *gen) at(d time.Time) time.Time {
-	return d.Add(time.Duration(7*60+g.rng.IntN(11*60)) * time.Minute)
+	at := d.Add(time.Duration(7*60+g.rng.IntN(11*60)) * time.Minute)
+	if at.After(g.today) {
+		at = at.AddDate(0, 0, -1)
+	}
+	return notAfter(at, g.today)
+}
+
+// notAfter is the moment itself, or the limit when it lies later.
+func notAfter(at, limit time.Time) time.Time {
+	if at.After(limit) {
+		return limit
+	}
+	return at
 }
 
 func digits(rng *rand.Rand, n int) string {

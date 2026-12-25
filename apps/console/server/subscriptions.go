@@ -52,6 +52,8 @@ type changeItem struct {
 	ToPlan   string `json:"toPlan"`
 	FromSeat int    `json:"fromSeats"`
 	ToSeat   int    `json:"toSeats"`
+	FromInt  string `json:"fromInterval"` // empty for a change made before the interval was kept
+	ToInt    string `json:"toInterval"`
 	UserName string `json:"userName"`
 }
 
@@ -86,7 +88,7 @@ FROM subscriptions s JOIN plans p ON p.id=s.plan_id LEFT JOIN plans pp ON pp.id=
 		return nil, err
 	}
 	changes := []changeItem{}
-	rows, err := c.DB.Query(`SELECT c.id,c.at,c.kind,COALESCE(f.name,c.from_plan),COALESCE(t.name,c.to_plan),c.from_seats,c.to_seats,c.user_name FROM subscription_changes c
+	rows, err := c.DB.Query(`SELECT c.id,c.at,c.kind,COALESCE(f.name,c.from_plan),COALESCE(t.name,c.to_plan),c.from_seats,c.to_seats,c.from_interval,c.to_interval,c.user_name FROM subscription_changes c
 LEFT JOIN plans f ON f.key=c.from_plan LEFT JOIN plans t ON t.key=c.to_plan WHERE c.subscription_id=? ORDER BY c.at DESC,c.id DESC LIMIT 20`, id.Int64)
 	if err != nil {
 		return nil, err
@@ -95,7 +97,7 @@ LEFT JOIN plans f ON f.key=c.from_plan LEFT JOIN plans t ON t.key=c.to_plan WHER
 	for rows.Next() {
 		var ch changeItem
 		var at string
-		if err := rows.Scan(&ch.ID, &at, &ch.Kind, &ch.FromPlan, &ch.ToPlan, &ch.FromSeat, &ch.ToSeat, &ch.UserName); err != nil {
+		if err := rows.Scan(&ch.ID, &at, &ch.Kind, &ch.FromPlan, &ch.ToPlan, &ch.FromSeat, &ch.ToSeat, &ch.FromInt, &ch.ToInt, &ch.UserName); err != nil {
 			return nil, err
 		}
 		ch.At = moment(at)

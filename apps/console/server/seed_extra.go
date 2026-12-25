@@ -62,11 +62,11 @@ func insertInvitations(tx *sql.Tx, g *gen, size seedSize, all []*tenantSeed, ps 
 			ids := ps.byTenant[t.id]
 			m := ps.all[ids[rng.IntN(len(ids))]]
 			inv.email = m.email
-			at := inv.created.Add(time.Duration(1+rng.IntN(60*60*24*5)) * time.Second)
+			at := notAfter(inv.created.Add(time.Duration(1+rng.IntN(60*60*24*5))*time.Second), g.today)
 			inv.accepted = &at
 		}
 		if status == "revoked" {
-			at := inv.created.Add(time.Duration(1+rng.IntN(60*60*24*5)) * time.Second)
+			at := notAfter(inv.created.Add(time.Duration(1+rng.IntN(60*60*24*5))*time.Second), g.today)
 			inv.revoked = &at
 		}
 		list = append(list, inv)
@@ -172,7 +172,7 @@ func insertSessions(tx *sql.Tx, g *gen, size seedSize, ps *peopleSet) error {
 			back = time.Duration(13*60+g.rng.IntN(48*60)) * time.Minute
 		}
 		created := g.today.Add(-back)
-		seen := created.Add(time.Duration(g.rng.IntN(120)) * time.Minute)
+		seen := notAfter(created.Add(time.Duration(g.rng.IntN(120))*time.Minute), g.today)
 		expires := created.Add(sessionLifetime)
 		if (i%5 != 4 || i < 24) && expires.Before(g.today.Add(13*time.Hour)) {
 			expires = g.today.Add(13 * time.Hour) // the recent sessions are still listed during the seed's day

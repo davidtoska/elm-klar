@@ -78,7 +78,7 @@ enter : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 enter context query model =
     let
         ( listed, cmd, out ) =
-            follow context model (ServerList.fromQueryString query model.list)
+            follow context model (Context.openList context query model.list)
 
         load =
             if List.isEmpty model.types then

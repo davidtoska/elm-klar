@@ -296,7 +296,7 @@ ended failure =
         [ SessionEnded ]
 
     else
-        []
+        [ FocusOn "planedit-problem" ]
 
 
 
@@ -417,7 +417,7 @@ update context msg model =
                                 |> (\( next, cmd ) -> ( next, cmd, [] ))
 
                         Nothing ->
-                            plain { model | problem = Just (Texts.badNumbers locale) }
+                            ( { model | problem = Just (Texts.badNumbers locale) }, Cmd.none, [ FocusOn "planedit-problem" ] )
 
                 Nothing ->
                     plain model

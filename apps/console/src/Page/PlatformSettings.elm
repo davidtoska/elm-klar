@@ -1,9 +1,10 @@
-module Page.PlatformSettings exposing (Model, Msg, enter, init, isDirty, update, view)
+module Page.PlatformSettings exposing (Model, Msg, dunningProblem, enter, firstProblem, init, isDirty, update, view)
 
 {-| Platform settings (screen 43, part two): the seller on every invoice (the organisation
 number is masked and checked), the dunning days as rows, the payment terms and the five message
 templates in a `MarkdownEditor`, each with a preview filled from a sample invoice. Saved with
-the version that was read; a 409 opens the `ConflictResolver` with base, yours and theirs.
+the version that was read; a 409 opens the `ConflictResolver` with base, yours and theirs. The page is
+several screens long with Save at the end, so a refusal takes the focus to what it is about.
 -}
 
 import Api
@@ -353,12 +354,13 @@ update context msg model =
 
                     else if failure.status == 422 then
                         ( { settled | errors = failure.fields }
-                        , Cmd.none
-                        , if Dict.isEmpty failure.fields || Dict.member "Idempotency-Key" failure.fields then
-                            [ Notify Theme.Danger failure.message ]
+                        , focusBody (firstProblem failure.fields) settled
+                        , case firstProblem failure.fields |> Maybe.andThen (controlOf model) of
+                            Just id ->
+                                [ FocusOn id ]
 
-                          else
-                            []
+                            Nothing ->
+                                Context.unshown fieldKeys failure
                         )
 
                     else
@@ -372,7 +374,7 @@ update context msg model =
                         )
 
         GotLatest result ->
-            ( { model | latest = Remote.settle model.latest (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | latest = Remote.settle model.latest (Result.mapError Api.toProblem result) }, Cmd.none, [ FocusOn "settings-conflict" ] )
 
         ConflictMsg inner ->
             let
@@ -391,11 +393,85 @@ update context msg model =
                       }
                         |> (\m -> List.foldl applyChoice m choices)
                     , Cmd.none
-                    , []
+                    , [ FocusOn "settings-save" ]
                     )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
+
+
+{-| The first field with an error, in the order of the page.
+-}
+firstProblem : Dict String String -> Maybe String
+firstProblem errors =
+    List.filter (\key -> Dict.member key errors) fieldKeys |> List.head
+
+
+{-| Which of the dunning days (from 1) breaks "three rising numbers from 1 to 60".
+-}
+dunningProblem : List String -> Int
+dunningProblem texts =
+    let
+        step text ( index, before, found ) =
+            let
+                days =
+                    String.toInt (String.trim text) |> Maybe.withDefault 0
+            in
+            ( index + 1
+            , days
+            , if found == Nothing && (days < 1 || days > 60 || days <= before) then
+                Just index
+
+              else
+                found
+            )
+
+        ( _, _, first ) =
+            List.foldl step ( 1, 0, Nothing ) texts
+    in
+    Maybe.withDefault 1 first
+
+
+{-| The id of the control that shows a field. The body of a message is not here: its text area may be
+behind the Preview tab, and `focusBody` brings it forward.
+-}
+controlOf : Model -> String -> Maybe String
+controlOf model key =
+    case key of
+        "sellerName" ->
+            Just "settings-seller-name"
+
+        "sellerAddress" ->
+            Just "settings-seller-address"
+
+        "sellerOrgNumber" ->
+            Just "settings-org"
+
+        "paymentTermsDays" ->
+            Just "settings-terms"
+
+        "dunningDays" ->
+            Just ("settings-dunning-" ++ String.fromInt (dunningProblem model.dunning))
+
+        _ ->
+            case String.split "." key of
+                [ "templates", kind, "subject" ] ->
+                    Just ("settings-subject-" ++ kind)
+
+                _ ->
+                    Nothing
+
+
+focusBody : Maybe String -> Model -> Cmd Msg
+focusBody key model =
+    case Maybe.map (String.split ".") key of
+        Just [ "templates", kind, "body" ] ->
+            Dict.get kind model.editors
+                |> Maybe.map (MarkdownEditor.focus >> Cmd.map (EditorMsg kind))
+                |> Maybe.withDefault Cmd.none
+
+        _ ->
+            Cmd.none
 
 
 label : Locale -> String -> String
@@ -519,6 +595,13 @@ body context model base =
                 , TextInput.value text
                 , TextInput.inputMode "numeric"
                 , TextInput.onInput (DunningInput index)
+                , TextInput.errorMaybe
+                    (if dunningProblem model.dunning == index + 1 then
+                        Dict.get "dunningDays" model.errors
+
+                     else
+                        Nothing
+                    )
                 , TextInput.settings context.settings
                 ]
     in
@@ -557,13 +640,7 @@ body context model base =
                 , TextInput.settings context.settings
                 ]
             , Text.strong (Texts.dunningLegend locale)
-            , Layout.row [ Layout.gap 3 ] (List.indexedMap dunningInput model.dunning)
-            , case Dict.get "dunningDays" model.errors of
-                Just message ->
-                    Text.caption message
-
-                Nothing ->
-                    Html.text ""
+            , Layout.row [ Layout.gap 3, Layout.alignStart ] (List.indexedMap dunningInput model.dunning)
             ]
         ]
     , Text.caption (Texts.templatesIntro locale)

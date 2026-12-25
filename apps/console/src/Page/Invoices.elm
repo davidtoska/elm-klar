@@ -68,7 +68,7 @@ enter : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 enter context query model =
     let
         step =
-            ServerList.fromQueryString (TenantScope.fromQuery query) model.list
+            Context.openList context (TenantScope.fromQuery query) model.list
 
         ( scoped, name ) =
             nameTenant context (TenantScope.tenantOf (ServerList.rule step.state)) model

@@ -523,14 +523,24 @@ body context model detail =
 
         member =
             detail.member
+
+        isSelf =
+            context.user.id == member.id
     in
     [ Card.view [ Card.title (Texts.factRole locale) ]
         [ Select.view RoleMsg
-            [ Select.options (List.map (\r -> Select.option r.id (Copy.tenantRoleName locale r.name)) detail.roles)
-            , Select.label (Texts.factRole locale)
-            , Select.disabled (not (Context.canInTenant context "member.update") || not member.active || model.roleBusy)
-            , Select.settings context.settings
-            ]
+            ([ Select.options (List.map (\r -> Select.option r.id (Copy.tenantRoleName locale r.name)) detail.roles)
+             , Select.label (Texts.factRole locale)
+             , Select.disabled (isSelf || not (Context.canInTenant context "member.update") || not member.active || model.roleBusy)
+             , Select.settings context.settings
+             ]
+                ++ (if isSelf then
+                        [ Select.hint (Texts.ownRole locale) ]
+
+                    else
+                        []
+                   )
+            )
             model.role
         ]
     , Card.view [ Card.title (Copy.member locale) ]

@@ -1,20 +1,73 @@
 module CorrectionsTest exposing (suite)
 
 {-| What two testers found that is plain functions: the unit price of an invoice line (console-1-5,
-console-2-8), the organisation as a chip of the invoice list (console-1-13) and the audit sentences in
-Norwegian (console-2-11).
+console-2-8), the organisation as a chip of the invoice list (console-1-13), the audit sentences in
+Norwegian (console-2-11), and of the round after them the field that takes the focus after a refused save
+(console-f1-2), the list that is read again when its page is opened (console-f1-5), the change of the billing
+interval (console-f1-6) and the payment method (console-f1-10).
 -}
 
 import Api.Billing as Billing
+import Api.Session exposing (Session)
 import Billing.TenantScope as TenantScope
+import Context
 import Copy.AuditSentence as AuditSentence
+import Copy.Change as Change
+import Copy.Invoices as Invoices
+import Dict
 import Expect
+import Json.Encode as Encode
 import Klar.Locale as Locale
 import Klar.Money as Money
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
+import Klar.Settings as Settings
+import Page.PlatformSettings as PlatformSettings
 import Test exposing (Test, describe, test)
 import Url
+
+
+{-| The requests of a list that is opened with an address, and then again with the same one: `opened` says
+whether the second time comes from another page.
+-}
+requestsOf : Bool -> List Int
+requestsOf opened =
+    let
+        context =
+            Context.fromSession Settings.default "" "seed" "" Nothing session
+
+        first =
+            Context.openList context "q=nord" (ServerList.init "list" []).state
+
+        again =
+            Context.openList { context | opened = opened } "q=nord" first.state
+    in
+    [ List.length first.requests, List.length again.requests ]
+
+
+session : Session
+session =
+    { user = { id = 1, name = "Astrid Lund", email = "astrid@fjordbase.example", kind = "staff", staffRole = Just "admin", roleName = "", roleId = Nothing }
+    , tenantId = Nothing
+    , permissions = []
+    , preferences = Encode.null
+    , pollMs = 10000
+    , demo = True
+    , actor = Nothing
+    , impersonation = Nothing
+    , tenantClosed = False
+    , secondFactor = "none"
+    , tenantPermissions = []
+    }
+
+
+pendings : Change.Terms -> ( String, String, String )
+pendings next =
+    let
+        now =
+            { plan = "Growth", seats = 4, interval = "month" }
+    in
+    ( Change.pendingText Locale.en now next "2027-01-10", Change.pendingText Locale.nb now next "2027-01-10", Change.pendingTarget Locale.en now next )
 
 
 suite : Test
@@ -34,6 +87,49 @@ suite =
             , test "a currency without decimals has none" <|
                 \_ -> Billing.unitPrice Locale.en Money.jpy 1500000000 |> plain |> Expect.equal "JPY 1,500"
             ]
+        , describe "a refused save of the platform settings"
+            [ test "the first field with an error is the first on the page" <|
+                \_ ->
+                    [ [ "templates.dunning1.subject", "dunningDays" ], [ "templates.invoice.body", "templates.dunning1.subject" ], [ "Idempotency-Key" ], [] ]
+                        |> List.map (List.map (\key -> ( key, "no" )) >> Dict.fromList >> PlatformSettings.firstProblem)
+                        |> Expect.equal [ Just "dunningDays", Just "templates.invoice.body", Nothing, Nothing ]
+            , test "the dunning day that breaks the order" <|
+                \_ ->
+                    [ [ "3", "2", "14" ], [ "0", "8", "14" ], [ "3", "8", "61" ], [ "3", "x", "14" ], [ "3", "8", "8" ] ]
+                        |> List.map PlatformSettings.dunningProblem
+                        |> Expect.equal [ 2, 1, 3, 2, 3 ]
+            ]
+        , describe "a list and the address"
+            [ test "is read when its page is opened, also with the address it shows" <|
+                \_ -> requestsOf True |> Expect.equal [ 1, 1 ]
+            , test "is not read again by the address it wrote itself" <|
+                \_ -> requestsOf False |> Expect.equal [ 1, 0 ]
+            ]
+        , describe "a scheduled change says what it alters"
+            [ test "only how often it is billed" <|
+                \_ -> pendings { plan = "Growth", seats = 4, interval = "year" } |> Expect.equal ( "Changes to yearly billing on 2027-01-10", "Går over til årlig betaling fra 2027-01-10", "yearly billing" )
+            , test "the plan, the seats and how often it is billed" <|
+                \_ -> pendings { plan = "Scale", seats = 1, interval = "year" } |> Expect.equal ( "Changes to Scale with 1 seat and yearly billing on 2027-01-10", "Går over til Scale med 1 sete og årlig betaling fra 2027-01-10", "Scale" )
+            , test "nothing about the billing when it stays" <|
+                \_ -> pendings { plan = "Starter", seats = 4, interval = "month" } |> Expect.equal ( "Changes to Starter with 4 seats on 2027-01-10", "Går over til Starter med 4 seter fra 2027-01-10", "Starter" )
+            , test "and so does the history" <|
+                \_ ->
+                    [ ( Locale.en, "Growth", 4 ), ( Locale.nb, "Growth", 4 ), ( Locale.en, "Scale", 5 ) ]
+                        |> List.map (\( locale, plan, seats ) -> Change.changeLine locale { kind = "scheduled", fromPlan = "Growth", toPlan = plan, fromSeats = 4, toSeats = seats, fromInterval = "month", toInterval = "year" })
+                        |> Expect.equal
+                            [ "Scheduled: Billing from monthly to yearly"
+                            , "Planlagt: Betaling fra månedlig til årlig"
+                            , "Scheduled: Plan from Growth to Scale, seats from 4 to 5, billing from monthly to yearly"
+                            ]
+            , test "a change from before the interval was kept says nothing about it" <|
+                \_ ->
+                    Change.changeLine Locale.en { kind = "seats", fromPlan = "Growth", toPlan = "Growth", fromSeats = 4, toSeats = 6, fromInterval = "", toInterval = "" }
+                        |> Expect.equal "Seats from 4 to 6"
+            ]
+        , test "a payment names its method in the language of the page" <|
+            \_ ->
+                List.concatMap (\locale -> List.map (Invoices.paymentMethodName locale) [ "card", "bank" ]) [ Locale.nb, Locale.en ]
+                    |> Expect.equal [ "Kort", "Bankoverføring", "Card", "Bank transfer" ]
         , describe "the organisation of the invoice list is a condition"
             [ test "?tenant=12 becomes one" <|
                 \_ -> ruleOf (TenantScope.fromQuery "tenant=12") |> TenantScope.tenantOf |> Expect.equal (Just "12")
@@ -60,6 +156,9 @@ suite =
                 , ( "Kari Nordmann changed their settings", "Kari Nordmann endret innstillingene sine" )
                 , ( "Astrid Lund as Kari Nordmann edited Nordlys Energi AS", "Astrid Lund som Kari Nordmann endret Nordlys Energi AS" )
                 , ( "Astrid Lund suspended Nordlys Energi AS", "Astrid Lund suspenderte Nordlys Energi AS" )
+                , ( "Kari Nordmann scheduled a change to Growth with 87 seats, billed yearly", "Kari Nordmann planla en endring til Growth med 87 brukerplasser og årlig betaling" )
+                , ( "Kari Nordmann changed the plan to Growth with 1 seat, billed monthly", "Kari Nordmann byttet til planen Growth med 1 brukerplass og månedlig betaling" )
+                , ( "Scheduled change applied: Growth to Growth, billed yearly", "Planlagt endring gjennomført: Growth til Growth med årlig betaling" )
                 , ( "Kari Nordmann scheduled a change to Starter with 95 seats", "Kari Nordmann planla en endring til Starter med 95 brukerplasser" )
                 , ( "Endpoint old.nordlys.example was disabled automatically (gone)", "Endepunktet old.nordlys.example ble slått av automatisk (adressen finnes ikke lenger)" )
                 , ( "A sentence nobody has written yet", "A sentence nobody has written yet" )

@@ -88,7 +88,14 @@ init =
 enter : Context -> Maybe Int -> String -> Model -> ( Model, Cmd Msg, List Out )
 enter context tenant id model =
     if model.id == id && model.tenant == tenant && model.detail /= Remote.NotAsked then
-        ( model, Cmd.none, [] )
+        ( model
+        , if context.opened then
+            fetch context tenant id
+
+          else
+            Cmd.none
+        , []
+        )
 
     else
         ( { init | tenant = tenant, id = id, detail = Remote.Loading, keys = Api.initKeys }

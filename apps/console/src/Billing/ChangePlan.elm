@@ -1,7 +1,7 @@
 module Billing.ChangePlan exposing (Model, Msg, init, open, overlay, update)
 
 {-| The Change plan dialog of the Billing page (S20, F6). The person chooses a plan, an interval and
-seats; every change asks the server for the exact preview (the same function that books it), and
+seats, beginning with the ones the subscription has; every change asks the server for the exact preview (the same function that books it), and
 the dialog states "Applies now" or "Applies on <date>" before the lines. Confirm sends the effect
 and the total that were shown: a 409 `previewChanged` asks for the preview again and says so.
 -}
@@ -88,7 +88,7 @@ open context tenant subscription model =
         | modal = modal
         , tenant = tenant
         , current = Just subscription
-        , plan = Nothing
+        , plan = Just subscription.planKey
         , interval = subscription.interval
         , seats = NumberInput.setValue (Just (toFloat subscription.seats)) model.seats
         , preview = Remote.NotAsked
@@ -126,6 +126,8 @@ body model preview =
         ]
 
 
+{-| Ask for the price of what is chosen. The terms the subscription already has are no change and have none.
+-}
 askPreview : Context -> Model -> ( Model, Cmd Msg )
 askPreview context model =
     case ( model.plan, seatCount model ) of
@@ -134,17 +136,21 @@ askPreview context model =
                 sequence =
                     model.sequence + 1
             in
-            ( { model | sequence = sequence, preview = Remote.refresh model.preview, planError = Nothing, seatsError = Nothing }
-            , Api.request
-                { locale = Settings.locale context.settings
-                , method = "POST"
-                , path = "/api/tenants/" ++ String.fromInt model.tenant ++ "/subscription/preview-change"
-                , key = context.keySeed ++ "-preview-" ++ String.fromInt sequence
-                , body = Just (Encode.object [ ( "planKey", Encode.string plan ), ( "interval", Encode.string model.interval ), ( "seats", Encode.int seats ) ])
-                , decoder = Billing.previewDecoder
-                , toMsg = GotPreview sequence
-                }
-            )
+            if Maybe.map (\now -> ( now.planKey, now.interval, now.seats )) model.current == Just ( plan, model.interval, seats ) then
+                ( { model | sequence = sequence, preview = Remote.NotAsked, planError = Nothing, seatsError = Nothing }, Cmd.none )
+
+            else
+                ( { model | sequence = sequence, preview = Remote.refresh model.preview, planError = Nothing, seatsError = Nothing }
+                , Api.request
+                    { locale = Settings.locale context.settings
+                    , method = "POST"
+                    , path = "/api/tenants/" ++ String.fromInt model.tenant ++ "/subscription/preview-change"
+                    , key = context.keySeed ++ "-preview-" ++ String.fromInt sequence
+                    , body = Just (Encode.object [ ( "planKey", Encode.string plan ), ( "interval", Encode.string model.interval ), ( "seats", Encode.int seats ) ])
+                    , decoder = Billing.previewDecoder
+                    , toMsg = GotPreview sequence
+                    }
+                )
 
         _ ->
             ( { model | sequence = model.sequence + 1, preview = Remote.NotAsked }, Cmd.none )

@@ -1,4 +1,4 @@
-port module Shell.Wiring exposing (apply, applyAll, contextOf, enter, enterHome, follow, keySeed, loadAccept, originOf, placeOf, recheck, reload, reloadBell, session, signedInAs, signedOut, slugOf, title, tokenOf)
+port module Shell.Wiring exposing (apply, applyAll, contextOf, enter, enterHome, follow, keySeed, loadAccept, mayElse, originOf, peopleOf, placeOf, recheck, reload, reloadBell, session, signedInAs, signedOut, slugOf, title, tokenOf)
 
 {-| What Main does with a session, an address and the answers pages give: sign in and out, open a
 route, apply a page's request.
@@ -13,6 +13,7 @@ import Copy
 import Dict
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Settings as Settings exposing (Settings)
@@ -92,6 +93,32 @@ session model =
 contextOf : Model -> Session -> Context
 contextOf model signedIn =
     Context.fromSession model.settings model.origin (keySeed model) model.zoneKey (placeOf model) signedIn
+
+
+{-| Has the person's role or what it may do changed since the session was read? Then the menu, the
+header and the page are out of date.
+-}
+mayElse : Session -> Session -> Bool
+mayElse before after =
+    let
+        rights session_ =
+            ( ( session_.user.staffRole, session_.user.roleId )
+            , List.sort session_.permissions
+            , List.sort session_.tenantPermissions
+            )
+    in
+    rights before /= rights after
+
+
+{-| The entities in the changes answer that may change what this person may do.
+-}
+peopleOf : Session -> List String
+peopleOf signedIn =
+    if signedIn.user.kind == "staff" then
+        [ "staff" ]
+
+    else
+        [ "user", "role" ]
 
 
 {-| The organisation whose page a staff member has open. A member has one organisation, the shell
@@ -219,7 +246,7 @@ signedInAs signedIn model =
             Preferences.fromSession signedIn.preferences model.browserZone model.settings
 
         ( next, cmd ) =
-            enter { model | auth = SignedIn signedIn, settings = settings, zoneKey = zoneKey, bell = Bell.init, palette = Palette.init }
+            enter True { model | auth = SignedIn signedIn, settings = settings, zoneKey = zoneKey, bell = Bell.init, palette = Palette.init }
 
         ( bell, bellCmd ) =
             Bell.load settings Bell.init
@@ -362,6 +389,9 @@ apply out ( model, cmd ) =
         Replace url ->
             ( model, Cmd.batch [ cmd, Nav.replaceUrl model.navKey url ] )
 
+        FocusOn id ->
+            ( model, Cmd.batch [ cmd, Klar.focus id Focused ] )
+
         CheckSession ->
             ( model, Cmd.batch [ cmd, recheck model ] )
 
@@ -433,9 +463,10 @@ signedOut ended model =
 
 {-| Open what the address names, when the person is signed in. A staff member's start page is
 the dashboard; a member's is the own organisation. `/sign-in` while signed in is the start page.
+`opened` says that the person came from another page, or signed in: the page reads its rows again.
 -}
-enter : Model -> ( Model, Cmd Msg )
-enter model =
+enter : Bool -> Model -> ( Model, Cmd Msg )
+enter opened model =
     case model.auth of
         SignedIn signedIn ->
             let
@@ -443,7 +474,7 @@ enter model =
                     { model | shell = AppShell.setPage (Navigation.entries model.settings (placeOf model) (Just signedIn)) (Navigation.current model.route) model.shell }
 
                 context =
-                    contextOf model signedIn
+                    contextOf model signedIn |> (\it -> { it | opened = opened })
 
                 start =
                     case ( signedIn.user.kind, signedIn.tenantId ) of

@@ -94,7 +94,7 @@ suite =
         , describe "the history of a subscription"
             [ test "the end, the dropped change and the resumption" <|
                 \_ ->
-                    List.map (\kind -> Change.changeLine Locale.en { kind = kind, fromPlan = "Scale", toPlan = "Starter", fromSeats = 37, toSeats = 37 }) [ "cancel", "cancelChange", "resume", "scheduled", "applied" ]
+                    List.map (\kind -> Change.changeLine Locale.en { kind = kind, fromPlan = "Scale", toPlan = "Starter", fromSeats = 37, toSeats = 37, fromInterval = "month", toInterval = "month" }) [ "cancel", "cancelChange", "resume", "scheduled", "applied" ]
                         |> Expect.equal [ "Cancelled at the end of the period", "Scheduled change cancelled: Plan from Scale to Starter", "Resumed", "Scheduled: Plan from Scale to Starter", "Plan from Scale to Starter" ]
             , test "the question names the change that is dropped" <|
                 \_ ->

@@ -357,6 +357,8 @@ type alias SubscriptionChange =
     , toPlan : String
     , fromSeats : Int
     , toSeats : Int
+    , fromInterval : String
+    , toInterval : String
     , userName : String
     }
 
@@ -429,6 +431,8 @@ changeDecoder =
         |> andMap (Decode.field "toPlan" Decode.string)
         |> andMap (Decode.field "fromSeats" Decode.int)
         |> andMap (Decode.field "toSeats" Decode.int)
+        |> andMap (Decode.field "fromInterval" Decode.string)
+        |> andMap (Decode.field "toInterval" Decode.string)
         |> andMap (Decode.field "userName" Decode.string)
 
 

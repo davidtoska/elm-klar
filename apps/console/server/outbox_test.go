@@ -186,7 +186,7 @@ func TestStaffLastAdminKept(t *testing.T) {
 	if r := astrid.send("POST", path+"/deactivate", map[string]any{}); r.code != 409 {
 		t.Errorf("deactivate herself: %d %s", r.code, r.body)
 	}
-	// A new admin makes the change possible.
+	// With a second admin there is one left, but her own role is still not hers to change.
 	r := astrid.send("POST", "/api/staff", map[string]any{"name": "Nina Admin", "email": "nina@fjordbase.example", "role": "admin", "password": "long-enough-1"})
 	if r.code != 201 {
 		t.Fatalf("create: %d %s", r.code, r.body)
@@ -197,15 +197,24 @@ func TestStaffLastAdminKept(t *testing.T) {
 	if ts.one(`SELECT COUNT(*) FROM outbox WHERE body_md LIKE '%long-enough-1%'`) != 0 {
 		t.Error("the password is in the outbox")
 	}
-	if r := astrid.send("PUT", path, map[string]any{"name": "Astrid Lund", "role": "support", "version": version}); r.code != 200 {
-		t.Errorf("demote with another admin: %d %s", r.code, r.body)
+	if r := astrid.send("PUT", path, map[string]any{"name": "Astrid Lund", "role": "support", "version": version}); r.code != 409 || r.obj(t)["code"] != "cannotChangeOwnRole" {
+		t.Errorf("change her own role: %d %s", r.code, r.body)
 	}
-	// Now Nina is the last one; Astrid (support) may no longer manage staff.
+	if ts.one(`SELECT COUNT(*) FROM users WHERE id=? AND staff_role='admin'`, int64(adminID)) != 1 {
+		t.Error("her role was changed")
+	}
+	if r := astrid.send("PUT", path, map[string]any{"name": "Astrid Lund Berg", "role": "admin", "version": version}); r.code != 200 {
+		t.Errorf("change her own name: %d %s", r.code, r.body)
+	}
 	nina := ts.anon()
 	if r := nina.send("POST", "/api/session", map[string]any{"email": "nina@fjordbase.example", "password": "long-enough-1"}); r.code != 200 {
 		t.Fatalf("sign in as the new admin: %d %s", r.code, r.body)
 	}
 	ninaID := int64(r.obj(t)["id"].(float64))
+	// Another admin may demote her. Now Nina is the last one; Astrid (support) may no longer manage staff.
+	if r := nina.send("PUT", path, map[string]any{"name": "Astrid Lund", "role": "support", "version": version + 1}); r.code != 200 {
+		t.Errorf("demote with another admin: %d %s", r.code, r.body)
+	}
 	if r := nina.send("POST", fmt.Sprintf("/api/staff/%d/deactivate", ninaID), map[string]any{}); r.code != 409 {
 		t.Errorf("deactivate herself: %d %s", r.code, r.body)
 	}

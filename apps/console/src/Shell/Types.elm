@@ -79,6 +79,7 @@ type Msg
     | GotDemoUsers (Result Api.Failure (List DemoUser))
     | SwitchTo String
     | GotSwitch (Result Api.Failure Session)
+    | Focused
     | PreferenceSaved (Result Api.Failure ())
     | StopViewing
     | GotStop (Result Api.Failure Int)

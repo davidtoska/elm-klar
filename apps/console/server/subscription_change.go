@@ -22,15 +22,16 @@ type subState struct {
 	CancelAtEnd                                               bool
 	PendingPlan                                               string
 	PendingSeats                                              int
+	PendingInterval                                           string
 }
 
 func loadSubState(c *Ctx) (*subState, error) {
 	var s subState
 	var custom sql.NullInt64
 	var cancel int
-	err := c.DB.QueryRow(`SELECT s.id,s.plan_id,p.key,p.name,s.interval,s.currency,s.status,s.period_start,s.period_end,s.seats,s.price_version,s.custom_price_minor,s.cancel_at_period_end,COALESCE(pp.key,''),COALESCE(s.pending_seats,0),
+	err := c.DB.QueryRow(`SELECT s.id,s.plan_id,p.key,p.name,s.interval,s.currency,s.status,s.period_start,s.period_end,s.seats,s.price_version,s.custom_price_minor,s.cancel_at_period_end,COALESCE(pp.key,''),COALESCE(s.pending_seats,0),COALESCE(s.pending_interval,''),
 t.country,t.vat_id,t.credit_balance_minor FROM subscriptions s JOIN plans p ON p.id=s.plan_id JOIN tenants t ON t.id=s.tenant_id LEFT JOIN plans pp ON pp.id=s.pending_plan_id WHERE s.tenant_id=?`, c.Tenant()).
-		Scan(&s.ID, &s.PlanID, &s.PlanKey, &s.PlanName, &s.Interval, &s.Currency, &s.Status, &s.Start, &s.End, &s.Seats, &s.Version, &custom, &cancel, &s.PendingPlan, &s.PendingSeats, &s.Country, &s.VatID, &s.Balance)
+		Scan(&s.ID, &s.PlanID, &s.PlanKey, &s.PlanName, &s.Interval, &s.Currency, &s.Status, &s.Start, &s.End, &s.Seats, &s.Version, &custom, &cancel, &s.PendingPlan, &s.PendingSeats, &s.PendingInterval, &s.Country, &s.VatID, &s.Balance)
 	if err == sql.ErrNoRows {
 		return nil, c.NotFound()
 	}
@@ -196,7 +197,7 @@ func changeSubscription(c *Ctx) (any, error) {
 	}
 	now := c.Now()
 	kind := "plan"
-	if p.planID == st.PlanID {
+	if p.planID == st.PlanID && p.Interval == st.Interval {
 		kind = "seats"
 	}
 	out := map[string]any{"effect": p.Effect, "effectiveOn": p.EffectiveOn, "totalMinor": p.Total, "invoiceId": nil, "invoiceNumber": ""}
@@ -229,11 +230,11 @@ func changeSubscription(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if err := c.logChange(st, kind, p.PlanKey, p.Seats); err != nil {
+	if err := c.logChange(st, kind, p.PlanKey, p.Seats, p.Interval); err != nil {
 		return nil, err
 	}
 	summary := c.User.Name + map[string]string{"plan": " changed the plan to ", "seats": " changed the seats of ", "scheduled": " scheduled a change to "}[kind] +
-		fmt.Sprintf("%s with %s", p.PlanName, plural(p.Seats, "seat", "seats"))
+		fmt.Sprintf("%s with %s", p.PlanName, plural(p.Seats, "seat", "seats")) + billedAs(st.Interval, p.Interval)
 	if err := c.audit("subscription."+map[bool]string{true: "schedule", false: "change"}[p.Effect == "scheduled"], "subscription", st.ID, summary,
 		map[string]any{"effect": p.Effect, "totalMinor": p.Total, "from": st.PlanKey, "to": p.PlanKey, "seats": p.Seats, "interval": p.Interval}); err != nil {
 		return nil, err
@@ -241,10 +242,22 @@ func changeSubscription(c *Ctx) (any, error) {
 	return out, nil
 }
 
+// billedAs ends a sentence about a change that also changes how often the subscription is billed.
+func billedAs(from, to string) string {
+	switch {
+	case from == to:
+		return ""
+	case to == "year":
+		return ", billed yearly"
+	default:
+		return ", billed monthly"
+	}
+}
+
 // logChange adds a line to "Subscription changes".
-func (c *Ctx) logChange(st *subState, kind, toPlan string, toSeats int) error {
-	_, err := c.DB.Exec(`INSERT INTO subscription_changes(subscription_id,at,kind,from_plan,to_plan,from_seats,to_seats,user_name) VALUES(?,?,?,?,?,?,?,?)`,
-		st.ID, stamp(c.Now()), kind, st.PlanKey, toPlan, st.Seats, toSeats, c.User.Name)
+func (c *Ctx) logChange(st *subState, kind, toPlan string, toSeats int, toInterval string) error {
+	_, err := c.DB.Exec(`INSERT INTO subscription_changes(subscription_id,at,kind,from_plan,to_plan,from_seats,to_seats,from_interval,to_interval,user_name) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		st.ID, stamp(c.Now()), kind, st.PlanKey, toPlan, st.Seats, toSeats, st.Interval, toInterval, c.User.Name)
 	return err
 }
 
@@ -257,7 +270,7 @@ func (c *Ctx) dropPending(st *subState) (bool, error) {
 	if _, err := c.DB.Exec(`UPDATE subscriptions SET pending_plan_id=NULL,pending_seats=NULL,pending_interval=NULL,pending_from=NULL,version=version+1 WHERE id=?`, st.ID); err != nil {
 		return false, err
 	}
-	return true, c.logChange(st, "cancelChange", st.PendingPlan, st.PendingSeats)
+	return true, c.logChange(st, "cancelChange", st.PendingPlan, st.PendingSeats, st.PendingInterval)
 }
 
 // insertChangeInvoice books the proration invoice of an upgrade that applies now.
@@ -326,7 +339,7 @@ func setCancelAtEnd(c *Ctx, on bool) (any, error) {
 	if _, err := c.DB.Exec(`UPDATE subscriptions SET cancel_at_period_end=?,version=version+1 WHERE id=?`, flag, st.ID); err != nil {
 		return nil, err
 	}
-	if err := c.logChange(st, kind, st.PlanKey, st.Seats); err != nil {
+	if err := c.logChange(st, kind, st.PlanKey, st.Seats, st.Interval); err != nil {
 		return nil, err
 	}
 	if err := c.audit(action, "subscription", st.ID, c.User.Name+text, map[string]any{"periodEnd": st.End}); err != nil {

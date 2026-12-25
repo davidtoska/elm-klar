@@ -75,9 +75,9 @@ enter context tenant query model =
                 model
 
         step =
-            ServerList.fromQueryString query base.list
+            Context.openList context query base.list
     in
-    if base.shown == Just (ServerList.toQueryString step.state) then
+    if not context.opened && base.shown == Just (ServerList.toQueryString step.state) then
         ( base, Cmd.none, [] )
 
     else

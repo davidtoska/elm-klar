@@ -323,7 +323,7 @@ failureView : Context -> Model -> Html Msg
 failureView context model =
     case model.failure of
         Just failure ->
-            Alert.viewWith [ Alert.tone Theme.Danger, Alert.title (Texts.saveFailed (Settings.locale context.settings)), Alert.settings context.settings ]
+            Alert.viewWith [ Alert.tone Theme.Danger, Alert.title (Texts.saveFailed (Settings.locale context.settings)), Alert.id ("flag-" ++ model.env ++ "-failure"), Alert.settings context.settings ]
                 (Text.paragraph failure.message :: List.map Text.paragraph (Dict.values failure.fields))
 
         Nothing ->

@@ -180,7 +180,14 @@ update settings msg model =
 
             else
                 ( { model | submitting = False, failure = Just failure, password = PasswordInput.clear model.password, repeat = PasswordInput.clear model.repeat }
-                , Klar.focus "accept-password" Ignored
+                , Klar.focus
+                    (if Api.fieldMessage "name" failure == Nothing then
+                        "accept-password"
+
+                     else
+                        "accept-name"
+                    )
+                    Ignored
                 , Nothing
                 )
 

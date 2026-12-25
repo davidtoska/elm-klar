@@ -65,11 +65,11 @@ module Copy.Invoices exposing
     , orgNumberLine
     , overdueYes
     , paymentMethod
+    , paymentMethodName
     , paymentStatus
     , paymentsEmpty
     , paymentsTitle
     , pendingChange
-    , pendingText
     , period
     , plan
     , price
@@ -617,11 +617,19 @@ pendingChange locale =
     pick locale "Planlagt endring" "Scheduled change"
 
 
-pendingText : Locale -> { plan : String, seats : Int, interval : String, from : String } -> String
-pendingText locale p =
-    pick locale
-        ("Går over til " ++ p.plan ++ " med " ++ counted locale p.seats "sete" "seter" ++ " fra " ++ p.from)
-        ("Changes to " ++ p.plan ++ " with " ++ counted locale p.seats "seat" "seats" ++ " on " ++ p.from)
+{-| How a payment was made, as the server names it.
+-}
+paymentMethodName : Locale -> String -> String
+paymentMethodName locale method =
+    case method of
+        "card" ->
+            pick locale "Kort" "Card"
+
+        "bank" ->
+            pick locale "Bankoverføring" "Bank transfer"
+
+        other ->
+            other
 
 
 endsOn : Locale -> String

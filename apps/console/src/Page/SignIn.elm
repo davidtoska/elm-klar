@@ -129,7 +129,14 @@ update settings seed msg model =
 
         Got (Err failure) ->
             ( { model | submitting = False, failure = Just failure, password = PasswordInput.clear model.password }
-            , Klar.focus "sign-in-password" Ignored
+            , Klar.focus
+                (if Api.fieldMessage "email" failure == Nothing then
+                    "sign-in-password"
+
+                 else
+                    "sign-in-email"
+                )
+                Ignored
             , Nothing
             )
 

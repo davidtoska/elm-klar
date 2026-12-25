@@ -9,6 +9,7 @@ import Api
 import Api.Admin as Admin exposing (Staff, StaffData)
 import Context exposing (Context, Out(..))
 import Copy.Admin as Texts
+import Copy.Members as MemberTexts
 import Copy.Roles as RoleTexts
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -291,15 +292,16 @@ update context msg model =
                              else
                                 Texts.staffSaved locale
                             )
+                      , CheckSession
                       ]
                     )
 
                 Err failure ->
                     if failure.status == 422 then
-                        ( { settled | errors = failure.fields }, Cmd.none, Context.unshown [ "name", "email", "role", "password" ] failure )
+                        ( { settled | errors = failure.fields }, Cmd.none, Context.refused (List.map (\field -> ( field, "staff-" ++ field )) [ "name", "email", "role", "password" ]) failure )
 
                     else if failure.status == 409 then
-                        ( { settled | errors = Dict.singleton "role" failure.message, data = Remote.refresh settled.data }, fetch context, [] )
+                        ( { settled | errors = Dict.singleton "role" failure.message, data = Remote.refresh settled.data }, fetch context, [ FocusOn "staff-role" ] )
 
                     else
                         ( settled, Cmd.none, failed failure )
@@ -478,11 +480,18 @@ overlays context model =
                 , TextInput.settings context.settings
                 ]
              , Select.view RoleMsg
-                [ Select.options (List.map (\r -> Select.option r (Texts.roleName locale r)) roles)
-                , Select.label (Texts.roleLabel locale)
-                , Select.errorMaybe (Dict.get "role" model.errors)
-                , Select.settings context.settings
-                ]
+                ([ Select.options (List.map (\r -> Select.option r (Texts.roleName locale r)) roles)
+                 , Select.label (Texts.roleLabel locale)
+                 , Select.errorMaybe (Dict.get "role" model.errors)
+                 , Select.settings context.settings
+                 ]
+                    ++ (if Maybe.map .id model.editing == Just context.user.id then
+                            [ Select.disabled True, Select.hint (MemberTexts.ownRole locale) ]
+
+                        else
+                            []
+                       )
+                )
                 model.role
              ]
                 ++ (if editing then

@@ -97,9 +97,9 @@ enter : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 enter context query model =
     let
         step =
-            ServerList.fromQueryString query model.list
+            Context.openList context query model.list
     in
-    if model.shown == Just (ServerList.toQueryString step.state) then
+    if not context.opened && model.shown == Just (ServerList.toQueryString step.state) then
         ( model, Cmd.none, [] )
 
     else
@@ -269,7 +269,7 @@ update context msg model =
                         ( { settled | errors = failure.fields, keyState = keyStateAfter failure settled.keyState }
                         , Cmd.none
                         , if failure.status == 422 then
-                            Context.unshown [ "key", "name", "description", "audience", "kind", "variations" ] failure
+                            Context.refused (List.map (\field -> ( field, "new-flag-" ++ field )) [ "key", "name", "description", "audience", "kind", "variations" ]) failure
 
                           else
                             [ Notify Theme.Danger failure.message ]

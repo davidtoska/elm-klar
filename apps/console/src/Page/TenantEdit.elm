@@ -414,7 +414,7 @@ update context msg model =
                     )
 
         GotLatest result ->
-            ( { model | latest = Remote.settle model.latest (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | latest = Remote.settle model.latest (Result.mapError Api.toProblem result) }, Cmd.none, [ FocusOn "tenant-conflict" ] )
 
         ConflictMsg inner ->
             let
@@ -433,7 +433,7 @@ update context msg model =
                         , conflict = ConflictResolver.reset model.conflict
                       }
                     , Cmd.none
-                    , []
+                    , [ FocusOn "tenant-save" ]
                     )
 
                 Nothing ->

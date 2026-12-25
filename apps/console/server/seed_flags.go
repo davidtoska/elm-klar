@@ -207,6 +207,19 @@ func seedFlags(store *Store, today time.Time, size seedSize) error {
 					id, e.name, boolInt(e.env.Enabled), e.env.OffVariation, string(fall), string(rules), e.env.snapshotHash(), stamp(last), n); err != nil {
 					return err
 				}
+				// the versions follow each other, some days apart, and end with the last change
+				times := make([]time.Time, n+1)
+				for k := 1; k <= n; k++ {
+					days := time.Duration(1+rng.IntN(9)) * 24 * time.Hour
+					for j := 1; j < k; j++ {
+						times[j] = times[j].Add(-days)
+					}
+					times[k] = last
+				}
+				// the flag was made before its first version, and archived after its last
+				if _, err := tx.Exec(`UPDATE flags SET created_at=MIN(created_at,?), archived_at=MAX(archived_at,?) WHERE id=?`, stamp(times[1]), stamp(last), id); err != nil {
+					return err
+				}
 				for k := 1; k <= n; k++ {
 					snap := e.env
 					if k < n && snap.Fallthrough.Variation == "" {
@@ -217,7 +230,7 @@ func seedFlags(store *Store, today time.Time, size seedSize) error {
 					}
 					raw, _ := json.Marshal(snap)
 					who := staff[(fi+k)%len(staff)]
-					at := last.Add(-time.Duration(n-k) * time.Duration(1+rng.IntN(9)) * 24 * time.Hour)
+					at := times[k]
 					comment := []string{"Initial setup", "Raise the rollout", "Fix the rule", "Ship to more tenants", "Turn off while we investigate"}[(fi+k)%5]
 					if _, err := tx.Exec(`INSERT INTO flag_versions(flag_id,env,n,at,user_id,user_name,comment,snapshot) VALUES(?,?,?,?,?,?,?,?)`,
 						id, e.name, k, stamp(at), who.id, who.name, comment, string(raw)); err != nil {

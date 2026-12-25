@@ -324,4 +324,8 @@ DROP INDEX IF EXISTS deliveries_code;
 DROP TRIGGER IF EXISTS api_key_secret_once;
 DROP TRIGGER IF EXISTS webhook_secret_once;
 `},
+	{Version: 19, Name: "billing interval in the history of a subscription", SQL: `
+ALTER TABLE subscription_changes ADD COLUMN from_interval TEXT NOT NULL DEFAULT '';
+ALTER TABLE subscription_changes ADD COLUMN to_interval TEXT NOT NULL DEFAULT '';
+`},
 }

@@ -127,9 +127,9 @@ enter : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 enter context query model =
     let
         step =
-            ServerList.fromQueryString query model.list
+            Context.openList context query model.list
     in
-    if model.shown == Just (ServerList.toQueryString step.state) && not (Remote.isNotAsked model.report) then
+    if not context.opened && model.shown == Just (ServerList.toQueryString step.state) && not (Remote.isNotAsked model.report) then
         ( model, Cmd.none, [] )
 
     else

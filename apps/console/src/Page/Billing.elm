@@ -7,7 +7,7 @@ at period end and Resume, the scheduled-change alert and, for staff, Extend tria
 -}
 
 import Api
-import Api.Billing as Billing exposing (EstimateLine, Invoice, Next(..), Subscription, SubscriptionChange, Upcoming)
+import Api.Billing as Billing exposing (EstimateLine, Invoice, Next(..), Pending, Subscription, SubscriptionChange, Upcoming)
 import Ask
 import Billing.ChangePlan as ChangePlan
 import Billing.TenantScope as TenantScope
@@ -405,7 +405,7 @@ subscriptionActions context model =
                     [ button "billing-resume" (ChangeTexts.resume locale) [] (Send "/subscription/resume" (ChangeTexts.resumeDone locale)) ]
 
                   else if open && may context True then
-                    [ button "billing-cancel" (ChangeTexts.cancelAtEnd locale) [ Button.danger ] (AskEnd { date = Format.date locale subscription.periodEnd, pending = Maybe.map .planName subscription.pending }) ]
+                    [ button "billing-cancel" (ChangeTexts.cancelAtEnd locale) [ Button.danger ] (AskEnd { date = Format.date locale subscription.periodEnd, pending = Maybe.map (termsOf >> ChangeTexts.pendingTarget locale (termsOf subscription)) subscription.pending }) ]
 
                   else
                     []
@@ -466,7 +466,7 @@ alerts context subscription =
                             ]
                         , Alert.settings context.settings
                         ]
-                        (Texts.pendingText locale { plan = p.planName, seats = p.seats, interval = p.interval, from = Format.date locale p.from })
+                        (pendingText locale subscription p)
                 )
         , if subscription.cancelAtPeriodEnd then
             Just (Alert.view [ Alert.tone Theme.Warning, Alert.id "billing-ending", Alert.settings context.settings ] (ChangeTexts.endingText locale (Format.date locale subscription.periodEnd)))
@@ -474,6 +474,18 @@ alerts context subscription =
           else
             Nothing
         ]
+
+
+{-| What the scheduled change alters, and when.
+-}
+pendingText : Locale -> Subscription -> Pending -> String
+pendingText locale now p =
+    ChangeTexts.pendingText locale (termsOf now) (termsOf p) (Format.date locale p.from)
+
+
+termsOf : { a | planName : String, seats : Int, interval : String } -> { plan : String, seats : Int, interval : String }
+termsOf t =
+    { plan = t.planName, seats = t.seats, interval = t.interval }
 
 
 subscriptionCard : Context -> Subscription -> Html Msg
@@ -488,7 +500,7 @@ subscriptionCard context subscription =
         pending =
             case subscription.pending of
                 Just p ->
-                    [ DescriptionList.text (Texts.pendingChange locale) (Texts.pendingText locale { plan = p.planName, seats = p.seats, interval = p.interval, from = date p.from }) ]
+                    [ DescriptionList.text (Texts.pendingChange locale) (pendingText locale subscription p) ]
 
                 Nothing ->
                     []
@@ -657,4 +669,4 @@ changesCard context model subscription =
 
 changeText : Locale -> SubscriptionChange -> String
 changeText locale change =
-    ChangeTexts.changeLine locale { kind = change.kind, fromPlan = change.fromPlan, toPlan = change.toPlan, fromSeats = change.fromSeats, toSeats = change.toSeats }
+    ChangeTexts.changeLine locale { kind = change.kind, fromPlan = change.fromPlan, toPlan = change.toPlan, fromSeats = change.fromSeats, toSeats = change.toSeats, fromInterval = change.fromInterval, toInterval = change.toInterval }

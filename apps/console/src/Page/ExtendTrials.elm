@@ -123,7 +123,7 @@ update context target msg model =
                 ( { model | busy = False }, Cmd.none, [ SessionEnded ] )
 
             else if failure.status == 422 then
-                ( { model | busy = False, daysError = Api.fieldMessage "days" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, Context.unshown [ "days", "reason" ] failure )
+                ( { model | busy = False, daysError = Api.fieldMessage "days" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, Context.refused [ ( "days", "extend-trials-days" ), ( "reason", "extend-trials-reason" ) ] failure )
 
             else
                 ( { model | busy = False }, Cmd.none, [ Notify Theme.Danger failure.message ] )

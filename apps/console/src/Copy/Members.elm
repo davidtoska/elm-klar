@@ -13,6 +13,7 @@ module Copy.Members exposing
     , factRole
     , memberDone
     , noSessions
+    , ownRole
     , reactivate
     , revokeSessions
     , roleChanged
@@ -44,6 +45,13 @@ factEmail locale =
 factRole : Locale -> String
 factRole locale =
     Locale.pick locale { nb = "Rolle", en = "Role" }
+
+
+{-| Under the role of the person who is signed in: the server refuses that change.
+-}
+ownRole : Locale -> String
+ownRole locale =
+    Locale.pick locale { nb = "Du kan ikke endre din egen rolle. Be en annen med tilgang om det.", en = "You cannot change your own role. Ask someone else who may." }
 
 
 sessions : Locale -> String

@@ -296,7 +296,7 @@ func seedBilling(store *Store, today time.Time, size seedSize) error {
 								}
 							}
 							for n := 0; n < inv.step; n++ {
-								at := inv.due.AddDate(0, 0, dunningDays[n]).Add(9 * time.Hour)
+								at := notAfter(inv.due.AddDate(0, 0, dunningDays[n]).Add(9*time.Hour), today)
 								inv.payments = append(inv.payments, seedPayment{at: at, amount: due, status: "failed", method: "card", failure: failureOf[sim]})
 							}
 						}
@@ -306,7 +306,7 @@ func seedBilling(store *Store, today time.Time, size seedSize) error {
 						}
 					} else {
 						inv.status = "paid"
-						at := s.AddDate(0, 0, rng.IntN(4)).Add(time.Duration(8+rng.IntN(8)) * time.Hour)
+						at := notAfter(s.AddDate(0, 0, rng.IntN(4)).Add(time.Duration(8+rng.IntN(8))*time.Hour), today)
 						if due > 0 {
 							m := "card"
 							if method != "card" {
@@ -467,7 +467,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 			}
 		}
 		for _, e := range entries {
-			if _, err := tx.Exec(`INSERT INTO credit_entries(tenant_id,at,amount_minor,invoice_id,note) VALUES(?,?,?,?,?)`, e.tenant, stamp(e.at.Add(10*time.Hour)), e.amount, e.inv.id, e.note); err != nil {
+			if _, err := tx.Exec(`INSERT INTO credit_entries(tenant_id,at,amount_minor,invoice_id,note) VALUES(?,?,?,?,?)`, e.tenant, stamp(notAfter(e.at.Add(10*time.Hour), today)), e.amount, e.inv.id, e.note); err != nil {
 				return err
 			}
 		}
@@ -483,7 +483,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 		}
 		for _, c := range changes {
 			if _, err := tx.Exec(`INSERT INTO subscription_changes(subscription_id,at,kind,from_plan,to_plan,from_seats,to_seats,user_name) VALUES(?,?,?,?,?,?,?,?)`,
-				c.sub, stamp(c.at), c.kind, c.fromP, c.toP, c.fromS, c.toS, c.by); err != nil {
+				c.sub, stamp(notAfter(c.at, today)), c.kind, c.fromP, c.toP, c.fromS, c.toS, c.by); err != nil {
 				return err
 			}
 		}

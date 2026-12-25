@@ -143,7 +143,7 @@ update context msg model =
                         ( { settled | daysError = Just (Texts.trialLimit locale) }, Cmd.none, [] )
 
                     else if failure.status == 422 then
-                        ( { settled | daysError = Api.fieldMessage "days" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, Context.unshown [ "days", "reason" ] failure )
+                        ( { settled | daysError = Api.fieldMessage "days" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, Context.refused [ ( "days", "extend-trial-days" ), ( "reason", "extend-trial-reason" ) ] failure )
 
                     else
                         ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )

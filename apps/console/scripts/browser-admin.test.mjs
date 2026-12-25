@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, checkPage, fill, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { api, checkPage, fill, focusSeen, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
 
 const KARI = { email: 'kari@nordlys.example', password: 'console-owner-1' };
 const ASTRID = { email: 'astrid@fjordbase.example', password: 'console-admin-1' };
@@ -146,6 +146,7 @@ test('Platform settings: saved, then a conflict that is merged', { timeout: 2400
   await fill(page, 'Seller address', 'Storgata 5, 0150 Oslo');
   await press('Save');
   await see(page, 'Apply resolved values');
+  await focusSeen(page, 'settings-conflict'); // the view is at the top of the page, Save at its end
   settings = (await api(app.url, astridCookie, 'GET', '/api/platform-settings')).body;
   assert.equal(settings.sellerAddress, 'Kaigata 1, 0150 Oslo', 'nothing was overwritten');
   await press('Use all theirs');
@@ -156,6 +157,66 @@ test('Platform settings: saved, then a conflict that is merged', { timeout: 2400
   assert.equal(settings.version, 4);
   assert.equal(settings.sellerName, 'Fjordbase Norge AS');
   assert.deepEqual(problems(page, /409|Failed to load resource/), []);
+});
+
+test('console-f1-2: a refused save of the platform settings takes the person to the field', { timeout: 240000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  for (const width of [1280, 390]) {
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false });
+    await open('/settings/platform');
+    await settled('Platform settings');
+    await fill(page, 'Retry 2', '2');
+    await press('Save');
+    await focusSeen(page, 'settings-dunning-2');
+    await see(page, 'Give three rising numbers of days');
+    await fill(page, 'Retry 2', '8');
+    await typeInto('#settings-subject-dunning1', 'Faktura {{ukjent}}');
+    await press('Save');
+    await focusSeen(page, 'settings-subject-dunning1');
+    await see(page, 'Unknown variable {{ukjent}}');
+    // a text behind its Preview tab is brought forward
+    await typeInto('#settings-subject-dunning1', 'Payment reminder');
+    await typeInto('#settings-template-dunning2', 'Hello {{nobody}}');
+    await page.evaluate(`Array.from(document.querySelectorAll('[role=tab]')).filter(e => e.textContent.trim() === 'Preview')[3].click()`);
+    await press('Save');
+    await focusSeen(page, 'settings-template-dunning2');
+  }
+  await page.send('Emulation.clearDeviceMetricsOverride');
+});
+
+test('console-f1-4: nobody changes their own role, and a role changed by a colleague is followed at once', { timeout: 240000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await open('/staff');
+  await settled('Staff');
+  const edit = async (name) => {
+    const menu = `Array.from(document.querySelectorAll('main tbody tr')).find(r => r.innerText.includes(${JSON.stringify(name)}))?.querySelector('.klar-table__td--menu button')`;
+    await page.wait(`!!${menu}`, `the row of ${name}`);
+    await page.evaluate(`${menu}.click()`);
+    await press('Edit');
+    await page.wait(`!!document.querySelector('#staff-role')`, 'the role');
+  };
+  await edit('Ingrid Solberg');
+  assert.equal(await page.evaluate(`document.querySelector('#staff-role').disabled`), false, 'the role of another person');
+  await press('Cancel');
+  await page.wait(`!document.querySelector('#staff-role')?.getBoundingClientRect().width`, 'the dialog closed');
+  await edit('Astrid Lund');
+  assert.equal(await page.evaluate(`document.querySelector('#staff-role').disabled`), true, 'her own role');
+  await see(page, 'You cannot change your own role.');
+  await press('Cancel');
+  // another administrator changes it while the page is open
+  const second = { email: 'second.admin@fjordbase.example', password: 'a-long-password-2' };
+  assert.equal((await api(app.url, astridCookie, 'POST', '/api/staff', { ...second, name: 'Second Admin', role: 'admin' })).status, 201);
+  const other = await sessionCookie(app.url, second);
+  const staff = async () => (await api(app.url, other, 'GET', '/api/staff')).body.items.find((s) => s.email === ASTRID.email);
+  const change = async (role) => {
+    const { id, name, version } = await staff();
+    assert.equal((await api(app.url, other, 'PUT', `/api/staff/${id}`, { name, role, version })).status, 200);
+  };
+  await change('viewer');
+  await page.wait(`/Viewer/.test(document.querySelector('header').innerText)`, 'the new role in the header');
+  await page.wait(`!document.querySelector('nav a[href="/settings/platform"]') && !document.querySelector('#staff-add')`, 'the menu and the page without what only an administrator may do');
+  await change('admin');
+  await page.wait(`!!document.querySelector('nav a[href="/settings/platform"]') && !!document.querySelector('#staff-add')`, 'the menu and the page of an administrator');
 });
 
 test('Notes: written by staff, hidden from the customer', { timeout: 240000 }, async () => {

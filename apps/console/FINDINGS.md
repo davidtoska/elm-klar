@@ -287,3 +287,21 @@ Library and server library, not worked around further:
 
 Library: in an open `Klar.Drawer`, a button that is disabled by its own press (Mark loaded as read) leaves the focus on the page until the guard moves it to the
 drawer. An `Escape` in between is lost. The case in `browser-shell.test.mjs` pressed twice to get past it and was red on a fast run; it now waits for the focus and presses once.
+
+## After a fresh tester (25 Dec)
+
+Ten findings (console-f1-1 to f1-10), all real. Nine were the application's and are mended; what was decided:
+
+- **A refused save** takes the person to what must be changed: the first field with an error, the conflict view, or the message. `Context.refused` does it for
+  forms, and a failure with no field to stand at is a toast. The same fault was in the tenant form, the plan editor, the flag rules, roles, staff, webhooks and the small dialogs.
+- **The own role** cannot be changed, by staff or by a member; another person does it. It was allowed before when another administrator existed. The last
+  administrator and the last Owner are still refused first, with their own message. A role changed by somebody else is followed without a reload.
+- **Lists are read again** when a page is opened again. Before, a page that was left and opened again showed the rows of the first visit.
+- **The seed** stops at the start of its own day, so nothing is dated ahead of the clock, whatever time of day the server starts.
+
+Library, not worked around:
+
+- `Klar.Table.menu` (and columns pinned at the end): closing a row menu scrolls a table that is wider than its frame all the way sideways (staff at 1280 px: 0 to 150
+  of 150). The focus goes back to a button in the sticky end cell, and `css/Table.css` gives the frame `scroll-padding-inline-end` as wide as that cell, so
+  the browser takes the button for covered and scrolls. With the padding off the table stays. Tried in the running app and right on all four pages:
+  `.klar-table__td--menu button { scroll-margin-inline-end: calc(-1 * var(--_menu-w, 0px)) }`; cells pinned at the end need the same with `--_pin-end-w`.

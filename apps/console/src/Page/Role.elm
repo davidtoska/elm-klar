@@ -297,8 +297,8 @@ update context msg model =
 
                       else
                         Cmd.none
-                    , if failure.status == 422 && not (Dict.isEmpty failure.fields) then
-                        []
+                    , if failure.status == 422 then
+                        Context.refused [ ( "name", "role-name" ), ( "description", "role-description" ), ( "baseRoleId", "role-base" ) ] failure
 
                       else
                         failed failure

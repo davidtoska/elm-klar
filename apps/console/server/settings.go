@@ -107,9 +107,11 @@ func putPlatformSettings(c *Ctx) (any, error) {
 		if t.Body == "" || utf8.RuneCountInString(t.Body) > 4000 {
 			v.Add(key+".body", "Enter a text of up to 4000 characters.", "Skriv inn en tekst på opptil 4000 tegn.")
 		}
-		for _, m := range varPattern.FindAllStringSubmatch(t.Subject+"\n"+t.Body, -1) {
-			if !oneOf(m[1], templateVars) {
-				v.Add(key+".body", "Unknown variable {{"+m[1]+"}}. Use tenant, amount, dueDate or link.", "Ukjent variabel {{"+m[1]+"}}. Bruk tenant, amount, dueDate eller link.")
+		for _, part := range []struct{ field, text string }{{".subject", t.Subject}, {".body", t.Body}} {
+			for _, m := range varPattern.FindAllStringSubmatch(part.text, -1) {
+				if !oneOf(m[1], templateVars) {
+					v.Add(key+part.field, "Unknown variable {{"+m[1]+"}}. Use tenant, amount, dueDate or link.", "Ukjent variabel {{"+m[1]+"}}. Bruk tenant, amount, dueDate eller link.")
+				}
 			}
 		}
 		in.Templates[kind] = t

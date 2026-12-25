@@ -92,7 +92,14 @@ init =
 enter : Context -> Maybe Int -> Int -> Model -> ( Model, Cmd Msg, List Out )
 enter context tenant id model =
     if model.id == id && model.tenant == tenant && model.detail /= Remote.NotAsked then
-        ( model, Cmd.none, [] )
+        ( model
+        , if context.opened then
+            fetch context tenant id
+
+          else
+            Cmd.none
+        , []
+        )
 
     else
         ( { init | tenant = tenant, id = id, detail = Remote.Loading }, fetch context tenant id, [] )
@@ -576,7 +583,7 @@ paymentsCard context model detail =
                         , Table.columns
                             [ Table.dateTime (Table.columnId "at") (Texts.colAt locale) .at [ Table.width 180, Table.unsortable ]
                             , Table.badge (Table.columnId "status") (Texts.colStatus locale) (\p -> ( paymentTone p, Texts.paymentStatus locale p.status )) [ Table.width 140, Table.unsortable ]
-                            , Table.text (Table.columnId "method") (Texts.colMethod locale) .method [ Table.width 140, Table.unsortable ]
+                            , Table.text (Table.columnId "method") (Texts.colMethod locale) (.method >> Texts.paymentMethodName locale) [ Table.width 140, Table.unsortable ]
                             , Table.money (Table.columnId "amount") (Texts.colAmount locale) .amount [ Table.width 160, Table.unsortable ]
                             ]
                         , Table.remote (Remote.Loaded detail.payments)

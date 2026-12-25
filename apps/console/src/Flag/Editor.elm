@@ -30,7 +30,7 @@ import Api.Flags as Flags exposing (Env)
 import Context exposing (Context, Out(..))
 import Copy.FlagEditor as Texts
 import Dict exposing (Dict)
-import Flag.Draft exposing (Draft, RuleDraft, Serve(..), Target(..), encodeDraft, mapRule, serveAt, serveOfApi, setServe, settledText, splitsOk)
+import Flag.Draft exposing (Draft, RuleDraft, Serve(..), Target(..), encodeDraft, mapRule, serveAt, serveOfApi, serveProblem, setServe, settledText, splitsOk)
 import Flag.Fields as Fields
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -400,6 +400,43 @@ failed failure =
         []
 
 
+{-| A refused save says why above the rules, and at the comment when that is the field: the focus goes there.
+-}
+refused : Model -> Api.Failure -> List Event
+refused model failure =
+    if failure.status == 401 then
+        failed failure
+
+    else if Api.fieldMessage "comment" failure /= Nothing then
+        [ Tell (FocusOn ("flag-" ++ model.env ++ "-comment")) ]
+
+    else
+        [ Tell (FocusOn ("flag-" ++ model.env ++ "-failure")) ]
+
+
+{-| The control of the first thing that stops a save before it is sent: a split that does not add up,
+in the order of the page, or else the comment.
+-}
+problemId : Model -> Draft -> String
+problemId model draft =
+    let
+        broken =
+            (List.map (\r -> ( builderId model.env r.key ++ "-serve", r.serve )) draft.rules
+                ++ [ ( "flag-" ++ model.env ++ "-fallthrough", draft.fallthrough ) ]
+            )
+                |> List.filterMap
+                    (\( id, serve ) ->
+                        case ( serveProblem serve, serve ) of
+                            ( Just _, Rollout (first :: _) ) ->
+                                Just (id ++ "-" ++ first.variation)
+
+                            _ ->
+                                Nothing
+                    )
+    in
+    List.head broken |> Maybe.withDefault ("flag-" ++ model.env ++ "-comment")
+
+
 
 -- UPDATE
 
@@ -563,7 +600,7 @@ update context msg model =
 
                     [] ->
                         if not (splitsOk draft) || not (commentOk model model.comment) then
-                            ( { model | showProblems = True }, Cmd.none, [] )
+                            ( { model | showProblems = True }, Cmd.none, [ Tell (FocusOn (problemId model draft)) ] )
 
                         else
                             let
@@ -603,7 +640,7 @@ update context msg model =
                         ( settled, fetchTheirs context model, [] )
 
                     else
-                        ( { settled | failure = Just failure, showProblems = True }, Cmd.none, failed failure )
+                        ( { settled | failure = Just failure, showProblems = True }, Cmd.none, refused model failure )
 
         CopyDraft copied ->
             -- one History step: the other environment's targeting becomes this draft; the builders follow
@@ -701,15 +738,15 @@ update context msg model =
         GotTheirs result ->
             case result of
                 Ok env ->
-                    ( { model | conflict = Just env }, Cmd.none, [] )
+                    ( { model | conflict = Just env }, Cmd.none, [ Tell (FocusOn ("flag-" ++ model.env ++ "-conflict")) ] )
 
                 Err failure ->
-                    ( { model | failure = Just failure }, Cmd.none, failed failure )
+                    ( { model | failure = Just failure }, Cmd.none, refused model failure )
 
         TakeTheirs ->
             case model.conflict of
                 Just env ->
-                    ( load env model, Cmd.none, [ Stored env ] )
+                    ( load env model, Cmd.none, [ Stored env, Tell (FocusOn ("flag-" ++ model.env ++ "-switch")) ] )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -717,7 +754,7 @@ update context msg model =
         KeepMine ->
             case model.conflict of
                 Just env ->
-                    ( { model | conflict = Nothing, version = env.version, enabled = env.enabled, last = env.last }, Cmd.none, [ Stored env ] )
+                    ( { model | conflict = Nothing, version = env.version, enabled = env.enabled, last = env.last }, Cmd.none, [ Stored env, Tell (FocusOn ("flag-" ++ model.env ++ "-save")) ] )
 
                 Nothing ->
                     ( model, Cmd.none, [] )

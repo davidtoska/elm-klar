@@ -77,6 +77,32 @@ test('W3 the server refuses an address that is not https', { timeout: 300000 }, 
 
 const go = driver(() => ({ page, app }));
 
+test('console-f1-5: a test event that was sent is on top of the Deliveries tab without a reload', { timeout: 300000 }, async () => {
+  await go.as('kari');
+  const id = (await api(app.url, cookie, 'GET', `/api/tenants/${nordlys}/webhooks`)).body.items.find(e => e.status === 'enabled').id;
+  await go.open(`/tenants/${nordlys}/webhooks/${id}`);
+  const total = async () => (await api(app.url, cookie, 'GET', `/api/tenants/${nordlys}/deliveries?endpoint=${id}&pageSize=1`)).body.total;
+  const rows = () => page.evaluate(`Number((document.querySelector('main').innerText.match(/(\\d+) match/) || [])[1])`);
+  const before = await total();
+  await go.press('Send test event');
+  await go.dialog();
+  await go.id('endpoint-test-send');
+  await see(page, 'The receiver answered');
+  await go.id('endpoint-test-close');
+  await go.noDialog();
+  await go.press('Deliveries');
+  await go.quiet();
+  assert.equal(await total(), before + 1);
+  assert.equal(await rows(), before + 1, 'the new delivery is counted');
+  // and one that is sent from elsewhere while another tab of the page is open
+  await go.clickOn(`document.querySelector('main [role=tab]')`, 'the first tab');
+  const sent = await api(app.url, cookie, 'POST', `/api/tenants/${nordlys}/webhooks/${id}/test`, { type: 'invoice.paid' });
+  assert.ok(sent.status < 300, sent.text);
+  await go.press('Deliveries');
+  await go.quiet();
+  assert.equal(await rows(), before + 2);
+});
+
 test('console-2-13: Escape in a started endpoint form asks, and keeps what was typed', { timeout: 300000 }, async () => {
   await go.as('kari');
   await go.open(`/tenants/${nordlys}/webhooks`);

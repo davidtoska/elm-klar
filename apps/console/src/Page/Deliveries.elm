@@ -1,4 +1,4 @@
-module Page.Deliveries exposing (Model, Msg, Scope(..), enter, init, overlays, update, view, viewTable)
+module Page.Deliveries exposing (Model, Msg, Scope(..), enter, init, overlays, refresh, update, view, viewTable)
 
 {-| The delivery log (screen 30) and, with a scope, the Deliveries tab of the Endpoint page and the
 organisation's own log: a `ServerList` with filters (status, event type, HTTP class, date), an
@@ -107,12 +107,16 @@ fresh scope =
 
 
 {-| The route was entered or its address changed. A scope that differs from the last one starts
-the list again. A scoped list ignores the address.
+the list again. A scoped list ignores the address and is read again when its page is opened.
 -}
 enter : Context -> Scope -> String -> Model -> ( Model, Cmd Msg, List Out )
 enter context scope query model =
     if model.scope == scope && scope /= Platform && model.views /= Remote.NotAsked then
-        ( model, Cmd.none, [] )
+        if context.opened then
+            refresh context model
+
+        else
+            ( model, Cmd.none, [] )
 
     else
         let
@@ -129,7 +133,7 @@ enter context scope query model =
                         ServerList.setParams [ ( "endpoint", String.fromInt endpoint ) ] base.list
 
                     _ ->
-                        ServerList.fromQueryString query base.list
+                        Context.openList context query base.list
 
             ( listed, cmd, out ) =
                 follow context base step
@@ -140,6 +144,13 @@ enter context scope query model =
 
             _ ->
                 ( listed, cmd, out )
+
+
+{-| A delivery was made or sent again: ask for the page on the screen once more.
+-}
+refresh : Context -> Model -> ( Model, Cmd Msg, List Out )
+refresh context model =
+    follow context model (ServerList.refresh model.list)
 
 
 withKeys : Context -> Scope -> Model -> Model

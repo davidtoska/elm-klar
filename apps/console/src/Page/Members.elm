@@ -85,7 +85,7 @@ enter context tenantId query model =
                 { init | tenantId = tenantId }
 
         step =
-            ServerList.fromQueryString query base.list
+            Context.openList context query base.list
 
         locale =
             Settings.locale context.settings
@@ -105,7 +105,7 @@ enter context tenantId query model =
             else
                 Cmd.none
     in
-    if base.shown == Just (ServerList.toQueryString step.state) then
+    if not context.opened && base.shown == Just (ServerList.toQueryString step.state) then
         ( base, loadRoles, [] )
 
     else

@@ -208,12 +208,12 @@ func billSub(db DB, bk *books, now time.Time, s dueSub, res *runResult) error {
 		if _, err := db.Exec(`UPDATE tenants SET seats=?,version=version+1 WHERE id=?`, terms.Seats, s.Tenant); err != nil {
 			return err
 		}
-		if _, err := db.Exec(`INSERT INTO subscription_changes(subscription_id,at,kind,from_plan,to_plan,from_seats,to_seats,user_name) VALUES(?,?,'applied',?,?,?,?,'System')`,
-			s.ID, stamp(start), s.PlanKey, terms.PlanKey, s.Seats, terms.Seats); err != nil {
+		if _, err := db.Exec(`INSERT INTO subscription_changes(subscription_id,at,kind,from_plan,to_plan,from_seats,to_seats,from_interval,to_interval,user_name) VALUES(?,?,'applied',?,?,?,?,?,?,'System')`,
+			s.ID, stamp(start), s.PlanKey, terms.PlanKey, s.Seats, terms.Seats, s.Interval, terms.Interval); err != nil {
 			return err
 		}
 		res.Applied++
-		if err := systemAudit(db, now, s.Tenant, "subscription.apply", "subscription", s.ID, "Scheduled change applied: "+planTitle(db, s.PlanKey)+" to "+planTitle(db, terms.PlanKey)); err != nil {
+		if err := systemAudit(db, now, s.Tenant, "subscription.apply", "subscription", s.ID, "Scheduled change applied: "+planTitle(db, s.PlanKey)+" to "+planTitle(db, terms.PlanKey)+billedAs(s.Interval, terms.Interval)); err != nil {
 			return err
 		}
 	}

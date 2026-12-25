@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, byRole, checkPage, click, fill, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { api, byRole, checkPage, click, fill, focusSeen, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
 
 const ASTRID = { email: 'astrid@fjordbase.example', password: 'console-admin-1' };
 const KARI = { email: 'kari@nordlys.example', password: 'console-owner-1' };
@@ -68,6 +68,16 @@ async function signedInAs(who, name) {
   await signIn(page, app.url, who);
   await page.wait(`document.body.innerText.includes(${JSON.stringify(name)}) && !document.querySelector('#sign-in')`, 'the shell with the name');
 }
+
+test('console-f1-9: signing in with nothing filled in leaves the focus in the first field', { timeout: 120000 }, async () => {
+  await open('/');
+  await page.wait(`!!document.querySelector('#sign-in-submit')`, 'the sign-in card');
+  await page.evaluate(`document.querySelector('#sign-in-submit').click()`);
+  await focusSeen(page, 'sign-in-email');
+  await fill(page, 'Email', ASTRID.email);
+  await page.key('Enter');
+  await focusSeen(page, 'sign-in-password');
+});
 
 test('C1 sign in: a wrong password stays on the form, the right one opens the app', { timeout: 120000 }, async () => {
   await open('/');
@@ -376,6 +386,7 @@ test('C6 Edit tenant: a save on an old version keeps the draft, the merge keeps 
     ...Object.fromEntries(Object.keys(theirs).filter(k => !['version', 'name', 'billingEmail', 'country', 'orgNumber', 'vatId', 'addressLine', 'postalCode', 'city', 'timezone', 'tags', 'theme'].includes(k)).map(k => [k, undefined])) });
   assert.equal(put.status, 200, 'the other person saves first');
   await page.evaluate(`document.querySelector('#tenant-save').click()`);
+  await focusSeen(page, 'tenant-conflict');
   await see(page, 'unresolved of 2'); // only the fields that differ are listed (name, billing email)
   await see(page, 'moved@billing.example');
   assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('input')).some(e => e.value === 'Changed In The Browser AS')`), true, 'the draft is kept');
@@ -415,6 +426,24 @@ test('C7 one write: two fast presses on Save, and Enter twice, write one audit r
     const fresh = (await trailIds(target.id)).filter(id => !before.includes(id));
     assert.equal(fresh.length, 1, `round ${round}: one audit row`);
     assert.equal((await api(app.url, cookie, 'GET', `/api/tenants/${target.id}`)).body.city, `Fast Press ${round}`);
+  }
+});
+
+test('a list is read again when its page is opened again with the same address', { timeout: 180000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  for (const [path, request] of [['/flags', '/api/flags'], ['/invoices', '/api/invoices'], ['/tenants', '/api/tenants'], ['/audit', '/api/audit']]) {
+    const asked = () => page.evaluate(`performance.getEntriesByType('resource').filter(e => new URL(e.name).pathname === ${JSON.stringify(request)}).length`);
+    await visit(path);
+    await page.wait(`document.querySelectorAll('main tbody tr').length > 1`, 'the rows');
+    await frames(page);
+    assert.equal(await asked(), 1, `${path} asks once`);
+    await click(page, 'link', 'Plans');
+    await page.wait(`location.pathname === '/plans'`, 'another page');
+    await page.evaluate('history.back()');
+    await page.wait(`location.pathname === ${JSON.stringify(path)}`, 'the list again');
+    await page.wait(`performance.getEntriesByType('resource').filter(e => new URL(e.name).pathname === ${JSON.stringify(request)}).length > 1`, 'the rows to be asked for again');
+    await new Promise(r => setTimeout(r, 600));
+    assert.equal(await asked(), 2, `${path} asks once more, not for ever`);
   }
 });
 

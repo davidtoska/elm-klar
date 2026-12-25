@@ -223,7 +223,7 @@ update context msg model =
                         ( settled, Cmd.none, [ SessionEnded ] )
 
                     else if failure.status == 422 then
-                        ( { settled | amountError = Api.fieldMessage "amountMinor" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, Context.unshown [ "amountMinor", "reason" ] failure )
+                        ( { settled | amountError = Api.fieldMessage "amountMinor" failure, reasonError = Api.fieldMessage "reason" failure }, Cmd.none, Context.refused [ ( "amountMinor", "invoice-action-amount" ), ( "reason", "invoice-action-reason" ) ] failure )
 
                     else
                         ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )

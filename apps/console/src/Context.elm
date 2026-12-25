@@ -1,4 +1,4 @@
-module Context exposing (Context, InvitationUndo, Out(..), Place, RoleUndo, can, canInTenant, fromSession, unshown)
+module Context exposing (Context, InvitationUndo, Out(..), Place, RoleUndo, can, canInTenant, fromSession, openList, refused, unshown)
 
 {-| What every page is given by Main: the settings, who is signed in, what they may do and the
 seed of the Idempotency-Keys (another one for every message Main takes, see `Api.takeKey`). A page
@@ -9,6 +9,7 @@ of Main after an update.
 import Api
 import Api.Session
 import Dict
+import Klar.ServerList as ServerList
 import Klar.Settings exposing (Settings)
 import Klar.Theme as Theme
 
@@ -26,6 +27,7 @@ type alias Context =
     , closed : Bool
     , secondFactor : String
     , place : Maybe Place
+    , opened : Bool
     }
 
 
@@ -38,7 +40,8 @@ type alias Place =
 {-| A toast, a new address (a push), the address the page is on written without a history
 entry (a list's query), the end of the session (a 401), a preference the person chose (key and value, as the server
 names them), the new name of the person after a save on the Profile page, and a look at the session
-after a change that may have closed it to the person (`CheckSession`).
+after a change that may have closed it to the person (`CheckSession`), and the focus on the element with
+this id (`FocusOn`): where a refused save says why, when that is out of sight.
 -}
 type Out
     = Notify Theme.Tone String
@@ -51,6 +54,7 @@ type Out
     | NotifyUndoInvitation String InvitationUndo
     | ViewAsStarted Int
     | CheckSession
+    | FocusOn String
 
 
 {-| What an Undo toast needs to put a member's role back: who, in which tenant, and the role
@@ -103,7 +107,26 @@ fromSession settings origin keySeed zoneKey place session =
     , closed = session.tenantClosed
     , secondFactor = session.secondFactor
     , place = place
+    , opened = False
     }
+
+
+{-| The step of a list whose page is entered with this address. When the person came from another page
+(`opened`) the list is read again also when the address is the one it shows: rows change while it is
+away (a paid invoice, a switched flag). An address that changes while the page stays open only asks
+when the list differs, or a list that writes its own address would ask for ever.
+-}
+openList : Context -> String -> ServerList.State id row -> ServerList.Step id row
+openList context query list =
+    let
+        step =
+            ServerList.fromQueryString query list
+    in
+    if context.opened && List.isEmpty step.requests then
+        ServerList.refresh step.state
+
+    else
+        step
 
 
 {-| The toast of a 422 whose fields the form does not show (these are the ones it shows): without it
@@ -116,6 +139,19 @@ unshown shown failure =
 
     else
         [ Notify Theme.Danger failure.message ]
+
+
+{-| What follows a refused save: the focus on the first field with an error, in the order they stand on the
+screen (the name the server gives it, the id of its control), or the toast of `unshown`.
+-}
+refused : List ( String, String ) -> Api.Failure -> List Out
+refused fields failure =
+    case List.filter (\( name, _ ) -> Dict.member name failure.fields) fields of
+        ( _, id ) :: _ ->
+            [ FocusOn id ]
+
+        [] ->
+            unshown [] failure
 
 
 {-| While a staff member views as a member, the controls follow what the session may do: a

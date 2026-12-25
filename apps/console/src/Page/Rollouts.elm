@@ -531,7 +531,7 @@ update context msg model =
 
                 Err failure ->
                     if failure.status == 422 then
-                        ( { settled | errors = failure.fields }, Cmd.none, Context.unshown [ "flagKey", "variation" ] failure )
+                        ( { settled | errors = failure.fields }, Cmd.none, Context.refused [ ( "flagKey", "rollout-flag" ), ( "variation", "rollout-variation" ) ] failure )
 
                     else if failure.status == 409 then
                         ( { settled | errors = Dict.singleton "flagKey" failure.message }, Cmd.none, [] )

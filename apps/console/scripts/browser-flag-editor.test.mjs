@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, byRole, checkPage, click, fill, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { api, byRole, checkPage, focusSeen, click, fill, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
 
 const MARTE = { email: 'marte@fjordbase.example', password: 'console-engineer-1' };
 const ASTRID = { email: 'astrid@fjordbase.example', password: 'console-admin-1' };
@@ -148,12 +148,14 @@ test('a save against a stale version shows the conflict with the other comment a
   await fill(page, 'Comment', 'Raise the rollout to 30 %');
   await click(page, 'button', 'Save');
   await see(page, 'Someone else saved while you edited');
+  await focusSeen(page, 'flag-production-conflict'); // console-f1-3: far above the button that was pressed
   await see(page, 'Astrid Lund saved version');
   await see(page, 'Astrid trims it to 20 %');
   assert.ok(await page.evaluate(`!!document.getElementById('flag-production-save-bar')`), 'the draft is kept');
   assert.equal((await api(app.url, cookie, 'GET', FLAG)).body.fallthrough.rollout[0].weight, 20, 'the page wrote nothing');
   assert.deepEqual(await checkPage(page), [], 'the conflict view passes the page checks');
   await click(page, 'button', 'Keep my draft');
+  await focusSeen(page, 'flag-production-save');
   await click(page, 'button', 'Save');
   await see(page, `Saved as version ${env.version + 2}`);
   assert.equal((await api(app.url, cookie, 'GET', FLAG)).body.fallthrough.rollout[0].weight, 30, 'the kept draft was saved over theirs');

@@ -178,7 +178,11 @@ enter context tenantId endpointId model =
     ( { base | log = log }
     , Cmd.batch
         [ if same then
-            Cmd.none
+            if context.opened then
+                fetch context tenantId endpointId
+
+            else
+                Cmd.none
 
           else
             Cmd.batch [ fetch context tenantId endpointId, get context "/api/event-types" Deliveries.examplesDecoder GotExamples ]
@@ -266,7 +270,13 @@ update context msg model =
 
         TabsMsg inner ->
             Tabs.update inner model.tabs
-                |> (\( tabs, cmd ) -> ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, [] ))
+                |> (\( tabs, cmd ) ->
+                        if Tabs.active tabs == DeliveriesTab && Tabs.active model.tabs /= DeliveriesTab then
+                            withLog context { model | tabs = tabs } (Cmd.map TabsMsg cmd)
+
+                        else
+                            ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, [] )
+                   )
 
         LogMsg inner ->
             let
@@ -324,10 +334,7 @@ update context msg model =
                     ( settled, Cmd.none, failed failure )
 
                 Ok tested ->
-                    ( { settled | tested = Just tested }
-                    , Cmd.batch [ fetch context model.tenantId model.endpointId ]
-                    , []
-                    )
+                    withLog context { settled | tested = Just tested } (fetch context model.tenantId model.endpointId)
 
         CloseTest ->
             Modal.close model.testModal
@@ -432,6 +439,17 @@ update context msg model =
         SecretMsg inner ->
             SecretDialog.update inner model.secret
                 |> (\( secret, cmd ) -> ( { model | secret = secret }, Cmd.map SecretMsg cmd, [] ))
+
+
+{-| The delivery log is read again: it was read when the page opened, and a delivery may have come since.
+-}
+withLog : Context -> Model -> Cmd Msg -> ( Model, Cmd Msg, List Out )
+withLog context model cmd =
+    let
+        ( log, logCmd, out ) =
+            Log.refresh context model.log
+    in
+    ( { model | log = log }, Cmd.batch [ cmd, Cmd.map LogMsg logCmd ], out )
 
 
 {-| The types a test may send: the endpoint's own, in the catalogue's order.

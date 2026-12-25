@@ -134,7 +134,7 @@ an unknown sort key or filter value is 422 with the parameter's name.
 
 | Route | Who | Answer |
 |---|---|---|
-| `GET /api/health` | open | `{"status":"ok","app":"console","schema":17}` |
+| `GET /api/health` | open | `{"status":"ok","app":"console","schema":19}` |
 | `POST /api/session`, `GET /api/session`, `DELETE /api/session` | open, signed in | sign in (no key), the session, sign out |
 | `GET /api/demo-users` | open, `--demo` only | the eight demo users without passwords |
 | `POST /api/session/switch` | open, `--demo` only | sign in as one of the eight demo users without a password (the old session ends) |
@@ -152,7 +152,7 @@ an unknown sort key or filter value is 422 with the parameter's name.
 | `GET`, `PUT /api/saved-views/{list}` | signed in | `{own, shared}`; only `own` is stored, under 64 KiB |
 | `GET /api/tenants/{tenant}/members`, `.../members/{id}` | tenant scope, `member.read` | list (filters role, status, mfa, from, to) and detail with sessions, trail and the roles to offer |
 | `POST /api/tenants`, `GET /api/tenants/slug-available` | staff, `tenant.create` | S5: create a tenant and its owner invitation in one transaction (201, `acceptLink`); free slug check with a suggestion |
-| `PUT .../members/{id}`, `POST .../deactivate`, `POST .../reactivate`, `DELETE .../sessions`, `POST .../members/bulk`, `GET .../members/export.csv`, `GET .../members/roles` | tenant scope, `member.update` / `member.deactivate` / `session.revoke` / `member.read` | S5: role and name with the version (409 `conflict` or `lastOwner`), deactivate (not yourself, not the last Owner), reactivate (seats), bulk `setRole` / `deactivate` with per-id results |
+| `PUT .../members/{id}`, `POST .../deactivate`, `POST .../reactivate`, `DELETE .../sessions`, `POST .../members/bulk`, `GET .../members/export.csv`, `GET .../members/roles` | tenant scope, `member.update` / `member.deactivate` / `session.revoke` / `member.read` | S5: role and name with the version (409 `conflict`, `lastOwner`, or `self` for the own role), deactivate (not yourself, not the last Owner), reactivate (seats), bulk `setRole` / `deactivate` with per-id results |
 
 | `GET /api/notifications`, `POST /api/notifications/read` | signed in | S10: own rows `{items: [{id, kind, params, entity, entityId, tenantId, at, unread}], unread}`; read by `{ids}` or `{all: true}` (another person's id changes nothing) |
 | `GET /api/search?q=` | signed in | S10: `{items: [{kind, id, tenantId, label, description, exact}]}`, exact hits first; under two characters an empty list; only what the caller may read |
@@ -171,10 +171,10 @@ Measured 24 Dec 2026. The machine was at 90 to 100 % load from other work the wh
 | Full seed | 15 s idle, 80 MB | 79.6 MB; 25 s on the loaded machine (26 s of CPU; it was 99 s before the seed fix); idle time not measured |
 | Small seed | under 1 s, 600 rows | 0.2 s; the largest table has 512 members |
 | Roles, permissions, demo users | 4+, 12+, 6+ | 10 and custom, 23 + 31, 8 |
-| Go test functions, coverage | 60+, 70 % | 187, 83.3 % (24 Dec) |
+| Go test functions, coverage | 60+, 70 % | 193 (25 Dec), 83.3 % (measured 24 Dec) |
 | `go test ./server -short` | 20 s idle, 60 s loaded | 27 to 60 s loaded (154 s once, with the machine out of CPU); idle not measured |
-| elm-test cases | 15+ | 162 |
-| Browser | 22+ cases, each file under 4 min | 150 cases in 28 files, all green one file at a time; the longest file 172 s |
+| elm-test cases | 15+ | 175 |
+| Browser | 22+ cases, each file under 4 min | 156 cases in 28 files, all green one file at a time (25 Dec); the longest file 51 s that day, 172 s on a loaded machine |
 | klar-lint | 0 and 0 | 0 and 0 (2 findings verified by hand) |
 | Largest Elm module, Go file | 800, 600 | 795, 564 |
 | `main.js` | 3.5 MB | 6.8 MB, over: Klar itself is most of it (the app uses 93 of its modules) |
@@ -217,6 +217,8 @@ month (`usage_alerts`) with a "quota reached" notification to the owners. The sm
 organisations (62 days each); the full seed for every live one. Nothing leaves the machine: there is no payment provider.
 
 ## Slice by slice
+
+A fresh tester (25 Dec 2026): migration 19 (`subscription_changes.from_interval`, `to_interval`; health reports schema 19). A refused save moves the focus to the field, the message or the conflict (`Context.refused`, `Out.FocusOn`); nobody changes their own role (`staff.go`, `member_write.go`: 409), and a role that a colleague changes is followed at the next poll; a list is read again when its page is opened again (`Context.openList`); a change between monthly and yearly billing is said in words; the seed has no moment after its own day and flag versions in order. Go: `seed_moments_test.go`, `own_role_test.go`; elm-test `CorrectionsTest`; new cases in five browser files.
 
 Library rounds (25 Dec 2026): migration 18 (drops the triggers `api_key_secret_once` and `webhook_secret_once`; health reports schema 18). An answer with a secret calls `Ctx.NoReplay`: the same request again is 409 `alreadyDone` and changes nothing, and the page says to revoke the new key or roll the secret. `Config.Wrap` and `App.Serve` replace the app's own listener, `Ctx.AuditIn` the corrected tenant, `App.Run` the ticker's own transaction. Client: find in the JSON of an event and a delivery, a refused cell in the permission matrix, Delivery scrolls with the page when narrow. What still stands is in `FINDINGS.md` ("After the three library rounds").
 

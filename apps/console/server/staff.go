@@ -10,7 +10,8 @@ import (
 )
 
 // Staff administration (E3): the people of Fjordbase who sign in to the platform, and the fixed
-// role table. The last active admin is always kept.
+// role table. The last active admin is always kept, and nobody deactivates themselves or changes
+// their own role.
 
 type staffItem struct {
 	ID         int64  `json:"id"`
@@ -167,6 +168,10 @@ func putStaff(c *Ctx) (any, error) {
 		} else if n == 0 {
 			return nil, lastAdmin(c)
 		}
+	}
+	// The person who saves cannot undo a role they have just lost, so nobody changes their own.
+	if id == c.User.ID && in.Role != old.Role {
+		return nil, c.Fail(409, "cannotChangeOwnRole", "You cannot change your own role. Ask another administrator.", "Du kan ikke endre din egen rolle. Be en annen administrator om det.")
 	}
 	res, err := c.DB.Exec(`UPDATE users SET name=?,staff_role=?,version=version+1 WHERE id=? AND kind='staff' AND version=?`, in.Name, in.Role, id, in.Version)
 	if err != nil {

@@ -2395,3 +2395,9 @@ plan is a way to keep the slice moving, not the end state. Follow COMMON.md 3.3 
 shortfalls": mark the workaround `-- KLAR GAP: <what>`, write it in FINDINGS.md and the report,
 and replace it when the library change arrives. This holds for gaps this plan did not foresee
 too. The closing slice lists every `KLAR GAP` still in the app and why.
+
+## 14. A fresh tester (25 Dec)
+
+- [x] console-f1-2 to f1-10 mended in the app, with tests. This changes two rules of the plan: a person cannot change their own role (section 3 only kept the last
+  administrator and the last Owner), and seeded moments end at the start of the seed day.
+- [ ] console-f1-1 (closing a row menu scrolls the table sideways) belongs to the library: `css/Table.css`, cause and a tried rule are in `apps/console/FINDINGS.md`.

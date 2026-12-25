@@ -79,9 +79,9 @@ enter context tenantId query model =
                 { init | tenantId = tenantId }
 
         step =
-            ServerList.fromQueryString query base.list
+            Context.openList context query base.list
     in
-    if base.tenantId == model.tenantId && model.shown == Just (ServerList.toQueryString step.state) then
+    if not context.opened && base.tenantId == model.tenantId && model.shown == Just (ServerList.toQueryString step.state) then
         ( model, Cmd.none, [] )
 
     else

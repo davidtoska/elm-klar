@@ -236,6 +236,32 @@ test('console-r-1: closing and restoring an organisation gives no free days: the
   assert.deepEqual(await state(), before);
 });
 
+test('console-f1-6, f1-7: the dialog begins with the plan the subscription has, and a change of the interval is said everywhere', { timeout: 300000 }, async () => {
+  const { interval, planKey } = await subscription();
+  assert.equal(interval, 'month');
+  await go.as('jonas');
+  await go.open(`/tenants/${nordlys.id}/billing`);
+  await go.id('billing-change-plan');
+  await go.dialog();
+  const checked = await page.evaluate(`Array.from(document.querySelectorAll('[role=dialog] input[type=radio]:checked')).map(e => Array.from(e.labels).map(l => l.textContent.trim()).join('').toLowerCase())`);
+  assert.deepEqual(checked, [planKey, 'monthly']);
+  assert.equal(await page.evaluate(`document.getElementById('change-plan-confirm').disabled`), true, 'nothing to confirm yet');
+  await chooseInDialog('change-plan-interval', 'Yearly');
+  await page.wait(`!!document.getElementById('change-plan-confirm') && !document.getElementById('change-plan-confirm').disabled`, 'the price');
+  await chooseInDialog('change-plan-interval', 'Monthly');
+  await page.wait(`document.getElementById('change-plan-confirm').disabled`, 'no price for no change');
+  await chooseInDialog('change-plan-interval', 'Yearly');
+  await page.wait(`!document.getElementById('change-plan-confirm').disabled`, 'the price');
+  await go.id('change-plan-confirm');
+  await go.noDialog();
+  await see(page, 'Scheduled: Billing from monthly to yearly');
+  await go.quiet();
+  const text = await go.main();
+  assert.equal(text.match(/Changes to yearly billing on \d{4}-\d\d-\d\d/g)?.length, 2, 'the alert and the subscription');
+  await go.id('billing-cancel-change');
+  await see(page, 'Scheduled change cancelled: Billing from monthly to yearly');
+});
+
 test('console-r-2, r-6: usage is priced with the plan it was used on, the dialog says what comes later, and the end drops the change', { timeout: 300000 }, async () => {
   const usage = async () => (await api(app.url, jonas, 'GET', `/api/tenants/${nordlys.id}/billing/upcoming`)).body.lines.filter(l => l.kind === 'usage');
   await go.as('jonas');

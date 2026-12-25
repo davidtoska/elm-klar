@@ -1,5 +1,6 @@
 module Copy.Change exposing
-    ( appliesNow
+    ( Terms
+    , appliesNow
     , appliesOn
     , bulkExtend
     , bulkExtended
@@ -33,6 +34,8 @@ module Copy.Change exposing
     , noRestoreRight
     , noneEnds
     , noneFree
+    , pendingTarget
+    , pendingText
     , pendingTitle
     , previewFailed
     , previewHint
@@ -127,7 +130,7 @@ previewTitle locale =
 
 previewHint : Locale -> String
 previewHint locale =
-    pick locale "Velg plan, periode og antall seter for å se prisen." "Choose a plan, interval and seats to see the price."
+    pick locale "Endre plan, periode eller antall seter for å se prisen." "Change the plan, the interval or the seats to see the price."
 
 
 previewFailed : Locale -> String
@@ -187,6 +190,51 @@ changeScheduled locale date =
 pendingTitle : Locale -> String
 pendingTitle locale =
     pick locale "Planlagt endring" "Scheduled change"
+
+
+type alias Terms =
+    { plan : String, seats : Int, interval : String }
+
+
+{-| A scheduled change: the terms now, the terms to come and the date. How often it is billed is said when
+that changes, and is all that is said when nothing else does.
+-}
+pendingText : Locale -> Terms -> Terms -> String -> String
+pendingText locale now next from =
+    let
+        target =
+            next.plan ++ pick locale " med " " with " ++ counted locale next.seats (pick locale "sete" "seat") (pick locale "seter" "seats")
+    in
+    if now.interval == next.interval then
+        pick locale ("Går over til " ++ target ++ " fra " ++ from) ("Changes to " ++ target ++ " on " ++ from)
+
+    else if now.plan == next.plan && now.seats == next.seats then
+        pick locale ("Går over til " ++ billing locale next.interval ++ " fra " ++ from) ("Changes to " ++ billing locale next.interval ++ " on " ++ from)
+
+    else
+        pick locale
+            ("Går over til " ++ target ++ " og " ++ billing locale next.interval ++ " fra " ++ from)
+            ("Changes to " ++ target ++ " and " ++ billing locale next.interval ++ " on " ++ from)
+
+
+{-| What a scheduled change goes to, in few words: the plan, or the billing when only that changes.
+-}
+pendingTarget : Locale -> Terms -> Terms -> String
+pendingTarget locale now next =
+    if now.plan == next.plan && now.interval /= next.interval then
+        billing locale next.interval
+
+    else
+        next.plan
+
+
+billing : Locale -> String -> String
+billing locale interval =
+    if interval == "year" then
+        pick locale "årlig betaling" "yearly billing"
+
+    else
+        pick locale "månedlig betaling" "monthly billing"
 
 
 cancelChange : Locale -> String
@@ -354,7 +402,7 @@ noneFree locale date =
         ("The trial ends on " ++ date ++ " without a payment method. The organisation moves to the free plan and no invoice is issued.")
 
 
-changeLine : Locale -> { kind : String, fromPlan : String, toPlan : String, fromSeats : Int, toSeats : Int } -> String
+changeLine : Locale -> { kind : String, fromPlan : String, toPlan : String, fromSeats : Int, toSeats : Int, fromInterval : String, toInterval : String } -> String
 changeLine locale c =
     let
         seatWord n =
@@ -363,6 +411,20 @@ changeLine locale c =
         seatChange =
             pick locale "brukerplasser fra " "seats from " ++ Format.int locale c.fromSeats ++ pick locale " til " " to " ++ Format.int locale c.toSeats
 
+        intervalChange =
+            if c.toInterval == "year" then
+                pick locale "betaling fra månedlig til årlig" "billing from monthly to yearly"
+
+            else
+                pick locale "betaling fra årlig til månedlig" "billing from yearly to monthly"
+
+        when holds text =
+            if holds then
+                Just text
+
+            else
+                Nothing
+
         planChange =
             pick locale "Plan fra " "Plan from " ++ c.fromPlan ++ pick locale " til " " to " ++ c.toPlan
 
@@ -370,17 +432,19 @@ changeLine locale c =
             if c.fromPlan == "" then
                 pick locale "Startet på " "Started on " ++ c.toPlan ++ pick locale " med " " with " ++ seatWord c.toSeats
 
-            else if c.fromPlan /= c.toPlan && c.fromSeats /= c.toSeats then
-                planChange ++ ", " ++ seatChange
-
-            else if c.fromPlan /= c.toPlan then
-                planChange
-
-            else if c.fromSeats /= c.toSeats then
-                pick locale "Brukerplasser fra " "Seats from " ++ Format.int locale c.fromSeats ++ pick locale " til " " to " ++ Format.int locale c.toSeats
-
             else
-                c.toPlan ++ ", " ++ seatWord c.toSeats
+                case
+                    List.filterMap identity
+                        [ when (c.fromPlan /= c.toPlan) planChange
+                        , when (c.fromSeats /= c.toSeats) seatChange
+                        , when (c.fromInterval /= c.toInterval) intervalChange
+                        ]
+                of
+                    [] ->
+                        c.toPlan ++ ", " ++ seatWord c.toSeats
+
+                    first :: rest ->
+                        String.join ", " ((String.toUpper (String.left 1 first) ++ String.dropLeft 1 first) :: rest)
     in
     case c.kind of
         "scheduled" ->

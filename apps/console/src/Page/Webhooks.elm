@@ -410,7 +410,7 @@ update context msg model =
                         refresh { settled | failure = Just failure } |> (\( next, cmd ) -> ( next, cmd, [] ))
 
                     else
-                        ( { settled | failure = Just failure }, Cmd.none, failureOut failure )
+                        ( { settled | failure = Just failure }, Cmd.none, refused failure )
 
                 Ok made ->
                     let
@@ -432,7 +432,7 @@ update context msg model =
             in
             case result of
                 Err failure ->
-                    ( { settled | failure = Just failure }, Cmd.none, failureOut failure )
+                    ( { settled | failure = Just failure }, Cmd.none, refused failure )
 
                 Ok endpoint ->
                     let
@@ -531,6 +531,15 @@ failureOut failure =
 
     else
         []
+
+
+refused : Api.Failure -> List Out
+refused failure =
+    if failure.status == 422 then
+        Context.refused [ ( "url", "webhook-url" ), ( "description", "webhook-description" ), ( "eventTypes", "webhook-types-error" ), ( "simBehaviour", "webhook-behaviour" ) ] failure
+
+    else
+        failureOut failure
 
 
 closeDelete : Model -> ( Model, Cmd Msg )

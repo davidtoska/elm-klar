@@ -39,7 +39,7 @@ import Shell.Keys exposing (keyRoute, shortcuts)
 import Shell.Palette as Palette
 import Shell.Types exposing (Auth(..), Model, Msg(..))
 import Shell.View as View
-import Shell.Wiring exposing (apply, applyAll, contextOf, enter, enterHome, follow, keySeed, loadAccept, originOf, placeOf, recheck, reload, reloadBell, session, signedInAs, signedOut, slugOf, tokenOf)
+import Shell.Wiring exposing (apply, applyAll, contextOf, enter, enterHome, follow, keySeed, loadAccept, mayElse, originOf, peopleOf, placeOf, recheck, reload, reloadBell, session, signedInAs, signedOut, slugOf, tokenOf)
 import Task
 import Time
 import Url exposing (Url)
@@ -173,7 +173,7 @@ update msg previous =
                         ( { model | shell = shell, guard = guard }, cmds )
 
                     else
-                        enter { model | route = Route.parse url, query = Route.queryOf url, shell = shell, guard = guard }
+                        enter (Route.parse url /= model.route) { model | route = Route.parse url, query = Route.queryOf url, shell = shell, guard = guard }
                             |> Tuple.mapSecond (\enterCmd -> Cmd.batch [ cmds, enterCmd ])
 
                 Nothing ->
@@ -253,6 +253,9 @@ update msg previous =
         GotSwitch (Err _) ->
             ( model, Cmd.none )
 
+        Focused ->
+            ( model, Cmd.none )
+
         PreferenceSaved _ ->
             ( model, Cmd.none )
 
@@ -295,8 +298,12 @@ update msg previous =
                             if signedIn.user.id == answered.user.id && signedIn.secondFactor /= answered.secondFactor then
                                 update (Reloaded model.route (Ok answered)) model
 
+                            else if signedIn.user.id == answered.user.id && mayElse signedIn answered then
+                                -- another role: the menu, the header and the page follow at once
+                                enter True { model | auth = SignedIn answered }
+
                             else if signedIn.user.id == answered.user.id then
-                                ( { model | auth = SignedIn { signedIn | impersonation = answered.impersonation } }, Cmd.none )
+                                ( { model | auth = SignedIn { signedIn | user = answered.user, impersonation = answered.impersonation } }, Cmd.none )
 
                             else
                                 ( model, Cmd.none )
@@ -372,6 +379,10 @@ update msg previous =
                         live =
                             Live.withLatest answer.latest model.live
 
+                        -- the first answer only learns where the log is: what changed before it is not in it
+                        mayDiffer =
+                            first || List.any (\entity -> List.member entity (peopleOf signedIn)) answer.entities
+
                         ( pages, cmd, outs ) =
                             if first || List.isEmpty answer.entities then
                                 ( model.pages, Cmd.none, [] )
@@ -379,7 +390,17 @@ update msg previous =
                             else
                                 Pages.refresh (contextOf model signedIn) model.route answer.entities model.pages
                     in
-                    applyAll outs ( { model | live = live, pages = pages }, Cmd.map PagesMsg cmd )
+                    applyAll outs
+                        ( { model | live = live, pages = pages }
+                        , Cmd.batch
+                            [ Cmd.map PagesMsg cmd
+                            , if mayDiffer then
+                                recheck model
+
+                              else
+                                Cmd.none
+                            ]
+                        )
                         |> reloadBell first
 
                 Nothing ->
