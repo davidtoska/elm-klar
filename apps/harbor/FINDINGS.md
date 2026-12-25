@@ -7,6 +7,17 @@ and Go toolchain helper are reused as tooling. Existing application source was
 not copied into Harbor. This is an implementation exercise, not a preregistered
 independent first-time builder trial.
 
+## Two testers with every role (25 Dec 2026)
+
+- A role's own list, form and page were each right, and the hand-over between two roles was not: nobody was told that a quotation came back, a customer could not see the delivery change that waited for them. The tests followed one record through the API; they now also ask what the next person sees in the queue, the bell and the portal.
+- The client read every 403 as the end of the session. A refusal of one command and a session whose access was taken away are two answers, and the server's code tells them apart.
+- One derived word in two places drifts: "not invoiced" in the list and "settled" on the page. The list asks the server for the same function as the page.
+- An offer of an action is a promise. The catalogue filtered on role and state only; what depends on the person or the record (own credit, no booking, other warehouses) was found out by pressing.
+- A 201 for half a form is worse than a refusal: a new customer was saved, and then the sites. It is one command now.
+- A new site in the customer form left the focus on nothing. `Form.addRow` moves it to the first field the row declares, and that was the id, which is not drawn. The id is declared last now. Library: the docs of `Form.addRow` do not say that the first declared field must be on the page.
+- Library: `ApprovalFlow` has no state for a flow nobody has sent for approval. A draft that shows the steps to come always reads "In progress: step 1 of n" and "Pending". The page writes the steps as a plain list (`Page/Approval.elm`) until there is one.
+- Library (klar-go): `Ctx.Require` writes the permission's name in the message a person reads ("It needs customers.create."). Harbor asks `Require` and answers in its own words (`forbidden` in `server/permissions.go`).
+
 ## Confirmed application findings
 
 | Requirement | Observation and classification | Resolution and verification |

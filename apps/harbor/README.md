@@ -54,22 +54,22 @@ Jamie decides on a return line by line; an order with something missing has a *R
 | | Measured | Bar |
 |---|---|---|
 | Screens with an address of their own | 55, all of the plan | 24+ |
-| Elm | 51 590 lines in 174 modules | 8 000+ |
-| Go | 23 478 lines and 9 754 lines of tests | 6 000+ / 2 000+ |
-| Go tests | 220; 83 % of the statements with `-short` (measured after H36); every route is asked for | 60+, 70 % |
+| Elm | 52 636 lines in 175 modules | 8 000+ |
+| Go | 24 530 lines and 10 201 lines of tests | 6 000+ / 2 000+ |
+| Go tests | 240; 83 % of the statements with `-short` (measured after H36); every route is asked for | 60+, 70 % |
 | `go test -short` | 26 to 51 s while other builds ran | 20 s on an idle machine |
-| elm-test | 74 | 15+ |
-| Browser cases | 116 in 30 files | 22+ |
+| elm-test | 78 | 15+ |
+| Browser cases | 129 in 30 files | 22+ |
 | Seed, full | about 198 000 rows, `movements` 63 079, 6.6 s, under 80 MB | 120 000+, largest 50 000+, 15 s |
-| Roles and demo users | 12 roles, 14 hand-written permissions and one per action, 13 demo users in Harbor Supply and one in Cove | 4+, 12+, 6+ |
+| Roles and demo users | 12 roles, 16 hand-written permissions and one per action, 13 demo users in Harbor Supply and one in Cove | 4+, 12+, 6+ |
 | Forms on `Klar.Form` | 13, four of them with rows, a new return in three steps, the price import in five | 4, one with rows, one with steps |
-| Klar modules imported | 102 | no floor |
+| Klar modules imported | 104 | no floor |
 | klar-lint | 0 errors, 0 warnings; no Elm module over 800 lines, no Go file over 600 | the same |
 | `main.js` | 8.0 MB optimized, not minified | 3.5 MB |
 
 What does not hold, and why:
 
-- `main.js` is over 3.5 MB. Most of it is Klar, of which the app imports 102 modules; no screen was
+- `main.js` is over 3.5 MB. Most of it is Klar, of which the app imports 104 modules; no screen was
   dropped for it.
 - `go test -short` was never timed on an idle machine; 20 s is not shown.
 - The seed has 198 000 rows against the plan's own guess of 240 000 (the bar is 120 000).
@@ -95,6 +95,20 @@ need a real sign-in first.
   this build, and nothing here claims their results.
 
 # Notes per slice
+
+## Two testers with every role (25 Dec 2026)
+
+What they found is in FINDINGS.md, "Two testers"; what it changed for the reader of the code:
+
+- `server/naming.go`: a record made in the app is titled with its own number and the customer, not with the title of the paper before it. Sites are named, never shown as `site-01`.
+- `server/approvals.go`: returning a quotation, purchase, credit or price change writes who and why on the step, tells the one who prepared it, and gives the page `returned`.
+- `server/orderchanges.go`: a new delivery day is in the queue, the bell and the portal of those who decide it; one open change per order line.
+- `server/offered.go`: an action the person cannot carry out now is not offered (approving one's own credit, moving a booking that does not exist).
+- `server/lookups.go`: a field that names a record searches (`P/lookup/{kind}`); its warehouses are the person's own.
+- `server/facts.go`, `server/auditwords.go`: dates, amounts, people and approvals in words on the generic page and in the audit log. The stored trail is not rewritten.
+- A refused command (403) stays in the form. Only a 401, or a 403 that says the access was taken away, ends the session (`Api.endsSession`).
+
+Tests: `server/roles_test.go` (one case per finding of the server), and cases in the browser files named after what they press.
 
 ## Speed and hardening (H35)
 
@@ -347,9 +361,9 @@ the messages and the session helpers, `View.elm` the shell and the screen switch
   History is an `AuditLog`, each entry with a `Diff.fields` of its changes.
 - Form: `src/Page/CustomerForm.elm`. One `Form.Spec` (masks for the organisation number and the
   postcodes, money for the limit, sites as `rows` with a hidden `id`), `fill` (tested with
-  `Form.Check.roundTrip` in `tests/CustomerFormTest.elm`), save = the account command then
-  `set-sites`; a 422 lands on its field; a lost answer keeps the command ids, so Try again gets
-  the first outcome back; a 409 fetches the record and shows a `ConflictResolver`
+  `Form.Check.roundTrip` in `tests/CustomerFormTest.elm`), save = one command with the
+  account and its sites, so a refused site saves nothing; a 422 lands on its field; a lost answer
+  keeps the command id, so Try again gets the first outcome back; a 409 fetches the record and shows a `ConflictResolver`
   (`fieldWith` for the numbers) whose choices go into the draft.
 - Main: a `Screen` constructor (`src/Screen.elm`), a field in `App.Model`, one Msg; the form is
   made once per visit (`customerForm = Nothing` on entering a route) and its `isDirty` feeds the

@@ -162,17 +162,18 @@ units. A thirteenth role code `system` exists for the ticker only (section 6): e
 not in this table, not in the members list, the permission matrix or the demo users.
 
 Named permissions. One per action, `<kind>.<action>`, generated from `catalog.go` (88 today, about
-130 at the end). Fourteen are written by hand, in `permissions.go`:
+130 at the end). Sixteen are written by hand, in `permissions.go`:
 
 | Permission | Roles that hold it |
 |---|---|
 | `sales.read` (customers, requests, quotations, orders) | sales, commercial, procurement, warehouse, planner, quality, finance, manager, auditor; customer (own records, sent or later) |
-| `supply.read` (suppliers, purchases, requests for offers, replenishment) | procurement, warehouse, planner, quality, finance, manager, auditor; supplier (own records) |
+| `supply.read` (suppliers, purchases, requests for offers; the prices on a purchase belong to it) | procurement, warehouse, planner, quality, finance, manager, auditor; supplier (own records) |
+| `replenishment.read` (stock against demand, every supplier's offer) | procurement, warehouse, planner, quality, finance, manager, auditor; never a supplier |
 | `stock.read` (levels, batches, ledger, counts) | sales, commercial, procurement, warehouse, planner, quality, finance, manager, auditor |
 | `delivery.read` (shipments, schedule, work items) | sales, commercial, procurement, warehouse, planner, quality, finance, manager, auditor; customer (own) |
 | `finance.read` (invoices, credits, payments, matching) | sales, commercial, finance, manager, auditor; customer (own customer invoices) |
 | `quality.read` (returns, incidents) | sales, warehouse, planner, quality, finance, manager, auditor; customer (own returns) |
-| `margin.read` (cost, margin, supplier on sales documents) | sales, commercial, procurement, finance, manager, auditor |
+| `margin.read` (the cost of a product, the value of stock, margin, supplier on sales documents) | sales, commercial, procurement, finance, manager, auditor |
 | `reports.read` | every internal role except admin |
 | `audit.read` (audit log, policies read-only) | manager, auditor, admin |
 | `admin.people` | admin |
@@ -180,6 +181,7 @@ Named permissions. One per action, `<kind>.<action>`, generated from `catalog.go
 | `admin.integrations` | admin |
 | `export.csv` | every internal role |
 | `workflow.edit` | admin, manager |
+| `comments.write` | every internal role except auditor and admin; customer |
 
 What that gives each role (the action rows come from the catalogue's `Roles`):
 
@@ -1904,7 +1906,7 @@ Measured at three points: the end of the core (H1-H25 and the closing slices), w
 | Routed screens (rows of section 4) | 24+ | 37 | 51 | 55 |
 | Application code | 18 000+ | 24 000+: Elm 12 000+, Go 8 500+, Go tests 3 500+ (seed name tables not counted) | 31 000+ | 35 000+ |
 | Seed | 50 000+ largest, 120 000+ total | `movements` 70 000+ (never under 60 000), about 240 000 rows, 15 s, 80 MB; small seed about 4 000 rows, at most 600 in the largest table, under 1 s | the same | the same |
-| Roles, permissions, demo users | 4+, 12+, 6+ | 12 roles (and `system`), 14 hand-written + 100+ action permissions, 14 demo users (and one in Cove), six per-record rules | the same | the same |
+| Roles, permissions, demo users | 4+, 12+, 6+ | 12 roles (and `system`), 16 hand-written + 100+ action permissions, 14 demo users (and one in Cove), six per-record rules | the same | the same |
 | Go tests | 60+, 70 % coverage, every route hit | 135 (129 + 6 closing) | 164 | 180 |
 | `go test -short`, idle machine | 20 s | 20 s, by the template harness | the same | the same |
 | elm-test | 15+ | 30+ | 40+ | 40+ |
