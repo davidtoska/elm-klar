@@ -312,3 +312,29 @@ Faults of the app found and fixed: the totals row of the profit and loss added r
 both sides (now the result, and 0: `Kit.sectionTotal`); a customer found by searching read "Unknown value" after the
 new-customer dialog was cancelled; a currency change emptied the undo steps of the journal grid; a new password (set by the user or an
 administrator) and a deactivation left the person's other sessions signed in.
+
+## Two testers with every role (25 December 2026)
+
+Two people used the application as every role, in English and Norwegian, at 1280 and 390 px, and wrote down 44 findings
+(`ledger-1-*`, `ledger-2-*`). What they had in common:
+
+- **A reason was sent, but not shown.** A refused check answers one general sentence and the reasons per field; a button, a key or a
+  dialog has no fields. `Api.failureFrom` now makes the reasons the message, and `Api.explain` gives every page a sentence
+  for a refusal. The server's codes ("notYours") are no longer handed to Klar, which draws a problem's code.
+- **The page offered what the server refuses.** Another person's draft, the keys of the reconciliation, the close of a later
+  period, a link to the journal: `Ledger.Actions`, `Pages.shortcuts` and `next` on a period decide before the button is drawn.
+- **A setting nobody read.** The company's invoice terms, a supplier's payment days and the currency of a customer now fill
+  the new customer, bill and invoice until the person types something else.
+- **The demo fell apart late in a month.** Bank lines were older than the invoices they pay. `TestSeededLinesWorkOnAnyDayOfTheMonth`
+  seeds six dates.
+- **Names and amounts in one language.** Account names in entry lines, search, suppliers and imports are sent in both
+  languages; `moneyText` writes an amount in a message and `norwegian` rewrites it ("16 312,50 NOK").
+
+Quantity stays whole, as the plan says; the field now says so and keeps what was typed.
+
+In the library, not worked around unless said:
+
+1. **`Klar.Budget` at 390 px loses its row names.** Scrolled sideways, the account column leaves and the Amount column stays, so the
+   figures of a quarter belong to no account. `/budget` as Kari, 390 px, scroll the table right (`ledger-2-16`).
+2. **`Spec.whole` rounds before its rule can speak.** It sets the decimals of the control to 0, so 2.5 becomes 3 when the field is left,
+   and "Must be a whole number" never shows for typed text. `Ui.wholeNumber` is a `Spec.rule` instead (`ledger-1-5`).

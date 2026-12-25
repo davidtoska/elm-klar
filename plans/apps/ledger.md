@@ -73,6 +73,7 @@ Repairs after the closing slices:
 - [x] R5 43ede8fb (24 Dec): the statements and the chart of accounts read period balances (120 to 190 ms before, 5 to 9 ms now) and the close tile and aged report are faster; an address of a form (new, edit, credit) says No access to a role that may not save it, where an auditor was given the form and refused at the end; `TestEveryRouteForEveryRole` (165 routes, five roles) and `browser-roles` (every menu item and 48 addresses as each role, no link to a page that is refused); the 404 of favicon.ico
 - [x] R6 7335fbed (24 Dec): every main screen read as a picture at 1280 and 390 px. Fixed: the tiles of profit and loss and balance sheet showed a dash in place of the amount whenever a comparison was on (the default); group sums were cut in the statements; the audit log's filters (kind, dates) sent no request, and the kinds lacked bills, suppliers, bank and more; at 390 px the chart of accounts, the invoice editor, the dashboard charts and three choices; a checklist line said twice; seeded bill approvals dated at the bill. Cases in browser-statements, browser-admin, browser-narrow and TestAuditFilterKnowsEveryKind
 - [x] R7 (25 Dec): the improved library is used and its workarounds are gone (FINDINGS, "The improved library"); one `KLAR GAP` is left (one action per `Toast`). Fixed: the totals rows of profit and loss and balance sheet, "Unknown value" after a cancelled new customer, undo after a currency change, sessions that outlived a new password.
+- [x] Q1 (25 Dec): two testers used the app with every role; 43 of their 44 findings are fixed in the app and one belongs to the library (`Klar.Budget` at 390 px). FINDINGS, "Two testers with every role". Go cases in `server/qa_test.go`, browser cases named `ledger-1-*` and `ledger-2-*`.
 
 Rules for the orchestrator:
 
@@ -582,7 +583,8 @@ State around today (both sizes):
 - 14 open bank lines in all, in this date order: the bank-charges line, then nine KID
   lines with exact amounts, one line that pays two invoices of `K-000005`, one Telenor
   line, one line equal to a payment registered by hand the day before, one overpayment.
-  The thirteen others are dated this month.
+  The thirteen others are dated this month, one day after the other from the first, but
+  never before the invoices or the payment they belong to: the demo works on any day.
 - VAT: every term that ended before the last ended term is filed and paid; the last ended
   term (`2026-T5` at the test date 2026-12-13, which the Go harness and the browser files
   fix with the clock of section 6) is open with difference 0, ready to file;
@@ -906,8 +908,10 @@ first, 50 at a time with "Load more". A `SegmentedControl` Open / Matched / Igno
 the list's status filter (S16). The detail pane shows the line, the suggestions as cards
 with score and what would be posted, and the actions. Keys (the app's own `Shortcut`s,
 active while no field has focus): `j`/`k` move, `m` accept the top suggestion, `1`-`5`
-accept another, `i` ignore, `u` undo the last match (also a toast with Undo for 10
-seconds); S16 adds `c` create an entry to an account (modal: account, VAT code, memo), `s`
+accept another, `i` ignore, `u` undo what was done last on this page, a match, an ignored
+line or a batch (also a toast with Undo for 10 seconds). A role without `bank.reconcile`
+has only `j`/`k`. On a narrow screen, where the detail pane is below the list, choosing a
+line moves the focus to the pane, which leads back with a button; S16 adds `c` create an entry to an account (modal: account, VAT code, memo), `s`
 split (a modal with a small `DataGrid`: part amount, invoice number or account code, VAT
 code; parts must sum to the line; the rest of an overpayment goes to `customer_advance`),
 `f` find an invoice by search (prefilled with the line's amount), and Unmatch / Restore in
@@ -937,12 +941,14 @@ in it; the trial balance balances; `suspense` is zero; control accounts tie to t
 sub-ledgers and the bank identity holds (invariant 4); all earlier periods are closed;
 and as a warning, not a block: the VAT term is filed if the period ends a term. S26 adds
 "no bills awaiting approval dated in it". (b) "Request close", enabled when no blocking
-item fails. (c) the `ApprovalFlow`: step "Prepared by" (the requester, approved at
+item fails; the periods list offers it only for the earliest period that is not closed.
+(c) the `ApprovalFlow`: step "Prepared by" (the requester, approved at
 request time) and step "Controller" (the pool of section 2 as seats, quorum `any`).
 `withDue` is the 15th of the following month, so a late close shows Overdue. (d) after
 close: a locked banner, the trial balance totals stored at close (`close_snapshot`), and a
 line "Totals unchanged since close" computed from today's totals (an `Alert` if they
-differ; they must not). Reject returns the period to `open` with the comment shown to the
+differ; they must not). A rejected request waits for nobody, and a reopened period no
+longer shows the approval of the close that was undone. Reject returns the period to `open` with the comment shown to the
 requester. Reopen (admin) needs a typed reason and writes an audit row; it is refused when
 a later period is closed. There is no year-end closing entry: the balance sheet computes
 retained earnings (5.5), as Xero and QuickBooks Online do.
