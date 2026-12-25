@@ -205,7 +205,7 @@ func readHours(c *Ctx, in []hourRow) (map[string][][2]int, map[string]string) {
 			fields[path+"to"] = c.say("clockRequired")
 			continue
 		case to <= from:
-			fields[path+"to"] = c.say("rangeOrder")
+			fields[path+"to"] = c.say("timeOrder")
 			continue
 		}
 		key := weekdayKeys[row.Weekday-1]

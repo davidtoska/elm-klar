@@ -100,6 +100,8 @@ func TestWorkingHoursOnlySelf(t *testing.T) {
 	}
 	p.write("PATCH", path, p.olga, hours(1, late), 403)
 	p.write("PATCH", path, "", hours(1, late), 401)
+	turned := p.write("PATCH", path, p.gus, hours(1, hourRow{3, "17:00", "16:00"}), 422)
+	check(t, obj(turned["fields"])["hours.0.to"] == "The end time is before the start time.", "times are spoken of as times")
 	p.write("PATCH", "/api/people/nobody@example.org/working-hours", p.gus, hours(1, late), 403)
 	check(t, p.h.count("SELECT version FROM work_employees WHERE email='gus@example.org'") == 1, "nothing was written")
 

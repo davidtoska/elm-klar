@@ -204,7 +204,7 @@ func patchPersonRoute(c *Ctx) (any, error) {
 				return nil, err
 			}
 			if len(held.meetings) > 0 {
-				problem := newProblem(409, "holdsMeetings", c.say("holdsMeetings", p.Name, len(held.meetings)))
+				problem := newProblem(409, "holdsMeetings", c.sayCount("holdsMeetings", len(held.meetings), p.Name, len(held.meetings)))
 				problem.Current = p.detail(c)
 				return nil, problem
 			}

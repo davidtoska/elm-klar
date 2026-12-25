@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -208,7 +209,7 @@ WHERE a.calendar_id=? AND a.event_id=?`, start, calID, id)
 			return err
 		}
 		if resource == 1 {
-			rooms = append(rooms, object{"id": email, "name": first(roomName, names[email], email), "capacity": capacity, "response": response})
+			rooms = append(rooms, object{"id": email, "name": first(roomName, names[email], email), "capacity": capacity, "response": response, "comment": comment})
 			continue
 		}
 		if n, ok := tally[response].(int); ok {
@@ -262,7 +263,16 @@ func trailOf(c *Ctx, calID, id string) ([]object, error) {
 		if err = rows.Scan(&rowID, &at, &actor, &action, &summary, &detail); err != nil {
 			return nil, err
 		}
-		trail = append(trail, object{"id": rowID, "atMs": at, "actor": actorOf(actor, detail), "action": action, "summary": summary, "changes": changesOf(detail)})
+		room, reason := "", ""
+		if strings.HasPrefix(action, "room.") {
+			// roomDecided writes "<title>: <room>"; a title may hold a colon, a room's name is last.
+			room = summary[strings.LastIndex(summary, ": ")+1:]
+			var decided struct{ Reason string }
+			_ = json.Unmarshal([]byte(detail), &decided)
+			reason = decided.Reason
+		}
+		trail = append(trail, object{"id": rowID, "atMs": at, "actor": actorOf(actor, detail), "action": action, "summary": summary, "changes": changesOf(detail),
+			"room": strings.TrimSpace(room), "reason": reason})
 	}
 	return trail, rows.Err()
 }

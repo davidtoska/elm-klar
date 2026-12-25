@@ -1,11 +1,9 @@
 package main
 
 import (
-	"database/sql"
 	"fmt"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 )
@@ -88,17 +86,4 @@ func clientIP(r *http.Request) string {
 func throttleError(seconds int) error {
 	return &apiProblem{code: 429, reason: "rateLimited", retryAfter: seconds,
 		message: fmt.Sprintf("Too many sign-in attempts. Try again in %d seconds.", seconds)}
-}
-
-// legacyCalendarWrite is true for the legacy calendar routes that change data.
-func legacyCalendarWrite(path string) bool {
-	return strings.HasPrefix(path, "/calendar/v3/") || strings.HasPrefix(path, "/api/import/")
-}
-
-// auditLegacy writes the audit row of a legacy calendar write in the request's transaction.
-func (a *application) auditLegacy(tx *sql.Tx, q *request, path, key string) error {
-	_, err := tx.Exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
-VALUES(?,?,?,?,?,?,?,?,?)`, a.clock().UnixMilli(), q.u.Email, q.u.Name, "legacy."+strings.ToLower(q.r.Method), "calendar", "",
-		q.r.Method+" "+path, "{}", key)
-	return err
 }

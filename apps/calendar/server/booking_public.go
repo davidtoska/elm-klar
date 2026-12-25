@@ -79,7 +79,7 @@ func (t *visitorThrottle) take(slug, ip string, now time.Time) int {
 func (c *Ctx) throttleVisitor(slug string) error {
 	if seconds := c.a.visitors.take(slug, clientIP(c.r), c.now()); seconds > 0 {
 		c.w.Header().Set("Retry-After", strconv.Itoa(seconds))
-		return newProblem(429, "rateLimited", c.say("visitorsWait", seconds))
+		return newProblem(429, "rateLimited", c.sayCount("visitorsWait", seconds, seconds))
 	}
 	return nil
 }

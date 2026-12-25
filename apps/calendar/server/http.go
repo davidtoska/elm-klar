@@ -68,6 +68,7 @@ type request struct {
 	parts   []string
 	body    object
 	changed bool
+	event   *legacyTouch // the event the request wrote, if it wrote one (legacy_guard.go)
 	cookie  *http.Cookie
 }
 
@@ -174,6 +175,12 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !public && q.u == nil {
 		sendError(w, r, apiError(401, "authError", "Sign in first."))
 		return
+	}
+	if q.u != nil {
+		if err = requireLegacy(tx, q.u.Email, r.Method, parts); err != nil {
+			sendError(w, r, err)
+			return
+		}
 	}
 	scope := idempotencyScope(q)
 	key := r.Header.Get(idempotencyHeader)

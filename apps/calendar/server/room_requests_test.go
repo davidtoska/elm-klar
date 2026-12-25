@@ -48,6 +48,10 @@ func TestApproveDeclinesOverlappingPending(t *testing.T) {
 	check(t, p.roomReply(first) == roomAppr+" accepted", "approved")
 	check(t, p.roomReply(second) == roomAppr+" declined", "the overlapping request is declined")
 	check(t, p.h.count("SELECT COUNT(*) FROM event_attendees WHERE event_id=? AND is_resource=1 AND comment<>''", second) == 1, "with the reason")
+	page, _ := p.h.call("GET", "/api/events/gus@example.org/"+second, p.gus, nil, 200)
+	room, decided := objects(page["rooms"])[0], objects(page["trail"])[0]
+	check(t, room["response"] == "declined" && str(room["comment"]) != "", "the event page says why the room is gone")
+	check(t, decided["action"] == "room.declined" && decided["room"] == "Lofoten" && str(decided["reason"]) != "", "and its history names the room")
 	check(t, p.roomReply(apart) == roomAppr+" needsAction", "another time still waits")
 	check(t, p.roomReply(series) == roomAppr+" needsAction" && p.h.count("SELECT COUNT(*) FROM occurrence_responses WHERE event_id=? AND response='declined'", series) == 1, "a series loses only the date that clashes")
 	p.write("POST", decidePath("gus@example.org", series), p.rita, object{"decision": "accept"}, 200)

@@ -88,6 +88,10 @@ func TestDashboardOwnTiles(t *testing.T) {
 	room := p.dash(p.olga, "no-room")
 	check(t, room["count"] == float64(1) && objects(room["items"])[0]["title"] == "Alone", "three people at one site and no room, a series once")
 	check(t, p.dash(p.gus, "no-room")["count"] == float64(0), "a guest does not book the room")
+	list, _ = p.h.call("GET", "/api/events?hasRoom=needed&zone=Europe/Oslo", p.olga, nil, 200)
+	check(t, list["total"] == room["count"] && objects(list["items"])[0]["startMs"] == objects(room["items"])[0]["startMs"], "the list behind the tile shows what it counts")
+	list, _ = p.h.call("GET", "/api/events?hasRoom=no&zone=Europe/Oslo", p.olga, nil, 200)
+	check(t, list["total"] == float64(4), "everything without a room is another question")
 
 	next := objects(p.dash(p.gus, "next")["items"])
 	check(t, len(next) == 3 && next[0]["title"] == "Alone", "the next three dates")

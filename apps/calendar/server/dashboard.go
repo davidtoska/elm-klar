@@ -107,13 +107,10 @@ func meetingRef(item object) object {
 	return object{"calendarId": item["calendarId"], "eventId": item["eventId"], "startMs": item["startMs"], "endMs": item["endMs"], "title": item["title"], "location": item["location"]}
 }
 
-// noRoomTile: meetings the caller organises in the next two weeks, without a room though three or
-// more of the guests work at one site. A series counts once.
-func noRoomTile(c *Ctx) (any, error) {
-	zone, loc, err := dashboardZone(c)
-	if err != nil {
-		return nil, err
-	}
+// needingRoom: meetings the caller organises in the next two weeks, without a room though three or
+// more of the guests work at one site. A series counts once, as its next date. The tile counts them,
+// and the events list shows them (hasRoom=needed).
+func needingRoom(c *Ctx, zone string, loc *time.Location) ([]object, error) {
 	items, err := ownMeetings(c, zone, loc, lookAheadDays)
 	if err != nil {
 		return nil, err
@@ -132,8 +129,24 @@ WHERE a.calendar_id=? AND a.event_id=? AND a.is_resource=0 AND a.response<>'decl
 			return nil, err
 		}
 		if most >= siteGuests {
-			found = append(found, meetingRef(item))
+			found = append(found, item)
 		}
+	}
+	return found, nil
+}
+
+func noRoomTile(c *Ctx) (any, error) {
+	zone, loc, err := dashboardZone(c)
+	if err != nil {
+		return nil, err
+	}
+	items, err := needingRoom(c, zone, loc)
+	if err != nil {
+		return nil, err
+	}
+	found := []object{}
+	for _, item := range items {
+		found = append(found, meetingRef(item))
 	}
 	return object{"count": len(found), "days": lookAheadDays, "items": found[:min(len(found), 5)]}, nil
 }

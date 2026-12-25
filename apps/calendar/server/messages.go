@@ -57,6 +57,7 @@ var catalog = map[string][2]string{
 	"emailInvalid":        {"Use an email address.", "Bruk en e-postadresse."},
 	"tooManyGuests":       {"Invite at most %d people.", "Inviter høyst %d personer."},
 	"attendeeBusy":        {"%d guests are busy then.", "%d gjester er opptatt da."},
+	"attendeeBusyOne":     {"%d guest is busy then.", "%d gjest er opptatt da."},
 	"calendarNotWritable": {"You may not add events to this calendar.", "Du kan ikke legge til hendelser i denne kalenderen."},
 	"attendeeOnly":        {"You are a guest: you may only reply.", "Du er gjest: du kan bare svare."},
 	"notInvited":          {"You are not a guest of this event.", "Du er ikke gjest på denne hendelsen."},
@@ -95,6 +96,7 @@ var catalog = map[string][2]string{
 	"tooFarAhead":         {"Rooms can be booked only as far ahead as the calendar reaches.", "Rom kan bare bookes så langt frem som kalenderen rekker."},
 	"searchLength":        {"Search for at least %d characters.", "Søk etter minst %d tegn."},
 	"rangeOrder":          {"The end date is before the start date.", "Sluttdatoen er før startdatoen."},
+	"timeOrder":           {"The end time is before the start time.", "Sluttiden er før starttiden."},
 	"csvTime":             {"Time", "Tid"},
 	"csvAction":           {"Action", "Handling"},
 	"csvRecord":           {"Record", "Post"},
@@ -131,6 +133,7 @@ var catalog = map[string][2]string{
 	"nameLength":          {"Write a name of 1 to %d characters.", "Skriv et navn på 1 til %d tegn."},
 	"unknownPerson":       {"Choose somebody who is active in the company.", "Velg noen som er aktive i bedriften."},
 	"ownManager":          {"A person cannot be their own manager.", "En person kan ikke være sin egen leder."},
+	"holdsMeetingsOne":    {"%s organises %d coming meeting. Decide what happens to it first.", "%s arrangerer %d kommende møte. Bestem først hva som skal skje med det."},
 	"holdsMeetings":       {"%s organises %d coming meetings. Decide what happens to them first.", "%s arrangerer %d kommende møter. Bestem først hva som skal skje med dem."},
 	"noManager":           {"There is no active manager with a calendar who can take over the meetings.", "Det finnes ingen aktiv leder med kalender som kan overta møtene."},
 	"alreadyInactive":     {"This person is already deactivated.", "Denne personen er allerede deaktivert."},
@@ -142,9 +145,11 @@ var catalog = map[string][2]string{
 	"windowsRequired":     {"Add at least one time of the week.", "Legg til minst ett tidsrom i uken."},
 	"windowsTooShort":     {"No time of the week is %d minutes long.", "Ingen av tidsrommene er %d minutter lange."},
 	"roomNeedsApproval":   {"%s must be approved each time. Choose a room you can book yourself.", "%s må godkjennes hver gang. Velg et rom du kan booke selv."},
+	"hasBookingsOne":      {"%d booked time is still to come. Close the page instead, or cancel it first.", "%d booket tid gjenstår. Steng siden i stedet, eller avlys den først."},
 	"hasBookings":         {"%d booked times are still to come. Close the page instead, or cancel them first.", "%d bookede tider gjenstår. Steng siden i stedet, eller avlys dem først."},
 	"slotTaken":           {"This time is no longer free. Choose another.", "Denne tiden er ikke lenger ledig. Velg en annen."},
 	"ownBooking":          {"This is the address of the person you are booking.", "Dette er adressen til den du booker."},
+	"visitorsWaitOne":     {"Too many requests just now. Try again in %d second.", "For mange forespørsler akkurat nå. Prøv igjen om %d sekund."},
 	"visitorsWait":        {"Too many requests just now. Try again in %d seconds.", "For mange forespørsler akkurat nå. Prøv igjen om %d sekunder."},
 	"bookingClosed":       {"This booking can no longer be changed here. Contact %s.", "Denne bookingen kan ikke lenger endres her. Kontakt %s."},
 	"notDelegate":         {"This person has not named you as a delegate.", "Denne personen har ikke gjort deg til stedfortreder."},
@@ -169,6 +174,14 @@ func langOf(r *http.Request) string {
 		return "nb"
 	}
 	return "en"
+}
+
+// sayCount is say for a message about n things, in the singular (the key with One) when n is 1.
+func (c *Ctx) sayCount(key string, n int, args ...any) string {
+	if n == 1 {
+		key += "One"
+	}
+	return c.say(key, args...)
 }
 
 // say returns the message for key in the request's language, filled with args.

@@ -449,8 +449,8 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 		if err != nil {
 			return nil, err
 		}
-		q.changed = true
-		return viewEvent(ev, c, u, query.Get("timeZone"), "writer"), nil
+		q.touched("event.create", c, ev)
+		return named(q.tx, viewEvent(ev, c, u, query.Get("timeZone"), "writer"))
 	}
 	if len(p) == 6 {
 		found, err := d.locate(q.tx, u, calID, p[5])
@@ -466,9 +466,10 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 			if role == "attendee" {
 				role = "reader"
 			}
-			return viewEvent(found.event, found.cal, u, query.Get("timeZone"), role), nil
+			return named(q.tx, viewEvent(found.event, found.cal, u, query.Get("timeZone"), role))
 		case "PATCH", "PUT":
 			var ev object
+			action := "event.update"
 			if roleRank[found.role] >= 3 {
 				existing := found.event
 				if m == "PUT" {
@@ -499,6 +500,7 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 				if response != "accepted" && response != "tentative" && response != "declined" && response != "needsAction" {
 					return nil, apiError(400, "invalid", "Invalid response.")
 				}
+				action = "event.respond"
 				ev = copyObject(found.event)
 				people := []object{}
 				for _, person := range objects(ev["attendees"]) {
@@ -525,9 +527,10 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 			if err = a.answerForAway(q, found.cal, ev); err != nil {
 				return nil, err
 			}
-			q.changed = true
-			return viewEvent(ev, found.cal, u, query.Get("timeZone"), "writer"), nil
+			q.touched(action, found.cal, ev)
+			return named(q.tx, viewEvent(ev, found.cal, u, query.Get("timeZone"), "writer"))
 		case "DELETE":
+			action := "event.delete"
 			if roleRank[found.role] >= 3 && !found.invited {
 				if err = deleteEvent(q.tx, found.cal.ID, str(found.event["id"])); err != nil {
 					return nil, err
@@ -541,6 +544,7 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 					}
 					people = append(people, person)
 				}
+				action = "event.respond"
 				found.event["attendees"] = people
 				found.event["updated"] = now()
 				if err = putEvent(q.tx, found.cal, found.event); err != nil {
@@ -549,7 +553,7 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 			} else {
 				return nil, apiError(403, "forbidden", "Forbidden")
 			}
-			q.changed = true
+			q.touched(action, found.cal, found.event)
 			return nil, nil
 		}
 	}

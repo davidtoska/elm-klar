@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type workEmployee struct {
@@ -29,7 +30,9 @@ type workTask struct {
 	Decisions   []workDecision `json:"decisions"`
 	CalendarID  string         `json:"calendarId"`
 	EventID     string         `json:"eventId"`
-	Version     int            `json:"version"`
+	// The rejection that reopened the task: what is to be corrected, until both have approved.
+	Rejection *workDecision `json:"rejection,omitempty"`
+	Version   int           `json:"version"`
 }
 type checkItem struct {
 	Title string `json:"title"`
@@ -209,7 +212,7 @@ func (a *application) workplaceRoute(tx *sql.Tx, q *request, me workEmployee) (a
 		}
 		title, assignee, due := strings.TrimSpace(str(b["title"])), str(b["assignee"]), str(b["due"])
 		e, err := getWorkEmployee(tx, assignee)
-		if title == "" || len(title) > 160 || err != nil || e.Role == "auditor" {
+		if title == "" || utf8.RuneCountInString(title) > 160 || err != nil || e.Role == "auditor" {
 			return nil, workError(400, "Provide a title (up to 160 characters) and an employee who can do work.")
 		}
 		if _, err = time.Parse("2006-01-02", due); err != nil {
@@ -264,6 +267,10 @@ func (a *application) workplaceRoute(tx *sql.Tx, q *request, me workEmployee) (a
 		if action == "reopen" {
 			if t.Status != "rejected" {
 				return nil, workError(409, "Only rejected work can be reopened.")
+			}
+			if n := len(t.Decisions); n > 0 && t.Decisions[n-1].Decision == "reject" {
+				last := t.Decisions[n-1]
+				t.Rejection = &last
 			}
 			t.Status, t.Decisions = "in-progress", []workDecision{}
 		} else {
@@ -320,7 +327,7 @@ func (a *application) workplaceRoute(tx *sql.Tx, q *request, me workEmployee) (a
 		if action == "reject" {
 			t.Status = "rejected"
 		} else if len(t.Decisions) == 2 {
-			t.Status = "done"
+			t.Status, t.Rejection = "done", nil
 		}
 	case "comment":
 		if me.Role == "auditor" {

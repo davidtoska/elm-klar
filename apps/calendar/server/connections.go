@@ -45,6 +45,10 @@ func (a *application) serveConnections(w http.ResponseWriter, q *request) {
 		sendError(w, q.r, apiError(401, "authError", "Sign in first."))
 		return
 	}
+	if err = requireLegacy(tx, email, q.r.Method, q.parts); err != nil {
+		sendError(w, q.r, err)
+		return
+	}
 	// A write (POST) sent again with its Idempotency-Key gets the first answer.
 	// The scope is this user and path; the Google routes above do not take part.
 	key := q.r.Header.Get(idempotencyHeader)

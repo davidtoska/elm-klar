@@ -44,7 +44,7 @@ type eventList struct {
 	desc      bool
 	search    string
 	replies   []string
-	hasRoom   string // "", "yes", "no"
+	hasRoom   string // "", "yes", "no", "needed" (see needingRoom)
 	repeats   string
 	conflict  string
 	organizer string
@@ -100,7 +100,7 @@ func parseEventList(c *Ctx) (*eventList, error) {
 		}
 		return v
 	}
-	l.hasRoom = choice("hasRoom", []string{"yes", "no"})
+	l.hasRoom = choice("hasRoom", []string{"yes", "no", "needed"})
 	l.repeats = choice("repeats", []string{"yes", "no"})
 	l.conflict = choice("conflict", []string{"yes", "no"})
 	period := choice("period", eventPeriods)
@@ -199,6 +199,16 @@ func eventRows(c *Ctx, l *eventList) (rows []object, truncated bool, err error) 
 	if err != nil {
 		return nil, false, err
 	}
+	needed := map[string]bool{}
+	if l.hasRoom == "needed" {
+		meetings, err := needingRoom(c, l.zone, location(l.zone))
+		if err != nil {
+			return nil, false, err
+		}
+		for _, item := range meetings {
+			needed[occurrenceKey(item)] = true
+		}
+	}
 	needle := strings.ToLower(l.search)
 	for _, item := range items {
 		if cal := cals[str(item["calendarId"])]; cal != nil {
@@ -214,7 +224,10 @@ func eventRows(c *Ctx, l *eventList) (rows []object, truncated bool, err error) 
 		if len(l.replies) > 0 && !oneOf(first(str(item["response"]), "needsAction"), l.replies) {
 			continue
 		}
-		if !yesNo(l.hasRoom, item["hasRoom"] == true) || !yesNo(l.repeats, item["recurring"] == true) || !yesNo(l.conflict, inConflict) {
+		if l.hasRoom == "needed" && !needed[occurrenceKey(item)] {
+			continue
+		}
+		if l.hasRoom != "needed" && !yesNo(l.hasRoom, item["hasRoom"] == true) || !yesNo(l.repeats, item["recurring"] == true) || !yesNo(l.conflict, inConflict) {
 			continue
 		}
 		if l.organizer != "" && str(item["organizer"]) != l.organizer {

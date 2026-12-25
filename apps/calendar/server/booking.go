@@ -125,13 +125,13 @@ func (p *bookingPage) view(c *Ctx) (object, error) {
 	return object{"id": p.ID, "ownerEmail": p.Owner, "ownerName": p.OwnerName, "mine": p.Owner == c.user.Email, "slug": p.Slug, "title": p.Title,
 		"description": p.Description, "location": p.Location, "zone": p.Zone, "roomId": p.RoomID, "roomName": p.RoomName, "minutes": p.Minutes,
 		"stepMinutes": p.Step, "bufferBefore": p.Before, "bufferAfter": p.After, "noticeMinutes": p.Notice, "daysAhead": p.DaysAhead, "dailyCap": p.DailyCap,
-		"windows": windowRows(p.Windows), "active": p.Active, "version": p.Version, "upcoming": p.Upcoming, "problem": problem}, nil
+		"windows": windowRows(p.Windows), "active": p.Active, "ownerActive": p.OwnerActive && roleHolds(p.OwnerRole, "booking.manage"), "version": p.Version, "upcoming": p.Upcoming, "problem": problem}, nil
 }
 
 func bookingPagesRoute(c *Ctx) (any, error) {
 	l := &listSpec{columns: bookingPageColumns, from: bookingPageTables, args: []any{}, defaultSort: "title", defaultDir: "asc", pk: "p.id",
 		sorts:   map[string]string{"title": "fold(p.title)", "owner": "fold(COALESCE(w.name,p.owner_email))", "minutes": "p.minutes"},
-		filters: map[string]filterSpec{"active": yesNoColumn("p.active=1"), "minutes": {column: "p.minutes"}}}
+		filters: map[string]filterSpec{"active": yesNoColumn("(p.active=1 AND COALESCE(w.active,1)=1)"), "minutes": {column: "p.minutes"}}}
 	query := c.r.URL.Query()
 	if whose := query.Get("owner"); !c.user.can("booking.manageAny") || whose == "me" {
 		l.and("p.owner_email=?", c.user.Email)
@@ -469,7 +469,7 @@ func deleteBookingPageRoute(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if p.Upcoming > 0 {
-		return nil, newProblem(409, "hasBookings", c.say("hasBookings", p.Upcoming))
+		return nil, newProblem(409, "hasBookings", c.sayCount("hasBookings", p.Upcoming, p.Upcoming))
 	}
 	for _, query := range []string{"DELETE FROM booking_replay WHERE booking_id IN (SELECT id FROM bookings WHERE page_id=?)", "DELETE FROM bookings WHERE page_id=?", "DELETE FROM booking_pages WHERE id=?"} {
 		if _, err = c.tx.Exec(query, p.ID); err != nil {

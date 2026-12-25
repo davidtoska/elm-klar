@@ -266,7 +266,7 @@ func busyWarning(c *Ctx, people []object, eventID string, startUTC, endUTC int64
 	if len(busy) == 0 {
 		return []object{}, nil
 	}
-	return []object{{"code": "attendeeBusy", "message": c.say("attendeeBusy", len(busy)), "addresses": busy}}, nil
+	return []object{{"code": "attendeeBusy", "message": c.sayCount("attendeeBusy", len(busy), len(busy)), "addresses": busy}}, nil
 }
 
 func createEventRoute(c *Ctx) (any, error) {

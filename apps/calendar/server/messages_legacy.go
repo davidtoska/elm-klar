@@ -90,10 +90,12 @@ var legacyPatterns = []struct {
 }
 
 var legacyNorwegian = map[string]string{
-	"Internal error":            "Noe gikk galt på serveren.",
-	"Not Found":                 "Finnes ikke.",
-	"Not found.":                "Finnes ikke.",
-	"Forbidden":                 "Du har ikke tilgang til dette.",
+	"Internal error": "Noe gikk galt på serveren.",
+	"Not Found":      "Finnes ikke.",
+	"Not found.":     "Finnes ikke.",
+	"Forbidden":      "Du har ikke tilgang til dette.",
+	"Your role may read calendars, but not change them.":      "Rollen din kan lese kalendere, men ikke endre dem.",
+	"Your role may read calendars, but not import into them.": "Rollen din kan lese kalendere, men ikke importere til dem.",
 	"Parse Error":               "Forespørselen kunne ikke leses.",
 	"Invalid path.":             "Ugyldig adresse.",
 	"Sign in first.":            "Logg inn først.",

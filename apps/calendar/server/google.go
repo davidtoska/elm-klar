@@ -105,6 +105,10 @@ func (a *application) serveGoogle(w http.ResponseWriter, q *request) {
 		return
 	}
 	p, m := q.parts, q.r.Method
+	if err = requireLegacy(a.store.db, email, m, p); err != nil {
+		sendError(w, q.r, err)
+		return
+	}
 	action := ""
 	if len(p) == 4 {
 		action = p[3]
