@@ -1,6 +1,7 @@
 module Klar.Select.Popup exposing
     ( Built
     , Cache
+    , Context
     , Env
     , Indicator(..)
     , Move(..)
@@ -10,6 +11,7 @@ module Klar.Select.Popup exposing
     , Rows
     , Texts
     , act
+    , actWhile
     , activeDescendant
     , build
     , cachedRows
@@ -17,10 +19,13 @@ module Klar.Select.Popup exposing
     , findByValue
     , first
     , geometry
+    , highlight
     , holdSearchFocus
     , indexOfValue
     , initial
     , isJust
+    , isWaiting
+    , keyBindings
     , last
     , listHeight
     , liveStatusText
@@ -699,7 +704,7 @@ type Outcome id
 
 
 {-| The effect of a navigation key on the rows as they are right now. A key
-that arrives before the list has had its next frame sends the `Move` itself
+sends the `Move` itself
 (not a ready-made target), and the component works the outcome out in `update`,
 from the latest state: keys that arrive together still add up, and Enter never
 chooses a row that the text typed a moment ago has filtered away.
@@ -732,6 +737,68 @@ act visibleRows rows highlighted move =
 
                 MoveChoose ->
                     rowAt current rows |> Maybe.map Choose
+
+
+{-| What a navigation key brings from the view. `old`: the options of a `serverSearch` are
+not (yet) the answer to the search (they are being refreshed, or the refresh failed).
+`created`: the option of the "Create" row as it is drawn; a message holds no function, so
+`update` cannot make it. `limit` is the `maxSelected` of a multi select.
+-}
+type alias Context id =
+    { visibleRows : Int
+    , old : Bool
+    , created : Maybe (Option id)
+    , limit : Maybe Int
+    }
+
+
+{-| Whether the options still belong to an earlier search: with `serverSearch`, from the
+first key until the answer.
+-}
+isWaiting : Env id -> Bool -> { state | query : String, searched : String } -> Bool
+isWaiting env old state =
+    not env.filterLocally && (old || state.query /= state.searched)
+
+
+{-| The highlighted row to draw. While the options belong to an earlier search none of its
+hits is highlighted by itself, so Enter cannot choose a record the user did not ask for; a
+row the user went to is.
+-}
+highlight : Bool -> Maybe Int -> Rows id -> Maybe Int
+highlight waiting highlighted rows =
+    if hasOldHits waiting highlighted rows then
+        Nothing
+
+    else
+        resolve highlighted rows
+
+
+hasOldHits : Bool -> Maybe Int -> Rows id -> Bool
+hasOldHits waiting highlighted rows =
+    waiting && highlighted == Nothing && rows.matchCount > 0
+
+
+{-| `act`, for options that may belong to an earlier search (see `highlight`): with nothing
+highlighted the arrows go to the first and the last row, and Enter chooses nothing.
+-}
+actWhile : Bool -> Int -> Rows id -> Maybe Int -> Move -> Maybe (Outcome id)
+actWhile waiting visibleRows rows highlighted move =
+    if hasOldHits waiting highlighted rows then
+        case move of
+            MoveChoose ->
+                Nothing
+
+            MovePrevious ->
+                last rows |> Maybe.map Highlight
+
+            MoveLast ->
+                last rows |> Maybe.map Highlight
+
+            _ ->
+                first rows |> Maybe.map Highlight
+
+    else
+        act visibleRows rows highlighted move
 
 
 
@@ -975,6 +1042,27 @@ onSearchKeys bindings =
                                     Decode.fail "unhandled key"
                 )
         )
+
+
+{-| The navigation keys of the search box of an open list, as `Move`s that `update` works
+out: `handled` always, `whenEmpty` while the box is empty.
+-}
+keyBindings : (Move -> msg) -> { handled : List ( String, msg ), whenEmpty : List ( String, msg ) }
+keyBindings toMsg =
+    { handled =
+        [ ( "ArrowDown", toMsg MoveNext )
+        , ( "ArrowUp", toMsg MovePrevious )
+        , ( "PageDown", toMsg MovePageDown )
+        , ( "PageUp", toMsg MovePageUp )
+        , ( "Ctrl+Home", toMsg MoveFirst )
+        , ( "Ctrl+End", toMsg MoveLast )
+        , ( "Enter", toMsg MoveChoose )
+        ]
+    , whenEmpty =
+        [ ( "Home", toMsg MoveFirst )
+        , ( "End", toMsg MoveLast )
+        ]
+    }
 
 
 {-| Keys on a closed trigger: the bindings, plus (optionally) any printable

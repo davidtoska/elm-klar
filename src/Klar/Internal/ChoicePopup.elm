@@ -164,7 +164,9 @@ and in every scrolling box around it, then the element in the popup (`inside`: t
 box of a list, a day of a calendar), which is in a fixed popup and scrolls nothing. The
 popup hangs on the field, so it comes along. A field in view scrolls nothing. The same way
 as `Klar.Menu.Core.openRevealing`; focus stays inside the anchor, so `onFocusLeave` does
-not close a list.
+not close a list. The two are a frame apart: in one frame the popup still hangs where the
+field was, and the page would scroll to it. A key pressed in between reaches the field, whose
+handler (`onWindowKeys` of a select) must send it on to the list.
 -}
 focusRevealing : { field : String, inside : String } -> msg -> Cmd msg
 focusRevealing ids done =

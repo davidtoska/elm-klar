@@ -422,12 +422,12 @@ and pass the messages you get back to `update`.
 -}
 type Msg id
     = Open (Popup.Env id) String
-    | OpenAt (Popup.Env id) Int Popup.Move
+    | OpenAt (Popup.Env id) (Popup.Context id) Popup.Move
     | Close
     | Dismiss
     | QueryChanged (Popup.Env id) String
     | Backspace (Popup.Env id)
-    | Key (Popup.Env id) Int (Maybe Int) Popup.Move
+    | Key (Popup.Env id) (Popup.Context id) Popup.Move
     | Hover Int
     | Navigate VirtualList.Geometry Int
     | Toggle (Option id)
@@ -484,7 +484,7 @@ update msg ((State state) as current) =
                     |> settle env
                     |> Tuple.mapSecond (\wait -> Cmd.batch [ Internal.focus (searchId state.id) NoOp, wait ])
 
-        OpenAt env rowsVisible move ->
+        OpenAt env press move ->
             -- Home and End on the closed field: open the list, then go to the
             -- first or the last option (a move, never a choice)
             let
@@ -492,7 +492,7 @@ update msg ((State state) as current) =
                     update (Open env "") current
 
                 ( moved, moveCmd ) =
-                    update (Key env rowsVisible Nothing move) opened
+                    update (Key env press move) opened
             in
             ( moved, Cmd.batch [ openCmd, moveCmd ] )
 
@@ -508,25 +508,39 @@ update msg ((State state) as current) =
             else
                 update (QueryChanged env (String.dropRight 1 state.query)) current
 
-        Key env rowsVisible limit move ->
-            -- a navigation key before focus reached the search box: worked out
-            -- here, from the rows as they are now
-            if state.open then
+        Key env press move ->
+            -- worked out here, from the rows as they are now: keys that come
+            -- before the next frame add up
+            if state.open && state.fromCode then
+                -- before focus reached the search box of a list opened from code
+                let
+                    ( ready, readyCmd ) =
+                        update (SearchFocused env) current
+
+                    ( moved, moveCmd ) =
+                        update (Key env press move) ready
+                in
+                ( moved, Cmd.batch [ readyCmd, moveCmd ] )
+
+            else if state.open then
                 let
                     rows =
                         Popup.cachedRows state.cache env state.query
 
+                    waiting =
+                        Popup.isWaiting env press.old state
+
                     atMax =
-                        case limit of
+                        case press.limit of
                             Just n ->
                                 List.length state.selected >= n
 
                             Nothing ->
                                 False
                 in
-                case Popup.act rowsVisible rows state.highlighted move of
+                case Popup.actWhile waiting press.visibleRows rows state.highlighted move of
                     Just (Popup.Highlight index) ->
-                        update (Navigate (Popup.geometry rowsVisible rows) index) current
+                        update (Navigate (Popup.geometry press.visibleRows rows) index) current
 
                     Just (Popup.Choose (Popup.Item _ opt)) ->
                         if Option.isDisabled opt || (atMax && not (isChosen (Option.value opt) state.selected)) then
@@ -535,24 +549,31 @@ update msg ((State state) as current) =
                         else
                             update (Toggle opt) current
 
-                    Just (Popup.Choose (Popup.Create _ _)) ->
-                        -- The text was typed in the same moment, before focus
-                        -- reached the search box. A message holds no function, so
-                        -- the value cannot be made here: the create row is
-                        -- highlighted, and Enter in the search box creates it.
-                        case Popup.resolve state.highlighted rows of
-                            Just index ->
-                                if atMax then
+                    Just (Popup.Choose (Popup.Create _ text)) ->
+                        if atMax then
+                            ( current, Cmd.none )
+
+                        else if Maybe.map Option.label press.created == Just text then
+                            ( add (List.filterMap identity [ press.created ]) current, Cmd.none )
+
+                        else
+                            -- typed in this very moment, so the option of the row
+                            -- is not made yet: the row is highlighted, and the next
+                            -- Enter creates it
+                            case Popup.resolve state.highlighted rows of
+                                Just index ->
+                                    update (Navigate (Popup.geometry press.visibleRows rows) index) current
+
+                                Nothing ->
                                     ( current, Cmd.none )
 
-                                else
-                                    update (Navigate (Popup.geometry rowsVisible rows) index) current
-
-                            Nothing ->
-                                ( current, Cmd.none )
-
                     _ ->
-                        ( current, Cmd.none )
+                        if move == Popup.MoveChoose && waiting then
+                            -- Enter while the text waits for a pause: search now
+                            ( State { state | searched = state.query, wait = state.wait + 1 }, Cmd.none )
+
+                        else
+                            ( current, Cmd.none )
 
             else
                 ( current, Cmd.none )
@@ -848,6 +869,10 @@ the record.
 `Remote.refresh` keeps the hits of the last search on screen, dimmed and busy,
 until the new ones arrive, so the list does not flash empty on every pause in the
 typing.
+
+While the options still are the hits of an earlier search (from the first key until the
+answer) none of them is highlighted, so Enter pressed at once never chooses one of them: it
+sends the search without the pause. The arrow keys and the mouse still choose them.
 
 -}
 serverSearch : Attribute id msg
@@ -1239,12 +1264,31 @@ the value the `creatable` function makes of it.
 -}
 createMsg : Config id msg -> String -> Msg id
 createMsg config text =
-    case config.creatable of
-        Just make ->
-            CreateValue (Select.option (make text) text)
+    createdOption config text
+        |> Maybe.map CreateValue
+        |> Maybe.withDefault NoOp
 
-        Nothing ->
-            NoOp
+
+createdOption : Config id msg -> String -> Maybe (Option id)
+createdOption config text =
+    config.creatable |> Maybe.map (\make -> Option.option (make text) text)
+
+
+pressFor : Config id msg -> String -> Bool -> Popup.Context id
+pressFor config text old =
+    { visibleRows = config.visibleRows
+    , old = old
+    , created = createdOption config (String.trim text)
+    , limit = config.maxSelected
+    }
+
+
+{-| Whether the options are not the answer to the search `query` reports: they are being
+fetched again, or that failed.
+-}
+isOld : Config id msg -> Bool
+isOld config =
+    config.serverSearch && config.freshness /= Freshness.Fresh
 
 
 viewControl : (Msg id -> msg) -> Config id msg -> Field.Config -> Popup.Texts -> Popup.Env id -> State id -> Html msg
@@ -1308,8 +1352,8 @@ viewControl toMsg config field t env (State state) =
             if interactive && not state.open then
                 Popup.onTriggerKeys
                     ([ ( "Enter", openMsg ), ( " ", openMsg ), ( "ArrowDown", openMsg ), ( "ArrowUp", openMsg ), ( "Alt+ArrowDown", openMsg ) ]
-                        ++ [ ( "Home", toMsg (OpenAt env config.visibleRows Popup.MoveFirst) )
-                           , ( "End", toMsg (OpenAt env config.visibleRows Popup.MoveLast) )
+                        ++ [ ( "Home", toMsg (OpenAt env (pressFor config "" (isOld config)) Popup.MoveFirst) )
+                           , ( "End", toMsg (OpenAt env (pressFor config "" (isOld config)) Popup.MoveLast) )
                            ]
                         ++ (if count > 0 then
                                 [ ( "Backspace", toMsg RemoveLast ) ]
@@ -1333,7 +1377,7 @@ viewControl toMsg config field t env (State state) =
                 Popup.onWindowKeys
                     { typed = \char -> toMsg (Open env char)
                     , backspace = toMsg (Backspace env)
-                    , move = \move -> toMsg (Key env config.visibleRows config.maxSelected move)
+                    , move = \move -> toMsg (Key env (pressFor config state.query (isOld config)) move)
                     , close = toMsg Close
                     , leave = toMsg Dismiss
                     }
@@ -1537,8 +1581,11 @@ viewPopup toMsg config t env (State state) =
         geometry =
             Popup.geometry config.visibleRows rows
 
+        old =
+            isOld config
+
         highlighted =
-            Popup.resolve state.highlighted rows
+            Popup.highlight (Popup.isWaiting env old state) state.highlighted rows
 
         count =
             List.length state.selected
@@ -1561,56 +1608,23 @@ viewPopup toMsg config t env (State state) =
         canClear =
             count > 0
 
-        navigate index =
-            toMsg (Navigate geometry index)
-
-        toggleRow index =
-            case Popup.rowAt index rows of
-                Just (Popup.Item _ opt) ->
-                    if Option.isDisabled opt || (atMax && not (isChosen (Option.value opt) state.selected)) then
-                        toMsg NoOp
-
-                    else
-                        toMsg (Toggle opt)
-
-                Just (Popup.Create _ text) ->
-                    if atMax then
-                        toMsg NoOp
-
-                    else
-                        toMsg (createMsg config text)
-
-                _ ->
-                    toMsg NoOp
-
         navigation =
-            case ( loaded, highlighted ) of
-                ( True, Just h ) ->
-                    [ ( "ArrowDown", navigate (Popup.next rows h) )
-                    , ( "ArrowUp", navigate (Popup.prev rows h) )
-                    , ( "PageDown", navigate (Popup.pageDown (Popup.pageSize config.visibleRows) rows h) )
-                    , ( "PageUp", navigate (Popup.pageUp (Popup.pageSize config.visibleRows) rows h) )
-                    , ( "Ctrl+Home", navigate (Maybe.withDefault h (Popup.first rows)) )
-                    , ( "Ctrl+End", navigate (Maybe.withDefault h (Popup.last rows)) )
-                    , ( "Enter", toggleRow h )
-                    ]
+            if hasRows then
+                let
+                    bindings =
+                        Popup.keyBindings (Key env (pressFor config state.query old) >> toMsg)
+                in
+                if highlighted == Nothing && state.query == state.searched && Popup.isJust staleRetry then
+                    -- the search failed and its old hits are shown: Enter tries again
+                    { bindings | handled = ( "Enter", Maybe.withDefault (toMsg NoOp) staleRetry ) :: bindings.handled }
 
-                _ ->
-                    -- Enter never submits a surrounding form; it retries only
-                    -- when "Try again" is on screen
-                    [ ( "Enter", Maybe.withDefault (toMsg NoOp) retry ) ]
+                else
+                    bindings
 
-        -- Home and End go to the first and last row while the search box is
-        -- empty; with text in it they move the caret.
-        ends =
-            case ( loaded, highlighted ) of
-                ( True, Just h ) ->
-                    [ ( "Home", navigate (Maybe.withDefault h (Popup.first rows)) )
-                    , ( "End", navigate (Maybe.withDefault h (Popup.last rows)) )
-                    ]
-
-                _ ->
-                    []
+            else
+                -- Enter never submits a surrounding form; it retries only
+                -- when "Try again" is on screen
+                { handled = [ ( "Enter", Maybe.withDefault (toMsg NoOp) retry ) ], whenEmpty = [] }
 
         -- The "Old data" notice above the list has a "Try again" button that
         -- Tab reaches.
@@ -1645,8 +1659,8 @@ viewPopup toMsg config t env (State state) =
 
         keys =
             Popup.onSearchKeys
-                { handled = navigation ++ [ ( "Escape", toMsg Close ), ( "Alt+ArrowUp", toMsg Close ) ]
-                , whenEmpty = ends
+                { handled = navigation.handled ++ [ ( "Escape", toMsg Close ), ( "Alt+ArrowUp", toMsg Close ) ]
+                , whenEmpty = navigation.whenEmpty
                 , passive =
                     ( "Shift+Tab", toMsg Dismiss )
                         :: (if retryFocusable || actionsFocusable || Popup.isJust staleRetry then
