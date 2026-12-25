@@ -17,16 +17,13 @@ import (
 func (c *Ctx) filterBy(params string, l *klar.List) error {
 	q, err := url.ParseQuery(params)
 	if err != nil {
-		return err
+		return c.Invalid("filter", "The filter cannot be read.", "Filteret kan ikke leses.")
 	}
 	for _, k := range []string{"page", "pageSize", "sort", "dir"} {
 		q.Del(k)
 	}
-	request := *c.Ctx
-	request.R = c.R.Clone(c.R.Context())
-	request.R.URL.RawQuery = q.Encode()
 	stored := *c
-	stored.Ctx = &request
+	stored.Ctx = c.WithQuery(q)
 	if err = stored.ticketFilter(l); err != nil {
 		return err
 	}

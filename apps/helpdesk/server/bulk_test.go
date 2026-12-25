@@ -167,6 +167,9 @@ func TestBulkByFilter(t *testing.T) {
 	if st, _, _ = bulk(t, lead, map[string]any{"action": "priority", "priority": "high"}); st != 422 {
 		t.Fatalf("no target: %d", st)
 	}
+	if st, _, _ = bulk(t, lead, map[string]any{"filter": "status=%zz", "action": "priority", "priority": "high"}); st != 422 {
+		t.Fatalf("a filter that cannot be read: %d", st)
+	}
 	if st, _, _ = bulk(t, e.agent(), map[string]any{"ids": []int64{1}, "action": "priority", "priority": "high"}); st != 403 {
 		t.Fatalf("agent bulk: %d", st)
 	}
@@ -179,7 +182,7 @@ func TestBulkPreviewWritesNothingAndEqualsResult(t *testing.T) {
 	macro := count(t, e, `SELECT id FROM macros WHERE internal=0 ORDER BY id LIMIT 1`)
 	filter := "status=open"
 	snapshot := func() string {
-		return fmt.Sprint(count(t, e, `SELECT COUNT(*) FROM messages`), count(t, e, `SELECT COUNT(*) FROM ticket_events`), count(t, e, `SELECT COUNT(*) FROM klar_audit WHERE action<>'ticket.bulkPreview'`), count(t, e, `SELECT COALESCE(SUM(version),0) FROM tickets`))
+		return fmt.Sprint(count(t, e, `SELECT COUNT(*) FROM messages`), count(t, e, `SELECT COUNT(*) FROM ticket_events`), count(t, e, `SELECT COUNT(*) FROM klar_audit`), count(t, e, `SELECT COALESCE(SUM(version),0) FROM tickets`))
 	}
 	for _, body := range []map[string]any{
 		{"filter": filter, "action": "macro", "macroId": macro},

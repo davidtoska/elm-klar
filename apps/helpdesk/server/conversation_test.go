@@ -139,6 +139,10 @@ func TestDraftSaveLoadDeleteOnSend(t *testing.T) {
 	if d.Draft == nil || d.Draft.Body != "Hi, I am looking" || d.Draft.Internal {
 		t.Fatalf("load: %+v", d.Draft)
 	}
+	// Saving it by itself while she types leaves no row in the audit log.
+	if n := count(t, e, `SELECT COUNT(*) FROM klar_audit WHERE action IN ('ticket.draft','request.write')`); n != 0 {
+		t.Fatalf("%d audit rows of drafts", n)
+	}
 	// A draft is the author's own: a colleague sees none.
 	var other Detail
 	e.lead().get(fmt.Sprintf("/api/tickets/%d", id), &other)

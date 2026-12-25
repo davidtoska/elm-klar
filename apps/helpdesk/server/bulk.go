@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	klar "github.com/davidtoska/elm-klar/klar-go"
-	"net/url"
 	"sort"
 	"strconv"
 )
@@ -47,14 +46,7 @@ func (c *Ctx) bulkTargets(in *bulkInput) ([]int64, error) {
 		return nil, c.Invalid("filter", "Send ids or a filter, not both.", "Send ids eller et filter, ikke begge.")
 	case in.Filter != nil:
 		// The list address may carry paging and sort; a bulk action takes every match in id order.
-		saved := c.R.URL.RawQuery
-		q, _ := url.ParseQuery(*in.Filter)
-		for _, k := range []string{"page", "pageSize", "sort", "dir"} {
-			q.Del(k)
-		}
-		c.R.URL.RawQuery = q.Encode()
-		defer func() { c.R.URL.RawQuery = saved }()
-		if err := c.ticketFilter(l); err != nil {
+		if err := c.filterBy(*in.Filter, l); err != nil {
 			return nil, err
 		}
 	case len(in.IDs) > 0:
@@ -196,11 +188,7 @@ func bulkTickets(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if in.Preview {
-		// KLAR-GO GAP: a change always leaves an audit row and klar-go has no way to say "this one
-		// wrote nothing", so a preview leaves a row of its own (before, it left none).
-		if err = c.Audit("ticket.bulkPreview", "ticket", 0, "Bulk "+in.Action+" previewed: "+strconv.Itoa(len(changed))+" tickets", nil); err != nil {
-			return nil, err
-		}
+		c.NoAudit() // rolled back above: nothing was written
 		return map[string]any{"wouldChange": len(changed), "wouldSendReplies": replies, "skipped": skipped}, nil
 	}
 	if err = c.Audit("ticket.bulk", "ticket", 0, "Bulk "+in.Action+": "+strconv.Itoa(len(changed))+" tickets", nil); err != nil {

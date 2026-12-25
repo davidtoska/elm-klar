@@ -151,11 +151,8 @@ func uploadAttachment(c *Ctx) (any, error) {
 }
 
 // downloadAttachment is GET /attachments/{id}: 404 when the ticket is not visible to the
-// person, or when the file is someone else's unsent one.
-//
-// KLAR-GO GAP: klar.File always answers Content-Disposition: attachment, so a picture opened
-// in a tab is saved instead of shown. The pictures of the conversation are drawn by <img>,
-// which does not look at that header.
+// person, or when the file is someone else's unsent one. A picture, a PDF or a text opened in
+// a tab is shown there; the links of the conversation carry `download` and save it.
 func downloadAttachment(c *Ctx) (any, error) {
 	id, err := c.PathID("id")
 	if err != nil {
@@ -183,7 +180,7 @@ func downloadAttachment(c *Ctx) (any, error) {
 	if strings.HasPrefix(kind, "text/") {
 		kind += "; charset=utf-8"
 	}
-	return klar.File{Name: a.Name, Type: kind, Body: body}, nil
+	return klar.File{Name: a.Name, Type: kind, Body: body, Inline: true}, nil
 }
 
 // deleteAttachment is DELETE /attachments/{id}: an unsent file of my own. A sent file is part

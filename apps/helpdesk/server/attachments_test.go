@@ -162,7 +162,7 @@ func TestAttachmentDownloadVisibility(t *testing.T) {
 		body, _ := io.ReadAll(res.Body)
 		res.Body.Close()
 		if res.StatusCode != 200 || string(body) != "line one\nlinje to æøå" || res.Header.Get("Content-Type") != "text/plain; charset=utf-8" ||
-			res.Header.Get("Content-Disposition") != `attachment; filename="error log.txt"` || res.Header.Get("X-Content-Type-Options") != "nosniff" {
+			res.Header.Get("Content-Disposition") != `inline; filename="error log.txt"` || res.Header.Get("X-Content-Type-Options") != "nosniff" {
 			t.Fatalf("%s: %d %v %q", name, res.StatusCode, res.Header, body)
 		}
 	}

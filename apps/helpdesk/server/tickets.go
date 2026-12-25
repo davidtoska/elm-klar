@@ -171,12 +171,19 @@ func getTicket(db DB, id int64, now time.Time) (Ticket, error) {
 	return list[0], nil
 }
 
-// ticketListFrom is the tables the list's filters and sort of this request need. The page is
-// found as ids first and only its rows are read whole: at 30 000 tickets the joins of the
-// skipped rows were most of the time of a late page. The joined rows always exist (foreign
-// keys), so leaving a join out never changes the count.
-func (c *Ctx) ticketListFrom() string {
-	from := "tickets t"
+// ticketListTables splits ticketFrom for this request: the tables its filters and sort need,
+// and the joins only the shown columns need (List.Joins), which the list makes for the rows
+// of the page alone. At 30 000 tickets the joins of the skipped rows were most of the time of
+// a late page. The joined rows always exist (foreign keys), so the count is the same.
+func (c *Ctx) ticketListTables() (from, joins string) {
+	from = "tickets t"
+	need := func(join string, now bool) {
+		if now {
+			from += " " + join
+		} else {
+			joins += " " + join
+		}
+	}
 	has := func(names ...string) bool {
 		for _, name := range names {
 			if c.Param(name) != "" {
@@ -186,68 +193,29 @@ func (c *Ctx) ticketListFrom() string {
 		return false
 	}
 	sort := c.Param("sort")
-	if sort == "customer" || sort == "org" || has("org", "organisation", "plan", "q") {
-		from += " JOIN customers cu ON cu.id=t.customer_id JOIN organisations o ON o.id=cu.org_id"
-	}
-	switch sort {
-	case "queue":
-		from += " JOIN queues qu ON qu.id=t.queue_id"
-	case "assignee":
-		from += " LEFT JOIN users u ON u.id=t.assignee_id"
-	case "topic":
-		from += " LEFT JOIN topics tp ON tp.id=t.topic_id"
-	}
-	return from
-}
-
-// ticketsByID reads the tickets with these ids, in their order.
-func ticketsByID(db DB, ids []any) ([]Ticket, error) {
-	if len(ids) == 0 {
-		return []Ticket{}, nil
-	}
-	rows, err := db.Query(ticketColumns+ticketFrom+"WHERE t.id IN ("+placeholders(len(ids))+")", ids...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	found := map[int64]Ticket{}
-	for rows.Next() {
-		t, err := scanTicket(rows)
-		if err != nil {
-			return nil, err
-		}
-		found[t.ID] = t
-	}
-	out := make([]Ticket, 0, len(ids))
-	for _, id := range ids {
-		if t, ok := found[id.(int64)]; ok {
-			out = append(out, t)
-		}
-	}
-	return out, rows.Err()
+	need("JOIN customers cu ON cu.id=t.customer_id JOIN organisations o ON o.id=cu.org_id", sort == "customer" || sort == "org" || has("org", "organisation", "plan", "q"))
+	need("JOIN queues qu ON qu.id=t.queue_id", sort == "queue")
+	need("LEFT JOIN users u ON u.id=t.assignee_id", sort == "assignee")
+	need("LEFT JOIN topics tp ON tp.id=t.topic_id", sort == "topic")
+	return from, joins
 }
 
 func listTickets(c *Ctx) (any, error) {
-	l := &klar.List{Columns: "t.id", From: c.ticketListFrom(), Sorts: ticketSorts, Sort: "created", Desc: true, Key: "t.id"}
+	from, joins := c.ticketListTables()
+	l := &klar.List{Columns: strings.TrimPrefix(ticketColumns, "SELECT "), From: from, Joins: joins, Sorts: ticketSorts, Sort: "created", Desc: true, Key: "t.id"}
 	if err := c.ticketFilter(l); err != nil {
 		return nil, err
 	}
 	l.Where(c.visibleTickets())
+	items := []Ticket{}
 	page, err := c.Page(l, func(rows *sql.Rows) (any, error) {
-		var id int64
-		err := rows.Scan(&id)
-		return id, err
+		t, err := scanTicket(rows)
+		items = append(items, t)
+		return t, err
 	})
 	if err != nil {
 		return nil, err
 	}
-	ids := page.Items.([]any)
-	items, err := ticketsByID(c.DB, ids)
-	if err != nil {
-		return nil, err
-	}
-	raw := make([]any, len(items))
-	page.Items = raw
 	if err = loadTags(c.DB, items); err != nil {
 		return nil, err
 	}
@@ -257,8 +225,8 @@ func listTickets(c *Ctx) (any, error) {
 	}
 	for i := range items {
 		env.fill(&items[i], c.Now())
-		raw[i] = items[i]
 	}
+	page.Items = items
 	return page, nil
 }
 

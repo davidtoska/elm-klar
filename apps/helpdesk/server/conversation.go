@@ -145,9 +145,10 @@ type draftInput struct {
 }
 
 // putDraft is PUT /tickets/{id}/draft: keeps the person's reply draft; an empty body
-// deletes it. KLAR-GO GAP: every change leaves an audit row, so each autosave is one
-// (ticket.draft); a draft is the person's own unsent text and needs none.
+// deletes it. It leaves no audit row: a draft is the person's own unsent text, saved by
+// itself while they type.
 func putDraft(c *Ctx) (any, error) {
+	c.NoAudit()
 	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
@@ -170,17 +171,11 @@ func putDraft(c *Ctx) (any, error) {
 		if _, err = c.DB.Exec(`DELETE FROM drafts WHERE user_id=? AND ticket_id=?`, c.User.ID, id); err != nil {
 			return nil, err
 		}
-		if err = c.Audit("ticket.draft", "ticket", id, "Draft deleted", nil); err != nil {
-			return nil, err
-		}
 		return map[string]any{"draft": nil}, nil
 	}
 	if _, err = c.DB.Exec(`INSERT INTO drafts(user_id,ticket_id,body,internal,updated_at) VALUES(?,?,?,?,?)
 	 ON CONFLICT(user_id,ticket_id) DO UPDATE SET body=excluded.body,internal=excluded.internal,updated_at=excluded.updated_at`,
 		c.User.ID, id, in.Body, boolInt(in.Internal), stamp(c.Now())); err != nil {
-		return nil, err
-	}
-	if err = c.Audit("ticket.draft", "ticket", id, "Draft saved", nil); err != nil {
 		return nil, err
 	}
 	d, err := c.draftOf(id)
