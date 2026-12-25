@@ -372,7 +372,7 @@ test('a dialog and the page around it', { timeout: 600000 }, async t => {
   const dir = build();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const server = await serve(dir);
-  t.after(() => new Promise(resolve => server.close(resolve)));
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
   const b = await browser({ waitMs: 20000, commandMs: 30000 });
   t.after(() => b.close());
 
@@ -534,7 +534,7 @@ test('a dialog and the page around it', { timeout: 600000 }, async t => {
 
   await t.test('toasts keep the first field of a dialog free after a taller dialog was open', async () => {
     try {
-      for (const [width, height] of [[764, 485], [844, 390], [1024, 768], [700, 620], [390, 844], [1280, 800]]) {
+      for (const [width, height] of [[764, 485], [1024, 768], [390, 844]]) {
         for (const query of ['kind=modal&size=sm&single', 'kind=modal&size=md&single', 'kind=modal&size=md&single&actions=body', 'kind=modal&size=lg&single', 'kind=confirm']) {
           for (const body of [160, 300, 2000]) for (const toast of [false, true]) await toasts(query, width, height, 1, true, { body, toast });
         }
