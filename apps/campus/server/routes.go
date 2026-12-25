@@ -99,7 +99,7 @@ func (s *Server) routes() {
 	a.Route("POST /api/sections/{id}/grades/approve", "grades.approve", handle(s.gradesApprove))
 	a.Route("POST /api/sections/{id}/grades/return", "grades.approve", handle(s.gradesReturn))
 	a.Route("POST /api/terms/{id}/status", "reportcard.publish", handle(s.termStatus))
-	a.Route("GET /api/terms/{id}/close-status", "reportcard.read", handle(s.closeStatus))
+	a.Route("GET /api/terms/{id}/close-status", "reportcard.publish", handle(s.closeStatus))
 	a.Route("POST /api/terms/{id}/close", "reportcard.publish", handle(s.termClose))
 	a.Route("GET /api/report-cards", "reportcard.read", handle(s.reportCardsList))
 	a.Route("GET /api/report-cards/{id}", "reportcard.read", handle(s.reportCardGet))

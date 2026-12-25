@@ -135,7 +135,7 @@ func (s *Server) gradebookSetup(c *Ctx) (any, error) {
 		}
 		v, ok := catVersion[k.ID]
 		if !ok {
-			f.Add(fmt.Sprintf("categories.%d.name", i), "This category is not in the section.", "Kategorien hører ikke til denne seksjonen.")
+			f.Add(fmt.Sprintf("categories.%d.name", i), "This category is not in the section.", "Kategorien hører ikke til denne undervisningsgruppen.")
 		} else if v != k.Version {
 			return nil, conflictOf(c, "gradebook", current())
 		}
@@ -147,7 +147,7 @@ func (s *Server) gradebookSetup(c *Ctx) (any, error) {
 		}
 		v, ok := assVersion[a.ID]
 		if !ok {
-			f.Add(fmt.Sprintf("assessments.%d.title", i), "This assessment is not in the section.", "Vurderingen hører ikke til denne seksjonen.")
+			f.Add(fmt.Sprintf("assessments.%d.title", i), "This assessment is not in the section.", "Vurderingen hører ikke til denne undervisningsgruppen.")
 		} else if v != a.Version {
 			return nil, conflictOf(c, "gradebook", current())
 		}

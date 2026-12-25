@@ -80,6 +80,9 @@ func (c *Ctx) findClashes(m slotMove) ([]clash, error) {
 	if !isWeekday(d) || noSchool > 0 {
 		hard("noSchool", fmt.Sprintf("There is no school on %s.", m.date), fmt.Sprintf("Det er ikke skole %s.", m.date))
 	}
+	if today := schoolDate(c.Now()); m.origDate != "" && m.date != m.origDate && m.date < today {
+		hard("past", fmt.Sprintf("%s has passed. Choose today or a later day.", m.date), fmt.Sprintf("%s er passert. Velg i dag eller en senere dag.", m.date))
+	}
 	if m.moves && m.lessonID != 0 {
 		var taken int
 		_ = c.DB.QueryRow(`SELECT count(*) FROM lessons WHERE id=? AND register_status='taken'`, m.lessonID).Scan(&taken)
@@ -139,7 +142,7 @@ func (c *Ctx) findClashes(m slotMove) ([]clash, error) {
 			return nil, err
 		}
 		out = append(out, clash{Kind: "students", Count: n, SectionIDs: []int64{m.sectionID},
-			Message: c.Say(fmt.Sprintf("%d students of this section have %s then.", n, name), fmt.Sprintf("%d elever i denne gruppen har %s da.", n, name))})
+			Message: c.Say(fmt.Sprintf("%s %s then.", plural(n, "student of this section has", "students of this section have"), name), fmt.Sprintf("%s i denne gruppen har %s da.", plural(n, "elev", "elever"), name))})
 	}
 	rows.Close()
 	if m.roomID != 0 && m.roomFit {

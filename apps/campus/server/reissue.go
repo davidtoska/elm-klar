@@ -255,10 +255,7 @@ func (s *Server) transcript(c *Ctx) (any, error) {
 		}
 		sum, items := 0, []map[string]any{}
 		for _, l := range lines {
-			earned := 0
-			if l.mark >= "2" && l.mark <= "6" {
-				earned = l.credits
-			}
+			earned := int(earnedCredits(l.mark, int64(l.credits)))
 			sum += earned
 			items = append(items, map[string]any{"courseCode": l.code, "courseTitle": l.title, "mark": l.mark, "credits": earned})
 		}
@@ -327,7 +324,7 @@ func (s *Server) excuseRevert(c *Ctx) (any, error) {
 	if _, err = c.DB.Exec(`UPDATE excuse_batches SET reverted_at=? WHERE id=?`, formatMoment(c.Now()), id); err != nil {
 		return nil, err
 	}
-	if err = c.Audit("attendance.revert", "attendance", id, fmt.Sprintf("Undid a bulk excuse of %d marks: %d set back", count, len(marks)),
+	if err = c.Audit("attendance.revert", "attendance", id, fmt.Sprintf("Undid a bulk excuse of %s: %d set back", plural(count, "mark", "marks"), len(marks)),
 		map[string]any{"count": len(marks), "reason": reason}); err != nil {
 		return nil, err
 	}

@@ -81,7 +81,7 @@ func (s *Server) followupsList(c *Ctx) (any, error) {
 		return nil, err
 	}
 	klar.In(l, "f.reason", reasons)
-	l.Search(c.Param("q"), "s.sort_name", "s.number")
+	c.searchPeople(l, "s.first_name", "s.last_name", "s.number")
 	if !c.User.Can("attendance.amend") {
 		if c.User.StaffID == 0 {
 			l.Where("1=0")
@@ -111,7 +111,7 @@ func (c *Ctx) followupDetail(f followupRow) (any, error) {
 	if err := c.DB.QueryRow(`SELECT absence_limit_bp,absence_warn_bp FROM school_settings WHERE id=1`).Scan(&limit, &warn); err != nil {
 		return nil, err
 	}
-	rate, err := rowsToList(c.DB, `SELECT date,CASE WHEN marks=0 THEN 0 ELSE (absent+excused)*10000/marks END FROM student_days
+	rate, err := rowsToList(c.DB, `SELECT date,CASE WHEN marks=0 THEN 0 ELSE ((absent+excused)*10000+marks/2)/marks END FROM student_days
 		WHERE student_id=? AND date>? AND date<=? ORDER BY date`, []string{"date", "awayBp"}, f.StudentID, since, today)
 	if err != nil {
 		return nil, err

@@ -149,8 +149,8 @@ func (c *Ctx) logSpec() (*klar.List, error) {
 		l.Where("m.excused_by_notice_id IS NULL AND m.status IN ('absent','late')")
 	}
 	if q := c.Param("q"); q != "" {
-		p := likePattern(q)
-		l.Where(`m.student_id IN (SELECT id FROM students WHERE sort_name LIKE ? ESCAPE '\' OR lower(first_name||' '||last_name) LIKE ? ESCAPE '\' OR lower(number) LIKE ? ESCAPE '\' LIMIT 200)`, p, p, p)
+		found, args := matchWords(q, personText("first_name", "last_name", "number"))
+		l.Where("m.student_id IN (SELECT id FROM students WHERE "+found+" LIMIT 200)", args...)
 	}
 	if c.User.Role == roleTeacher {
 		cond, args := c.visibleLessons()
@@ -189,7 +189,7 @@ func (s *Server) logExport(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = c.Audit("export.csv", "attendance", 0, fmt.Sprintf("Exported %d absence log rows as CSV", len(out)), nil); err != nil {
+	if err = c.Audit("export.csv", "attendance", 0, fmt.Sprintf("Exported %s as CSV", plural(len(out), "absence log row", "absence log rows")), nil); err != nil {
 		return nil, err
 	}
 	var buf bytes.Buffer
@@ -353,7 +353,7 @@ func (s *Server) excuse(c *Ctx) (any, error) {
 	if err = c.recountTouched(touched); err != nil {
 		return nil, err
 	}
-	if err = c.Audit("attendance.excuse", "attendance", batch, fmt.Sprintf("%d absence marks excused in bulk: %s", len(ids), in.Reason), map[string]any{"count": len(ids), "reason": in.Reason}); err != nil {
+	if err = c.Audit("attendance.excuse", "attendance", batch, plural(len(ids), "absence mark", "absence marks")+" excused in bulk: "+in.Reason, map[string]any{"count": len(ids), "reason": in.Reason}); err != nil {
 		return nil, err
 	}
 	return map[string]any{"count": len(ids), "batchId": batch}, nil

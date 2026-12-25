@@ -63,7 +63,12 @@ func (s *Server) portalChildren(c *Ctx) (any, error) {
 		r["attendance"] = map[string]any{"lessons": total, "absent": absent, "excused": excused, "late": late}
 		r["newCards"] = fresh
 	}
-	return map[string]any{"items": rows, "total": len(rows), "today": today}, nil
+	var unread int
+	if err = c.DB.QueryRow(`SELECT count(*) FROM message_recipients r JOIN messages m ON m.id=r.message_id
+		WHERE r.guardian_id=? AND m.status='sent' AND r.read_at IS NULL`, c.User.GuardianID).Scan(&unread); err != nil {
+		return nil, err
+	}
+	return map[string]any{"items": rows, "total": len(rows), "today": today, "unreadMessages": unread}, nil
 }
 
 // portalTimetable is one school week of the child, in the shape of GET /api/timetable.
@@ -159,6 +164,11 @@ func (s *Server) portalAbsence(c *Ctx) (any, error) {
 	if err = v.Err(); err != nil {
 		return nil, err
 	}
+	if known, err := c.alreadyNoticed(id, in.From, in.To); err != nil {
+		return nil, err
+	} else if known {
+		return nil, c.noticedField()
+	}
 	res, err := c.DB.Exec(`INSERT INTO absence_notices(student_id,from_date,to_date,reason,text,source,reported_by,guardian_id,recorded_by,recorded_at) VALUES(?,?,?,?,?,'guardian',?,?,?,?)`,
 		id, in.From, in.To, in.Reason, in.Text, c.User.Name, c.User.GuardianID, c.User.ID, formatMoment(c.Now()))
 	if err != nil {
@@ -169,7 +179,7 @@ func (s *Server) portalAbsence(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = c.Audit("notice.create", "absence_notice", nid, fmt.Sprintf("Guardian reported absence %s to %s: %d marks changed", in.From, in.To, changed), map[string]int{"marksChanged": changed}); err != nil {
+	if err = c.Audit("notice.create", "absence_notice", nid, fmt.Sprintf("Guardian reported absence %s to %s: %s changed", in.From, in.To, plural(changed, "mark", "marks")), map[string]int{"marksChanged": changed}); err != nil {
 		return nil, err
 	}
 	c.Status = 201

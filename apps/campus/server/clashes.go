@@ -192,8 +192,8 @@ func termClashes(c *Ctx, term int64) ([]clash, error) {
 			continue
 		}
 		out = append(out, clash{Kind: "students", SectionIDs: []int64{p.a, p.b}, Count: n,
-			Message: c.Say(fmt.Sprintf("%d students have both %s and %s at the same time.", n, names[p.a], names[p.b]),
-				fmt.Sprintf("%d elever har både %s og %s samtidig.", n, names[p.a], names[p.b]))})
+			Message: c.Say(fmt.Sprintf("%s both %s and %s at the same time.", plural(n, "student has", "students have"), names[p.a], names[p.b]),
+				fmt.Sprintf("%s har både %s og %s samtidig.", plural(n, "elev", "elever"), names[p.a], names[p.b]))})
 	}
 	caps, err := c.DB.Query(`SELECT DISTINCT s.id,r.id,s.enrolled_count,r.capacity,COALESCE(co.requires_room_type,''),r.type
 		FROM meetings m JOIN sections s ON s.id=m.section_id JOIN courses co ON co.id=s.course_id JOIN rooms r ON r.id=m.room_id

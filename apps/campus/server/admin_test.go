@@ -127,7 +127,10 @@ func TestBandChangeMovesBoundaryMark(t *testing.T) {
 	for _, mark := range before {
 		for i, b := range send {
 			if b["mark"] == mark && b["minBp"].(float64) > 0 {
-				send[i]["minBp"] = 10000 // nobody reaches it any more
+				send[i]["minBp"] = 10000 // next to nobody reaches it any more; the bands come highest first
+				if i > 0 {
+					send[i]["minBp"] = send[i-1]["minBp"].(float64) - 1
+				}
 				top = mark
 			}
 		}
@@ -151,7 +154,7 @@ func TestBandChangeMovesBoundaryMark(t *testing.T) {
 		}
 	}
 	if moved == 0 {
-		t.Errorf("no student left mark %s after its band moved to 100 percent", top)
+		t.Errorf("no student left mark %s after its band moved up", top)
 	}
 	if r := a.do("PUT", "/api/school", map[string]any{"version": school["version"], "registerLockDays": 7, "absenceLimitBp": 1000, "absenceWarnBp": 700, "absenceLimitFromYear": 11}, opts{cookie: admin}); r.status != 409 {
 		t.Errorf("a stale version: %d", r.status)

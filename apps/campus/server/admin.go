@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -39,7 +40,7 @@ func (s *Server) usersList(c *Ctx) (any, error) {
 	if active != nil {
 		l.Where("u.active=?", *active)
 	}
-	l.Search(c.Param("q"), "lower(u.name)", "lower(u.email)")
+	c.searchPeople(l, "u.name", "u.email")
 	return c.Page(l, func(rows *sql.Rows) (any, error) {
 		var id, version int64
 		var name, email, role string
@@ -258,7 +259,7 @@ func (s *Server) auditList(c *Ctx) (any, error) {
 	if to != "" {
 		l.Where("substr(a.at,1,10)<=?", to)
 	}
-	l.Search(c.Param("q"), "lower(a.summary)", "lower(a.user_name)")
+	c.searchPeople(l, "a.summary", "a.user_name")
 	return c.Page(l, func(rows *sql.Rows) (any, error) {
 		var id int64
 		var user, entityID sql.NullInt64
@@ -313,6 +314,29 @@ func (s *Server) schoolGet(c *Ctx) (any, error) {
 		"absenceLimitFromYear": from, "portalShowsRunningAverage": portal, "bands": bands, "terms": terms, "periods": periods}, nil
 }
 
+// checkBands puts a problem on the band it belongs to (`bands.<mark>`): a limit is 0 to 100 percent, and a
+// mark starts lower than the next higher mark, or that mark could never be reached.
+func checkBands(v *klar.Fields, list []bandIn) {
+	bands := append([]bandIn{}, list...)
+	sort.Slice(bands, func(i, j int) bool { return bands[i].Mark > bands[j].Mark })
+	for i, b := range bands {
+		switch {
+		case b.MinBp < 0 || b.MinBp > 10000:
+			v.Add("bands."+b.Mark, "Use a number from 0 to 100.", "Bruk et tall fra 0 til 100.")
+		case i > 0 && b.MinBp >= bands[i-1].MinBp && bands[i-1].MinBp >= 0:
+			above := bands[i-1]
+			v.Add("bands."+b.Mark, fmt.Sprintf("Must be lower than the limit of mark %s, %s %%.", above.Mark, percentText(above.MinBp, ".")),
+				fmt.Sprintf("Må være lavere enn grensen for karakteren %s, %s %%.", above.Mark, percentText(above.MinBp, ",")))
+		}
+	}
+}
+
+// percentText writes basis points as percent, with the decimals only when there are any.
+func percentText(bp int64, point string) string {
+	text := fmt.Sprintf("%d%s%02d", bp/100, point, bp%100)
+	return strings.TrimSuffix(strings.TrimRight(text, "0"), point)
+}
+
 func (s *Server) schoolPut(c *Ctx) (any, error) {
 	var in schoolIn
 	if err := c.Decode(&in); err != nil {
@@ -356,14 +380,11 @@ func (s *Server) schoolPut(c *Ctx) (any, error) {
 				break
 			}
 			seen[b.Mark] = true
-			if b.MinBp < 0 || b.MinBp > 10000 {
-				v.Add("bands", "A band starts between 0 and 100 percent.", "Et bånd starter mellom 0 og 100 prosent.")
-				break
-			}
 		}
 		if len(seen) != len(known) {
 			v.Add("bands", "Send every band of the scale.", "Send alle båndene i skalaen.")
 		}
+		checkBands(v, in.Bands)
 	}
 	if err = v.Err(); err != nil {
 		return nil, err

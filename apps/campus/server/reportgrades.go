@@ -32,11 +32,7 @@ func (g *gradeFigures) finish() {
 	for _, m := range []string{"2", "3", "4", "5", "6"} {
 		pass += g.counts[m]
 	}
-	g.PassRateBp, g.IVShareBp = 0, 0
-	if g.Marks > 0 {
-		g.PassRateBp = pass * 10000 / g.Marks
-		g.IVShareBp = g.counts["IV"] * 10000 / g.Marks
-	}
+	g.PassRateBp, g.IVShareBp = rateBp(pass, g.Marks), rateBp(g.counts["IV"], g.Marks)
 }
 
 type gradeSection struct {
@@ -143,7 +139,7 @@ func (s *Server) gradesReportCSV(c *Ctx) (any, error) {
 	var buf bytes.Buffer
 	buf.WriteString("\xEF\xBB\xBF")
 	w := csv.NewWriter(&buf)
-	head := []string{c.Say("Section", "Seksjon"), c.Say("Course", "Fag"), c.Say("Marks", "Karakterer")}
+	head := []string{c.Say("Section", "Undervisningsgruppe"), c.Say("Course", "Fag"), c.Say("Marks", "Karakterer")}
 	head = append(head, markOrder...)
 	head = append(head, c.Say("Pass %", "Bestått %"), c.Say("IV %", "IV %"))
 	_ = w.Write(head)

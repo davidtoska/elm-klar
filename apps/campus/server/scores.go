@@ -58,10 +58,10 @@ func (c *Ctx) validateScores(in *scoresIn, d gbData, enrolled map[int64]bool) er
 		key := fmt.Sprintf("cells.%d.", i)
 		m, known := max[cell.AssessmentID]
 		if !known {
-			f.Add(key+"assessmentId", "This assessment is not in the section.", "Vurderingen hører ikke til denne seksjonen.")
+			f.Add(key+"assessmentId", "This assessment is not in the section.", "Vurderingen hører ikke til denne undervisningsgruppen.")
 		}
 		if !enrolled[cell.StudentID] {
-			f.Add(key+"studentId", "This student is not enrolled in the section.", "Eleven er ikke meldt på i denne seksjonen.")
+			f.Add(key+"studentId", "This student is not enrolled in the section.", "Eleven er ikke meldt på i denne undervisningsgruppen.")
 		}
 		pair := [2]int64{cell.StudentID, cell.AssessmentID}
 		if seen[pair] {
@@ -202,7 +202,7 @@ func (s *Server) scoresPut(c *Ctx) (any, error) {
 		}
 		written++
 	}
-	if err = c.Audit("gradebook.scores", "section", id, fmt.Sprintf("Scores of %s: %d cells saved", g.name, written), map[string]any{"cells": written}); err != nil {
+	if err = c.Audit("gradebook.scores", "section", id, "Scores of "+g.name+": "+plural(written, "cell", "cells")+" saved", map[string]any{"cells": written}); err != nil {
 		return nil, err
 	}
 	return c.buildGradebook(id)

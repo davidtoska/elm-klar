@@ -52,7 +52,7 @@ func TestRegisterDefaultsAndNotices(t *testing.T) {
 		case "present":
 		case "excused":
 			excused++
-			if i < 3 || row["noticeId"] == nil || row["note"] != "illness" {
+			if i < 3 || row["noticeId"] == nil || row["note"] != "Illness" {
 				t.Errorf("row %d: the noticed student is not among the first three and carries the reason: %v", i, row)
 			}
 		default:

@@ -42,7 +42,7 @@ func (s *Server) guardiansList(c *Ctx) (any, error) {
 	if cond, args := c.visibleGuardianCond(); cond != "" {
 		l.Where(cond, args...)
 	}
-	l.Search(c.Param("q"), "g.sort_name", "g.email")
+	c.searchPeople(l, "g.first_name", "g.last_name", "g.email")
 	return c.Page(l, func(rows *sql.Rows) (any, error) {
 		var id, version, children, nok, eur int64
 		var first, last, email, phone, lang string

@@ -23,10 +23,7 @@ type reportFigures struct {
 }
 
 func (f *reportFigures) finish() {
-	f.RateBp = 0
-	if f.Marks > 0 {
-		f.RateBp = (f.Marks - f.Absent - f.Excused) * 10000 / f.Marks
-	}
+	f.RateBp = rateBp(f.Marks-f.Absent-f.Excused, f.Marks)
 }
 
 type reportWeek struct {
@@ -196,8 +193,8 @@ func (s *Server) attendanceReportCSV(c *Ctx) (any, error) {
 	var buf bytes.Buffer
 	buf.WriteString("\xEF\xBB\xBF")
 	w := csv.NewWriter(&buf)
-	_ = w.Write([]string{c.Say("Kind", "Type"), c.Say("Period", "Periode"), c.Say("Marks", "Registreringer"), c.Say("Absent", "Fravær"), c.Say("Late", "Forsent"),
-		c.Say("Excused", "Gyldig fravær"), c.Say("Attendance %", "Oppmøte %")})
+	_ = w.Write([]string{c.Say("Kind", "Type"), c.Say("Period", "Periode"), c.Say("Marks", "Registreringer"), c.Say("Absent", "Fravær"), c.Say("Late", "For sent"),
+		c.Say("Excused", "Dokumentert fravær"), c.Say("Attendance %", "Oppmøte %")})
 	pct := func(f reportFigures) string { return fmt.Sprintf("%d.%02d", f.RateBp/100, f.RateBp%100) }
 	row := func(kind, label string, f reportFigures) {
 		_ = w.Write([]string{kind, label, fmt.Sprint(f.Marks), fmt.Sprint(f.Absent), fmt.Sprint(f.Late), fmt.Sprint(f.Excused), pct(f)})

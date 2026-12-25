@@ -37,7 +37,7 @@ func (s *Server) staffList(c *Ctx) (any, error) {
 	if active != nil {
 		l.Where("st.active=?", *active)
 	}
-	l.Search(c.Param("q"), "lower(st.last_name||' '||st.first_name)", "st.number")
+	c.searchPeople(l, "st.first_name", "st.last_name", "st.number")
 	return c.Page(l, func(rows *sql.Rows) (any, error) {
 		var id, maxLessons, version int64
 		var dept sql.NullInt64

@@ -106,6 +106,7 @@ func (s *Server) sectionRoster(c *Ctx) (any, error) {
 		return nil, err
 	}
 	medical := c.User.Can("student.medical")
+	marks := c.isOffice() || c.teachesSection(id)
 	list := func(status string) ([]map[string]any, error) {
 		rows, err := c.DB.Query(`SELECT e.id,e.version,e.student_id,st.number,st.first_name,st.last_name,st.year_level,COALESCE(g.name,''),
 			st.medical_note<>'',COALESCE(e.waitlist_position,0),e.enrolled_at,COALESCE(e.override_reason,''),COALESCE(e.final_mark,'')
@@ -124,7 +125,10 @@ func (s *Server) sectionRoster(c *Ctx) (any, error) {
 				return nil, err
 			}
 			row := map[string]any{"id": eid, "version": version, "studentId": sid, "number": number, "firstName": first, "lastName": last,
-				"yearLevel": year, "group": group, "enrolledAt": millis(at), "overrideReason": override, "finalMark": mark}
+				"yearLevel": year, "group": group, "enrolledAt": millis(at), "overrideReason": override, "finalMark": ""}
+			if marks {
+				row["finalMark"] = mark
+			}
 			if position > 0 {
 				row["position"] = position
 			}
@@ -480,16 +484,20 @@ func (s *Server) enrolmentDrop(c *Ctx) (any, error) {
 	return map[string]any{"id": eid, "status": "dropped", "promoted": promotions}, nil
 }
 
-// studentEnrolments is GET /api/students/{id}/enrolments: current and past rows with the term.
+// studentEnrolments is GET /api/students/{id}/enrolments: current and past rows with the term. Who sees the
+// student only in the limited view gets the sections without the final marks.
 func (s *Server) studentEnrolments(c *Ctx) (any, error) {
 	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
-	var exists int
-	if c.DB.QueryRow(`SELECT count(*) FROM students WHERE id=?`, id).Scan(&exists); exists == 0 {
+	var group sql.NullInt64
+	if err = c.DB.QueryRow(`SELECT group_id FROM students WHERE id=?`, id).Scan(&group); errors.Is(err, sql.ErrNoRows) {
 		return nil, c.NotFound()
+	} else if err != nil {
+		return nil, err
 	}
+	marks := c.studentFull(group, c.fullGroups())
 	items, err := rowsToList(c.DB, `SELECT e.id,e.version,e.section_id,s.name,s.block,c.code,t.id,t.name,t.status,e.status,
 		COALESCE(e.waitlist_position,0),COALESCE(e.final_mark,'')
 		FROM enrollments e JOIN sections s ON s.id=e.section_id JOIN courses c ON c.id=s.course_id JOIN terms t ON t.id=s.term_id
@@ -499,6 +507,9 @@ func (s *Server) studentEnrolments(c *Ctx) (any, error) {
 		return nil, err
 	}
 	for _, it := range items {
+		if !marks {
+			delete(it, "finalMark")
+		}
 		alts := []map[string]any{}
 		st, _ := it["status"].(string)
 		if (st == "enrolled" || st == "waitlisted") && it["termStatus"] != "closed" {

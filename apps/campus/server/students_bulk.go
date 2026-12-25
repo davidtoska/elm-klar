@@ -53,7 +53,7 @@ func (s *Server) exportStudents(c *Ctx) (any, error) {
 		return nil, err
 	}
 	cut := total > maxExportRows
-	if err = c.Audit("export.csv", "student", 0, fmt.Sprintf("Exported %d students as CSV", len(out)), nil); err != nil {
+	if err = c.Audit("export.csv", "student", 0, "Exported "+plural(len(out), "student", "students")+" as CSV", nil); err != nil {
 		return nil, err
 	}
 	var buf bytes.Buffer

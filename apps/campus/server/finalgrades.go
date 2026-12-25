@@ -207,7 +207,7 @@ func (s *Server) finalGradesPut(c *Ctx) (any, error) {
 		key := fmt.Sprintf("rows.%d.", i)
 		cur := byStudent[row.StudentID]
 		if cur == nil || seen[row.StudentID] {
-			f.Add(key+"studentId", "This student is not enrolled in the section, or is sent twice.", "Eleven er ikke meldt på i seksjonen, eller er sendt to ganger.")
+			f.Add(key+"studentId", "This student is not enrolled in the section, or is sent twice.", "Eleven er ikke meldt på i undervisningsgruppen, eller er sendt to ganger.")
 			continue
 		}
 		seen[row.StudentID] = true
@@ -261,7 +261,7 @@ func (s *Server) finalGradesPut(c *Ctx) (any, error) {
 		}
 		written++
 	}
-	if err = c.Audit("gradebook.finals", "section", id, fmt.Sprintf("Final grades of %s: %d rows saved", g.name, written), map[string]any{"rows": written}); err != nil {
+	if err = c.Audit("gradebook.finals", "section", id, "Final grades of "+g.name+": "+plural(written, "row", "rows")+" saved", map[string]any{"rows": written}); err != nil {
 		return nil, err
 	}
 	return c.buildFinalGrades(id)

@@ -12,15 +12,14 @@ import (
 
 const (
 	reminderDays = 14 // days between two reminders of one invoice
-	maxReminders = 500
+	maxChosen    = 500
 	// The school's account on an invoice. There is no bank behind the demo.
 	schoolAccount = "1234 56 78903"
 )
 
-// invoicesRemind reminds the payers of the invoices named, or of every match of the query of the list
-// when `matching` is set. Only an overdue invoice is reminded, and at most every 14 days. When nothing is
-// sent because of that rule the answer is 409 with the day of the last reminder.
-func (s *Server) invoicesRemind(c *Ctx) (any, error) {
+// chosenInvoices reads the choice of a bulk action: the invoices named, or every match of the query of the
+// list, except some, when `matching` is set.
+func (c *Ctx) chosenInvoices() ([]invoice, error) {
 	var in struct {
 		IDs      []int64 `json:"ids"`
 		Matching bool    `json:"matching"`
@@ -39,7 +38,7 @@ func (s *Server) invoicesRemind(c *Ctx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err = c.All(l, maxReminders+1, func(rows *sql.Rows) error {
+		if _, err = c.All(l, maxChosen+1, func(rows *sql.Rows) error {
 			v, err := scanInvoice(rows, today)
 			if !except[v.ID] {
 				list = append(list, v)
@@ -62,9 +61,21 @@ func (s *Server) invoicesRemind(c *Ctx) (any, error) {
 			list = append(list, v)
 		}
 	}
-	if len(list) == 0 || len(list) > maxReminders {
+	if len(list) == 0 || len(list) > maxChosen {
 		return nil, c.Invalid("ids", "Choose from 1 to 500 invoices.", "Velg fra 1 til 500 fakturaer.")
 	}
+	return list, nil
+}
+
+// invoicesRemind reminds the payers of the invoices named, or of every match of the query of the list
+// when `matching` is set. Only an overdue invoice is reminded, and at most every 14 days. When nothing is
+// sent because of that rule the answer is 409 with the day of the last reminder.
+func (s *Server) invoicesRemind(c *Ctx) (any, error) {
+	list, err := c.chosenInvoices()
+	if err != nil {
+		return nil, err
+	}
+	today := schoolDate(c.Now())
 	day, err := time.Parse("2006-01-02", today)
 	if err != nil {
 		return nil, err

@@ -108,7 +108,8 @@ type remindIn struct {
 }
 
 // attendanceRemind notifies the teacher (or the substitute) of each lesson whose period has started and
-// whose register is not taken. A lesson reminded in the last 30 minutes is skipped and counted.
+// whose register is not taken. The answer counts what was skipped by its reason: reminded in the last 30
+// minutes, or a teacher without a user account, whom no notification can reach.
 func (s *Server) attendanceRemind(c *Ctx) (any, error) {
 	var in remindIn
 	if err := c.Decode(&in); err != nil {
@@ -119,7 +120,7 @@ func (s *Server) attendanceRemind(c *Ctx) (any, error) {
 	}
 	now := c.Now()
 	today := schoolDate(now)
-	reminded, skipped := 0, 0
+	reminded, skipped, recent, noAccount := 0, 0, 0, 0
 	for _, id := range in.LessonIDs {
 		var date, status, register, section string
 		var startsMin int
@@ -142,6 +143,7 @@ func (s *Server) attendanceRemind(c *Ctx) (any, error) {
 		if remindedAt.Valid {
 			if at, perr := time.Parse(time.RFC3339, remindedAt.String); perr == nil && now.Sub(at) < 30*time.Minute {
 				skipped++
+				recent++
 				continue
 			}
 		}
@@ -152,6 +154,7 @@ func (s *Server) attendanceRemind(c *Ctx) (any, error) {
 		var user int64
 		if !staff.Valid || c.DB.QueryRow(`SELECT id FROM users WHERE staff_id=? AND active=1`, staff.Int64).Scan(&user) != nil {
 			skipped++
+			noAccount++
 			continue
 		}
 		if err = notify(c.DB, now, user, "registerMissing", "Register missing: "+section,
@@ -164,9 +167,9 @@ func (s *Server) attendanceRemind(c *Ctx) (any, error) {
 		reminded++
 	}
 	if reminded > 0 {
-		if err := c.Audit("register.remind", "lesson", in.LessonIDs[0], fmt.Sprintf("Reminded teachers about %d registers", reminded), map[string]int{"reminded": reminded, "skipped": skipped}); err != nil {
+		if err := c.Audit("register.remind", "lesson", in.LessonIDs[0], "Reminded teachers about "+plural(reminded, "register", "registers"), map[string]int{"reminded": reminded, "skipped": skipped}); err != nil {
 			return nil, err
 		}
 	}
-	return map[string]any{"reminded": reminded, "skipped": skipped}, nil
+	return map[string]any{"reminded": reminded, "skipped": skipped, "recentlyReminded": recent, "noAccount": noAccount}, nil
 }

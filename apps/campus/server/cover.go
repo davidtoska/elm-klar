@@ -17,18 +17,25 @@ const maxAbsenceDays = 120
 var absenceReasons = []string{"illness", "course", "leave", "other"}
 
 // freeTeacherRows lists the teachers with no lesson in the periods and not away that date: the
-// department of the lesson first, then the lowest weekly load.
+// department of the lesson first, then the lowest weekly load. A teacher whose week would pass the maximum
+// comes last and is marked `full`, since assigning them is refused.
 func freeTeacherRows(db DB, date string, period, length int, self, dept int64) ([]map[string]any, error) {
 	from, to := weekOf(date)
-	return rowsToList(db, `SELECT st.id,st.first_name||' '||st.last_name,COALESCE(st.department_id,0)=? AS same,
+	free, err := rowsToList(db, `SELECT st.id,st.first_name||' '||st.last_name,COALESCE(st.department_id,0)=? AS same,
 		(SELECT COALESCE(SUM(l.length),0) FROM lessons l WHERE COALESCE(l.substitute_id,l.teacher_id)=st.id AND l.date BETWEEN ? AND ? AND l.status<>'cancelled') AS load,st.max_weekly_lessons
 		FROM staff st WHERE st.kind='teacher' AND st.active=1
 		AND NOT EXISTS (SELECT 1 FROM staff_absences a WHERE a.staff_id=st.id AND ? BETWEEN a.from_date AND a.to_date)
 		AND NOT EXISTS (
 		  SELECT 1 FROM lessons l JOIN periods p ON p.id=l.period_id WHERE l.date=? AND l.id<>? AND l.status<>'cancelled' AND COALESCE(l.substitute_id,l.teacher_id)=st.id
 		  AND p.number<?+? AND ?<p.number+l.length)
-		ORDER BY same DESC,load,st.last_name,st.id`,
-		[]string{"id", "name", "sameDepartment", "load", "max"}, dept, from, to, date, date, self, period, length, period)
+		ORDER BY load+?>st.max_weekly_lessons,same DESC,load,st.last_name,st.id`,
+		[]string{"id", "name", "sameDepartment", "load", "max"}, dept, from, to, date, date, self, period, length, period, length)
+	for _, t := range free {
+		load, _ := t["load"].(int64)
+		most, _ := t["max"].(int64)
+		t["full"] = load+int64(length) > most
+	}
+	return free, err
 }
 
 type absenceRow struct {

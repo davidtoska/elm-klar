@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -253,7 +252,7 @@ func (s *Server) messageSend(c *Ctx) (any, error) {
 	if _, err = c.DB.Exec(`UPDATE messages SET status='sent',sent_at=?,recipient_count=?,version=version+1 WHERE id=?`, formatMoment(c.Now()), len(list), id); err != nil {
 		return nil, err
 	}
-	if err = c.Audit("message.send", "message", id, fmt.Sprintf("Message sent to %d guardians: %s", len(list), m.Subject), map[string]int{"recipients": len(list)}); err != nil {
+	if err = c.Audit("message.send", "message", id, "Message sent to "+plural(len(list), "guardian", "guardians")+": "+m.Subject, map[string]int{"recipients": len(list)}); err != nil {
 		return nil, err
 	}
 	m, err = c.loadMessage(id)

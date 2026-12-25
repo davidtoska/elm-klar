@@ -235,13 +235,13 @@ func (s *Server) withdrawPreview(c *Ctx) (any, error) {
 		}
 	}
 	list := []string{
-		c.Say(fmt.Sprintf("%d enrolments are dropped.", enrolled), fmt.Sprintf("%d påmeldinger meldes av.", enrolled)),
-		c.Say(fmt.Sprintf("%d waiting-list places are removed.", waiting), fmt.Sprintf("%d ventelisteplasser fjernes.", waiting)),
+		c.Say(plural(enrolled, "enrolment is", "enrolments are")+" dropped.", plural(enrolled, "påmelding", "påmeldinger")+" meldes av."),
+		c.Say(plural(waiting, "waiting-list place is", "waiting-list places are")+" removed.", plural(waiting, "ventelisteplass", "ventelisteplasser")+" fjernes."),
 	}
 	for _, p := range w.promotions {
 		list = append(list, c.Say(fmt.Sprintf("%s moves up from the waiting list in %s.", p.Name, p.Note), fmt.Sprintf("%s flyttes opp fra ventelisten i %s.", p.Name, p.Note)))
 	}
-	list = append(list, c.Say(fmt.Sprintf("Portal access ends for %d guardians.", w.guardians), fmt.Sprintf("Portaltilgangen opphører for %d foresatte.", w.guardians)))
+	list = append(list, c.Say("Portal access ends for "+plural(int(w.guardians), "guardian", "guardians")+".", fmt.Sprintf("Portaltilgangen opphører for %d foresatte.", w.guardians)))
 	return map[string]any{"student": w.student, "enrolments": enrolled, "waiting": waiting, "guardians": w.guardians,
 		"promotions": w.promotions, "consequences": list}, nil
 }

@@ -77,7 +77,7 @@ func (c *Ctx) resolveAudience(nodes []audienceNode) ([]audienceNode, error) {
 			return nil, c.Invalid("audience", "Unknown audience.", "Ukjent mottakergruppe.")
 		}
 		if err != nil {
-			return nil, c.Invalid("audience", "That group or section does not exist.", "Gruppen eller seksjonen finnes ikke.")
+			return nil, c.Invalid("audience", "That group or section does not exist.", "Gruppen eller undervisningsgruppen finnes ikke.")
 		}
 		if !c.allowedNode(n) {
 			return nil, forbidden(c, "message.send for "+key)

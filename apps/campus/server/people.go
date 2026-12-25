@@ -54,11 +54,14 @@ func (c *Ctx) studentsSpec() (*klar.List, error) {
 		Columns: `s.id,s.number,s.first_name,s.last_name,s.year_level,s.group_id,COALESCE(g.name,''),s.status,s.version,s.email,s.phone,` + primaryGuardianSQL + `,s.notes,` + attendanceRate(since, today) + `,s.billing_currency,` + studentBalance,
 		From:    `students s LEFT JOIN groups g ON g.id=s.group_id`,
 		Sorts: map[string]string{"name": "s.sort_name", "number": "s.number", "yearLevel": "s.year_level",
-			"group": "COALESCE(g.name,'')", "status": "s.status", "attendance": attendanceRate(since, today)},
+			"group": "COALESCE(g.name,'')", "status": "s.status"},
 		Sort: "name", Key: "s.id",
 	}
 	if c.User.Can("fees.read") {
 		l.Sorts["balance"] = studentBalance
+	}
+	if c.User.Can("attendance.read") {
+		l.Sorts["attendance"] = attendanceRate(since, today)
 	}
 	years, err := c.Ints("yearLevel")
 	if err != nil {
@@ -97,11 +100,23 @@ func (c *Ctx) studentsSpec() (*klar.List, error) {
 	if err != nil {
 		return nil, err
 	}
+	if chronic != nil {
+		// The filter tells who has much absence, so it needs the permission to read absence.
+		if err = c.Require("attendance.read"); err != nil {
+			return nil, err
+		}
+	}
 	if chronic != nil && *chronic {
 		l.Where(chronicCondition(since, today, currentTermID(c.DB, today)))
+		if !c.isOffice() { // a teacher reads the absence only of the students they see in full
+			groups := []int64{0}
+			for g := range c.fullGroups() {
+				groups = append(groups, g)
+			}
+			klar.In(l, "s.group_id", groups)
+		}
 	}
-	// "haugen emma" (sort name) and "Emma Haugen" (as written) both find the student.
-	l.Search(c.Param("q"), "s.sort_name", "s.number", "s.first_name||' '||s.last_name")
+	c.searchPeople(l, "s.first_name", "s.last_name", "s.number")
 	return l, nil
 }
 
@@ -295,7 +310,7 @@ func (s *Server) dashboardTile(c *Ctx) (any, error) {
 		var marks, lost sql.NullInt64
 		err = c.DB.QueryRow(`SELECT sum(marks),sum(absent)+sum(excused) FROM student_days WHERE date>? AND date<=?`, t.AddDate(0, 0, -30).Format("2006-01-02"), today).Scan(&marks, &lost)
 		if marks.Int64 > 0 {
-			n = int((marks.Int64 - lost.Int64) * 10000 / marks.Int64) // basis points
+			n = rateBp(int(marks.Int64-lost.Int64), int(marks.Int64))
 		}
 	case "sectionsToApprove":
 		if err = c.Require("grades.approve"); err != nil {

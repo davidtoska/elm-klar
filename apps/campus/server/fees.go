@@ -145,7 +145,7 @@ func (c *Ctx) invoicesSpec() (*klar.List, error) {
 		}
 		l.Where(`(`+openSQL+`>0 AND i.due_on<?)=`+is, schoolDate(c.Now()))
 	}
-	l.Search(c.Param("q"), "lower(COALESCE(i.number,''))", "s.sort_name", "lower(s.first_name||' '||s.last_name)", "lower(g.first_name||' '||g.last_name)", "COALESCE(i.kid,'')")
+	c.searchPeople(l, "i.number", "i.kid", "s.first_name", "s.last_name", "g.first_name", "g.last_name")
 	return l, nil
 }
 
@@ -210,7 +210,7 @@ func (s *Server) invoicesCSV(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = c.Audit("export.csv", "invoice", 0, fmt.Sprintf("Exported %d invoices as CSV", n), nil); err != nil {
+	if err = c.Audit("export.csv", "invoice", 0, "Exported "+plural(n, "invoice", "invoices")+" as CSV", nil); err != nil {
 		return nil, err
 	}
 	w.Flush()
@@ -314,7 +314,7 @@ func (s *Server) paymentsList(c *Ctx) (any, error) {
 		return nil, err
 	}
 	klar.In(l, "p.method", methods)
-	l.Search(c.Param("q"), "lower(i.number)", "s.sort_name", "lower(s.first_name||' '||s.last_name)", "lower(p.reference)", "i.kid")
+	c.searchPeople(l, "i.number", "i.kid", "s.first_name", "s.last_name", "p.reference")
 	return c.Page(l, func(rows *sql.Rows) (any, error) { return scanPayment(rows) })
 }
 

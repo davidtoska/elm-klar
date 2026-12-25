@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -257,27 +258,15 @@ func (s *Server) invoiceIssue(c *Ctx) (any, error) {
 	return c.invoiceView(v.ID)
 }
 
-// invoicesIssue issues the drafts among the ids; what is not a draft any more is counted, not refused.
+// invoicesIssue issues the drafts among the chosen invoices, the first drafted first; what is not a draft any more is counted, not refused.
 func (s *Server) invoicesIssue(c *Ctx) (any, error) {
-	var in struct {
-		IDs []int64 `json:"ids"`
-	}
-	if err := c.Decode(&in); err != nil {
+	list, err := c.chosenInvoices()
+	if err != nil {
 		return nil, err
 	}
-	if len(in.IDs) == 0 || len(in.IDs) > 500 {
-		return nil, c.Invalid("ids", "Choose from 1 to 500 invoices.", "Velg fra 1 til 500 fakturaer.")
-	}
-	seen, issued, skipped := map[int64]bool{}, 0, 0
-	for _, id := range in.IDs {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		v, err := c.loadInvoice(id)
-		if err != nil {
-			return nil, err
-		}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].ID < list[j].ID })
+	issued, skipped := 0, 0
+	for _, v := range list {
 		if v.Status != "draft" {
 			skipped++
 			continue

@@ -136,7 +136,7 @@ func (c *Ctx) gradeStateChange(from, to, action string, note string) (map[string
 		return nil, c.Fail(409, "termNotGrading", "The term is not in grading.", "Terminen er ikke i karaktersetting.")
 	}
 	if g.gradeStatus != from {
-		return nil, c.Fail(409, "notSubmitted", "Only a submitted section can be approved or returned.", "Bare en levert seksjon kan godkjennes eller sendes tilbake.")
+		return nil, c.Fail(409, "notSubmitted", "Only a submitted section can be approved or returned.", "Bare en levert undervisningsgruppe kan godkjennes eller sendes tilbake.")
 	}
 	if _, err = c.DB.Exec(`UPDATE sections SET grade_status=?,grade_note=?,version=version+1 WHERE id=?`, to, note, id); err != nil {
 		return nil, err

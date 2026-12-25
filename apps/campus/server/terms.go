@@ -191,7 +191,7 @@ func (s *Server) termClose(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if len(blockers) > 0 {
-		p := c.Fail(409, "sectionsNotApproved", fmt.Sprintf("%d sections are not approved yet.", len(blockers)), fmt.Sprintf("%d seksjoner er ikke godkjent ennå.", len(blockers)))
+		p := c.Fail(409, "sectionsNotApproved", plural(len(blockers), "section is", "sections are")+" not approved yet.", plural(len(blockers), "undervisningsgruppe", "undervisningsgrupper")+" er ikke godkjent ennå.")
 		p.Current = map[string]any{"sections": blockers}
 		return nil, p
 	}

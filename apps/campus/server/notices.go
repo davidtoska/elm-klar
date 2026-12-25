@@ -94,7 +94,7 @@ func (s *Server) noticesList(c *Ctx) (any, error) {
 	if to != "" {
 		l.Where("n.from_date <= ?", to)
 	}
-	l.Search(c.Param("q"), "s.sort_name", "s.number")
+	c.searchPeople(l, "s.first_name", "s.last_name", "s.number")
 	if c.User.Role == roleTeacher {
 		groups := c.fullGroups()
 		ids := make([]int64, 0, len(groups))
@@ -108,6 +108,32 @@ func (s *Server) noticesList(c *Ctx) (any, error) {
 		}
 	}
 	return c.Page(l, func(rows *sql.Rows) (any, error) { return scanNotice(rows) })
+}
+
+// noticeReasonName is the reason as a person reads it: it becomes the note of the mark it excuses.
+func (c *Ctx) noticeReasonName(reason string) string {
+	switch reason {
+	case "illness":
+		return c.Say("Illness", "Sykdom")
+	case "appointment":
+		return c.Say("Appointment", "Avtale")
+	case "family":
+		return c.Say("Family", "Familie")
+	default:
+		return c.Say("Other", "Annet")
+	}
+}
+
+// alreadyNoticed says that a notice of the student holds every day of the range already. Reporting the
+// same days again would only add a second, identical notice.
+func (c *Ctx) alreadyNoticed(student int64, from, to string) (bool, error) {
+	var n int
+	err := c.DB.QueryRow(`SELECT count(*) FROM absence_notices WHERE student_id=? AND from_date<=? AND to_date>=?`, student, from, to).Scan(&n)
+	return n > 0, err
+}
+
+func (c *Ctx) noticedField() error {
+	return c.Invalid("from", "An absence is already reported for these days.", "Det er allerede meldt fravær for disse dagene.")
 }
 
 type noticeIn struct {
@@ -229,7 +255,7 @@ func (c *Ctx) reconcileNotices(studentID int64) (int, error) {
 		switch {
 		case k.cover.Valid && k.status == "absent":
 			_, err = c.DB.Exec(`UPDATE attendance_marks SET status='excused',excused_by_notice_id=?,note=CASE WHEN note='' THEN ? ELSE note END,version=version+1 WHERE id=?`,
-				k.cover.Int64, k.reason.String, k.id)
+				k.cover.Int64, c.noticeReasonName(k.reason.String), k.id)
 			changed++
 		case k.cover.Valid && k.link.Valid && k.link.Int64 != k.cover.Int64:
 			_, err = c.DB.Exec(`UPDATE attendance_marks SET excused_by_notice_id=? WHERE id=?`, k.cover.Int64, k.id)
@@ -280,6 +306,11 @@ func (s *Server) noticeCreate(c *Ctx) (any, error) {
 	if err := c.validateNotice(&in); err != nil {
 		return nil, err
 	}
+	if known, err := c.alreadyNoticed(in.StudentID, in.From, in.To); err != nil {
+		return nil, err
+	} else if known {
+		return nil, c.noticedField()
+	}
 	res, err := c.DB.Exec(`INSERT INTO absence_notices(student_id,from_date,to_date,reason,text,source,reported_by,recorded_by,recorded_at) VALUES(?,?,?,?,?,'office',?,?,?)`,
 		in.StudentID, in.From, in.To, in.Reason, in.Text, in.ReportedBy, c.User.ID, formatMoment(c.Now()))
 	if err != nil {
@@ -290,7 +321,7 @@ func (s *Server) noticeCreate(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = c.Audit("notice.create", "absence_notice", id, fmt.Sprintf("Absence notice %s to %s recorded: %d marks changed", in.From, in.To, changed), map[string]int{"marksChanged": changed}); err != nil {
+	if err = c.Audit("notice.create", "absence_notice", id, fmt.Sprintf("Absence notice %s to %s recorded: %s changed", in.From, in.To, plural(changed, "mark", "marks")), map[string]int{"marksChanged": changed}); err != nil {
 		return nil, err
 	}
 	c.Status = 201
@@ -329,7 +360,7 @@ func (s *Server) noticeUpdate(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = c.Audit("notice.update", "absence_notice", id, fmt.Sprintf("Absence notice changed: %d marks changed", changed), map[string]int{"marksChanged": changed}); err != nil {
+	if err = c.Audit("notice.update", "absence_notice", id, "Absence notice changed: "+plural(changed, "mark", "marks")+" changed", map[string]int{"marksChanged": changed}); err != nil {
 		return nil, err
 	}
 	return s.noticeAnswer(c, id, changed)
@@ -351,7 +382,7 @@ func (s *Server) noticeDelete(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = c.Audit("notice.delete", "absence_notice", id, fmt.Sprintf("Absence notice deleted: %d marks changed", changed), map[string]int{"marksChanged": changed}); err != nil {
+	if err = c.Audit("notice.delete", "absence_notice", id, "Absence notice deleted: "+plural(changed, "mark", "marks")+" changed", map[string]int{"marksChanged": changed}); err != nil {
 		return nil, err
 	}
 	return map[string]any{"marksChanged": changed}, nil

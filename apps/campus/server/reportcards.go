@@ -166,6 +166,15 @@ func (s *Server) reportCardGet(c *Ctx) (any, error) {
 	return c.cardBody(id, h)
 }
 
+// earnedCredits is what a mark gives: a pass is 2 to 6, so 1 and IV earn nothing. The card and the
+// transcript both read it.
+func earnedCredits(mark string, credits int64) int64 {
+	if mark >= "2" && mark <= "6" {
+		return credits
+	}
+	return 0
+}
+
 // cardBody is the card as the office, the homeroom teacher and the guardian read it.
 func (c *Ctx) cardBody(id int64, h cardHead) (any, error) {
 	var first, last, number, group, term, school string
@@ -178,6 +187,11 @@ func (c *Ctx) cardBody(id int64, h cardHead) (any, error) {
 		[]string{"id", "courseCode", "courseTitle", "teacherName", "percentBp", "mark", "credits", "comment"}, id)
 	if err != nil {
 		return nil, err
+	}
+	for _, l := range lines {
+		mark, _ := l["mark"].(string)
+		credits, _ := l["credits"].(int64)
+		l["credits"] = earnedCredits(mark, credits)
 	}
 	card := map[string]any{"id": id, "version": h.version, "status": h.status, "studentId": h.student, "studentName": first + " " + last, "number": number,
 		"yearLevel": year, "group": group, "termId": h.term, "term": term, "school": school, "issuedOn": h.issuedOn, "signatory": h.signatory,
@@ -261,7 +275,7 @@ func (s *Server) reportCardsPublish(c *Ctx) (any, error) {
 		return nil, err
 	}
 	published, _ := res.RowsAffected()
-	if err = c.Audit("reportcard.publish", "term", in.TermID, fmt.Sprintf("Published %d report cards", published), map[string]any{"group": in.GroupID, "cards": published}); err != nil {
+	if err = c.Audit("reportcard.publish", "term", in.TermID, "Published "+plural(int(published), "report card", "report cards"), map[string]any{"group": in.GroupID, "cards": published}); err != nil {
 		return nil, err
 	}
 	return map[string]any{"termId": in.TermID, "groupId": in.GroupID, "published": published}, nil

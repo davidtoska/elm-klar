@@ -8,7 +8,7 @@ import "fmt"
 // attendanceRate is the share of marks that were not absent or excused over the last 30 days, in
 // basis points; NULL for a student with no marks.
 func attendanceRate(since, today string) string {
-	return fmt.Sprintf(`(SELECT (SUM(d.marks)-SUM(d.absent)-SUM(d.excused))*10000/SUM(d.marks) FROM student_days d
+	return fmt.Sprintf(`(SELECT ((SUM(d.marks)-SUM(d.absent)-SUM(d.excused))*10000+SUM(d.marks)/2)/SUM(d.marks) FROM student_days d
 		WHERE d.student_id=s.id AND d.date>'%s' AND d.date<='%s')`, since, today)
 }
 

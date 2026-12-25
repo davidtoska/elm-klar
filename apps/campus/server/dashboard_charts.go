@@ -21,7 +21,7 @@ func (s *Server) chartAttendance(c *Ctx) (any, error) {
 			return nil, err
 		}
 		if marks > 0 {
-			days = append(days, map[string]any{"date": date, "rateBp": (marks - lost) * 10000 / marks})
+			days = append(days, map[string]any{"date": date, "rateBp": rateBp(int(marks-lost), int(marks))})
 		}
 	}
 	return map[string]any{"days": days}, rows.Err()

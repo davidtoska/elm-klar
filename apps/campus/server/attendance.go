@@ -138,12 +138,8 @@ func (s *Server) attendanceDay(c *Ctx) (any, error) {
 			missing++
 		}
 	}
-	rate := 0
-	if all > 0 {
-		rate = present * 10000 / all
-	}
 	return map[string]any{"date": date, "items": items,
-		"tiles": map[string]any{"taken": taken, "missing": missing, "rateBp": rate, "marks": all}}, nil
+		"tiles": map[string]any{"taken": taken, "missing": missing, "rateBp": rateBp(present, all), "marks": all}}, nil
 }
 
 // missingDays lists the dates in a range with at least one register missing.
@@ -289,11 +285,15 @@ func (c *Ctx) registerRows(l lessonRow) ([]registerRow, error) {
 			v := int(minutes.Int64)
 			r.MinutesLate = &v
 		}
-		r.NoticeID = ptr(byNotice)
+		// The notice that covers the date goes with a stored row too, so "All present" leaves it alone.
+		r.NoticeID = ptr(notice)
+		if byNotice.Valid {
+			r.NoticeID = ptr(byNotice)
+		}
 		if !r.Stored {
 			r.Status = "present"
 			if notice.Valid {
-				r.Status, r.Note, r.NoticeID = "excused", reason.String, ptr(notice)
+				r.Status, r.Note = "excused", c.noticeReasonName(reason.String)
 			}
 		}
 		out = append(out, r)
