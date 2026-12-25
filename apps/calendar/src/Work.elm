@@ -1,4 +1,4 @@
-module Work exposing (Model, Msg, init, load, session, subscriptions, unread, update, viewGoogle, viewInbox, viewWorkplace)
+module Work exposing (Model, Msg, init, left, load, session, showShare, subscriptions, unread, update, viewGoogle, viewInbox, viewWorkplace)
 
 {-| The two parts of Northstar that are not the calendar: the company workplace and the
 connections (Google, the inbox of invitations). Both belong to one sign-in: their answers
@@ -85,6 +85,21 @@ update env msg model =
             else
                 Connections.update env.locale inner (Connections.withClock (Time.posixToMillis env.now) model.connections)
                     |> Tuple.mapBoth (\s -> { model | connections = s }) (Cmd.map (ConnectionsMsg n))
+
+
+{-| Another page is open: neither part tells again of a write that is done.
+-}
+left : Model -> Model
+left model =
+    { model | workplace = Workplace.left model.workplace, connections = Connections.left model.connections }
+
+
+{-| The invitation of a shared calendar gets the focus on the invitations page.
+-}
+showShare : String -> Model -> ( Model, Cmd Msg )
+showShare id model =
+    Connections.showShare id model.connections
+        |> Tuple.mapBoth (\s -> { model | connections = s }) (Cmd.map (ConnectionsMsg model.session))
 
 
 unread : Model -> Int

@@ -257,7 +257,7 @@ update ctx toMsg msg model toasts =
 
 
 {-| Marks the notification read and goes to its event; one about the sharing of a calendar has none and
-leads to the invitations.
+leads to its invitation.
 -}
 openOne : Context -> Notification -> Step msg -> Step msg
 openOne ctx n step =
@@ -285,7 +285,19 @@ openOne ctx n step =
                             Nothing
                     }
     in
-    { step | model = model, cmd = Cmd.batch [ step.cmd, cmd ], outs = step.outs ++ [ Go (Route.href address) ] }
+    { step
+        | model = model
+        , cmd = Cmd.batch [ step.cmd, cmd ]
+        , outs =
+            step.outs
+                ++ Go (Route.href address)
+                :: (if address == Route.Invitations && n.shareId /= "" then
+                        [ ShowShare n.shareId ]
+
+                    else
+                        []
+                   )
+    }
 
 
 markRead : Context -> List String -> Model -> ( Model, Cmd Msg )

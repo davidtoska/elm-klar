@@ -23,21 +23,21 @@ func init() {
 }
 
 func notificationsRoute(c *Ctx) (any, error) {
-	l := &listSpec{columns: "n.id,n.code,n.message,n.created,n.seen,n.entity,n.entity_id,n.occurrence_start,n.data", from: "notifications n", pk: "n.id",
+	l := &listSpec{columns: "n.id,n.code,n.message,n.created,n.seen,n.entity,n.entity_id,n.occurrence_start,n.data,n.share_id", from: "notifications n", pk: "n.id",
 		sorts: map[string]string{"created": "n.created"}, defaultSort: "created", defaultDir: "desc",
 		filters: map[string]filterSpec{"code": {column: "n.code"}, "seen": {column: "n.seen", allowed: []string{"0", "1"}}}}
 	l.and("n.recipient=?", c.user.Email)
 	page, err := c.paged(l, func(rows *sql.Rows) (any, error) {
-		var id, code, message, created, entity, entityID, data string
+		var id, code, message, created, entity, entityID, data, share string
 		var seen, start int64
-		if err := rows.Scan(&id, &code, &message, &created, &seen, &entity, &entityID, &start, &data); err != nil {
+		if err := rows.Scan(&id, &code, &message, &created, &seen, &entity, &entityID, &start, &data, &share); err != nil {
 			return nil, err
 		}
 		at, _ := time.Parse(time.RFC3339, created)
 		details := object{}
 		_ = json.Unmarshal([]byte(data), &details)
 		return object{"id": id, "code": code, "message": legacyText(c.lang, message), "atMs": max(0, at.UnixMilli()), "unread": seen == 0,
-			"entity": entity, "entityId": entityID, "startMs": start * 1000, "data": details}, nil
+			"entity": entity, "entityId": entityID, "startMs": start * 1000, "data": details, "shareId": share}, nil
 	})
 	if err != nil {
 		return nil, err

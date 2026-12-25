@@ -537,27 +537,21 @@ ruleText l detail =
     if detail.occurrence.unsupported then
         Copy.unsupportedRule l ++ ": " ++ detail.occurrence.rule
 
+    else if detail.occurrence.seriesId /= "" then
+        Copy.oneOfSeries l (detail.series |> Maybe.andThen (\series -> ruleInWords l series.start (List.filter (String.startsWith "RRULE") series.recurrence)))
+
+    else if List.isEmpty detail.recurrence && not detail.occurrence.recurring then
+        Copy.doesNotRepeat l
+
     else
-        ruleInWords l detail
+        ruleInWords l detail.seriesStart detail.recurrence |> Maybe.withDefault (Copy.unsupportedRule l)
 
 
-ruleInWords : Locale -> Detail -> String
-ruleInWords l detail =
-    case detail.recurrence of
-        [] ->
-            if detail.occurrence.recurring then
-                Copy.unsupportedRule l
-
-            else
-                Copy.doesNotRepeat l
-
-        lines ->
-            case Date.fromIso detail.seriesStart |> Maybe.andThen (\start -> Occurrence.ruleFrom start lines) of
-                Just rule ->
-                    Recurrence.describe l rule
-
-                Nothing ->
-                    Copy.unsupportedRule l
+ruleInWords : Locale -> String -> List String -> Maybe String
+ruleInWords l start lines =
+    Date.fromIso start
+        |> Maybe.andThen (\date -> Occurrence.ruleFrom date lines)
+        |> Maybe.map (Recurrence.describe l)
 
 
 

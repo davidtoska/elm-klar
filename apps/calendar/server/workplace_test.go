@@ -214,3 +214,22 @@ func TestWorkplaceRolesAndBootstrap(t *testing.T) {
 	snapshot, _ := empty.call("GET", "/api/workplace", cookie, nil, 200)
 	check(t, str(snapshot["role"]) == "admin" && number(snapshot["total"]) == 0, "empty real organization bootstraps without dummy data")
 }
+
+// A task that is started under the filter "To do" leaves the list, and is still sent as the one that is open.
+func TestWorkplaceSendsTheOpenTask(t *testing.T) {
+	h := host(t, filepath.Join(t.TempDir(), "open.sqlite"), "", true, "")
+	cleo := h.login("cleo@example.com")
+	data, _ := h.call("GET", "/api/workplace?mine=true&status=todo", cleo, nil, 200)
+	check(t, data["opened"] == nil, "no task is open")
+	task := objects(data["tasks"])[0]
+	path := "/api/workplace?mine=true&status=todo&open=" + str(task["id"])
+	h.call("POST", "/api/workplace/tasks/"+str(task["id"]), cleo, object{"version": task["version"], "action": "start"}, 200)
+	data, _ = h.call("GET", path, cleo, nil, 200)
+	for _, item := range objects(data["tasks"]) {
+		check(t, item["id"] != task["id"], "the started task has left the list")
+	}
+	opened := obj(data["opened"])
+	check(t, opened["id"] == task["id"] && opened["status"] == "in-progress", "the open task is sent beside the list")
+	data, _ = h.call("GET", "/api/workplace?open=TASK-none", cleo, nil, 200)
+	check(t, data["opened"] == nil, "an unknown id is no task")
+}

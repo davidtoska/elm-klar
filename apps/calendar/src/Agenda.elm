@@ -1,4 +1,4 @@
-module Agenda exposing (openerId, view)
+module Agenda exposing (moreId, openerId, view)
 
 {-| The agenda: the events of the next days as lists, a heading for each day
 that has any. `Klar.TimeGrid` draws the day, the weeks and the month; a list of
@@ -20,6 +20,13 @@ import Klar.Layout as Layout
 import Klar.ListItem as ListItem
 import Klar.Text as Text
 import Occurrence exposing (Occurrence)
+
+
+{-| The id of the button that asks for more days.
+-}
+moreId : String
+moreId =
+    "agenda-more"
 
 
 {-| The DOM id of the row that opens an occurrence, so the details dialog can
@@ -139,5 +146,5 @@ view ctx config from days occurrences =
 
           else
             Layout.stack [ Layout.gap 4 ] sections
-        , Button.view [ Button.settings ctx.settings, Button.onClick config.onMore, Button.id "agenda-more" ] (Copy.agendaMore l)
+        , Button.view [ Button.settings ctx.settings, Button.onClick config.onMore, Button.id moreId ] (Copy.agendaMore l)
         ]

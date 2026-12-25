@@ -91,3 +91,22 @@ func TestEventDetailSeriesOccurrenceAndZones(t *testing.T) {
 	check(t, local["zone"] == "America/New_York" && local["start"] == "04:00" && local["dayShift"] == float64(0), "Gus is five hours behind: 04:00 in New York")
 	check(t, obj(got["when"])["zone"] == "Europe/Oslo" && obj(got["when"])["start"] == "10:00", "the time where the event is")
 }
+
+// One changed date has no rule of its own: the page is given the rule of its series.
+func TestEventDetailOfAChangedDateHasTheRuleOfItsSeries(t *testing.T) {
+	p := viewHost(t)
+	id, starts := standup(p)
+	got := obj(p.write("PATCH", "/api/events/olga@example.org/"+id, p.olga, meeting("Stand-up", object{"scope": "this", "originalStartMs": ms(starts[1]), "version": 0,
+		"start": "2027-03-17T11:00", "end": "2027-03-17T12:00", "guests": []object{{"email": "gus@example.org"}, {"email": "eve@example.org"}}}), 200)["event"])
+	path := detailPath("olga@example.org", str(got["id"]))
+	detail, _ := p.h.call("GET", path, p.olga, nil, 200)
+	series := obj(detail["series"])
+	check(t, len(stringsOf(series["recurrence"])) > 0 && strings.HasPrefix(stringsOf(series["recurrence"])[0], "RRULE:FREQ=WEEKLY"), "the rule of the series")
+	check(t, series["start"] == "2027-03-10", "the first day of the series: "+str(series["start"]))
+	detail, _ = p.h.call("GET", path, p.gus, nil, 200)
+	check(t, detail["series"] != nil, "a guest of the series reads its rule")
+	detail, _ = p.h.call("GET", path, p.eve, nil, 200)
+	check(t, detail["series"] == nil, "a guest of the one date does not")
+	detail, _ = p.h.call("GET", detailPath("olga@example.org", id), p.olga, nil, 200)
+	check(t, detail["series"] == nil, "the series itself has its own rule")
+}

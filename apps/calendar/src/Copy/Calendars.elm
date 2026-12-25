@@ -34,7 +34,11 @@ module Copy.Calendars exposing
     , shareLater
     , shareWithPeople
     , sharedWithYou
+    , stopConfirm
+    , stopHelp
     , stopSharingWith
+    , stopTitle
+    , stopped
     )
 
 {-| The texts of the calendar dialog and of sharing, in English and Norwegian.
@@ -225,6 +229,28 @@ accessFor l who =
 stopSharingWith : Locale -> String -> String
 stopSharingWith l who =
     t l "Stop sharing with " "Slutt å dele med " ++ who
+
+
+stopTitle : Locale -> String -> String
+stopTitle l who =
+    t l ("Stop sharing with " ++ who ++ "?") ("Slutte å dele med " ++ who ++ "?")
+
+
+stopHelp : Locale -> String -> String
+stopHelp l who =
+    t l
+        (who ++ " loses the access to this calendar at once. To give it back you send a new invitation, which " ++ who ++ " must accept.")
+        (who ++ " mister tilgangen til kalenderen med en gang. For å gi den tilbake sender du en ny invitasjon, som " ++ who ++ " må godta.")
+
+
+stopConfirm : Locale -> String
+stopConfirm l =
+    t l "Stop sharing" "Slutt å dele"
+
+
+stopped : Locale -> String -> String
+stopped l who =
+    t l ("The calendar is no longer shared with " ++ who ++ ".") ("Kalenderen deles ikke lenger med " ++ who ++ ".")
 
 
 addPerson : Locale -> String

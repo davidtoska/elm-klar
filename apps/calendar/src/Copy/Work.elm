@@ -36,6 +36,7 @@ module Copy.Work exposing
     , latest
     , latestHelp
     , leadership
+    , leftList
     , mine
     , myInvitations
     , myOpen
@@ -645,6 +646,13 @@ latestHelp =
 checklistStart : Locale -> String
 checklistStart =
     t "Prepare deliverable\nVerify with the team" "Forbered leveransen\nKontroller med teamet"
+
+
+leftList : Locale -> String -> String
+leftList l now =
+    t ("This task has left the list above, where the filters no longer match it. Its status is now: " ++ now ++ ".")
+        ("Oppgaven er ute av listen over, for filtrene passer ikke lenger. Statusen er nå: " ++ now ++ ".")
+        l
 
 
 saved : Locale -> String

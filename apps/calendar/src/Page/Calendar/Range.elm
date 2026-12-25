@@ -1,6 +1,7 @@
 module Page.Calendar.Range exposing
     ( fetchRange
     , newDay
+    , shows
     , spanOf
     , step
     , visibleRange
@@ -102,6 +103,17 @@ visibleRange model =
                     TimeGrid.visibleRange model.grid
             in
             ( range.from, Date.addDays 1 range.to )
+
+
+{-| Is a date on screen?
+-}
+shows : Shown a -> Date -> Bool
+shows model date =
+    let
+        ( from, to ) =
+            visibleRange model
+    in
+    Date.compare date from /= LT && Date.compare date to == LT
 
 
 {-| The day a new event is proposed on: the day the person stands on. A week that was only paged to

@@ -231,3 +231,58 @@ test('the inbox in Norwegian on a phone, and an auditor who may only read', { ti
   assert.equal(await page.evaluate("!!document.querySelector('#invitation-accepted, #invitations-select, #invitation-queue input[type=checkbox]')"), false, 'no answers to press');
   assert.deepEqual(problems(), []);
 });
+
+test('the bell leads to the shared calendar itself, and its answer keeps the focus and stays on the page', { timeout: 120000 }, async () => {
+  await as('bob@example.com', 'invitations');
+  await post('api/collaboration/share', { calendarId: 'bob@example.com', email: 'frida@example.com', role: 'reader' }, 200);
+  await as('frida@example.com', 'dashboard');
+  await page.setViewport(1280, 900);
+  await page.click('button[aria-label^="Notifications"],button[aria-label^="Varsler"]');
+  const notice = `[...document.querySelectorAll('a,button')].find(e => e.getClientRects().length && /^bob@example.com invited you/.test(e.textContent.trim()))`;
+  await page.wait(`!!(${notice})`, 'the notification');
+  await page.evaluate(`(${notice}).setAttribute('data-press', '')`);
+  await page.click('[data-press]');
+  await page.wait('location.hash === "#/invitations" && document.activeElement.id.startsWith("share-")', 'the focus on the shared calendar');
+  const accept = "[...document.activeElement.querySelectorAll('button')].find(e => e.textContent.trim() === 'Accept calendar')";
+  assert.equal(await page.evaluate(`(r => r.top > 0 && r.bottom < innerHeight)((${accept}).getBoundingClientRect())`), true, 'its buttons are in sight');
+  await page.evaluate(`(${accept}).focus()`);
+  await page.key('Enter');
+  await page.wait('document.activeElement.id.startsWith("share-") && document.activeElement.innerText.includes("accepted")', 'accepted, and the focus stays at it');
+  await page.wait(`${text}.includes('Saved. Server data refreshed.')`, 'it is told here');
+  await page.click('a[href="#/import"]');
+  await page.wait('location.hash === "#/import" && document.querySelector("main h1")', 'the connections');
+  assert.equal(await page.evaluate(`document.querySelector('main').innerText.includes('Saved. Server data refreshed.')`), false, 'and not there');
+  assert.deepEqual(problems(), []);
+});
+
+test('a task that is started under "To do" stays open until it is sent for approval', { timeout: 120000 }, async () => {
+  await as('cleo@example.com', 'invitations');
+  // The case before this one left her in Norwegian.
+  assert.equal(await page.evaluate("fetch('api/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'inbox-test-english' }, body: JSON.stringify({ locale: 'en' }) }).then(r => r.status)"), 200);
+  await as('cleo@example.com', 'workplace');
+  await page.setViewport(1280, 900);
+  await page.click('[role=tab]', 'Tasks');
+  await page.wait(`[...document.querySelectorAll('main label')].some(e => e.textContent.trim() === 'To do')`, 'the filters');
+  await page.click('main label', 'Assigned to me');
+  await page.click('main label', 'To do');
+  const open = '[...document.querySelectorAll("main button")].find(e => e.textContent.trim() === "Open task" && !e.closest("[inert]"))';
+  await page.wait(`!!(${open}) && [...document.querySelectorAll('main [role=row], main tr')].slice(1).every(r => !/In progress|Done|In review/.test(r.innerText))`, 'only what is to do');
+  await page.click('main button', 'Open task');
+  await page.wait('!!document.querySelector("[id^=work-task-]")', 'the details');
+  await page.click('main button', 'Start work');
+  await page.wait('document.querySelector("[id^=work-task-]")?.innerText.includes("This task has left the list above")', 'open, and it is told that it left the list');
+  const boxes = await page.evaluate('document.querySelectorAll("[id^=work-check-]").length');
+  for (let i = 0; i < boxes; i++) {
+    await page.wait(`document.querySelectorAll('[id^=work-check-]').length === ${boxes}`, 'the checklist');
+    await page.evaluate(`document.querySelectorAll('[id^=work-check-]')[${i}].focus()`);
+    await page.key(' ');
+    await page.wait(`document.querySelectorAll('[id^=work-check-]')[${i}]?.checked`, `step ${i + 1}`);
+  }
+  await page.wait("[...document.querySelectorAll('main button')].some(e => e.textContent.trim() === 'Request approval' && e.getAttribute('aria-disabled') !== 'true' && !e.disabled)", 'ready to be sent');
+  await page.click('main button', 'Request approval');
+  await page.wait('document.activeElement.id.startsWith("work-task-") && document.activeElement.innerText.includes("In review")', 'sent, still open, with the focus');
+  // Another list is the person's own choice, and closes it.
+  await page.click('main label', 'Rejected');
+  await page.wait('!document.querySelector("[id^=work-task-]")', 'closed by another filter');
+  assert.deepEqual(problems(), []);
+});

@@ -26,6 +26,7 @@ type alias Notification =
     , note : String
     , room : String
     , location : String
+    , shareId : String
     }
 
 
@@ -93,3 +94,4 @@ decoder =
             (Decode.oneOf [ Decode.at [ "data", "comment" ] Decode.string, Decode.at [ "data", "reason" ] Decode.string, Decode.succeed "" ])
         |> data "room"
         |> data "location"
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "shareId" Decode.string, Decode.succeed "" ])

@@ -138,7 +138,9 @@ update ctx msg model =
             in
             ( { model | dialog = dialog, pending = Nothing }
             , Cmd.map DialogMsg cmd
-            , [ Notify Theme.Success text, Deleted, Reload, ModalClosed ]
+            , [ Notify Theme.Success text, Deleted, Reload ]
+                ++ eventGone model.pending
+                ++ [ ModalClosed ]
                 ++ (case model.pending of
                         Just (DeleteCalendar entry) ->
                             [ CalendarGone entry.id ]
@@ -174,11 +176,23 @@ update ctx msg model =
             in
             ( { model | dialog = dialog, pending = Nothing, keys = WriteKey.confirm model.keys }
             , Cmd.map DialogMsg cmd
-            , [ offer, Deleted, Reload, ModalClosed ]
+            , [ offer, Deleted, Reload ] ++ eventGone model.pending ++ [ ModalClosed ]
             )
 
         Cancelled _ (Err failure) ->
             ( { model | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog, keys = WriteKey.confirm model.keys }, Cmd.none, [] )
+
+
+{-| The calendar is told which event is gone, so that it can give the focus to another.
+-}
+eventGone : Maybe Pending -> List Out
+eventGone pending =
+    case pending of
+        Just (DeleteEvent occ) ->
+            [ EventGone occ ]
+
+        _ ->
+            []
 
 
 {-| An occurrence of a series as the server sent it (not an exception of one): its event

@@ -514,3 +514,21 @@ Gaps in Klar that were met, not worked around:
 - `TimeGrid` at a full hour: the label of now covers the upper half of the hour's label, so "08:00" stands twice.
 - `Form.finish` with `Rejected []` still moves the focus to the empty summary of a form with steps, so the booking wizard leaves that
   command out.
+
+## The second final test (25 Dec 2026)
+
+Nine findings, all real, all faults of the application:
+
+- A place for the focus must be there before the control goes away. The answer to a shared calendar, an event deleted from its dialog and
+  "Stop sharing" each took the focused button away. The first two now name their target when the write is done; "Stop sharing" asks first
+  (`CalendarSettings.Stop`), as "Delegates" does.
+- After a delete the focus must be asked for in the same update that closes the dialogs. Asked for when the events were read again, a few
+  frames later, it was taken back: the closing dialog tries its opener and the elements that had the focus before, one frame each, and
+  ends at the start of the page. `Page.Calendar.Gone.nearest` chooses the event, and never one of the same series.
+- A list with a filter is not the place that decides whether a task is open. `api/workplace` sends the open task beside the list.
+- One submission drawn on two pages tells on both. `Connections.outcome` draws it only where its write belongs, and a success is
+  forgotten when another page opens.
+- A row of form fields is `Layout.alignStart`, so a message moves no neighbour; only the remove button after them stands at the end.
+
+Gap in Klar that was met: the reference of `Layout.id` calls it "the target of `Klar.focus`", but the element has no `tabindex`, so the
+focus never arrives and nothing says so. `Card.id` takes the focus, and is what the shared calendars use.

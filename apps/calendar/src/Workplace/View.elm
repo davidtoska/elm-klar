@@ -110,7 +110,7 @@ placeOf model =
                 AtTop
 
         ( Just ( path, _ ), Just data ) ->
-            if (tab == Tasks || tab == Approvals) && path == "/tasks/" ++ model.selected && List.any (\task -> task.id == model.selected) data.tasks then
+            if (tab == Tasks || tab == Approvals) && path == "/tasks/" ++ model.selected && Workplace.openTask model data /= Nothing then
                 InTask
 
             else
@@ -274,7 +274,7 @@ taskPage ctx model data =
                 ]
             ]
             (Table.setPage (model.page + 1) model.table)
-        , data.tasks |> List.filter (\t -> t.id == model.selected) |> List.head |> Maybe.map (taskCard ctx model data) |> Maybe.withDefault (Html.text "")
+        , Workplace.openTask model data |> Maybe.map (taskCard ctx model data) |> Maybe.withDefault (Html.text "")
         ]
 
 
@@ -372,6 +372,11 @@ taskDetail ctx model data task =
 
           else
             Html.text ""
+        , if List.any (\t -> t.id == task.id) data.tasks then
+            Html.text ""
+
+          else
+            Text.secondary (Copy.leftList l (Copy.statusName l task.status))
         , case task.rejection of
             Just rejection ->
                 Alert.view [ Alert.tone Theme.Warning, Alert.title (Copy.rejectedBy l rejection.approver (shownTime ctx rejection.at)), Alert.settings ctx.settings ] rejection.comment

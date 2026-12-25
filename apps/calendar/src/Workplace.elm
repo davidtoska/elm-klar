@@ -1,4 +1,4 @@
-module Workplace exposing (Model, Msg(..), Section(..), Snapshot, Task, busy, checklist, commentId, field, init, isNewProject, load, problem, update, withClock)
+module Workplace exposing (Model, Msg(..), Section(..), Snapshot, Task, busy, checklist, commentId, field, init, isNewProject, left, load, openTask, problem, update, withClock)
 
 {-| An independent Klar consumer: only generated public references were used.
 The server owns permissions, SQL pages, versions and approval transitions.
@@ -86,6 +86,7 @@ type alias Snapshot =
     , employees : List Employee
     , employeeTotal : Int
     , tasks : List Task
+    , opened : Maybe Task
     , total : Int
     , page : Int
     , stats : Dict String Int
@@ -106,6 +107,8 @@ type alias Model =
     , page : Int
     , ticket : Int
     , selected : String
+    , narrowed : Bool
+    , acted : String
     , draft : Dict String String
     , newProject : Autocomplete.State String
     , problems : List ( String, Copy.Need )
@@ -138,6 +141,8 @@ init session =
     , page = 0
     , ticket = 0
     , selected = ""
+    , narrowed = False
+    , acted = ""
     , draft = Dict.fromList [ ( "priority", "normal" ) ]
     , newProject = Autocomplete.init "work-project"
     , problems = []
@@ -187,6 +192,18 @@ type Msg
     | Compose
     | TableMsg Table.Msg
     | EmployeeTableMsg Table.Msg
+
+
+{-| The task the person has open: from the page of the list, or from beside it when its own change took it
+out of what the filters let through.
+-}
+openTask : Model -> Snapshot -> Maybe Task
+openTask model data =
+    if model.selected == "" then
+        Nothing
+
+    else
+        (data.tasks ++ List.filterMap identity [ data.opened ]) |> List.filter (\task -> task.id == model.selected) |> List.head
 
 
 busy : Model -> Bool
@@ -333,6 +350,7 @@ load model =
                      else
                         "false"
                     )
+                , Url.string "open" model.selected
                 , Url.int "page" model.page
                 , Url.string "sort" (Table.sort model.table |> List.head |> Maybe.map (Tuple.first >> Table.columnName) |> Maybe.withDefault "due")
                 , Url.string "direction"
@@ -347,6 +365,18 @@ load model =
     ( { model | data = Remote.refresh model.data, ticket = ticket, table = Table.setPage (model.page + 1) model.table }
     , Api.workplace "GET" query Nothing snapshotDecoder (Loaded ticket)
     )
+
+
+{-| Another page is open: what was told about a write that is done is not told again.
+-}
+left : Model -> Model
+left model =
+    case Submission.status model.submission of
+        FormLayout.Succeeded _ ->
+            { model | submission = Submission.reset model.submission }
+
+        _ ->
+            model
 
 
 write : String -> E.Value -> Model -> ( Model, Cmd Msg )
@@ -381,7 +411,12 @@ taskWrite : Task -> String -> List ( String, E.Value ) -> Model -> ( Model, Cmd 
 taskWrite task action extras model =
     write ("/tasks/" ++ task.id)
         (E.object ([ ( "version", E.int task.version ), ( "action", E.string action ) ] ++ extras))
-        model
+        (if busy model then
+            model
+
+         else
+            { model | acted = action }
+        )
 
 
 update : Locale -> Msg -> Model -> ( Model, Cmd Msg )
@@ -397,7 +432,7 @@ update l msg model =
 
                 ( next, request ) =
                     if Table.query table /= Table.query model.table then
-                        load { model | table = table, page = Table.page table - 1 }
+                        load { model | table = table, page = Table.page table - 1, narrowed = True }
 
                     else
                         ( { model | table = table }, Cmd.none )
@@ -417,17 +452,28 @@ update l msg model =
             else
                 let
                     next =
-                        { model | data = Remote.settle model.data result }
+                        { model | data = Remote.settle model.data result, narrowed = False, acted = "" }
 
                     listed =
                         Remote.toMaybe next.data |> Maybe.map (.tasks >> List.any (\task -> task.id == model.selected)) |> Maybe.withDefault True
+
+                    known =
+                        Remote.toMaybe next.data |> Maybe.map (openTask model >> (/=) Nothing) |> Maybe.withDefault True
                 in
-                if model.selected == "" || listed then
-                    ( next, Cmd.none )
+                if model.selected /= "" && not known then
+                    ( { next | selected = "" }, Klar.focus "work-data" NoOp )
+
+                else if model.narrowed && not listed then
+                    -- The person chose another list, and the focus is where it was chosen. A task that left the
+                    -- list by its own change (started under "To do") stays open.
+                    ( { next | selected = "" }, Cmd.none )
+
+                else if List.member model.acted [ "submit", "approve", "reject", "reopen", "schedule" ] then
+                    -- The button that was pressed goes away with the step it took.
+                    ( next, Klar.focus ("work-task-" ++ model.selected) NoOp )
 
                 else
-                    -- The open task left the list (approved, or filtered away), and the focus went with it.
-                    ( { next | selected = "" }, Klar.focus "work-data" NoOp )
+                    ( next, Cmd.none )
 
         TabMsg inner ->
             let
@@ -435,24 +481,24 @@ update l msg model =
                     Tabs.update inner model.tabs
 
                 ( next, request ) =
-                    load { model | tabs = tabs, page = 0 }
+                    load { model | tabs = tabs, page = 0, narrowed = True }
             in
             ( next, Cmd.batch [ Cmd.map TabMsg cmd, request ] )
 
         Query text ->
-            ( { model | query = text, page = 0 }, Cmd.none )
+            ( { model | query = text, page = 0, narrowed = True }, Cmd.none )
 
         PeopleQuery text ->
             ( { model | peopleQuery = text, page = 0 }, Cmd.none )
 
         Status status ->
-            load { model | status = status, page = 0 }
+            load { model | status = status, page = 0, narrowed = True }
 
         SetProject project ->
-            load { model | project = project, page = 0, tabs = Tabs.setActive Tasks model.tabs }
+            load { model | project = project, page = 0, tabs = Tabs.setActive Tasks model.tabs, narrowed = True }
 
         Mine value ->
-            load { model | mine = value, page = 0 }
+            load { model | mine = value, page = 0, narrowed = True }
 
         Page page ->
             load { model | page = page, selected = "" }
@@ -624,10 +670,10 @@ update l msg model =
 
                 ( loaded, request ) =
                     if Result.toMaybe result == Just () then
-                        load (cleared next)
+                        load (cleared { next | narrowed = False })
 
                     else
-                        ( next, Cmd.none )
+                        ( { next | acted = "" }, Cmd.none )
             in
             ( loaded, Cmd.batch [ Cmd.map SubmissionMsg cmd, request ] )
 
@@ -710,6 +756,7 @@ snapshotDecoder =
         |> andMap (D.field "employees" (D.list employeeDecoder))
         |> andMap (D.field "employeeTotal" D.int)
         |> andMap (D.field "tasks" (D.list taskDecoder))
+        |> andMap (D.maybe (D.field "opened" taskDecoder))
         |> andMap (D.field "total" D.int)
         |> andMap (D.field "page" D.int)
         |> andMap (D.field "stats" (D.dict D.int))

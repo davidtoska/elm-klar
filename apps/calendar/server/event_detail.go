@@ -152,6 +152,11 @@ func eventDetailRoute(c *Ctx) (any, error) {
 	} else {
 		answer["seriesStart"] = isoOfDay(int(col.start / 86400))
 	}
+	if parent := str(ev["recurringEventId"]); parent != "" {
+		if err = fillSeries(c, answer, cal, parent, role); err != nil {
+			return nil, err
+		}
+	}
 	if mine := myAttendee(ev, me.Email); mine != nil && !cal.External && !organizes(ev, me.Email) {
 		answer["canReply"] = col.status != "cancelled" && c.user.can("calendar.write")
 		answer["comment"] = str(mine["comment"])
@@ -171,6 +176,25 @@ func eventDetailRoute(c *Ctx) (any, error) {
 	}
 	answer["trail"] = trail
 	return answer, nil
+}
+
+// fillSeries writes the rule of the series a changed date belongs to, for a viewer who may read the
+// series itself: the changed date carries no rule of its own.
+func fillSeries(c *Ctx, answer object, cal *calendar, parent, role string) error {
+	series, err := eventByID(c.tx, cal.ID, parent)
+	if err != nil || series == nil {
+		return err
+	}
+	col := columnsOf(cal, series)
+	if maskLevelOf(role, col.visibility) != maskNone || role == "attendee" && myAttendee(series, c.user.Email) == nil {
+		return nil
+	}
+	start := time.Unix(col.start, 0).In(location(col.zone)).Format("2006-01-02")
+	if col.allDay {
+		start = isoOfDay(int(col.start / 86400))
+	}
+	answer["series"] = object{"recurrence": stringsOf(series["recurrence"]), "start": start}
+	return nil
 }
 
 func zoneDayOf(zone string, unix int64) int {

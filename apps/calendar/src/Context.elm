@@ -70,6 +70,8 @@ type Out
     | Answer Event ResponseStatus
     | ModalClosed
     | Deleted
+    | EventGone Occurrence
+    | ShowShare String
     | Go String
     | SessionLost
     | OpenDaysAway String

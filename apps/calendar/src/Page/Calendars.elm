@@ -203,7 +203,7 @@ hasFeeds item =
 
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
-    Feeds.overlays ctx model.feeds |> List.map (Overlay.map FeedsMsg)
+    List.map (Overlay.map FeedsMsg) (Feeds.overlays ctx model.feeds) ++ List.map (Overlay.map FormMsg) (CalendarSettings.overlaysPage ctx model.form)
 
 
 view : Context -> Model -> Html Msg

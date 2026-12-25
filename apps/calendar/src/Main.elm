@@ -588,7 +588,7 @@ addressChanged url shell shellCmd model =
                 _ ->
                     model.calendar
     in
-    ( { model | calendar = calendar, page = page, route = route, eventsQuery = Route.eventsQuery url, shell = AppShell.setPage (navEntries model) (Navigation.navPage page) shell }
+    ( { model | calendar = calendar, work = Work.left model.work, page = page, route = route, eventsQuery = Route.eventsQuery url, shell = AppShell.setPage (navEntries model) (Navigation.navPage page) shell }
     , Cmd.batch
         [ shellCmd
         , if not (isSignedIn model) then
@@ -691,6 +691,12 @@ applyOut out model =
 
         EntryChanged entry ->
             ( { model | calendar = CalendarState.replaceEntry entry model.calendar }, Cmd.none )
+
+        ShowShare id ->
+            Work.showShare id model.work |> Tuple.mapBoth (\s -> { model | work = s }) (Cmd.map WorkMsg)
+
+        EventGone occ ->
+            withContext model (\ctx -> Calendar.gone ctx occ model.calendar |> Tuple.mapBoth (\s -> { model | calendar = s }) (Cmd.map CalendarMsg))
 
         ModalClosed ->
             Calendar.returnFocus model.calendar

@@ -1,4 +1,4 @@
-module CalendarSettings exposing (Model, Msg(..), close, init, initPage, isOpen, openNew, openPage, openSettings, shows, update, view, viewPage)
+module CalendarSettings exposing (Model, Msg(..), close, init, initPage, isOpen, openNew, openPage, openSettings, overlaysPage, shows, update, view, viewPage)
 
 {-| The calendar dialog: a new calendar, or the settings of one (name, color, export)
 and, for its owner, who it is shared with.
@@ -13,6 +13,8 @@ delete, reload the lists, replace a list entry) it hands to `Main` as an `Out`.
 
 import Api exposing (AclRule)
 import Api.EventEdit
+import CalendarSettings.Sharing as Sharing
+import CalendarSettings.Stop as Stop
 import Context exposing (Context, Out(..))
 import Copy.Calendars as Copy
 import Copy.Settings
@@ -23,28 +25,23 @@ import Html.Attributes as Attr
 import Ics
 import Json.Decode as Decode
 import Json.Encode as Encode
-import Klar.Alert as Alert
-import Klar.Avatar as Avatar
-import Klar.Badge as Badge
+import Klar
 import Klar.Button as Button
-import Klar.Card as Card
 import Klar.Color as Color
 import Klar.Date as Date
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.ListItem as ListItem
 import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Problem, Remote(..))
-import Klar.RemoteView as RemoteView
-import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Queue
 import Time
 import Ui
 import WriteKey
@@ -72,6 +69,7 @@ type alias Model =
     { modal : Modal.State
     , form : Form
     , discard : Discard.Model
+    , stop : Stop.Model
     , writeKey : WriteKey.State
     }
 
@@ -96,7 +94,9 @@ type Msg
     | ShareRole String
     | Share
     | ChangeRole AclRule String
-    | RemoveRule AclRule
+    | AskStop Stop.Person
+    | StopMsg Stop.Msg
+    | Focused
     | GotAclChange (Result Problem ())
     | AskDelete CalendarEntry
     | AskRemove CalendarEntry
@@ -115,13 +115,7 @@ emptyForm ids =
     , zones = []
     , acl = NotAsked
     , shareWith =
-        Select.init
-            (if ids == dialogIds then
-                "share-with"
-
-             else
-                ids ++ "-share-with"
-            )
+        Select.init (shareWithId ids)
     , shareRole = "reader"
     , invited = Nothing
     , problem = Nothing
@@ -130,11 +124,21 @@ emptyForm ids =
     }
 
 
+shareWithId : String -> String
+shareWithId ids =
+    if ids == dialogIds then
+        "share-with"
+
+    else
+        ids ++ "-share-with"
+
+
 init : Model
 init =
     { modal = Modal.init "calendar-settings"
     , form = emptyForm dialogIds
     , discard = Discard.init "calendar-discard"
+    , stop = Stop.init dialogIds
     , writeKey = WriteKey.init "calendar-settings"
     }
 
@@ -146,6 +150,7 @@ initPage =
     { modal = Modal.init "calendar-page-dialog"
     , form = emptyForm pageIds
     , discard = Discard.init "calendar-page-discard"
+    , stop = Stop.init pageIds
     , writeKey = WriteKey.init "calendar-page"
     }
 
@@ -447,13 +452,22 @@ update ctx msg model =
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        RemoveRule rule ->
-            case form.entry of
-                Just entry ->
-                    ( model, Api.aclDelete entry.id rule.id GotAclChange, [] )
+        AskStop person ->
+            Stop.ask person model.stop |> (\( stop, cmd ) -> ( { model | stop = stop }, Cmd.map StopMsg cmd, [] ))
 
-                Nothing ->
-                    ( model, Cmd.none, [] )
+        StopMsg inner ->
+            case Stop.update (Maybe.map .id form.entry |> Maybe.withDefault "") inner model.stop of
+                ( stop, cmd, Nothing ) ->
+                    ( { model | stop = stop }, Cmd.map StopMsg cmd, [] )
+
+                ( stop, cmd, Just person ) ->
+                    ( { model | stop = stop, form = { form | acl = Remote.map (List.filter (\rule -> rule.id /= person.ruleId)) form.acl } }
+                    , Cmd.batch [ Cmd.map StopMsg cmd, Klar.focus (afterStop ctx person form) Focused ]
+                    , [ Notify Theme.Success (Copy.stopped l person.name), Reload ]
+                    )
+
+        Focused ->
+            ( model, Cmd.none, [] )
 
         GotAclChange (Ok ()) ->
             case form.entry of
@@ -498,6 +512,19 @@ update ctx msg model =
             ( model, Cmd.none, [ Notify Theme.Danger (Api.message l problem) ] )
 
 
+{-| The button that was pressed goes with its row: the focus goes to the next person's, or else to the field
+for one more.
+-}
+afterStop : Context -> Stop.Person -> Form -> String
+afterStop ctx person form =
+    Remote.withDefault [] form.acl
+        |> List.map .email
+        |> List.filter ((/=) ctx.user.email)
+        |> Queue.onward identity { open = Nothing, answered = [ person.email ] } ((/=) person.email)
+        |> Maybe.map (Stop.buttonId form.ids)
+        |> Maybe.withDefault (shareWithId form.ids)
+
+
 withNoOut : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )
 withNoOut ( model, cmd ) =
     ( model, cmd, [] )
@@ -514,7 +541,14 @@ started ctx =
 
 view : Context -> Model -> List (Overlay Msg)
 view ctx model =
-    [ viewDialog ctx model, Discard.view ctx model.discard |> Overlay.map DiscardMsg ]
+    [ viewDialog ctx model, Discard.view ctx model.discard |> Overlay.map DiscardMsg, Stop.view ctx model.stop |> Overlay.map StopMsg ]
+
+
+{-| The question the page's form can ask, for `AppShell.overlays`.
+-}
+overlaysPage : Context -> Model -> List (Overlay Msg)
+overlaysPage ctx model =
+    [ Stop.view ctx model.stop |> Overlay.map StopMsg ]
 
 
 viewDialog : Context -> Model -> Overlay Msg
@@ -686,114 +720,9 @@ settingsForm ctx model entry =
             ]
             form.color
         , if owner then
-            viewSharing ctx model entry
+            Sharing.view ctx { retry = GotAclChange (Ok ()), changeRole = ChangeRole, stop = AskStop, person = ShareWithMsg, role = ShareRole, share = Share } form
 
           else
             Html.text ""
         , Text.caption (Copy.calendarId l entry.id)
-        ]
-
-
-roleOptions : Locale -> List (SegmentedControl.Option String)
-roleOptions l =
-    [ SegmentedControl.option "freeBusyReader" (Copy.roleFreeBusy l)
-    , SegmentedControl.option "reader" (Copy.roleDetails l)
-    , SegmentedControl.option "writer" (Copy.roleEdit l)
-    , SegmentedControl.option "owner" (Copy.roleOwner l)
-    ]
-
-
-viewSharing : Context -> Model -> CalendarEntry -> Html Msg
-viewSharing ctx model entry =
-    let
-        l =
-            Context.locale ctx
-
-        form =
-            model.form
-
-        me =
-            ctx.user.email
-
-        shared =
-            Remote.toMaybe form.acl |> Maybe.withDefault [] |> List.map .email
-
-        candidates =
-            ctx.people
-                |> List.filter (\p -> p.email /= me && not (List.member p.email shared))
-                |> List.map (\p -> Select.option p.email p.name |> Select.withDescription p.email)
-    in
-    Card.view [ Card.title (Copy.shareWithPeople l), Card.subtitle (Copy.shareHelp l) ]
-        [ Layout.stack [ Layout.gap 3 ]
-            (RemoteView.view [ RemoteView.settings ctx.settings, RemoteView.onRetry (GotAclChange (Ok ())) ]
-                form.acl
-                (\rules ->
-                    [ ListItem.list [ ListItem.ariaLabel (Copy.peopleWithAccess l), ListItem.bordered ]
-                        (List.map
-                            (\rule ->
-                                let
-                                    person =
-                                        List.filter (\p -> p.email == rule.email) ctx.people |> List.head
-
-                                    label =
-                                        Maybe.map .name person |> Maybe.withDefault rule.email
-                                in
-                                ListItem.view
-                                    [ ListItem.leading (Avatar.view [ Avatar.settings ctx.settings, Avatar.size Theme.Small ] label)
-                                    , ListItem.secondary rule.email
-                                    , ListItem.trailing
-                                        (if rule.email == me then
-                                            [ Badge.view [ Badge.settings ctx.settings ] (Copy.ownerYou l) ]
-
-                                         else
-                                            [ SegmentedControl.view
-                                                [ SegmentedControl.settings ctx.settings
-                                                , SegmentedControl.options (roleOptions l)
-                                                , SegmentedControl.selected (Gcal.accessRoleToString rule.role)
-                                                , SegmentedControl.onChange (ChangeRole rule)
-                                                , SegmentedControl.label (Copy.accessFor l label)
-                                                , SegmentedControl.labelHidden
-                                                , SegmentedControl.size Theme.Small
-                                                ]
-                                            , Button.iconOnly [ Button.ghost, Button.small, Button.onClick (RemoveRule rule) ] Icon.close (Copy.stopSharingWith l label)
-                                            ]
-                                        )
-                                    ]
-                                    label
-                            )
-                            rules
-                        )
-                    ]
-                )
-                ++ [ Layout.row [ Layout.gap 3, Layout.alignEnd, Layout.wrap ]
-                        [ Html.div [ Attr.style "flex" "1 1 240px" ]
-                            [ Select.view ShareWithMsg
-                                [ Select.settings ctx.settings
-                                , Select.label (Copy.addPerson l)
-                                , Select.options candidates
-                                , Select.creatable String.toLower
-                                , Select.placeholder (Copy.nameOrEmail l)
-                                ]
-                                form.shareWith
-                            ]
-                        , SegmentedControl.view
-                            [ SegmentedControl.settings ctx.settings
-                            , SegmentedControl.options (List.take 3 (roleOptions l))
-                            , SegmentedControl.selected form.shareRole
-                            , SegmentedControl.onChange ShareRole
-                            , SegmentedControl.label (Copy.access l)
-                            ]
-                        , Button.view [ Button.settings ctx.settings, Button.primary, Button.icon Icon.share, Button.onClick Share, Button.loading form.busy ] (Copy.share l)
-                        ]
-                   , case ( form.problem, form.invited, form.busy ) of
-                        ( Just problem, _, _ ) ->
-                            Alert.view [ Alert.tone Theme.Danger, Alert.settings ctx.settings ] problem
-
-                        ( Nothing, Just email, False ) ->
-                            Alert.view [ Alert.tone Theme.Success, Alert.compact, Alert.polite, Alert.id "share-sent", Alert.settings ctx.settings ] (Copy.invited l email)
-
-                        _ ->
-                            Html.text ""
-                   ]
-            )
         ]

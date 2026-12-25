@@ -83,12 +83,19 @@ type alias TrailEntry =
     }
 
 
+{-| The rule of the series a changed date belongs to; the changed date has none of its own.
+-}
+type alias Series =
+    { recurrence : List String, start : String }
+
+
 type alias Detail =
     { occurrence : Occurrence
     , calendarName : String
     , description : String
     , recurrence : List String
     , seriesStart : String
+    , series : Maybe Series
     , visibility : String
     , version : Int
     , when : Maybe Local
@@ -184,6 +191,7 @@ decoder =
         |> andMap (optional "description" "" Decode.string)
         |> andMap (optional "recurrence" [] (Decode.list Decode.string))
         |> andMap (optional "seriesStart" "" Decode.string)
+        |> andMap (Decode.maybe (Decode.field "series" (Decode.map2 Series (Decode.field "recurrence" (Decode.list Decode.string)) (Decode.field "start" Decode.string))))
         |> andMap (optional "visibility" "default" Decode.string)
         |> andMap (optional "version" 0 Decode.int)
         |> andMap (Decode.maybe (Decode.field "when" localDecoder))

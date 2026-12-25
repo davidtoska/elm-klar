@@ -196,9 +196,11 @@ dayList ctx config model =
 calendarSection : Context -> { a | toMsg : Msg -> msg, onSettings : CalendarEntry -> msg } -> String -> Maybe (Html msg) -> List CalendarEntry -> Html msg
 calendarSection ctx config title action list =
     Html.section [ Attr.attribute "aria-label" title ]
-        [ Layout.row [ Layout.alignCenter, Layout.justifyBetween ]
-            [ Text.overline title, Maybe.withDefault (Html.text "") action ]
-        , Layout.stack [ Layout.gap 1 ] (List.map (calendarRow ctx config) list)
+        [ Layout.stack [ Layout.gap 2 ]
+            [ Layout.row [ Layout.alignCenter, Layout.justifyBetween ]
+                [ Text.overline title, Maybe.withDefault (Html.text "") action ]
+            , Layout.stack [ Layout.gap 1 ] (List.map (calendarRow ctx config) list)
+            ]
         ]
 
 
@@ -208,7 +210,8 @@ calendarRow ctx config entry =
         l =
             Context.locale ctx
     in
-    Layout.row [ Layout.alignCenter, Layout.gap 2 ]
+    -- A long name takes two lines: the mark, the checkbox and the gear stay at the first.
+    Layout.row [ Layout.alignBaseline, Layout.gap 2 ]
         [ Ui.swatch entry.backgroundColor
         , Html.div [ Attr.style "flex" "1", Attr.style "min-width" "0" ]
             [ Checkbox.view

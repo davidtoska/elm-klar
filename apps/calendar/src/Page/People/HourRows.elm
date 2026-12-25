@@ -88,10 +88,13 @@ view ctx v hours state =
             Remote.Loaded (List.map (\n -> Select.option n (Locale.weekdayLong l n)) (List.range 1 7))
 
         row position fields =
-            Layout.row [ Layout.gap 2, Layout.alignEnd, Layout.wrap ]
-                [ Layout.stack [ Layout.width 160 ] [ Form.select v fields.day days [] ]
-                , Form.timePicker v fields.from [ TimePicker.settings ctx.settings ]
-                , Form.timePicker v fields.to [ TimePicker.settings ctx.settings ]
+            Layout.row [ Layout.gap 2, Layout.alignEnd ]
+                [ -- The fields stand in line at the top, so a message under one of them moves none of the others.
+                  Layout.row [ Layout.gap 2, Layout.alignStart, Layout.wrap ]
+                    [ Layout.stack [ Layout.width 160 ] [ Form.select v fields.day days [] ]
+                    , Form.timePicker v fields.from [ TimePicker.settings ctx.settings ]
+                    , Form.timePicker v fields.to [ TimePicker.settings ctx.settings ]
+                    ]
                 , Form.removeRow v hours position []
                 ]
     in

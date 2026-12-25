@@ -306,3 +306,12 @@ func TestGoogleExceptionProjection(t *testing.T) {
 	delete(c.Events, "moved")
 	check(t, len(stringsOf(googleProjection(c)["series"]["recurrence"])) == 1, "removed exception leaves no permanent exclusion")
 }
+
+// The notification of a shared calendar says which share it is about, so the bell can lead to it.
+func TestShareNotificationNamesTheShare(t *testing.T) {
+	p := viewHost(t)
+	share, _ := p.h.call("POST", "/api/collaboration/share", p.olga, object{"calendarId": "olga@example.org", "email": "gus@example.org", "role": "reader"}, 200)
+	list, _ := p.h.call("GET", "/api/notifications", p.gus, nil, 200)
+	rows := objects(list["items"])
+	check(t, len(rows) == 1 && rows[0]["shareId"] == share["id"], "the notification names the share")
+}

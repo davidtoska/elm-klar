@@ -1,7 +1,7 @@
 module Page.Calendar exposing
     ( Model, Msg(..), update, overlays, measure, subscriptions
     , enter, openDemoWeek, adopt, loadCalendars, refresh, quietly, tick, setSecondZone
-    , returnFocus, scrollToMorning
+    , gone, returnFocus, scrollToMorning
     )
 
 {-| The calendar page: the grid (day, work week, week, month) or the agenda, moving
@@ -13,7 +13,7 @@ modules; this one asks for them through `Out`.
 
 @docs Model, Msg, update, overlays, measure, subscriptions
 @docs enter, openDemoWeek, adopt, loadCalendars, refresh, quietly, tick, setSecondZone
-@docs returnFocus, scrollToMorning
+@docs gone, returnFocus, scrollToMorning
 
 -}
 
@@ -29,6 +29,7 @@ import Gcal exposing (CalendarEntry, Event, EventTime(..), ResponseStatus)
 import Http
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar
 import Klar.Calendar as Calendar
 import Klar.ContextMenu as ContextMenu
 import Klar.Date as Date exposing (Date)
@@ -40,10 +41,11 @@ import Occurrence exposing (Occurrence)
 import Page.Calendar.Choices as Choices exposing (Choices)
 import Page.Calendar.Colleague as Colleague
 import Page.Calendar.Draft as Draft
+import Page.Calendar.Gone as Gone
 import Page.Calendar.Load as Load
 import Page.Calendar.Move as Move
 import Page.Calendar.Narrow as Narrow
-import Page.Calendar.Range exposing (fetchRange, newDay, step)
+import Page.Calendar.Range exposing (fetchRange, newDay, shows, step)
 import Page.Calendar.State as State exposing (occurrences, primaryId, replaceEntry, showFocus)
 import Route exposing (Mode(..), modeFromKey)
 import Task
@@ -90,6 +92,7 @@ type Msg
     | NarrowMsg Narrow.Msg
     | OpenLists
     | ColleagueMsg Colleague.Msg
+    | Focused
 
 
 {-| The width of the window decides how many days a week shows.
@@ -537,6 +540,9 @@ handle ctx msg model =
                         |> Tuple.mapSecond (\c -> Cmd.batch [ c, Cmd.map NarrowMsg cmd ])
                         |> plain
 
+        Focused ->
+            ( model, Cmd.none, [] )
+
         OpenNew ->
             openNew ctx (newDay ctx.today model) model
 
@@ -668,6 +674,25 @@ returnFocus model =
 
         Nothing ->
             ( model, Cmd.none )
+
+
+{-| An event was deleted: the one nearest to it gets the focus, and with none on screen the grid, or the
+button under the agenda. It is asked for with the dialogs that close, before the events are read again:
+later the dialogs would have the last word, and they only know the event that is gone.
+-}
+gone : Context -> Occurrence -> Model -> ( Model, Cmd Msg )
+gone ctx occ model =
+    ( { model | returnTo = Nothing }
+    , case ( model.mode, Gone.nearest occ (occurrences ctx.zone model |> List.filter (.date >> shows model)) ) of
+        ( AgendaMode, next ) ->
+            Klar.focus (next |> Maybe.map Agenda.openerId |> Maybe.withDefault Agenda.moreId) Focused
+
+        ( _, Just next ) ->
+            Cmd.map GridMsg (TimeGrid.focusEvent Occurrence.ids next.key model.grid)
+
+        ( _, Nothing ) ->
+            Cmd.map GridMsg (TimeGrid.focus model.grid)
+    )
 
 
 {-| The occurrence of a grid event, among those fetched (a held event may have

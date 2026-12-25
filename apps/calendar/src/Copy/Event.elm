@@ -28,6 +28,7 @@ module Copy.Event exposing
     , noRoomOnDate
     , notFoundDescription
     , notFoundTitle
+    , oneOfSeries
     , openPage
     , optional
     , organiser
@@ -317,6 +318,14 @@ doesNotRepeat l =
 unsupportedRule : Locale -> String
 unsupportedRule l =
     t l "Repeats by a rule this page cannot show" "Gjentas etter en regel denne siden ikke kan vise"
+
+
+{-| One changed date of a series, with the rule of the series when it is known.
+-}
+oneOfSeries : Locale -> Maybe String -> String
+oneOfSeries l rule =
+    t l "One changed date of a series" "Én endret dato i en serie"
+        ++ (Maybe.map ((++) ": ") rule |> Maybe.withDefault "")
 
 
 changedOccurrence : Locale -> String

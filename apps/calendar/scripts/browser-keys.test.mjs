@@ -290,3 +290,26 @@ test('the palette: week 51 lands on 14 December, an event is found on the server
   await page.setViewport(1280, 900);
   assert.deepEqual(problems(), []);
 });
+
+test('an event is deleted with the keys: the focus goes to the nearest one, in the week and in the agenda', { timeout: 120000 }, async () => {
+  await open('ada@example.com', 'events');
+  for (const [view, title] of [['week/2026-12-16', 'Goes from the week'], ['agenda/2026-12-16', 'Goes from the agenda']]) {
+    assert.equal((await send('POST', 'api/events', { title, start: '2026-12-16T17:00', end: '2026-12-16T17:30', zone: 'Europe/Oslo' })).status, 201);
+    await load(view);
+    await page.wait(`!!(${eventNamed(title)})`, title);
+    await page.evaluate(`(${eventNamed(title)}).focus()`);
+    await page.key('Enter');
+    await page.wait('!!document.querySelector("#details-delete")', 'its dialog');
+    await page.evaluate('document.querySelector("#details-delete").focus()');
+    await page.key('Enter');
+    await page.wait('!!document.querySelector("#confirm-confirm")', 'the question');
+    await page.evaluate('document.querySelector("#confirm-confirm").focus()');
+    await page.key('Enter');
+    await page.wait(`!document.querySelector('[role=dialog],[role=alertdialog]') && !(${eventNamed(title)})`, 'gone');
+    await page.wait('/^(calendar-grid-event-|occurrence-)/.test(document.activeElement.id)', `${view}: the focus on another event`);
+    // The dialogs give the focus back over some frames: it is still there after them.
+    await new Promise(done => setTimeout(done, 400));
+    assert.match(await page.evaluate('document.activeElement.id'), /^(calendar-grid-event-|occurrence-)/);
+  }
+  assert.deepEqual(problems(), []);
+});

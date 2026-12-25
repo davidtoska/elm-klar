@@ -73,6 +73,10 @@ func (a *application) workSnapshot(tx *sql.Tx, q *request, me workEmployee) (obj
 	if err != nil {
 		return nil, err
 	}
+	opened, err := openedTask(tx, v.Get("open"))
+	if err != nil {
+		return nil, err
+	}
 	employees, employeeTotal, err := searchWorkEmployees(tx, v.Get("people"), page)
 	if err != nil {
 		return nil, err
@@ -155,8 +159,30 @@ func (a *application) workSnapshot(tx *sql.Tx, q *request, me workEmployee) (obj
 	if err != nil {
 		return nil, err
 	}
-	return object{"me": me.Email, "role": me.Role, "employees": employees, "employeeTotal": employeeTotal, "tasks": tasks, "total": total, "page": page, "stats": stats, "projects": projects, "audit": audit, "calendars": calendars}, nil
+	return object{"me": me.Email, "role": me.Role, "employees": employees, "employeeTotal": employeeTotal, "tasks": tasks, "opened": opened, "total": total, "page": page, "stats": stats, "projects": projects, "audit": audit, "calendars": calendars}, nil
 }
+
+// openedTask is the task the person has open, whatever the filters of the list say: one that is
+// started under the filter "To do" is still being worked on. An unknown id is no task.
+func openedTask(tx *sql.Tx, id string) (*workTask, error) {
+	if id == "" {
+		return nil, nil
+	}
+	var raw string
+	err := tx.QueryRow("SELECT record FROM work_tasks WHERE id=?", id).Scan(&raw)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var task workTask
+	if err = json.Unmarshal([]byte(raw), &task); err != nil {
+		return nil, err
+	}
+	return &task, nil
+}
+
 func escapeLike(s string) string {
 	return strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(s)
 }

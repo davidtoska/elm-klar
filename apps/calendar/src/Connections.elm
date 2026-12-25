@@ -1,4 +1,4 @@
-module Connections exposing (Model, Msg, init, load, subscriptions, unread, update, viewGoogle, viewInbox, withClock)
+module Connections exposing (Model, Msg, init, left, load, showShare, subscriptions, unread, update, viewGoogle, viewInbox, withClock)
 
 import Api
 import Browser.Events as Events
@@ -9,6 +9,7 @@ import Copy.Notice
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date
@@ -60,6 +61,7 @@ type alias Model =
     , ticket : Int
     , visible : Bool
     , now : Int
+    , toShow : Maybe String
     }
 
 
@@ -67,7 +69,7 @@ type alias Model =
 -}
 init : Int -> Model
 init session =
-    { inbox = Remote.NotAsked, google = Remote.NotAsked, calendars = Remote.NotAsked, submission = Submission.init "connection-save", lastWrite = Nothing, writeKey = WriteKey.init ("connections" ++ String.fromInt session), ticket = 0, visible = True, now = 0 }
+    { inbox = Remote.NotAsked, google = Remote.NotAsked, calendars = Remote.NotAsked, submission = Submission.init "connection-save", lastWrite = Nothing, writeKey = WriteKey.init ("connections" ++ String.fromInt session), ticket = 0, visible = True, now = 0, toShow = Nothing }
 
 
 {-| The first clock reading (milliseconds) makes the keys of this page's writes unique.
@@ -91,6 +93,7 @@ type Msg
     | Retry
     | Connect
     | Clock Time.Posix
+    | Focused
 
 
 subscriptions : Model -> Sub Msg
@@ -116,6 +119,51 @@ load model =
         , Task.perform Clock Time.now
         ]
     )
+
+
+{-| The notification of a shared calendar was followed: its invitation gets the focus, and so is in sight,
+when the inbox has been read again.
+-}
+showShare : String -> Model -> ( Model, Cmd Msg )
+showShare id model =
+    load { model | toShow = Just id }
+
+
+{-| Another page is open: what was told about a write that is done is not told again. A refusal stays, with
+its "Try again".
+-}
+left : Model -> Model
+left model =
+    case Submission.status model.submission of
+        FormLayout.Succeeded _ ->
+            { model | submission = Submission.reset model.submission }
+
+        _ ->
+            model
+
+
+shareId : String -> String
+shareId id =
+    "share-" ++ id
+
+
+{-| The id of the card with the invitations to share a calendar.
+-}
+sharingId : String
+sharingId =
+    "calendar-sharing"
+
+
+googleId : String
+googleId =
+    "google-calendar"
+
+
+{-| The writes whose button is not there afterwards: the focus goes to the card.
+-}
+goneWithTheirButton : List String
+goneWithTheirButton =
+    [ "connections/google/dummy", "connections/google/disconnect", "connections/google/select" ]
 
 
 busy : Model -> Bool
@@ -148,7 +196,21 @@ update l msg model =
 
         GotInbox ticket result ->
             if ticket == model.ticket then
-                ( { model | inbox = Remote.settle model.inbox result }, Cmd.none )
+                ( { model | inbox = Remote.settle model.inbox result, toShow = Nothing }
+                , case model.toShow of
+                    Just id ->
+                        Klar.focus
+                            (if Result.map (.shares >> List.any (\share -> share.id == id)) result == Ok True then
+                                shareId id
+
+                             else
+                                sharingId
+                            )
+                            Focused
+
+                    Nothing ->
+                        Cmd.none
+                )
 
             else
                 ( model, Cmd.none )
@@ -197,6 +259,13 @@ update l msg model =
                     { model
                         | submission = submission
                         , calendars = Remote.NotAsked
+                        , toShow =
+                            -- The buttons go with the answer: the focus stays at the invitation.
+                            if Result.toMaybe result == Just () then
+                                Maybe.andThen answeredShare model.lastWrite
+
+                            else
+                                Nothing
                         , writeKey =
                             if Result.toMaybe result == Just () then
                                 WriteKey.confirm model.writeKey
@@ -208,7 +277,20 @@ update l msg model =
                 ( refreshed, request ) =
                     load next
             in
-            ( refreshed, Cmd.batch [ Cmd.map SubmissionMsg command, request ] )
+            ( refreshed
+            , Cmd.batch
+                [ Cmd.map SubmissionMsg command
+                , request
+                , if Result.toMaybe result == Just () && Maybe.map (\( path, _ ) -> List.member path goneWithTheirButton) model.lastWrite == Just True then
+                    Klar.focus googleId Focused
+
+                  else
+                    Cmd.none
+                ]
+            )
+
+        Focused ->
+            ( model, Cmd.none )
 
         SubmissionMsg inner ->
             Submission.update inner model.submission |> Tuple.mapBoth (\submission -> { model | submission = submission }) (Cmd.map SubmissionMsg)
@@ -222,6 +304,51 @@ update l msg model =
                     load model
 
 
+sharePath : String
+sharePath =
+    "collaboration/shares/"
+
+
+answeredShare : ( String, E.Value ) -> Maybe String
+answeredShare ( path, _ ) =
+    if String.startsWith sharePath path then
+        Url.percentDecode (String.dropLeft (String.length sharePath) path)
+
+    else
+        Nothing
+
+
+{-| The two cards stand on two pages and share one submission: each tells only of its own writes.
+-}
+type Place
+    = AtInbox
+    | AtGoogle
+
+
+outcome : Context -> Place -> Model -> Html Msg
+outcome ctx place model =
+    let
+        written =
+            model.lastWrite
+                |> Maybe.map
+                    (\( path, _ ) ->
+                        if String.startsWith "collaboration/" path then
+                            AtInbox
+
+                        else
+                            AtGoogle
+                    )
+    in
+    -- klar-lint: verified write-only actions (mark read, accept, synchronize, disconnect): no fields, so no field problems to summarize
+    Submission.view [ FormLayout.onRetry Retry, FormLayout.settings ctx.settings ]
+        (if written == Just place then
+            model.submission
+
+         else
+            Submission.reset model.submission
+        )
+
+
 post : Context -> Model -> String -> List ( String, E.Value ) -> String -> Html Msg
 post ctx model path fields label =
     Button.view [ Button.settings ctx.settings, Button.onClick (Write path (E.object fields)), Button.ariaDisabled (busy model) ] label
@@ -233,36 +360,36 @@ viewInbox ctx model =
         l =
             Context.locale ctx
     in
-    Card.view [ Card.title (Copy.unread l (unread model)), Card.subtitle (Copy.sharingHelp l) ]
-        [ Button.view [ Button.settings ctx.settings, Button.onClick Refresh, Button.ariaDisabled (busy model) ] (Copy.refresh l)
+    Card.view [ Card.id sharingId, Card.title (Copy.unread l (unread model)), Card.subtitle (Copy.sharingHelp l) ]
+        [ Layout.stack [ Layout.gap 3 ]
+            (Layout.row [ Layout.gap 2, Layout.wrap ]
+                [ Button.view [ Button.settings ctx.settings, Button.onClick Refresh, Button.ariaDisabled (busy model) ] (Copy.refresh l)
+                , post ctx model "collaboration/read" [] (Copy.markRead l)
+                ]
+                :: outcome ctx AtInbox model
+                :: RemoteView.view [ RemoteView.settings ctx.settings, RemoteView.onRetry Refresh ]
+                    model.inbox
+                    (\inbox ->
+                        [ Text.headingAt 3 (Copy.sharing l)
+                        , if List.isEmpty inbox.shares then
+                            Text.muted (Copy.noShares l)
 
-        -- klar-lint: verified write-only actions (mark read, accept, decline): no fields, so no field problems to summarize
-        , Submission.view [ FormLayout.onRetry Retry, FormLayout.settings ctx.settings ] model.submission
-        , Layout.stack [ Layout.gap 3 ]
-            (RemoteView.view [ RemoteView.settings ctx.settings, RemoteView.onRetry Refresh ]
-                model.inbox
-                (\inbox ->
-                    [ post ctx model "collaboration/read" [] (Copy.markRead l)
-                    , Text.headingAt 3 (Copy.sharing l)
-                    , if List.isEmpty inbox.shares then
-                        Text.muted (Copy.noShares l)
-
-                      else
-                        Layout.stack [ Layout.gap 2 ] (List.map (viewShare ctx model inbox.email) inbox.shares)
-                    , Text.headingAt 3 (Copy.latest l)
-                    , Layout.stack [ Layout.gap 2 ]
-                        (List.map
-                            (\notice ->
-                                Layout.stack []
-                                    [ Text.paragraph (sentence l notice)
-                                    , Text.muted
-                                        (Copy.noticeWhen l notice.seen (Date.posixFromIso notice.at |> Maybe.map (Format.dateTime l ctx.zone) |> Maybe.withDefault notice.at))
-                                    ]
+                          else
+                            Layout.stack [ Layout.gap 2 ] (List.map (viewShare ctx model inbox.email) inbox.shares)
+                        , Text.headingAt 3 (Copy.latest l)
+                        , Layout.stack [ Layout.gap 2 ]
+                            (List.map
+                                (\notice ->
+                                    Layout.stack []
+                                        [ Text.paragraph (sentence l notice)
+                                        , Text.muted
+                                            (Copy.noticeWhen l notice.seen (Date.posixFromIso notice.at |> Maybe.map (Format.dateTime l ctx.zone) |> Maybe.withDefault notice.at))
+                                        ]
+                                )
+                                inbox.items
                             )
-                            inbox.items
-                        )
-                    ]
-                )
+                        ]
+                    )
             )
         ]
 
@@ -273,18 +400,22 @@ viewShare ctx model email share =
         l =
             Context.locale ctx
     in
-    Layout.stack [ Layout.gap 2 ]
-        [ Text.paragraph (share.name ++ " · " ++ Copy.shareStatus l share.status)
-        , Text.muted (share.sender ++ " → " ++ share.recipient ++ " · " ++ Copy.shareRole l share.role)
-        , if share.status == "pending" then
+    Card.view
+        [ Card.sunken
+        , Card.id (shareId share.id)
+        , Card.headingLevel 4
+        , Card.title (share.name ++ " · " ++ Copy.shareStatus l share.status)
+        , Card.subtitle (share.sender ++ " → " ++ share.recipient ++ " · " ++ Copy.shareRole l share.role)
+        ]
+        [ if share.status == "pending" then
             Layout.row [ Layout.gap 2, Layout.wrap ]
                 (if email == share.recipient then
-                    [ post ctx model ("collaboration/shares/" ++ Url.percentEncode share.id) [ ( "action", E.string "accept" ) ] (Copy.accept l)
-                    , post ctx model ("collaboration/shares/" ++ Url.percentEncode share.id) [ ( "action", E.string "decline" ) ] (Copy.decline l)
+                    [ post ctx model (sharePath ++ Url.percentEncode share.id) [ ( "action", E.string "accept" ) ] (Copy.accept l)
+                    , post ctx model (sharePath ++ Url.percentEncode share.id) [ ( "action", E.string "decline" ) ] (Copy.decline l)
                     ]
 
                  else
-                    [ post ctx model ("collaboration/shares/" ++ Url.percentEncode share.id) [ ( "action", E.string "cancel" ) ] (Copy.cancel l) ]
+                    [ post ctx model (sharePath ++ Url.percentEncode share.id) [ ( "action", E.string "cancel" ) ] (Copy.cancel l) ]
                 )
 
           else
@@ -298,9 +429,8 @@ viewGoogle ctx model =
         l =
             Context.locale ctx
     in
-    Card.view [ Card.title (Copy.googleTitle l), Card.subtitle (Copy.googleHelp l) ]
-        -- klar-lint: verified write-only actions (synchronize, disconnect): no fields, so no field problems to summarize
-        [ Submission.view [ FormLayout.onRetry Retry, FormLayout.settings ctx.settings ] model.submission
+    Card.view [ Card.id googleId, Card.title (Copy.googleTitle l), Card.subtitle (Copy.googleHelp l) ]
+        [ outcome ctx AtGoogle model
         , Layout.stack [ Layout.gap 3 ]
             (RemoteView.view [ RemoteView.settings ctx.settings, RemoteView.onRetry Refresh ]
                 model.google

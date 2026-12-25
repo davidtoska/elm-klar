@@ -285,6 +285,18 @@ test('calendars: off the list and on again, a new one with its page, and deletin
 
   await open('cleo@example.com', `calendars/${encodeURIComponent(id)}`);
   await page.wait('!!document.querySelector("#calendar-page-delete")', 'the owner again');
+  // Taking the access away asks first, and the focus goes on to the field for one more.
+  const stop = '#calendar-page-stop-bob-example-com';
+  await page.wait(`!!document.querySelector('${stop}')`, 'Bob in the list');
+  await page.evaluate(`document.querySelector('${stop}').focus()`);
+  await page.key('Enter');
+  await page.wait('[...document.querySelectorAll("[role=alertdialog]")].some(d => d.innerText.includes("Stop sharing with Bob"))', 'the question');
+  await page.key('Escape');
+  await page.wait(`!document.querySelector('[role=alertdialog]') && document.activeElement === document.querySelector('${stop}')`, 'still shared, and the focus is back');
+  await page.key('Enter');
+  await page.wait('!!document.querySelector("[role=alertdialog]")', 'the question again');
+  await page.click('[role=alertdialog] button', 'Stop sharing');
+  await page.wait(`!document.querySelector('${stop}') && document.activeElement.id === 'calendar-page-share-with' && document.body.innerText.includes('no longer shared with Bob')`, 'Bob is out, it is told, and the focus is on the field');
   await page.click('#calendar-page-delete');
   await page.wait('!!document.querySelector("[role=dialog] input, [role=alertdialog] input")', 'the question');
   await page.evaluate('document.querySelector("[role=dialog] input, [role=alertdialog] input").id ||= "type-name"');
