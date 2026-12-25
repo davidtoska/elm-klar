@@ -92,6 +92,10 @@ test('Ask for a change returns the offer to draft with the text visible to Morga
     await page.text('#field-message', 'Please split the delivery of site 01 into two dates.');
     await submitForm(page);
     await page.wait('!document.querySelector("a[href*=\'portal/offers/\']")', 'the offer left the portal home');
+    // harbor-1-21: the browser's Back shows that the offer is withdrawn, with nothing to press.
+    await page.evaluate('history.back()');
+    await see(page, 'Please split the delivery of site 01 into two dates.');
+    assert.equal(await page.evaluate('!!document.querySelector("#portal-accept, #portal-ask-change")'), false, 'no buttons on a withdrawn offer');
     assert.deepEqual(problems(page, /status of (401|404|422)/), []);
   });
 
@@ -99,7 +103,8 @@ test('Ask for a change returns the offer to draft with the text visible to Morga
   assert.equal(asked.record.status, 'draft');
   assert.match(asked.view.changeRequest.text, /split the delivery/);
   const riley = await apiLogin(server.url, users.riley);
-  assert.equal((await getApi(server.url, riley, `portal-offer/${id}`)).status, 404, 'a draft is not in the portal');
+  const withdrawn = ok(await getApi(server.url, riley, `portal-offer/${id}`));
+  assert.deepEqual([withdrawn.status, withdrawn.lines, withdrawn.actions, withdrawn.net], ['withdrawn', [], [], 0], 'nothing of the draft, and nothing to press');
 
   await withPage(async page => {
     await harborSignIn(page, server.url, users.morgan, `/#/harbor/quotations/${id}`);
@@ -121,4 +126,42 @@ test('Requests: the list opens the request page with the original text and Prepa
   });
   const detail = ok(await getApi(server.url, morgan, 'requests/harbor-request-beacon'));
   assert.match(detail.view.original, /120 Dock Pro/);
+});
+
+// harbor-1-3, 1-5, 1-6.
+test('Riley finds a product for a request, and answers a new delivery day from the portal', { timeout: 200000 }, async () => {
+  const morgan = await apiLogin(server.url, users.morgan), noor = await apiLogin(server.url, users.noor), alex = await apiLogin(server.url, users.alex), riley = await apiLogin(server.url, users.riley);
+  const id = await sentOffer(morgan, noor, false);
+  const order = ok(await command(server.url, riley, 'quotations', id, 'accept', { reason: 'Accepted.' })).record;
+  const line = ok(await getApi(server.url, morgan, `orders/${order}`)).record.data.lines[0].id;
+  const later = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+  const change = ok(await command(server.url, morgan, 'orders', order, 'change', { line, quantity: '10', due: later, reason: 'The supplier is late' })).record;
+  ok(await command(server.url, noor, 'order-changes', change, 'commercial-review', { reason: 'Fine' }));
+  ok(await command(server.url, alex, 'order-changes', change, 'planning-review', { reason: 'Fine' }));
+  await withPage(async page => {
+    await harborSignIn(page, server.url, users.riley, '/');
+    await see(page, 'New delivery days for your answer');
+    await see(page, 'The supplier is late');
+    await page.click(`a[href*="order-changes/${change}"]`);
+    await page.wait('!!document.querySelector("#action-accept") && !!document.querySelector("#action-reject")', 'Accept and Reject');
+    await page.click('#action-accept');
+    await page.wait('!!document.querySelector("#command-form")', 'the form');
+    await page.text('#field-reason', 'That is fine.');
+    await submitForm(page);
+    await page.evaluate(`location.hash = '#/harbor/portal/orders/${order}'`);
+    await page.wait(`document.querySelector('[id^=portal-site-]') && document.body.innerText.includes('${later}')`, 'the site has its new day');
+    // The message of the saved answer belongs to the page it was given on (harbor-1-20).
+    assert.equal(await page.evaluate('/Saved/.test(document.querySelector("main").innerText)'), false, 'no message of the page before');
+
+    await page.evaluate('location.hash = "#/harbor/requests"');
+    await page.click('#request-new');
+    await page.click('#field-product');
+    await page.wait('document.activeElement?.id === "field-product-search"');
+    await page.send('Input.insertText', { text: 'dock' });
+    await page.wait('[...document.querySelectorAll("[role=option]")].some(o => /Dock Pro/.test(o.textContent))', 'the products to choose from');
+    await page.wait('!!document.activeElement?.getAttribute("aria-activedescendant")', 'the answer to the search');
+    await page.key('Enter');
+    await page.wait('document.activeElement?.id === "field-product" && !/Select/.test(document.querySelector("#field-product").textContent)', 'the product is chosen');
+    assert.deepEqual(problems(page, /status of (401|422)/), []);
+  });
 });

@@ -127,3 +127,20 @@ test('A 20 % discount quotation shows two steps with the names of the people who
     assert.deepEqual(problems(page, /status of (401|422)/), []);
   });
 });
+
+// harbor-1-4.
+test('A returned quotation says who sent it back and why, and Morgan is told', { timeout: 120000 }, async () => {
+  const morgan = await apiLogin(server.url, users.morgan), noor = await apiLogin(server.url, users.noor);
+  const id = await createQuotation(morgan, 'harbor-customer-beacon');
+  ok(await command(server.url, morgan, 'quotations', id, 'set-lines', { lines: JSON.stringify([{ id: 'new-1', product: 'harbor-product-dock', site: 'site-01', quantity: 10, discount: 500 }]) }));
+  ok(await command(server.url, morgan, 'quotations', id, 'submit', { reason: 'Please look.' }));
+  ok(await command(server.url, noor, 'quotations', id, 'reject', { reasonCode: 'price', reason: 'The dock is under last year\'s price.' }));
+  await withPage(async page => {
+    await harborSignIn(page, server.url, users.morgan, `/#/harbor/quotations/${id}`);
+    await page.wait('/Noor[^]*under last year/.test(document.querySelector("#returned")?.innerText || "")', 'who and why');
+    assert.doesNotMatch(await page.evaluate('document.querySelector("#quotation-approval")?.innerText || ""'), /In progress|Pending/, 'nothing waits for Noor');
+    await page.evaluate('location.hash = "#/harbor/notifications"');
+    await see(page, 'under last year');
+    assert.deepEqual(problems(page, /status of (401|422)/), []);
+  });
+});

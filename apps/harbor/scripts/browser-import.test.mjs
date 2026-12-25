@@ -122,7 +122,7 @@ test('an import that needs an approval is finished by another person, and a role
   const reviewer = await browser({ waitMs: 20000 });
   try {
     await harborSignIn(reviewer, server.url, users.noor, `/#/harbor/imports/${plan}`);
-    await see(reviewer, 'NOK 1500.00');
+    await see(reviewer, 'NOK 1,500.00');
     await shots(reviewer, 'import-record');
     await reviewer.click('button', 'Commit reviewed import');
     await reviewer.wait('!!document.querySelector("#field-reason")', 'the reason');

@@ -56,7 +56,7 @@ test('J12 Audit log: Ellis finds an order by its number and reads the change; Mo
   });
   await withPage(async page => {
     await harborSignIn(page, server.url, users.morgan, '/#/harbor/audit');
-    await see(page, 'audit.read');
+    await see(page, 'See the audit log');
     assert.equal(await page.evaluate('[...document.querySelectorAll("nav a")].some(a => a.innerText.trim() === "Audit log")'), false);
   });
 });

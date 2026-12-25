@@ -61,6 +61,8 @@ test('J4 Replenishment: three suggestions of two suppliers become draft purchase
   await page.click('[role=alertdialog] button', 'Create');
   await page.wait('!!document.querySelector("#replenishment-created")', 'the created notice');
   assert.match(await page.evaluate('document.querySelector("#replenishment-created").innerText'), /Created 2 draft purchases/);
+  // harbor-1-14: the focus is on the message, not lost to the page.
+  await page.wait('document.activeElement?.id === "replenishment-created"', 'the focus on the message');
 
   const drafts = (await getApi(server.url, lin, 'purchases?pageSize=50&status=draft&sort=updated&dir=desc')).body;
   assert.equal(drafts.total, draftsBefore + 2);
@@ -134,7 +136,7 @@ test('A draft purchase: its lines are edited in the page and saved; the Receipts
   await page.key('Enter');
   await page.wait('!document.querySelector("#purchase-lines-save")?.disabled', 'Save lines enabled');
   await page.click('#purchase-lines-save');
-  await page.wait(`(() => { const b = document.querySelector('#purchase-lines-save'); return !!b && b.disabled; })()`, 'saved and clean');
+  await page.wait(`(() => { const b = document.querySelector('#purchase-lines-save'); return !!b && b.disabled && b.getAttribute('aria-busy') !== 'true'; })()`, 'saved and clean');
   const saved = (await getApi(server.url, lin, `purchases/${drafts[0].id}`)).body;
   assert.equal(saved.view.lines[0].quantity, wanted, 'the API holds the typed quantity');
   assert.equal(saved.view.lines.length, detail.view.lines.length);

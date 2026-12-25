@@ -80,6 +80,7 @@ async function addProduct(page, text) {
   await page.click('#quotation-lines-product');
   await page.send('Input.insertText', { text });
   await page.wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.toLowerCase().includes(${JSON.stringify(text)}))`, 'product hits for ' + text);
+  await page.wait('!!document.activeElement?.getAttribute("aria-activedescendant")', 'the answer to the search: before it, Enter chooses nothing');
   await page.key('Enter');
 }
 

@@ -77,6 +77,6 @@ test('Sales report: grouping and period are in the address, every grouping has t
     await ready(page);
     assert.equal(await page.evaluate('!!document.querySelector("#report-margin")'), false);
     await page.evaluate('location.hash = "#/harbor/reports/receivables"');
-    await see(page, 'finance.read');
+    await see(page, 'See invoices, credits and payments');
   });
 });

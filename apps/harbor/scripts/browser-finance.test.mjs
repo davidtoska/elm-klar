@@ -116,7 +116,7 @@ test('Invoices list: overdue and variance narrow it, the count is the server\'s;
   assert.ok(await page.evaluate('!!document.querySelector("#invoice-new") && !!document.querySelector("#invoices-export")'));
   await harborSignOut(page);
   await harborSignIn(page, server.url, users.morgan, '/#/harbor/matching');
-  await see(page, 'invoices.accept-variance');
+  await see(page, 'Only the roles that do this work open it');
   assert.ok(!(await page.evaluate('[...document.querySelectorAll("nav a")].some(a => a.innerText.includes("Invoice matching"))')), 'no navigation entry');
   assert.deepEqual(problems(page, /401/), []);
 }));
@@ -125,3 +125,35 @@ async function harborSignOut(page) {
   await signOut(page);
   await page.wait('!!document.querySelector("#sign-in")', 'signed out');
 }
+
+// harbor-2-10, 2-11, 2-12.
+test('A supplier invoice is registered with the lines of its purchase; a customer invoice is settled without a match', { timeout: 180000 }, () => withPage(async page => {
+  const session = await apiLogin(server.url, priya);
+  await harborSignIn(page, server.url, priya, '/#/harbor/invoices');
+  await page.click('button', 'Register supplier invoice');
+  await page.click('#field-purchase');
+  await page.wait('document.activeElement?.id === "field-purchase-search"');
+  await page.send('Input.insertText', { text: 'PO-20047' });
+  await page.wait('[...document.querySelectorAll("[role=option]")].some(o => /PO-20047/.test(o.textContent))', 'the purchase');
+  await page.wait('!!document.activeElement?.getAttribute("aria-activedescendant")', 'the answer to the search');
+  await page.key('Enter');
+  await page.wait(`!!document.getElementById('field-lines.1.quantity') && !!document.getElementById('field-lines.1.price')`, 'a quantity and a price per line');
+  assert.doesNotMatch(await page.evaluate('document.querySelector("#command-form").innerText'), /JSON|purchaseLine/);
+  await page.text('#field-reference', 'BROWSER-LINES-1');
+  await page.text('#field-lines\\.0\\.quantity', '3');
+  await page.click('button', 'Review and submit');
+  await page.wait('!document.querySelector("#command-form")', 'the invoice is registered');
+  const made = (await getApi(server.url, session, 'invoices?q=BROWSER-LINES-1')).body.items[0];
+  const lines = (await getApi(server.url, session, `invoices/${made.id}`)).body.record.data.lines;
+  assert.deepEqual(lines.map(l => l.quantity), [3], 'the line with 0 is left out');
+
+  const open = (await getApi(server.url, session, 'invoices?q=INV-30106')).body.items[0];
+  await page.evaluate(`location.hash = '#/harbor/invoices/${open.id}'`);
+  await page.wait('!!document.querySelector("#action-pay")', 'Record settlement on an issued invoice');
+  assert.equal(await page.evaluate('!!document.querySelector("#action-match, #action-void")'), false, 'a customer invoice is not matched');
+  await page.click('#action-pay');
+  await page.text('#field-amount', '99999');
+  await page.text('#field-reason', 'Paid');
+  await page.click('button', 'Review and submit');
+  await see(page, 'At most NOK 18,853.75');
+}));

@@ -105,3 +105,19 @@ test('J6 on the desk: a warehouse member does not see another warehouse\'s purch
   assert.equal(await page.evaluate(`!!document.querySelector('#receiving-item-${oslo.id}')`), false);
   assert.deepEqual(problems(page, /status of 401|status of 403/), []);
 }));
+
+// harbor-2-7.
+test('What is typed for one purchase is there again after another was chosen', { timeout: 120000 }, () => withPage(async page => {
+  const sam = await apiLogin(server.url, people.sam);
+  const [first, second] = (await getApi(server.url, sam, 'receiving')).body.items.filter(i => i.kind === 'purchases' && i.lines.length > 0);
+  await harborSignIn(page, server.url, people.sam, '/#/harbor/receiving');
+  await page.click(`#receiving-item-${first.id}`);
+  await page.text('#receiving-note', 'Two boxes are open');
+  await page.text('#receiving-bin', 'Z-99');
+  await page.key('Tab');
+  await page.click(`#receiving-item-${second.id}`);
+  await page.wait('document.querySelector("#receiving-note")?.value === ""', 'the other purchase starts empty');
+  await page.click(`#receiving-item-${first.id}`);
+  await page.wait('document.querySelector("#receiving-note")?.value === "Two boxes are open"', 'the note is back');
+  assert.equal(await page.evaluate('document.querySelector("#receiving-bin").value'), 'Z-99');
+}));

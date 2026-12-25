@@ -38,6 +38,8 @@ test('J7 Delivery board: a planned delivery is on its day, its pick lines are li
   await see(page, card.number);
   await see(page, 'Pick list');
   await page.wait(`!!document.getElementById(${JSON.stringify('delivery-' + card.delivery)})`, 'the card itself');
+  // harbor-2-18: numbers, never the ids of the store.
+  assert.doesNotMatch(await page.evaluate('document.querySelector("main").innerText'), /harbor-(batch|shipment)-/);
   // The card's own menu: a right click offers the next step and the way to the order.
   const at = await page.evaluate(`(() => { const e = document.getElementById(${JSON.stringify('delivery-' + card.delivery)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 }; })()`);
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'right', clickCount: 1 });
@@ -54,6 +56,7 @@ test('J7 Delivery board: a planned delivery is on its day, its pick lines are li
   const text = await page.evaluate('document.body.innerText');
   assert.match(text, /Delivery note|Følgeseddel/);
   assert.match(text, /Batch numbers|Partinumre/);
+  assert.doesNotMatch(await page.evaluate('document.title + document.body.innerText'), /harbor-(batch|shipment)-|[a-z]+_[0-9a-f]{16}/);
   assert.ok(!(await page.evaluate('!!document.querySelector("nav, [role=navigation]")')), 'no navigation on the document');
 }));
 
@@ -143,11 +146,20 @@ test('J7 Shipment: start picking, pick one unit short, plan the rest as a backor
   const quantity = Number((await getApi(server.url, session, `shipments/${target.id}`)).body.record.data.quantity);
   const full = Math.min(quantity, Number(await page.evaluate(`document.getElementById(${JSON.stringify(first)}).closest('tr').children[2].innerText`)));
   await page.text('#' + first, String(full - 1));
+  // harbor-2-9: the button says what is missing.
+  await page.click('#shipment-pack');
+  await see(page, 'Write why fewer units were picked.');
+  assert.equal(await page.evaluate('document.activeElement?.id'), 'shipment-reason');
   await page.text('#shipment-reason', 'Counted at the shelf.');
   await page.wait('!!document.querySelector("#shipment-short")', 'the short pick notice');
   await page.evaluate('document.querySelector("#shipment-backorder").click()');
   await page.click('#shipment-pack');
   await page.wait('!document.querySelector("#shipment-pack") && document.body.innerText.includes("Packed")', 'the shipment is packed');
+  // harbor-2-8: the page shows what was picked, not what was planned.
+  const picked = (await getApi(server.url, session, `shipments/${target.id}`)).body.record.data.picks.reduce((n, p) => n + p.quantity, 0);
+  assert.ok(picked < quantity);
+  await page.evaluate('location.reload()');
+  await page.wait(`[...document.querySelectorAll('tbody tr')].map(r => Number(r.children[3]?.innerText)).reduce((a, b) => a + b, 0) === ${picked}`, 'the picked quantity');
   const rest = (await getApi(server.url, session, `shipments?status=planned&pageSize=100`)).body.items;
   assert.ok(rest.length > 0, 'the rest is planned again');
   assert.equal(problems(page, /401/).length, 0, JSON.stringify(problems(page, /401/)));

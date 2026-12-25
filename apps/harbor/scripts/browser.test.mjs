@@ -70,7 +70,9 @@ test('C3b Edges as Morgan: an unknown address is Not found, #/harbor/audit is No
   await harborSignIn(page, server.url, users.morgan, '/#/harbor/audit');
   await page.wait('document.querySelector("h1")?.textContent === "No access"');
   assert.equal(await page.evaluate('document.title'), 'No access - Harbor');
-  assert.match(await page.evaluate('document.body.innerText'), /audit\.read/);
+  // The right is named in words, as in the table of permissions; its code is not shown.
+  assert.match(await page.evaluate('document.body.innerText'), /See the audit log/);
+  assert.doesNotMatch(await page.evaluate('document.body.innerText'), /audit\.read/);
   assert.ok(await page.evaluate('!!document.querySelector("nav")'));
   await page.evaluate('location.hash = "#/harbor/unknown-screen"');
   await page.wait('document.querySelector("h1")?.textContent === "Page not found"');
@@ -243,6 +245,25 @@ test('C5 Customers: a duplicate organisation number lands on its field; a valid 
   await see(page, 'Another customer already has this organisation number');
   assert.equal(await page.evaluate(`document.querySelector('#${name}').value`), 'Browser Fjell AS');
   await page.text(`#${orgNumber}`, '987654023');
+  // harbor-1-1: a site the server refuses is an error on its field, and nothing is saved.
+  await page.click('button', 'Add site');
+  await page.wait("[...document.querySelectorAll('label')].some(l => l.textContent.includes('Access window'))", 'the site');
+  await page.wait('/site-name$/.test(document.activeElement.id)', 'the focus in the new site');
+  const inSite = async (label, text) => {
+    // The label of a field in a row starts with the name of its row, for a screen reader.
+    const id = await page.evaluate(`[...document.querySelectorAll('label')].find(l => l.textContent.includes(${JSON.stringify(label)}))?.htmlFor || ''`);
+    assert.ok(id, label);
+    await page.evaluate(`(e => { e.focus(); e.select(); })(document.getElementById(${JSON.stringify(id)}))`);
+    await page.send('Input.insertText', { text });
+    return id;
+  };
+  await inSite('Site name', 'Dock');
+  const access = await inSite('Access window', 'whenever');
+  await page.click('#customer-save');
+  await page.wait(`document.getElementById(${JSON.stringify(access)})?.getAttribute('aria-invalid') === 'true'`, 'the access window marked');
+  assert.equal((await getApi(server.url, session, 'customers?q=Browser%20Fjell')).body.total, 0, 'nothing is saved');
+  assert.equal(await page.evaluate('location.hash'), '#/harbor/customers/new');
+  await inSite('Access window', 'Weekdays 09:00-16:00');
   await page.click('#customer-save');
   await page.wait('document.querySelector("h1")?.textContent === "Browser Fjell AS" && document.querySelector("#customer-credit")?.innerText.includes("No limit")', 'the new customer page');
   const list = await getApi(server.url, session, 'customers?q=Browser%20Fjell');
@@ -444,7 +465,8 @@ test('J13 Harbor: real sign-in, keyboard validation, drafts, persistence and res
   await page.wait('document.body.innerText.includes("Riley") && !document.querySelector("#sign-in")');
   await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await page.navigate(server.url + '/#/harbor/orders');
-  await page.wait('document.body.innerText.includes("No orders match")');
+  // A customer has the portal in place of the lists of the staff.
+  await page.wait('document.body.innerText.includes("Nothing waits for you")');
   assert.equal(await page.evaluate('document.documentElement.scrollWidth <= 390'), true);
   assert.equal(await page.evaluate('Array.from(document.querySelectorAll("nav a")).some(a=>a.textContent.includes("Inventory"))'), false);
   const mobile = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });

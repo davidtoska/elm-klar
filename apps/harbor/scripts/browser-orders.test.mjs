@@ -60,6 +60,7 @@ test('An order without a quotation: New order, a product line, confirm; then the
   await page.click('#field-customer');
   await page.send('Input.insertText', { text: 'Beacon' });
   await page.wait('[...document.querySelectorAll("[role=option]")].some(o => o.textContent.includes("Beacon"))', 'Beacon');
+  await page.wait('!!document.activeElement?.getAttribute("aria-activedescendant")', 'the answer to the search: before it, Enter chooses nothing');
   await page.key('Enter');
   await page.click('#field-due');
   await page.send('Input.insertText', { text: day(40) });

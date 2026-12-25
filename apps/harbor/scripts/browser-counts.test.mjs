@@ -158,3 +158,21 @@ test('Counts: an old count, who may count, in Norwegian', { timeout: 120000 }, (
   await shots(page, 'count-old');
   assert.deepEqual(problems(page, allowed), []);
 }));
+
+// harbor-2-1.
+test('A refused command stays in the form: the person is still signed in, and only their own warehouses are offered', { timeout: 150000 }, () => withPage(async page => {
+  const drew = await apiLogin(server.url, users.drew);
+  await harborSignIn(page, server.url, sam, '/#/harbor/counts');
+  await page.click('#count-new');
+  await page.click('#field-warehouse');
+  await page.wait('document.querySelectorAll("[role=option]").length > 0');
+  const offered = await page.evaluate('[...document.querySelectorAll("[role=option]")].map(o => o.textContent)');
+  assert.equal(offered.some(o => /Bergen/.test(o)), false, `Sam works in Oslo and Drammen: ${offered}`);
+  await page.click('[role=option]', offered.find(o => /Drammen/.test(o)));
+  // The administrator takes Drammen off his list while the form is open.
+  const member = (await getApi(server.url, drew, 'memberships?q=Sam')).body.items[0].id;
+  assert.equal((await command(server.url, drew, 'memberships', member, 'set-warehouses', { warehouses: warehouse, reason: 'Oslo only' })).status, 200);
+  await page.click('button', 'Review and submit');
+  await see(page, 'Your warehouse list does not include Drammen');
+  assert.equal(await page.evaluate('!document.querySelector("#sign-in") && !!document.querySelector("#command-form")'), true, 'signed in, with the form open');
+}));

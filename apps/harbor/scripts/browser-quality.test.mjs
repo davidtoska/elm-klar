@@ -40,7 +40,9 @@ async function recordsOf(user) {
   return found;
 }
 
-const FORMS = ['customers/new', 'products/new', 'suppliers/new', 'customers/harbor-customer-beacon/edit', 'search?q=beacon'].map(path => '#/harbor/' + path);
+// The forms of a customer are open to those who may write one (Morgan), the others to the manager.
+const CUSTOMER_FORMS = ['customers/new', 'customers/harbor-customer-beacon/edit'].map(path => '#/harbor/' + path);
+const FORMS = ['products/new', 'suppliers/new', 'search?q=beacon'].map(path => '#/harbor/' + path);
 
 // Checks every page and names all that is wrong at once.
 async function sweep(page, hrefs, { contrast = false } = {}) {
@@ -58,18 +60,28 @@ async function sweep(page, hrefs, { contrast = false } = {}) {
   assert.deepEqual(wrong, []);
 }
 
+const look = async (page, user, mode, density) => {
+  await harborSignIn(page, server.url, user, '/#/harbor/settings');
+  await page.click(`#mode-${mode}`);
+  await page.click(`#density-${density}`);
+  await page.wait(`document.querySelector('#mode-${mode}').getAttribute('aria-pressed') === 'true' && document.querySelector('#density-${density}').getAttribute('aria-pressed') === 'true'`, 'both chosen');
+};
+
 for (const [mode, density] of [['light', 'normal'], ['light', 'compact'], ['dark', 'normal'], ['dark', 'compact']]) {
-  test(`C3 Route sweep, ${mode} and ${density}: every page of the menu and a record of each kind is clean, with enough contrast`, { timeout: 400000 }, () => withPage(async page => {
-    await harborSignIn(page, server.url, taylor, '/#/harbor/settings');
-    await page.click(`#mode-${mode}`);
-    await page.click(`#density-${density}`);
-    await page.wait(`document.querySelector('#mode-${mode}').getAttribute('aria-pressed') === 'true' && document.querySelector('#density-${density}').getAttribute('aria-pressed') === 'true'`, 'both chosen');
+  test(`C3 Route sweep, ${mode} and ${density}: every page of the menu and a record of each kind is clean, with enough contrast`, { timeout: 400000 }, async () => {
+    if (density === 'compact') await withPage(async page => {
+      await look(page, users.morgan, mode, density);
+      await sweep(page, CUSTOMER_FORMS, { contrast: true });
+    });
+    await withPage(async page => {
+    await look(page, taylor, mode, density);
     const menu = await menuOf(page);
     assert.ok(menu.length > 30, `pages in the menu: ${menu.length}`);
     // The records and forms once per mode; the menu in all four.
     await sweep(page, density === 'compact' ? [...menu, ...await recordsOf(taylor), ...FORMS] : menu, { contrast: true });
     assert.deepEqual(problems(page, QUIET), []);
-  }));
+    });
+  });
 }
 
 test('C3 The pages of the administrator are clean, dark and compact', { timeout: 200000 }, () => withPage(async page => {
@@ -81,13 +93,20 @@ test('C3 The pages of the administrator are clean, dark and compact', { timeout:
 }));
 
 for (const [name, width, height] of [['a phone, 390 px', 390, 844], ['1280 px at 200 % zoom', 640, 450]]) {
-  test(`C14 No page scrolls sideways: ${name}`, { timeout: 300000 }, () => withPage(async page => {
+  test(`C14 No page scrolls sideways: ${name}`, { timeout: 300000 }, async () => {
+    await withPage(async page => {
+      await harborSignIn(page, server.url, users.morgan);
+      await page.setViewport(width, height, { mobile: width < 500 });
+      await sweep(page, CUSTOMER_FORMS);
+    });
+    await withPage(async page => {
     const records = await recordsOf(taylor);
     await harborSignIn(page, server.url, taylor);
     const menu = await menuOf(page);
     await page.setViewport(width, height, { mobile: width < 500 });
     await sweep(page, [...menu, ...records, ...FORMS]);
-  }));
+    });
+  });
 }
 
 const focused = page => page.evaluate(`(() => { const e = document.activeElement; return e.id || e.tagName; })()`);
@@ -225,3 +244,46 @@ test('C11 The delivery board with keys alone: a card, its move button, the next 
   assert.equal(card.status, 'picking', 'the delivery is being picked');
   assert.deepEqual(problems(page, QUIET), []);
 }));
+
+// What the two testers with every role found (harbor-1-2, 1-16, 1-20, 2-6, 2-22).
+test('Roles: a page of other roles is No access, a quotation is read only for who may not change it, and what is free in stock is in view', { timeout: 200000 }, async () => {
+  const ellis = users.ellis;
+  await withPage(async page => {
+    await page.setViewport(1280, 850);
+    await harborSignIn(page, server.url, casey, '/#/harbor/replenishment');
+    await page.wait('document.querySelector("h1")?.textContent === "No access"', 'the supplier does not see replenishment');
+  });
+  await withPage(async page => {
+    await page.setViewport(1280, 850);
+    await harborSignIn(page, server.url, lin, '/#/harbor/customers/new');
+    await page.wait('document.querySelector("h1")?.textContent === "No access"', 'no empty form for who may not create a customer');
+  });
+  await withPage(async page => {
+    await page.setViewport(1280, 850);
+    const session = await apiLogin(server.url, ellis);
+    const quote = (await getApi(server.url, session, 'quotations?q=QUO-20061')).body.items[0].id;
+    await harborSignIn(page, server.url, ellis, `/#/harbor/quotations/${quote}`);
+    await see(page, 'QUO-20061');
+    await page.wait('document.querySelectorAll("[role=grid] [role=row]").length > 1', 'the lines');
+    assert.equal(await page.evaluate('!!document.querySelector("#quotation-lines-product, .klar-split, #quotation-returns-to-draft")'), false, 'no editor and no warning about saving');
+  });
+  await withPage(async page => {
+    await page.setViewport(1280, 850);
+    const session = await apiLogin(server.url, sam);
+    const order = (await getApi(server.url, session, 'orders?q=ORD-10150')).body.items[0].id;
+    await harborSignIn(page, server.url, sam, `/#/harbor/orders/${order}`);
+    await page.wait('!!document.querySelector("main table tbody tr")', 'the lines of the order');
+    // harbor-1-30, 2-23: every column is in view.
+    assert.deepEqual(await page.evaluate(`(() => { let e = document.querySelector('main table'); const widest = e.scrollWidth; while (e && !/auto|scroll/.test(getComputedStyle(e).overflowX)) e = e.parentElement; return !e || widest <= e.clientWidth + 1; })()`), true, 'the lines need no sideways scroll at 1280 px');
+    assert.doesNotMatch(await page.evaluate('document.querySelector("main table").innerText'), /site-0\d/, 'sites have their names');
+    await page.evaluate('location.hash = "#/harbor/stock"');
+    await page.wait('[...document.querySelectorAll("thead th")].some(h => h.textContent.trim().startsWith("Available")) && document.querySelectorAll("tbody tr").length > 5', 'the levels');
+    const seen = await page.evaluate(`(() => {
+      const head = [...document.querySelectorAll('thead th')].find(h => h.textContent.trim().startsWith('Available')).getBoundingClientRect();
+      const at = document.elementFromPoint(head.right - 12, head.top + head.height / 2);
+      return at?.closest('th')?.textContent.trim() ?? '';
+    })()`);
+    assert.match(seen, /^Available/, 'nothing lies over the right side of Available, where its number stands');
+    assert.deepEqual(problems(page, QUIET), []);
+  });
+});
