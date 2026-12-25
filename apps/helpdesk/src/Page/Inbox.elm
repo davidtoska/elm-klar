@@ -80,6 +80,8 @@ type Msg
     | ToastMsg Toast.Msg
     | Focused
     | FocusQueue
+    | Reply Bool
+    | Measured Bool (Result Dom.Error Dom.Element)
 
 
 {-| The saved views I pinned, with their counts, for the tabs and the navigation.
@@ -257,9 +259,15 @@ address state id =
     Just (Address (Inbox state.view id))
 
 
-focusQueue : Cmd Msg
-focusQueue =
-    Task.attempt (\_ -> Focused) (Dom.focus queueId)
+{-| The row of the selected ticket (a narrow queue shows its list again), or the queue.
+-}
+focusQueue : WorkQueue.State -> Cmd Msg
+focusQueue queue =
+    if WorkQueue.selected Ids.int queue == Nothing then
+        Task.attempt (\_ -> Focused) (Dom.focus queueId)
+
+    else
+        Cmd.map QueueMsg (WorkQueue.focusSelected queue)
 
 
 
@@ -476,7 +484,25 @@ update context msg state =
             ( state, Cmd.none, Nothing )
 
         FocusQueue ->
-            ( state, focusQueue, Nothing )
+            ( state, focusQueue state.queue, Nothing )
+
+        Reply internal ->
+            ( state, Task.attempt (Measured internal) (Dom.getElement queueId), Nothing )
+
+        Measured internal result ->
+            -- A queue of at most 640 px shows its list or the ticket: the reply box is in the ticket.
+            if WorkQueue.selected Ids.int state.queue == Nothing then
+                ( state, Cmd.none, Nothing )
+
+            else
+                ( state
+                , if (Result.map (.element >> .width) result |> Result.withDefault 1000) <= 640 then
+                    Cmd.map QueueMsg (WorkQueue.focusDetail state.queue)
+
+                  else
+                    Cmd.none
+                , Just (WriteReply internal)
+                )
 
 
 withOut : Maybe Out -> ( State, Cmd Msg, Maybe Out ) -> ( State, Cmd Msg, Maybe Out )
@@ -586,38 +612,8 @@ changed context before detail state =
         ticket =
             detail.ticket
 
-        awaitingAgent =
-            ticket.status
-                == "new"
-                || (detail.messages
-                        |> List.filter (\m -> not m.internal && m.authorKind /= "system")
-                        |> List.reverse
-                        |> List.head
-                        |> Maybe.map (\m -> m.authorKind == "customer")
-                        |> Maybe.withDefault False
-                   )
-
-        active =
-            List.member ticket.status [ "new", "open", "pending" ]
-
-        mine =
-            ticket.assigneeId == Just context.user.id
-
         stays =
-            active
-                && (case state.view of
-                        "needsReply" ->
-                            mine && awaitingAgent && ticket.status /= "pending"
-
-                        "mine" ->
-                            mine
-
-                        "unassigned" ->
-                            ticket.assigneeId == Nothing && ticket.status /= "pending"
-
-                        _ ->
-                            True
-                   )
+            Row.staysIn state.view context.user.id detail
 
         ids =
             List.map (.ticket >> .id) (loaded state)
@@ -689,7 +685,7 @@ changed context before detail state =
     , Cmd.batch
         [ toastCmd
         , fetchCounts l
-        , focusQueue
+        , focusQueue toasted.queue
         , -- only the server knows whether the ticket still matches a saved view
           if Route.Inbox.isSaved state.view then
             fetchPages l state.view state.page

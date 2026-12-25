@@ -993,9 +993,8 @@ organisations, audit, automation runs.
   reply, `n` note, `m` macro, `l` tags, `p` set pending, `s` solve, `z` snooze, `x` take
   next; later `i` article (S34), `.` assistant, `Shift+.` approve all (S35); `Mod+Enter`
   send. Rules from `ai/modules/Klar.Shortcut.md`:
-  - `Mod+Enter` is `Shortcut.mod Shortcut.enter |> Shortcut.inInputs` (a shortcut does
-    not fire inside a text field unless marked so), in the list only while a composer has
-    text.
+  - `Mod+Enter` is a key of the reply box (`MarkdownEditor.onCtrlEnter`, since R1), not a shortcut of the
+    page: a page-level one sent a stored draft that was not on the screen.
   - `g` starts sequences, so `g` is never a single-key shortcut.
   - `WorkQueue` handles `j`/`k` itself while focus is in its list and prevents the
     default, which makes the app's shortcut ignore that press. The app-level `j`/`k` (for
@@ -1964,6 +1963,7 @@ scrolls sideways and the month span ignores resources), previous/next day and a 
 - [x] X4 (0b9d8a02) A desk without demo data (not in the plan; found in round 4): `--create-admin`, `POST /api/queues`, `POST /api/organisations`, "New queue", `/organisations/new`; TestRealDeskFromNothing, TestCreateAdminRefusals, TestCreateOrganisation, TestCreateQueue, browser-desk 3 cases.
 - [x] X5 (3f959342) Passwords (not in the plan): `PUT /api/me/password` and the Password tab in Settings, `PUT /api/users/{id}/password` and the card on the user page; TestChangeOwnPassword, TestResetPassword, browser-desk 1 case.
 - [x] X6 (76d8015e) Contact reasons in the app (not in the plan): `/admin/reasons`, `POST|PUT /api/topics`, migration 29, the assistant reads the desk's own reasons; TestTopicWrites, TestAssistantReadsTheDesksOwnReasons, browser-topics 2 cases.
+- [x] R1 The improved library, and lost text in the reply box (not in the plan): the workarounds are gone, see FINDINGS.md; browser-drafts 4 cases, browser-twice 4 cases.
 
 Discovered:
 

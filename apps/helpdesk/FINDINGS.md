@@ -141,9 +141,7 @@ where, and the application workaround.
   (1) a duplicate id on the ticket page, (2) that a `history.back()` after sign-out can return to a page the
   browser restored with its old data (a test artefact: the case now moves inside the app first), and (3) that the
   sign-in labels follow the kept language, so a test must fill the fields by id (it does).
-- KLAR GAP: a `Select` built from a `Form.Spec` choice field (`Page.TicketEdit`, id `ticket-edit-status`) gives its
-  field wrapper `div` and its combobox button the same id; `checkPage` reports `duplicate id`, the case lets
-  that one pattern through (`KNOWN` in `browser.test.mjs`). S15 replaces that form; check the id again then.
+- Answered by the library (slice R1): a `Select` in a `Form.Spec` form had the same id on its wrapper and its combobox. The browser files no longer let the pattern through.
 - 401 handling is one exit in `Main` (`withExpiry`): pages with a `Context` answer `Context.SessionEnded`, the
   older pages answer their own `Expired` (Macros, Views, Sla, Audit, MyQueue, Customers, Organisations, NewTicket),
   and Main's own requests (dashboard, settings save, demo switch) call `unlessExpired`; `errorOf` is gone.
@@ -207,9 +205,9 @@ where, and the application workaround.
 
 - The first-request problem is fixed: `Page.Tickets` loads queues, reasons, people, tags, macros and the saved views and starts its `ServerList` (`ServerList.init` with the views, `setDefaultSort`, `fromQueryString`) when all six have answered; a pasted `queue=` address draws the filtered total first (browser case C4/C12). Marked fixed here; the FINDINGS lines of S2b and S11 about the dropped queue and topic filter are answered by it.
 - Saved views now go through `SavedViews.changes`; the server keeps `key`, the client's `SavedViews.encode` text in `json`, and the list's own filters in `params`. System views (seeded by migration 7) and views made by the older Views screen have no `json`: the client builds their rule from `params`.
-- KLAR GAP: `SavedViews` has no control for "share" and no field for it in its dialog, so a lead shares the active view with a button of the page (`#share-view`). Request: a share toggle in the save and rename forms.
-- KLAR GAP: the saved views dialog has no pin; the server stores `pinned` (at most 5) the pin is a switch on the Saved views page and is drawn in the inbox (S40).
-- KLAR GAP: `Table.bulkActions` takes buttons, so a bulk action that needs a value (a tag, a macro) is a long `Menu` of "Add tag: X" items; there is no select-in-the-bar. Request: a bulk bar that can hold a `Select`.
+- Answered (R1): `SavedViews.shareable` shares and unshares a view from the list; the button of the page is gone.
+- Not in the library, on purpose: `SavedViews` has no pin, and its document says that pinned views are the data of the application. The server stores `pinned` (at most 5), the pin is a switch on the Saved views page, and the inbox draws the pinned views (S40).
+- Answered (R1): the document of `Table.bulkActions` shows a small `Select` in the bar. The one `Menu` with every action ("Add tag: X") stays: five kinds of action with a value each would be five fields.
 - Library question: a bulk preview that must equal the result is done with SQL savepoints on the server (apply, count, roll back), not with a second code path.
 - Run B19 (L3): `Page/Tickets.elm` is split (767 lines) into `Page/Tickets/{Fields,Saved,Bulk,Controls}.elm`; the result of a bulk action is a `Modal` (`#bulk-result-summary`, skipped tickets with links) and an Undo toast (`Toast.action`, 30 s, key `bulk-undo`) follows an assign, priority, tag or status change. The server's bulk answer carries `previous` (assignee, status, priority per changed ticket) and a new action `removeTag`; Undo posts one bulk request per previous value. Limits: a status change is undone only for tickets that were open (a ticket cannot go back to new, solved needs an assignee and a reason, pending needs a reply); a macro's replies cannot be taken back, so a macro has no Undo. Browser cases J9b (clicks the bulk UI: rows, menu, result dialog, Undo, macro with the typed count) and J8b (a view saved with a hidden column hides it again).
 - Browser flakes (B19, not reproduced in 5 full runs): J4 acted on `#pending-customer` as soon as the heading showed, which under load can be before the ticket's actions are enabled; the case now waits for an enabled button. A menu item clicked while the menu is still animating is lost (J9b waits 400 ms for the menu to settle: `menuItem`). Seen once each under load: sign-in page after a navigate in a probe, and C3's customer heading timeout.
@@ -219,8 +217,8 @@ where, and the application workaround.
 ## K1 (server onto klar-go; run B19 L14, 16 Dec 2026)
 
 - Non-test server Go 7 805 -> 6 979 lines (`http.go`, `wrappers.go` gone; `auth.go`, `list.go`, `store.go`, `audit.go`, `routes.go` much smaller). Migration 8 `klar_tables` copies `audit_log` into `klar_audit` (id kept, empty detail becomes `{}`) and drops `sessions`, `idempotency`, `audit_log`; `TestMigrations` checks it. Sessions end once at the upgrade.
-- KLAR-GO GAP: a change always leaves an audit row. A bulk preview wrote nothing before; it now leaves `ticket.bulkPreview`. Request: a way for a handler to say a change wrote nothing (or send previews as `Query`).
-- KLAR-GO GAP: klar-go needs `schema_migrations.name`; a database from the first S1 builds (no name column) is not adopted. All databases started since S3 have it.
+- Answered (R1): `Ctx.NoAudit`. A bulk preview leaves no audit row again. (Older databases have `ticket.bulkPreview` rows, so the audit log still names them.)
+- KLAR-GO GAP (no effect today): klar-go needs `schema_migrations.name`; a database from the first S1 builds (no name column) is not adopted. All databases started since S3 have it.
 - Behaviour changes: the audit entity of sign-in/out is `user` (was `session`) and a failed sign-in's user name is empty (was `anonymous`); `auth.failed` summary is "Failed sign-in for <email>"; an empty-bodied POST (macro apply from a test) needs `application/json` (the client sends `null`); password cost is klar-go's 600 000 rounds (was 100 000); old hashes still verify.
 - J4 (browser) cause found: `asLead` waited for the text "Leon Berg", which the sign-in page itself lists as a demo user, so it returned before the sign-in finished; the next `open()` aborted the sign-in POST and the page stayed signed out (the 0.4 s `deepEqual` was the 401 of that). It now waits until the form is gone. J4 also resets `page.errors` like its neighbours. C9 expects klar-go's Norwegian message "Skriv inn en e-postadresse.".
 
@@ -228,10 +226,10 @@ where, and the application workaround.
 
 - `Page/Ticket.elm` is split: `Page/Ticket/Conversation.elm` (cards, day dividers, paging, `ShowMore` per cut message in a `Dict` by id, measured on `Browser.Events.onResize` and after a page of earlier messages) and `Page/Ticket/Composer.elm` (mode, `MarkdownEditor`, macro `Menu`, `SplitButton`, draft autosave). Migration 9 adds `messages.via`, `messages.macro_id` and `drafts`.
 - ShowMore worked as documented. To keep a 5-line message free of a button before the first measurement ("until a measurement comes back the button is shown"), the page only wraps messages it expects to be long (over 12 lines or 1 400 characters); the rest are drawn plain.
-- KLAR GAP (small): `MarkdownEditor` has no `onCtrlEnter` (TextArea has one). `Ctrl+Enter` and `Escape` are application shortcuts marked `inInputs` on the ticket route instead. Request: `MarkdownEditor.onSubmitKey` or the same `onCtrlEnter` as `TextArea`.
-- KLAR GAP (small): `Menu.open` from a keyboard shortcut (`m`) opens the popup next to its trigger even when the trigger is below the fold; the popup takes the focus, so the keyboard works (type-ahead, Enter), but a mouse user sees nothing until they scroll. Request: scroll the trigger into view on `open`, or place the popup in view.
-- KLAR GAP (small): `SplitButton`'s main part is `aria-disabled` (not `disabled`) when disabled. The C8 check reads `.disabled`, so the composer draws a plain disabled `Button` (`#send-reply-main`) when the person may not write. The browser cases find the main part of the split button by the id prefix `send-reply`.
-- KLAR-GO GAP: every change leaves an audit row, so each draft autosave writes one (`ticket.draft`, named instead of `request.write`) and a macro preview (a POST that writes nothing) leaves `request.write`. Same request as K1: let a handler say the change is private or wrote nothing.
+- Answered (R1): `MarkdownEditor.onCtrlEnter`. The page-level shortcut that stood in for it sent a reply the person could not see; see R1.
+- Answered (R1): `Menu.open` scrolls its trigger into view.
+- `SplitButton` is `aria-disabled` when disabled, so that its reason can be reached with the keyboard: documented behaviour. When the person may not write at all, the composer draws a plain disabled `Button` (`#send-reply-main`).
+- Answered (R1): `Ctx.NoAudit`. Saving a draft leaves no audit row.
 - App-wide layout bug found: `Layout.gap` is on the 4 px scale (`gap 4` is 16 px), but the app writes pixel numbers (`gap 16` = 64 px) in about 30 places. Fixed in the ticket page only; the others are for the slice that next touches each screen (no library change needed: the doc says it).
 - Macros have an English body only until S28; the preview answers `language: "en"` and the customer's language separately, and the composer shows "Customer writes Norwegian" for a Norwegian customer. The seeded "Refund issued" macro now greets with `{{customer.firstName}}`.
 - The reply no longer sends the ticket's `version`: a colleague's priority change must not refuse a reply. S16 adds `lastMessageId` for the case that matters (new customer activity).
@@ -253,7 +251,7 @@ where, and the application workaround.
 - Undo and "Keep my change" send the ticket's own status unless the person moved it (an empty `status` in the client's `Wanted`): the server opens a `new` ticket on its first change and refuses a return to `new`.
 - Select (and Cascader) send more than one message for one choice; a second save from the same choice 409'd itself. The page ignores changes while a save is on its way.
 - Not done: the subject is no longer editable (no field in the plan's list); History shows the audit trail only (no `ticket_events` merge); the status machine's pending move always waits on the customer (the header has the vendor button); followers' Undo is a second POST.
-- KLAR GAP (small, existing): a Select in a `Form.Spec` form still gives wrapper and combobox the same id (`ticket-props-priority`); the browser file's KNOWN regex covers `ticket-props-`.
+- Answered (R1): the double id of a Select in a `Form.Spec` form (`ticket-props-priority`).
 
 ## Slice S17 (new ticket and customer forms, 16 Dec 2026)
 
@@ -381,8 +379,8 @@ where, and the application workaround.
 
 ## Slice S36 (SLA plans and business hours), and three repairs
 
-- KLAR GAP (minor): `TimePicker` has no 24:00, so a period that ends at midnight closes at "00:00" and the page says so in words.
-- KLAR GAP (minor): `Calendar` picks one day or a range. A set of days (holidays) is built by clearing the value after each pick and drawing the set with `Calendar.dot`; the chosen days are not announced as selected.
+- Answered (R1): `TimePicker` has no 24:00 on purpose; its document gives the rule (00:00 as a closing time is minute 1440), which `Page/Sla/Calendar.elm` follows (`closingMinute`), and the page says it in words.
+- `Calendar` picks one day or a range, not a set of days: see the end of R1.
 - `DataGrid.rejected` with the server's `targets.<priority>.<field>` keys puts a 422 on its cell with no extra state: it worked at the first attempt.
 - Repair, lost typing: the ticket list was built again with `ServerList.init` when the filters and saved views had loaded, so text typed before that was thrown away (the cause of the flaky C16). It is kept now with `ServerList.setViews` and `refresh`; browser case T2 holds the answer back to prove it.
 - Repair, silent notices: `Context.Notify` was stored in `model.notice`, which only the Settings page draws. A refused bulk change, a finished undo, a moved article and a saved category said nothing. They are toasts now (`Live.notify`); a failure stays until it is dismissed.
@@ -405,9 +403,9 @@ where, and the application workaround.
 ## Slice S41 (attachments)
 
 - `UploadQueue` with `addImmediately` fits a reply box: validation, progress, Retry, focus after a removal and drag and drop came with it. A file that is already on the server (it came back with the draft) is a row with `completed`.
-- KLAR GAP (minor): `UploadQueue` always draws its queue, also when it is empty: "0 files, 0 waiting, 0 transferring, 0 failed, 0 completed, 0 cancelled" and "No files in the queue" under every reply box. An empty queue, or a compact form for a form's attachments, should be able to stay out of the page. Workaround: the reply box opens it with an "Attach files" button.
-- KLAR GAP (gap): there is no component for a picture whose address the application knows. `Page/Ticket/Files.elm` builds a one-line Markdown text and draws it with `Markdown.imagesFrom []`.
-- klar-go GAP (minor): `klar.File` always answers `Content-Disposition: attachment`; a picture or a PDF cannot be offered for viewing in a tab.
+- Answered (R1): an empty `UploadQueue` is compact. The reply box still opens it with "Attach files": most replies have no file.
+- Answered (R1): a picture of the application's own server is `Html.img` in a layout (AI.md). In a `Layout.row`: directly in a `Layout.stack` a 48 px picture is stretched to the width of the message, which the line in AI.md does not say.
+- Answered (R1): `File.Inline`. A picture, a PDF or a text opens in the tab; the link still saves the file.
 - `App.Upload` did what COMMON 1.8 asks (key over the parts, 413, 415, one transaction) with no code in the application.
 
 ## Slice S42 (language, dark, density, narrow)
@@ -418,14 +416,14 @@ Found by opening 47 routes in both languages at 390 and 1280 px and comparing th
 - The five system views were English in Norwegian. They follow the language, and a link with the other language's name still opens (`Saved.localAddress`).
 - The print page's Retry did nothing.
 - The status control read "Open → Open": `StateMachine` already draws the target after the label, so the label must be a verb. The doc page only says "the text of its button". KLAR DOCS (minor).
-- KLAR GAP (bug): a transition button of `StateMachine` does not wrap. With "Sett på vent → Venter på kunde" it was 28 px wider than a 390 px page. Workaround: the shortest verbs ("Vent").
-- KLAR GAP (minor): `Form.stepBody` puts no space between the fields of a step, while `FormLayout.view` does. Workaround: `Layout.stack` inside it.
+- Answered (R1): the transition buttons of `StateMachine` wrap, so the verb is "Sett på vent" / "Set pending" again.
+- Answered (R1): `Form.stepBody` spaces its fields itself.
 - `Rule.describe`, `Dict`-driven names and one test per list made the sweep cheap. Dark mode and the three densities gave no findings.
 
 ## Slice S43 (speed and hardening)
 
 - What the full seed showed that 3 000 tickets did not: the last page of the tickets took 868 ms, the last page of the organisations 1 126 ms, the volume report over two years 2 850 ms, and the dashboard of "my queues" 2 s. Now 5, 19 and 178 ms, and 0.5 to 0.9 s with sign-in. The causes were four: joins and counted columns worked out for rows the page skips; `GROUP BY` over the table instead of a covering index; a function around the column (`substr(created_at,1,10)>=?`), which no index answers; and `queue_id IN (...)` with nearly every queue in it, which SQLite takes for a narrow filter.
-- klar-go gap: `klar.List` runs one query with all columns and joins, also for the rows before the page. A late page pays for all of them. Workaround: ask `c.Page` for the ids over a light `From`, then read those rows (`listTickets`, `ticketsByID`). A `List.Row` query by key would give this to every list.
+- Answered (R1): `klar.List` takes `Joins`, read for the rows of the page only (`listTickets`). The page of ids over a light `From` written here is gone.
 - The dashboard was measured with "all tickets" first and looked fast, while the default scope was three to ten times slower. Measure what the page asks for: `perf.mjs --requests` prints it.
 - A list search asked twice for every word. The app called `ServerList.refresh` on every address change, its own `replaceUrl` included. The documentation of `ServerList` names this mistake exactly ("Opening the page is not every address change"); it was missed because everything still looked right. `Load.addressChanged` and `ListAddress.opened` are the two entries now, and `perf.mjs` counts the requests.
 - The size of `main.js` (6.7 MB) is over COMMON's budget of 3.5 MB in every application. Nothing in this one brings it near: the client's own code is a small part.
@@ -435,7 +433,7 @@ Found by opening 47 routes in both languages at 390 and 1280 px and comparing th
 
 - Walking the tour in one sitting found what the tests of the parts had not: beside the chip "Breached 1 d 8 h ago" the Due column said "16 d 4 h late". The chip counted from the server's time, the column from the browser's. A wrong clock on one machine would do the same to a real desk, and "Snooze for a day" would ask for the wrong day. The session now carries `servedAt` and `Settings.withNow` gets the server's time.
 - docs: `Settings.withNow` could say that an application with times from a server should give it the server's time, with the three lines that do it.
-- Gaps that are still worked around (`KLAR GAP` in the code): no `Klar.Image` for a picture the application itself serves (`Page/Ticket/Files.elm` draws it through `Markdown`), and a `TimePicker` without 24:00 (`Page/Sla/Calendar.elm` reads 00:00 as midnight). The rest are described under their slices above.
+- Gaps that are still worked around: see the end of R1.
 - What the application does not do: customers do not sign in, mail is not sent or read. (The first administrator without `--demo`: slice X4.)
 
 ## Slice X2 (customer survey)
@@ -455,7 +453,7 @@ Found by opening 47 routes in both languages at 390 and 1280 px and comparing th
 - `Klar.TimeGrid` did the hard parts without help: resources as columns, moving and resizing by keyboard and pointer, the pending draft, the zone. `Klar.Calendar` and `Table.unpaged` beside it needed nothing special.
 - `TimeGrid.init` starts on a week, and with `resources` a week is a very wide grid. The quick path's example uses resources and never mentions `setSpan day`; the first version here showed the wrong day because of it.
 - `Layout.width` on a child of a `stack` becomes its height: `Layout.stack [] [ Layout.stack [ Layout.width 320 ] [ field ] ]` leaves 320 pixels of empty page under the field. It has to sit in a `Layout.row`. `Layout.container [ Layout.maxWidth 320 ]` centres instead, so a narrow control at the start of a stack has no obvious layout.
-- A wall-clock time of a date as a moment (`Date` + `TimePicker.Time` + zone) is written by hand in `Page/Shifts.elm` (`wallClock`, right on days the clock changes). `DateTimePicker` must have the same inside; a `Date.toPosixAt` would spare each application the trap.
+- Answered (R1): a wall-clock time of a date as a moment is `DateTimePicker.toPosix`; the `wallClock` written here is gone.
 - `Klar.Format` has no date with its weekday; a plan needs one. Put together here from `Locale.weekdayLong` and `Format.dateLong`.
 
 ## Slice X4 (a desk without demo data)
@@ -467,3 +465,24 @@ Found by opening 47 routes in both languages at 390 and 1280 px and comparing th
 - A form that must be empty after a save (a password) has no word for it. `Form.finish` makes the saved values the baseline, `set ""` afterwards leaves the touched required field in error, and `revert` clears that together with the success text, which its document does not say. The page keeps its own `changed : Bool` and `Alert` (`Page/Password.elm`, X5).
 - X6: `Table.actions` has no width of its own: with two small buttons a row the second was cut off at 1280 px until the column got `Table.width 220`, and the document of `actions` does not mention it.
 - SQLite plans a prepared statement again for each new value when a bare `?` meets a table with partial indexes or a join; `=+?` stops it. A walk over many rows with klar-go pays five times the price without knowing. Worth a line in `doc.go`; so is `PRAGMA cache_size` for bulk work (the default 2 MiB).
+
+## Slice R1 (the improved library, 25 Dec 2026)
+
+Lost or wrongly sent text, all in the reply box, each with a browser case in `browser-drafts.test.mjs`:
+
+- `Ctrl+Enter` was a shortcut of the page. At 390 px, where the inbox shows its list, it sent the stored draft of a ticket whose reply box was not on the screen (this was the red C14: the draft of J20 went out instead of the typed text). It also sent from the search field of the queue. It is a key of the editor now.
+- Another ticket opened within 2 s of the last keystroke threw the text away. It is saved as a draft at once.
+- A send that was refused stopped the timer of the draft: the text was in the box and nowhere else. The timer starts again, and a refusal that arrives after another ticket was opened saves the text as a draft.
+- At 390 px `r` and `n` put the focus in a box that was hidden, and Escape left the ticket on the screen. `WorkQueue.focusDetail` and `focusSelected` do both.
+
+The same action twice, `browser-twice.test.mjs`:
+
+- A page that was opened again counted its writes from zero, so it sent an idempotency key it had used before, and the server refused it ("This Idempotency-Key was used for a different request."): the assistant on a second ticket, a second new customer from the new-ticket form, a password for a second user, a draft or a file on a ticket opened again, and a merge after a change of a macro. The counters go on now. klar-go was right to refuse; the lesson is that a key made of a counter needs a counter that nothing resets.
+- Sharing a view took its pin away.
+
+Also: the toast of a bulk change said "changed" and "Undo" in Norwegian; a bulk preview with an unreadable filter answered 500 and is a 422; `Shift+.` (approve all) did not work on a Norwegian keyboard; missing values are written "–" everywhere, as the library writes them.
+
+What the application still does by hand:
+
+- KLAR GAP (minor): `Calendar` picks one day or a range. The set of holidays (`Page/Sla/Calendar.elm`) is built by clearing the value after each pick and drawing the days with `Calendar.dot`; a chosen day is not announced as selected.
+- KLAR-GO GAP: `schema_migrations` without a name column is not adopted (see K1).

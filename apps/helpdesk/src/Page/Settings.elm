@@ -83,7 +83,7 @@ init =
 -}
 open : Session.User -> State -> State
 open user state =
-    { state | name = user.name, signature = user.signature, availability = user.availability, errors = Dict.empty, saved = False, password = Password.init }
+    { state | name = user.name, signature = user.signature, availability = user.availability, errors = Dict.empty, saved = False, password = Password.reopened state.password }
 
 
 update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )

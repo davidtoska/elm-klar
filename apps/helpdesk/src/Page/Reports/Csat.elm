@@ -105,7 +105,7 @@ view settings state =
                 (\r ->
                     [ Stat.value
                         (if r.score.ratings == 0 then
-                            "-"
+                            "–"
 
                          else
                             percent r.score.good
@@ -206,7 +206,6 @@ trend settings state =
         , Chart.settings settings
         , Chart.onRetry Retry
         , Chart.legend
-        , Chart.maxLabels 12
         , Chart.secondaryUnit "%"
         , Chart.secondaryYMin 0
         , Chart.secondaryYMax 100

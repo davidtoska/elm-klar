@@ -516,6 +516,7 @@ bell settings state =
         trigger attrs =
             Indicator.count
                 [ Indicator.tone Theme.Danger
+                , Indicator.round
                 , Indicator.max 99
                 , Indicator.id "bell-unread"
                 , Indicator.ariaLabel (Copy.unread l state.unread)

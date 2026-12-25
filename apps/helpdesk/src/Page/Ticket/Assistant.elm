@@ -104,7 +104,7 @@ open context id state =
                 { state | answer = Remote.refresh state.answer }
 
             else
-                { init | id = id, answer = Remote.Loading }
+                { init | id = id, answer = Remote.Loading, writes = state.writes }
 
         ( chat, chatCmd ) =
             Chat.open context id state.chat
@@ -410,31 +410,10 @@ proposals settings state answer waiting stale =
                 , button "assist-generate" (Copy.generateAgain l) [ Button.secondary, Button.disabled state.saving ]
                 ]
             , Review.view ReviewMsg
-                [ Review.onSubmit Save, Review.saving state.saving, Review.errorMaybe Nothing, Review.onRetry Generate, Review.discussion (\id _ -> sourceLinks settings waiting id), Review.settings settings ]
+                [ Review.onSubmit Save, Review.saving state.saving, Review.errorMaybe Nothing, Review.onRetry Generate, Review.settings settings ]
                 { label = Copy.reviewLabel l, ids = Ids.int, proposals = Remote.Loaded (List.map (toProposal l) waiting) }
                 state.review
             ]
-
-
-{-| The similar tickets as real links: `AiReview` shows an address that is not a full URL as
-text, and the application's addresses are paths.
--}
-sourceLinks : Settings -> List Api.Suggestion -> Int -> Html Msg
-sourceLinks settings waiting id =
-    let
-        link src =
-            if src.kind == "ticket" then
-                Just (Link.view [ Link.id ("assist-source-" ++ String.fromInt id ++ "-" ++ String.fromInt src.id), Link.settings settings ] (Link.internal (Route.href (Ticket src.id))) ("#" ++ String.fromInt src.id))
-
-            else
-                Nothing
-    in
-    case List.filter (\s -> s.id == id) waiting |> List.head of
-        Just s ->
-            Layout.row [ Layout.gap 3, Layout.wrap ] (List.filterMap link s.sources)
-
-        Nothing ->
-            Html.text ""
 
 
 toProposal : Locale -> Api.Suggestion -> Review.Proposal Int
@@ -459,7 +438,7 @@ toSource l s =
         Review.source { label = Copy.articleSource l s.title, url = Route.href (KbArticle s.id), excerpt = s.excerpt }
 
     else
-        Review.source { label = Copy.ticketSource l s.id s.title, url = "", excerpt = s.excerpt }
+        Review.source { label = Copy.ticketSource l s.id s.title, url = Route.href (Ticket s.id), excerpt = s.excerpt }
 
 
 {-| What was decided before: one line each.

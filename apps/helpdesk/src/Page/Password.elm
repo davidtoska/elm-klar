@@ -1,4 +1,4 @@
-module Page.Password exposing (Msg, State, Target(..), init, update, view)
+module Page.Password exposing (Msg, State, Target(..), init, reopened, update, view)
 
 {-| The card that changes a password: your own under Settings (`PUT /api/me/password`, with the
 one you have), or, for an administrator, a new one for somebody else
@@ -68,6 +68,13 @@ init =
     { form = Form.init form, changed = False, key = Nothing, writes = 0 }
 
 
+{-| An empty form that goes on from the writes of the one before it.
+-}
+reopened : State -> State
+reopened state =
+    { init | writes = state.writes }
+
+
 {-| The third part is `True` when the session ended.
 -}
 update : Locale -> String -> Target -> Msg -> State -> ( State, Cmd Msg, Bool )
@@ -95,15 +102,15 @@ update l seed target msg state =
                             state.writes + 1
 
                         key =
-                            Maybe.withDefault (seed ++ "-password-" ++ String.fromInt writes) state.key
+                            Maybe.withDefault (seed ++ "-password-" ++ who ++ "-" ++ String.fromInt writes) state.key
 
-                        ( path, body ) =
+                        ( path, who, body ) =
                             case target of
                                 Own ->
-                                    ( "/api/me/password", [ ( "current", E.string (Maybe.withDefault "" request.values.current) ) ] )
+                                    ( "/api/me/password", "own", [ ( "current", E.string (Maybe.withDefault "" request.values.current) ) ] )
 
                                 Person id ->
-                                    ( "/api/users/" ++ String.fromInt id ++ "/password", [] )
+                                    ( "/api/users/" ++ String.fromInt id ++ "/password", String.fromInt id, [] )
                     in
                     ( { state | form = attempt.state, changed = False, key = Just key, writes = writes }
                     , Cmd.batch

@@ -144,7 +144,7 @@ document settings l doc =
         , DescriptionList.text (p "Kø" "Queue") doc.queue
         , DescriptionList.text (p "Ansvarlig" "Assignee")
             (if doc.assignee == "" then
-                "-"
+                "–"
 
              else
                 doc.assignee

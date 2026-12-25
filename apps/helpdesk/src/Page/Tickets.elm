@@ -96,7 +96,6 @@ type Msg
     | GotMacros (Result Api.Failure (List Tickets.Macro))
     | GotViews (Result Api.Failure (List ViewRow))
     | ViewWritten (Result Api.Failure ())
-    | ShareView String Bool
     | BulkMenuMsg Menu.Msg
     | BulkPick Action
     | GotPreview (Result Api.Failure Preview)
@@ -354,31 +353,6 @@ update context address msg state =
             else
                 ( state, Api.get l "/api/views" Saved.viewsDecoder GotViews, Just (Notify Theme.Danger error.message) )
 
-        ShareView key shared ->
-            case List.filter (\row -> row.key == key) (Remote.withDefault [] state.viewRows) of
-                row :: _ ->
-                    ( { state | writes = state.writes + 1 }
-                    , Api.write l
-                        "PUT"
-                        (context.keySeed ++ "-view-" ++ String.fromInt state.writes)
-                        ("/api/views/" ++ key)
-                        (E.object
-                            [ ( "name", E.string row.name )
-                            , ( "json", E.string row.json )
-                            , ( "params", E.string row.params )
-                            , ( "shared", E.bool shared )
-                            , ( "pinned", E.bool False )
-                            , ( "version", E.int row.version )
-                            ]
-                        )
-                        (D.succeed ())
-                        ViewWritten
-                    , Nothing
-                    )
-
-                [] ->
-                    ( state, Cmd.none, Nothing )
-
         BulkMenuMsg inner ->
             let
                 ( menu, cmd ) =
@@ -429,7 +403,7 @@ update context address msg state =
                     if preview.wouldChange == 0 then
                         let
                             ( next, cmd ) =
-                                showDone { label = action.label, kind = action.kind, changed = [], skipped = preview.skipped, previous = [] } { withPreview | busy = False, pending = Nothing }
+                                showDone l { label = action.label, kind = action.kind, changed = [], skipped = preview.skipped, previous = [] } { withPreview | busy = False, pending = Nothing }
                         in
                         ( next, cmd, Nothing )
 
@@ -490,7 +464,7 @@ update context address msg state =
                     follow context address (ServerList.savedViews state.list) (ServerList.refresh cleared.state) { state | busy = False, pending = Nothing, confirm = dialog }
 
                 ( next, showCmd ) =
-                    showDone done refreshed
+                    showDone l done refreshed
             in
             ( next
             , Cmd.batch [ cmd, Cmd.map ConfirmMsg dialogCmd, Cmd.map ListMsg cleared.cmd, showCmd ]
@@ -563,8 +537,8 @@ update context address msg state =
 
 {-| The result dialog, and the Undo toast (30 seconds) when the change can be taken back.
 -}
-showDone : Done -> State -> ( State, Cmd Msg )
-showDone done state =
+showDone : Locale -> Done -> State -> ( State, Cmd Msg )
+showDone l done state =
     let
         ( result, resultCmd ) =
             Modal.open (Menu.triggerId state.bulkMenu) state.result
@@ -579,8 +553,8 @@ showDone done state =
             else
                 Toast.push
                     [ Toast.tone Theme.Success
-                    , Toast.message (done.label ++ ": " ++ String.fromInt (List.length done.changed) ++ " " ++ "changed")
-                    , Toast.action "Undo" (UndoBulk steps)
+                    , Toast.message (done.label ++ ": " ++ String.fromInt (List.length done.changed) ++ Copy.p l " endret" " changed")
+                    , Toast.action (Copy.p l "Angre" "Undo") (UndoBulk steps)
                     , Toast.duration 30000
                     , Toast.key "bulk-undo"
                     ]
@@ -704,9 +678,6 @@ view context state =
 
         canBulk =
             context.can "ticket.bulk"
-
-        active =
-            ServerList.activeView tickets
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
@@ -724,15 +695,21 @@ view context state =
                     []
                 )
             ]
-        , Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignBaseline ]
-            (ServerList.viewSavedViews ListMsg
-                [ SavedViews.settings settings
-                , SavedViews.remote state.viewRows
-                , SavedViews.label (Copy.p l "Lagrede visninger" "Saved views")
-                ]
+        , Layout.row []
+            [ ServerList.viewSavedViews ListMsg
+                ([ SavedViews.settings settings
+                 , SavedViews.remote state.viewRows
+                 , SavedViews.label (Copy.p l "Lagrede visninger" "Saved views")
+                 ]
+                    ++ (if context.can "view.share" then
+                            [ SavedViews.shareable ]
+
+                        else
+                            []
+                       )
+                )
                 tickets
-                :: Controls.shareControl context ShareView active
-            )
+            ]
         , ServerList.viewFilterBar ListMsg
             [ FilterBar.fields (Fields.fields l o), FilterBar.settings settings, FilterBar.ariaLabel (Copy.ticketList l) ]
             tickets

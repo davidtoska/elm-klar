@@ -1,6 +1,6 @@
-module Page.Tickets.Controls exposing (exportLink, mergeTwo, rowMenu, shareControl)
+module Page.Tickets.Controls exposing (exportLink, mergeTwo, rowMenu)
 
-{-| Small controls of the ticket list: the share button of a saved view, the row menu and
+{-| Small controls of the ticket list: the merge link of the bulk bar, the row menu and
 the export link.
 -}
 
@@ -13,41 +13,8 @@ import Klar.Icon as Icon
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
-import Klar.SavedViews as SavedViews
 import Page.Tickets.Fields as Fields
 import Route
-
-
-shareControl : Context -> (String -> Bool -> msg) -> Maybe SavedViews.SavedView -> List (Html msg)
-shareControl context onShare active =
-    let
-        l =
-            Context.locale context
-    in
-    case active of
-        Just v ->
-            case ( v.key, v.isLocked, context.can "view.share" ) of
-                ( Just key, False, True ) ->
-                    [ Button.view
-                        [ Button.secondary
-                        , Button.small
-                        , Button.id "share-view"
-                        , Button.onClick (onShare key (not v.isShared))
-                        , Button.settings context.settings
-                        ]
-                        (if v.isShared then
-                            Copy.p l "Slutt å dele visningen" "Stop sharing this view"
-
-                         else
-                            Copy.p l "Del visningen med teamet" "Share this view with the team"
-                        )
-                    ]
-
-                _ ->
-                    []
-
-        Nothing ->
-            []
 
 
 {-| S31: with exactly two tickets selected, a "Merge" link: the newer into the older one.

@@ -174,7 +174,6 @@ flowChart settings state =
         , Chart.settings settings
         , Chart.onRetry Retry
         , Chart.legend
-        , Chart.maxLabels 12
         ]
         (Remote.map
             (\r ->

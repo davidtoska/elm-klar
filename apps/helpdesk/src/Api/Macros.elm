@@ -147,7 +147,7 @@ actionSummary l tags actions =
                     Copy.p l "Tildeler til meg" "Assigns to me"
     in
     if List.isEmpty actions then
-        "-"
+        "–"
 
     else
         List.map one actions |> String.join ", "

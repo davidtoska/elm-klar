@@ -19,13 +19,15 @@ type alias Context =
     }
 
 
-{-| `Go` pushes an address, `Address` replaces the current one (a list's query), and
-`SessionEnded` sends the person to the sign-in screen.
+{-| `Go` pushes an address, `Address` replaces the current one (a list's query),
+`WriteReply` puts the focus in the reply box of the open ticket (as an internal note when
+`True`) and `SessionEnded` sends the person to the sign-in screen.
 -}
 type Out
     = Notify Theme.Tone String
     | Go Route
     | Address Route
+    | WriteReply Bool
     | SessionEnded
 
 

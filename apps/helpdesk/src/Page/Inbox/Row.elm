@@ -1,4 +1,4 @@
-module Page.Inbox.Row exposing (Before, describe, meta, summary)
+module Page.Inbox.Row exposing (Before, describe, meta, staysIn, summary)
 
 {-| The words of the inbox: a row's summary and end fact, and the sentence of the toast
 after a change.
@@ -80,3 +80,42 @@ the summary).
 meta : Settings -> Api.Ticket -> { text : String, tone : Maybe Theme.Tone }
 meta settings ticket =
     { text = Copy.priorityName (Settings.locale settings) ticket.priority, tone = Just (Fmt.priorityTone ticket.priority) }
+
+
+{-| Whether a ticket as it is now still belongs in a view of the inbox, for the person `me`. A
+saved view is the server's to say.
+-}
+staysIn : String -> Int -> Api.Detail -> Bool
+staysIn view me detail =
+    let
+        ticket =
+            detail.ticket
+
+        awaitingAgent =
+            ticket.status
+                == "new"
+                || (detail.messages
+                        |> List.filter (\m -> not m.internal && m.authorKind /= "system")
+                        |> List.reverse
+                        |> List.head
+                        |> Maybe.map (\m -> m.authorKind == "customer")
+                        |> Maybe.withDefault False
+                   )
+
+        mine =
+            ticket.assigneeId == Just me
+    in
+    List.member ticket.status [ "new", "open", "pending" ]
+        && (case view of
+                "needsReply" ->
+                    mine && awaitingAgent && ticket.status /= "pending"
+
+                "mine" ->
+                    mine
+
+                "unassigned" ->
+                    ticket.assigneeId == Nothing && ticket.status /= "pending"
+
+                _ ->
+                    True
+           )

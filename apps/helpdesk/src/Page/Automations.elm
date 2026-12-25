@@ -360,6 +360,6 @@ ruleCard settings canWrite state r =
                 ]
             , Text.paragraph (Copy.p l "Når: " "When: " ++ sentence)
             , Text.paragraph (Copy.p l "Gjør: " "Does: " ++ Automations.summary l state.options r.actions)
-            , Text.paragraph (String.fromInt r.runCount ++ Copy.p l " kjøringer" " runs" ++ Copy.p l ", sist " ", last " ++ (r.lastRunAt |> Maybe.map (Fmt.dateTime settings) |> Maybe.withDefault "-"))
+            , Text.paragraph (String.fromInt r.runCount ++ Copy.p l " kjøringer" " runs" ++ Copy.p l ", sist " ", last " ++ (r.lastRunAt |> Maybe.map (Fmt.dateTime settings) |> Maybe.withDefault "–"))
             ]
         ]

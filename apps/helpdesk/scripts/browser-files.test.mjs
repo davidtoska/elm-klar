@@ -104,6 +104,7 @@ test('J18: a text file and a picture go with a reply, survive a reload before it
   await page.evaluate('document.querySelector("#conversation img").scrollIntoView()');
   await page.wait('document.querySelector("#conversation img")?.naturalWidth === 2', 'the picture is drawn');
   assert.equal(await page.evaluate('document.querySelector("#conversation img").alt'), 'picture.png');
+  assert.equal(await page.evaluate('document.querySelector("#conversation img").width'), 2, 'a small picture keeps its size');
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page), []);
 });

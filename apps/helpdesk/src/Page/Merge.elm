@@ -263,7 +263,7 @@ update context msg state =
                 ( Just source, Just target ) ->
                     let
                         key =
-                            context.keySeed ++ "-m" ++ String.fromInt (state.writes + 1)
+                            context.keySeed ++ "-merge-" ++ String.fromInt (state.writes + 1)
 
                         body =
                             E.object

@@ -102,7 +102,7 @@ then the resolution. A solved or closed ticket has none.
 nextDue : Settings -> Api.Ticket -> String
 nextDue settings ticket =
     if ticket.status == "solved" || ticket.status == "closed" then
-        "—"
+        "–"
 
     else
         case ticket.firstRespondedAt of

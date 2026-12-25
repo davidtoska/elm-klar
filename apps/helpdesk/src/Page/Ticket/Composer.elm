@@ -1,4 +1,4 @@
-module Page.Ticket.Composer exposing (Msg(..), Out(..), Review, Send(..), State, afterFailure, hasText, init, insertReply, load, subscriptions, update, view)
+module Page.Ticket.Composer exposing (Msg(..), Out(..), Review, State, afterFailure, hasText, init, insertReply, load, open, subscriptions, update, view)
 
 {-| The reply box of a ticket: public reply or internal note, a Markdown editor, the macro
 picker with the server's preview, a split "Send" button with the status to set after
@@ -10,10 +10,13 @@ reload, and the server deletes it when the reply is sent. A send is one write: t
 button is busy while it is on its way and the idempotency key is kept until the server
 has answered, so a second press or a retry stores one message.
 
+Text is never lost with the box: another ticket opened before the 2 s have gone saves the
+draft at once, and so does a send that was refused. `Ctrl+Enter` is the editor's own key, so
+only the box that has the focus can send.
+
 -}
 
 import Api
-import Api.Kb
 import Api.Tickets as Api
 import Attach
 import Browser.Dom as Dom
@@ -40,6 +43,7 @@ import Klar.Theme as Theme
 import Page.Ticket.ArticlePicker as ArticlePicker
 import Page.Ticket.Draft as Draft
 import Page.Ticket.MacroNote as MacroNote
+import Page.Ticket.Outgoing as Outgoing exposing (Send(..), Written)
 import Page.Ticket.Review as Review
 import Process
 import Task
@@ -74,16 +78,6 @@ type alias Review =
     { activity : Api.NewActivity, send : Send }
 
 
-{-| What the main part and the items of the split button send: the status after sending.
-`Default` sets none (a macro's status still applies).
--}
-type Send
-    = Default
-    | AndPending
-    | AndSolve
-    | AndKeepOpen
-
-
 type Msg
     = EditorMsg MarkdownEditor.Msg
     | SetInternal Bool
@@ -93,7 +87,7 @@ type Msg
     | GotPreview String (Result Api.Failure Api.MacroPreview)
     | ClearMacro
     | SendReply Send
-    | Sent Int (Result Api.Failure Api.Detail)
+    | Sent Written (Result Api.Failure Api.Detail)
     | DraftDue Int
     | DraftKept Int (Result Api.Failure (Maybe Api.Draft))
     | Blur
@@ -145,6 +139,48 @@ init ticketId =
     }
 
 
+{-| Another ticket is opened: its box starts empty, and text of the ticket that is left and has
+not reached the server yet is saved now. The counters go on, so that no idempotency key is
+used twice and no answer meant for the old box is taken for the new one's.
+-}
+open : Context -> Int -> State -> ( State, Cmd Msg )
+open context id state =
+    let
+        fresh =
+            init id
+
+        ( keyed, cmd ) =
+            if not state.pending && (state.draft == Draft.Unsaved || state.draft == Draft.DraftFailed) then
+                saveDraft context state.draftSeq (written state) state
+
+            else
+                ( state, Cmd.none )
+    in
+    ( { fresh | writes = keyed.writes, draftSeq = state.draftSeq + 1, files = Attach.after state.files fresh.files }, cmd )
+
+
+written : State -> Written
+written state =
+    { ticketId = state.ticketId, body = MarkdownEditor.value state.editor, internal = state.internal }
+
+
+saveDraft : Context -> Int -> Written -> State -> ( State, Cmd Msg )
+saveDraft context seq text state =
+    let
+        ( key, keyed ) =
+            freshKey context state
+    in
+    ( keyed
+    , Api.write (Context.locale context)
+        "PUT"
+        key
+        ("/api/tickets/" ++ String.fromInt text.ticketId ++ "/draft")
+        (Outgoing.draft text)
+        Api.draftSaved
+        (DraftKept seq)
+    )
+
+
 {-| Whether something is typed: the page tells colleagues "replying" then.
 -}
 hasText : State -> Bool
@@ -165,7 +201,7 @@ load detail state0 =
             detail.ticket.id
 
         state =
-            { seen | files = Attach.init ("t" ++ String.fromInt id) (Just id) |> Attach.load detail.unsent }
+            { seen | files = Attach.init ("t" ++ String.fromInt id) (Just id) |> Attach.after seen.files |> Attach.load detail.unsent }
     in
     if seen.loaded && seen.ticketId == id then
         seen
@@ -214,9 +250,12 @@ changed state =
         seq =
             state.draftSeq + 1
     in
-    ( { state | draftSeq = seq, draft = Draft.Unsaved, key = Nothing, error = Nothing }
-    , Process.sleep 2000 |> Task.perform (\_ -> DraftDue seq)
-    )
+    ( { state | draftSeq = seq, draft = Draft.Unsaved, key = Nothing, error = Nothing }, draftTimer seq )
+
+
+draftTimer : Int -> Cmd Msg
+draftTimer seq =
+    Process.sleep 2000 |> Task.perform (\_ -> DraftDue seq)
 
 
 {-| A text drafted by the assistant, as a public reply: the box's text, or a paragraph after it.
@@ -343,8 +382,8 @@ update context msg state =
                 Nothing ->
                     stay state
 
-        Sent id (Ok detail) ->
-            if id /= state.ticketId then
+        Sent sent (Ok detail) ->
+            if sent.ticketId /= state.ticketId then
                 stay state
 
             else
@@ -363,9 +402,13 @@ update context msg state =
                 , Posted detail
                 )
 
-        Sent id (Err error) ->
-            if id /= state.ticketId then
-                stay state
+        Sent sent (Err error) ->
+            if Api.expired error then
+                expiredOr error (afterFailure error state)
+
+            else if sent.ticketId /= state.ticketId then
+                -- Refused after another ticket was opened: the text waits there as a draft.
+                saveDraft context -1 sent state |> (\( next, cmd ) -> ( next, cmd, Stay ))
 
             else
                 -- The key stays: sending the same text again is the same write. A refused
@@ -374,26 +417,25 @@ update context msg state =
                     failed =
                         afterFailure error state
                 in
-                case failed.review of
-                    Just _ ->
-                        ( failed, Task.attempt (\_ -> Blurred) (Dom.focus "review-activity"), Stay )
+                ( failed
+                , Cmd.batch
+                    [ -- The send stopped the timer of the draft.
+                      draftTimer failed.draftSeq
+                    , if failed.review == Nothing then
+                        Cmd.none
 
-                    Nothing ->
-                        expiredOr error failed
+                      else
+                        Task.attempt (\_ -> Blurred) (Dom.focus "review-activity")
+                    ]
+                , Stay
+                )
 
         DraftDue seq ->
             if seq /= state.draftSeq || state.pending then
                 stay state
 
             else
-                let
-                    ( key, keyed ) =
-                        freshKey context state
-                in
-                ( { keyed | draft = Draft.Saving }
-                , Api.write l "PUT" key (path state "/draft") (E.object [ ( "body", E.string (MarkdownEditor.value state.editor) ), ( "internal", E.bool state.internal ) ]) Api.draftSaved (DraftKept seq)
-                , Stay
-                )
+                saveDraft context seq (written state) state |> (\( next, cmd ) -> ( { next | draft = Draft.Saving }, cmd, Stay ))
 
         DraftKept seq result ->
             if seq /= state.draftSeq then
@@ -503,8 +545,7 @@ afterFailure error state =
             }
 
 
-{-| Send the reply: with the id of the last message seen, so the server can refuse when
-others wrote since, or with `force` to send anyway under a new key.
+{-| Send the reply; with `force` also when others wrote since, under a new key.
 -}
 submit : Context -> Bool -> Send -> State -> ( State, Cmd Msg, Out )
 submit context force choice state =
@@ -533,48 +574,24 @@ submit context force choice state =
 
                     _ ->
                         freshKey context state
-
-            status =
-                case choice of
-                    Default ->
-                        []
-
-                    AndPending ->
-                        [ ( "status", E.string "pending" ), ( "waitingOn", E.string "customer" ) ]
-
-                    AndSolve ->
-                        [ ( "status", E.string "solved" ) ]
-
-                    AndKeepOpen ->
-                        [ ( "status", E.string "open" ) ]
-
-            macro =
-                case state.macro of
-                    Just ( _, preview ) ->
-                        [ ( "macroId", E.int preview.macroId ) ]
-
-                    Nothing ->
-                        []
-
-            articles =
-                if state.internal then
-                    []
-
-                else
-                    [ ( "articleIds", E.list E.int (Api.Kb.linkedIn body) ) ]
-
-            seen =
-                if force then
-                    [ ( "force", E.bool True ) ]
-
-                else if state.lastMessageId > 0 then
-                    [ ( "lastMessageId", E.int state.lastMessageId ) ]
-
-                else
-                    []
         in
         ( { keyed | pending = True, key = Just key, sending = choice, error = Nothing, draftSeq = keyed.draftSeq + 1 }
-        , Api.write l "POST" key (path state "/messages") (E.object ([ ( "body", E.string body ), ( "internal", E.bool state.internal ), ( "solveAnyway", E.bool state.solveAnyway ), ( "attachmentIds", E.list E.int (Attach.ids state.files) ) ] ++ status ++ macro ++ articles ++ seen)) Api.detail (Sent state.ticketId)
+        , Api.write l
+            "POST"
+            key
+            (path state "/messages")
+            (Outgoing.reply
+                { send = choice
+                , force = force
+                , lastMessageId = state.lastMessageId
+                , solveAnyway = state.solveAnyway
+                , macroId = Maybe.map (Tuple.second >> .macroId) state.macro
+                , attachments = Attach.ids state.files
+                }
+                (written state)
+            )
+            Api.detail
+            (Sent (written state))
         , Stay
         )
 
@@ -732,6 +749,7 @@ editorView data state current =
             , MarkdownEditor.maxLength 20000
             , MarkdownEditor.tabbed
             , MarkdownEditor.disabled (not current.ok)
+            , MarkdownEditor.onCtrlEnter (toMsg (SendReply Default))
             , MarkdownEditor.errorMaybe
                 (if current.ok then
                     state.error

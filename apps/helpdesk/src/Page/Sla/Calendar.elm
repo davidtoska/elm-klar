@@ -118,7 +118,6 @@ addRow weekday open close state =
 
 
 {-| The periods as they would be saved; nothing while a time is missing.
-KLAR GAP: a `TimePicker` has no 24:00, so 00:00 as the closing time means midnight.
 -}
 periods : State -> Maybe (List Period)
 periods state =
@@ -128,12 +127,7 @@ periods state =
                 (\open close ->
                     { weekday = row.weekday
                     , open = TimePicker.toMinutes open
-                    , close =
-                        if TimePicker.toMinutes close == 0 then
-                            1440
-
-                        else
-                            TimePicker.toMinutes close
+                    , close = closingMinute close
                     }
                 )
                 (TimePicker.value row.open)
@@ -147,6 +141,17 @@ periods state =
 
     else
         Nothing
+
+
+{-| Closing at 00:00 is the end of the day: minute 1440.
+-}
+closingMinute : TimePicker.Time -> Int
+closingMinute closes =
+    if TimePicker.toMinutes closes == 0 then
+        1440
+
+    else
+        TimePicker.toMinutes closes
 
 
 isDirty : State -> Bool

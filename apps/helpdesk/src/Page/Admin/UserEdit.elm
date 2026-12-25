@@ -118,7 +118,7 @@ open l id state =
         fresh =
             init l
     in
-    ( { fresh | id = id, loaded = Remote.Loading, queues = Remote.Loading, writes = state.writes }
+    ( { fresh | id = id, loaded = Remote.Loading, queues = Remote.Loading, writes = state.writes, password = Password.reopened state.password }
     , Cmd.batch
         [ Api.get l ("/api/users/" ++ String.fromInt id) Admin.person (GotPerson id)
         , Api.get l "/api/queues" Admin.queues GotQueues

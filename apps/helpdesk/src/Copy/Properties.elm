@@ -119,7 +119,7 @@ moveTo l from to =
             p l "Gjenåpne" "Reopen"
 
         ( _, "pending" ) ->
-            p l "Vent" "Wait"
+            p l "Sett på vent" "Set pending"
 
         ( _, "solved" ) ->
             p l "Løs" "Solve"

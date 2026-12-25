@@ -187,12 +187,12 @@ body settings state detail =
         [ DescriptionList.view [ DescriptionList.settings settings, DescriptionList.columns 2 ]
             [ DescriptionList.html (Copy.plan l) (planBadge l organisation.plan)
             , DescriptionList.text (Copy.p l "SLA-avtale for sakene" "SLA plan of its tickets") (String.join ", " detail.slaPlans)
-            , DescriptionList.text (Copy.p l "Kundeansvarlig" "Account manager") (Maybe.withDefault "-" organisation.accountManager)
+            , DescriptionList.text (Copy.p l "Kundeansvarlig" "Account manager") (Maybe.withDefault "–" organisation.accountManager)
             , DescriptionList.text (Copy.domain l) organisation.domain
             , DescriptionList.fullWidth <|
                 DescriptionList.text (Copy.p l "Notater" "Notes")
                     (if detail.notes == "" then
-                        "-"
+                        "–"
 
                      else
                         detail.notes
@@ -262,11 +262,11 @@ tiles settings detail =
             [ Stat.int organisation.breached ]
         , tile "organisation-csat"
             (Copy.p l "Gode vurderinger, 90 dager" "Good ratings, 90 days")
-            [ Stat.value (organisation.csat |> Maybe.map (\share -> Format.percent l 0 (share / 100)) |> Maybe.withDefault "-") ]
+            [ Stat.value (organisation.csat |> Maybe.map (\share -> Format.percent l 0 (share / 100)) |> Maybe.withDefault "–") ]
         , tile "organisation-mrr"
             "MRR"
             [ if Money.isZero organisation.mrr then
-                Stat.value "-"
+                Stat.value "–"
 
               else
                 Stat.money organisation.mrr
@@ -304,7 +304,7 @@ ticketColumns l =
         (Copy.p l "Tildelt" "Assignee")
         (\t ->
             if t.assignee == "" then
-                "-"
+                "–"
 
             else
                 t.assignee

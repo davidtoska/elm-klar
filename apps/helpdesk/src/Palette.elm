@@ -199,11 +199,34 @@ overlays env shortcuts state =
              else
                 Copy.p l "Hurtigtaster (enkelttaster er av i innstillingene)" "Keyboard shortcuts (single-key shortcuts are off in Settings)"
             )
+        , ShortcutHelp.extra (editorKeys l env.route)
         , ShortcutHelp.settings env.settings
         ]
         shortcuts
         state.help
     ]
+
+
+{-| The reply box's own key, where there is a reply box: the editor listens to it, not the page.
+-}
+editorKeys : Locale -> Route -> List { group : String, label : String, keys : Shortcut.Keys }
+editorKeys l route =
+    let
+        send =
+            [ { group = Copy.p l "Svar" "Reply", label = Copy.p l "Send svaret, i svarfeltet" "Send the reply, in the reply box", keys = Shortcut.mod Shortcut.enter } ]
+    in
+    case route of
+        Ticket _ ->
+            send
+
+        TicketAssist _ ->
+            send
+
+        Inbox _ _ ->
+            send
+
+        _ ->
+            []
 
 
 sections : Locale -> Env -> String -> State -> List (CommandPalette.Section Msg)

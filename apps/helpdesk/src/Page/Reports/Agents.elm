@@ -134,7 +134,7 @@ results settings state =
         -- A share of nothing is no number.
         share whole read row =
             if whole row == 0 then
-                "-"
+                "–"
 
             else
                 percent (read row)
@@ -146,7 +146,7 @@ results settings state =
             , Table.int (id "solved") (Copy.p l "Løst" "Solved") .solved []
             , Table.text (id "first")
                 (Copy.p l "Første svar (median)" "First response (median)")
-                (.firstResponse >> Maybe.map (\minutes -> Format.duration l (minutes * 60000)) >> Maybe.withDefault "-")
+                (.firstResponse >> Maybe.map (\minutes -> Format.duration l (minutes * 60000)) >> Maybe.withDefault "–")
                 [ Table.sortMaybeNumber (.firstResponse >> Maybe.map toFloat), Table.minWidth 150 ]
             , Table.text (id "oneTouch") (Copy.p l "Løst med ett svar" "Solved with one reply") (share .solved .oneTouch) [ Table.sortNumber .oneTouch ]
             , Table.text (id "reopened") (Copy.p l "Gjenåpnet" "Reopened") (share .solved .reopened) [ Table.sortNumber .reopened ]
@@ -154,7 +154,7 @@ results settings state =
                 (Copy.p l "Gode vurderinger" "Good ratings")
                 (\a ->
                     if a.csat.ratings == 0 then
-                        "-"
+                        "–"
 
                     else
                         percent a.csat.good ++ " (" ++ String.fromInt a.csat.ratings ++ ")"
@@ -164,7 +164,7 @@ results settings state =
                 (Copy.p l "Forslag godtatt" "Proposals accepted")
                 (\a ->
                     if a.proposals == 0 then
-                        "-"
+                        "–"
 
                     else
                         Copy.p l (String.fromInt a.accepted ++ " av " ++ String.fromInt a.proposals) (String.fromInt a.accepted ++ " of " ++ String.fromInt a.proposals)

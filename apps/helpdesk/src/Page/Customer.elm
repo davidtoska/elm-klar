@@ -294,7 +294,7 @@ statRow settings d =
                             [ Stat.decimal 1 avg, Stat.unit "/ 5", Stat.caption (Copy.p l (String.fromInt d.csatCount ++ " vurderinger") (String.fromInt d.csatCount ++ " ratings")) ]
 
                         Nothing ->
-                            [ Stat.value "-", Stat.caption (Copy.p l "Ingen vurderinger" "No ratings") ]
+                            [ Stat.value "–", Stat.caption (Copy.p l "Ingen vurderinger" "No ratings") ]
                    )
             )
         , Stat.view
@@ -322,7 +322,7 @@ facts settings customer =
             , DescriptionList.html (Copy.org l) (Html.a [ Attr.href (Route.href (Route.Organisation customer.orgId)) ] [ Html.text customer.org ])
             , DescriptionList.text (Copy.created l) (Fmt.dateTime settings customer.createdAt)
             , DescriptionList.text (Copy.p l "Siste kontakt" "Last contact")
-                (customer.lastContactAt |> Maybe.map (Fmt.dateTime settings) |> Maybe.withDefault "-")
+                (customer.lastContactAt |> Maybe.map (Fmt.dateTime settings) |> Maybe.withDefault "–")
             ]
         ]
 
@@ -389,7 +389,7 @@ eventsOf settings t =
             "#" ++ String.fromInt t.id ++ " " ++ t.subject
 
         key suffix =
-            "ticket-" ++ String.fromInt t.id ++ "-" ++ suffix
+            "ticket-" ++ String.fromInt t.id ++ "–" ++ suffix
 
         millis =
             Time.posixToMillis

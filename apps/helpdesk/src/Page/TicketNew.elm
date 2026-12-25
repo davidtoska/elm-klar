@@ -447,12 +447,16 @@ update l seed msg state =
 
                 ( closed, closeCmd ) =
                     Modal.close state.modal
+
+                -- The writes go on: the next customer must not reuse the key of this one.
+                emptied =
+                    CustomerForm.init l |> (\fresh -> { fresh | writes = customerState.writes })
             in
             case out of
                 CustomerForm.Done customer ->
                     withPreview l
                         ( { state
-                            | newCustomer = CustomerForm.init l
+                            | newCustomer = emptied
                             , modal = closed
                             , known = merge [ customer ] state.known
                             , form =
@@ -464,7 +468,7 @@ update l seed msg state =
                         |> plain
 
                 CustomerForm.Cancelled ->
-                    ( { state | newCustomer = CustomerForm.init l, modal = closed }, Cmd.batch [ mapped, Cmd.map ModalMsg closeCmd ], Stay )
+                    ( { state | newCustomer = emptied, modal = closed }, Cmd.batch [ mapped, Cmd.map ModalMsg closeCmd ], Stay )
 
                 CustomerForm.Expired ->
                     ( { state | newCustomer = customerState }, mapped, Expired )

@@ -256,8 +256,8 @@ columns settings =
     , Table.int (id "customers") (Copy.customerCount l) .customers [ Table.width 110 ]
     , Table.int (id "open") (Copy.openCount l) .open [ Table.width 100 ]
     , Table.int (id "breached") (Copy.p l "Brutt (30 d)" "Breached (30 d)") .breached [ Table.width 130, Table.unsortable ]
-    , Table.text (id "csat") (Copy.p l "CSAT (90 d)" "CSAT (90 d)") (\o -> o.csat |> Maybe.map (\share -> Format.percent l 0 (share / 100)) |> Maybe.withDefault "-") [ Table.width 120, Table.unsortable ]
-    , Table.text (id "manager") (Copy.p l "Kundeansvarlig" "Account manager") (\o -> Maybe.withDefault "-" o.accountManager) [ Table.minWidth 160 ]
+    , Table.text (id "csat") (Copy.p l "CSAT (90 d)" "CSAT (90 d)") (\o -> o.csat |> Maybe.map (\share -> Format.percent l 0 (share / 100)) |> Maybe.withDefault "–") [ Table.width 120, Table.unsortable ]
+    , Table.text (id "manager") (Copy.p l "Kundeansvarlig" "Account manager") (\o -> Maybe.withDefault "–" o.accountManager) [ Table.minWidth 160 ]
     ]
 
 

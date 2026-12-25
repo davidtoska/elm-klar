@@ -187,8 +187,6 @@ test('D0 Switch demo user: the user menu switches to another demo user without t
 // ---- S6: session end, preferences, the route sweep ----
 
 const ADMIN = { email: 'admin@helpdesk.test', password: 'helpdesk-admin-1' };
-// KLAR GAP: a Select inside a Form.Spec form gives its field wrapper and its combobox the same id (ticket-props-priority).
-const KNOWN = /duplicate id: ticket-(edit|props)-/;
 // The main part of the reply box's split Send button (S14).
 const SEND = '#composer button[id^="send-reply"]';
 const PROBE_401 = /status of 401/; // the cases end the session on purpose, so a request may meet it
@@ -305,7 +303,7 @@ async function sweep(names) {
     await page.wait(`document.querySelector("h1")?.textContent.includes(${JSON.stringify(heading)})`, `the heading ${heading} at ${route}`);
     await page.wait('!/Loading|Laster|Try again|Prøv igjen/.test(document.body.innerText)', `${route} to finish loading without an error`);
     if (['/tickets', '/customers', '/organisations'].includes(route)) await page.wait('document.querySelectorAll("tbody tr").length > 1', `rows at ${route}`);
-    assert.deepEqual(await checkPage(page, KNOWN), [], `checkPage at ${route}`);
+    assert.deepEqual(await checkPage(page), [], `checkPage at ${route}`);
   }
   assert.deepEqual(problems(page, PROBE_401), []);
 }
@@ -720,7 +718,7 @@ test('J3 Macro: a long first message is cut with Show more; m picks "Refund issu
   await page.click('#' + toggle);
   await page.wait(`document.getElementById(${JSON.stringify(toggle)})?.textContent.includes("Show less")`, 'the Show less button');
   assert.ok(!(await page.evaluate(cut)), 'the whole message, its last line included, is shown');
-  assert.deepEqual(await checkPage(page, KNOWN), []);
+  assert.deepEqual(await checkPage(page), []);
 
   // The macro on an open ticket that has a contact reason (solving needs one).
   const list = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=50&status=open')).body.items;
@@ -803,7 +801,7 @@ test('K2 Long thread: the 210-message ticket opens with 50 messages and loads th
   await page.click('#show-earlier');
   await page.wait('document.getElementById("show-earlier")?.textContent.includes("Show 110 earlier messages")', 'the next 50');
   assert.equal(await page.evaluate(cards), 100);
-  assert.deepEqual(await checkPage(page, KNOWN), []);
+  assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, PROBE_401), []);
 });
 

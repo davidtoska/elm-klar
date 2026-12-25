@@ -602,7 +602,7 @@ wizard settings options state =
         [ FormLayout.view [ FormLayout.id "automation-form", FormLayout.onSubmit Next, FormLayout.settings settings, FormLayout.ariaLabel (Copy.p l "Automatisering" "Automation") ]
             [ Form.summary bound
             , Form.stepper bound [ Stepper.ariaLabel (Copy.p l "Trinn" "Steps") ]
-            , Form.stepBody bound [ Layout.stack [ Layout.gap 4 ] (stepContent settings options state step) ]
+            , Form.stepBody bound (stepContent settings options state step)
             , FormLayout.actions
                 [ Layout.spacer
                 , Button.view [ Button.secondary, Button.id "automation-cancel", Button.onClick Cancel, Button.settings settings ] (Copy.p l "Avbryt" "Cancel")

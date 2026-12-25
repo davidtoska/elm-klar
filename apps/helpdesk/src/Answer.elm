@@ -79,7 +79,9 @@ import Page.TicketNew
 import Page.Tickets
 import Page.Views
 import Palette
+import Process
 import Route exposing (Route(..))
+import Task
 import Types exposing (Model, Msg(..), Session(..), Source(..), freshKey)
 import View exposing (locale)
 
@@ -139,6 +141,9 @@ following out cmd model =
 
         Just (Context.Address route) ->
             ( model, Cmd.batch [ cmd, Nav.replaceUrl model.key (Route.href route) ] )
+
+        Just (Context.WriteReply internal) ->
+            ( model, Cmd.batch [ cmd, Task.perform (\_ -> TicketMsg (Page.Ticket.Write internal)) (Process.sleep 50) ] )
 
         Just (Context.Notify tone text) ->
             let
@@ -476,7 +481,10 @@ fromGuard inner model =
     case decision of
         Just answer ->
             ( { next
-                | newTicket =
+                | writes =
+                    -- The emptied forms count their writes from zero: a new seed keeps their keys new.
+                    next.writes + 1
+                , newTicket =
                     if List.member TicketFormSource givenUp then
                         Page.TicketNew.init l
 

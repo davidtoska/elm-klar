@@ -176,7 +176,7 @@ stat settings state id label read =
 share : Float -> Int -> Int -> List (Stat.Attribute Msg)
 share percent part whole =
     if whole == 0 then
-        [ Stat.value "-", Stat.caption "0 / 0" ]
+        [ Stat.value "–", Stat.caption "0 / 0" ]
 
     else
         [ Stat.decimal 1 percent, Stat.unit "%", Stat.caption (String.fromInt part ++ " / " ++ String.fromInt whole) ]

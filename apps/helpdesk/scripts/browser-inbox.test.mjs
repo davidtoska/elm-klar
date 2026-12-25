@@ -20,7 +20,6 @@ after(async () => {
 });
 
 const ADA = { email: 'agent@helpdesk.test', password: 'helpdesk-agent-1', name: 'Ada Lindqvist' };
-const KNOWN = /duplicate id: ticket-(edit|props)-/;
 const PROBE_401 = /status of 401/;
 
 async function open(route) {
@@ -161,7 +160,7 @@ test('J1 Triage by keys: j moves one row, r and typing fire no single key, Ctrl+
   await page.wait('Array.from(document.querySelectorAll("button")).some(b => b.textContent.trim() === "Undo")', 'the Undo toast');
   await page.evaluate('Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Undo").click()');
   await until(async () => (await ticket(cookie, solvable.id)).ticket.status, v => v === solvable.status, 'Undo restores the status');
-  assert.deepEqual(await checkPage(page, KNOWN), []);
+  assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, PROBE_401), []);
 });
 
@@ -185,7 +184,7 @@ test('J3 Keys l and u: l in the inbox puts the focus in the tags field; u on the
   await blur();
   await type('a');
   await until(async () => (await ticket(cookie, mine.id)).ticket.assigneeId, v => v !== null, 'a assigns on the ticket page');
-  assert.deepEqual(await checkPage(page, KNOWN), []);
+  assert.deepEqual(await checkPage(page), []);
 });
 
 test('J2 Take next: the page and another session press Take next at once; they get different tickets', { timeout: 90000 }, async () => {
@@ -277,7 +276,7 @@ test('N1 Norwegian and dark: the inbox by its Norwegian names; j and p set pendi
     const dark = `(() => { let e = document.querySelector("main") || document.body; while (e) { const c = getComputedStyle(e).backgroundColor.match(/[\\d.]+/g)?.map(Number) || [255,255,255,0];
       if ((c[3] ?? 1) > 0) return (c[0] + c[1] + c[2]) / 3 < 100; e = e.parentElement; } return false; })()`;
     await page.wait(dark, 'a dark page');
-    assert.deepEqual(await checkPage(page, KNOWN), []);
+    assert.deepEqual(await checkPage(page), []);
   } finally {
     await api(server.url, cookie, 'PUT', '/api/preferences', { locale: 'en', mode: 'light', density: 'normal' });
     await page.evaluate('localStorage.clear()');

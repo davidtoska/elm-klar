@@ -1,4 +1,4 @@
-module Page.Ticket exposing (Msg(..), State, blurComposer, demoCustomerReply, demoPresence, init, mergeOverlays, open, openAssistant, openMacros, openMerge, overlays, pane, refresh, resized, sendShortcut, subscriptions, update, view)
+module Page.Ticket exposing (Msg(..), State, blurComposer, demoCustomerReply, demoPresence, init, mergeOverlays, open, openAssistant, openMacros, openMerge, overlays, pane, refresh, resized, subscriptions, update, view)
 
 {-| The ticket screen: the header with its actions, tabs (Conversation, SLA, History,
 Related) on the left and the side column on the right. The conversation lives in
@@ -129,6 +129,13 @@ open context id state =
 
         same =
             id == state.id
+
+        ( composer, composerCmd ) =
+            if same then
+                ( state.composer, Cmd.none )
+
+            else
+                Composer.open context id state.composer
     in
     ( { state
         | id = id
@@ -139,12 +146,7 @@ open context id state =
             else
                 Remote.Loading
         , macros = Remote.refresh state.macros
-        , composer =
-            if same then
-                state.composer
-
-            else
-                Composer.init id
+        , composer = composer
         , conversation =
             if same then
                 state.conversation
@@ -161,7 +163,7 @@ open context id state =
             else
                 []
       }
-    , Cmd.batch [ fetch l id, pollPresence l id "viewing", Api.get l "/api/macros" Api.macro GotMacros, Cmd.map PropertiesMsg propertiesCmd, Cmd.map AssistantMsg assistantCmd ]
+    , Cmd.batch [ fetch l id, pollPresence l id "viewing", Api.get l "/api/macros" Api.macro GotMacros, Cmd.map PropertiesMsg propertiesCmd, Cmd.map AssistantMsg assistantCmd, Cmd.map ComposerMsg composerCmd ]
     )
 
 
@@ -235,13 +237,6 @@ refresh context state =
 fetch : Locale -> Int -> Cmd Msg
 fetch l id =
     Api.get l ("/api/tickets/" ++ String.fromInt id) Api.detail (GotDetail id)
-
-
-{-| `Ctrl+Enter` (Cmd+Enter on a Mac) sends the reply with the default action.
--}
-sendShortcut : Msg
-sendShortcut =
-    ComposerMsg (Composer.SendReply Composer.Default)
 
 
 {-| `Escape` in the reply box moves the focus out of it.

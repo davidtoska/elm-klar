@@ -18,6 +18,7 @@ import Klar.Button as Button
 import Klar.Calendar as Calendar
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date exposing (Date)
+import Klar.DateTimePicker as DateTimePicker
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
@@ -36,7 +37,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Klar.TimePicker as TimePicker
-import Page.Shifts.Form exposing (form, wallClock)
+import Page.Shifts.Form exposing (form)
 import Page.Shifts.Week as Week
 import Route
 import Time
@@ -442,8 +443,8 @@ update context msg state =
                             { id = Maybe.map .id state.editing
                             , queueId = queue
                             , agentId = v.agent
-                            , start = wallClock settings date (minutes v.from)
-                            , end = wallClock settings last (minutes v.to)
+                            , start = DateTimePicker.toPosix (Settings.zone settings) { date = date, time = v.from }
+                            , end = DateTimePicker.toPosix (Settings.zone settings) { date = last, time = v.to }
                             , version = Maybe.map .version state.editing |> Maybe.withDefault 0
                             }
                     in

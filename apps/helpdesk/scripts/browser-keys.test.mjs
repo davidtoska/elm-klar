@@ -21,9 +21,7 @@ after(async () => {
 });
 
 const ADA = { email: 'agent@helpdesk.test', password: 'helpdesk-agent-1', name: 'Ada Lindqvist' };
-const KNOWN = /duplicate id: ticket-(edit|props)-/;
 const PROBE_401 = /status of 401/;
-const ALLOWED = new RegExp(KNOWN.source + "|" + PROBE_401.source);
 const CTRL = 2;
 
 async function open(route) {
@@ -106,8 +104,8 @@ test('C11 Keys only: Mod+K and #id opens a ticket, ? opens the help and Escape c
   assert.ok(await page.evaluate('document.querySelectorAll("#search-message mark").length > 0'), 'the matching words are marked');
   const badge = await page.evaluate('document.querySelector("#search-message")?.textContent');
   assert.ok(badge.includes(String(api_.total)), 'the section shows the API total ' + api_.total);
-  await checkPage(page, KNOWN).then(found => assert.deepEqual(found, []));
-  assert.deepEqual(problems(page, ALLOWED), []);
+  await checkPage(page).then(found => assert.deepEqual(found, []));
+  assert.deepEqual(problems(page, PROBE_401), []);
 });
 
 test('K1 Keys: g sequences move between pages with focus in the content, and with single keys off only Mod+K works', { timeout: 150000 }, async () => {
@@ -156,5 +154,5 @@ test('K1 Keys: g sequences move between pages with focus in the content, and wit
 
   // Back on, for whoever runs next.
   await api(server.url, cookie, 'PUT', '/api/me', { singleKeyShortcuts: true });
-  assert.deepEqual(problems(page, ALLOWED), []);
+  assert.deepEqual(problems(page, PROBE_401), []);
 });

@@ -280,6 +280,6 @@ columns settings =
     , Table.text (id "language") (Copy.language l) (.language >> String.toUpper) [ Table.width 100 ]
     , Table.int (id "tickets") (Copy.ticketCount l) .tickets [ Table.width 100 ]
     , Table.int (id "open") (Copy.openCount l) .open [ Table.width 100 ]
-    , Table.text (id "lastContact") (Copy.p l "Siste kontakt" "Last contact") (\c -> c.lastContactAt |> Maybe.map (Fmt.dateTime settings) |> Maybe.withDefault "-") [ Table.width 170 ]
+    , Table.text (id "lastContact") (Copy.p l "Siste kontakt" "Last contact") (\c -> c.lastContactAt |> Maybe.map (Fmt.dateTime settings) |> Maybe.withDefault "–") [ Table.width 170 ]
     , Table.text (id "created") (Copy.created l) (.createdAt >> Fmt.dateTime settings) [ Table.width 170 ]
     ]

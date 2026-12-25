@@ -411,7 +411,7 @@ stats context state scope =
                         (\c ->
                             [ Stat.value
                                 (if c.ratings == 0 then
-                                    "-"
+                                    "–"
 
                                  else
                                     percent c.goodPercent
@@ -523,7 +523,6 @@ flowCard settings state =
             , Chart.settings settings
             , Chart.onRetry Retry
             , Chart.legend
-            , Chart.maxLabels 8
             ]
             (Remote.map
                 (\days ->

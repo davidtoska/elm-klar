@@ -1,4 +1,4 @@
-module Attach exposing (Msg, State, blocker, clear, hasFiles, ids, init, isOpen, load, show, subscriptions, update, view)
+module Attach exposing (Msg, State, after, blocker, clear, hasFiles, ids, init, isOpen, load, show, subscriptions, update, view)
 
 {-| The files that wait to be sent with a reply or a new ticket (S41), around
 `Klar.UploadQueue` (RECIPES recipe 9). A chosen file is uploaded at once and gets the
@@ -100,6 +100,14 @@ load unsent state =
             }
     in
     { state | entries = List.indexedMap entry unsent, next = state.next + List.length unsent, open = not (List.isEmpty unsent) }
+
+
+{-| The rows go on from the numbers of an earlier queue: a number is part of the idempotency key
+of its upload, and a key used for one file is refused for another.
+-}
+after : State -> State -> State
+after earlier state =
+    { state | next = max state.next earlier.next }
 
 
 {-| After the files were sent.

@@ -38,14 +38,14 @@ view settings ticket =
             [ DescriptionList.view [ DescriptionList.settings settings ]
                 ([ DescriptionList.text (Copy.plan l)
                     (if sla.planName == "" then
-                        "—"
+                        "–"
 
                      else
                         sla.planName
                     )
                  , DescriptionList.text (Copy.calendar l)
                     (if sla.calendarName == "" then
-                        "—"
+                        "–"
 
                      else
                         sla.calendarName
@@ -59,7 +59,7 @@ view settings ticket =
                         Copy.stopped l
                     )
                  , DescriptionList.text (Copy.dueAt l)
-                    (sla.dueAt |> Maybe.map (Fmt.dateTime settings) |> Maybe.withDefault "—")
+                    (sla.dueAt |> Maybe.map (Fmt.dateTime settings) |> Maybe.withDefault "–")
                  ]
                     ++ (case sla.resumesAt of
                             Just at ->

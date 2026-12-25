@@ -46,9 +46,9 @@ async function makeTicket(cookie, subject) {
   return t.id;
 }
 
-async function key(k, text, code, modifiers = 0) {
+async function key(k, text, code, modifiers = 0, place = undefined) {
   await page.evaluate('document.activeElement && document.activeElement.blur()');
-  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, text, windowsVirtualKeyCode: code, modifiers });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code: place, text, windowsVirtualKeyCode: code, modifiers });
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, windowsVirtualKeyCode: code, modifiers });
 }
 
@@ -71,7 +71,7 @@ test('J13: generate, approve one proposal, reject one with a reason, apply; the 
   assert.ok(await page.evaluate('document.body.innerText.includes("Simulated assistant: rule-based, runs on this server, calls no outside service.")'), 'the banner');
   assert.ok(text.includes("Matched 'charged twice'"), 'the rationale names the matched words');
   assert.ok(text.includes('Macro: Refund issued'), 'the macro source');
-  const links = await page.evaluate('Array.from(document.querySelectorAll("#assist-region a[id^=assist-source-]")).map(a => a.getAttribute("href"))');
+  const links = await page.evaluate('Array.from(document.querySelectorAll("#assist-review a[href*=tickets]")).map(a => a.getAttribute("href"))');
   assert.ok(links.length >= 3, 'the similar tickets are links: ' + links);
   for (const href of new Set(links)) {
     const n = href.split('/').pop();
@@ -111,7 +111,7 @@ test('Stale: after another person changes the ticket the proposals are stale and
   assert.deepEqual(problems(page, PROBE_401), []);
 });
 
-test('Keys: . opens the assistant on the ticket page, > approves every proposal at once', { timeout: 150000 }, async () => {
+test('Keys: . opens the assistant on the ticket page, Shift+. approves every proposal at once', { timeout: 150000 }, async () => {
   page.errors.length = 0;
   const cookie = await sessionCookie(server.url, LEAD.email, LEAD.password);
   const id = await makeTicket(cookie, `Charged twice keys ${Date.now()}`);
@@ -121,7 +121,8 @@ test('Keys: . opens the assistant on the ticket page, > approves every proposal 
   await page.wait(`location.pathname === "/tickets/${id}/assist" && !!document.querySelector("#assist-generate")`, 'the assistant');
   await page.click('#assist-generate');
   await page.wait('!!document.querySelector("#assist-approve-all")', 'proposals');
-  await key('>', '>', 190, 8);
+  // Shift and the key with the full stop: ">" on a US keyboard, ":" on a Norwegian one.
+  await key(':', ':', 190, 8, 'Period');
   await page.wait('!!document.querySelector("#assist-saved")', 'everything approved');
   const detail = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body;
   assert.equal(detail.ticket.tags.length, 2, 'the tags');
