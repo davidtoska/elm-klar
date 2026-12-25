@@ -7,6 +7,7 @@ form at `/courses/:id/edit` (`Page.CourseForm`).
 import Api
 import Api.Catalogue exposing (Course, CourseSection, Prerequisite)
 import Context exposing (Context)
+import Copy.School as School
 import Html exposing (Html)
 import Klar.Button as Button
 import Klar.Card as Card
@@ -161,7 +162,7 @@ overview context model c =
             , DescriptionList.text (text locale "Poeng" "Credits") (String.fromInt c.credits)
             , DescriptionList.text (text locale "Timer per uke" "Lessons per week") (String.fromInt c.weeklyLessons)
             , DescriptionList.text (text locale "Dobbelttime" "Double lesson") (yesNo c.doubleLesson)
-            , DescriptionList.text (text locale "Romtype" "Room type") (Maybe.withDefault "–" c.requiresRoomType)
+            , DescriptionList.text (text locale "Romtype" "Room type") (c.requiresRoomType |> Maybe.map (School.roomType locale) |> Maybe.withDefault "–")
             , DescriptionList.text (text locale "Aktiv" "Active") (yesNo c.active)
             , DescriptionList.text (text locale "Beskrivelse" "Description")
                 (if String.isEmpty c.description then
@@ -183,7 +184,7 @@ overview context model c =
             ]
             model.prerequisites
         ]
-    , Card.view [ Card.title (text locale "Grupper denne terminen" "Sections this term"), Card.headingLevel 2 ]
+    , Card.view [ Card.title (text locale "Undervisningsgrupper" "Sections"), Card.headingLevel 2 ]
         [ Table.view SectionsMsg
             [ Table.ariaLabel (text locale "Grupper" "Sections")
             , Table.settings settings

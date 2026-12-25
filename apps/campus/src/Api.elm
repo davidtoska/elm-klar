@@ -306,10 +306,11 @@ toProblem failure =
                 Remote.unknown
 
         problem =
-            Remote.problem kind |> Remote.withCode failure.code |> Remote.withBody failure.body
+            Remote.problem kind |> Remote.withBody failure.body
     in
     if String.isEmpty failure.message then
-        problem
+        Remote.withCode failure.code problem
 
     else
+        -- the server says it in words, so the page does not show the code as well
         Remote.withDetail failure.message problem

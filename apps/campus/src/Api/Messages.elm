@@ -11,7 +11,6 @@ module Api.Messages exposing
     , TabItem
     , choicesDecoder
     , countDecoder
-    , day
     , draftBody
     , inboxDecoder
     , inboxItemDecoder
@@ -234,59 +233,3 @@ language of the sender when it was saved).
 nodeText : List Node -> String
 nodeText nodes =
     String.join ", " (List.map .label nodes)
-
-
-{-| The calendar day (`2026-12-14`) of a moment.
--}
-day : Int -> String
-day millis =
-    let
-        posix =
-            Time.millisToPosix millis
-
-        month =
-            case Time.toMonth Time.utc posix of
-                Time.Jan ->
-                    1
-
-                Time.Feb ->
-                    2
-
-                Time.Mar ->
-                    3
-
-                Time.Apr ->
-                    4
-
-                Time.May ->
-                    5
-
-                Time.Jun ->
-                    6
-
-                Time.Jul ->
-                    7
-
-                Time.Aug ->
-                    8
-
-                Time.Sep ->
-                    9
-
-                Time.Oct ->
-                    10
-
-                Time.Nov ->
-                    11
-
-                Time.Dec ->
-                    12
-
-        pad n =
-            if n < 10 then
-                "0" ++ String.fromInt n
-
-            else
-                String.fromInt n
-    in
-    String.fromInt (Time.toYear Time.utc posix) ++ "-" ++ pad month ++ "-" ++ pad (Time.toDay Time.utc posix)

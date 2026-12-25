@@ -341,7 +341,14 @@ update msg model =
             withContext model (\context -> embed StartPage StartMsg (Page.Start.update context inner page) model)
 
         ( AdminMsg inner, AdminPage page ) ->
-            withContext model (\context -> embed AdminPage AdminMsg (Page.Admin.update context inner page) model)
+            withContext model
+                (\context ->
+                    let
+                        ( next, cmd, effect ) =
+                            Page.Admin.update context inner page
+                    in
+                    embed AdminPage AdminMsg ( next, cmd, effect ) { model | guard = LeaveGuard.setDirty "school-settings" (Page.Admin.isDirty context next) model.guard }
+                )
 
         ( StudentsMsg inner, _ ) ->
             withContext model
@@ -496,7 +503,22 @@ update msg model =
                 )
 
         ( NoticesMsg inner, NoticesPage page ) ->
-            withContext model (\context -> embed NoticesPage NoticesMsg (Page.Notices.update context inner page) model)
+            withContext model
+                (\context ->
+                    let
+                        ( next, cmd, effect ) =
+                            Page.Notices.update context inner page
+
+                        ( embedded, embeddedCmd ) =
+                            embed NoticesPage NoticesMsg ( next, cmd, effect ) model
+                    in
+                    -- "/attendance/notices/new" opens the form; when it closes the address is the list again
+                    if model.route == Route.NoticeNew && Page.Notices.isOpen page && not (Page.Notices.isOpen next) then
+                        ( embedded, Cmd.batch [ embeddedCmd, Nav.replaceUrl model.navKey (Route.href Route.Notices) ] )
+
+                    else
+                        ( embedded, embeddedCmd )
+                )
 
         ( RegisterMsg inner, RegisterPage page ) ->
             withContext model

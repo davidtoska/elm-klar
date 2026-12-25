@@ -28,8 +28,10 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Page.Reissue as Reissue
+import Plural
 import Route
 import RouteTitle
+import Scoring
 import Ui exposing (Effect(..))
 
 
@@ -198,16 +200,6 @@ update context msg model =
             ( { model | card = Remote.refresh model.card }, load context model.id, NoEffect )
 
 
-percentText : Maybe Int -> String
-percentText bp =
-    case bp of
-        Just v ->
-            String.fromFloat (toFloat (round (toFloat v / 10)) / 10) ++ " %"
-
-        Nothing ->
-            ""
-
-
 overlays : Context -> Model -> List (Overlay.Overlay Msg)
 overlays context model =
     case Remote.toMaybe model.card of
@@ -233,7 +225,7 @@ view context model =
         columns =
             [ Table.text (Table.columnId "course") (tx "Fag" "Course") .courseTitle [ Table.minWidth 200 ]
             , Table.text (Table.columnId "teacher") (tx "Lærer" "Teacher") .teacherName [ Table.width 160 ]
-            , Table.text (Table.columnId "percent") (tx "Prosent" "Percent") (.percentBp >> percentText) [ Table.alignRight, Table.width 100 ]
+            , Table.text (Table.columnId "percent") (tx "Prosent" "Percent") (.percentBp >> Scoring.percentText locale) [ Table.alignRight, Table.width 100 ]
             , Table.text (Table.columnId "mark") (tx "Karakter" "Mark") .mark [ Table.alignRight, Table.width 100 ]
             , Table.int (Table.columnId "credits") (tx "Poeng" "Credits") .credits [ Table.alignRight, Table.width 90 ]
             , Table.text (Table.columnId "comment") (tx "Kommentar" "Comment") .comment [ Table.minWidth 200 ]
@@ -290,7 +282,12 @@ view context model =
                             tx "Kladd" "Draft"
                         )
                     , DescriptionList.text (tx "Fravær" "Absence")
-                        (String.fromInt c.days ++ tx " dager, " " days, " ++ String.fromInt c.absentLessons ++ tx " timer ugyldig, " " lessons undocumented, " ++ String.fromInt c.excusedLessons ++ tx " timer gyldig" " lessons documented")
+                        (String.join ", "
+                            [ Plural.count locale c.days { nb = ( "dag", "dager" ), en = ( "day", "days" ) }
+                            , Plural.count locale c.absentLessons { nb = ( "time udokumentert", "timer udokumentert" ), en = ( "lesson undocumented", "lessons undocumented" ) }
+                            , Plural.count locale c.excusedLessons { nb = ( "time dokumentert", "timer dokumentert" ), en = ( "lesson documented", "lessons documented" ) }
+                            ]
+                        )
                     ]
 
             Nothing ->

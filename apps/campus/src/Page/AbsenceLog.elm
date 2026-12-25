@@ -39,6 +39,7 @@ import Page.ListKit as ListKit
 import Page.LogFilters as Filters exposing (Filters)
 import Page.LogSections as LogSections
 import Page.TimetableLesson exposing (text)
+import Plural
 import Route
 import RouteTitle
 import Ui exposing (Effect(..))
@@ -436,7 +437,7 @@ update context msg model =
             if String.isEmpty (String.trim model.reason) then
                 ( model
                 , Cmd.none
-                , Notice (text locale "Fravær" "Absence") (text locale "Skriv en grunn før du markerer som gyldig." "Write a reason before marking as excused.")
+                , Notice (text locale "Fravær" "Absence") (text locale "Skriv en grunn før du markerer som dokumentert." "Write a reason before marking as excused.")
                 )
 
             else
@@ -462,7 +463,7 @@ update context msg model =
                 ( model
                 , Cmd.none
                 , Notice (text locale "Fravær" "Absence")
-                    (String.fromInt count ++ text locale " rader treffer. Snevre inn filteret til høyst " " rows match. Narrow the filter to at most " ++ String.fromInt limit ++ ".")
+                    (Plural.count locale count { nb = ( "rad", "rader" ), en = ( "row", "rows" ) } ++ text locale " treffer. Snevre inn filteret til høyst " " match. Narrow the filter to at most " ++ String.fromInt limit ++ ".")
                 )
 
             else
@@ -536,7 +537,7 @@ update context msg model =
             ( next
             , Cmd.batch [ closeCmd, cmd ]
             , UndoNotice (RouteTitle.title locale Route.AbsenceLog)
-                (String.fromInt count ++ text locale " fravær markert som gyldig." " absences marked as excused.")
+                (Plural.count locale count { nb = ( "fravær markert som dokumentert.", "fravær markert som dokumentert." ), en = ( "absence marked as excused.", "absences marked as excused." ) })
                 batch
             )
 

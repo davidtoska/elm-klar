@@ -1,4 +1,4 @@
-module Page.Section exposing (Model, Msg, init, overlays, update, view)
+module Page.Section exposing (Model, Msg, init, openTab, overlays, update, view)
 
 {-| Screen 10, one section: overview with the fill bar and the status `StateMachine`, the tabs
 Roster, Waiting list (both read-only until S7) and History, and the capacity drawer. Raising a
@@ -41,6 +41,7 @@ import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Page.SectionMeetings
 import Page.SectionParts as SectionParts exposing (fillBar, machine, orDash, say, statusName)
+import Query
 import Route
 import Ui exposing (Effect(..))
 
@@ -105,25 +106,43 @@ capacityForm =
         |> Spec.build
 
 
-init : Context -> String -> Int -> ( Model, Cmd Msg )
-init context nonce id =
-    ( { id = id
-      , section = Remote.Loading
-      , roster = Remote.Loading
-      , tabs = Tabs.init "section-tabs" RosterTab
-      , enrolledTable = Table.init "section-roster"
-      , waitingTable = Table.init "section-waiting"
-      , drawer = Drawer.init "section-drawer"
-      , form = Form.init capacityForm
-      , statusFailure = Nothing
-      , dropDialog = ConfirmDialog.init "section-drop-dialog"
-      , dropping = Nothing
-      , sortable = Sortable.init "section-waiting-order"
-      , orderFailure = Nothing
-      , keys = Api.initKeys nonce
-      }
-    , Cmd.batch [ load context id, loadRoster context id ]
-    )
+{-| The names of the tabs in the address (`?tab=waiting`).
+-}
+tabNames : ( Tab, List ( String, Tab ) )
+tabNames =
+    ( RosterTab, [ ( "waiting", WaitingTab ), ( "meetings", MeetingsTab ), ( "history", HistoryTab ) ] )
+
+
+init : Context -> String -> String -> Int -> ( Model, Cmd Msg )
+init context nonce query id =
+    openTab query
+        { id = id
+        , section = Remote.Loading
+        , roster = Remote.Loading
+        , tabs = Tabs.init "section-tabs" RosterTab
+        , enrolledTable = Table.init "section-roster"
+        , waitingTable = Table.init "section-waiting"
+        , drawer = Drawer.init "section-drawer"
+        , form = Form.init capacityForm
+        , statusFailure = Nothing
+        , dropDialog = ConfirmDialog.init "section-drop-dialog"
+        , dropping = Nothing
+        , sortable = Sortable.init "section-waiting-order"
+        , orderFailure = Nothing
+        , keys = Api.initKeys nonce
+        }
+        |> Tuple.mapSecond (\cmd -> Cmd.batch [ load context id, loadRoster context id, cmd ])
+
+
+{-| Put the tab of the address in front, also when the address changes while the page is open.
+-}
+openTab : String -> Model -> ( Model, Cmd Msg )
+openTab query model =
+    let
+        tabs =
+            Tabs.setActive (Query.tab tabNames query) model.tabs
+    in
+    ( { model | tabs = tabs }, Cmd.map TabsMsg (Tabs.reveal tabs) )
 
 
 load : Context -> Int -> Cmd Msg
@@ -182,7 +201,14 @@ update context msg model =
                 ( tabs, cmd ) =
                     Tabs.update inner model.tabs
             in
-            ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, NoEffect )
+            ( { model | tabs = tabs }
+            , Cmd.map TabsMsg cmd
+            , if Tabs.active tabs == Tabs.active model.tabs then
+                NoEffect
+
+              else
+                ReplaceUrl (Query.withTab tabNames (Tabs.active tabs) (Route.href (Route.SectionDetail model.id)))
+            )
 
         EnrolledMsg inner ->
             let

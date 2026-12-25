@@ -27,6 +27,4 @@ suite =
                 Decode.decodeString Messages.messageRowDecoder (String.replace "\"sentAt\":1765703600000," "" rowJson)
                     |> Result.map .sentAt
                     |> Expect.equal (Ok Nothing)
-        , test "a moment is a calendar day" <|
-            \_ -> Expect.equal "2026-12-14" (Messages.day 1797238800000)
         ]

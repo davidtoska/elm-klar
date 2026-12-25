@@ -1,4 +1,4 @@
-module Page.Student exposing (Model, Msg, init, overlays, update, view)
+module Page.Student exposing (Model, Msg, init, openTab, overlays, update, view)
 
 {-| One student: header, medical marker and tabs; a limited view has no contact data or notes.
 -}
@@ -41,9 +41,11 @@ import Page.FeesTab as FeesTab
 import Page.GuardianColumns as GuardianColumns
 import Page.MessagesTab as MessagesTab
 import Page.StudentAttendance as Attendance
+import Page.StudentEnrolments as Enrolments
 import Page.StudentGrades as Grades
 import Page.StudentNotes as Notes
 import Page.StudentParts exposing (address, dash, history, identityItems, notesAllowed)
+import Query
 import Route
 import Ui exposing (Effect(..))
 import WeekPlan
@@ -115,34 +117,82 @@ type Msg
     | NotesMsg Notes.Msg
 
 
-init : Context -> String -> Int -> ( Model, Cmd Msg )
-init context nonce id =
+{-| The names of the tabs in the address (`?tab=notes`).
+-}
+tabNames : ( Tab, List ( String, Tab ) )
+tabNames =
+    ( OverviewTab
+    , [ ( "enrolment", EnrolmentTab ), ( "attendance", AttendanceTab ), ( "grades", GradesTab ), ( "messages", MessagesPanel ), ( "fees", FeesPanel ), ( "notes", NotesTab ), ( "history", HistoryTab ) ]
+    )
+
+
+init : Context -> String -> String -> Int -> ( Model, Cmd Msg )
+init context nonce query id =
     let
         ( week, weekCmd ) =
             WeekPlan.setToday context ("student=" ++ String.fromInt id) (WeekPlan.init "student-week")
+
+        ( model, tabCmd ) =
+            openTab context query (closed context nonce id week)
     in
-    ( { id = id
-      , student = Remote.Loading
-      , medical = Popover.init "student-medical"
-      , guardians = Table.init "student-guardians"
-      , tabs = Tabs.init "student-tabs" OverviewTab
-      , enrolments = Remote.Loading
-      , enrolmentTable = Table.init "student-enrolments"
-      , dialog = ConfirmDialog.init "student-action-dialog"
-      , pending = Nothing
-      , target = Select.init "student-move-target"
-      , reason = ""
-      , consequences = Remote.Loading
-      , keys = Api.initKeys nonce
-      , week = week
-      , attendance = Attendance.init context id
-      , grades = Grades.init id
-      , messages = MessagesTab.init ("/api/students/" ++ String.fromInt id ++ "/messages") "student-messages"
-      , fees = FeesTab.init FeesTab.Student ("/api/students/" ++ String.fromInt id ++ "/invoices") "student-fees"
-      , notes = Notes.init nonce id
-      }
-    , Cmd.batch [ load context id, loadEnrolments context id, Cmd.map WeekMsg weekCmd ]
-    )
+    ( model, Cmd.batch [ load context id, loadEnrolments context id, Cmd.map WeekMsg weekCmd, tabCmd ] )
+
+
+closed : Context -> String -> Int -> WeekPlan.Model -> Model
+closed context nonce id week =
+    { id = id
+    , student = Remote.Loading
+    , medical = Popover.init "student-medical"
+    , guardians = Table.init "student-guardians"
+    , tabs = Tabs.init "student-tabs" OverviewTab
+    , enrolments = Remote.Loading
+    , enrolmentTable = Table.init "student-enrolments"
+    , dialog = ConfirmDialog.init "student-action-dialog"
+    , pending = Nothing
+    , target = Select.init "student-move-target"
+    , reason = ""
+    , consequences = Remote.Loading
+    , keys = Api.initKeys nonce
+    , week = week
+    , attendance = Attendance.init context id
+    , grades = Grades.init id
+    , messages = MessagesTab.init ("/api/students/" ++ String.fromInt id ++ "/messages") "student-messages"
+    , fees = FeesTab.init FeesTab.Student ("/api/students/" ++ String.fromInt id ++ "/invoices") "student-fees"
+    , notes = Notes.init nonce id
+    }
+
+
+{-| Put the tab of the address in front, also when the address changes while the page is open.
+-}
+openTab : Context -> String -> Model -> ( Model, Cmd Msg )
+openTab context query model =
+    let
+        tabs =
+            Tabs.setActive (Query.tab tabNames query) model.tabs
+    in
+    activate context { model | tabs = tabs }
+        |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Cmd.map TabsMsg (Tabs.reveal tabs) ])
+
+
+{-| A tab asks for its rows when it is opened, once.
+-}
+activate : Context -> Model -> ( Model, Cmd Msg )
+activate context model =
+    case Tabs.active model.tabs of
+        AttendanceTab ->
+            Attendance.activate context model.attendance |> (\( next, cmd ) -> ( { model | attendance = next }, Cmd.map AttendanceMsg cmd ))
+
+        GradesTab ->
+            Grades.activate context model.grades |> (\( next, cmd ) -> ( { model | grades = next }, Cmd.map GradesMsg cmd ))
+
+        MessagesPanel ->
+            MessagesTab.activate context model.messages |> (\( next, cmd ) -> ( { model | messages = next }, Cmd.map MessagesMsg cmd ))
+
+        FeesPanel ->
+            FeesTab.activate context model.fees |> (\( next, cmd ) -> ( { model | fees = next }, Cmd.map FeesMsg cmd ))
+
+        _ ->
+            ( model, Cmd.none )
 
 
 load : Context -> Int -> Cmd Msg
@@ -245,27 +295,17 @@ update context msg model =
                 ( tabs, cmd ) =
                     Tabs.update inner model.tabs
 
-                -- a tab asks for its rows when it is opened
-                open tab activate inside =
-                    if Tabs.active tabs == tab then
-                        activate context inside
-
-                    else
-                        ( inside, Cmd.none )
-
-                ( messages, messagesAsked ) =
-                    open MessagesPanel MessagesTab.activate model.messages
-
-                ( attendance, asked ) =
-                    open AttendanceTab Attendance.activate model.attendance
-
-                ( grades, gradesAsked ) =
-                    open GradesTab Grades.activate model.grades
-
-                ( fees, feesAsked ) =
-                    open FeesPanel FeesTab.activate model.fees
+                ( next, asked ) =
+                    activate context { model | tabs = tabs }
             in
-            ( { model | tabs = tabs, attendance = attendance, grades = grades, messages = messages, fees = fees }, Cmd.batch [ Cmd.map FeesMsg feesAsked, Cmd.map TabsMsg cmd, Cmd.map AttendanceMsg asked, Cmd.map GradesMsg gradesAsked, Cmd.map MessagesMsg messagesAsked ], NoEffect )
+            ( next
+            , Cmd.batch [ Cmd.map TabsMsg cmd, asked ]
+            , if Tabs.active tabs == Tabs.active model.tabs then
+                NoEffect
+
+              else
+                ReplaceUrl (Query.withTab tabNames (Tabs.active tabs) (Route.href (Route.StudentDetail model.id)))
+            )
 
         GotEnrolments result ->
             let
@@ -437,7 +477,7 @@ view context model =
                     |> Maybe.withDefault ""
             , back = Just ( Route.href Route.Students, Copy.students locale )
             , actions =
-                if Context.can context "student.write" then
+                if Context.can context "student.write" && loaded /= Nothing then
                     [ Button.view
                         [ Button.secondary
                         , Button.icon Icon.edit
@@ -479,136 +519,57 @@ view context model =
                     Nothing ->
                         []
             }
-        , Tabs.view TabsMsg
-            [ Tabs.ariaLabel (Copy.student locale)
-            , Tabs.settings settings
-            , Tabs.tabs
-                ([ Tabs.tab OverviewTab (People.overview locale) |> Tabs.withPanel (\() -> overviewPanel context model)
-                 , Tabs.tab EnrolmentTab (say "Påmelding" "Enrolment" locale) |> Tabs.withPanel (\() -> enrolmentPanel context model)
-                 ]
-                    ++ (if Context.can context "fees.read" then
-                            [ Tabs.tab FeesPanel (say "Økonomi" "Fees" locale) |> Tabs.withPanel (\() -> Html.map FeesMsg (FeesTab.view context model.fees)) ]
+        , if missing model.student then
+            Layout.stack [] (RemoteView.view [ RemoteView.id "student-missing", RemoteView.settings settings ] model.student (\_ -> []))
 
-                        else
-                            []
-                       )
-                    ++ (if hasDetail loaded then
-                            (if Context.can context "attendance.read" then
-                                [ Tabs.tab AttendanceTab (say "Fravær" "Attendance" locale) |> Tabs.withPanel (\() -> Html.map AttendanceMsg (Attendance.view context model.attendance)) ]
-
-                             else
-                                []
-                            )
-                                ++ (if Context.can context "gradebook.read" then
-                                        [ Tabs.tab GradesTab (say "Karakterer" "Grades" locale) |> Tabs.withPanel (\() -> Html.map GradesMsg (Grades.view context (Context.can context "reportcard.read" && Maybe.map (notesAllowed context) loaded == Just True) model.grades)) ]
-
-                                    else
-                                        []
-                                   )
-                                ++ (if Context.can context "message.read" then
-                                        [ Tabs.tab MessagesPanel (say "Meldinger" "Messages" locale) |> Tabs.withPanel (\() -> Html.map MessagesMsg (MessagesTab.view context model.messages)) ]
-
-                                    else
-                                        []
-                                   )
-                                ++ (if Maybe.map (notesAllowed context) loaded == Just True then
-                                        [ Tabs.tab NotesTab (say "Notater" "Notes" locale) |> Tabs.withPanel (\() -> Html.map NotesMsg (Notes.view context model.notes)) ]
-
-                                    else
-                                        []
-                                   )
-                                ++ [ Tabs.tab HistoryTab (People.history locale) |> Tabs.withPanel (\() -> history context model.student) ]
-
-                        else
-                            []
-                       )
-                )
-            ]
-            model.tabs
-        ]
-
-
-enrolmentPanel : Context -> Model -> Html Msg
-enrolmentPanel context model =
-    let
-        settings =
-            context.settings
-
-        locale =
-            Settings.locale settings
-
-        canWrite =
-            Context.can context "enrolment.write"
-
-        open e =
-            e.termStatus /= "closed" && (e.status == "enrolled" || e.status == "waitlisted")
-
-        statusText e =
-            case e.status of
-                "enrolled" ->
-                    say "Påmeldt" "Enrolled" locale
-
-                "waitlisted" ->
-                    say "Venteliste " "Waiting list " locale ++ String.fromInt e.position
-
-                "completed" ->
-                    say "Fullført" "Completed" locale
-
-                _ ->
-                    say "Meldt av" "Dropped" locale
-
-        actions e =
-            if canWrite && open e then
-                Layout.row [ Layout.gap 2 ]
-                    ([ Button.view
-                        [ Button.small
-                        , Button.secondary
-                        , Button.id ("student-drop-" ++ String.fromInt e.id)
-                        , Button.onClick (Ask ("student-drop-" ++ String.fromInt e.id) (DropAction e))
-                        , Button.title (say "Meld av " "Drop " locale ++ e.section)
-                        , Button.settings settings
-                        ]
-                        (say "Meld av" "Drop" locale)
+          else
+            Tabs.view TabsMsg
+                [ Tabs.ariaLabel (Copy.student locale)
+                , Tabs.settings settings
+                , Tabs.tabs
+                    ([ Tabs.tab OverviewTab (People.overview locale) |> Tabs.withPanel (\() -> overviewPanel context model)
+                     , Tabs.tab EnrolmentTab (say "Påmelding" "Enrolment" locale) |> Tabs.withPanel (\() -> Enrolments.view context { toTable = EnrolmentsMsg, onDrop = \opener -> DropAction >> Ask opener, onMove = \opener -> MoveAction >> Ask opener } model.enrolments model.enrolmentTable)
                      ]
-                        ++ (if List.isEmpty e.alternatives then
-                                []
+                        ++ (if Context.can context "fees.read" then
+                                [ Tabs.tab FeesPanel (say "Økonomi" "Fees" locale) |> Tabs.withPanel (\() -> Html.map FeesMsg (FeesTab.view context model.fees)) ]
 
                             else
-                                [ Button.view
-                                    [ Button.small
-                                    , Button.secondary
-                                    , Button.id ("student-move-" ++ String.fromInt e.id)
-                                    , Button.onClick (Ask ("student-move-" ++ String.fromInt e.id) (MoveAction e))
-                                    , Button.title (say "Bytt gruppe for " "Change section of " locale ++ e.section)
-                                    , Button.settings settings
-                                    ]
-                                    (say "Bytt gruppe" "Change section" locale)
-                                ]
+                                []
+                           )
+                        ++ (if hasDetail loaded then
+                                (if Context.can context "attendance.read" then
+                                    [ Tabs.tab AttendanceTab (say "Fravær" "Attendance" locale) |> Tabs.withPanel (\() -> Html.map AttendanceMsg (Attendance.view context model.attendance)) ]
+
+                                 else
+                                    []
+                                )
+                                    ++ (if Context.can context "gradebook.read" then
+                                            [ Tabs.tab GradesTab (say "Karakterer" "Grades" locale) |> Tabs.withPanel (\() -> Html.map GradesMsg (Grades.view context (Context.can context "reportcard.read" && Maybe.map (notesAllowed context) loaded == Just True) model.grades)) ]
+
+                                        else
+                                            []
+                                       )
+                                    ++ (if Context.can context "message.read" then
+                                            [ Tabs.tab MessagesPanel (say "Meldinger" "Messages" locale) |> Tabs.withPanel (\() -> Html.map MessagesMsg (MessagesTab.view context model.messages)) ]
+
+                                        else
+                                            []
+                                       )
+                                    ++ (if Maybe.map (notesAllowed context) loaded == Just True then
+                                            [ Tabs.tab NotesTab (say "Notater" "Notes" locale) |> Tabs.withPanel (\() -> Html.map NotesMsg (Notes.view context model.notes)) ]
+
+                                        else
+                                            []
+                                       )
+                                    ++ [ Tabs.tab HistoryTab (People.history locale) |> Tabs.withPanel (\() -> history context model.student) ]
+
+                            else
+                                []
                            )
                     )
-
-            else
-                Html.text ""
-    in
-    Table.view EnrolmentsMsg
-        [ Table.ariaLabel (say "Påmeldinger" "Enrolments" locale)
-        , Table.settings settings
-        , Table.columns
-            [ Table.text (Table.columnId "term") (say "Termin" "Term" locale) .term [ Table.minWidth 140 ]
-            , Table.text (Table.columnId "section")
-                (say "Gruppe" "Section" locale)
-                .section
-                [ Table.minWidth 160, Table.cell (\e -> Html.a [ Html.Attributes.href (Route.href (Route.SectionDetail e.sectionId)) ] [ Html.text e.section ]) ]
-            , Table.text (Table.columnId "block") (say "Blokk" "Block" locale) .block [ Table.width 90 ]
-            , Table.text (Table.columnId "status") (say "Status" "Status" locale) statusText [ Table.minWidth 140 ]
-            , Table.text (Table.columnId "mark") (say "Karakter" "Mark" locale) (\e -> dash e.finalMark) [ Table.width 100 ]
-            , Table.text (Table.columnId "actions") (say "Handling" "Action" locale) (\_ -> "") [ Table.minWidth 240, Table.unsortable, Table.cell actions ]
-            ]
-        , Table.rowId Ids.int .id
-        , Table.remote model.enrolments
-        , Table.emptyState [ EmptyState.title (say "Ingen påmeldinger" "No enrolments" locale) ]
+                ]
+                model.tabs
         ]
-        model.enrolmentTable
 
 
 {-| The one confirm dialog: drop, change section (with the alternatives and their free places) or withdraw
@@ -696,6 +657,18 @@ overlays context model =
     ]
 
 
+{-| The server has no such student (or this person may not see one).
+-}
+missing : Remote a -> Bool
+missing remote =
+    case remote of
+        Remote.Failed problem ->
+            List.member (Remote.kind problem) [ Remote.notFound, Remote.forbidden ]
+
+        _ ->
+            False
+
+
 hasDetail : Maybe Student -> Bool
 hasDetail loaded =
     case Maybe.andThen .detail loaded of
@@ -757,7 +730,7 @@ overview context model student =
     in
     case student.detail of
         Nothing ->
-            [ Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (People.limitedNote locale)
+            [ Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (People.limitedNote locale context.role)
             , Card.view [ Card.title (People.overview locale), Card.headingLevel 2 ]
                 [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ]
                     (identityItems settings student)

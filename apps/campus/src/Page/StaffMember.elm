@@ -521,7 +521,7 @@ overview context model s =
             , DescriptionList.text (text locale "E-post" "Email") (dash s.email)
             , DescriptionList.text (text locale "Telefon" "Phone") (dash s.phone)
             , DescriptionList.text (text locale "Maks timer per uke" "Max lessons per week") (String.fromInt s.maxWeeklyLessons)
-            , DescriptionList.text (text locale "Timer denne terminen" "Lessons this term") (String.fromInt (List.length s.sections))
+            , DescriptionList.text (text locale "Undervisningsgrupper denne terminen" "Sections this term") (String.fromInt (List.length s.sections))
             , DescriptionList.text (text locale "Kontaktlærer for" "Homeroom teacher of") (dash (String.join ", " s.homeroomGroups))
             ]
         ]
@@ -559,9 +559,20 @@ sectionColumns locale =
     [ Table.text (Table.columnId "name") (text locale "Gruppe" "Section") .name [ Table.minWidth 160 ]
     , Table.text (Table.columnId "course") (text locale "Fag" "Course") .course [ Table.width 130 ]
     , Table.text (Table.columnId "block") (text locale "Blokk" "Block") .block [ Table.width 90 ]
-    , Table.text (Table.columnId "role") (text locale "Rolle" "Role") .role [ Table.width 130 ]
+    , Table.text (Table.columnId "role") (text locale "Rolle" "Role") (.role >> teachingRole locale) [ Table.width 130 ]
     , Table.int (Table.columnId "enrolled") (text locale "Påmeldt" "Enrolled") .enrolled [ Table.alignRight, Table.width 110 ]
     ]
+
+
+{-| What the teacher is for the section: the one who answers for it, or a co-teacher.
+-}
+teachingRole : Locale -> String -> String
+teachingRole locale role =
+    if role == "primary" then
+        text locale "Hovedlærer" "Main teacher"
+
+    else
+        text locale "Medlærer" "Co-teacher"
 
 
 {-| The edit drawer, for the shell's overlays.

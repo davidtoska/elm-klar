@@ -9,6 +9,7 @@ actions Approve and Return (a note is required). After an action the queue selec
 import Api
 import Api.Approvals as Data exposing (Approval, Approvals)
 import Context exposing (Context)
+import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes
 import Json.Encode as Encode
@@ -25,15 +26,17 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.WorkQueue as WorkQueue
 import Page.ListKit as ListKit
+import Plural
 import Route
 import RouteTitle
+import Scoring
 import Ui exposing (Effect(..))
 
 
 type alias Model =
     { data : Remote Approvals
     , queue : WorkQueue.State
-    , note : String
+    , notes : Dict Int String
     , noteError : Maybe String
     , busy : Bool
     , failure : Maybe String
@@ -45,7 +48,7 @@ type Msg
     = Got (Result Api.Failure Approvals)
     | QueueMsg WorkQueue.Msg
     | Retry
-    | NoteInput String
+    | NoteInput Int String
     | Approve Int
     | Return Int
     | Acted Int String (Result Api.Failure Data.Done)
@@ -56,7 +59,7 @@ init : Context -> String -> ( Model, Cmd Msg )
 init context nonce =
     ( { data = Remote.Loading
       , queue = WorkQueue.init "approvals-queue"
-      , note = ""
+      , notes = Dict.empty
       , noteError = Nothing
       , busy = False
       , failure = Nothing
@@ -152,12 +155,6 @@ update context msg model =
             in
             ( { model
                 | queue = queue
-                , note =
-                    if changed then
-                        ""
-
-                    else
-                        model.note
                 , noteError =
                     if changed then
                         Nothing
@@ -172,8 +169,8 @@ update context msg model =
         Retry ->
             ( { model | data = Remote.refresh model.data }, load context, NoEffect )
 
-        NoteInput value ->
-            ( { model | note = value, noteError = Nothing }, Cmd.none, NoEffect )
+        NoteInput id value ->
+            ( { model | notes = Dict.insert id value model.notes, noteError = Nothing }, Cmd.none, NoEffect )
 
         Dismiss ->
             ( { model | failure = Nothing }, Cmd.none, NoEffect )
@@ -189,11 +186,11 @@ update context msg model =
             if model.busy then
                 ( model, Cmd.none, NoEffect )
 
-            else if String.isEmpty (String.trim model.note) then
+            else if String.isEmpty (noteOf id model) then
                 ( { model | noteError = Just (text locale "Skriv en merknad til læreren." "Write a note for the teacher.") }, Cmd.none, NoEffect )
 
             else
-                act id "return" (Encode.object [ ( "note", Encode.string (String.trim model.note) ) ])
+                act id "return" (Encode.object [ ( "note", Encode.string (noteOf id model) ) ])
 
         Acted id action (Ok done) ->
             let
@@ -214,10 +211,10 @@ update context msg model =
                 , keys = Api.settleKey (Ok done) model.keys
                 , data = Remote.refresh remaining
                 , queue = queue
-                , note = ""
+                , notes = Dict.remove id model.notes
                 , noteError = Nothing
               }
-            , load context
+            , Cmd.batch [ load context, Cmd.map QueueMsg (WorkQueue.focusSelected queue) ]
             , Notice
                 (if action == "approve" then
                     text locale "Karakterene er godkjent" "Grades approved"
@@ -250,6 +247,13 @@ update context msg model =
             )
 
 
+{-| The note typed for one section: each keeps its own while the person goes through the queue.
+-}
+noteOf : Int -> Model -> String
+noteOf id model =
+    Dict.get id model.notes |> Maybe.withDefault "" |> String.trim
+
+
 view : Context -> Model -> Html Msg
 view context model =
     let
@@ -271,7 +275,7 @@ view context model =
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
             { title = RouteTitle.title locale Route.Approvals
-            , subtitle = tx "Seksjoner som lærerne har levert til kontoret" "Sections that teachers have submitted to the office"
+            , subtitle = tx "Undervisningsgrupper som lærerne har levert til kontoret" "Sections that teachers have submitted to the office"
             , back = Nothing
             , actions =
                 if Context.can context "reportcard.publish" && termId > 0 then
@@ -306,14 +310,14 @@ view context model =
             [ WorkQueue.searchable
             , WorkQueue.onRetry Retry
             , WorkQueue.settings settings
-            , WorkQueue.meta (\a -> [ { text = String.fromInt a.students ++ tx " elever" " students", tone = Nothing } ])
+            , WorkQueue.meta (\a -> [ { text = Plural.count locale a.students { nb = ( "elev", "elever" ), en = ( "student", "students" ) }, tone = Nothing } ])
             ]
-            { label = tx "Seksjoner til godkjenning" "Sections to approve"
+            { label = tx "Undervisningsgrupper til godkjenning" "Sections to approve"
             , items = Remote.map .items model.data
             , ids = ids
             , id = .id
             , title = .name
-            , summary = \a -> a.teachers ++ ", " ++ String.fromInt a.students ++ tx " elever" " students"
+            , summary = \a -> a.teachers ++ ", " ++ Plural.count locale a.students { nb = ( "elev", "elever" ), en = ( "student", "students" ) }
             , detail = detail context model
             }
             model.queue
@@ -337,13 +341,10 @@ detail context model a =
 
         counts list =
             List.map (Tuple.second >> toFloat) list
-
-        percent bp =
-            String.fromInt (bp // 100) ++ "," ++ String.fromInt (modBy 100 bp // 10) ++ " %"
     in
     Layout.stack [ Layout.gap 3 ]
         [ Text.heading a.name
-        , Text.secondary (a.teachers ++ ", " ++ String.fromInt a.students ++ tx " elever" " students")
+        , Text.secondary (a.teachers ++ ", " ++ Plural.count locale a.students { nb = ( "elev", "elever" ), en = ( "student", "students" ) })
         , Chart.bar
             [ Chart.id "approvals-distribution"
             , Chart.ariaLabel (tx "Karakterfordeling" "Mark distribution")
@@ -379,15 +380,15 @@ detail context model a =
                 (List.map
                     (\s ->
                         Html.li []
-                            [ Text.text (s.name ++ ": " ++ percent s.absenceBp ++ tx " fravær (" " absence (" ++ String.fromInt s.absentLessons ++ " / " ++ String.fromInt s.heldLessons ++ ")") ]
+                            [ Text.text (s.name ++ ": " ++ Scoring.percentText locale (Just s.absenceBp) ++ tx " fravær (" " absence (" ++ String.fromInt s.absentLessons ++ " / " ++ String.fromInt s.heldLessons ++ ")") ]
                     )
                     a.ivList
                 )
         , TextArea.view
             [ TextArea.id "approvals-note"
             , TextArea.label (tx "Merknad til læreren (kreves for å returnere)" "Note to the teacher (required to return)")
-            , TextArea.value model.note
-            , TextArea.onInput NoteInput
+            , TextArea.value (Dict.get a.id model.notes |> Maybe.withDefault "")
+            , TextArea.onInput (NoteInput a.id)
             , TextArea.errorMaybe model.noteError
             , TextArea.rows 3
             , TextArea.maxLength 500

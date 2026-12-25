@@ -25,6 +25,7 @@ import Page.GradebookFinal as Final
 import Page.GradebookModel exposing (..)
 import Page.GradebookPanel as Panel
 import Page.TimetableLesson exposing (text)
+import Plural
 import Route
 import Scoring
 import Ui exposing (Effect(..))
@@ -121,8 +122,8 @@ scoresView context model =
                 tx "Ingen ulagrede celler." "No unsaved cells."
 
             else
-                String.fromInt model.unsaved
-                    ++ tx " ulagrede celler. Klassesnitt etter lagring: " " unsaved cells. Class average after save: "
+                Plural.count locale model.unsaved { nb = ( "ulagret celle", "ulagrede celler" ), en = ( "unsaved cell", "unsaved cells" ) }
+                    ++ tx ". Klassesnitt etter lagring: " ". Class average after save: "
                     ++ (if String.isEmpty average then
                             "–"
 

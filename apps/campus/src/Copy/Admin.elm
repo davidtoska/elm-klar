@@ -46,6 +46,7 @@ school (bruker, rolle, revisjonslogg) is fixed by the plan; a record of what was
 -}
 
 import Klar.Locale as Locale exposing (Locale)
+import Plural
 
 
 say : Locale -> String -> String -> String
@@ -347,6 +348,9 @@ entityName locale entity =
         "message" ->
             say locale "Melding" "Message"
 
+        "followup" ->
+            say locale "Fraværsoppfølging" "Absence follow-up"
+
         "saved_views" ->
             say locale "Lagrede visninger" "Saved views"
 
@@ -451,7 +455,7 @@ verbName locale verb =
             say locale "avvist" "rejected"
 
         "excuse" ->
-            say locale "gyldig fravær" "excused"
+            say locale "dokumentert fravær" "excused"
 
         "csv" ->
             say locale "CSV" "CSV"
@@ -513,6 +517,27 @@ verbName locale verb =
         "revert" ->
             say locale "angret" "undone"
 
+        "login" ->
+            say locale "logget inn" "signed in"
+
+        "logout" ->
+            say locale "logget ut" "signed out"
+
+        "failed" ->
+            say locale "mislykket forsøk" "failed attempt"
+
+        "sso" ->
+            say locale "logget inn med skolens konto" "signed in with the school's account"
+
+        "return" ->
+            say locale "sendt tilbake" "returned"
+
+        "contacted" ->
+            say locale "foresatte kontaktet" "guardians contacted"
+
+        "resolved" ->
+            say locale "løst" "resolved"
+
         other ->
             other
 
@@ -529,7 +554,7 @@ revertHint locale =
 
 reverted : Locale -> Int -> String
 reverted locale count =
-    say locale (String.fromInt count ++ " fravær er slik de var.") (String.fromInt count ++ " marks are what they were.")
+    Plural.count locale count { nb = ( "fravær er slik det var.", "fravær er slik de var." ), en = ( "mark is what it was.", "marks are what they were." ) }
 
 
 {-| "Elev: endret" for `student.update`.

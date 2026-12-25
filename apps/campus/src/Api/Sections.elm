@@ -133,7 +133,7 @@ type alias StudentEnrolment =
     , termStatus : String
     , status : String
     , position : Int
-    , finalMark : String
+    , finalMark : Maybe String
     , alternatives : List Alternative
     }
 
@@ -188,7 +188,7 @@ studentEnrolmentsDecoder =
                 |> req "termStatus" Decode.string
                 |> req "status" Decode.string
                 |> req "position" Decode.int
-                |> req "finalMark" Decode.string
+                |> Decode.map2 (|>) (Decode.maybe (Decode.field "finalMark" Decode.string))
                 |> req "alternatives"
                     (Decode.list
                         (Decode.succeed Alternative

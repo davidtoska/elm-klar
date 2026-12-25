@@ -20,6 +20,7 @@ import Klar.NumberInput as NumberInput
 import Klar.Overlay exposing (Overlay)
 import Klar.Settings as Settings
 import Klar.Text as Text
+import Plural
 import Ui exposing (Effect(..))
 
 
@@ -192,7 +193,7 @@ overlay context model =
         model.modal
         (text locale (String.fromInt level ++ ". trinn: plasser") ("Year " ++ String.fromInt level ++ ": places"))
         [ FormLayout.view [ FormLayout.id "places-form", FormLayout.onSubmit Save, FormLayout.saving (saving model), FormLayout.settings settings ]
-            [ Text.paragraph (text locale (String.fromInt taken ++ " plasser er allerede tilbudt eller tatt.") (String.fromInt taken ++ " places are already offered or taken."))
+            [ Text.paragraph (Plural.count locale taken { nb = ( "plass er allerede tilbudt eller tatt.", "plasser er allerede tilbudt eller tatt." ), en = ( "place is already offered or taken.", "places are already offered or taken." ) })
             , Form.summary bound
             , Form.numberInput bound (Form.fields spec).places [ NumberInput.settings settings ]
             , FormLayout.actions

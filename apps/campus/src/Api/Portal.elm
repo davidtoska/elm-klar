@@ -3,11 +3,13 @@ module Api.Portal exposing
     , Assessment
     , CardRow
     , Child
+    , Family
     , Grades
     , Section
     , Today
     , cardsDecoder
     , childrenDecoder
+    , familyDecoder
     , gradesDecoder
     , noticeDecoder
     )
@@ -39,6 +41,12 @@ type alias Child =
     , late : Int
     , newCards : Int
     }
+
+
+{-| The children, and the messages the guardian has not read: they belong to the guardian, not to one child.
+-}
+type alias Family =
+    { children : List Child, unreadMessages : Int }
 
 
 type alias Assessment =
@@ -105,6 +113,11 @@ childDecoder =
         |> Decode.map2 (|>) (attendance "excused")
         |> Decode.map2 (|>) (attendance "late")
         |> req "newCards" Decode.int
+
+
+familyDecoder : Decoder Family
+familyDecoder =
+    Decode.map2 Family childrenDecoder (Decode.field "unreadMessages" Decode.int)
 
 
 childrenDecoder : Decoder (List Child)

@@ -124,7 +124,13 @@ viewPrint model session =
             Html.map PrintMsg (Page.Print.view context page)
 
         _ ->
-            Html.text ""
+            -- an address the role may not open has no page: say so, with the way back
+            case ( Route.allowed session.permissions model.route, Route.permission model.route ) of
+                ( False, Just permission ) ->
+                    Page.NoAccess.view context permission
+
+                _ ->
+                    Html.text ""
 
 
 isPrint : Route.Route -> Bool

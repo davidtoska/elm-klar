@@ -11,6 +11,8 @@ action writes a `contact` note to the student's Notes tab and selects the next f
 import Api
 import Api.Followups as Data exposing (Detail, Followup, Page)
 import Context exposing (Context)
+import Copy.People as People
+import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes
 import Json.Decode as Decode
@@ -31,9 +33,11 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Klar.WorkQueue as WorkQueue
+import Page.AbsenceLogColumns as LogColumns
 import Page.ListKit as ListKit
 import Route
 import RouteTitle
+import Scoring
 import Ui exposing (Effect(..))
 
 
@@ -42,7 +46,7 @@ type alias Model =
     , queue : WorkQueue.State
     , detail : Remote Detail
     , detailId : Maybe Int
-    , note : String
+    , notes : Dict Int String
     , noteError : Maybe String
     , busy : Bool
     , failure : Maybe String
@@ -55,7 +59,7 @@ type Msg
     | GotDetail Int (Result Api.Failure Detail)
     | QueueMsg WorkQueue.Msg
     | Retry
-    | NoteInput String
+    | NoteInput Int String
     | Act Followup String
     | Acted Int (Result Api.Failure Followup)
     | Warn Followup
@@ -69,7 +73,7 @@ init context nonce =
       , queue = WorkQueue.init "followups-queue"
       , detail = Remote.NotAsked
       , detailId = Nothing
-      , note = ""
+      , notes = Dict.empty
       , noteError = Nothing
       , busy = False
       , failure = Nothing
@@ -131,7 +135,7 @@ syncDetail context model =
     else
         case wanted of
             Just id ->
-                ( { model | detailId = wanted, detail = Remote.Loading, note = "", noteError = Nothing }
+                ( { model | detailId = wanted, detail = Remote.Loading, noteError = Nothing }
                 , Ui.get context.settings ("/api/followups/" ++ String.fromInt id) Data.detailDecoder (GotDetail id)
                 )
 
@@ -230,8 +234,8 @@ update context msg model =
         Retry ->
             ( { model | data = Remote.refresh model.data }, load context, NoEffect )
 
-        NoteInput value ->
-            ( { model | note = value, noteError = Nothing }, Cmd.none, NoEffect )
+        NoteInput id value ->
+            ( { model | notes = Dict.insert id value model.notes, noteError = Nothing }, Cmd.none, NoEffect )
 
         Dismiss ->
             ( { model | failure = Nothing }, Cmd.none, NoEffect )
@@ -240,7 +244,7 @@ update context msg model =
             if model.busy then
                 ( model, Cmd.none, NoEffect )
 
-            else if action == "resolved" && String.isEmpty (String.trim model.note) then
+            else if action == "resolved" && String.isEmpty (noteOf f.id model) then
                 ( { model | noteError = Just (text locale "Skriv et notat om hvordan det ble løst." "Write a note on how it was resolved.") }, Cmd.none, NoEffect )
 
             else
@@ -249,7 +253,7 @@ update context msg model =
                     (Encode.object
                         [ ( "version", Encode.int f.version )
                         , ( "action", Encode.string action )
-                        , ( "note", Encode.string (String.trim model.note) )
+                        , ( "note", Encode.string (noteOf f.id model) )
                         ]
                     )
                     (Decode.field "followup" Data.followupDecoder)
@@ -273,12 +277,12 @@ update context msg model =
                             , keys = Api.settleKey (Ok ()) model.keys
                             , data = Remote.refresh remaining
                             , queue = WorkQueue.setSelected ids next model.queue
-                            , note = ""
+                            , notes = Dict.remove id model.notes
                             , noteError = Nothing
                         }
             in
             ( synced
-            , Cmd.batch [ cmd, load context ]
+            , Cmd.batch [ cmd, load context, Cmd.map QueueMsg (WorkQueue.focusSelected synced.queue) ]
             , Notice (text locale "Oppfølgingen er lagret" "Follow-up saved") (text locale "Et notat er lagt til eleven." "A note was added to the student.")
             )
 
@@ -312,7 +316,7 @@ reasonName locale reason =
             text locale "Høyt fravær" "Chronic absence"
 
         _ ->
-            text locale "Ugyldig fravær tre ganger på rad" "Three unexplained in a row"
+            text locale "Udokumentert fravær tre ganger på rad" "Three unexplained in a row"
 
 
 reasonTone : String -> Theme.Tone
@@ -328,9 +332,11 @@ reasonTone reason =
             Theme.Neutral
 
 
-percent : Int -> String
-percent bp =
-    String.fromInt (bp // 100) ++ "," ++ String.fromInt (modBy 100 bp // 10) ++ " %"
+{-| The note typed for one follow-up: each keeps its own while the person goes through the queue.
+-}
+noteOf : Int -> Model -> String
+noteOf id model =
+    Dict.get id model.notes |> Maybe.withDefault "" |> String.trim
 
 
 view : Context -> Model -> Html Msg
@@ -363,7 +369,16 @@ view context model =
             [ WorkQueue.searchable
             , WorkQueue.onRetry Retry
             , WorkQueue.settings settings
-            , WorkQueue.meta (\f -> [ { text = reasonName locale f.reason, tone = Just (reasonTone f.reason) } ])
+            , WorkQueue.meta
+                (\f ->
+                    { text = reasonName locale f.reason, tone = Just (reasonTone f.reason) }
+                        :: (if f.status == "contacted" then
+                                [ { text = tx "Kontaktet" "Contacted", tone = Just Theme.Success } ]
+
+                            else
+                                []
+                           )
+                )
             ]
             { label = tx "Oppfølginger" "Follow-ups"
             , items = Remote.map .items model.data
@@ -421,8 +436,8 @@ detail context model f =
         , TextArea.view
             [ TextArea.id "followups-note"
             , TextArea.label (tx "Notat (kreves for å løse)" "Note (required to resolve)")
-            , TextArea.value model.note
-            , TextArea.onInput NoteInput
+            , TextArea.value (Dict.get f.id model.notes |> Maybe.withDefault "")
+            , TextArea.onInput (NoteInput f.id)
             , TextArea.errorMaybe model.noteError
             , TextArea.rows 3
             , TextArea.maxLength 1000
@@ -491,7 +506,7 @@ figures context _ f d =
             , Chart.settings settings
             ]
             (List.map (\( _, bp ) -> toFloat bp / 100) d.rate)
-        , Text.subheading (tx "Ugyldig fravær per fag, grense " "Undocumented absence per course, limit " ++ percent d.limitBp)
+        , Text.subheading (tx "Udokumentert fravær per fag, grense " "Undocumented absence per course, limit " ++ Scoring.percentText locale (Just d.limitBp))
         , if List.isEmpty d.courses then
             Text.secondary (tx "Ingen fravær i fagene denne terminen." "No absence in any course this term.")
 
@@ -503,7 +518,7 @@ figures context _ f d =
                             [ Text.text
                                 (c.section
                                     ++ ": "
-                                    ++ percent c.absentBp
+                                    ++ Scoring.percentText locale (Just c.absentBp)
                                     ++ " ("
                                     ++ String.fromInt c.absent
                                     ++ " / "
@@ -531,7 +546,7 @@ figures context _ f d =
                         day a.date
                             |> Maybe.map
                                 (\dayValue ->
-                                    Timeline.dayEvent (String.fromInt i) dayValue (a.section ++ ", " ++ a.status)
+                                    Timeline.dayEvent (String.fromInt i) dayValue (a.section ++ ", " ++ LogColumns.statusName settings a.status)
                                         |> Timeline.withTone
                                             (if a.status == "absent" then
                                                 Theme.Danger
@@ -551,7 +566,7 @@ figures context _ f d =
                         [ Text.text
                             (c.name
                                 ++ " ("
-                                ++ c.relation
+                                ++ People.relationName locale c.relation
                                 ++ ")"
                                 ++ (if String.isEmpty c.phone then
                                         ""

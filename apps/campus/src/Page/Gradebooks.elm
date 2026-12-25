@@ -87,7 +87,7 @@ view context model =
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
             { title = RouteTitle.title locale Route.Gradebooks
-            , subtitle = text locale "Seksjonene i denne terminen" "The sections of this term"
+            , subtitle = text locale "Undervisningsgruppene i denne terminen" "The sections of this term"
             , back = Nothing
             , actions = []
             , badges = []
@@ -99,7 +99,7 @@ view context model =
             , Table.rowId Ids.int .id
             , Table.remote model.rows
             , Table.onRetry Retry
-            , Table.emptyState [ EmptyState.title (text locale "Ingen seksjoner denne terminen." "No sections this term.") ]
+            , Table.emptyState [ EmptyState.title (text locale "Ingen undervisningsgrupper denne terminen." "No sections this term.") ]
             ]
             model.table
         ]
@@ -121,7 +121,7 @@ columns context =
             Context.can context "gradebook.write"
     in
     [ Table.text (Table.columnId "name")
-        (tx "Seksjon" "Section")
+        (tx "Undervisningsgruppe" "Section")
         .name
         [ Table.minWidth 170
         , Table.cell (\r -> ListKit.link settings (Route.Gradebook r.id) r.name)

@@ -144,6 +144,6 @@ view context model =
                     )
                     model.years
                 )
-            , Chart.donutRemote (Chart.id "chart-grades" :: common (tx "Karakterstatus for seksjonene" "Grade status of the sections"))
+            , Chart.donutRemote (Chart.id "chart-grades" :: common (tx "Karakterstatus for undervisningsgruppene" "Grade status of the sections"))
                 (Remote.map (List.map (\( status, n ) -> Chart.segment (statusName status) (toFloat n))) model.statuses)
             ]

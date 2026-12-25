@@ -24,6 +24,7 @@ import Klar.Table as Table
 import Page.TimetableLesson exposing (text)
 import Route
 import RouteTitle
+import Scoring
 import Ui exposing (Effect(..))
 
 
@@ -124,11 +125,6 @@ percent bp =
     toFloat bp / 100
 
 
-percentText : Int -> String
-percentText bp =
-    String.fromFloat (toFloat (round (toFloat bp / 10)) / 10) ++ " %"
-
-
 rows : Locale.Locale -> Report -> List Row
 rows locale report =
     List.indexedMap (\i ( week, f ) -> { id = i, kind = text locale "Uke" "Week", label = week, figures = f }) report.weeks
@@ -146,10 +142,10 @@ columns locale =
     [ Table.text (Table.columnId "kind") (tx "Type" "Kind") .kind [ Table.width 120 ]
     , Table.text (Table.columnId "label") (tx "Periode" "Period") .label [ Table.width 140 ]
     , Table.int (Table.columnId "marks") (tx "Registreringer" "Marks") (.figures >> .marks) [ Table.alignRight, Table.width 140 ]
-    , Table.int (Table.columnId "absent") (tx "Fravær" "Absent") (.figures >> .absent) [ Table.alignRight, Table.width 110 ]
-    , Table.int (Table.columnId "late") (tx "Forsent" "Late") (.figures >> .late) [ Table.alignRight, Table.width 110 ]
-    , Table.int (Table.columnId "excused") (tx "Gyldig" "Excused") (.figures >> .excused) [ Table.alignRight, Table.width 110 ]
-    , Table.text (Table.columnId "rate") (tx "Oppmøte" "Attendance") (.figures >> .rateBp >> percentText) [ Table.alignRight, Table.width 120 ]
+    , Table.int (Table.columnId "absent") (tx "Udokumentert" "Absent") (.figures >> .absent) [ Table.alignRight, Table.width 110 ]
+    , Table.int (Table.columnId "late") (tx "For sent" "Late") (.figures >> .late) [ Table.alignRight, Table.width 110 ]
+    , Table.int (Table.columnId "excused") (tx "Dokumentert" "Excused") (.figures >> .excused) [ Table.alignRight, Table.width 110 ]
+    , Table.text (Table.columnId "rate") (tx "Oppmøte" "Attendance") (.figures >> .rateBp >> Just >> Scoring.percentText locale) [ Table.alignRight, Table.width 120 ]
     ]
 
 
@@ -217,7 +213,7 @@ view context model =
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader
             { title = RouteTitle.title locale Route.AttendanceReport
-            , subtitle = tx "Oppmøte per uke, trinn og time. Til stede og forsent regnes som oppmøte." "Attendance by week, year level and period. Present and late count as attending."
+            , subtitle = tx "Oppmøte per uke, trinn og time. Til stede og for sent regnes som oppmøte." "Attendance by week, year level and period. Present and late count as attending."
             , back = Nothing
             , actions = [ csv ]
             , badges = []
@@ -231,8 +227,8 @@ view context model =
         , Layout.grid [ Layout.minColumn 200, Layout.gap 4 ]
             [ tile (tx "Oppmøte" "Attendance") "report-rate" (\r -> [ Stat.decimal 1 (percent r.total.rateBp), Stat.unit "%" ])
             , tile (tx "Registreringer" "Marks") "report-marks" (\r -> [ Stat.int r.total.marks ])
-            , tile (tx "Fravær" "Absent") "report-absent" (\r -> [ Stat.int r.total.absent ])
-            , tile (tx "Gyldig fravær" "Excused") "report-excused" (\r -> [ Stat.int r.total.excused ])
+            , tile (tx "Udokumentert" "Absent") "report-absent" (\r -> [ Stat.int r.total.absent ])
+            , tile (tx "Dokumentert fravær" "Excused") "report-excused" (\r -> [ Stat.int r.total.excused ])
             ]
         , Chart.lineRemote (Chart.id "report-weeks" :: Chart.yMax 100 :: common (tx "Oppmøte per uke" "Attendance by week")) weekChart
         , Layout.grid [ Layout.minColumn 320, Layout.gap 4 ]

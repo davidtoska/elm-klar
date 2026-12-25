@@ -122,7 +122,7 @@ enter : Context -> String -> Model -> ( Model, Cmd Msg, Effect )
 enter context query model =
     let
         wanted =
-            Filters.fromQuery query
+            Filters.fromQuery query |> Filters.allowed (rights context)
 
         synced =
             { model
@@ -145,6 +145,11 @@ enter context query model =
         ]
     , effect
     )
+
+
+rights : Context -> { attendance : Bool }
+rights context =
+    { attendance = Context.can context "attendance.read" }
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -232,6 +237,7 @@ update context msg model =
                             |> Maybe.map .rule
                             |> Maybe.withDefault Rule.emptyGroup
                             |> Filters.fromRule locale model.groups
+                            |> Filters.allowed (rights context)
 
                     ( next, _, effect ) =
                         toAddress { moved | filters = filters, groupSelect = Select.setValue (String.toInt filters.group) model.groupSelect }
@@ -250,8 +256,16 @@ update context msg model =
 
                         _ ->
                             Filters.seededViews (Settings.locale context.settings)
+
+                -- a view that asks for absence is not offered to a role that may not read it
+                usable view_ =
+                    let
+                        asked =
+                            Filters.fromRule (Settings.locale context.settings) model.groups view_.rule
+                    in
+                    Filters.allowed (rights context) asked == asked
             in
-            ( { model | views = SavedViews.setViews stored model.views }, Cmd.none, unauthorizedOn result )
+            ( { model | views = SavedViews.setViews (List.filter usable stored) model.views }, Cmd.none, unauthorizedOn result )
 
         ViewsSaved result ->
             ( model, Cmd.none, unauthorizedOn result )
@@ -287,7 +301,7 @@ update context msg model =
                     ( model, Cmd.none, GoTo (Route.href Route.MessageNew ++ "?students=" ++ String.join "," (List.map String.fromInt ids)) )
 
                 _ ->
-                    ( model, Cmd.none, Notice (Copy.students (Settings.locale context.settings)) (Locale.pick (Settings.locale context.settings) { nb = "Velg elevene i listen først.", en = "Select the students in the list first." }) )
+                    ( model, Cmd.none, Notice (Copy.students (Settings.locale context.settings)) (Locale.pick (Settings.locale context.settings) { nb = "En melding går til elevene du huker av i listen, ikke til alle som passer. Send til trinn, klasser eller grupper fra Meldinger.", en = "A message goes to the students you tick in the list, not to all matching. Send to years, groups or sections from Messages." }) )
 
         GotCount opener action target (Ok count) ->
             askConfirm context opener action target count model
@@ -511,20 +525,26 @@ follow context model step =
     ( { model | list = state }, cmd, effect )
 
 
-columns : Settings.Settings -> Locale -> Bool -> List (Table.Column StudentRow Msg)
-columns settings locale fees =
+columns : Settings.Settings -> Locale -> { attendance : Bool, fees : Bool } -> List (Table.Column StudentRow Msg)
+columns settings locale may =
     [ Table.text (Table.columnId "number") (People.number locale) .number [ Table.width 130, Table.cell (\s -> ListKit.link settings (Route.StudentDetail s.id) s.number) ]
     , Table.text (Table.columnId "name") (People.name locale) (\s -> s.lastName ++ ", " ++ s.firstName) [ Table.minWidth 220 ]
     , Table.int (Table.columnId "yearLevel") (People.yearLabel locale) .yearLevel [ Table.alignRight, Table.width 100 ]
     , Table.text (Table.columnId "group") (People.groupLabel locale) .group [ Table.width 100 ]
     , Table.badge (Table.columnId "status") (People.filterStatus locale) (\s -> ( Ui.statusTone s.status, Copy.statusName locale s.status )) []
     , Table.text (Table.columnId "primaryGuardian") (People.primaryGuardian locale) (\s -> Maybe.withDefault "" s.primaryGuardian) [ Table.minWidth 180, Table.unsortable ]
-    , Table.text (Table.columnId "attendance")
-        (Locale.pick locale { nb = "Oppmøte 30 dager", en = "Attendance 30 days" })
-        (\s -> s.attendanceBp |> Maybe.map (\bp -> Format.percent locale 1 (toFloat bp / 10000)) |> Maybe.withDefault "")
-        [ Table.alignRight, Table.width 150 ]
     ]
-        ++ (if fees then
+        ++ (if may.attendance then
+                [ Table.text (Table.columnId "attendance")
+                    (Locale.pick locale { nb = "Oppmøte 30 dager", en = "Attendance 30 days" })
+                    (\s -> s.attendanceBp |> Maybe.map (\bp -> Format.percent locale 1 (toFloat bp / 10000)) |> Maybe.withDefault "")
+                    [ Table.alignRight, Table.width 150 ]
+                ]
+
+            else
+                []
+           )
+        ++ (if may.fees then
                 [ Table.text (Table.columnId "balance") (Locale.pick locale { nb = "Rest", en = "Balance" }) (.balance >> Maybe.map (Money.toString locale) >> Maybe.withDefault "") [ Table.alignRight, Table.width 150 ] ]
 
             else
@@ -665,13 +685,17 @@ view context model =
                     , SegmentedControl.selected f.status
                     , SegmentedControl.onChange StatusChosen
                     ]
-                , Switch.view
-                    [ Switch.id "student-chronic"
-                    , Switch.label (Locale.pick locale { nb = "Kronisk fravær", en = "Chronic absence" })
-                    , Switch.checked (f.chronic == "true")
-                    , Switch.onCheck ChronicChosen
-                    , Switch.settings settings
-                    ]
+                , if (rights context).attendance then
+                    Switch.view
+                        [ Switch.id "student-chronic"
+                        , Switch.label (Locale.pick locale { nb = "Kronisk fravær", en = "Chronic absence" })
+                        , Switch.checked (f.chronic == "true")
+                        , Switch.onCheck ChronicChosen
+                        , Switch.settings settings
+                        ]
+
+                  else
+                    Html.text ""
                 , Select.view GroupMsg
                     [ Select.label (People.filterGroup locale)
                     , Select.options (List.map (\g -> Select.option g.id g.name) model.groups)
@@ -694,7 +718,7 @@ view context model =
             , ServerList.viewTable ListMsg
                 [ Table.ariaLabel (People.studentsLabel locale)
                 , Table.settings settings
-                , Table.columns (columns settings locale (Context.can context "fees.read"))
+                , Table.columns (columns settings locale { attendance = Context.can context "attendance.read", fees = Context.can context "fees.read" })
                 , Table.rowId Ids.int .id
                 , Table.searchable
                 , Table.searchPlaceholder (People.search locale)

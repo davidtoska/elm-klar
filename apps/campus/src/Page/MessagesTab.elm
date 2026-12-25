@@ -99,7 +99,7 @@ view context model =
                 .subject
                 [ Table.minWidth 240, Table.cell (\m -> ListKit.link settings (Route.MessageDetail m.id) m.subject) ]
             , Table.text (Table.columnId "sender") (text locale "Avsender" "Sender") .sender [ Table.minWidth 160 ]
-            , Table.text (Table.columnId "sentAt") (text locale "Sendt" "Sent") (\m -> Ui.date settings (Messages.day m.sentAt)) [ Table.width 140 ]
+            , Table.text (Table.columnId "sentAt") (text locale "Sendt" "Sent") (\m -> Ui.day settings m.sentAt) [ Table.width 140 ]
             , Table.text (Table.columnId "read")
                 (text locale "Lest" "Read")
                 (\m ->

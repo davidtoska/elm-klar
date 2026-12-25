@@ -59,8 +59,8 @@ document settings id c =
         , DescriptionList.view [ DescriptionList.settings settings, DescriptionList.columns 2 ]
             [ DescriptionList.text (tx "Hele dager" "Whole days") (String.fromInt c.days)
             , DescriptionList.text (tx "Timer i alt" "Lessons held") (String.fromInt c.lessons)
-            , DescriptionList.text (tx "Timer uten gyldig grunn" "Lessons undocumented") (String.fromInt c.absentLessons)
-            , DescriptionList.text (tx "Timer med gyldig fravær" "Lessons documented") (String.fromInt c.excusedLessons)
+            , DescriptionList.text (tx "Timer med udokumentert fravær" "Lessons undocumented") (String.fromInt c.absentLessons)
+            , DescriptionList.text (tx "Timer med dokumentert fravær" "Lessons documented") (String.fromInt c.excusedLessons)
             ]
         , Html.h2 [] [ Html.text (tx "Kommentar fra kontaktlæreren" "Homeroom teacher's comment") ]
         , Html.p []

@@ -7,6 +7,7 @@ module Copy.School exposing
     , bellFrom
     , bellPeriod
     , bellTo
+    , changedByOther
     , datesCaption
     , datesSaved
     , fromYear
@@ -14,6 +15,7 @@ module Copy.School exposing
     , lockDays
     , nextStep
     , portalSwitch
+    , roomType
     , saveDates
     , saveSettings
     , sectionBands
@@ -38,6 +40,28 @@ import Klar.Locale as Locale exposing (Locale)
 say : Locale -> String -> String -> String
 say locale nb en =
     Locale.pick locale { nb = nb, en = en }
+
+
+roomType : Locale -> String -> String
+roomType locale kind =
+    case kind of
+        "classroom" ->
+            say locale "Klasserom" "Classroom"
+
+        "lab" ->
+            say locale "Laboratorium" "Laboratory"
+
+        "gym" ->
+            say locale "Gymsal" "Gym"
+
+        "music" ->
+            say locale "Musikkrom" "Music room"
+
+        "art" ->
+            say locale "Formingsrom" "Art room"
+
+        _ ->
+            say locale "Aula" "Hall"
 
 
 title : Locale -> String
@@ -103,6 +127,13 @@ termEnds locale =
 saveDates : Locale -> String
 saveDates locale =
     say locale "Lagre datoer" "Save dates"
+
+
+changedByOther : Locale -> String
+changedByOther locale =
+    say locale
+        "Noen andre endret innstillingene mens du skrev. Det du har skrevet, står fortsatt i feltene; resten viser det de lagret. Se over og lagre igjen."
+        "Someone else changed the settings while you were typing. What you typed is still in the fields; the rest shows what they saved. Check it and save again."
 
 
 datesCaption : Locale -> String

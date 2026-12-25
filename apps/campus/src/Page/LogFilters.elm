@@ -134,13 +134,13 @@ statusName : Locale -> String -> String
 statusName locale status =
     case status of
         "absent" ->
-            Locale.pick locale { nb = "Fravær", en = "Absent" }
+            Locale.pick locale { nb = "Udokumentert fravær", en = "Absent" }
 
         "late" ->
-            Locale.pick locale { nb = "Forsent", en = "Late" }
+            Locale.pick locale { nb = "For sent", en = "Late" }
 
         _ ->
-            Locale.pick locale { nb = "Gyldig fravær", en = "Excused" }
+            Locale.pick locale { nb = "Dokumentert fravær", en = "Excused" }
 
 
 {-| The filters except the range and the section (a section is of one term: no view keeps it), as the rule a saved view keeps.

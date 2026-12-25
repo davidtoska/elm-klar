@@ -1,4 +1,4 @@
-module Page.School exposing (Model, Msg, init, update, view)
+module Page.School exposing (Model, Msg, init, isDirty, update, view)
 
 {-| Screen 30, the school settings, in an accordion: the terms (dates change only while a term is
 planned), the bell schedule (read only: changing it would invalidate the timetable), the grade bands,
@@ -15,10 +15,12 @@ import Html exposing (Html)
 import Html.Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar
 import Klar.Accordion as Accordion
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
+import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
@@ -45,6 +47,7 @@ type alias Model =
     , bands : List ( String, String )
     , dates : Dict Int ( String, String )
     , problem : Maybe String
+    , fields : Dict String String
     , keys : Api.Keys
     }
 
@@ -66,12 +69,15 @@ type Msg
     | SavedDates Int (Result Api.Failure ( Int, String, String ))
     | Step Term String
     | Stepped (Result Api.Failure ())
+    | Focused
 
 
 init : Context -> String -> ( Model, Cmd Msg )
 init context nonce =
     ( { school = Remote.Loading
-      , accordion = Accordion.init "school-accordion" |> Accordion.expand "terms" |> Accordion.expand "rules"
+      , accordion =
+            -- several open at once: a refusal can have fields in more than one section
+            Accordion.init "school-accordion" |> Accordion.setMultiple True |> Accordion.expand "rules"
       , lock = ""
       , limit = ""
       , warn = ""
@@ -80,6 +86,7 @@ init context nonce =
       , bands = []
       , dates = Dict.empty
       , problem = Nothing
+      , fields = Dict.empty
       , keys = Api.initKeys nonce
       }
     , load context
@@ -91,24 +98,125 @@ load context =
     Ui.get context.settings "/api/school" Api.Admin.schoolDecoder Got
 
 
-percent : Int -> String
-percent bp =
-    String.fromFloat (toFloat bp / 100)
+percent : Locale -> Int -> String
+percent locale bp =
+    Format.decimalUpTo locale 2 (toFloat bp / 100)
 
 
 {-| The drafts the form fields start from, taken from what the server has.
 -}
-draft : School -> Model -> Model
-draft school model =
+draft : Locale -> School -> Model -> Model
+draft locale school model =
     { model
         | lock = String.fromInt school.registerLockDays
-        , limit = percent school.absenceLimitBp
-        , warn = percent school.absenceWarnBp
+        , limit = percent locale school.absenceLimitBp
+        , warn = percent locale school.absenceWarnBp
         , fromYear = String.fromInt school.absenceLimitFromYear
         , portal = school.portalShowsRunningAverage
-        , bands = List.map (\b -> ( b.mark, percent b.minBp )) school.bands
+        , bands = List.map (\b -> ( b.mark, percent locale b.minBp )) school.bands
         , dates = school.terms |> List.map (\t -> ( t.id, ( t.startsOn, t.endsOn ) )) |> Dict.fromList
     }
+
+
+{-| What the server has now, with what the person has typed and not saved kept: the answer after saving a
+term, and after somebody else changed the settings.
+-}
+adopt : Locale -> School -> Model -> Model
+adopt locale school model =
+    let
+        fresh =
+            draft locale school model
+    in
+    case Remote.toMaybe model.school of
+        Just old ->
+            let
+                base =
+                    draft locale old model
+
+                keep get =
+                    if get model == get base then
+                        get fresh
+
+                    else
+                        get model
+            in
+            { model
+                | lock = keep .lock
+                , limit = keep .limit
+                , warn = keep .warn
+                , fromYear = keep .fromYear
+                , portal =
+                    if model.portal == base.portal then
+                        fresh.portal
+
+                    else
+                        model.portal
+                , bands = List.map2 (\( mark, typed ) ( _, ( old_, new ) ) -> ( mark, keepText typed old_ new )) model.bands (List.map2 (\( m, a ) ( _, b ) -> ( m, ( a, b ) )) base.bands fresh.bands)
+                , dates =
+                    Dict.map
+                        (\id new ->
+                            case ( Dict.get id model.dates, Dict.get id base.dates ) of
+                                ( Just typed, Just before ) ->
+                                    if typed == before then
+                                        new
+
+                                    else
+                                        typed
+
+                                _ ->
+                                    new
+                        )
+                        fresh.dates
+            }
+
+        Nothing ->
+            fresh
+
+
+keepText : String -> String -> String -> String
+keepText typed before new =
+    if typed == before then
+        new
+
+    else
+        typed
+
+
+{-| Something is typed and not saved: the application's `LeaveGuard` asks when this is true.
+-}
+isDirty : Locale -> Model -> Bool
+isDirty locale model =
+    case Remote.toMaybe model.school of
+        Just school ->
+            draft locale school model /= model
+
+        Nothing ->
+            False
+
+
+{-| The section and the input of a field the server refuses.
+-}
+placeOf : String -> ( String, String )
+placeOf field =
+    case field of
+        "registerLockDays" ->
+            ( "rules", "rule-lock" )
+
+        "absenceLimitBp" ->
+            ( "rules", "rule-limit" )
+
+        "absenceWarnBp" ->
+            ( "rules", "rule-warn" )
+
+        "absenceLimitFromYear" ->
+            ( "rules", "rule-year" )
+
+        _ ->
+            if String.startsWith "bands." field then
+                ( "bands", "band-" ++ String.dropLeft 6 field )
+
+            else
+                ( "terms", "term-" ++ field )
 
 
 toBp : String -> Maybe Int
@@ -139,9 +247,34 @@ update context msg model =
                 }
             )
 
-        failed failure =
-            ( { model | problem = Just failure.message, keys = Api.settleKey (Err failure) model.keys }
-            , Cmd.none
+        -- the refused fields say why themselves: their sections open and the first one gets the focus
+        failed prefix failure =
+            let
+                fields =
+                    failure.fields |> Dict.toList |> List.map (\( name, message ) -> ( prefix ++ name, message )) |> Dict.fromList
+
+                places =
+                    Dict.keys fields |> List.map placeOf
+            in
+            ( { model
+                | problem =
+                    Just
+                        (if isConflict failure then
+                            Copy.changedByOther locale
+
+                         else
+                            failure.message
+                        )
+                , fields = fields
+                , accordion = List.foldl (Tuple.first >> Accordion.expand) model.accordion places
+                , keys = Api.settleKey (Err failure) model.keys
+              }
+            , if isConflict failure then
+                -- the version on the page is old: without the new one every save would be refused
+                load context
+
+              else
+                places |> List.head |> Maybe.map (\( _, id ) -> Klar.focus id Focused) |> Maybe.withDefault Cmd.none
             , if failure.status == 401 then
                 Unauthorized
 
@@ -168,7 +301,11 @@ update context msg model =
             in
             ( case school of
                 Remote.Loaded loaded ->
-                    draft loaded { model | school = school }
+                    let
+                        next =
+                            adopt locale loaded model
+                    in
+                    { next | school = school }
 
                 _ ->
                     { model | school = school }
@@ -187,22 +324,22 @@ update context msg model =
             ( { model | accordion = accordion }, Cmd.map AccordionMsg cmd, NoEffect )
 
         Lock v ->
-            ( { model | lock = v }, Cmd.none, NoEffect )
+            ( corrected "registerLockDays" { model | lock = v }, Cmd.none, NoEffect )
 
         Limit v ->
-            ( { model | limit = v }, Cmd.none, NoEffect )
+            ( corrected "absenceLimitBp" { model | limit = v }, Cmd.none, NoEffect )
 
         Warn v ->
-            ( { model | warn = v }, Cmd.none, NoEffect )
+            ( corrected "absenceWarnBp" { model | warn = v }, Cmd.none, NoEffect )
 
         FromYear v ->
-            ( { model | fromYear = v }, Cmd.none, NoEffect )
+            ( corrected "absenceLimitFromYear" { model | fromYear = v }, Cmd.none, NoEffect )
 
         Portal v ->
             ( { model | portal = v }, Cmd.none, NoEffect )
 
         Band mark v ->
-            ( { model | bands = List.map (\( m, old ) -> ( m, mark_ m mark old v )) model.bands }, Cmd.none, NoEffect )
+            ( corrected ("bands." ++ mark) { model | bands = List.map (\( m, old ) -> ( m, mark_ m mark old v )) model.bands }, Cmd.none, NoEffect )
 
         Dates id isStart v ->
             ( { model
@@ -218,6 +355,17 @@ update context msg model =
                             )
                         )
                         model.dates
+                , fields =
+                    Dict.remove
+                        (String.fromInt id
+                            ++ (if isStart then
+                                    ".startsOn"
+
+                                else
+                                    ".endsOn"
+                               )
+                        )
+                        model.fields
               }
             , Cmd.none
             , NoEffect
@@ -251,13 +399,18 @@ update context msg model =
                     ( model, Cmd.none, NoEffect )
 
         SavedSchool (Ok school) ->
-            ( draft school { model | school = Remote.Loaded school, problem = Nothing, keys = Api.settleKey (Ok school) model.keys }
+            let
+                -- the dates of a term have their own save, so what is typed there stays
+                saved =
+                    draft locale school model
+            in
+            ( { saved | dates = model.dates, school = Remote.Loaded school, problem = Nothing, fields = Dict.empty, keys = Api.settleKey (Ok school) model.keys }
             , Cmd.none
             , Notice (Copy.settingsSaved locale) ""
             )
 
         SavedSchool (Err failure) ->
-            failed failure
+            failed "" failure
 
         SaveDates term ->
             let
@@ -273,13 +426,13 @@ update context msg model =
             ( { model | keys = keys, problem = Nothing }, cmd, NoEffect )
 
         SavedDates _ (Ok _) ->
-            ( { model | problem = Nothing, school = Remote.refresh model.school }
+            ( { model | problem = Nothing, fields = Dict.empty, school = Remote.refresh model.school }
             , load context
             , Notice (Copy.datesSaved locale) ""
             )
 
-        SavedDates _ (Err failure) ->
-            failed failure
+        SavedDates id (Err failure) ->
+            failed (String.fromInt id ++ ".") failure
 
         Step term event ->
             case event of
@@ -296,7 +449,22 @@ update context msg model =
             ( { model | problem = Nothing, school = Remote.refresh model.school }, load context, NoEffect )
 
         Stepped (Err failure) ->
-            failed failure
+            failed "" failure
+
+        Focused ->
+            ( model, Cmd.none, NoEffect )
+
+
+isConflict : Api.Failure -> Bool
+isConflict failure =
+    failure.status == 409 && failure.code == "conflict"
+
+
+{-| The person is correcting a refused field: what was wrong with it no longer holds.
+-}
+corrected : String -> Model -> Model
+corrected field model =
+    { model | fields = Dict.remove field model.fields }
 
 
 mark_ : String -> String -> String -> String -> String
@@ -374,7 +542,8 @@ terms context model school =
                 , Badge.view [ Badge.tone (Ui.statusTone term.status), Badge.settings settings ] (Copy.statusName locale term.status)
                 , TextInput.view
                     [ TextInput.label (Copy.termStarts locale)
-                    , TextInput.id ("term-start-" ++ String.fromInt term.id)
+                    , TextInput.id ("term-" ++ String.fromInt term.id ++ ".startsOn")
+                    , TextInput.errorMaybe (Dict.get (String.fromInt term.id ++ ".startsOn") model.fields)
                     , TextInput.value start
                     , TextInput.onInput (Dates term.id True)
                     , TextInput.disabled (not planned)
@@ -382,7 +551,8 @@ terms context model school =
                     ]
                 , TextInput.view
                     [ TextInput.label (Copy.termEnds locale)
-                    , TextInput.id ("term-end-" ++ String.fromInt term.id)
+                    , TextInput.id ("term-" ++ String.fromInt term.id ++ ".endsOn")
+                    , TextInput.errorMaybe (Dict.get (String.fromInt term.id ++ ".endsOn") model.fields)
                     , TextInput.value end
                     , TextInput.onInput (Dates term.id False)
                     , TextInput.disabled (not planned)
@@ -441,6 +611,7 @@ bands context model =
                     TextInput.view
                         [ TextInput.label (Copy.bandLabel locale mark)
                         , TextInput.id ("band-" ++ mark)
+                        , TextInput.errorMaybe (Dict.get ("bands." ++ mark) model.fields)
                         , TextInput.value value
                         , TextInput.suffixText "%"
                         , TextInput.onInput (Band mark)
@@ -460,9 +631,9 @@ rules context model =
         locale =
             Settings.locale settings
 
-        field id label value toMsg suffix =
+        field id name label value toMsg suffix =
             TextInput.view
-                ([ TextInput.label label, TextInput.id id, TextInput.value value, TextInput.onInput toMsg, TextInput.settings settings ]
+                ([ TextInput.label label, TextInput.id id, TextInput.value value, TextInput.onInput toMsg, TextInput.errorMaybe (Dict.get name model.fields), TextInput.settings settings ]
                     ++ (if suffix == "" then
                             []
 
@@ -472,10 +643,10 @@ rules context model =
                 )
     in
     Layout.stack [ Layout.gap 3 ]
-        [ field "rule-limit" (Copy.absenceLimit locale) model.limit Limit "%"
-        , field "rule-warn" (Copy.absenceWarn locale) model.warn Warn "%"
-        , field "rule-year" (Copy.fromYear locale) model.fromYear FromYear ""
-        , field "rule-lock" (Copy.lockDays locale) model.lock Lock ""
+        [ field "rule-limit" "absenceLimitBp" (Copy.absenceLimit locale) model.limit Limit "%"
+        , field "rule-warn" "absenceWarnBp" (Copy.absenceWarn locale) model.warn Warn "%"
+        , field "rule-year" "absenceLimitFromYear" (Copy.fromYear locale) model.fromYear FromYear ""
+        , field "rule-lock" "registerLockDays" (Copy.lockDays locale) model.lock Lock ""
         , Switch.view
             [ Switch.label (Copy.portalSwitch locale)
             , Switch.id "rule-portal"

@@ -36,6 +36,7 @@ import Page.AdmissionsDetail as Detail
 import Page.AdmissionsPlaces as Places
 import Page.AdmissionsRanking as Ranking
 import Page.AdmissionsSpec as Spec
+import Plural
 import Route exposing (Route)
 import RouteTitle
 import Ui exposing (Effect(..))
@@ -487,7 +488,7 @@ update context msg model =
                         True
                         ( { settled | offer = offer, table = Table.clearSelection model.table }
                         , Cmd.map OfferMsg cmd
-                        , Ui.Notice (text locale "Plasser tilbudt" "Places offered") (text locale (String.fromInt n ++ " søkere har fått tilbud.") (String.fromInt n ++ " applicants have an offer."))
+                        , Ui.Notice (text locale "Plasser tilbudt" "Places offered") (Plural.count locale n { nb = ( "søker har fått tilbud.", "søkere har fått tilbud." ), en = ( "applicant has an offer.", "applicants have an offer." ) })
                         )
 
                 Err failure ->
@@ -720,8 +721,10 @@ overlays context model =
     , ConfirmDialog.view OfferMsg
         [ ConfirmDialog.message
             (text locale
-                (String.fromInt chosen ++ " valgt, " ++ String.fromInt left ++ " plasser igjen. Alle får tilbud, eller ingen.")
-                (String.fromInt chosen ++ " chosen, " ++ String.fromInt left ++ " places left. Everyone gets an offer, or nobody does.")
+                (String.fromInt chosen ++ " valgt, ")
+                (String.fromInt chosen ++ " chosen, ")
+                ++ Plural.count locale left { nb = ( "plass igjen.", "plasser igjen." ), en = ( "place left.", "places left." ) }
+                ++ text locale " Alle får tilbud, eller ingen." " Everyone gets an offer, or nobody does."
             )
         , ConfirmDialog.body
             [ TextArea.view

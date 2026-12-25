@@ -29,6 +29,7 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.Validate as Validate
+import Plural
 import Ui exposing (Effect(..))
 
 
@@ -53,6 +54,7 @@ type alias Model =
     , form : Form.State ()
     , keys : Api.Keys
     , reported : Maybe Int
+    , wanted : Maybe Int
     }
 
 
@@ -89,9 +91,11 @@ reasons =
     [ "illness", "appointment", "family", "other" ]
 
 
-init : Context -> String -> ( Model, Cmd Msg )
-init context nonce =
-    ( { children = Remote.Loading, form = Form.init form |> Form.markClean, keys = Api.initKeys nonce, reported = Nothing }
+{-| `wanted` is the child whose page the person came from.
+-}
+init : Context -> String -> Maybe Int -> ( Model, Cmd Msg )
+init context nonce wanted =
+    ( { children = Remote.Loading, form = Form.init form |> Form.markClean, keys = Api.initKeys nonce, reported = Nothing, wanted = wanted }
     , load context
     )
 
@@ -109,10 +113,18 @@ update context msg model =
                 ( children, effect ) =
                     Ui.settle model.children result
 
-                first =
-                    Remote.toMaybe children |> Maybe.andThen List.head |> Maybe.map .id
+                mine =
+                    Remote.toMaybe children |> Maybe.withDefault [] |> List.map .id
+
+                chosen =
+                    case model.wanted |> Maybe.map (\id -> List.member id mine) of
+                        Just True ->
+                            model.wanted
+
+                        _ ->
+                            List.head mine
             in
-            ( { model | children = children, form = Form.set fields.child first model.form |> Form.markClean }, Cmd.none, effect )
+            ( { model | children = children, form = Form.set fields.child chosen model.form |> Form.markClean }, Cmd.none, effect )
 
         Retry ->
             ( { model | children = Remote.refresh model.children }, load context, NoEffect )
@@ -147,7 +159,7 @@ update context msg model =
                 ( model, Cmd.none, NoEffect )
 
             else
-                ( { model | form = attempt.state, keys = keys }
+                ( { model | form = attempt.state, keys = keys, reported = Nothing }
                 , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map write attempt.request |> Maybe.withDefault Cmd.none ]
                 , NoEffect
                 )
@@ -162,7 +174,14 @@ update context msg model =
             in
             case result of
                 Ok saved ->
-                    ( { settled | form = Form.markClean state, reported = Just saved.marksChanged }, Cmd.map FormMsg cmd, NoEffect )
+                    -- an empty form: the next press is a new report and never the same one again
+                    ( { settled
+                        | form = Form.init form |> Form.set fields.child (Form.get fields.child model.form) |> Form.markClean
+                        , reported = Just saved.marksChanged
+                      }
+                    , Cmd.map FormMsg cmd
+                    , NoEffect
+                    )
 
                 Err failure ->
                     ( settled
@@ -243,10 +262,18 @@ view context model =
         , case model.reported of
             Just changed ->
                 Alert.view [ Alert.tone Theme.Success, Alert.id "absence-reported", Alert.polite, Alert.settings settings ]
-                    (say
-                        ("Fraværet er meldt til skolen. " ++ String.fromInt changed ++ " førte lister er oppdatert.")
-                        ("The school has your report. " ++ String.fromInt changed ++ " registers already taken were updated.")
-                        locale
+                    (say "Fraværet er meldt til skolen." "The school has your report." locale
+                        ++ (if changed == 0 then
+                                ""
+
+                            else
+                                " "
+                                    ++ Plural.count locale
+                                        changed
+                                        { nb = ( "ført liste er oppdatert.", "førte lister er oppdatert." )
+                                        , en = ( "register already taken was updated.", "registers already taken were updated." )
+                                        }
+                           )
                     )
 
             Nothing ->

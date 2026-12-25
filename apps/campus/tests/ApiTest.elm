@@ -43,6 +43,16 @@ suite =
                         Expect.fail "expected Failed"
         , test "a 409 is the conflict kind" <|
             \_ -> Expect.equal (Remote.problem Remote.conflict |> Remote.withCode "x" |> Remote.withBody Encode.null) (Api.toProblem (failure 409))
+        , test "the server's message stands without the code; the code shows only when there is no message" <|
+            \_ ->
+                let
+                    refused =
+                        failure 409
+                in
+                Expect.equal ( True, False )
+                    ( Api.toProblem { refused | message = "You cannot deactivate yourself." } == Api.toProblem { refused | message = "You cannot deactivate yourself.", code = "" }
+                    , Api.toProblem refused == Api.toProblem { refused | code = "" }
+                    )
         , test "the body of a 409 clash gives its clashes and suggestions back" <|
             \_ ->
                 let

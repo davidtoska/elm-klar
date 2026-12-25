@@ -8,6 +8,7 @@ import Api
 import Api.Catalogue exposing (Room)
 import Context exposing (Context)
 import Copy
+import Copy.School as School
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Button as Button
@@ -307,7 +308,7 @@ compared locale =
     , ( "building", text locale "Bygg" "Building", .building )
     , ( "floor", text locale "Etasje" "Floor", .floor >> String.fromInt )
     , ( "capacity", text locale "Kapasitet" "Capacity", .capacity >> String.fromInt )
-    , ( "type", text locale "Type" "Type", .roomType >> typeName locale )
+    , ( "type", text locale "Type" "Type", .roomType >> School.roomType locale )
     , ( "active", text locale "Aktiv" "Active", .active >> yesNo locale )
     ]
 
@@ -335,7 +336,7 @@ merge locale ( id, value ) state =
             Form.set f.capacity (String.toFloat v) state
 
         "type" ->
-            Form.set f.roomType (Spec.roomTypes |> List.filter (\t -> typeName locale t == v) |> List.head) state
+            Form.set f.roomType (Spec.roomTypes |> List.filter (\t -> School.roomType locale t == v) |> List.head) state
 
         "active" ->
             Form.set f.active (v == yesNo locale True) state
@@ -398,28 +399,6 @@ text locale nb en =
     Locale.pick locale { nb = nb, en = en }
 
 
-typeName : Locale -> String -> String
-typeName locale roomType =
-    case roomType of
-        "classroom" ->
-            text locale "Klasserom" "Classroom"
-
-        "lab" ->
-            text locale "Laboratorium" "Laboratory"
-
-        "gym" ->
-            text locale "Gymsal" "Gym"
-
-        "music" ->
-            text locale "Musikkrom" "Music room"
-
-        "art" ->
-            text locale "Formingsrom" "Art room"
-
-        _ ->
-            text locale "Aula" "Hall"
-
-
 columns : Context -> Locale -> List (Table.Column Room Msg)
 columns context locale =
     [ Table.text (Table.columnId "code") (text locale "Kode" "Code") .code [ Table.width 120 ]
@@ -427,7 +406,7 @@ columns context locale =
     , Table.int (Table.columnId "floor") (text locale "Etasje" "Floor") .floor [ Table.alignRight, Table.width 90 ]
     , Table.int (Table.columnId "capacity") (text locale "Kapasitet" "Capacity") .capacity [ Table.alignRight, Table.width 110 ]
     , Table.int (Table.columnId "lessonsWeek") (text locale "Timer denne uken" "Lessons this week") .lessonsWeek [ Table.alignRight, Table.width 150 ]
-    , Table.text (Table.columnId "type") (text locale "Type" "Type") (\r -> typeName locale r.roomType) [ Table.minWidth 140 ]
+    , Table.text (Table.columnId "type") (text locale "Type" "Type") (\r -> School.roomType locale r.roomType) [ Table.minWidth 140 ]
     , Table.text (Table.columnId "active")
         (text locale "Status" "Status")
         (\r ->
@@ -565,7 +544,7 @@ viewForm context model =
             , Form.textInput bound f.building [ TextInput.settings settings ]
             , Form.select bound f.floor (Remote.Loaded (List.map (\n -> Select.option n (String.fromInt n)) (List.range -2 20))) [ Select.settings settings ]
             , Form.numberInput bound f.capacity [ NumberInput.settings settings ]
-            , Form.select bound f.roomType (Remote.Loaded (List.map (\t -> Select.option t (typeName locale t)) Spec.roomTypes)) [ Select.settings settings ]
+            , Form.select bound f.roomType (Remote.Loaded (List.map (\t -> Select.option t (School.roomType locale t)) Spec.roomTypes)) [ Select.settings settings ]
             ]
         , Form.switch bound f.active [ Switch.settings settings ]
         , FormLayout.unsavedFlag [ FormLayout.settings settings ] (Form.isDirty model.form)

@@ -17,6 +17,7 @@ import Page.MessageCompose
 import Page.MessageDetail
 import Page.MessageInbox
 import Page.MessageList
+import Query
 import Route exposing (Route)
 import Ui exposing (Effect(..))
 
@@ -81,20 +82,9 @@ enter context nonce route query kept =
 -}
 studentsOf : String -> List Int
 studentsOf query =
-    query
-        |> String.split "&"
-        |> List.filterMap
-            (\pair ->
-                String.split "=" pair
-                    |> (\parts ->
-                            if List.head parts == Just "students" then
-                                List.tail parts |> Maybe.andThen List.head
-
-                            else
-                                Nothing
-                       )
-            )
-        |> List.concatMap (String.split ",")
+    Query.param "students" query
+        |> Maybe.map (String.split ",")
+        |> Maybe.withDefault []
         |> List.filterMap String.toInt
 
 
@@ -145,7 +135,18 @@ update context msg model =
                 ( next, cmd, effect ) =
                     Page.MessageCompose.update context inner composer
             in
-            ( Composing next, Cmd.map ComposeMsg cmd, effect )
+            case next.sent of
+                Just message ->
+                    -- a draft opened at its own address keeps that address when it is sent, so the page turns
+                    -- to the sent message here and not through the route
+                    let
+                        ( reading, readingCmd ) =
+                            Page.MessageDetail.init context message
+                    in
+                    ( Reading reading, Cmd.map DetailMsg readingCmd, effect )
+
+                Nothing ->
+                    ( Composing next, Cmd.map ComposeMsg cmd, effect )
 
         ( DetailMsg inner, Reading reading ) ->
             let

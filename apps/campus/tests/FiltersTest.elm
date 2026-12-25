@@ -42,6 +42,13 @@ suite =
                     |> Expect.equal [ { noFilters | year = "10" }, { noFilters | status = "leave" }, { noFilters | status = "admitted" }, { noFilters | chronic = "true" } ]
         , test "everything that is set is in the address" <|
             \_ -> Expect.equal [ ( "yearLevel", "10" ), ( "status", "leave" ) ] (Filters.params { noFilters | year = "10", status = "leave" })
+        , test "chronic absence is dropped for a role without the right to read absence" <|
+            \_ ->
+                Expect.equal ( "", "true", "10" )
+                    ( (Filters.allowed { attendance = False } { noFilters | chronic = "true" }).chronic
+                    , (Filters.allowed { attendance = True } { noFilters | chronic = "true" }).chronic
+                    , (Filters.allowed { attendance = False } { noFilters | year = "10" }).year
+                    )
         , test "chronic absence is in the address only when it is on, and only as true" <|
             \_ ->
                 Expect.equal ( [ ( "chronic", "true" ) ], "true", "" )

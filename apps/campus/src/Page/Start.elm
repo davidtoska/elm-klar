@@ -534,7 +534,7 @@ view context model =
                             []
                        )
                     ++ (if Context.can context "grades.approve" then
-                            [ tile (text locale "Seksjoner til godkjenning" "Sections to approve") ToApprove model.toApprove "tile-sections-to-approve" (Just (Route.href Route.Approvals)) ]
+                            [ tile (text locale "Undervisningsgrupper til godkjenning" "Sections to approve") ToApprove model.toApprove "tile-sections-to-approve" (Just (Route.href Route.Approvals)) ]
 
                         else
                             []

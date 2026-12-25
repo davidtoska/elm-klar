@@ -15,15 +15,18 @@ import Html.Attributes
 import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Button as Button
+import Klar.ConflictResolver as ConflictResolver
 import Klar.DataGrid as Grid
 import Klar.Ids as Ids
 import Klar.Kbd as Kbd
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.RegisterConflict as Conflict
 import Page.TimetableLesson exposing (longDate, text)
 import Register
 import Route
@@ -35,6 +38,9 @@ type alias Model =
     { id : Int
     , register : Remote Register
     , rows : List RegisterRow
+    , base : List RegisterRow
+    , conflict : Maybe Register
+    , resolver : ConflictResolver.State
     , grid : Grid.State Int
     , dirty : Bool
     , unsaved : Bool
@@ -55,6 +61,10 @@ type Msg
     | Save
     | Saved (Result Api.Failure Attendance.Saved)
     | Dismiss
+    | GotTheirs (Result Api.Failure Register)
+    | ResolverMsg ConflictResolver.Msg
+    | ApplyConflict (List ( Int, Maybe String ))
+    | TakeTheirs
 
 
 init : Context -> String -> Int -> ( Model, Cmd Msg )
@@ -62,6 +72,9 @@ init context nonce id =
     ( { id = id
       , register = Remote.Loading
       , rows = []
+      , base = []
+      , conflict = Nothing
+      , resolver = ConflictResolver.init "register-conflict"
       , grid = Grid.init "register-grid"
       , dirty = False
       , unsaved = False
@@ -72,13 +85,13 @@ init context nonce id =
       , failure = Nothing
       , keys = Api.initKeys nonce
       }
-    , load context id
+    , load context id GotRegister
     )
 
 
-load : Context -> Int -> Cmd Msg
-load context id =
-    Ui.get context.settings ("/api/lessons/" ++ String.fromInt id ++ "/register") Attendance.registerDecoder GotRegister
+load : Context -> Int -> (Result Api.Failure Register -> Msg) -> Cmd Msg
+load context id toMsg =
+    Ui.get context.settings ("/api/lessons/" ++ String.fromInt id ++ "/register") Attendance.registerDecoder toMsg
 
 
 {-| The application's `LeaveGuard` asks when this is true.
@@ -200,6 +213,7 @@ canSave settings model =
     in
     allowed
         && not model.busy
+        && (model.conflict == Nothing)
         && (not model.taken || model.dirty || not (List.isEmpty (Grid.changes attrs model.grid)))
         && Grid.canSave attrs model.grid
         && not (minutesProblem (merged settings model))
@@ -260,6 +274,7 @@ step context msg model =
             { model
                 | register = remote
                 , rows = loaded |> Maybe.map .rows |> Maybe.withDefault model.rows
+                , base = loaded |> Maybe.map .rows |> Maybe.withDefault model.base
                 , taken = loaded |> Maybe.map .taken |> Maybe.withDefault model.taken
                 , version = loaded |> Maybe.map .version |> Maybe.withDefault model.version
             }
@@ -274,7 +289,7 @@ step context msg model =
             ( { model | grid = grid }, Cmd.map GridMsg cmd, NoEffect )
 
         Retry ->
-            ( { model | register = Remote.refresh model.register }, load context model.id, NoEffect )
+            ( { model | register = Remote.refresh model.register }, load context model.id GotRegister, NoEffect )
 
         Dismiss ->
             ( { model | failure = Nothing }, Cmd.none, NoEffect )
@@ -286,34 +301,56 @@ step context msg model =
             )
 
         Save ->
-            if canSave settings model then
-                let
-                    rows =
-                        merged settings model
+            startSave context model
 
-                    ( key, keys ) =
-                        Api.takeKey model.keys
-                in
-                ( { model | busy = True, sent = rows, failure = Nothing, keys = keys }
-                , Api.request
-                    { language = Context.language settings
-                    , method = "PUT"
-                    , path = "/api/lessons/" ++ String.fromInt model.id ++ "/register"
-                    , key = key
-                    , body = Just (Encode.object [ ( "version", Encode.int model.version ), ( "marks", Encode.list Register.encodeRow rows ) ])
-                    , decoder = Attendance.savedDecoder
-                    , toMsg = Saved
-                    }
-                , NoEffect
-                )
+        GotTheirs (Ok theirs) ->
+            let
+                open =
+                    { model | busy = False, conflict = Just theirs, resolver = ConflictResolver.reset model.resolver }
+            in
+            if not theirs.canTake then
+                -- the list was closed to this person meanwhile: nothing to choose between
+                ( { model | busy = False, register = Remote.Loaded theirs, failure = Just theirs.lockReason }, Cmd.none, NoEffect )
+
+            else if List.isEmpty (conflictEntries settings open theirs) then
+                -- both saved the same marks
+                ( takeTheirs theirs model, Cmd.none, NoEffect )
 
             else
-                ( model, Cmd.none, NoEffect )
+                ( open, Cmd.none, NoEffect )
+
+        GotTheirs (Err failure) ->
+            ( { model | busy = False, failure = Just (failureText locale failure) }, Cmd.none, unauthorized failure )
+
+        ResolverMsg inner ->
+            let
+                ( resolver, cmd ) =
+                    ConflictResolver.update inner model.resolver
+            in
+            ( { model | resolver = resolver }, Cmd.map ResolverMsg cmd, NoEffect )
+
+        ApplyConflict applied ->
+            case model.conflict of
+                Just theirs ->
+                    let
+                        chosen =
+                            Conflict.choose (conflictEntries settings model theirs) applied (merged settings model)
+
+                        next =
+                            takeTheirs theirs model
+                    in
+                    startSave context { next | rows = chosen, dirty = True }
+
+                Nothing ->
+                    ( model, Cmd.none, NoEffect )
+
+        TakeTheirs ->
+            ( model.conflict |> Maybe.map (\theirs -> takeTheirs theirs model) |> Maybe.withDefault model, Cmd.none, NoEffect )
 
         Saved (Ok saved) ->
             let
                 done =
-                    { model | rows = model.sent, busy = False, dirty = False, taken = True, version = saved.version, keys = Api.settleKey (Ok saved) model.keys }
+                    { model | rows = model.sent, base = model.sent, busy = False, dirty = False, taken = True, version = saved.version, keys = Api.settleKey (Ok saved) model.keys }
             in
             ( { done | grid = Grid.accept (attributes settings done) done.grid }
             , Cmd.none
@@ -325,30 +362,88 @@ step context msg model =
                     ++ String.fromInt saved.late
                     ++ text locale " for sent, " " late, "
                     ++ String.fromInt saved.excused
-                    ++ text locale " fritatt" " excused"
+                    ++ text locale " med dokumentert fravær" " excused"
                 )
             )
 
         Saved (Err failure) ->
-            ( { model
-                | busy = False
-                , keys = Api.settleKey (Err failure) model.keys
-                , failure =
-                    Just
-                        (if String.isEmpty failure.message then
-                            text locale "Kunne ikke lagre." "Could not save."
+            let
+                settled =
+                    { model | busy = False, keys = Api.settleKey (Err failure) model.keys }
+            in
+            if failure.status == 409 && failure.code == "conflict" then
+                -- someone else saved the list first: read theirs, and let the person choose
+                ( { settled | busy = True }, load context model.id GotTheirs, NoEffect )
 
-                         else
-                            failure.message
-                        )
-              }
-            , Cmd.none
-            , if failure.status == 401 then
-                Unauthorized
+            else
+                ( { settled | failure = Just (failureText locale failure) }, Cmd.none, unauthorized failure )
 
-              else
-                NoEffect
-            )
+
+startSave : Context -> Model -> ( Model, Cmd Msg, Effect )
+startSave context model =
+    if canSave context.settings model then
+        let
+            rows =
+                merged context.settings model
+
+            ( key, keys ) =
+                Api.takeKey model.keys
+        in
+        ( { model | busy = True, sent = rows, failure = Nothing, keys = keys }
+        , Api.request
+            { language = Context.language context.settings
+            , method = "PUT"
+            , path = "/api/lessons/" ++ String.fromInt model.id ++ "/register"
+            , key = key
+            , body = Just (Encode.object [ ( "version", Encode.int model.version ), ( "marks", Encode.list Register.encodeRow rows ) ])
+            , decoder = Attendance.savedDecoder
+            , toMsg = Saved
+            }
+        , NoEffect
+        )
+
+    else
+        ( model, Cmd.none, NoEffect )
+
+
+{-| The list as the other person saved it, with nothing typed left.
+-}
+takeTheirs : Register -> Model -> Model
+takeTheirs theirs model =
+    { model
+        | register = Remote.Loaded theirs
+        , rows = theirs.rows
+        , base = theirs.rows
+        , grid = Grid.revertAll model.grid
+        , version = theirs.version
+        , taken = theirs.taken
+        , dirty = False
+        , conflict = Nothing
+        , resolver = ConflictResolver.reset model.resolver
+    }
+
+
+conflictEntries : Settings.Settings -> Model -> Register -> List Conflict.Entry
+conflictEntries settings model theirs =
+    Conflict.entries (Settings.locale settings) { base = model.base, yours = merged settings model, theirs = theirs.rows }
+
+
+failureText : Locale -> Api.Failure -> String
+failureText locale failure =
+    if String.isEmpty failure.message then
+        text locale "Kunne ikke lagre." "Could not save."
+
+    else
+        failure.message
+
+
+unauthorized : Api.Failure -> Effect
+unauthorized failure =
+    if failure.status == 401 then
+        Unauthorized
+
+    else
+        NoEffect
 
 
 
@@ -426,6 +521,15 @@ view context model =
 
             Nothing ->
                 Html.text ""
+        , case model.conflict of
+            Just theirs ->
+                Conflict.view settings
+                    { toMsg = ResolverMsg, onApply = ApplyConflict, onDiscard = TakeTheirs, saving = model.busy, takenBy = theirs.takenBy }
+                    (conflictEntries settings model theirs)
+                    model.resolver
+
+            Nothing ->
+                Html.text ""
         , if minutesProblem (merged settings model) then
             Alert.view [ Alert.id "register-minutes", Alert.tone Theme.Warning, Alert.settings settings ]
                 (tx "Minutter kan bare føres for elever som kom for sent (L). Fjern minuttene eller sett status til L." "Minutes can only be entered for a late student (L). Clear the minutes or set the status to L.")
@@ -441,7 +545,7 @@ view context model =
             , kbd "L"
             , Html.text (tx " for sent, " " late, ")
             , kbd "E"
-            , Html.text (tx " fritatt, " " excused, ")
+            , Html.text (tx " dokumentert fravær, " " excused, ")
             , kbd "S"
             , Html.text (tx " skoleaktivitet. " " school activity. ")
             , Text.secondary

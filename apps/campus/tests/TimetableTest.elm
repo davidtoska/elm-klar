@@ -65,7 +65,15 @@ number =
 suite : Test
 suite =
     describe "Timetable"
-        [ test "a series answer names the kept lessons and the counts" <|
+        [ test "a room column shows the course code and the number that tells the sections apart" <|
+            \_ ->
+                let
+                    l =
+                        lesson "2026-12-14"
+                in
+                List.map Timetable.shortSection [ l, { l | section = "Mathematics R 11-1", courseCode = "MATR11" }, { l | section = "Choir", courseCode = "CHO" }, { l | courseCode = "" } ]
+                    |> Expect.equal [ "MAT10-2", "MATR11-1", "Choir", "Mathematics 10-2" ]
+        , test "a series answer names the kept lessons and the counts" <|
             \_ ->
                 Decode.decodeString Api.Timetable.seriesDecoder "{\"kept\":[{\"lessonId\":9,\"date\":\"2026-12-23\",\"reason\":\"cancelled\"}],\"generated\":4,\"removed\":3,\"meeting\":{}}"
                     |> Expect.equal (Ok { kept = [ { lessonId = 9, date = "2026-12-23", reason = "cancelled" } ], generated = 4, removed = 3 })

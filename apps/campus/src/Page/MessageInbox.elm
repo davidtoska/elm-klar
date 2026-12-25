@@ -21,6 +21,7 @@ import Klar.Markdown as Markdown
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.Theme as Theme
+import Plural
 import Route
 import RouteTitle
 import Ui exposing (Effect(..))
@@ -135,7 +136,7 @@ view context model =
             ( String.fromInt item.id
             , ListItem.view
                 [ ListItem.id ("message-" ++ String.fromInt item.id)
-                , ListItem.secondary (item.sender ++ " – " ++ Ui.date settings (Messages.day item.sentAt) ++ " – " ++ item.student)
+                , ListItem.secondary (item.sender ++ " – " ++ Ui.day settings item.sentAt ++ " – " ++ item.student)
                 , ListItem.onClick (Open item)
                 , ListItem.selected (model.opened == Just item.id)
                 , ListItem.trailing
@@ -161,7 +162,7 @@ view context model =
                     text locale "Ingen uleste meldinger." "No unread messages."
 
                 else
-                    text locale (String.fromInt model.unread ++ " uleste") (String.fromInt model.unread ++ " unread")
+                    Plural.count locale model.unread { nb = ( "ulest", "uleste" ), en = ( "unread", "unread" ) }
             , back = Nothing
             , actions = []
             , badges = []

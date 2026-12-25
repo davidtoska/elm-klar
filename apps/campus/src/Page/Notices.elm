@@ -1,4 +1,4 @@
-module Page.Notices exposing (Model, Msg, init, overlays, update, view)
+module Page.Notices exposing (Model, Msg, init, isOpen, overlays, update, view)
 
 {-| Screen 16, absence notices: the list (student, days, reason, source, who recorded it), the
 drawer that records or changes one, and the sentence before saving ("3 marks already taken will
@@ -37,6 +37,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Page.NoticeSpec as Spec
+import Plural
 import Route
 import RouteTitle
 import Ui exposing (Effect(..))
@@ -122,6 +123,13 @@ send context step =
         , toAnswer = Answered
         }
         step
+
+
+{-| The form of a notice is open: the address `/attendance/notices/new` says so only while it is.
+-}
+isOpen : Model -> Bool
+isOpen model =
+    Drawer.isOpen model.drawer
 
 
 openNew : Context -> Model -> ( Model, Cmd Msg )
@@ -521,7 +529,7 @@ view context model =
     in
     ListKit.frame
         { title = RouteTitle.title locale Route.Notices
-        , intro = text locale "Fraværsmeldinger fra kontoret og de foresatte. En melding gjør ufravær i førte lister om til dokumentert fravær." "Absence notices from the office and the guardians. A notice turns undocumented absence in registers already taken into documented absence."
+        , intro = text locale "Fraværsmeldinger fra kontoret og de foresatte. En melding gjør udokumentert fravær i førte lister om til dokumentert fravær." "Absence notices from the office and the guardians. A notice turns undocumented absence in registers already taken into documented absence."
         , actions =
             if amend then
                 [ Button.view
@@ -627,7 +635,7 @@ overlays context model =
         [ viewForm context model ]
     , ConfirmDialog.view DialogMsg
         [ ConfirmDialog.tone Theme.Warning
-        , ConfirmDialog.message (text locale ("Slette meldingen for " ++ name ++ "? Dokumentert fravær den dekket blir ufravær igjen.") ("Delete the notice of " ++ name ++ "? Absence it documented becomes undocumented again."))
+        , ConfirmDialog.message (text locale ("Slette meldingen for " ++ name ++ "? Dokumentert fravær den dekket blir udokumentert igjen.") ("Delete the notice of " ++ name ++ "? Absence it documented becomes undocumented again."))
         , ConfirmDialog.confirmLabel (text locale "Slett" "Delete")
         , ConfirmDialog.onConfirm ConfirmDelete
         , ConfirmDialog.onCancel CancelDelete

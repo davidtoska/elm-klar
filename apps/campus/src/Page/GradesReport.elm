@@ -22,6 +22,7 @@ import Klar.Stat as Stat
 import Klar.Table as Table
 import Route
 import RouteTitle
+import Scoring
 import Ui exposing (Effect(..))
 
 
@@ -162,11 +163,6 @@ update context msg model =
             ( { model | report = Remote.refresh model.report }, load context model.term model.department, NoEffect )
 
 
-percentText : Int -> String
-percentText bp =
-    String.fromFloat (toFloat (round (toFloat bp / 10)) / 10) ++ " %"
-
-
 markOrder : List String
 markOrder =
     [ "1", "2", "3", "4", "5", "6", "IV" ]
@@ -185,11 +181,26 @@ columns locale =
     in
     [ Table.text (Table.columnId "name") (tx "Gruppe" "Section") .name [ Table.minWidth 160 ]
     , Table.text (Table.columnId "course") (tx "Fag" "Course") .course [ Table.minWidth 160 ]
-    , Table.int (Table.columnId "marks") (tx "Karakterer" "Marks") (.figures >> .marks) [ Table.alignRight, Table.width 110 ]
+    , Table.int (Table.columnId "marks") (tx "Karakterer" "Marks") (.figures >> .marks) [ Table.alignRight, Table.width 100 ]
     ]
-        ++ List.map (\m -> Table.int (Table.columnId ("m" ++ m)) m (.figures >> countOf m) [ Table.alignRight, Table.width 60 ]) markOrder
-        ++ [ Table.text (Table.columnId "pass") (tx "Bestått" "Pass") (.figures >> .passRateBp >> percentText) [ Table.alignRight, Table.width 100 ]
-           , Table.text (Table.columnId "iv") "IV" (.figures >> .ivShareBp >> percentText) [ Table.alignRight, Table.width 90 ]
+        ++ List.map
+            (\m ->
+                Table.int (Table.columnId ("m" ++ m))
+                    m
+                    (.figures >> countOf m)
+                    [ Table.alignRight
+                    , Table.width
+                        (if m == "IV" then
+                            75
+
+                         else
+                            62
+                        )
+                    ]
+            )
+            markOrder
+        ++ [ Table.text (Table.columnId "pass") (tx "Bestått" "Pass") (.figures >> .passRateBp >> Just >> Scoring.percentText locale) [ Table.alignRight, Table.width 95 ]
+           , Table.text (Table.columnId "iv") (tx "Andel IV" "IV share") (.figures >> .ivShareBp >> Just >> Scoring.percentText locale) [ Table.alignRight, Table.width 105 ]
            ]
 
 
@@ -211,7 +222,8 @@ view context model =
         chart =
             Remote.map
                 (\r ->
-                    Chart.byCategory (List.map .title r.courses)
+                    -- the same title is taught in several years: the code says which one
+                    Chart.byCategory (List.map .code r.courses)
                         (List.map (\m -> Chart.series (tx "Karakter " "Mark " ++ m) (List.map (.figures >> countOf m >> toFloat) r.courses)) markOrder)
                 )
                 model.report

@@ -38,7 +38,7 @@ bulkButtons settings config =
             , TextInput.size Theme.Small
             , TextInput.settings settings
             ]
-        , Button.view [ Button.small, Button.id "log-excuse", Button.onClick config.onAsk, Button.settings settings ] (text locale "Marker som gyldig" "Mark excused")
+        , Button.view [ Button.small, Button.id "log-excuse", Button.onClick config.onAsk, Button.settings settings ] (text locale "Marker som dokumentert" "Mark excused")
         ]
     ]
 
@@ -64,22 +64,22 @@ confirmation settings config =
             Settings.locale settings
 
         title =
-            text locale "Marker " "Mark " ++ String.fromInt config.count ++ text locale " som gyldig fravær?" " as excused?"
+            text locale "Marker " "Mark " ++ String.fromInt config.count ++ text locale " som dokumentert fravær?" " as excused?"
     in
     [ ConfirmDialog.view config.toMsg
         ([ ConfirmDialog.tone Theme.Warning
          , ConfirmDialog.message
-            (text locale "Fravær og forsentkomminger blir gyldig fravær med grunnen «" "Absent and late marks become excused, with the reason “"
+            (text locale "Fravær og forsentkomminger blir dokumentert fravær med grunnen «" "Absent and late marks become excused, with the reason “"
                 ++ String.trim config.reason
                 ++ text locale "». Tellerne for timer og elevdager regnes om." "”. The counters of lessons and student days are recounted."
             )
-         , ConfirmDialog.confirmLabel (text locale "Marker som gyldig" "Mark excused")
+         , ConfirmDialog.confirmLabel (text locale "Marker som dokumentert" "Mark excused")
          , ConfirmDialog.onConfirm config.onConfirm
          , ConfirmDialog.onCancel config.onCancel
          , ConfirmDialog.settings settings
          ]
             ++ (if config.count > typeLimit then
-                    [ ConfirmDialog.typeToConfirm (text locale "GYLDIG" "EXCUSE") ]
+                    [ ConfirmDialog.typeToConfirm (text locale "DOKUMENTERT" "EXCUSE") ]
 
                 else
                     []

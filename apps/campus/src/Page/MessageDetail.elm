@@ -74,23 +74,11 @@ text locale nb en =
     Locale.pick locale { nb = nb, en = en }
 
 
+{-| A moment in the school's time.
+-}
 moment : Settings.Settings -> Int -> String
 moment settings millis =
-    Ui.date settings (Messages.day millis)
-        ++ " "
-        ++ twoDigits (Time.toHour Time.utc (Time.millisToPosix millis))
-        ++ ":"
-        ++ twoDigits (Time.toMinute Time.utc (Time.millisToPosix millis))
-        ++ " UTC"
-
-
-twoDigits : Int -> String
-twoDigits n =
-    if n < 10 then
-        "0" ++ String.fromInt n
-
-    else
-        String.fromInt n
+    Settings.dateTime settings (Time.millisToPosix millis)
 
 
 {-| The message itself, in the language the reader chose (the staff see both when there are two).

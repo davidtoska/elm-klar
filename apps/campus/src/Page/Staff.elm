@@ -187,7 +187,7 @@ update context msg model =
                     in
                     ( { settled | form = Form.markClean state, drawer = drawer }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DrawerMsg closeCmd ]
-                    , GoToNotice (Route.href (Route.StaffDetail s.id)) (s.firstName ++ " " ++ s.lastName)
+                    , GoToAnnounce (Route.href (Route.StaffDetail s.id)) (Locale.pick (Settings.locale context.settings) { nb = "Den ansatte er lagret", en = "Staff member saved" }) (s.firstName ++ " " ++ s.lastName)
                     )
 
                 Err failure ->

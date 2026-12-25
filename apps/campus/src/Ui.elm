@@ -1,6 +1,7 @@
 module Ui exposing
     ( Effect(..)
     , date
+    , day
     , get
     , pageHeader
     , settle
@@ -38,7 +39,6 @@ type Effect
     | Unauthorized
     | GoTo String
     | ReplaceUrl String
-    | GoToNotice String String
     | GoToAnnounce String String String
     | Notice String String
     | UndoNotice String String Int
@@ -52,6 +52,13 @@ date settings iso =
         |> Maybe.withDefault iso
 
 
+{-| The calendar day of a moment (milliseconds), in the school's time zone.
+-}
+day : Settings -> Int -> String
+day settings millis =
+    Format.date (Settings.locale settings) (Settings.toDate settings (Time.millisToPosix millis))
+
+
 {-| "Monday 14 December" from the school's clock, never the browser's own date.
 -}
 todayLine : Settings -> String
@@ -62,17 +69,17 @@ todayLine settings =
                 locale =
                     Settings.locale settings
 
-                day =
+                number =
                     String.fromInt (Date.day today)
             in
             Locale.weekdayLong locale (Date.weekday today)
                 ++ " "
                 ++ (case Locale.toCode locale of
                         "nb" ->
-                            day ++ "."
+                            number ++ "."
 
                         _ ->
-                            day
+                            number
                    )
                 ++ " "
                 ++ Locale.monthLong locale (Date.month today)

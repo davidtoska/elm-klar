@@ -21,6 +21,7 @@ import Page.GradebookFinal as Final
 import Page.GradebookModel exposing (..)
 import Page.GradebookView as View
 import Page.TimetableLesson exposing (text)
+import Plural
 import Ui exposing (Effect(..))
 
 
@@ -39,6 +40,7 @@ init context nonce id =
       , busy = False
       , changed = False
       , failure = Nothing
+      , sent = []
       , keys = Api.initKeys nonce
       , tab = Tabs.init "gradebook-tabs" ScoresTab
       , final = final
@@ -76,7 +78,7 @@ startSave context model =
             ( key, keys ) =
                 Api.takeKey model.keys
         in
-        ( { model | busy = True, failure = Nothing, keys = keys }
+        ( { model | busy = True, failure = Nothing, sent = unsavedKeys context model, keys = keys }
         , Api.request
             { language = Context.language context.settings
             , method = "PUT"
@@ -134,7 +136,7 @@ step context msg model =
                 ( grid, cmd ) =
                     Grid.update inner model.grid
             in
-            ( { model | grid = grid }, Cmd.map GridMsg cmd, NoEffect )
+            ( unflagTyped context { model | grid = grid }, Cmd.map GridMsg cmd, NoEffect )
 
         Retry ->
             ( { model | book = Remote.refresh model.book }, load context model.id, NoEffect )
@@ -206,7 +208,7 @@ step context msg model =
             ( { model | split = split }, Cmd.map SplitMsg cmd, NoEffect )
 
         PanelFlag flag ->
-            ( editPending context model (\p -> { p | flag = flag }), Cmd.none, NoEffect )
+            ( chooseFlag context flag model, Cmd.none, NoEffect )
 
         PanelComment comment ->
             ( editPending context model (\p -> { p | comment = comment }), Cmd.none, NoEffect )
@@ -286,7 +288,7 @@ step context msg model =
             in
             ( { done | grid = Grid.accept (attributes context done) done.grid }
             , Cmd.map FinalMsg finalCmd
-            , Notice (text locale "Poeng lagret" "Scores saved") (String.fromInt model.unsaved ++ text locale " celler" " cells")
+            , Notice (text locale "Poeng lagret" "Scores saved") (Plural.count locale (List.length model.sent) { nb = ( "celle", "celler" ), en = ( "cell", "cells" ) })
             )
 
         Saved (Err failure) ->
@@ -296,9 +298,22 @@ step context msg model =
 
                 cells =
                     Scores.conflictCells failure.body
+
+                refused =
+                    refusals model failure.fields
+
+                -- the first refused cell gets the focus, so its panel is open beside the message
+                ( grid, focusCmd ) =
+                    case refused of
+                        ( ( student, aid ), _ ) :: _ ->
+                            Grid.focusCell (attributes context model) student (Grid.columnId ("a" ++ String.fromInt aid)) model.grid
+
+                        [] ->
+                            ( model.grid, Cmd.none )
             in
             ( { model
                 | busy = False
+                , grid = grid
                 , keys = Api.settleKey (Err failure) model.keys
                 , changed = conflict && List.isEmpty cells
                 , conflict =
@@ -318,14 +333,14 @@ step context msg model =
                                 text locale "Kunne ikke lagre." "Could not save."
 
                              else
-                                failure.message
+                                String.join " " (failure.message :: List.map Tuple.second refused)
                             )
               }
             , if failure.status == 409 then
                 load context model.id
 
               else
-                Cmd.none
+                Cmd.map GridMsg focusCmd
             , if failure.status == 401 then
                 Unauthorized
 

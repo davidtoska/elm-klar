@@ -11,6 +11,7 @@ import Api.Catalogue exposing (Course, Department, Prerequisite)
 import Api.Json
 import Context exposing (Context)
 import Copy
+import Copy.School as School
 import Html exposing (Html)
 import Json.Decode as Decode
 import Klar.Alert as Alert
@@ -320,7 +321,7 @@ compared locale departments =
     , ( "credits", text locale "Poeng" "Credits", .credits >> String.fromInt )
     , ( "weeklyLessons", text locale "Timer per uke" "Lessons per week", .weeklyLessons >> String.fromInt )
     , ( "doubleLesson", text locale "Dobbelttime" "Double lesson", .doubleLesson >> yesNo locale )
-    , ( "roomType", text locale "Krever romtype" "Needs room type", .requiresRoomType >> Maybe.withDefault "" )
+    , ( "roomType", text locale "Krever romtype" "Needs room type", .requiresRoomType >> Maybe.map (School.roomType locale) >> Maybe.withDefault "" )
     , ( "description", text locale "Beskrivelse" "Description", .description >> Maybe.withDefault "" )
     , ( "active", text locale "Aktiv" "Active", .active >> yesNo locale )
     ]
@@ -371,12 +372,7 @@ merge locale departments ( id, value ) state =
 
         "roomType" ->
             Form.set f.roomType
-                (if String.isEmpty v then
-                    Nothing
-
-                 else
-                    Just v
-                )
+                (Spec.roomTypes |> List.filter (\t -> School.roomType locale t == v) |> List.head)
                 state
 
         "description" ->
@@ -626,7 +622,7 @@ viewForm context model back =
                 , Form.select bound f.kind (Remote.Loaded [ Select.option "core" (text locale "Kjerne" "Core"), Select.option "elective" (text locale "Valgfag" "Elective") ]) [ Select.settings settings ]
                 , Form.select bound f.credits (Remote.Loaded (numbers 1 10)) [ Select.settings settings ]
                 , Form.select bound f.weeklyLessons (Remote.Loaded (numbers 1 12)) [ Select.settings settings ]
-                , Form.select bound f.roomType (Remote.Loaded (List.map (\t -> Select.option t t) Spec.roomTypes)) [ Select.clearable, Select.settings settings ]
+                , Form.select bound f.roomType (Remote.Loaded (List.map (\t -> Select.option t (School.roomType locale t)) Spec.roomTypes)) [ Select.clearable, Select.settings settings ]
                 ]
             , Layout.row [ Layout.gap 4, Layout.wrap ]
                 [ Form.switch bound f.doubleLesson [ Switch.settings settings ]

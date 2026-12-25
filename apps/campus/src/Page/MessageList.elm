@@ -88,7 +88,7 @@ readShare row =
         ""
 
     else
-        String.fromInt (row.readCount * 100 // row.recipientCount) ++ " %"
+        String.fromInt (round (toFloat row.readCount * 100 / toFloat row.recipientCount)) ++ " %"
 
 
 columns : Settings.Settings -> List (Table.Column MessageRow Msg)
@@ -114,7 +114,7 @@ columns settings =
         [ Table.width 110, Table.unsortable ]
     , Table.text (Table.columnId "date")
         (text locale "Sendt" "Sent")
-        (\m -> Ui.date settings (Messages.day (Maybe.withDefault m.createdAt m.sentAt)))
+        (\m -> m.sentAt |> Maybe.map (Ui.day settings) |> Maybe.withDefault "–")
         [ Table.width 140 ]
     , Table.text (Table.columnId "sender") (text locale "Avsender" "Sender") .sender [ Table.minWidth 150, Table.unsortable ]
     , Table.text (Table.columnId "read")

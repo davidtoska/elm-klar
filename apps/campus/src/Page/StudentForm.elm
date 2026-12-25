@@ -224,7 +224,7 @@ update context msg model =
                 Ok student ->
                     ( { settled | form = Form.markClean state, base = Just student }
                     , Cmd.map FormMsg cmd
-                    , GoToNotice (Route.href (Route.StudentDetail student.id)) (student.firstName ++ " " ++ student.lastName)
+                    , GoToAnnounce (Route.href (Route.StudentDetail student.id)) (Locale.pick (Settings.locale context.settings) { nb = "Eleven er lagret", en = "Student saved" }) (student.firstName ++ " " ++ student.lastName)
                     )
 
                 Err failure ->

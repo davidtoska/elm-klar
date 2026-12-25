@@ -29,6 +29,7 @@ import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Klar.TimePicker as TimePicker
 import Page.TermCalendarSpec as Spec
+import Plural
 import Timetable
 
 
@@ -220,10 +221,4 @@ viewConfirm on settings { removes, touched } state =
 
 count : Locale -> Int -> String
 count locale n =
-    String.fromInt n
-        ++ (if n == 1 then
-                text locale " time" " lesson"
-
-            else
-                text locale " timer" " lessons"
-           )
+    Plural.count locale n { nb = ( "time", "timer" ), en = ( "lesson", "lessons" ) }

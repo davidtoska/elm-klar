@@ -25,6 +25,7 @@ import Klar.Table as Table
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Transfer as Transfer
+import Plural
 import Route
 import Ui exposing (Effect(..))
 
@@ -296,7 +297,7 @@ update context msg model =
                 Ok _ ->
                     ( { model | busy = False, original = chosen model, verdicts = Nothing, keys = Api.settleKey result model.keys }
                     , Cmd.none
-                    , GoToNotice (Route.href (Route.SectionDetail model.id)) (say "Elevlisten er lagret" "Roster saved" (Settings.locale context.settings))
+                    , GoToAnnounce (Route.href (Route.SectionDetail model.id)) (say "Elevlisten er lagret" "Roster saved" (Settings.locale context.settings)) (Plural.count (Settings.locale context.settings) (List.length (chosen model)) { nb = ( "elev på listen", "elever på listen" ), en = ( "student on the roster", "students on the roster" ) })
                     )
 
                 Err failure ->

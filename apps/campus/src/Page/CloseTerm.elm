@@ -31,6 +31,7 @@ import Klar.Theme as Theme
 import Page.CloseSpec as Spec exposing (Step(..))
 import Page.Gradebooks as Gradebooks
 import Page.ListKit as ListKit
+import Plural
 import Route
 import RouteTitle
 import Ui exposing (Effect(..))
@@ -169,7 +170,7 @@ update context msg model =
                 , done = Just done
               }
             , Cmd.none
-            , Notice (text locale "Terminen er avsluttet" "Term closed") (String.fromInt done.cards ++ text locale " vitnemål" " report cards")
+            , Notice (text locale "Terminen er avsluttet" "Term closed") (Plural.count locale done.cards { nb = ( "vitnemål", "vitnemål" ), en = ( "report card", "report cards" ) })
             )
 
         Closed (Err failure) ->
@@ -361,7 +362,7 @@ viewCheck context status =
             )
         , if status.ready then
             Alert.view [ Alert.id "close-ready", Alert.tone Theme.Success, Alert.settings settings ]
-                (tx "Alle seksjoner er godkjent." "Every section is approved.")
+                (tx "Alle undervisningsgrupper er godkjent." "Every section is approved.")
 
           else
             Alert.viewWith [ Alert.id "close-blockers", Alert.tone Theme.Warning, Alert.settings settings ]
@@ -370,7 +371,7 @@ viewCheck context status =
                         tx "Terminen er ikke i karaktersetting." "The term is not in grading."
 
                      else
-                        tx "Disse seksjonene er ikke godkjent ennå:" "These sections are not approved yet:"
+                        tx "Disse undervisningsgruppene er ikke godkjent ennå:" "These sections are not approved yet:"
                     )
                 , Html.ul []
                     (List.map
@@ -396,7 +397,7 @@ viewConfirm context model status =
     Layout.stack [ Layout.gap 3 ]
         [ Text.subheading (tx "Dette skjer" "What will happen")
         , Html.ul [ Html.Attributes.id "close-confirm" ]
-            [ Html.li [] [ Text.text (String.fromInt status.enrolments ++ tx " påmeldinger settes til fullført." " enrolments are completed.") ]
+            [ Html.li [] [ Text.text (Plural.count (Settings.locale settings) status.enrolments { nb = ( "påmelding settes til fullført.", "påmeldinger settes til fullført." ), en = ( "enrolment is completed.", "enrolments are completed." ) }) ]
             , Html.li []
                 [ Text.text
                     (String.fromInt status.students

@@ -28,6 +28,7 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.TreeSelect as TreeSelect
+import Plural
 import Route
 import RouteTitle
 import Ui exposing (Effect(..))
@@ -47,6 +48,7 @@ type alias Model =
     , count : Remote Count
     , counted : String
     , dialog : ConfirmDialog.State
+    , sent : Maybe Message
     , busy : Bool
     , failure : Maybe Api.Failure
     , keys : Api.Keys
@@ -94,6 +96,7 @@ init context nonce draft students =
       , count = Remote.NotAsked
       , counted = ""
       , dialog = ConfirmDialog.init "message-send-dialog"
+      , sent = Nothing
       , busy = False
       , failure = Nothing
       , keys = Api.initKeys nonce
@@ -385,7 +388,7 @@ update context msg model =
                     else
                         ( { settled | busy = False }
                         , Cmd.none
-                        , GoToNotice (Route.href Route.Messages) (text locale "Utkastet er lagret." "The draft is saved.")
+                        , GoToAnnounce (Route.href Route.Messages) (text locale "Utkastet er lagret" "Draft saved") saved.row.subject
                         )
 
                 Err failure ->
@@ -394,10 +397,11 @@ update context msg model =
         Sent result ->
             case result of
                 Ok sent ->
-                    ( { model | busy = False, keys = Api.settleKey result model.keys }
+                    ( { model | busy = False, sent = Just sent, keys = Api.settleKey result model.keys }
                     , Cmd.none
-                    , GoToNotice (Route.href (Route.MessageDetail sent.row.id))
-                        (text locale ("Meldingen er sendt til " ++ String.fromInt sent.row.recipientCount ++ " foresatte.") ("The message was sent to " ++ String.fromInt sent.row.recipientCount ++ " guardians."))
+                    , GoToAnnounce (Route.href (Route.MessageDetail sent.row.id))
+                        (text locale "Meldingen er sendt" "Message sent")
+                        (text locale "Til " "To " ++ Plural.count locale sent.row.recipientCount { nb = ( "foresatt.", "foresatte." ), en = ( "guardian.", "guardians." ) })
                     )
 
                 Err failure ->
@@ -467,8 +471,8 @@ countSentence locale count =
     case count of
         Remote.Loaded c ->
             text locale
-                ("Mottakere: " ++ String.fromInt c.guardians ++ " foresatte; " ++ String.fromInt c.norwegian ++ " norske, " ++ String.fromInt c.english ++ " engelske")
-                ("Recipients: " ++ String.fromInt c.guardians ++ " guardians; " ++ String.fromInt c.norwegian ++ " Norwegian, " ++ String.fromInt c.english ++ " English")
+                ("Mottakere: " ++ Plural.count locale c.guardians { nb = ( "foresatt", "foresatte" ), en = ( "guardian", "guardians" ) } ++ "; " ++ Plural.count locale c.norwegian { nb = ( "norsk, ", "norske, " ), en = ( "Norwegian, ", "Norwegian, " ) } ++ Plural.count locale c.english { nb = ( "engelsk", "engelske" ), en = ( "English", "English" ) })
+                ("Recipients: " ++ Plural.count locale c.guardians { nb = ( "foresatt", "foresatte" ), en = ( "guardian", "guardians" ) } ++ "; " ++ String.fromInt c.norwegian ++ " Norwegian, " ++ String.fromInt c.english ++ " English")
 
         Remote.Failed _ ->
             text locale "Kunne ikke telle mottakerne." "The recipients could not be counted."
@@ -535,7 +539,7 @@ view context model =
                 Html.text ""
 
               else
-                Text.secondary (text locale ("Også til foresatte til " ++ String.fromInt (List.length model.students) ++ " valgte elever.") ("Also to the guardians of " ++ String.fromInt (List.length model.students) ++ " selected students."))
+                Text.secondary (text locale "Også til foresatte til " "Also to the guardians of " ++ Plural.count locale (List.length model.students) { nb = ( "valgt elev.", "valgte elever." ), en = ( "selected student.", "selected students." ) })
             , TreeSelect.view TreeMsg
                 [ TreeSelect.label (text locale "Mottakere" "Audience")
                 , TreeSelect.required
@@ -600,8 +604,10 @@ overlays context model =
         [ ConfirmDialog.tone Theme.Warning
         , ConfirmDialog.message
             (text locale
-                ("Meldingen går til " ++ String.fromInt guardians ++ " foresatte og kan ikke endres etterpå.")
-                ("The message goes to " ++ String.fromInt guardians ++ " guardians and cannot be changed afterwards.")
+                "Meldingen går til "
+                "The message goes to "
+                ++ Plural.count locale guardians { nb = ( "foresatt", "foresatte" ), en = ( "guardian", "guardians" ) }
+                ++ text locale " og kan ikke endres etterpå." " and cannot be changed afterwards."
             )
         , ConfirmDialog.confirmLabel (text locale "Send meldingen" "Send the message")
         , ConfirmDialog.onConfirm ConfirmSend

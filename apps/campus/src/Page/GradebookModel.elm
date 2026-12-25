@@ -35,6 +35,7 @@ type alias Model =
     , busy : Bool
     , changed : Bool
     , failure : Maybe String
+    , sent : List ( Int, Int )
     , keys : Api.Keys
     , tab : Tabs.State Tab
     , final : Final.Model
@@ -272,7 +273,7 @@ overlay p cell =
         | flag = p.flag
         , comment = p.comment
         , points =
-            if p.flag == "missing" || p.flag == "excused" then
+            if withoutPoints p.flag then
                 Nothing
 
             else
@@ -366,6 +367,108 @@ editPending context model change =
 
         _ ->
             model
+
+
+{-| A flag that says there is no score.
+-}
+withoutPoints : String -> Bool
+withoutPoints flag =
+    flag == "missing" || flag == "excused"
+
+
+{-| The panel's choice of flag. "Missing" and "Excused" mean there is no score, so the cell is emptied where the
+person sees it; another flag puts the saved score back.
+-}
+chooseFlag : Context -> String -> Model -> Model
+chooseFlag context flag model =
+    let
+        flagged =
+            editPending context model (\p -> { p | flag = flag })
+
+        put ( student, aid ) typed =
+            { flagged
+                | grid =
+                    Grid.setCells (attributes context model)
+                        [ { id = student, column = Grid.columnId ("a" ++ String.fromInt aid), text = typed } ]
+                        model.grid
+            }
+    in
+    case focusedKey model of
+        Just key ->
+            if withoutPoints flag then
+                put key ""
+
+            else if withoutPoints (effectiveCell context model key).flag then
+                put key ((savedCell model key).points |> Maybe.map String.fromFloat |> Maybe.withDefault "")
+
+            else
+                flagged
+
+        Nothing ->
+            flagged
+
+
+{-| A score typed in a cell flagged Missing or Excused takes the flag away: the student has a score after all.
+The comment stays.
+-}
+unflagTyped : Context -> Model -> Model
+unflagTyped context model =
+    let
+        rows =
+            merged context model |> List.map (\r -> ( r.studentId, r.scores )) |> Dict.fromList
+
+        unflag ( student, aid ) pending =
+            let
+                typed =
+                    Dict.get student rows |> Maybe.andThen (Dict.get aid) |> Maybe.withDefault Scores.emptyCell
+
+                saved =
+                    savedCell model ( student, aid )
+
+                current =
+                    Dict.get ( student, aid ) pending |> Maybe.withDefault { flag = saved.flag, comment = saved.comment }
+            in
+            if typed.points /= Nothing && withoutPoints current.flag then
+                if saved.flag == "none" && saved.comment == current.comment then
+                    Dict.remove ( student, aid ) pending
+
+                else
+                    Dict.insert ( student, aid ) { current | flag = "none" } pending
+
+            else
+                pending
+    in
+    { model | pending = List.foldl unflag model.pending (unsavedKeys context model) }
+
+
+{-| What the server refuses, said by the name of each cell: "Test 4, Ola Nordmann: at most 100 points."
+`cells.3.pointsX10` is the fourth cell that was sent.
+-}
+refusals : Model -> Dict.Dict String String -> List ( ( Int, Int ), String )
+refusals model fields =
+    let
+        titles =
+            Remote.toMaybe model.book |> Maybe.map .assessments |> Maybe.withDefault []
+
+        nameOf ( student, aid ) =
+            [ titles |> List.filter (\a -> a.id == aid) |> List.head |> Maybe.map .title
+            , model.rows |> List.filter (\r -> r.studentId == student) |> List.head |> Maybe.map .name
+            ]
+                |> List.filterMap identity
+                |> String.join ", "
+    in
+    Dict.toList fields
+        |> List.filterMap
+            (\( field, message ) ->
+                case String.split "." field of
+                    "cells" :: index :: _ ->
+                        String.toInt index
+                            |> Maybe.andThen (\i -> model.sent |> List.drop i |> List.head)
+                            |> Maybe.map (\key -> ( key, nameOf key ++ ": " ++ message ))
+
+                    _ ->
+                        Nothing
+            )
 
 
 conflictEntries : Context -> Model -> Conflict -> List Conflict.Entry

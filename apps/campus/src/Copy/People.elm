@@ -42,6 +42,7 @@ module Copy.People exposing
     , portalIntro
     , postal
     , primaryGuardian
+    , relationName
     , savedViewsLabel
     , search
     , startIntro
@@ -61,6 +62,7 @@ module Copy.People exposing
 -}
 
 import Klar.Locale as Locale exposing (Locale)
+import Plural
 
 
 studentsIntro : Locale -> String
@@ -185,12 +187,39 @@ primaryGuardian locale =
     Locale.pick locale { nb = "Hovedkontakt", en = "Primary contact" }
 
 
-limitedNote : Locale -> String
-limitedNote locale =
-    Locale.pick locale
-        { nb = "Du underviser ikke denne eleven. Kontaktopplysninger og merknader vises ikke."
-        , en = "You do not teach this student. Contact details and notes are not shown."
-        }
+{-| What a guardian is to the student.
+-}
+relationName : Locale -> String -> String
+relationName locale relation =
+    case relation of
+        "mother" ->
+            Locale.pick locale { nb = "Mor", en = "Mother" }
+
+        "father" ->
+            Locale.pick locale { nb = "Far", en = "Father" }
+
+        "guardian" ->
+            Locale.pick locale { nb = "Foresatt", en = "Guardian" }
+
+        _ ->
+            Locale.pick locale { nb = "Annen", en = "Other" }
+
+
+{-| Why a student page is short: a teacher does not have this student, another role never sees the rest.
+-}
+limitedNote : Locale -> String -> String
+limitedNote locale role =
+    if role == "teacher" then
+        Locale.pick locale
+            { nb = "Du underviser ikke denne eleven. Kontaktopplysninger, fravær og karakterer vises ikke."
+            , en = "You do not teach this student. Contact details, attendance and grades are not shown."
+            }
+
+    else
+        Locale.pick locale
+            { nb = "Rollen din ser ikke kontaktopplysninger, fravær og karakterer."
+            , en = "Your role does not see contact details, attendance and grades."
+            }
 
 
 
@@ -385,19 +414,15 @@ actionText locale action =
 bulkTitle : Locale -> Int -> String
 bulkTitle locale n =
     Locale.pick locale
-        { nb = "Endre " ++ String.fromInt n ++ " elever?"
-        , en = "Change " ++ String.fromInt n ++ " students?"
-        }
+        { nb = "Endre ", en = "Change " }
+        ++ Plural.count locale n { nb = ( "elev?", "elever?" ), en = ( "student?", "students?" ) }
 
 
 bulkMessage : Locale -> String -> Int -> String
 bulkMessage locale action n =
     action
         ++ ": "
-        ++ Locale.pick locale
-            { nb = String.fromInt n ++ " elever blir endret."
-            , en = String.fromInt n ++ " students will be changed."
-            }
+        ++ Plural.count locale n { nb = ( "elev blir endret.", "elever blir endret." ), en = ( "student will be changed.", "students will be changed." ) }
 
 
 matchingNote : Locale -> String -> String
@@ -413,7 +438,7 @@ matchingNote locale filter =
 
 bulkDone : Locale -> Int -> String
 bulkDone locale n =
-    Locale.pick locale { nb = String.fromInt n ++ " elever endret.", en = String.fromInt n ++ " students changed." }
+    Plural.count locale n { nb = ( "elev endret.", "elever endret." ), en = ( "student changed.", "students changed." ) }
 
 
 bulkFailed : Locale -> String

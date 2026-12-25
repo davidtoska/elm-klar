@@ -7,6 +7,7 @@ module Timetable exposing
     , pendingEvent
     , periodFor
     , roomIds
+    , shortSection
     , weekEvent
     )
 
@@ -59,7 +60,23 @@ no event.
 -}
 event : Time.Zone -> Lesson -> Maybe (TimeGrid.Event Int)
 event =
-    eventWith teacherLine
+    eventWith shortSection (\lesson -> String.join ", " (List.filter (not << String.isEmpty) [ teacherLine lesson, lesson.section ]))
+
+
+{-| "MAT10-2" for the section "Mathematics 10-2": a room column is narrow, and the number is what tells
+the sections of a course apart, so it must not be the part that is cut.
+-}
+shortSection : Lesson -> String
+shortSection lesson =
+    case ( lesson.courseCode, String.split "-" lesson.section |> List.reverse ) of
+        ( "", _ ) ->
+            lesson.section
+
+        ( code, number :: _ :: _ ) ->
+            code ++ "-" ++ number
+
+        _ ->
+            lesson.section
 
 
 {-| The draft of a lesson being moved: the lesson as the gesture placed it, drawn dashed until it is saved.
@@ -67,7 +84,7 @@ event =
 pendingEvent : Lesson -> String -> TimeGrid.When -> TimeGrid.Event Int
 pendingEvent lesson room when =
     TimeGrid.event lesson.id
-        { title = lesson.section, when = when }
+        { title = shortSection lesson, when = when }
         (TimeGrid.pending
             :: TimeGrid.detail lesson.teacher
             :: (if String.isEmpty room then
@@ -84,15 +101,15 @@ teacher are the detail, since a week has no room columns.
 -}
 weekEvent : Time.Zone -> Lesson -> Maybe (TimeGrid.Event Int)
 weekEvent =
-    eventWith (\lesson -> String.join ", " (List.filter (not << String.isEmpty) [ lesson.room, teacherLine lesson ]))
+    eventWith .section (\lesson -> String.join ", " (List.filter (not << String.isEmpty) [ lesson.room, teacherLine lesson ]))
 
 
-eventWith : (Lesson -> String) -> Time.Zone -> Lesson -> Maybe (TimeGrid.Event Int)
-eventWith detail zone lesson =
+eventWith : (Lesson -> String) -> (Lesson -> String) -> Time.Zone -> Lesson -> Maybe (TimeGrid.Event Int)
+eventWith title detail zone lesson =
     Maybe.map2
         (\start end ->
             TimeGrid.event lesson.id
-                { title = lesson.section, when = TimeGrid.Timed { start = start, end = end } }
+                { title = title lesson, when = TimeGrid.Timed { start = start, end = end } }
                 (List.filterMap identity
                     [ Just (TimeGrid.resource roomIds lesson.room)
                     , Just (TimeGrid.detail (detail lesson))

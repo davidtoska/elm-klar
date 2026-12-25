@@ -7,7 +7,7 @@ A change is first checked (`POST /api/timetable/check`); with no clash it is sav
 
 import Api
 import Api.Catalogue exposing (Room)
-import Api.Timetable exposing (Lesson, Person, Suggestion, Verdict)
+import Api.Timetable exposing (Lesson, Suggestion, Verdict)
 import Context exposing (Context)
 import Html exposing (Html)
 import Html.Attributes
@@ -41,7 +41,7 @@ type alias Model =
     , period : Select.State Int
     , room : Select.State Int
     , sub : Select.State Int
-    , free : List Person
+    , free : List Free
     , note : String
     , reason : String
     , verdict : Maybe Verdict
@@ -49,6 +49,10 @@ type alias Model =
     , busy : Bool
     , keys : Api.Keys
     }
+
+
+type alias Free =
+    { id : Int, name : String, full : Bool }
 
 
 type Msg
@@ -64,7 +68,7 @@ type Msg
     | Use Suggestion
     | GotCheck (Result Api.Failure Verdict)
     | GotSaved (Result Api.Failure Lesson)
-    | GotFree (Result Api.Failure (List Person))
+    | GotFree (Result Api.Failure (List Free))
 
 
 init : String -> Model
@@ -187,7 +191,7 @@ update context msg model =
                 ( opened
                 , Api.get (Context.language context.settings)
                     ("/api/timetable/free-teachers?date=" ++ l.date ++ "&period=" ++ String.fromInt l.period ++ "&length=" ++ String.fromInt l.length ++ "&lesson=" ++ String.fromInt l.id)
-                    (Decode.list (Decode.map2 Person (Decode.field "id" Decode.int) (Decode.field "name" Decode.string)))
+                    (Decode.list (Decode.map3 Free (Decode.field "id" Decode.int) (Decode.field "name" Decode.string) (Decode.field "full" Decode.bool)))
                     GotFree
                 , Nothing
                 )
@@ -337,9 +341,39 @@ body context rooms model l =
         button id label attrs =
             Button.view ([ Button.id id, Button.settings settings ] ++ attrs) label
 
+        -- the day, the period and a cancellation are locked by a taken register (the server refuses them)
+        locked =
+            l.registerStatus == "taken"
+
+        -- a teacher at the weekly maximum can only be put in with a reason, by a person who may override
+        freeOption person =
+            let
+                option =
+                    Select.option person.id person.name
+            in
+            if person.full then
+                option
+                    |> Select.withDescription (tx "Har allerede maks antall timer denne uken" "Already at the weekly maximum")
+                    |> (if Context.can context "timetable.override" then
+                            identity
+
+                        else
+                            Select.disabledOption
+                       )
+
+            else
+                option
+
+        lockedNote =
+            if locked then
+                [ Html.p [ Html.Attributes.id "lesson-locked" ] [ Html.text (tx "Oppmøtet i denne timen er ført, så den kan ikke flyttes eller avlyses." "The register of this lesson is taken, so it cannot move or be cancelled.") ] ]
+
+            else
+                []
+
         actionButtons =
-            Layout.row [ Layout.gap 2 ]
-                ([ button "lesson-action-move" (tx "Flytt …" "Move…") [ Button.secondary, Button.onClick (Choose Move) ]
+            Layout.row [ Layout.gap 2, Layout.wrap ]
+                ([ button "lesson-action-move" (tx "Flytt …" "Move…") [ Button.secondary, Button.disabled locked, Button.onClick (Choose Move) ]
                  , button "lesson-action-room" (tx "Bytt rom" "Change room") [ Button.secondary, Button.onClick (Choose ChangeRoom) ]
                  , button "lesson-action-substitute" (tx "Vikar" "Substitute") [ Button.secondary, Button.onClick (Choose Substitute) ]
                  ]
@@ -347,7 +381,7 @@ body context rooms model l =
                             button "lesson-action-restore" (tx "Gjenopprett" "Restore") [ Button.secondary, Button.onClick Restore ]
 
                          else
-                            button "lesson-action-cancel" (tx "Avlys" "Cancel lesson") [ Button.danger, Button.onClick (Choose Cancel) ]
+                            button "lesson-action-cancel" (tx "Avlys" "Cancel lesson") [ Button.danger, Button.disabled locked, Button.onClick (Choose Cancel) ]
                        ]
                 )
 
@@ -368,7 +402,7 @@ body context rooms model l =
         fields =
             case model.action of
                 Menu ->
-                    [ actionButtons ]
+                    lockedNote ++ [ actionButtons ]
 
                 Move ->
                     [ TextInput.view [ TextInput.id "lesson-date", TextInput.label (tx "Dato (år-måned-dag)" "Date (year-month-day)"), TextInput.value model.date, TextInput.onInput SetDate, TextInput.onEnter Submit, TextInput.settings settings ]
@@ -388,7 +422,7 @@ body context rooms model l =
                 Substitute ->
                     [ Select.view SubMsg
                         [ Select.label (tx "Ledig lærer" "Free teacher")
-                        , Select.options (model.free |> List.map (\p -> Select.option p.id p.name))
+                        , Select.options (List.map freeOption model.free)
                         , Select.clearable
                         , Select.settings settings
                         ]

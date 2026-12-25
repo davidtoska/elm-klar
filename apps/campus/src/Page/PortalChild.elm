@@ -1,4 +1,4 @@
-module Page.PortalChild exposing (Model, Msg, init, update, view)
+module Page.PortalChild exposing (Model, Msg, init, openTab, update, view)
 
 {-| Screen 27, the child page of the guardian portal: Timetable (a read-only week), Grades
 (published assessments only), Attendance and Report cards (published). A child that is not the
@@ -26,6 +26,7 @@ import Klar.Theme as Theme
 import Page.FeesTab as FeesTab
 import Page.NotFound
 import Page.StudentAttendance as Attendance
+import Query
 import Route
 import Ui exposing (Effect(..))
 import WeekPlan
@@ -67,23 +68,61 @@ base id =
     "/api/portal/children/" ++ String.fromInt id
 
 
-init : Context -> Int -> ( Model, Cmd Msg )
-init context id =
+{-| The names of the tabs in the address (`?tab=grades`).
+-}
+tabNames : ( Tab, List ( String, Tab ) )
+tabNames =
+    ( TimetableTab, [ ( "grades", GradesTab ), ( "attendance", AttendanceTab ), ( "report-cards", CardsTab ), ( "fees", FeesPanel ) ] )
+
+
+{-| Put the tab of the address in front, also when the address changes while the page is open.
+-}
+openTab : Context -> String -> Model -> ( Model, Cmd Msg )
+openTab context query model =
+    let
+        tabs =
+            Tabs.setActive (Query.tab tabNames query) model.tabs
+    in
+    activate context { model | tabs = tabs }
+        |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Cmd.map TabsMsg (Tabs.reveal tabs) ])
+
+
+activate : Context -> Model -> ( Model, Cmd Msg )
+activate context model =
+    case Tabs.active model.tabs of
+        AttendanceTab ->
+            Attendance.activate context model.attendance |> (\( next, cmd ) -> ( { model | attendance = next }, Cmd.map AttendanceMsg cmd ))
+
+        FeesPanel ->
+            FeesTab.activate context model.fees |> (\( next, cmd ) -> ( { model | fees = next }, Cmd.map FeesMsg cmd ))
+
+        _ ->
+            ( model, Cmd.none )
+
+
+init : Context -> String -> Int -> ( Model, Cmd Msg )
+init context query id =
     let
         ( week, weekCmd ) =
             WeekPlan.setToday context ("portal=" ++ String.fromInt id) (WeekPlan.init "portal-week")
+
+        ( model, tabCmd ) =
+            openTab context
+                query
+                { id = id
+                , children = Remote.Loading
+                , tabs = Tabs.init "portal-tabs" TimetableTab
+                , week = week
+                , attendance = Attendance.initAt context "/api/portal/children/" id
+                , grades = Remote.Loading
+                , cards = Remote.Loading
+                , fees = FeesTab.init FeesTab.Portal (base id ++ "/invoices") "portal-fees"
+                }
     in
-    ( { id = id
-      , children = Remote.Loading
-      , tabs = Tabs.init "portal-tabs" TimetableTab
-      , week = week
-      , attendance = Attendance.initAt context "/api/portal/children/" id
-      , grades = Remote.Loading
-      , cards = Remote.Loading
-      , fees = FeesTab.init FeesTab.Portal (base id ++ "/invoices") "portal-fees"
-      }
+    ( model
     , Cmd.batch
-        [ Ui.get context.settings "/api/portal/children" Portal.childrenDecoder GotChildren
+        [ tabCmd
+        , Ui.get context.settings "/api/portal/children" Portal.childrenDecoder GotChildren
         , Cmd.map WeekMsg weekCmd
         , Ui.get context.settings (base id ++ "/grades") Portal.gradesDecoder GotGrades
         , Ui.get context.settings (base id ++ "/report-cards") Portal.cardsDecoder GotCards
@@ -111,21 +150,17 @@ update context msg model =
                 ( tabs, cmd ) =
                     Tabs.update inner model.tabs
 
-                ( attendance, asked ) =
-                    if Tabs.active tabs == AttendanceTab then
-                        Attendance.activate context model.attendance
-
-                    else
-                        ( model.attendance, Cmd.none )
-
-                ( fees, feesAsked ) =
-                    if Tabs.active tabs == FeesPanel then
-                        FeesTab.activate context model.fees
-
-                    else
-                        ( model.fees, Cmd.none )
+                ( next, asked ) =
+                    activate context { model | tabs = tabs }
             in
-            ( { model | tabs = tabs, attendance = attendance, fees = fees }, Cmd.batch [ Cmd.map FeesMsg feesAsked, Cmd.map TabsMsg cmd, Cmd.map AttendanceMsg asked ], NoEffect )
+            ( next
+            , Cmd.batch [ Cmd.map TabsMsg cmd, asked ]
+            , if Tabs.active tabs == Tabs.active model.tabs then
+                NoEffect
+
+              else
+                ReplaceUrl (Query.withTab tabNames (Tabs.active tabs) (Route.href (Route.PortalChild model.id)))
+            )
 
         AttendanceMsg inner ->
             Attendance.update context inner model.attendance
@@ -170,7 +205,7 @@ view context model =
                     , subtitle = mine |> Maybe.map (\c -> c.group) |> Maybe.withDefault ""
                     , back = Just ( Route.href Route.Portal, text locale "Alle barn" "All children" )
                     , actions =
-                        [ Button.view [ Button.secondary, Button.id "portal-report-absence", Button.href (Link.internal (Route.href Route.PortalAbsence)), Button.settings settings ]
+                        [ Button.view [ Button.secondary, Button.id "portal-report-absence", Button.href (Link.internal (Route.href Route.PortalAbsence ++ "?child=" ++ String.fromInt model.id)), Button.settings settings ]
                             (text locale "Meld fravær" "Report absence")
                         ]
                     , badges = []

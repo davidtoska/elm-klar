@@ -1,5 +1,6 @@
 module Page.StudentFilters exposing
     ( Filters
+    , allowed
     , describe
     , fromQuery
     , fromRule
@@ -39,6 +40,17 @@ type alias Filters =
 noFilters : Filters
 noFilters =
     { year = "", group = "", status = "", chronic = "" }
+
+
+{-| Absence is not for every role: without the right to read it, the list is never asked for it.
+-}
+allowed : { attendance : Bool } -> Filters -> Filters
+allowed may filters =
+    if may.attendance then
+        filters
+
+    else
+        { filters | chronic = "" }
 
 
 {-| Chronic absence on or off.
@@ -116,8 +128,8 @@ fromQuery query =
         get name =
             pairs |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
 
-        known allowed value =
-            if List.member value allowed then
+        known choices value =
+            if List.member value choices then
                 value
 
             else

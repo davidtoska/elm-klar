@@ -19,6 +19,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.TimetableGestureState exposing (Model, Msg(..), Scope(..))
 import Page.TimetableLesson exposing (text)
+import Plural
 import Timetable
 
 
@@ -174,8 +175,7 @@ alerts context model =
                     , Alert.title (tx "Serien er endret" "The series is changed")
                     , Alert.settings settings
                     ]
-                    (String.fromInt answer.generated
-                        ++ tx " timer er laget, " " lessons made, "
+                    (Plural.count (Settings.locale settings) answer.generated { nb = ( "time er laget, ", "timer er laget, " ), en = ( "lesson made, ", "lessons made, " ) }
                         ++ String.fromInt answer.removed
                         ++ tx " fjernet." " removed."
                         ++ (if List.isEmpty answer.kept then

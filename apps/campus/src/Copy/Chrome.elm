@@ -14,7 +14,6 @@ module Copy.Chrome exposing
     , palettePlaceholder
     , saveForm
     , showShortcuts
-    , studentSaved
     , toastFailedBody
     , toastFailedTitle
     , toastSavedBody
@@ -27,6 +26,7 @@ module Copy.Chrome exposing
 -}
 
 import Klar.Locale as Locale exposing (Locale)
+import Plural
 
 
 groupNavigation : Locale -> String
@@ -47,11 +47,6 @@ newStudent locale =
 saveForm : Locale -> String
 saveForm locale =
     Locale.pick locale { nb = "Lagre skjemaet", en = "Save the form" }
-
-
-studentSaved : Locale -> String
-studentSaved locale =
-    Locale.pick locale { nb = "Eleven er lagret", en = "Student saved" }
 
 
 groupForms : Locale -> String
@@ -76,7 +71,8 @@ undo locale =
 
 undone : Locale -> Int -> String
 undone locale count =
-    Locale.pick locale { nb = "Angret: " ++ String.fromInt count ++ " fravær er slik de var.", en = "Undone: " ++ String.fromInt count ++ " marks are what they were." }
+    Locale.pick locale { nb = "Angret: ", en = "Undone: " }
+        ++ Plural.count locale count { nb = ( "fravær er slik det var.", "fravær er slik de var." ), en = ( "mark is what it was.", "marks are what they were." ) }
 
 
 openPalette : Locale -> String

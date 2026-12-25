@@ -6,6 +6,7 @@ module Api.Attendance exposing
     , Pupil
     , Register
     , RegisterRow
+    , Reminded
     , ReturnedSection
     , Saved
     , Status(..)
@@ -14,6 +15,7 @@ module Api.Attendance exposing
     , missingDaysDecoder
     , myDayDecoder
     , registerDecoder
+    , remindedDecoder
     , savedDecoder
     , statusCode
     , statusFromString
@@ -119,8 +121,23 @@ type alias DayAnswer =
     , items : List DayLesson
     , taken : Int
     , missing : Int
-    , rateBp : Int
+    , rateBp : Maybe Int
     }
+
+
+{-| What came of "Remind teachers": `skipped` counts them all, the other two say why.
+-}
+type alias Reminded =
+    { reminded : Int, skipped : Int, recentlyReminded : Int, noAccount : Int }
+
+
+remindedDecoder : Decoder Reminded
+remindedDecoder =
+    Decode.map4 Reminded
+        (Decode.field "reminded" Decode.int)
+        (Decode.field "skipped" Decode.int)
+        (Decode.field "recentlyReminded" Decode.int)
+        (Decode.field "noAccount" Decode.int)
 
 
 type alias ReturnedSection =
@@ -211,7 +228,17 @@ dayDecoder =
         (Decode.field "items" (Decode.list dayLessonDecoder))
         (Decode.at [ "tiles", "taken" ] Decode.int)
         (Decode.at [ "tiles", "missing" ] Decode.int)
-        (Decode.at [ "tiles", "rateBp" ] Decode.int)
+        (Decode.at [ "tiles", "marks" ] Decode.int
+            |> Decode.andThen
+                (\marks ->
+                    -- without a taken register there is no rate, which is not the same as nobody came
+                    if marks == 0 then
+                        Decode.succeed Nothing
+
+                    else
+                        Decode.at [ "tiles", "rateBp" ] (Decode.map Just Decode.int)
+                )
+        )
 
 
 myDayDecoder : Decoder MyDay

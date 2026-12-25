@@ -98,19 +98,23 @@ apply effect ( model, cmd ) =
         GoTo url ->
             ( model, Cmd.batch [ cmd, Nav.pushUrl model.navKey url ] )
 
-        GoToNotice url body ->
-            let
-                ( chrome, notice ) =
-                    Chrome.notify model.settings body model.chrome
-            in
-            ( { model | chrome = chrome }, Cmd.batch [ cmd, Cmd.map ChromeMsg notice, Nav.pushUrl model.navKey url ] )
-
         GoToAnnounce url title body ->
             let
                 ( chrome, notice ) =
                     Chrome.announce title body model.chrome
             in
-            ( { model | chrome = chrome }, Cmd.batch [ cmd, Cmd.map ChromeMsg notice, Nav.pushUrl model.navKey url ] )
+            ( { model | chrome = chrome }
+            , Cmd.batch
+                [ cmd
+                , Cmd.map ChromeMsg notice
+                , if url == Route.href model.route then
+                    -- already there: the page changed under the person, so the focus starts over in it
+                    Cmd.map ChromeMsg Chrome.focusShell
+
+                  else
+                    Nav.pushUrl model.navKey url
+                ]
+            )
 
         Notice title body ->
             let
@@ -198,7 +202,7 @@ switched session model =
 -}
 cleanGuard : LeaveGuard.Guard String Route -> LeaveGuard.Guard String Route
 cleanGuard guard =
-    guard |> LeaveGuard.setDirty "student-form" False |> LeaveGuard.setDirty "course-form" False |> LeaveGuard.setDirty "application-form" False |> LeaveGuard.setDirty "roster-editor" False |> LeaveGuard.setDirty "register" False |> LeaveGuard.setDirty "admissions-import" False |> LeaveGuard.setDirty "gradebook-setup" False |> LeaveGuard.setDirty "gradebook" False |> LeaveGuard.setDirty "close-term" False |> LeaveGuard.setDirty "invoice-form" False
+    guard |> LeaveGuard.setDirty "student-form" False |> LeaveGuard.setDirty "course-form" False |> LeaveGuard.setDirty "application-form" False |> LeaveGuard.setDirty "roster-editor" False |> LeaveGuard.setDirty "register" False |> LeaveGuard.setDirty "admissions-import" False |> LeaveGuard.setDirty "gradebook-setup" False |> LeaveGuard.setDirty "gradebook" False |> LeaveGuard.setDirty "close-term" False |> LeaveGuard.setDirty "invoice-form" False |> LeaveGuard.setDirty "school-settings" False
 
 
 {-| Start what the current page needs, when the user is signed in and may open it.
@@ -270,6 +274,20 @@ enter model =
                     in
                     apply effect ( { shelled | page = AdminPage next }, Cmd.map AdminMsg cmd )
 
+                portalPage =
+                    Page.Portal.enter context
+                        nonce
+                        model.route
+                        model.query
+                        (case model.page of
+                            PortalPage page ->
+                                Just page
+
+                            _ ->
+                                Nothing
+                        )
+                        |> openWith PortalPage PortalMsg open
+
                 messagesPage =
                     let
                         kept =
@@ -306,7 +324,18 @@ enter model =
                         apply effect ( { shelled | students = next }, Cmd.map StudentsMsg cmd )
 
                     Route.StudentDetail id ->
-                        Page.Student.init context nonce id |> openWith StudentPage StudentMsg open
+                        (case model.page of
+                            StudentPage kept ->
+                                if kept.id == id then
+                                    Page.Student.openTab context model.query kept
+
+                                else
+                                    Page.Student.init context nonce model.query id
+
+                            _ ->
+                                Page.Student.init context nonce model.query id
+                        )
+                            |> openWith StudentPage StudentMsg open
 
                     Route.StudentNew ->
                         formPage Nothing
@@ -331,7 +360,18 @@ enter model =
                         apply effect ( { shelled | page = GuardiansPage next }, Cmd.map GuardiansMsg cmd )
 
                     Route.GuardianDetail id ->
-                        Page.Guardian.init context nonce id |> openWith GuardianPage GuardianMsg open
+                        (case model.page of
+                            GuardianPage kept ->
+                                if kept.id == id then
+                                    Page.Guardian.openTab context model.query kept
+
+                                else
+                                    Page.Guardian.init context nonce model.query id
+
+                            _ ->
+                                Page.Guardian.init context nonce model.query id
+                        )
+                            |> openWith GuardianPage GuardianMsg open
 
                     Route.Courses ->
                         let
@@ -529,7 +569,18 @@ enter model =
                         apply effect ( { shelled | page = SectionsPage next }, Cmd.map SectionsMsg cmd )
 
                     Route.SectionDetail id ->
-                        Page.Section.init context nonce id |> openWith SectionPage SectionMsg open
+                        (case model.page of
+                            SectionPage kept ->
+                                if kept.id == id then
+                                    Page.Section.openTab model.query kept
+
+                                else
+                                    Page.Section.init context nonce model.query id
+
+                            _ ->
+                                Page.Section.init context nonce model.query id
+                        )
+                            |> openWith SectionPage SectionMsg open
 
                     Route.SectionRoster id ->
                         Page.Roster.init context nonce id |> openWith RosterPage RosterMsg open
@@ -547,13 +598,13 @@ enter model =
                         Page.Search.enter context model.query kept |> openWith SearchPage SearchMsg open
 
                     Route.Portal ->
-                        Page.Portal.init context nonce model.route |> openWith PortalPage PortalMsg open
+                        portalPage
 
                     Route.PortalChild _ ->
-                        Page.Portal.init context nonce model.route |> openWith PortalPage PortalMsg open
+                        portalPage
 
                     Route.PortalAbsence ->
-                        Page.Portal.init context nonce model.route |> openWith PortalPage PortalMsg open
+                        portalPage
 
                     Route.PortalMessages ->
                         messagesPage

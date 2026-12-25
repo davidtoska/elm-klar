@@ -27,6 +27,7 @@ import Klar.Table as Table
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Page.TimetableLesson exposing (longDate, text)
+import Plural
 import Route
 import RouteTitle
 import Timetable
@@ -54,7 +55,7 @@ type Msg
     | OnlyMissing Bool
     | Retry
     | Remind
-    | Reminded (Result Api.Failure ( Int, Int ))
+    | Reminded (Result Api.Failure Attendance.Reminded)
 
 
 init : Context -> String -> ( Model, Cmd Msg )
@@ -160,7 +161,7 @@ update context msg model =
                 , path = "/api/attendance/remind"
                 , key = key
                 , body = Just (Encode.object [ ( "lessonIds", Encode.list (.id >> Encode.int) due ) ])
-                , decoder = Decode.map2 Tuple.pair (Decode.field "reminded" Decode.int) (Decode.field "skipped" Decode.int)
+                , decoder = Attendance.remindedDecoder
                 , toMsg = Reminded
                 }
             , NoEffect
@@ -172,8 +173,8 @@ update context msg model =
                     Settings.locale context.settings
             in
             case result of
-                Ok ( n, skipped ) ->
-                    ( { model | reminding = False, keys = Api.settleKey result model.keys, note = Just (text locale (String.fromInt n ++ " påminnet, " ++ String.fromInt skipped ++ " hoppet over (påminnet siste 30 minutter)") (String.fromInt n ++ " reminded, " ++ String.fromInt skipped ++ " skipped (reminded in the last 30 minutes)")) }, Cmd.none, NoEffect )
+                Ok done ->
+                    ( { model | reminding = False, keys = Api.settleKey result model.keys, note = Just (remindText locale done) }, Cmd.none, NoEffect )
 
                 Err failure ->
                     ( { model | reminding = False, keys = Api.settleKey result model.keys, note = Just (text locale "Kunne ikke sende påminnelser" "Could not send the reminders") }
@@ -190,6 +191,35 @@ update context msg model =
             , Cmd.batch [ loadDay context model.date, Settings.today context.settings |> Maybe.map (loadMissing context) |> Maybe.withDefault Cmd.none ]
             , NoEffect
             )
+
+
+{-| "5 lessons reminded. 16 not: the teacher has no user account." Each reason is said with its own number.
+-}
+remindText : Locale -> Attendance.Reminded -> String
+remindText locale done =
+    let
+        rest =
+            done.skipped - done.recentlyReminded - done.noAccount
+
+        part n nb en =
+            if n > 0 then
+                [ String.fromInt n ++ " " ++ text locale nb en ]
+
+            else
+                []
+
+        reasons =
+            part done.recentlyReminded "er påminnet de siste 30 minuttene" "reminded in the last 30 minutes"
+                ++ part done.noAccount "har en lærer uten brukerkonto" "with a teacher who has no user account"
+                ++ part rest "trenger ikke påminnelse lenger" "no longer due"
+    in
+    Plural.count locale done.reminded { nb = ( "påminnelse sendt.", "påminnelser sendt." ), en = ( "reminder sent.", "reminders sent." ) }
+        ++ (if List.isEmpty reasons then
+                ""
+
+            else
+                text locale " Hoppet over: " " Skipped: " ++ String.join ", " reasons ++ "."
+           )
 
 
 view : Context -> Model -> Html Msg
@@ -238,7 +268,16 @@ view context model =
         , Layout.grid [ Layout.minColumn 220, Layout.gap 4 ]
             [ tile (tx "Førte lister" "Registers taken") "tile-taken" (\d -> [ Stat.int d.taken ])
             , tile (tx "Mangler" "Registers missing") "tile-missing" (\d -> [ Stat.int d.missing ])
-            , tile (tx "Oppmøte" "Attendance rate") "tile-rate" (\d -> [ Stat.decimal 1 (toFloat d.rateBp / 100), Stat.unit "%" ])
+            , tile (tx "Oppmøte" "Attendance rate")
+                "tile-rate"
+                (\d ->
+                    case d.rateBp of
+                        Just bp ->
+                            [ Stat.decimal 1 (toFloat bp / 100), Stat.unit "%" ]
+
+                        Nothing ->
+                            [ Stat.value "–", Stat.caption (tx "Ingen lister er ført" "No registers yet") ]
+                )
             ]
         , Calendar.view CalendarMsg
             [ Calendar.settings settings
@@ -283,12 +322,12 @@ columns settings =
         tx nb en =
             text locale nb en
     in
-    [ Table.text (Table.columnId "period") (tx "Time" "Period") (\l -> String.fromInt l.period) [ Table.width 80 ]
-    , Table.text (Table.columnId "time") (tx "Tid" "Time") (\l -> Timetable.clock l.startsMin ++ "–" ++ Timetable.clock l.endsMin) [ Table.width 130 ]
+    [ Table.text (Table.columnId "period") (tx "Time" "Period") (\l -> String.fromInt l.period) [ Table.width 85 ]
+    , Table.text (Table.columnId "time") (tx "Tid" "Time") (\l -> Timetable.clock l.startsMin ++ "–" ++ Timetable.clock l.endsMin) [ Table.width 120 ]
     , Table.text (Table.columnId "section")
         (tx "Gruppe" "Section")
         .section
-        [ Table.minWidth 180
+        [ Table.minWidth 160
         , Table.cell (\l -> ListKit.link settings (Route.Register l.id) l.section)
         ]
     , Table.text (Table.columnId "teacher")
@@ -300,16 +339,16 @@ columns settings =
             else
                 l.substitute ++ tx " (vikar)" " (cover)"
         )
-        [ Table.minWidth 160 ]
-    , Table.text (Table.columnId "room") (tx "Rom" "Room") .room [ Table.width 100 ]
+        [ Table.minWidth 150 ]
+    , Table.text (Table.columnId "room") (tx "Rom" "Room") .room [ Table.width 90 ]
     , Table.text (Table.columnId "state")
         (tx "Status" "State")
         (stateName locale)
-        [ Table.width 150
+        [ Table.width 110
         , Table.cell (\l -> Badge.view [ Badge.tone (stateTone l.state), Badge.settings settings ] (stateName locale l))
         ]
     , Table.text (Table.columnId "counts")
-        (tx "Til stede / borte / sene / fritatt" "Present / absent / late / excused")
+        (tx "Til stede / borte / for sent / dokumentert" "Present / absent / late / excused")
         (\l ->
             if l.state == "taken" then
                 String.fromInt l.present ++ " / " ++ String.fromInt l.absent ++ " / " ++ String.fromInt l.late ++ " / " ++ String.fromInt l.excused
@@ -317,7 +356,7 @@ columns settings =
             else
                 ""
         )
-        [ Table.width 220 ]
+        [ Table.width 250 ]
     ]
 
 

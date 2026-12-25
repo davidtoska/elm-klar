@@ -1,4 +1,4 @@
-module Page.Admin exposing (Model, Msg, enter, overlays, update, view)
+module Page.Admin exposing (Model, Msg, enter, isDirty, overlays, update, view)
 
 {-| The four screens of administration (S22) behind one page of the application: the users, the
 roles matrix, the audit log and the school settings. Each is its own module; this one only picks
@@ -8,6 +8,7 @@ the screen of the route and hands messages to it.
 import Context exposing (Context)
 import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
+import Klar.Settings as Settings
 import Page.Audit
 import Page.Roles
 import Page.School
@@ -63,6 +64,18 @@ usersOf ( page, cmd, effect ) =
 auditOf : ( Page.Audit.Model, Cmd Page.Audit.Msg, Effect ) -> ( Model, Cmd Msg, Effect )
 auditOf ( page, cmd, effect ) =
     ( AuditScreen page, Cmd.map AuditMsg cmd, effect )
+
+
+{-| The school settings hold typed values until they are saved; the other screens save in a drawer.
+-}
+isDirty : Context -> Model -> Bool
+isDirty context model =
+    case model of
+        SchoolScreen page ->
+            Page.School.isDirty (Settings.locale context.settings) page
+
+        _ ->
+            False
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )

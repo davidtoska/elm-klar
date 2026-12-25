@@ -30,6 +30,7 @@ import Klar.Stat as Stat
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
+import Plural
 import Route
 import Ui exposing (Effect(..))
 import Url.Builder
@@ -171,60 +172,10 @@ update context msg model =
             refilter { old | currency = value }
 
         IssueSelected ->
-            case ( model.issuing, ServerList.target Ids.int model.list ) of
-                ( False, Just (ServerList.Picked ids) ) ->
-                    let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
-                    in
-                    ( { model | issuing = True, keys = keys, problem = Nothing }
-                    , Api.request
-                        { language = Context.language context.settings
-                        , method = "POST"
-                        , path = "/api/invoices/issue"
-                        , key = key
-                        , body = Just (Encode.object [ ( "ids", Encode.list Encode.int ids ) ])
-                        , decoder = Decode.map2 Tuple.pair (Decode.field "issued" Decode.int) (Decode.field "skipped" Decode.int)
-                        , toMsg = Issued
-                        }
-                    , NoEffect
-                    )
-
-                _ ->
-                    ( model, Cmd.none, NoEffect )
+            onChosen context "issue" (Decode.map2 Tuple.pair (Decode.field "issued" Decode.int) (Decode.field "skipped" Decode.int)) Issued model
 
         RemindSelected ->
-            case ( model.issuing, ServerList.target Ids.int model.list ) of
-                ( False, Just target ) ->
-                    let
-                        ( key, keys ) =
-                            Api.takeKey model.keys
-
-                        ( query, body ) =
-                            case target of
-                                ServerList.Picked ids ->
-                                    ( "", [ ( "ids", Encode.list Encode.int ids ) ] )
-
-                                ServerList.Matching matching ->
-                                    ( Url.Builder.toQuery (List.map (\( name, value ) -> Url.Builder.string name value) (( "q", String.trim matching.query.search ) :: params model.filters))
-                                    , [ ( "matching", Encode.bool True ), ( "except", Encode.list Encode.int matching.except ) ]
-                                    )
-                    in
-                    ( { model | issuing = True, keys = keys, problem = Nothing }
-                    , Api.request
-                        { language = Context.language context.settings
-                        , method = "POST"
-                        , path = "/api/invoices/remind" ++ query
-                        , key = key
-                        , body = Just (Encode.object body)
-                        , decoder = Decode.map2 Tuple.pair (Decode.field "sent" Decode.int) (Decode.field "recentlyReminded" Decode.int)
-                        , toMsg = Reminded
-                        }
-                    , NoEffect
-                    )
-
-                _ ->
-                    ( model, Cmd.none, NoEffect )
+            onChosen context "remind" (Decode.map2 Tuple.pair (Decode.field "sent" Decode.int) (Decode.field "recentlyReminded" Decode.int)) Reminded model
 
         Reminded result ->
             let
@@ -237,7 +188,7 @@ update context msg model =
                     String.fromInt sent
                         ++ text locale " sendt" " sent"
                         ++ (if recent > 0 then
-                                ", " ++ String.fromInt recent ++ text locale " er purret de siste 14 dagene." " were reminded in the last 14 days."
+                                ", " ++ Plural.count locale recent { nb = ( "er purret de siste 14 dagene.", "er purret de siste 14 dagene." ), en = ( "was reminded in the last 14 days.", "were reminded in the last 14 days." ) }
 
                             else
                                 "."
@@ -257,7 +208,7 @@ update context msg model =
                     String.fromInt issued
                         ++ text locale " utstedt" " issued"
                         ++ (if skipped > 0 then
-                                ", " ++ String.fromInt skipped ++ text locale " var ikke kladder." " were not drafts."
+                                ", " ++ Plural.count locale skipped { nb = ( "var ikke kladd.", "var ikke kladder." ), en = ( "was not a draft.", "were not drafts." ) }
 
                             else
                                 "."
@@ -265,6 +216,43 @@ update context msg model =
                 )
                 result
                 model
+
+
+{-| A bulk action on what the list has chosen: the ticked invoices, or everything that matches the list.
+-}
+onChosen : Context -> String -> Decode.Decoder ( Int, Int ) -> (Result Api.Failure ( Int, Int ) -> Msg) -> Model -> ( Model, Cmd Msg, Effect )
+onChosen context action decoder toMsg model =
+    case ( model.issuing, ServerList.target Ids.int model.list ) of
+        ( False, Just target ) ->
+            let
+                ( key, keys ) =
+                    Api.takeKey model.keys
+
+                ( query, body ) =
+                    case target of
+                        ServerList.Picked ids ->
+                            ( "", [ ( "ids", Encode.list Encode.int ids ) ] )
+
+                        ServerList.Matching matching ->
+                            ( Url.Builder.toQuery (List.map (\( name, value ) -> Url.Builder.string name value) (( "q", String.trim matching.query.search ) :: params model.filters))
+                            , [ ( "matching", Encode.bool True ), ( "except", Encode.list Encode.int matching.except ) ]
+                            )
+            in
+            ( { model | issuing = True, keys = keys, problem = Nothing }
+            , Api.request
+                { language = Context.language context.settings
+                , method = "POST"
+                , path = "/api/invoices/" ++ action ++ query
+                , key = key
+                , body = Just (Encode.object body)
+                , decoder = decoder
+                , toMsg = toMsg
+                }
+            , NoEffect
+            )
+
+        _ ->
+            ( model, Cmd.none, NoEffect )
 
 
 {-| The answer to a bulk action: the selection goes, the list is read again and a notice says how many.

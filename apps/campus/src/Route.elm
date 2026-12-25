@@ -198,7 +198,7 @@ permission route =
             Just "grades.approve"
 
         CloseTerm _ ->
-            Just "reportcard.read"
+            Just "reportcard.publish"
 
         ReportCards ->
             Just "reportcard.read"

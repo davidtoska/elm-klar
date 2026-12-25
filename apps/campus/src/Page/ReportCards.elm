@@ -25,6 +25,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
+import Plural
 import Route
 import RouteTitle
 import Ui exposing (Effect(..))
@@ -231,7 +232,7 @@ update context msg model =
             ( { model | busy = False, keys = Api.settleKey (Ok done) model.keys, data = Remote.refresh model.data }
             , load context model.term model.group
             , Notice (text locale "Vitnemålene er utstedt" "Report cards published")
-                (String.fromInt done.published ++ text locale " vitnemål er synlige for foresatte." " report cards are visible to guardians.")
+                (Plural.count locale done.published { nb = ( "vitnemål er synlig for foresatte.", "vitnemål er synlige for foresatte." ), en = ( "report card is visible to guardians.", "report cards are visible to guardians." ) })
             )
 
         Published (Err failure) ->

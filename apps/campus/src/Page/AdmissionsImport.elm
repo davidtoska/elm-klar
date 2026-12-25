@@ -30,6 +30,7 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
+import Plural
 import Route
 import Set
 import Task
@@ -350,7 +351,7 @@ view context model =
                 ( Just created, _ ) ->
                     EmptyState.view
                         [ EmptyState.settings settings
-                        , EmptyState.title (tx (String.fromInt created ++ " søkere importert") (String.fromInt created ++ " applicants imported"))
+                        , EmptyState.title (Plural.count (Settings.locale settings) created { nb = ( "søker importert", "søkere importert" ), en = ( "applicant imported", "applicants imported" ) })
                         , EmptyState.description (tx "De står i kolonnen Søkt på tavlen for trinnet sitt." "They stand in the column Applied on the board of their year level.")
                         , EmptyState.actions
                             [ Button.view [ Button.primary, Button.id "import-board", Button.href (Link.internal (Route.href Route.Admissions)), Button.settings settings ] (tx "Åpne tavlen" "Open the board")

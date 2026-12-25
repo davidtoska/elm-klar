@@ -22,7 +22,7 @@ type alias Absence =
 
 
 type alias Free =
-    { id : Int, name : String, sameDepartment : Bool, load : Int, max : Int }
+    { id : Int, name : String, sameDepartment : Bool, load : Int, max : Int, full : Bool }
 
 
 type alias Lesson =
@@ -96,6 +96,7 @@ freeDecoder =
         |> req "sameDepartment" (Decode.oneOf [ Decode.bool, Decode.map (\n -> n /= 0) Decode.int ])
         |> req "load" Decode.int
         |> req "max" (Decode.oneOf [ Decode.int, Decode.succeed 0 ])
+        |> req "full" Decode.bool
 
 
 teachersDecoder : Decoder (List Teacher)

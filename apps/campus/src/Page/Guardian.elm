@@ -1,4 +1,4 @@
-module Page.Guardian exposing (Model, Msg, init, overlays, update, view)
+module Page.Guardian exposing (Model, Msg, init, openTab, overlays, update, view)
 
 {-| Screen 6, one guardian: the children and the History tab, and the edit in a `Drawer`. The
 pattern a later drawer edit copies: one declaration (`Page.GuardianSpec`), one `Form.State`
@@ -41,6 +41,7 @@ import Page.FeesTab as FeesTab
 import Page.GuardianSpec as Spec
 import Page.ListKit as ListKit
 import Page.MessagesTab as MessagesTab
+import Query
 import Route
 import Ui exposing (Effect(..))
 
@@ -86,25 +87,58 @@ type Msg
     | Merged (List ( String, Maybe String ))
 
 
+{-| The names of the tabs in the address (`?tab=messages`).
+-}
+tabNames : ( Tab, List ( String, Tab ) )
+tabNames =
+    ( OverviewTab, [ ( "messages", MessagesPanel ), ( "fees", FeesPanel ), ( "history", HistoryTab ) ] )
+
+
 {-| `nonce` makes the page's Idempotency-Keys its own.
 -}
-init : Context -> String -> Int -> ( Model, Cmd Msg )
-init context nonce id =
-    ( { id = id
-      , guardian = Remote.Loading
-      , tabs = Tabs.init "guardian-tabs" OverviewTab
-      , children = Table.init "guardian-children"
-      , messages = MessagesTab.init ("/api/guardians/" ++ String.fromInt id ++ "/messages") "guardian-messages"
-      , fees = FeesTab.init (FeesTab.Payer id) ("/api/guardians/" ++ String.fromInt id ++ "/statement") "guardian-fees"
-      , drawer = Drawer.init "guardian-drawer"
-      , form = Form.init Spec.form |> Form.markClean
-      , base = Nothing
-      , latest = Remote.NotAsked
-      , conflict = Conflict.init "guardian-conflict"
-      , keys = Api.initKeys nonce
-      }
-    , load context id Got
-    )
+init : Context -> String -> String -> Int -> ( Model, Cmd Msg )
+init context nonce query id =
+    openTab context
+        query
+        { id = id
+        , guardian = Remote.Loading
+        , tabs = Tabs.init "guardian-tabs" OverviewTab
+        , children = Table.init "guardian-children"
+        , messages = MessagesTab.init ("/api/guardians/" ++ String.fromInt id ++ "/messages") "guardian-messages"
+        , fees = FeesTab.init (FeesTab.Payer id) ("/api/guardians/" ++ String.fromInt id ++ "/statement") "guardian-fees"
+        , drawer = Drawer.init "guardian-drawer"
+        , form = Form.init Spec.form |> Form.markClean
+        , base = Nothing
+        , latest = Remote.NotAsked
+        , conflict = Conflict.init "guardian-conflict"
+        , keys = Api.initKeys nonce
+        }
+        |> Tuple.mapSecond (\cmd -> Cmd.batch [ load context id Got, cmd ])
+
+
+{-| Put the tab of the address in front, also when the address changes while the page is open.
+-}
+openTab : Context -> String -> Model -> ( Model, Cmd Msg )
+openTab context query model =
+    let
+        tabs =
+            Tabs.setActive (Query.tab tabNames query) model.tabs
+    in
+    activate context { model | tabs = tabs }
+        |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Cmd.map TabsMsg (Tabs.reveal tabs) ])
+
+
+activate : Context -> Model -> ( Model, Cmd Msg )
+activate context model =
+    case Tabs.active model.tabs of
+        MessagesPanel ->
+            MessagesTab.activate context model.messages |> (\( next, cmd ) -> ( { model | messages = next }, Cmd.map MessagesMsg cmd ))
+
+        FeesPanel ->
+            FeesTab.activate context model.fees |> (\( next, cmd ) -> ( { model | fees = next }, Cmd.map FeesMsg cmd ))
+
+        _ ->
+            ( model, Cmd.none )
 
 
 load : Context -> Int -> (Result Api.Failure Guardian -> Msg) -> Cmd Msg
@@ -145,21 +179,17 @@ update context msg model =
                 ( tabs, cmd ) =
                     Tabs.update inner model.tabs
 
-                ( messages, asked ) =
-                    if Tabs.active tabs == MessagesPanel then
-                        MessagesTab.activate context model.messages
-
-                    else
-                        ( model.messages, Cmd.none )
-
-                ( fees, feesAsked ) =
-                    if Tabs.active tabs == FeesPanel then
-                        FeesTab.activate context model.fees
-
-                    else
-                        ( model.fees, Cmd.none )
+                ( next, asked ) =
+                    activate context { model | tabs = tabs }
             in
-            ( { model | tabs = tabs, messages = messages, fees = fees }, Cmd.batch [ Cmd.map FeesMsg feesAsked, Cmd.map TabsMsg cmd, Cmd.map MessagesMsg asked ], NoEffect )
+            ( next
+            , Cmd.batch [ Cmd.map TabsMsg cmd, asked ]
+            , if Tabs.active tabs == Tabs.active model.tabs then
+                NoEffect
+
+              else
+                ReplaceUrl (Query.withTab tabNames (Tabs.active tabs) (Route.href (Route.GuardianDetail model.id)))
+            )
 
         ChildrenMsg inner ->
             let
@@ -536,7 +566,7 @@ childColumns settings locale =
     [ Table.text (Table.columnId "name") (People.name locale) .name [ Table.minWidth 200, Table.cell (\c -> ListKit.link settings (Route.StudentDetail c.id) c.name) ]
     , Table.text (Table.columnId "number") (People.number locale) .number [ Table.width 130 ]
     , Table.text (Table.columnId "group") (People.groupLabel locale) .group [ Table.width 100 ]
-    , Table.text (Table.columnId "relation") (text locale "Relasjon" "Relation") (\c -> relationName locale c.relation) [ Table.width 120 ]
+    , Table.text (Table.columnId "relation") (text locale "Relasjon" "Relation") (\c -> People.relationName locale c.relation) [ Table.width 120 ]
     , Table.text (Table.columnId "primary") (People.primaryGuardian locale) (\c -> primaryText locale c) [ Table.width 140 ]
     ]
 
@@ -548,22 +578,6 @@ primaryText locale c =
 
     else
         ""
-
-
-relationName : Locale -> String -> String
-relationName locale relation =
-    case relation of
-        "mother" ->
-            text locale "Mor" "Mother"
-
-        "father" ->
-            text locale "Far" "Father"
-
-        "guardian" ->
-            Copy.guardian locale
-
-        _ ->
-            text locale "Annen" "Other"
 
 
 {-| The History tab: the audit trail of the guardian, newest first, with the fields each change touched.

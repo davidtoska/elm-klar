@@ -35,7 +35,9 @@ import Klar.Table as Table
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.CoverSpec as Spec
+import Page.TimetableChange as TimetableChange
 import Page.TimetableLesson exposing (longDate, text)
+import Plural
 import Route
 import RouteTitle
 import Timetable
@@ -53,7 +55,7 @@ type alias Model =
     , drawer : Drawer.State
     , form : Form.State ()
     , keys : Api.Keys
-    , failure : Maybe String
+    , refused : Maybe ( Int, String )
     }
 
 
@@ -101,7 +103,7 @@ init context nonce =
       , drawer = Drawer.init "cover-drawer"
       , form = Form.init Spec.form |> Form.markClean
       , keys = Api.initKeys nonce
-      , failure = Nothing
+      , refused = Nothing
       }
     , Cmd.batch [ load context date, Ui.get context.settings "/api/timetable/teachers" Data.teachersDecoder GotTeachers ]
     )
@@ -172,7 +174,19 @@ update context msg model =
                 ( pick, cmd ) =
                     Select.update inner (pickOf id model)
             in
-            ( { model | picks = Dict.insert id pick model.picks }, Cmd.map (PickMsg id) cmd, NoEffect )
+            ( { model
+                | picks = Dict.insert id pick model.picks
+                , refused =
+                    -- another teacher for that lesson: what was wrong with the last one no longer holds
+                    if Select.value pick == Select.value (pickOf id model) then
+                        model.refused
+
+                    else
+                        Nothing
+              }
+            , Cmd.map (PickMsg id) cmd
+            , NoEffect
+            )
 
         Assign lesson ->
             case Dict.get lesson.id model.picks |> Maybe.andThen Select.value of
@@ -181,7 +195,7 @@ update context msg model =
                         ( key, keys ) =
                             Api.takeKey model.keys
                     in
-                    ( { model | keys = keys, assigning = Just lesson.id, failure = Nothing }
+                    ( { model | keys = keys, assigning = Just lesson.id, refused = Nothing }
                     , Api.request
                         { language = Context.language context.settings
                         , method = "PATCH"
@@ -220,7 +234,7 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { settled | failure = Just failure.message }, load context model.date, unauthorized failure )
+                    ( { settled | refused = Just ( id, refusal failure ) }, load context model.date, unauthorized failure )
 
         Retry ->
             ( { model | data = Remote.refresh model.data, teachers = Remote.refresh model.teachers }
@@ -320,6 +334,18 @@ update context msg model =
                     ( settled, Cmd.map FormMsg cmd, unauthorized failure )
 
 
+{-| Why the teacher could not take the lesson: a clash says each reason, any other refusal its message.
+-}
+refusal : Api.Failure -> String
+refusal failure =
+    case TimetableChange.clashOf failure |> Maybe.map .clashes of
+        Just (first :: rest) ->
+            List.map .message (first :: rest) |> String.join " "
+
+        _ ->
+            failure.message
+
+
 pickOf : Int -> Model -> Select.State Int
 pickOf id model =
     Dict.get id model.picks |> Maybe.withDefault (Select.init ("cover-pick-" ++ String.fromInt id))
@@ -351,12 +377,6 @@ view context model =
                 ]
             , badges = []
             }
-        , case model.failure of
-            Just message ->
-                Html.p [ Html.Attributes.id "cover-failure", Html.Attributes.attribute "role" "alert" ] [ Html.text message ]
-
-            Nothing ->
-                Html.text ""
         , Layout.grid [ Layout.minColumn 220, Layout.gap 4 ]
             [ tile (tx "Lærere borte" "Teachers away") "tile-away" (\d -> [ Stat.int (List.length d.absent) ])
             , tile (tx "Timer uten vikar" "Lessons without cover") "tile-uncovered" (\d -> [ Stat.int d.uncovered ])
@@ -398,8 +418,7 @@ absentList locale model =
                                     ++ ", "
                                     ++ reasonName locale a.reason
                                     ++ ", "
-                                    ++ String.fromInt a.lessons
-                                    ++ text locale " timer" " lessons"
+                                    ++ Plural.count locale a.lessons { nb = ( "time", "timer" ), en = ( "lesson", "lessons" ) }
                                 )
                             ]
                     )
@@ -419,11 +438,11 @@ columns settings model =
         tx nb en =
             text locale nb en
     in
-    [ Table.text (Table.columnId "period") (tx "Time" "Period") (\l -> String.fromInt l.period) [ Table.width 80, Table.unsortable ]
-    , Table.text (Table.columnId "time") (tx "Tid" "Time") (\l -> Timetable.clock l.startsMin ++ "–" ++ Timetable.clock l.endsMin) [ Table.width 130, Table.unsortable ]
-    , Table.text (Table.columnId "section") (tx "Gruppe" "Section") .section [ Table.minWidth 160, Table.unsortable ]
-    , Table.text (Table.columnId "room") (tx "Rom" "Room") .room [ Table.width 90, Table.unsortable ]
-    , Table.text (Table.columnId "teacher") (tx "Lærer" "Teacher") .teacher [ Table.minWidth 150, Table.unsortable ]
+    -- narrow facts first, so the choice of a teacher, the work of the page, shows without sideways scrolling
+    [ Table.text (Table.columnId "period") (tx "Time" "Period") (\l -> String.fromInt l.period ++ ", " ++ Timetable.clock l.startsMin ++ "–" ++ Timetable.clock l.endsMin) [ Table.width 130, Table.unsortable ]
+    , Table.text (Table.columnId "section") (tx "Gruppe" "Section") .section [ Table.width 170, Table.unsortable ]
+    , Table.text (Table.columnId "room") (tx "Rom" "Room") .room [ Table.width 75, Table.unsortable ]
+    , Table.text (Table.columnId "teacher") (tx "Lærer" "Teacher") .teacher [ Table.width 170, Table.unsortable ]
     , Table.text (Table.columnId "state")
         (tx "Vikar" "Cover")
         (\l -> l.substitute)
@@ -446,15 +465,24 @@ cover settings model l =
         options =
             List.map
                 (\f ->
-                    Select.option f.id f.name
-                        |> Select.withMeta (String.fromInt f.load ++ "/" ++ String.fromInt f.max)
-                        |> Select.withDescription
-                            (if f.sameDepartment then
+                    let
+                        department =
+                            if f.sameDepartment then
                                 tx "Samme avdeling" "Same department"
 
-                             else
+                            else
                                 tx "Annen avdeling" "Other department"
-                            )
+
+                        option =
+                            Select.option f.id f.name |> Select.withMeta (String.fromInt f.load ++ "/" ++ String.fromInt f.max)
+                    in
+                    if f.full then
+                        option
+                            |> Select.withDescription (department ++ tx ", har allerede maks antall timer denne uken" ", already at the weekly maximum")
+                            |> Select.disabledOption
+
+                    else
+                        Select.withDescription department option
                 )
                 l.free
     in
@@ -471,6 +499,17 @@ cover settings model l =
                 , Select.label (tx "Ledig lærer" "Free teacher")
                 , Select.labelHidden
                 , Select.placeholder (tx "Velg vikar" "Choose cover")
+                , Select.errorMaybe
+                    (model.refused
+                        |> Maybe.andThen
+                            (\( id, message ) ->
+                                if id == l.id then
+                                    Just message
+
+                                else
+                                    Nothing
+                            )
+                    )
                 , Select.settings settings
                 ]
                 (pickOf l.id model)

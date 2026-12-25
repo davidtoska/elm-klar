@@ -67,7 +67,15 @@ initAt context base id =
     , calendar =
         Calendar.init "student-attendance-calendar"
             |> Calendar.setMonths 3
-            |> (\c -> Settings.today context.settings |> Maybe.map (\d -> Calendar.setToday d c) |> Maybe.withDefault c)
+            |> (\c ->
+                    case Settings.today context.settings of
+                        Just today ->
+                            -- the last three months: this one is the third, not the first
+                            c |> Calendar.setToday today |> Calendar.showDate (Date.addMonths -2 today)
+
+                        Nothing ->
+                            c
+               )
     , weekTable = Table.init "student-attendance-week"
     , courseTable = Table.init "student-attendance-courses"
     }
@@ -190,9 +198,9 @@ view context model =
             )
         , Card.view [ Card.title (text locale "Uken" "The week"), Card.headingLevel 2 ]
             (weekCard settings model)
-        , Card.view [ Card.title (text locale "Ufravær per fag" "Undocumented absence per course"), Card.headingLevel 2 ]
+        , Card.view [ Card.title (text locale "Udokumentert fravær per fag" "Undocumented absence per course"), Card.headingLevel 2 ]
             [ Table.view CourseTableMsg
-                [ Table.ariaLabel (text locale "Ufravær per fag" "Undocumented absence per course")
+                [ Table.ariaLabel (text locale "Udokumentert fravær per fag" "Undocumented absence per course")
                 , Table.settings settings
                 , Table.columns (courseColumns settings)
                 , Table.rowId Ids.int .sectionId
@@ -227,7 +235,7 @@ summary settings model data =
     in
     [ DescriptionList.view [ DescriptionList.columns 3, DescriptionList.settings settings ]
         [ DescriptionList.text (text locale "Til stede" "Present") (String.fromInt data.counts.present)
-        , DescriptionList.text (text locale "Ufravær" "Absent") (String.fromInt data.counts.absent)
+        , DescriptionList.text (text locale "Udokumentert fravær" "Absent") (String.fromInt data.counts.absent)
         , DescriptionList.text (text locale "For sent" "Late") (String.fromInt data.counts.late)
         , DescriptionList.text (text locale "Dokumentert fravær" "Excused") (String.fromInt data.counts.excused)
         , DescriptionList.text (text locale "Skoleaktivitet" "School activity") (String.fromInt data.counts.activity)
@@ -357,7 +365,7 @@ statusName locale status =
             text locale "til stede" "present"
 
         Absent ->
-            text locale "ufravær" "absent"
+            text locale "udokumentert fravær" "absent"
 
         Late ->
             text locale "for sent" "late"
@@ -390,7 +398,7 @@ courseColumns settings =
     in
     [ Table.text (Table.columnId "section") (text locale "Gruppe" "Section") .section [ Table.minWidth 180 ]
     , Table.int (Table.columnId "marks") (text locale "Timer ført" "Lessons held") .marks [ Table.alignRight, Table.width 120 ]
-    , Table.int (Table.columnId "absent") (text locale "Ufravær" "Absent") .absent [ Table.alignRight, Table.width 100 ]
+    , Table.int (Table.columnId "absent") (text locale "Udokumentert fravær" "Absent") .absent [ Table.alignRight, Table.width 190 ]
     , Table.text (Table.columnId "share") (text locale "Andel" "Share") share [ Table.alignRight, Table.width 100 ]
     , Table.text (Table.columnId "limit") (text locale "Grense" "Limit") (\c -> limitText c) [ Table.minWidth 220, Table.unsortable, Table.cell limit ]
     ]
