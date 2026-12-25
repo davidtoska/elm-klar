@@ -285,3 +285,37 @@ test('Escape asks before a typed sprint is dropped (tracker-2-7)', { timeout: 18
   await page.wait('!document.querySelector("[role=dialog], [role=alertdialog]")', 'both to close');
   assert.deepEqual(problems(page, refusals), []);
 });
+
+test('a sprint is planned, edited and started on one page without a reload (tracker-r-1)', { timeout: 240000 }, async () => {
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, server.url, people.ivar);
+  const ivar = await apiSignIn(server.url, people.ivar);
+  const sprints = (await api(server.url, ivar, 'GET', '/api/sprints?pageSize=100')).body.items;
+  const planned = sprints.find(s => s.state === 'planned' && !sprints.some(o => o.state === 'active' && o.projectId === s.projectId)) ?? sprints.find(s => s.state === 'planned');
+  for (const running of sprints.filter(s => s.state === 'active' && s.projectId === planned.projectId)) {
+    assert.equal((await api(server.url, ivar, 'POST', `/api/sprints/${running.id}/close`, {})).status, 200);
+  }
+  const now = async () => (await api(server.url, ivar, 'GET', `/api/sprints/${planned.id}`)).body;
+  const issues = async () => (await api(server.url, ivar, 'GET', `/api/issues?sprint=${planned.id}&pageSize=200`)).body.total;
+  await goto(page, `${server.url}/sprints/${planned.id}/plan`);
+  await page.wait('document.querySelectorAll("tbody input[type=checkbox]").length > 0', 'the backlog');
+  const before = await issues();
+  await page.click('tbody input[type=checkbox]');
+  await page.click('#plan-add');
+  await page.wait('!!document.querySelector("#plan-undo")', 'the issue in the sprint');
+  assert.equal(await issues(), before + 1);
+  // The first write of the page after the first write of the plan: each has its own Idempotency-Key.
+  await page.click('main button', 'Edit');
+  await page.wait('!!document.querySelector("[role=dialog] #sprint-save")', 'the form');
+  const goal = await page.evaluate('Array.from(document.querySelectorAll("[role=dialog] label")).find(l => l.innerText.trim().startsWith("Goal")).htmlFor');
+  await page.text(`[id="${goal}"]`, 'Planned in one go');
+  await page.click('#sprint-save');
+  await page.wait('!document.querySelector("[role=dialog]")', 'the form to close');
+  assert.equal((await now()).goal, 'Planned in one go');
+  await page.click('main button', 'Start sprint');
+  await page.wait('!!document.querySelector("[role=alertdialog]")', 'the question');
+  await clickInDialog('Start sprint');
+  await page.wait('!document.querySelector("[role=alertdialog]")', 'the sprint to start');
+  assert.equal((await now()).state, 'active');
+  assert.deepEqual(problems(page, refusals), []);
+});

@@ -2,6 +2,7 @@ module Page.Account exposing
     ( Model
     , Msg
     , init
+    , isDirty
     , update
     , view
     )
@@ -94,6 +95,18 @@ load =
         [ Api.get "profile" Wire.profileDecoder ProfileGot
         , Api.get "notification-settings" Wire.settingsDecoder KindsGot
         ]
+
+
+{-| The name, the title or the colour is not what the server holds, for Main's `LeaveGuard`.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    case Remote.toMaybe model.profile of
+        Just p ->
+            model.name /= p.name || model.title /= p.title || model.color /= p.color
+
+        Nothing ->
+            False
 
 
 expired : Result Failure a -> List Out
@@ -266,12 +279,7 @@ profileView ctx model =
             Dict.get name model.errors
 
         dirty =
-            case model.profile of
-                Remote.Loaded p ->
-                    model.name /= p.name || model.title /= p.title || model.color /= p.color
-
-                _ ->
-                    False
+            isDirty model
     in
     Card.view [ Card.title (Text.tabProfile l) ]
         (RemoteView.view [ RemoteView.id "profile", RemoteView.onRetry Reload, RemoteView.settings settings ]
@@ -359,7 +367,7 @@ shortcutsView ctx =
             Settings.locale settings
 
         all =
-            Shortcuts.all l { palette = (), help = (), create = (), search = (), undo = (), go = \_ -> () }
+            Shortcuts.all ctx.can l { palette = (), help = (), create = (), search = (), undo = (), go = \_ -> () }
 
         groups =
             List.foldr

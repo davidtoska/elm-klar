@@ -9,12 +9,13 @@ import Api exposing (Session)
 import AppView
 import Browser
 import Browser.Navigation as Nav
-import Driver exposing (addressOfTarget, carryOut, clearPages, endSession, enterRoute, guardForm, guardIssue, guardProjects, guardWorkspace, listKeysAfter, listReturnAfter, loadViews, step, storeProject, trackProject, withNav)
+import Driver exposing (addressOfTarget, carryOut, clearPages, endSession, enterRoute, guardAccount, guardForm, guardIssue, guardProjects, guardWorkspace, listKeysAfter, listReturnAfter, loadViews, step, storeProject, trackProject, withNav)
 import Events
 import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.AppShell as AppShell
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
 import Klar.Settings as Settings
@@ -113,6 +114,7 @@ init flags url key =
       , recent = []
       , views = []
       , live = Live.blank (seedOf flags)
+      , refreshAsk = ConfirmDialog.init "refresh-ask"
       }
     , Cmd.batch [ setLang (languageOf settings), Api.getIn (languageOf settings) "session" Api.sessionDecoder SessionReply, Cmd.map SignInMsg signInCmd ]
     )
@@ -429,6 +431,7 @@ update msg model =
 
         AccountMsg inner ->
             step .account (\p s -> { s | account = Just p }) AccountMsg Account.update inner model
+                |> Tuple.mapFirst guardAccount
 
         AdminMsg inner ->
             step .admin (\p s -> { s | admin = Just p }) AdminMsg Admin.update inner model
@@ -441,16 +444,30 @@ update msg model =
             LiveGlue.apply events { model | live = live } |> Tuple.mapSecond (\extra -> Cmd.batch [ Cmd.map LiveMsg cmd, extra ])
 
         RefreshPage ->
-            let
-                fresh =
-                    { model | live = Live.clearStale model.live }
-            in
             case ( model.route, model.pages.issue |> Maybe.andThen Issue.refreshMsg ) of
                 ( IssueRoute _, Just inner ) ->
-                    update (IssueMsg inner) fresh
+                    update (IssueMsg inner) { model | live = Live.clearStale model.live } |> toContent
 
                 _ ->
-                    enterRoute (clearPages fresh)
+                    if LeaveGuard.isDirty model.guard then
+                        let
+                            ( ask, cmd ) =
+                                ConfirmDialog.open "stale-refresh" model.refreshAsk
+                        in
+                        ( { model | refreshAsk = ask }, Cmd.map RefreshAskMsg cmd )
+
+                    else
+                        update RefreshAnyway model
+
+        RefreshAskMsg inner ->
+            let
+                ( ask, cmd ) =
+                    ConfirmDialog.update inner model.refreshAsk
+            in
+            ( { model | refreshAsk = ask }, Cmd.map RefreshAskMsg cmd )
+
+        RefreshAnyway ->
+            enterRoute (clearPages { model | refreshAsk = Tuple.first (ConfirmDialog.close model.refreshAsk) }) |> toContent
 
         PreferencesSaved _ ->
             ( model, Cmd.none )
@@ -460,6 +477,13 @@ update msg model =
 
         Tick now ->
             ( { model | settings = Settings.withNow now model.settings }, Cmd.none )
+
+
+{-| The Refresh button goes with the notice: the keyboard goes on in the page.
+-}
+toContent : ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+toContent ( model, cmd ) =
+    ( model, Cmd.batch [ cmd, Cmd.map ShellMsg (AppShell.goToContent model.shell) ] )
 
 
 followLink : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )

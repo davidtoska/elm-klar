@@ -119,6 +119,8 @@ func (h *history) push(e *histEvent) {
 
 func (p *seedProject) category(status string) string { return p.flow[p.indexOf(status)].cat }
 
+func (p *seedProject) statusName(status string) string { return p.flow[p.indexOf(status)].name }
+
 func (s *seeder) userName(id int64) string {
 	if id <= 0 || int(id) > len(s.users) {
 		return ""
@@ -216,6 +218,9 @@ func (h *history) change(is *seedIssue, actor int64, field, old, new string, t t
 	is.ver++
 	is.updated = t
 	h.activity = append(h.activity, actRow{issue: is.id, actor: actor, kind: "changed", field: field, old: old, new: new, at: t, version: is.ver})
+	if field == "status" { // the audit log and the notifications name a status, the history keeps its key
+		old, new = is.p.statusName(old), is.p.statusName(new)
+	}
 	if !t.Before(h.auditFrom) && (field != "status" || h.s.rng.IntN(100) < 45) {
 		h.audit = append(h.audit, auditRow{at: t, user: actor, action: "update", entity: "issue", entityID: is.id,
 			summary: fmt.Sprintf("%s: %s %s -> %s", is.keyText(), field, orDash(old), orDash(new))})

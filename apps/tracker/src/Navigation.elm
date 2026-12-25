@@ -1,4 +1,4 @@
-module Navigation exposing (Entry(..), currentProject, entries, entryOf, home, refused, routeAllowed)
+module Navigation exposing (Entry(..), allowed, currentProject, entries, entryOf, home, refused, routeAllowed)
 
 {-| The side navigation: which entry a route belongs to, and which routes a person may open.
 -}
@@ -379,10 +379,22 @@ is asked of the server, which decides for itself.
 -}
 refused : Session -> Route -> Maybe String
 refused session route =
+    lacking (\permission -> Api.can permission session) route
+
+
+{-| `routeAllowed` for one who has the `can` of a `Context` and not the session.
+-}
+allowed : (String -> Bool) -> Route -> Bool
+allowed can route =
+    lacking can route == Nothing
+
+
+lacking : (String -> Bool) -> Route -> Maybe String
+lacking can route =
     permissionOf route
         |> Maybe.andThen
             (\permission ->
-                if Api.can permission session then
+                if can permission then
                     Nothing
 
                 else

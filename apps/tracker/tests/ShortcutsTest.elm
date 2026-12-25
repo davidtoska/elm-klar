@@ -14,14 +14,31 @@ actions =
     { palette = (), help = (), create = (), search = (), undo = (), go = \_ -> () }
 
 
+{-| What the `g` sequences of a person with these permissions say.
+-}
+goesTo : List String -> List String
+goesTo permissions =
+    Shortcuts.all (\permission -> List.member permission permissions) Locale.en actions
+        |> List.map Shortcut.labelOf
+        |> List.filter (String.startsWith "Go to")
+
+
 suite : Test
 suite =
     describe "the frame"
         [ test "no shortcut of the one list hides another" <|
             \_ ->
-                Shortcut.conflicts (Shortcuts.all Locale.en actions)
+                Shortcut.conflicts (Shortcuts.all (\_ -> True) Locale.en actions)
                     |> List.map .label
                     |> Expect.equal []
+        , test "a viewer is told of no key that writes or opens a page they may not see" <|
+            \_ ->
+                goesTo [ "report.read" ]
+                    |> Expect.equal [ "Go to the dashboard", "Go to all issues", "Go to the backlog", "Go to the board", "Go to sprints", "Go to the roadmap", "Go to projects", "Go to activity", "Go to flow and cycle time", "Go to the calendar" ]
+        , test "a customer goes to the issues only" <|
+            \_ ->
+                goesTo [ "issue.create", "issue.editOwn" ]
+                    |> Expect.equal [ "Go to all issues" ]
         , test "a project route changes the current project" <|
             \_ ->
                 Navigation.currentProject (Just "API") (IssueRoute "web-5")

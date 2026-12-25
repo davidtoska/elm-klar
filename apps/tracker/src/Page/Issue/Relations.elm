@@ -21,6 +21,7 @@ import Copy.Bulk as Bulk
 import Copy.Discussion as D
 import Dict
 import Html exposing (Html)
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -142,21 +143,24 @@ update ctx msg model =
                 ( key, keyed ) =
                     nextKey ctx model
             in
-            ( { keyed | linkBusy = True, linkProblem = Nothing }, Api.Issues.deleteLink id key (LinkRemoved model.generation), [] )
+            ( { keyed | linkBusy = True, linkProblem = Nothing }, Api.Issues.deleteLink id key (LinkRemoved model.generation id), [] )
 
-        LinkRemoved generation (Ok detail) ->
+        LinkRemoved generation id (Ok detail) ->
             if generation /= model.generation then
                 ( model, Cmd.none, [] )
 
             else
-                ( syncControls detail { model | detail = Remote.settle model.detail (Ok detail), linkBusy = False }, Cmd.none, [] )
+                ( syncControls detail { model | detail = Remote.settle model.detail (Ok detail), linkBusy = False }
+                , Klar.focus (afterRemoval id (Remote.toMaybe model.detail |> Maybe.map .links |> Maybe.withDefault []) detail.links) NoFocus
+                , []
+                )
 
-        LinkRemoved generation (Err failure) ->
+        LinkRemoved generation id (Err failure) ->
             if generation /= model.generation then
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | linkBusy = False, linkProblem = Just failure.message }, Cmd.none, endedBy failure )
+                ( { model | linkBusy = False, linkProblem = Just failure.message }, Klar.focus (removeId id) NoFocus, endedBy failure )
 
         TriageAccept ->
             runTriage ctx "accept" "" { model | triaging = Just { action = "accept", text = "", busy = True, problem = Nothing } }
@@ -268,6 +272,28 @@ closedWith modal triaging =
 
             Nothing ->
                 Nothing
+
+
+{-| Where the keyboard goes when a relation is gone with its button: the button of the relation that
+took its place, or of the last one, or the picker of a new one.
+-}
+afterRemoval : Int -> List Link -> List Link -> String
+afterRemoval id before after =
+    let
+        place =
+            List.indexedMap Tuple.pair before |> List.filter (\( _, link ) -> link.id == id) |> List.head |> Maybe.map Tuple.first |> Maybe.withDefault 0
+    in
+    case List.head (List.drop (min place (List.length after - 1)) after) of
+        Just link ->
+            removeId link.id
+
+        Nothing ->
+            "issue-link-target"
+
+
+removeId : Int -> String
+removeId id =
+    "remove-link-" ++ String.fromInt id
 
 
 keepHits : Remote.Remote (List a) -> Remote.Remote (List a)
@@ -532,7 +558,7 @@ linkRow ctx model detail editable link =
                )
             ++ (if editable then
                     [ Button.view
-                        [ Button.id ("remove-link-" ++ String.fromInt link.id)
+                        [ Button.id (removeId link.id)
                         , Button.small
                         , Button.disabled model.linkBusy
                         , Button.onClick (RemoveLink link.id)

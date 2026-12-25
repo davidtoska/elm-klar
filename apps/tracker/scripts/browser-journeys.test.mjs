@@ -639,8 +639,14 @@ test('a customer searches, and no staff page opens by address or by key (tracker
   }
   await goto(page, server.url + '/issues');
   await heading('My requests');
-  await pressUntil([['g', 71], ['b', 66]], 'location.pathname === "/board"', 'g b');
-  await heading('No access');
+  // The key of a page he may not open does nothing (tracker-r-6); one he may open still goes there.
+  await press('g', 71);
+  await press('b', 66);
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.equal(await page.evaluate('location.pathname'), '/issues', 'g b goes nowhere');
+  await goto(page, server.url + '/inbox');
+  await pressUntil([['g', 71], ['i', 73]], 'location.pathname === "/issues"', 'g i');
+  await heading('My requests');
   assert.deepEqual(problems(page, refusals), []);
 });
 
@@ -726,5 +732,124 @@ test('an accepted issue and a move read as sentences in Norwegian (tracker-1-9, 
     await pressButton('English');
     await see(page, 'Inbox');
   }
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+// The cases below are the recheck of the same day (tracker-1-8 again, tracker-r-3, r-4, r-6).
+async function changedByAda(issue, set) {
+  const ada = await apiSignIn(server.url, people.ada);
+  const now = (await api(server.url, ada, 'GET', `/api/issues/${issue.id}`)).body;
+  assert.equal((await api(server.url, ada, 'PATCH', `/api/issues/${issue.id}`, { version: now.version, set })).status, 200);
+  await page.wait('!!document.querySelector("#stale-refresh")', 'the stale notice');
+}
+const valueOf = id => page.evaluate(`document.getElementById('${id}')?.value`);
+
+test('Refresh keeps the comment and the description being written, and a description someone else changed is still a conflict (tracker-1-8)', { timeout: 240000 }, async () => {
+  const { cookie, issue } = await newIssue('Two texts to keep');
+  const description = async () => (await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body.description;
+  await openIssue(people.mia, issue.key);
+  await page.text('#issue-thread-draft', 'Half a comment');
+  await page.click('#edit-description');
+  await page.wait('!!document.querySelector("#issue-description-editor")', 'the editor');
+  await page.text('#issue-description-editor', 'Half a description');
+  await changedByAda(issue, { priority: 'urgent' });
+  await see(page, 'you are asked first if something you typed would be lost');
+  await page.click('#stale-refresh');
+  await page.wait('document.querySelector("#issue-priority").innerText.includes("Urgent")', 'the newest data');
+  assert.deepEqual([await valueOf('issue-thread-draft'), await valueOf('issue-description-editor')], ['Half a comment', 'Half a description']);
+  assert.ok(await page.evaluate('document.activeElement !== document.body'), 'the focus is in the page');
+  await page.click('#save-description');
+  await page.wait('!document.querySelector("#issue-description-editor")', 'the description to be saved');
+  assert.equal(await description(), 'Half a description');
+  // The same field: Refresh has read Ada's text, and saving over it must still ask.
+  await page.click('#edit-description');
+  await page.wait('!!document.querySelector("#issue-description-editor")', 'the editor again');
+  await page.text('#issue-description-editor', 'Written by Mia');
+  await changedByAda(issue, { description: 'Written by Ada' });
+  await page.click('#stale-refresh');
+  await page.wait('!document.querySelector("#stale-refresh") && !document.querySelector("[aria-busy=true]")', 'the refresh');
+  await page.click('#save-description');
+  await page.wait('!!document.querySelector("#keep-mine")', 'the conflict');
+  assert.equal(await description(), 'Written by Ada', 'nothing is written before the answer');
+  await page.click('#keep-mine');
+  await page.wait('!document.querySelector("#issue-description-editor")', 'the answer to be saved');
+  assert.equal(await description(), 'Written by Mia');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('Refresh asks before a form or a changed comment loses its text (tracker-1-8)', { timeout: 240000 }, async () => {
+  const { cookie, issue } = await newIssue('A form to keep');
+  assert.equal((await api(server.url, cookie, 'POST', `/api/issues/${issue.id}/comments`, { body: 'Posted' })).status, 201);
+  const asked = '!!document.querySelector("[role=alertdialog]")';
+  await openIssue(people.mia, issue.key);
+  await page.click('[id^="comment-edit-"]');
+  await page.text('#edit-comment-text', 'Posted, and changed');
+  await changedByAda(issue, { priority: 'high' });
+  await page.click('#stale-refresh');
+  await page.wait(asked, 'the question');
+  await pressButton('Keep editing');
+  await page.wait('!document.querySelector("[role=alertdialog]")', 'the question to close');
+  assert.equal(await valueOf('edit-comment-text'), 'Posted, and changed');
+  await page.click('#stale-refresh');
+  await page.click('[role=alertdialog] button', 'Refresh');
+  await page.wait('!document.querySelector("#edit-comment-text") && document.querySelector("#issue-priority")?.innerText.includes("High")', 'the newest data');
+
+  await goto(page, `${server.url}/issues/${issue.key}/edit`);
+  await page.wait('document.querySelector("#issue-title")?.value === "A form to keep"', 'the form');
+  await page.text('#issue-title', 'A longer title');
+  await changedByAda(issue, { priority: 'low' });
+  await page.click('#stale-refresh');
+  await page.wait(asked, 'the question of the form');
+  await pressButton('Keep editing');
+  assert.equal(await valueOf('issue-title'), 'A longer title');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('the keyboard stays in Relations when one is removed (tracker-r-4)', { timeout: 240000 }, async () => {
+  const { cookie, issue } = await newIssue('Three relations');
+  for (const key of ['WEB-3', 'WEB-4', 'WEB-5']) assert.ok((await api(server.url, cookie, 'POST', `/api/issues/${issue.id}/links`, { kind: 'relates', target: key })).status < 300);
+  await openIssue(people.mia, issue.key);
+  await page.wait('document.querySelectorAll("[id^=remove-link-]").length === 3', 'the relations');
+  const ids = await page.evaluate('Array.from(document.querySelectorAll("[id^=remove-link-]")).map(e => e.id)');
+  const removed = async (id, next) => {
+    await page.evaluate(`document.getElementById('${id}').focus()`);
+    await page.key('Enter');
+    await page.wait(`!document.getElementById('${id}') && document.activeElement.id === '${next}'`, `the focus on ${next}`);
+  };
+  await removed(ids[1], ids[2]);
+  await removed(ids[2], ids[0]);
+  await removed(ids[0], 'issue-link-target');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('a customer is offered no project to switch to, and the keys listed are the ones a person may use (tracker-r-3, r-6)', { timeout: 240000 }, async () => {
+  const listed = async () => {
+    await pressUntil([['?', 191]], '!!document.querySelector("#shortcut-help, [role=dialog]")', 'the list of keys');
+    const text = await page.evaluate('document.querySelector("[role=dialog]").innerText');
+    await page.key('Escape');
+    await page.wait('!document.querySelector("[role=dialog]")', 'the list to close');
+    return ['audit log', 'the trash', 'import', 'triage', 'the board', 'Create an issue'].filter(name => text.includes(name));
+  };
+  await freshSession();
+  await signIn(page, server.url, people.gus);
+  await heading('My requests');
+  await pressUntil([['k', 75, 2]], '!!document.querySelector("[role=dialog] input")', 'the palette');
+  await page.wait('document.querySelector("[role=dialog]").innerText.includes("Go to all issues")', 'the commands');
+  await page.send('Input.insertText', { text: 'SUP' });
+  await page.wait('document.querySelector("[role=dialog]").innerText.includes("See all results")', 'the search');
+  await page.wait('!document.querySelector("[role=dialog] [aria-busy=true]")', 'the answer');
+  assert.equal(await page.evaluate('/Switch project/.test(document.querySelector("[role=dialog]").innerText)'), false);
+  await page.key('Enter');
+  await page.wait('location.pathname === "/search"', 'Enter to search');
+  await goto(page, server.url + '/issues');
+  await heading('My requests');
+  assert.deepEqual(await listed(), ['Create an issue']);
+  await goto(page, server.url + '/settings/shortcuts');
+  await see(page, 'Go to all issues');
+  assert.equal(await page.evaluate('/audit log|triage|the trash/.test(document.querySelector("main").innerText)'), false);
+  await freshSession();
+  await signIn(page, server.url, people.vera);
+  await heading('Home');
+  assert.deepEqual(await listed(), ['the board']);
   assert.deepEqual(problems(page, refusals), []);
 });

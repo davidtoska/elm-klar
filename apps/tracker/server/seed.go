@@ -10,7 +10,7 @@ import (
 
 // seedVersion is written to meta.seed_version. A database seeded by other code is never reset by
 // startup: with --demo the server prints the reset instruction and exits (checkSeedVersion).
-const seedVersion = "6"
+const seedVersion = "7"
 
 // seedConfig is the size of the demo company. Issues is the number of issues including the hand-written
 // core; the other numbers follow from it: the full size (30 000 issues) has 90 people, 12 projects,

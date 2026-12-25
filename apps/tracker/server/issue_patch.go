@@ -197,7 +197,7 @@ func (s *Server) patchIssue(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if err := c.Audit("update", "issue", id, "Updated "+rec.key(), changeDetail(c, diff)); err != nil {
+	if err := c.Audit("update", "issue", id, "Updated "+rec.key(), issueChange(c, rec.Project, diff)); err != nil {
 		return nil, err
 	}
 	return answer(c, id, merged)
@@ -319,11 +319,11 @@ func (s *Server) setWatch(c *Ctx, on bool) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	verb := "watch"
+	verb, said := "watch", "Watches "
 	if !on {
-		verb = "unwatch"
+		verb, said = "unwatch", "Stopped watching "
 	}
-	if err := c.Audit(verb, "issue", id, verb+" issue", request(c)); err != nil {
+	if err := c.Audit(verb, "issue", id, said+keyOf(c.DB, id), request(c)); err != nil {
 		return nil, err
 	}
 	return answer(c, id, nil)

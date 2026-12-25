@@ -221,8 +221,8 @@ overlay ctx input model =
                 Import ->
                     'm'
 
-        go target route label =
-            if input.allowed route then
+        go target label =
+            if input.allowed (Shortcuts.routeOf target) then
                 Just (pick label (GoTarget target) |> CommandPalette.withIcon Icon.arrowRight |> CommandPalette.withShortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char (keys target) ]))
 
             else
@@ -230,20 +230,20 @@ overlay ctx input model =
 
         navigation =
             List.filterMap identity
-                [ go Dashboard DashboardRoute (F.goDashboard l)
-                , go Issues BacklogRoute (F.goIssues l)
-                , go Backlog ProjectBacklogRoute (F.goBacklog l)
-                , go Board BoardRoute (F.goBoard l)
-                , go Sprints (SprintsRoute Route.SprintsListing) (F.goSprints l)
-                , go Roadmap (ProjectsRoute (Route.ProjectsRoadmap "")) (R.goRoadmap l)
-                , go Projects (ProjectsRoute Route.ProjectsListing) (F.goProjects l)
-                , go Activity ActivityRoute (F.goActivity l)
-                , go Audit (AdminRoute Route.AdminAudit) (F.goAudit l)
-                , go Flow (WorkspaceRoute Route.WorkspaceFlow) (Flow.goFlow l)
-                , go Calendar (WorkspaceRoute Route.WorkspaceCalendar) (R.goCalendar l)
-                , go Triage (WorkspaceRoute Route.WorkspaceTriage) (Triage.goTriage l)
-                , go Import (WorkspaceRoute Route.WorkspaceImport) (Import.goImport l)
-                , go Trash (WorkspaceRoute Route.WorkspaceTrash) (Flow.goTrash l)
+                [ go Dashboard (F.goDashboard l)
+                , go Issues (F.goIssues l)
+                , go Backlog (F.goBacklog l)
+                , go Board (F.goBoard l)
+                , go Sprints (F.goSprints l)
+                , go Roadmap (R.goRoadmap l)
+                , go Projects (F.goProjects l)
+                , go Activity (F.goActivity l)
+                , go Audit (F.goAudit l)
+                , go Flow (Flow.goFlow l)
+                , go Calendar (R.goCalendar l)
+                , go Triage (Triage.goTriage l)
+                , go Import (Import.goImport l)
+                , go Trash (Flow.goTrash l)
                 ]
 
         create =
@@ -260,24 +260,32 @@ overlay ctx input model =
         help =
             pick (F.helpLabel l) Help |> CommandPalette.withIcon Icon.help |> CommandPalette.withShortcut (Shortcut.char '?')
 
+        -- A project is chosen to work in it, and the board opens: nothing for one who may not see it.
+        switches =
+            input.allowed BoardRoute
+
         switch =
             model.projects
-                |> List.filter (\p -> argument == typed || Search.matches argument (p.key ++ " " ++ p.name))
+                |> List.filter (\p -> switches && (argument == typed || Search.matches argument (p.key ++ " " ++ p.name)))
                 |> List.map (\p -> pick (F.switchProject l (p.key ++ " " ++ p.name)) (Switch p.key) |> CommandPalette.withCommand (F.switchWord l) |> CommandPalette.withId ("switch-" ++ p.key))
 
         issueSection =
             case input.issue of
                 Just issue ->
-                    [ CommandPalette.section (F.sectionThisIssue l issue.key)
-                        (List.map
-                            (\u -> pick (F.assignTo l u.name) (OnIssue (Issue.assignMsg u.id)) |> CommandPalette.withCommand (F.assignWord l) |> CommandPalette.withId ("assign-" ++ String.fromInt u.id))
-                            (List.filter (\u -> argument == typed || Search.matches argument u.name) issue.people)
-                            ++ List.map
-                                (\m -> pick (F.moveTo l m.name) (OnIssue (Issue.moveMsg m.key)) |> CommandPalette.withCommand (F.statusWord l) |> CommandPalette.withId ("move-" ++ m.key))
-                                (List.filter (\m -> argument == typed || Search.matches argument m.name) issue.moves)
-                            ++ [ pick (F.editLabel l) (GoRoute (EditIssueRoute issue.key)) |> CommandPalette.withIcon Icon.edit ]
-                        )
-                    ]
+                    if not (input.allowed (EditIssueRoute issue.key)) then
+                        []
+
+                    else
+                        [ CommandPalette.section (F.sectionThisIssue l issue.key)
+                            (List.map
+                                (\u -> pick (F.assignTo l u.name) (OnIssue (Issue.assignMsg u.id)) |> CommandPalette.withCommand (F.assignWord l) |> CommandPalette.withId ("assign-" ++ String.fromInt u.id))
+                                (List.filter (\u -> argument == typed || Search.matches argument u.name) issue.people)
+                                ++ List.map
+                                    (\m -> pick (F.moveTo l m.name) (OnIssue (Issue.moveMsg m.key)) |> CommandPalette.withCommand (F.statusWord l) |> CommandPalette.withId ("move-" ++ m.key))
+                                    (List.filter (\m -> argument == typed || Search.matches argument m.name) issue.moves)
+                                ++ [ pick (F.editLabel l) (GoRoute (EditIssueRoute issue.key)) |> CommandPalette.withIcon Icon.edit ]
+                            )
+                        ]
 
                 Nothing ->
                     []
@@ -303,16 +311,23 @@ overlay ctx input model =
                 [ CommandPalette.remote (F.sectionIssues l) (Remote.map (.issues >> List.map issueItem) model.hits)
                     |> CommandPalette.onRetry Retry
                     |> CommandPalette.withEmptyText (F.searchNothing l)
-                , CommandPalette.remote (F.sectionProjects l) (Remote.map (.projects >> List.map projectItem) model.hits)
-                    |> CommandPalette.withEmptyText (F.searchNothing l)
-                , CommandPalette.section ""
-                    (if String.length typed >= 2 then
-                        [ pick (F.searchAll l typed) (SeeAll typed) |> CommandPalette.withIcon Icon.search |> CommandPalette.withId "see-all" ]
-
-                     else
-                        []
-                    )
                 ]
+                    ++ (if switches then
+                            [ CommandPalette.remote (F.sectionProjects l) (Remote.map (.projects >> List.map projectItem) model.hits)
+                                |> CommandPalette.withEmptyText (F.searchNothing l)
+                            ]
+
+                        else
+                            []
+                       )
+                    ++ [ CommandPalette.section ""
+                            (if String.length typed >= 2 then
+                                [ pick (F.searchAll l typed) (SeeAll typed) |> CommandPalette.withIcon Icon.search |> CommandPalette.withId "see-all" ]
+
+                             else
+                                []
+                            )
+                       ]
 
         issueItem i =
             pick i.key (GoRoute (IssueRoute i.key)) |> CommandPalette.withDescription i.title |> CommandPalette.withId ("issue-" ++ i.key)

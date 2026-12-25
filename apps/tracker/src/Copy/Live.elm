@@ -10,7 +10,9 @@ module Copy.Live exposing
     , itemTitle
     , kindHint
     , kindLabel
+    , liveFailing
     , liveLabel
+    , liveNot
     , livePaused
     , notificationsHint
     , openInbox
@@ -18,6 +20,8 @@ module Copy.Live exposing
     , profileConflict
     , profileHint
     , profileSaved
+    , refreshAskBody
+    , refreshAskTitle
     , refreshNow
     , resume
     , saveProfile
@@ -80,6 +84,16 @@ liveLabel l =
     pick l "Live" "Live"
 
 
+liveNot : Locale -> String
+liveNot l =
+    pick l "Not updated" "Ikke oppdatert"
+
+
+liveFailing : Locale -> String
+liveFailing l =
+    pick l "No answer from the server, so this page may be old. It is asked again every ten seconds. Press to pause." "Serveren svarer ikke, så siden kan være gammel. Den spørres igjen hvert tiende sekund. Trykk for å sette på pause."
+
+
 livePaused : Locale -> String
 livePaused l =
     pick l "Paused" "Pauset"
@@ -97,7 +111,17 @@ resume l =
 
 staleBody : Locale -> String
 staleBody l =
-    pick l "Someone changed things on this page. Refresh to see the newest data; nothing you typed is lost until you do." "Noen har endret noe på denne siden. Oppdater for å se nyeste data; det du har skrevet beholdes helt til du gjør det."
+    pick l "Someone changed things on this page. Refresh to see the newest data; you are asked first if something you typed would be lost." "Noen har endret noe på denne siden. Oppdater for å se nyeste data; du blir spurt først hvis noe du har skrevet, ville gått tapt."
+
+
+refreshAskTitle : Locale -> String
+refreshAskTitle l =
+    pick l "Refresh without saving?" "Oppdatere uten å lagre?"
+
+
+refreshAskBody : Locale -> String
+refreshAskBody l =
+    pick l "What you have typed on this page is not saved, and goes when the newest data is read." "Det du har skrevet på denne siden, er ikke lagret og forsvinner når de nyeste dataene hentes."
 
 
 refreshNow : Locale -> String

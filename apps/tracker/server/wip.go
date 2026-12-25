@@ -81,6 +81,7 @@ func checkWip(c *Ctx, rec *issueRec, from, to string, override bool, reason stri
 }
 
 func auditOverride(c *Ctx, rec *issueRec, to, reason string) error {
+	to = statusName(c.DB, rec.Project, to)
 	return c.Audit("board.override", "issue", rec.ID, fmt.Sprintf("Moved %s into %s over its WIP limit: %s", rec.key(), to, strings.TrimSpace(reason)),
 		map[string]string{"reason": strings.TrimSpace(reason), "status": to, "method": c.R.Method, "path": c.R.URL.Path})
 }
@@ -264,7 +265,7 @@ func (s *Server) moveCard(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if err = c.Audit("update", "issue", in.Issue, "Moved "+rec.key()+" to "+rec.Status, changeDetail(c, diff)); err != nil {
+	if err = c.Audit("update", "issue", in.Issue, "Moved "+rec.key()+" to "+statusName(c.DB, rec.Project, rec.Status), issueChange(c, rec.Project, diff)); err != nil {
 		return nil, err
 	}
 	return answer(c, in.Issue, nil)

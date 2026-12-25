@@ -37,7 +37,6 @@ import Json.Encode as E
 import Klar.CommentThread as Thread
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.InlineEdit as InlineEdit
-import Klar.Locale as Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Modal as Modal
 import Klar.MultiSelect as MultiSelect
@@ -118,6 +117,7 @@ init _ issueKey =
       , saves = Dict.empty
       , changes = Dict.empty
       , descEditor = Nothing
+      , descVersion = 0
       , conflict = Nothing
       , conflictModal = Modal.init "issue-conflict"
       , toasts = Toast.init "issue-toasts"
@@ -148,9 +148,9 @@ commands model =
             )
 
 
-{-| The keys of this page: they join the root's one list while the page is shown.
+{-| The keys of this page the person has use for: they join the root's one list while the page is shown.
 -}
-pageKeys : Locale -> List (Shortcut.Shortcut Msg)
+pageKeys : Context -> Model -> List (Shortcut.Shortcut Msg)
 pageKeys =
     pageShortcuts
 
@@ -207,16 +207,17 @@ isMissing model =
     Api.isMissing model.detail
 
 
-{-| Read everything again and keep the comment that is being written. Nothing while the description or
-a posted comment is open: that text belongs to the version it was opened on.
+{-| Read everything again and keep what is typed: the comment being written, and the description, which is
+still saved from the version it was opened on, so a change by someone else is a conflict and not lost.
+Nothing while a posted comment has been changed: its box goes with the list, so Main asks first.
 -}
 refreshMsg : Model -> Maybe Msg
 refreshMsg model =
-    if model.descEditor == Nothing && model.editing == Nothing then
-        Just Refresh
+    if Types.commentChanged model then
+        Nothing
 
     else
-        Nothing
+        Just Refresh
 
 
 
@@ -235,6 +236,11 @@ reload model =
         , comments = Remote.NotAsked
         , activity = Remote.NotAsked
         , commentProblem = Nothing
+
+        -- The answer of a write under way belongs to the generation before and is not waited for.
+        , commentBusy = False
+        , linkBusy = False
+        , saves = Dict.filter (\_ save -> save /= Saving) model.saves
       }
     , Api.Issues.detailByKey model.issueKey (DetailReply generation)
     )
@@ -375,7 +381,7 @@ update ctx msg model =
         RemoveLink _ ->
             Relations.update ctx msg model
 
-        LinkRemoved _ _ ->
+        LinkRemoved _ _ _ ->
             Relations.update ctx msg model
 
         TriageAccept ->
@@ -605,7 +611,7 @@ update ctx msg model =
                             editor =
                                 MarkdownEditor.init "issue-description-editor" |> MarkdownEditor.setValue d.description
                         in
-                        ( { model | descEditor = Just editor }, Cmd.map DescriptionMsg (MarkdownEditor.focus editor), [] )
+                        ( { model | descEditor = Just editor, descVersion = d.issue.version }, Cmd.map DescriptionMsg (MarkdownEditor.focus editor), [] )
 
                     else
                         ( model, Cmd.none, [] )

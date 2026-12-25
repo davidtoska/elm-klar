@@ -31,6 +31,7 @@ It was built in slices. See [SPEC.md](SPEC.md) for the target and
   `Settings.encodePreferences`), English and Norwegian.
 
 - **Role test (25 Dec 2026)**: two testers drove the app as all roles. One gate (`Navigation.refused`) answers an address a role may not have with the No access page before anything is asked for, and an unknown or hidden record is the page "This page does not exist". A guest reads neither the project pages nor the team's numbers, and gets no notification of an issue they may not see (`server/guest_view.go`). No estimate is told from 0. A comment, the new project and the dialogs ask before typed text is dropped (`Discard.elm`). The cases carry the testers' ids (`tracker-1-8`); what is left to the library is in FINDINGS.md, "The role test".
+- **Recheck of the role test (25 Dec 2026)**: Refresh in the "Someone changed things" notice keeps a comment and a description being written; the description is still saved from the version it was opened on, so a change by someone else is a conflict. A form and a changed comment ask first ("Refresh without saving?"). The sprint page, its plan and its report have an Idempotency-Key prefix each. The keys and the palette hold only what the person may use (`Shortcuts.all` takes `ctx.can`). The Live mark says "Not updated" while the poll gets no answer. The audit log names statuses and has no row for the remembered project (seed version 7: `node scripts/run.mjs --reset-demo`). The cases carry the ids `tracker-r-1` to `r-7`.
 - **Library update (25 Dec 2026)**: the app uses what Klar and klar-go gained after it was built, and its own copies are gone (`serve.go`, `connections.go`, `prepared.go`, most of `klar_gaps.go`). The flow report is a stacked area chart, the import grid has column widths, and `a` and `l` in the triage queue also work on a narrow screen. What Klar still lacks is in FINDINGS.md, "The library after three rounds".
 - **S28 (24 Dec 2026)**: the demo script as a browser case (`scripts/browser-demo.test.mjs`, J17, on the full seed). `s`, `a` and `p` on an issue scroll the field into sight before its list opens; the keys of the issue page are in both languages; `/` also works in the backlog and the users.
 - **S27 (24 Dec 2026)**: speed, embedded client, clean-up. Lists read a page in two steps (`server/paging.go`), migration 15 has the measured indexes, the seed builds its indexes at the end, `cleanup.go` runs every hour, `public/embed.go`.
@@ -75,9 +76,9 @@ Every line of plan section 11, with the command that measured it.
 | Largest Elm module; Go file | 800; 600 | `Page/Board.elm` 793; `projects.go` 589 | `wc -l` |
 | Seed | 30 000 issues, 180 000 activity rows, 15 s, 80 MB | 30 060, 190 000, 11.5 s, 75 MB | `TestFullSeedSize`, `scripts/perf.mjs` |
 | Roles | 5 roles, 8 demo users | 5, 8; allowed and refused for every write | `TestEveryWriteNeedsItsPermission` |
-| Go tests | 125+ functions, 70 %, `-short` in 20 s idle | 181, 85.6 %, 34 s on a loaded machine (not measured idle); 188 functions after the role test | `go test -cover`, `go test -short` |
-| elm-test | 25+ | 216 | `npm run test:elm` |
-| Browser | 16 common and J1-J17, under 6 minutes idle | 112 cases in 20 files; the time was not measured idle, and with 20 files it is longer | `npm run test:browser` |
+| Go tests | 125+ functions, 70 %, `-short` in 20 s idle | 181, 85.6 %, 34 s on a loaded machine (not measured idle); 189 functions after the role test | `go test -cover`, `go test -short` |
+| elm-test | 25+ | 218 | `npm run test:elm` |
+| Browser | 16 common and J1-J17, under 6 minutes idle | 119 cases in 20 files; the time was not measured idle, and with 20 files it is longer | `npm run test:browser` |
 | Speed | COMMON 2.6 and section 6 | all within, see Speed below | `node scripts/perf.mjs` |
 | klar-lint | 0 errors, 0 unverified warnings | 0, 0 (one finding verified by hand) | `klar-lint` |
 | **`main.js`** (`--optimize`) | **3.5 MB** | **6.8 MB: not met.** 1.1 MB over the wire with gzip | `ls`, `gzip` |

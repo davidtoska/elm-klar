@@ -24,6 +24,7 @@ import Context exposing (Context)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.AppShell as AppShell
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
@@ -88,6 +89,7 @@ type alias Model =
     , recent : List String
     , views : List Api.Views.Record
     , live : Live.Model
+    , refreshAsk : ConfirmDialog.State
     }
 
 
@@ -134,6 +136,8 @@ type Msg
     | AccountMsg Account.Msg
     | LiveMsg Live.Msg
     | RefreshPage
+    | RefreshAskMsg ConfirmDialog.Msg
+    | RefreshAnyway
     | PreferencesSaved (Result Failure D.Value)
     | DismissNotice
     | Tick Time.Posix
@@ -175,21 +179,25 @@ context model =
 shortcutsOf : Model -> List (Shortcut.Shortcut Msg)
 shortcutsOf model =
     let
+        ctx =
+            context model
+
         bulkKeys toMsg =
-            if (context model).can "issue.bulk" then
+            if ctx.can "issue.bulk" then
                 List.map (Shortcut.map toMsg) (Issues.pageKeys (localeOf model))
 
             else
                 []
     in
-    Shortcuts.all (localeOf model)
+    Shortcuts.all ctx.can
+        (localeOf model)
         { palette = OpenPalette, help = OpenHelp, create = OpenQuick, search = FocusSearch, undo = UndoNewest, go = GoTarget }
         ++ (case ( model.route, model.pages.workspace ) of
                 ( WorkspaceRoute _, Just page ) ->
                     List.map (Shortcut.map WorkspaceMsg) (Workspace.shortcuts (localeOf model) page)
 
                 ( IssueRoute _, _ ) ->
-                    List.map (Shortcut.map IssueMsg) (Issue.pageKeys (localeOf model))
+                    model.pages.issue |> Maybe.map (Issue.pageKeys ctx >> List.map (Shortcut.map IssueMsg)) |> Maybe.withDefault []
 
                 ( BacklogRoute, _ ) ->
                     bulkKeys IssuesMsg

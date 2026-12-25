@@ -110,7 +110,7 @@ start print ctx id =
         , planned = Remote.NotAsked
         , target = Select.init "sprint-report-target"
         , problem = Nothing
-        , keys = Api.newKeyBook ctx.keySeed
+        , keys = Api.newKeyBook (ctx.keySeed ++ "report-")
         , generation = 0
         }
 

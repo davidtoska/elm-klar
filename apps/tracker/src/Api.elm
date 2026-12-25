@@ -661,7 +661,9 @@ failureLine =
 
 {-| Idempotency-Keys of one page. The same body keeps its key, so a retry after a failure
 repeats the same write; another body gets a fresh key; keyDone forgets the key after a success
-so that a later identical write is a new write. The prefix is unique per page instance.
+so that a later identical write is a new write. The prefix is unique per key book: a page that holds
+two (the sprint page and its plan) adds a word of its own to the `keySeed` of each, or the first key
+of one is refused as the first key of the other.
 -}
 type alias KeyBook =
     { prefix : String, count : Int, last : Maybe ( String, String ) }

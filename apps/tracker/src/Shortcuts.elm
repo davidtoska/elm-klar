@@ -1,9 +1,10 @@
-module Shortcuts exposing (Actions, Target(..), all, searchBoxOf)
+module Shortcuts exposing (Actions, Target(..), all, routeOf, searchBoxOf)
 
 {-| The one list of the keys of the frame (COMMON 5.1): the palette, help, create, the search box of
 the page, and the `g` sequences. The command palette and the help sheet show this same list, and
 `Shortcut.conflicts` of it is empty (tests/ShortcutsTest.elm). The issue page keeps its own list
-for its own keys; none of them starts with `g`.
+for its own keys; none of them starts with `g`. A key the person has no use for (a page they may not
+open, a write they may not do) is not in the list, so it neither fires nor stands in the help.
 -}
 
 import Copy.Flow as Flow
@@ -13,6 +14,7 @@ import Copy.Roadmap as R
 import Copy.Triage as Triage
 import Klar.Locale exposing (Locale)
 import Klar.Shortcut as Shortcut exposing (Shortcut)
+import Navigation
 import Route exposing (Route(..), SprintsTarget(..))
 
 
@@ -45,28 +47,90 @@ type alias Actions msg =
     }
 
 
-all : Locale -> Actions msg -> List (Shortcut msg)
-all l a =
-    [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) (F.groupSearch l) (F.paletteLabel l) a.palette |> Shortcut.inInputs
-    , Shortcut.shortcut (Shortcut.char '?') (F.groupHelp l) (F.helpLabel l) a.help
-    , Shortcut.shortcut (Shortcut.char '/') (F.groupSearch l) (F.focusSearch l) a.search
-    , Shortcut.shortcut (Shortcut.mod (Shortcut.char 'z')) (F.groupHistory l) (F.undoLabel l) a.undo
-    , Shortcut.shortcut (Shortcut.char 'c') (F.groupCreate l) (F.newIssue l) a.create
-    , go l a Dashboard 'd' (F.goDashboard l)
-    , go l a Issues 'i' (F.goIssues l)
-    , go l a Backlog 'l' (F.goBacklog l)
-    , go l a Board 'b' (F.goBoard l)
-    , go l a Sprints 's' (F.goSprints l)
-    , go l a Roadmap 'r' (R.goRoadmap l)
-    , go l a Projects 'p' (F.goProjects l)
-    , go l a Activity 'a' (F.goActivity l)
-    , go l a Audit 'u' (F.goAudit l)
-    , go l a Flow 'f' (Flow.goFlow l)
-    , go l a Triage 't' (Triage.goTriage l)
-    , go l a Trash 'x' (Flow.goTrash l)
-    , go l a Calendar 'k' (R.goCalendar l)
-    , go l a Import 'm' (I.goImport l)
-    ]
+{-| The keys of one who holds the permissions `can` answers for.
+-}
+all : (String -> Bool) -> Locale -> Actions msg -> List (Shortcut msg)
+all can l a =
+    let
+        when allowed shortcut =
+            if allowed then
+                Just shortcut
+
+            else
+                Nothing
+
+        to target char label =
+            when (Navigation.allowed can (routeOf target)) (go l a target char label)
+    in
+    List.filterMap identity
+        [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) (F.groupSearch l) (F.paletteLabel l) a.palette |> Shortcut.inInputs |> Just
+        , Just <| Shortcut.shortcut (Shortcut.char '?') (F.groupHelp l) (F.helpLabel l) a.help
+        , Just <| Shortcut.shortcut (Shortcut.char '/') (F.groupSearch l) (F.focusSearch l) a.search
+        , when (can "issue.edit" || can "issue.editOwn") (Shortcut.shortcut (Shortcut.mod (Shortcut.char 'z')) (F.groupHistory l) (F.undoLabel l) a.undo)
+        , when (Navigation.allowed can NewIssueRoute) (Shortcut.shortcut (Shortcut.char 'c') (F.groupCreate l) (F.newIssue l) a.create)
+        , to Dashboard 'd' (F.goDashboard l)
+        , to Issues 'i' (F.goIssues l)
+        , to Backlog 'l' (F.goBacklog l)
+        , to Board 'b' (F.goBoard l)
+        , to Sprints 's' (F.goSprints l)
+        , to Roadmap 'r' (R.goRoadmap l)
+        , to Projects 'p' (F.goProjects l)
+        , to Activity 'a' (F.goActivity l)
+        , to Audit 'u' (F.goAudit l)
+        , to Flow 'f' (Flow.goFlow l)
+        , to Triage 't' (Triage.goTriage l)
+        , to Trash 'x' (Flow.goTrash l)
+        , to Calendar 'k' (R.goCalendar l)
+        , to Import 'm' (I.goImport l)
+        ]
+
+
+{-| The page a sequence opens, without the project of a project-bound one: what permission it needs.
+-}
+routeOf : Target -> Route
+routeOf target =
+    case target of
+        Dashboard ->
+            DashboardRoute
+
+        Issues ->
+            BacklogRoute
+
+        Backlog ->
+            ProjectBacklogRoute
+
+        Board ->
+            BoardRoute
+
+        Sprints ->
+            SprintsRoute SprintsListing
+
+        Roadmap ->
+            ProjectsRoute (Route.ProjectsRoadmap "")
+
+        Projects ->
+            ProjectsRoute Route.ProjectsListing
+
+        Activity ->
+            ActivityRoute
+
+        Audit ->
+            AdminRoute Route.AdminAudit
+
+        Flow ->
+            WorkspaceRoute Route.WorkspaceFlow
+
+        Trash ->
+            WorkspaceRoute Route.WorkspaceTrash
+
+        Triage ->
+            WorkspaceRoute Route.WorkspaceTriage
+
+        Calendar ->
+            WorkspaceRoute Route.WorkspaceCalendar
+
+        Import ->
+            WorkspaceRoute Route.WorkspaceImport
 
 
 go : Locale -> Actions msg -> Target -> Char -> String -> Shortcut msg

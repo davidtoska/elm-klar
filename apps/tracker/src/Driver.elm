@@ -4,6 +4,7 @@ module Driver exposing
     , clearPages
     , endSession
     , enterRoute
+    , guardAccount
     , guardForm
     , guardIssue
     , guardProjects
@@ -236,6 +237,13 @@ into toMsg set model ( page, cmd ) =
 guardIssue : Model -> Model
 guardIssue model =
     { model | guard = LeaveGuard.setDirty () (Maybe.map Issue.isDirty model.pages.issue |> Maybe.withDefault False) model.guard }
+
+
+{-| Tell the guard whether the profile holds changes that are not saved.
+-}
+guardAccount : Model -> Model
+guardAccount model =
+    { model | guard = LeaveGuard.setDirty () (Maybe.map Account.isDirty model.pages.account |> Maybe.withDefault False) model.guard }
 
 
 {-| Tell the guard whether the issue form holds unsaved work.

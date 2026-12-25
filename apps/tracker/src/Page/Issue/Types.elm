@@ -5,6 +5,7 @@ module Page.Issue.Types exposing
     , Save(..)
     , canEdit
     , canEditText
+    , commentChanged
     , isDirty
     , pageShortcuts
     , statusNameOf
@@ -24,12 +25,12 @@ import Json.Encode as E
 import Klar.CommentThread as Thread
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.InlineEdit as InlineEdit
-import Klar.Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Modal as Modal
 import Klar.MultiSelect as MultiSelect
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
+import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.Table as Table
 import Klar.Toast as Toast
@@ -92,6 +93,7 @@ type alias Model =
     , saves : Dict String Save
     , changes : Dict String Change
     , descEditor : Maybe MarkdownEditor.State
+    , descVersion : Int
     , conflict : Maybe { change : Change, theirs : String }
     , conflictModal : Modal.State
     , toasts : Toast.State Msg
@@ -124,7 +126,7 @@ type Msg
     | AddLink
     | LinkAdded Int (Result Failure IssueDetail)
     | RemoveLink Int
-    | LinkRemoved Int (Result Failure IssueDetail)
+    | LinkRemoved Int Int (Result Failure IssueDetail)
     | TriageAccept
     | TriageAsk String
     | TriageInput String
@@ -180,22 +182,36 @@ type Msg
     | NextIssue
 
 
-pageShortcuts : Locale -> List (Shortcut.Shortcut Msg)
-pageShortcuts l =
+{-| The keys of the page. Those that change something are there when the person may change it.
+-}
+pageShortcuts : Context -> Model -> List (Shortcut.Shortcut Msg)
+pageShortcuts ctx model =
     let
+        l =
+            Settings.locale ctx.settings
+
+        may rule keys =
+            if Maybe.map rule (Remote.toMaybe model.detail) |> Maybe.withDefault False then
+                keys
+
+            else
+                []
+
         key char en nb msg =
             Shortcut.shortcut (Shortcut.char char) (Copy.pick l "Issue" "Sak") (Copy.pick l en nb) msg
     in
-    [ key 's' "Change status" "Endre status" OpenStatus
-    , key 'a' "Change assignee" "Endre ansvarlig" OpenAssignee
-    , key 'p' "Change priority" "Endre prioritet" OpenPriority
-    , key 'e' "Edit the description" "Rediger beskrivelsen" EditDescription
-    , key 'w' "Watch or stop watching" "Følg eller slutt å følge" WatchToggle
-    , key 'm' "Write a comment" "Skriv en kommentar" FocusComment
-    , key 'u' "Back to the list" "Tilbake til listen" GoList
-    , key '[' "Previous issue of the list" "Forrige sak i listen" PrevIssue
-    , key ']' "Next issue of the list" "Neste sak i listen" NextIssue
-    ]
+    may (canEdit ctx)
+        [ key 's' "Change status" "Endre status" OpenStatus
+        , key 'a' "Change assignee" "Endre ansvarlig" OpenAssignee
+        , key 'p' "Change priority" "Endre prioritet" OpenPriority
+        ]
+        ++ may (canEditText ctx) [ key 'e' "Edit the description" "Rediger beskrivelsen" EditDescription ]
+        ++ [ key 'w' "Watch or stop watching" "Følg eller slutt å følge" WatchToggle ]
+        ++ may (\d -> ctx.can "issue.comment" && not d.archived) [ key 'm' "Write a comment" "Skriv en kommentar" FocusComment ]
+        ++ [ key 'u' "Back to the list" "Tilbake til listen" GoList
+           , key '[' "Previous issue of the list" "Forrige sak i listen" PrevIssue
+           , key ']' "Next issue of the list" "Neste sak i listen" NextIssue
+           ]
 
 
 {-| Unsaved work: a description that is not what the server holds, a comment that is being written,

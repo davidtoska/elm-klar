@@ -45,9 +45,6 @@ import Url.Builder
 init : Context -> SprintsTarget -> ( Model, Cmd Msg )
 init ctx target =
     let
-        prefix =
-            ctx.keySeed
-
         projectKey =
             ctx.currentProject
 
@@ -77,13 +74,13 @@ init ctx target =
             , discard = Discard.init "sprint-form-modal"
             , editing = Nothing
             , sprint = Remote.NotAsked
-            , plan = Plan.init prefix
+            , plan = Plan.init (ctx.keySeed ++ "plan-")
             , startDialog = ConfirmDialog.init "sprint-start-dialog"
             , closeDialog = ConfirmDialog.init "sprint-close-dialog"
             , actionProblem = Nothing
             , form = Form.init form
             , suggestion = Nothing
-            , keys = Api.newKeyBook prefix
+            , keys = Api.newKeyBook (ctx.keySeed ++ "sprint-")
             , generation = 0
             , report = report
             }

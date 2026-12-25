@@ -50,6 +50,7 @@ type alias Model =
     , paused : Bool
     , visible : Bool
     , asking : Bool
+    , failing : Bool
     , items : Remote (List Item)
     , unreadOnly : Bool
     , bell : Popover.State
@@ -95,6 +96,7 @@ blank seed =
     , paused = False
     , visible = True
     , asking = False
+    , failing = False
     , items = Remote.Loading
     , unreadOnly = False
     , bell = Popover.init "bell"
@@ -196,12 +198,13 @@ update l msg model =
                 ( { model | visible = visible }, Cmd.none, [] )
 
         Polled (Err failure) ->
-            ( { model | asking = False }, Cmd.none, expired (Err failure) )
+            -- The next tick asks again; until an answer comes the mark says that the page is not kept fresh.
+            ( { model | asking = False, failing = True }, Cmd.none, expired (Err failure) )
 
         Polled (Ok changes) ->
             let
                 moved =
-                    { model | asking = False, since = Just changes.latest, unread = changes.unread, untriaged = changes.untriaged }
+                    { model | asking = False, failing = False, since = Just changes.latest, unread = changes.unread, untriaged = changes.untriaged }
 
                 news =
                     changes.unread > model.unread && model.since /= Nothing
@@ -458,7 +461,8 @@ bell settings model =
         [ center settings "bell-list" model ]
 
 
-{-| The Live mark: a button that says whether the page follows the changes, and pauses it.
+{-| The Live mark: a button that says whether the page follows the changes, and pauses it. While the
+poll fails (no network, a server that is down) it says so instead of "Live".
 -}
 mark : Settings -> Model -> Html Msg
 mark settings model =
@@ -467,30 +471,43 @@ mark settings model =
             Settings.locale settings
     in
     Button.view
-        [ Button.ghost
-        , Button.small
-        , Button.onClick TogglePause
-        , Button.htmlAttrs
-            [ Html.Attributes.id "live-mark"
-            , Html.Attributes.attribute "aria-pressed"
-                (if model.paused then
-                    "true"
+        ((if model.failing && not model.paused then
+            [ Button.icon Icon.wifiOff ]
 
-                 else
-                    "false"
-                )
-            , Html.Attributes.title
-                (if model.paused then
-                    Text.resume l
+          else
+            []
+         )
+            ++ [ Button.ghost
+               , Button.small
+               , Button.onClick TogglePause
+               , Button.htmlAttrs
+                    [ Html.Attributes.id "live-mark"
+                    , Html.Attributes.attribute "aria-pressed"
+                        (if model.paused then
+                            "true"
 
-                 else
-                    Text.pause l
-                )
-            ]
-        , Button.settings settings
-        ]
+                         else
+                            "false"
+                        )
+                    , Html.Attributes.title
+                        (if model.paused then
+                            Text.resume l
+
+                         else if model.failing then
+                            Text.liveFailing l
+
+                         else
+                            Text.pause l
+                        )
+                    ]
+               , Button.settings settings
+               ]
+        )
         (if model.paused then
             Text.livePaused l
+
+         else if model.failing then
+            Text.liveNot l
 
          else
             Text.liveLabel l

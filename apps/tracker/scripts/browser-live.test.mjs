@@ -142,3 +142,32 @@ test('C16 live: a simulated company changes a dashboard number while a search bo
     await live.close();
   }
 });
+
+test('a changed profile asks before the page is left (tracker-r-2)', { timeout: 240000 }, async () => {
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, server.url, people.mia);
+  await goto(page, server.url + '/settings/profile');
+  await page.wait('!!document.getElementById("profile-name")?.value', 'the profile to load');
+  await page.text('#profile-title', 'Not saved yet');
+  await page.click('nav a[href="/"]');
+  await see(page, 'Leave without saving');
+  await page.click('[role=dialog] button, [role=alertdialog] button', 'Stay');
+  await page.wait('!document.body.innerText.includes("Leave without saving")', 'the question to close');
+  assert.equal(await page.evaluate('document.getElementById("profile-title").value'), 'Not saved yet');
+  await page.click('#profile-save');
+  await see(page, 'Profile saved.');
+  await page.click('nav a[href="/"]');
+  await page.wait('location.pathname === "/"', 'a saved profile to leave without a question');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('the Live mark says when the poll gets no answer, and Live again when it does (tracker-r-7)', { timeout: 240000 }, async () => {
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, server.url, people.mia);
+  const mark = text => page.wait(`document.getElementById('live-mark')?.innerText.trim() === ${JSON.stringify(text)}`, `the mark "${text}"`);
+  await mark('Live');
+  await page.setOffline(true);
+  try { await mark('Not updated'); } finally { await page.setOffline(false); }
+  await mark('Live');
+  assert.deepEqual(problems(page, /Failed to load resource|ERR_INTERNET_DISCONNECTED|status of 40[139]/), []);
+});

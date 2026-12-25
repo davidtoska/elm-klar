@@ -395,7 +395,7 @@ drawerBody ctx model row =
             Wire.changesOf row.detail
 
         diff =
-            Diff.fields (List.map (\c -> { label = c.field, before = Just c.from, after = Just c.to }) changes)
+            Diff.fields (List.map (\c -> { label = Copy.fieldName l c.field, before = Just c.from, after = Just c.to }) changes)
     in
     [ Layout.stack [ Layout.gap 4 ]
         [ DescriptionList.view [ DescriptionList.settings ctx.settings ]

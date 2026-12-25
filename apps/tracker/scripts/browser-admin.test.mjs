@@ -121,7 +121,7 @@ test('A3 audit: the drawer shows from and to of an edit and the reason of a WIP 
 
   await page.text('#audit-search', 'over its WIP limit');
   await page.wait('document.body.innerText.includes("over its WIP limit: Release blocker")', 'the override row');
-  await page.click('td', `Moved ${card.key} into review over its WIP limit: Release blocker`);
+  await page.click('td', `Moved ${card.key} into In review over its WIP limit: Release blocker`);
   await page.wait('!!document.querySelector("[role=dialog]")', 'the drawer');
   await see(page, 'reason');
   await see(page, 'Release blocker');

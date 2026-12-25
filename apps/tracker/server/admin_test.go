@@ -194,3 +194,29 @@ func TestRolesAnswer(t *testing.T) {
 	}
 	expect(t, a.get(a.as(roleGuest), "/api/roles"), 403)
 }
+
+// The audit log is read by people (tracker-r-5): a status has its name, and the project the client
+// remembers for the person leaves no row.
+func TestAuditNamesStatusAndSkipsTheRememberedProject(t *testing.T) {
+	a := newApp(t, 200)
+	if n := a.count(`SELECT count(*) FROM klar_audit WHERE summary LIKE '%: status %'`); n == 0 {
+		t.Fatal("the seed has no status row")
+	}
+	if n := a.count(`SELECT count(*) FROM klar_audit WHERE summary LIKE '%: status %' AND (summary GLOB '*in_progress*' OR summary GLOB '* todo*')`); n != 0 {
+		t.Fatalf("%d seeded rows show the key of a status", n)
+	}
+	member := a.member()
+	before := a.count(`SELECT count(*) FROM klar_audit`)
+	expect(t, a.send(member, "PUT", "/api/session/project", map[string]any{"project": "WEB"}), 200)
+	if n := a.count(`SELECT count(*) FROM klar_audit`); n != before {
+		t.Fatalf("remembering the project wrote %d audit row(s)", n-before)
+	}
+	var id, version int64
+	if err := a.store.db.QueryRow(`SELECT i.id,i.version FROM issues i JOIN projects p ON p.id=i.project WHERE p.key='WEB' AND i.status='todo' AND i.deleted_at='' ORDER BY i.id LIMIT 1`).Scan(&id, &version); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, a.send(member, "PATCH", fmt.Sprintf("/api/issues/%d", id), map[string]any{"version": version, "set": map[string]any{"status": "in_progress"}}), 200)
+	if a.count(`SELECT count(*) FROM klar_audit WHERE entity='issue' AND entity_id=? AND json_extract(detail,'$.changes.status.from')='To do' AND json_extract(detail,'$.changes.status.to')='In progress'`, id) != 1 {
+		t.Fatal("the detail of the edit names the statuses")
+	}
+}

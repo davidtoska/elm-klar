@@ -520,7 +520,7 @@ func (s *Server) updateIssue(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if err := c.Audit("update", "issue", id, "Updated "+rec.key(), changeDetail(c, diff)); err != nil {
+	if err := c.Audit("update", "issue", id, "Updated "+rec.key(), issueChange(c, rec.Project, diff)); err != nil {
 		return nil, err
 	}
 	d, err := issueDetail(c.DB, id)

@@ -33,7 +33,9 @@ func currentProjectKey(db DB, a *Actor) (*string, error) {
 	return one(`SELECT p.key FROM projects p JOIN project_members m ON m.project=p.id WHERE m.user=? AND p.archived=0 ORDER BY p.id LIMIT 1`, a.ID)
 }
 
-// putSessionProject stores the project the person works in: it must be visible and not archived.
+// putSessionProject stores the project the person works in: it must be visible and not archived. The
+// client sends it by itself when a page of another project opens, so it writes no audit row: nobody
+// looks for it in the log.
 func (s *Server) putSessionProject(c *Ctx) (any, error) {
 	var in struct {
 		Project string `json:"project"`
@@ -41,6 +43,7 @@ func (s *Server) putSessionProject(c *Ctx) (any, error) {
 	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
+	c.NoAudit()
 	vis, args := visibleProjects(c, "p")
 	var id int64
 	err := c.DB.QueryRow(`SELECT p.id FROM projects p WHERE p.key=? AND p.archived=0 AND `+vis, append([]any{strings.ToUpper(strings.TrimSpace(in.Project))}, args...)...).Scan(&id)

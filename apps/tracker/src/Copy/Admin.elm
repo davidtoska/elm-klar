@@ -460,6 +460,24 @@ actionName l action =
         "board.override" ->
             pick l "WIP override" "WIP-unntak"
 
+        "watch" ->
+            pick l "Watching" "Følger"
+
+        "unwatch" ->
+            pick l "Stopped watching" "Sluttet å følge"
+
+        "bulk" ->
+            pick l "Bulk change" "Masseendring"
+
+        "bulk.delete" ->
+            pick l "Bulk deletion" "Massesletting"
+
+        "notification.read" ->
+            pick l "Read notifications" "Leste varsler"
+
+        "notification.dismissed" ->
+            pick l "Dismissed notifications" "Fjernet varsler"
+
         other ->
             other
 

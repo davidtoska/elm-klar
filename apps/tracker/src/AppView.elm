@@ -15,6 +15,7 @@ import Klar
 import Klar.Alert as Alert
 import Klar.AppShell as AppShell
 import Klar.Button as Button
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard
@@ -282,10 +283,31 @@ pageOr page toHtml =
 overlaysOf : Context -> Model -> List (Overlay Msg)
 overlaysOf ctx model =
     LeaveGuard.view GuardMsg [ LeaveGuard.settings ctx.settings ] model.guard
+        :: refreshQuestion model
         :: Overlay.map PaletteMsg (Palette.overlay ctx (paletteInput model) model.palette)
         :: ShortcutHelp.view HelpMsg [ ShortcutHelp.title (CopyFrame.commandsHelp (localeOf model)), ShortcutHelp.settings ctx.settings ] (shortcutsOf model) model.help
         :: List.map (Overlay.map QuickMsg) (QuickCreate.overlays ctx model.quick)
         ++ pageOverlays ctx model
+
+
+{-| Refresh reads the page anew: with unsaved work on it, it asks first.
+-}
+refreshQuestion : Model -> Overlay Msg
+refreshQuestion model =
+    let
+        l =
+            localeOf model
+    in
+    ConfirmDialog.view RefreshAskMsg
+        [ ConfirmDialog.message (CopyLive.refreshAskBody l)
+        , ConfirmDialog.confirmLabel (CopyLive.refreshNow l)
+        , ConfirmDialog.cancelLabel (CopyFrame.keepEditing l)
+        , ConfirmDialog.onConfirm RefreshAnyway
+        , ConfirmDialog.tone Theme.Warning
+        , ConfirmDialog.settings model.settings
+        ]
+        model.refreshAsk
+        (CopyLive.refreshAskTitle l)
 
 
 pageOverlays : Context -> Model -> List (Overlay Msg)

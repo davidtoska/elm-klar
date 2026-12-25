@@ -136,7 +136,7 @@ conflicted ctx generation change current model =
                 ( modal, cmd ) =
                     Modal.open "issue-detail" model.conflictModal
             in
-            ( { moved | conflict = Just { change = change, theirs = theirs }, conflictModal = modal }
+            ( { moved | descVersion = current.issue.version, conflict = Just { change = change, theirs = theirs }, conflictModal = modal }
             , Cmd.map ConflictModalMsg cmd
             , []
             )

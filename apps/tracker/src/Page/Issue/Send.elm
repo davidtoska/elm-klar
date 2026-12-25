@@ -22,7 +22,8 @@ addCmd extra ( model, cmd ) =
     ( model, Cmd.batch [ cmd, extra ] )
 
 
-{-| Send one field change from the version this page last read.
+{-| Send one field change from the version this page last read; the description from the version its
+editor was opened on, since the page may have read a newer one meanwhile.
 -}
 send : Context -> Change -> Model -> ( Model, Cmd Msg )
 send ctx change model =
@@ -31,9 +32,16 @@ send ctx change model =
             let
                 ( key, keyed ) =
                     nextKey ctx model
+
+                version =
+                    if change.field == "description" then
+                        model.descVersion
+
+                    else
+                        d.issue.version
             in
             ( { keyed | saves = Dict.insert change.field Saving keyed.saves, changes = Dict.insert change.field change keyed.changes }
-            , Api.Issues.patch d.issue.id d.issue.version ( change.field, change.value ) key (Saved model.generation change)
+            , Api.Issues.patch d.issue.id version ( change.field, change.value ) key (Saved model.generation change)
             )
 
         Nothing ->
