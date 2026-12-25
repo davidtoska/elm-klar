@@ -49,6 +49,9 @@ test('Users: a person made in the dialog with two tickets is deactivated, the pa
   const made = (await api(server.url, cookie, 'GET', '/api/users?page=1&pageSize=5&q=case.person')).body.items[0];
   assert.ok(made && made.activeTickets === 0, 'the person exists with no tickets');
   const open = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=2&status=open')).body.items;
+  // Only someone who works in the queue of a ticket can have it.
+  const joined = await api(server.url, cookie, 'PUT', `/api/users/${made.id}`, { name: made.name, role: made.role, active: true, queues: [...new Set(open.map(t => t.queueId))], version: made.version });
+  assert.equal(joined.status, 200, JSON.stringify(joined.body));
   for (const t of open) {
     const detail = (await api(server.url, cookie, 'GET', `/api/tickets/${t.id}`)).body.ticket;
     const saved = await api(server.url, cookie, 'PUT', `/api/tickets/${t.id}`, { subject: detail.subject, status: detail.status, priority: detail.priority, queueId: detail.queueId, assigneeId: made.id, tags: detail.tags.map(x => x.id), version: detail.version, topicId: detail.topicId });

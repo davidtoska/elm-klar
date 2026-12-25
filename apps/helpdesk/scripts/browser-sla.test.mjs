@@ -175,7 +175,7 @@ test('SLA roles and Norwegian: an agent and an editor get No access; the pages a
   for (const role of ['observer', 'agent', 'editor']) {
     for (const route of ['/sla', '/sla/plan/1', '/sla/calendar/1']) {
       await openAs(role, route);
-      await page.wait('document.body.innerText.includes("sla.write")', `No access for ${role} on ${route}`);
+      await page.wait('document.body.innerText.includes("Change SLA plans")', `No access for ${role} on ${route}`);
       assert.ok(!(await page.evaluate('!!document.querySelector("nav a[href=\\"/sla\\"]")')), 'no navigation entry');
     }
   }

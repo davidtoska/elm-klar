@@ -69,9 +69,9 @@ test('J11 Automation: a rule made through the API raises a new ticket; the run l
   assert.deepEqual(await checkPage(page), [], 'the run log passes the page checks');
 
   await page.evaluate(`(${rowOf}).click()`);
-  await page.wait('!!document.querySelector("[role=dialog]") && document.querySelector("[role=dialog]").innerText.includes("urgent")', 'the drawer with the change');
+  await page.wait('!!document.querySelector("[role=dialog]") && document.querySelector("[role=dialog]").innerText.includes("Urgent")', 'the drawer with the change');
   const drawer = await page.evaluate('document.querySelector("[role=dialog]").innerText');
-  for (const word of ['priority', 'low', 'urgent']) assert.ok(drawer.includes(word), `${word} in the drawer: ${drawer}`);
+  for (const word of ['Priority', 'Low', 'Urgent']) assert.ok(drawer.includes(word), `${word} in the drawer: ${drawer}`);
   await page.evaluate('Array.from(document.querySelectorAll("[role=dialog] button")).find(b => b.innerText.trim() === "Close").click()');
   await page.wait('!document.querySelector("[role=dialog]")', 'the drawer closed');
 

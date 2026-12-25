@@ -80,7 +80,7 @@ test('Audit drawer: a row of a ticket edit opens a drawer with the fields it cha
   await page.wait('document.querySelectorAll("tbody tr").length > 1', 'audit rows');
   await page.click('tbody tr');
   await page.wait('document.querySelector("[role=dialog]")', 'the drawer');
-  await page.wait('/priority/i.test(document.querySelector("[role=dialog]").innerText) && /urgent|low/.test(document.querySelector("[role=dialog]").innerText)', 'the changed field in the drawer');
+  await page.wait('/priority/i.test(document.querySelector("[role=dialog]").innerText) && /Urgent|Low/.test(document.querySelector("[role=dialog]").innerText)', 'the changed field in the drawer');
 });
 
 async function press(label) {

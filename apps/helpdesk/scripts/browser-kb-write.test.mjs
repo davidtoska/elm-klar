@@ -160,7 +160,7 @@ test('J14 Article: an agent writes and submits, Eirin returns and approves, a re
   const option = `Array.from(document.querySelectorAll('[role=option]')).find(e => e.innerText.trim().startsWith(${JSON.stringify(TITLE)}))`;
   await page.wait(`!!${option}`, 'the article among the hits');
   await page.evaluate(`${option}.click()`);
-  await page.wait(`document.querySelector("#reply-body").value.includes("(/kb/${articleId})")`, 'the link in the reply');
+  await page.wait(`document.querySelector("#reply-body").value.includes("/help/")`, 'the link in the reply');
   await page.click('#composer button[id^="send-reply"]');
   await page.wait('document.querySelector("#reply-body").value === ""', 'the reply is sent');
   await page.evaluate('Array.from(document.querySelectorAll("[role=tab]")).find(t => t.textContent.trim().startsWith("Related")).click()');

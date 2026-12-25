@@ -475,13 +475,13 @@ test('C8 Roles: the observer has no administration entry, no write controls, a N
   await page.wait('!!document.querySelector("#send-reply-main")', 'the reply form');
   assert.ok(await page.evaluate('document.querySelector("#send-reply-main").disabled'), 'Send is disabled');
   // S14: the reply box says why with the server's allowed.reply reason.
-  assert.ok(await page.evaluate('document.body.innerText.includes("Needs the permission ticket.reply")'), 'the reason names the permission');
+  assert.ok(await page.evaluate('document.body.innerText.includes("Needs the permission \\"Reply to customers\\"")'), 'the reason names the permission');
   assert.ok(await page.evaluate('!document.querySelector("#solve") || document.querySelector("#solve").disabled'), 'Solve is not available');
   assert.deepEqual(await checkPage(page), []);
   // A typed address the role may not open is No access, and names the permission.
   await open('/audit');
   await page.wait('document.querySelector("h1")?.textContent.includes("No access")', 'the No access heading');
-  assert.ok(await page.evaluate('document.body.innerText.includes("audit.read")'), 'the page names the permission');
+  assert.ok(await page.evaluate('document.body.innerText.includes("Read the audit log")'), 'the page names the permission');
   assert.ok(await page.evaluate('document.body.innerText.includes("Oda Viken")'), 'the shell is still drawn around it');
   assert.deepEqual(await checkPage(page), []);
   // The server answers the same to a direct write.

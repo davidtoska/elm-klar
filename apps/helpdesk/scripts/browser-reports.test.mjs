@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, cleanBuild, fill, api, sessionCookie, checkPage, problems } from './server.mjs';
+import { startApp, cleanBuild, clock, fill, api, sessionCookie, checkPage, problems } from './server.mjs';
 
 // S25: the reports. J17: the SLA report's Technical number equals the total of the list it
 // links to. The volume report draws monthly bars over 731 days. D1 step 8: click the Technical
@@ -39,7 +39,8 @@ async function asLeon(route) {
   await page.wait('document.querySelector("h1")?.textContent.includes("Report")', 'the report');
 }
 
-const isoDay = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+// The day of the server, which is the day of the page.
+const isoDay = offset => new Date(Date.parse(clock) + offset * 86400000).toISOString().slice(0, 10);
 
 test('J17 Report drill-down and D1 step 8: the Technical bar opens the list with the same count', { timeout: 150000 }, async () => {
   const cookie = await sessionCookie(server.url, LEON.email, LEON.password);
