@@ -448,7 +448,7 @@ test('a dialog and the page around it', { timeout: 600000 }, async t => {
   // What is not free (or, for `seen`, not one whole toast in view) in each case, reported together.
   let failures = [];
   const free = () => { const all = failures; failures = []; assert.deepEqual(all, []); };
-  const toasts = async (query, width, height, count, anchors) => {
+  const toasts = async (query, width, height, count, anchors, before) => {
     await b.setViewport(width, height);
     await go(query);
     if (!anchors) {
@@ -456,7 +456,17 @@ test('a dialog and the page around it', { timeout: 600000 }, async t => {
       const left = await b.evaluate(`(() => { let n = 0; document.querySelectorAll('style').forEach(s => { s.textContent = s.textContent.replace(/\\(anchor-name: ?--klar-a\\)/g, () => { n++; return '(foo:bar)'; }); }); return n; })()`);
       assert.ok(left >= 2, 'the two @supports rules');
     }
-    for (let i = 0; i < count; i++) await b.evaluate(`document.getElementById('push').click()`);
+    // a taller dialog opened and closed first: the browser remembers where the stack stood beside it
+    if (before) {
+      if (before.toast) await b.evaluate(`document.getElementById('push').click()`);
+      await b.evaluate(`document.getElementById('opener').click()`);
+      await b.wait(`!!document.querySelector('.klar-modal__dialog')?.contains(document.activeElement)`, 'the taller dialog');
+      await b.evaluate(`document.querySelector('.klar-modal__body').style.minHeight = '${before.body}px'`);
+      await wait(250);
+      await b.key('Escape');
+      await b.wait(`!document.querySelector('.klar-modal__dialog')`, 'the taller dialog closed');
+    }
+    for (let i = before?.toast ? 1 : 0; i < count; i++) await b.evaluate(`document.getElementById('push').click()`);
     await b.wait(`document.querySelectorAll('.klar-toast').length >= ${Math.min(count, 3)}`, 'the toasts');
     await b.evaluate(`document.getElementById('opener').click()`);
     await b.wait(`!!document.querySelector('.klar-modal__dialog')?.contains(document.activeElement)`, 'the dialog');
@@ -479,7 +489,7 @@ test('a dialog and the page around it', { timeout: 600000 }, async t => {
       fs.writeFileSync(path.join(process.env.KLAR_SHOTS, `${query.replace(/\W+/g, '-')}-${width}x${height}-${count}-${anchors}.png`), Buffer.from(shot.data, 'base64'));
     }
     const covered = Object.entries({ ...found, actions }).filter(([, good]) => !good).map(([name]) => name);
-    if (covered.length > 0) failures.push(`${query} at ${width}x${height}, ${count} toasts, ${anchors ? 'with' : 'without'} anchor positioning: ${covered}`);
+    if (covered.length > 0) failures.push(`${query}${before ? ` after a dialog with a body of ${before.body}px (${before.toast ? 'with' : 'without'} a toast)` : ''} at ${width}x${height}, ${count} toasts, ${anchors ? 'with' : 'without'} anchor positioning: ${covered}`);
   };
 
   await t.test('toasts keep the title, the close button, the first field and the footer free', async () => {
@@ -514,6 +524,19 @@ test('a dialog and the page around it', { timeout: 600000 }, async t => {
       for (const [width, height] of [[844, 390], [800, 400], [667, 375], [375, 553], [1280, 420]]) {
         for (const query of ['kind=modal&size=sm&single', 'kind=modal&size=md&single', 'kind=modal&size=md&single&actions=body', 'kind=modal&size=lg&single', 'kind=modal&size=md&tall', 'kind=modal&size=md&tall&actions=body', 'kind=drawer', 'kind=confirm']) {
           for (const count of [1, 4]) await toasts(query, width, height, count, true);
+        }
+      }
+      free();
+    } finally {
+      await b.setViewport(1024, 768);
+    }
+  });
+
+  await t.test('toasts keep the first field of a dialog free after a taller dialog was open', async () => {
+    try {
+      for (const [width, height] of [[764, 485], [844, 390], [1024, 768], [700, 620], [390, 844], [1280, 800]]) {
+        for (const query of ['kind=modal&size=sm&single', 'kind=modal&size=md&single', 'kind=modal&size=md&single&actions=body', 'kind=modal&size=lg&single', 'kind=confirm']) {
+          for (const body of [160, 300, 2000]) for (const toast of [false, true]) await toasts(query, width, height, 1, true, { body, toast });
         }
       }
       free();

@@ -360,13 +360,15 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
     justify-self: end;
     max-width: none;
     max-height: none;
-    position-try-fallbacks: --klar-toasts-beside, --klar-toasts-above, --klar-toasts-over-body;
   }
   :root:has(.klar-modal--right:not([inert])) .klar-toasts {
     left: var(--klar-space-4);
     right: calc(anchor(--klar-dialog left, 100vw) + var(--klar-space-4));
     justify-self: start;
   }
+  /* Only with a toast in it: the browser remembers the place the stack took last, and one that an empty stack took in a low window (without the band below) can lie on the first field. A drawer fills the height, so there is never room above it, and a list of its own makes the browser forget its place when a dialog opens. */
+  :root:has(.klar-modal:not([inert])) .klar-toasts:has(.klar-toast) { position-try-fallbacks: --klar-toasts-beside, --klar-toasts-above, --klar-toasts-over-body, --klar-toasts-over-end; }
+  :root:has(.klar-modal--side:not([inert])) .klar-toasts:has(.klar-toast) { position-try-fallbacks: --klar-toasts-beside, --klar-toasts-over-body, --klar-toasts-over-end; }
   :root:has(.klar-modal:not([inert])) .klar-toasts > :first-child { margin-top: auto; }
   /* `.klar-modal__end` is in the body only when there is no footer. The padding of the body and the row, and one line of buttons; on a phone two. */
   :root:has(.klar-modal:not([inert]) .klar-form-actions):has(.klar-modal:not([inert]) > .klar-modal__dialog > .klar-modal__body > .klar-modal__end) .klar-toasts {
@@ -399,8 +401,18 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
   max-width: calc(100% - 2 * var(--klar-space-4));
   min-height: 96px;
 }
-/* From below the first field (96px: the padding, a label and a control), or at least 64px high (a drawer in a very low window). Without an anchor: as for a dialog that fills the window. */
+/* From below the first field (96px: the padding, a label and a control), when there are 64px for it. The browser remembers the place it took last and keeps it while it fits, also for the next dialog, so this one must not fit a dialog where it would lie on the field. Without an anchor: as for a dialog that fills the window. */
 @position-try --klar-toasts-over-body {
+  top: calc(anchor(--klar-dialog-header bottom, 82px) + 96px);
+  bottom: calc(anchor(--klar-dialog-footer top, anchor(--klar-dialog bottom, 82px)) + var(--_actions, 0px) + var(--klar-space-2));
+  left: var(--klar-space-4);
+  right: var(--klar-space-4);
+  justify-self: center;
+  max-width: calc(100% - 2 * var(--klar-space-4));
+  min-height: 64px;
+}
+/* No room anywhere (a drawer in a very low window): the last 64px of the body. */
+@position-try --klar-toasts-over-end {
   top: min(calc(anchor(--klar-dialog-header bottom, 82px) + 96px), calc(anchor(--klar-dialog-footer top, anchor(--klar-dialog bottom, calc(100dvh - 82px))) - var(--_actions, 0px) - 64px - var(--klar-space-2)));
   bottom: calc(anchor(--klar-dialog-footer top, anchor(--klar-dialog bottom, 82px)) + var(--_actions, 0px) + var(--klar-space-2));
   left: var(--klar-space-4);
