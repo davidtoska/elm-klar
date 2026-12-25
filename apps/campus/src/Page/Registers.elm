@@ -9,7 +9,6 @@ import Api
 import Api.Attendance as Attendance exposing (DayAnswer, DayLesson)
 import Context exposing (Context)
 import Html exposing (Html)
-import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Badge as Badge

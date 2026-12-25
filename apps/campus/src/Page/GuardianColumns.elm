@@ -5,7 +5,6 @@ module Page.GuardianColumns exposing (columns)
 -}
 
 import Api.People exposing (GuardianRef)
-import Copy
 import Copy.People as People
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Table as Table

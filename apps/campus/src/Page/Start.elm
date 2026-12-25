@@ -12,7 +12,6 @@ import Context exposing (Context)
 import Copy
 import Copy.People as People
 import Html exposing (Html)
-import Klar.Alert as Alert
 import Klar.Card as Card
 import Klar.Date as Date
 import Klar.Layout as Layout
@@ -21,13 +20,10 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.Stat as Stat
 import Klar.Text as Text
-import Klar.Theme as Theme
-import Page.ListKit as ListKit
 import Page.StartCharts as Charts
 import Page.StartDay as StartDay
 import Page.TimetableLesson exposing (longDate, text)
 import Route
-import Timetable
 import Ui exposing (Effect(..))
 
 

@@ -25,7 +25,6 @@ import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.Overlay exposing (Overlay)
-import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.SavedViews as SavedViews
 import Klar.SegmentedControl as SegmentedControl

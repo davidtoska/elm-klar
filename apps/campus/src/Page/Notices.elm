@@ -37,7 +37,6 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Page.NoticeSpec as Spec
-import Plural
 import Route
 import RouteTitle
 import Ui exposing (Effect(..))

@@ -10,7 +10,6 @@ import Context exposing (Context)
 import Copy
 import Copy.People as People
 import Html exposing (Html)
-import Html.Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Alert as Alert
@@ -20,7 +19,6 @@ import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
-import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
