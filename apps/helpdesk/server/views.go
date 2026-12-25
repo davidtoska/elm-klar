@@ -90,8 +90,15 @@ func (c *Ctx) validateView(in *viewInput, key string) error {
 	}
 	if in.Pinned && countOf(c.DB, `SELECT COUNT(*) FROM saved_views WHERE owner_id=? AND pinned=1 AND key<>?`, c.User.ID, key) >= 5 {
 		f.Add("pinned", "At most 5 views can be pinned.", "Du kan feste høyst 5 visninger.")
-	} else if in.Pinned && c.filterBy(in.Params, &klar.List{}) != nil {
-		f.Add("pinned", "The ticket list does not accept this filter, so the view cannot be pinned.", "Sakslisten godtar ikke dette filteret, så visningen kan ikke festes.")
+	}
+	// A view the ticket list would refuse is no use to anyone: say which part is wrong.
+	var wrong *klar.Problem
+	if err := c.filterBy(in.Params, &klar.List{}); errors.As(err, &wrong) {
+		for _, name := range sortedKeys(wrong.Fields) {
+			f.Add("params", name+": "+wrong.Fields[name], name+": "+wrong.Fields[name])
+		}
+	} else if err != nil {
+		return err
 	}
 	if err := f.Err(); err != nil {
 		return err

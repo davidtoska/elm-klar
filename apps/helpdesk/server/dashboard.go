@@ -81,12 +81,15 @@ type CountsTile struct {
 	SolvedToday CountTile `json:"solvedToday"`
 }
 
+// ComplianceTile counts as the SLA report does: a ticket answered in time is a hit, one whose
+// due time passed first is a miss, answered since or not. A ticket that still has time is
+// neither, and not in Counted.
 type ComplianceTile struct {
-	Percent  float64 `json:"percent"`
-	Answered int     `json:"answered"`
-	InTime   int     `json:"inTime"`
-	Target   int     `json:"target"`
-	Days     int     `json:"days"`
+	Percent float64 `json:"percent"`
+	Counted int     `json:"counted"`
+	InTime  int     `json:"inTime"`
+	Target  int     `json:"target"`
+	Days    int     `json:"days"`
 }
 
 type CsatTile struct {
@@ -258,20 +261,17 @@ func tileCounts(c *Ctx, sc dashScope) (any, error) {
 	return out, nil
 }
 
-func windowStart(c *Ctx, days int) string {
-	return stamp(c.Now().AddDate(0, 0, -days))
-}
-
 func tileCompliance(c *Ctx, sc dashScope, days int) (any, error) {
 	out := ComplianceTile{Target: 90, Days: days}
-	err := c.DB.QueryRow(`SELECT COUNT(first_responded_at), COALESCE(SUM(first_responded_at<=first_response_due),0) FROM tickets t WHERE created_at>=? AND `+c.scoped(sc),
-		append([]any{windowStart(c, days)}, sc.args...)...).Scan(&out.Answered, &out.InTime)
+	from, to := lastDays(c.Now(), days)
+	var missed int
+	err := c.DB.QueryRow(`SELECT COUNT(CASE WHEN `+firstResponseHit+` THEN 1 END),COUNT(CASE WHEN `+firstResponseMiss+` THEN 1 END) FROM tickets t WHERE t.created_at>=? AND t.created_at<? AND `+c.scoped(sc),
+		append([]any{stamp(from), stamp(to)}, sc.args...)...).Scan(&out.InTime, &missed)
 	if err != nil {
 		return nil, err
 	}
-	if out.Answered > 0 {
-		out.Percent = float64(out.InTime) * 100 / float64(out.Answered)
-	}
+	out.Counted = out.InTime + missed
+	out.Percent = percentOf(out.InTime, out.Counted)
 	return out, nil
 }
 

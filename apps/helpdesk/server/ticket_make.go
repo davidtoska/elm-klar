@@ -12,8 +12,9 @@ type newTicketRow struct {
 	subject, priority, channel, body string
 	queue, customer                  int64
 	assignee                         *int64 // nil: unassigned
-	answered                         bool   // a phone or chat ticket made by staff: first response met
-	who                              actor  // the history's actor; the zero value is the customer's name
+	tags                             []int64
+	answered                         bool  // a phone or chat ticket made by staff: first response met
+	who                              actor // the history's actor; the zero value is the customer's name
 	cause                            string
 }
 
@@ -55,6 +56,18 @@ func insertTicket(db DB, now time.Time, t newTicketRow) (int64, error) {
 	if t.assignee != nil {
 		if err = addEvent(db, id, now, who, "assignee", "none", idText(t.assignee), t.cause); err != nil {
 			return 0, err
+		}
+	}
+	// The tags come before the automations, which may add their own.
+	for _, tag := range t.tags {
+		res, err := db.Exec(`INSERT OR IGNORE INTO ticket_tags(ticket_id,tag_id) VALUES(?,?)`, id, tag)
+		if err != nil {
+			return 0, err
+		}
+		if k, _ := res.RowsAffected(); k == 1 {
+			if err = addEvent(db, id, now, who, "tag.add", "", nameOf(db, "tags", tag), t.cause); err != nil {
+				return 0, err
+			}
 		}
 	}
 	if t.answered {

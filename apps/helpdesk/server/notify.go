@@ -29,9 +29,13 @@ func kindOff(db DB, user int64, kind string) (bool, error) {
 }
 
 // notify writes one notification. It does nothing for a missing user, so a caller can pass
-// a ticket's assignee as it is.
+// a ticket's assignee as it is, and nothing for a ticket the person may not see.
 func notify(db DB, now time.Time, user *int64, kind string, ticket int64, title, body string) error {
 	if user == nil {
+		return nil
+	}
+	// Nothing about a ticket the person may not know of: its subject would be a leak.
+	if !maySee(db, *user, ticket) {
 		return nil
 	}
 	if off, err := kindOff(db, *user, kind); err != nil || off {
@@ -71,6 +75,12 @@ type Notification struct {
 	Read      bool   `json:"read"`
 }
 
+// visibleNotices keeps out the notices about tickets that have moved out of the person's
+// sight since: a queue that became restricted, or that the person left.
+func (c *Ctx) visibleNotices() string {
+	return `(ticket_id IS NULL OR EXISTS(SELECT 1 FROM tickets t WHERE t.id=ticket_id AND ` + c.visibleTickets() + `))`
+}
+
 // listNotifications is GET /notifications: my newest that I have not dismissed (30, or
 // `limit` up to 100), and how many of all of mine are unread.
 func listNotifications(c *Ctx) (any, error) {
@@ -83,7 +93,7 @@ func listNotifications(c *Ctx) (any, error) {
 		limit = n
 	}
 	rows, err := c.DB.Query(`SELECT id,kind,ticket_id,article_id,title,body,at,read_at IS NOT NULL FROM notifications
-	  WHERE user_id=? AND dismissed_at IS NULL ORDER BY id DESC LIMIT ?`, c.User.ID, limit)
+	  WHERE user_id=? AND dismissed_at IS NULL AND `+c.visibleNotices()+` ORDER BY id DESC LIMIT ?`, c.User.ID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +115,7 @@ func listNotifications(c *Ctx) (any, error) {
 		return nil, err
 	}
 	var unread int
-	if err = c.DB.QueryRow(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL AND dismissed_at IS NULL`, c.User.ID).Scan(&unread); err != nil {
+	if err = c.DB.QueryRow(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL AND dismissed_at IS NULL AND `+c.visibleNotices(), c.User.ID).Scan(&unread); err != nil {
 		return nil, err
 	}
 	return map[string]any{"items": items, "unread": unread}, nil
@@ -162,6 +172,7 @@ func changes(c *Ctx) (any, error) {
 // theirs is left alone and not counted, so the answer says how many rows did change.
 func markNotifications(column string) handler {
 	return func(c *Ctx) (any, error) {
+		c.NoAudit() // what a person has read is no change of the desk
 		var in struct {
 			IDs []int64 `json:"ids"`
 			All bool    `json:"all"`
@@ -193,7 +204,7 @@ func markNotifications(column string) handler {
 		}
 		n, _ := res.RowsAffected()
 		var unread int
-		if err = c.DB.QueryRow(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL AND dismissed_at IS NULL`, c.User.ID).Scan(&unread); err != nil {
+		if err = c.DB.QueryRow(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL AND dismissed_at IS NULL AND `+c.visibleNotices(), c.User.ID).Scan(&unread); err != nil {
 			return nil, err
 		}
 		return map[string]any{"changed": n, "unread": unread}, nil

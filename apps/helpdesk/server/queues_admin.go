@@ -166,6 +166,11 @@ func updateQueue(c *Ctx) (any, error) {
 	if _, err = c.DB.Exec(`UPDATE queues SET name=?,description=?,restricted=?,version=version+1 WHERE id=?`, in.Name, in.Description, restricted, id); err != nil {
 		return nil, err
 	}
+	if in.Restricted && !cur.Restricted {
+		if err = returnFromQueue(c, id); err != nil {
+			return nil, err
+		}
+	}
 	summary := in.Name
 	if in.Restricted != cur.Restricted {
 		summary = in.Name + ": restricted " + map[bool]string{true: "on", false: "off"}[in.Restricted]
@@ -217,6 +222,9 @@ func setQueueMembers(c *Ctx) (any, error) {
 		if _, err = c.DB.Exec(`INSERT INTO queue_members(queue_id,user_id) VALUES(?,?)`, id, u); err != nil {
 			return nil, err
 		}
+	}
+	if err = returnFromQueue(c, id); err != nil {
+		return nil, err
 	}
 	if _, err = c.DB.Exec(`UPDATE queues SET version=version+1 WHERE id=?`, id); err != nil {
 		return nil, err

@@ -86,6 +86,7 @@ type suggestionRow struct {
 // proposal is one proposed change before it is stored.
 type proposal struct {
 	kind, before, after, value, rationale string
+	language                              string // of a reply: the one its text is written in
 	macro                                 int64
 }
 
@@ -150,14 +151,15 @@ func (c *Ctx) similar(topicID, except int64) ([]assistSource, error) {
 	return out, rows.Err()
 }
 
-// bestArticle is the newest published article of a contact reason, in the reader's language
-// when there is one, as one more source (excerpt and address).
-func (c *Ctx) bestArticle(topicID int64) (assistSource, bool) {
+// bestArticle is the newest published article of a contact reason, in the customer's language
+// when there is one, as one more source, and the address at which the customer can read it.
+func (c *Ctx) bestArticle(topicID int64, language string) (assistSource, string, bool) {
 	var s assistSource
-	err := c.DB.QueryRow(`SELECT id,title,substr(replace(body,char(10),' '),1,160) FROM kb_articles
-	  WHERE topic_id=? AND status='published' ORDER BY locale=? DESC, published_at DESC, id DESC LIMIT 1`, topicID, c.Say("en", "nb")).Scan(&s.ID, &s.Title, &s.Excerpt)
-	s.Kind = "article"
-	return s, err == nil
+	var token string
+	err := c.DB.QueryRow(`SELECT id,title,`+excerptSQL("body", 160)+`,share_token FROM kb_articles
+	  WHERE topic_id=? AND status='published' ORDER BY locale=? DESC, published_at DESC, id DESC LIMIT 1`, topicID, language).Scan(&s.ID, &s.Title, &s.Excerpt, &token)
+	s.Kind, s.Excerpt = "article", excerpt(s.Excerpt, 160)
+	return s, c.helpURL(token), err == nil
 }
 
 // propose builds the proposals of one ticket and the sources they share.
@@ -189,7 +191,7 @@ func (c *Ctx) propose(t Ticket) ([]proposal, []assistSource, error) {
 	}
 	usual, why := t.Priority, c.Say(" Urgent words or an enterprise plan raise the priority.", " Hastende ord eller en enterprise-plan hever prioriteten.")
 	if def != nil {
-		usual, why = def.Priority, c.Say(" The usual priority is "+def.Priority+"; urgent words or an enterprise plan raise it.", " Vanlig prioritet er "+def.Priority+"; hastende ord eller en enterprise-plan hever den.")
+		usual, why = def.Priority, c.Say(" The usual priority is "+c.priorityName(def.Priority)+"; urgent words or an enterprise plan raise it.", " Vanlig prioritet er "+c.priorityName(def.Priority)+"; hastende ord eller en enterprise-plan hever den.")
 	}
 	if p := c.priorityFor(t, usual, g.text); p != t.Priority {
 		out = append(out, proposal{kind: "priority", before: t.Priority, after: p, value: p, rationale: matched + why})
@@ -204,8 +206,13 @@ func (c *Ctx) propose(t Ticket) ([]proposal, []assistSource, error) {
 		if p, ok, err := c.replyProposal(t, def, matched); err != nil {
 			return nil, nil, err
 		} else if ok {
-			if a, found := c.bestArticle(topicID); found {
-				p.after += c.Say("\n\nThis article may help: ", "\n\nDenne artikkelen kan hjelpe: ") + a.Title + " (/kb/" + strconv.FormatInt(a.ID, 10) + ")"
+			// The reply is the customer's: this sentence is in the language of the macro above it.
+			if a, address, found := c.bestArticle(topicID, p.language); found {
+				help := "This article may help: "
+				if p.language == "nb" {
+					help = "Denne artikkelen kan hjelpe: "
+				}
+				p.after += "\n\n" + help + a.Title + " (" + address + ")"
 				p.value = p.after
 				sources = append(sources, a)
 			}
@@ -262,8 +269,8 @@ func (c *Ctx) replyProposal(t Ticket, def *topicDef, matched string) (proposal, 
 	if err != nil {
 		return proposal{}, false, err
 	}
-	body, _, _ := c.macroBody(t, m)
-	return proposal{kind: "reply", after: body, value: body, macro: id, rationale: matched + c.Say(" The reply is the macro '"+name+"', filled in for this customer. Approving it sends it.", " Svaret er makroen '"+name+"', fylt ut for denne kunden. Godkjenner du det, sendes det.")}, true, nil
+	body, language, _ := c.macroBody(t, m)
+	return proposal{kind: "reply", language: language, after: body, value: body, macro: id, rationale: matched + c.Say(" The reply is the macro '"+name+"', filled in for this customer. Approving it sends it.", " Svaret er makroen '"+name+"', fylt ut for denne kunden. Godkjenner du det, sendes det.")}, true, nil
 }
 
 // hint is the one line of the inbox: what the assistant would propose, with no write.
@@ -280,7 +287,22 @@ func (c *Ctx) hint(t Ticket) string {
 	if def := vocabulary(g.topic.code); def != nil {
 		usual = def.Priority
 	}
-	return strings.Join(append(parts, c.priorityFor(t, usual, g.text)), " · ")
+	return strings.Join(append(parts, c.priorityName(c.priorityFor(t, usual, g.text))), " · ")
+}
+
+// priorityName is a priority in the reader's words, as Copy.priorityName has it.
+func (c *Ctx) priorityName(code string) string {
+	switch code {
+	case "urgent":
+		return c.Say("urgent", "haster")
+	case "high":
+		return c.Say("high", "høy")
+	case "normal":
+		return c.Say("normal", "normal")
+	case "low":
+		return c.Say("low", "lav")
+	}
+	return code
 }
 
 func (c *Ctx) queueName(id int64) string {
@@ -375,6 +397,7 @@ func generateSuggestions(c *Ctx) (any, error) {
 	if _, err = c.DB.Exec(`DELETE FROM suggestions WHERE ticket_id=? AND decided_by IS NULL`, id); err != nil {
 		return nil, err
 	}
+	c.NoAudit() // a proposal changes nothing until somebody decides on it
 	raw, _ := json.Marshal(append([]assistSource{}, sources...))
 	for _, p := range props {
 		if _, err = c.DB.Exec(`INSERT INTO suggestions(ticket_id,revision,kind,before,after,value,rationale,sources,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,

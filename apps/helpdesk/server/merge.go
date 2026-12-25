@@ -54,6 +54,21 @@ func (c *Ctx) writable(id int64) (Ticket, error) {
 	return t, nil
 }
 
+// refuseClosed is the 409 of a change on a closed ticket: it takes none until a team lead
+// opens it again.
+func (c *Ctx) refuseClosed() error {
+	return c.Fail(409, "ticketClosed", "The ticket is closed and cannot be changed. A team lead can reopen it.", "Saken er lukket og kan ikke endres. En teamleder kan gjenåpne den.")
+}
+
+// changeable is writable for a change that a closed ticket does not take.
+func (c *Ctx) changeable(id int64) (Ticket, error) {
+	t, err := c.writable(id)
+	if err == nil && t.Status == "closed" {
+		return t, c.refuseClosed()
+	}
+	return t, err
+}
+
 // possibleDuplicate finds the closest other active ticket of the same customer and topic.
 func (c *Ctx) possibleDuplicate(t Ticket) (*Duplicate, error) {
 	if t.TopicID == nil || !activeStatuses[t.Status] || t.MergedIntoID != nil {
@@ -125,6 +140,11 @@ func mergeTickets(c *Ctx) (any, error) {
 		return nil, c.Fail(409, "differentCustomer", "The tickets belong to different customers. Confirm to merge anyway.", "Sakene tilhører ulike kunder. Bekreft for å slå dem sammen likevel.")
 	}
 	now := stamp(c.Now())
+	// A customer's message without its own channel shows its ticket's: write it down before the
+	// message belongs to another ticket.
+	if _, err = c.DB.Exec(`UPDATE messages SET via=? WHERE ticket_id=? AND via='' AND author_kind='customer'`, src.Channel, id); err != nil {
+		return nil, err
+	}
 	sid, tid := strconv.FormatInt(id, 10), strconv.FormatInt(dst.ID, 10)
 	if _, err = c.DB.Exec(`UPDATE messages SET original_ticket_id=COALESCE(original_ticket_id,ticket_id),ticket_id=? WHERE ticket_id=?`, dst.ID, id); err != nil {
 		return nil, err

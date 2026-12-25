@@ -73,6 +73,9 @@ func decideSuggestions(c *Ctx) (any, error) {
 		}
 	}
 	if approved > 0 {
+		if t.Status == "closed" {
+			return nil, c.refuseClosed()
+		}
 		if err = c.requireMember(t.QueueID); err != nil {
 			return nil, err
 		}
@@ -127,6 +130,9 @@ func (c *Ctx) applyProposals(t Ticket, todo []pendingSuggestion) error {
 				return err
 			}
 			if err = c.event(id, "queue", strconv.FormatInt(t.QueueID, 10), p.value); err != nil {
+				return err
+			}
+			if err = releaseUnfit(c.DB, c.Now(), userActor(c.User), c.cause, id); err != nil {
 				return err
 			}
 		case "priority":

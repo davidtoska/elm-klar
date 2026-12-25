@@ -74,21 +74,28 @@ type kbArticle struct {
 	UpdatedAt     moment  `json:"updatedAt"`
 	Version       int     `json:"version"`
 	LinkedTickets int     `json:"linkedTickets"`
+	// ShareURL is where a customer reads a published article (help.go); "" for any other.
+	ShareURL string `json:"shareUrl"`
 }
 
 const kbFrom = `kb_articles a JOIN users au ON au.id=a.author_id LEFT JOIN users rv ON rv.id=a.reviewer_id`
 
 // kbListColumns counts only linked tickets the user may see.
 func (c *Ctx) kbListColumns() string {
-	return `a.id,a.category_id,a.topic_id,a.title,a.slug,a.keywords,a.status,a.locale,a.author_id,au.name,substr(a.body,1,220),'',
+	return `a.id,a.category_id,a.topic_id,a.title,a.slug,a.keywords,a.status,a.locale,a.author_id,au.name,` + excerptSQL("a.body", 200) + `,'',
  a.reviewer_id,rv.name,a.review_comment,a.published_at,a.updated_at,a.version,
- (SELECT COUNT(*) FROM ticket_articles ta JOIN tickets t ON t.id=ta.ticket_id WHERE ta.article_id=a.id AND ` + c.visibleTickets() + `)`
+ (SELECT COUNT(*) FROM ticket_articles ta JOIN tickets t ON t.id=ta.ticket_id WHERE ta.article_id=a.id AND ` + c.visibleTickets() + `),a.share_token`
 }
 
-func scanKbArticle(row scanner) (kbArticle, error) {
+func (c *Ctx) scanKbArticle(row scanner) (kbArticle, error) {
 	var a kbArticle
+	var token string
 	err := row.Scan(&a.ID, &a.CategoryID, &a.TopicID, &a.Title, &a.Slug, &a.Keywords, &a.Status, &a.Locale, &a.AuthorID, &a.AuthorName, &a.Summary, &a.Body,
-		&a.ReviewerID, &a.ReviewerName, &a.ReviewComment, &a.PublishedAt, &a.UpdatedAt, &a.Version, &a.LinkedTickets)
+		&a.ReviewerID, &a.ReviewerName, &a.ReviewComment, &a.PublishedAt, &a.UpdatedAt, &a.Version, &a.LinkedTickets, &token)
+	a.Summary = excerpt(a.Summary, 200)
+	if a.Status == "published" {
+		a.ShareURL = c.helpURL(token)
+	}
 	return a, err
 }
 
@@ -130,7 +137,7 @@ func listKbArticles(c *Ctx) (any, error) {
 		return nil, err
 	}
 	klar.In(l, "a.locale", locales)
-	return c.Page(l, func(rows *sql.Rows) (any, error) { return scanKbArticle(rows) })
+	return c.Page(l, func(rows *sql.Rows) (any, error) { return c.scanKbArticle(rows) })
 }
 
 // showKbArticle answers GET /api/kb/articles/{id}. An article the user may not see is a
@@ -149,7 +156,7 @@ func showKbArticle(c *Ctx) (any, error) {
 
 // article reads one article with its whole text, when the user may see it.
 func (c *Ctx) article(id int64) (kbArticle, error) {
-	a, err := scanKbArticle(c.DB.QueryRow(`SELECT `+c.kbListColumns()+` FROM `+kbFrom+` WHERE a.id=? AND `+c.visibleArticles("a"), id))
+	a, err := c.scanKbArticle(c.DB.QueryRow(`SELECT `+c.kbListColumns()+` FROM `+kbFrom+` WHERE a.id=? AND `+c.visibleArticles("a"), id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, c.Fail(404, "notFound", "That article does not exist.", "Artikkelen finnes ikke.")
 	}

@@ -163,5 +163,5 @@ func surveyLink(c *Ctx) (any, error) {
 	}
 	// A change comes from the page's own origin (klar-go checks it), so that is where the
 	// customer opens the link; a client without one gets the path.
-	return map[string]any{"url": c.R.Header.Get("Origin") + "/survey/" + token}, nil
+	return map[string]any{"url": c.siteURL() + "/survey/" + token}, nil
 }

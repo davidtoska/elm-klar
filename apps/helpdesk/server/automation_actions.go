@@ -152,7 +152,16 @@ func applyAutoAction(db DB, env *slaEnv, now time.Time, r autoRule, f *autoFacts
 		if err = addEvent(db, id, now, who, "queue", strconv.FormatInt(cur.queue, 10), strconv.FormatInt(n, 10), cause); err != nil {
 			return nil, "", err
 		}
-		return []autoChange{{"queue", nameOf(db, "queues", cur.queue), nameOf(db, "queues", n)}}, "", nil
+		out := []autoChange{{"queue", nameOf(db, "queues", cur.queue), nameOf(db, "queues", n)}}
+		if err = releaseUnfit(db, now, who, cause, id); err != nil {
+			return nil, "", err
+		}
+		if after, err := readCur(db, id); err != nil {
+			return nil, "", err
+		} else if after.assignee != cur.assignee {
+			out = append(out, autoChange{"assignee", nameOf(db, "users", cur.assignee), "none"})
+		}
+		return out, "", nil
 	case "setType":
 		if !contains([]string{"question", "incident", "problem", "task"}, a.Value) {
 			return nil, "", fmt.Errorf("setType: %q is not a type", a.Value)
@@ -198,6 +207,9 @@ func applyAutoAction(db DB, env *slaEnv, now time.Time, r autoRule, f *autoFacts
 		if !exists(db, `SELECT COUNT(*) FROM users WHERE id=? AND active=1`, n) {
 			return nil, "", fmt.Errorf("assignTo: user %d does not exist or is inactive", n)
 		}
+		if !mayTake(db, n, cur.queue) {
+			return nil, nameOf(db, "users", n) + " cannot take tickets in the queue.", nil
+		}
 		ch, err := assignAuto(db, now, r, id, cur, n)
 		return ch, "", err
 	case "unassign":
@@ -212,7 +224,7 @@ func applyAutoAction(db DB, env *slaEnv, now time.Time, r autoRule, f *autoFacts
 		if err != nil {
 			return nil, "", err
 		}
-		if !ok {
+		if !ok || !mayTake(db, who, cur.queue) {
 			return nil, "Nobody is available in the queue.", nil
 		}
 		ch, err := assignAuto(db, now, r, id, cur, who)
@@ -251,6 +263,9 @@ func applyAutoAction(db DB, env *slaEnv, now time.Time, r autoRule, f *autoFacts
 		}
 		if !exists(db, `SELECT COUNT(*) FROM users WHERE id=? AND active=1`, n) {
 			return nil, "", fmt.Errorf("addFollower: user %d does not exist or is inactive", n)
+		}
+		if !maySee(db, n, id) {
+			return nil, nameOf(db, "users", n) + " may not see the ticket.", nil
 		}
 		res, err := db.Exec(`INSERT OR IGNORE INTO ticket_followers(ticket_id,user_id) VALUES(?,?)`, id, n)
 		if err != nil {
@@ -350,6 +365,9 @@ func autoNotify(db DB, now time.Time, r autoRule, f *autoFacts, value string) ([
 	var names []string
 	for _, u := range targets {
 		u := u
+		if !maySee(db, u, f.t.ID) {
+			continue
+		}
 		if err := notify(db, now, &u, "automation", f.t.ID, f.t.Subject, r.Name); err != nil {
 			return nil, "", err
 		}

@@ -86,7 +86,8 @@ func (c *Ctx) allowed(t Ticket) (map[string]Allow, error) {
 	check := func(permission string, needsOpen bool) Allow {
 		switch {
 		case !c.User.Can(permission):
-			return Allow{Reason: c.Say("Needs the permission "+permission+".", "Krever tillatelsen "+permission+".")}
+			name := permissionNames[permission]
+			return Allow{Reason: c.Say("Needs the permission \""+name[0]+"\".", "Krever tillatelsen «"+name[1]+"».")}
 		case !member:
 			return Allow{Reason: c.Say("You are not a member of "+queue+".", "Du er ikke medlem av "+queue+".")}
 		case needsOpen && t.MergedIntoID != nil:
@@ -96,12 +97,41 @@ func (c *Ctx) allowed(t Ticket) (map[string]Allow, error) {
 		}
 		return Allow{OK: true}
 	}
+	update := check("ticket.update", true)
+	// Who has the ticket is a change of the ticket, with one rule more: canAssign.
+	assign, self := update, update
+	if update.OK && !c.canAssign(t.AssigneeID, nil) {
+		assign = Allow{Reason: c.Say("Only a team lead can reassign another agent's ticket.", "Bare en teamleder kan gi en annen agents sak til noen andre.")}
+		self = assign
+	}
+	if self.OK && !mayTake(c.DB, c.User.ID, t.QueueID) {
+		self = Allow{Reason: c.Say("You cannot take tickets in "+t.Queue+".", "Du kan ikke ta saker i "+t.Queue+".")}
+	}
+	reopen := check("ticket.update", false)
+	switch {
+	case reopen.OK && t.MergedIntoID != nil:
+		reopen = update
+	case reopen.OK && t.Status == "closed" && !c.User.Can("ticket.assignAny"):
+		reopen = Allow{Reason: c.Say("Only a team lead can reopen a closed ticket.", "Bare en teamleder kan gjenåpne en lukket sak.")}
+	}
 	return map[string]Allow{
-		"reply":  check("ticket.reply", true),
-		"note":   check("ticket.note", true),
-		"macro":  check("macro.use", true),
-		"update": check("ticket.update", false),
+		"reply":      check("ticket.reply", true),
+		"note":       check("ticket.note", true),
+		"macro":      check("macro.use", true),
+		"update":     update,
+		"assign":     assign,
+		"assignSelf": self,
+		"reopen":     reopen,
 	}, nil
+}
+
+// permissionNames are the permissions a refused control names, in the words the client uses
+// for them (Copy.Names): English, Norwegian.
+var permissionNames = map[string][2]string{
+	"ticket.reply":  {"Reply to customers", "Svare kunder"},
+	"ticket.note":   {"Write internal notes", "Skrive interne notater"},
+	"macro.use":     {"Use macros", "Bruke makroer"},
+	"ticket.update": {"Change tickets", "Endre saker"},
 }
 
 // draftOf is the person's draft on the ticket, or nil.

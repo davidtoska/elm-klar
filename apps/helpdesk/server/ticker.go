@@ -124,13 +124,15 @@ func pickBy(db DB, now time.Time, rng *rand.Rand, where string, allowRecent bool
 	return id, err == nil, err
 }
 
-// colleague picks a seeded colleague (no password: not a demo user).
-func colleague(db DB, rng *rand.Rand) (id int64, name string, ok bool, err error) {
+// colleague picks a seeded colleague (no password: not a demo user) who works in the ticket's queue.
+func colleague(db DB, rng *rand.Rand, ticket int64) (id int64, name string, ok bool, err error) {
 	var n int
-	if err = db.QueryRow(`SELECT COUNT(*) FROM users WHERE active=1 AND password_hash='' AND role='agent'`).Scan(&n); err != nil || n == 0 {
+	const from = ` FROM users WHERE active=1 AND password_hash='' AND role='agent' AND role_name<>'observer'
+	  AND id IN (SELECT m.user_id FROM queue_members m JOIN tickets t ON t.queue_id=m.queue_id WHERE t.id=?)`
+	if err = db.QueryRow(`SELECT COUNT(*)`+from, ticket).Scan(&n); err != nil || n == 0 {
 		return
 	}
-	err = db.QueryRow(`SELECT id,name FROM users WHERE active=1 AND password_hash='' AND role='agent' ORDER BY id LIMIT 1 OFFSET ?`, rng.IntN(n)).Scan(&id, &name)
+	err = db.QueryRow(`SELECT id,name`+from+` ORDER BY id LIMIT 1 OFFSET ?`, ticket, rng.IntN(n)).Scan(&id, &name)
 	return id, name, err == nil, err
 }
 
@@ -210,7 +212,7 @@ func stepTake(db DB, now time.Time, rng *rand.Rand, anyone bool) error {
 	if err != nil || !ok {
 		return err
 	}
-	user, name, ok, err := colleague(db, rng)
+	user, name, ok, err := colleague(db, rng, id)
 	if err != nil || !ok {
 		return err
 	}
@@ -256,7 +258,7 @@ func owner(db DB, now time.Time, rng *rand.Rand, id int64) (int64, string, bool,
 	if user.Valid {
 		return user.Int64, name.String, true, nil
 	}
-	u, n, ok, err := colleague(db, rng)
+	u, n, ok, err := colleague(db, rng, id)
 	if err != nil || !ok {
 		return 0, "", false, err
 	}

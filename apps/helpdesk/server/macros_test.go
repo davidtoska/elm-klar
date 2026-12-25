@@ -151,7 +151,11 @@ func TestMacroActionsApplyInOrder(t *testing.T) {
 	}
 	var d Detail
 	agent.get(fmt.Sprintf("/api/tickets/%d", id), &d)
-	if d.Ticket.Priority != "urgent" || len(d.Ticket.Tags) != 1 || d.Ticket.AssigneeID == nil {
+	tagged := false // among the tags the automations gave the new ticket
+	for _, g := range d.Ticket.Tags {
+		tagged = tagged || g.ID == 2
+	}
+	if d.Ticket.Priority != "urgent" || !tagged || d.Ticket.AssigneeID == nil {
 		t.Fatalf("ticket after: %+v", d.Ticket)
 	}
 	if n := count(t, e, `SELECT usage_count FROM macros WHERE id=?`, m.ID); n != 1 {

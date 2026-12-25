@@ -8,6 +8,13 @@ import (
 	"strings"
 )
 
+// listedUser is a person with the queues whose tickets can be assigned to them: none for an
+// observer or a deactivated person. The client's assignee lists read it.
+type listedUser struct {
+	User
+	WorkQueues []int64 `json:"workQueues"`
+}
+
 func listUsers(c *Ctx) (any, error) {
 	if c.User.Can("user.manage") && c.Param("page") != "" {
 		return pagedUsers(c)
@@ -17,7 +24,11 @@ func listUsers(c *Ctx) (any, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []User{}
+	work, err := c.workQueues()
+	if err != nil {
+		return nil, err
+	}
+	items := []listedUser{}
 	for rows.Next() {
 		var u User
 		var active int
@@ -25,7 +36,11 @@ func listUsers(c *Ctx) (any, error) {
 			return nil, err
 		}
 		u.Active = active == 1
-		items = append(items, u)
+		l := listedUser{User: u, WorkQueues: work[u.ID]}
+		if l.WorkQueues == nil {
+			l.WorkQueues = []int64{}
+		}
+		items = append(items, l)
 	}
 	return map[string]any{"items": items}, rows.Err()
 }
@@ -178,8 +193,13 @@ func updateUser(c *Ctx) (any, error) {
 	}
 	unassigned := 0
 	if !want && active == 1 {
-		// A deactivated user loses the session and the open work goes back to the queue.
-		if unassigned, err = deactivateUser(c, id, cur.Name); err != nil {
+		if _, err = c.DB.Exec(`DELETE FROM klar_sessions WHERE user_id=?`, id); err != nil {
+			return nil, err
+		}
+	}
+	if !want && active == 1 || in.Role != cur.Role || in.Queues != nil {
+		// Open work the person can no longer do goes back to its queue.
+		if unassigned, err = returnTickets(c, id); err != nil {
 			return nil, err
 		}
 	}

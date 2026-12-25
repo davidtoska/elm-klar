@@ -61,7 +61,7 @@ func searchSources(c *Ctx, q string) map[string]searchSource {
 		},
 		"article": {
 			from: `kb_articles ka WHERE (ka.title LIKE ? ESCAPE '\' OR ka.keywords LIKE ? ESCAPE '\' OR ka.body LIKE ? ESCAPE '\') AND ` + c.visibleArticles("ka"),
-			cols: `ka.id, 0, ka.title, substr(ka.body,1,120)`, order: `ka.title COLLATE NOCASE, ka.id`, args: []any{p, p, p},
+			cols: `ka.id, 0, ka.title, ` + excerptSQL("ka.body", 120), order: `ka.title COLLATE NOCASE, ka.id`, args: []any{p, p, p},
 		},
 		"organisation": {
 			from: `organisations o WHERE o.name LIKE ? ESCAPE '\'`,
@@ -81,6 +81,9 @@ func (s searchSource) run(db DB, kind string, limit, offset int) ([]searchHit, e
 		h := searchHit{Kind: kind}
 		if err = rows.Scan(&h.ID, &h.TicketID, &h.Title, &h.Hint); err != nil {
 			return nil, err
+		}
+		if kind == "article" {
+			h.Hint = excerpt(h.Hint, 120)
 		}
 		hits = append(hits, h)
 	}

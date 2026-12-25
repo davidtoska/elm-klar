@@ -254,6 +254,9 @@ func (c *Ctx) bulkOne(in *bulkInput, macro Macro, id int64) (string, error) {
 		if !c.canAssign(t.AssigneeID, in.AssigneeID) {
 			return c.Say("Only a team lead can reassign another agent's ticket.", "Bare en teamleder kan gi en annen agents sak til noen andre."), nil
 		}
+		if err = c.checkAssignee(in.AssigneeID, t.QueueID); err != nil {
+			return refuse(err)
+		}
 		if _, err = c.DB.Exec(`UPDATE tickets SET assignee_id=? WHERE id=?`, in.AssigneeID, id); err != nil {
 			return "", err
 		}

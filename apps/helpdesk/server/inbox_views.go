@@ -22,6 +22,11 @@ func (c *Ctx) filterBy(params string, l *klar.List) error {
 	for _, k := range []string{"page", "pageSize", "sort", "dir"} {
 		q.Del(k)
 	}
+	for k := range q {
+		if !contains(ticketFilters, k) {
+			return c.Invalid(k, "There is no such filter.", "Det finnes ikke noe slikt filter.")
+		}
+	}
 	stored := *c
 	stored.Ctx = c.WithQuery(q)
 	if err = stored.ticketFilter(l); err != nil {

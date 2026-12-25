@@ -127,6 +127,7 @@ func askAssistant(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.NoAudit() // a question about the ticket, not a change of it
 	question, err := c.addChat(id, "user", in.Question, "", nil)
 	if err != nil {
 		return nil, err
@@ -214,6 +215,7 @@ func pollRun(c *Ctx) (any, error) {
 // stopRun keeps the pieces the person has read and drops the rest. Stopping twice, or
 // after the end, changes nothing.
 func stopRun(c *Ctx) (any, error) {
+	c.NoAudit()
 	m, chunks, after, err := c.run()
 	if err != nil {
 		return nil, err

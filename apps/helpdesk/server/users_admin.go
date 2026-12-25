@@ -98,58 +98,6 @@ func setQueues(c *Ctx, f *klar.Fields, user int64, queues []int64) error {
 	return nil
 }
 
-// deactivateUser ends the sessions of a user and returns their open tickets to the
-// queues unassigned, each with an event, and tells the leads of the queues. It answers how
-// many tickets were returned. The caller runs it inside the request's transaction.
-func deactivateUser(c *Ctx, id int64, name string) (int, error) {
-	if _, err := c.DB.Exec(`DELETE FROM klar_sessions WHERE user_id=?`, id); err != nil {
-		return 0, err
-	}
-	type freed struct {
-		id, queue int64
-		subject   string
-	}
-	var returned []freed
-	rows, err := c.DB.Query(`SELECT id,queue_id,subject FROM tickets WHERE assignee_id=? AND status IN ('new','open','pending')`, id)
-	if err != nil {
-		return 0, err
-	}
-	for rows.Next() {
-		var t freed
-		if err = rows.Scan(&t.id, &t.queue, &t.subject); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		returned = append(returned, t)
-	}
-	if err = rows.Close(); err != nil {
-		return 0, err
-	}
-	if _, err = c.DB.Exec(`UPDATE tickets SET assignee_id=NULL,version=version+1 WHERE assignee_id=? AND status IN ('new','open','pending')`, id); err != nil {
-		return 0, err
-	}
-	leads := map[int64][]int64{}
-	for _, t := range returned {
-		if err = c.event(t.id, "assignee", strconv.FormatInt(id, 10), "none"); err != nil {
-			return 0, err
-		}
-		if _, seen := leads[t.queue]; !seen {
-			ids, err := leadsOf(c, t.queue, id)
-			if err != nil {
-				return 0, err
-			}
-			leads[t.queue] = ids
-		}
-		for _, lead := range leads[t.queue] {
-			lead := lead
-			if err = notify(c.DB, c.Now(), &lead, "unassigned", t.id, t.subject, name); err != nil {
-				return 0, err
-			}
-		}
-	}
-	return len(returned), nil
-}
-
 func leadsOf(c *Ctx, queue, except int64) ([]int64, error) {
 	rows, err := c.DB.Query(`SELECT u.id FROM queue_members m JOIN users u ON u.id=m.user_id WHERE m.queue_id=? AND u.active=1 AND u.id<>? AND u.role_name IN ('lead','admin')`, queue, except)
 	if err != nil {

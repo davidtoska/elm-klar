@@ -104,7 +104,7 @@ func linkProblem(c *Ctx) (any, error) {
 	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
-	t, err := c.writable(id)
+	t, err := c.changeable(id)
 	if err != nil {
 		return nil, err
 	}

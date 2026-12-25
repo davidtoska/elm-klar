@@ -63,7 +63,7 @@ func setFollowers(c *Ctx) (any, error) {
 	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
-	t, err := c.writable(id)
+	t, err := c.changeable(id)
 	if err != nil {
 		return nil, err
 	}
@@ -79,6 +79,9 @@ func setFollowers(c *Ctx) (any, error) {
 		seen[u] = true
 		if !exists(c.DB, `SELECT 1 FROM users WHERE id=? AND active=1`, u) {
 			return nil, c.Invalid("userIds", "Choose active colleagues.", "Velg aktive kolleger.")
+		}
+		if !maySee(c.DB, u, id) {
+			return nil, c.Invalid("userIds", "Choose colleagues who may see the ticket.", "Velg kolleger som kan se saken.")
 		}
 		keep = append(keep, u)
 	}

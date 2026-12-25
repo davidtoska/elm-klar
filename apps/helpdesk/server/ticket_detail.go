@@ -97,7 +97,7 @@ func getDetail(c *Ctx, id int64) (Detail, error) {
 	if d.Followers, err = followersOf(c.DB, id); err != nil {
 		return d, err
 	}
-	d.History, err = trailOf(c.DB, "ticket", id)
+	d.History, err = c.ticketTrail(id)
 	return d, err
 }
 

@@ -78,6 +78,10 @@ var ticketSorts = map[string]string{
 	"topic": "tp.name COLLATE NOCASE", "created": "t.created_at", "updated": "t.updated_at", "due": "t.next_due_at",
 }
 
+// ticketFilters are the names ticketFilter reads; a stored view with any other is refused.
+var ticketFilters = []string{"status", "priority", "queue", "customer", "org", "organisation", "topic", "assignee", "tag", "problem", "ids", "type",
+	"channel", "plan", "awaiting", "rating", "when", "sla", "from", "to", "q"}
+
 func (c *Ctx) ticketFilter(l *klar.List) error {
 	numbers := func(param, column string) error {
 		v := c.Param(param)

@@ -173,6 +173,7 @@ func listAutomationRuns(c *Ctx) (any, error) {
 		}
 		r.Changes = []autoChange{}
 		_ = json.Unmarshal([]byte(raw), &r.Changes)
+		r.Detail = c.runWords(r.Changes, r.Detail)
 		return r, nil
 	})
 }

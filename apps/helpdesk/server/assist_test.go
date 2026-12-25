@@ -210,7 +210,11 @@ func TestSuggestionSourcesIncludeArticle(t *testing.T) {
 	if !found {
 		t.Fatalf("the article %d is not among the sources: %+v", articleID, k["reply"].Sources)
 	}
-	if !strings.Contains(k["reply"].After, title) || !strings.Contains(k["reply"].After, fmt.Sprintf("/kb/%d", articleID)) {
+	var token string
+	if err := e.store.db.QueryRow(`SELECT share_token FROM kb_articles WHERE id=?`, articleID).Scan(&token); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(k["reply"].After, title) || !strings.Contains(k["reply"].After, "/help/"+token) {
 		t.Fatalf("the reply does not link the article: %q", k["reply"].After)
 	}
 }

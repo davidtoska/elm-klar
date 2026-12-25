@@ -192,7 +192,11 @@ func postMessage(c *Ctx) (any, error) {
 		}
 	}
 	if !in.Internal {
-		if err = c.linkArticles(id, in.ArticleIDs); err != nil {
+		linked, err := c.helpArticles(in.Body)
+		if err != nil {
+			return nil, err
+		}
+		if err = c.linkArticles(id, append(in.ArticleIDs, linked...)); err != nil {
 			return nil, err
 		}
 	}

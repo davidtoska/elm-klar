@@ -64,11 +64,15 @@ type SlaInfo struct {
 	AsOf             int64  `json:"asOf"` // the server's moment of the answer, so the client counts down from it
 	// ResumesAt is when a running clock moves again, while the plan's calendar is closed.
 	ResumesAt *int64 `json:"resumesAt"`
+	// PausedMinutes are the business minutes spent waiting for the customer, the present wait
+	// included: the resolution time has moved, or will move, by them.
+	PausedMinutes int `json:"pausedMinutes"`
 }
 
 // slaStored is what a ticket row keeps for its clocks; it does not go to the client.
 type slaStored struct {
 	planID                                         int
+	pausedMinutes                                  int
 	nextDueAt, atRiskAt, nextResponseDue, pausedAt string
 	frBreached, resBreached, lastCust, lastAgent   string
 }
@@ -125,7 +129,7 @@ func (e *slaEnv) fill(t *Ticket, now time.Time) {
 	if t.Status == "new" || t.st.lastCust > t.st.lastAgent {
 		t.Awaiting = "agent"
 	}
-	info := SlaInfo{State: slaStateOf(t, now), Clock: "resolution", AsOf: now.UnixMilli()}
+	info := SlaInfo{State: slaStateOf(t, now), Clock: "resolution", AsOf: now.UnixMilli(), PausedMinutes: t.st.pausedMinutes}
 	plan := e.planByID(t.st.planID)
 	var cal *Calendar
 	if plan != nil {
@@ -133,6 +137,9 @@ func (e *slaEnv) fill(t *Ticket, now time.Time) {
 		cal = e.cals[plan.CalendarID]
 		if cal != nil {
 			info.CalendarName = cal.Name
+			if t.st.pausedAt != "" && isPaused(t.Status, t.WaitingOn) {
+				info.PausedMinutes += cal.minutesBetween(parseStamp(t.st.pausedAt), now)
+			}
 		}
 	}
 	switch {

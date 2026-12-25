@@ -32,6 +32,7 @@ func applyMacro(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if in.Preview {
+		c.NoAudit() // nothing is written
 		return c.macroPreview(t, m)
 	}
 	c.cause = "macro:" + strconv.FormatInt(mid, 10)
@@ -123,7 +124,7 @@ func (c *Ctx) macroActions(t Ticket, m Macro) error {
 			if now != 0 {
 				current = &now
 			}
-			if !c.canAssign(current, &to) || now == to {
+			if !c.canAssign(current, &to) || now == to || !mayTake(c.DB, to, t.QueueID) {
 				continue
 			}
 			if _, err := c.DB.Exec(`UPDATE tickets SET assignee_id=? WHERE id=?`, to, id); err != nil {

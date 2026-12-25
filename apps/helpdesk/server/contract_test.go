@@ -256,6 +256,7 @@ var routeTests = map[string]string{
 	"POST /api/kb/articles/{id}/restore":           "TestRestoreRevision",
 	"POST /api/kb/categories":                      "TestCategoryWrites",
 	"PUT /api/kb/categories/{id}":                  "TestCategoryWrites",
+	"GET /api/help/{token}":                        "TestHelpArticle",
 	"GET /api/search":                              "TestSearchKinds",
 	"GET /api/tickets/{id}/suggestions":            "TestSuggestionsAreDeterministic",
 	"POST /api/tickets/{id}/suggestions":           "TestSuggestionsAreDeterministic",

@@ -128,6 +128,12 @@ type SlaReport struct {
 
 const slaCounted = "met,missed,breached"
 
+// The two outcomes of a ticket's first response, for the SLA report and the dashboard's tile.
+const (
+	firstResponseHit  = `(t.first_responded_at IS NOT NULL AND t.first_response_breached_at='')`
+	firstResponseMiss = `t.first_response_breached_at<>''`
+)
+
 func percentOf(part, whole int) float64 {
 	if whole == 0 {
 		return 0
@@ -202,8 +208,8 @@ func slaReport(c *Ctx) (any, error) {
 	out.Total.Key, out.Total.Name, out.Total.Query = "all", "all", r.link("sla="+slaCounted)
 	finishRow(&out.Total)
 	// First response and resolution are two clocks of the same tickets.
-	if err = c.DB.QueryRow(`SELECT COUNT(CASE WHEN t.first_responded_at IS NOT NULL AND t.first_response_breached_at='' THEN 1 END),
-	  COUNT(CASE WHEN t.first_response_breached_at<>'' THEN 1 END),
+	if err = c.DB.QueryRow(`SELECT COUNT(CASE WHEN `+firstResponseHit+` THEN 1 END),
+	  COUNT(CASE WHEN `+firstResponseMiss+` THEN 1 END),
 	  COUNT(CASE WHEN t.status IN ('solved','closed') AND t.resolution_breached_at='' THEN 1 END),
 	  COUNT(CASE WHEN t.resolution_breached_at<>'' THEN 1 END) FROM tickets t WHERE `+r.cond, r.args...).
 		Scan(&out.FirstResponse.Hit, &out.FirstResponse.Miss, &out.Resolution.Hit, &out.Resolution.Miss); err != nil {

@@ -365,6 +365,14 @@ var migrations = []klar.Migration{
 	ALTER TABLE topics ADD COLUMN words TEXT;
 	ALTER TABLE topics ADD COLUMN code TEXT NOT NULL DEFAULT '';
 	UPDATE topics SET code=name WHERE parent_id IS NOT NULL;`},
+	{Version: 30, Name: "public articles", SQL: `
+	-- The address at which a customer reads a published article without signing in (help.go).
+	ALTER TABLE kb_articles ADD COLUMN share_token TEXT NOT NULL DEFAULT '';
+	UPDATE kb_articles SET share_token=lower(hex(randomblob(16)));
+	CREATE INDEX kb_articles_share ON kb_articles(share_token);
+	CREATE TRIGGER kb_articles_share_ai AFTER INSERT ON kb_articles WHEN new.share_token='' BEGIN
+	  UPDATE kb_articles SET share_token=lower(hex(randomblob(16))) WHERE id=new.id;
+	END;`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

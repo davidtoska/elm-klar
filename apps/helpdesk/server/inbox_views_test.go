@@ -121,7 +121,7 @@ func TestPinRules(t *testing.T) {
 	if status, raw := c.write("PUT", "/api/views/"+first.Key, viewBody(first.Name, first.Params, false, first.Version)); status != 200 {
 		t.Fatalf("unpin: %d %s", status, raw)
 	}
-	if status, raw := c.write("POST", "/api/views", viewBody("Nonsense", "queue=abc", true, 0)); status != 422 || fieldsOf(t, raw)["pinned"] == "" {
+	if status, raw := c.write("POST", "/api/views", viewBody("Nonsense", "queue=abc", true, 0)); status != 422 || fieldsOf(t, raw)["params"] == "" {
 		t.Fatalf("a filter that does not read: %d %s", status, raw)
 	}
 	if status, _ := e.agent().write("PUT", "/api/views/"+first.Key, viewBody(first.Name, first.Params, true, first.Version+1)); status != 403 {

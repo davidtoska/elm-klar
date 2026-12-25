@@ -324,6 +324,7 @@ func dryRun(c *Ctx) (any, error) {
 	if err := validateActions(c, in.Actions); err != nil {
 		return nil, err
 	}
+	c.NoAudit() // every change is rolled back below: nothing is written
 	ids, env, capped, err := matchingTickets(c, in)
 	if err != nil {
 		return nil, err
@@ -363,6 +364,7 @@ func dryRun(c *Ctx) (any, error) {
 		if _, err = c.DB.Exec(`RELEASE dry_run`); err != nil {
 			return nil, err
 		}
+		it.Detail = c.runWords(it.Changes, it.Detail)
 		items = append(items, it)
 	}
 	return map[string]any{"total": len(ids), "capped": capped, "items": items}, nil
