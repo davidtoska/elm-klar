@@ -4,8 +4,9 @@ module Page.Ticket.Assistant exposing (Msg(..), Out(..), State, approveAll, hint
 proposals in `AiReview` under a banner that says it is rule-based and calls nothing outside.
 The tab sits beside the Details tab, which is the properties column of `Page.Ticket.Properties`.
 
-The proposals come from `/api/tickets/{id}/suggestions`. A proposal made at another version of
-the ticket than the one on screen is stale: the review is replaced by a notice and a button
+The proposals come from `/api/tickets/{id}/suggestions`. A proposal made at an older version of
+the ticket than the one on screen is stale (the server moves the ones left open along when it
+applies a decision): the review is replaced by a notice and a button
 that makes new proposals. Decisions go to the server in one request (every proposal of the
 review is decided, or `Approve all` approves each); a 409 means the ticket moved on and
 nothing was saved.
@@ -344,7 +345,8 @@ panel settings name detail state =
                     Api.pending answer
 
                 stale =
-                    List.any (\s -> s.revision /= detail.ticket.version) waiting
+                    -- After a decision the proposals left are ahead of the ticket on the page until it is fetched.
+                    List.any (\s -> s.revision < detail.ticket.version) waiting
             in
             [ proposals settings state answer waiting stale
             , history settings answer

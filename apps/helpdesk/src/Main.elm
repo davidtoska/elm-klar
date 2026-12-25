@@ -111,6 +111,7 @@ init flags url key =
       , settings = settings
       , clockSkew = 0
       , session = Booting
+      , draftsOf = Nothing
       , signIn = Page.SignIn.empty
       , userMenu = Menu.init "user-menu"
       , demoMenu = Menu.init "demo-menu"
@@ -183,11 +184,19 @@ onServer model now =
     Time.millisToPosix (Time.posixToMillis now + model.clockSkew)
 
 
-{-| Someone is signed in: the sign-in address becomes the dashboard, any other is opened.
+{-| Someone is signed in: the sign-in address becomes the dashboard, any other is opened. What
+another person was writing when the session ended is not shown to this one.
 -}
 signedIn : Session.User -> Model -> ( Model, Cmd Msg )
-signedIn user model =
+signedIn user before =
     let
+        model =
+            if before.draftsOf == Nothing || before.draftsOf == Just user.id then
+                { before | draftsOf = Nothing }
+
+            else
+                resetSession Nothing before
+
         next =
             -- The page opens on the server's day: `ServerClock` comes only after it has asked.
             { model | session = SignedIn user, settings = withUser user model.settings |> Settings.withZone user.zone |> Settings.withNow (Time.millisToPosix user.servedAt) }

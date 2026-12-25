@@ -482,12 +482,8 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			must(tx.Exec(`INSERT INTO seed_areas(name,version,at) VALUES(?,?,?)`, a, map[string]int{"core": 1, "tickets": ticketsSeedVersion}[a], ts(now)))
 		}
 		// A little history so the audit screen has content on first start.
-		for i := 0; i < 240; i++ {
-			actor := agentIDs[rng.IntN(len(agentIDs))]
-			tid := 1 + rng.IntN(cfg.Tickets)
-			at := now.Add(-time.Duration(rng.IntN(14*24*60)) * time.Minute)
-			must(tx.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?)`,
-				ts(at), actor, staffName(actor), "ticket.update", "ticket", tid, "Ticket updated"))
+		if err := seedHistory(tx); err != nil {
+			panic(err)
 		}
 		if err := restoreIndexes(); err != nil {
 			panic(err)

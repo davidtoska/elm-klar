@@ -10,6 +10,7 @@ import (
 // each proposal it names; the approved ones are applied in one transaction, the rejected
 // ones are only recorded, with the reason. A proposal made at another version of the
 // ticket than the one now is stale: the whole request is a 409 and nothing is written.
+// The proposals that a decision leaves open move along to the version it makes.
 
 type decisionInput struct {
 	ID       int64  `json:"id"`
@@ -90,6 +91,11 @@ func decideSuggestions(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
+	if approved > 0 {
+		if err = c.keepOpenProposals(t); err != nil {
+			return nil, err
+		}
+	}
 	summary := strconv.Itoa(approved) + " approved, " + strconv.Itoa(len(todo)-approved) + " rejected"
 	if err = c.Audit("ticket.assist", "ticket", id, summary, nil); err != nil {
 		return nil, err
@@ -99,6 +105,32 @@ func decideSuggestions(c *Ctx) (any, error) {
 		return nil, err
 	}
 	return c.suggestionsOf(t)
+}
+
+// keepOpenProposals takes the undecided proposals that were good for the ticket before a
+// decision to the version after it. One whose own field changed, by an automation the decision
+// set off, stays where it was and is stale.
+func (c *Ctx) keepOpenProposals(before Ticket) error {
+	after, err := getTicket(c.DB, before.ID, c.Now())
+	if err != nil {
+		return err
+	}
+	for kind, same := range map[string]bool{
+		"queue":    before.QueueID == after.QueueID,
+		"priority": before.Priority == after.Priority,
+		"topic":    idText(before.TopicID) == idText(after.TopicID),
+		"tags":     tagText(before.Tags) == tagText(after.Tags),
+		"reply":    true,
+	} {
+		if !same {
+			continue
+		}
+		if _, err = c.DB.Exec(`UPDATE suggestions SET revision=? WHERE ticket_id=? AND revision=? AND kind=? AND decided_by IS NULL`,
+			after.Version, before.ID, before.Version, kind); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // applyProposals writes the approved proposals on the ticket: the field changes first, one

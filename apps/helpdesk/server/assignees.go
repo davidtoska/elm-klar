@@ -112,7 +112,8 @@ func returnTickets(c *Ctx, user int64) (int, error) {
 		if _, err = c.DB.Exec(`UPDATE tickets SET assignee_id=NULL,version=version+1 WHERE id=?`, t.id); err != nil {
 			return 0, err
 		}
-		if err = c.event(t.id, "assignee", strconv.FormatInt(user, 10), "none"); err != nil {
+		// The cause puts it in the ticket's history: the audit row is the person's or the queue's.
+		if err = addEvent(c.DB, t.id, c.Now(), userActor(c.User), "assignee", strconv.FormatInt(user, 10), "none", "returned"); err != nil {
 			return 0, err
 		}
 		for _, lead := range leads[t.queue] {

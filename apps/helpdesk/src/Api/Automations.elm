@@ -397,7 +397,7 @@ fields l o =
     , choice "queue" (Copy.p l "Kø" "Queue") o.queues one
     , choice "topic" (Copy.p l "Kontaktårsak" "Contact reason") o.topics (one ++ [ IsEmpty, IsNotEmpty ])
     , choice "channel" (Copy.p l "Kanal" "Channel") (List.map (\v -> ( v, Copy.NewTicket.channelName l v )) [ "email", "web", "chat", "phone" ]) one
-    , choice "assignee" (Copy.p l "Tildelt" "Assignee") (( "none", Copy.p l "Ingen" "Nobody" ) :: o.users) one
+    , choice "assignee" (Copy.p l "Ansvarlig" "Assignee") (( "none", Copy.p l "Ingen" "Nobody" ) :: o.users) one
     , choice "tag" (Copy.p l "Merke" "Tag") o.tags [ Is, IsNot, IsAnyOf, IsNoneOf, IsEmpty, IsNotEmpty ]
     , choice "orgPlan" (Copy.p l "Organisasjonens plan" "Organisation plan") (List.map (\v -> ( v, Copy.Customers.planName l v )) [ "standard", "business", "enterprise" ]) one
     , choice "customerLanguage" (Copy.p l "Kundens språk" "Customer language") [ ( "en", "English" ), ( "nb", "Norsk" ) ] one

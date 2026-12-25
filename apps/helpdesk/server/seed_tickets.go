@@ -226,7 +226,7 @@ func seedMissingAreas(store *Store, now time.Time, cfg seedSize) error {
 }
 
 // ticketsSeedVersion is raised when the ticket generator changes.
-const ticketsSeedVersion = 3
+const ticketsSeedVersion = 4
 
 // olderSeedNotice answers the line printed at start-up when the database holds an older
 // ticket seed than the code, or "".

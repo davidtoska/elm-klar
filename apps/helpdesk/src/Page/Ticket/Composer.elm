@@ -1,4 +1,4 @@
-module Page.Ticket.Composer exposing (Msg(..), Out(..), Review, State, afterFailure, hasText, init, insertReply, load, open, subscriptions, update, view)
+module Page.Ticket.Composer exposing (Msg(..), Out(..), Review, State, afterFailure, draftTimer, hasText, init, insertReply, load, open, subscriptions, update, view)
 
 {-| The reply box of a ticket: public reply or internal note, a Markdown editor, the macro
 picker with the server's preview, a split "Send" button with the status to set after

@@ -540,7 +540,7 @@ newTicketAction l =
 
 assigneeLabel : Locale -> String
 assigneeLabel l =
-    p l "Tildelt" "Assignee"
+    p l "Ansvarlig" "Assignee"
 
 
 statusLabel : Locale -> String

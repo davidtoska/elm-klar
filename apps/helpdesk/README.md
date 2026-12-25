@@ -184,7 +184,7 @@ Oslo `zone`. A scheduler goroutine sweeps the clocks every minute (also without 
     npm run verify        # Elm build, the Go tests, then browser.test.mjs
     node scripts/perf.mjs # the budgets, at the full seed
 
-`scripts/browser-qa.test.mjs` holds what two testers found on 25 December in all roles, by their ids (`helpdesk-1-*`, `helpdesk-2-*`).
+`scripts/browser-qa.test.mjs` holds what two testers found on 25 December in all roles, by their ids (`helpdesk-1-*`, `helpdesk-2-*`), and the recheck after it (`helpdesk-r-*`).
 
 The Go tests cover sign-in and roles, paging, sorting and filtering, validation per field, idempotent writes, version conflicts,
 the SLA clocks, the rules of automation, the audit row of every write, migrations, and the size and determinism of the seed.

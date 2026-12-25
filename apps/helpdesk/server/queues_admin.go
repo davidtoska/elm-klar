@@ -206,7 +206,9 @@ func setQueueMembers(c *Ctx) (any, error) {
 	f := c.Fields()
 	seen := map[int64]bool{}
 	for _, u := range in.UserIDs {
-		if !exists(c.DB, `SELECT COUNT(*) FROM users WHERE id=? AND active=1`, u) {
+		// A deactivated member stays one, for the day the account is opened again; the form does
+		// not show them, so they cannot be what stops it from being saved.
+		if !exists(c.DB, `SELECT COUNT(*) FROM users u WHERE u.id=? AND (u.active=1 OR EXISTS(SELECT 1 FROM queue_members m WHERE m.queue_id=? AND m.user_id=u.id))`, u, id) {
 			f.Add("userIds", "One of the people does not exist or is deactivated.", "Én av personene finnes ikke eller er deaktivert.")
 			break
 		}

@@ -339,3 +339,184 @@ test('helpdesk-2-16, 2-18, 1-11: whole names on a phone, one sentence for what i
   assert.ok(!rules.includes('Drag the handle') && !rules.includes('||') && !rules.includes('{{'), rules);
   assert.equal(await page.evaluate('document.querySelectorAll("main [role=switch], main [aria-roledescription]").length'), 0);
 });
+
+// ---- the recheck (helpdesk-r-*, 1-9) ----
+
+const showTab = async words => {
+  const tab = `Array.from(document.querySelectorAll('[role=tab]')).find(t => t.textContent.trim().startsWith(${JSON.stringify(words)}))`;
+  await page.wait(`!!${tab}`, `the tab ${words}`);
+  await page.evaluate(`${tab}.click()`);
+};
+const inWindow = selector => page.evaluate(`(r => r.top >= 0 && r.bottom <= innerHeight && r.height > 0)(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`);
+
+async function changeTicket(cookie, id, more) {
+  const t = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.ticket;
+  const put = await api(server.url, cookie, 'PUT', `/api/tickets/${id}`, { subject: t.subject, status: t.status, priority: t.priority, queueId: t.queueId, assigneeId: t.assigneeId, topicId: t.topicId, tags: t.tags.map(g => g.id), version: t.version, ...more });
+  assert.equal(put.status, 200, JSON.stringify(put.body));
+}
+
+async function signInAgain(who) {
+  const [email, password] = PEOPLE[who] ?? [`${who}@helpdesk.test`, `helpdesk-${who}-1`];
+  await page.wait('!!document.querySelector("#sign-in-submit")', 'the sign-in page');
+  await fill(page, 'Email', email);
+  await fill(page, 'Password', password);
+  await page.click('#sign-in-submit');
+}
+
+test('helpdesk-1-9: the Details card of a paused ticket names no due time', { timeout: 90000 }, async () => {
+  const cookie = await openAs('agent', '/');
+  const list = (await api(server.url, cookie, 'GET', '/api/tickets?status=pending&pageSize=50')).body.items;
+  const paused = list.find(t => t.sla.state === 'paused');
+  assert.ok(paused, 'a ticket that waits for the customer');
+  await open(`/tickets/${paused.id}`);
+  await page.wait('!!document.querySelector("#ticket-properties")', 'the ticket');
+  const resolution = await page.evaluate('Array.from(document.querySelectorAll("dt")).find(d => d.innerText.trim() === "Resolution").nextElementSibling.innerText');
+  assert.match(resolution, /^Paused\./);
+  assert.ok(!/\d{4}-\d\d-\d\d/.test(resolution), resolution);
+});
+
+test('helpdesk-r-1: what was typed when the session ended is in the box after signing in again, and only for the same person', { timeout: 150000 }, async () => {
+  const cookie = await openAs('agent', '/');
+  const id = await makeTicket(cookie, 'The session ends');
+  const box = 'document.querySelector("#reply-body")?.value';
+  const typed = 'A long reply that nobody has saved';
+  const typeUntilSignedOut = async () => {
+    await page.wait('!!document.querySelector("#reply-body")', 'the reply box');
+    await page.click('#reply-body');
+    await page.send('Network.clearBrowserCookies');
+    await page.send('Input.insertText', { text: typed });
+    // No pause of 2 s: the draft never reaches the server. The poll of who is here gets the 401.
+    for (let i = 0; i < 40 && await page.evaluate('!!document.querySelector("#reply-body")'); i++) {
+      await page.send('Input.insertText', { text: ' x' });
+      await new Promise(done => setTimeout(done, 500));
+    }
+    await page.wait('!!document.querySelector("#sign-in-submit")', 'the sign-in page');
+  };
+  await open(`/tickets/${id}`);
+  await typeUntilSignedOut();
+  await signInAgain('agent');
+  await page.wait(`(${box} ?? '').startsWith(${JSON.stringify(typed)})`, 'the text is back');
+  for (let i = 0; ; i++) {
+    const draft = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body?.draft ?? (await api(server.url, await sessionCookie(server.url, 'agent@helpdesk.test', 'helpdesk-agent-1'), 'GET', `/api/tickets/${id}`)).body.draft;
+    if (draft?.body.startsWith(typed)) break;
+    assert.ok(i < 60, `the draft reaches the server: ${JSON.stringify(draft)}`);
+    await new Promise(done => setTimeout(done, 200));
+  }
+
+  // A text that was typed just before Ctrl+Enter.
+  await page.click('#reply-body');
+  await page.key('End', 2);
+  await page.send('Network.clearBrowserCookies');
+  await page.send('Input.insertText', { text: ' and the last words' });
+  await page.key('Enter', 2);
+  await signInAgain('agent');
+  await page.wait(`(${box} ?? '').endsWith('and the last words')`, 'the last words are back');
+  await page.click('#reply-body');
+  await page.key('Enter', 2);
+  await page.wait(`${box} === ''`, 'the reply is sent');
+
+  // Somebody else signs in at this machine: the text is not theirs.
+  await typeUntilSignedOut();
+  await signInAgain('jonas');
+  await has('The session ends', 'h1');
+  await page.wait('!!document.querySelector("#reply-body")', 'the reply box of Jonas');
+  assert.equal(await page.evaluate(box), '');
+});
+
+test('helpdesk-r-2: a conflict is shown where the person is, with the focus on its first answer', { timeout: 90000 }, async () => {
+  const cookie = await openAs('lead', '/');
+  const id = await makeTicket(cookie, 'Two change the priority');
+  await page.setViewport(1280, 800, { mobile: false });
+  await open(`/tickets/${id}`);
+  await page.wait(`${control('Priority')}?.innerText.includes('Normal')`, 'the priority');
+  await page.evaluate(`${control('Tags')}.scrollIntoView({ block: 'start' })`);
+  const priority = await page.evaluate(`${control('Priority')}.id`);
+  await page.evaluate(`document.getElementById(${JSON.stringify(priority)}).focus({ preventScroll: true })`);
+  await page.key('ArrowDown');
+  await page.wait(`!!${option('Urgent')}`, 'the priorities');
+  await changeTicket(cookie, id, { priority: 'low' });
+  await page.evaluate(`${option('Urgent')}.click()`);
+  await focused('conflict-keep', 'the focus on Keep my change');
+  assert.ok(await inWindow('#conflict-keep') && await inWindow('#conflict-theirs'), 'both answers are in the window');
+  await page.key('Enter');
+  await page.wait('!document.querySelector("#ticket-conflict")', 'the message is gone');
+  await page.wait(`${control('Priority')}.innerText.includes('Urgent')`, 'my priority');
+  assert.notEqual(await page.evaluate('document.activeElement.tagName'), 'BODY');
+  for (let i = 0; ; i++) {
+    const now = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.ticket.priority;
+    if (now === 'urgent') break;
+    assert.ok(i < 50, now);
+    await new Promise(done => setTimeout(done, 100));
+  }
+  await page.setViewport(1280, 900, { mobile: false });
+});
+
+test('helpdesk-r-3, r-4: a ticket taken from somebody says so in the history, and the notice says nothing untrue', { timeout: 120000 }, async () => {
+  const admin = await sessionCookie(server.url, 'admin@helpdesk.test', 'helpdesk-admin-1');
+  const lead = await openAs('lead', '/');
+  const id = await makeTicket(lead, 'Goes back to the queue');
+  const people = (await api(server.url, lead, 'GET', '/api/users')).body.items;
+  const birger = people.find(p => p.role === 'agent' && p.active && p.workQueues?.includes(1) && !/Ada|Jonas/.test(p.name)) ?? people.find(p => p.role === 'agent' && p.active && !/Ada|Jonas/.test(p.name));
+  await changeTicket(admin, id, { assigneeId: birger.id });
+  const user = (await api(server.url, admin, 'GET', `/api/users/${birger.id}`)).body;
+  const put = await api(server.url, admin, 'PUT', `/api/users/${birger.id}`, { name: user.name, role: 'observer', version: user.version });
+  assert.equal(put.status, 200, JSON.stringify(put.body));
+  await open(`/tickets/${id}`);
+  await showTab('History');
+  await has(`Assignee: ${birger.name} → none`, '#ticket-history');
+  await has('Alma Strand', '#ticket-history');
+  assert.match((await text('#ticket-history')).trim(), /Ticket created[^→]*$/, 'the creation is the oldest line');
+  await open('/notifications');
+  await has(`${birger.name} can no longer work on the ticket`, 'main');
+  assert.ok(!(await text('main')).includes('deactivated'));
+});
+
+test('helpdesk-r-5: approving one proposal leaves the others open', { timeout: 120000 }, async () => {
+  const cookie = await openAs('lead', '/');
+  const id = await makeTicket(cookie, 'Charged twice', { body: 'My card was charged twice for the invoice.' });
+  await open(`/tickets/${id}/assist`);
+  await page.wait('!!document.querySelector("#assist-generate")', 'the Propose button');
+  await page.click('#assist-generate');
+  await page.wait('document.querySelectorAll("#assist-review article").length >= 3', 'the proposals');
+  let left = await page.evaluate('document.querySelectorAll("#assist-review article").length');
+  while (left > 0) {
+    await page.click('#assist-review article:nth-of-type(1) label:nth-of-type(1) input');
+    const save = 'Array.from(document.querySelectorAll("#assist-review button")).find(b => b.textContent.includes("Save review decisions"))';
+    await page.wait(`!!${save} && !${save}.disabled`, 'Save');
+    await page.evaluate(`${save}.click()`);
+    left--;
+    await page.wait(`!!document.querySelector("#assist-saved") && document.querySelectorAll("#assist-review article").length === ${left}`, `${left} proposals left`);
+    assert.equal(await page.evaluate('!!document.querySelector("#assist-stale")'), false);
+  }
+  const all = (await api(server.url, cookie, 'GET', `/api/tickets/${id}/suggestions`)).body.items;
+  assert.ok(all.length >= 3 && all.every(s => s.approved === true), JSON.stringify(all));
+});
+
+test('helpdesk-r-6: the article form is one column on a phone', { timeout: 90000 }, async () => {
+  await page.setViewport(390, 844, { mobile: true });
+  for (const route of ['/kb/new', '/kb/8/edit']) {
+    await openAs('editor', route);
+    await page.wait(`!!${control('Text')}`, 'the text');
+    assert.ok(await page.evaluate(`${control('Text')}.getBoundingClientRect().width`) > 280, `${route}: the text has the width of the phone`);
+    const left = await page.evaluate(`['Category', 'Contact reason', 'Content language'].map(l => { const c = Array.from(document.querySelectorAll('label')).find(x => x.textContent.trim().startsWith(l)); const r = (c.control || document.getElementById(c.htmlFor)).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; })`);
+    assert.ok(new Set(left.map(l => l[0])).size === 1 && left.every(l => l[1] > 240), `${route}: ${JSON.stringify(left)}`);
+    assert.ok(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'));
+  }
+  await page.setViewport(1280, 900, { mobile: false });
+  await open('/kb/new');
+  await page.wait(`!!${control('Text')}`, 'the text');
+  assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('#article-form [role=tab]')).filter(t => t.getClientRects().length).length`), 0, 'text and preview side by side on a wide screen');
+});
+
+test('helpdesk-r-7, r-9: the queues fit the page, and the assignee has one name in Norwegian', { timeout: 90000 }, async () => {
+  await page.setViewport(1280, 800, { mobile: false });
+  for (const locale of ['en', 'nb']) {
+    await openAs('admin', '/admin/queues', locale);
+    await page.rows('table', { atLeast: 5 });
+    const fits = await page.evaluate(`(() => { let e = document.querySelector('table'); while (e && !/auto|scroll/.test(getComputedStyle(e).overflowX)) e = e.parentElement; const cut = Array.from(document.querySelectorAll('th')).filter(h => Array.from(h.querySelectorAll('*')).some(x => x.scrollWidth > x.clientWidth + 1 && x.clientWidth > 1 && getComputedStyle(x).textOverflow === 'ellipsis')).map(h => h.innerText); return [e ? e.scrollWidth - e.clientWidth : 0, cut]; })()`);
+    assert.deepEqual(fits, [0, []], locale);
+  }
+  await openAs('lead', '/tickets/1', 'nb');
+  await page.wait(`!!${control('Ansvarlig')}`, 'the field Ansvarlig');
+  assert.equal(await page.evaluate(`!!${control('Tildelt')}`), false);
+});

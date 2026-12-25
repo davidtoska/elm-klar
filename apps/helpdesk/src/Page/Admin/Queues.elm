@@ -352,8 +352,8 @@ columns settings =
         id name =
             Table.columnId name
     in
-    [ Table.text (id "name") (Copy.p l "Navn" "Name") .name [ Table.minWidth 180 ]
-    , Table.text (id "description") (Copy.p l "Beskrivelse" "Description") .description [ Table.minWidth 220 ]
+    [ Table.text (id "name") (Copy.p l "Navn" "Name") .name [ Table.minWidth 160 ]
+    , Table.text (id "description") (Copy.p l "Beskrivelse" "Description") .description [ Table.minWidth 200 ]
     , Table.custom (id "restricted")
         (Copy.p l "Tilgang" "Access")
         (\q ->
@@ -363,9 +363,9 @@ columns settings =
             else
                 Badge.status Theme.Neutral (Copy.p l "Åpen" "Open")
         )
-        [ Table.sortWith (\a b -> compare (boolInt a.restricted) (boolInt b.restricted)) ]
-    , Table.int (id "members") (Copy.p l "Medlemmer" "Members") (.members >> List.length) []
-    , Table.int (id "open") (Copy.p l "Åpne saker" "Open tickets") .open []
+        [ Table.sortWith (\a b -> compare (boolInt a.restricted) (boolInt b.restricted)), Table.width 120 ]
+    , Table.int (id "members") (Copy.p l "Medlemmer" "Members") (.members >> List.length) [ Table.width 130 ]
+    , Table.int (id "open") (Copy.p l "Åpne saker" "Open tickets") .open [ Table.width 140 ]
     , Table.actions (id "row")
         (Copy.p l "Rediger" "Edit")
         (\q ->
@@ -380,7 +380,7 @@ columns settings =
                 (Copy.p l "Rediger" "Edit")
             ]
         )
-        [ Table.width 120 ]
+        [ Table.width 140 ]
     ]
 
 

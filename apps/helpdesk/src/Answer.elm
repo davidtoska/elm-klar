@@ -83,7 +83,7 @@ import Process
 import Route exposing (Route(..))
 import Task
 import Types exposing (Model, Msg(..), Session(..), Source(..), freshKey)
-import View exposing (locale)
+import View exposing (currentUser, locale)
 
 
 {-| The guard knows which forms hold unsaved work: asked after every message of a form page,
@@ -110,8 +110,9 @@ withExpiry cmd model =
         reset =
             resetSession (Just (Copy.signedOutNotice (locale model))) model
     in
-    -- A form someone was filling in is kept: after signing in again the draft is still there.
-    ( { reset | newTicket = model.newTicket, customerForm = model.customerForm, organisationForm = model.organisationForm, sla = Page.Sla.keepDraft model.sla, kb = Page.Kb.keepDraft (locale model) model.kb }, cmd )
+    -- What someone was writing is kept: after signing in again it is still there (`signedIn` in
+    -- Main lets it go when it is another person).
+    ( { reset | draftsOf = currentUser model |> Maybe.map .id, ticket = Page.Ticket.keepDraft (locale model) model.ticket, newTicket = model.newTicket, customerForm = model.customerForm, organisationForm = model.organisationForm, sla = Page.Sla.keepDraft model.sla, kb = Page.Kb.keepDraft (locale model) model.kb }, cmd )
 
 
 {-| A page of the older kind answers `Stay` or `Expired`.
@@ -431,6 +432,7 @@ resetSession notice model =
         , organisations = Page.Organisations.init
         , organisation = Page.Organisation.init
         , organisationForm = Page.OrganisationForm.init
+        , draftsOf = Nothing
         , writes = model.writes + 1
         , newTicket = Page.TicketNew.init (locale model)
         , customerForm = Page.CustomerForm.init (locale model)

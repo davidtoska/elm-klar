@@ -1,7 +1,7 @@
 module Page.ArticleEdit exposing (Msg, Out(..), State, Target(..), Values, fillValues, form, init, isDirty, open, update, view)
 
 {-| The article form (screen 15): title, category, contact reason, language, keywords, the
-text as Markdown beside its preview, and a note for the history. Every save is a revision.
+text as Markdown beside its preview (in tabs on a phone), and a note for the history. Every save is a revision.
 A 409 opens the `ConflictResolver` with what was loaded, the draft and the article as it is
 now; applying the merge saves again on the new version. The leave guard asks when the form
 is dirty, and a session that ended keeps the draft.
@@ -589,13 +589,13 @@ card context categories title state =
                     [ FormLayout.view [ FormLayout.id "article-form", FormLayout.onSubmit Save, FormLayout.settings settings, FormLayout.ariaLabel title ]
                         [ Form.summary bound
                         , Form.textInput bound f.title [ TextInput.autofocus, TextInput.settings settings ]
-                        , Layout.grid [ Layout.columns 3, Layout.gap 4 ]
+                        , Layout.grid [ Layout.columns 3, Layout.minColumn 240, Layout.gap 4 ]
                             [ Form.treeSelect bound f.category (Remote.map (categoryNodes l) categories) [ TreeSelect.searchPlaceholder (Copy.p l "Søk etter kategori" "Search for a category"), TreeSelect.settings settings ]
                             , Form.select bound f.topic (Options.topics l (Form.get f.topic state.form) state.topics) [ Select.clearable, Select.settings settings ]
                             , Form.select bound f.locale (Remote.Loaded (List.map (\code -> Select.option code (localeName l code)) [ "en", "nb" ])) [ Select.settings settings ]
                             ]
                         , Form.tagInput bound f.keywords [ TagInput.hint (Copy.p l "Ord en kunde ville søkt med. Trykk Enter etter hvert ord." "Words a customer would search for. Press Enter after each word."), TagInput.settings settings ]
-                        , Form.markdownEditor bound f.body [ MarkdownEditor.sideBySide, MarkdownEditor.rows 18, MarkdownEditor.maxLength 50000, MarkdownEditor.settings settings ]
+                        , Form.markdownEditor bound f.body [ MarkdownEditor.rows 18, MarkdownEditor.maxLength 50000, MarkdownEditor.settings settings ]
                         , Form.textInput bound f.note [ TextInput.hint (Copy.p l "Vises i historikken." "Shown in the history."), TextInput.settings settings ]
                         , FormLayout.actions
                             [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings settings ] (Form.submission state.form)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -91,6 +92,11 @@ func TestDeactivateUnassigns(t *testing.T) {
 		}
 		if count(t, e, `SELECT COUNT(*) FROM ticket_events WHERE ticket_id=? AND kind='assignee' AND from_value=? AND to_value='none'`, tid, fmt.Sprint(id)) != 1 {
 			t.Fatalf("ticket %d has no event", tid)
+		}
+		var d Detail
+		admin.get(fmt.Sprintf("/api/tickets/%d", tid), &d)
+		if len(d.History) == 0 || d.History[0].User != "Alma Strand" || !strings.Contains(d.History[0].Detail, fmt.Sprintf(`{"field":"assigneeId","from":%q,"to":""}`, one.Name)) {
+			t.Fatalf("the history of ticket %d does not say who took it from %s: %+v", tid, one.Name, d.History)
 		}
 	}
 	if count(t, e, `SELECT COUNT(*) FROM notifications WHERE kind='unassigned'`) == 0 {

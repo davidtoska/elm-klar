@@ -1,4 +1,4 @@
-module Page.Ticket exposing (Msg(..), State, blurComposer, demoCustomerReply, demoPresence, init, mergeOverlays, open, openAssistant, openMacros, openMerge, overlays, pane, refresh, resized, subscriptions, update, view)
+module Page.Ticket exposing (Msg(..), State, blurComposer, demoCustomerReply, demoPresence, init, keepDraft, mergeOverlays, open, openAssistant, openMacros, openMerge, overlays, pane, refresh, resized, subscriptions, update, view)
 
 {-| The ticket screen: the header with its actions, tabs (Conversation, SLA, History,
 Related) on the left and the side column on the right. The conversation lives in
@@ -37,6 +37,7 @@ import Page.Ticket.Composer as Composer
 import Page.Ticket.Conversation as Conversation
 import Page.Ticket.Facts as Facts
 import Page.Ticket.Header as Header
+import Page.Ticket.Kept as Kept
 import Page.Ticket.Problem as Problem
 import Page.Ticket.Properties as Properties
 import Page.TicketSla
@@ -119,6 +120,13 @@ init l =
     }
 
 
+{-| The session ended: a fresh page that keeps the reply nobody has saved (`Kept`).
+-}
+keepDraft : Locale -> State -> State
+keepDraft l old =
+    init l |> (\fresh -> { fresh | id = old.id, composer = Kept.composer old.composer })
+
+
 open : Context -> Int -> State -> ( State, Cmd Msg )
 open context id state =
     let
@@ -136,7 +144,7 @@ open context id state =
 
         ( composer, composerCmd ) =
             if same then
-                ( state.composer, Cmd.none )
+                Kept.resume state.composer
 
             else
                 Composer.open context id state.composer

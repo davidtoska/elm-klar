@@ -86,6 +86,7 @@ type alias Model =
     , settings : Settings
     , clockSkew : Int -- milliseconds the server is ahead of this machine
     , session : Session
+    , draftsOf : Maybe Int -- whose unsaved texts are kept, while nobody is signed in
     , signIn : Page.SignIn.Form
     , userMenu : Menu.State
     , demoMenu : Menu.State

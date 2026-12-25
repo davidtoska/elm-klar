@@ -106,6 +106,7 @@ test('X3: days and queues are in the address, and Back to a day of the week tabl
   await page.evaluate('document.querySelector("button[aria-label=\\"Next day\\"]").click()');
   await page.wait('location.search.includes("date=2027-03-03")', 'the next day');
   await see('Wednesday 3 March 2027');
+  await page.wait('!!document.querySelector("[id^=shift-day-][id$=\\"2027-03-06\\"]")', 'the week table');
   await page.evaluate('document.querySelector("[id^=shift-day-][id$=\\"2027-03-06\\"]").click()');
   await page.wait('location.search.includes("date=2027-03-06")', 'the day of the cell');
   await see('The desk is closed this day.');

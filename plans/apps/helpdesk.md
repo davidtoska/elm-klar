@@ -2063,3 +2063,15 @@ plan is a way to keep the slice moving, not the end state. Follow COMMON.md 3.3 
 shortfalls": mark the workaround `-- KLAR GAP: <what>`, write it in FINDINGS.md and the report,
 and replace it when the library change arrives. This holds for gaps this plan did not foresee
 too. The closing slice lists every `KLAR GAP` still in the app and why.
+
+## The recheck (25 Dec 2026)
+
+Ten findings, `helpdesk-1-9` and `helpdesk-r-1` to `r-9`; browser cases at the end of `browser-qa.test.mjs`, server cases in `history_test.go`, `assist_test.go`, `users_test.go` and `queues_admin_test.go`. What to keep in mind:
+
+- The end of a session throws every page state away except what somebody is writing. The reply box is on that list now (`Page/Ticket/Kept.elm`): a text the server does not have waits in the page and is saved after signing in again. `Model.draftsOf` says whose it is: when another person signs in, all kept texts are let go (the forms showed them to whoever came next). A reload of the sign-in page still loses the text; it is not written to `localStorage`, where it would outlive the session.
+- A message about a change that was not saved takes the focus, which also scrolls it into view (`Page/Ticket/Refused.elm`). The question "keep mine or theirs" is shown when the newest ticket is here: an answer before that was refused for the same version again.
+- A ticket event without a cause is not in the History tab, because the audit row says it. Whoever writes an event without an audit row on the ticket gives it a cause (`returned`).
+- The proposals a decision leaves open move along to the version the decision makes; a change by somebody else still makes them stale.
+- The notice about a ticket that goes back to the queue says what is true of every cause: the person can no longer work on it.
+- The demo's history is made from the tickets (`seed_history.go`): each line says what changed, inside the life of the ticket. An existing demo database keeps its old lines; the server says at start-up that it is from an older seed.
+- Found on the way: a queue with a deactivated member could not be saved, since the form does not show that person and the server refused the list.

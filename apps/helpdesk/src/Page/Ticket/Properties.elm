@@ -43,6 +43,7 @@ import Options
 import Page.Ticket.Facts as Facts
 import Page.Ticket.Header as Header
 import Page.Ticket.Rating as Rating
+import Page.Ticket.Refused as Refused
 import Page.Ticket.StatusFlow as StatusFlow
 import Page.Ticket.Wanted as Wanted exposing (Fields, Values, Wanted, encode, fields, form, keepOwnStatus, unlessStatusMoved, wantedOf)
 
@@ -58,7 +59,7 @@ type Out
 answer comes. `moved` is True when a button of the status flow was pressed.
 -}
 type alias Sent =
-    { wanted : Wanted, followers : List Int, moved : Bool }
+    { wanted : Wanted, followers : List Int, moved : Bool, version : Int }
 
 
 {-| `next` is the status chosen while a save was on its way.
@@ -69,7 +70,7 @@ type alias State =
     , followers : List Int
     , sent : Maybe Sent
     , next : Maybe String
-    , conflict : Maybe Wanted
+    , conflict : Maybe Refused.Conflict
     , error : Maybe String
     , cascade : Cascader.State Int
     , toasts : Toast.State Msg
@@ -172,7 +173,7 @@ load l detail state =
             else
                 refill l base
     in
-    ( next, Cmd.map RatingMsg ratingCmd )
+    ( next, Cmd.batch [ Cmd.map RatingMsg ratingCmd, Refused.whenReady Focused state.conflict { before = state.ticket, now = next.ticket } ] )
 
 
 {-| Put the ticket's own values in the form and the topic in the cascader.
@@ -301,7 +302,7 @@ settled l seed detail state =
             List.map .id detail.followers |> List.sort
 
         sent =
-            state.sent |> Maybe.withDefault { wanted = server, followers = ids, moved = False }
+            state.sent |> Maybe.withDefault { wanted = server, followers = ids, moved = False, version = ticket.version }
 
         kept =
             keepLater l state sent server
@@ -327,7 +328,7 @@ settled l seed detail state =
         focus =
             -- The pressed button of the status flow is gone: the flow itself takes the focus.
             if sent.moved then
-                Klar.focus StatusFlow.id Focused
+                toFlow
 
             else
                 Cmd.none
@@ -456,7 +457,7 @@ update l seed msg state =
                 ( state, Cmd.none, Expired )
 
             else
-                ( { state | sent = Nothing, next = Nothing, error = Just error.message }, Cmd.none, Refetch )
+                ( { state | sent = Nothing, next = Nothing, error = Just error.message }, Refused.showError Focused, Refetch )
 
         Undo wanted ->
             case state.ticket of
@@ -476,17 +477,17 @@ update l seed msg state =
 
         KeepMine ->
             case ( state.ticket, state.conflict ) of
-                ( Just ticket, Just wanted ) ->
-                    save l seed Nothing wanted ticket { state | conflict = Nothing }
+                ( Just ticket, Just refused ) ->
+                    save l seed Nothing refused.wanted ticket { state | conflict = Nothing } |> withCmd toFlow
 
                 _ ->
                     ( state, Cmd.none, Stay )
 
         TakeTheirs ->
-            ( refill l state, Cmd.none, Stay )
+            ( refill l state, toFlow, Stay )
 
         DismissError ->
-            ( { state | error = Nothing }, Cmd.none, Stay )
+            ( { state | error = Nothing }, toFlow, Stay )
 
         ToastMsg inner ->
             let
@@ -532,6 +533,13 @@ update l seed msg state =
                     open l state
             in
             ( { next | form = state.form, ticket = state.ticket }, cmd, Stay )
+
+
+{-| The button that had the focus is gone: the status flow, under the message, takes it.
+-}
+toFlow : Cmd Msg
+toFlow =
+    Klar.focus StatusFlow.id Focused
 
 
 {-| What stops a change from saving now: a conflict waiting for a choice, or a save on its way.
@@ -580,19 +588,19 @@ failed l wanted error state =
         ( state, Cmd.none, Expired )
 
     else if error.status == 409 && error.code == "conflict" then
-        ( { state
-            | sent = Nothing
-            , next = Nothing
-            , conflict = Just (Maybe.map (\sent -> keepLater l state sent wanted) state.sent |> Maybe.withDefault wanted)
-          }
-        , Cmd.none
+        let
+            refused =
+                Maybe.map (\sent -> { wanted = keepLater l state sent wanted, version = sent.version }) state.sent
+        in
+        ( { state | sent = Nothing, next = Nothing, conflict = refused }
+        , Refused.whenReady Focused refused { before = Nothing, now = state.ticket }
         , Refetch
         )
 
     else
         -- A refused move says why on the field it concerns: show that sentence.
         ( { state | sent = Nothing, next = Nothing, error = Just (List.head (List.filter (not << String.isEmpty) (List.map Tuple.second (dictPairs error))) |> Maybe.withDefault error.message) }
-        , Cmd.none
+        , Refused.showError Focused
         , Refetch
         )
 
@@ -639,7 +647,7 @@ save l seed old asked ticket state =
         shown =
             fill l wanted (chosenFollowers l state) ticket state
     in
-    ( { shown | sent = Just { wanted = wanted, followers = chosenFollowers l state, moved = False }, error = Nothing, writes = state.writes + 1 }
+    ( { shown | sent = Just { wanted = wanted, followers = chosenFollowers l state, moved = False, version = ticket.version }, error = Nothing, writes = state.writes + 1 }
     , Api.write l "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) (encode ticket wanted) Api.detail (Saved old wanted)
     , Stay
     )
@@ -654,7 +662,7 @@ saveFollowers l seed ids ticket state =
         shown =
             fill l (chosen l state (wantedOf ticket)) ids ticket state
     in
-    ( { shown | sent = Just { wanted = chosen l state (wantedOf ticket), followers = ids, moved = False }, error = Nothing, writes = state.writes + 1 }
+    ( { shown | sent = Just { wanted = chosen l state (wantedOf ticket), followers = ids, moved = False, version = ticket.version }, error = Nothing, writes = state.writes + 1 }
     , Api.write l "POST" key ("/api/tickets/" ++ String.fromInt ticket.id ++ "/followers") (E.object [ ( "userIds", E.list E.int ids ) ]) Api.detail (FollowersSaved state.followers)
     , Stay
     )
@@ -722,24 +730,14 @@ sidebar context state detail =
 
                     Nothing ->
                         Html.text ""
-                , case state.conflict of
-                    Just _ ->
-                        Alert.view
-                            [ Alert.tone Theme.Warning
-                            , Alert.id "ticket-conflict"
-                            , Alert.actions
-                                [ Button.view [ Button.primary, Button.small, Button.id "conflict-keep", Button.onClick KeepMine, Button.settings settings ] (Props.keepMine l)
-                                , Button.view [ Button.secondary, Button.small, Button.id "conflict-theirs", Button.onClick TakeTheirs, Button.settings settings ] (Props.takeTheirs l)
-                                ]
-                            , Alert.settings settings
-                            ]
-                            (Props.conflictTitle l)
+                , if Refused.isReady state.conflict state.ticket then
+                    Refused.conflict settings { keep = KeepMine, theirs = TakeTheirs }
 
-                    Nothing ->
-                        Html.text ""
+                  else
+                    Html.text ""
                 , case state.error of
                     Just text ->
-                        Alert.view [ Alert.tone Theme.Danger, Alert.id "ticket-prop-error", Alert.onDismiss DismissError, Alert.settings settings ] text
+                        Refused.error settings DismissError text
 
                     Nothing ->
                         Html.text ""

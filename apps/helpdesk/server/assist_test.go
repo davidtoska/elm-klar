@@ -84,6 +84,45 @@ func TestSuggestionsAreDeterministic(t *testing.T) {
 	}
 }
 
+// The proposals that a decision leaves open can be approved one by one; a change by somebody
+// else still makes them stale.
+func TestProposalsStayOpenAfterADecision(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.chargedTwice()
+	ada := e.agent()
+	k := byKind(generate(t, ada, id))
+	approve := func(kind string) (int, suggestionsAnswer) {
+		var a suggestionsAnswer
+		status, body := decide(ada, id, map[string]any{"id": k[kind].ID, "revision": k[kind].Revision, "approved": true})
+		if status == 200 {
+			decodeInto(t, body, &a)
+		}
+		return status, a
+	}
+	for _, kind := range []string{"priority", "reply", "topic", "queue"} {
+		status, a := approve(kind)
+		if status != 200 {
+			t.Fatalf("approve %s after the others: %d", kind, status)
+		}
+		k = byKind(a)
+		for left, r := range k {
+			if r.Revision != a.Revision {
+				t.Fatalf("after %s the proposal %s is for version %d of %d", kind, left, r.Revision, a.Revision)
+			}
+		}
+	}
+	if len(k) != 1 || k["tags"].ID == 0 {
+		t.Fatalf("the tags are left: %+v", k)
+	}
+	if status, body := putTicket(t, e.lead(), id, map[string]any{"priority": "low"}); status != 200 {
+		t.Fatalf("somebody else: %d %s", status, body)
+	}
+	if status, _ := approve("tags"); status != 409 {
+		t.Fatalf("a proposal from before somebody else's change: %d", status)
+	}
+}
+
 func TestDecisionsApplyApprovedOnly(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -115,7 +154,7 @@ func TestDecisionsApplyApprovedOnly(t *testing.T) {
 	if count(t, e, `SELECT COUNT(*) FROM suggestions WHERE ticket_id=? AND approved=0 AND reason<>''`, id) != 1 {
 		t.Fatal("the rejection and its reason are stored")
 	}
-	// The ticket moved on, so the two proposals left are stale; a new run offers the rest.
+	// The ticket moved on: a decision made on the page from before the change is refused.
 	status, _ = decide(ada, id, map[string]any{"id": k["reply"].ID, "revision": k["reply"].Revision, "approved": true})
 	if status != 409 {
 		t.Fatalf("a proposal from before the change: %d", status)

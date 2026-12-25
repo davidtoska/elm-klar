@@ -77,6 +77,38 @@ func TestQueueMembers(t *testing.T) {
 	}
 }
 
+// A deactivated member does not stop the queue from being saved; one who is not a member still
+// cannot be put in.
+func TestQueueKeepsADeactivatedMember(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	admin, ada := e.admin(), e.userID("agent@helpdesk.test")
+	if _, err := e.store.db.Exec(`UPDATE users SET active=0 WHERE id=?`, ada); err != nil {
+		t.Fatal(err)
+	}
+	q := queueOf(t, admin, 1)
+	if status, body := admin.write("PUT", "/api/queues/1/members", map[string]any{"userIds": q.Members, "version": q.Version}); status != 200 {
+		t.Fatalf("save the members as they are: %d %s", status, body)
+	}
+	q = queueOf(t, admin, 1)
+	var rest []int64
+	for _, m := range q.Members {
+		if m != ada {
+			rest = append(rest, m)
+		}
+	}
+	if len(rest) != len(q.Members)-1 {
+		t.Fatalf("Ada is no member any more: %v", q.Members)
+	}
+	if status, body := admin.write("PUT", "/api/queues/1/members", map[string]any{"userIds": rest, "version": q.Version}); status != 200 {
+		t.Fatalf("take her out: %d %s", status, body)
+	}
+	q = queueOf(t, admin, 1)
+	if status, body := admin.write("PUT", "/api/queues/1/members", map[string]any{"userIds": append(rest, ada), "version": q.Version}); status != 422 {
+		t.Fatalf("put her in again: %d %s", status, body)
+	}
+}
+
 func TestQueueRestrictedSwitch(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

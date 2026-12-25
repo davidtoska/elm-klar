@@ -83,15 +83,17 @@ func (n *changeNames) detail(raw string) string {
 }
 
 // ticketTrail is the history of one ticket, newest first, at most 100 rows: its audit rows,
-// and the changes that a macro, a bulk change, the assistant or an automation made, which
-// leave no audit row of their own but an event with its cause.
+// and the changes that a macro, a bulk change, the assistant or an automation made, or a
+// person's loss of the ticket (returnTickets), which leave no audit row of their own but an
+// event with its cause. Of one moment the creation is the oldest, and what followed from a
+// change is newer than the change.
 func (c *Ctx) ticketTrail(id int64) ([]HistoryEntry, error) {
 	rows, err := c.DB.Query(`SELECT at,who,action,summary,detail,kind,from_value,to_value FROM (
 	  SELECT at,user_name AS who,action,summary,detail,'' AS kind,'' AS from_value,'' AS to_value,1 AS source,id FROM klar_audit WHERE entity='ticket' AND entity_id=?
 	  UNION ALL
 	  SELECT at,actor_name,'ticket.update','','',kind,from_value,to_value,0,id FROM ticket_events
 	   WHERE ticket_id=? AND cause NOT IN ('','merge') AND kind IN ('status','priority','queue','assignee','topic','tag.add','tag.remove'))
-	  ORDER BY at DESC, source DESC, id DESC LIMIT 100`, id, id)
+	  ORDER BY at DESC, action='ticket.create', source, id DESC LIMIT 100`, id, id)
 	if err != nil {
 		return nil, err
 	}

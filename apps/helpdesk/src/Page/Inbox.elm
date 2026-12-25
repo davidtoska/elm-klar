@@ -129,7 +129,7 @@ viewName l state key =
             Copy.p l "Mine" "Mine"
 
         "unassigned" ->
-            Copy.p l "Ikke tildelt" "Unassigned"
+            Copy.p l "Uten ansvarlig" "Unassigned"
 
         "breaching" ->
             Copy.p l "Snart brudd" "Breaching soon"

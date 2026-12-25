@@ -1,4 +1,4 @@
-module Page.Ticket.Draft exposing (State(..), view)
+module Page.Ticket.Draft exposing (State(..), view, waits)
 
 {-| Where the draft of a reply is: typed only, on its way to the server, or kept there, and
 the line under the reply box that says so.
@@ -18,6 +18,21 @@ type State
     | Saving
     | Saved Time.Posix
     | DraftFailed
+
+
+{-| Whether the box has a text that the server is not known to have.
+-}
+waits : State -> Bool
+waits draft =
+    case draft of
+        NoDraft ->
+            False
+
+        Saved _ ->
+            False
+
+        _ ->
+            True
 
 
 view : Settings -> State -> Html msg

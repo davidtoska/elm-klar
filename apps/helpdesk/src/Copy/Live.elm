@@ -117,7 +117,8 @@ notificationLine l kind body =
             p l ("Dårlig vurdering: " ++ body ++ " av 5") ("Bad rating: " ++ body ++ " of 5")
 
         "unassigned" ->
-            p l (body ++ " ble deaktivert, saken er tilbake i køen") (body ++ " was deactivated, the ticket is back in the queue")
+            -- Deactivated, another role or out of the queue: what they have in common is true of all.
+            p l (body ++ " kan ikke lenger jobbe med saken, som er tilbake i køen") (body ++ " can no longer work on the ticket, which is back in the queue")
 
         "automation" ->
             p l ("Automatisering: " ++ body) ("Automation: " ++ body)

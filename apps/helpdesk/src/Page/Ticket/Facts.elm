@@ -27,6 +27,7 @@ import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Route exposing (Route(..))
+import Sla
 import Trail
 
 
@@ -53,7 +54,12 @@ details settings ticket =
                         Copy.Sla.solvedAt l ++ " " ++ Fmt.dateTime settings at
 
                     Nothing ->
-                        Copy.Sla.due l (Fmt.dateTime settings ticket.resolutionDueAt)
+                        -- The stored due time is not the one it will have when the ticket opens again.
+                        if Sla.paused ticket.slaInfo then
+                            Copy.Sla.dueWhilePaused l
+
+                        else
+                            Copy.Sla.due l (Fmt.dateTime settings ticket.resolutionDueAt)
                 )
             , DescriptionList.text (Copy.createdAt l) (Fmt.dateTime settings ticket.createdAt)
             , DescriptionList.text (Copy.updatedAt l) (Fmt.dateTime settings ticket.updatedAt)

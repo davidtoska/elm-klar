@@ -301,7 +301,7 @@ ticketColumns l =
     , Table.text (id "queue") (Copy.p l "Kø" "Queue") .queue [ Table.minWidth 130 ]
     , Table.text (id "plan") (Copy.p l "SLA-avtale" "SLA plan") .slaPlan [ Table.minWidth 130 ]
     , Table.text (id "assignee")
-        (Copy.p l "Tildelt" "Assignee")
+        (Copy.p l "Ansvarlig" "Assignee")
         (\t ->
             if t.assignee == "" then
                 "–"
