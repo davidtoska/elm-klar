@@ -535,7 +535,7 @@ formView ctx place model =
                 _ ->
                     Html.text ""
             , if model.theirs == Nothing then
-                Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+                Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
 
               else
                 Html.text ""

@@ -452,7 +452,7 @@ form ctx submission content =
     FormLayout.view [ FormLayout.id "status-post-form", FormLayout.onSubmit Publish, FormLayout.saving saving ]
         (content
             ++ [ FormLayout.actions
-                    [ Submission.view [ FormLayout.onRetry Publish ] submission
+                    [ Submission.view [ FormLayout.onRetry Publish, FormLayout.settings ctx.settings ] submission
                     , Layout.spacer
                     , Button.view [ Button.onClick Close, Button.settings ctx.settings ] (Copy.cancel l)
                     , Button.view [ Button.primary, Button.submit, Button.loading saving, Button.id "status-post-publish", Button.settings ctx.settings ] (Copy.publish l)

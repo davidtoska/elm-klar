@@ -258,11 +258,11 @@ Small: 105 series, 11 340 points (60 minutes and 48 hours each), 14 fault episod
 
 | | Small | Full |
 | --- | --- | --- |
-| Alert rules (rule 12 has a 120-character name, one rule is disabled) | 8 | 46 |
+| Alert rules (rule 12 has a 120-character name, one rule is disabled) | 8 | 48 |
 | Silences (ended yesterday, planned, active now on `legacy-batch` and `task-queue` and on the status page, ended a week ago) | 4 | 30 |
 | Replayed history | the 60 stored minutes | the last 3 hours; 90 days of alert events derived from the fault episodes, each firing with its end |
 
-The seed runs the evaluator minute by minute over the replayed span, so with the test clock `shipping` (critical rule, outage) and `image-proxy` (warning rule, degraded) are firing, `legacy-batch` and `task-queue` are in maintenance and `payments` starts green. A scenario such as "Error burst" on `payments` fires "Payments error rate" one step later (its `for` is 0). No message leaves the machine: paging is simulated and arrives with the incidents (S16).
+The seed runs the evaluator minute by minute over the replayed span, so with the test clock, and in the full seed at any time of day and year, `shipping` (critical rule, outage) and `image-proxy` (warning rule, degraded) are firing, `legacy-batch` and `task-queue` are in maintenance and `payments` starts green. A scenario such as "Error burst" on `payments` fires "Payments error rate" one step later (its `for` is 0). Without a fault no rule of the full seed holds at any hour (`TestSeedRulesAreQuietWithoutFaults`): the CPU of the model ends below 80 % on the busiest day, and its rules fire over 85. No message leaves the machine: paging is simulated and arrives with the incidents (S16).
 
 ## API (S2, S3, S6, S11)
 
@@ -358,7 +358,7 @@ Measured on 24 December 2026 on the code of slice Z2, on a machine with other bu
 | Roles, permissions, demo users | 5, 36, 6 | 5, 36, 6; the per-record rule is `ownsTeam` | yes |
 | Go test functions; coverage | 140; 70 % | 219 (25 Dec); 80.4 % | yes |
 | `go test ./server -short` | 20 s | 18.9 s once, 27 to 32 s with other builds running | on a quiet machine; see Speed |
-| elm-test | 40 | 182 (25 Dec) | yes |
+| elm-test | 40 | 188 (25 Dec) | yes |
 | Browser cases | 35, each file under 4 min | 136 in 24 files (25 Dec); the longest 2 min 44 s (roles) | yes |
 | All browser files together | 6 min | about 15 min | **no**: three times the planned cases, one at a time |
 | Speed | plan 6.7, COMMON 2.6 | see Speed at the full seed | all but `main.js` |

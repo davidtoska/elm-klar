@@ -154,11 +154,11 @@ columns ctx =
     , Table.custom (id "title")
         (Copy.titleColumn l)
         (\row -> Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.Postmortem row.id))) row.title)
-        [ Table.minWidth 200 ]
+        [ Table.minWidth 180 ]
     , Table.custom (id "status")
         (Copy.statusColumn l)
         (\row -> Badge.view [ Badge.tone (statusTone row.status), Badge.dot, Badge.settings ctx.settings ] (Copy.statusName l row.status))
-        [ Table.width 125 ]
+        [ Table.width 148 ]
     , Table.text (id "rootCause") (Copy.causeColumn l) (\row -> Copy.causeName l row.rootCause) [ Table.width 130 ]
     , Table.text (id "author") (Copy.authorColumn l) (.author >> .name) [ Table.width 120 ]
     , Table.text (id "published") (Copy.publishedColumn l) (.publishedAt >> Maybe.map (Ui.timeText ctx.settings) >> Maybe.withDefault "-") [ Table.width 135 ]

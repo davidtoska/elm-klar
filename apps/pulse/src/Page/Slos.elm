@@ -202,13 +202,13 @@ columns ctx =
     , Table.custom (id "status")
         "Status"
         (\slo -> Badge.view [ Badge.tone (statusTone slo.status), Badge.dot, Badge.settings ctx.settings ] (Copy.statusName l slo.status))
-        [ Table.width 140, Table.unsortable ]
+        [ Table.width 160, Table.unsortable ]
     , Table.custom (id "service")
         (Copy.serviceColumn l)
         (\slo -> Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.Service slo.serviceKey))) slo.serviceName)
         [ Table.minWidth 150, Table.hiddenByDefault ]
     , Table.text (id "sli") (Copy.sliColumn l) (\slo -> Copy.sliName l slo.sli) [ Table.width 130, Table.unsortable, Table.hiddenByDefault ]
-    , Table.text (id "target") (Copy.targetColumn l) (\slo -> Copy.targetText l slo.targetPpm) [ Table.width 100, Table.alignRight ]
+    , Table.text (id "target") (Copy.targetColumn l) (\slo -> Copy.targetText l slo.targetPpm) [ Table.width 90, Table.alignRight ]
     , Table.text (id "window") (Copy.windowColumn l) (\slo -> Copy.windowDays l slo.windowDays) [ Table.width 100 ]
     , Table.text (id "attainment")
         (Copy.attainmentColumn l)
@@ -228,7 +228,7 @@ columns ctx =
                 , Html.text (Copy.budgetValue l slo.unit slo.remaining)
                 ]
         )
-        [ Table.width 150, Table.unsortable ]
+        [ Table.width 130, Table.unsortable ]
     , Table.text (id "burn1h") (Copy.burn1hColumn l) (\slo -> burnText l slo.burn1h) [ Table.width 100, Table.alignRight, Table.unsortable ]
     , Table.text (id "burn6h") (Copy.burn6hColumn l) (\slo -> burnText l slo.burn6h) [ Table.width 100, Table.alignRight, Table.unsortable ]
     ]

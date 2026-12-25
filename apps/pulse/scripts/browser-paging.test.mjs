@@ -80,7 +80,10 @@ test('J6 banner and escalation: the banner and the (1) Paged title, a page for M
   await page.click('#incident-menu-trigger');
   await see('Escalate now');
   await page.evaluate('Array.from(document.querySelectorAll("[role=menuitem]")).find(b => b.innerText.includes("Escalate now")).click()');
-  await see('Saved.');
+  // the answer says who was paged, and at which level
+  await page.wait('/Paged [^\\n]+ \\(level \\d\\)\\./.test(document.body.innerText)', 'who was paged');
+  const newest = (await call('GET', `/incidents/${paged}`)).body.pages.at(-1);
+  await see(`Paged ${newest.user.name} (level ${newest.level}).`);
   const escalations = (await call('GET', `/incidents/${paged}/events?limit=200`)).body.items.filter(e => e.kind === 'escalate');
   assert.equal(escalations.length, before + 1, 'one more escalate row');
   assert.match(JSON.stringify(escalations[0]), /Aisha Rahman/);

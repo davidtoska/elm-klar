@@ -375,10 +375,10 @@ formView ctx model d =
             (List.indexedMap (itemView ctx v model) (Form.rowFields fields.items model.form)
                 ++ [ Form.addRow v fields.items [] (Copy.addItem l) ]
             )
-        , FormLayout.unsavedFlag [] (Form.isDirty model.form)
+        , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (Form.isDirty model.form)
         , FormLayout.actions
             [ if model.theirs == Nothing then
-                Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+                Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
 
               else
                 -- the notice above the form says it, with the choice

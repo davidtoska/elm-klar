@@ -648,9 +648,9 @@ formView ctx model =
         , FormLayout.section (pick l "Runbook" "Driftshåndbok")
             (pick l "What the person on call should do first. Markdown." "Hva den som har vakt bør gjøre først. Markdown.")
             [ Form.markdownEditor v fields.runbook [ MarkdownEditor.rows 8 ] ]
-        , FormLayout.unsavedFlag [] (Form.isDirty model.form)
+        , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (Form.isDirty model.form)
         , FormLayout.actions
-            [ Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+            [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
             , Layout.spacer
             , Button.view [ Button.onClick Cancel, Button.settings ctx.settings ] (pick l "Cancel" "Avbryt")
             , Button.view [ Button.primary, Button.submit, Button.loading saving, Button.id "rule-save", Button.settings ctx.settings ] (pick l "Save rule" "Lagre regelen")

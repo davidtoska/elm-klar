@@ -241,6 +241,10 @@ test('J19 reports: viewer, range in the address, table equals the chart, no Aler
   await open('/reports/reliability?from=2020-01-01&to=2020-01-31');
   await see('Nothing in this period');
   assert.ok(!(await page.evaluate('!!document.querySelector("#reliability-weeks")')), 'no chart');
+  // an address with the start after the end is the same period: the report is drawn, without a complaint
+  await open('/reports/reliability?from=2026-12-10&to=2026-12-01');
+  await page.wait('location.search === "?from=2026-12-01&to=2026-12-10" && !!document.querySelector("#reliability-report")', 'the report of the ordered period');
+  assert.ok(!(await page.evaluate('document.body.innerText.includes("must be on or before")')), 'no error');
   // more than 24 months: the server's message at the picker
   await open('/reports/reliability?from=2023-01-01&to=2026-12-13');
   await see('24 months');

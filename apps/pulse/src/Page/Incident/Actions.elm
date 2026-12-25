@@ -13,6 +13,7 @@ import Api.Postmortems as Postmortems
 import Context exposing (Context, Out(..))
 import Copy.Incidents exposing (label, severityName)
 import Copy.OnCall exposing (ownedBy)
+import Copy.Paging as Paging
 import Copy.Postmortems as Learn
 import Html exposing (Html)
 import Json.Decode as D
@@ -63,6 +64,14 @@ type alias Model =
     }
 
 
+{-| What a request asked for, so the answer can say it.
+-}
+type Asked
+    = SomeonePaged
+    | NewCommander
+    | NewSeverity
+
+
 type Msg
     = MenuMsg Menu.Msg
     | ModalMsg Modal.Msg
@@ -75,7 +84,7 @@ type Msg
     | Focused
     | Escalate
     | Print
-    | Applied (Result Api.Failure Detail)
+    | Applied Asked (Result Api.Failure Detail)
     | MergedInto (Result Api.Failure Int)
     | AskRollback
     | ConfirmMsg ConfirmDialog.Msg
@@ -161,9 +170,9 @@ searchIncidents l self q =
         (GotPeople q)
 
 
-post : Context -> Model -> String -> String -> Maybe E.Value -> Cmd Msg
-post ctx model method path body =
-    Api.send (Settings.locale ctx.settings) method path (ctx.keySeed ++ "-action-" ++ String.fromInt model.counter) body Incidents.detailDecoder Applied
+post : Context -> Model -> Asked -> String -> String -> Maybe E.Value -> Cmd Msg
+post ctx model asked method path body =
+    Api.send (Settings.locale ctx.settings) method path (ctx.keySeed ++ "-action-" ++ String.fromInt model.counter) body Incidents.detailDecoder (Applied asked)
 
 
 {-| The third value is True when the incident changed and the page should load it again.
@@ -265,10 +274,10 @@ update ctx d msg model =
             else
                 case ( model.dialog, Select.value model.person, Select.value model.severity ) of
                     ( Responder, Just id, _ ) ->
-                        ( counted, post ctx model "POST" (path ++ "/responders") (Just (E.object [ ( "userId", E.int id ) ])), ( [], False ) )
+                        ( counted, post ctx model SomeonePaged "POST" (path ++ "/responders") (Just (E.object [ ( "userId", E.int id ) ])), ( [], False ) )
 
                     ( Commander, Just id, _ ) ->
-                        ( counted, post ctx model "PATCH" path (Just (E.object [ ( "commanderId", E.int id ), ( "version", E.int d.row.version ) ])), ( [], False ) )
+                        ( counted, post ctx model NewCommander "PATCH" path (Just (E.object [ ( "commanderId", E.int id ), ( "version", E.int d.row.version ) ])), ( [], False ) )
 
                     ( Merge, Just into, _ ) ->
                         ( counted
@@ -277,7 +286,7 @@ update ctx d msg model =
                         )
 
                     ( Severity, _, Just sev ) ->
-                        ( counted, post ctx model "PATCH" path (Just (E.object [ ( "severity", E.string sev ), ( "version", E.int d.row.version ) ])), ( [], False ) )
+                        ( counted, post ctx model NewSeverity "PATCH" path (Just (E.object [ ( "severity", E.string sev ), ( "version", E.int d.row.version ) ])), ( [], False ) )
 
                     _ ->
                         ( { model | missing = True }, Klar.focus "action-person" Focused, ( [], False ) )
@@ -293,16 +302,16 @@ update ctx d msg model =
                 ( model, Cmd.none, ( [], False ) )
 
             else
-                ( counted, post ctx model "POST" (path ++ "/escalate") Nothing, ( [], False ) )
+                ( counted, post ctx model SomeonePaged "POST" (path ++ "/escalate") Nothing, ( [], False ) )
 
-        Applied result ->
+        Applied asked result ->
             let
                 ( modal, cmd ) =
                     Modal.close model.modal
             in
             case result of
-                Ok _ ->
-                    ( { model | busy = False, modal = modal }, Cmd.map ModalMsg cmd, ( [ Notify Theme.Success (pick l "Saved." "Lagret."), PagesChanged ], True ) )
+                Ok changed ->
+                    ( { model | busy = False, modal = modal }, Cmd.map ModalMsg cmd, ( [ said l asked changed, PagesChanged ], True ) )
 
                 Err failure ->
                     ( { model | busy = False }, Cmd.none, ( failed failure, True ) )
@@ -376,6 +385,26 @@ update ctx d msg model =
         Started (Err failure) ->
             -- somebody else may have started it: the page loads again and offers to open it
             ( { model | busy = False }, Cmd.none, ( failed failure, True ) )
+
+
+{-| What was done, with the name: the row it adds is easily missed, also under the toast itself.
+-}
+said : Locale -> Asked -> Detail -> Out
+said l asked d =
+    case asked of
+        SomeonePaged ->
+            case d.paged of
+                Just p ->
+                    Notify Theme.Success (Paging.paged l { name = Maybe.map .name p.user |> Maybe.withDefault "-", level = p.level })
+
+                Nothing ->
+                    Notify Theme.Warning (Paging.nobodyLeft l)
+
+        NewCommander ->
+            Notify Theme.Success (Paging.commander l (Maybe.map .name d.row.commander |> Maybe.withDefault "-"))
+
+        NewSeverity ->
+            Notify Theme.Success (Paging.severity l (label d.row.number) (severityName l d.row.severity))
 
 
 ifEnded : Bool -> List Out

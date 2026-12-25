@@ -327,7 +327,21 @@ func (s *Server) escalateIncident(c *Ctx) (any, error) {
 	if o, err = c.incidentByNumber(n); err != nil {
 		return nil, err
 	}
-	return c.incidentDetailOf(o)
+	return c.detailWithPage(o, len(people) > 0)
+}
+
+// detailWithPage is the incident with the page that was just sent, so the person hears who was paged.
+func (c *Ctx) detailWithPage(o incidentOut, sent bool) (any, error) {
+	d, err := c.incidentDetailOf(o)
+	if err != nil || !sent {
+		return d, err
+	}
+	for i := range d.Pages {
+		if d.Paged == nil || d.Pages[i].ID > d.Paged.ID {
+			d.Paged = &d.Pages[i]
+		}
+	}
+	return d, nil
 }
 
 type responderBody struct {
@@ -391,7 +405,7 @@ func (s *Server) addResponder(c *Ctx) (any, error) {
 	if o, err = c.incidentByNumber(n); err != nil {
 		return nil, err
 	}
-	return c.incidentDetailOf(o)
+	return c.detailWithPage(o, true)
 }
 
 // patchIncident is PATCH /incidents/:number: title (incident.respond); severity, commander, comms and

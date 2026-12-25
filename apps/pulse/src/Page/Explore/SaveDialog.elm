@@ -202,7 +202,7 @@ view ctx model =
                 , Form.select v fields.dashboard (Remote.map (List.map (\r -> Select.option r.id r.title |> Select.withMeta r.teamName)) model.rows) [ Select.onRetry Reload ]
                 , Form.textInput v fields.title []
                 , FormLayout.actions
-                    [ Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+                    [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
                     , Layout.spacer
                     , cancel
                     , Button.view [ Button.primary, Button.submit, Button.loading saving, Button.id "panel-save", Button.settings ctx.settings ] (Copy.save l)

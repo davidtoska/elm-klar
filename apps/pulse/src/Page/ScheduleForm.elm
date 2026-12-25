@@ -98,7 +98,7 @@ layerForm =
         |> Spec.with (Spec.text "Name" |> Spec.label Copy.name |> Spec.required |> Spec.rules [ Validate.maxLength 80 ] |> Spec.serverKey "name")
         |> Spec.with (Spec.date "First day" |> Spec.label Copy.firstDay |> Spec.required |> Spec.serverKey "startsOn")
         |> Spec.with (Spec.time "Handoff" |> Spec.label Copy.handoff |> Spec.initial (Just { hour = 9, minute = 0 }) |> Spec.required |> Spec.serverKey "handoffMinute")
-        |> Spec.with (Spec.recurrence "Repeat" |> Spec.label Copy.repeat |> Spec.required |> Spec.serverKey "rrule")
+        |> Spec.with (Spec.recurrence "Repeat" |> Spec.label Copy.repeat |> Spec.initial Rotation.daily |> Spec.required |> Spec.withMessage (\l -> Rotation.problemText l Rotation.NotDailyOrWeekly) |> Spec.serverKey "rrule")
         |> Spec.with (Spec.choices Ids.int "People" |> Spec.label Copy.members |> Spec.atLeast 1 |> Spec.atMost 30 |> Spec.serverKey "members")
         |> Spec.with (Spec.date "Last day" |> Spec.label Copy.lastDay |> Spec.serverKey "endsOn")
         |> Spec.with (Spec.time "Window from" |> Spec.label Copy.windowFrom |> Spec.serverKey "restrictFrom")
@@ -574,7 +574,7 @@ gapsAlert ctx model =
             6
 
         line gap =
-            Text.text (Ui.timeText ctx.settings gap.startsAt ++ " – " ++ Ui.timeText ctx.settings gap.endsAt)
+            Text.paragraph (Ui.timeText ctx.settings gap.startsAt ++ " – " ++ Ui.timeText ctx.settings gap.endsAt)
 
         rest =
             List.length model.gaps - shown
@@ -589,10 +589,10 @@ gapsAlert ctx model =
                 , Alert.settings ctx.settings
                 ]
                 [ Layout.stack [ Layout.gap 1 ]
-                    (Text.text (Copy.gapsBody l)
+                    (Text.paragraph (Copy.gapsBody l)
                         :: List.map line (List.take shown model.gaps)
                         ++ (if rest > 0 then
-                                [ Text.text (Copy.more l rest) ]
+                                [ Text.paragraph (Copy.more l rest) ]
 
                             else
                                 []
@@ -638,10 +638,10 @@ formView ctx model =
         , FormLayout.section (Copy.preview l)
             (Copy.previewHint l)
             [ Preview.view ctx CalendarMsg model.calendar (known model) (List.filterMap (previewLayer model) rows) ]
-        , FormLayout.unsavedFlag [] (Form.isDirty model.form)
+        , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (Form.isDirty model.form)
         , FormLayout.actions
             [ if model.theirs == Nothing then
-                Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+                Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
 
               else
                 -- the notice above the form says it, with the choice

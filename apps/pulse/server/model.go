@@ -275,7 +275,8 @@ func valueAt(ms *modelService, metric string, minute int64) float64 {
 		p50 := ms.baseLatency * (1 + 0.6*ld*ld) * (1 + lat) * (1 + 0.05*noiseAt(ms.id, 2, minute))
 		return p50 * (2.2 + 0.3*n)
 	case "cpu":
-		return clamp(18+55*ld+3*n, 0, 100)
+		// The busiest day of the year ends below 80 %, so the CPU rules (over 85) tell of a fault, not of the hour.
+		return clamp(18+45*ld+3*n, 0, 100)
 	case "memory":
 		since := float64(72)
 		if i := sort.Search(len(ms.deploys), func(i int) bool { return ms.deploys[i] > ts }); i > 0 {

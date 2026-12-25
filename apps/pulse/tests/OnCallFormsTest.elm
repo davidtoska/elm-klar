@@ -95,6 +95,31 @@ suite =
             \_ -> withLayers (\v -> { v | layers = List.map (\x -> { x | to = Nothing }) v.layers }) (\v -> refused v "both times")
         , test "a layer needs someone" <|
             \_ -> withLayers (\v -> { v | layers = List.map (\x -> { x | members = [] }) v.layers }) (messages >> List.length >> Expect.equal 2)
+        , test "a new layer repeats every day, and one that does not repeat is told what a rotation is" <|
+            \_ ->
+                let
+                    blank =
+                        Form.init ScheduleForm.form
+
+                    about state =
+                        Form.problems Locale.en ScheduleForm.form state |> List.filter (.label >> String.endsWith "Repeat") |> List.map .message
+
+                    once =
+                        Form.rowFields (Form.fields ScheduleForm.form).layers blank |> List.foldl (\f -> Form.set f.rule Nothing) blank
+                in
+                Expect.equal ( [], [ "A rotation is daily or weekly. Choose Daily or Weekly." ] ) ( about blank, about once )
+        , test "a new level's first field, which gets the focus, is who is paged" <|
+            \_ ->
+                let
+                    blank =
+                        Form.init PolicyForm.form
+                in
+                Form.rowFields (Form.fields PolicyForm.form).levels blank
+                    |> List.foldl (\f -> Form.set f.wait Nothing >> Form.set f.target Nothing) blank
+                    |> Form.problems Locale.en PolicyForm.form
+                    |> List.map .label
+                    |> List.filter (String.startsWith "Level 1")
+                    |> Expect.equal [ "Level 1, Page", "Level 1, Wait (minutes)" ]
         , test "a policy with a schedule and a person survives the form" <|
             \_ -> Check.roundTrip PolicyForm.form PolicyForm.fill policy |> Expect.equal (Ok policy)
         , test "a level that pages a person needs the person" <|

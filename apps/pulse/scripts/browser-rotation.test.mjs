@@ -91,6 +91,9 @@ test('X15 a gap: office hours are saved, the hours without anyone are listed, an
   const list = await page.evaluate('document.getElementById("schedule-gaps").innerText');
   assert.match(list, /Nobody is on call in these periods/);
   assert.match(list, /and \d+ more/);
+  // each period, and what stands around them, on a line of its own
+  const lines = list.split('\n').map((x) => x.trim()).filter(Boolean);
+  assert.equal(lines.filter((x) => /^[\d-]+ \d\d:\d\d – [\d-]+ \d\d:\d\d$/.test(x)).length, 6, list);
   assert.equal((await s.call('GET', `/schedules/${made}`)).body.layers[0].restrictTo, 16 * 60);
   await page.click('#open-schedule');
   await pathIs(`/oncall/schedules/${made}`);
@@ -108,6 +111,8 @@ test('X15 a policy: a schedule, then a person; edited; a save over someone else\
   assert.equal(await s.where(), '/oncall/policies/new', 'a level without a schedule is not saved');
   await s.choose('Level 1, Schedule', 'Payments primary');
   await s.press('button', 'Add level');
+  // the focus is in the first field of the new level: who is paged
+  await page.wait('/target|page/i.test(document.activeElement?.id ?? "") && !/wait/.test(document.activeElement.id)', 'the focus in Page of level 2');
   await s.choose('Level 2, Page', 'A person');
   await s.choose('Level 2, Person', 'Marcus Lindqvist');
   await checkPage(page, 'the policy editor');
@@ -133,6 +138,21 @@ test('X15 a policy: a schedule, then a person; edited; a save over someone else\
   const saved = (await s.call('GET', `/policies/${policy.id}`)).body;
   assert.deepEqual([saved.name, saved.repeat, saved.levels[0].delayMinutes], ['Payments by night', 3, 7]);
   s.clean(/status of 409/);
+});
+
+test('QA f1-4: a new layer repeats daily; one that does not repeat is told that a rotation is daily or weekly', { timeout: 90000 }, async () => {
+  await s.signIn('lead');
+  await s.open('/oncall/schedules/new');
+  await s.fill('Name', 'Nights');
+  await s.fill('Layer 1, Name', 'First line');
+  await addPerson('Aisha Rahman');
+  const chosen = () => page.evaluate(`Array.from(document.querySelectorAll('label')).find(e => e.innerText.trim() === 'Daily').querySelector('input')?.checked ?? document.getElementById(Array.from(document.querySelectorAll('label')).find(e => e.innerText.trim() === 'Daily').htmlFor)?.checked`);
+  assert.equal(await chosen(), true, 'Daily from the start');
+  await pressRadio('Does not repeat');
+  await page.click('#schedule-save');
+  await s.see('A rotation is daily or weekly. Choose Daily or Weekly.');
+  assert.ok(!(await page.evaluate('/Repeat: Required/.test(document.body.innerText)')), 'not "Required"');
+  s.clean();
 });
 
 test('X15 who may: a lead cannot change another team\'s schedule, and the other roles have no way in', { timeout: 120000 }, async () => {

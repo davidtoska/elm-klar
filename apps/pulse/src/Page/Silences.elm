@@ -651,7 +651,7 @@ formDialog ctx model =
                 )
                 model.scope
             , FormLayout.actions
-                [ Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+                [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
                 , Layout.spacer
                 , Button.view [ Button.onClick CloseForm, Button.settings ctx.settings ] (Copy.cancel l)
                 , Button.view [ Button.primary, Button.submit, Button.loading saving, Button.id "silence-save", Button.settings ctx.settings ]

@@ -1,4 +1,4 @@
-module Rotation exposing (Handoff, Layer, Problem(..), firstDayFits, handoffs, periodDays, problemText)
+module Rotation exposing (Handoff, Layer, Problem(..), daily, firstDayFits, handoffs, periodDays, problemText)
 
 {-| A layer's repeat rule as the server understands it: every so many days, or every so many weeks on one weekday, with
 no end of its own (a layer has its own last day). The rest of what `Klar.RecurrencePicker` offers is refused here, next
@@ -15,6 +15,13 @@ type Problem
     | SeveralWeekdays
     | HasEnd
     | TooLong
+
+
+{-| What a new layer starts with: a new person every day, which any first day fits.
+-}
+daily : Maybe Rule
+daily =
+    Recurrence.rule Recurrence.daily [] |> Result.toMaybe
 
 
 {-| The days between two handoffs, or why the rule is no rotation.

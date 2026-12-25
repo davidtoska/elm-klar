@@ -240,6 +240,8 @@ type incidentDetail struct {
 	Similar       []similarOut    `json:"similar"`
 	PostmortemID  *int64          `json:"postmortemId"`
 	EventCount    int             `json:"eventCount"`
+	// Paged is the page an escalation or Add responder just sent; no other answer has it.
+	Paged *pageOut `json:"paged,omitempty"`
 }
 
 // incidentByNumber loads one incident by its number or answers 404.

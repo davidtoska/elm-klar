@@ -37,14 +37,14 @@ import Teams
 
 
 type alias Level =
-    { wait : Float, target : String, schedule : Maybe Int, person : Maybe Int }
+    { target : String, schedule : Maybe Int, person : Maybe Int, wait : Float }
 
 
 type alias LevelFields =
-    { wait : Form.Field (Maybe Float)
-    , target : Form.Field (Maybe String)
+    { target : Form.Field (Maybe String)
     , schedule : Form.Field (Maybe Int)
     , person : Form.Field (Maybe Int)
+    , wait : Form.Field (Maybe Float)
     }
 
 
@@ -60,6 +60,8 @@ type alias Values =
     { name : String, team : Int, repeat : Float, levels : List Level }
 
 
+{-| In the order the page shows them: a new level's focus goes to the first one.
+-}
 levelForm : Form.Form () LevelFields Level
 levelForm =
     let
@@ -67,10 +69,10 @@ levelForm =
             Form.get f.target state == Just target
     in
     Spec.define "level" LevelFields Level
-        |> Spec.with (Spec.number "Wait" |> Spec.label Copy.wait |> Spec.initial (Just 10) |> Spec.whole |> Spec.range 1 120 |> Spec.required |> Spec.serverKey "delayMinutes")
         |> Spec.with (Spec.choice Ids.string "Page" |> Spec.label Copy.targetKind |> Spec.initial (Just "schedule") |> Spec.required |> Spec.serverKey "targetKind")
         |> Spec.with (Spec.choice Ids.int "Schedule" |> Spec.label Copy.schedule |> Spec.serverKey "scheduleId")
         |> Spec.with (Spec.choice Ids.int "Person" |> Spec.label Copy.person |> Spec.serverKey "userId")
+        |> Spec.with (Spec.number "Wait" |> Spec.label Copy.wait |> Spec.initial (Just 10) |> Spec.whole |> Spec.range 1 120 |> Spec.required |> Spec.serverKey "delayMinutes")
         |> Spec.shownWhen (pages "schedule") .schedule
         |> Spec.requiredWhen (pages "schedule") .schedule
         |> Spec.shownWhen (pages "user") .person
@@ -382,10 +384,10 @@ formView ctx model =
             (List.indexedMap (levelView ctx v model (List.length rows)) rows
                 ++ [ Layout.row [] [ Form.addRow v fields.levels [] (Copy.addLevel l) ] ]
             )
-        , FormLayout.unsavedFlag [] (Form.isDirty model.form)
+        , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (Form.isDirty model.form)
         , FormLayout.actions
             [ if model.theirs == Nothing then
-                Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+                Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
 
               else
                 -- the notice above the form says it, with the choice

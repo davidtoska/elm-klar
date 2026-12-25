@@ -58,6 +58,19 @@ param name query =
         |> List.head
 
 
+{-| An address with the start after the end means the same period the other way round: the picker shows its days in
+order, so the report must be asked for them in order too.
+-}
+ordered : String -> String -> ( String, String )
+ordered from to =
+    case Maybe.map2 Date.compare (Date.fromIso from) (Date.fromIso to) of
+        Just GT ->
+            ( to, from )
+
+        _ ->
+            ( from, to )
+
+
 {-| The period of an address, or the last 30 days when the address names none.
 -}
 init : String -> Settings -> String -> Period
@@ -69,7 +82,7 @@ init id settings query =
         asked =
             case ( param "from" query, param "to" query ) of
                 ( Just from, Just to ) ->
-                    Just ( from, to )
+                    Just (ordered from to)
 
                 _ ->
                     Maybe.map (\d -> ( Date.toIso (Date.addDays -29 d), Date.toIso d )) today

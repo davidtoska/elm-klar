@@ -319,3 +319,22 @@ For Klar:
 
 - KLAR GAP, `TimeGrid`: the label of the line for now (`klar-time-grid__now-label`) hangs on the first column of today and scrolls sideways with it, while the hours stay. Scrolled 30 px it stands beside "13:00" instead of over it, further on it is cut and then gone.
 - KLAR GAP, `TimeGrid`: the help above the grid says "Enter opens" also when the grid has no `onOpen`, and that Enter starts a new event also without `onCreate`.
+
+## Final test of 25 Dec 2026
+
+A fresh tester found eight things (pulse-f1-1 to pulse-f1-8). All were real, and all are fixed:
+
+- f1-1 at midday 27 of 32 services were degraded and 31 alerts fired. `cpu = 18 + 55 load` reaches 92 % at the busiest load, and the team CPU rules of the full seed fire over 85. The model gives 18 + 45 load now. The small seed lacks those rules, so no test could see it; `TestSeedRulesAreQuietWithoutFaults` puts every rule of the full seed against the model through a year without faults.
+- f1-2 the hours without anyone ran together: `Text.text` is a bare text node. Each is a `Text.paragraph`.
+- f1-3 six forms gave `unsavedFlag` no settings, so it was English in Norwegian. The status beside Save (`Submission.view`: "Saving ...", "Try again") had the same fault in twelve places.
+- f1-4 a new layer starts as Daily, and a layer that does not repeat is told that a rotation is daily or weekly, not "Required".
+- f1-5 Escalate now said "Saved.". The server answers with the page it sent (`paged`), and the toast names the person and the level. Add responder, Assign commander and Change severity said "Saved." too.
+- f1-6 the SLO status was cut in Norwegian. A check for cut badges on every list, in both languages and at 390 px, found the same on the postmortems ("Til gjennomgang").
+- f1-7 a new level put the focus in the wait, which was declared first and drawn last. The fields are declared as they are drawn.
+- f1-8 a report's address with the start after the end is read as the same period in order, as the picker shows it. Both reports.
+
+For Klar:
+
+- KLAR GAP, `klar-lint`: `text-run-together` does not see `Text.text a :: List.map line gaps`, where `line` gives a `Text.text`. It said ok to the code of f1-2.
+- KLAR GAP, `Form.Layout.unsavedFlag []` and `Submission.view []` are English without a word when the application has another language, while the fields of the same form follow `Form.bind`. A lint warning, or versions that take the `Form.View`, would do.
+- KLAR GAP, `RecurrencePicker` offers "Does not repeat" also when the field is `required`, and then refuses it as "Required". A required field could leave the choice out.

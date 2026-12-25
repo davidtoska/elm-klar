@@ -446,7 +446,7 @@ last_seen, regressed)` written by the tick (rule V). `status` is `unresolved`,
 daily curve (peak 10:00-21:00 Europe/Oslo, floor 0.35 at night) x weekly factor (Saturday
 0.8, Sunday 0.7; `kind = external` flat) x season (weeks 47-48 x 2.2, 20-31 December
 x 1.4, July x 0.8) x (1 + 0.06 noise). `latency_p50 = base * (1 + 0.6 load^2)`,
-`latency_p95 = p50 * (2.2 + 0.3 noise)`, `cpu = 18 + 55 load`, `memory` rises 0.4 points
+`latency_p95 = p50 * (2.2 + 0.3 noise)`, `cpu = 18 + 45 load` (load at most 1.3, so a busy day stays below the 85 of the CPU rules), `memory` rises 0.4 points
 an hour since the last deploy and drops to 40 at a deploy, `errors = requests * base
 error ratio (0.1-0.4 %)`. An episode with magnitude `m` changes the service's own values:
 `latency`: latency x (1 + m); `errors`: errors + m percent of requests; `outage`:

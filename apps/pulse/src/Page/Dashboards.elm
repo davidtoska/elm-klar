@@ -254,7 +254,7 @@ newDialog ctx model =
             , Form.select v fields.team (Remote.Loaded (Teams.options ctx)) []
             , Form.textInput v fields.description []
             , FormLayout.actions
-                [ Submission.view [ FormLayout.onRetry Create ] (Form.submission model.form)
+                [ Submission.view [ FormLayout.onRetry Create, FormLayout.settings ctx.settings ] (Form.submission model.form)
                 , Layout.spacer
                 , Button.view [ Button.onClick Close, Button.settings ctx.settings ] (Copy.cancel l)
                 , Button.view [ Button.primary, Button.submit, Button.loading saving, Button.id "dashboard-create", Button.settings ctx.settings ] (Copy.create l)

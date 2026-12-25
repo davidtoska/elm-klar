@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -315,5 +316,74 @@ func TestSeededIncidentsAgreeOnTheirOrigin(t *testing.T) {
 	}
 	if n := x.scalar(`SELECT COUNT(*) FROM incident_events e JOIN incidents i ON i.id=e.incident_id WHERE i.number=1000`); n != 240 {
 		t.Errorf("INC-1000 has %d events, want 240", n)
+	}
+}
+
+// With no fault anywhere, no rule of the full seed holds at any hour of the year: not at the evening peak, on Black
+// Friday or in the week before Christmas. So what fires in the demo is a fault, whatever the time of day.
+func TestSeedRulesAreQuietWithoutFaults(t *testing.T) {
+	t.Parallel()
+	var svcs []ruleSeedService
+	teams := map[string]string{"storefront": "Storefront", "checkout": "Checkout", "payments": "Payments", "fulfilment": "Fulfilment", "platform": "Platform", "data": "Data"}
+	for _, s := range seedServices {
+		svcs = append(svcs, ruleSeedService{s.key, s.team, s.kind, s.tier})
+	}
+	checked := 0
+	for _, r := range buildSeedRules(svcs, teams) {
+		scope, err := parseRule(r.scope)
+		cond, err2 := parseRule(r.cond)
+		if err != nil || err2 != nil || r.disabled {
+			continue
+		}
+		var fields []string
+		cond.referenced(&fields)
+		if strings.HasPrefix(fields[0], "burn_rate") { // read from the SLO, not from the model
+			continue
+		}
+		for i, s := range svcs {
+			if !scope.eval(scopeFields, map[string]any{"service": s.key, "team": s.team, "kind": s.kind, "tier": fmt.Sprint(s.tier), "tag": "pci"}) {
+				continue
+			}
+			checked++
+			ms := &modelService{id: int64(i + 1), key: s.key, svcParams: paramsFor(s.key, s.kind, s.tier)}
+			for at := utc(2026, 1, 1, 0, 0); at.Year() == 2026; at = at.Add(5 * time.Hour) {
+				row := map[string]any{}
+				for _, f := range fields {
+					if f == "error_rate" {
+						row[f] = 100 * valueAt(ms, "errors", at.Unix()/60) / math.Max(1, valueAt(ms, "requests", at.Unix()/60))
+					} else {
+						row[f] = valueAt(ms, f, at.Unix()/60)
+					}
+				}
+				if cond.eval(conditionFields, row) {
+					t.Errorf("%q holds for %s at %s without a fault: %v", r.name, s.key, at.Format("2006-01-02 15:04"), row)
+					break
+				}
+			}
+		}
+	}
+	if checked < 100 {
+		t.Fatalf("only %d pairs of rule and service checked", checked)
+	}
+}
+
+// An escalation and Add responder answer with the page they sent, so the person hears who was paged.
+func TestPagingAnswersWhoWasPaged(t *testing.T) {
+	t.Parallel()
+	x := newTestServer(t)
+	n := x.declare("engineer", "payments", "sev2")
+	d := asMap(t, x.send("engineer", "POST", fmt.Sprintf("/api/incidents/%d/escalate", n), map[string]any{}))
+	paged, _ := d["paged"].(map[string]any)
+	pages := d["pages"].([]any)
+	if paged == nil || paged["level"].(float64) != 2 || paged["id"] != pages[len(pages)-1].(map[string]any)["id"] {
+		t.Fatalf("escalated: paged %v of %v", d["paged"], pages)
+	}
+	jonas := x.scalar(`SELECT id FROM users WHERE name='Jonas Økland'`)
+	d = asMap(t, x.send("engineer", "POST", fmt.Sprintf("/api/incidents/%d/responders", n), map[string]any{"userId": jonas}))
+	if paged, _ = d["paged"].(map[string]any); paged == nil || paged["user"].(map[string]any)["name"] != "Jonas Økland" || paged["level"].(float64) != 0 {
+		t.Fatalf("added: paged %v", d["paged"])
+	}
+	if d = x.incident(n); d["paged"] != nil {
+		t.Errorf("reading the incident says paged %v", d["paged"])
 	}
 }

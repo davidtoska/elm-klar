@@ -528,10 +528,10 @@ formView ctx model =
             (List.indexedMap (teamView v teams) (Form.rowFields fields.teams model.form)
                 ++ [ Form.addRow v fields.teams [] (Copy.addTeam l) ]
             )
-        , FormLayout.unsavedFlag [] (Form.isDirty model.form)
+        , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (Form.isDirty model.form)
         , FormLayout.actions
             [ if model.theirs == Nothing then
-                Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+                Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
 
               else
                 -- the card above the form says it, with the choice

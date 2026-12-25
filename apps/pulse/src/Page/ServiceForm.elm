@@ -588,9 +588,9 @@ formView ctx model =
                 , FormLayout.fullRow (Form.multiSelect v fields.dependsOn (Remote.map (List.filter (\o -> Just (Select.optionValue o) /= model.editing)) model.services) [ MultiSelect.serverSearch, MultiSelect.onRetry RetryServices ])
                 ]
             ]
-        , FormLayout.unsavedFlag [] (Form.isDirty model.form)
+        , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (Form.isDirty model.form)
         , FormLayout.actions
-            [ Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+            [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
             , Layout.spacer
             , Button.view [ Button.onClick Cancel, Button.settings ctx.settings ] (pick l "Cancel" "Avbryt")
             , Button.view [ Button.primary, Button.submit, Button.loading saving, Button.id "service-save", Button.settings ctx.settings ] (pick l "Save" "Lagre")

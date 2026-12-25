@@ -104,6 +104,9 @@ async function coreRoutes() {
   ];
 }
 
+// Badges whose word does not fit: a status that ends in "..." cannot be read.
+const cutBadges = () => page.evaluate(`Array.from(document.querySelectorAll('main .klar-badge, main .klar-badge__label')).filter(e => e.getClientRects().length > 0 && e.scrollWidth > e.clientWidth + 1).map(e => e.innerText.trim() + ' ' + e.scrollWidth + ' of ' + e.clientWidth)`);
+
 const bare = (path) => path === '/status' || path.startsWith('/print');
 
 async function arrive(path, title) {
@@ -156,6 +159,7 @@ test('C14 narrow: at 390 px in Bokmål and dark no core route scrolls sideways',
       await arrive(path, title);
       const wide = await page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth');
       assert.ok(wide <= 1, `${path} scrolls sideways by ${wide}px`);
+      assert.deepEqual(await cutBadges(), [], `${path} cuts a badge`);
     }
   } finally {
     await page.send('Emulation.clearDeviceMetricsOverride');
@@ -174,6 +178,7 @@ test('W1 tables: at 1280 px no table hides a column behind a sideways scroll, an
         await page.wait('document.querySelectorAll("main table tbody tr").length > 0', `rows on ${path}`);
         const wide = await page.evaluate(`Array.from(document.querySelectorAll('main table')).map(t => t.parentElement).filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.scrollWidth + ' of ' + e.clientWidth)`);
         assert.deepEqual(wide, [], `${path} in ${locale} scrolls sideways`);
+        assert.deepEqual(await cutBadges(), [], `${path} in ${locale} cuts a badge`);
       }
     }
     // what is hidden to make room is one press away
@@ -189,6 +194,26 @@ test('W1 tables: at 1280 px no table hides a column behind a sideways scroll, an
     await setPreferences({ locale: 'en', mode: 'light', density: 'compact' });
   }
   assert.deepEqual(page.errors.filter((e) => !/favicon|api\/session/.test(JSON.stringify(e))), []);
+});
+
+test('QA f1-3: the mark of unsaved changes is Norwegian in every form', { timeout: 200000 }, async () => {
+  assert.equal(await setPreferences({ locale: 'nb', mode: 'light', density: 'normal' }), 200);
+  try {
+    const rule = (await getJson('/api/alert-rules?pageSize=1')).items[0].id;
+    const schedule = (await getJson('/api/schedules')).items[0].id;
+    const policy = (await getJson('/api/policies')).items[0].id;
+    const postmortem = (await getJson('/api/postmortems?pageSize=50')).items.find((p) => p.status === 'draft').id;
+    for (const path of ['/admin/users/new', `/oncall/schedules/${schedule}/edit`, `/oncall/policies/${policy}/edit`, '/services/payments/edit', `/postmortems/${postmortem}/edit`, `/alert-rules/${rule}/edit`]) {
+      await arrive(path);
+      await page.wait(`(() => { const e = Array.from(document.querySelectorAll('main form input, main form textarea')).find(e => e.getClientRects().length > 0 && !e.readOnly && !e.disabled && ['text', 'textarea'].includes(e.type) && e.getAttribute('role') !== 'combobox'); e?.setAttribute('data-unsaved', '1'); return !!e; })()`, `a text field on ${path}`);
+      await page.click('[data-unsaved="1"]');
+      await page.send('Input.insertText', { text: 'x' });
+      await page.wait('/Ulagrede endringer/.test(document.body.innerText)', `the mark on ${path}`);
+      assert.ok(!/Unsaved changes/.test(await text()), `${path} in English`);
+    }
+  } finally {
+    await setPreferences({ locale: 'en', mode: 'light', density: 'compact' });
+  }
 });
 
 test('S22 incident in Bokmål: the system events are Norwegian and INC-1001 opened at a known local time', { timeout: 90000 }, async () => {

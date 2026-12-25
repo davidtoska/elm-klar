@@ -122,6 +122,7 @@ type alias Detail =
     , similar : List Similar
     , postmortemId : Maybe Int
     , eventCount : Int
+    , paged : Maybe PageRow
     }
 
 
@@ -266,6 +267,7 @@ detailDecoder =
         |> field "similar" (D.list similarDecoder)
         |> maybeField "postmortemId" D.int
         |> field "eventCount" D.int
+        |> maybeField "paged" pageDecoder
 
 
 eventDecoder : D.Decoder Event

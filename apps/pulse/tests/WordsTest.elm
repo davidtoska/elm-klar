@@ -8,6 +8,7 @@ import Api.Search as Search
 import Copy.Admin as Admin
 import Copy.Incidents as Incidents
 import Copy.OnCall as OnCall
+import Copy.Paging as Paging
 import Dict
 import Expect
 import Klar.Locale as Locale
@@ -51,6 +52,13 @@ suite =
             \_ ->
                 Expect.equal [ "Added by hand, text message, 13:00", "Nivå 2, telefon, 13:00" ]
                     [ Incidents.pageDetail Locale.en 0 "sms" "13:00", Incidents.pageDetail Locale.nb 2 "phone" "13:00" ]
+        , test "a page says who got it, and at which level of the policy" <|
+            \_ ->
+                Expect.equal [ "Paged Ingrid Solberg (level 2).", "Varslet Ingrid Solberg (nivå 2).", "Paged Jonas Økland." ]
+                    [ Paging.paged Locale.en { name = "Ingrid Solberg", level = 2 }
+                    , Paging.paged Locale.nb { name = "Ingrid Solberg", level = 2 }
+                    , Paging.paged Locale.en { name = "Jonas Økland", level = 0 }
+                    ]
         , test "who may change a team's record: its engineers and leads, not only a lead" <|
             \_ -> Expect.equal "Only the engineers and leads of the team Platform or an administrator may change this." (OnCall.notYours Locale.en "Platform")
         , test "every action of the audit log has words" <|
