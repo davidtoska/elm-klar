@@ -59,6 +59,7 @@ type issueRec struct {
 	Type, Title, Desc       string
 	Status                  string
 	Priority, Estimate      int
+	Estimated               bool // false for no estimate, true for a real 0
 	Assignee, Sprint, Par   sql.NullInt64
 	Release                 sql.NullInt64
 	Reporter                int64
@@ -91,13 +92,13 @@ func loadIssues(db DB, ids []int64) (map[int64]*issueRec, error) {
 		for i, id := range part {
 			args[i] = id
 		}
-		rows, err := db.Query(`SELECT i.id,i.project,p.key,i.number,i.type,i.title,i.description,i.status,i.priority,i.estimate,i.assignee,i.sprint,i.parent,i.release,i.reporter,i.start_date,i.due_date,i.version,i.created_at,i.updated_at,i.resolution,i.started_at,i.closed_at FROM issues i JOIN projects p ON p.id=i.project WHERE i.id IN `+in, args...)
+		rows, err := db.Query(`SELECT i.id,i.project,p.key,i.number,i.type,i.title,i.description,i.status,i.priority,i.estimate,i.has_estimate,i.assignee,i.sprint,i.parent,i.release,i.reporter,i.start_date,i.due_date,i.version,i.created_at,i.updated_at,i.resolution,i.started_at,i.closed_at FROM issues i JOIN projects p ON p.id=i.project WHERE i.id IN `+in, args...)
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
 			var r issueRec
-			if err = rows.Scan(&r.ID, &r.Project, &r.project, &r.Number, &r.Type, &r.Title, &r.Desc, &r.Status, &r.Priority, &r.Estimate, &r.Assignee, &r.Sprint, &r.Par, &r.Release, &r.Reporter, &r.Start, &r.Due, &r.Version, &r.Created, &r.Updated, &r.Resolution, &r.StartedAt, &r.ClosedAt); err != nil {
+			if err = rows.Scan(&r.ID, &r.Project, &r.project, &r.Number, &r.Type, &r.Title, &r.Desc, &r.Status, &r.Priority, &r.Estimate, &r.Estimated, &r.Assignee, &r.Sprint, &r.Par, &r.Release, &r.Reporter, &r.Start, &r.Due, &r.Version, &r.Created, &r.Updated, &r.Resolution, &r.StartedAt, &r.ClosedAt); err != nil {
 				rows.Close()
 				return nil, err
 			}
@@ -188,10 +189,12 @@ func applyPatch(c *Ctx, rec *issueRec, p issuePatch, creating bool) map[string]s
 		}
 	}
 	if p.Estimate.Set {
-		if p.Estimate.Null || p.Estimate.Value < 0 || p.Estimate.Value > 100 {
+		if p.Estimate.Null {
+			rec.Estimate, rec.Estimated = 0, false
+		} else if p.Estimate.Value < 0 || p.Estimate.Value > 100 {
 			bad["estimate"] = c.Say("Enter whole points from 0 to 100.", "Skriv inn hele poeng fra 0 til 100.")
 		} else {
-			rec.Estimate = p.Estimate.Value
+			rec.Estimate, rec.Estimated = p.Estimate.Value, true
 		}
 	}
 	if p.Assignee.Set {
@@ -357,6 +360,14 @@ func label(db DB, query string, id sql.NullInt64) string {
 	return s
 }
 
+// estimateText is an estimate in the history: "" for none.
+func estimateText(r *issueRec) string {
+	if !r.Estimated {
+		return ""
+	}
+	return strconv.Itoa(r.Estimate)
+}
+
 // changes lists the field-level differences that go into the activity history.
 func changes(db DB, before, after *issueRec) [][3]string {
 	var out [][3]string
@@ -372,7 +383,7 @@ func changes(db DB, before, after *issueRec) [][3]string {
 	}
 	add("status", before.Status, after.Status)
 	add("priority", priorityNames[before.Priority], priorityNames[after.Priority])
-	add("estimate", strconv.Itoa(before.Estimate), strconv.Itoa(after.Estimate))
+	add("estimate", estimateText(before), estimateText(after))
 	named := func(field, query string, a, b sql.NullInt64) {
 		if a != b { // the names are read only when there is a change to tell about
 			add(field, label(db, query, a), label(db, query, b))
@@ -422,8 +433,8 @@ func writeIssueFields(db DB, c *Ctx, before, rec *issueRec, kind string) error {
 	}
 	rec.Version = before.Version + 1
 	rec.Updated = stamp
-	_, err := db.Exec(`UPDATE issues SET type=?,title=?,description=?,status=?,priority=?,has_estimate=CASE WHEN estimate<>? THEN ?>0 ELSE has_estimate END,estimate=?,assignee=?,sprint=?,parent=?,release=?,start_date=?,due_date=?,resolution=?,started_at=?,closed_at=?,version=?,updated_at=? WHERE id=+?`,
-		rec.Type, rec.Title, rec.Desc, rec.Status, rec.Priority, rec.Estimate, rec.Estimate, rec.Estimate, nullInt(rec.Assignee), nullInt(rec.Sprint), nullInt(rec.Par), nullInt(rec.Release), rec.Start, rec.Due, rec.Resolution, rec.StartedAt, rec.ClosedAt, rec.Version, stamp, rec.ID)
+	_, err := db.Exec(`UPDATE issues SET type=?,title=?,description=?,status=?,priority=?,has_estimate=?,estimate=?,assignee=?,sprint=?,parent=?,release=?,start_date=?,due_date=?,resolution=?,started_at=?,closed_at=?,version=?,updated_at=? WHERE id=+?`,
+		rec.Type, rec.Title, rec.Desc, rec.Status, rec.Priority, rec.Estimated, rec.Estimate, nullInt(rec.Assignee), nullInt(rec.Sprint), nullInt(rec.Par), nullInt(rec.Release), rec.Start, rec.Due, rec.Resolution, rec.StartedAt, rec.ClosedAt, rec.Version, stamp, rec.ID)
 	if err != nil {
 		return err
 	}
@@ -542,7 +553,7 @@ const seedMarkDuplicate = `UPDATE issues SET resolution='duplicate' WHERE id=?`
 // finishIssue gives a new issue its rank, estimate flag and triage stamp, and the dates that follow from a
 // status that is not the first one. Created by a member, lead or admin, it is triaged at creation.
 func finishIssue(db DB, id int64, untriaged bool) error {
-	_, err := db.Exec(`UPDATE issues SET rank=id*1024, has_estimate=(estimate>0), triaged_at=CASE WHEN ? THEN '' ELSE created_at END,
+	_, err := db.Exec(`UPDATE issues SET rank=id*1024, has_estimate=(has_estimate OR estimate>0), triaged_at=CASE WHEN ? THEN '' ELSE created_at END,
  started_at=CASE WHEN w.category='doing' THEN created_at ELSE '' END, closed_at=CASE WHEN w.category='done' THEN created_at ELSE '' END,
  resolution=CASE WHEN w.category='done' THEN COALESCE(NULLIF(w.resolution,''),'done') ELSE '' END
  FROM workflow_statuses w WHERE issues.id=? AND w.project=issues.project AND w.key=issues.status`, untriaged, id)

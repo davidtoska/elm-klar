@@ -65,8 +65,8 @@ func insertIssue(c *Ctx, rec *issueRec, untriaged bool) error {
 		return err
 	}
 	stamp := stamp(c.Now())
-	res, err := c.DB.Exec(`INSERT INTO issues(project,number,type,title,description,status,priority,estimate,assignee,reporter,sprint,parent,release,start_date,due_date,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
-		rec.Project, rec.Number, rec.Type, rec.Title, rec.Desc, rec.Status, rec.Priority, rec.Estimate, nullInt(rec.Assignee), rec.Reporter, nullInt(rec.Sprint), nullInt(rec.Par), nullInt(rec.Release), rec.Start, rec.Due, stamp, stamp)
+	res, err := c.DB.Exec(`INSERT INTO issues(project,number,type,title,description,status,priority,estimate,has_estimate,assignee,reporter,sprint,parent,release,start_date,due_date,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
+		rec.Project, rec.Number, rec.Type, rec.Title, rec.Desc, rec.Status, rec.Priority, rec.Estimate, rec.Estimated, nullInt(rec.Assignee), rec.Reporter, nullInt(rec.Sprint), nullInt(rec.Par), nullInt(rec.Release), rec.Start, rec.Due, stamp, stamp)
 	if err != nil {
 		return err
 	}

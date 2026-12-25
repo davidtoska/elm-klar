@@ -57,7 +57,11 @@ func (s *Server) exportIssues(c *Ctx) (any, error) {
 		c.Say("Priority", "Prioritet"), c.Say("Estimate", "Estimat"), c.Say("Assignee", "Ansvarlig"), c.Say("Sprint", "Sprint"), c.Say("Parent", "Overordnet"),
 		c.Say("Labels", "Etiketter"), c.Say("Start date", "Startdato"), c.Say("Due date", "Frist"), c.Say("Created", "Opprettet"), c.Say("Updated", "Endret")})
 	for _, r := range rows {
-		cells := []string{r.Key, r.Title, r.Type, r.StatusName, r.StatusCategory, r.Priority, strconv.Itoa(r.Estimate), r.AssigneeName, r.SprintName, r.ParentKey,
+		points := ""
+		if r.Estimated {
+			points = strconv.Itoa(r.Estimate)
+		}
+		cells := []string{r.Key, r.Title, r.Type, r.StatusName, r.StatusCategory, r.Priority, points, r.AssigneeName, r.SprintName, r.ParentKey,
 			strings.Join(r.Labels, "; "), r.StartDate, r.DueDate, dayOf(r.CreatedAt), dayOf(r.UpdatedAt)}
 		for i := range cells {
 			cells[i] = formulaGuard(cells[i])

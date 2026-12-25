@@ -248,11 +248,12 @@ func (s *Server) undoChange(c *Ctx, before *issueRec, activityID int64) (any, er
 	case "dueDate":
 		p.DueDate = Opt[string]{Set: true, Value: old}
 	case "estimate":
-		n, e := strconv.Atoi(old)
-		if e != nil {
+		p.Estimate = Opt[int]{Set: true, Null: old == ""}
+		if n, e := strconv.Atoi(old); e == nil {
+			p.Estimate.Value = n
+		} else if old != "" {
 			return nil, expired
 		}
-		p.Estimate = Opt[int]{Set: true, Value: n}
 	case "labels":
 		names := []string{}
 		if old != "" {

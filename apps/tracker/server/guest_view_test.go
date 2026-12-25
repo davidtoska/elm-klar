@@ -191,4 +191,17 @@ func TestEstimatedTellsZeroFromNone(t *testing.T) {
 	if !four.Estimated || four.Estimate != 0 || fresh.Estimated {
 		t.Errorf("WEB-4 estimated %v at %d, a new issue %v", four.Estimated, four.Estimate, fresh.Estimated)
 	}
+	mia := a.member()
+	// 0 is a value, null takes the estimate away; the history tells the two apart.
+	for _, step := range []struct {
+		value any
+		want  bool
+	}{{0, true}, {nil, false}, {3, true}, {nil, false}} {
+		var d IssueDetail
+		a.get(mia, fmt.Sprintf("/api/issues/%d", fresh.ID)).into(t, &d)
+		expect(t, a.send(mia, "PATCH", fmt.Sprintf("/api/issues/%d", fresh.ID), map[string]any{"version": d.Version, "set": map[string]any{"estimate": step.value}}), 200)
+		if a.get(mia, fmt.Sprintf("/api/issues/%d", fresh.ID)).into(t, &d); d.Estimated != step.want {
+			t.Errorf("after %v: estimated %v", step.value, d.Estimated)
+		}
+	}
 }
