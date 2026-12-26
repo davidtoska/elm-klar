@@ -1615,7 +1615,7 @@ viewControl toMsg config field t env (State state) =
                    , Internal.attrIf (state.open && interactive) (Attr.attribute "aria-controls" (popupId state.id))
                    , Attr.disabled (config.disabled && not state.held)
                    , Internal.attrIf (config.disabled && state.held) (Attr.attribute "aria-disabled" "true")
-                   , Internal.attrIf state.held (Event.on "blur" (Focus.left (toMsg LetGo)))
+                   , Internal.attrIf state.held (Event.onBlur (Focus.left (toMsg LetGo)))
                    , Internal.attrIf config.readOnly (Attr.attribute "aria-readonly" "true")
                    , triggerKeys
                    ]

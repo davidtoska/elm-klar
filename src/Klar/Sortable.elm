@@ -140,6 +140,7 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Sortable.Machine as Machine exposing (Note(..))
 import Klar.Sortable.Order as Order
@@ -640,6 +641,16 @@ view toMsg attributes (State drawn) items =
         , Html.span [ Attr.id (Machine.helpDomId s.domId), Internal.cls [ "klar-sr-only" ] ]
             [ Html.text (t.help config.horizontal) ]
         , Html.div [ Internal.cls [ "klar-sortable__extras" ] ] (extras entries s.session)
+
+        -- an item held with the keyboard goes back when its handle lost the focus with no event
+        -- of the browser (the list was off the page, the item was taken out)
+        , case s.session of
+            Just session ->
+                Internal.viewIf (session.input == Keyboard)
+                    (Focus.watch ((==) (Machine.handleDomId s.domId session.source)) (send (Machine.Blurred session.source)))
+
+            Nothing ->
+                Html.text ""
         ]
 
 
@@ -728,7 +739,7 @@ viewEntry toMsg config t s keys layout marker index entry =
 
                             else
                                 [ handleKeys toMsg config.horizontal keys layout mine
-                                , Event.on "blur" (Decode.succeed (toMsg (Machine.Blurred entry.key)))
+                                , Event.onBlur (Decode.succeed (toMsg (Machine.Blurred entry.key)))
                                 , Event.on "focus" (Decode.succeed (toMsg (Machine.Focused keys)))
                                 ]
                            )

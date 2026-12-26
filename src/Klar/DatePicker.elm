@@ -175,6 +175,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 
@@ -1147,6 +1148,8 @@ view toMsg attributes (State s) =
                     , Events.onClick (toMsg (Toggled bounds (readPending rules s)))
                     ]
                     [ Icon.view Icon.calendar ]
+                , Internal.viewIf (s.undo /= Nothing && s.problem == Nothing && not isOpen_)
+                    (Focus.watch ((==) s.id) (toMsg (Blurred (readPending rules s))))
                 ]
             , if isOpen_ then
                 viewPopup toMsg config rules words s

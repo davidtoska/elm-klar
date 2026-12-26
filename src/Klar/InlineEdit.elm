@@ -268,6 +268,7 @@ import Klar.Internal.Composition as Composition
 import Klar.Internal.Event as Event
 import Klar.Internal.Number as Number
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Remote as Remote exposing (Problem)
 import Klar.Select as Select
 import Klar.Select.Option as Option
@@ -1524,7 +1525,7 @@ viewEditor toMsg config state =
                 )
             , Attr.attribute "autocomplete" "off"
             , Internal.attrIf active (Events.onInput (\text -> toMsg (Typed text)))
-            , Internal.attrIf active (Event.on "blur" (blurDecoder toMsg config state))
+            , Internal.attrIf active (Event.onBlur (blurDecoder toMsg config state))
             , Internal.attrIf active (Event.preventDefaultOn "keydown" (keyDecoder toMsg config state))
             ]
             []
@@ -1550,6 +1551,8 @@ viewEditor toMsg config state =
             , Internal.attrIf active (Events.onClick (toMsg Cancel))
             ]
             [ Icon.view Icon.close ]
+        , Internal.viewIf (active && state.error == Nothing)
+            (Focus.watch ((==) state.id) (toMsg (Leave (confirmation config state editorText))))
         ]
     , case message of
         Just text ->

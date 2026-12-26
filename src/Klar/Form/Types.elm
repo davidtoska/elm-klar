@@ -58,6 +58,9 @@ type alias Data =
     -- lives in the slot, not in the raw value, so `revert` gives it back from here)
     , baseCurrencies : Dict String Currency
     , touched : Set String
+
+    -- the text field the user is typing in: a step that changes under it is leaving it
+    , typing : Maybe String
     , server : Dict String String
     , unplaced : List { label : String, message : String }
     , asked : Dict String Asked

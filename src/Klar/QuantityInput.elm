@@ -94,6 +94,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.Quantity as Quantity
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Settings as Settings exposing (Settings)
 
 
@@ -141,11 +142,12 @@ update msg (Quantity.State state) =
     ( Quantity.State
         (case msg of
             Typed text ->
-                { state | raw = text }
+                { state | raw = text, typing = True }
 
             UnitPicked key ->
                 { state
-                    | unit =
+                    | typing = True
+                    , unit =
                         if key == "" then
                             Nothing
 
@@ -154,13 +156,13 @@ update msg (Quantity.State state) =
                 }
 
             Blurred ->
-                { state | touched = True }
+                { state | touched = True, typing = False }
 
             CompositionStarted ->
                 { state | composing = True }
 
             CompositionFinished text ->
-                { state | composing = False, raw = text }
+                { state | composing = False, raw = text, typing = True }
         )
     , Cmd.none
     )
@@ -644,7 +646,7 @@ view toMsg attributes catalogue state_ =
 
         select =
             Html.select
-                ([ Attr.id (state.id ++ "-unit"), Internal.cls [ "klar-quantity__unit" ], Attr.attribute "aria-label" unitName, Attr.disabled (c.disabled || c.readOnly), Attr.value (Maybe.map ((++) "unit:") state.unit |> Maybe.withDefault ""), Events.onInput (UnitPicked >> toMsg), Events.onBlur (toMsg Blurred), Internal.attrMaybe (Attr.name << (\text -> text ++ "-unit")) c.name ]
+                ([ Attr.id (state.id ++ "-unit"), Internal.cls [ "klar-quantity__unit" ], Attr.attribute "aria-label" unitName, Attr.disabled (c.disabled || c.readOnly), Attr.value (Maybe.map ((++) "unit:") state.unit |> Maybe.withDefault ""), Events.onInput (UnitPicked >> toMsg), Event.onBlur (Decode.succeed (toMsg Blurred)), Internal.attrMaybe (Attr.name << (\text -> text ++ "-unit")) c.name ]
                     ++ Field.describedByAttributes field
                     ++ [ Internal.attrIf (problem /= Nothing) (Attr.attribute "aria-invalid" "true")
                        , Internal.attrIf (FieldConfig.isRequired field || String.trim state.raw /= "") (Attr.attribute "aria-required" "true")
@@ -687,12 +689,13 @@ view toMsg attributes catalogue state_ =
                        , Attr.readonly c.readOnly
                        , Internal.attrMaybe Attr.name c.name
                        , Events.onInput (Typed >> toMsg)
-                       , Events.onBlur (toMsg Blurred)
+                       , Event.onBlur (Decode.succeed (toMsg Blurred))
                        , Event.on "compositionstart" (Decode.succeed (toMsg CompositionStarted))
                        , Event.on "compositionend" (Decode.map (CompositionFinished >> toMsg) (Decode.at [ "target", "value" ] Decode.string))
                        ]
                 )
                 []
             , select
+            , Internal.viewIf state.typing (Focus.watch (\id -> id == state.id || id == state.id ++ "-unit") (toMsg Blurred))
             ]
         )

@@ -1055,7 +1055,7 @@ viewItem toMsg language stackId item =
         , Events.onMouseEnter (toMsg (Hover item.id True))
         , Events.onMouseLeave (toMsg (Hover item.id False))
         , Event.on "focusin" (Decode.succeed (toMsg (Focused item.id True)))
-        , Event.on "focusout" (Decode.succeed (toMsg (Focused item.id False)))
+        , Event.onFocusOut (Decode.succeed (toMsg (Focused item.id False)))
         , Event.preventDefaultOn "keydown" (Escape.unused ( toMsg (Dismiss item.id), True ))
         ]
         [ Html.span [ Internal.cls [ "klar-toast__icon" ] ] [ Icon.sized Icon.Medium (iconFor item.tone) ]

@@ -133,6 +133,7 @@ import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.PinInput.Code as Code exposing (Code)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Size(..))
@@ -631,7 +632,7 @@ view toMsg attributes (State state) =
             , Attr.attribute "role" "group"
             , Internal.attrIf (FieldConfig.label field /= Nothing) (Attr.attribute "aria-labelledby" (Field.labelId field))
             , Attr.attribute "dir" "ltr"
-            , Event.on "focusout" (leaveDecoder toMsg state.id)
+            , Event.onFocusOut (leaveDecoder toMsg state.id)
             ]
             (List.indexedMap box state.code
                 ++ [ case config.name of
@@ -645,6 +646,7 @@ view toMsg attributes (State state) =
 
                         Nothing ->
                             Html.text ""
+                   , Internal.viewIf state.typing (Focus.watch (isBox state.id) (toMsg Left))
                    ]
             )
         )
@@ -657,6 +659,13 @@ boxId id index =
 
     else
         id ++ "-pin-" ++ String.fromInt (index + 1)
+
+
+{-| Whether an element id is one of the boxes.
+-}
+isBox : String -> String -> Bool
+isBox id other =
+    other == id || String.startsWith (id ++ "-pin-") other
 
 
 boxName : Locale -> Code.Kind -> Int -> Int -> String
@@ -785,7 +794,7 @@ leaveDecoder toMsg id =
     Decode.oneOf [ Decode.at [ "relatedTarget", "id" ] Decode.string, Decode.succeed "" ]
         |> Decode.andThen
             (\next ->
-                if next == id || String.startsWith (id ++ "-pin-") next then
+                if isBox id next then
                     Decode.fail "still in the row"
 
                 else

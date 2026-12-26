@@ -989,7 +989,7 @@ view toMsg attributes data (State state) =
         -- Where the focus is, for `focusCard`: away once it goes to another element of
         -- the page, back as soon as it comes into the board. A focusout to nowhere (a
         -- focused button drawn anew, a click on empty page) is not leaving.
-        , Event.on "focusout"
+        , Event.onFocusOut
             (Decode.field "relatedTarget" (Decode.nullable (within state.id 40))
                 |> Decode.andThen
                     (\next ->

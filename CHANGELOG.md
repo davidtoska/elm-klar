@@ -31,6 +31,12 @@ gallery first used. If you built against a source checkout, change these before 
 - `Select`, `MultiSelect`, `TreeSelect`, `Cascader`: a page that is replaced while the list is open
   no longer sends the next page a message, and a button of the list that goes away gives the focus
   to the search box in every browser.
+- Every field and component: a page that is replaced while the focus is in one no longer gets a
+  message meant for the page before it. So the `onBlur` of `TextInput`, `TextArea`,
+  `PasswordInput` and `MarkdownEditor` is not sent for a field that is taken off the page with
+  the focus in it: save from `onInput`, or when the page changes. In Chrome it is not sent for
+  `Browser.Dom.blur` either. A field with a state of its own keeps what was typed and reads it
+  when it is drawn again.
 - `WorkQueue.focusSelected` for a record that is gone no longer takes the focus from a newer
   selection.
 - An open list, menu or calendar lies over the toasts, and the toasts keep clear of the last

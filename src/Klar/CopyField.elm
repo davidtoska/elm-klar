@@ -96,6 +96,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Settings as Settings exposing (Settings)
 import Process
 import Task
@@ -329,7 +330,7 @@ view toMsg attributes text (State state) =
                                 )
                            , Event.preventDefaultOn "mousedown" (pressWithoutFocus state.focused (toMsg Pressed))
                            , Event.on "focus" (Decode.succeed (toMsg (Focused True)))
-                           , Event.on "blur" (Decode.succeed (toMsg (Focused False)))
+                           , Event.onBlur (Decode.succeed (toMsg (Focused False)))
                            , Event.on "copy" (Decode.succeed (toMsg CopiedByBrowser))
                            ]
                     )
@@ -356,6 +357,7 @@ view toMsg attributes text (State state) =
                         )
                     , Html.span [] [ Html.text buttonText ]
                     ]
+                , Internal.viewIf state.focused (Focus.watch ((==) state.id) (toMsg (Focused False)))
                 ]
 
             -- always there, so that its first text is read out too

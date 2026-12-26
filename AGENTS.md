@@ -192,7 +192,15 @@ when to make the page inert and where focus goes back. A closed dialog stays in 
   fires it while Elm draws, and when a whole page is replaced the message is mapped for the next
   page, which cannot read it. `Focus.left` leaves such an event out, and `Focus.recover` looks
   afterwards where the focus is (`Table`, `WorkQueue`); in an open combobox list it is
-  `Focus.strayed`. The `onBlur` of the plain fields does not follow this yet.
+  `Focus.strayed`. Everywhere else use `Event.onBlur` and `Event.onFocusOut`
+  (`Klar.Internal.Event`), which leave it out and send every other one: focus that goes to
+  another element, a disabled field, browsers without `sourceCapabilities`, an empty event in a
+  test. `check:rules` fails on `Event.on "blur"`, `Event.on "focusout"` and `Events.onBlur`.
+- A component whose state waits for that `blur` (a text read when the user leaves, an item held
+  with the keyboard, a "typing" flag) draws `Focus.watch` for as long as it waits. A field that
+  comes back to the page then settles, and so does one that code takes the focus from
+  (`Browser.Dom.blur`), which Chrome cannot tell from a removal. The state of a field that is
+  off the page keeps the text typed. `scripts/replaced-page-browser.test.mjs` has a line per component.
 - Lists in popups have a fixed row height (`--klar-option-h`) for `Internal.ensureVisible`;
   thousands of rows go through `Klar.VirtualList`.
 - Focus must survive a re-render: an element with focus that is replaced or moved drops

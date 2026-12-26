@@ -140,6 +140,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 
@@ -160,6 +161,9 @@ type alias Fields =
     { id : String
     , tags : List String
     , draft : String
+
+    -- the text was typed, and the user has not left the field since
+    , typing : Bool
     , settled : String
     , ended : Maybe ( String, Bool )
     , message : Maybe String
@@ -187,6 +191,7 @@ init id =
         { id = id
         , tags = []
         , draft = ""
+        , typing = False
         , settled = ""
         , ended = Nothing
         , message = Nothing
@@ -210,11 +215,13 @@ duplicates, `maxTags` and `validate` are not checked.
 -}
 setValues : List String -> State -> State
 setValues tags (State state) =
-    State { state | tags = tags, draft = "", settled = "", ended = Nothing, message = Nothing }
+    State { state | tags = tags, draft = "", typing = False, settled = "", ended = Nothing, message = Nothing }
 
 
 {-| The text being typed, not yet a tag. After a refusal it holds the refused
-text, so that the user can correct it.
+text, so that the user can correct it. Text in a field that is taken off the page while the user
+is typing stays here, and becomes a tag when the field is drawn again: read it before you save
+from a page that is left.
 -}
 draft : State -> String
 draft (State state) =
@@ -226,7 +233,7 @@ been in the field (`isTouched` is `False` again).
 -}
 clear : State -> State
 clear (State state) =
-    State { state | tags = [], draft = "", settled = "", ended = Nothing, message = Nothing, announcement = Silent, touched = False }
+    State { state | tags = [], draft = "", typing = False, settled = "", ended = Nothing, message = Nothing, announcement = Silent, touched = False }
 
 
 {-| `True` once the user has left the field. Use it to show errors only after
@@ -331,6 +338,7 @@ update msg ((State state) as current) =
                 ( State
                     { next
                         | ended = Just ( change.raw, change.ending )
+                        , typing = True
                         , refocusing = False
                     }
                 , Cmd.none
@@ -339,7 +347,7 @@ update msg ((State state) as current) =
         Composed raw ->
             -- `settled` stays: the end of the composition is compared with the
             -- text from before it
-            ( State { state | draft = raw, ended = Nothing, message = Nothing, refocusing = False }, Cmd.none )
+            ( State { state | draft = raw, typing = True, ended = Nothing, message = Nothing, refocusing = False }, Cmd.none )
 
         Entered rules pieces ->
             ( State (absorb rules pieces "" { state | ended = Nothing, refocusing = False }), Cmd.none )
@@ -347,7 +355,7 @@ update msg ((State state) as current) =
         Left rules pieces ->
             let
                 touched =
-                    { state | touched = True, ended = Nothing }
+                    { state | touched = True, typing = False, ended = Nothing }
             in
             if state.refocusing then
                 -- The blur of a chip's button that was removed while it had the
@@ -907,7 +915,7 @@ view toMsg attributes (State state) =
                                 else
                                     [ Event.on "input" (inputDecoder toMsg config rules)
                                     , Event.on "compositionend" (changeDecoder toMsg config rules True)
-                                    , Event.on "blur" (leaving state.id (targetPieces config) |> Decode.map (\found -> toMsg (Left rules found)))
+                                    , Event.onBlur (leaving state.id (targetPieces config) |> Decode.map (\found -> toMsg (Left rules found)))
                                     , Event.preventDefaultOn "keydown" (keyDecoder toMsg config rules count)
                                     ]
                                )
@@ -922,6 +930,10 @@ view toMsg attributes (State state) =
 
                         Nothing ->
                             Html.text ""
+                  )
+                , ( "watch"
+                  , Internal.viewIf (state.typing && not inactive)
+                        (Focus.watch (isInField state.id) (toMsg (Left rules (cutPieces config state.draft))))
                   )
                 ]
             , Html.span [ Internal.cls [ "klar-sr-only" ], Attr.id summaryId ]
@@ -971,13 +983,20 @@ viewChip toMsg chip index tag =
                 , Event.preventDefaultOn "keydown" (chipKeyDecoder toMsg index chip.count)
 
                 -- leaving the field from a chip ends the field like leaving the text does
-                , Event.on "blur"
+                , Event.onBlur
                     (leaving chip.id (Decode.succeed (cutPieces chip.config chip.draft))
                         |> Decode.map (\found -> toMsg (Left chip.rules found))
                     )
                 ]
                 [ Icon.sized Icon.ExtraSmall Icon.close ]
         ]
+
+
+{-| Whether an element id is the text input or a chip's remove button.
+-}
+isInField : String -> String -> Bool
+isInField id other =
+    other == id || String.startsWith (id ++ "-tag-") other
 
 
 {-| Succeeds only when the focus goes to something outside the field: moving
@@ -988,7 +1007,7 @@ leaving id decoder =
     Decode.oneOf [ Decode.at [ "relatedTarget", "id" ] Decode.string, Decode.succeed "" ]
         |> Decode.andThen
             (\next ->
-                if next == id || String.startsWith (id ++ "-tag-") next then
+                if isInField id next then
                     Decode.fail "the focus stays in the field"
 
                 else

@@ -4,6 +4,7 @@ module Klar.Overlay.Focus exposing
     , guard, Guard(..), lostDecoder, settle, letGo
     , Held, hold, left, Found(..), recover
     , strayed
+    , watch
     , look, lookout, lookedDecoder, giveBack, giveBackNow, pageLookout
     )
 
@@ -47,6 +48,11 @@ would get it. So the list remembers what has the focus and where it was drawn (`
 # Focus that fell out of an open list
 
 @docs strayed
+
+
+# Focus that left without a word
+
+@docs watch
 
 
 # Focus after a surface closed
@@ -311,6 +317,45 @@ strayed ownerId msgs =
 
                             Elsewhere ->
                                 Decode.succeed msgs.left
+                    )
+            )
+        ]
+        []
+
+
+{-| Drawn by a component for as long as its state counts on the focus being in it (a text that
+is read when the user leaves the field, an item held with the keyboard, a list that closes
+then). The message says, once, that the focus is not there: the component was taken off the
+page and is drawn again now, or its element was replaced or lost the focus to nothing. The
+`blur` of an element that is taken out is never sent (`Klar.Internal.Event`), so the state
+would wait for ever. Answer it as that `blur`, and stop drawing it then.
+
+It must be a direct child of an element that holds everything the focus may be in: the
+stylesheet runs the animation when that element does not. The function knows the ids that
+count as "in it"; when one of them is the focused element, only the window lost the focus.
+
+-}
+watch : (String -> Bool) -> msg -> Html msg
+watch ours msg =
+    Html.span
+        [ Internal.cls [ "klar-focus-watch" ]
+        , Attr.attribute "aria-hidden" "true"
+        , Event.on "animationstart"
+            (focusLost
+                |> Decode.andThen
+                    (\_ ->
+                        Decode.oneOf
+                            [ Decode.at [ "target", "ownerDocument", "activeElement", "id" ] Decode.string
+                            , Decode.succeed ""
+                            ]
+                    )
+                |> Decode.andThen
+                    (\id ->
+                        if id /= "" && ours id then
+                            Decode.fail "only the window lost the focus"
+
+                        else
+                            Decode.succeed msg
                     )
             )
         ]

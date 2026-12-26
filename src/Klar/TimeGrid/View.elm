@@ -16,6 +16,7 @@ module Klar.TimeGrid.View exposing
     , uniqueEvents
     , view
     , viewMenu
+    , watchGrab
     )
 
 {-| The markup of `Klar.TimeGrid`. Not exposed. A month span is drawn by
@@ -125,6 +126,11 @@ flag =
 focusLeft : String -> msg -> Html.Attribute msg
 focusLeft =
     Events.focusLeft
+
+
+watchGrab : (Msg -> msg) -> Core.Model -> Html msg
+watchGrab =
+    Events.watchGrab
 
 
 onVisualKeys : List ( String, msg ) -> Html.Attribute msg
@@ -416,6 +422,7 @@ view toMsg config (State model) =
 
                -- outside the body, so a press in the menu is never a press on the grid
                , Events.viewMenu toMsg config model frame.t events
+               , watchGrab toMsg model
                ]
         )
 

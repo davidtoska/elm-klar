@@ -233,7 +233,9 @@ draft : State -> String
 ```
 
 The text being typed, not yet a tag. After a refusal it holds the refused
-text, so that the user can correct it.
+text, so that the user can correct it. Text in a field that is taken off the page while the user
+is typing stays here, and becomes a tag when the field is drawn again: read it before you save
+from a page that is left.
 
 ### `clear`
 

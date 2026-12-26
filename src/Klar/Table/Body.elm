@@ -80,7 +80,7 @@ viewBody ctx =
 
 rowLeft : Ctx row msg -> Html.Attribute msg
 rowLeft ctx =
-    Event.on "focusout" (Focus.left (ctx.toMsg RowLeft))
+    Event.onFocusOut (Focus.left (ctx.toMsg RowLeft))
 
 
 {-| Drawn while the row with the focus is not where it was: new data moved it, which drops

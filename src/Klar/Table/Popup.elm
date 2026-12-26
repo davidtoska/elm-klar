@@ -48,7 +48,7 @@ viewPopup ctx popup options content =
             , Attr.tabindex -1
             , Attr.attribute "role" "dialog"
             , Attr.attribute "aria-label" options.title
-            , Event.on "focusout" (focusLeft popupId (ctx.toMsg PopupLeft))
+            , Event.onFocusOut (focusLeft popupId (ctx.toMsg PopupLeft))
             ]
             (Html.div [ Internal.cls [ "klar-table__popover-title" ] ] [ Html.text options.title ] :: content)
         ]

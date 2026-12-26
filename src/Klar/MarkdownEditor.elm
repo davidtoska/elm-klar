@@ -779,6 +779,10 @@ onFocus msg =
 
 {-| Sends this message when the text area loses the focus: a good moment to check
 the text, so that an error does not appear while the user is still typing.
+
+A field that is taken off the page while it has the focus sends nothing: save what is typed
+from `onInput`, or when the page changes.
+
 -}
 onBlur : msg -> Attribute msg
 onBlur msg =
@@ -1371,7 +1375,7 @@ viewControl toMsg config words field state =
                , Event.on "keyup" (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
                , Event.on "mouseup" (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
                , Event.on "select" (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
-               , Event.on "focusout" (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
+               , Event.onFocusOut (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
                , case keyDecoders of
                     [] ->
                         Internal.noAttr
@@ -1386,7 +1390,7 @@ viewControl toMsg config words field state =
                                 |> Decode.map (\message -> { message = message, stopPropagation = True, preventDefault = True })
                             )
                , Internal.attrMaybe Events.onFocus config.onFocus
-               , Internal.attrMaybe Events.onBlur config.onBlur
+               , Internal.attrMaybe (Decode.succeed >> Event.onBlur) config.onBlur
                ]
             -- these come after `value`: the browser puts the caret at the end when it
             -- gets a new value, and the selection is set after that

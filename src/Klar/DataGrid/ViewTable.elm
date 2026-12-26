@@ -9,7 +9,7 @@ import Html.Attributes as Attr
 import Html.Keyed as Keyed
 import Json.Decode as Decode
 import Klar.DataGrid.Chunks as Chunks
-import Klar.DataGrid.DomIds exposing (footDomId, gridDomId)
+import Klar.DataGrid.DomIds exposing (footDomId, gridDomId, inputDomId)
 import Klar.DataGrid.Fill exposing (fillRelease)
 import Klar.DataGrid.Keys exposing (dragMove, footKeys)
 import Klar.DataGrid.Layout exposing (columnTracks, pinsWidth, room, rowPx, spacer)
@@ -20,6 +20,7 @@ import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale
+import Klar.Overlay.Focus as Focus
 
 
 {-| Whether a column has a total, so the grid draws a footer row.
@@ -160,7 +161,7 @@ viewTable env config rows layout rowCount colCount =
         -- nowhere is not the focus leaving (the button is held, so nothing outside the
         -- grid was clicked); without this the drag ended at the first cell it entered
         , Internal.attrIf (s.drag /= Nothing || s.fill /= Nothing)
-            (Event.on "focusout"
+            (Event.onFocusOut
                 (Decode.oneOf
                     [ Decode.field "relatedTarget" (Decode.nullable (Decode.oneOf [ Decode.field "id" Decode.string, Decode.succeed "" ]))
                     , Decode.succeed (Just "")
@@ -326,6 +327,14 @@ viewTable env config rows layout rowCount colCount =
 
           else
             Html.text ""
+
+        -- an edit whose text box is gone (its row was filtered away, the grid was off the page) ends
+        , case s.editing of
+            Just e ->
+                Focus.watch ((==) (inputDomId s.id e.row e.column)) (env.toMsg (Committed Nothing env.outcome))
+
+            Nothing ->
+                Html.text ""
         ]
 
 

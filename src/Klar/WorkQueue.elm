@@ -1253,7 +1253,7 @@ view toMsg attributes data (State state) =
                             Collection.empty (pick "No matches in loaded queue" "Ingen treff i innlastet kø")
 
                           else
-                            Keyed.ul [ Internal.cls [ "klar-work-queue__list" ], Attr.attribute "aria-label" data.label, Event.on "focusout" (Focus.left (toMsg RowLeft)) ] (List.indexedMap row visible)
+                            Keyed.ul [ Internal.cls [ "klar-work-queue__list" ], Attr.attribute "aria-label" data.label, Event.onFocusOut (Focus.left (toMsg RowLeft)) ] (List.indexedMap row visible)
                         , Html.p [ Internal.cls [ "klar-work-queue__help" ] ]
                             (Html.text (pick "↑ ↓ or j/k to navigate · " "↑ ↓ eller j/k for å navigere · ")
                                 :: Html.span [ Internal.cls [ "klar-work-queue__wide" ] ] [ Html.text (pick "Tab for details" "Tab for detaljer") ]

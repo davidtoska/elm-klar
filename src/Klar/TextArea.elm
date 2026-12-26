@@ -342,6 +342,10 @@ onInput toMsg =
 
 {-| Sends this message when the text area loses focus. A good moment to
 validate, so that an error does not appear while the user is still typing.
+
+A field that is taken off the page while it has the focus sends nothing: save what is typed
+from `onInput`, or when the page changes.
+
 -}
 onBlur : msg -> Attribute msg
 onBlur msg =
@@ -556,7 +560,7 @@ view attributes =
                                , Internal.attrMaybe (Attr.attribute "autocomplete") config.autocomplete
                                , Internal.attrMaybe Attr.name config.name
                                , Internal.attrMaybe Events.onInput config.onInput
-                               , Internal.attrMaybe Events.onBlur config.onBlur
+                               , Internal.attrMaybe (Decode.succeed >> Event.onBlur) config.onBlur
                                , Internal.attrMaybe Events.onFocus config.onFocus
 
                                -- handled completely, as in Klar.MarkdownEditor: cancelled, and it goes no

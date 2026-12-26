@@ -345,6 +345,10 @@ onInput toMsg =
 
 {-| Sends this message when the input loses focus. A good moment to validate, so
 that an error does not appear while the user is still typing.
+
+A field that is taken off the page while it has the focus sends nothing: save what is typed
+from `onInput`, or when the page changes.
+
 -}
 onBlur : msg -> Attribute msg
 onBlur msg =
@@ -629,7 +633,7 @@ view attributes =
                            , Internal.attrIf config.verbatim (Attr.attribute "autocapitalize" "off")
                            , Internal.attrIf config.verbatim (Attr.attribute "autocorrect" "off")
                            , Internal.attrMaybe Events.onInput config.onInput
-                           , Internal.attrMaybe Events.onBlur config.onBlur
+                           , Internal.attrMaybe (Decode.succeed >> Event.onBlur) config.onBlur
                            , Internal.attrMaybe Events.onFocus config.onFocus
                            , Internal.attrMaybe (\msg -> Event.preventDefaultOn "keydown" (enterDecoder msg)) config.onEnter
                            ]

@@ -166,7 +166,7 @@ leaves, like `onFieldKeys`.
 -}
 onBlurValue : (String -> msg) -> Html.Attribute msg
 onBlurValue toMsg =
-    Event.on "blur" (Decode.map toMsg Events.targetValue)
+    Event.onBlur (Decode.map toMsg Events.targetValue)
 
 
 {-| A key press that is not part of an IME composition: the `Enter` that
@@ -267,7 +267,7 @@ ignored.
 -}
 onFocusLeave : String -> msg -> Html.Attribute msg
 onFocusLeave prefix msg =
-    Event.on "focusout"
+    Event.onFocusOut
         (Decode.at [ "relatedTarget", "id" ] Decode.string
             |> Decode.andThen
                 (\id ->
@@ -286,7 +286,7 @@ clicking the scrollbar of a list does.
 -}
 onBlurOutside : String -> msg -> Html.Attribute msg
 onBlurOutside prefix msg =
-    Event.on "blur"
+    Event.onBlur
         (Decode.field "relatedTarget" (Decode.nullable (Decode.field "id" Decode.string))
             |> Decode.andThen
                 (\maybeId ->

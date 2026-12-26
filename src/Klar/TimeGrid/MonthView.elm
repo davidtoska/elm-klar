@@ -247,6 +247,7 @@ view toMsg config (State model) =
                         ]
                     ]
                , View.viewMenu toMsg config model frame.t events
+               , View.watchGrab toMsg model
                ]
         )
 
@@ -466,7 +467,7 @@ viewPiece frame piece =
                          , Attr.attribute "aria-describedby" (Core.helpId model.id)
                          , Events.onFocus (frame.toMsg (GrabMsg (Core.EventFocus p.key)))
                          , -- Tab, or a click elsewhere, puts a held event back
-                           Internal.attrIf (Maybe.map .key model.grab == Just p.key) (Events.onBlur (frame.toMsg (GrabMsg Core.GrabLeave)))
+                           Internal.attrIf (Maybe.map .key model.grab == Just p.key) (Event.onBlur (Decode.succeed (frame.toMsg (GrabMsg Core.GrabLeave))))
                          , open
                          , View.onVisualKeys (moveKeys frame p ++ menu.keys)
                          ]

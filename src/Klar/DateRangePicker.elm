@@ -175,6 +175,7 @@ import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 
@@ -1366,6 +1367,13 @@ view toMsg attributes (State s) =
                        ]
                 )
                 []
+
+        -- typed, and not read since
+        unread side =
+            draftOf side s /= Nothing && problemOf side s == Nothing
+
+        watch side =
+            Focus.watch (\id -> id == fromId s.id || id == toId s.id) (toMsg (Blurred side limits (readingOf side pending)))
     in
     -- stable: the field makes messages of its own while the user types
     Field.view field
@@ -1433,6 +1441,15 @@ view toMsg attributes (State s) =
                     , Events.onClick (toMsg (Toggled limits pending))
                     ]
                     [ Icon.view Icon.calendar ]
+                , case ( s.undo /= Nothing && not isOpen_, unread FromSide, unread ToSide ) of
+                    ( True, True, _ ) ->
+                        watch FromSide
+
+                    ( True, False, True ) ->
+                        watch ToSide
+
+                    _ ->
+                        Html.text ""
                 ]
             , if isOpen_ then
                 viewPopup toMsg config words s

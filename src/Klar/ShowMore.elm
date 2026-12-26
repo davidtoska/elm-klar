@@ -96,6 +96,7 @@ import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Settings as Settings exposing (Settings)
 import Klar.ShowMore.Measure as Measure exposing (Fit(..))
 import Task
@@ -185,7 +186,7 @@ update msg (State state) =
                 outcome =
                     Measure.measured { fit = state.fit, buttonFocused = state.buttonFocused } overflowing
             in
-            ( State { state | fit = outcome.fit }
+            ( State { state | fit = outcome.fit, buttonFocused = state.buttonFocused && outcome.fit /= Fits }
             , if outcome.focusContent then
                 Dom.focus state.id |> Task.attempt (\_ -> NoOp)
 
@@ -409,10 +410,11 @@ view toMsg attributes (State state) content =
                     , Button.htmlAttrs
                         [ Attr.attribute "aria-controls" state.id
                         , Event.on "focus" (Decode.succeed (toMsg (ButtonFocus True)))
-                        , Event.on "blur" (Decode.succeed (toMsg (ButtonFocus False)))
+                        , Event.onBlur (Decode.succeed (toMsg (ButtonFocus False)))
                         ]
                     ]
                     text
+                , Internal.viewIf state.buttonFocused (Focus.watch ((==) (toggleId state.id)) (toMsg (ButtonFocus False)))
                 ]
         ]
 

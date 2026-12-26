@@ -33,13 +33,15 @@ type State
     = State Fields
 
 
+{-| `typing`: changed by the user since they came into the field, and not left yet.
+-}
 type alias Fields =
-    { id : String, raw : String, unit : Maybe String, touched : Bool, composing : Bool }
+    { id : String, raw : String, unit : Maybe String, touched : Bool, composing : Bool, typing : Bool }
 
 
 init : String -> State
 init id =
-    State { id = id, raw = "", unit = Nothing, touched = False, composing = False }
+    State { id = id, raw = "", unit = Nothing, touched = False, composing = False, typing = False }
 
 
 rawText : State -> String

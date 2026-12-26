@@ -38,6 +38,8 @@ css =
         , ": 500ms}.klar-toasts > .klar-modal__guard{animation: klar-focus-lost 1ms 60ms}.klar-recover{position: absolute}"
         , ":root:not(:has(.klar-toasts--recover)) .klar-recover > .klar-modal__guard{animation: klar-focus-lost 1ms 32ms}"
         , ".klar-anchor:not(:focus-within) .klar-layer--through > .klar-modal__guard{animation: klar-focus-lost 1ms 32ms}"
+        , ".klar-focus-watch{position: absolute;width: 0;height: 0;pointer-events: none}"
+        , ":not(:focus-within) > .klar-focus-watch{animation: klar-focus-lost 1ms 60ms}"
         , "@keyframes klar-focus-lost{from{opacity: 0.99}to{opacity: 1}}.klar-lookout{position: fixed;top: 0;left: 0;"
         , "display: block;width: 1px;height: 1px;overflow: hidden;scroll-behavior: auto;visibility: hidden;pointer-events: none}"
         , ".klar-lookout__far{display: block;height: 3px}.klar-page-lookout{position: fixed;top: 0;left: 0;width: 0;height: 1px;"

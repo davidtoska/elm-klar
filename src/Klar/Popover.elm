@@ -662,7 +662,7 @@ viewPanel toMsg config id label content =
 -}
 focusLeft : String -> msg -> Html.Attribute msg
 focusLeft panelId msg =
-    Event.on "focusout"
+    Event.onFocusOut
         (Decode.field "relatedTarget" (Decode.nullable (Focus.isInside panelId))
             |> Decode.andThen
                 (\found ->

@@ -1037,7 +1037,7 @@ viewGroup context depth path data =
         -- Focus that leaves the group hides its flyout (the stylesheet), so the group
         -- closes with it and aria-expanded says what is shown.
         , Internal.attrIf (context.config.collapsed && isOpen)
-            (Event.on "focusout" (leftFlyout domId listId (context.toMsg (LeaveFlyout data.key))))
+            (Event.onFocusOut (leftFlyout domId listId (context.toMsg (LeaveFlyout data.key))))
 
         -- The mouse that leaves the group hides its flyout too, unless focus is in it.
         -- Without this a group opened by a click that does not focus (Safari), or one

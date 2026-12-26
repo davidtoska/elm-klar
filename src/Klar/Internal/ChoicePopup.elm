@@ -95,7 +95,7 @@ onFocusLeave : { id : String, popup : String, search : String, open : Bool } -> 
 onFocusLeave ids msgs =
     [ Attr.id (anchorId ids.id)
     , if ids.open then
-        Event.on "focusout" (focusLeft { anchor = anchorId ids.id, popup = ids.popup, search = ids.search } msgs)
+        Event.onFocusOut (focusLeft { anchor = anchorId ids.id, popup = ids.popup, search = ids.search } msgs)
 
       else
         Internal.noAttr

@@ -99,6 +99,16 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
 .klar-anchor:not(:focus-within) .klar-layer--through > .klar-modal__guard {
   animation: klar-focus-lost 1ms 32ms;
 }
+/* A component that counts on the focus being in it (Focus.watch): it runs when the element it is in does not hold the focus. */
+.klar-focus-watch {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+:not(:focus-within) > .klar-focus-watch {
+  animation: klar-focus-lost 1ms 60ms;
+}
 @keyframes klar-focus-lost {
   from { opacity: 0.99; }
   to { opacity: 1; }

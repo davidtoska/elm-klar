@@ -419,7 +419,7 @@ a click away has no related target and is the layer's.
 -}
 focusLeft : String -> msg -> Html.Attribute msg
 focusLeft ownerId msg =
-    Event.on "focusout"
+    Event.onFocusOut
         (Decode.field "relatedTarget" (Decode.nullable (Focus.isInside ownerId))
             |> Decode.andThen
                 (\found ->
@@ -431,6 +431,23 @@ focusLeft ownerId msg =
                             Decode.fail "focus stays inside"
                 )
         )
+
+
+{-| A held event that lost the focus with no event of the browser (the grid was off the page) goes
+back, as when the focus leaves it. While a carry draws it anew (`settling`) the focus is on its way.
+-}
+watchGrab : (Msg -> msg) -> Core.Model -> Html msg
+watchGrab toMsg model =
+    case model.grab of
+        Just grab ->
+            if grab.settling then
+                Html.text ""
+
+            else
+                Focus.watch ((==) (Core.eventDomId model.id grab.key)) (toMsg (GrabMsg Core.GrabLeave))
+
+        Nothing ->
+            Html.text ""
 
 
 viewPiece : Frame id msg -> Layout.Placed -> Maybe (Html msg)
@@ -657,7 +674,7 @@ eventButton frame p classes position continues endShown shownTime =
          , Attr.attribute "data-key" p.key
          , Events.onFocus (frame.toMsg (GrabMsg (Core.EventFocus p.key)))
          , -- Tab, or a click elsewhere, puts a held event back
-           Internal.attrIf (Maybe.map .key model.grab == Just p.key) (Events.onBlur (frame.toMsg (GrabMsg Core.GrabLeave)))
+           Internal.attrIf (Maybe.map .key model.grab == Just p.key) (Event.onBlur (Decode.succeed (frame.toMsg (GrabMsg Core.GrabLeave))))
          , Internal.attrMaybe Events.onClick (openMsg frame.config p)
          , onVisualKeys (internalKeys ++ openKeys ++ menu.keys)
          ]

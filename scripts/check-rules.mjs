@@ -18,6 +18,9 @@
 //   (use `Klar.Internal.Event`): elm/json compares two `Decode.oneOf` as equal whatever
 //   they hold, so Elm keeps the handler of the first view and a menu's Enter picks the item
 //   that was highlighted when it opened. Klar.Internal.Event renews the decoder every view.
+// - `Event.on "blur"`, `Event.on "focusout"` or `Html.Events.onBlur` in src/ (use
+//   `Event.onBlur` and `Event.onFocusOut`): Chrome sends the event for an element that Elm is
+//   taking out of the page, and the page drawn in its place gets the message.
 // - An id that comes and goes as an `Attr.id` property (`attrMaybe Attr.id`, `attrIf c (Attr.id
 //   ..)`, `Maybe.map Attr.id`): when Elm reuses the element and the property goes away, it
 //   writes "", which leaves `id=""`, a duplicate empty id. Use `Internal.idMaybe` or
@@ -216,6 +219,7 @@ const ownNotices = [];
 const badMarkers = [];
 const rawEvents = [];
 const optionalIds = [];
+const rawBlurs = [];
 let verified = 0;
 const markerPattern = /--\s*klar-rules:\s*verified\b(.*)$/;
 for (const file of walk(path.join(root, 'src'))) {
@@ -245,6 +249,7 @@ for (const file of walk(path.join(root, 'src'))) {
     if (/\bFreshness\.notice(Saying)?\b/.test(line)) unlessVerified(ownNotices, index);
     if (!file.endsWith(path.join('Internal', 'Event.elm')) && /\bEvents\.(on|preventDefaultOn|stopPropagationOn|custom)\b/.test(line)) rawEvents.push(at(index));
     if (/\battrMaybe\s*\(?\s*Attr\.id\b|\battrIf\b.*\(\s*Attr\.id\b|\bMaybe\.map\s*\(?\s*Attr\.id\b/.test(line)) unlessVerified(optionalIds, index);
+    if (!file.endsWith(path.join('Internal', 'Event.elm')) && /\bEvent\.(on|preventDefaultOn|stopPropagationOn|custom)\s*"(blur|focusout)"|\bEvents\.onBlur\b/.test(line)) rawBlurs.push(at(index));
   });
   raw.forEach((line, index) => {
     const marker = line.match(markerPattern);
@@ -280,6 +285,11 @@ else {
   console.log(`${rawEvents.length} raw Html.Events handler(s) (use Klar.Internal.Event, whose decoder is renewed every view):`);
   for (const d of rawEvents) console.log(`  - ${d}`);
 }
+if (rawBlurs.length === 0) console.log('rules: every blur and focusout leaves out an element that is taken out of the page');
+else {
+  console.log(`${rawBlurs.length} blur or focusout handler(s) that also hear an element taken out of the page (use Event.onBlur or Event.onFocusOut: Chrome sends it while Elm draws, and the next page gets the message):`);
+  for (const d of rawBlurs) console.log(`  - ${d}`);
+}
 if (optionalIds.length === 0) console.log('rules: no id that comes and goes is an Attr.id property');
 else {
   console.log(`${optionalIds.length} optional Attr.id(s) (use Internal.idMaybe or Internal.idAttr: Elm removes an id property by writing "", which leaves id=""):`);
@@ -290,7 +300,7 @@ if (badMarkers.length > 0) {
   console.log(`${badMarkers.length} klar-rules marker(s) to fix:`);
   for (const d of badMarkers) console.log(`  - ${d}`);
 }
-if (found.length + dropped.length + freshBranches.length + ownNotices.length + badMarkers.length + rawEvents.length + optionalIds.length > 0) {
+if (found.length + dropped.length + freshBranches.length + ownNotices.length + badMarkers.length + rawEvents.length + optionalIds.length + rawBlurs.length > 0) {
   if (strict) process.exit(1);
   console.log('(report only; run with --strict to fail)');
 }

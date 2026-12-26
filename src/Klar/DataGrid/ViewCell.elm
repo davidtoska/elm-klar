@@ -559,7 +559,7 @@ viewDataCell env ri key row seenBy shownRowSave ci column =
                          , Attr.attribute "aria-label" c.header
                          , Event.on "input" (Decode.map (\value -> env.toMsg (Typed { text = value, searched = isSearched c, turn = s.turn })) (Decode.at [ "target", "value" ] Decode.string))
                          , Event.on "focus" (arrivedInText env ri ci { shown = shown, searched = isSearched c })
-                         , Event.on "blur" (blurDecoder (env.toMsg (Committed Nothing env.outcome)) { box = inputDomId s.id key c.id, cell = domId })
+                         , Event.onBlur (blurDecoder (env.toMsg (Committed Nothing env.outcome)) { box = inputDomId s.id key c.id, cell = domId })
                          , Event.preventDefaultOn "keydown" (editKeys env ri ci key)
                          ]
                             ++ invalidAttributes

@@ -154,6 +154,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 import Set
@@ -393,6 +394,10 @@ placeholder text =
 
 {-| Sends this message when the field loses focus. A good moment to validate, so
 that an error does not appear while the user is still typing.
+
+A field that is taken off the page while it has the focus sends nothing: save what is typed
+from `onInput`, or when the page changes.
+
 -}
 onBlur : msg -> Attribute msg
 onBlur msg =
@@ -881,7 +886,7 @@ view toMsg attributes (State state) =
             [ Internal.cls [ "klar-password" ]
 
             -- leaving the field (also from the button) forgets Caps Lock
-            , Event.on "focusout" (Decode.succeed (toMsg Left))
+            , Event.onFocusOut (Decode.succeed (toMsg Left))
             ]
             [ Html.div
                 [ Internal.cls
@@ -932,7 +937,7 @@ view toMsg attributes (State state) =
                            , Internal.attrMaybe (Attr.attribute "autocomplete") config.autocomplete
                            , Internal.attrMaybe Attr.name config.name
                            , Events.onInput (\text -> toMsg (Typed text))
-                           , Internal.attrMaybe Events.onBlur config.onBlur
+                           , Internal.attrMaybe (Decode.succeed >> Event.onBlur) config.onBlur
                            , Internal.attrMaybe Events.onFocus config.onFocus
                            , Event.preventDefaultOn "keydown" (keyDecoder toMsg config.onEnter state.capsLock)
                            ]
@@ -992,6 +997,7 @@ view toMsg attributes (State state) =
 
               else
                 Html.text ""
+            , Internal.viewIf state.capsLock (Focus.watch (\id -> id == state.id) (toMsg Left))
             ]
         )
 

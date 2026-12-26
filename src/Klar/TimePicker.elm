@@ -143,6 +143,7 @@ import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 import Klar.TimePicker.Setup as Setup
@@ -1307,6 +1308,8 @@ view toMsg attributes (State s) =
                     , Events.onClick (toMsg (Toggled rules))
                     ]
                     [ Icon.view Icon.clock ]
+                , Internal.viewIf (not inactive && (s.open || (s.undo /= Nothing && s.problem == Nothing)))
+                    (Focus.watch (\id -> id == s.id || String.startsWith (s.id ++ "-popup") id) (toMsg (Blurred rules)))
                 ]
             , if s.open && not inactive then
                 viewPopup toMsg config rules words s

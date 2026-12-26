@@ -170,6 +170,7 @@ import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Currency, Money)
 import Klar.Money.Currencies as Currencies
+import Klar.Overlay.Focus as Focus
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 
@@ -950,7 +951,7 @@ view toMsg attributes ((State state) as current) =
                 , Internal.attrMaybe Attr.name config.name
                 , Events.onInput (\typed -> toMsg (Typed rules typed))
                 , Events.onFocus (toMsg (Focused rules))
-                , Events.onBlur (toMsg (Committed rules))
+                , Event.onBlur (Decode.succeed (toMsg (Committed rules)))
                 , Internal.attrIf (not inactive) (Event.preventDefaultOn "keydown" (keyDecoder toMsg rules (state.draft /= Nothing && state.before /= Nothing)))
                 ]
                 []
@@ -959,6 +960,7 @@ view toMsg attributes ((State state) as current) =
                 , Attr.id currencyId
                 ]
                 [ Html.text (Money.currencyCode state.currency) ]
+            , Internal.viewIf state.focused (Focus.watch ((==) state.id) (toMsg (Committed rules)))
             ]
         )
 

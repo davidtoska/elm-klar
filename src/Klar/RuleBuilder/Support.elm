@@ -194,7 +194,7 @@ is ignored; clicks outside are handled by the click-away layer.
 -}
 onFocusLeave : String -> msg -> Html.Attribute msg
 onFocusLeave id msg =
-    Event.on "focusout"
+    Event.onFocusOut
         (Decode.field "relatedTarget" (isInside id)
             |> Decode.andThen
                 (\inside ->

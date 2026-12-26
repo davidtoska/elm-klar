@@ -1562,6 +1562,7 @@ init (Form form) =
         , baseline = Dict.map (\_ slot -> stable (rawOf slot)) slots
         , baseCurrencies = currenciesOf slots
         , touched = Set.empty
+        , typing = Nothing
         , server = Dict.empty
         , unplaced = []
         , asked = Dict.empty
@@ -2079,6 +2080,7 @@ revert (Form form) (State data) =
         { data
             | slots = rebuild data.baseline data.baseCurrencies data.slots (form.defsAt form.prefix)
             , touched = Set.empty
+            , typing = Nothing
             , server = Dict.empty
             , unplaced = []
             , asked = Dict.empty
@@ -2195,16 +2197,16 @@ updateReady declared msg ((State data) as current) =
             ( current, Cmd.none )
 
         Typed key value ->
-            run (Update.typedValue key value)
+            run (Update.typedValue key value >> typingIn key)
 
         MarkdownMsg key inner ->
-            run (Update.markdown (MarkdownMsg key) key inner)
+            run (Update.markdown (MarkdownMsg key) key inner >> typingIn key)
 
         PasswordMsg key inner ->
-            run (Update.password (PasswordMsg key) key inner)
+            run (Update.password (PasswordMsg key) key inner >> typingIn key)
 
         Left key ->
-            ( State (Update.touch key data), Cmd.none )
+            ( State (Update.touch key { data | typing = Nothing }), Cmd.none )
 
         Edited key raw ->
             run (Update.edited key raw)
@@ -2219,7 +2221,7 @@ updateReady declared msg ((State data) as current) =
             run (Update.multi (MultiMsg key) data.labels key inner)
 
         AutocompleteMsg key label inner ->
-            run (Update.autocomplete (AutocompleteMsg key "") key label inner)
+            run (Update.autocomplete (AutocompleteMsg key "") key label inner >> typingIn key)
 
         TreeMsg key inner ->
             run (Update.tree (TreeMsg key) key inner)
@@ -2286,6 +2288,13 @@ updateReady declared msg ((State data) as current) =
 
         NoOp ->
             ( current, Cmd.none )
+
+
+{-| Remembers the field of the message as the one being typed in, until it is `Left`.
+-}
+typingIn : String -> ( Data, Cmd Msg ) -> ( Data, Cmd Msg )
+typingIn key ( data, cmd ) =
+    ( { data | typing = Just key }, cmd )
 
 
 addRowTo : Form step fields values -> String -> State step -> ( State step, Cmd Msg )
@@ -2978,7 +2987,16 @@ enter ((Form form) as declared) index data =
         ( groups, plain ) =
             List.partition isGroup onStep
     in
-    ( { data | current = index }
+    ( if index == data.current then
+        data
+
+      else
+        -- the field with the focus goes with its step, and the browser does not say so
+        { data
+            | current = index
+            , typing = Nothing
+            , touched = data.typing |> Maybe.map (\key -> Set.insert key data.touched) |> Maybe.withDefault data.touched
+        }
     , case List.map entryOf (plain ++ groups) of
         (_ :: _) as targets ->
             Internal.focusFirst targets NoOp
@@ -3295,7 +3313,7 @@ autocomplete ((View view) as bound) ((Field field) as handle) options attributes
                         [ Internal.cls [ "klar-form__control" ]
 
                         -- the list may never open (fewer letters than `minChars`): leaving the field shows its problem
-                        , Event.on "focusout" (Decode.succeed (view.toMsg (Left def.key)))
+                        , Event.onFocusOut (Decode.succeed (view.toMsg (Left def.key)))
                         ]
                         [ Autocomplete.view (\inner -> view.toMsg (AutocompleteMsg def.key label inner))
                             (Autocomplete.settings (Settings.withLocale view.locale Settings.default)

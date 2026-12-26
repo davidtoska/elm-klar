@@ -176,6 +176,9 @@ onBlur : msg -> Attribute msg
 Sends this message when the text area loses focus. A good moment to
 validate, so that an error does not appear while the user is still typing.
 
+A field that is taken off the page while it has the focus sends nothing: save what is typed
+from `onInput`, or when the page changes.
+
 ### `onFocus`
 
 ```elm

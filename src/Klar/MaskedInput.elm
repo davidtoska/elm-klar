@@ -172,6 +172,7 @@ import Klar.Internal.Event as Event
 import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
 import Klar.MaskedInput.Shape as Shape exposing (Checksum(..), Shape(..), Slot(..))
+import Klar.Overlay.Focus as Focus
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 
@@ -855,13 +856,14 @@ view toMsg attributes (State state) =
                        , Event.on "input" (inputDecoder toMsg)
                        , Event.on "compositionend" (typedDecoder toMsg)
                        , Events.onFocus (toMsg Focused)
-                       , Events.onBlur (toMsg Blurred)
+                       , Event.onBlur (Decode.succeed (toMsg Blurred))
                        , Internal.attrIf (not inactive) (Event.preventDefaultOn "keydown" (enterDecoder (toMsg Entered)))
                        ]
                 )
                 []
             , counter
             , progressText
+            , Internal.viewIf state.typing (Focus.watch ((==) state.id) (toMsg Blurred))
             ]
         )
 

@@ -201,6 +201,7 @@ follow `settings`.
 
 -}
 
+import Browser.Dom as Dom
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -214,6 +215,7 @@ import Klar.Internal.Event as Event
 import Klar.Internal.Number as Number
 import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 import Process
@@ -562,7 +564,18 @@ update msg (State state) =
 
                         else
                             ( State { stepped | holding = Just { hold | repeats = hold.repeats + 1 } }
-                            , Process.sleep 60 |> Task.perform (\_ -> Held press)
+                            , -- a field that was taken off the page hears no release
+                              Process.sleep 60
+                                |> Task.andThen (\_ -> Dom.getElement state.id)
+                                |> Task.attempt
+                                    (\field ->
+                                        case field of
+                                            Ok _ ->
+                                                Held press
+
+                                            Err _ ->
+                                                Released
+                                    )
                             )
 
                     else
@@ -1274,7 +1287,7 @@ view toMsg attributes ((State state) as current) =
                        , Internal.attrMaybe Attr.name config.name
                        , Events.onInput (\words -> toMsg (Typed rules words))
                        , Events.onFocus (toMsg (Focused rules))
-                       , Events.onBlur (toMsg (Committed rules))
+                       , Event.onBlur (Decode.succeed (toMsg (Committed rules)))
                        , Internal.attrIf (not inactive) (Event.preventDefaultOn "keydown" (keyDecoder toMsg rules (state.draft /= Nothing)))
                        ]
                 )
@@ -1285,6 +1298,7 @@ view toMsg attributes ((State state) as current) =
 
               else
                 Html.text ""
+            , Internal.viewIf state.focused (Focus.watch ((==) state.id) (toMsg (Committed rules)))
             ]
         )
 

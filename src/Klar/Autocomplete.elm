@@ -107,12 +107,15 @@ control.
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
+import Json.Decode as Decode
 import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Remote as Remote exposing (Remote(..))
 import Klar.Select exposing (Option)
 import Klar.Select.Match as Match
@@ -143,6 +146,9 @@ type State id
         , wait : Int
         , picked : Maybe id
         , open : Bool
+
+        -- the text was typed, and the user has not left the field since
+        , typing : Bool
         , highlighted : Maybe Int
         , list : VirtualList.State
         , cache : Maybe (Popup.Cache id)
@@ -165,6 +171,7 @@ init id =
         , wait = 0
         , picked = Nothing
         , open = False
+        , typing = False
         , highlighted = Nothing
         , list = VirtualList.init (listboxId id)
         , cache = Nothing
@@ -202,7 +209,7 @@ empty the field (`setText ""` is the same thing).
 -}
 setText : String -> State id -> State id
 setText newText (State state) =
-    State { state | text = newText, searched = newText, picked = Nothing, open = False, highlighted = Nothing }
+    State { state | text = newText, searched = newText, picked = Nothing, open = False, typing = False, highlighted = Nothing }
 
 
 {-| The value of the suggestion the text came from, or `Nothing` when the text is
@@ -225,7 +232,7 @@ value you keep, for example the customer of an order being edited.
 -}
 setOption : Option id -> State id -> State id
 setOption opt (State state) =
-    State { state | text = Option.label opt, searched = Option.label opt, picked = Just (Option.value opt), open = False, highlighted = Nothing }
+    State { state | text = Option.label opt, searched = Option.label opt, picked = Just (Option.value opt), open = False, typing = False, highlighted = Nothing }
 
 
 {-| Empties the field: no text, nothing `picked`, and the list closed. This is
@@ -233,7 +240,7 @@ the way to empty the field from code; `setText ""` is the same thing.
 -}
 clear : State id -> State id
 clear (State state) =
-    State { state | text = "", searched = "", picked = Nothing, open = False, highlighted = Nothing }
+    State { state | text = "", searched = "", picked = Nothing, open = False, typing = False, highlighted = Nothing }
 
 
 {-| Whether the suggestion list is open. It can be `True` while nothing is
@@ -330,6 +337,7 @@ update msg ((State state) as current) =
             ( State
                 { state
                     | text = newText
+                    , typing = True
                     , picked = Nothing
                     , open = String.length (String.trim newText) >= minimum
                     , highlighted = Nothing
@@ -419,6 +427,7 @@ settle env (State state) =
     State
         { state
             | open = False
+            , typing = False
             , highlighted = Nothing
             , picked =
                 case state.picked of
@@ -1080,7 +1089,7 @@ view toMsg attributes (State state) =
                            , Attr.attribute "autocomplete" "off"
                            , Attr.spellcheck False
                            , Events.onInput (Input env config.minChars >> toMsg)
-                           , Events.onBlur (toMsg (Blurred env))
+                           , Event.onBlur (Decode.succeed (toMsg (Blurred env)))
                            , keys
                            ]
                     )
@@ -1116,6 +1125,7 @@ view toMsg attributes (State state) =
             , Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status", Attr.attribute "aria-live" "polite" ]
                 [ Html.text liveText ]
             , viewPopup toMsg config t { id = state.id, list = state.list, text = state.text } highlighted retry content
+            , Internal.viewIf (interactive && (state.open || state.typing)) (Focus.watch ((==) state.id) (toMsg (Blurred env)))
             ]
         )
 
