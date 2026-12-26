@@ -24,9 +24,9 @@ import Copy
 import Copy.IssueForm as CopyForm
 import Copy.IssuePage as IP
 import Copy.Releases as CopyReleases
-import Dict
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.ConflictResolver as ConflictResolver
@@ -64,6 +64,9 @@ type alias Model =
     { target : Target
     , form : Form.State ()
     , record : Remote IssueDetail
+
+    -- What the edit started from: older than the record when a draft came back over a sign-in.
+    , base : Maybe Spec.Base
     , projects : Remote (List Api.Project)
     , users : Remote (List Api.User)
     , statuses : List Api.Status
@@ -97,12 +100,13 @@ type Msg
     | ResolverMsg ConflictResolver.Msg
     | Merged (List ( Conflict.FieldId, Maybe String ))
     | TakeCurrent
+    | NoOp
 
 
 init : Context -> Target -> Maybe E.Value -> ( Model, Cmd Msg )
 init ctx target draft =
     let
-        base =
+        started =
             case ( target, draft ) of
                 ( Create, Just saved ) ->
                     Spec.decodeDraft saved Spec.fresh
@@ -112,7 +116,8 @@ init ctx target draft =
 
         model =
             { target = target
-            , form = base
+            , form = started
+            , base = Nothing
             , record =
                 case target of
                     Create ->
@@ -165,7 +170,7 @@ isDirty model =
 typed : Model -> Maybe E.Value
 typed model =
     if isDirty model then
-        Just (Spec.draftOf model.form)
+        Just (Spec.keep model.base model.form)
 
     else
         model.draft
@@ -223,24 +228,11 @@ ensureProject ctx model =
             ( model, Cmd.none )
 
 
-names : Model -> Conflict.Names
-names model =
-    { users = Remote.toMaybe model.users |> Maybe.withDefault [] |> List.map (\u -> ( u.id, u.name )) |> Dict.fromList
-    , sprints = Remote.toMaybe model.sprints |> Maybe.withDefault [] |> List.map (\s -> ( s.id, s.name )) |> Dict.fromList
-    , releases = Remote.toMaybe model.releases |> Maybe.withDefault [] |> List.map (\x -> ( x.id, x.name )) |> Dict.fromList
-    , epics = Remote.toMaybe model.epics |> Maybe.withDefault [] |> List.map (\e -> ( e.id, e.key ++ " " ++ e.title )) |> Dict.fromList
-    , statuses = model.statuses |> List.map (\s -> ( s.key, s.name )) |> Dict.fromList
-    }
-
-
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
 update ctx msg model =
     let
         locale =
             Settings.locale ctx.settings
-
-        version =
-            Remote.toMaybe model.record |> Maybe.map (.issue >> .version)
     in
     case msg of
         FormMsg inner ->
@@ -287,7 +279,7 @@ update ctx msg model =
                                                 Nothing
 
                                             Edit _ ->
-                                                Just (Maybe.withDefault 0 version)
+                                                Just (Maybe.map .version model.base |> Maybe.withDefault 0)
                                     }
                                     request.values
 
@@ -313,7 +305,7 @@ update ctx msg model =
         Replied ticket again (Ok detail) ->
             let
                 ( state, cmd ) =
-                    Form.finish ticket (Ok "saved") form model.form
+                    Form.finish ticket (Ok (Copy.saved locale)) form model.form
             in
             if again && model.target == Create then
                 let
@@ -356,12 +348,13 @@ update ctx msg model =
                     else
                         ConflictResolver.reset model.resolver
               }
-            , Cmd.map FormMsg cmd
-            , if failure.status == 401 then
-                Just Expired
+            , if current == Nothing then
+                Cmd.map FormMsg cmd
 
               else
-                Nothing
+                -- The form went away with its Save button.
+                Klar.focus "issue-conflict" NoOp
+            , expiredEvent failure
             )
 
         Reload ->
@@ -378,11 +371,11 @@ update ctx msg model =
             ( { model | resolver = resolver }, Cmd.map ResolverMsg cmd, Nothing )
 
         Merged _ ->
-            case ( model.conflict, Remote.toMaybe model.record ) of
+            case ( model.conflict, model.base ) of
                 ( Just theirs, Just base ) ->
                     let
                         merged =
-                            Conflict.apply locale (names model) base theirs model.resolver model.form
+                            Conflict.apply locale (Conflict.names model) base.form theirs model.resolver model.form
                     in
                     -- The version is now the server's: the merged values are saved on top of it.
                     update ctx
@@ -390,6 +383,7 @@ update ctx msg model =
                         { model
                             | form = merged
                             , record = Remote.Loaded theirs
+                            , base = Just (Spec.baseOf theirs)
                             , conflict = Nothing
                             , resolver = ConflictResolver.reset model.resolver
                         }
@@ -403,6 +397,7 @@ update ctx msg model =
                     ( { model
                         | form = Spec.fill theirs model.form |> Spec.withRecordOptions theirs
                         , record = Remote.Loaded theirs
+                        , base = Just (Spec.baseOf theirs)
                         , conflict = Nothing
                         , resolver = ConflictResolver.reset model.resolver
                       }
@@ -412,6 +407,9 @@ update ctx msg model =
 
                 Nothing ->
                     ( model, Cmd.none, Nothing )
+
+        NoOp ->
+            ( model, Cmd.none, Nothing )
 
         GotRecord generation result ->
             if generation /= model.generation then
@@ -424,18 +422,19 @@ update ctx msg model =
                             loaded =
                                 Spec.fill detail model.form |> Spec.withRecordOptions detail
 
-                            restored =
+                            ( base, restored ) =
                                 case model.draft of
                                     Just saved ->
-                                        Spec.decodeDraft saved loaded
+                                        Spec.restore saved detail loaded
 
                                     Nothing ->
-                                        loaded
+                                        ( Spec.baseOf detail, loaded )
 
                             ( next, cmd ) =
                                 ensureProject ctx
                                     { model
                                         | record = Remote.settle model.record (Ok detail)
+                                        , base = Just base
                                         , form = restored
                                         , restored = model.draft /= Nothing
                                         , draft = Nothing
@@ -646,7 +645,7 @@ conflictView ctx model theirs =
         saving =
             Submission.status (Form.submission model.form) == FormLayout.Submitting
     in
-    case Remote.toMaybe model.record of
+    case model.base of
         Just base ->
             Layout.stack [ Layout.gap 4, Layout.id "issue-conflict-view" ]
                 [ Alert.view [ Alert.tone Theme.Warning, Alert.settings settings, Alert.title (CopyForm.conflictTitle l) ] (CopyForm.conflictBody l)
@@ -657,7 +656,7 @@ conflictView ctx model theirs =
                     ]
                     { label = CopyForm.resolverLabel l
                     , ids = Conflict.ids
-                    , fields = Remote.Loaded (Conflict.fieldList l (names model) base model.form theirs)
+                    , fields = Remote.Loaded (Conflict.fieldList l (Conflict.names model) base.form model.form theirs)
                     }
                     model.resolver
                 , Layout.row [ Layout.gap 2 ]
@@ -787,7 +786,7 @@ editorView ctx model =
                 ]
                 (Copy.cancel l)
             , if creating && not guest then
-                Button.view [ Button.id "issue-save-another", Button.onClick (Save True), Button.disabled saving, Button.settings settings ] (CopyForm.addAnother l)
+                Button.view [ Button.id "issue-save-another", Button.onClick (Save True), Button.ariaDisabled saving, Button.settings settings ] (CopyForm.addAnother l)
 
               else
                 Html.text ""

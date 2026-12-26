@@ -8,6 +8,7 @@ import Api exposing (Failure, Label, ProjectDetail)
 import Context exposing (Context)
 import Copy
 import Copy.Admin as CopyAdmin
+import Copy.IssueForm as CopyForm
 import Copy.Project as CopyProject
 import Copy.ProjectPages as T
 import Html exposing (Html)
@@ -15,6 +16,7 @@ import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Color as Color
+import Klar.ConflictResolver as ConflictResolver
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
@@ -54,6 +56,19 @@ body ctx model =
 
 generalTab : Settings -> Model -> ProjectDetail -> Html Msg
 generalTab settings model d =
+    Layout.stack [ Layout.gap 6 ]
+        [ case ( model.conflict, model.base ) of
+            ( Just theirs, Just base ) ->
+                conflictView settings model base theirs
+
+            _ ->
+                generalForm settings model d
+        , archiveSection settings d
+        ]
+
+
+generalForm : Settings -> Model -> ProjectDetail -> Html Msg
+generalForm settings model d =
     let
         l =
             Settings.locale settings
@@ -70,26 +85,46 @@ generalTab settings model d =
         visibilities =
             Remote.Loaded [ Select.option "workspace" (T.visibilityWorkspace l), Select.option "private" (T.visibilityPrivate l) ]
     in
-    Layout.stack [ Layout.gap 6 ]
-        [ FormLayout.view [ FormLayout.id "project-form", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings settings ]
-            [ Form.summary v
-            , FormLayout.section (CopyProject.projectSection l)
-                (T.generalHint l)
-                [ FormLayout.grid 2
-                    [ Form.textInput v fields.name []
-                    , Form.select v fields.visibility visibilities [ Select.settings settings ]
-                    , FormLayout.fullRow (Form.textArea v fields.description [ TextArea.rows 4 ])
-                    , Form.select v fields.lead leads [ Select.clearable, Select.placeholder (CopyProject.noLead l), Select.settings settings ]
-                    ]
-                ]
-            , FormLayout.unsavedFlag [ FormLayout.settings settings ] (Form.isDirty model.form)
-            , FormLayout.actions
-                [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings settings ] (Form.submission model.form)
-                , Layout.spacer
-                , Button.view [ Button.id "project-save", Button.primary, Button.submit, Button.loading saving, Button.disabled d.project.archived, Button.settings settings ] (Copy.save l)
+    FormLayout.view [ FormLayout.id "project-form", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings settings ]
+        [ Form.summary v
+        , FormLayout.section (CopyProject.projectSection l)
+            (T.generalHint l)
+            [ FormLayout.grid 2
+                [ Form.textInput v fields.name []
+                , Form.select v fields.visibility visibilities [ Select.settings settings ]
+                , FormLayout.fullRow (Form.textArea v fields.description [ TextArea.rows 4 ])
+                , Form.select v fields.lead leads [ Select.clearable, Select.placeholder (CopyProject.noLead l), Select.settings settings ]
                 ]
             ]
-        , archiveSection settings d
+        , FormLayout.unsavedFlag [ FormLayout.settings settings ] (Form.isDirty model.form)
+        , FormLayout.actions
+            [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings settings ] (Form.submission model.form)
+            , Layout.spacer
+            , Button.view [ Button.id "project-save", Button.primary, Button.submit, Button.loading saving, Button.disabled d.project.archived, Button.settings settings ] (Copy.save l)
+            ]
+        ]
+
+
+{-| Somebody else has changed a field the person has changed too: both are shown, and nothing is written before
+the choice.
+-}
+conflictView : Settings -> Model -> General.Base -> ProjectDetail -> Html Msg
+conflictView settings model base theirs =
+    let
+        l =
+            Settings.locale settings
+    in
+    Layout.stack [ Layout.gap 4, Layout.id "project-conflict-view" ]
+        [ Alert.view [ Alert.tone Theme.Warning, Alert.settings settings, Alert.title (T.conflictTitle l) ] (CopyForm.conflictBody l)
+        , ConflictResolver.view ResolverMsg
+            [ ConflictResolver.onApply (always Merged), ConflictResolver.settings settings ]
+            { label = T.resolverLabel l
+            , ids = General.conflictIds
+            , fields = Remote.Loaded (General.conflictFields l base model.form theirs)
+            }
+            model.resolver
+        , Layout.row [ Layout.gap 2 ]
+            [ Button.view [ Button.id "project-take-current", Button.onClick TakeCurrent, Button.settings settings ] (CopyForm.reloadForm l) ]
         ]
 
 

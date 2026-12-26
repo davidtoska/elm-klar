@@ -11,8 +11,8 @@ import Context exposing (Context)
 import Dict
 import Json.Encode as E
 import Klar.MultiSelect as MultiSelect
-import Page.Issue.Send exposing (addCmd, selectStep, send, withDetail)
-import Page.Issue.Types exposing (Model, Msg(..))
+import Page.Issue.Send exposing (addCmd, labelsChange, selectStep, send, withDetail)
+import Page.Issue.Types exposing (Model, Msg(..), Save(..))
 
 
 {-| Ask for the project's sprints, epics and labels, once per project.
@@ -138,8 +138,8 @@ update ctx msg model =
                         chosen =
                             MultiSelect.values next
                     in
-                    if List.sort chosen /= List.sort d.issue.labels && not (Dict.member "labels" model.saves) then
-                        send ctx { field = "labels", value = E.list E.string chosen, text = String.join ", " chosen } moved
+                    if chosen /= MultiSelect.values model.labels && List.sort chosen /= List.sort d.issue.labels && Dict.get "labels" model.saves /= Just Saving then
+                        send ctx (labelsChange chosen) moved
                             |> addCmd (Cmd.map LabelsMsg cmd)
 
                     else

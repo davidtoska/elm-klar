@@ -6,6 +6,7 @@ module Page.ProjectSettings.Types exposing (Model, Msg(..))
 import Api exposing (Failure, Label, ProjectDetail)
 import Json.Encode as E
 import Klar.ConfirmDialog as ConfirmDialog
+import Klar.ConflictResolver as ConflictResolver
 import Klar.Form as Form
 import Klar.Form.Submission as Submission
 import Klar.Remote as Remote exposing (Remote)
@@ -19,6 +20,9 @@ type alias Model =
     , tab : ProjectTab
     , detail : Remote ProjectDetail
     , form : Form.State ()
+    , base : Maybe General.Base
+    , conflict : Maybe ProjectDetail
+    , resolver : ConflictResolver.State
     , keys : Api.KeyBook
     , archiveDialog : ConfirmDialog.State
     , unassignDialog : ConfirmDialog.State
@@ -41,6 +45,9 @@ type Msg
     | FormMsg Form.Msg
     | Save
     | Replied Submission.Ticket (Result Failure ProjectDetail)
+    | ResolverMsg ConflictResolver.Msg
+    | Merged
+    | TakeCurrent
     | AskArchive
     | ArchiveDialogMsg ConfirmDialog.Msg
     | ConfirmArchive

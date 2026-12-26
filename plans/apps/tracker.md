@@ -981,9 +981,9 @@ routes, health, demo users and preferences are as COMMON 1.5, 1.7.
 | GET `/api/workflow-templates` | issue.read | | S22 | the three templates, names in the request's language |
 | GET `/api/projects/key-free?key=` | project.create | | S22 | `{ free: bool }` |
 | POST `/api/projects` | project.create | W | S22 | key format and uniqueness, template, members; statuses named in the creator's language |
-| PUT `/api/projects/{id}` | project.manage | W | has, S21 | `version`; archive needs no active sprint |
+| PUT `/api/projects/{id}` | project.manage | W | has, S21 | `base` (the values the form was opened on), 409 `conflict` per field; archive needs no active sprint |
 | PUT `/api/projects/{id}/workflow` | workflow.manage | W | S22 | 5.2 |
-| PUT `/api/projects/{id}/members` | project.manage | W | S21 | at least one lead; cannot remove an assignee of open issues without `unassign: true` |
+| PUT `/api/projects/{id}/members` | project.manage | W | S21 | `userIds`, or `add` and `remove`; at least one lead; cannot remove an assignee of open issues without `unassign: true` |
 | POST, PUT, DELETE `/api/projects/{id}/labels[/{labelId}]` | project.manage | W | has, S21 | name unique in project, colour from the list |
 | GET `/api/projects/{key}/backlog` | issue.read | | S20 | triaged open issues by rank, at most 2 000, `truncated` |
 | GET `/api/projects/{key}/board?scope=` | issue.read | | has, S18 | columns with `limit`, `count`, at most 50 cards each, `more` |

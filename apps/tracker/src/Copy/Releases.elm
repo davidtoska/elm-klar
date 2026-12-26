@@ -194,6 +194,26 @@ sectionHint l =
     pick l "The name is unique in the project." "Navnet er unikt i prosjektet."
 
 
+behindTitle : Locale -> String
+behindTitle l =
+    pick l "Someone else changed this release" "Noen andre har endret utgivelsen"
+
+
+{-| What an open form shows after a save that came second. The fields are those that both have changed.
+-}
+behind : Locale -> List String -> String
+behind l both =
+    pick l "Nothing is saved yet. The fields you have not changed show their version. " "Ingenting er lagret ennå. Feltene du ikke har endret, viser deres versjon. "
+        ++ (if List.isEmpty both then
+                pick l "Check the form and save again." "Se over skjemaet og lagre på nytt."
+
+            else
+                pick l "You have both changed: " "Dere har begge endret: "
+                    ++ String.join ", " both
+                    ++ pick l ". The form has your text, the page behind it has theirs. If you save, yours replaces it." ". Skjemaet har din tekst, siden bak har deres. Hvis du lagrer, erstatter din den."
+           )
+
+
 saved : Locale -> String
 saved l =
     pick l "Release saved" "Utgivelsen er lagret"

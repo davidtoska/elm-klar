@@ -21,8 +21,6 @@ module Copy exposing
     , commentPlaceholder
     , comments
     , compact
-    , conflictBody
-    , conflictTitle
     , dark
     , demoHint
     , density
@@ -84,6 +82,7 @@ module Copy exposing
     , retry
     , save
     , saveComment
+    , saved
     , scope
     , searchIssues
     , settings
@@ -632,14 +631,11 @@ labelsHint l =
     pick l "Press Enter after each label. Labels must exist in the project." "Trykk Enter etter hver etikett. Etikettene må finnes i prosjektet."
 
 
-conflictTitle : Locale -> String
-conflictTitle l =
-    pick l "Someone else changed this issue" "Noen andre har endret saken"
-
-
-conflictBody : Locale -> String
-conflictBody l =
-    pick l "Your changes were not saved. Load the current version and apply your changes again." "Endringene dine er ikke lagret. Last inn nåværende versjon og gjør endringene på nytt."
+{-| Beside the button of a form that was saved.
+-}
+saved : Locale -> String
+saved l =
+    pick l "Saved" "Lagret"
 
 
 reloadCurrent : Locale -> String

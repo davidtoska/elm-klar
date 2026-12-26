@@ -186,7 +186,7 @@ update ctx msg model =
 
         CommentPosted _ _ (Err failure) ->
             ( { model | commentBusy = False, commentProblem = Just (Dict.get "body" failure.fields |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) failure)) }
-            , Cmd.none
+            , focusId composerId
             , endedBy failure
             )
 
@@ -233,7 +233,7 @@ update ctx msg model =
 
             else
                 ( { model | editing = Maybe.map (\e -> { e | busy = False, problem = Just (Dict.get "body" failure.fields |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) failure)) }) model.editing }
-                , Cmd.none
+                , focusId "edit-comment-text"
                 , endedBy failure
                 )
 

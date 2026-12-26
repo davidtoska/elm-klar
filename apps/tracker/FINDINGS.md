@@ -84,6 +84,18 @@ From the closing test (26 Dec):
   goes to the top and `document.activeElement` is `BODY`. The app no longer asks for the list after a version conflict
   (tracker-g1-5), but the live update still does this, also after one's own change.
 
+From the second round of the closing test (26 Dec):
+
+- A draft without the version it was typed on is a silent overwrite: laid over the newest record it is saved with the newest version
+  number. The issue form, the profile and the project settings had this. A draft now keeps what the form was opened on (tracker-g2-1, g2-2).
+- LIBRARY: `InlineEdit` gives the app neither the text being typed nor a way to open the editor with a text, so a title edited in place
+  cannot be kept when the session ends. Type in the title of `/issues/WEB-14`, delete the session cookie, sign in: the text is gone
+  (tracker-g2-3).
+- LIBRARY: `CommentThread` gives its Post button `disabled` while it sends, and the browser then drops the focus to the page. The app
+  puts it back in the comment after a refusal (tracker-g2-4). `Button.ariaDisabled` keeps it; the app's own buttons use that.
+- `MultiSelect.disabled` or `readOnly` while a save is in flight closes the open list and drops the focus. The labels are no longer
+  disabled: a pick made during a save is sent when the save has answered (tracker-g2-4).
+
 ## Open
 
 1. **Icon names cannot be searched from the module reference.** I guessed `Icon.listChecks`
@@ -226,7 +238,7 @@ S12 (16 Dec 2026):
   and `AppShell.follow` when the guard says `Proceed`, and `onUrlChange` stays the shell's: its address goes to
   `LeaveGuard.onUrlChange`. Friction: the guard needs `Main` to call `setDirty` after every message of a page that
   can be dirty (here `guardIssue` after `IssueMsg`), so every page with a draft adds a line to `Main`.
-- `MultiSelect` for labels saves on every pick, so while a save is in flight the control is disabled (a second pick
+- (Changed 26 Dec: the control is no longer disabled, see tracker-g2-4 above.) `MultiSelect` for labels saves on every pick, so while a save is in flight the control is disabled (a second pick
   would send a stale version and conflict on the same field). That closes the popup after each pick. A "save when
   the popup closes" mode, or an `onClose` message, would give a nicer flow (library request).
 - Option lists for sprint, epic and labels are three GETs after the issue arrives (`/sprints?project=`,

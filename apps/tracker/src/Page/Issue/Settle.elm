@@ -13,12 +13,13 @@ import Dict
 import Klar
 import Klar.InlineEdit as InlineEdit
 import Klar.Modal as Modal
+import Klar.MultiSelect as MultiSelect
 import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Page.Issue.Override as Override
-import Page.Issue.Send exposing (addCmd, loadActivity)
+import Page.Issue.Send exposing (addCmd, labelsChange, loadActivity, send)
 import Page.Issue.Sync exposing (endedBy, syncControls)
 import Page.Issue.Types exposing (Change, Model, Msg(..), Save(..), theirsText)
 
@@ -82,8 +83,20 @@ saved ctx generation change detail model =
                          else
                             Cmd.none
                         )
+
+            chosen =
+                MultiSelect.values model.labels
         in
-        ( withToast, cmd, [] )
+        if change.field == "labels" && List.sort chosen /= List.sort detail.issue.labels then
+            -- The list stays open while it saves; what was chosen meanwhile is sent now.
+            let
+                ( again, sent ) =
+                    send ctx (labelsChange chosen) { withToast | labels = model.labels } |> addCmd cmd
+            in
+            ( again, sent, [] )
+
+        else
+            ( withToast, cmd, [] )
 
 
 failed : Context -> Int -> Change -> Failure -> Model -> ( Model, Cmd Msg, List Out )

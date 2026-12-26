@@ -520,7 +520,7 @@ update ctx msg model =
         Replied ticket (Ok sprint) ->
             let
                 ( state, cmd ) =
-                    Form.finish ticket (Ok "saved") form model.form
+                    Form.finish ticket (Ok (Copy.saved (Settings.locale settings))) form model.form
             in
             let
                 ( modal, close ) =

@@ -330,7 +330,7 @@ detailBody ctx model detail =
                 , MultiSelect.view LabelsMsg
                     ([ MultiSelect.label (Copy.labelsLabel l)
                      , MultiSelect.options (labelOptions model issue)
-                     , MultiSelect.disabled (not editable || Dict.get "labels" model.saves == Just Saving)
+                     , MultiSelect.disabled (not editable)
                      , MultiSelect.settings ctx.settings
                      ]
                         ++ (case hint of

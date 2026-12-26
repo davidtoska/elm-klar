@@ -1,4 +1,4 @@
-module Page.Issue.Send exposing (addCmd, loadActivity, nextKey, selectStep, send, withDetail)
+module Page.Issue.Send exposing (addCmd, labelsChange, loadActivity, nextKey, selectStep, send, withDetail)
 
 {-| Sending one field change from the issue page, shared by `Page.Issue` and `Page.Issue.Scope`.
 -}
@@ -7,6 +7,7 @@ import Api exposing (IssueDetail)
 import Api.Issues
 import Context exposing (Context)
 import Dict
+import Json.Encode as E
 import Klar.Remote as Remote
 import Klar.Select as Select
 import Page.Issue.Types exposing (Change, Model, Msg(..), Save(..))
@@ -46,6 +47,11 @@ send ctx change model =
 
         Nothing ->
             ( model, Cmd.none )
+
+
+labelsChange : List String -> Change
+labelsChange chosen =
+    { field = "labels", value = E.list E.string chosen, text = String.join ", " chosen }
 
 
 {-| Shared handling of a `Select` that saves on change.

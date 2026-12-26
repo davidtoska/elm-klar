@@ -63,6 +63,9 @@ type alias Model =
     , modal : Modal.State
     , discard : Discard.State
     , form : Form.State ()
+
+    -- Somebody else saved first; the fields both have changed.
+    , behind : Maybe (List String)
     , draft : Draft
     , mark : Modal.State
     , moveTo : Select.State Int
@@ -114,6 +117,7 @@ init ctx id =
         , modal = Modal.init "release-form-modal"
         , discard = Discard.init "release-form-modal"
         , form = Form.init ReleaseForm.form
+        , behind = Nothing
         , draft = NoDraft
         , mark = Modal.init "release-mark-modal"
         , moveTo = Select.init "release-move-to"
@@ -161,7 +165,16 @@ update ctx msg model =
     in
     case msg of
         GotDetail result ->
-            ( { model | detail = settle model.detail result }
+            ( case ( model.behind, Remote.toMaybe model.detail, result ) of
+                ( Just _, Just before, Ok now ) ->
+                    { model
+                        | detail = settle model.detail result
+                        , form = ReleaseForm.rebase before.release now.release model.form
+                        , behind = Just (ReleaseForm.clashes l before.release now.release model.form)
+                    }
+
+                _ ->
+                    { model | detail = settle model.detail result }
             , case result of
                 Ok d ->
                     if Api.planned d.release then
@@ -199,7 +212,7 @@ update ctx msg model =
                         ( modal, cmd ) =
                             Modal.open "release-edit" model.modal
                     in
-                    ( { model | modal = modal, form = ReleaseForm.fill d.release, draft = NoDraft }, Cmd.map ModalMsg cmd, Nothing )
+                    ( { model | modal = modal, form = ReleaseForm.fill d.release, behind = Nothing, draft = NoDraft }, Cmd.map ModalMsg cmd, Nothing )
 
                 Nothing ->
                     ( model, Cmd.none, Nothing )
@@ -259,7 +272,7 @@ update ctx msg model =
                         ( key, keys ) =
                             Api.keyFor body model.keys
                     in
-                    ( { model | form = attempt.state, keys = keys }
+                    ( { model | form = attempt.state, behind = Nothing, keys = keys }
                     , Cmd.batch
                         [ Cmd.map FormMsg attempt.cmd
                         , Api.send { method = "PUT", path = path model, body = Just body, key = Just key } Api.detailDecoder (Replied request.ticket)
@@ -273,7 +286,7 @@ update ctx msg model =
         Replied ticket result ->
             let
                 ( form, cmd ) =
-                    Form.finish ticket (Result.map (always "saved") result |> Result.mapError ReleaseForm.problem) ReleaseForm.form model.form
+                    Form.finish ticket (Result.map (always (Copy.saved l)) result |> Result.mapError ReleaseForm.problem) ReleaseForm.form model.form
 
                 next =
                     { model | form = form }
@@ -294,9 +307,28 @@ update ctx msg model =
                         -- Someone saved first: the page shows their version under the open form.
                         let
                             ( loaded, reload ) =
-                                load next
+                                load
+                                    { next
+                                        | behind =
+                                            if failure.code == "conflict" then
+                                                Just []
+
+                                            else
+                                                Nothing
+                                    }
                         in
-                        ( loaded, Cmd.batch [ Cmd.map FormMsg cmd, reload ], Nothing )
+                        ( loaded
+                        , Cmd.batch
+                            [ Cmd.map FormMsg cmd
+                            , reload
+                            , if loaded.behind == Nothing then
+                                Cmd.none
+
+                              else
+                                Klar.focus "release-behind" NoOp
+                            ]
+                        , Nothing
+                        )
 
                     else
                         ( next, Cmd.map FormMsg cmd, expired result )
@@ -628,7 +660,16 @@ overlays ctx model =
         [ Modal.settings settings, Modal.onRequestClose CloseForm ]
         model.modal
         (T.editRelease l)
-        [ ReleaseForm.view settings { toMsg = FormMsg, save = Save } [ draftView settings l model.draft ] model.form ]
+        [ Layout.stack [ Layout.gap 4 ]
+            [ case model.behind of
+                Just both ->
+                    Alert.view [ Alert.tone Theme.Warning, Alert.id "release-behind", Alert.title (T.behindTitle l), Alert.settings settings ] (T.behind l both)
+
+                Nothing ->
+                    Html.text ""
+            , ReleaseForm.view settings { toMsg = FormMsg, save = Save } [ draftView settings l model.draft ] model.form
+            ]
+        ]
     , Discard.view settings { toDiscard = DiscardMsg, onDiscard = DropForm } model.discard
     , Modal.view MarkMsg
         [ Modal.settings settings

@@ -1,6 +1,8 @@
 module Page.IssueForm.Spec exposing
-    ( Fields
+    ( Base
+    , Fields
     , Values
+    , baseOf
     , decodeDraft
     , draftOf
     , encode
@@ -10,7 +12,9 @@ module Page.IssueForm.Spec exposing
     , fresh
     , fromValues
     , isQuick
+    , keep
     , quickDraft
+    , restore
     , withRecordOptions
     )
 
@@ -250,30 +254,78 @@ encode { full, version } v =
 -- THE DRAFT: what a lost session keeps
 
 
+{-| What an edit started from: the version it is saved on top of, and the values it had.
+-}
+type alias Base =
+    { version : Int, form : Form.State () }
+
+
+baseOf : IssueDetail -> Base
+baseOf detail =
+    { version = detail.issue.version, form = fill detail (Form.init form) }
+
+
+{-| The draft of an edit, with what it started from. Without that, a draft that comes back would be saved over
+what other people have changed meanwhile.
+-}
+keep : Maybe Base -> Form.State () -> E.Value
+keep base state =
+    case base of
+        Just started ->
+            E.object (( "base", E.object (( "version", E.int started.version ) :: values started.form) ) :: values state)
+
+        Nothing ->
+            draftOf state
+
+
+{-| Put a kept edit back on the record as it is now. The values and the version it started from come with it.
+-}
+restore : E.Value -> IssueDetail -> Form.State () -> ( Base, Form.State () )
+restore draft detail loaded =
+    let
+        kept decoder =
+            D.decodeValue (D.field "base" decoder) draft
+    in
+    case ( kept D.value, kept (D.field "version" D.int) ) of
+        ( Ok base, Ok version ) ->
+            let
+                started =
+                    decodeDraft base loaded |> Form.markClean
+            in
+            ( { version = version, form = started }, decodeDraft draft started )
+
+        _ ->
+            ( baseOf detail, decodeDraft draft loaded )
+
+
 {-| The text of every field as typed, also when the form is not valid yet.
 -}
 draftOf : Form.State () -> E.Value
 draftOf state =
+    E.object (values state)
+
+
+values : Form.State () -> List ( String, E.Value )
+values state =
     let
         maybe encoder value =
             Maybe.map encoder value |> Maybe.withDefault E.null
     in
-    E.object
-        [ ( "project", maybe E.int (Form.get fields.project state) )
-        , ( "type", maybe E.string (Form.get fields.issueType state) )
-        , ( "title", E.string (Form.get fields.title state) )
-        , ( "description", E.string (Form.get fields.description state) )
-        , ( "status", maybe E.string (Form.get fields.status state) )
-        , ( "priority", maybe E.string (Form.get fields.priority state) )
-        , ( "estimate", maybe E.float (Form.get fields.estimate state) )
-        , ( "assignee", maybe E.int (Form.get fields.assignee state) )
-        , ( "sprint", maybe E.int (Form.get fields.sprint state) )
-        , ( "release", maybe E.int (Form.get fields.release state) )
-        , ( "parent", maybe E.int (Form.get fields.parent state) )
-        , ( "start", maybe (Date.toIso >> E.string) (Form.get fields.startDate state) )
-        , ( "due", maybe (Date.toIso >> E.string) (Form.get fields.dueDate state) )
-        , ( "labels", E.list E.string (Form.get fields.labels state) )
-        ]
+    [ ( "project", maybe E.int (Form.get fields.project state) )
+    , ( "type", maybe E.string (Form.get fields.issueType state) )
+    , ( "title", E.string (Form.get fields.title state) )
+    , ( "description", E.string (Form.get fields.description state) )
+    , ( "status", maybe E.string (Form.get fields.status state) )
+    , ( "priority", maybe E.string (Form.get fields.priority state) )
+    , ( "estimate", maybe E.float (Form.get fields.estimate state) )
+    , ( "assignee", maybe E.int (Form.get fields.assignee state) )
+    , ( "sprint", maybe E.int (Form.get fields.sprint state) )
+    , ( "release", maybe E.int (Form.get fields.release state) )
+    , ( "parent", maybe E.int (Form.get fields.parent state) )
+    , ( "start", maybe (Date.toIso >> E.string) (Form.get fields.startDate state) )
+    , ( "due", maybe (Date.toIso >> E.string) (Form.get fields.dueDate state) )
+    , ( "labels", E.list E.string (Form.get fields.labels state) )
+    ]
 
 
 {-| What quick create hands to the full form. It is not a draft that came back, and says so.

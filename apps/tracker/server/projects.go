@@ -339,13 +339,7 @@ func (s *Server) updateProject(c *Ctx) (any, error) {
 	if err = requireProject(c, "project.manage", id); err != nil {
 		return nil, err
 	}
-	var in struct {
-		Name        Opt[string] `json:"name"`
-		Description Opt[string] `json:"description"`
-		LeadID      Opt[int64]  `json:"leadId"`
-		Archived    Opt[bool]   `json:"archived"`
-		Visibility  Opt[string] `json:"visibility"`
-	}
+	var in projectInput
 	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
@@ -355,6 +349,9 @@ func (s *Server) updateProject(c *Ctx) (any, error) {
 	}
 	if cur.Archived && !(in.Archived.Set && !in.Archived.Value) {
 		return nil, requireWritable(c, id)
+	}
+	if err = projectConflict(c, in, cur); err != nil {
+		return nil, err
 	}
 	bad := map[string]string{}
 	visibility := cur.Visibility
@@ -435,10 +432,7 @@ func (s *Server) putMembers(c *Ctx) (any, error) {
 	if err = requireProject(c, "project.manage", id); err != nil {
 		return nil, err
 	}
-	var in struct {
-		UserIDs  []int64 `json:"userIds"`
-		Unassign bool    `json:"unassign"`
-	}
+	var in membersInput
 	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
@@ -446,6 +440,7 @@ func (s *Server) putMembers(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	in.UserIDs = in.wanted(cur.Members)
 	current := map[int64]bool{}
 	for _, m := range cur.Members {
 		current[m.ID] = true

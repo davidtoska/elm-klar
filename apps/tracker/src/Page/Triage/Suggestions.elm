@@ -51,7 +51,7 @@ view ctx options suggested =
                                         [ Button.view
                                             [ Button.id ("triage-same-" ++ String.fromInt other.id)
                                             , Button.small
-                                            , Button.disabled options.busy
+                                            , Button.ariaDisabled options.busy
                                             , Button.onClick (options.onClose other.key)
                                             , Button.ariaLabel (T.closeAs l other.key)
                                             , Button.settings ctx.settings

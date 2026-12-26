@@ -14,6 +14,7 @@ module Copy.ProjectPages exposing
     , blue
     , choosePerson
     , color
+    , conflictTitle
     , deactivated
     , delete
     , deleteLabel
@@ -51,6 +52,7 @@ module Copy.ProjectPages exposing
     , removeMember
     , rename
     , renameLabel
+    , resolverLabel
     , saved
     , searchProjects
     , unarchive
@@ -69,6 +71,16 @@ module Copy.ProjectPages exposing
 import Copy
 import Copy.Count as Count
 import Klar.Locale exposing (Locale)
+
+
+conflictTitle : Locale -> String
+conflictTitle l =
+    Copy.pick l "Someone else changed this project" "Noen andre har endret prosjektet"
+
+
+resolverLabel : Locale -> String
+resolverLabel l =
+    Copy.pick l "Resolve the changes to this project" "Løs endringene i dette prosjektet"
 
 
 archived : Locale -> String

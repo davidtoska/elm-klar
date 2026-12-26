@@ -671,8 +671,8 @@ detailView ctx model { issue, description, reporter, createdAt } =
     Layout.stack [ Layout.gap 4 ]
         [ KText.headingAt 2 (issue.key ++ " · " ++ issue.title)
         , Layout.row [ Layout.gap 2, Layout.wrap ]
-            [ Button.view [ Button.id "triage-accept", Button.primary, Button.disabled model.busy, Button.onClick (Accept issue.id), Button.settings ctx.settings ] (D.accept l)
-            , Button.view [ Button.id "triage-decline", Button.disabled model.busy, Button.onClick AskDecline, Button.settings ctx.settings ] (D.decline l)
+            [ Button.view [ Button.id "triage-accept", Button.primary, Button.ariaDisabled model.busy, Button.onClick (Accept issue.id), Button.settings ctx.settings ] (D.accept l)
+            , Button.view [ Button.id "triage-decline", Button.ariaDisabled model.busy, Button.onClick AskDecline, Button.settings ctx.settings ] (D.decline l)
             , Button.view [ Button.id "triage-open", Button.href (Link.internal (Route.href (IssueRoute issue.key))), Button.settings ctx.settings ] (T.openIssue l)
             ]
         , DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings ctx.settings ]

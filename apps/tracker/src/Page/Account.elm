@@ -137,13 +137,14 @@ withProfile p model =
 typed : Model -> Maybe E.Value
 typed model =
     if isDirty model then
-        Just (E.object [ ( "name", E.string model.name ), ( "title", E.string model.title ), ( "color", E.string model.color ) ])
+        Just (E.object [ ( "version", E.int (Remote.toMaybe model.profile |> Maybe.map .version |> Maybe.withDefault 0) ), ( "name", E.string model.name ), ( "title", E.string model.title ), ( "color", E.string model.color ) ])
 
     else
         model.draft
 
 
-{-| The server's copy arrives: a draft that came back over a sign-in is laid over it, once.
+{-| The server's copy arrives: a draft that came back over a sign-in is laid over it, once. It is saved from the
+version it was made from, so a change by an administrator meanwhile is a conflict and not lost.
 -}
 arrived : Profile -> Model -> Model
 arrived p model =
@@ -153,7 +154,7 @@ arrived p model =
                 text key fallback =
                     D.decodeValue (D.field key D.string) saved |> Result.withDefault fallback
             in
-            { model | profile = Remote.Loaded p, name = text "name" p.name, title = text "title" p.title, color = text "color" p.color, draft = Nothing, restored = True }
+            { model | profile = Remote.Loaded { p | version = D.decodeValue (D.field "version" D.int) saved |> Result.withDefault p.version }, name = text "name" p.name, title = text "title" p.title, color = text "color" p.color, draft = Nothing, restored = True }
 
         Nothing ->
             withProfile p model

@@ -14,6 +14,7 @@ much of each is done, and the form of a new one.
 import Api exposing (Failure, ProjectDetail)
 import Api.Releases as Api exposing (Release)
 import Context exposing (Context)
+import Copy
 import Copy.Releases as T
 import Discard
 import Html exposing (Html)
@@ -192,7 +193,7 @@ update ctx msg model =
         Replied ticket result ->
             let
                 ( form, cmd ) =
-                    Form.finish ticket (Result.map (always "saved") result |> Result.mapError ReleaseForm.problem) ReleaseForm.form model.form
+                    Form.finish ticket (Result.map (always (Copy.saved (Settings.locale ctx.settings))) result |> Result.mapError ReleaseForm.problem) ReleaseForm.form model.form
             in
             ( { model | form = form }
             , Cmd.map FormMsg cmd

@@ -1,10 +1,11 @@
-module Page.Board.Data exposing (Lane, Loaded, Meta, Req, columnsOf, findCard, firstOf, limitsOn, neighbourOf, orElse, setColumns, toLoaded)
+module Page.Board.Data exposing (Lane, Loaded, Meta, Req, columnsOf, findCard, firstOf, limitsOn, moveBody, neighbourOf, orElse, setColumns, toLoaded)
 
 {-| What the board holds after a load: the columns with their limits, the people and the blocked cards, and the
 place a moved card goes to.
 -}
 
 import Api exposing (Issue)
+import Json.Encode as E
 import Klar.Kanban as Kanban
 import Reports exposing (Board)
 
@@ -197,3 +198,27 @@ dropUntil id ids =
 
             else
                 dropUntil id more
+
+
+{-| What a move sends: the card on its version, the column, the card beside it, and the reason of a move past the
+limit.
+-}
+moveBody : Req -> Maybe String -> E.Value
+moveBody req reason =
+    E.object
+        (List.concat
+            [ [ ( "issue", E.int req.card.id ), ( "version", E.int req.card.version ), ( "status", E.string req.target ) ]
+            , case req.neighbour of
+                Just ( side, id ) ->
+                    [ ( side, E.int id ) ]
+
+                Nothing ->
+                    []
+            , case reason of
+                Just text ->
+                    [ ( "override", E.bool True ), ( "reason", E.string text ) ]
+
+                Nothing ->
+                    []
+            ]
+        )

@@ -48,7 +48,7 @@ import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
 import Page.Board.Card as Card
-import Page.Board.Data as Data exposing (Loaded, Req, columnsOf, findCard, firstOf, neighbourOf, orElse, setColumns, toLoaded)
+import Page.Board.Data as Data exposing (Loaded, Req, columnsOf, findCard, firstOf, moveBody, neighbourOf, orElse, setColumns, toLoaded)
 import Page.Board.Drawer as Drawer
 import Page.Board.Override as Override exposing (Ask)
 import Reports exposing (Board)
@@ -243,23 +243,7 @@ sendMove req reason model =
             model.round + 1
 
         body =
-            E.object
-                (List.concat
-                    [ [ ( "issue", E.int req.card.id ), ( "version", E.int req.card.version ), ( "status", E.string req.target ) ]
-                    , case req.neighbour of
-                        Just ( side, id ) ->
-                            [ ( side, E.int id ) ]
-
-                        Nothing ->
-                            []
-                    , case reason of
-                        Just text ->
-                            [ ( "override", E.bool True ), ( "reason", E.string text ) ]
-
-                        Nothing ->
-                            []
-                    ]
-                )
+            moveBody req reason
 
         ( key, keys ) =
             Api.keyFor body model.keys
@@ -552,7 +536,8 @@ update ctx msg model =
                                     else
                                         model.pending
                               }
-                            , Cmd.none
+                              -- The card went back, and its button is drawn anew.
+                            , Cmd.map (KanbanMsg model.lane) (Kanban.focusCard cardIds id (boardOf model.lane model))
                             , expiredOf result
                             )
 
@@ -607,7 +592,16 @@ update ctx msg model =
                     else
                         Nothing
               }
-            , Cmd.map AskModalMsg cmd
+            , Cmd.batch
+                [ Cmd.map AskModalMsg cmd
+                , case ( Modal.isOpen modal, model.ask ) of
+                    ( False, Just { req } ) ->
+                        -- No move after all: the card is back, and the keyboard with it.
+                        Cmd.map (KanbanMsg model.lane) (Kanban.focusCard cardIds req.card.id (boardOf model.lane model))
+
+                    _ ->
+                        Cmd.none
+                ]
             , Nothing
             )
 

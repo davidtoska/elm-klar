@@ -24,6 +24,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.ConfirmDialog as ConfirmDialog
+import Klar.ConflictResolver as ConflictResolver
 import Klar.EmptyState as EmptyState
 import Klar.Form as Form
 import Klar.Form.Submission as Submission
@@ -57,6 +58,9 @@ init ctx key tab draft =
         , tab = tab
         , detail = Remote.NotAsked
         , form = Form.init form
+        , base = Nothing
+        , conflict = Nothing
+        , resolver = ConflictResolver.init "project-conflict"
         , keys = Api.newKeyBook ctx.keySeed
         , archiveDialog = ConfirmDialog.init "project-archive-dialog"
         , unassignDialog = ConfirmDialog.init "project-unassign-dialog"
@@ -103,24 +107,23 @@ update ctx msg model =
             ( next, cmd, Nothing )
 
         GotDetail (Ok detail) ->
-            ( { model
-                | detail = Remote.settle model.detail (Ok detail)
-                , form =
-                    case model.draft of
-                        Just saved ->
-                            General.applyDraft saved (fill detail model.form)
+            let
+                ( base, state ) =
+                    case ( model.draft, model.base ) of
+                        ( Just saved, _ ) ->
+                            General.applyDraft saved detail model.form
 
-                        Nothing ->
+                        ( Nothing, Just before ) ->
                             if Form.isDirty model.form then
-                                model.form
+                                General.rebase before detail model.form
 
                             else
-                                fill detail model.form
-                , draft = Nothing
-              }
-            , Cmd.none
-            , Nothing
-            )
+                                ( General.baseOf detail, fill detail model.form )
+
+                        ( Nothing, Nothing ) ->
+                            ( General.baseOf detail, fill detail model.form )
+            in
+            ( { model | detail = Remote.settle model.detail (Ok detail), base = Just base, form = state, draft = Nothing }, Cmd.none, Nothing )
 
         GotDetail (Err failure) ->
             ( { model | detail = Remote.settle model.detail (Err (Api.failureProblem failure)) }, Cmd.none, expired failure )
@@ -140,14 +143,11 @@ update ctx msg model =
                 attempt =
                     Form.submit l form model.form
             in
-            case attempt.request of
-                Nothing ->
-                    ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Nothing )
-
-                Just request ->
+            case ( attempt.request, model.base ) of
+                ( Just request, Just base ) ->
                     let
                         body =
-                            encode request.values
+                            encode base model.form request.values
 
                         ( key, keys ) =
                             Api.keyFor body model.keys
@@ -160,12 +160,15 @@ update ctx msg model =
                     , Nothing
                     )
 
+                _ ->
+                    ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Nothing )
+
         Replied ticket (Ok detail) ->
             let
                 ( state, cmd ) =
-                    Form.finish ticket (Ok "saved") form model.form
+                    Form.finish ticket (Ok (Copy.saved l)) form model.form
             in
-            ( { model | form = fill detail state, detail = Remote.settle model.detail (Ok detail), keys = Api.keyDone model.keys }
+            ( { model | form = fill detail state, base = Just (General.baseOf detail), detail = Remote.settle model.detail (Ok detail), keys = Api.keyDone model.keys }
             , Cmd.map FormMsg cmd
             , Just (Event.Told (T.saved l))
             )
@@ -181,8 +184,57 @@ update ctx msg model =
 
                 ( state, cmd ) =
                     Form.finish ticket (Err error) form model.form
+
+                current =
+                    if failure.code == "conflict" then
+                        Remote.extension "current" Api.projectDetailDecoder (Api.toProblem failure)
+
+                    else
+                        Nothing
             in
-            ( { model | form = state }, Cmd.map FormMsg cmd, expired failure )
+            case ( current, model.base ) of
+                ( Just theirs, Just before ) ->
+                    let
+                        ( base, rebased ) =
+                            General.rebase before theirs state
+                    in
+                    ( { model | form = rebased, base = Just base, detail = Remote.settle model.detail (Ok theirs), conflict = Just theirs, resolver = ConflictResolver.reset model.resolver }
+                    , Cmd.none
+                    , Nothing
+                    )
+                        -- The form went away with its Save button.
+                        |> focusing "project-conflict"
+
+                _ ->
+                    ( { model | form = state }, Cmd.map FormMsg cmd, expired failure )
+
+        ResolverMsg inner ->
+            let
+                ( resolver, cmd ) =
+                    ConflictResolver.update inner model.resolver
+            in
+            ( { model | resolver = resolver }, Cmd.map ResolverMsg cmd, Nothing )
+
+        Merged ->
+            case ( model.conflict, model.base ) of
+                ( Just theirs, Just base ) ->
+                    -- What was chosen is saved on top of what the other person wrote.
+                    update ctx
+                        Save
+                        { model | form = General.resolve l base theirs model.resolver model.form, base = Just (General.baseOf theirs), conflict = Nothing }
+                        |> focusing "project-save"
+
+                _ ->
+                    ( model, Cmd.none, Nothing )
+
+        TakeCurrent ->
+            case model.conflict of
+                Just theirs ->
+                    ( { model | form = fill theirs model.form, base = Just (General.baseOf theirs), conflict = Nothing }, Cmd.none, Nothing )
+                        |> focusing "project-save"
+
+                Nothing ->
+                    ( model, Cmd.none, Nothing )
 
         AskArchive ->
             let
@@ -415,7 +467,7 @@ update ctx msg model =
 typed : Model -> Maybe E.Value
 typed model =
     if Form.isDirty model.form then
-        Just (General.draftOf model.form)
+        Maybe.map (\base -> General.draftOf base model.form) model.base
 
     else
         model.draft
@@ -470,9 +522,22 @@ setArchived model archived =
     put model ("projects/" ++ model.key) (E.object [ ( "archived", E.bool archived ) ]) Archived
 
 
+{-| The members the project shall have: sent as who comes and who goes, so somebody another person added since
+the page was read stays.
+-}
 putMembers : Model -> Bool -> List Int -> ( Model, Cmd Msg, Maybe Event )
 putMembers model unassign ids =
-    put model ("projects/" ++ model.key ++ "/members") (E.object [ ( "userIds", E.list E.int ids ), ( "unassign", E.bool unassign ) ]) MembersReplied
+    let
+        shown =
+            List.map .id (membersOf model)
+
+        without others =
+            List.filter (\id -> not (List.member id others))
+    in
+    put model
+        ("projects/" ++ model.key ++ "/members")
+        (E.object [ ( "add", E.list E.int (without shown ids) ), ( "remove", E.list E.int (without ids shown) ), ( "unassign", E.bool unassign ) ])
+        MembersReplied
 
 
 {-| A PUT with its Idempotency-Key from the model's key book.

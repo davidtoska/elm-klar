@@ -1,6 +1,8 @@
 module IssueFormTest exposing (suite)
 
+import Api
 import Expect
+import Json.Decode as D
 import Json.Encode as E
 import Klar.Date as Date
 import Klar.Form as Form
@@ -30,6 +32,13 @@ sample =
     }
 
 
+{-| The issue as somebody else has left it meanwhile.
+-}
+newest : String
+newest =
+    """{"id":9,"key":"WEB-9","projectId":3,"projectKey":"WEB","type":"bug","title":"By Ivar","status":"todo","statusName":"To do","statusCategory":"todo","priority":"urgent","estimate":0,"assigneeName":"","sprintName":"","parentKey":"","labels":[],"dueDate":"","version":5,"updatedAt":1797415200000,"assigneeId":null,"sprintId":null,"parentId":null,"estimated":false,"archived":false,"description":"By Ivar","reporterName":"","createdAt":1797415200000,"startDate":"","children":[],"commentCount":0,"workflow":[],"workflowMode":"free","transitions":[],"watchers":[],"blocked":false,"resolution":"","descriptionLinked":"","reporterId":1,"links":[],"untriaged":false}"""
+
+
 suite : Test
 suite =
     describe "the issue form"
@@ -52,6 +61,29 @@ suite =
                     |> Spec.draftOf
                     |> E.encode 0
                     |> Expect.equal (E.encode 0 (Spec.draftOf (Form.init Spec.form)))
+        , test "the draft of an edit comes back with the version and the values it started from" <|
+            \_ ->
+                let
+                    filled values =
+                        Spec.fromValues values (Form.init Spec.form)
+
+                    typed =
+                        filled { sample | title = "By Mia" }
+
+                    kept =
+                        Spec.keep (Just { version = 3, form = filled sample }) typed
+                in
+                case D.decodeString Api.issueDetailDecoder newest of
+                    Ok detail ->
+                        let
+                            ( base, back ) =
+                                Spec.restore kept detail (Spec.fill detail (Form.init Spec.form))
+                        in
+                        ( base.version, Form.get Spec.fields.title base.form, E.encode 0 (Spec.draftOf back) )
+                            |> Expect.equal ( 3, sample.title, E.encode 0 (Spec.draftOf typed) )
+
+                    Err error ->
+                        Expect.fail (D.errorToString error)
         , test "a customer's request sends only the text" <|
             \_ ->
                 Spec.encode { full = False, version = Nothing } sample

@@ -1,4 +1,4 @@
-module Page.Releases.Form exposing (Fields, Values, body, fields, fill, form, problem, view)
+module Page.Releases.Form exposing (Fields, Values, body, clashes, fields, fill, form, problem, rebase, view)
 
 {-| The declared form of a release, for a new one and for an edit.
 -}
@@ -18,6 +18,7 @@ import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Settings as Settings exposing (Settings)
 import Klar.TextInput as TextInput
@@ -59,6 +60,48 @@ fill r =
         |> Form.set fields.targetDate (Date.fromIso r.targetDate)
         |> Form.set fields.notes r.notes
         |> Form.markClean
+
+
+{-| The open form on a newer record: what was typed stays, and the fields nobody touched show what the record
+holds now, so the next save does not put the old values back.
+-}
+rebase : Release -> Release -> Form.State () -> Form.State ()
+rebase before now state =
+    let
+        opened =
+            fill before
+
+        follow field newest =
+            if Form.get field state == Form.get field opened then
+                Form.set field newest
+
+            else
+                -- Written again: the refusal of the save before belongs to the older record.
+                Form.set field (Form.get field state)
+    in
+    state
+        |> follow fields.name now.name
+        |> follow fields.targetDate (Date.fromIso now.targetDate)
+        |> follow fields.notes now.notes
+
+
+{-| The fields that were changed in the form and on the server, by name.
+-}
+clashes : Locale -> Release -> Release -> Form.State () -> List String
+clashes l before now state =
+    let
+        clash field label =
+            let
+                ( opened, typed, newest ) =
+                    ( Form.get field (fill before), Form.get field state, Form.get field (fill now) )
+            in
+            if typed /= opened && newest /= opened && typed /= newest then
+                [ label ]
+
+            else
+                []
+    in
+    clash fields.name (Copy.name l) ++ clash fields.targetDate (T.targetDate l) ++ clash fields.notes (T.notes l)
 
 
 body : Values -> List ( String, E.Value )
