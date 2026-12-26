@@ -154,6 +154,8 @@ test('pulse-g1-3: Only on the Fields tab turns itself off and keeps the focus', 
   // Leave out on the Values tab takes the value, and its button, off the list
   await mark('Array.from(document.querySelectorAll("[role=tab]")).find(e => e.textContent.trim() === "Values")');
   await page.click('[data-t="1"]');
+  // the list from before the filter stands until the new one is read: only the chosen level is left in that
+  await page.wait('document.querySelectorAll("#facet-level button[aria-label]").length === 1', 'the values of the lines that are left');
   const leaveOut = 'Array.from(document.querySelectorAll("#facet-level button[aria-label]"))[0]';
   await mark(leaveOut);
   const label = JSON.stringify(await page.evaluate(`${leaveOut}.getAttribute("aria-label")`));
