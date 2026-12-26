@@ -6,7 +6,7 @@ module Klar.TimeGrid exposing
     , Event, event
     , EventAttribute, resource, detail, tone, category, color, tentative, declined, cancelled, pending, locked, keepInSight, background
     , Attribute, remote, resources, hours, workingHours, resourceWorkingHours, slotMinutes, maxHeight, onOpen, onOpenDay, menu, onRetry, readOnly, ariaLabel, settings
-    , Change, change, changeEvent, changeWhen, changeResource, When(..)
+    , Change, change, changeEvent, changeWhen, changeResource, When(..), withdraw
     )
 
 {-| A day, work week or week of hours with events placed by their time, optionally
@@ -275,7 +275,7 @@ read only" (nb: "Standup, mandag 14. desember, 09:00 til 09:15, skrivebeskyttet"
 
 # Reading a finished gesture
 
-@docs Change, change, changeEvent, changeWhen, changeResource, When
+@docs Change, change, changeEvent, changeWhen, changeResource, When, withdraw
 
 -}
 
@@ -1102,3 +1102,22 @@ event keeps the `resource` it was given, unchanged (`Nothing` when it had none).
 changeResource : Ids r -> Change id -> Maybe r
 changeResource ids (Change c) =
     Maybe.andThen (Ids.fromKey ids) c.resource
+
+
+{-| Takes back what a screen reader heard about the last gesture. The grid says "Moved to
+Tuesday 15 December, 12:00 to 12:45." as an event is dropped, before you have saved it.
+When the change comes to nothing (a rule of yours refuses it, the person cancels your
+dialog, the server says no), call this in the same update and the grid says "Move
+cancelled." ("New event cancelled." for a new event):
+
+    MoveRefused ->
+        ( { model | draft = Nothing, grid = TimeGrid.withdraw model.grid }, Cmd.none )
+
+The events are yours, so it moves nothing, and focus and the shown days stay. After any
+other step it changes nothing. [`Kanban.withdraw`](Klar-Kanban#withdraw) and
+[`Sortable.withdraw`](Klar-Sortable#withdraw) are the same for a board and a list.
+
+-}
+withdraw : State -> State
+withdraw =
+    Core.withdraw

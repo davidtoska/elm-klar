@@ -2,7 +2,7 @@ module Klar.Kanban exposing
     ( view
     , Column, column, remoteColumn, columnId, cards, Limit, limit, withLimit, withTotalCount
     , State, init, Msg, update, focusCard, collapsedIds, setCollapsedIds
-    , Move, move, cardId, source, target, position, applyMove, replaceCard, Problem, problemText
+    , Move, move, cardId, source, target, position, applyMove, withdraw, replaceCard, Problem, problemText
     , Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, saves, onRetrySave, validateMove, allowOverLimit, settings
     )
 
@@ -245,7 +245,7 @@ needs wiring for focus. A collapsed failed column shows "Try again" on its strip
 
 # Move requests
 
-@docs Move, move, cardId, source, target, position, applyMove, replaceCard, Problem, problemText
+@docs Move, move, cardId, source, target, position, applyMove, withdraw, replaceCard, Problem, problemText
 
 
 # Attributes
@@ -487,6 +487,29 @@ move cardIds columnIds (State before) (State after) =
                         (Ids.fromKey columnIds session.source)
                         (Ids.fromKey columnIds session.target)
                 )
+
+
+{-| Takes back what a screen reader heard about the last move. The board says "Order 1042:
+move requested to Packing, position 1" as the move is confirmed. When it comes to nothing
+(`applyMove` gives a `Problem`, the person cancels your dialog, the server refuses), call
+this in the same update and the board says "Move cancelled. Order 1042 stays in Received,
+position 2 of 5.":
+
+    MoveCancelled ->
+        ( { model | board = Kanban.withdraw model.board }, Cmd.none )
+
+It moves no card (the records are yours) and leaves the focus and the collapsed columns
+alone; see `focusCard` for the focus. After any other step it changes nothing.
+
+-}
+withdraw : State -> State
+withdraw (State state) =
+    case ( state.note, state.last ) of
+        ( Submitted _ _ _, Just session ) ->
+            State { state | note = Cancelled session }
+
+        _ ->
+            State state
 
 
 {-| Application id of the card that should move.

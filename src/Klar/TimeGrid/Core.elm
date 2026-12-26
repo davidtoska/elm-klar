@@ -75,6 +75,7 @@ module Klar.TimeGrid.Core exposing
     , update
     , visibleRange
     , whenText
+    , withdraw
     )
 
 {-| The state, the messages and the update of `Klar.TimeGrid`. Not exposed.
@@ -372,12 +373,15 @@ type alias Reveal =
     { row : Int, asked : Int, tries : Int, top : Float }
 
 
-{-| `RevealDone`: the reveal asked for at this time has scrolled, or given way to the
+{-| `RevealAsked`: a reveal has begun. `RevealFound`: where the body goes for the reveal
+asked for at this time. `RevealDone`: the reveal asked for at this time has scrolled, or given way to the
 person's own scroll. `RevealWaiting`: the hour is not on the page yet. `RevealAgain`:
 the pause after that is over.
 -}
 type RevealMsg
-    = RevealDone Int
+    = RevealAsked Reveal
+    | RevealFound Int { x : Float, y : Float }
+    | RevealDone Int
     | RevealWaiting Reveal
     | RevealAgain Reveal
 
@@ -813,6 +817,25 @@ pinnedHeight id =
     Dom.getElement (allDayRowId id)
         |> Task.map (\row -> row.element.height)
         |> Task.onError (\_ -> Task.succeed 0)
+
+
+{-| Takes back what the live region said about the last gesture (see `TimeGrid.withdraw`).
+-}
+withdraw : State -> State
+withdraw (State model) =
+    State
+        { model
+            | note =
+                case model.note of
+                    NoteDropped ->
+                        NoteGrabCancelled
+
+                    NoteCreated ->
+                        NoteSelectionCancelled
+
+                    _ ->
+                        model.note
+        }
 
 
 {-| The events: focus, moves between events, and the keyboard grab. The targets come
@@ -2273,30 +2296,47 @@ tried again for a while: see `updateReveal`.
 reveal : Int -> State -> Cmd Msg
 reveal minuteOfTheDay (State model) =
     Time.now
-        |> Task.andThen
+        |> Task.perform
             (\now ->
-                tryReveal model.id
-                    { row = clamp 0 1380 ((minuteOfTheDay // 60) * 60)
-                    , asked = Time.posixToMillis now
-                    , tries = 1
-                    , top = 0
-                    }
+                RevealMsg
+                    (RevealAsked
+                        { row = clamp 0 1380 ((minuteOfTheDay // 60) * 60)
+                        , asked = Time.posixToMillis now
+                        , tries = 1
+                        , top = 0
+                        }
+                    )
             )
-        |> Task.perform RevealMsg
 
 
-{-| Scrolls to the hour of a reveal, or says that it is not on the page.
+{-| Looks for the hour of a reveal: where the body has to be scrolled for it, or that it is
+not on the page. Every measure takes a frame of its own, so the body can be scrolled
+between two of them (by another reveal): then they do not belong together, and it measures
+again.
 -}
 tryReveal : String -> Reveal -> Task.Task Never RevealMsg
 tryReveal id r =
     -- the sideways scroll stays where it is (a week of resources is wider than the body)
-    Task.map4 (\viewport row head pinned -> { x = viewport.viewport.x, y = viewport.viewport.y + row.element.y - head.element.y - head.element.height - pinned })
+    Task.map5
+        (\viewport row head pinned after ->
+            { x = after.viewport.x
+            , y = viewport.viewport.y + row.element.y - head.element.y - head.element.height - pinned
+            , still = abs (after.viewport.y - viewport.viewport.y) < 1
+            }
+        )
         (Dom.getViewportOf (bodyId id))
         (Dom.getElement (rowId id r.row))
         (Dom.getElement (headId id))
         (pinnedHeight id)
-        |> Task.andThen (\to -> Dom.setViewportOf (bodyId id) to.x to.y)
-        |> Task.map (\_ -> RevealDone r.asked)
+        (Dom.getViewportOf (bodyId id))
+        |> Task.andThen
+            (\to ->
+                if to.still || r.tries >= 100 then
+                    Task.succeed (RevealFound r.asked { x = to.x, y = to.y })
+
+                else
+                    Task.mapError never (tryReveal id { r | tries = r.tries + 1 })
+            )
         |> Task.onError (\_ -> scrolledTo id |> Task.map (\top -> RevealWaiting { r | top = top }))
 
 
@@ -2317,6 +2357,23 @@ focus.
 updateReveal : RevealMsg -> Model -> ( Model, Cmd Msg )
 updateReveal msg model =
     case msg of
+        RevealAsked r ->
+            if r.asked < model.revealed then
+                ( model, Cmd.none )
+
+            else
+                ( { model | revealed = r.asked }, tryReveal model.id r |> Task.perform RevealMsg )
+
+        RevealFound asked to ->
+            if asked < model.revealed then
+                -- a newer one was sent while this one measured
+                ( model, Cmd.none )
+
+            else
+                ( { model | revealed = asked }
+                , Dom.setViewportOf (bodyId model.id) to.x to.y |> Task.attempt (\_ -> RevealMsg (RevealDone asked))
+                )
+
         RevealDone asked ->
             ( { model | revealed = max asked model.revealed }, Cmd.none )
 

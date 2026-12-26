@@ -10,6 +10,7 @@ module Klar.Sortable.Machine exposing
     , itemDomId
     , moveDomId
     , update
+    , withdraw
     )
 
 {-| What happens in `Klar.Sortable` when the user acts: a state, the messages that
@@ -27,12 +28,15 @@ import Klar.Sortable.Session as Session exposing (Device(..), Input(..), Layout,
 import Task
 
 
+{-| `origin` is where the item of the last drop came from (its index).
+-}
 type alias State =
     { domId : String
     , serial : Int
     , session : Maybe Session
     , drops : Int
     , last : Maybe Landing
+    , origin : Int
     , note : Maybe Note
     , echo : Bool
     }
@@ -67,9 +71,30 @@ init domId =
     , session = Nothing
     , drops = 0
     , last = Nothing
+    , origin = 0
     , note = Nothing
     , echo = False
     }
+
+
+{-| Takes back what the live region said about the last drop: the item is where it was.
+-}
+withdraw : State -> State
+withdraw s =
+    case ( s.session, s.last, s.note ) of
+        ( Nothing, Just landing, Just note ) ->
+            let
+                total =
+                    List.length landing.placed
+            in
+            if note == Dropped landing.key (landing.to + 1) total || note == MovedTo (landing.to + 1) total then
+                { s | note = Just (Cancelled landing.key (s.origin + 1) total) }
+
+            else
+                s
+
+        _ ->
+            s
 
 
 type Msg
@@ -282,6 +307,7 @@ moveBy layout delta s =
                     , session = Nothing
                     , drops = s.drops + 1
                     , last = Just { key = session.source, to = target, placed = Order.move session.from target session.order }
+                    , origin = session.from
                     , note = Just (MovedTo (target + 1) total)
                   }
                 , Internal.focus (moveDomId s.domId session.source delta) Noop
@@ -372,13 +398,14 @@ drop keys session s =
                 | session = Nothing
                 , drops = s.drops + 1
                 , last = Just { key = session.source, to = target, placed = Order.move session.from target session.order }
+                , origin = session.from
                 , note = Just (Dropped session.source (target + 1) total)
               }
             , refocus
             )
 
         Session.Kept ->
-            ( { s | session = Nothing, note = Just (Dropped session.source (session.from + 1) total) }
+            ( { s | session = Nothing, origin = session.from, note = Just (Dropped session.source (session.from + 1) total) }
             , refocus
             )
 

@@ -51,6 +51,7 @@ applyMove :
     -> Move cardId columnId
     -> List (Column columnId card)
     -> Result Problem (List (Column columnId card))
+withdraw : State -> State
 replaceCard :
     Ids.Ids cardId
     -> (card -> cardId)
@@ -579,6 +580,24 @@ loaded since the move does not reject it; a source or destination whose cards ar
 there (loading or failed) is a problem ("The card or destination is no longer
 available."). A column's `Remote` state is kept:
 a refreshing column stays refreshing with the card in it.
+
+### `withdraw`
+
+```elm
+withdraw : State -> State
+```
+
+Takes back what a screen reader heard about the last move. The board says "Order 1042:
+move requested to Packing, position 1" as the move is confirmed. When it comes to nothing
+(`applyMove` gives a `Problem`, the person cancels your dialog, the server refuses), call
+this in the same update and the board says "Move cancelled. Order 1042 stays in Received,
+position 2 of 5.":
+
+    MoveCancelled ->
+        ( { model | board = Kanban.withdraw model.board }, Cmd.none )
+
+It moves no card (the records are yours) and leaves the focus and the collapsed columns
+alone; see `focusCard` for the focus. After any other step it changes nothing.
 
 ### `replaceCard`
 

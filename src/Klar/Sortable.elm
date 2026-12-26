@@ -1,7 +1,7 @@
 module Klar.Sortable exposing
     ( view, Item, item, fixed
     , State, Msg, init, update, lifted
-    , reorder
+    , reorder, withdraw
     , Attribute, ariaLabel, horizontal, wholeItem, moveButtons, disabled, emptyText, settings
     )
 
@@ -121,7 +121,7 @@ every id its own key; a list that holds the same key twice shows the first item 
 
 # Putting the list in the new order
 
-@docs reorder
+@docs reorder, withdraw
 
 
 # Attributes
@@ -488,6 +488,23 @@ reorder ids toId (State before) (State after) list =
 
             Nothing ->
                 list
+
+
+{-| Takes back what a screen reader heard about the last drop. The list says "Scan the tote
+dropped at position 3 of 5." as the item is let go. When the new order comes to nothing
+(a rule of yours or the server refuses it, and you draw the old order again), call this in
+the same update and the list says "Cancelled. Scan the tote is back at position 2 of 5.":
+
+    OrderRefused ->
+        ( { model | steps = model.savedSteps, sortable = Sortable.withdraw model.sortable }, Cmd.none )
+
+It moves nothing (the list is yours) and leaves the focus alone. After any other step it
+changes nothing.
+
+-}
+withdraw : State id -> State id
+withdraw (State s) =
+    State (Machine.withdraw s)
 
 
 

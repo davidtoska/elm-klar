@@ -86,6 +86,7 @@ change : Ids.Ids id -> State -> State -> Maybe (Change id)
 changeEvent : Change id -> Maybe id
 changeWhen : Change id -> When
 changeResource : Ids.Ids r -> Change id -> Maybe r
+withdraw : State -> State
 ```
 
 ## Documentation
@@ -1120,3 +1121,22 @@ The resource of the new time, read with the `Ids` of the resources (pass the sam
 gives `Nothing`). With `resources`: the resource of the column it was dropped or made
 in. Without `resources`: a new event has none (`Nothing`), and a moved or resized
 event keeps the `resource` it was given, unchanged (`Nothing` when it had none).
+
+### `withdraw`
+
+```elm
+withdraw : State -> State
+```
+
+Takes back what a screen reader heard about the last gesture. The grid says "Moved to
+Tuesday 15 December, 12:00 to 12:45." as an event is dropped, before you have saved it.
+When the change comes to nothing (a rule of yours refuses it, the person cancels your
+dialog, the server says no), call this in the same update and the grid says "Move
+cancelled." ("New event cancelled." for a new event):
+
+    MoveRefused ->
+        ( { model | draft = Nothing, grid = TimeGrid.withdraw model.grid }, Cmd.none )
+
+The events are yours, so it moves nothing, and focus and the shown days stay. After any
+other step it changes nothing. [`Kanban.withdraw`](Klar.Kanban.md#withdraw) and
+[`Sortable.withdraw`](Klar.Sortable.md#withdraw) are the same for a board and a list.

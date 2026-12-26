@@ -24,6 +24,7 @@ lifted : Ids.Ids id -> State id -> Maybe id
 
 -- Putting the list in the new order
 reorder : Ids.Ids id -> (a -> id) -> State id -> State id -> List a -> List a
+withdraw : State id -> State id
 
 -- Attributes
 type Attribute msg  -- opaque: no constructors are exposed
@@ -279,6 +280,23 @@ item that has gone from your list in the meantime is skipped for the nearest one
 that is still there. So hiding some items with a filter, or adding and removing
 items while the user holds one, never puts the dropped item somewhere else than
 among its new neighbours.
+
+### `withdraw`
+
+```elm
+withdraw : State id -> State id
+```
+
+Takes back what a screen reader heard about the last drop. The list says "Scan the tote
+dropped at position 3 of 5." as the item is let go. When the new order comes to nothing
+(a rule of yours or the server refuses it, and you draw the old order again), call this in
+the same update and the list says "Cancelled. Scan the tote is back at position 2 of 5.":
+
+    OrderRefused ->
+        ( { model | steps = model.savedSteps, sortable = Sortable.withdraw model.sortable }, Cmd.none )
+
+It moves nothing (the list is yours) and leaves the focus alone. After any other step it
+changes nothing.
 
 ## Attributes
 

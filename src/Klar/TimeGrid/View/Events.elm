@@ -54,7 +54,7 @@ viewEvents frame settled _ =
                     frame.segments
             )
         , Html.div [ Internal.cls [ "klar-time-grid__columns" ] ]
-            (List.indexedMap (viewColumn frame) frame.columns ++ [ viewNowLabel frame ])
+            (List.indexedMap (viewColumn frame) frame.columns ++ viewNowLabel frame)
         ]
 
 
@@ -1026,21 +1026,37 @@ viewNow frame col =
 
 
 {-| The time of the now line, once, over the hours: they stay while the columns scroll
-sideways, so it is not in the column of today.
+sideways, so it is not in the column of today. The label of an hour that it would lie on is
+covered for as long as it does: two times on top of each other read as neither. Only the
+stylesheet knows how high a slot is, so it also decides whether they meet.
 -}
-viewNowLabel : Frame id msg -> Html msg
+viewNowLabel : Frame id msg -> List (Html msg)
 viewNowLabel frame =
     case ( Settings.now frame.settings, frame.columns |> List.filterMap (nowMinute frame) |> List.head ) of
         ( Just now, Just minute ) ->
-            Html.div
-                [ Internal.cls [ "klar-time-grid__now-gutter" ]
-                , Attr.attribute "aria-hidden" "true"
-                , Internal.styleVars [ ( "--klar-time-grid-top", slots frame (minute - frame.hours.from) ) ]
-                ]
-                [ Html.span [ Internal.cls [ "klar-time-grid__now-label" ] ] [ Html.text (Settings.time frame.settings now) ] ]
+            let
+                gutter class at vars child =
+                    Html.div
+                        [ Internal.cls [ class ]
+                        , Attr.attribute "aria-hidden" "true"
+                        , Internal.styleVars (( "--klar-time-grid-top", slots frame (at - frame.hours.from) ) :: vars)
+                        ]
+                        [ child ]
+
+                cover hour =
+                    gutter "klar-time-grid__now-hour"
+                        hour
+                        [ ( "--klar-time-grid-after", slots frame (minute - hour) ) ]
+                        (Html.span [ Internal.cls [ "klar-time-grid__now-cover" ] ] [])
+
+                before =
+                    (minute // 60) * 60
+            in
+            List.map cover (List.filter (\hour -> hour < frame.hours.to) [ before, before + 60 ])
+                ++ [ gutter "klar-time-grid__now-gutter" minute [] (Html.span [ Internal.cls [ "klar-time-grid__now-label" ] ] [ Html.text (Settings.time frame.settings now) ]) ]
 
         _ ->
-            Html.text ""
+            []
 
 
 {-| The minute of the day it is now, in a column of today, when the shown hours hold it.

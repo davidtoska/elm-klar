@@ -181,6 +181,23 @@ suite =
                 press board [ "ArrowDown" ]
                     |> Result.andThen (\before -> sendIn Locale.en handle (key "Enter") board before |> Result.map (\after -> Kanban.move cardIds stageIds before after |> Maybe.map Kanban.position))
                     |> Expect.equal (Ok (Just 1))
+        , test "a move that the application takes back is withdrawn in words, and nothing else changes" <|
+            \_ ->
+                let
+                    sent =
+                        press board [ "ArrowRight" ] |> Result.andThen (sendIn Locale.en handle (key "Enter") board)
+
+                    back =
+                        Result.map Kanban.withdraw sent
+                in
+                Expect.all
+                    [ \_ -> says Locale.en board "Order 1: move requested to In progress, position 1" sent
+                    , \_ -> says Locale.en board "Move cancelled. Order 1 stays in To do, position 1 of 2." back
+                    , \_ -> Result.map2 (Kanban.move cardIds stageIds) sent back |> Expect.equal (Ok Nothing)
+                    , \_ -> Expect.equal back (Result.map Kanban.withdraw back)
+                    , \_ -> Expect.equal (press board [ "ArrowRight" ]) (Result.map Kanban.withdraw (press board [ "ArrowRight" ]))
+                    ]
+                    ()
         , test "a refused destination names the full stage" <|
             \_ ->
                 press limited []

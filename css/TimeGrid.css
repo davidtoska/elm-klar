@@ -523,7 +523,7 @@
   pointer-events: none;
 }
 /* as wide as the hours and the columns, and no higher than the line, so the label can stay at the start of the line while the columns scroll sideways */
-.klar-time-grid__now-gutter {
+.klar-time-grid__now-gutter, .klar-time-grid__now-hour {
   position: absolute;
   inset-inline: calc(-1 * var(--klar-time-grid-gutter-w)) 0;
   inset-block-start: calc(var(--klar-time-grid-top) * var(--klar-time-grid-slot-h));
@@ -545,6 +545,17 @@
   color: var(--klar-danger);
   font-size: var(--klar-text-xs);
   font-variant-numeric: tabular-nums;
+}
+/* over the label of an hour (the first 16px of its row) while the label of now, 8px up and down from its line, reaches its digits: the height is then 16px, else 0 */
+.klar-time-grid__now-cover {
+  --_line: calc(var(--klar-time-grid-after) * var(--klar-time-grid-slot-h));
+  position: sticky;
+  z-index: calc(var(--klar-z-sticky) + 1);
+  inset-inline-start: 0;
+  flex: none;
+  inline-size: var(--klar-time-grid-gutter-w);
+  block-size: clamp(0px, 1000 * min(var(--_line) + 3px, 21px - var(--_line)), 16px);
+  background: var(--klar-surface);
 }/* ---- Month (TimeGrid.month): the days and the events in one grid area ------- The events layer and the days share the head height and the week height, so a lane of a week lines up with the day cells under it. */
 .klar-time-grid--month {
   --klar-time-grid-month-head-h: 32px;

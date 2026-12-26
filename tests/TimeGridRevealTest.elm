@@ -54,6 +54,13 @@ suite =
                     ( after [ RevealWaiting (waiting 2000 1), RevealDone 1000 ]
                     , goesOn [ RevealWaiting (waiting 2000 1), RevealDone 1000 ] (RevealAgain (waiting 2000 2))
                     )
+        , test "a place that an older reveal measured does not scroll the grid any more" <|
+            \_ ->
+                Expect.equal [ False, True, True ]
+                    [ goesOn [ RevealAsked (waiting 1000 1), RevealAsked (waiting 2000 1) ] (RevealFound 1000 { x = 0, y = 0 })
+                    , goesOn [ RevealAsked (waiting 1000 1), RevealAsked (waiting 2000 1) ] (RevealFound 2000 { x = 0, y = 336 })
+                    , goesOn [ RevealAsked (waiting 1000 1) ] (RevealFound 1000 { x = 0, y = 336 })
+                    ]
         , test "it gives up after a hundred tries" <|
             \_ -> goesOn [] (RevealWaiting (waiting 1000 100)) |> Expect.equal False
         ]

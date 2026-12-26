@@ -221,6 +221,25 @@ keyboardFlowTests =
                 Expect.equal
                     { drops = 1, last = Just { key = "b", to = 3, placed = [ "a", "c", "d", "b", "e" ] }, session = Nothing, note = Just (Dropped "b" 4 5) }
                     { drops = state.drops, last = state.last, session = state.session, note = state.note }
+        , test "withdraw says where the item is again, and only after a drop" <|
+            \_ ->
+                let
+                    dropped =
+                        run [ Lift (layout "b"), Step 1, Step 1, Drop keys ] fresh
+
+                    back =
+                        Machine.withdraw dropped
+
+                    held =
+                        run [ Lift (layout "b"), Step 1 ] fresh
+                in
+                Expect.all
+                    [ \_ -> Expect.equal { dropped | note = Just (Cancelled "b" 2 5) } back
+                    , \_ -> Expect.equal back (Machine.withdraw back)
+                    , \_ -> Expect.equal held (Machine.withdraw held)
+                    , \_ -> Expect.equal fresh (Machine.withdraw fresh)
+                    ]
+                    ()
         , test "dropping where it was is not a move" <|
             \_ ->
                 let
