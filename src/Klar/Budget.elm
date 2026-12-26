@@ -323,7 +323,9 @@ type Problem
     | MoneyProblem String Money.Problem
 
 
-{-| Explain a calculation problem in English or Norwegian Bokmål.
+{-| Explain a calculation problem in English or Norwegian Bokmål. It names the column by its
+key (the problem knows no header and no line); the budget itself marks the cell and names it
+by its header.
 -}
 problemText : Locale -> Problem -> String
 problemText language problem =

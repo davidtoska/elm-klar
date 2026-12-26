@@ -166,7 +166,10 @@
   scroll-padding-inline-start: var(--_pin-w, 0px);
   scroll-padding-inline-end: var(--_pin-end-w, var(--_menu-w, 0px));
   scroll-timeline: --klar-table-x x, --klar-table-y y;
-}/* The scroll area is where focus waits after "Try again" (never a tab stop). */
+}
+/* What is in a sticky cell is in sight already: without this the browser counts it as covered by its own cell and scrolls the table sideways when the focus comes back to it (a row menu that closes). */
+.klar-table__cell--pinned :is(a, button, input) { scroll-margin-inline-start: calc(-1 * var(--_pin-w, 0px)); }
+:is(.klar-table__td--menu, .klar-table__th--menu, .klar-table__cell--pinned-end) :is(a, button, input) { scroll-margin-inline-end: calc(-1 * var(--_pin-end-w, var(--_menu-w, 0px))); }/* The scroll area is where focus waits after "Try again" (never a tab stop). */
 .klar-table__scroll:focus { outline: none; }
 .klar-table__scroll:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; }
 .klar-table__edge {
@@ -518,6 +521,9 @@
     scroll-padding-inline-start: 0px;
     scroll-padding-inline-end: var(--_menu-w, 0px);
   }
+  .klar-table__cell--pinned :is(a, button, input) { scroll-margin-inline-start: 0px; }
+  .klar-table__cell--pinned-end :is(a, button, input) { scroll-margin-inline-end: 0px; }
+  :is(.klar-table__td--menu, .klar-table__th--menu) :is(a, button, input) { scroll-margin-inline-end: calc(-1 * var(--_menu-w, 0px)); }
 }/* ---- System columns: select, expand, row menu --------------------------- */
 .klar-table__td--select,
 .klar-table__th--select,

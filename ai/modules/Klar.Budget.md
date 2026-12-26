@@ -402,4 +402,6 @@ invalid or overflowing line makes the result an error instead of a partial total
 problemText : Locale.Locale -> Problem -> String
 ```
 
-Explain a calculation problem in English or Norwegian Bokmål.
+Explain a calculation problem in English or Norwegian Bokmål. It names the column by its
+key (the problem knows no header and no line); the budget itself marks the cell and names it
+by its header.

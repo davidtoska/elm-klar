@@ -124,9 +124,8 @@ test('as Vera the sheets have no inputs', { timeout: 120000 }, async () => {
   assert.equal(await page.evaluate(`!!document.getElementById('budget-save')`), false);
 });
 
-// The fault is in the library (FINDINGS, "The third final test"): .klar-budget__scroll has no scroll-padding for its
-// sticky column. The case runs and is reported as todo until the library has it; then the option goes.
-test('ledger-f3-1: at 390 px a cell the keyboard comes to is not under the account column', { timeout: 120000, todo: 'Klar.Budget needs scroll-padding for its sticky column' }, async () => {
+// .klar-budget__scroll keeps the width of its sticky column clear (scroll-padding).
+test('ledger-f3-1: at 390 px a cell the keyboard comes to is not under the account column', { timeout: 120000 }, async () => {
   await page.send('Network.clearBrowserCookies');
   await signIn(page, app.url, KARI, 'Dashboard');
   await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });

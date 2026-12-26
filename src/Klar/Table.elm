@@ -804,7 +804,8 @@ type State id
 {-| A table with nothing sorted, filtered or selected, on page 1 with 25 rows
 per page and normal density. The `String` is a DOM id and must be unique on
 the page. It is the id of the table's element and the prefix of the ids inside
-it (`"orders"` gives `"orders-search"` for the search box, for example).
+it (`"orders"` gives `"orders-search"` for the search box and `"orders-bulk"` for the bulk
+bar, for example), so give no dialog or field of your own such an id.
 -}
 init : String -> State id
 init arg1 =

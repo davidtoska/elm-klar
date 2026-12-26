@@ -22,7 +22,9 @@
   font-size: var(--klar-text-sm);
   color: var(--klar-text-muted);
 }
-.klar-budget__scroll { overflow-x: auto; }
+/* a field that gets the focus is scrolled clear of the sticky name and amount, not under them */
+.klar-budget__scroll { overflow-x: auto; scroll-padding-inline: 12rem 11rem; }
+.klar-budget__table :is(td:first-child, .klar-budget__result) :is(input, button) { scroll-margin-inline: -12rem -11rem; }/* there already */
 .klar-budget__table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .klar-budget__table th {
   background: var(--klar-surface-subtle);
@@ -81,6 +83,8 @@
 /* on a phone the name and the amount together would cover the columns between them: the name stays */
 @media (max-width: 767px) {
   .klar-budget__result { position: static; }
+  .klar-budget__scroll { scroll-padding-inline: 9rem 0px; }
+  .klar-budget__table :is(td:first-child, .klar-budget__result) :is(input, button) { scroll-margin-inline: -9rem 0px; }
   .klar-budget__cell:first-child { min-width: 9rem; }
 }
 .klar-budget__amount { display: flex; align-items: center; justify-content: flex-end; gap: var(--klar-space-3); white-space: nowrap; }
