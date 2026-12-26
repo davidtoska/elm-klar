@@ -151,11 +151,12 @@ test('J22 Chat: an answer grows in pieces, Stop keeps what was read, similar tic
   };
   const messages = async () => (await api(server.url, cookie, 'GET', `/api/tickets/${id}/assist`)).body.items;
 
-  // Watch the answer grow: more than two lengths are drawn before it is whole.
-  await page.evaluate('(() => { window.sizes = new Set(); new MutationObserver(() => window.sizes.add(document.querySelector("#assist-chat")?.innerText.length)).observe(document.body, { subtree: true, childList: true, characterData: true }); })()');
+  // Watch the answer grow: two unfinished texts at least are drawn before it is whole (it has three pieces or more).
+  await page.evaluate('(() => { window.texts = new Set(); new MutationObserver(() => window.texts.add(document.querySelector("#assist-chat")?.innerText ?? "")).observe(document.body, { subtree: true, childList: true, characterData: true }); })()');
   await ask('Summarise this ticket');
   await page.wait('document.querySelector("#assist-chat").innerText.includes("The customer waits for us.")', 'the end of the summary');
-  assert.ok((await page.evaluate('window.sizes.size')) > 3, 'it came in pieces');
+  const unfinished = (await page.evaluate('[...window.texts]')).filter(drawn => drawn.includes('Charged twice J22') && !drawn.includes('The customer waits for us.'));
+  assert.ok(new Set(unfinished.map(drawn => drawn.length)).size >= 2, `it came in pieces: ${JSON.stringify(unfinished)}`);
   assert.match(await chat(), /My card was charged twice for the invoice\./);
   assert.equal(await page.evaluate(`document.querySelector('${box}').value`), '', 'the box is empty again');
 

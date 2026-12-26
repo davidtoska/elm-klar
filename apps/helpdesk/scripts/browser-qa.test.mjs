@@ -63,6 +63,10 @@ async function choose(label, words) {
   await page.evaluate(`(() => { const c = ${control(label)}; c.focus(); c.click(); })()`);
   // Found and pressed in one step: the list is drawn again when its answer comes.
   await page.wait(`(o => !!o && (o.click(), true))(${words ? option(words) : 'document.querySelector("[role=option]")'})`, words ?? 'the choices');
+  // The list closes and gives the focus back to its field a frame later. A click on the next field before
+  // that, which no hand is fast enough for, would have its list closed by that focus.
+  await page.wait('!document.querySelector("[role=option]")', 'the list is closed');
+  await page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
 }
 
 async function makeTicket(cookie, subject, more = {}) {
