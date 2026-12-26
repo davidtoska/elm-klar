@@ -11,8 +11,10 @@ import Klar.Form as Form
 import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.Remote as Remote
+import Klar.Select as Select
 import Page.EventEdit as EventEdit
 import Page.EventEdit.Fields as Fields
+import Page.EventEdit.Guests as Guests
 import Page.EventEdit.Merge as Merge
 import Page.EventEdit.Rooms as Rooms
 import Page.EventEdit.Wall as Wall
@@ -36,6 +38,7 @@ stored =
     , visibility = "default"
     , description = ""
     , guests = [ "bob@example.com" ]
+    , named = [ Select.option "bob@example.com" "bob@example.com" ]
     , rooms = []
     }
 
@@ -121,4 +124,15 @@ suite =
                 merged { stored | title = "Planning", location = "Bergen", version = 2 } { draft | repeat = Wall.repeatFor { stored | rrule = "FREQ=DAILY;COUNT=2" }, repeatEdited = True }
                     |> Result.map (\m -> ( String.left 10 (sent m).rrule, m.repeatEdited, (sent m).location ))
                     |> Expect.equal (Ok ( "FREQ=DAILY", True, "Bergen" ))
+        , test "guests are shown by name on both sides, and theirs keep the names in the form" <|
+            \_ ->
+                let
+                    latest =
+                        { stored | version = 2, guests = [ "bob@example.com", "maya@example.com" ], named = [ Select.option "bob@example.com" "Bob", Select.option "maya@example.com" "Maya" ] }
+
+                    known =
+                        Guests.learn (Ok latest.named) draft
+                in
+                ( Guests.text known.names latest.guests, merged latest known |> Result.map (sent >> .guests) )
+                    |> Expect.equal ( "Bob, Maya", Ok latest.guests )
         ]

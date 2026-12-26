@@ -20,6 +20,14 @@ func named(tx *sql.Tx, ev object) (object, error) {
 	return ev, nil
 }
 
+// guestName is the name of a guest for the editor: the one of the invitation, else that of the person.
+func guestName(tx *sql.Tx, guest object) (name string) {
+	if name = str(guest["displayName"]); name == "" {
+		_ = tx.QueryRow(nameOfAddress, str(guest["email"]), str(guest["email"])).Scan(&name) // unknown: the address stands
+	}
+	return name
+}
+
 const nameOfAddress = `SELECT COALESCE((SELECT name FROM work_employees WHERE email=?),
 (SELECT json_extract(record,'$.name') FROM users WHERE email=?),'')`
 

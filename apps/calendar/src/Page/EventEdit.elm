@@ -52,6 +52,7 @@ import Page.EventEdit.Availability as Availability
 import Page.EventEdit.Fields as Fields exposing (Values, fields, fill, follow, form, newForm, prefill, startWall)
 import Page.EventEdit.FindTime as FindTime
 import Page.EventEdit.FindTimeView as FindTimeView
+import Page.EventEdit.Guests as Guests
 import Page.EventEdit.Merge as Merge
 import Page.EventEdit.Rooms as Rooms
 import Page.EventEdit.Scope as Scope
@@ -86,6 +87,7 @@ type alias Model =
     , keys : WriteKey.State
     , zones : Remote (List String)
     , found : Remote (List (Select.Option String))
+    , names : Guests.Names
     , location : Autocomplete.State String
     , sites : Remote (List (Select.Option String))
     , repeat : RecurrencePicker.State
@@ -111,6 +113,7 @@ type Msg
     | GotLatest (Result Failure Editor)
     | GotZones (Result Failure (List String))
     | GotGuests String (Result Failure (List (Select.Option String)))
+    | GotNames (Result Failure (List (Select.Option String)))
     | RetryGuests
     | LocationMsg (Autocomplete.Msg String)
     | GotSites (Result Failure (List (Select.Option String)))
@@ -136,6 +139,7 @@ init =
     , keys = WriteKey.init "event-editor"
     , zones = Remote.Loading
     , found = Remote.NotAsked
+    , names = Guests.none
     , location = Autocomplete.init (Form.domId fields.location)
     , sites = Remote.NotAsked
     , repeat = RecurrencePicker.init "event-repeat" (Date.fromEpochDay 0)
@@ -207,7 +211,12 @@ enter ctx query target model =
     in
     case target of
         Nothing ->
-            ( synced (Settings.locale ctx.settings) { fresh | form = prefill query (newForm ctx), base = Remote.NotAsked }, zonesCmd )
+            let
+                next =
+                    synced (Settings.locale ctx.settings) { fresh | form = prefill query (newForm ctx), base = Remote.NotAsked }
+            in
+            -- The guests of the address are addresses.
+            ( next, Cmd.batch (zonesCmd :: List.map (\guest -> EventEdit.colleagues guest GotNames) (Form.get fields.guests next.form)) )
 
         Just t ->
             ( { fresh | base = Remote.Loading }, Cmd.batch [ zonesCmd, EventEdit.get t.calendarId t.eventId GotBase ] )
@@ -452,7 +461,10 @@ step ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | found = Remote.settle model.found (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+                ( { model | found = Remote.settle model.found (Result.mapError Api.toProblem result) } |> Guests.learn result, Cmd.none, [] )
+
+        GotNames result ->
+            Guests.learn result model |> (\m -> ( { m | form = Fields.withNames m.names m.form }, Cmd.none, [] ))
 
         Save ->
             if saving model then
@@ -544,7 +556,7 @@ step ctx msg model =
         GotBase result ->
             case result of
                 Ok stored ->
-                    ( synced (Settings.locale ctx.settings) { model | base = Remote.Loaded stored, form = fillAt model stored, repeat = repeatFor stored, repeatEdited = False, rooms = Rooms.setChosen stored.rooms model.rooms }, Cmd.none, [] )
+                    ( synced (Settings.locale ctx.settings) { model | base = Remote.Loaded stored, form = fillAt model stored, repeat = repeatFor stored, repeatEdited = False, rooms = Rooms.setChosen stored.rooms model.rooms } |> Guests.learn (Ok stored.named), Cmd.none, [] )
 
                 Err failure ->
                     ( { model | base = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
@@ -586,7 +598,7 @@ step ctx msg model =
                     ( { model | rooms = rooms }, Cmd.map RoomsMsg cmd, [] )
 
         GotLatest result ->
-            ( { model | latest = Remote.settle model.latest (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+            ( { model | latest = Remote.settle model.latest (Result.mapError Api.toProblem result) } |> Guests.learn (Result.map .named result), Cmd.none, [] )
 
         GotZones result ->
             ( { model | zones = Remote.settle model.zones (Result.mapError Api.toProblem result) }, Cmd.none, [] )
@@ -654,7 +666,7 @@ synced locale model =
     { model
         | repeat = picker
         , form = Form.outside form problems model.form
-        , location = shownLocation model
+        , location = Fields.shownLocation model.form model.location
         , start =
             case startWall model.form of
                 Just start ->
@@ -664,18 +676,6 @@ synced locale model =
                     -- Half typed: the end follows from the last whole start.
                     model.start
     }
-
-
-{-| The location field shows the form's text when it was set from outside (a stored event, the
-quick dialog, a merge); while the user types, the two are already the same.
--}
-shownLocation : Model -> Autocomplete.State String
-shownLocation model =
-    if Autocomplete.text model.location == Form.get fields.location model.form then
-        model.location
-
-    else
-        Autocomplete.setText (Form.get fields.location model.form) model.location
 
 
 searchGuests : String -> Model -> ( Model, Cmd Msg )

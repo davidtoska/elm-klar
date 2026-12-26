@@ -175,17 +175,15 @@ changeDecoder =
         )
 
 
-{-| The sites with the floors that have rooms.
--}
 type alias Site =
-    { id : String, name : String, floors : List Int }
+    { id : String, name : String }
 
 
 sites : (Result Failure (List Site) -> msg) -> Cmd msg
 sites =
     Api.call { method = "GET", path = "api/sites", key = Nothing, body = Nothing }
         (Decode.field "items"
-            (Decode.list (Decode.map3 Site (Decode.field "id" Decode.string) (Decode.field "name" Decode.string) (Decode.field "floors" (Decode.list Decode.int))))
+            (Decode.list (Decode.map2 Site (Decode.field "id" Decode.string) (Decode.field "name" Decode.string)))
         )
 
 

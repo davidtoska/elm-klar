@@ -323,7 +323,7 @@ adminOnly =
 
 sites : Locale -> String
 sites =
-    t "Sites" "Kontorer"
+    t "Sites" "Steder"
 
 
 siteHelp : Locale -> String
@@ -333,22 +333,22 @@ siteHelp =
 
 addSite : Locale -> String
 addSite =
-    t "New site" "Nytt kontor"
+    t "New site" "Nytt sted"
 
 
 noSites : Locale -> String
 noSites =
-    t "There are no sites yet" "Det finnes ingen kontorer ennå"
+    t "There are no sites yet" "Det finnes ingen steder ennå"
 
 
 noSitesHelp : Locale -> String
 noSitesHelp =
-    t "Rooms and new people belong to a site, so add the first one here." "Rom og nye personer hører til et kontor, så legg til det første her."
+    t "Rooms and new people belong to a site, so add the first one here." "Rom og nye personer hører til et sted, så legg til det første her."
 
 
 noSitesHelpDialog : Locale -> String
 noSitesHelpDialog =
-    t "There are no sites yet. Add the first one on the Organisation page." "Det finnes ingen kontorer ennå. Legg til det første på siden Organisasjon."
+    t "There are no sites yet. Add the first one on the Organisation page." "Det finnes ingen steder ennå. Legg til det første på siden Organisasjon."
 
 
 address : Locale -> String

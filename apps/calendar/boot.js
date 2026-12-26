@@ -7,13 +7,15 @@
   } catch (e) {
     kept = null;
   }
-  // A screen reader reads the page, and its title, in the language of the root element.
+  // A screen reader reads the page, and its title, in the language of the root element. The cookie tells the server,
+  // which answers somebody who has not chosen a language in that of the page.
   function speak(text) {
     var locale = /^(nb|nn|no)\b/i.test(navigator.language || "") ? "nb" : "en";
     try {
       locale = JSON.parse(text).locale || locale;
     } catch (e) {}
     document.documentElement.lang = locale;
+    document.cookie = "northstar_language=" + (locale === "nb" ? "nb" : "en") + "; path=" + location.pathname.replace(/[^/]*$/, "") + "; max-age=31536000; samesite=lax";
   }
   speak(kept);
   var app = Elm.Main.init({

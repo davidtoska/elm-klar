@@ -102,12 +102,12 @@ var catalog = map[string][2]string{
 	"csvRecord":           {"Record", "Post"},
 	"csvRecordID":         {"Record id", "Post-id"},
 	"csvSummary":          {"Summary", "Sammendrag"},
-	"siteExists":          {"There is already a site with this name.", "Det finnes allerede et kontor med dette navnet."},
+	"siteExists":          {"There is already a site with this name.", "Det finnes allerede et sted med dette navnet."},
 	"roomExists":          {"%s already has a room with this name.", "%s har allerede et rom med dette navnet."},
 	"roomDepartments":     {"Choose the departments that may book the room.", "Velg avdelingene som kan booke rommet."},
 	"csvFloor":            {"Floor", "Etasje"},
 	"csvFeatures":         {"Equipment", "Utstyr"},
-	"csvPolicy":           {"Booking", "Booking"},
+	"csvPolicy":           {"Who may book", "Hvem kan booke"},
 	"csvComing":           {"Bookings next 7 days", "Bookinger neste 7 dager"},
 	"reportDate":          {"Choose the first and the last day.", "Velg første og siste dag."},
 	"reportTooLong":       {"A report covers at most %d days.", "En rapport dekker høyst %d dager."},
@@ -164,14 +164,21 @@ var catalog = map[string][2]string{
 	"ownCalendarStays":    {"Your own calendar stays on your list.", "Din egen kalender blir på listen din."},
 }
 
-// langOf is the language the person chose (withLanguage), otherwise the first language of
-// Accept-Language: nb, no and nn give Norwegian.
+// languageCookie holds the language the page is drawn in (boot.js writes it). Somebody who has not chosen a
+// language reads the page in the last one used in this browser, and the server has to answer in the same.
+const languageCookie = "northstar_language"
+
+// langOf is the language the person chose (withLanguage), otherwise that of the page, otherwise the first
+// language of Accept-Language: nb, no and nn give Norwegian.
 func langOf(r *http.Request) string {
 	if chosen, ok := r.Context().Value(languageKey{}).(string); ok {
 		return chosen
 	}
+	if page, err := r.Cookie(languageCookie); err == nil && oneOf(page.Value, preferenceLocales) {
+		return page.Value
+	}
 	tag := strings.ToLower(strings.TrimSpace(strings.Split(strings.Split(r.Header.Get("Accept-Language"), ",")[0], ";")[0]))
-	if tag == "nb" || tag == "no" || tag == "nn" || strings.HasPrefix(tag, "nb-") || strings.HasPrefix(tag, "no-") {
+	if tag == "nb" || tag == "no" || tag == "nn" || strings.HasPrefix(tag, "nb-") || strings.HasPrefix(tag, "no-") || strings.HasPrefix(tag, "nn-") {
 		return "nb"
 	}
 	return "en"

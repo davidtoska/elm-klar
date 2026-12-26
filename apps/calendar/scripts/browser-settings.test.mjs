@@ -387,7 +387,15 @@ test('a new company: the first account is administrator at once, makes the first
     await go('#/rooms/new', '#room-form');
     assert.equal(await page.evaluate("!!document.querySelector('#no-sites')"), false);
     await page.wait('!!document.querySelector("#room-site")', 'the site field');
+    // g1-1: the first room of a site may be on any floor.
     await choose('#room-site', 'Bergen');
+    await page.text('#room-name', 'Fløyen');
+    await page.text('#room-seats', '6');
+    await page.text('#room-floor', '3');
+    await checkPage(page, 'the form of the first room');
+    await page.click('#room-save');
+    await page.wait("/^#\\/rooms\\/(?!new)/.test(location.hash) && document.querySelector('main').innerText.includes('Fløyen')", 'the room on the third floor');
+    assert.deepEqual((await get('api/rooms')).items.map(r => [r.name, r.floor]), [['Fløyen', 3]]);
 
     // f3-4: the second account is an employee, and the directory knows the calendar and the clock.
     await register('Per Second', 'per@example.net');

@@ -19,6 +19,7 @@ module Copy.Rooms exposing
     , feature
     , features
     , floor
+    , floorHelp
     , floorName
     , minSeats
     , move
@@ -110,6 +111,11 @@ floorName l n =
     t l "Floor " "Etasje " ++ String.fromInt n
 
 
+floorHelp : Locale -> String
+floorHelp l =
+    t l "The number the building uses. A basement is -1." "Tallet bygningen selv bruker. En kjeller er -1."
+
+
 allFloors : Locale -> String
 allFloors l =
     t l "All floors" "Alle etasjer"
@@ -194,17 +200,17 @@ noRoomsYetHelp l =
 
 noSites : Locale -> String
 noSites l =
-    t l "There are no sites yet" "Det finnes ingen kontorer ennå"
+    t l "There are no sites yet" "Det finnes ingen steder ennå"
 
 
 noSitesHelp : Locale -> String
 noSitesHelp l =
-    t l "A room belongs to a site. Add the first site on the Organisation page." "Et rom hører til et kontor. Legg til det første kontoret på siden Organisasjon."
+    t l "A room belongs to a site. Add the first site on the Organisation page." "Et rom hører til et sted. Legg til det første stedet på siden Organisasjon."
 
 
 noSitesAsk : Locale -> String
 noSitesAsk l =
-    t l "A room belongs to a site. An administrator adds the sites." "Et rom hører til et kontor. En administrator legger til kontorene."
+    t l "A room belongs to a site. An administrator adds the sites." "Et rom hører til et sted. En administrator legger til stedene."
 
 
 toSites : Locale -> String

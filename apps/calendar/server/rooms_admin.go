@@ -177,7 +177,7 @@ func roomsListCSVRoute(c *Ctx) (any, error) {
 		if r.Active {
 			active = c.say("csvYes")
 		}
-		_ = w.Write([]string{csvGuard(r.Name), csvGuard(r.Site), strconv.Itoa(r.Floor), strconv.Itoa(r.Capacity), csvGuard(r.Features), r.Policy, strconv.Itoa(r.Coming), active})
+		_ = w.Write([]string{csvGuard(r.Name), csvGuard(r.Site), strconv.Itoa(r.Floor), strconv.Itoa(r.Capacity), c.wordsOf(featureWords, csvList(r.Features)), c.word(policyWords, r.Policy), strconv.Itoa(r.Coming), active})
 	}
 	w.Flush()
 	c.w.Header().Set("Content-Type", "text/csv; charset=utf-8")

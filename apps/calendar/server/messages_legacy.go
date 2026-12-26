@@ -14,7 +14,7 @@ import (
 type languageKey struct{}
 
 // withLanguage notes the language of the request once: the language the signed-in person chose in
-// Northstar, otherwise the browser's. It runs before any transaction, because the store has one
+// Northstar, otherwise that of langOf. It runs before any transaction, because the store has one
 // connection.
 func (a *application) withLanguage(r *http.Request) *http.Request {
 	lang := langOf(r)

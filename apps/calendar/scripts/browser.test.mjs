@@ -802,6 +802,25 @@ test('C15 events CSV: the file follows the filters and a title that starts with 
   assert.ok(!/(^|,)=/m.test(text), 'no cell starts with =');
 });
 
+test('g1-2 a dated address follows the calendar: Back from an event and a reload come to the period on screen', { timeout: 240000 }, async () => {
+  const shown = 'document.querySelector("main h1")?.textContent || ""';
+  await page.evaluate('location.hash = "#/day/2026-12-14"');
+  await page.wait(`/^14 December 2026/.test(${shown})`, 'the day');
+  const length = await page.evaluate('history.length');
+  await page.click('main button, main label', 'Week');
+  await page.wait('location.hash === "#/week/2026-12-14"', 'the address of the week');
+  await page.click('main button[aria-label^="Next"]');
+  await page.wait(`location.hash === '#/week/2026-12-21' && /^21 – 27 December 2026/.test(${shown})`, 'the address of the next week');
+  assert.equal(await page.evaluate('document.activeElement.getAttribute("aria-label")'), 'Next week', 'the focus stays on the button');
+  assert.equal(await page.evaluate('history.length'), length, 'the periods are no steps of Back');
+  await page.evaluate('location.hash = "#/people"');
+  await page.wait('document.querySelector("main h1")?.textContent === "People"', 'another page');
+  await page.evaluate('history.back()');
+  await page.wait(`location.hash === '#/week/2026-12-21' && /^21 – 27 December 2026/.test(${shown})`, 'Back');
+  await page.send('Page.reload');
+  await page.wait(`document.readyState === 'complete' && location.hash === '#/week/2026-12-21' && /^21 – 27 December 2026/.test(${shown})`, 'a reload');
+});
+
 // N8c: the event page, the pattern for detail pages. C2 with an event address, the guests
 // through VirtualList, Private for Cleo, Not found, the rule in both languages.
 const eventPageHash = (calendar, id) => `#/event/${encodeURIComponent(calendar)}/${encodeURIComponent(id)}`;

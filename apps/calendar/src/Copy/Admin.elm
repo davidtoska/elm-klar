@@ -234,7 +234,7 @@ action l key =
             t l "Changed working hours" "Endret arbeidstid"
 
         "site.create" ->
-            t l "Added a site" "La til et kontor"
+            t l "Added a site" "La til et sted"
 
         "site.update" ->
             t l "Changed a site" "Endret et sted"

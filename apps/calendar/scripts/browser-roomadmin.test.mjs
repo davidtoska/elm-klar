@@ -78,6 +78,7 @@ test('C4 the rooms list searches, filters, sorts, exports and survives a reload;
   await page.wait('!!document.querySelector("a[download=\'rooms.csv\']")', 'the file');
   const csv = await page.evaluate('decodeURIComponent(document.querySelector("a[download=\'rooms.csv\']").href)');
   assert.ok(csv.includes('Galdhøpiggen') && !csv.includes('Glittertind'), 'the searched rooms are in the file');
+  assert.match(csv, /Who may book[\s\S]*Whiteboard, Step-free",Everybody,/, 'in the words of the page');
   assert.deepEqual(problems(), []);
 });
 
@@ -92,7 +93,11 @@ test('C6 a new room: empty and taken names are refused at the field, and a restr
   const name = await field('Name');
   await fill(name, 'galdhøpiggen');
   await choose(await field('Site'), 'Oslo head office');
-  await choose(await field('Floor'), 'Floor 2');
+  const floor = await field('Floor');
+  await fill(floor, '201');
+  await page.key('Tab');
+  await page.wait(`document.querySelector(${JSON.stringify(floor)}).getAttribute('aria-invalid') === 'true'`, 'no such floor');
+  await fill(floor, '17'); // no room of the site is on it
   await fill(await field('Seats'), '7');
   await page.click('main label', 'Some departments');
   await page.wait(`${main}.includes('Departments')`, 'the departments');
@@ -104,7 +109,7 @@ test('C6 a new room: empty and taken names are refused at the field, and a restr
   await page.click('#room-save');
   await page.wait(`/#\\/rooms\\/(?!new)/.test(location.hash) && ${main}.includes('Test room')`, 'the page of the new room');
   const made = await roomNamed('Test room');
-  assert.deepEqual([made.capacity, made.floor, made.policy, made.active], [7, 2, 'open', true]);
+  assert.deepEqual([made.capacity, made.floor, made.policy, made.active], [7, 17, 'open', true]);
   await page.wait('document.querySelector("#room-history")?.innerText.length > 20', 'its history');
   await checkPage(page, 'the room');
   assert.deepEqual(problems(), []);

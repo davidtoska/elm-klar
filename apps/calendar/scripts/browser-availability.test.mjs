@@ -123,6 +123,14 @@ test('the end follows the start to another day, and what is saved with a warning
   await page.wait('/^#\\/event\\/.+\\/edit/.test(location.hash) && document.querySelector("main h1")?.textContent === "Edit event"', 'the page is the editor of the event');
   const stored = async () => (await page.evaluate("fetch('api/events?q=Clash%20A').then(r => r.json())")).items;
   assert.equal((await stored()).length, 1);
+  // g1-3: the guest is still named, here, after a reload and when the address of the page invites somebody.
+  const guests = `(${fieldOf('Guests')})?.parentElement.innerText || ''`;
+  await page.wait(`(${guests}).includes('Bob Hansen (bob@example.com)')`, 'the guest by name');
+  await as('ada@example.com', 'event/new?guest=' + encodeURIComponent(maya));
+  await page.wait(`(${guests}).includes('Maya Okafor (${maya})')`, 'the invited person by name');
+  const [clash] = await stored();
+  await as('ada@example.com', `event/${encodeURIComponent(clash.calendarId)}/${clash.eventId}/edit`);
+  await page.wait(`(${guests}).includes('Bob Hansen (bob@example.com)')`, 'the stored guest by name');
   await typeInto('Title', 'Clash A moved');
   await page.click('#event-form button', 'Save');
   await page.wait("fetch('api/events?q=Clash%20A%20moved').then(r => r.json()).then(d => d.total === 1)", 'stored');

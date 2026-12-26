@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,10 @@ func TestRoomNameUniquePerSite(t *testing.T) {
 
 func TestRoomFieldsAreChecked(t *testing.T) {
 	p := roomOffice(t)
+	for floor, status := range map[int]int{-5: 201, -1: 201, 0: 201, 3: 201, 200: 201, -6: 422, 201: 422} {
+		answer := p.write("POST", "/api/rooms", p.eve, newRoom(object{"name": "Floor " + strconv.Itoa(floor), "siteId": "bergen", "floor": floor}), status)
+		check(t, status == 201 || obj(answer["fields"])["floor"] != nil, "floor "+strconv.Itoa(floor)+" of a site without rooms")
+	}
 	bad := obj(p.write("POST", "/api/rooms", p.eve, object{"name": "", "siteId": "mars", "capacity": 0, "features": []string{"pool"}, "policy": "none", "maxMinutes": -1, "minNoticeMinutes": 999999}, 422)["fields"])
 	for _, key := range []string{"name", "siteId", "floor", "capacity", "features", "policy", "maxMinutes", "minNoticeMinutes"} {
 		check(t, bad[key] != nil, "the field is named: "+key)

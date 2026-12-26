@@ -382,7 +382,7 @@ func editorView(c *Ctx, cal *calendar, ev object) object {
 		if p["organizer"] == true || p["resource"] == true || strings.EqualFold(str(p["email"]), col.organizer) {
 			continue
 		}
-		guests = append(guests, object{"email": str(p["email"]), "name": str(p["displayName"]), "optional": p["optional"] == true,
+		guests = append(guests, object{"email": str(p["email"]), "name": guestName(c.tx, p), "optional": p["optional"] == true,
 			"response": first(str(p["responseStatus"]), "needsAction")})
 	}
 	view["guests"] = guests

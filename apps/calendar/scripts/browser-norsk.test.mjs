@@ -148,6 +148,22 @@ test('the approval of a task: opened in sight, not sent, sent, refused with a re
   assert.equal(problems().filter(e => !/409/.test(e.text || '')).length, 0);
 });
 
+test('somebody who has not chosen a language reads page and server in the same', { timeout: 120000 }, async () => {
+  await open('bob@example.com', 'settings'); // Norwegian, and the browser is English
+  await page.wait('document.documentElement.lang === "nb"', 'the page of Bob');
+  await page.evaluate("fetch('auth/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'dana@example.com' }) })");
+  assert.equal(await page.evaluate("fetch('api/session').then(r => r.json()).then(s => s.preferences.locale)"), undefined, 'Dana has not chosen');
+  await go('event/new');
+  await page.wait('!!document.querySelector("#event-editor-ends-on")', 'the editor');
+  await page.text('#event-editor-title', 'Språk');
+  await page.text('#event-editor-ends-on', '01.12.2026');
+  await page.key('Tab');
+  await page.click('#event-form button', 'Lagre');
+  await says('En hendelse varer minst 5 minutter.');
+  assert.equal(await page.evaluate("document.body.innerText.includes('An event lasts')"), false);
+  problems(); // the refused save
+});
+
 test('C9 the connections and a shared calendar', { timeout: 150000 }, async () => {
   await open('ada@example.com', 'import');
   await says('Tilkobling til Google Kalender');

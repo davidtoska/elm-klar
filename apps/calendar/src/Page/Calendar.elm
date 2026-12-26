@@ -692,11 +692,12 @@ returnFocus model =
 
 {-| An event was deleted: the one nearest to it gets the focus, and with none on screen the grid, or the
 button under the agenda. It is asked for with the dialogs that close, before the events are read again:
-later the dialogs would have the last word, and they only know the event that is gone.
+later the dialogs would have the last word, and they only know the event that is gone. The event leaves the screen
+in the same update.
 -}
 gone : Context -> Occurrence -> Model -> ( Model, Cmd Msg )
 gone ctx occ model =
-    ( { model | returnTo = Nothing }
+    ( { model | returnTo = Nothing, items = List.filter (\item -> Just (Served.key item) /= Maybe.map Served.key occ.served) model.items }
     , case ( model.mode, Gone.nearest occ (occurrences ctx.zone model |> List.filter (.date >> shows model)) ) of
         ( AgendaMode, next ) ->
             Klar.focus (next |> Maybe.map Agenda.openerId |> Maybe.withDefault Agenda.moreId) Focused

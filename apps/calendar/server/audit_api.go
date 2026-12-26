@@ -203,7 +203,7 @@ func auditCSVRoute(c *Ctx) (any, error) {
 			if a.open(readable) {
 				text = a.Text
 			}
-			_ = w.Write([]string{time.UnixMilli(a.At).In(loc).Format("2006-01-02 15:04:05"), csvGuard(actorOf(a.UserName, a.Detail)), csvGuard(a.User), a.Action, a.Entity, csvGuard(a.EntityID), csvGuard(text)})
+			_ = w.Write([]string{time.UnixMilli(a.At).In(loc).Format("2006-01-02 15:04:05"), csvGuard(actorOf(a.UserName, a.Detail)), csvGuard(a.User), csvGuard(c.actionWord(a.Action)), csvGuard(c.word(entityWords, a.Entity)), csvGuard(a.EntityID), csvGuard(text)})
 		}
 		if got += len(list.Items); len(list.Items) == 0 || got >= list.Total {
 			break

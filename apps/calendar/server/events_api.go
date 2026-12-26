@@ -369,7 +369,7 @@ func eventsCSVRoute(c *Ctx) (any, error) {
 			from, to = str(row["from"]), str(row["to"])
 		}
 		_ = w.Write([]string{from, to, csvGuard(str(row["title"])), csvGuard(str(row["calendar"])), csvGuard(str(row["organizerName"])),
-			yes(row["hasRoom"] == true), strconv.Itoa(row["attendeeCount"].(int)), csvGuard(str(row["response"])), yes(row["recurring"] == true)})
+			yes(row["hasRoom"] == true), strconv.Itoa(row["attendeeCount"].(int)), csvGuard(c.word(replyWords, str(row["response"]))), yes(row["recurring"] == true)})
 	}
 	w.Flush()
 	c.w.Header().Set("Content-Type", "text/csv; charset=utf-8")

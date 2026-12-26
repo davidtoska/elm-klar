@@ -293,6 +293,8 @@ test('the palette: week 51 lands on 14 December, an event is found on the server
 
 test('an event is deleted with the keys: the focus goes to the nearest one, in the week and in the agenda', { timeout: 120000 }, async () => {
   await open('ada@example.com', 'events');
+  // The nearest event comes after the one that goes, so its row in the agenda moves up.
+  assert.equal((await send('POST', 'api/events', { title: 'Right after', start: '2026-12-16T17:05', end: '2026-12-16T17:20', zone: 'Europe/Oslo' })).status, 201);
   for (const [view, title] of [['week/2026-12-16', 'Goes from the week'], ['agenda/2026-12-16', 'Goes from the agenda']]) {
     assert.equal((await send('POST', 'api/events', { title, start: '2026-12-16T17:00', end: '2026-12-16T17:30', zone: 'Europe/Oslo' })).status, 201);
     await load(view);
@@ -310,6 +312,7 @@ test('an event is deleted with the keys: the focus goes to the nearest one, in t
     // The dialogs give the focus back over some frames: it is still there after them.
     await new Promise(done => setTimeout(done, 400));
     assert.match(await page.evaluate('document.activeElement.id'), /^(calendar-grid-event-|occurrence-)/);
+    assert.match(await page.evaluate('document.activeElement.getAttribute("aria-label") || document.activeElement.innerText'), /Right after/, view);
   }
   assert.deepEqual(problems(), []);
 });

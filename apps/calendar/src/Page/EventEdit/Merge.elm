@@ -24,10 +24,10 @@ import Klar.Locale exposing (Locale)
 import Klar.Recurrence as Recurrence
 import Klar.RecurrencePicker as RecurrencePicker
 import Klar.Remote as Remote exposing (Remote)
-import Klar.Select as Select
 import Klar.Theme as Theme
 import Klar.TimePicker as TimePicker
 import Page.EventEdit.Fields as Fields
+import Page.EventEdit.Guests as Guests
 import Page.EventEdit.Rooms as Rooms
 import Page.EventEdit.Wall exposing (dateOf, endOf, orTime, repeatFor, ruleOf, startOf, timeOf)
 
@@ -38,6 +38,7 @@ type alias Draft a =
     { a
         | form : Form.State ()
         , base : Remote Editor
+        , names : Guests.Names
         , rooms : Rooms.State
         , repeat : RecurrencePicker.State
         , repeatEdited : Bool
@@ -62,7 +63,12 @@ parts =
     , inForm "start" Copy.starts (\l e -> stamp l e.allDay (startOf e)) (typedAt f.startDate f.startTime) (startOf >> setAt f.startDate f.startTime)
     , inForm "end" Copy.ends (\l e -> stamp l e.allDay (endOf e)) (typedAt f.endDate f.endTime) (endOf >> setAt f.endDate f.endTime)
     , inForm "zone" Copy.zone (\_ -> .zone) (\_ -> Form.get f.zone) (.zone >> Just >> Form.set f.zone)
-    , inForm "guests" Copy.guests (\_ -> .guests >> listed) (\_ -> Form.get f.guests >> listed >> Just) (\e -> Form.setOptions f.guests (List.map (\g -> Select.option g g) e.guests) >> Form.set f.guests e.guests)
+    , { key = "guests"
+      , label = Copy.guests
+      , stored = \_ draft e -> Guests.text draft.names e.guests
+      , typed = \_ draft -> Just (Guests.text draft.names (Form.get f.guests draft.form))
+      , take = \e draft -> { draft | form = Form.setOptions f.guests (List.map (Guests.option draft.names) e.guests) draft.form }
+      }
     , { key = "room"
       , label = Copy.Event.room
       , stored = \l draft e -> roomsText l draft e.rooms

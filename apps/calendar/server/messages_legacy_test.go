@@ -86,8 +86,15 @@ func TestNorwegianServerMessages(t *testing.T) {
 	expect(message("GET", "/calendar/v3/calendars/nobody", cleo, "nb", ""), "Finnes ikke.")
 	expect(message("POST", "/api/connections/google/sync", cleo, "nb", `{}`), "Koble til en konto først.")
 
+	// Not chosen: the server answers in the language the page is drawn in, whatever the browser's is.
+	expect(message("GET", "/calendar/v3/calendars/nobody", cleo+"; northstar_language=nb", "en-GB", ""), "Finnes ikke.")
+	expect(message("GET", "/api/occurrences?from=nonsense", cleo+"; northstar_language=nb", "en-GB", ""), "Noen felt må rettes.")
+	expect(message("GET", "/calendar/v3/calendars/nobody", cleo+"; northstar_language=en", "nb", ""), "Not Found")
+	expect(message("GET", "/calendar/v3/calendars/nobody", cleo+"; northstar_language=xx", "nn-NO", ""), "Finnes ikke.")
+
 	status, _, _ := h.send("PUT", "/api/preferences", cleo, map[string]string{"Content-Type": "application/json", "Idempotency-Key": "choose-nb"}, `{"locale":"nb"}`)
 	check(t, status == 200, "the choice is stored")
 	expect(message("POST", "/api/workplace/tasks", cleo, "en-GB", `{"title":"x"}`), "Bare ledere og administratorer kan tildele arbeid.")
 	expect(message("GET", "/api/occurrences?from=nonsense", cleo, "en-GB", ""), "Noen felt må rettes.")
+	expect(message("GET", "/api/occurrences?from=nonsense", cleo+"; northstar_language=en", "en-GB", ""), "Noen felt må rettes.")
 }

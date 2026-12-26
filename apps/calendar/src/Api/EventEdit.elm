@@ -29,6 +29,8 @@ import Klar.Select as Select
 import Url
 
 
+{-| `named` are the guests as the picker shows them.
+-}
 type alias Editor =
     { calendarId : String
     , id : String
@@ -45,6 +47,7 @@ type alias Editor =
     , visibility : String
     , description : String
     , guests : List String
+    , named : List (Select.Option String)
     , rooms : List String
     }
 
@@ -95,6 +98,7 @@ decoder =
         |> field "visibility" Decode.string
         |> field "description" Decode.string
         |> field "guests" (Decode.list (Decode.field "email" Decode.string))
+        |> field "guests" (Decode.list personDecoder)
         |> field "rooms" (Decode.list (Decode.field "id" Decode.string))
 
 
@@ -268,7 +272,16 @@ colleagues text =
 
 personDecoder : Decoder (Select.Option String)
 personDecoder =
-    Decode.map2 (\email name -> Select.option email (name ++ " (" ++ email ++ ")"))
+    Decode.map2
+        (\email name ->
+            Select.option email
+                (if name == "" || name == email then
+                    email
+
+                 else
+                    name ++ " (" ++ email ++ ")"
+                )
+        )
         (Decode.field "email" Decode.string)
         (Decode.field "name" Decode.string)
 

@@ -125,7 +125,9 @@ From `apps/calendar`: `npm run build`, `npm test` (Go, short mode), `npm run tes
 What the app is to do is in [SPEC.md](SPEC.md).
 
 `index.html` loads `main.js` and then `boot.js` (no inline script) under a Content-Security-Policy. The language, the mode and the
-density are kept on the server and in `localStorage` (`northstar.preferences`). The sign-in is throttled: 429 after five wrong
+density are kept on the server and in `localStorage` (`northstar.preferences`). `boot.js` also writes the language of the page to the cookie
+`northstar_language`: somebody who has not chosen a language, and a visitor, reads the page in the last one used in that browser, and the
+server answers in the same (`langOf`: the person's own choice, the page, the browser). The sign-in is throttled: 429 after five wrong
 passwords a minute.
 
 Events are rows: every route reads and writes them through `server/events_repo.go`, and a request for the list of calendars reads no
@@ -242,7 +244,7 @@ With `--simulate` (`npm start` passes it; `--simulate=false` stops it) one thing
 
 ### People and working hours (N13a)
 
-`server/people_list.go` has the directory, its CSV, one person and the change of the own working hours. In the client `Page/People/List.elm` follows `Page/Events.elm`, and `Page/People/Detail.elm` holds the page with `Hours.elm` for the form. The keys of that form are English words in both languages; the labels come from `Spec.label`. `Api/Csv.elm` is the CSV of any list.
+`server/people_list.go` has the directory, its CSV, one person and the change of the own working hours. In the client `Page/People/List.elm` follows `Page/Events.elm`, and `Page/People/Detail.elm` holds the page with `Hours.elm` for the form. The keys of that form are English words in both languages; the labels come from `Spec.label`. `Api/Csv.elm` is the CSV of any list. A file says what the page says, not the codes behind it: `server/file_words.go` has the words of rooms, replies and the audit log in both languages, and its test compares them with `src/Copy`.
 
 ### The dashboard (N18a)
 
@@ -366,8 +368,8 @@ Numbers of COMMON 2.2, counted 24 December 2026 (N23):
 | Seed | 50 000+ in the largest table | 214 165 dates of events, 70 778 attendees, 19 064 events, 30 000 tasks, 5 006 people, 80 rooms at the full size (16 Dec) | `KLAR_SEED_FULL=1 go test ./server -run TestSeedFullOnce -v` |
 | Roles / permissions | 4+ / 12+ | 5 organisation roles, 17 permissions, each checked for allowed and refused roles | `server/permissions.go` |
 | Demo users | 6+ | 7 (Gro is `demoMore` in `config.json`) | `config.json` |
-| Go tests | 60+, coverage 70 % | 230 (25 Dec); coverage 84.6 % (24 Dec, all of them, without `-short`, 194 s) | `go test ./server -cover` |
-| elm-test cases | 15+ | 174 | `npm run test:elm` |
+| Go tests | 60+, coverage 70 % | 232 (26 Dec); coverage 84.6 % (24 Dec, all of them, without `-short`, 194 s) | `go test ./server -cover` |
+| elm-test cases | 15+ | 175 | `npm run test:elm` |
 | Browser cases | 22+ | 149 in 23 files, DEMO at the full size among them | `grep -h '^test(' scripts/browser*.test.mjs` |
 | Performance | the budgets of the plan | all within budget in the table above, on a calm machine | `node scripts/perf.mjs` |
 | Largest Elm module / Go file | 800 / 600 | `Page/Rooms/Board.elm` 794 / `events_scope.go` 597 | `wc -l` |

@@ -607,8 +607,8 @@ Per screen (states follow COMMON 2.4 unless said):
 21. **Room detail.** Facts, policy, today's bookings, four tiles (booked hours this week,
     utilisation, average attendees against capacity, declined requests), 12-week heat map,
     history. Print door sign.
-22. **Room form.** Name, site and floor (two `Form.select` fields; the floor options depend
-    on the site), capacity, features (`Form.multiSelect`), policy (`Form.radio`),
+22. **Room form.** Name, site (`Form.select`), floor (a number from -5 to 200; since 26 Dec 2026,
+    calendar-g1-1), capacity, features (`Form.multiSelect`), policy (`Form.radio`),
     departments (shown when restricted), longest booking, shortest notice. Duplicate name on
     a site is a server field error.
 23. **Door sign.** Large name, capacity, the day's bookings; COMMON 1.19.

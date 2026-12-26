@@ -571,3 +571,22 @@ Month and Agenda, and only one when a person signs in; the page of a person wait
 board no longer sends a second one when the session arrives.
 
 Gap in Klar that was met: `ListItem.emptyState` is an attribute of every list and does nothing in `ListItem.list`, only in `viewRemote`.
+
+## The closing test (26 Dec 2026)
+
+Seven findings, all real, all faults of the application, and one that the browser files found on the way:
+
+- A list of choices made from what is there already cannot hold what is new. The floors of a room were those that had rooms and one more,
+  so the first room of a site could only be on floor 1. The floor is now a number, with the limits the server always had.
+- An address that names a period has to go along when the period changes. `Main.followCalendar` replaces a dated address (one step of Back
+  for the whole visit), and `addressChanged` knows an address that the calendar wrote itself and reads nothing again.
+- An identifier is not a name, once more: the guests of a stored event were addresses in the editor, in the two versions after a conflict
+  and after "Meet with". `Page.EventEdit.Guests` keeps the names that the picker, the stored event and the directory have told.
+- Page and server have to agree on the language of somebody who has not chosen one. The page used the last language of the browser, the
+  server the browser's own. The page now says which it is, in a cookie, so that it holds for links to files too.
+- A file is read by people: rooms, events and the audit log had the codes of the database in their CSV files.
+- One thing has one word: a site is "sted" in Norwegian everywhere, no longer "kontor" on some pages.
+- A `Badge` is one line of at most 260 px. A sentence does not fit; the label of a scheduled deadline is shorter in Norwegian.
+- After a delete in the agenda the focus was lost, or stood on the wrong row, when the nearest event came after the deleted one: the rows
+  had no keys, so every row below took over the element of the one above. The rows are a `ListItem.keyedList` now, and the event leaves
+  the screen in the update that asks for the focus.

@@ -1,4 +1,4 @@
-module Page.Calendar.State exposing (Model, Moving, clockMoved, entries, init, occurrences, openRoute, primaryId, replaceEntry, setChoices, showFocus, shownDate, signedOut)
+module Page.Calendar.State exposing (Model, Moving, clockMoved, entries, init, occurrences, openRoute, primaryId, replaceEntry, setChoices, showFocus, shownDate, shownRoute, signedOut)
 
 {-| What the calendar page holds, and what is read from it or put into it without a request.
 `Page.Calendar` has the messages.
@@ -135,6 +135,13 @@ occurrences zone model =
 shownDate : Model -> Date
 shownDate model =
     model.focus
+
+
+{-| The address of the period on screen.
+-}
+shownRoute : Model -> Route.Route
+shownRoute model =
+    Route.Dated model.mode model.focus
 
 
 {-| A dated address opens that period.

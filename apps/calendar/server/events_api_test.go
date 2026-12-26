@@ -118,3 +118,19 @@ func TestOrganiserHasAName(t *testing.T) {
 		check(t, item["organizerName"] == nil && item["organizer"] == "", "a busy block names nobody")
 	}
 }
+
+func TestEditorNamesTheGuests(t *testing.T) {
+	p := viewHost(t)
+	saved := p.write("POST", "/api/events", p.olga, meeting("Names", object{"guests": []object{{"email": "gus@example.org"}, {"email": "kari@partner.example"}}}), 201)
+	names := func(ev object) string {
+		out := []string{}
+		for _, g := range objects(ev["guests"]) {
+			out = append(out, str(g["email"])+"="+str(g["name"]))
+		}
+		return strings.Join(out, ",")
+	}
+	want := "gus@example.org=Gus Guest,kari@partner.example="
+	check(t, names(obj(saved["event"])) == want, "the answer of the save")
+	edit, _ := p.h.call("GET", "/api/events/olga@example.org/"+str(obj(saved["event"])["id"])+"/edit", p.olga, nil, 200)
+	check(t, names(edit) == want, "the stored event: "+names(edit))
+}

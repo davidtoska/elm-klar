@@ -1,4 +1,4 @@
-module Page.EventEdit.Fields exposing (Fields, Values, fields, fill, follow, form, newForm, prefill, startWall, toBody)
+module Page.EventEdit.Fields exposing (Fields, Values, fields, fill, follow, form, newForm, prefill, shownLocation, startWall, toBody, withNames)
 
 {-| The fields of the event editor and the three ways they get their first values: a new event,
 a stored one, and the text the quick dialog had.
@@ -6,6 +6,7 @@ a stored one, and the text the quick dialog had.
 
 import Api.EventEdit as EventEdit exposing (Editor)
 import Context exposing (Context)
+import Klar.Autocomplete as Autocomplete
 import Klar.Date as Date exposing (Date)
 import Klar.Form as Form
 import Klar.Form.Spec as Spec
@@ -14,6 +15,7 @@ import Klar.Locale as Locale
 import Klar.Select as Select
 import Klar.TimePicker as TimePicker
 import Klar.Validate as Validate
+import Page.EventEdit.Guests as Guests
 import Page.EventEdit.Wall exposing (dateOf, endOf, orHour, queryPairs, startOf, timeOf, timedText)
 
 
@@ -124,6 +126,13 @@ prefill query state =
     List.foldl apply state pairs
 
 
+{-| The guests of the form by the names that are known now.
+-}
+withNames : Guests.Names -> Form.State () -> Form.State ()
+withNames names state =
+    Form.setOptions fields.guests (List.map (Guests.option names) (Form.get fields.guests state)) state
+
+
 {-| The body of a save: the stored rule and calendar are kept, the version is the one the
 form was loaded at.
 -}
@@ -183,6 +192,18 @@ follow before state =
             state
 
 
+{-| The location field shows the form's text when it was set from outside (a stored event, the
+quick dialog, a merge); while the user types, the two are already the same.
+-}
+shownLocation : Form.State () -> Autocomplete.State String -> Autocomplete.State String
+shownLocation state shown =
+    if Autocomplete.text shown == Form.get fields.location state then
+        shown
+
+    else
+        Autocomplete.setText (Form.get fields.location state) shown
+
+
 newForm : Context -> Form.State ()
 newForm ctx =
     let
@@ -212,7 +233,7 @@ fill e state =
         |> Form.set fields.endDate (dateOf (endOf e))
         |> Form.set fields.endTime (orHour 10 (timeOf e.end))
         |> Form.set fields.zone (Just e.zone)
-        |> Form.setOptions fields.guests (List.map (\g -> Select.option g g) e.guests)
+        |> Form.setOptions fields.guests e.named
         |> Form.set fields.location e.location
         |> Form.set fields.visibility (Just e.visibility)
         |> Form.set fields.description e.description

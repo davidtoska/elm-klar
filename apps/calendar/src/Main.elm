@@ -499,7 +499,7 @@ update msg model =
             Enter.everything model
 
         CalendarMsg inner ->
-            Calendar.update (anyContext model) inner model.calendar |> lift (\s -> { model | calendar = s }) CalendarMsg
+            Calendar.update (anyContext model) inner model.calendar |> lift (\s -> { model | calendar = s }) CalendarMsg |> andThen followCalendar
 
         DialogsMsg inner ->
             Dialogs.update (anyContext model) inner model.dialogs |> lift (\s -> { model | dialogs = s }) DialogsMsg
@@ -583,9 +583,13 @@ addressChanged url shell shellCmd model =
         page =
             Route.page route
 
+        -- The address was written by `followCalendar`: the page is open and stands there already.
+        followed =
+            model.page == CalendarPage && CalendarState.shownRoute model.calendar == route
+
         calendar =
-            case route of
-                Dated mode date ->
+            case ( route, followed ) of
+                ( Dated mode date, False ) ->
                     CalendarState.openRoute mode date model.calendar
 
                 _ ->
@@ -597,7 +601,7 @@ addressChanged url shell shellCmd model =
         , if not (isSignedIn model) then
             Cmd.none
 
-          else if page == CalendarPage then
+          else if page == CalendarPage && not followed then
             Cmd.map CalendarMsg (Calendar.enter model.calendar)
 
           else if page == InvitationsPage then
@@ -616,6 +620,24 @@ addressChanged url shell shellCmd model =
                     ( next, Cmd.none )
             )
         |> andThen Enter.visitor
+
+
+{-| An address with a date follows the calendar to another view or period, so that Back and a reload come to
+what the person was looking at. It is replaced: Back does not go through every period. The plain address stays,
+and the calendar keeps its place behind it.
+-}
+followCalendar : Model -> ( Model, Cmd Msg )
+followCalendar model =
+    case model.route of
+        Dated _ _ ->
+            if CalendarState.shownRoute model.calendar == model.route then
+                ( model, Cmd.none )
+
+            else
+                ( model, Nav.replaceUrl model.key (Route.href (CalendarState.shownRoute model.calendar)) )
+
+        _ ->
+            ( model, Cmd.none )
 
 
 {-| The state a page or dialog returned, its commands, and what it asked of the shell.

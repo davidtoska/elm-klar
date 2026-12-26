@@ -49,7 +49,7 @@ import WriteKey
 type alias Fields =
     { name : Form.Field String
     , site : Form.Field (Maybe String)
-    , floor : Form.Field (Maybe Int)
+    , floor : Form.Field (Maybe Float)
     , capacity : Form.Field (Maybe Float)
     , features : Form.Field (List String)
     , policy : Form.Field (Maybe String)
@@ -63,12 +63,12 @@ form : Form.Form () Fields Values
 form =
     let
         make name site floor capacity features policy departments longest notice =
-            { name = name, siteId = site, floor = floor, capacity = round capacity, features = features, policy = policy, departments = departments, maxMinutes = round longest, minNotice = round notice }
+            { name = name, siteId = site, floor = round floor, capacity = round capacity, features = features, policy = policy, departments = departments, maxMinutes = round longest, minNotice = round notice }
     in
     Spec.define "room" Fields make
         |> Spec.with (Spec.text "Name" |> Spec.label Copy.name |> Spec.required |> Spec.serverKey "name")
         |> Spec.with (Spec.choice Ids.string "Site" |> Spec.label Copy.Rooms.site |> Spec.required |> Spec.serverKey "siteId")
-        |> Spec.with (Spec.choice Ids.int "Floor" |> Spec.label Copy.Rooms.floor |> Spec.required |> Spec.serverKey "floor")
+        |> Spec.with (Spec.number "Floor" |> Spec.label Copy.Rooms.floor |> Spec.range -5 200 |> Spec.whole |> Spec.required |> Spec.serverKey "floor")
         |> Spec.with (Spec.number "Seats" |> Spec.label Copy.capacity |> Spec.range 1 500 |> Spec.whole |> Spec.required |> Spec.serverKey "capacity")
         |> Spec.with (Spec.choices Ids.string "Equipment" |> Spec.label Copy.equipment |> Spec.serverKey "features")
         |> Spec.with (Spec.choice Ids.string "Who may book" |> Spec.label Copy.policyHelp |> Spec.required |> Spec.initial (Just "open") |> Spec.serverKey "policy")
@@ -103,7 +103,7 @@ parts =
       , typed = \_ sites state -> List.filter (\site -> Just site.id == Form.get fields.site state) sites |> List.head |> Maybe.map .name |> Maybe.withDefault ""
       , take = .siteId >> Just >> Form.set fields.site
       }
-    , { key = "floor", stored = \_ -> .floor >> String.fromInt, typed = \_ _ -> Form.get fields.floor >> Maybe.map String.fromInt >> Maybe.withDefault "", take = .floor >> Just >> Form.set fields.floor }
+    , { key = "floor", stored = \_ -> .floor >> String.fromInt, typed = \_ _ -> number fields.floor, take = .floor >> toFloat >> Just >> Form.set fields.floor }
     , { key = "capacity", stored = \_ -> .capacity >> String.fromInt, typed = \_ _ -> number fields.capacity, take = .capacity >> toFloat >> Just >> Form.set fields.capacity }
     , { key = "features", stored = \l -> .features >> equipment l, typed = \l _ -> Form.get fields.features >> equipment l, take = .features >> Form.set fields.features }
     , { key = "policy", stored = \l -> .policy >> Copy.policy l, typed = \l _ -> Form.get fields.policy >> Maybe.map (Copy.policy l) >> Maybe.withDefault "", take = .policy >> Just >> Form.set fields.policy }
@@ -215,22 +215,8 @@ update ctx msg model =
             let
                 ( state, cmd ) =
                     Form.update form inner model.form
-
-                site =
-                    Form.get fields.site state
             in
-            ( { model
-                | form =
-                    if site /= Form.get fields.site model.form && not (List.member (Form.get fields.floor state) (List.map Just (floorsOf site model))) then
-                        -- The other site has no such floor.
-                        Form.set fields.floor Nothing state
-
-                    else
-                        state
-              }
-            , Cmd.map FormMsg cmd
-            , []
-            )
+            ( { model | form = state }, Cmd.map FormMsg cmd, [] )
 
         Save ->
             let
@@ -320,32 +306,6 @@ update ctx msg model =
             enter model.id model |> (\( next, cmd ) -> ( next, cmd, [] ))
 
 
-{-| The floors of a site that have rooms, the one above them, and the one the room is on.
--}
-floorsOf : Maybe String -> Model -> List Int
-floorsOf site model =
-    let
-        known =
-            Remote.withDefault [] model.sites |> List.filter (\one -> Just one.id == site) |> List.concatMap .floors
-
-        own =
-            Remote.toMaybe model.base |> Maybe.map (\room -> ( Just room.siteId, room.floor ))
-    in
-    (((List.maximum known |> Maybe.withDefault 0) + 1) :: known)
-        ++ (case own of
-                Just ( ownSite, floor ) ->
-                    if ownSite == site && not (List.member floor known) then
-                        [ floor ]
-
-                    else
-                        []
-
-                Nothing ->
-                    []
-           )
-        |> List.sort
-
-
 
 -- VIEW
 
@@ -433,7 +393,7 @@ viewForm ctx model =
                 , Form.textInput v fields.name []
                 , FormLayout.grid 2
                     [ Form.select v fields.site (Remote.map (List.map (\site -> Select.option site.id site.name)) model.sites) [ Select.onRetry Retry ]
-                    , Form.select v fields.floor (Remote.Loaded (List.map (\n -> Select.option n (Copy.Rooms.floorName l n)) (floorsOf (Form.get fields.site model.form) model))) [ Select.disabled (Form.get fields.site model.form == Nothing) ]
+                    , Form.numberInput v fields.floor [ NumberInput.hint (Copy.Rooms.floorHelp l) ]
                     , Form.numberInput v fields.capacity []
                     , Form.multiSelect v fields.features (Remote.Loaded (List.map (\key -> Select.option key (Copy.Rooms.feature l key)) Copy.Rooms.features)) []
                     ]

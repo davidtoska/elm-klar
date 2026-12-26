@@ -129,7 +129,8 @@ view ctx config from days occurrences =
                             Just
                                 (Layout.stack [ Layout.gap 2 ]
                                     [ Text.heading (heading day)
-                                    , ListItem.list [ ListItem.bordered, ListItem.ariaLabel (heading day) ] (List.map (row day) occs)
+                                    , -- Keyed: the focus stays on its row when the one above is deleted.
+                                      ListItem.keyedList [ ListItem.bordered, ListItem.ariaLabel (heading day) ] (List.map (\o -> ( rowId day o, row day o )) occs)
                                     ]
                                 )
                 )

@@ -557,7 +557,7 @@ addComment =
 
 scheduled : Locale -> String
 scheduled =
-    t "Deadline scheduled; assignee invited" "Fristen er i kalenderen, og den ansvarlige er invitert"
+    t "Deadline scheduled; assignee invited" "Frist i kalenderen, ansvarlig invitert"
 
 
 eventElsewhere : Locale -> String
