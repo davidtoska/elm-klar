@@ -212,7 +212,7 @@ suite =
             , test "a panel on the page keeps watch only while no dialog is open, so it cannot pull focus out of one" <|
                 \_ ->
                     Css.rules
-                        |> String.contains ".klar-toasts--recover,.klar-modal-lock)) .klar-popover__popup:not(:has(.klar-popover__popup)) > .klar-modal__guard{animation: klar-focus-lost 1ms 60ms}"
+                        |> String.contains ".klar-toasts--recover,.klar-modal-lock)) .klar-popover__popup:not(:has(.klar-popover__popup)) > .klar-modal__guard{animation: klar-focus-lost 1ms var(--_wait,60ms)}"
                         |> Expect.equal True
             , test "a panel inside a dialog keeps watch for it" <|
                 \_ ->

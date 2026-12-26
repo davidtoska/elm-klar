@@ -150,7 +150,19 @@ focusOut related =
 
 element : String -> Encode.Value -> Encode.Value
 element id parent =
-    Encode.object [ ( "id", Encode.string id ), ( "className", Encode.string "" ), ( "parentElement", parent ) ]
+    Encode.object [ ( "id", Encode.string id ), ( "tagName", Encode.string "BUTTON" ), ( "className", Encode.string "" ), ( "parentElement", parent ) ]
+
+
+{-| The start of the watch in the layer (`Focus.strayed`), with this active element.
+-}
+watched : Encode.Value -> ( String, Encode.Value )
+watched active =
+    Event.custom "animationstart"
+        (Encode.object
+            [ ( "animationName", Encode.string "klar-focus-lost" )
+            , ( "target", Encode.object [ ( "ownerDocument", Encode.object [ ( "activeElement", active ) ] ) ] )
+            ]
+        )
 
 
 {-| A button in the popup of the case, with these extra fields (`isConnected`, `disabled`).
@@ -198,7 +210,7 @@ suiteFor c =
                         )
                         c.html
                     )
-        , test "a button of the list removed under focus (Chrome: still connected, no sourceCapabilities) keeps the list open" <|
+        , test "a button of the list removed under focus (Chrome: still connected, no sourceCapabilities) sends nothing: the page may be another one by then" <|
             \_ ->
                 fire anchor
                     ( "focusout"
@@ -209,8 +221,31 @@ suiteFor c =
                         ]
                     )
                     c.html
+                    |> Expect.err
+        , test "nor does the search box, taken away with the page" <|
+            \_ ->
+                fire anchor
+                    ( "focusout"
+                    , Encode.object
+                        [ ( "relatedTarget", Encode.null )
+                        , ( "sourceCapabilities", Encode.null )
+                        , ( "target", element (c.id ++ "-search") (element (c.id ++ "-popup") Encode.null) )
+                        ]
+                    )
+                    c.html
+                    |> Expect.err
+        , test "the watch that finds the focus on nothing keeps the list open" <|
+            \_ ->
+                fire [ Selector.class "klar-modal__guard" ] (watched Encode.null) c.html
                     |> Result.map c.isOpenAfter
                     |> Expect.equal (Ok True)
+        , test "the watch that finds it somewhere else closes the list" <|
+            \_ ->
+                closesWith (fire [ Selector.class "klar-modal__guard" ] (watched (element "save" Encode.null)) c.html)
+        , test "the watch that finds it in the field (the window lost it) does nothing" <|
+            \_ ->
+                fire [ Selector.class "klar-modal__guard" ] (watched (element c.id (element (c.id ++ "-anchor") Encode.null))) c.html
+                    |> Expect.err
         , test "a button of the list that was disabled under focus keeps the list open" <|
             \_ ->
                 fire anchor

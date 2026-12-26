@@ -235,7 +235,7 @@ viewPopup toMsg config t env data =
                 _ ->
                     t.loading
     in
-    View.viewLayer { close = toMsg Close, dismiss = toMsg Dismiss }
+    View.viewLayer { id = data.id, close = toMsg Close, dismiss = toMsg Dismiss, lost = toMsg FocusSearch }
         (Html.div
             [ Internal.cls [ "klar-popup", "klar-select__popup", "klar-tree-select__popup" ]
             , Attr.id (popupId data.id)

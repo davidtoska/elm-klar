@@ -28,6 +28,9 @@ gallery first used. If you built against a source checkout, change these before 
   `rejected` with an empty `problem` takes the marks of the row away.
 - `Table`, `ServerList`: a row that new data moves keeps the focus that was in it. In `WorkQueue`
   too, where leaving the page with the focus in the list no longer sends the next page a message.
+- `Select`, `MultiSelect`, `TreeSelect`, `Cascader`: a page that is replaced while the list is open
+  no longer sends the next page a message, and a button of the list that goes away gives the focus
+  to the search box in every browser.
 - `WorkQueue.focusSelected` for a record that is gone no longer takes the focus from a newer
   selection.
 - An open list, menu or calendar lies over the toasts, and the toasts keep clear of the last

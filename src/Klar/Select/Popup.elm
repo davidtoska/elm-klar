@@ -1650,6 +1650,12 @@ holdSearchFocus =
 `Klar.Internal.ChoicePopup.viewLayer`): `close` is its Escape, `dismiss` a tap on it on
 a touch screen.
 -}
-viewLayer : { close : msg, dismiss : msg } -> Html msg -> Html msg
+viewLayer : { id : String, close : msg, dismiss : msg, lost : msg } -> Html msg -> Html msg
 viewLayer msgs popup =
-    Popup.viewLayer (onKeydown { handled = [ ( "Escape", msgs.close ) ], passive = [] }) msgs.dismiss popup
+    Popup.viewLayer
+        { id = msgs.id
+        , keys = onKeydown { handled = [ ( "Escape", msgs.close ) ], passive = [] }
+        , dismiss = msgs.dismiss
+        , lost = msgs.lost
+        }
+        popup

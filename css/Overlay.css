@@ -74,23 +74,29 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
   height: 0;
   pointer-events: none;
 }
-:root:not(:has(.klar-modal__dialog:focus-within, .klar-palette__panel:focus-within, .klar-toasts:focus-within, .klar-popover__popup:focus-within, .klar-recover, .klar-toasts--recover))
+:root:not(:has(.klar-modal__dialog:focus-within, .klar-palette__panel:focus-within, .klar-toasts:focus-within, .klar-popover__popup:focus-within, .klar-toasts--recover))
   :is(.klar-modal__dialog:not(:has(.klar-popover__popup)), .klar-modal__dialog .klar-popover__popup:not(:has(.klar-popover__popup))) > .klar-modal__guard,
-:root:not(:has(.klar-modal__dialog:focus-within, .klar-palette__panel:focus-within, .klar-toasts:focus-within, .klar-popover__popup:focus-within, .klar-recover, .klar-toasts--recover, .klar-modal-lock))
+:root:not(:has(.klar-modal__dialog:focus-within, .klar-palette__panel:focus-within, .klar-toasts:focus-within, .klar-popover__popup:focus-within, .klar-toasts--recover, .klar-modal-lock))
   .klar-popover__popup:not(:has(.klar-popover__popup)) > .klar-modal__guard {
-  animation: klar-focus-lost 1ms 60ms;
+  animation: klar-focus-lost 1ms var(--_wait, 60ms);
 }/* A dialog takes focus back sooner: until then Escape does not reach it. It looks where focus is before it moves it, so a dialog that is just opening is left alone. */
-:root:not(:has(.klar-modal__dialog:focus-within, .klar-palette__panel:focus-within, .klar-toasts:focus-within, .klar-popover__popup:focus-within, .klar-recover, .klar-toasts--recover))
+:root:not(:has(.klar-modal__dialog:focus-within, .klar-palette__panel:focus-within, .klar-toasts:focus-within, .klar-popover__popup:focus-within, .klar-toasts--recover))
   .klar-modal__dialog:not(:has(.klar-popover__popup)) > .klar-modal__guard.klar-modal__guard {
-  animation-delay: 16ms;
+  animation-delay: var(--_wait, 16ms);
+}/* An open combobox list, and a list that looks for the row with the focus (both below), bring dropped focus back themselves, sooner than this. The guards give them time, but do not wait for ever: a list that is hidden runs no animation and never answers. */
+:root:has(.klar-recover, .klar-layer--through) :is(.klar-modal__dialog, .klar-popover__popup) > .klar-modal__guard {
+  --_wait: 500ms;
 }/* The guard of the toast stack is drawn only while the stack brings back the focus of a toast that went away, and it runs whatever has focus: it decides once. Focus on the body is brought back; focus anywhere else (a dialog the action opened, a field the application focused) ends the watch, so the stack never keeps the other guards waiting for good. */
 .klar-toasts > .klar-modal__guard {
   animation: klar-focus-lost 1ms 60ms;
-}/* A row with the focus that new data moved, and a MultiSelect that was made read-only or disabled while its list was open (Focus.recover): the guard decides once, after a toast that is on its way out, and the guards around it wait. */
+}/* A row with the focus that new data moved, and a MultiSelect that was made read-only or disabled while its list was open (Focus.recover): the guard decides once, after a toast that is on its way out, and the guards around it wait a while. */
 .klar-recover {
   position: absolute;
 }
 :root:not(:has(.klar-toasts--recover)) .klar-recover > .klar-modal__guard {
+  animation: klar-focus-lost 1ms 32ms;
+}/* An open combobox list (Focus.strayed): it runs when neither the field nor its list has the focus. */
+.klar-anchor:not(:focus-within) .klar-layer--through > .klar-modal__guard {
   animation: klar-focus-lost 1ms 32ms;
 }
 @keyframes klar-focus-lost {

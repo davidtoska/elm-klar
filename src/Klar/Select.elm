@@ -1708,7 +1708,7 @@ viewPopup toMsg config t env (State state) =
                     else
                         viewLoading t
     in
-    Popup.viewLayer { close = toMsg Close, dismiss = toMsg Dismiss }
+    Popup.viewLayer { id = state.id, close = toMsg Close, dismiss = toMsg Dismiss, lost = toMsg FocusSearch }
         (Html.div
             [ Internal.cls [ "klar-popup", "klar-select__popup" ]
             , Attr.id (popupId state.id)

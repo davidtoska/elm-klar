@@ -42,8 +42,9 @@ import Task
 pass-through variant `klar-layer klar-layer--through`. It takes no pointer events (only
 the popup does) and no click, so a press outside the list reaches its target: one click
 on Save in the footer of a drawer closes the list and saves. The list closes when focus
-leaves the field and the list (`onFocusLeave` on the wrapper). `keys` (the Escape of the
-list) stay on the layer.
+leaves the field and the list (`onFocusLeave` on the wrapper of the field with this `id`).
+`keys` (the Escape of the list) stay on the layer. Focus that was dropped because its element
+went away is `lost` (`Focus.strayed`): it goes back to the search box.
 
 On a touch screen (`hover: none` and `pointer: coarse`, see `Css.Base`) the layer takes
 the tap again and sends `dismiss`: iOS does not take focus from the search box on a tap
@@ -55,14 +56,14 @@ A modal layer that can hold a combobox (Modal, Popover, FilterBar) checks
 `listOpenInside` first, so one press outside closes only the list.
 
 -}
-viewLayer : Html.Attribute msg -> msg -> Html msg -> Html msg
-viewLayer keys dismiss popup =
+viewLayer : { id : String, keys : Html.Attribute msg, dismiss : msg, lost : msg } -> Html msg -> Html msg
+viewLayer options popup =
     Html.div
         [ Internal.cls [ "klar-layer", "klar-layer--through" ]
-        , Events.onClick dismiss
-        , keys
+        , Events.onClick options.dismiss
+        , options.keys
         ]
-        [ popup ]
+        [ popup, Focus.strayed (anchorId options.id) { lost = options.lost, left = options.dismiss } ]
 
 
 {-| Whether focus (`target.ownerDocument.activeElement` of the event) is in the open
@@ -108,11 +109,12 @@ so does a `focusout` after which the focused element is still inside: the window
 focus (another window, the address bar, DevTools), and the search box keeps it for when
 the user comes back.
 
-A button of the list (Select all, Clear all, Try again) that loses focus to nothing
-because it was taken out of the page (`isConnected` is false, or in Chrome, which fires
-the event before the removal, `sourceCapabilities` is null: no user input moved focus) or
-disabled under the focus (Try again makes way for the loading rows) sends `lost` instead: focus goes back to the
-search box and the list stays open. A press outside while such a button has focus (it
+An element that is taken out of the page (`isConnected` is false, or in Chrome, which fires
+the event before the removal, `sourceCapabilities` is null: no user input moved focus) sends
+nothing, as the whole page may be going away and the next one would get the message. When only
+a button of the list went away (Clear all, Try again), `Focus.strayed` in the layer finds
+that afterwards. A button that was disabled under the focus sends `lost`: focus goes back to
+the search box and the list stays open. A press outside while such a button has focus (it
 loses focus to nothing too, but is still there) is `left`.
 
 This is how the list closes on a press outside it, with no click-away layer that would
@@ -124,11 +126,14 @@ the user put it.
 focusLeft : { anchor : String, popup : String, search : String } -> { left : msg, lost : msg } -> Decode.Decoder msg
 focusLeft ids msgs =
     Decode.map4
-        (\related stillHere fromButton removed ->
+        (\related stillHere disabledButton removed ->
             if related == Just True || stillHere then
                 Decode.fail "focus stays inside"
 
-            else if related == Nothing && fromButton && removed then
+            else if related == Nothing && removed then
+                Decode.fail "taken out of the page"
+
+            else if related == Nothing && disabledButton then
                 Decode.succeed msgs.lost
 
             else
@@ -141,15 +146,15 @@ focusLeft ids msgs =
             ]
         )
         (Decode.oneOf
-            [ Decode.map2 (\inPopup id -> inPopup && id /= ids.search)
+            [ Decode.map3 (\inPopup id disabled -> inPopup && id /= ids.search && disabled)
                 (Decode.field "target" (Focus.isInside ids.popup))
                 (Decode.oneOf [ Decode.at [ "target", "id" ] Decode.string, Decode.succeed "" ])
+                (Decode.oneOf [ Decode.at [ "target", "disabled" ] Decode.bool, Decode.succeed False ])
             , Decode.succeed False
             ]
         )
-        (Decode.map3 (\gone disabled byScript -> gone || disabled || byScript)
+        (Decode.map2 (\gone byScript -> gone || byScript)
             (Decode.oneOf [ Decode.at [ "target", "isConnected" ] Decode.bool |> Decode.map not, Decode.succeed False ])
-            (Decode.oneOf [ Decode.at [ "target", "disabled" ] Decode.bool, Decode.succeed False ])
             -- Chrome fires the focusout of a removed element while it is still in
             -- the page; its sourceCapabilities is null there, and an object for a
             -- press of the user (the field is missing in other browsers)

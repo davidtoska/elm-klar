@@ -344,6 +344,8 @@ recoverTests =
                 String.lines Css.rules
                     |> List.filter (String.contains ".klar-modal__guard{animation: klar-focus-lost")
                     |> List.filter (\rule -> not (String.startsWith ".klar-toasts > " rule))
+                    -- the watch of an open list is no guard: it acts on its own list only
+                    |> List.filter (\rule -> not (String.contains ".klar-layer--through > " rule))
                     |> Expect.all
                         [ List.isEmpty >> Expect.equal False
                         , List.all (String.contains ".klar-toasts--recover") >> Expect.equal True

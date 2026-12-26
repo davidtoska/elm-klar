@@ -1962,7 +1962,7 @@ viewPopup toMsg config t env (State state) =
     -- through, so one click on a button outside the list (Save in the footer
     -- of a drawer) both closes the list (the focus leaves the field, see
     -- onFocusLeave in view) and presses the button.
-    Popup.viewLayer { close = toMsg Close, dismiss = leave }
+    Popup.viewLayer { id = state.id, close = toMsg Close, dismiss = leave, lost = toMsg FocusSearch }
         (Html.div
             [ Internal.cls [ "klar-popup", "klar-select__popup" ]
             , Attr.id (popupId state.id)

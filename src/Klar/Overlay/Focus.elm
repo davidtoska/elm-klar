@@ -3,6 +3,7 @@ module Klar.Overlay.Focus exposing
     , insidePopup, isInside
     , guard, Guard(..), lostDecoder, settle, letGo
     , Held, hold, left, Found(..), recover
+    , strayed
     , look, lookout, lookedDecoder, giveBack, giveBackNow, pageLookout
     )
 
@@ -41,6 +42,11 @@ would get it. So the list remembers what has the focus and where it was drawn (`
 `left`), and a view that draws it in another place looks afterwards (`recover`).
 
 @docs Held, hold, left, Found, recover
+
+
+# Focus that fell out of an open list
+
+@docs strayed
 
 
 # Focus after a surface closed
@@ -243,7 +249,8 @@ type Found
 {-| Looks once where the focus is, a moment after it is drawn, and says it against the
 element with this id. Focus that the application or a closing menu moved in the same update
 is there by then. Stop drawing it on any answer: the guards of the dialogs and the popovers
-wait for it. It needs no place of its own; `settle` is the same for the toasts.
+wait a while for it (not for ever: it says nothing while the list is hidden, with
+`display: none`). It needs no place of its own; `settle` is the same for the toasts.
 -}
 recover : String -> (Found -> msg) -> Html msg
 recover ownerId toMsg =
@@ -251,31 +258,63 @@ recover ownerId toMsg =
         [ Html.span
             [ Internal.cls [ "klar-modal__guard" ]
             , Attr.attribute "aria-hidden" "true"
-            , Event.on "animationstart"
-                (Decode.map3
-                    (\_ dropped within ->
-                        toMsg
-                            (if dropped then
-                                Dropped
-
-                             else if within then
-                                Within
-
-                             else
-                                Elsewhere
-                            )
-                    )
-                    focusLost
-                    onBody
-                    (Decode.oneOf
-                        [ Decode.at [ "target", "ownerDocument", "activeElement" ] (isInside ownerId)
-                        , Decode.succeed False
-                        ]
-                    )
-                )
+            , Event.on "animationstart" (focusLost |> Decode.andThen (\_ -> find ownerId) |> Decode.map toMsg)
             ]
             []
         ]
+
+
+find : String -> Decoder Found
+find ownerId =
+    Decode.map2
+        (\dropped within ->
+            if dropped then
+                Dropped
+
+            else if within then
+                Within
+
+            else
+                Elsewhere
+        )
+        onBody
+        (Decode.oneOf
+            [ Decode.at [ "target", "ownerDocument", "activeElement" ] (isInside ownerId)
+            , Decode.succeed False
+            ]
+        )
+
+
+{-| Drawn in the layer of an open combobox list for as long as it is open. The stylesheet runs
+the animation once the focus is not in the field and its list (the element with this id): `lost`
+when it is on nothing (the button that had it was taken out of the list, or disabled), `left`
+when something else has it (the list was drawn again after the page or the dialog around it had
+gone away). The `focusout` of an element that is taken out says neither: the page may be
+another one by then.
+-}
+strayed : String -> { lost : msg, left : msg } -> Html msg
+strayed ownerId msgs =
+    Html.span
+        [ Internal.cls [ "klar-modal__guard" ]
+        , Attr.attribute "aria-hidden" "true"
+        , Event.on "animationstart"
+            (focusLost
+                |> Decode.andThen (\_ -> find ownerId)
+                |> Decode.andThen
+                    (\found ->
+                        case found of
+                            Dropped ->
+                                Decode.succeed msgs.lost
+
+                            Within ->
+                                Decode.fail "only the window lost the focus"
+
+                            Elsewhere ->
+                                Decode.succeed msgs.left
+                    )
+            )
+        ]
+        []
 
 
 {-| What a guard watches for.

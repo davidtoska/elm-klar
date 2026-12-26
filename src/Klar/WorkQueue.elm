@@ -350,7 +350,7 @@ update msg (State state) =
             )
 
         Choose key ->
-            ( State { state | selected = Just key, pane = DetailPane, focused = Nothing, recentKeys = KeyBindings.nothingRecent, toggled = Nothing }
+            ( State { state | selected = Just key, pane = DetailPane, focused = stillHeld state.id (Just key) state.focused, recentKeys = KeyBindings.nothingRecent, toggled = Nothing }
             , focusShownDetail state.id (Dom.focus (partId state.id "item" key))
             )
 
@@ -358,7 +358,7 @@ update msg (State state) =
             ( State { state | pane = ListPane }, focusRow state.id state.selected )
 
         FocusSelected key ->
-            ( State { state | pane = ListPane, focused = Nothing }, focusRow state.id key )
+            ( State { state | pane = ListPane, focused = stillHeld state.id key state.focused }, focusRow state.id key )
 
         RowNotDrawn key ->
             -- The answer comes a frame later: by then the application may have selected
@@ -459,6 +459,24 @@ detailId id =
 backId : String -> String
 backId id =
     id ++ "-back"
+
+
+{-| What has the focus once the row with this key gets it. A row that has it already sends no
+`focusin` for that, so it stays the one that is watched; another row is forgotten, so that it
+does not take the focus back when new data moved it.
+-}
+stillHeld : String -> Maybe String -> Maybe Focus.Held -> Maybe Focus.Held
+stillHeld id key focused =
+    case focused of
+        Just held ->
+            if key == Just held.key then
+                Just { held | element = partId id "item" held.key }
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
 
 
 {-| Focus the row with this key, or the queue's region when it is not drawn.

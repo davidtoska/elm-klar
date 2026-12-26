@@ -6,10 +6,13 @@
 //   guest    an address typed into a creatable MultiSelect and left with Tab is a value
 //   grid     the message of a marked cell in the last column is whole, inside the window (1280
 //            and 390 px)
-//   queue    a focusSelected whose row went away does not take the focus from a newer one
+//   queue    a focusSelected whose row went away does not take the focus from a newer one; a row
+//            that was clicked, opened with Enter or asked for again keeps the focus when it moves
 //   table    a row that new data moves keeps the focus, on its menu button and on the row itself;
-//            focus that the page sends in the same update stays where it was sent
-//   leave    a page drawn instead of a list with the focus in it gets no message of that list
+//            focus that the page sends in the same update stays where it was sent; a table that
+//            is hidden when its row moves does not keep a dialog from taking back lost focus
+//   leave    a page drawn instead of a list with the focus in it gets no message of that list,
+//            nor of an open Select, MultiSelect, TreeSelect or Cascader, whatever had the focus
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -30,6 +33,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar
 import Klar.Button as Button
+import Klar.Cascader as Cascader
 import Klar.CommentThread as Thread
 import Klar.DataGrid as Grid
 import Klar.Ids as Ids
@@ -37,12 +41,14 @@ import Klar.Menu as Menu
 import Klar.Modal as Modal
 import Klar.MultiSelect as MultiSelect
 import Klar.Overlay as Overlay
+import Klar.Picking as Picking
 import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Klar.TreeSelect as TreeSelect
 import Klar.WorkQueue as WorkQueue
 import Process
 import Task
@@ -65,6 +71,11 @@ type alias Model =
     , table : Table.State String
     , away : Bool
     , strays : Int
+    , kind : Select.State String
+    , site : TreeSelect.State TreeSelect.Single String
+    , place : Cascader.State String
+    , hidden : Bool
+    , vanished : Bool
     }
 
 
@@ -86,6 +97,12 @@ type Msg
     | LeaveSoon
     | Leave
     | Stray ()
+    | KindMsg (Select.Msg String)
+    | SiteMsg (TreeSelect.Msg String)
+    | PlaceMsg (Cascader.Msg String)
+    | FocusAgain
+    | Hide
+    | Vanish
     | NoOp
 
 
@@ -132,6 +149,11 @@ main =
                   , table = Table.init "orders"
                   , away = False
                   , strays = 0
+                  , kind = Select.init "kind"
+                  , site = TreeSelect.init "site" TreeSelect.single
+                  , place = Cascader.init "place"
+                  , hidden = False
+                  , vanished = False
                   }
                 , Cmd.none
                 )
@@ -218,7 +240,22 @@ update msg model =
             Table.update inner model.table |> Tuple.mapBoth (\s -> { model | table = s }) (Cmd.map TableMsg)
 
         SortSoon away ->
-            ( model, later 600 (Sort away [ "d", "a", "b", "c" ]) )
+            ( model
+            , Cmd.batch
+                [ later 600 (Sort away [ "d", "a", "b", "c" ])
+                , if String.contains "again" model.page then
+                    later 400 FocusAgain
+
+                  else if String.contains "hide" model.page then
+                    later 400 Hide
+
+                  else if String.contains "twice" model.page then
+                    later 1200 (Sort away [ "b", "d", "c", "a" ])
+
+                  else
+                    Cmd.none
+                ]
+            )
 
         Sort away order ->
             ( { model | order = order }
@@ -235,6 +272,24 @@ update msg model =
         Leave ->
             ( { model | away = True }, Cmd.none )
 
+        KindMsg inner ->
+            Select.update inner model.kind |> Tuple.mapBoth (\s -> { model | kind = s }) (Cmd.map KindMsg)
+
+        SiteMsg inner ->
+            TreeSelect.update inner model.site |> Tuple.mapBoth (\s -> { model | site = s }) (Cmd.map SiteMsg)
+
+        PlaceMsg inner ->
+            Cascader.update inner model.place |> Tuple.mapBoth (\s -> { model | place = s }) (Cmd.map PlaceMsg)
+
+        FocusAgain ->
+            ( model, Cmd.map QueueMsg (WorkQueue.focusSelected model.queue) )
+
+        Hide ->
+            ( { model | hidden = True }, Cmd.none )
+
+        Vanish ->
+            ( { model | vanished = True }, Cmd.none )
+
         Stray _ ->
             ( { model | strays = model.strays + 1 }, Cmd.none )
 
@@ -249,7 +304,17 @@ view model =
         , Overlay.host
             { attributes = []
             , page = page model
-            , overlays = [ Modal.view ModalMsg [] model.modal "Tags of the order" [ tagField model ] ]
+            , overlays = [ Modal.view ModalMsg [] model.modal "Tags of the order"
+                    (if not (String.contains "hide" model.page) then
+                        [ tagField model ]
+
+                     else if model.vanished then
+                        [ Html.text "Gone" ]
+
+                     else
+                        [ Button.view [ Button.id "vanish", Button.onClick Vanish ] "Vanish" ]
+                    )
+                ]
             }
         ]
 
@@ -310,6 +375,18 @@ page model =
                     model.queue
                 )
 
+          else if starts "leave-multi" then
+            Html.map identity (tagField model)
+
+          else if starts "leave-select" then
+            Html.map identity <| Select.view KindMsg [ Select.label "Kind", Select.remote (Remote.Failed (Remote.problem Remote.network)), Select.onRetry NoOp ] model.kind
+
+          else if starts "leave-tree" then
+            Html.map SiteMsg <| TreeSelect.view identity [ TreeSelect.label "Site", TreeSelect.nodes [ Picking.leaf Ids.string "oslo" "Oslo" ] ] model.site
+
+          else if starts "leave-cascader" then
+            Html.map PlaceMsg <| Cascader.view identity [ Cascader.label "Place", Cascader.nodes [ Picking.leaf Ids.string "oslo" "Oslo" ] ] model.place
+
           else
             Html.map TableMsg
                 (Table.view identity
@@ -329,6 +406,7 @@ page model =
 
     else if starts "queue" then
         [ Button.view [ Button.id "decide", Button.onClick Decide ] "Decide"
+        , Button.view [ Button.id "soon", Button.onClick (SortSoon False) ] "Sort soon"
         , WorkQueue.view QueueMsg
             []
             { label = "Cases"
@@ -344,15 +422,26 @@ page model =
 
     else
         [ Button.view [ Button.id "soon", Button.onClick (SortSoon (String.contains "away" model.page)) ] "Sort soon"
-        , Table.view TableMsg
-            [ Table.columns [ Table.text (Table.columnId "id") "Order" .id [] ]
-            , Table.remote (Remote.Loaded (List.map (\id -> { id = id }) model.order))
-            , Table.rowId Ids.string .id
-            , Table.selectable
-            , Table.ariaLabel "Orders"
-            , Table.rowActions (\_ -> [ Menu.item "Open" NoOp ])
+        , Button.view [ Button.id "ask", Button.onClick Ask ] "Ask"
+        , Html.div
+            [ Attr.style "display"
+                (if model.hidden then
+                    "none"
+
+                 else
+                    "block"
+                )
             ]
-            model.table
+            [ Table.view TableMsg
+                [ Table.columns [ Table.text (Table.columnId "id") "Order" .id [] ]
+                , Table.remote (Remote.Loaded (List.map (\id -> { id = id }) model.order))
+                , Table.rowId Ids.string .id
+                , Table.selectable
+                , Table.ariaLabel "Orders"
+                , Table.rowActions (\_ -> [ Menu.item "Open" NoOp ])
+                ]
+                model.table
+            ]
         ]
 `;
 
@@ -504,11 +593,59 @@ test('what the closing round found', { timeout: 400000 }, async t => {
     }
   });
 
-  for (const [query, focus] of [['leave', '#orders-row-1'], ['leave-queue', '#cases-item-b']]) {
-    await t.test(`${query}: the next page gets no message of the list`, async () => {
+  const first = text => b.wait(`document.querySelector('.klar-work-queue__list li').textContent.includes('Case ${text}')`, `case ${text} first`);
+  const give = {
+    'a click': async () => b.click('#cases-item-d'),
+    Enter: async () => { await b.evaluate(`document.querySelector('#cases-item-d').focus()`); await b.key('Enter'); },
+    'an arrow key': async () => { await b.click('#cases-item-c'); await b.key('ArrowDown'); },
+  };
+  for (const [query, how] of [['queue-twice', 'a click'], ['queue-twice', 'Enter'], ['queue-twice', 'an arrow key'], ['queue-again', 'an arrow key'], ['queue-again', 'a click']]) {
+    await t.test(`${query}: the row that got the focus with ${how} keeps it when it moves`, async () => {
       await go(query);
       await b.click('#soon');
-      await b.evaluate(`document.querySelector('${focus}').focus()`);
+      await give[how]();
+      await wait(100);
+      assert.equal(await focused(), 'cases-item-d', 'before');
+      await first('d');
+      await wait(250);
+      assert.equal(await focused(), 'cases-item-d', 'moved to the top');
+      if (query === 'queue-twice') {
+        await first('b');
+        await wait(250);
+        assert.equal(await focused(), 'cases-item-d', 'moved once more');
+      }
+    });
+  }
+
+  await t.test('queue: a narrow queue keeps the focus in the detail when the row moves', async () => {
+    await go('queue-twice', 390);
+    await b.click('#soon');
+    await b.click('#cases-item-d');
+    await first('b');
+    await wait(250);
+    assert.equal(await focused(), 'cases-detail');
+  });
+
+  const open = id => async () => {
+    await b.click(`#${id}-anchor`);
+    await b.wait(`document.activeElement.id === '${id}-search'`, 'the list');
+  };
+  const retry = async () => {
+    await open('kind')();
+    for (let i = 0; i < 4 && (await focused()) !== 'Try again'; i++) await b.key('Tab');
+    assert.equal(await focused(), 'Try again');
+  };
+  const row = id => () => b.evaluate(`document.querySelector('${id}').focus()`);
+  for (const [query, focus, what] of [
+    ['leave', row('#orders-row-1'), 'a row'], ['leave-queue', row('#cases-item-b'), 'a row'],
+    ['leave-multi', open('tags'), 'the search box'], ['leave-select', open('kind'), 'the search box'],
+    ['leave-tree', open('site'), 'the search box'], ['leave-cascader', open('place'), 'the search box'],
+    ['leave-select', retry, 'Try again'],
+  ]) {
+    await t.test(`${query}: the next page gets no message of the list with the focus on ${what}`, async () => {
+      await go(query);
+      await b.click('#soon');
+      await focus();
       await b.wait(`document.body.textContent.includes('The next page')`, 'the next page');
       await wait(200);
       // Elm draws nothing for a message that comes while it draws: this click makes it draw
@@ -548,5 +685,18 @@ test('what the closing round found', { timeout: 400000 }, async t => {
     await b.wait(`document.querySelector('.klar-table__row').textContent.includes('d')`, 'the new order');
     await wait(250);
     assert.equal(await focused(), 'soon', 'focus the page sent in the same update');
+  });
+
+  await t.test('table: one that is hidden when its row moves does not hold up the dialogs', async () => {
+    await go('table-hide');
+    await b.click('#soon');
+    await b.evaluate(`document.querySelector('#orders-row-3').focus()`);
+    await b.wait(`document.querySelector('.klar-table__row').textContent.includes('d')`, 'the new order');
+    await wait(250);
+    await b.click('#ask');
+    await b.wait(`!!document.querySelector('#vanish')`, 'the dialog');
+    await wait(300);
+    await b.click('#vanish');
+    await b.wait(`document.querySelector('.klar-modal__dialog').contains(document.activeElement)`, 'the focus back in the dialog');
   });
 });

@@ -116,7 +116,7 @@ suite =
                         )
                     |> Event.toResult
                     |> Expect.err
-        , test "a button of the list that loses focus to nothing (taken out of the page) keeps the list open" <|
+        , test "a button of the list that loses focus to nothing (taken out of the page) sends nothing: the page may be another one by then" <|
             \_ ->
                 after anchor
                     ( "focusout"
@@ -126,6 +126,10 @@ suite =
                         ]
                     )
                     opened
+                    |> Expect.err
+        , test "the watch of the list then finds the focus on nothing and keeps the list open" <|
+            \_ ->
+                after [ Selector.class "klar-modal__guard" ] (Event.custom "animationstart" (Encode.object [ ( "animationName", Encode.string "klar-focus-lost" ) ])) opened
                     |> Result.map MultiSelect.isOpen
                     |> Expect.equal (Ok True)
         , test "a button of the list that loses focus to nothing but is still there (a press outside) closes the list" <|
