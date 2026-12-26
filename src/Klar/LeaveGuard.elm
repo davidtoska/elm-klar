@@ -222,7 +222,9 @@ among them, and focus then goes to the last one that was, which may be somewhere
 Give the links that can ask an id. After "Leave" the new page is yours: the dialog
 puts focus back on the link, and the page you enter moves it on to its content
 (`AppShell.focusContent`, or `Klar.focus` for a field), which is what every navigation of the
-application should do anyway. The example does it in `UrlChanged`.
+application should do anyway. The example does it in `UrlChanged`. Without it a new page of
+the same kind, which has an element with the same id (the comment field of the next issue),
+opens scrolled down to that element.
 
 **Several forms.** Each form that can hold unsaved changes is a source of your own
 type (a union of the forms, a record id) and reports with `setDirty`. The guard is

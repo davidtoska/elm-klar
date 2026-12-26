@@ -670,7 +670,7 @@ view toMsg attributes (State s) panes =
                       else
                         ""
                     ]
-                , Attr.id (Machine.paneDomId s.domId index)
+                , Internal.idAttr (Machine.paneDomId s.domId index)
                 , Attr.attribute "role" "group"
                 , Attr.attribute "aria-label" data.label
                 , Internal.styleVars (( "--klar-grow", String.fromFloat (size * 100) ) :: pixelStyles)
@@ -778,7 +778,7 @@ view toMsg attributes (State s) panes =
                       else
                         ""
                     ]
-                    :: Attr.id s.domId
+                    :: Internal.idAttr s.domId
                     :: (case responsive of
                             Just _ ->
                                 []
@@ -954,7 +954,7 @@ viewSeparatorAt send config t s layout panes sizeList limits index =
               else
                 ""
             ]
-         , Attr.id (Machine.separatorDomId s.domId index)
+         , Internal.idAttr (Machine.separatorDomId s.domId index)
          , Attr.attribute "role" "separator"
          , Attr.tabindex 0
          , Attr.attribute "aria-orientation"

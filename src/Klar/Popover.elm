@@ -125,6 +125,7 @@ import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay.Focus as Focus
 import Klar.Settings as Settings exposing (Settings)
+import Task
 
 
 
@@ -199,7 +200,7 @@ type Msg
     | Dismiss
     | CloseQuiet
     | Lost
-    | Nowhere
+    | Nowhere (List String)
     | FocusPanel
     | Noop
 
@@ -259,17 +260,14 @@ update msg ((State state) as current) =
                 Cmd.none
             )
 
-        Nowhere ->
+        Nowhere ids ->
             -- The answer to `Focus.look`: nothing has focus.
             ( current
-            , Internal.focusFirst
-                [ if state.open then
-                    popupId state.id
+            , if state.open then
+                Internal.focusFirst ids Noop
 
-                  else
-                    state.trigger
-                ]
-                Noop
+              else
+                Focus.giveBack ids |> Task.attempt (\_ -> Noop)
             )
 
         FocusPanel ->
@@ -547,7 +545,17 @@ view toMsg attributes (State state) label content =
 
           else
             Html.text ""
-        , Internal.viewIf state.used (Focus.lookout Focus.Idle state.id (toMsg Nowhere))
+        , Internal.viewIf state.used
+            (Focus.lookout Focus.Idle
+                state.id
+                [ if state.open then
+                    popupId state.id
+
+                  else
+                    state.trigger
+                ]
+                (Nowhere >> toMsg)
+            )
         ]
 
 

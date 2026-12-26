@@ -370,7 +370,8 @@ focusSelected : State -> Cmd Msg
 
 Moves the keyboard focus to the selected row, or to the queue itself when nothing is
 selected or the row is not in the list (not loaded, or hidden by the search). A narrow
-queue shows the list. Use it after `setSelected` when a decision has taken the focused
+queue shows the list. A focused row that only gets another place, because the records are
+sorted again, keeps the focus by itself. Use this after `setSelected` when a decision has taken the focused
 record away (see "After a decision" above), instead of building the row's DOM id.
 
     ( { model | queue = queue }, Cmd.map QueueMsg (WorkQueue.focusSelected queue) )

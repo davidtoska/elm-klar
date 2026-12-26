@@ -387,6 +387,7 @@ declarations spec dark =
                      )
                    , ( "--klar-code-text", neutral 88 )
                    , ( "--klar-overlay", "rgba(0, 0, 0, 0.6)" )
+                   , ( "--klar-overlay-page", "color-mix(in srgb, black 60%, var(--klar-bg))" )
                    , ( "--klar-tint-hover", "rgba(255, 255, 255, 0.08)" )
                    , ( "--klar-tint-border", "rgba(255, 255, 255, 0.12)" )
                    , ( "--klar-highlight", "hsl(45 60% 22%)" )

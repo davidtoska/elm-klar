@@ -79,6 +79,7 @@
   --klar-info-subtle: var(--klar-blue-50);
   --klar-info-border: var(--klar-blue-200);
   --klar-overlay: rgba(27, 34, 44, 0.45);
+  --klar-overlay-page: color-mix(in srgb, rgb(27, 34, 44) 45%, var(--klar-bg));/* the page as it looks under the overlay */
   --klar-tint-hover: rgba(16, 24, 40, 0.08);
   --klar-tint-border: rgba(16, 24, 40, 0.1);/* Hover wash of a chart slot and legend item; the dark modes set their own in Klar.Internal.Palette. */
   --klar-chart-hover: rgba(16, 24, 40, 0.05);

@@ -1,7 +1,7 @@
 module Klar.Overlay.Focus exposing
     ( unhandled, escape
-    , insidePopup, isInside
-    , guard, Guard(..), lostDecoder, settle
+    , insidePopup, isInside, takenAway
+    , guard, Guard(..), lostDecoder, settle, letGo
     , look, lookout, lookedDecoder, giveBack, pageLookout
     )
 
@@ -22,12 +22,12 @@ never acted on.
 
 # Where an element is
 
-@docs insidePopup, isInside
+@docs insidePopup, isInside, takenAway
 
 
 # Lost focus
 
-@docs guard, Guard, lostDecoder, settle
+@docs guard, Guard, lostDecoder, settle, letGo
 
 
 # Focus after a surface closed
@@ -177,6 +177,31 @@ inside ownerId depth =
             ]
 
 
+{-| The `focusout` of an element that lost focus to nothing because it was taken out of the
+page, with its id: a keyed list that is sorted again takes a row out and puts it back in its
+new place. `isConnected` is false then, or in Chrome, which fires the event before the
+removal, `sourceCapabilities` is null (no input of the person moved focus) and nothing has
+focus any more (when only the window lost it, the element still has it).
+-}
+takenAway : Decoder String
+takenAway =
+    Decode.map3 (\toNothing removed dropped -> toNothing && removed && dropped)
+        (Decode.oneOf [ Decode.field "relatedTarget" (Decode.null True), Decode.succeed False ])
+        (Decode.map2 (||)
+            (Decode.oneOf [ Decode.at [ "target", "isConnected" ] Decode.bool |> Decode.map not, Decode.succeed False ])
+            (Decode.oneOf [ Decode.field "sourceCapabilities" (Decode.null True), Decode.succeed False ])
+        )
+        onBody
+        |> Decode.andThen
+            (\taken ->
+                if taken then
+                    Decode.at [ "target", "id" ] Decode.string
+
+                else
+                    Decode.fail "the focus was moved, or the element is still there"
+            )
+
+
 {-| What a guard watches for.
 
   - `Modal`: no overlay holds focus. A modal dialog takes focus back whatever has it,
@@ -271,6 +296,20 @@ settle messages =
         []
 
 
+{-| Drawn in a toast for as long as the state says that the pointer or the focus is in it:
+the message says that neither is (the stylesheet runs the animation then). A toast whose
+view was taken off the page while it was held gets no `mouseleave`.
+-}
+letGo : msg -> Html msg
+letGo msg =
+    Html.span
+        [ Internal.cls [ "klar-toast__held" ]
+        , Attr.attribute "aria-hidden" "true"
+        , Event.on "animationstart" (Decode.map (\_ -> msg) focusLost)
+        ]
+        []
+
+
 {-| The animation of a guard, and no other one.
 -}
 focusLost : Decoder ()
@@ -346,25 +385,28 @@ lookoutId ownerId =
 
 {-| The invisible element that `look` scrolls. The message is sent when focus is on
 nothing (`Idle`), or, for a dialog that is open (`Modal`), on nothing that belongs to an
-overlay. Draw it while the surface is open and after it closed.
+overlay. It gets the ids of the list that are on the page then, in their order: where focus
+can go back to, so that no frame is spent on elements that are gone. Draw it while the
+surface is open and after it closed.
 -}
-lookout : Guard -> String -> msg -> Html msg
-lookout kind ownerId lost =
+lookout : Guard -> String -> List String -> (List String -> msg) -> Html msg
+lookout kind ownerId ids lost =
     Html.span
         [ Internal.cls [ "klar-lookout" ]
         , Attr.id (lookoutId ownerId)
         , Attr.attribute "aria-hidden" "true"
-        , Event.on "scroll" (lookedDecoder kind lost)
+        , Event.on "scroll" (lookedDecoder kind ids |> Decode.map lost)
         ]
         [ Html.span [ Internal.cls [ "klar-lookout__far" ] ] [] ]
 
 
 {-| The `scroll` of a lookout that finds focus on nothing (see `lookout`). The root of an
 `AppShell` or of an `Overlay.host` counts as nothing: it has focus only after a click on
-an empty place.
+an empty place. The answer is the ids that are on the page: the browser names every
+element with an id in the window object.
 -}
-lookedDecoder : Guard -> msg -> Decoder msg
-lookedDecoder kind lost =
+lookedDecoder : Guard -> List String -> Decoder (List String)
+lookedDecoder kind ids =
     Decode.map2 (||)
         onBody
         (Decode.oneOf
@@ -389,11 +431,34 @@ lookedDecoder kind lost =
         |> Decode.andThen
             (\dropped ->
                 if dropped then
-                    Decode.succeed lost
+                    onPage ids
 
                 else
                     Decode.fail "focus is on an element already"
             )
+
+
+onPage : List String -> Decoder (List String)
+onPage ids =
+    List.foldr
+        (\id rest ->
+            Decode.map2
+                (\here others ->
+                    if here then
+                        id :: others
+
+                    else
+                        others
+                )
+                (Decode.oneOf
+                    [ Decode.at [ "target", "ownerDocument", "defaultView", id ] Decode.value |> Decode.map (\_ -> True)
+                    , Decode.succeed False
+                    ]
+                )
+                rest
+        )
+        (Decode.succeed [])
+        ids
 
 
 anyOf : List (Decoder Bool) -> Decoder Bool
@@ -412,11 +477,13 @@ className =
 
 
 {-| Focus goes to the first of these that exists, or to the start of the page, unless
-something has focus. For a surface that can leave the page as it closes, and its lookout
-with it (a popover in a row that is deleted): what the page itself draws
+something has focus. It asks again before each one: every try takes a frame, so while it
+goes through the ids of elements that are gone the application can move focus itself (the
+answer of a server came), and that focus stays. What the page itself draws
 (`pageLookout`) tells whether anything has focus. The stylesheet gives that element a size
 while `:focus` matches, which it does not in a window that is not the active one: focus is
-then given back whatever has it, so this is only the second choice.
+then given back whatever has it, so a surface that is still drawn looks with its lookout
+first.
 -}
 giveBack : List String -> Task Dom.Error ()
 giveBack ids =
@@ -429,7 +496,12 @@ giveBack ids =
                     Task.succeed ()
 
                 else
-                    Internal.focusFirstTask ids
+                    case List.filter ((/=) "") ids of
+                        first :: rest ->
+                            Dom.focus first |> Task.onError (\_ -> giveBack rest)
+
+                        [] ->
+                            Dom.focus Internal.pageStartId
             )
 
 

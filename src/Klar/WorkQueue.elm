@@ -260,6 +260,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Html.Keyed as Keyed
+import Json.Decode as Decode
 import Klar.Avatar as Avatar
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -274,6 +275,7 @@ import Klar.Internal.Event as Event
 import Klar.Internal.KeyBindings as KeyBindings
 import Klar.Kbd as Kbd
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Search as Search
 import Klar.Settings as Settings exposing (Settings)
@@ -327,6 +329,7 @@ type Msg
     | ToggleChecked String
     | Search String
     | KeysHeard KeyBindings.Recent
+    | TakenAway String
     | NoOp
 
 
@@ -391,6 +394,12 @@ update msg (State state) =
 
         KeysHeard recent ->
             ( State { state | recentKeys = recent }, Cmd.none )
+
+        TakenAway elementId ->
+            -- The row with the focus moved to another place in the list, and the browser
+            -- takes the focus from an element that is moved. A row that has left the list
+            -- is not found: then the application decides (`focusSelected`).
+            ( State state, Task.attempt (\_ -> NoOp) (Dom.focus elementId) )
 
         NoOp ->
             ( State state, Cmd.none )
@@ -477,7 +486,8 @@ setSelected ids value (State state) =
 
 {-| Moves the keyboard focus to the selected row, or to the queue itself when nothing is
 selected or the row is not in the list (not loaded, or hidden by the search). A narrow
-queue shows the list. Use it after `setSelected` when a decision has taken the focused
+queue shows the list. A focused row that only gets another place, because the records are
+sorted again, keeps the focus by itself. Use this after `setSelected` when a decision has taken the focused
 record away (see "After a decision" above), instead of building the row's DOM id.
 
     ( { model | queue = queue }, Cmd.map QueueMsg (WorkQueue.focusSelected queue) )
@@ -1158,7 +1168,7 @@ view toMsg attributes data (State state) =
                             Collection.empty (pick "No matches in loaded queue" "Ingen treff i innlastet kø")
 
                           else
-                            Keyed.ul [ Internal.cls [ "klar-work-queue__list" ], Attr.attribute "aria-label" data.label ] (List.indexedMap row visible)
+                            Keyed.ul [ Internal.cls [ "klar-work-queue__list" ], Attr.attribute "aria-label" data.label, Event.on "focusout" (Focus.takenAway |> Decode.map (TakenAway >> toMsg)) ] (List.indexedMap row visible)
                         , Html.p [ Internal.cls [ "klar-work-queue__help" ] ]
                             (Html.text (pick "↑ ↓ or j/k to navigate · " "↑ ↓ eller j/k for å navigere · ")
                                 :: Html.span [ Internal.cls [ "klar-work-queue__wide" ] ] [ Html.text (pick "Tab for details" "Tab for detaljer") ]

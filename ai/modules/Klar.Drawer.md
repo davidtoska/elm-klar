@@ -313,7 +313,8 @@ Opens the drawer and moves focus into it: to the first element of
 id of the element to give focus back to when the drawer closes, such as the button
 or the table row that opened it. With `""`, or when that element is gone, focus
 goes back to the most recent element of the page that had focus before the drawer
-opened and still exists (it needs an id). A drawer opened by a route change needs
+opened and still exists (it needs an id); only a drawer that was in the list of overlays while it was closed
+knows that element, so keep it there from the start. A drawer opened by a route change needs
 no opener.
 
 ### `close`

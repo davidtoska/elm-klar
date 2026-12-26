@@ -137,7 +137,10 @@ screen readers listen to. Of the attributes only `settings` has an effect here.
     be pressed. While the focus is in a comment, a chat message or a `form`, the button
     that sends it stays free too, and so does the field with the focus when the window
     has room for the toasts elsewhere (in a browser with CSS anchor positioning). A press
-    on a toast leaves the focus in that field, so the writing goes on after Undo. Any other
+    on a toast leaves the focus in that field, so the writing goes on after Undo. The
+    buttons of the detail of a [`WorkQueue`](Klar.WorkQueue.md) stay free the same way: the
+    stack stands below the last one, or above it when there is no room below. A list, a menu
+    or a calendar that is open lies over the toasts. Any other
     button in that corner is under a toast while it shows: say "saved" on the page
     (`FormLayout.status`) when the next click is likely there.
   - While a `Modal`, a `ConfirmDialog` or a `Drawer` is open: never on it, at any

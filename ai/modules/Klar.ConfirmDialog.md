@@ -322,7 +322,7 @@ open : String -> State -> ( State, Cmd Msg )
 Opens the dialog in its idle state, clearing any earlier failure and typed
 text. `opener` is the DOM id of the element that gets focus back when the dialog
 closes, usually the button that asked the question (with `""`, the element that
-had focus when the dialog opened, if it has an id). Focus starts on the
+had focus when the dialog opened, if it has an id and the closed dialog was in the list of overlays already). Focus starts on the
 element of `setInitialFocus`, else on the typed-confirmation field if there is one, otherwise on the cancel button.
 
 ### `setBusy`

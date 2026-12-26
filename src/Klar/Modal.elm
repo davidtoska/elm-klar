@@ -380,7 +380,7 @@ type Msg
     | Nudge
     | Seen String
     | Lost
-    | Nowhere
+    | Nowhere (List String)
     | ScrollBody Step
     | FocusFirst (List String)
     | FocusLast (List String)
@@ -433,17 +433,15 @@ update msg ((State state) as current) =
                 Cmd.none
             )
 
-        Nowhere ->
-            -- The answer to `Focus.look`: nothing has focus.
+        Nowhere ids ->
+            -- The answer to `Focus.look`: nothing has focus. The page can still move it
+            -- (a list that is read again after a delete), so `giveBack` asks once more.
             ( current
-            , Internal.focusFirst
-                (if state.open then
-                    [ state.id ]
+            , if state.open then
+                Internal.focusFirst ids Noop
 
-                 else
-                    wayBack current
-                )
-                Noop
+              else
+                Focus.giveBack ids |> Task.attempt (\_ -> Noop)
             )
 
         ScrollBody step ->
@@ -464,7 +462,8 @@ update msg ((State state) as current) =
 id of the element to give focus back to when the dialog closes, usually the button
 that opened it. With `""`, or when that element is gone, focus goes back to the
 most recent element of the page that had focus before the dialog opened and still
-exists (it needs an id).
+exists (it needs an id). Only a dialog that was in the list of overlays while it was closed
+knows that element: with an opener of `""`, keep it in the list from the start.
 
     Modal.open "edit-order-button" model.editDialog
 
@@ -494,7 +493,8 @@ open opener (State state) =
 from your own buttons and when the work is done; the close button, `Escape` and
 the backdrop close the dialog through `update`.
 
-Focus that is on an element outside the dialog by then stays there. So the same update
+Focus that is on an element outside the dialog by then stays there, and so does focus that
+the page moves a moment later (the answer of a request came). So the same update
 can send focus somewhere else, with [`Klar.focus`](Klar#focus), the `focus` of a component
 or a dialog that opens, in any order in the batch. After a delete, when the opener is
 gone too:
@@ -794,7 +794,7 @@ viewDialog :
     -> Html msg
 viewDialog toMsg config (State state) title firstTargets around body =
     if not state.open then
-        Internal.viewIf state.used (Focus.lookout Focus.Idle state.id (toMsg Nowhere))
+        Internal.viewIf state.used (Focus.lookout Focus.Idle state.id (wayBack (State state)) (Nowhere >> toMsg))
 
     else
         let
@@ -957,7 +957,7 @@ viewDialog toMsg config (State state) title firstTargets around body =
 
               else
                 sentinel (toMsg (FocusFirst firstTargets))
-            , Focus.lookout Focus.Modal state.id (toMsg Nowhere)
+            , Focus.lookout Focus.Modal state.id [ state.id ] (Nowhere >> toMsg)
             ]
 
 

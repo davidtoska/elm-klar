@@ -122,7 +122,7 @@ suite =
                 rules
                     |> List.filter (\r -> r.media == "" && ownDuration r)
                     |> List.concatMap selectors
-                    -- the focus guards of a dialog, a menu and the app shell, the autoload of a tree and the lost move of a board are
+                    -- the focus guards of a dialog, a menu and the app shell, the autoload of a tree, the lost move of a board and a held toast are
                     -- not motion: their start is a message; a field's problem holds still for 1 ms (out of
                     -- the flow while a press is held, so the click lands), nothing moves on screen
                     |> List.filter
@@ -133,6 +133,7 @@ suite =
                                     || String.contains "klar-app-shell__focus-guard" selector
                                     || String.contains "klar-tree__autoload" selector
                                     || String.contains "klar-kanban__lost" selector
+                                    || String.contains "klar-toast__held" selector
                                     || String.contains "klar-field__error" selector
                                 )
                         )
