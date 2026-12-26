@@ -3651,6 +3651,7 @@
         "Klar.Overlay",
         "Klar.Shortcut",
         "Klar.Form.Layout",
+        "Klar.Layout",
         "Klar.Theme",
         "Klar.WorkQueue"
       ],

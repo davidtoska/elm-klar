@@ -349,9 +349,9 @@ control:
                     , Form.switch v fields.preferred []
                     ]
                 ]
-            , FormLayout.unsavedFlag [] (Form.isDirty model.form)
+            , FormLayout.unsavedFlag [ FormLayout.settings model.settings ] (Form.isDirty model.form)
             , FormLayout.actions
-                [ Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+                [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings model.settings ] (Form.submission model.form)
                 , Layout.spacer
                 , Button.view [ Button.primary, Button.submit, Button.loading saving ] "Save"
                 ]

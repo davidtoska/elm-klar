@@ -461,8 +461,9 @@ id : String -> Attribute msg
 ```
 
 The DOM id of the layout element: the target of a link in the page (`#totals`) or
-of an `aria-labelledby` of your own. A layout takes no focus, so `Klar.focus` does
-nothing with this id: send focus to a control in it, or to a `Card` (`Card.id`).
+of an `aria-labelledby` of your own. `Klar.focus` works with this id only when the layout
+is a scroll area (`maxHeight` or `scroll`), which takes the keyboard focus. Any other
+layout takes none: send focus to a control in it, or to a `Card` (`Card.id`).
 
 ### `ariaLabel`
 

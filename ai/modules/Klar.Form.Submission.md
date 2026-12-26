@@ -42,9 +42,10 @@ Do not use when: you are loading records (use `Klar.Remote`), or adding a second
 Quick path: `init`, `begin`, send the returned request, `finish`, `view`.
 
     import Klar.Form.Layout as FormLayout
+    import Klar.Settings as Settings
 
     type alias Model =
-        { draft : String, submission : Submission.State }
+        { draft : String, submission : Submission.State, settings : Settings.Settings }
 
     type Msg
         = Save
@@ -53,7 +54,7 @@ Quick path: `init`, `begin`, send the returned request, `finish`, `view`.
 
     initial : Model
     initial =
-        { draft = "", submission = Submission.init "order-form" }
+        { draft = "", submission = Submission.init "order-form", settings = Settings.default }
 
     -- In your Save branch:
     save : Model -> ( Model, Cmd Msg )
@@ -91,7 +92,7 @@ Quick path: `init`, `begin`, send the returned request, `finish`, `view`.
     -- In the view, keep this region even when idle:
     viewStatus : Model -> Html.Html Msg
     viewStatus model =
-        Submission.view [ FormLayout.onRetry Save ] model.submission
+        Submission.view [ FormLayout.onRetry Save, FormLayout.settings model.settings ] model.submission
 
 `SubmissionMsg` wraps `Msg`, and `send` is the application's request function.
 `Error` is a closed distinction between field rejection and request failure;

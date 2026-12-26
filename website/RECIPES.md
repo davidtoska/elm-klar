@@ -262,7 +262,8 @@ view model =
 
 Declare the form with `Spec.define ... |> Spec.with (Spec.text "Name" |> Spec.required |> Spec.serverKey "name")`
 and draw it with `Form.bind` inside `FormLayout.view [ FormLayout.onSubmit Save ]`, with
-`Form.summary`, the fields, and `Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)`
+`Form.summary`, the fields, and
+`Submission.view [ FormLayout.onRetry Save, FormLayout.settings model.settings ] (Form.submission model.form)`
 in `FormLayout.actions`.
 
 Traps:

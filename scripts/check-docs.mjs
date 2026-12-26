@@ -153,6 +153,11 @@ const KNOWN_BAD = [
     pattern: /\bRemote\.(Success|Failure)\b/,
     message: 'Remote.Success and Remote.Failure do not exist: the constructors are Loaded and Failed',
   },
+  {
+    // the application copies the example, and klar-lint warns about it there (missing-settings)
+    pattern: /\b(FormLayout\.unsavedFlag|Submission\.view)\s+\[(?![^\]]*\bFormLayout\.settings\b)/,
+    message: 'FormLayout.unsavedFlag or Submission.view without FormLayout.settings: its built-in text stays English in every application',
+  },
 ];
 
 function knownBad(file) {
@@ -166,7 +171,7 @@ function knownBad(file) {
   return problems;
 }
 
-const guideFiles = requested.length > 0 ? [] : ['README.md', 'AI.md', 'AGENTS.md'].map((f) => path.join(root, f));
+const guideFiles = requested.length > 0 ? [] : ['README.md', 'AI.md', 'AGENTS.md', 'website/RECIPES.md', 'website/STARTER.md'].map((f) => path.join(root, f));
 const badProblems = [...modules.map(fileOf).filter((f) => fs.existsSync(f)), ...guideFiles].flatMap(knownBad);
 if (badProblems.length > 0) {
   failed = true;
