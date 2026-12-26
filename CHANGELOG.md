@@ -26,7 +26,8 @@ gallery first used. If you built against a source checkout, change these before 
 - `DateRangePicker`: a reversed period stays invalid until the text typed next is read.
 - `DataGrid`: the message of a marked cell is no longer cut at the edge of the grid, and
   `rejected` with an empty `problem` takes the marks of the row away.
-- `Table`, `ServerList`: a row that new data moves keeps the focus that was in it.
+- `Table`, `ServerList`: a row that new data moves keeps the focus that was in it. In `WorkQueue`
+  too, where leaving the page with the focus in the list no longer sends the next page a message.
 - `WorkQueue.focusSelected` for a record that is gone no longer takes the focus from a newer
   selection.
 - An open list, menu or calendar lies over the toasts, and the toasts keep clear of the last

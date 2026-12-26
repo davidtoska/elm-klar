@@ -15,6 +15,7 @@ import Klar.Link.Destination as Destination
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Money as Money exposing (Money)
+import Klar.Overlay.Focus as Focus
 import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Sortable.Machine as Machine
@@ -91,10 +92,8 @@ type alias Model =
     , columnMenu : Maybe ( String, Menu.State )
     , activeRow : Int
 
-    -- the key of the row that last got the focus, and the id of the element in it that lost
-    -- the focus because the row was moved in the page, until `Focus.look` has answered
-    , focusedKey : Maybe String
-    , moved : Maybe String
+    -- the row with the focus in it, until the focus goes elsewhere
+    , focused : Maybe Focus.Held
 
     -- the column whose header controls are the Tab stop of the header row (Nothing: the first)
     , headStop : Maybe String
@@ -285,11 +284,11 @@ type Msg
     | ResizeEnded
     | ResizeCancelled
     | ColumnResized String (Maybe Int)
-    | RowFocused Int (Maybe String)
-      -- a row was moved in the page with the focus in it: the id of the element that had it
-    | FocusTaken String
-      -- the answer to `Focus.look`: nothing has the focus, and the row is drawn at this id
-    | FocusOnNothing (Maybe String)
+    | RowFocused Int (Maybe String) String
+    | RowLeft
+      -- the row with the focus is drawn at another place (Nothing: not at all), and where
+      -- the focus is after that
+    | RowMoved (Maybe Int) Focus.Found
       -- a character on a row that `onKey` does not take (`KeyBindings.hear`)
     | KeysHeard KeyBindings.Recent
     | HeadFocused String

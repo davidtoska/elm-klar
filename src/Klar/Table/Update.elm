@@ -39,19 +39,6 @@ movedControl tableId element =
         [ element ]
 
 
-{-| Focuses the first of these that is on the page; nothing happens when none is (the row
-has left the table, and the application says where the focus goes).
--}
-focusAgain : List String -> Task.Task Dom.Error ()
-focusAgain ids =
-    case ids of
-        first :: rest ->
-            Dom.focus first |> Task.onError (\_ -> focusAgain rest)
-
-        [] ->
-            Task.succeed ()
-
-
 focus : State id -> Cmd Msg
 focus (State model) =
     Internal.focus (scrollDomId model.id) NoOp
@@ -542,31 +529,34 @@ step msg model =
         ColumnResized colId value ->
             ( { model | widths = Resize.setWidth colId value model.widths }, Cmd.none )
 
-        RowFocused index key ->
+        RowFocused index key element ->
+            let
+                held =
+                    { model | focused = Maybe.map (\k -> { key = k, element = element, place = index }) key }
+            in
             if index == model.activeRow then
-                ( { model | focusedKey = key }, Cmd.none )
+                ( held, Cmd.none )
 
             else
-                ( { model | activeRow = index, focusedKey = key, recentKeys = KeyBindings.nothingRecent }, Cmd.none )
+                ( { held | activeRow = index, recentKeys = KeyBindings.nothingRecent }, Cmd.none )
 
-        FocusTaken element ->
-            -- New data moved the row, and the browser takes the focus from an element that is
-            -- moved. Look first, as `Klar.WorkQueue` does: focus that the application or a
-            -- closing menu sent somewhere in the same update stays there.
-            ( { model | moved = Just element }
-            , Focus.look model.id (focusAgain (movedControl model.id element)) NoOp
-            )
+        RowLeft ->
+            ( { model | focused = Nothing }, Cmd.none )
 
-        FocusOnNothing row ->
-            case model.moved of
-                Just element ->
-                    ( { model | moved = Nothing }
-                    , Task.attempt (\_ -> NoOp)
-                        (focusAgain (movedControl model.id element ++ List.filterMap identity [ row ]))
+        RowMoved place found ->
+            case ( model.focused, place, found ) of
+                ( Just held, Just index, Focus.Dropped ) ->
+                    -- the `focusin` that follows remembers it again
+                    ( { model | focused = Nothing }
+                    , focusFirst (movedControl model.id held.element ++ [ rowDomId model.id index ])
                     )
 
-                Nothing ->
-                    ( model, Cmd.none )
+                ( Just held, Just index, Focus.Within ) ->
+                    -- rows around it were moved, and it kept the focus
+                    ( { model | focused = Just { held | place = index }, activeRow = index }, Cmd.none )
+
+                _ ->
+                    ( { model | focused = Nothing }, Cmd.none )
 
         KeysHeard recent ->
             ( { model | recentKeys = recent }, Cmd.none )

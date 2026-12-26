@@ -301,8 +301,8 @@ type State
         -- the row last checked or unchecked with `x`, for the live region
         , toggled : Maybe ( String, Bool )
 
-        -- the row that lost the focus because it was moved in the page, for `FocusOnNothing`
-        , moved : Maybe String
+        -- the row with the focus in it, until the focus goes elsewhere
+        , focused : Maybe Focus.Held
         }
 
 
@@ -317,7 +317,7 @@ type Pane
 -}
 init : String -> State
 init id =
-    State { id = id, selected = Nothing, checked = Set.empty, query = "", pane = ListPane, recentKeys = KeyBindings.nothingRecent, toggled = Nothing, moved = Nothing }
+    State { id = id, selected = Nothing, checked = Set.empty, query = "", pane = ListPane, recentKeys = KeyBindings.nothingRecent, toggled = Nothing, focused = Nothing }
 
 
 {-| Internal queue interactions. Route them through `update`.
@@ -333,8 +333,9 @@ type Msg
     | ToggleChecked String
     | Search String
     | KeysHeard KeyBindings.Recent
-    | TakenAway String
-    | FocusOnNothing
+    | RowFocused Focus.Held
+    | RowLeft
+    | RowMoved (Maybe Int) Focus.Found
     | NoOp
 
 
@@ -414,26 +415,27 @@ update msg (State state) =
         KeysHeard recent ->
             ( State { state | recentKeys = recent }, Cmd.none )
 
-        TakenAway elementId ->
-            -- The row with the focus moved to another place in the list, and the browser
-            -- takes the focus from an element that is moved. Look first: the same update may
-            -- have sent the focus somewhere else (`focusSelected` after a decision that only
-            -- moves the handled record), and that focus stays.
-            ( State { state | moved = Just elementId }
-            , Focus.look state.id (Dom.focus elementId) NoOp
-            )
+        RowFocused held ->
+            ( State { state | focused = Just held }, Cmd.none )
 
-        FocusOnNothing ->
-            -- The answer to `Focus.look`. A row that has left the list is not found: then the
-            -- application decides (`focusSelected`).
-            ( State { state | moved = Nothing }
-            , case state.moved of
-                Just elementId ->
-                    Task.attempt (\_ -> NoOp) (Dom.focus elementId)
+        RowLeft ->
+            ( State { state | focused = Nothing }, Cmd.none )
 
-                Nothing ->
-                    Cmd.none
-            )
+        RowMoved place found ->
+            case ( state.focused, place, found ) of
+                ( Just held, Just _, Focus.Dropped ) ->
+                    -- The row moved to another place in the list, and the browser takes the
+                    -- focus from an element that is moved. Focus that the same update sent
+                    -- somewhere else is found there (`focusSelected` after a decision that
+                    -- only moves the handled record), and stays.
+                    ( State { state | focused = Nothing }, Internal.focus held.element NoOp )
+
+                ( Just held, Just index, Focus.Within ) ->
+                    ( State { state | focused = Just { held | place = index } }, Cmd.none )
+
+                _ ->
+                    -- a row that has left the list: the application decides (`focusSelected`)
+                    ( State { state | focused = Nothing }, Cmd.none )
 
         NoOp ->
             ( State state, Cmd.none )
@@ -1115,7 +1117,10 @@ view toMsg attributes data (State state) =
                                 )
                     in
                     ( key record
-                    , Html.li [ Internal.classes [ ( "klar-work-queue__row--selectable", c.selectable ) ] ]
+                    , Html.li
+                        [ Internal.classes [ ( "klar-work-queue__row--selectable", c.selectable ) ]
+                        , Event.on "focusin" (Focus.hold (\element -> toMsg (RowFocused { key = key record, element = element, place = index })))
+                        ]
                         [ if c.selectable then
                             -- not a tab stop (x checks the focused row); after a click on it
                             -- the row's keys work here too
@@ -1205,13 +1210,30 @@ view toMsg attributes data (State state) =
                             )
                         ]
                     ]
+                , case state.focused of
+                    Just held ->
+                        let
+                            place =
+                                List.indexedMap Tuple.pair visible
+                                    |> List.filter (\( _, record ) -> key record == held.key)
+                                    |> List.head
+                                    |> Maybe.map Tuple.first
+                        in
+                        if place == Just held.place then
+                            Html.text ""
+
+                        else
+                            Focus.recover held.element (RowMoved place >> toMsg)
+
+                    Nothing ->
+                        Html.text ""
                 , Html.div [ Internal.classes [ ( "klar-work-queue__panes", True ), ( "klar-work-queue__panes--detail", isDetailPane ) ] ]
                     [ Html.div [ Internal.cls [ "klar-work-queue__list-pane" ] ]
                         [ if List.isEmpty visible then
                             Collection.empty (pick "No matches in loaded queue" "Ingen treff i innlastet kø")
 
                           else
-                            Keyed.ul [ Internal.cls [ "klar-work-queue__list" ], Attr.attribute "aria-label" data.label, Event.on "focusout" (Focus.takenAway |> Decode.map (TakenAway >> toMsg)) ] (List.indexedMap row visible)
+                            Keyed.ul [ Internal.cls [ "klar-work-queue__list" ], Attr.attribute "aria-label" data.label, Event.on "focusout" (Focus.left (toMsg RowLeft)) ] (List.indexedMap row visible)
                         , Html.p [ Internal.cls [ "klar-work-queue__help" ] ]
                             (Html.text (pick "↑ ↓ or j/k to navigate · " "↑ ↓ eller j/k for å navigere · ")
                                 :: Html.span [ Internal.cls [ "klar-work-queue__wide" ] ] [ Html.text (pick "Tab for details" "Tab for detaljer") ]
@@ -1272,7 +1294,6 @@ view toMsg attributes data (State state) =
 
                  else
                     Html.text ""
-               , Focus.lookout Focus.Idle state.id [] (\_ -> toMsg FocusOnNothing)
                ]
         )
 

@@ -427,7 +427,7 @@ type Msg id
     | OpenAt (Popup.Env id) (Popup.Context id) Popup.Move
     | Close
     | Leave (Popup.Env id) (Popup.Context id) { refocus : Bool }
-    | Blocked { dropped : Bool }
+    | Blocked Focus.Found
     | LetGo
     | QueryChanged (Popup.Env id) String
     | Backspace (Popup.Env id)
@@ -604,12 +604,12 @@ update msg ((State state) as current) =
             else
                 ( current, Cmd.none )
 
-        Blocked { dropped } ->
+        Blocked found ->
             let
                 (State closed) =
                     Tuple.first (close current)
             in
-            if dropped then
+            if found == Focus.Dropped then
                 ( State { closed | held = True }, Internal.focus state.id NoOp )
 
             else
@@ -1269,8 +1269,7 @@ view toMsg attributes ((State state) as current) =
               else if state.open then
                 -- The list went away with the focus in it: the field was made read-only or
                 -- disabled while it was open (a save of every pick). The guard looks once.
-                Html.span [ Internal.cls [ "klar-select__guard" ] ]
-                    [ Focus.settle { lost = toMsg (Blocked { dropped = True }), found = toMsg (Blocked { dropped = False }) } ]
+                Focus.recover state.id (Blocked >> toMsg)
 
               else
                 Html.text ""
@@ -1616,7 +1615,7 @@ viewControl toMsg config field t env (State state) =
                    , Internal.attrIf (state.open && interactive) (Attr.attribute "aria-controls" (popupId state.id))
                    , Attr.disabled (config.disabled && not state.held)
                    , Internal.attrIf (config.disabled && state.held) (Attr.attribute "aria-disabled" "true")
-                   , Internal.attrIf state.held (Event.on "blur" (Decode.succeed (toMsg LetGo)))
+                   , Internal.attrIf state.held (Event.on "blur" (Focus.left (toMsg LetGo)))
                    , Internal.attrIf config.readOnly (Attr.attribute "aria-readonly" "true")
                    , triggerKeys
                    ]

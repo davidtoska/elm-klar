@@ -9,6 +9,7 @@
 //   queue    a focusSelected whose row went away does not take the focus from a newer one
 //   table    a row that new data moves keeps the focus, on its menu button and on the row itself;
 //            focus that the page sends in the same update stays where it was sent
+//   leave    a page drawn instead of a list with the focus in it gets no message of that list
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -62,6 +63,8 @@ type alias Model =
     , queue : WorkQueue.State
     , order : List String
     , table : Table.State String
+    , away : Bool
+    , strays : Int
     }
 
 
@@ -80,6 +83,9 @@ type Msg
     | TableMsg Table.Msg
     | SortSoon Bool
     | Sort Bool (List String)
+    | LeaveSoon
+    | Leave
+    | Stray ()
     | NoOp
 
 
@@ -124,6 +130,8 @@ main =
                   , queue = WorkQueue.init "cases" |> WorkQueue.setSelected Ids.string (Just "a")
                   , order = [ "a", "b", "c", "d" ]
                   , table = Table.init "orders"
+                  , away = False
+                  , strays = 0
                   }
                 , Cmd.none
                 )
@@ -221,6 +229,15 @@ update msg model =
                 Cmd.none
             )
 
+        LeaveSoon ->
+            ( model, later 600 Leave )
+
+        Leave ->
+            ( { model | away = True }, Cmd.none )
+
+        Stray _ ->
+            ( { model | strays = model.strays + 1 }, Cmd.none )
+
         NoOp ->
             ( model, Cmd.none )
 
@@ -278,6 +295,33 @@ page model =
         [ tagField model
         , Button.view [ Button.id "other", Button.onClick NoOp ] "Other"
         , Html.p [ Attr.id "values" ] [ Html.text (String.join "," (MultiSelect.values model.tags)) ]
+        ]
+
+    else if starts "leave" then
+        [ Button.view [ Button.id "soon", Button.onClick LeaveSoon ] "Leave soon"
+        , if model.away then
+            Html.map Stray (Html.section [] [ Html.text "The next page" ])
+
+          else if starts "leave-queue" then
+            Html.map QueueMsg
+                (WorkQueue.view identity
+                    []
+                    { label = "Cases", items = Remote.Loaded model.order, ids = Ids.string, id = identity, title = identity, summary = \_ -> "Waiting", detail = Text.paragraph }
+                    model.queue
+                )
+
+          else
+            Html.map TableMsg
+                (Table.view identity
+                    [ Table.columns [ Table.text (Table.columnId "id") "Order" .id [] ]
+                    , Table.remote (Remote.Loaded (List.map (\id -> { id = id }) model.order))
+                    , Table.rowId Ids.string .id
+                    , Table.selectable
+                    , Table.ariaLabel "Orders"
+                    ]
+                    model.table
+                )
+        , Html.p [ Attr.id "strays" ] [ Html.text (String.fromInt model.strays) ]
         ]
 
     else if starts "grid" then
@@ -459,6 +503,20 @@ test('what the closing round found', { timeout: 400000 }, async t => {
       assert.equal(await focused(), 'cases-item-c', `round ${round + 1}`);
     }
   });
+
+  for (const [query, focus] of [['leave', '#orders-row-1'], ['leave-queue', '#cases-item-b']]) {
+    await t.test(`${query}: the next page gets no message of the list`, async () => {
+      await go(query);
+      await b.click('#soon');
+      await b.evaluate(`document.querySelector('${focus}').focus()`);
+      await b.wait(`document.body.textContent.includes('The next page')`, 'the next page');
+      await wait(200);
+      // Elm draws nothing for a message that comes while it draws: this click makes it draw
+      await b.click('#soon');
+      await wait(200);
+      assert.equal(await b.evaluate(`document.querySelector('#strays').textContent`), '0');
+    });
+  }
 
   await t.test('table: a moved row keeps the focus', async () => {
     const menu = `[...document.querySelectorAll('.klar-table__row')].find(r => r.textContent.includes('d')).querySelector('.klar-table__td--menu button')`;

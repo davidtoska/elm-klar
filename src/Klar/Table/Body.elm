@@ -42,7 +42,7 @@ import Set exposing (Set)
 viewBody : Ctx row msg -> Html msg
 viewBody ctx =
     Html.Keyed.node "tbody"
-        [ Internal.cls [ "klar-table__body" ], focusTaken ctx ]
+        [ Internal.cls [ "klar-table__body" ], rowLeft ctx ]
         (case ctx.data.status of
             Waiting ->
                 skeletonRows ctx
@@ -78,62 +78,84 @@ viewBody ctx =
         )
 
 
-{-| A keyed row that is sorted to another place is taken out of the page and put back in, and
-the browser drops the focus of whatever had it in there.
+rowLeft : Ctx row msg -> Html.Attribute msg
+rowLeft ctx =
+    Event.on "focusout" (Focus.left (ctx.toMsg RowLeft))
+
+
+{-| Drawn while the row with the focus is not where it was: new data moved it, which drops
+its focus, or took it away.
 -}
-focusTaken : Ctx row msg -> Html.Attribute msg
-focusTaken ctx =
-    Event.on "focusout" (Focus.takenAway |> Decode.map (FocusTaken >> ctx.toMsg))
-
-
-{-| The answer to a `focusTaken`: where the row that had the focus is drawn now. Only rows
-with an id of their own (`Table.rowId`) are moved; the others are known by their place. The
-view reads `focusedKey`, set when the row got the focus, and not `moved`: `FocusTaken` comes
-while the page is being drawn, and Elm does not draw again for such a message.
--}
-lookout : Ctx row msg -> Html msg
-lookout ctx =
-    Focus.lookout Focus.Idle
-        ctx.model.id
-        []
-        (\_ ->
-            ctx.model.focusedKey
-                |> Maybe.andThen (placeOf ctx)
-                |> Maybe.map (rowDomId ctx.model.id)
-                |> FocusOnNothing
-                |> ctx.toMsg
-        )
-
-
-{-| The place of a row that is drawn and can take the focus, by its key.
--}
-placeOf : Ctx row msg -> String -> Maybe Int
-placeOf ctx key =
-    let
-        places =
-            if ctx.grouped then
-                Array.toIndexedList ctx.data.visual
-                    |> List.filterMap
-                        (\( i, entry ) ->
-                            case entry of
-                                DataRow _ ->
-                                    Just (ctx.data.first + i)
-
-                                _ ->
-                                    Nothing
-                        )
+recoverFocus : Ctx row msg -> Html msg
+recoverFocus ctx =
+    case ctx.model.focused of
+        Just held ->
+            let
+                place =
+                    placeOf ctx held
+            in
+            if place == Just held.place then
+                Html.text ""
 
             else
-                List.indexedMap (\i _ -> ctx.data.first + i) ctx.data.pageRows
-    in
-    if key == "" || not ctx.interactiveRows then
-        Nothing
+                Focus.recover ctx.model.id (RowMoved place >> ctx.toMsg)
 
-    else
-        List.map2 Tuple.pair places ctx.data.pageRows
-            |> List.filter (\( index, row ) -> rowKey ctx index row == key)
-            |> List.head
-            |> Maybe.map Tuple.first
+        Nothing ->
+            Html.text ""
+
+
+{-| Where the row with the focus is now. Asks for the row at its old place first: that is
+nearly always the answer, and a table can have many thousand rows.
+-}
+placeOf : Ctx row msg -> Focus.Held -> Maybe Int
+placeOf ctx held =
+    let
+        isHeld ( index, row ) =
+            rowKey ctx index row == held.key
+
+        find rows =
+            case rows of
+                first :: rest ->
+                    if isHeld first then
+                        Just (Tuple.first first)
+
+                    else
+                        find rest
+
+                [] ->
+                    Nothing
+
+        dataPlaces =
+            Array.toIndexedList ctx.data.visual
+                |> List.filterMap
+                    (\( i, entry ) ->
+                        case entry of
+                            DataRow _ ->
+                                Just (ctx.data.first + i)
+
+                            _ ->
+                                Nothing
+                    )
+
+        same =
+            if ctx.grouped then
+                Nothing
+
+            else
+                List.drop (held.place - ctx.data.first) ctx.data.pageRows
+                    |> List.head
+                    |> Maybe.andThen (\row -> find [ ( held.place, row ) ])
+    in
+    case same of
+        Just place ->
+            Just place
+
+        Nothing ->
+            if ctx.grouped then
+                find (List.map2 Tuple.pair dataPlaces ctx.data.pageRows)
+
+            else
+                find (List.indexedMap (\i row -> ( ctx.data.first + i, row )) ctx.data.pageRows)
 
 
 rowKey : Ctx row msg -> Int -> row -> String
@@ -282,23 +304,25 @@ rowFocusAttrs ctx index key keydown =
          else
             -1
         )
-
-    -- focusin, not focus: it also tells when a control in the row got the focus
-    , Event.on "focusin"
-        (Decode.succeed
-            (ctx.toMsg
-                (RowFocused index
-                    (if key == "" then
-                        Nothing
-
-                     else
-                        Just key
-                    )
-                )
-            )
-        )
+    , onRowFocus ctx index key
     , Event.preventDefaultOn "keydown" keydown
     ]
+
+
+{-| focusin, not focus: it also tells when a control in the row got the focus.
+-}
+onRowFocus : Ctx row msg -> Int -> String -> Html.Attribute msg
+onRowFocus ctx index key =
+    let
+        held =
+            -- the rows of a table that scrolls over blocks keep their places
+            if key == "" || isBlockTable ctx then
+                Nothing
+
+            else
+                Just key
+    in
+    Event.on "focusin" (Focus.hold (RowFocused index held >> ctx.toMsg))
 
 
 {-| The facts of a row that cannot be picked, opened or acted on.
@@ -660,7 +684,7 @@ viewBodies ctx =
                 (\( number, members ) ->
                     ( "chunk-" ++ String.fromInt number
                     , Html.Keyed.node "tbody"
-                        [ Internal.cls [ "klar-table__body" ], focusTaken ctx ]
+                        [ Internal.cls [ "klar-table__body" ], rowLeft ctx ]
                         (List.concatMap Tuple.second members)
                     )
                 )
@@ -1231,7 +1255,7 @@ viewRow ctx index row key expanded =
                     rowFocusAttrs ctx index key (rowKeys ctx info) ++ [ Event.preventDefaultOn "contextmenu" (rowContextMenu info) ]
 
                   else
-                    []
+                    [ onRowFocus ctx index key ]
                 , case clickMsg of
                     Just msg ->
                         [ Event.on "click" (ignoreControls msg) ]

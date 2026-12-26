@@ -188,6 +188,10 @@ when to make the page inert and where focus goes back. A closed dialog stays in 
   blur on a tap on a bare area. Known gap: a mouse press on something that prevents
   `mousedown` (a slider, a splitter) does not move focus, so the list stays open. Menus,
   popovers, date and time pickers keep the modal layer that swallows the press.
+- Send no message for the `focusout` or `blur` of an element that is taken out of the page. Chrome
+  fires it while Elm draws, and when a whole page is replaced the message is mapped for the next
+  page, which cannot read it. `Focus.left` leaves such an event out, and `Focus.recover` looks
+  afterwards where the focus is (`Table`, `WorkQueue`).
 - Lists in popups have a fixed row height (`--klar-option-h`) for `Internal.ensureVisible`;
   thousands of rows go through `Klar.VirtualList`.
 - Focus must survive a re-render: an element with focus that is replaced or moved drops

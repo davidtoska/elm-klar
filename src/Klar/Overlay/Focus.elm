@@ -1,7 +1,8 @@
 module Klar.Overlay.Focus exposing
     ( unhandled, escape
-    , insidePopup, isInside, takenAway
+    , insidePopup, isInside
     , guard, Guard(..), lostDecoder, settle, letGo
+    , Held, hold, left, Found(..), recover
     , look, lookout, lookedDecoder, giveBack, giveBackNow, pageLookout
     )
 
@@ -22,12 +23,24 @@ never acted on.
 
 # Where an element is
 
-@docs insidePopup, isInside, takenAway
+@docs insidePopup, isInside
 
 
 # Lost focus
 
 @docs guard, Guard, lostDecoder, settle, letGo
+
+
+# Focus in a row that is moved
+
+A keyed list that is sorted again takes a row out of the page and puts it back in its new
+place, and the browser drops the focus that was in it. The `focusout` of that comes in the
+middle of Elm's drawing, and no message may be sent for it: when the whole list goes away
+because another page is drawn, the parent already maps messages for the new page, which
+would get it. So the list remembers what has the focus and where it was drawn (`hold`,
+`left`), and a view that draws it in another place looks afterwards (`recover`).
+
+@docs Held, hold, left, Found, recover
 
 
 # Focus after a surface closed
@@ -177,29 +190,92 @@ inside ownerId depth =
             ]
 
 
-{-| The `focusout` of an element that lost focus to nothing because it was taken out of the
-page, with its id: a keyed list that is sorted again takes a row out and puts it back in its
-new place. `isConnected` is false then, or in Chrome, which fires the event before the
-removal, `sourceCapabilities` is null (no input of the person moved focus) and nothing has
-focus any more (when only the window lost it, the element still has it).
+{-| What has the focus in a list: the key of its row, the id of the element itself (`""` when
+it has none) and the place where the row was drawn then.
 -}
-takenAway : Decoder String
-takenAway =
-    Decode.map3 (\toNothing removed dropped -> toNothing && removed && dropped)
-        (Decode.oneOf [ Decode.field "relatedTarget" (Decode.null True), Decode.succeed False ])
-        (Decode.map2 (||)
-            (Decode.oneOf [ Decode.at [ "target", "isConnected" ] Decode.bool |> Decode.map not, Decode.succeed False ])
-            (Decode.oneOf [ Decode.field "sourceCapabilities" (Decode.null True), Decode.succeed False ])
-        )
-        onBody
-        |> Decode.andThen
-            (\taken ->
-                if taken then
-                    Decode.at [ "target", "id" ] Decode.string
+type alias Held =
+    { key : String, element : String, place : Int }
 
-                else
-                    Decode.fail "the focus was moved, or the element is still there"
-            )
+
+{-| The `focusin` of a row.
+-}
+hold : (String -> msg) -> Decoder msg
+hold toMsg =
+    Decode.map toMsg (Decode.oneOf [ Decode.at [ "target", "id" ] Decode.string, Decode.succeed "" ])
+
+
+{-| The `focusout` that says that the focus was moved away, by the user or by the page. Not
+when only the window lost it, and never for an element that is taken out of the page:
+Chrome's event names no other element then, and `sourceCapabilities` is null (no input of
+the user moved the focus). Other browsers send no event for that.
+-}
+left : msg -> Decoder msg
+left msg =
+    Decode.oneOf
+        [ Decode.field "relatedTarget" (Decode.nullable (Decode.succeed ()))
+            |> Decode.andThen (\other -> check (other /= Nothing))
+        , Decode.oneOf [ Decode.field "sourceCapabilities" (Decode.null False), Decode.succeed True ]
+            |> Decode.andThen check
+            |> Decode.andThen (\_ -> onBody)
+            |> Decode.andThen check
+        ]
+        |> Decode.map (\_ -> msg)
+
+
+check : Bool -> Decoder ()
+check holds =
+    if holds then
+        Decode.succeed ()
+
+    else
+        Decode.fail "not this one"
+
+
+{-| Where the focus is, for `recover`: on nothing, in the element asked about, or somewhere
+else.
+-}
+type Found
+    = Dropped
+    | Within
+    | Elsewhere
+
+
+{-| Looks once where the focus is, a moment after it is drawn, and says it against the
+element with this id. Focus that the application or a closing menu moved in the same update
+is there by then. Stop drawing it on any answer: the guards of the dialogs and the popovers
+wait for it. It needs no place of its own; `settle` is the same for the toasts.
+-}
+recover : String -> (Found -> msg) -> Html msg
+recover ownerId toMsg =
+    Html.span [ Internal.cls [ "klar-recover" ] ]
+        [ Html.span
+            [ Internal.cls [ "klar-modal__guard" ]
+            , Attr.attribute "aria-hidden" "true"
+            , Event.on "animationstart"
+                (Decode.map3
+                    (\_ dropped within ->
+                        toMsg
+                            (if dropped then
+                                Dropped
+
+                             else if within then
+                                Within
+
+                             else
+                                Elsewhere
+                            )
+                    )
+                    focusLost
+                    onBody
+                    (Decode.oneOf
+                        [ Decode.at [ "target", "ownerDocument", "activeElement" ] (isInside ownerId)
+                        , Decode.succeed False
+                        ]
+                    )
+                )
+            ]
+            []
+        ]
 
 
 {-| What a guard watches for.
