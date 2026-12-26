@@ -204,3 +204,92 @@ func TestMacroDeleteInUse(t *testing.T) {
 		t.Fatalf("bodies stay: %d", n)
 	}
 }
+
+// A macro for a restricted queue tells of the queue: for a person who may not know of the queue
+// it does not exist, neither in the lists nor by its address (helpdesk-g2-1).
+func TestMacroOfRestrictedQueueIsHidden(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	admin, lead := e.admin(), e.lead()
+	status, body := admin.write("POST", "/api/macros", map[string]any{"name": "Breach notice", "bodies": map[string]string{"en": "ZZ-LOCKED your account."}, "actions": []MacroAction{}, "queueId": 6})
+	if status != 201 {
+		t.Fatalf("create: %d %s", status, body)
+	}
+	secret := macroNamed(t, admin, "Breach notice")
+	jonas := e.as("agent2@helpdesk.test", "helpdesk-agent-2")
+	if m := macroNamed(t, jonas, "Breach notice"); m.Queue != "Security and privacy" {
+		t.Fatalf("a member of the queue sees the macro with its queue: %+v", m)
+	}
+	path := fmt.Sprintf("/api/macros/%d", secret.ID)
+	leak := func(body []byte) bool {
+		return strings.Contains(string(body), "Security and privacy") || strings.Contains(string(body), "Breach notice") || strings.Contains(string(body), "ZZ-LOCKED")
+	}
+	ticket := e.openTicketIn(1)
+	for who, c := range map[string]*client{"agent": e.agent(), "editor": e.editor(), "lead": lead, "observer": e.observer()} {
+		for _, get := range []string{"/api/macros", "/api/audit?pageSize=200", "/api/audit/export.csv", "/api/search?q=Breach"} {
+			if _, body := c.do("GET", get, nil, ""); leak(body) {
+				t.Errorf("%s reads the macro in %s: %.300s", who, get, body)
+			}
+		}
+		if who == "observer" {
+			continue
+		}
+		for _, w := range []struct {
+			method, path string
+			body         any
+		}{
+			{"POST", fmt.Sprintf("/api/tickets/%d/macros/%d", ticket, secret.ID), map[string]any{"preview": true}},
+			{"POST", fmt.Sprintf("/api/tickets/%d/messages", ticket), map[string]any{"body": "x", "macroId": secret.ID}},
+			{"PUT", path, map[string]any{"name": "Mine now", "bodies": secret.Bodies, "actions": []MacroAction{}, "version": secret.Version}},
+			{"DELETE", path, nil},
+		} {
+			status, body := c.write(w.method, w.path, w.body)
+			if leak(body) || (status != 404 && status != 403) || (who == "lead" && status != 404) {
+				t.Errorf("%s %s %s: %d %.300s", who, w.method, w.path, status, body)
+			}
+		}
+	}
+	// Nor can the lead put a macro, a rule or an SLA plan on the queue: the answer would tell of it.
+	reply := []map[string]any{{"kind": "sendReply", "value": fmt.Sprint(secret.ID)}}
+	rule := map[string]any{"name": "Send it", "kind": "trigger", "event": "ticket.created", "combinator": "all", "actions": reply,
+		"conditions": []map[string]any{{"field": "status", "op": "is", "values": []string{"open"}}}}
+	if status, body = lead.write("POST", "/api/macros", map[string]any{"name": "For them", "bodies": map[string]string{"en": "Hello."}, "queueId": 6}); status != 422 {
+		t.Errorf("the lead makes a macro for the queue: %d %s", status, body)
+	}
+	if status, body = lead.write("POST", "/api/automations", rule); status != 422 {
+		t.Errorf("the lead makes a rule with the macro: %d %s", status, body)
+	}
+	if status, body = lead.write("POST", "/api/automations/dry-run", rule); status != 200 || leak(body) || !strings.Contains(string(body), "a macro that is not in your list") {
+		t.Errorf("the dry run shows the text of the macro: %d %.400s", status, body)
+	}
+	// A rule that has it keeps it when the lead edits something else.
+	status, body = admin.write("POST", "/api/automations", rule)
+	var made Automation
+	decodeInto(t, body, &made)
+	if status != 201 {
+		t.Fatalf("the administrator makes the rule: %d %s", status, body)
+	}
+	rule["name"], rule["version"] = "Send it always", made.Version
+	if status, body = lead.write("PUT", fmt.Sprintf("/api/automations/%d", made.ID), rule); status != 200 || leak(body) {
+		t.Errorf("the lead renames the rule: %d %s", status, body)
+	}
+	// The administrator still has all of it.
+	if status, body = admin.write("PUT", path, map[string]any{"name": "Breach notice", "bodies": secret.Bodies, "actions": []MacroAction{}, "queueId": 6, "active": false, "version": secret.Version}); status != 200 {
+		t.Errorf("the administrator saves the macro: %d %s", status, body)
+	}
+}
+
+// The assistant works on without its usual macro when that belongs to a queue the person may not see.
+func TestAssistWithoutHiddenMacro(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.chargedTwice()
+	if _, err := e.store.db.Exec(`UPDATE macros SET queue_id=6`); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range generate(t, e.agent(), id).Items {
+		if item.Kind == "reply" {
+			t.Errorf("the assistant proposes a macro of a hidden queue: %+v", item)
+		}
+	}
+}

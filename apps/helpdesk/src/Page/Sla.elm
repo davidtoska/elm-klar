@@ -485,13 +485,26 @@ planCard settings state isLast plan =
                     Copy.p l "Gjelder alle saker" "Applies to every ticket"
 
                  else
-                    Copy.matches l (plan.matchQueue |> Maybe.map (\id -> nameIn id state.queues |> Maybe.withDefault ("#" ++ String.fromInt id))) plan
+                    Copy.matches l (Maybe.map (queueWords l state.queues) plan.matchQueue) plan
                 )
             , Text.paragraph (Copy.p l "Åpningstider: " "Business hours: " ++ plan.calendarName)
             , Text.caption (Copy.p l "Første svar / neste svar / løsning" "First response / next response / resolution")
             , Layout.row [ Layout.gap 4, Layout.wrap ] (List.map (targetLine >> Text.secondary) plan.targets)
             ]
         ]
+
+
+{-| The queue of a plan in a sentence. The server lists every queue but the restricted ones this
+person is not in.
+-}
+queueWords : Locale -> Remote (List QueueInfo) -> Int -> String
+queueWords l queues id =
+    case ( nameIn id queues, Remote.toMaybe queues ) of
+        ( Nothing, Just _ ) ->
+            Copy.aRestrictedQueue l
+
+        ( name, _ ) ->
+            Copy.p l "køen " "the queue " ++ Maybe.withDefault ("#" ++ String.fromInt id) name
 
 
 calendarCard : Settings -> Sla.Calendar -> Html Msg

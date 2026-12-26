@@ -297,6 +297,19 @@ queue l =
     p l "Kø" "Queue"
 
 
+{-| A queue that the server names to its members only: in a list of queues, and in a sentence
+(`hiddenQueueName` on the server).
+-}
+restrictedQueue : Locale -> String
+restrictedQueue l =
+    p l "Begrenset kø" "Restricted queue"
+
+
+aRestrictedQueue : Locale -> String
+aRestrictedQueue l =
+    p l "en begrenset kø" "a restricted queue"
+
+
 customer : Locale -> String
 customer l =
     p l "Kunde" "Customer"

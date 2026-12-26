@@ -118,7 +118,7 @@ func without(ids, others []int64) []int64 {
 	return out
 }
 
-func hiddenQueueName(c *Ctx) string { return c.Say("a restricted queue", "en skjermet kø") }
+func hiddenQueueName(c *Ctx) string { return c.Say("a restricted queue", "en begrenset kø") }
 
 // detail is the stored detail of a row with its ids answered as names.
 func (n *changeNames) detail(raw string) string {

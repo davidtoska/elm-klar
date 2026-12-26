@@ -452,8 +452,8 @@ card settings user state view_ =
         id =
             view_.key
 
-        fs =
-            Fields.fields l state.options
+        rule =
+            Fields.ruleOfParams (Fields.fields l state.options) view_.query
 
         shown =
             Saved.systemName l view_.key view_.name
@@ -476,7 +476,7 @@ card settings user state view_ =
                     Copy.p l "Alle saker" "All tickets"
 
                  else
-                    Rule.describe l fs (Fields.ruleOfParams fs view_.query)
+                    Rule.describe l (Fields.fieldsOf l state.options rule) rule
                 )
             , if view_.mine && List.member "view.save" user.permissions then
                 Switch.view

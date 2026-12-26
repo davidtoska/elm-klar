@@ -69,6 +69,34 @@ suite =
             \_ ->
                 Automations.sentence Locale.en Automations.emptyOptions (Automations.fromWire "all" [ { field = "status", op = "is", values = [ "solved" ] } ])
                     |> Expect.equal "Status is Solved"
+        , test "helpdesk-g2-2: a queue or a macro that the person does not have is no number" <|
+            \_ ->
+                let
+                    options =
+                        Automations.emptyOptions
+                            |> Automations.withPair "queues" [ ( "1", "Billing" ) ]
+                            |> Automations.withPair "macros" [ ( "1", "Acknowledge" ) ]
+
+                    actions =
+                        [ { kind = "setQueue", value = "7" }, { kind = "setQueue", value = "1" }, { kind = "assignRoundRobin", value = "" }, { kind = "assignRoundRobin", value = "7" }, { kind = "sendReply", value = "9" } ]
+
+                    said l =
+                        [ Automations.sentence l options (Automations.fromWire "all" [ { field = "queue", op = "is", values = [ "6" ] } ])
+                        , Automations.summary l options actions
+                        ]
+                in
+                said Locale.en
+                    ++ said Locale.nb
+                    |> Expect.equal
+                        [ "Queue is a restricted queue"
+                        , "Move to a restricted queue, Move to queue Billing, Assign round robin The ticket's own queue, Assign round robin in a restricted queue, Send a macro that is not in your list"
+                        , "Kø er en begrenset kø"
+                        , "Flytt til en begrenset kø, Flytt til kø Billing, Tildel etter tur Sakens egen kø, Tildel etter tur i en begrenset kø, Send en makro som ikke er i listen din"
+                        ]
+        , test "until the server has listed the queues, none is called restricted" <|
+            \_ ->
+                Automations.sentence Locale.en Automations.emptyOptions (Automations.fromWire "all" [ { field = "queue", op = "is", values = [ "1" ] } ])
+                    |> Expect.equal "Queue is 1"
         , test "the order of the conditions is kept" <|
             \_ ->
                 Automations.fromWire "all" [ condition "tag" "is", condition "status" "isNot", condition "subject" "contains" ]

@@ -1,4 +1,4 @@
-module Page.Tickets.Fields exposing (Options, columns, createdParams, fields, filterIds, filterOf, paramsOf, ruleOfParams)
+module Page.Tickets.Fields exposing (Options, columns, createdParams, fields, fieldsOf, filterIds, filterOf, paramsOf, ruleOfParams)
 
 {-| What the ticket list filters and shows: the filter fields (their choices come from
 what the server lists), the columns, and the translation between a rule and the list
@@ -158,6 +158,26 @@ fields l o =
     , Rule.dateField "created" (Copy.created l) (\_ -> Nothing) |> Rule.withOperators [ Rule.Between ]
     , pick (Copy.p l "Merke" "Tag") (List.map (\g -> ( String.fromInt g.id, g.name )) o.tags) (\_ -> "") "tag"
     ]
+
+
+{-| The fields for showing a rule somebody else may have made: a queue in it that the server does not
+list for this person is a restricted one.
+-}
+fieldsOf : Locale -> Options -> Rule.Rule -> List (Rule.Field Ticket)
+fieldsOf l o rule =
+    let
+        named =
+            Rule.conditionsOn (fields l o) "queue" rule |> List.concatMap .values |> List.filterMap String.toInt
+
+        hidden =
+            List.filter (\id -> not (List.any (\q -> q.id == id) o.queues)) named
+    in
+    if List.isEmpty o.queues then
+        -- not answered yet
+        fields l o
+
+    else
+        fields l { o | queues = o.queues ++ List.map (\id -> { id = id, name = Copy.restrictedQueue l, open = 0 }) hidden }
 
 
 columns : Settings -> List (Table.Column Ticket msg)

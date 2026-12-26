@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,14 +41,37 @@ func validateRule(c *Ctx, in Automation, strict bool) error {
 	return nil
 }
 
-func validateAutomation(c *Ctx, in Automation) error {
+// validateAutomation checks a rule that is saved; had are the actions it has now, none for a new rule.
+func validateAutomation(c *Ctx, in Automation, had []autoAction) error {
 	if length(in.Name) < 2 {
 		return c.Invalid("name", "Give the rule a name.", "Gi regelen et navn.")
 	}
 	if err := validateRule(c, in, true); err != nil {
 		return err
 	}
-	return validateActions(c, in.Actions)
+	if err := validateActions(c, in.Actions); err != nil {
+		return err
+	}
+	// A queue or a macro that is hidden from the author stays in a rule that has it, but cannot be
+	// put in one: the lists do not offer it, and the answer would tell that it exists.
+	for i, a := range in.Actions {
+		if slices.Contains(had, a) {
+			continue
+		}
+		field := "actions." + strconv.Itoa(i) + ".value"
+		id, _ := strconv.ParseInt(strings.TrimSpace(a.Value), 10, 64)
+		if (a.Kind == "setQueue" || a.Kind == "assignRoundRobin") && !c.queueVisible(id) {
+			return c.Invalid(field, "Choose a queue.", "Velg en kø.")
+		}
+		if a.Kind == "sendReply" && c.hiddenMacro(id) {
+			return c.Invalid(field, "Choose the macro to send.", "Velg makroen som skal sendes.")
+		}
+	}
+	return nil
+}
+
+func (c *Ctx) hiddenMacro(id int64) bool {
+	return exists(c.DB, `SELECT COUNT(*) FROM macros m WHERE m.id=? AND NOT `+c.visibleMacros(), id)
 }
 
 func validateActions(c *Ctx, actions []autoAction) error {
@@ -130,7 +154,7 @@ func automationConflict(c *Ctx, r autoRule) error {
 
 // updateAutomationFull replaces the rule and its actions (the version was checked).
 func updateAutomationFull(c *Ctx, old autoRule, in Automation) (any, error) {
-	if err := validateAutomation(c, in); err != nil {
+	if err := validateAutomation(c, in, old.Actions); err != nil {
 		return nil, err
 	}
 	cond, _ := json.Marshal(append([]autoCondition{}, in.Conditions...))
@@ -329,6 +353,13 @@ func dryRun(c *Ctx) (any, error) {
 			if aerr != nil {
 				it.Outcome, it.Detail, it.Changes = "failed", aerr.Error(), []autoChange{}
 				break
+			}
+			if id, _ := strconv.ParseInt(a.Value, 10, 64); a.Kind == "sendReply" && c.hiddenMacro(id) {
+				for i := range ch {
+					if ch[i].Field == "reply" {
+						ch[i].To = c.Say("a macro that is not in your list", "en makro som ikke er i listen din")
+					}
+				}
 			}
 			it.Changes = append(it.Changes, ch...)
 			if skip != "" {

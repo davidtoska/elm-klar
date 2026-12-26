@@ -60,10 +60,10 @@ duration l minutes =
         hourText ++ " " ++ String.fromInt rest ++ " min"
 
 
-{-| Which tickets a plan applies to. `queueName` is the name of its queue, when it has one.
+{-| Which tickets a plan applies to. `queue` is its queue in words, when it has one.
 -}
 matches : Locale -> Maybe String -> Plan -> String
-matches l queueName plan =
+matches l queue plan =
     let
         parts =
             List.filterMap identity
@@ -72,7 +72,7 @@ matches l queueName plan =
 
                   else
                     Just (p l "organisasjoner på " "organisations on " ++ Copy.Customers.planName l plan.matchPlan)
-                , Maybe.map (\name -> p l "køen " "the queue " ++ name) queueName
+                , queue
                 ]
     in
     if List.isEmpty parts then

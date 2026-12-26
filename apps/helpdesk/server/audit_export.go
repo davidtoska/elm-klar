@@ -11,12 +11,13 @@ import (
 )
 
 // auditList is the list of the audit screen: filters and visibility are the same for the
-// page and the export (rows about a ticket or a queue the person may not see stay out). A row
+// page and the export (rows about a ticket, a queue or a macro the person may not see stay out). A row
 // about many tickets, a bulk change, has the ticket 0.
 func (c *Ctx) auditList() (*klar.List, error) {
 	l := &klar.List{Columns: `a.id,a.at,a.user_id,a.user_name,a.action,a.entity,a.entity_id,a.summary,a.detail`, From: `klar_audit a`, Sorts: auditSorts, Sort: "at", Desc: true, Key: "a.id"}
 	l.Where(`(a.entity<>'ticket' OR a.entity_id=0 OR a.entity_id IN (SELECT t.id FROM tickets t WHERE ` + c.visibleTickets() + `))`)
 	l.Where(`(a.entity<>'queue' OR a.entity_id IN (SELECT q.id FROM queues q WHERE ` + c.visibleQueues() + `))`)
+	l.Where(`(a.entity<>'macro' OR a.entity_id NOT IN (SELECT m.id FROM macros m WHERE NOT ` + c.visibleMacros() + `))`)
 	l.Search(c.Param("q"), "a.summary", "a.user_name", "a.action")
 	if v := c.Param("entity"); v != "" {
 		l.Where("a.entity=?", v)

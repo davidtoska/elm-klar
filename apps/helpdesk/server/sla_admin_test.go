@@ -302,3 +302,30 @@ func rowsText(t *testing.T, e *env, query string) []string {
 	}
 	return out
 }
+
+// A plan keeps the restricted queue somebody else gave it, but a lead cannot put one on it: the
+// answer would tell that the queue exists (helpdesk-g2-2).
+func TestSlaPlanWithHiddenQueue(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	admin, lead := e.admin(), e.lead()
+	six := 6
+	plan := slaPlansOf(t, lead)[0]
+	path := fmt.Sprintf("/api/sla/plans/%d", plan.ID)
+	in := plan.input()
+	in.MatchQueueID = &six
+	if st, body := lead.write("PUT", path, in); st != 422 {
+		t.Fatalf("the lead chooses the queue: %d %s", st, body)
+	}
+	if st, body := admin.write("PUT", path, in); st != 200 {
+		t.Fatalf("the administrator chooses it: %d %s", st, body)
+	}
+	in = slaPlansOf(t, lead)[0].input()
+	in.Name = "Renamed"
+	if st, body := lead.write("PUT", path, in); st != 200 {
+		t.Fatalf("the lead renames the plan: %d %s", st, body)
+	}
+	if got := slaPlansOf(t, admin)[0]; got.MatchQueueID == nil || *got.MatchQueueID != 6 || got.Name != "Renamed" {
+		t.Fatalf("the plan lost its queue: %+v", got)
+	}
+}

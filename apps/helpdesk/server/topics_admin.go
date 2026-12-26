@@ -121,7 +121,7 @@ func (c *Ctx) checkTopic(in *topicInput, cur topicRow) error {
 	if in.ParentID == nil {
 		in.QueueID, in.Words = nil, nil
 	}
-	if in.QueueID != nil && idText(in.QueueID) != idText(cur.QueueID) && (!exists(c.DB, `SELECT COUNT(*) FROM queues WHERE id=?`, *in.QueueID) || !c.queueVisible(*in.QueueID)) {
+	if in.QueueID != nil && idText(in.QueueID) != idText(cur.QueueID) && !c.offersQueue(*in.QueueID) {
 		f.Add("queueId", "Choose a queue.", "Velg en kø.")
 	}
 	words, tooShort := []string{}, false

@@ -55,28 +55,28 @@ func (c *Ctx) hiddenList() (string, bool) {
 	return strings.Join(parts, ","), len(ids) > 0
 }
 
-// visibleTickets is the one SQL condition every ticket read starts from, over the alias t.
-func (c *Ctx) visibleTickets() string {
+// inVisibleQueue is the SQL condition that a column with a queue id names a queue this user may see.
+func (c *Ctx) inVisibleQueue(column string) string {
 	list, some := c.hiddenList()
 	switch {
 	case c.hiddenFailed:
-		return `t.queue_id IN (SELECT id FROM queues WHERE restricted=0)`
+		return column + ` IN (SELECT id FROM queues WHERE restricted=0)`
 	case !some:
 		return `1=1`
 	}
-	return `t.queue_id NOT IN (` + list + `)`
+	return column + ` NOT IN (` + list + `)`
 }
 
+// visibleTickets is the one SQL condition every ticket read starts from, over the alias t.
+func (c *Ctx) visibleTickets() string { return c.inVisibleQueue("t.queue_id") }
+
 // visibleQueues is the same condition over the alias q of the queues table.
-func (c *Ctx) visibleQueues() string {
-	list, some := c.hiddenList()
-	switch {
-	case c.hiddenFailed:
-		return `q.restricted=0`
-	case !some:
-		return `1=1`
-	}
-	return `q.id NOT IN (` + list + `)`
+func (c *Ctx) visibleQueues() string { return c.inVisibleQueue("q.id") }
+
+// visibleMacros is the same condition over the alias m of the macros table: a macro belongs to
+// one queue, or to all of them.
+func (c *Ctx) visibleMacros() string {
+	return `(m.queue_id IS NULL OR ` + c.inVisibleQueue("m.queue_id") + `)`
 }
 
 func (c *Ctx) queueVisible(queueID int64) bool {
@@ -89,6 +89,11 @@ func (c *Ctx) queueVisible(queueID int64) bool {
 		return !exists(c.DB, `SELECT COUNT(*) FROM queues WHERE id=? AND restricted=1`, queueID)
 	}
 	return true
+}
+
+// offersQueue says whether this user may choose the queue: it exists, and is none that is hidden.
+func (c *Ctx) offersQueue(queueID int64) bool {
+	return exists(c.DB, `SELECT COUNT(*) FROM queues WHERE id=?`, queueID) && c.queueVisible(queueID)
 }
 
 func (c *Ctx) isMember(queueID int64) bool {

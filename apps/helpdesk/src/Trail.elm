@@ -6,10 +6,12 @@ the server's own short summaries, in the reader's language.
 
 import Api.Changes exposing (Change)
 import Copy
+import Copy.Customers
 import Copy.Names as Names
 import Copy.NewTicket
 import Copy.Session
 import Copy.Sla
+import Copy.SlaAdmin
 import Dict exposing (Dict)
 import Fmt
 import Klar.Locale exposing (Locale)
@@ -40,11 +42,44 @@ fields : Settings -> List Change -> List { label : String, before : Maybe String
 fields settings =
     List.map
         (\c ->
-            { label = Names.field (Settings.locale settings) c.field
-            , before = Maybe.map (value settings c.field) c.from
-            , after = Maybe.map (value settings c.field) c.to
+            { label = fieldName (Settings.locale settings) c.field
+            , before = side settings c.field c.from
+            , after = side settings c.field c.to
             }
         )
+
+
+{-| One side of a change, or nothing when there is nothing in it. A plan that is for every
+subscription says so, as on its own page.
+-}
+side : Settings -> String -> Maybe String -> Maybe String
+side settings field stored =
+    if field == "matchPlan" && stored == Nothing then
+        Just (Copy.p (Settings.locale settings) "Alle planer" "Any plan")
+
+    else
+        Maybe.map (value settings field) stored
+
+
+{-| A field by its name. The targets of an SLA plan are stored as the priority and the clock.
+-}
+fieldName : Locale -> String -> String
+fieldName l field =
+    case String.split "." field of
+        [ priority, clock ] ->
+            Copy.priorityName l priority ++ ", " ++ (Dict.get clock clocks |> Maybe.map (\( nb, en ) -> Copy.p l nb en) |> Maybe.withDefault clock)
+
+        _ ->
+            Names.field l field
+
+
+clocks : Dict String ( String, String )
+clocks =
+    Dict.fromList
+        [ ( "firstResponse", ( "første svar", "first response" ) )
+        , ( "nextResponse", ( "neste svar", "next response" ) )
+        , ( "resolution", ( "løsning", "resolution" ) )
+        ]
 
 
 change : Settings -> Change -> String
@@ -53,22 +88,22 @@ change settings c =
         l =
             Settings.locale settings
 
-        shown side =
-            Maybe.map (value settings c.field) side |> Maybe.withDefault (Copy.p l "ingen" "none")
+        shown stored =
+            side settings c.field stored |> Maybe.withDefault (Copy.p l "ingen" "none")
     in
-    case ( c.from, c.to ) of
+    case ( side settings c.field c.from, side settings c.field c.to ) of
         ( Nothing, Just _ ) ->
-            Names.field l c.field ++ ": " ++ shown c.to
+            fieldName l c.field ++ ": " ++ shown c.to
 
         ( Just _, Nothing ) ->
             if c.field == "membersRemoved" then
-                Names.field l c.field ++ ": " ++ shown c.from
+                fieldName l c.field ++ ": " ++ shown c.from
 
             else
-                Names.field l c.field ++ ": " ++ shown c.from ++ " → " ++ shown c.to
+                fieldName l c.field ++ ": " ++ shown c.from ++ " → " ++ shown c.to
 
         _ ->
-            Names.field l c.field ++ ": " ++ shown c.from ++ " → " ++ shown c.to
+            fieldName l c.field ++ ": " ++ shown c.from ++ " → " ++ shown c.to
 
 
 {-| One side of a change: the codes in words, a moment as a date; the rest is text already.
@@ -107,6 +142,28 @@ value settings field code =
         "color" ->
             Names.tagColor l code
 
+        "plan" ->
+            Copy.Customers.planName l code
+
+        "matchPlan" ->
+            Copy.Customers.planName l code
+
+        "matchQueue" ->
+            if code == "any" then
+                Copy.p l "Alle køer" "Any queue"
+
+            else
+                code
+
+        "hours" ->
+            -- "1 08:00-17:00, 2 08:00-17:00" as the page of the calendar says it
+            case String.split ", " code |> List.map period |> all of
+                Just periods ->
+                    Copy.SlaAdmin.hours l periods
+
+                Nothing ->
+                    code
+
         _ ->
             if code == "true" || (code == "yes" && List.member field switches) then
                 Copy.p l "ja" "yes"
@@ -114,8 +171,45 @@ value settings field code =
             else if code == "false" || (code == "no" && List.member field switches) then
                 Copy.p l "nei" "no"
 
+            else if String.contains "." field then
+                -- a target of an SLA plan, in minutes
+                String.toInt code |> Maybe.map (Copy.SlaAdmin.duration l) |> Maybe.withDefault code
+
             else
                 code
+
+
+{-| One opening period as the server writes it: the number of the weekday and two times.
+-}
+period : String -> Maybe { weekday : Int, open : Int, close : Int }
+period text =
+    let
+        minute time =
+            case String.split ":" time |> List.map String.toInt of
+                [ Just hour, Just rest ] ->
+                    Just (hour * 60 + rest)
+
+                _ ->
+                    Nothing
+    in
+    case String.split " " text of
+        [ day, times ] ->
+            case String.split "-" times of
+                [ open, close ] ->
+                    Maybe.map3 (\d o c -> { weekday = d, open = o, close = c }) (String.toInt day) (minute open) (minute close)
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Every value, or nothing when one is missing.
+-}
+all : List (Maybe a) -> Maybe (List a)
+all =
+    List.foldr (Maybe.map2 (::)) (Just [])
 
 
 {-| The fields that are on or off. The server writes them as yes and no, which in another field
@@ -164,7 +258,7 @@ summary l action text =
         -- the name of the file is the person's own
         case List.reverse (String.split ": " text) of
             counts :: file ->
-                String.join ": " (List.reverse (translated l imported counts :: file))
+                String.join ": " (List.reverse (one (translated l imported counts) :: file))
 
             [] ->
                 text
@@ -172,9 +266,44 @@ summary l action text =
     else if action == "ticket.bulk" then
         List.foldl (\( code, nb, en ) shown -> String.replace ("Bulk " ++ code ++ ": ") (Copy.p l nb en ++ ": ") shown) text bulkActions
             |> String.replace " tickets" (Copy.p l " saker" " tickets")
+            |> one
+
+    else if List.member action counting then
+        one (translated l (Dict.get action serverWords |> Maybe.withDefault []) text)
 
     else
         translated l (Dict.get action serverWords |> Maybe.withDefault []) text
+
+
+{-| The actions whose summary is only counts, with nothing in it that a person wrote.
+-}
+counting : List String
+counting =
+    [ "ticket.reply", "ticket.note", "ticket.solveIncidents", "sla.recalculate", "attachment.upload" ]
+
+
+{-| The server writes every count with a plural; one is one.
+-}
+one : String -> String
+one text =
+    List.foldl (\( many, single ) -> String.replace (" 1 " ++ many) (" 1 " ++ single))
+        (" " ++ text)
+        [ ( "tickets", "ticket" )
+        , ( "saker", "sak" )
+        , ( "active tickets", "active ticket" )
+        , ( "aktive saker", "aktiv sak" )
+        , ( "incidents", "incident" )
+        , ( "hendelser", "hendelse" )
+        , ( "customers", "customer" )
+        , ( "kunder", "kunde" )
+        , ( "rows", "row" )
+        , ( "rader klare", "rad klar" )
+        , ( "files", "file" )
+        , ( "filer", "fil" )
+        , ( "characters", "character" )
+        , ( "bytes", "byte" )
+        ]
+        |> String.dropLeft 1
 
 
 translated : Locale -> List ( String, String ) -> String -> String

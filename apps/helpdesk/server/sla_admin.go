@@ -63,7 +63,7 @@ func (c *Ctx) validateSlaPlan(in *slaPlanInput, cur *SlaPlan, plans []SlaPlan) e
 	if in.MatchPlan != "" && !slices.Contains(organisationPlans, in.MatchPlan) {
 		f.Add("matchPlan", "Choose an organisation plan.", "Velg en organisasjonsplan.")
 	}
-	if in.MatchQueueID != nil && !exists(c.DB, `SELECT COUNT(*) FROM queues WHERE id=?`, *in.MatchQueueID) {
+	if in.MatchQueueID != nil && queueText(in.MatchQueueID) != queueText(cur.MatchQueueID) && !c.offersQueue(int64(*in.MatchQueueID)) {
 		f.Add("matchQueueId", "Choose a queue.", "Velg en kø.")
 	}
 	// The last plan catches every ticket, so every ticket has a plan.

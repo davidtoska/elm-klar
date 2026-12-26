@@ -245,7 +245,16 @@ number of tickets does too.
 -}
 settled : Locale -> State -> Form.State Step -> Rule.Rule
 settled l state =
-    Form.get (fields l).conditions >> Rule.settled (Automations.fields l (Remote.withDefault Automations.emptyOptions state.options))
+    Form.get (fields l).conditions >> Rule.settled (Automations.fields l (choicesOf l state))
+
+
+{-| What there is to choose from. What the rule has already stays among the choices, also when this
+person may not see it.
+-}
+choicesOf : Locale -> State -> Options
+choicesOf l state =
+    Remote.withDefault Automations.emptyOptions state.options
+        |> (Remote.toMaybe state.loaded |> Maybe.map (Automations.withHidden (Automations.notListed l)) |> Maybe.withDefault identity)
 
 
 {-| What the form holds now, read without checking it.
@@ -582,7 +591,7 @@ view settings state =
             (RemoteView.view
                 [ RemoteView.onRetry Retry, RemoteView.id "automation-form-region", RemoteView.loadingLabel (Copy.p l "Laster" "Loading"), RemoteView.settings settings ]
                 ready
-                (\_ -> [ wizard settings (Remote.toMaybe state.options |> Maybe.withDefault Automations.emptyOptions) state ])
+                (\_ -> [ wizard settings (choicesOf l state) state ])
             )
         ]
 
@@ -682,7 +691,7 @@ stepContent settings options state step =
             [ actionRows settings options state ]
 
         Review ->
-            [ review settings options state ]
+            [ review settings (Remote.withDefault Automations.emptyOptions state.options) state ]
 
 
 actionRows : Settings -> Options -> State -> Html Msg

@@ -330,7 +330,7 @@ fieldNames =
         , ( "queueId", { nb = "Kø", en = "Queue" } )
         , ( "queues", { nb = "Køer", en = "Queues" } )
         , ( "reply", { nb = "Svar", en = "Reply" } )
-        , ( "restricted", { nb = "Skjermet", en = "Restricted" } )
+        , ( "restricted", { nb = "Begrenset", en = "Restricted" } )
         , ( "role", { nb = "Rolle", en = "Role" } )
         , ( "rule", { nb = "Regel", en = "Rule" } )
         , ( "shared", { nb = "Delt", en = "Shared" } )

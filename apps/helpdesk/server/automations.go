@@ -229,7 +229,7 @@ func createAutomation(c *Ctx) (any, error) {
 	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
-	if err := validateAutomation(c, in); err != nil {
+	if err := validateAutomation(c, in, nil); err != nil {
 		return nil, err
 	}
 	id, err := insertAutomation(c.DB, in)

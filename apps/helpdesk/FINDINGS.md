@@ -560,3 +560,14 @@ Five findings, `helpdesk-g1-1` to `g1-5`, all real and all fixed. Browser cases 
 - A bulk change was never in the audit log: its row is about ticket 0, and the condition that hides restricted tickets hid it from everybody.
 - A row that nobody signed in for is a customer's only when it is a rating. A row about no single record shows no number.
 - "Any" and "All" count the same for one condition. The time rules of the engine choose their tickets with the same SQL (`candidateWhere`), so a time rule with "Any" that asks for the status Closed now also acts on closed tickets, as one with "All" did before.
+
+## The closing test, second round (26 Dec 2026)
+
+Four findings, `helpdesk-g2-1` to `g2-4`, all real and all fixed. Browser cases at the end of `browser-qa.test.mjs`; server cases `TestMacroOfRestrictedQueueIsHidden`, `TestAssistWithoutHiddenMacro` and `TestSlaPlanWithHiddenQueue`; `TrailTest.elm` and `AutomationWireTest.elm`. `TestRestrictedQueueNeverLeaks` looks for the name of the queue too now, not only for its ticket.
+
+- A macro of a restricted queue is hidden where macros are read (`Ctx.macros`), so every route that names one answers 404: the editor, delete, a reply, a bulk change, the incidents of a problem. The assistant proposes no reply when its usual macro is hidden. Rows about such a macro are left out of the audit log; when the macro is deleted its rows are shown again, with the name of the macro and not of the queue, since nothing says then whose it was. The name of a macro is unique, so a person who tries the name of a hidden one is told that it is taken.
+- What a person may not see stays where somebody else put it: a rule or an SLA plan with a restricted queue can be edited and keeps it, as "Restricted queue" among the choices. It cannot be chosen anew (422, as for a queue that does not exist), and a dry run does not show the text of a hidden macro.
+- The number of a queue also stood in the filter of a shared view, on Saved views and as a chip on Tickets. An id that is not in a list counts as hidden only after the server has answered that list.
+- An agent has only the active macros of the own queues in the list, so a rule showed the number of any other macro. It says "a macro that is not in your list", which is true of all of them.
+- The audit log says a plan's queue and subscription, its targets and the business hours with the words of their own pages. The targets had the same fault ("urgent.firstResponse: 60 → 90"). The stored rows and the CSV file keep the codes, so old rows read right too. The client makes one of "1 tickets", for every summary that is only counts.
+- The Norwegian word is "begrenset" everywhere. The server said "skjermet" in the audit log, in a run of a rule and in a clash of shifts.

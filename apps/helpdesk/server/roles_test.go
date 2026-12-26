@@ -79,9 +79,25 @@ func TestRestrictedQueueNeverLeaks(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.restrictedTicket()
-	leak := regexp.MustCompile(`ZZ-RESTRICTED|(^|[^0-9])7731([^0-9]|$)`)
+	// The queue by its name too: a macro, a rule, an SLA plan, a reason and a member of it name it.
+	leak := regexp.MustCompile(`ZZ-RESTRICTED|(^|[^0-9])7731([^0-9]|$)|Security and privacy`)
 	jonas := e.as("agent2@helpdesk.test", "helpdesk-agent-2")
 	admin := e.admin()
+	for path, body := range map[string]map[string]any{
+		"/api/macros": {"name": "ZZ-RESTRICTED macro", "bodies": map[string]string{"en": "Hello."}, "queueId": 6},
+		"/api/automations": {"name": "Move it", "kind": "trigger", "event": "ticket.created", "combinator": "all",
+			"conditions": []map[string]any{{"field": "queue", "op": "is", "values": []string{"6"}}}, "actions": []map[string]any{{"kind": "setQueue", "value": "6"}}},
+	} {
+		if status, answer := admin.write("POST", path, body); status != 201 {
+			t.Fatalf("%s: %d %s", path, status, answer)
+		}
+	}
+	if _, err := e.store.db.Exec(`UPDATE sla_plans SET match_queue_id=6 WHERE id=1; UPDATE topics SET queue_id=6 WHERE id=8`); err != nil {
+		t.Fatal(err)
+	}
+	if status, answer := admin.write("PUT", "/api/users/1", map[string]any{"name": "Ada Lindqvist", "role": "agent", "active": true, "queues": []int{1, 2}, "version": 1}); status != 200 {
+		t.Fatalf("a member: %d %s", status, answer)
+	}
 	// The members and the administrator do see it: the walk below can find a leak.
 	for name, c := range map[string]*client{"member": jonas, "admin": admin} {
 		status, body := c.do("GET", "/api/tickets/7731", nil, "")

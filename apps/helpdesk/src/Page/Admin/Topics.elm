@@ -523,13 +523,6 @@ areaName l all topic =
     all |> List.filter (\t -> Just t.id == topic.parentId) |> List.head |> Maybe.map (nameOf l) |> Maybe.withDefault ""
 
 
-{-| The name of a restricted queue, which the server names to its members only.
--}
-hiddenQueue : Locale -> String
-hiddenQueue l =
-    Copy.p l "Begrenset kø" "Restricted queue"
-
-
 reasonColumns : Settings -> List Topic -> List Admin.Queue -> List (Table.Column Topic Msg)
 reasonColumns settings all queues =
     let
@@ -542,7 +535,7 @@ reasonColumns settings all queues =
         queueName topic =
             case ( topic.queueId, List.filter (\q -> Just q.id == topic.queueId) queues ) of
                 ( Just _, [] ) ->
-                    hiddenQueue l
+                    Copy.restrictedQueue l
 
                 ( _, found ) ->
                     found |> List.map .name |> String.concat
@@ -716,7 +709,7 @@ reasonInputs settings state =
                         []
 
                     else
-                        [ Select.option id (hiddenQueue l) ]
+                        [ Select.option id (Copy.restrictedQueue l) ]
 
                 Nothing ->
                     []

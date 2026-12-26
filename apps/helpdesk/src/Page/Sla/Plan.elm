@@ -383,6 +383,13 @@ view settings config state =
 
         busy =
             Submission.status (Form.submission state.form) == FormLayout.Submitting
+
+        -- The queue the plan has is among the choices also when this person may not see it.
+        hidden queues =
+            state.base
+                |> Maybe.andThen .matchQueue
+                |> Maybe.map (\id -> List.filter (\_ -> not (List.any (\q -> q.id == id) queues)) [ Select.option id (Copy.restrictedQueue l) ])
+                |> Maybe.withDefault []
     in
     [ case state.conflict of
         Just theirs ->
@@ -406,7 +413,7 @@ view settings config state =
                 [ Select.clearable, Select.placeholder (Copy.p l "Alle planer" "Any plan"), Select.disabled config.isLast, Select.settings settings ]
             , Form.select bound
                 f.matchQueue
-                (Remote.map (List.map (\q -> Select.option q.id q.name)) config.queues)
+                (Remote.map (\queues -> List.map (\q -> Select.option q.id q.name) queues ++ hidden queues) config.queues)
                 [ Select.clearable, Select.placeholder (Copy.p l "Alle køer" "Any queue"), Select.disabled config.isLast, Select.onRetry config.onRetry, Select.settings settings ]
             , Form.switch bound f.active [ Switch.disabled config.isLast, Switch.settings settings ]
             , Form.select bound

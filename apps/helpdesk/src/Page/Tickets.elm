@@ -670,9 +670,6 @@ view context state =
         l =
             Settings.locale settings
 
-        o =
-            options state
-
         tickets =
             state.list
 
@@ -711,7 +708,7 @@ view context state =
                 tickets
             ]
         , ServerList.viewFilterBar ListMsg
-            [ FilterBar.fields (Fields.fields l o), FilterBar.settings settings, FilterBar.ariaLabel (Copy.ticketList l) ]
+            [ FilterBar.fields (Fields.fieldsOf l (options state) (ServerList.rule tickets)), FilterBar.settings settings, FilterBar.ariaLabel (Copy.ticketList l) ]
             tickets
         , ServerList.viewTable ListMsg
             ([ Table.columns (Fields.columns settings)

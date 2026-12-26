@@ -19,12 +19,14 @@ module Api.Automations exposing
     , fromWire
     , kindName
     , list
+    , notListed
     , optionRequests
     , replyText
     , sentence
     , summary
     , toWire
     , wireOperator
+    , withHidden
     , withPair
     )
 
@@ -45,6 +47,7 @@ import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Locale exposing (Locale)
 import Klar.Rule as Rule exposing (Operator(..))
+import Set
 import Time
 
 
@@ -85,12 +88,58 @@ type alias Options =
     , users : List ( String, String )
     , workers : List ( String, String )
     , macros : List ( String, String )
+
+    -- the lists the server has answered: an id that is not in one of them is hidden, not late
+    , answered : List String
     }
 
 
 emptyOptions : Options
 emptyOptions =
-    { queues = [], tags = [], topics = [], users = [], workers = [], macros = [] }
+    { queues = [], tags = [], topics = [], users = [], workers = [], macros = [], answered = [] }
+
+
+{-| The options with what this rule names and the server does not list for this person: a queue
+that is restricted, and a macro of such a queue, of another queue or switched off. `words` are what
+to call them, in a sentence or in a list.
+-}
+withHidden : { queue : String, macro : String } -> { rule | conditions : List { field : String, op : String, values : List String }, actions : List Action } -> Options -> Options
+withHidden words rule o =
+    let
+        valuesOf kinds =
+            List.filter (\a -> List.member a.kind kinds && String.toInt a.value /= Nothing) rule.actions |> List.map .value
+
+        hidden name label values listed =
+            if List.member name o.answered then
+                List.filter (\v -> not (List.any (\( id, _ ) -> id == v) listed)) values
+                    |> Set.fromList
+                    |> Set.toList
+                    |> List.map (\v -> ( v, label ))
+                    |> List.append listed
+
+            else
+                listed
+    in
+    { o
+        | queues =
+            hidden "queues"
+                words.queue
+                (valuesOf [ "setQueue", "assignRoundRobin" ] ++ List.concatMap .values (List.filter (\c -> c.field == "queue") rule.conditions))
+                o.queues
+        , macros = hidden "macros" words.macro (valuesOf [ "sendReply" ]) o.macros
+    }
+
+
+{-| The words of `withHidden` in a list of choices. A sentence has its own (`inSentence`).
+-}
+notListed : Locale -> { queue : String, macro : String }
+notListed l =
+    { queue = Copy.restrictedQueue l, macro = Copy.p l "Makro som ikke er i listen din" "Macro that is not in your list" }
+
+
+inSentence : Locale -> { queue : String, macro : String }
+inSentence l =
+    { queue = Copy.aRestrictedQueue l, macro = Copy.p l "en makro som ikke er i listen din" "a macro that is not in your list" }
 
 
 {-| Every id and name of a list answer.
@@ -146,7 +195,11 @@ optionRequests l toMsg =
 {-| Puts one answer of `optionRequests` in the options.
 -}
 withPair : String -> List ( String, String ) -> Options -> Options
-withPair name found o =
+withPair name found options =
+    let
+        o =
+            { options | answered = name :: options.answered }
+    in
     case name of
         "queues" ->
             { o | queues = found }
@@ -421,7 +474,7 @@ sentence : Locale -> Options -> Rule.Rule -> String
 sentence l options rule =
     let
         words =
-            Rule.describe l (fields l options)
+            Rule.describe l (fields l (withHidden (inSentence l) { conditions = (toWire rule).conditions, actions = [] } options))
     in
     -- the library says "All rows" when nothing is left to say
     if words rule == words Rule.emptyGroup then
@@ -592,7 +645,7 @@ summary l o actions =
                             a.value
 
                     label =
-                        actionValueChoices l o a.kind
+                        actionValueChoices l (withHidden (inSentence l) { conditions = [], actions = actions } o) a.kind
                             |> List.filter (\( v, _ ) -> v == a.value)
                             |> List.head
                             |> Maybe.map Tuple.second
@@ -600,6 +653,17 @@ summary l o actions =
                 in
                 if String.isEmpty label || a.kind == "unassign" then
                     actionName l a.kind
+
+                else if label == (inSentence l).queue then
+                    -- "Move to a restricted queue", not "to queue a restricted queue"
+                    if a.kind == "setQueue" then
+                        Copy.p l "Flytt til " "Move to " ++ label
+
+                    else
+                        actionName l a.kind ++ Copy.p l " i " " in " ++ label
+
+                else if label == (inSentence l).macro then
+                    Copy.p l "Send " "Send " ++ label
 
                 else
                     actionName l a.kind ++ " " ++ label

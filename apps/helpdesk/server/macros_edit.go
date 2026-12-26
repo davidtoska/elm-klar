@@ -109,7 +109,7 @@ func fillMacros(db DB, items []Macro) error {
 }
 
 func (c *Ctx) macro(id int64) (Macro, error) {
-	items, err := c.macros(`WHERE m.id=?`, id)
+	items, err := c.macros(`m.id=?`, id)
 	if err != nil {
 		return Macro{}, err
 	}
@@ -119,8 +119,10 @@ func (c *Ctx) macro(id int64) (Macro, error) {
 	return items[0], nil
 }
 
+// macros reads the macros a condition holds for, of those the user may see: a macro for a restricted
+// queue would tell of the queue, so for anybody else it does not exist.
 func (c *Ctx) macros(where string, args ...any) ([]Macro, error) {
-	rows, err := c.DB.Query(macroColumns+where+` ORDER BY m.name COLLATE NOCASE`, args...)
+	rows, err := c.DB.Query(macroColumns+`WHERE `+c.visibleMacros()+` AND `+where+` ORDER BY m.name COLLATE NOCASE`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -137,15 +139,15 @@ func (c *Ctx) macros(where string, args ...any) ([]Macro, error) {
 	return items, fillMacros(c.DB, items)
 }
 
-// listMacros: people who write macros see all of them; everyone else the active ones that
+// listMacros: people who write macros see all of them, but for the queues they may not know of; everyone else the active ones that
 // are for every queue or one of theirs.
 func listMacros(c *Ctx) (any, error) {
 	var items []Macro
 	var err error
 	if c.User.Can("macro.write") {
-		items, err = c.macros(``)
+		items, err = c.macros(`1=1`)
 	} else {
-		items, err = c.macros(`WHERE m.active=1 AND (m.queue_id IS NULL OR m.queue_id IN (SELECT queue_id FROM queue_members WHERE user_id=?))`, c.User.ID)
+		items, err = c.macros(`m.active=1 AND (m.queue_id IS NULL OR m.queue_id IN (SELECT queue_id FROM queue_members WHERE user_id=?))`, c.User.ID)
 	}
 	if err != nil {
 		return nil, err
@@ -238,7 +240,7 @@ func (c *Ctx) validateMacro(in *macroInput, id int64) error {
 	if length(in.Description) > 200 {
 		f.Add("description", "Use at most 200 characters.", "Bruk høyst 200 tegn.")
 	}
-	if in.QueueID != nil && !exists(c.DB, `SELECT COUNT(*) FROM queues WHERE id=?`, *in.QueueID) {
+	if in.QueueID != nil && !c.offersQueue(*in.QueueID) {
 		f.Add("queueId", "Unknown queue.", "Ukjent kø.")
 	}
 	if len(in.Actions) > 8 {

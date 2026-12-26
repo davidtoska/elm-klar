@@ -1005,3 +1005,114 @@ test('helpdesk-g1-4: Status is Closed counts the same tickets with Any as with A
     await has(w.note, '#automation-form-body');
   }
 });
+
+// The fields a write takes, of what a read answers.
+const only = (from, ...names) => Object.fromEntries(names.map(name => [name, from[name]]));
+const planInput = plan => only(plan, 'name', 'calendarId', 'matchPlan', 'matchQueueId', 'active', 'version', 'targets');
+
+test('helpdesk-g2-1 and g2-2: a queue somebody may not know of has no name, no number and no macro', { timeout: 240000 }, async () => {
+  const admin = await openAs('admin', '/macros/new');
+  await fill(page, 'Name', 'Breach notice');
+  await choose('Visible to', 'Security and privacy');
+  await page.click('#macro-form-body textarea');
+  await page.send('Input.insertText', { text: 'We have locked your account.' });
+  await page.click('#macro-submit');
+  await page.wait('location.pathname === "/macros"', 'the macro is saved');
+  await has('Breach notice');
+  const macro = (await api(server.url, admin, 'GET', '/api/macros')).body.items.find(m => m.name === 'Breach notice').id;
+  const rule = await api(server.url, admin, 'POST', '/api/automations', { name: 'Restricted urgent', kind: 'trigger', event: 'ticket.created', combinator: 'all', conditions: [{ field: 'queue', op: 'is', values: ['6'] }], actions: [{ kind: 'setQueue', value: '6' }, { kind: 'sendReply', value: String(macro) }], active: true });
+  assert.equal(rule.status, 201, JSON.stringify(rule.body));
+  const plan = (await api(server.url, admin, 'GET', '/api/sla/plans')).body.items[0];
+  assert.equal((await api(server.url, admin, 'PUT', `/api/sla/plans/${plan.id}`, { ...planInput(plan), matchPlan: 'enterprise', matchQueueId: 6 })).status, 200);
+  assert.equal((await api(server.url, admin, 'POST', '/api/views', { name: 'Theirs', params: 'queue=6', json: '', shared: true })).status, 201);
+
+  for (const [locale, w] of [
+    ['en', { visible: 'Visible to', when: 'Queue is a restricted queue', does: 'Does: Move to a restricted queue, Send a macro that is not in your list', sla: 'Applies to organisations on Enterprise and a restricted queue', queue: 'Restricted queue', chosen: 'Macro that is not in your list', match: /match/, view: 'Queue is Restricted queue' }],
+    ['nb', { visible: 'Synlig for', when: 'Kø er en begrenset kø', does: 'Gjør: Flytt til en begrenset kø, Send en makro som ikke er i listen din', sla: 'Gjelder organisasjoner på Storbedrift og en begrenset kø', queue: 'Begrenset kø', chosen: 'Makro som ikke er i listen din', match: /treff/, view: 'Kø er Begrenset kø' }],
+  ]) {
+    await openAs('lead', '/macros', locale);
+    await page.rows('table', { atLeast: 4 });
+    const list = await text('body');
+    assert.ok(!list.includes('Security and privacy') && !list.includes('Breach notice'), list.slice(0, 1500));
+    await open(`/macros/${macro}`);
+    await page.wait('!document.querySelector("[aria-busy=true]")', 'the answer');
+    assert.ok(!/Breach notice|locked your account|Security and privacy/.test(await text('body')), await text('main'));
+
+    await open('/automations');
+    await has(w.when, '#automation-rules');
+    await has(w.does, '#automation-rules');
+    // In the editor the queue and the macro of the rule are chosen, and stay so.
+    await open(`/automations/${rule.body.id}`);
+    await page.wait('!!document.querySelector("#automation-next")', 'the wizard');
+    await page.click('#automation-next');
+    await has(w.queue, '#automation-form-body');
+    await page.wait(`${w.match}.test(document.querySelector("#automation-form-body").innerText)`, 'the count');
+    await page.click('#automation-next');
+    await has(w.chosen, '#automation-actions');
+    await has(w.queue, '#automation-actions');
+    await page.click('#automation-next');
+    await page.wait('!!document.querySelector("#automation-dry-run")', 'the review');
+    await has(w.when, '#automation-form-body');
+    assert.ok(!/Security and privacy|Breach notice|locked your account/.test(await text('body')));
+
+    await open('/sla');
+    await has(w.sla, '#sla-plans');
+    await open(`/sla/plan/${plan.id}`);
+    await has(w.queue, '#sla-plan-form');
+    await open('/views');
+    await has(w.view, '#views-body');
+    await open('/tickets?view=Theirs');
+    await page.wait(`document.body.innerText.includes(${JSON.stringify(w.queue)})`, 'the filter says it');
+    assert.deepEqual(await checkPage(page), []);
+  }
+});
+
+test('helpdesk-g2-3 and g2-4: the audit log says queues, weekdays and one ticket as the pages do', { timeout: 240000 }, async () => {
+  const newest = () => page.evaluate('Array.from(document.querySelectorAll("tbody tr")).slice(0, 4).map(r => Array.from(r.cells).slice(1).map(c => c.innerText.trim())).map(c => [c[1], c[3]])');
+  for (const [locale, w] of [
+    ['nb', { queue: ['Køen', 'Billing'], closes: ['Mandag stenger', '15:30'], restricted: 'Begrenset kø', edit: 'Rediger', set: 'Sett prioritet: Haster',
+      rows: [['Kø endret', 'Billing · Begrenset: nei → ja'], ['Åpningstider endret', 'Mandag 08:00–15:30'], ['SLA-avtale endret', 'Gjelder kø: Alle køer → Billing'], ['Masseendring', 'Prioritet satt: 1 sak']] }],
+    ['en', { queue: ['The queue', 'Billing'], closes: ['Monday closes', '15:30'], restricted: 'Restricted queue', edit: 'Edit', set: 'Set priority: High',
+      rows: [['Queue changed', 'Billing · Restricted: no → yes'], ['Business hours changed', 'Monday 08:00–15:30'], ['SLA plan changed', 'Applies to queue: Any queue → Billing'], ['Bulk change', 'Priority set: 1 ticket']] }],
+  ]) {
+    const cookie = await openAs('admin', '/tickets', locale);
+    // What the case before, or the other language, left behind.
+    const [plan] = (await api(server.url, cookie, 'GET', '/api/sla/plans')).body.items;
+    assert.equal((await api(server.url, cookie, 'PUT', `/api/sla/plans/${plan.id}`, { ...planInput(plan), matchQueueId: null })).status, 200);
+    const calendar = (await api(server.url, cookie, 'GET', '/api/calendars')).body.items.find(c => c.id === 3);
+    assert.equal((await api(server.url, cookie, 'PUT', '/api/calendars/3', { ...only(calendar, 'holidays', 'version'), hours: calendar.hours.map(h => h.weekday === 1 ? { ...h, closeMinute: 17 * 60 } : h) })).status, 200);
+    const billing = (await api(server.url, cookie, 'GET', '/api/queues')).body.items.find(q => q.name === 'Billing');
+    assert.equal((await api(server.url, cookie, 'PUT', `/api/queues/${billing.id}`, { ...only(billing, 'name', 'description', 'version'), restricted: false })).status, 200);
+
+    await page.rows('table', { atLeast: 1 });
+    await page.click('tbody input[type=checkbox]');
+    await page.click('#bulk-menu-trigger');
+    await page.wait(`(i => !!i && (i.click(), true))(Array.from(document.querySelectorAll('[role=menuitem]')).find(i => i.innerText.trim() === ${JSON.stringify(w.set)}))`, w.set);
+    await page.wait('!!document.querySelector("#bulk-result-summary")', 'the result');
+
+    await open(`/sla/plan/${plan.id}`);
+    await choose(...w.queue);
+    await page.click('#sla-plan-save');
+    await page.wait('fetch("/api/sla/plans").then(r => r.json()).then(b => b.items[0].matchQueueId === 1)', 'the plan is saved');
+    await open('/sla/calendar/3');
+    await fill(page, ...w.closes);
+    await page.click('#sla-calendar-save');
+    await page.wait('fetch("/api/calendars").then(r => r.json()).then(b => b.items.find(c => c.id === 3).hours[0].closeMinute === 930)', 'the hours are saved');
+    await open('/admin/queues');
+    await page.rows('table', { atLeast: 4 });
+    await pressIn('tbody', w.edit);
+    await page.wait(`!!${control(w.restricted)}`, 'the form');
+    await page.evaluate(`${control(w.restricted)}.click()`);
+    await page.click('#queue-save');
+    await page.wait('fetch("/api/queues").then(r => r.json()).then(b => b.items.find(q => q.name === "Billing").restricted)', 'the queue is saved');
+
+    await open('/audit');
+    await page.rows('table', { atLeast: 4 });
+    const rows = await newest();
+    w.rows.forEach(([action, words], i) => {
+      assert.equal(rows[i][0], action);
+      assert.ok(rows[i][1].includes(words), rows[i][1]);
+      assert.ok(!/(^|, |: )\d \d\d:\d\d-|\bany\b|Skjermet|1 (tickets|saker)/.test(rows[i][1]), rows[i][1]);
+    });
+  }
+});

@@ -74,6 +74,57 @@ suite =
                         , "list of new customers.csv: 3 kunder"
                         , "Regnet på nytt 9 aktive saker, 2 fikk nye frister"
                         ]
+        , test "helpdesk-g2-4: one ticket is one ticket, in both languages" <|
+            \_ ->
+                [ ( "ticket.bulk", "Bulk priority: 1 tickets" )
+                , ( "ticket.bulk", "Bulk priority: 21 tickets" )
+                , ( "ticket.solveIncidents", "1 incidents solved" )
+                , ( "sla.recalculate", "Recalculated 1 active tickets, 1 got new due times" )
+                , ( "ticket.reply", "1 characters, 1 files" )
+                , ( "customer.importCheck", "1 rows.csv: 1 of 1 rows ready" )
+                , ( "automation.create", "Created: 1 tickets" )
+                ]
+                    |> List.concatMap (\( action, text ) -> [ Trail.summary Locale.en action text, Trail.summary Locale.nb action text ])
+                    |> Expect.equal
+                        [ "Priority set: 1 ticket"
+                        , "Prioritet satt: 1 sak"
+                        , "Priority set: 21 tickets"
+                        , "Prioritet satt: 21 saker"
+                        , "1 incident solved"
+                        , "1 hendelse løst"
+                        , "Recalculated 1 active ticket, 1 got new due times"
+                        , "Regnet på nytt 1 aktiv sak, 1 fikk nye frister"
+                        , "1 character, 1 file"
+                        , "1 tegn, 1 fil"
+                        , "1 rows.csv: 1 of 1 row ready"
+                        , "1 rows.csv: 1 av 1 rad klar"
+                        , "Created: 1 tickets"
+                        , "Opprettet: 1 tickets"
+                        ]
+        , test "helpdesk-g2-3 and g2-4: an SLA plan, business hours and a queue say it in words" <|
+            \_ ->
+                let
+                    changed =
+                        [ { field = "matchQueue", from = Just "any", to = Just "Billing" }
+                        , { field = "matchPlan", from = Nothing, to = Just "enterprise" }
+                        , { field = "urgent.firstResponse", from = Just "60", to = Just "90" }
+                        , { field = "hours", from = Just "1 08:00-17:00, 2 08:00-17:00, 6 10:00-24:00", to = Just "1 08:00-15:30, 2 08:00-17:00" }
+                        , { field = "restricted", from = Just "no", to = Just "yes" }
+                        ]
+                in
+                List.concatMap (\l -> List.map (\c -> Trail.changes (Settings.default |> Settings.withLocale l) [ c ]) changed) [ Locale.en, Locale.nb ]
+                    |> Expect.equal
+                        [ "Applies to queue: Any queue → Billing"
+                        , "Applies to plan: Any plan → Enterprise"
+                        , "Urgent, first response: 1 h → 1 h 30 min"
+                        , "Hours: Monday–Tuesday 08:00–17:00, Saturday 10:00–24:00 → Monday 08:00–15:30, Tuesday 08:00–17:00"
+                        , "Restricted: no → yes"
+                        , "Gjelder kø: Alle køer → Billing"
+                        , "Gjelder abonnement: Alle planer → Storbedrift"
+                        , "Haster, første svar: 1 t → 1 t 30 min"
+                        , "Åpningstider: Mandag–tirsdag 08:00–17:00, Lørdag 10:00–24:00 → Mandag 08:00–15:30, Tirsdag 08:00–17:00"
+                        , "Begrenset: nei → ja"
+                        ]
         , test "helpdesk-g1-3: nobody is not a customer when a sign-in failed" <|
             \_ ->
                 List.map (Names.actor Locale.en) [ { action = "auth.failed", actor = "" }, { action = "ticket.rated", actor = "" }, { action = "auth.login", actor = "Ada" } ]

@@ -235,7 +235,7 @@ func (c *Ctx) addClash(f *klar.Fields, other Shift, start time.Time) {
 	if from.Format("2006-01-02") != start.In(osloZone).Format("2006-01-02") {
 		en, nb = from.Format("2006-01-02 ")+times, from.Format("02.01.2006 ")+times
 	}
-	queueEn, queueNb := "a restricted queue", "en skjermet kø"
+	queueEn, queueNb := "a restricted queue", "en begrenset kø"
 	if c.queueVisible(other.QueueID) {
 		queueEn = c.queueName(other.QueueID)
 		queueNb = queueEn

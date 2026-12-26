@@ -259,7 +259,7 @@ func (c *Ctx) tagProposal(t Ticket, def *topicDef, matched string) (proposal, bo
 func (c *Ctx) replyProposal(t Ticket, def *topicDef, matched string) (proposal, bool, error) {
 	name := macroNameOf(def)
 	var id int64
-	if err := c.DB.QueryRow(`SELECT id FROM macros WHERE name=? AND active=1`, name).Scan(&id); err != nil {
+	if err := c.DB.QueryRow(`SELECT m.id FROM macros m WHERE m.name=? AND m.active=1 AND `+c.visibleMacros(), name).Scan(&id); err != nil {
 		if err == sql.ErrNoRows {
 			return proposal{}, false, nil
 		}

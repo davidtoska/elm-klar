@@ -97,9 +97,9 @@ Section 11 of the plan, measured 24 December 2026. The machine was running other
 | Seed | 30 000 tickets, 102 000 messages, 80 MB, 15 s (25 s accepted) | 30 000, 118 520, 67 MB; **11.3 s with other builds running** (24 December; it was 28 to 42 s before the seeding connection got a page cache) |
 | Wire format | milliseconds in `...At` fields | `TestMomentsAreMillis` walks every GET route |
 | Roles | 5 roles, 35 permissions, 7 demo users | the same; `TestEveryWriteNeedsItsPermission`, `TestRestrictedQueueNeverLeaks` |
-| Go tests | 95 functions, 70 % coverage, `-short` under 20 s idle | 247 functions, 80.6 % (measured after X5); `-short` takes 22 to 34 s with other builds running and **was not measured alone** |
-| elm-test | 35 | 151 |
-| Browser | 43 cases | 179 cases in 32 files; the time of all files together was not measured |
+| Go tests | 95 functions, 70 % coverage, `-short` under 20 s idle | 250 functions, 80.6 % (measured after X5); `-short` takes 22 to 34 s with other builds running and **was not measured alone** |
+| elm-test | 35 | 155 |
+| Browser | 43 cases | 181 cases in 32 files; the time of all files together was not measured |
 | Demo script | all 8 steps | all 8, in one sitting: `browser-tour.test.mjs` |
 | Speed | COMMON 2.6 | every budget holds but the seed time and the size of `main.js`; see "Speed" |
 | Lint and format | clean | klar-lint, elm-format, gofmt, go vet and check-text say nothing |
@@ -286,7 +286,7 @@ S15 (properties): the ticket page has a properties column where status, priority
 
 S16 (collision): a banner names who else is on the ticket and who has a draft; a reply sent after new activity opens a review state with the new messages above the kept draft (Review, Send anyway); the demo menu can put Jonas on a ticket or make the customer reply.
 
-S28 (macros): `/macros` lists macros grouped by queue (languages, actions, use count, active switch); `/macros/new` and `/macros/:id` edit one with an English and a Norwegian body, placeholder buttons, ordered actions and a live preview; applying a macro writes the customer's language (English with a visible note when the macro has no Norwegian text). API: `POST /api/macros/preview`, macros carry `bodies`, `actions`, `queueId`, `active`, `usageCount`, `version`; `GET /api/macros` lists only active macros of the person's queues unless they hold `macro.write`. Browser file: `scripts/browser-macros.test.mjs`.
+S28 (macros): `/macros` lists macros grouped by queue (languages, actions, use count, active switch); `/macros/new` and `/macros/:id` edit one with an English and a Norwegian body, placeholder buttons, ordered actions and a live preview; applying a macro writes the customer's language (English with a visible note when the macro has no Norwegian text). API: `POST /api/macros/preview`, macros carry `bodies`, `actions`, `queueId`, `active`, `usageCount`, `version`; `GET /api/macros` lists only active macros of the person's queues unless they hold `macro.write`. A macro of a restricted queue does not exist for a person who may not know of the queue, whatever the role: not in the lists, by its address, in a reply, in a rule or in the audit log (`visibleMacros`, `server/queues.go`). Browser file: `scripts/browser-macros.test.mjs`.
 
 S14 (conversation and composer): the ticket page reads like a support tool: Conversation and SLA tabs, message cards by kind with day dividers, the last 50 messages with paging to earlier ones, long forwarded customer mails cut with Show more, and a reply box with Public reply / Internal note, macros (`m`, previewed by the server in the customer's first name), a split Send with the status to set, `Ctrl+Enter`, and a server draft ("Draft saved 10:42") that survives a reload.
 
