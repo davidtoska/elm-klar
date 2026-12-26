@@ -14,6 +14,21 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 The API in this list differs from the pre-release that the example applications and the
 gallery first used. If you built against a source checkout, change these before 1.0.0:
 
+- The buttons of a `CommentThread` keep the focus while a comment is sent or saved: they are
+  `aria-disabled`, not `disabled`.
+- `MultiSelect`: a field made `readOnly` or `disabled` while its list is open closes the list and
+  keeps the focus. With `creatable`, text typed but not chosen becomes a value when the user
+  leaves the list; Escape drops it.
+- `InlineEdit`: `setValue` no longer replaces a refused text that is open again, and after a
+  conflict it makes "Try again" and Enter send the same text once more.
+- `DatePicker.isEditing` says whether `setValue` would throw typed work away, as in
+  `DateRangePicker`.
+- `DateRangePicker`: a reversed period stays invalid until the text typed next is read.
+- `DataGrid`: the message of a marked cell is no longer cut at the edge of the grid, and
+  `rejected` with an empty `problem` takes the marks of the row away.
+- `Table`, `ServerList`: a row that new data moves keeps the focus that was in it.
+- `WorkQueue.focusSelected` for a record that is gone no longer takes the focus from a newer
+  selection.
 - An open list, menu or calendar lies over the toasts, and the toasts keep clear of the last
   row of buttons in the detail of a `WorkQueue`. A toast whose view went away while the pointer was in it no longer
   waits for ever.

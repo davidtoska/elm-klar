@@ -11,6 +11,7 @@ import Klar.Internal.KeyBindings as KeyBindings
 import Klar.Internal.Window as Window
 import Klar.Menu as Menu
 import Klar.Menu.Core as MenuCore
+import Klar.Overlay.Focus as Focus
 import Klar.Sortable.Machine as Machine
 import Klar.Sortable.Order as SortableOrder
 import Klar.Sortable.Session as Session
@@ -24,6 +25,31 @@ import Klar.Table.Types exposing (Addressed(..), Bound(..), ColumnDragStart, Dir
 import Process
 import Set exposing (Set)
 import Task
+
+
+{-| The control in a row that had the focus, by its id. A row has the id of its place, so
+after a move that id is another row's: the view finds the row itself by its key.
+-}
+movedControl : String -> String -> List String
+movedControl tableId element =
+    if element == "" || String.startsWith (tableId ++ "-row-") element then
+        []
+
+    else
+        [ element ]
+
+
+{-| Focuses the first of these that is on the page; nothing happens when none is (the row
+has left the table, and the application says where the focus goes).
+-}
+focusAgain : List String -> Task.Task Dom.Error ()
+focusAgain ids =
+    case ids of
+        first :: rest ->
+            Dom.focus first |> Task.onError (\_ -> focusAgain rest)
+
+        [] ->
+            Task.succeed ()
 
 
 focus : State id -> Cmd Msg
@@ -516,12 +542,31 @@ step msg model =
         ColumnResized colId value ->
             ( { model | widths = Resize.setWidth colId value model.widths }, Cmd.none )
 
-        RowFocused index ->
+        RowFocused index key ->
             if index == model.activeRow then
-                ( model, Cmd.none )
+                ( { model | focusedKey = key }, Cmd.none )
 
             else
-                ( { model | activeRow = index, recentKeys = KeyBindings.nothingRecent }, Cmd.none )
+                ( { model | activeRow = index, focusedKey = key, recentKeys = KeyBindings.nothingRecent }, Cmd.none )
+
+        FocusTaken element ->
+            -- New data moved the row, and the browser takes the focus from an element that is
+            -- moved. Look first, as `Klar.WorkQueue` does: focus that the application or a
+            -- closing menu sent somewhere in the same update stays there.
+            ( { model | moved = Just element }
+            , Focus.look model.id (focusAgain (movedControl model.id element)) NoOp
+            )
+
+        FocusOnNothing row ->
+            case model.moved of
+                Just element ->
+                    ( { model | moved = Nothing }
+                    , Task.attempt (\_ -> NoOp)
+                        (focusAgain (movedControl model.id element ++ List.filterMap identity [ row ]))
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
 
         KeysHeard recent ->
             ( { model | recentKeys = recent }, Cmd.none )

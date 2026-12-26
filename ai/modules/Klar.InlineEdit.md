@@ -148,7 +148,8 @@ text keeps showing the new value with a spinner, and screen readers hear "Saving
 `pending`) or `failed` with a [Klar.Remote](Klar.Remote.md) `Problem`: the text is
 then shown with the problem, a "Try again" button (which makes `isSaving` `True`
 again; left out when `Remote.isRetryable` says the problem would fail the same
-way, such as a conflict or a validation problem) and a "Cancel" button (which
+way, such as a validation problem, or a conflict until you call `setValue` with the
+saved text, see `failed`) and a "Cancel" button (which
 goes back to the old value). A click on the text opens the editor again with the
 refused text and the problem under it, so the user can correct it. Leaving it
 unchanged brings the failure back and sends nothing; Enter on it sends it again
@@ -162,6 +163,14 @@ the input open and is shown under it.
 user is editing, or a save is on its way, it never touches what they typed or
 the save: the editor stays open with their text, and "Cancel" goes back to the
 new value. This is the rule of every Klar input: what the user types wins.
+
+The text being typed lives in the `State` and nowhere else. When a page goes away for a
+while and comes back (the user signs in again after a lost session), keep the `State` in
+your model and draw it again; a new one from `init` has lost the text.
+
+**In a table.** A cell of [Klar.Table](Klar.Table.md) cuts what is wider than its column.
+Give the column `Table.wrap` when `InlineEdit.view` stands in a `Table.cell`, or the
+message of a refused text and its buttons are cut off at the edge of the column.
 
 **No field wrapper.** Unlike most inputs, this one is not built on the field
 wrapper ([Klar.Field](Klar.Field.md)), so it has no visible label, hint, required
@@ -415,6 +424,20 @@ A refusal that names the field:
         model.website
     -- "Could not save. The request was rejected: This domain is blocked."
 
+After a conflict (`Remote.conflict`) the same text can be sent again once you have the
+record as it is now. Keep its new version for the next save and give the field its saved
+text with `setValue`, also when that text is the old one: the user then has "Try again",
+which saves their text over it, and "Cancel", which takes the saved one.
+
+    -- current : the record in the answer of the server
+    { model
+        | version = current.version
+        , title =
+            model.title
+                |> InlineEdit.failed (Remote.problem Remote.conflict |> Remote.withDetail ("It is now " ++ current.title))
+                |> InlineEdit.setValue current.title
+    }
+
 ### `setValue`
 
 ```elm
@@ -429,7 +452,8 @@ they typed stays in the editor and only the saved text changes: "Cancel" and
 Escape go back to the new one. (When they have not changed anything yet, the
 editor shows the new text too, so an Enter does not save the old one over it.)
 While a save is on its way or has failed, the save goes on: `saved` still makes
-`pending` the value, and "Cancel" goes back to the new text.
+`pending` the value, and "Cancel" goes back to the new text. After a conflict it also
+says that you have the record as it is now, so "Try again" is offered (see `failed`).
 
 ### `edit`
 

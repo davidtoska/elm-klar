@@ -99,7 +99,8 @@ text keeps showing the new value with a spinner, and screen readers hear "Saving
 `pending`) or `failed` with a [Klar.Remote](Klar-Remote) `Problem`: the text is
 then shown with the problem, a "Try again" button (which makes `isSaving` `True`
 again; left out when `Remote.isRetryable` says the problem would fail the same
-way, such as a conflict or a validation problem) and a "Cancel" button (which
+way, such as a validation problem, or a conflict until you call `setValue` with the
+saved text, see `failed`) and a "Cancel" button (which
 goes back to the old value). A click on the text opens the editor again with the
 refused text and the problem under it, so the user can correct it. Leaving it
 unchanged brings the failure back and sends nothing; Enter on it sends it again
@@ -113,6 +114,14 @@ the input open and is shown under it.
 user is editing, or a save is on its way, it never touches what they typed or
 the save: the editor stays open with their text, and "Cancel" goes back to the
 new value. This is the rule of every Klar input: what the user types wins.
+
+The text being typed lives in the `State` and nowhere else. When a page goes away for a
+while and comes back (the user signs in again after a lost session), keep the `State` in
+your model and draw it again; a new one from `init` has lost the text.
+
+**In a table.** A cell of [Klar.Table](Klar-Table) cuts what is wider than its column.
+Give the column `Table.wrap` when `InlineEdit.view` stands in a `Table.cell`, or the
+message of a refused text and its buttons are cut off at the edge of the column.
 
 **No field wrapper.** Unlike most inputs, this one is not built on the field
 wrapper ([Klar.Field](Klar-Field)), so it has no visible label, hint, required
@@ -293,6 +302,10 @@ type alias Fields =
     -- opened from a failure: the refused text, until the user types
     , refused : Maybe String
 
+    -- `setValue` was called since the last save was sent: the application has the saved
+    -- record, so what met a conflict can be sent again
+    , reread : Bool
+
     -- the last save went well: "Saved" for screen readers, until editing starts again
     , justSaved : Bool
     }
@@ -327,6 +340,7 @@ init id initial =
         , pending = Nothing
         , problem = Nothing
         , refused = Nothing
+        , reread = False
         , justSaved = False
         }
 
@@ -350,7 +364,8 @@ they typed stays in the editor and only the saved text changes: "Cancel" and
 Escape go back to the new one. (When they have not changed anything yet, the
 editor shows the new text too, so an Enter does not save the old one over it.)
 While a save is on its way or has failed, the save goes on: `saved` still makes
-`pending` the value, and "Cancel" goes back to the new text.
+`pending` the value, and "Cancel" goes back to the new text. After a conflict it also
+says that you have the record as it is now, so "Try again" is offered (see `failed`).
 -}
 setValue : String -> State -> State
 setValue text (State state) =
@@ -359,17 +374,25 @@ setValue text (State state) =
             State { state | value = text, draft = text, typed = False, error = Nothing }
 
         Editing ->
-            if not state.typed || state.draft == state.value then
+            if state.refused == Just text then
+                -- the refused text is the saved one now: nothing is left to refuse
+                State { state | value = text, problem = Nothing, refused = Nothing }
+
+            else if state.refused /= Nothing then
+                -- the refused text, opened again, is what the user typed
+                State { state | value = text, reread = True }
+
+            else if not state.typed || state.draft == state.value then
                 State { state | value = text, draft = text, typed = False }
 
             else
                 State { state | value = text }
 
         Saving ->
-            State { state | value = text }
+            State { state | value = text, reread = True }
 
         Failed ->
-            State { state | value = text }
+            State { state | value = text, reread = True }
 
 
 {-| Opens the editor from the application, as a click on the text does: for a
@@ -474,6 +497,20 @@ A refusal that names the field:
         (Remote.problem Remote.validation |> Remote.withDetail "This domain is blocked.")
         model.website
     -- "Could not save. The request was rejected: This domain is blocked."
+
+After a conflict (`Remote.conflict`) the same text can be sent again once you have the
+record as it is now. Keep its new version for the next save and give the field its saved
+text with `setValue`, also when that text is the old one: the user then has "Try again",
+which saves their text over it, and "Cancel", which takes the saved one.
+
+    -- current : the record in the answer of the server
+    { model
+        | version = current.version
+        , title =
+            model.title
+                |> InlineEdit.failed (Remote.problem Remote.conflict |> Remote.withDetail ("It is now " ++ current.title))
+                |> InlineEdit.setValue current.title
+    }
 
 -}
 failed : Problem -> State -> State
@@ -585,7 +622,7 @@ update msg (State state) =
             case ( state.mode, state.pending ) of
                 ( Failed, Just _ ) ->
                     -- the retry button goes away: keep focus on the text
-                    ( State { state | mode = Saving, problem = Nothing }
+                    ( State { state | mode = Saving, problem = Nothing, reread = False }
                     , Internal.focus (displayId state.id) Noop
                     )
 
@@ -615,8 +652,8 @@ update msg (State state) =
 focus back to the text, as the editor goes away under it; leaving the field (Tab, a
 click elsewhere) does not, so the focus stays where the user put it. A refused text
 that was opened only to read the problem, and not changed, is not sent again: the
-failure comes back as it was. An Enter on it sends it again only when the problem
-can go away by itself (`Remote.isRetryable`), as "Try again" does.
+failure comes back as it was. An Enter on it sends it again only when "Try again" would
+(`canRetry`).
 -}
 confirm : Bool -> Confirmation -> Fields -> ( State, Cmd Msg )
 confirm refocus confirmed state =
@@ -653,6 +690,7 @@ confirm refocus confirmed state =
                     , error = Nothing
                     , problem = Nothing
                     , refused = Nothing
+                    , reread = False
                 }
     in
     if state.mode /= Editing then
@@ -664,7 +702,7 @@ confirm refocus confirmed state =
                 ( State { state | draft = confirmed.text, typed = True, error = Just problem }, Cmd.none )
 
             ( Nothing, Just problem ) ->
-                if refocus && Remote.isRetryable problem then
+                if refocus && canRetry state problem then
                     ( sending, focusBack )
 
                 else
@@ -689,6 +727,14 @@ confirm refocus confirmed state =
 
                 else
                     ( sending, focusBack )
+
+
+{-| Whether the same text can go through the next time: the problem can go away by itself,
+or it was a conflict and the application has the saved record since (`setValue`).
+-}
+canRetry : Fields -> Problem -> Bool
+canRetry state problem =
+    Remote.isRetryable problem || (Remote.kind problem == Remote.conflict && state.reread)
 
 
 displayId : String -> String
@@ -1521,9 +1567,10 @@ viewEditor toMsg config state =
 viewFailure : (Msg -> msg) -> Config -> Fields -> List (Html msg)
 viewFailure toMsg config state =
     let
-        -- A conflict or a validation problem fails the same way again.
+        -- A validation problem fails the same way again, and so does a conflict until the
+        -- application has the saved record.
         retryable =
-            state.problem |> Maybe.map Remote.isRetryable |> Maybe.withDefault True
+            state.problem |> Maybe.map (canRetry state) |> Maybe.withDefault True
     in
     [ viewDisplay toMsg config state (Maybe.withDefault state.value state.pending)
     , Html.div

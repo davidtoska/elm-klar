@@ -74,18 +74,21 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
   height: 0;
   pointer-events: none;
 }
-:root:not(:has(.klar-modal__dialog:focus-within, .klar-palette__panel:focus-within, .klar-toasts:focus-within, .klar-popover__popup:focus-within, .klar-toasts--recover))
+:root:not(:has(.klar-modal__dialog:focus-within, .klar-palette__panel:focus-within, .klar-toasts:focus-within, .klar-popover__popup:focus-within, .klar-select__guard, .klar-toasts--recover))
   :is(.klar-modal__dialog:not(:has(.klar-popover__popup)), .klar-modal__dialog .klar-popover__popup:not(:has(.klar-popover__popup))) > .klar-modal__guard,
-:root:not(:has(.klar-modal__dialog:focus-within, .klar-palette__panel:focus-within, .klar-toasts:focus-within, .klar-popover__popup:focus-within, .klar-toasts--recover, .klar-modal-lock))
+:root:not(:has(.klar-modal__dialog:focus-within, .klar-palette__panel:focus-within, .klar-toasts:focus-within, .klar-popover__popup:focus-within, .klar-select__guard, .klar-toasts--recover, .klar-modal-lock))
   .klar-popover__popup:not(:has(.klar-popover__popup)) > .klar-modal__guard {
   animation: klar-focus-lost 1ms 60ms;
 }/* A dialog takes focus back sooner: until then Escape does not reach it. It looks where focus is before it moves it, so a dialog that is just opening is left alone. */
-:root:not(:has(.klar-modal__dialog:focus-within, .klar-palette__panel:focus-within, .klar-toasts:focus-within, .klar-popover__popup:focus-within, .klar-toasts--recover))
+:root:not(:has(.klar-modal__dialog:focus-within, .klar-palette__panel:focus-within, .klar-toasts:focus-within, .klar-popover__popup:focus-within, .klar-select__guard, .klar-toasts--recover))
   .klar-modal__dialog:not(:has(.klar-popover__popup)) > .klar-modal__guard.klar-modal__guard {
   animation-delay: 16ms;
 }/* The guard of the toast stack is drawn only while the stack brings back the focus of a toast that went away, and it runs whatever has focus: it decides once. Focus on the body is brought back; focus anywhere else (a dialog the action opened, a field the application focused) ends the watch, so the stack never keeps the other guards waiting for good. */
 .klar-toasts > .klar-modal__guard {
   animation: klar-focus-lost 1ms 60ms;
+}/* The guard of a MultiSelect that was made read-only or disabled while its list was open: it decides once, after a toast that is on its way out, and the guards around it wait. */
+:root:not(:has(.klar-toasts--recover)) .klar-select__guard > .klar-modal__guard {
+  animation: klar-focus-lost 1ms 32ms;
 }
 @keyframes klar-focus-lost {
   from { opacity: 0.99; }

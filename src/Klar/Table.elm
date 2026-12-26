@@ -1807,7 +1807,9 @@ alwaysVisible =
 
 
 {-| Long values wrap onto more lines instead of being cut, so the row grows. There
-is no tooltip then, as the whole value is visible.
+is no tooltip then, as the whole value is visible. A cell with an editor in it
+([Klar.InlineEdit](Klar-InlineEdit)) needs it too: without it the message under the field
+is cut.
 -}
 wrap : ColumnAttribute row msg
 wrap =

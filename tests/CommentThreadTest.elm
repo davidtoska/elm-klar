@@ -59,6 +59,19 @@ postButton html =
     html |> Query.fromHtml |> Query.find [ S.tag "button", S.containing [ S.text "Post comment" ] ]
 
 
+{-| Blocked without `disabled`, which would drop the focus of the button: it says so to a
+screen reader and a click sends nothing.
+-}
+isBlocked : Query.Single Msg -> Expect.Expectation
+isBlocked button =
+    button
+        |> Expect.all
+            [ Query.has [ S.attribute (Attr.attribute "aria-disabled" "true") ]
+            , Query.hasNot [ S.disabled True ]
+            , Event.simulate Event.click >> Event.toResult >> Expect.err
+            ]
+
+
 posted : Thread.State -> Result String ( String, Maybe CommentId )
 posted state =
     widget [] (Remote.Loaded comments) state
@@ -136,7 +149,7 @@ suite =
                         |> Query.fromHtml
                         |> Expect.all
                             [ Query.has [ S.tag "textarea", S.attribute (Attr.value "12345") ]
-                            , \html -> html |> Query.find [ S.tag "button", S.containing [ S.text "Post comment" ] ] |> Query.has [ S.disabled True ]
+                            , \html -> html |> Query.find [ S.tag "button", S.containing [ S.text "Post comment" ] ] |> isBlocked
                             , Query.has [ S.text "Comment exceeds the character limit" ]
                             ]
             , test "a user can keep typing while sending" <|
@@ -144,10 +157,10 @@ suite =
                     widget [ Thread.sending True ] (Remote.Loaded comments) (withDraft "Original") |> Query.fromHtml |> Query.find [ S.tag "textarea" ] |> Query.hasNot [ S.disabled True ]
             , test "sending disables only another post" <|
                 \_ ->
-                    widget [ Thread.sending True ] (Remote.Loaded comments) (withDraft "Original") |> postButton |> Query.has [ S.disabled True ]
+                    widget [ Thread.sending True ] (Remote.Loaded comments) (withDraft "Original") |> postButton |> isBlocked
             , test "a removed reply target never becomes a top-level post silently" <|
                 \_ ->
-                    widget [] (Remote.Loaded []) (withDraft "Reply" |> Thread.setReplyTo ids (Just (CommentId 9))) |> postButton |> Query.has [ S.disabled True ]
+                    widget [] (Remote.Loaded []) (withDraft "Reply" |> Thread.setReplyTo ids (Just (CommentId 9))) |> postButton |> isBlocked
             , test "post failure preserves input and exposes an alert" <|
                 \_ ->
                     widget [ Thread.errorMaybe (Just "Please retry") ] (Remote.Loaded comments) (withDraft "Original")
@@ -205,7 +218,7 @@ suite =
         , describe "Every remote state"
             [ test "resolve actions cannot mutate stale history" <|
                 \_ ->
-                    widget [ Thread.onResolve Resolve ] (Remote.refreshWith (Remote.Loaded comments) (Err (Remote.problem Remote.network)) (Time.millisToPosix 0)) (Thread.init "discussion") |> Query.fromHtml |> Query.findAll [ S.tag "button", S.containing [ S.text "Resolve" ], S.disabled True ] |> Query.count (Expect.equal 2)
+                    widget [ Thread.onResolve Resolve ] (Remote.refreshWith (Remote.Loaded comments) (Err (Remote.problem Remote.network)) (Time.millisToPosix 0)) (Thread.init "discussion") |> Query.fromHtml |> Query.findAll [ S.tag "button", S.containing [ S.text "Resolve" ], S.attribute (Attr.attribute "aria-disabled" "true") ] |> Query.count (Expect.equal 2)
             , test "resolve callback carries the application id and requested state" <|
                 \_ ->
                     widget [ Thread.onResolve Resolve ] (Remote.Loaded comments) (Thread.init "discussion") |> Query.fromHtml |> Query.findAll [ S.tag "button", S.containing [ S.text "Resolve" ] ] |> Query.first |> Event.simulate Event.click |> Event.expect (Resolve (CommentId 1) True)
@@ -220,10 +233,10 @@ suite =
                     widget [] (Remote.Failed (Remote.problem Remote.network)) (withDraft "Draft") |> Query.fromHtml |> Query.find [ S.tag "button", S.containing [ S.text "Try again" ] ] |> Event.simulate Event.click |> Event.expect Retry
             , test "refresh retains comments and disables posting" <|
                 \_ ->
-                    widget [] (Remote.refresh (Remote.Loaded comments)) (withDraft "Draft") |> Query.fromHtml |> Expect.all [ Query.has [ S.text "Ada" ], \html -> html |> Query.find [ S.tag "button", S.containing [ S.text "Post comment" ] ] |> Query.has [ S.disabled True ] ]
+                    widget [] (Remote.refresh (Remote.Loaded comments)) (withDraft "Draft") |> Query.fromHtml |> Expect.all [ Query.has [ S.text "Ada" ], \html -> html |> Query.find [ S.tag "button", S.containing [ S.text "Post comment" ] ] |> isBlocked ]
             , test "failed refresh retains comments, marks them old and blocks posting" <|
                 \_ ->
-                    widget [] (Remote.refreshWith (Remote.Loaded comments) (Err (Remote.problem Remote.network)) (Time.millisToPosix 0)) (withDraft "Draft") |> Query.fromHtml |> Expect.all [ Query.has [ S.text "Old data" ], Query.has [ S.text "Ada" ], \html -> html |> Query.find [ S.tag "button", S.containing [ S.text "Post comment" ] ] |> Query.has [ S.disabled True ] ]
+                    widget [] (Remote.refreshWith (Remote.Loaded comments) (Err (Remote.problem Remote.network)) (Time.millisToPosix 0)) (withDraft "Draft") |> Query.fromHtml |> Expect.all [ Query.has [ S.text "Old data" ], Query.has [ S.text "Ada" ], \html -> html |> Query.find [ S.tag "button", S.containing [ S.text "Post comment" ] ] |> isBlocked ]
             ]
         , describe "Comment content"
             [ test "removed bodies are never rendered but replies remain" <|

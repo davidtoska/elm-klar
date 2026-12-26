@@ -17,7 +17,7 @@ import Klar.Pagination as Pagination
 import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Sortable.Machine as Machine
-import Klar.Table.Body exposing (retryClicked, viewBodies)
+import Klar.Table.Body exposing (lookout, retryClicked, viewBodies)
 import Klar.Table.ColumnLogic exposing (findColumn, groupColumn, isSortable, visibleColumns)
 import Klar.Table.Config exposing (configure, onRetry, settings)
 import Klar.Table.DomIds exposing (scrollDomId)
@@ -304,6 +304,7 @@ view toMsg attributes (State stored) =
             , Html.span [] [ Html.text (movedNote ctx) ]
             ]
         , resizeLayer ctx
+        , lookout ctx
         , Internal.viewIf (columnLifted model.columnDrag)
             (Html.div [ Internal.cls [ "klar-table__layer", "klar-table__layer--move" ] ] [])
 

@@ -1678,7 +1678,8 @@
         "Klar.DatePicker",
         "Klar.Field",
         "Klar.NumberInput",
-        "Klar.Select"
+        "Klar.Select",
+        "Klar.Table"
       ],
       "keywords": [
         "inline edit",
@@ -2643,12 +2644,12 @@
         "isValid",
         "problem",
         "text",
-        "setValue"
+        "isEditing"
       ],
       "related": [
         "Klar.Calendar",
-        "Klar.Modal",
         "Klar.DateRangePicker",
+        "Klar.Modal",
         "Klar.DateTimePicker",
         "Klar.Locale",
         "Klar.Settings",

@@ -307,6 +307,25 @@
   background: var(--klar-danger);
   color: var(--klar-surface);
   font-size: var(--klar-text-sm);
+  text-align: start;
+}/* The grid scrolls sideways and cuts what hangs out of it, also the bubble of a cell in its last column or a long one on a phone. With anchor positioning the bubble is fixed to the window, hangs on its cell (one cell has the focus) and goes to the side with room. */
+@supports (anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a) {
+  .klar-data-grid__cell--invalid:focus-within {
+    anchor-name: --klar-problem;
+  }
+  .klar-data-grid__cell--invalid:focus-within .klar-data-grid__problem {
+    position: fixed;
+    position-anchor: --klar-problem;
+    inset: auto;
+    top: anchor(bottom);
+    left: anchor(left);
+    width: max-content;
+    max-width: min(24rem, calc(100vw - 2 * var(--klar-space-2)));
+    white-space: normal;
+    overflow-wrap: anywhere;
+    position-visibility: anchors-visible;
+    position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline, --klar-popup-below-shift, --klar-popup-above-shift;
+  }
 }
 .klar-data-grid__status {
   min-height: 1lh;

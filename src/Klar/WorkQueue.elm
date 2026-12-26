@@ -327,6 +327,7 @@ type Msg
     | Choose String
     | Back
     | FocusSelected (Maybe String)
+    | RowNotDrawn String
     | FocusDetail
     | Check (List String) Bool
     | ToggleChecked String
@@ -357,6 +358,20 @@ update msg (State state) =
 
         FocusSelected key ->
             ( State { state | pane = ListPane }, focusRow state.id key )
+
+        RowNotDrawn key ->
+            -- The answer comes a frame later: by then the application may have selected
+            -- another record and sent the focus to it, or to the detail, and that stays.
+            ( State state
+            , if state.pane == DetailPane then
+                Cmd.none
+
+              else if state.selected == Just key then
+                Internal.focus state.id NoOp
+
+              else
+                focusRow state.id state.selected
+            )
 
         FocusDetail ->
             ( State { state | pane = DetailPane }, focusShownDetail state.id (Dom.focus (detailId state.id)) )
@@ -446,14 +461,21 @@ backId id =
 -}
 focusRow : String -> Maybe String -> Cmd Msg
 focusRow id key =
-    (case key of
+    case key of
         Just found ->
-            Dom.focus (partId id "item" found) |> Task.onError (\_ -> Dom.focus id)
+            Dom.focus (partId id "item" found)
+                |> Task.attempt
+                    (\result ->
+                        case result of
+                            Ok _ ->
+                                NoOp
+
+                            Err _ ->
+                                RowNotDrawn found
+                    )
 
         Nothing ->
-            Dom.focus id
-    )
-        |> Task.attempt (\_ -> NoOp)
+            Internal.focus id NoOp
 
 
 {-| Focus after the detail has been asked for. Only the stylesheet knows whether the

@@ -343,8 +343,8 @@ suite =
                     widget [ editingFirst True ] fresh
                         |> Query.fromHtml
                         |> Expect.all
-                            [ Query.find [ S.tag "button", S.containing [ S.text "Save" ] ] >> Query.has [ S.disabled True ]
-                            , Query.find [ S.tag "button", S.containing [ S.text "Cancel" ] ] >> Query.has [ S.disabled True ]
+                            [ Query.find [ S.tag "button", S.containing [ S.text "Save" ] ] >> isBlocked
+                            , Query.find [ S.tag "button", S.containing [ S.text "Cancel" ] ] >> isBlocked
                             ]
             , test "the editor's alert region is mounted empty and shows a failed save" <|
                 \_ ->
@@ -378,7 +378,7 @@ suite =
                         fresh
                         |> Query.fromHtml
                         |> Query.find [ S.tag "button", S.containing [ S.text "Save" ] ]
-                        |> Query.has [ S.disabled True ]
+                        |> isBlocked
             , test "the edited comment hides its menu, so focus can go to the editor" <|
                 \_ ->
                     widget [ editingFirst False, Thread.menu items ] fresh |> Query.fromHtml |> Query.findAll [ attr "aria-haspopup" "menu" ] |> Query.count (Expect.equal 1)
@@ -397,3 +397,16 @@ suite =
                         |> Expect.all [ Query.has [ S.text "Lagre" ], Query.has [ S.text "Avbryt" ], Query.has [ attr "aria-label" "Rediger kommentar fra Ada" ] ]
             ]
         ]
+
+
+{-| Blocked without `disabled`, which would drop the focus of the button: it says so to a
+screen reader and a click sends nothing.
+-}
+isBlocked : Query.Single Msg -> Expect.Expectation
+isBlocked button =
+    button
+        |> Expect.all
+            [ Query.has [ S.attribute (Attr.attribute "aria-disabled" "true") ]
+            , Query.hasNot [ S.disabled True ]
+            , Event.simulate Event.click >> Event.toResult >> Expect.err
+            ]

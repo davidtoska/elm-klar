@@ -23,6 +23,7 @@ value : State -> Maybe Date.Date
 isValid : State -> Bool
 problem : List (Attribute msg) -> State -> Maybe String
 text : State -> String
+isEditing : State -> Bool
 setValue : Maybe Date.Date -> State -> State
 clear : State -> State
 setText : String -> State -> State
@@ -294,6 +295,27 @@ text the user is still typing, or text that could not be read. Together with
 `value` it tells an empty field from garbage: `value == Nothing && text /= ""`
 means there is text that is not a date (yet). Use `isValid` to ask whether the
 text was tried and rejected.
+
+### `isEditing`
+
+```elm
+isEditing : State -> Bool
+```
+
+`True` while the user is in the middle of a date: the calendar is open, or the field
+holds text that has not been read as a date (also a field just emptied, which `text` cannot
+tell from an untouched one). `setValue` then throws that work away. A date that was accepted
+and that `setLimits` refused later is nobody's typing: it stays in the field with its
+message, and `isEditing` is `False` until the user changes it. A page that puts a date in by
+itself (from the address, or with an answer that comes on a timer) asks first, as for
+[DateRangePicker.isEditing](Klar.DateRangePicker.md#isediting):
+
+    asOf =
+        if DatePicker.isEditing model.asOf then
+            model.asOf
+
+        else
+            DatePicker.setValue (Just report.asOf) model.asOf
 
 ### `setValue`
 

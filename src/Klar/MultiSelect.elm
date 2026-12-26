@@ -236,8 +236,10 @@ import Klar.MultiSelect.Chips as Chips exposing (Chip(..), backTarget, chipText,
 import Klar.MultiSelect.Chosen as Chosen exposing (AllChosen, Selected, dedupe, dedupeBy, isChosen, unchosen)
 import Klar.MultiSelect.Helpers exposing (isLoaded, viewLoading)
 import Klar.MultiSelect.Types as Types exposing (Config, Inner, Said(..), chipId, listboxId, popupId, searchId)
+import Klar.Overlay.Focus as Focus
 import Klar.Remote as Remote exposing (Remote(..))
 import Klar.Select as Select exposing (Option)
+import Klar.Select.Match as Match
 import Klar.Select.Option as Option
 import Klar.Select.Popup as Popup
 import Klar.Settings as Settings exposing (Settings)
@@ -424,7 +426,9 @@ type Msg id
     = Open (Popup.Env id) String
     | OpenAt (Popup.Env id) (Popup.Context id) Popup.Move
     | Close
-    | Dismiss
+    | Leave (Popup.Env id) (Popup.Context id) { refocus : Bool }
+    | Blocked { dropped : Bool }
+    | LetGo
     | QueryChanged (Popup.Env id) String
     | Backspace (Popup.Env id)
     | Key (Popup.Env id) (Popup.Context id) Popup.Move
@@ -581,8 +585,38 @@ update msg ((State state) as current) =
         Close ->
             close current
 
-        Dismiss ->
-            ( State { state | open = False, query = "", searched = "", highlighted = Nothing }, Cmd.none )
+        Leave env press { refocus } ->
+            -- Tab and then the focus that leaves come as two messages: the second finds the
+            -- list closed
+            if state.open then
+                let
+                    ( closed, refocused ) =
+                        close (add (leftText env press state) current)
+                in
+                ( closed
+                , if refocus then
+                    refocused
+
+                  else
+                    Cmd.none
+                )
+
+            else
+                ( current, Cmd.none )
+
+        Blocked { dropped } ->
+            let
+                (State closed) =
+                    Tuple.first (close current)
+            in
+            if dropped then
+                ( State { closed | held = True }, Internal.focus state.id NoOp )
+
+            else
+                ( State closed, Cmd.none )
+
+        LetGo ->
+            ( State { state | held = False }, Cmd.none )
 
         QueryChanged env text ->
             let
@@ -764,6 +798,42 @@ settle env (State state) =
         ( State { state | wait = state.wait + 1 }
         , Process.sleep 300 |> Task.perform (\_ -> Settle (state.wait + 1))
         )
+
+
+{-| What the text in the search box stands for when the user leaves the list without
+choosing: the option it names, else, with `creatable` and no option that matches, the new
+value, which Enter would have chosen too. Text that matches options is a search. Hits of an
+earlier search say nothing about the text (`isWaiting`), and a typed value is not lost for
+an answer that has not come. (`press.created` is made in the view: a text typed in the very
+frame the user leaves has none.)
+-}
+leftText : Popup.Env id -> Popup.Context id -> Inner id -> List (Option id)
+leftText env press state =
+    let
+        text =
+            String.trim state.query
+
+        room =
+            press.limit |> Maybe.map (\most -> List.length state.selected < most) |> Maybe.withDefault True
+
+        rows =
+            Popup.cachedRows state.cache env state.query
+
+        named =
+            List.filter (\opt -> Match.isExactMatch text opt && not (Option.isDisabled opt)) rows.matched
+
+        created =
+            if rows.matchCount == 0 || Popup.isWaiting env press.old state then
+                List.filter (\opt -> Option.label opt == text) (List.filterMap identity [ press.created ])
+
+            else
+                []
+    in
+    if not env.creatable || text == "" || not room then
+        []
+
+    else
+        List.take 1 (named ++ created)
 
 
 add : List (Option id) -> State id -> State id
@@ -1023,6 +1093,11 @@ email address, say) and show the problem with `errorMaybe`; the value stays
 chosen until the user removes its chip. It works the same with `serverSearch`:
 the row is offered for any text that none of the current options matches.
 
+Text that is typed but not chosen is not lost when the user leaves the list (Tab, a press
+outside, a click on the field): the option it names is chosen, or the new value when no
+option matches. Text that still finds options is a search, and it is dropped. Escape,
+Alt+ArrowUp and `close` always drop it.
+
 -}
 creatable : (String -> id) -> Attribute id msg
 creatable make =
@@ -1032,6 +1107,10 @@ creatable make =
 {-| While `True` the field is dimmed, cannot be focused or opened, and its chips
 have no remove buttons. The values are kept. Pass a field of your model, for
 example while a form is saving. The default is `False`.
+
+When it becomes `True` while the list is open, the list closes and the field keeps the
+focus until the user moves on; so with `readOnly`. It does not open again by itself.
+
 -}
 disabled : Bool -> Attribute id msg
 disabled value_ =
@@ -1054,7 +1133,7 @@ valueText toText =
 {-| While `True` the field shows its chips but does not let the user change
 them: the list does not open, and there is no chevron, clear button or remove
 button. Unlike `disabled`, a read-only field can be focused. The default is
-`False`.
+`False`. An open list closes, and the focus goes to the field.
 -}
 readOnly : Bool -> Attribute id msg
 readOnly value_ =
@@ -1157,6 +1236,9 @@ view toMsg attributes ((State state) as current) =
 
         interactive =
             not config.disabled && not config.readOnly
+
+        leave =
+            toMsg (Leave env (pressFor config state.query (isOld config)) { refocus = False })
     in
     -- Always wrapped: an error that appears while the list is open must not
     -- rebuild the field and take the focus out of the search box.
@@ -1178,11 +1260,17 @@ view toMsg attributes ((State state) as current) =
                 -- target (see viewPopup).
                 :: ChoicePopup.onFocusLeave
                     { id = state.id, popup = popupId state.id, search = searchId state.id, open = state.open && interactive }
-                    { left = toMsg Dismiss, lost = toMsg FocusSearch }
+                    { left = leave, lost = toMsg FocusSearch }
             )
             [ viewControl toMsg config field t env current
             , if state.open && interactive then
                 viewPopup toMsg config t env current
+
+              else if state.open then
+                -- The list went away with the focus in it: the field was made read-only or
+                -- disabled while it was open (a save of every pick). The guard looks once.
+                Html.span [ Internal.cls [ "klar-select__guard" ] ]
+                    [ Focus.settle { lost = toMsg (Blocked { dropped = True }), found = toMsg (Blocked { dropped = False }) } ]
 
               else
                 Html.text ""
@@ -1386,7 +1474,7 @@ viewControl toMsg config field t env (State state) =
                     , backspace = toMsg (Backspace env)
                     , move = \move -> toMsg (Key env (pressFor config state.query (isOld config)) move)
                     , close = toMsg Close
-                    , leave = toMsg Dismiss
+                    , leave = toMsg (Leave env (pressFor config state.query (isOld config)) { refocus = False })
                     }
 
             else
@@ -1499,7 +1587,7 @@ viewControl toMsg config field t env (State state) =
 
                             else if state.open then
                                 -- a click on the field closes its open list
-                                Decode.succeed (toMsg Close)
+                                Decode.succeed (toMsg (Leave env (pressFor config state.query (isOld config)) { refocus = True }))
 
                             else
                                 Decode.succeed openMsg
@@ -1526,7 +1614,9 @@ viewControl toMsg config field t env (State state) =
                             "false"
                         )
                    , Internal.attrIf (state.open && interactive) (Attr.attribute "aria-controls" (popupId state.id))
-                   , Attr.disabled config.disabled
+                   , Attr.disabled (config.disabled && not state.held)
+                   , Internal.attrIf (config.disabled && state.held) (Attr.attribute "aria-disabled" "true")
+                   , Internal.attrIf state.held (Event.on "blur" (Decode.succeed (toMsg LetGo)))
                    , Internal.attrIf config.readOnly (Attr.attribute "aria-readonly" "true")
                    , triggerKeys
                    ]
@@ -1590,6 +1680,9 @@ viewPopup toMsg config t env (State state) =
 
         old =
             isOld config
+
+        leave =
+            toMsg (Leave env (pressFor config state.query old) { refocus = False })
 
         highlighted =
             Popup.highlight (Popup.isWaiting env old state) state.highlighted rows
@@ -1680,12 +1773,12 @@ viewPopup toMsg config t env (State state) =
                 { handled = navigation.handled ++ [ ( "Escape", toMsg Close ), ( "Alt+ArrowUp", toMsg Close ) ]
                 , whenEmpty = navigation.whenEmpty
                 , passive =
-                    ( "Shift+Tab", toMsg Dismiss )
+                    ( "Shift+Tab", leave )
                         :: (if retryFocusable || actionsFocusable || Popup.isJust staleRetry then
                                 []
 
                             else
-                                [ ( "Tab", toMsg Dismiss ) ]
+                                [ ( "Tab", leave ) ]
                            )
                         ++ (if String.isEmpty state.query && count > 0 then
                                 [ ( "Backspace", toMsg RemoveLast ) ]
@@ -1697,7 +1790,7 @@ viewPopup toMsg config t env (State state) =
 
         leaveOnTab isLast =
             if isLast then
-                [ Popup.onKeydown { handled = [], passive = [ ( "Tab", toMsg Dismiss ) ] } ]
+                [ Popup.onKeydown { handled = [], passive = [ ( "Tab", leave ) ] } ]
 
             else
                 []
@@ -1828,7 +1921,7 @@ viewPopup toMsg config t env (State state) =
                                 Nothing
 
                             else
-                                Just (toMsg Dismiss)
+                                Just leave
                         }
                         config.freshness
                     , list
@@ -1849,7 +1942,7 @@ viewPopup toMsg config t env (State state) =
                         , onRetry = retry
                         , focusable = True
                         , refocus = toMsg FocusSearch
-                        , leave = toMsg Dismiss
+                        , leave = leave
                         , noop = toMsg NoOp
                         }
                         problem
@@ -1870,7 +1963,7 @@ viewPopup toMsg config t env (State state) =
     -- through, so one click on a button outside the list (Save in the footer
     -- of a drawer) both closes the list (the focus leaves the field, see
     -- onFocusLeave in view) and presses the button.
-    Popup.viewLayer { close = toMsg Close, dismiss = toMsg Dismiss }
+    Popup.viewLayer { close = toMsg Close, dismiss = leave }
         (Html.div
             [ Internal.cls [ "klar-popup", "klar-select__popup" ]
             , Attr.id (popupId state.id)

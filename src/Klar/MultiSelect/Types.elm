@@ -47,6 +47,10 @@ type alias Inner id =
     , saidTicket : Int
     , fromCode : Bool
     , allChosen : Maybe (AllChosen id)
+
+    -- the field was disabled while its list was open and holds the focus the list had:
+    -- a button with the real `disabled` would drop it
+    , held : Bool
     }
 
 
@@ -75,6 +79,7 @@ fresh id =
     , saidTicket = 0
     , fromCode = False
     , allChosen = Nothing
+    , held = False
     }
 
 

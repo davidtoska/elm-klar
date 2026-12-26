@@ -1305,7 +1305,9 @@ shows it again (the server refused that value). Delete on a cell that is empty a
 answers its problem for good: the user wants it empty.
 
 The problems of the rows named replace what those rows had; other rows keep theirs,
-so rows saved one by one each keep their own answer. They are forgotten by `accept`
+so rows saved one by one each keep their own answer. A `problem` of `""` marks nothing,
+so a row named with only that loses its marks and keeps its typed text: for a "Keep my
+values" after somebody else changed the row, with which the same values can be saved. They are forgotten by `accept`
 for every row whose typed text the save took (the row was saved) or that has no
 typed text left, by `revertRow` for its row and by `revertAll` for all. A row
 that is not in the grid's rows or a column that is not in the grid is skipped. One

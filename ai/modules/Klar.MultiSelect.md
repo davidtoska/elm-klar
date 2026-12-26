@@ -649,6 +649,11 @@ email address, say) and show the problem with `errorMaybe`; the value stays
 chosen until the user removes its chip. It works the same with `serverSearch`:
 the row is offered for any text that none of the current options matches.
 
+Text that is typed but not chosen is not lost when the user leaves the list (Tab, a press
+outside, a click on the field): the option it names is chosen, or the new value when no
+option matches. Text that still finds options is a search, and it is dropped. Escape,
+Alt+ArrowUp and `close` always drop it.
+
 ### `valueText`
 
 ```elm
@@ -672,6 +677,9 @@ While `True` the field is dimmed, cannot be focused or opened, and its chips
 have no remove buttons. The values are kept. Pass a field of your model, for
 example while a form is saving. The default is `False`.
 
+When it becomes `True` while the list is open, the list closes and the field keeps the
+focus until the user moves on; so with `readOnly`. It does not open again by itself.
+
 ### `readOnly`
 
 ```elm
@@ -681,7 +689,7 @@ readOnly : Bool -> Attribute id msg
 While `True` the field shows its chips but does not let the user change
 them: the list does not open, and there is no chevron, clear button or remove
 button. Unlike `disabled`, a read-only field can be focused. The default is
-`False`.
+`False`. An open list closes, and the focus goes to the field.
 
 ### `size`
 

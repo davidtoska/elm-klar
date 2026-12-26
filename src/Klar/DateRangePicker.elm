@@ -402,7 +402,8 @@ setText texts (State s) =
             , toDraft = Just texts.to
             , fromProblem = Nothing
             , toProblem = Nothing
-            , rangeProblem = Nothing
+
+            -- the dates of before are still there, and so is what is wrong between them
             , undo = Nothing
             , refused = nothingRefused
         }

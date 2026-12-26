@@ -1,7 +1,7 @@
 module Klar.DatePicker exposing
     ( view
     , State, init, Msg, update
-    , value, isValid, problem, text, setValue, clear, setText, setLimits
+    , value, isValid, problem, text, isEditing, setValue, clear, setText, setLimits
     , isOpen, open, close, visibleMonth
     , Attribute, settings, min, max, disabledWhen
     , markers, weekNumbers, alignEnd
@@ -129,7 +129,7 @@ messages, month and weekday names) comes from the language of `settings`; the de
 
 # The date
 
-@docs value, isValid, problem, text, setValue, clear, setText, setLimits
+@docs value, isValid, problem, text, isEditing, setValue, clear, setText, setLimits
 
 
 # The calendar popup
@@ -250,6 +250,32 @@ text was tried and rejected.
 text : State -> String
 text (State s) =
     Maybe.withDefault "" s.draft
+
+
+{-| `True` while the user is in the middle of a date: the calendar is open, or the field
+holds text that has not been read as a date (also a field just emptied, which `text` cannot
+tell from an untouched one). `setValue` then throws that work away. A date that was accepted
+and that `setLimits` refused later is nobody's typing: it stays in the field with its
+message, and `isEditing` is `False` until the user changes it. A page that puts a date in by
+itself (from the address, or with an answer that comes on a timer) asks first, as for
+[DateRangePicker.isEditing](Klar-DateRangePicker#isEditing):
+
+    asOf =
+        if DatePicker.isEditing model.asOf then
+            model.asOf
+
+        else
+            DatePicker.setValue (Just report.asOf) model.asOf
+
+-}
+isEditing : State -> Bool
+isEditing (State s) =
+    let
+        -- `setLimits` forgets the typing when it refuses an accepted date
+        refused =
+            s.undo == Nothing && s.problem /= Nothing
+    in
+    s.open || (s.draft /= Nothing && not refused)
 
 
 {-| `False` when the last attempt to read the field failed: the text is not a

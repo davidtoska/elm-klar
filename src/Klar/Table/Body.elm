@@ -20,6 +20,7 @@ import Klar.Internal.Event as Event
 import Klar.Internal.Window as Window
 import Klar.Link.Destination as Destination
 import Klar.Menu as Menu
+import Klar.Overlay.Focus as Focus
 import Klar.Remote exposing (Problem)
 import Klar.Search as Search
 import Klar.Settings as Settings
@@ -41,7 +42,7 @@ import Set exposing (Set)
 viewBody : Ctx row msg -> Html msg
 viewBody ctx =
     Html.Keyed.node "tbody"
-        [ Internal.cls [ "klar-table__body" ] ]
+        [ Internal.cls [ "klar-table__body" ], focusTaken ctx ]
         (case ctx.data.status of
             Waiting ->
                 skeletonRows ctx
@@ -75,6 +76,70 @@ viewBody ctx =
                 else
                     List.concatMap Tuple.second (drawnRows ctx)
         )
+
+
+{-| A keyed row that is sorted to another place is taken out of the page and put back in, and
+the browser drops the focus of whatever had it in there.
+-}
+focusTaken : Ctx row msg -> Html.Attribute msg
+focusTaken ctx =
+    Event.on "focusout" (Focus.takenAway |> Decode.map (FocusTaken >> ctx.toMsg))
+
+
+{-| The answer to a `focusTaken`: where the row that had the focus is drawn now. Only rows
+with an id of their own (`Table.rowId`) are moved; the others are known by their place. The
+view reads `focusedKey`, set when the row got the focus, and not `moved`: `FocusTaken` comes
+while the page is being drawn, and Elm does not draw again for such a message.
+-}
+lookout : Ctx row msg -> Html msg
+lookout ctx =
+    Focus.lookout Focus.Idle
+        ctx.model.id
+        []
+        (\_ ->
+            ctx.model.focusedKey
+                |> Maybe.andThen (placeOf ctx)
+                |> Maybe.map (rowDomId ctx.model.id)
+                |> FocusOnNothing
+                |> ctx.toMsg
+        )
+
+
+{-| The place of a row that is drawn and can take the focus, by its key.
+-}
+placeOf : Ctx row msg -> String -> Maybe Int
+placeOf ctx key =
+    let
+        places =
+            if ctx.grouped then
+                Array.toIndexedList ctx.data.visual
+                    |> List.filterMap
+                        (\( i, entry ) ->
+                            case entry of
+                                DataRow _ ->
+                                    Just (ctx.data.first + i)
+
+                                _ ->
+                                    Nothing
+                        )
+
+            else
+                List.indexedMap (\i _ -> ctx.data.first + i) ctx.data.pageRows
+    in
+    if key == "" || not ctx.interactiveRows then
+        Nothing
+
+    else
+        List.map2 Tuple.pair places ctx.data.pageRows
+            |> List.filter (\( index, row ) -> rowKey ctx index row == key)
+            |> List.head
+            |> Maybe.map Tuple.first
+
+
+rowKey : Ctx row msg -> Int -> row -> String
+rowKey ctx index row =
+    -- in a grouped table the place of the row in group order (Data.keyPosition)
+    ctx.keyOf (ctx.data.keyPosition (ctx.data.visualOffset + index)) row
 
 
 isBlockTable : Ctx row msg -> Bool
@@ -176,7 +241,7 @@ pendingRow ctx index =
          , Attr.attribute "aria-busy" "true"
          , Attr.attribute "aria-label" ctx.t.loading
          ]
-            ++ rowFocusAttrs ctx index (rowKeys ctx (inertRowInfo index domId))
+            ++ rowFocusAttrs ctx index "" (rowKeys ctx (inertRowInfo index domId))
         )
         (skeletonCells ctx index)
 
@@ -208,8 +273,8 @@ rowShell ctx classes domId at =
 
 {-| The tab stop of a row (the active one), its focus message and its keys.
 -}
-rowFocusAttrs : Ctx row msg -> Int -> Decoder ( msg, Bool ) -> List (Html.Attribute msg)
-rowFocusAttrs ctx index keydown =
+rowFocusAttrs : Ctx row msg -> Int -> String -> Decoder ( msg, Bool ) -> List (Html.Attribute msg)
+rowFocusAttrs ctx index key keydown =
     [ Attr.tabindex
         (if index == ctx.activeRow then
             0
@@ -219,7 +284,19 @@ rowFocusAttrs ctx index keydown =
         )
 
     -- focusin, not focus: it also tells when a control in the row got the focus
-    , Event.on "focusin" (Decode.succeed (ctx.toMsg (RowFocused index)))
+    , Event.on "focusin"
+        (Decode.succeed
+            (ctx.toMsg
+                (RowFocused index
+                    (if key == "" then
+                        Nothing
+
+                     else
+                        Just key
+                    )
+                )
+            )
+        )
     , Event.preventDefaultOn "keydown" keydown
     ]
 
@@ -258,7 +335,7 @@ failedRow ctx index first block =
          , gridPart ctx "row"
          , rowIndexAttr index
          ]
-            ++ rowFocusAttrs ctx index (rowKeys ctx (inertRowInfo index domId))
+            ++ rowFocusAttrs ctx index "" (rowKeys ctx (inertRowInfo index domId))
         )
         [ Html.td [ Internal.cls [ "klar-table__td", "klar-table__failed-cell" ], Attr.colspan ctx.colCount, gridPart ctx "gridcell" ]
             (if first then
@@ -363,7 +440,7 @@ viewGroupRow ctx index group =
             ++ [ Attr.attribute "aria-level" "1"
                , Attr.attribute "aria-expanded" (trueFalse (not group.collapsed))
                ]
-            ++ rowFocusAttrs ctx index (groupRowKeys ctx index domId (not group.collapsed) toggle)
+            ++ rowFocusAttrs ctx index "" (groupRowKeys ctx index domId (not group.collapsed) toggle)
             ++ [ Event.on "click" (ignoreControls toggle) ]
         )
         (groupCells ctx
@@ -424,7 +501,7 @@ viewSubtotalRow ctx index subtotal =
         (rowShell ctx [ "klar-table__row", "klar-table__subtotal-row" ] domId (ctx.data.visualOffset + index)
             ++ Internal.attrIf (isTreegrid ctx) (Attr.attribute "aria-level" "2")
             :: (if ctx.interactiveRows then
-                    rowFocusAttrs ctx index (rowKeys ctx (inertRowInfo index domId))
+                    rowFocusAttrs ctx index "" (rowKeys ctx (inertRowInfo index domId))
 
                 else
                     []
@@ -583,7 +660,7 @@ viewBodies ctx =
                 (\( number, members ) ->
                     ( "chunk-" ++ String.fromInt number
                     , Html.Keyed.node "tbody"
-                        [ Internal.cls [ "klar-table__body" ] ]
+                        [ Internal.cls [ "klar-table__body" ], focusTaken ctx ]
                         (List.concatMap Tuple.second members)
                     )
                 )
@@ -737,8 +814,7 @@ viewRowAndDetail : Ctx row msg -> Int -> row -> List ( String, Html msg )
 viewRowAndDetail ctx index row =
     let
         key =
-            -- in a grouped table the place of the row in group order (Data.keyPosition)
-            ctx.keyOf (ctx.data.keyPosition (ctx.data.visualOffset + index)) row
+            rowKey ctx index row
 
         expanded =
             ctx.hasExpand && Set.member key ctx.model.expanded
@@ -1152,7 +1228,7 @@ viewRow ctx index row key expanded =
                         )
                   ]
                 , if ctx.interactiveRows then
-                    rowFocusAttrs ctx index (rowKeys ctx info) ++ [ Event.preventDefaultOn "contextmenu" (rowContextMenu info) ]
+                    rowFocusAttrs ctx index key (rowKeys ctx info) ++ [ Event.preventDefaultOn "contextmenu" (rowContextMenu info) ]
 
                   else
                     []

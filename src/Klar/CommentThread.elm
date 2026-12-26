@@ -994,8 +994,8 @@ view toMsg attributes data ((State state) as original) =
                                                             Html.text ""
                                                     ]
                                                 , Html.div [ Internal.cls [ "klar-comment-thread__actions" ] ]
-                                                    [ Button.view [ Button.small, Button.primary, Button.loading current.saving, Button.disabled (current.saving || not safe), Button.onClick current.onSave ] (pick "Save" "Lagre")
-                                                    , Button.view [ Button.small, Button.ghost, Button.disabled current.saving, Button.onClick current.onCancel ] (pick "Cancel" "Avbryt")
+                                                    [ Button.view [ Button.small, Button.primary, Button.loading current.saving, Button.ariaDisabled (not safe), Button.onClick current.onSave ] (pick "Save" "Lagre")
+                                                    , Button.view [ Button.small, Button.ghost, Button.ariaDisabled current.saving, Button.onClick current.onCancel ] (pick "Cancel" "Avbryt")
                                                     ]
                                                 ]
 
@@ -1057,7 +1057,7 @@ view toMsg attributes data ((State state) as original) =
                                         )
                                             ++ (case c.onResolve of
                                                     Just callback ->
-                                                        [ Button.view [ Button.small, Button.ghost, Button.disabled (not safe), Button.onClick (callback item.id (not item.resolved)) ]
+                                                        [ Button.view [ Button.small, Button.ghost, Button.ariaDisabled (not safe), Button.onClick (callback item.id (not item.resolved)) ]
                                                             (if item.resolved then
                                                                 pick "Reopen" "Åpne igjen"
 
@@ -1185,12 +1185,14 @@ view toMsg attributes data ((State state) as original) =
                                     )
                                 ]
                                 [ Html.text (Format.int c.locale (String.length state.draft) ++ " / " ++ Format.int c.locale c.maxLength) ]
-                            , case submission data.ids original of
+                            , -- never `disabled`: the button has the focus when it sends, when the box
+                              -- is empty after the send and while the comments are read again
+                              case submission data.ids original of
                                 Just sent ->
-                                    Button.view [ Button.primary, Button.loading c.sending, Button.disabled (c.sending || excessive || not safe || not parentExists), Button.onClick (submit sent) ] (pick "Post comment" "Publiser kommentar")
+                                    Button.view [ Button.primary, Button.loading c.sending, Button.ariaDisabled (excessive || not safe || not parentExists), Button.onClick (submit sent) ] (pick "Post comment" "Publiser kommentar")
 
                                 Nothing ->
-                                    Button.view [ Button.primary, Button.disabled True ] (pick "Post comment" "Publiser kommentar")
+                                    Button.view [ Button.primary, Button.ariaDisabled True ] (pick "Post comment" "Publiser kommentar")
                             ]
                         , if safe then
                             Html.text ""

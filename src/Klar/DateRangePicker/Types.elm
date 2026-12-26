@@ -150,14 +150,18 @@ readingOf side readings =
             readings.to
 
 
+{-| The text of a field while the user types. The two accepted dates are the ones of
+before until the text is read, so what is wrong between them (`rangeProblem`) stays too:
+without it the period turned around would be the value of the field.
+-}
 setDraft : Side -> String -> Inner -> Inner
 setDraft side typed s =
     case side of
         FromSide ->
-            { s | fromDraft = Just typed, fromProblem = Nothing, rangeProblem = Nothing }
+            { s | fromDraft = Just typed, fromProblem = Nothing }
 
         ToSide ->
-            { s | toDraft = Just typed, toProblem = Nothing, rangeProblem = Nothing }
+            { s | toDraft = Just typed, toProblem = Nothing }
 
 
 {-| A date that the limits no longer allow: its text stays in its input, with

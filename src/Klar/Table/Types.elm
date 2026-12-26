@@ -91,6 +91,11 @@ type alias Model =
     , columnMenu : Maybe ( String, Menu.State )
     , activeRow : Int
 
+    -- the key of the row that last got the focus, and the id of the element in it that lost
+    -- the focus because the row was moved in the page, until `Focus.look` has answered
+    , focusedKey : Maybe String
+    , moved : Maybe String
+
     -- the column whose header controls are the Tab stop of the header row (Nothing: the first)
     , headStop : Maybe String
     , scroll : Float
@@ -280,7 +285,11 @@ type Msg
     | ResizeEnded
     | ResizeCancelled
     | ColumnResized String (Maybe Int)
-    | RowFocused Int
+    | RowFocused Int (Maybe String)
+      -- a row was moved in the page with the focus in it: the id of the element that had it
+    | FocusTaken String
+      -- the answer to `Focus.look`: nothing has the focus, and the row is drawn at this id
+    | FocusOnNothing (Maybe String)
       -- a character on a row that `onKey` does not take (`KeyBindings.hear`)
     | KeysHeard KeyBindings.Recent
     | HeadFocused String
