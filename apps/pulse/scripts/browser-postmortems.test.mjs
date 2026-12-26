@@ -44,7 +44,7 @@ const thomas = () => signInAs('thomas.berg@brygga.example', 'pulse-viewer-1');
 
 // Presses a button by its visible text, with the real mouse.
 async function press(text, within = 'body') {
-  await page.wait(`Array.from(document.querySelectorAll(${JSON.stringify(within + ' button')})).some(b => b.innerText.trim() === ${JSON.stringify(text)} && !b.disabled)`, `the button ${text}`);
+  await page.wait(`Array.from(document.querySelectorAll(${JSON.stringify(within + ' button')})).some(b => b.innerText.trim() === ${JSON.stringify(text)} && !b.disabled && b.getAttribute('aria-disabled') !== 'true')`, `the button ${text}`);
   await page.evaluate(`(() => { document.querySelectorAll('[data-x4]').forEach(e => e.removeAttribute('data-x4')); Array.from(document.querySelectorAll(${JSON.stringify(within + ' button')})).find(b => b.innerText.trim() === ${JSON.stringify(text)}).setAttribute('data-x4', '1'); })()`);
   await page.click('[data-x4="1"]');
 }

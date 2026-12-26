@@ -128,8 +128,8 @@ test('offline comment: the draft stays in the composer and one comment is posted
     await page.wait(failureShown, 'the failure of the comment');
     assert.equal(await page.evaluate('document.querySelector("#issue-thread-draft").value'), 'Written in a tunnel', 'the draft stays');
   });
-  await page.wait(`Array.from(document.querySelectorAll('button')).some(b => ['Post comment', 'Try again'].includes(b.textContent.trim()) && !b.disabled)`, 'a way to send it again');
-  if (await page.evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.textContent.trim() === 'Post comment' && !b.disabled)`)) await page.click('button', 'Post comment');
+  await page.wait(`Array.from(document.querySelectorAll('button')).some(b => ['Post comment', 'Try again'].includes(b.textContent.trim()) && !b.disabled && b.getAttribute('aria-disabled') !== 'true')`, 'a way to send it again');
+  if (await page.evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.textContent.trim() === 'Post comment' && !b.disabled && b.getAttribute('aria-disabled') !== 'true')`)) await page.click('button', 'Post comment');
   else await pressRetry();
   await page.wait('document.querySelector("#issue-thread-draft").value === ""', 'the composer emptied');
   const mine = (await api(server.url, cookie, 'GET', `/api/issues/${issue.id}/comments?pageSize=200`)).body.items.filter(c => c.body === 'Written in a tunnel');

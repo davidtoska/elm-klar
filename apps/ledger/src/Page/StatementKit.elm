@@ -143,7 +143,7 @@ showRange from to range =
 -}
 showDay : String -> DatePicker.State -> DatePicker.State
 showDay at date =
-    if DatePicker.text date /= "" then
+    if DatePicker.isEditing date then
         date
 
     else
