@@ -2,7 +2,7 @@ module Klar.Overlay.Focus exposing
     ( unhandled, escape
     , insidePopup, isInside, takenAway
     , guard, Guard(..), lostDecoder, settle, letGo
-    , look, lookout, lookedDecoder, giveBack, pageLookout
+    , look, lookout, lookedDecoder, giveBack, giveBackNow, pageLookout
     )
 
 {-| What the overlays (`Modal`, `Drawer`, `ConfirmDialog`, `Popover`, `Toast`) share
@@ -39,7 +39,7 @@ scrolls an invisible element it drew (the lookout) by a pixel, and the decoder o
 another overlay, moved in the same update is there already, whatever the order of the
 commands, and the surface leaves it alone. It takes two frames.
 
-@docs look, lookout, lookedDecoder, giveBack, pageLookout
+@docs look, lookout, lookedDecoder, giveBack, giveBackNow, pageLookout
 
 -}
 
@@ -503,6 +503,20 @@ giveBack ids =
                         [] ->
                             Dom.focus Internal.pageStartId
             )
+
+
+{-| `giveBack` for the answer of `look`: nothing has focus this moment, so the first of these
+gets it in the next frame, before a dialog below that looks too has taken it for itself. Only
+when that element has gone since does it look again.
+-}
+giveBackNow : List String -> Task Dom.Error ()
+giveBackNow ids =
+    case ids of
+        first :: rest ->
+            Dom.focus first |> Task.onError (\_ -> giveBack rest)
+
+        [] ->
+            giveBack []
 
 
 {-| Drawn once on the page, by `Overlay.host` and by a `Klar.AppShell` that fills the

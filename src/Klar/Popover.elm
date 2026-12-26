@@ -267,7 +267,7 @@ update msg ((State state) as current) =
                 Internal.focusFirst ids Noop
 
               else
-                Focus.giveBack ids |> Task.attempt (\_ -> Noop)
+                Focus.giveBackNow ids |> Task.attempt (\_ -> Noop)
             )
 
         FocusPanel ->

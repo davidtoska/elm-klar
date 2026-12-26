@@ -434,14 +434,15 @@ update msg ((State state) as current) =
             )
 
         Nowhere ids ->
-            -- The answer to `Focus.look`: nothing has focus. The page can still move it
-            -- (a list that is read again after a delete), so `giveBack` asks once more.
+            -- The answer to `Focus.look`: nothing has focus. `ids` are the elements that are
+            -- left, so no frame is spent on the others while the page moves the focus itself
+            -- (a list that is read again after a delete).
             ( current
             , if state.open then
                 Internal.focusFirst ids Noop
 
               else
-                Focus.giveBack ids |> Task.attempt (\_ -> Noop)
+                Focus.giveBackNow ids |> Task.attempt (\_ -> Noop)
             )
 
         ScrollBody step ->
