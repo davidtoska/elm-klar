@@ -465,9 +465,9 @@ viewSettings model =
             [ FormLayout.view [ FormLayout.id "profile", FormLayout.onSubmit Save, FormLayout.saving saving ]
                 [ Form.summary v
                 , Form.textInput v profileFields.name []
-                , FormLayout.unsavedFlag [] (Form.isDirty model.profile)
+                , FormLayout.unsavedFlag [ FormLayout.settings model.settings ] (Form.isDirty model.profile)
                 , FormLayout.actions
-                    [ Submission.view [ FormLayout.onRetry Save ] (Form.submission model.profile)
+                    [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings model.settings ] (Form.submission model.profile)
                     , Layout.spacer
                     , Button.view [ Button.primary, Button.submit, Button.loading saving ] "Save"
                     ]

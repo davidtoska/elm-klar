@@ -199,8 +199,8 @@ begin validation ((State state) as current) =
 
 
 {-| Settles the matching pending request. `Ok` carries the success text to show.
-Field rejections focus the summary; request failures keep the draft available for
-retry. Duplicate, older and non-pending replies leave the state untouched.
+Field rejections focus the summary (`Rejected []` has nothing to show there, so it moves no
+focus); request failures keep the draft available for retry. Duplicate, older and non-pending replies leave the state untouched.
 -}
 finish : Ticket -> Result Error String -> State -> ( State, Cmd Msg )
 finish ticket result ((State state) as current) =
@@ -216,7 +216,13 @@ finish ticket result ((State state) as current) =
                 ( State { state | pending = Nothing, status = FormLayout.Failed problem, problems = [] }, Cmd.none )
 
             Err (Rejected found) ->
-                ( State { state | pending = Nothing, status = FormLayout.Idle, problems = found }, FormLayout.focusSummary state.id NoOp )
+                ( State { state | pending = Nothing, status = FormLayout.Idle, problems = found }
+                , if List.isEmpty found then
+                    Cmd.none
+
+                  else
+                    FormLayout.focusSummary state.id NoOp
+                )
 
 
 {-| Clears only this field's problems after its value changes, preserving all others.

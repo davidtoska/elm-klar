@@ -120,6 +120,22 @@ suite =
                             , \_ -> Expect.equal [ "contact-email" ] (List.map .field (Form.problems Locale.en form rejected))
                             ]
                             ()
+        , test "a rejection moves the focus to the summary only when it has a problem to show" <|
+            \_ ->
+                let
+                    attempt =
+                        Submission.begin (Ok ()) (Submission.init "contact")
+
+                    movesFocus problems =
+                        case attempt.request of
+                            Just { ticket } ->
+                                Tuple.second (Submission.finish ticket (Err (Submission.Rejected problems)) attempt.state) /= Cmd.none
+
+                            Nothing ->
+                                False
+                in
+                List.map movesFocus [ [], [ { field = "email_address", message = "Already registered" } ] ]
+                    |> Expect.equal [ False, True ]
         , test "unplaced problems are preserved without a broken summary link and can be resubmitted" <|
             \_ ->
                 withRequest filled <|

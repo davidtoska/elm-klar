@@ -214,8 +214,8 @@ finish : Ticket -> Result Error String -> State -> ( State, Cmd Msg )
 ```
 
 Settles the matching pending request. `Ok` carries the success text to show.
-Field rejections focus the summary; request failures keep the draft available for
-retry. Duplicate, older and non-pending replies leave the state untouched.
+Field rejections focus the summary (`Rejected []` has nothing to show there, so it moves no
+focus); request failures keep the draft available for retry. Duplicate, older and non-pending replies leave the state untouched.
 
 ### `edited`
 

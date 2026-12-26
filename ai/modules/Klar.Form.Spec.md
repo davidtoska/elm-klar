@@ -698,7 +698,7 @@ A repeat rule ("every second week on Monday, ten times"), drawn by
 `Form.recurrencePicker`. The value is a [`Recurrence.Rule`](Klar.Recurrence.md#rule),
 the same value `RecurrencePicker.value` gives; `Nothing` is "Does not repeat".
 With `required` the user must choose a rule that repeats, and the value is the
-`Rule`. A rule that is half filled in (the interval or the number of times
+`Rule`; "Does not repeat" is then the empty choice the field starts with, and stays in the list. A rule that is half filled in (the interval or the number of times
 empty, "on a date" with no date) is a problem, in the picker's own words, until
 it is fixed; meanwhile `Form.get` gives `Nothing`, as for "Does not repeat", and
 the problem says why. For the backend, write the rule as an iCalendar RRULE with

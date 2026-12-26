@@ -493,7 +493,7 @@ view model =
                     [ Text.paragraph (String.fromInt (List.length model.lines) ++ " lines")
                     , Layout.row [] [ Button.view [ Button.id "price-lines", Button.onClick AddLine ] "Add line" ] ]
                 _ -> [ Text.paragraph "Check the values, then save." ])
-        , Submission.view [ FormLayout.onRetry Next ] (Form.submission model.form)
+        , Submission.view [ FormLayout.onRetry Next, FormLayout.settings model.settings ] (Form.submission model.form)
         , FormLayout.actions
             [ Button.view [ Button.onClick Previous ] "Back", Layout.spacer
             , Button.view [ Button.primary, Button.submit ] "Next" ] ]

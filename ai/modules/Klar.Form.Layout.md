@@ -512,7 +512,7 @@ screen reader announces the text when it appears. Reads `settings`. The question
 "Leave without saving?" when the user goes away is
 [`LeaveGuard`](Klar.LeaveGuard.md), fed with the same `Bool`.
 
-    FormLayout.unsavedFlag [] (model.draft /= model.saved)
+    FormLayout.unsavedFlag [ FormLayout.settings model.settings ] (model.draft /= model.saved)
 
 ## Attributes
 

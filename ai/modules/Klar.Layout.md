@@ -378,7 +378,9 @@ wrap : Attribute msg
 ```
 
 Lets the children of a row continue on a new line when they do not fit
-instead of being squeezed. Rows only.
+instead of being squeezed. Rows only. A child with `grow` has no width of its own and is
+squeezed first: for parts that should share a line and then stack, use
+[`grid`](#grid) with `minColumn`.
 
 ## Grid columns
 
@@ -458,8 +460,9 @@ columns; its own `columns` are for what is inside it):
 id : String -> Attribute msg
 ```
 
-The DOM id of the layout element: the target of `Klar.focus`, of a skip link or
-of an `aria-labelledby` of your own.
+The DOM id of the layout element: the target of a link in the page (`#totals`) or
+of an `aria-labelledby` of your own. A layout takes no focus, so `Klar.focus` does
+nothing with this id: send focus to a control in it, or to a `Card` (`Card.id`).
 
 ### `ariaLabel`
 

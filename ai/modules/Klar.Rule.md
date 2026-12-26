@@ -970,6 +970,9 @@ other fields than the ones it is run with: `validate` says which node it is, and
 fields given to `describe` should be those the rule was made with (a silence or a
 permission must not be saved while `validate` lists something).
 
+A rule with no condition reads "All rows". Where the rows have a name of their own, ask first
+and write the text you gave to `RuleBuilder.emptyText`.
+
 ### `quote`
 
 ```elm
