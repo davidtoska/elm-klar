@@ -84,6 +84,7 @@ type Msg
     | SavedUi (Result Failure String)
     | ToastMsg Toast.Msg
     | Dismiss
+    | Focused
 
 
 currentDepot : Model -> Maybe Int

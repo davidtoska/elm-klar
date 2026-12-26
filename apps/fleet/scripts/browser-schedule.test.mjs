@@ -179,3 +179,65 @@ test('QA 1-6 the schedule opens on the dispatcher\'s own depot, and another depo
   assert.ok(!(await page.evaluate('!!document.querySelector("#schedule-confirm")')), 'no Confirm shifts there');
   assert.deepEqual(problems(page, /status of 401|status of 422/), []); // the 422 is J9's refused move
 });
+
+test('fleet-g1-2, g1-5 a shift is not moved away from its published route, and the refusal gives the focus back', { timeout: 240000 }, async () => {
+  const day = (await api(server.url, cookie, 'GET', `/api/plan/${dayAt(1)}?depot=1`)).body;
+  const listed = (await api(server.url, cookie, 'GET', `/api/shifts?depot=1&from=${dayAt(1)}&to=${dayAt(1)}`)).body.items;
+  const mine = listed.find(s => day.routes.some(r => r.code === s.routeCode && r.status === 'published'));
+  assert.ok(mine, 'a shift with a published route');
+  const now = async () => (await shiftsOf(mine.driverId, dayAt(1), dayAt(1))).find(s => s.id === mine.id);
+  const event = `#schedule-grid-event-s${mine.id}`;
+  await switchTo(page, server.url, people.mats, '/schedule');
+  await gridReady();
+  await page.click('#schedule-next');
+  await page.wait(`!!document.querySelector("${event}")`, 'the shift');
+  await gridReady();
+  // the drawer: the times, and the driver
+  await page.click(event);
+  await page.wait('!!document.querySelector("#shift-start-time")', 'the drawer');
+  for (const [field, time] of [['#shift-start-time', '20:00'], ['#shift-end-time', '23:00']]) { await page.text(field, time); await page.key('Tab'); }
+  await page.click('#shift-save');
+  await see(page, `Route ${mine.routeCode} leaves at`);
+  assert.equal((await now()).version, mine.version, 'nothing is saved');
+  await page.click('#shift-cancel');
+  await press(page, 'button', /^Discard$/);
+  await page.wait('!document.querySelector("#shift-cancel")', 'the drawer to close');
+  // the grid with the keys, twelve steps later on the same day
+  await grab(mine.id);
+  for (let i = 0; i < 12; i++) await page.key('ArrowDown');
+  await page.key('Enter');
+  await see(page, 'The shift was not saved');
+  await see(page, `Route ${mine.routeCode} leaves at`);
+  await page.wait(`document.activeElement.id === "schedule-grid-event-s${mine.id}"`, 'the focus back on the shift');
+  assert.equal((await now()).startsAt, mine.startsAt);
+  assert.deepEqual(problems(page, /status of 401|status of 422/), []);
+});
+
+test('fleet-g1-3 a shift moved with the keys past the first column is saved on the day before', { timeout: 240000 }, async () => {
+  const list = await drivers();
+  const free = [];
+  for (const d of list.slice(0, 8)) if (!(await shiftsOf(d.id, dayAt(4), dayAt(8))).length) free.push(d);
+  assert.ok(free.length, 'a driver with no shift late in the week');
+  const start = Date.parse(dayAt(6) + 'T09:00:00Z');
+  const made = await api(server.url, cookie, 'POST', '/api/shifts', { driverId: free[0].id, vehicleId: null, startsAt: start, endsAt: start + 4 * 3600000, kind: 'regular', breakMin: 0, note: '' });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  await switchTo(page, server.url, people.dana, '/schedule');
+  await gridReady();
+  for (let i = 0; i < 6; i++) await page.click('#schedule-next');
+  await page.wait(`!!document.querySelector("#schedule-grid-event-s${made.body.id}")`, 'the shift on its day');
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  const steps = (await page.evaluate('document.querySelectorAll(\'[id^=schedule-grid-cell-][id$="-480"]\').length'));
+  await grab(made.body.id);
+  // a whole row of columns to the left is the same driver, the day before
+  for (let i = 0; i < steps; i++) { await page.key('ArrowLeft'); await new Promise(resolve => setTimeout(resolve, 100)); }
+  await page.key('Enter');
+  let moved;
+  for (let i = 0; i < 40; i++) {
+    moved = (await shiftsOf(free[0].id, dayAt(4), dayAt(8)))[0];
+    if (moved?.startsAt !== start) break;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  assert.equal(moved.startsAt, start - 86400000, 'the shift is a day earlier in the API');
+  await page.wait(`document.activeElement.id === "schedule-grid-event-s${made.body.id}"`, 'the shift drawn on that day, with the focus');
+  assert.deepEqual(problems(page, /status of 401|status of 422/), []);
+});

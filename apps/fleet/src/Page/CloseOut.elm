@@ -284,7 +284,7 @@ problemAlert ctx model =
             [ Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.id "close-problem", Alert.settings ctx.settings ] (Failure.text ctx.locale f) ]
 
         Nothing ->
-            []
+            [ Html.text "" ]
 
 
 form : Context -> Model -> Sheet -> Html Msg

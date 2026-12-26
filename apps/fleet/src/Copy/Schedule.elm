@@ -61,6 +61,12 @@ word locale key =
         "routeNotMadeText" ->
             pick locale "Nye ruter lages i dagsplanen. Her flytter du ruter mellom biler." "New routes are made in the day plan. Here you move routes between vehicles."
 
+        "routeDayTitle" ->
+            pick locale "Ruten blir på dagen sin" "The route keeps its day"
+
+        "routeDayText" ->
+            pick locale "En rute kjøres den dagen den er planlagt for. Her flytter du ruter mellom biler." "A route runs on the day it is planned for. Here you move routes between vehicles."
+
         "routeTimeTitle" ->
             pick locale "Ruten har samme tid som før" "The route keeps its time"
 

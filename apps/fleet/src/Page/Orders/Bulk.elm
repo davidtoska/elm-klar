@@ -15,6 +15,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -146,7 +147,7 @@ update env msg model =
             ( model, Cmd.none, False )
 
         Dismiss ->
-            ( { model | outcome = Nothing }, Cmd.none, False )
+            ( { model | outcome = Nothing }, Klar.focus "orders-search" Focused, False )
 
         Confirm ->
             case model.pending of

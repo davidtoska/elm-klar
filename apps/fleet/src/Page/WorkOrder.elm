@@ -281,7 +281,17 @@ update ctx msg model =
                     else
                         Just (Words.opened ctx.locale d.opened)
               }
-            , Cmd.batch [ Cmd.map DrawerMsg closing, Cmd.map DialogMsg dialogCmd ]
+            , Cmd.batch
+                [ Cmd.map DrawerMsg closing
+                , Cmd.map DialogMsg dialogCmd
+
+                -- the button of a step that is taken is gone
+                , if Maybe.map .actions (Remote.toMaybe model.detail) == Just d.actions then
+                    Cmd.none
+
+                  else
+                    Klar.focus "workorder-detail" Focused
+                ]
             )
 
         Acted (Err f) ->
@@ -385,17 +395,17 @@ view ctx permissions model =
                     [ Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id "workorder-flash", Alert.settings ctx.settings ] text ]
 
                 Nothing ->
-                    []
+                    [ Html.text "" ]
             , case model.problem of
                 Just f ->
                     if model.asking && Dict.member "odometerKm" f.fields then
-                        []
+                        [ Html.text "" ]
 
                     else
                         [ Ui.failureAlert ctx.settings f ]
 
                 Nothing ->
-                    []
+                    [ Html.text "" ]
             , if model.asking then
                 [ Layout.row [ Layout.gap 2, Layout.alignEnd ]
                     [ NumberInput.view OdometerMsg
@@ -471,10 +481,10 @@ overlays ctx model =
                         [ Ui.failureAlert ctx.settings f ]
 
                     else
-                        []
+                        [ Html.text "" ]
 
                 Nothing ->
-                    []
+                    [ Html.text "" ]
     in
     [ Drawer.view DrawerMsg
         [ Drawer.medium

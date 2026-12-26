@@ -1,4 +1,4 @@
-module Page.MyStop exposing (Model, Msg, arriveHere, dirty, failure, hold, init, recorded, stop, subscriptions, sync, unsent, update, view)
+module Page.MyStop exposing (Model, Msg, arriveHere, dirty, failure, hold, init, overlays, recorded, stop, subscriptions, sync, unsent, update, view)
 
 {-| One stop on the driver's run sheet (plan screen 27): arrive, then the outcome with what the
 order asks for: a photo and the recipient's name, the cash, the four-digit code the recipient
@@ -23,13 +23,14 @@ import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Ids as Ids
 import Klar.Layout as Layout
-import Klar.ListItem as ListItem
 import Klar.Locale as Locale
 import Klar.Money as Money
 import Klar.MoneyInput as MoneyInput
 import Klar.NumberInput as NumberInput
+import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.PinInput as PinInput
 import Klar.Radio as Radio
@@ -39,10 +40,12 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.UploadQueue as UploadQueue
 import Page.MyRoute as MyRoute
+import Page.MyStop.Counted as Counted
 import Page.MyStop.Done as Done
 import Page.MyStop.Late as Late
+import Page.MyStop.Proof as Proof
 import Page.MyStop.Refusal as Refusal
-import Page.MyStop.Uploads as Uploads exposing (toUpload, tracker)
+import Page.MyStop.Uploads as Uploads exposing (Phase(..), toUpload, tracker)
 import Task
 import Ui
 import Ui.Refused as Refused
@@ -63,6 +66,9 @@ type alias Model =
     , queue : UploadQueue.State
     , uploads : List Uploads.Entry
     , nextId : Int
+
+    -- the question about files that are not stored when the driver records the stop
+    , ask : ConfirmDialog.State
     , busy : Bool
     , problem : Maybe Failure
     , fields : Dict String String
@@ -94,6 +100,8 @@ type Msg
     | DeleteFile Int
     | FileDeleted Int (Result Failure ())
     | Submit
+    | AskMsg ConfirmDialog.Msg
+    | WithoutFiles
     | Recorded (Result Failure Stop)
 
 
@@ -113,6 +121,7 @@ init seed s =
     , queue = UploadQueue.init "stop-files"
     , uploads = []
     , nextId = 1
+    , ask = ConfirmDialog.init "stop-unstored"
     , busy = False
     , problem = Nothing
     , fields = Dict.empty
@@ -310,7 +319,7 @@ update ctx msg model =
             startUpload id model
 
         Progress id ticket (Http.Sending s) ->
-            ( mapCurrent id ticket (\e -> { e | status = UploadQueue.transferring { sent = s.sent, total = Just s.size } }) model, Cmd.none )
+            ( mapCurrent id ticket (\e -> { e | phase = Sending s.sent }) model, Cmd.none )
 
         Progress _ _ _ ->
             ( model, Cmd.none )
@@ -320,17 +329,20 @@ update ctx msg model =
                 let
                     s =
                         model.stop
+
+                    stored =
+                        { model | uploads = List.filter (\e -> e.id /= id) model.uploads, stop = { s | files = s.files ++ [ file ] } }
                 in
-                ( { model | uploads = List.filter (\e -> e.id /= id) model.uploads, stop = { s | files = s.files ++ [ file ] } }, Cmd.none )
+                recordWhenStored stored
 
             else
                 ( model, Cmd.none )
 
         Uploaded id ticket (Err f) ->
-            ( mapCurrent id ticket (\e -> { e | status = UploadQueue.failed (Api.failureProblem f) }) model, Cmd.none )
+            mapCurrent id ticket (\e -> { e | phase = Broken f }) model |> recordWhenStored
 
         Cancel id ->
-            ( mapEntry id (\e -> { e | status = UploadQueue.cancelled, ticket = e.ticket + 1 }) model
+            ( mapEntry id Uploads.cancel model
             , Cmd.batch [ Http.cancel (tracker id), Klar.focus "stop-files" NoOp ]
             )
 
@@ -356,12 +368,28 @@ update ctx msg model =
             if model.busy then
                 ( model, Cmd.none )
 
-            else if asksCount model && NumberInput.value model.parcels == Nothing then
+            else if Counted.asksCount model && NumberInput.value model.parcels == Nothing then
                 -- said here and not by the server, which a driver without a network does not reach
                 ( { model | problem = Nothing, fields = Dict.singleton "parcelsDone" (Words.word ctx.locale "countMissing") }, Klar.focus "stop-parcels" NoOp )
 
+            else if not (List.isEmpty (unstored model)) then
+                ConfirmDialog.open "record-stop" model.ask |> Tuple.mapBoth (\d -> { model | ask = d }) (Cmd.map AskMsg)
+
             else
-                write model "complete" (body ctx model) Recorded
+                record model
+
+        AskMsg inner ->
+            ConfirmDialog.update inner model.ask |> Tuple.mapBoth (\d -> { model | ask = d }) (Cmd.map AskMsg)
+
+        WithoutFiles ->
+            let
+                ( uploads, stopSending ) =
+                    Uploads.dropUnstored model.uploads
+
+                ( next, cmd ) =
+                    closeAsk { model | uploads = uploads } |> andRecord
+            in
+            ( next, Cmd.batch [ stopSending, cmd ] )
 
         Recorded (Ok s) ->
             ( { model | stop = s, busy = False, done = True, problem = Nothing, attempt = Nothing, fields = Dict.empty }, Cmd.none )
@@ -392,6 +420,40 @@ update ctx msg model =
             )
 
 
+{-| The files the driver chose that the server does not have.
+-}
+unstored : Model -> List Uploads.Unstored
+unstored model =
+    List.map (\e -> { phase = e.phase, name = File.name e.file }) model.uploads |> Uploads.unstored
+
+
+closeAsk : Model -> ( Model, Cmd Msg )
+closeAsk model =
+    ConfirmDialog.close model.ask |> Tuple.mapBoth (\d -> { model | ask = d }) (Cmd.map AskMsg)
+
+
+{-| The driver pressed Deliver while a file was on its way, and the question is open: the last one stored is what
+the recording waited for.
+-}
+recordWhenStored : Model -> ( Model, Cmd Msg )
+recordWhenStored model =
+    if ConfirmDialog.isOpen model.ask && List.isEmpty (unstored model) then
+        closeAsk model |> andRecord
+
+    else
+        ( model, Cmd.none )
+
+
+record : Model -> ( Model, Cmd Msg )
+record model =
+    write model "complete" (Counted.body model) Recorded
+
+
+andRecord : ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+andRecord ( model, cmd ) =
+    record model |> Tuple.mapSecond (\send -> Cmd.batch [ cmd, send ])
+
+
 answered : Failure -> Model -> Model
 answered f model =
     { model | busy = False, problem = Just f, attempt = Ui.attemptAnswered (Just f) model.attempt }
@@ -414,61 +476,6 @@ write model action payload toMsg =
     )
 
 
-{-| A part of a delivery, and everything that was collected at a pickup, is a number of parcels.
--}
-asksCount : Model -> Bool
-asksCount model =
-    model.outcome == Partial || (model.outcome == Delivered && model.stop.service == "pickup")
-
-
-body : Context -> Model -> E.Value
-body ctx model =
-    let
-        maybe name encode value =
-            case value of
-                Just v ->
-                    [ ( name, encode v ) ]
-
-                Nothing ->
-                    []
-
-        delivering =
-            model.outcome /= Failed
-    in
-    E.object
-        (List.concat
-            [ [ ( "version", E.int model.stop.version ), ( "outcome", E.string (Driver.outcomeName model.outcome) ) ]
-            , maybe "reason" E.string model.reason
-            , maybe "lateReason" E.string model.lateReason
-            , if asksCount model then
-                maybe "parcelsDone" E.int (NumberInput.value model.parcels |> Maybe.map round)
-
-              else
-                []
-            , if delivering then
-                [ ( "recipient", E.string (String.trim model.recipient) ) ]
-
-              else
-                []
-            , if delivering && model.stop.codMinor > 0 then
-                maybe "codCollectedMinor" E.int (MoneyInput.value model.cash |> Maybe.map Money.toMinor)
-
-              else
-                []
-            , if delivering && model.stop.codeRequired then
-                maybe "deliveryCode" E.string (PinInput.value model.pin)
-
-              else
-                []
-            , if String.isEmpty (String.trim model.note) then
-                []
-
-              else
-                [ ( "note", E.string (String.trim model.note) ) ]
-            ]
-        )
-
-
 startUpload : Int -> Model -> ( Model, Cmd Msg )
 startUpload id model =
     case List.filter (\e -> e.id == id) model.uploads of
@@ -477,7 +484,7 @@ startUpload id model =
                 ticket =
                     entry.ticket + 1
             in
-            ( mapEntry id (\e -> { e | ticket = ticket, status = UploadQueue.transferring { sent = 0, total = Just (File.size e.file) } }) model
+            ( mapEntry id (\e -> { e | ticket = ticket, phase = Sending 0 }) model
             , Api.upload ("/api/stops/" ++ String.fromInt model.stop.id ++ "/files") (model.seed ++ "-file-" ++ String.fromInt id) (tracker id) entry.file Orders.fileDecoder (Uploaded id ticket)
             )
 
@@ -556,7 +563,7 @@ problemAlert ctx model =
             [ Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.id "stop-problem", Alert.settings ctx.settings ] (Failure.text ctx.locale f) ]
 
         Nothing ->
-            []
+            [ Html.text "" ]
 
 
 fieldError : String -> Model -> Maybe String
@@ -564,48 +571,18 @@ fieldError name model =
     Dict.get name model.fields
 
 
-{-| The files on the stop and the queue that adds more.
--}
 proofCard : Context -> Model -> Html Msg
 proofCard ctx model =
-    let
-        files =
-            if List.isEmpty model.stop.files then
-                []
-
-            else
-                [ ListItem.list [ ListItem.ariaLabel (Words.word ctx.locale "added"), ListItem.settings ctx.settings ] (List.map (fileRow ctx) model.stop.files) ]
-    in
-    Card.view [ Card.title (Words.uploadLabel ctx.locale), Card.headingLevel 2, Card.id "stop-proof" ]
-        (files
-            ++ [ UploadQueue.view QueueMsg
-                    [ UploadQueue.accept [ ".jpg", ".jpeg", ".png", ".pdf" ]
-                    , UploadQueue.maxSize 5242880
-                    , UploadQueue.maxFiles 4
-                    , UploadQueue.addImmediately
-                    , UploadQueue.onStart Start
-                    , UploadQueue.onRetry Start
-                    , UploadQueue.onCancel Cancel
-                    , UploadQueue.onRemove Remove
-                    , UploadQueue.settings ctx.settings
-                    ]
-                    { label = Words.uploadLabel ctx.locale, ids = Ids.int, uploads = List.map toUpload model.uploads, onAdd = Add }
-                    model.queue
-               ]
-        )
+    Proof.card ctx
+        { toMsg = QueueMsg, onAdd = Add, onStart = Start, onCancel = Cancel, onRemove = Remove, onDelete = DeleteFile }
+        { files = model.stop.files, uploads = model.uploads, queue = model.queue }
 
 
-fileRow : Context -> Orders.File -> Html Msg
-fileRow ctx file =
-    ListItem.view
-        [ ListItem.secondary (Words.word ctx.locale "added")
-        , ListItem.trailing
-            [ Button.view
-                [ Button.ghost, Button.small, Button.id ("remove-file-" ++ String.fromInt file.id), Button.onClick (DeleteFile file.id), Button.settings ctx.settings ]
-                (Words.word ctx.locale "remove")
-            ]
-        ]
-        file.filename
+{-| The question before a recording that would leave a photo behind.
+-}
+overlays : Context -> Model -> List (Overlay.Overlay Msg)
+overlays ctx model =
+    [ Proof.question ctx { toMsg = AskMsg, onRecord = WithoutFiles } (unstored model) model.ask ]
 
 
 recordCard : Context -> Model -> Html Msg

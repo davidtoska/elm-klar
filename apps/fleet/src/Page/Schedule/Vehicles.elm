@@ -1,10 +1,11 @@
-module Page.Schedule.Vehicles exposing (Model, Msg, Stays(..), failure, init, load, update, view)
+module Page.Schedule.Vehicles exposing (Model, Msg, Out(..), Reason(..), failure, init, load, update, view)
 
 {-| The day by vehicle (D4): the vehicles of a depot as columns and the day's routes as events from
 departure to planned end. A vehicle in the workshop has a locked event for the whole day. Moving a
 route to another column asks the server to change its vehicle; a rule it breaks sends it back with
-that rule in words. A route is made, and its time is set, in the plan: a gesture that asks for one of
-the two changes nothing, and the page says where to do it.
+that rule in words. A route is made, and its time is set, in the plan, and it keeps its day: a gesture
+that asks for one of these changes nothing, and the page says why. The keys and the mouse go past the
+edge of the day, so the page follows the grid to the day it shows.
 -}
 
 import Api exposing (Failure)
@@ -13,7 +14,7 @@ import Context exposing (Context)
 import Copy.Failure as Failure
 import Copy.Routes as RouteWords
 import Copy.Schedule as Words
-import Dict
+import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
@@ -37,6 +38,12 @@ type alias Model =
     { grid : TimeGrid.State
     , day : Date
     , data : Remote Data
+
+    -- the routes of the days shown before this one: a held route goes past the edge of the day
+    , known : Dict Int Routes.Row
+
+    -- the route that takes the focus when its day has been read again
+    , refocus : Maybe Int
     , page : Int
     , moving : Maybe ( Int, Int )
     , refused : Maybe Failure
@@ -51,18 +58,28 @@ type EventId
 
 
 type Msg
-    = Got (Result Failure Data)
+    = Got Date (Result Failure Data)
     | GridMsg TimeGrid.Msg
     | PageTo Int
     | Retry
     | Moved (Result Failure Routes.Detail)
 
 
-{-| A gesture this view does not carry out: a new event in an empty slot, or a route moved in time only.
+{-| What the page does after an update: nothing, says why a gesture came to nothing, or shows another day.
 -}
-type Stays
+type Out
+    = Quiet
+    | Stays Reason
+    | ShowDay Date
+
+
+{-| A gesture this view does not carry out: a new event in an empty slot, a route moved in time only, or a
+route dropped on another day than its own.
+-}
+type Reason
     = NotMadeHere
     | TimeStays
+    | DayStays Date
 
 
 pageSize : Int
@@ -100,6 +117,8 @@ init seed day =
     { grid = TimeGrid.init "vehicle-grid" |> TimeGrid.setSpan TimeGrid.day |> TimeGrid.showDate day
     , day = day
     , data = Remote.Loading
+    , known = Dict.empty
+    , refocus = Nothing
     , page = 1
     , moving = Nothing
     , refused = Nothing
@@ -112,7 +131,14 @@ load : Int -> Date -> Model -> ( Model, Cmd Msg )
 load depot day model =
     ( { model
         | day = day
-        , grid = TimeGrid.showDate day model.grid
+        , grid =
+            -- `showDate` lets go of a held route, so a day the grid itself went to is left alone
+            if (TimeGrid.visibleRange model.grid).from == day then
+                model.grid
+
+            else
+                TimeGrid.showDate day model.grid
+        , known = Remote.toMaybe model.data |> Maybe.map .routes |> Maybe.withDefault [] |> List.foldl (\r -> Dict.insert r.id r) model.known
         , data =
             if day == model.day then
                 Remote.refresh model.data
@@ -128,7 +154,7 @@ load depot day model =
       }
     , Api.get ("/api/plan/" ++ Date.toIso day ++ "?depot=" ++ String.fromInt depot)
         (D.map2 Data (D.field "routes" (D.list Routes.rowDecoder)) (D.map .vehicles Routes.dayDecoder))
-        Got
+        (Got day)
     )
 
 
@@ -148,7 +174,7 @@ failure msg =
                     Nothing
     in
     case msg of
-        Got r ->
+        Got _ r ->
             ended r
 
         Moved r ->
@@ -163,15 +189,26 @@ failure msg =
 -- so a new event is answered with `NotMadeHere`.
 
 
-update : Int -> Msg -> Model -> ( Model, Cmd Msg, Maybe Stays )
+update : Int -> Msg -> Model -> ( Model, Cmd Msg, Out )
 update depot msg model =
     let
         quiet ( next, cmd ) =
-            ( next, cmd, Nothing )
+            ( next, cmd, Quiet )
+
+        focusRoute id =
+            Cmd.map GridMsg (TimeGrid.focusEvent eventIds (RouteEvent id) model.grid)
     in
     case msg of
-        Got result ->
-            ( { model | data = Remote.settle model.data (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
+        Got day result ->
+            if day /= model.day then
+                -- the answer for a day that was left meanwhile
+                ( model, Cmd.none, Quiet )
+
+            else
+                ( { model | data = Remote.settle model.data (Result.mapError Api.failureProblem result), refocus = Nothing }
+                , Maybe.map focusRoute model.refocus |> Maybe.withDefault Cmd.none
+                , Quiet
+                )
 
         GridMsg inner ->
             let
@@ -185,14 +222,20 @@ update depot msg model =
                 Just change ->
                     case ( TimeGrid.changeEvent change |> Maybe.andThen (routeOf model), TimeGrid.changeResource Ids.int change ) of
                         ( Just route, Just vehicle ) ->
-                            if route.vehicleId == Just vehicle || model.moving /= Nothing then
-                                ( { model | grid = grid }
+                            if route.plannedOn /= Date.toIso model.day then
+                                ( { model | grid = TimeGrid.withdraw grid, refocus = Just route.id }
+                                , gridCmd
+                                , Date.fromIso route.plannedOn |> Maybe.map (DayStays >> Stays) |> Maybe.withDefault Quiet
+                                )
+
+                            else if route.vehicleId == Just vehicle || model.moving /= Nothing then
+                                ( { model | grid = TimeGrid.withdraw grid }
                                 , gridCmd
                                 , if model.moving == Nothing then
-                                    Just TimeStays
+                                    Stays TimeStays
 
                                   else
-                                    Nothing
+                                    Quiet
                                 )
 
                             else
@@ -206,24 +249,31 @@ update depot msg model =
                                         Routes.decoder
                                         Moved
                                     ]
-                                , Nothing
+                                , Quiet
                                 )
 
                         _ ->
-                            ( { model | grid = grid }
+                            ( { model | grid = TimeGrid.withdraw grid }
                             , gridCmd
                             , if TimeGrid.changeEvent change == Nothing then
-                                Just NotMadeHere
+                                Stays NotMadeHere
 
                               else
-                                Nothing
+                                Quiet
                             )
 
                 Nothing ->
-                    ( { model | grid = grid }, gridCmd, Nothing )
+                    ( { model | grid = grid }
+                    , gridCmd
+                    , if TimeGrid.visibleRange grid /= TimeGrid.visibleRange model.grid then
+                        ShowDay (TimeGrid.visibleRange grid).from
+
+                      else
+                        Quiet
+                    )
 
         PageTo page ->
-            ( { model | page = page }, Cmd.none, Nothing )
+            ( { model | page = page }, Cmd.none, Quiet )
 
         Retry ->
             load depot model.day { model | refused = Nothing } |> quiet
@@ -255,14 +305,19 @@ update depot msg model =
 
         Moved (Err f) ->
             -- the route is drawn from the data again: it springs back
-            load depot model.day { model | moving = Nothing, refused = Just f } |> quiet
+            load depot model.day { model | moving = Nothing, refused = Just f, refocus = Maybe.map Tuple.first model.moving, grid = TimeGrid.withdraw model.grid } |> quiet
 
 
 routeOf : Model -> EventId -> Maybe Routes.Row
 routeOf model id =
     case id of
         RouteEvent n ->
-            Remote.toMaybe model.data |> Maybe.andThen (.routes >> List.filter (\r -> r.id == n) >> List.head)
+            case Remote.toMaybe model.data |> Maybe.map (.routes >> List.filter (\r -> r.id == n)) of
+                Just (route :: _) ->
+                    Just route
+
+                _ ->
+                    Dict.get n model.known
 
         WorkshopEvent _ ->
             Nothing

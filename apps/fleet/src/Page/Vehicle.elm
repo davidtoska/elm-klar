@@ -324,7 +324,7 @@ view ctx permissions model =
                     [ Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id "vehicle-flash", Alert.settings ctx.settings ] text ]
 
                 Nothing ->
-                    []
+                    [ Html.text "" ]
             , RemoteView.view [ RemoteView.id "vehicle-detail", RemoteView.onRetry RetryDetail, RemoteView.settings ctx.settings ] model.detail (tabsView ctx (List.member "maintenance.write" permissions) model)
             ]
         )

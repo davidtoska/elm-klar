@@ -1,4 +1,4 @@
-module Page.Schedule.State exposing (Mode(..), Model, Msg(..), dayOf, failText, iso, loadDay, loadDepot, loadMarkers, loadMode, move, note, pageSize, put, reloadAll, shown, toast)
+module Page.Schedule.State exposing (Mode(..), Model, Msg(..), dayOf, failText, iso, loadDay, loadDepot, loadMarkers, loadMode, move, note, pageSize, put, reloadAll, shiftOf, shown, toast)
 
 {-| The state of the shift schedule and what it asks the server for: the day, the markers of the month,
 the people and vehicles of a depot, and the data of the week and vehicle views.
@@ -9,7 +9,7 @@ import Api.Drivers as Drivers
 import Api.Schedule as Schedule exposing (Confirmed, Shift)
 import Context exposing (Context)
 import Copy.Failure as Failure
-import Dict
+import Dict exposing (Dict)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Calendar as Calendar
@@ -51,6 +51,12 @@ type alias Model =
     , vehicles : List ( Int, String )
     , page : Int
     , shifts : Remote (List Shift)
+
+    -- the shifts of the days that were shown before: one held by the keys or the mouse goes past the edge of the day
+    , known : Dict Int Shift
+
+    -- the shift that takes the focus when its day has been read again: a refused move sent it back
+    , refocus : Maybe Int
     , absences : List Drivers.Absence
     , markers : Remote (List Shift)
     , moving : Maybe Moving
@@ -69,7 +75,7 @@ type Msg
     | DepotMsg (Select.Msg Int)
     | GotDrivers (Result Failure (List Drivers.Row))
     | GotVehicles (Result Failure (List Vehicle))
-    | GotShifts (Result Failure (List Shift))
+    | GotShifts Date (Result Failure (List Shift))
     | GotAbsences (Result Failure (List Drivers.Absence))
     | GotMarkers (Result Failure (List Shift))
     | GridMsg TimeGrid.Msg
@@ -108,7 +114,7 @@ loadDay model =
                     "&from=" ++ iso range.from ++ "&to=" ++ iso range.to
             in
             Cmd.batch
-                [ Api.get (Schedule.shiftsUrl depot (iso range.from) (iso range.to)) Schedule.shiftsDecoder GotShifts
+                [ Api.get (Schedule.shiftsUrl depot (iso range.from) (iso range.to)) Schedule.shiftsDecoder (GotShifts range.from)
                 , Api.get ("/api/absences?depot=" ++ String.fromInt depot ++ query) (D.field "items" (D.list Drivers.absenceDecoder)) GotAbsences
                 ]
 
@@ -165,8 +171,11 @@ shown model grid =
         calendar =
             Calendar.setValue (Just range.from) model.calendar |> Calendar.showDate range.from
 
+        known =
+            Remote.withDefault [] model.shifts |> List.foldl (\s -> Dict.insert s.id s) model.known
+
         next =
-            { model | grid = grid, calendar = calendar, shifts = Remote.refresh model.shifts }
+            { model | grid = grid, calendar = calendar, shifts = Remote.refresh model.shifts, known = known }
 
         markers =
             if Calendar.visibleRange calendar /= Calendar.visibleRange model.calendar then
@@ -180,6 +189,18 @@ shown model grid =
 
     else
         ( { model | grid = grid }, Cmd.none )
+
+
+{-| A shift by its id: of the days shown, else as it was when its own day was shown.
+-}
+shiftOf : Int -> Model -> Maybe Shift
+shiftOf id model =
+    case Remote.withDefault [] model.shifts |> List.filter (\s -> s.id == id) of
+        shift :: _ ->
+            Just shift
+
+        [] ->
+            Dict.get id model.known
 
 
 failText : Context -> Failure -> String

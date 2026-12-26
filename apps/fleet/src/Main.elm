@@ -262,7 +262,9 @@ update msg model =
             PageSignIn.update inner model.signIn |> Tuple.mapBoth (\page -> { model | signIn = page }) (Cmd.map SignInMsg)
 
         SignedIn (Ok user) ->
+            -- the form that had the focus is gone; the page, with what was typed in it, takes it
             signedIn user { model | signIn = PageSignIn.clearPassword model.signIn }
+                |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Cmd.map ShellMsg (AppShell.goToContent model.shell) ])
 
         SignedIn (Err failure) ->
             ( { model | session = Remote.Failed (Api.failureProblem failure), signInFailure = Just failure }

@@ -406,7 +406,7 @@ view ctx permissions model =
                     [ Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id "customer-flash", Alert.settings ctx.settings ] text ]
 
                 Nothing ->
-                    []
+                    [ Html.text "" ]
             , [ Stat.row (tiles ctx model)
               , chartCard ctx (word "weekly") (weeklyChart ctx model)
               ]

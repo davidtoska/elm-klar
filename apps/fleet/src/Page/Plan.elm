@@ -15,6 +15,7 @@ import Copy.Plan as Words
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Ids as Ids
 import Klar.Locale as Locale
@@ -417,7 +418,20 @@ step ctx msg model =
             ( { model | build = build, publish = publish }, Cmd.batch [ Cmd.map BuildMsg c1, Cmd.map PublishMsg c2 ] )
 
         Dismiss ->
-            ( { model | outcome = Nothing, failed = Nothing }, Cmd.none )
+            ( { model | outcome = Nothing, failed = Nothing }
+            , Klar.focus
+                (case model.outcome of
+                    Just (Cards.Published _ _) ->
+                        "plan-publish"
+
+                    _ ->
+                        "plan-build"
+                )
+                Focused
+            )
+
+        Focused ->
+            ( model, Cmd.none )
 
         AddSelected ->
             case ( Select.value model.target, Remote.toMaybe model.day ) of

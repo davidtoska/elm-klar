@@ -105,7 +105,7 @@ body ctx config sheet =
                 [ Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.id "route-problem", Alert.settings ctx.settings ] (Failure.text ctx.locale f) ]
 
             Nothing ->
-                []
+                [ Html.text "" ]
         , notices ctx config route
         , if route.status == "published" || route.status == "loading" then
             [ beforeCard ctx config route ]
@@ -114,13 +114,13 @@ body ctx config sheet =
             [ afterCard ctx config route ]
 
           else
-            []
+            [ Html.text "" ]
         , case open of
             next :: later ->
                 List.concat
                     [ [ Card.view [ Card.title (Words.word ctx.locale "next"), Card.headingLevel 2, Card.accent Theme.Primary, Card.id "next-stop" ] (spaced (nextCard ctx next)) ]
                     , if List.isEmpty later then
-                        []
+                        [ Html.text "" ]
 
                       else
                         [ section ctx "later" later ]

@@ -546,3 +546,22 @@ What they found, by cause. The ids are theirs.
   that could not be sent had the same fault, and keeps its text and the focus.
 - **The focus after "Keep editing" (f3-4).** `Ui.Discard` named the close button as the opener. With `""` the dialog gives the
   focus back to what had it: the field after Escape, Cancel after a press on Cancel. All seven forms in drawers and dialogs.
+
+### The closing round (g1, 26 Dec 2026)
+
+- **A proof photo lost without a word (g1-1).** Deliver recorded the stop while a photo was on its way, and the server then
+  refused the photo. The stop page asks now, and names each file and why it is not stored. When the last one is stored the stop
+  is recorded by itself; "Record without the files" is a choice. The only other upload is the file of an import, and there
+  the next step is shown only when the server has it.
+- **A shift taken away from its route (g1-2).** Delete and cancel asked for the routes of a shift, a change did not. The server
+  refuses a change that leaves an open route without its driver or outside the hours, and names the route. A change that brings
+  a shift nearer to its route is let through, so a rule that is broken already can be put right.
+- **A move that went to another day (g1-3).** The view looked the shift up among those of the day shown, and found nothing after
+  the keys had turned the page. It remembers what it has seen, so the move is saved. By vehicle a route keeps its day, and the
+  view says so and goes back. A refused move also takes back the "Moved to" that was announced.
+- **"5 acknowledged, 0 skipped" with one left (g1-4).** The client leaves out those of high severity before it asks, so it counts them.
+- **The focus, once more (g1-5).** Two causes. A button that goes away: the focus goes to what replaced it or the next row
+  (sequence, exception, standing order, take the latest in three forms, result of the day plan and of a bulk change, steps of a
+  work order, a refused shift move, sign-in over an open form, a recording that waits on the run sheet). A button that is drawn
+  again: an alert put in front of it in the same list moved every later element one place, and the browser got new ones. Such
+  a list keeps an empty text in the alert's place (exceptions, check, close-out, stop, work order, customer, driver, vehicle).

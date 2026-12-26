@@ -370,13 +370,13 @@ view ctx permissions model =
                     [ Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id "driver-flash", Alert.settings ctx.settings ] text ]
 
                 Nothing ->
-                    []
+                    [ Html.text "" ]
             , case model.problem of
                 Just f ->
                     [ Ui.failureAlert ctx.settings f ]
 
                 Nothing ->
-                    []
+                    [ Html.text "" ]
             , RemoteView.view [ RemoteView.id "driver-detail", RemoteView.onRetry RetryDetail, RemoteView.settings ctx.settings ] model.detail (detailBody ctx (can "shift.write") model)
             ]
         )

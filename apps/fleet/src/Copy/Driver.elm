@@ -3,6 +3,7 @@ module Copy.Driver exposing
     , countedParcels
     , doneText
     , failureReason
+    , filesNotStored
     , lateReason
     , myRoute
     , notYet
@@ -84,6 +85,17 @@ access locale note =
 uploadLabel : Locale -> String
 uploadLabel locale =
     pick locale "Bilder og filer som bevis" "Photos and files as proof"
+
+
+{-| The question before a recording: how many of the chosen files the server does not have.
+-}
+filesNotStored : Locale -> Int -> String
+filesNotStored locale n =
+    if n == 1 then
+        pick locale "Én fil er ikke lagret" "One file is not stored"
+
+    else
+        pick locale (String.fromInt n ++ " filer er ikke lagret") (String.fromInt n ++ " files are not stored")
 
 
 pickup : Locale -> String
@@ -245,6 +257,21 @@ word locale name =
 
         "cash" ->
             pick locale "Kontanter ved levering" "Cash on delivery"
+
+        "filesSending" ->
+            pick locale "sendes fortsatt" "still being sent"
+
+        "filesWait" ->
+            pick locale "Stoppet registreres så snart alt er lagret." "The stop is recorded as soon as everything is stored."
+
+        "filesFailed" ->
+            pick locale "Gå tilbake og prøv igjen, eller registrer stoppet uten filene." "Go back and try again, or record the stop without the files."
+
+        "filesWithout" ->
+            pick locale "Registrer uten filene" "Record without the files"
+
+        "filesBack" ->
+            pick locale "Tilbake" "Go back"
 
         "instructions" ->
             pick locale "Merknad" "Instructions"

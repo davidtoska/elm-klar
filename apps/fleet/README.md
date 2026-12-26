@@ -256,16 +256,16 @@ The application no longer wraps the App: `Content-Language`, the saved language 
 | Measure | Target | Now | |
 | --- | --- | --- | --- |
 | Routed screens | 29, 31 with D1 and D5, and settings, search, print, Not found, No access | 31 and those (`Route.elm` has 50 addresses) | yes |
-| Elm, without tests | 13 000 lines | 49 700 in `src` | yes |
+| Elm, without tests | 13 000 lines | 50 200 in `src` | yes |
 | Go, without tests; tests | 10 000; 3 500 lines | 20 700; 9 100 | yes |
 | Seed, full: rows | 101 000 orders | 101 800 orders, 6 200 exceptions, 8 600 routes | yes |
 | Seed, full: time and size | 15 s, 80 MB | 50 to 98 s on a busy machine, 256 MB | **no** |
 | Seed, small | under 1 s, at most 600 stops, all fixtures | under 0.2 s, about 510 stops, all fixtures | yes |
 | Roles, permissions, demo users | 6, 27, 8 | 6, 28, 8 | yes |
-| Go tests | 113, coverage 70 % | 255 (24 Dec: 83 % with `-short`) | yes |
+| Go tests | 113, coverage 70 % | 256 (24 Dec: 83 % with `-short`) | yes |
 | `go test -short` | under 20 s idle | 44 to 64 s on a busy machine; never measured idle | not shown |
-| elm-test | 22 cases | 145 | yes |
-| Browser cases | 30 | 131 in 25 files, and 2 more by hand (`FLEET_WALK=all`) | yes |
+| elm-test | 22 cases | 151 | yes |
+| Browser cases | 30 | 139 in 25 files, and 2 more by hand (`FLEET_WALK=all`) | yes |
 | Browser time | 4 minutes a file, 6 for all | the longest are `-walk` (4 to 6 minutes) and `browser` (2 min 20 s); together about 35 minutes, for four times the cases | **no** |
 | Speed | COMMON 2.6, plan 6.4 | all but one, see "Speed" | nearly |
 | Lint and format | clean | klar-lint (one finding verified by hand), elm-format, gofmt, vet and check-text clean | yes |

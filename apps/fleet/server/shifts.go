@@ -317,6 +317,9 @@ func (s *Server) shiftUpdate(c *Ctx) (any, error) {
 	if err := c.requireDepot(depot); err != nil {
 		return nil, err
 	}
+	if err := c.keepsRoutes(cur, in); err != nil {
+		return nil, err
+	}
 	start, end := time.UnixMilli(in.StartsAt).UTC().Truncate(time.Minute), time.UnixMilli(in.EndsAt).UTC().Truncate(time.Minute)
 	if _, err := c.db.Exec(`UPDATE shifts SET driver_id=?,depot_id=?,vehicle_id=?,starts_at=?,ends_at=?,kind=?,break_min=?,note=?,version=version+1,updated_at=? WHERE id=?`,
 		in.DriverID, depot, in.VehicleID, stamp(start), stamp(end), in.Kind, in.BreakMin, strings.TrimSpace(in.Note), stamp(c.now()), id); err != nil {
@@ -328,6 +331,47 @@ func (s *Server) shiftUpdate(c *Ctx) (any, error) {
 	}
 	c.audit("shift.update", "shift", id, fmt.Sprintf("Changed the shift of %s, %s", row.DriverName, localDay(start)), nil)
 	return row, nil
+}
+
+// keepsRoutes refuses a change that takes a shift away from an open route on it: another driver, or
+// hours the route no longer fits in (the quarter of an hour of the rule `shiftLength` is allowed).
+// A change that brings a shift nearer to its route is never stopped, also when it is not enough.
+func (c *Ctx) keepsRoutes(cur *shiftRow, in shiftIn) error {
+	rows, err := c.db.Query("SELECT code,COALESCE(driver_id,0),departs_at,planned_end_at FROM routes WHERE shift_id=? AND status NOT IN ('cancelled','completed') ORDER BY departs_at,id", cur.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	const slack = 15 * 60000
+	var p problems
+	for rows.Next() {
+		var code, departs, ends string
+		var driver int64
+		if err := rows.Scan(&code, &driver, &departs, &ends); err != nil {
+			return err
+		}
+		if in.DriverID != cur.DriverID && in.DriverID != driver {
+			p.add("driverId", "Route "+code+" runs on this shift. Give the route another driver first.", "Rute "+code+" kjører på denne vakten. Gi ruten en annen sjåfør først.")
+		}
+		if departs == "" || ends == "" {
+			continue
+		}
+		clock := func(ms int64) string { return time.UnixMilli(ms).In(osloZone()).Format("15:04") }
+		from, to := millis(departs), millis(ends)
+		if from < in.StartsAt-slack && in.StartsAt > cur.StartsAt {
+			p.add("startsAt", "Route "+code+" leaves at "+clock(from)+" on this shift. Move the route first.", "Rute "+code+" kjører ut "+clock(from)+" på denne vakten. Flytt ruten først.")
+		}
+		if to > in.EndsAt+slack && in.EndsAt < cur.EndsAt {
+			p.add("endsAt", "Route "+code+" is back at "+clock(to)+" on this shift. Move the route first.", "Rute "+code+" er tilbake "+clock(to)+" på denne vakten. Flytt ruten først.")
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(p) > 0 {
+		return validation(p...)
+	}
+	return nil
 }
 
 // routesUsing counts the routes still open that run on the shift.

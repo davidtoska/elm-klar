@@ -17,6 +17,7 @@ import Api.Routes as Routes exposing (Day, Detail, Plan)
 import Context exposing (Context)
 import Copy.Sequence as Words
 import Json.Encode as E
+import Klar
 import Klar.History as History exposing (History)
 import Klar.Ids as Ids
 import Klar.Overlay as Overlay
@@ -89,6 +90,7 @@ type Msg
     | ProposalMsg Proposal.Msg
     | AcceptProposal
     | CancelProposal
+    | Focused
 
 
 init : String -> Int -> ( Model, Cmd Msg )
@@ -308,6 +310,7 @@ update ctx msg model =
                             draft model
                     in
                     change ctx (Words.stepLabel ctx.locale "add" item.number) { before | items = before.items ++ [ item ] } model
+                        |> focusing (poolRows model |> Sequence.neighbour orderId |> Maybe.map (\i -> "add-" ++ i.number))
 
                 [] ->
                     ( model, Cmd.none )
@@ -321,6 +324,7 @@ update ctx msg model =
                     List.filter (\i -> i.orderId == orderId) before.items |> List.head |> Maybe.map .number |> Maybe.withDefault ""
             in
             change ctx (Words.stepLabel ctx.locale "remove" number) { before | items = List.filter (\i -> i.orderId /= orderId || i.recorded) before.items } model
+                |> focusing (List.filter (not << .recorded) before.items |> Sequence.neighbour orderId |> Maybe.map (\i -> "remove-" ++ i.number))
 
         Undo ->
             travel (History.undo model.history) model
@@ -369,10 +373,13 @@ update ctx msg model =
                     answered f model
 
         LoadTheirs ->
-            ( { model | status = Idle, overwrite = False }, loadRoute model.id )
+            ( { model | status = Idle, overwrite = False }, loadRoute model.id ) |> focusing Nothing
 
         SaveOver ->
-            ( { model | status = Saving, overwrite = True }, loadRoute model.id )
+            ( { model | status = Saving, overwrite = True }, loadRoute model.id ) |> focusing Nothing
+
+        Focused ->
+            ( model, Cmd.none )
 
         Publish ->
             case Remote.toMaybe model.route of
@@ -455,6 +462,14 @@ update ctx msg model =
 
                 Nothing ->
                     ( model, Cmd.none )
+
+
+{-| The button that was pressed goes away with its row or its notice: the focus goes to the same button of the
+row beside it, else to Save.
+-}
+focusing : Maybe String -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+focusing target =
+    Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Klar.focus (Maybe.withDefault "sequence-save" target) Focused ])
 
 
 closeProposal : Model -> ( Model, Cmd Msg )

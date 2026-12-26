@@ -23,6 +23,11 @@ crew c =
     { id = 1, name = "EL 10002", free = c.free, reason = "", route = c.route, capacityG = c.capacityG, cooled = False, tailLift = False, regulated = False }
 
 
+stops : List Sequence.Item
+stops =
+    [ item 1 0, item 2 0, item 3 0 ]
+
+
 suite : Test
 suite =
     describe "Sequence"
@@ -38,6 +43,11 @@ suite =
                     |> Expect.equal "/api/routes/7/preview?orders=3%2C1&driver=5&vehicle=none"
         , test "the weight of the draft is the sum of its stops" <|
             \_ -> Expect.equal 3000 (Sequence.weightG { items = [ item 3 1000, item 1 2000 ], driver = Nothing, vehicle = Nothing })
+        , describe "neighbour"
+            [ test "the item after" <| \_ -> Expect.equal (Just 2) (Sequence.neighbour 1 stops |> Maybe.map .orderId)
+            , test "the item before the last" <| \_ -> Expect.equal (Just 2) (Sequence.neighbour 3 stops |> Maybe.map .orderId)
+            , test "none when it stands alone" <| \_ -> Expect.equal Nothing (Sequence.neighbour 1 [ item 1 0 ] |> Maybe.map .orderId)
+            ]
         , describe "crewRank"
             [ test "free and large enough comes first" <|
                 \_ -> Expect.equal 0 (Sequence.crewRank "OSL-1" 500000 (crew { free = True, route = "", capacityG = 800000 }))

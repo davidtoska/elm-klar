@@ -1,6 +1,7 @@
 // Fleet browser cases of F32: every shortcut and its help, the command palette with the server's
 // search, the search page, C11 (one journey with keys only), C13 in full (a draft kept over a
-// session end, and not for another person) and C14 (390 px).
+// session end, and not for another person) and C14 (390 px); and where the focus goes after an action whose
+// button goes away (fleet-g1-5), with what "Acknowledge all shown" answers (fleet-g1-4).
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
@@ -121,7 +122,8 @@ test('F32 the sequence editor: Ctrl+Z, Ctrl+Shift+Z and Ctrl+S', { timeout: 1200
   const order = () => page.evaluate('Array.from(document.querySelectorAll("[data-arrival]")).map(e => e.getAttribute("data-arrival")).join()');
   const until = async (wanted, what) => { for (let i = 0; (await order() === wanted.is) !== wanted.same; i++) { assert.ok(i < 80, what); await new Promise(r => setTimeout(r, 100)); } };
   const first = await order();
-  await page.evaluate(`Array.from(document.querySelectorAll('button')).filter(b => (b.getAttribute('aria-label') || b.textContent).includes(${JSON.stringify(first.split(',')[0])})).find(b => /move|reorder/i.test(b.getAttribute('aria-label') || b.textContent)).focus()`);
+  // the handle, not "Remove", which moves nothing
+  await page.evaluate(`Array.from(document.querySelectorAll('[aria-roledescription]')).find(b => (b.getAttribute('aria-label') || b.textContent).startsWith(${JSON.stringify(first.split(',')[0])})).focus()`);
   await page.key('Enter'); await page.key('ArrowDown'); await page.key('Enter');
   await until({ is: first, same: false }, 'the stop moved');
   const moved = await order();
@@ -298,5 +300,125 @@ test('C14 narrow: no sideways scroll at 390 px, the navigation opens from its bu
   await at(`/customers/${customer.id}`);
   await see(page, 'Saved at 390 px.');
   await page.setViewport(1024, 768);
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+// Presses the button with the keyboard.
+const pressKey = async selector => {
+  await page.wait(`!!document.querySelector(${JSON.stringify(selector)}) && !document.querySelector(${JSON.stringify(selector)}).disabled`, selector);
+  await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+  await page.key('Enter');
+};
+const focusOn = id => page.wait(`document.activeElement.id === ${JSON.stringify(id)}`, 'the focus on #' + id).catch(async error => { throw Error(`${error.message}; it is on ${await page.evaluate('document.activeElement.outerHTML.slice(0, 300)')}`); });
+const waiting = async cookie => (await api(server.url, cookie, 'GET', '/api/exceptions?status=open&depot=mine&pageSize=100')).body.items;
+
+test('fleet-g1-5 the exception opened by its address keeps the focus after Acknowledge and after a refused Resolve', { timeout: 180000 }, async () => {
+  const dana = await apiSignIn(server.url, people.dana);
+  const late = (await waiting(dana)).find(e => e.kind === 'lateRisk') ?? (await waiting(dana)).find(e => e.severity !== 'high');
+  await switchTo(page, server.url, people.dana, '/exceptions/' + late.id);
+  await pressKey('#exception-acknowledge');
+  await focusOn('exception-queue-detail');
+  if (late.kind === 'lateRisk') {
+    await press(page, 'main label', /^Change the sequence$/);
+    await pressKey('#exception-resolve');
+    await see(page, 'Change the sequence first.');
+    await focusOn('exception-resolve');
+  }
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('fleet-g1-4 "Acknowledge all shown" counts those of high severity it leaves, and answers when nothing can be done', { timeout: 180000 }, async () => {
+  const dana = await apiSignIn(server.url, people.dana);
+  const open = await waiting(dana);
+  const high = open.filter(e => e.severity === 'high').length;
+  assert.ok(high > 0 && high < open.length, 'some of each');
+  await switchTo(page, server.url, people.dana, '/exceptions');
+  await pressKey('#exceptions-ack-all');
+  await see(page, `${open.length - high} acknowledged, ${high} skipped (high severity)`);
+  assert.equal((await waiting(dana)).length, high);
+  await pressKey('#exceptions-ack-all');
+  await see(page, 'None acknowledged.');
+  await focusOn('exceptions-ack-all');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('fleet-g1-5 removing and adding stops in the sequence editor goes to the next row', { timeout: 180000 }, async () => {
+  const dana = await apiSignIn(server.url, people.dana);
+  let route;
+  for (let d = 1; !route && d < 8; d++) route = (await api(server.url, dana, 'GET', `/api/plan/${dayAt(d)}?depot=1`)).body.routes.find(r => r.status === 'draft' && r.stopsTotal > 2);
+  assert.ok(route, 'a draft with stops');
+  await switchTo(page, server.url, people.dana, `/routes/${route.id}/sequence`);
+  const rows = kind => page.evaluate(`Array.from(document.querySelectorAll('[id^="${kind}-NF-"]')).map(e => e.id)`);
+  await page.wait(`document.querySelectorAll('[id^="remove-NF-"]').length > 2`, 'the stops');
+  const [first, second] = await rows('remove');
+  await pressKey('#' + first);
+  await focusOn(second);
+  const last = (await rows('remove')).slice(-2);
+  await pressKey('#' + last[1]);
+  await focusOn(last[0]);
+  // someone else saves first: Load theirs takes the notice away
+  const current = (await api(server.url, dana, 'GET', '/api/routes/' + route.id)).body;
+  assert.equal((await api(server.url, dana, 'PUT', '/api/routes/' + route.id, { version: current.version, note: 'changed elsewhere' })).status, 200);
+  await pressKey('#sequence-save');
+  await pressKey('#sequence-theirs');
+  await focusOn('sequence-save');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('fleet-g1-5 a standing order that is run and stopped, and a day plan whose result is closed', { timeout: 180000 }, async () => {
+  const mats = await apiSignIn(server.url, people.mats);
+  const standing = (await api(server.url, mats, 'GET', '/api/customers/6/standing')).body;
+  assert.ok(standing, 'the standing orders of customer 6');
+  await switchTo(page, server.url, people.mats, '/customers/6');
+  await page.wait('!!document.querySelector("[id^=standing-generate-]")', 'the standing order');
+  const id = (await page.evaluate('document.querySelector("[id^=standing-generate-]").id')).split('-').at(-1);
+  await pressKey('#standing-generate-' + id);
+  await focusOn('standing-flash');
+  // the row is read again after the orders are made
+  await page.wait('!document.querySelector("main [aria-busy=true]")', 'the list to settle');
+  await pressKey('#standing-stop-' + id);
+  await focusOn('standing-edit-' + id);
+  await switchTo(page, server.url, people.dana, '/plan/' + dayAt(5));
+  await pressKey('#plan-build');
+  await pressKey('#plan-build-dialog-confirm');
+  await pressKey('#plan-result-close');
+  await focusOn('plan-build');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('fleet-g1-5 Take the latest, a step of a work order, and a sign-in over an open form', { timeout: 240000 }, async () => {
+  const mona = await apiSignIn(server.url, people.mona);
+  await switchTo(page, server.url, people.mona, '/vehicles/4/edit');
+  await page.wait('!!document.querySelector("#vehicle-model")', 'the form');
+  await page.text('#vehicle-model', 'Mine');
+  // the same form, saved by someone else meanwhile
+  const v = (await api(server.url, mona, 'GET', '/api/vehicles/4')).body;
+  const fields = Object.fromEntries('version plate depotId kind capacityG capacityL minLicence cooled tailLift rangeKm odometerKm kmMinor dayMinor'.split(' ').map(k => [k, v[k]]).filter(([, x]) => x !== undefined));
+  const theirs = await api(server.url, mona, 'PUT', '/api/vehicles/4', { ...fields, model: 'Theirs' });
+  assert.equal(theirs.status, 200, JSON.stringify(theirs.body));
+  await pressKey('#form-save');
+  await pressKey('#vehicle-take-latest');
+  await focusOn('vehicle-plate');
+  await page.wait('document.querySelector("#vehicle-model").value === "Theirs"', 'their value');
+  // the session ends, and the form is still there after the sign-in
+  await page.text('#vehicle-model', 'Kept');
+  await page.send('Network.clearBrowserCookies');
+  await pressKey('#form-save');
+  await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
+  await page.text('#sign-in-email', people.mona.email);
+  await page.click('input[type=password]');
+  await page.send('Input.insertText', { text: people.mona.password });
+  await page.key('Enter');
+  await page.wait('!document.querySelector("#sign-in-email")', 'the app');
+  await focusOn('fleet-shell-content');
+  assert.equal(await page.evaluate('document.querySelector("#vehicle-model").value'), 'Kept');
+  // a step that is taken has no button any more
+  const orders = (await api(server.url, mona, 'GET', '/api/work-orders?pageSize=100')).body.items;
+  let order;
+  for (const o of orders) { const full = (await api(server.url, mona, 'GET', '/api/work-orders/' + o.id)).body; if (full.actions?.includes('in_progress')) { order = full; break; } }
+  assert.ok(order, 'a work order that can be started');
+  await switchTo(page, server.url, people.mona, '/work-orders/' + order.id);
+  await pressKey('#workorder-in_progress');
+  await focusOn('workorder-detail');
   assert.deepEqual(problems(page, refusals), []);
 });

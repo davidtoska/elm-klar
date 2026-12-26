@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // shiftBody is a shift of the driver on a day, from minute a to minute b of the local day.
@@ -159,4 +160,51 @@ func TestConfirmRange(t *testing.T) {
 	expect(t, bad, 422)
 	del := c.write("DELETE", fmt.Sprintf("/api/shifts/%d?version=3", id), nil)
 	expect(t, del, 200)
+}
+
+// A shift with an open route keeps the route's driver and hours (fleet-g1-2); what still covers the
+// route is saved, and once the route is cancelled the shift is free.
+func TestShiftKeepsItsRoute(t *testing.T) {
+	app := newServer(t)
+	c := app.dispatcher()
+	shift := app.one(`SELECT s.id FROM shifts s JOIN routes r ON r.shift_id=s.id WHERE r.status='published' AND r.planned_on>? AND r.departs_at<>'' AND r.depot_id=1
+		AND r.departs_at>=s.starts_at AND r.planned_end_at<=s.ends_at ORDER BY r.id LIMIT 1`, todayDay)
+	route := app.one("SELECT id FROM routes WHERE shift_id=?", shift)
+	if route == 0 {
+		t.Fatal("no published route on a shift after today")
+	}
+	var code, starts, ends, departs, back string
+	if err := app.store.db.QueryRow("SELECT r.code,s.starts_at,s.ends_at,r.departs_at,r.planned_end_at FROM shifts s JOIN routes r ON r.shift_id=s.id WHERE s.id=?", shift).Scan(&code, &starts, &ends, &departs, &back); err != nil {
+		t.Fatal(err)
+	}
+	driver := app.one("SELECT driver_id FROM shifts WHERE id=?", shift)
+	put := func(driver, from, to int64) reply {
+		return c.write("PUT", fmt.Sprintf("/api/shifts/%d", shift), map[string]any{"version": app.one("SELECT version FROM shifts WHERE id=?", shift),
+			"driverId": driver, "startsAt": from, "endsAt": to, "kind": "regular", "breakMin": 30})
+	}
+	refused := func(r reply, field string) {
+		t.Helper()
+		expect(t, r, 422)
+		if msg := fieldsOf(r)[field]; !strings.Contains(msg, code) {
+			t.Fatalf("%s does not name %s: %s", field, code, r.raw)
+		}
+	}
+	const hour = 3600000
+	from, to := millis(starts), millis(ends)
+	refused(put(driver, millis(departs)+hour, to), "startsAt")
+	refused(put(driver, from, millis(back)-hour), "endsAt")
+	refused(put(newDriverID(t, app, "C"), from, to), "driverId")
+	if got := app.one("SELECT version FROM shifts WHERE id=?", shift); got != 1 {
+		t.Fatalf("a refused change was written: version %d", got)
+	}
+	expect(t, put(driver, from, millis(back)), 200) // still covers the route
+	// a shift that already leaves its route out may come nearer
+	if _, err := app.store.db.Exec("UPDATE shifts SET starts_at=? WHERE id=?", stamp(time.UnixMilli(millis(departs)+2*hour)), shift); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, put(driver, millis(departs)+hour, to), 200)
+	if _, err := app.store.db.Exec("UPDATE routes SET status='cancelled' WHERE id=?", route); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, put(driver, millis(departs)+2*hour, to), 200)
 }

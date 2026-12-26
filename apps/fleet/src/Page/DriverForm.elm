@@ -163,7 +163,12 @@ update ctx msg model =
                 , form = Form.init form |> Declaration.fill (Declaration.valuesOf detail (fallbackDate ctx)) |> Form.markClean
                 , stale = False
               }
-            , Cmd.none
+            , if model.stale then
+                -- "Take the latest version" goes away with its notice
+                Klar.focus (Form.domId fields.employeeNo) Focused
+
+              else
+                Cmd.none
             )
 
         GotDetail (Err f) ->

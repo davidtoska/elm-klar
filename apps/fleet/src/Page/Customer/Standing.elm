@@ -15,6 +15,7 @@ import Copy.Standing as Words
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -82,6 +83,7 @@ type Msg
     | Discard
     | Save
     | Saved Submission.Ticket (Result Failure Answer)
+    | Focused
 
 
 pickerId : String
@@ -262,12 +264,27 @@ update ctx msg model =
                             else
                                 Nothing
                       }
-                    , load model.customer
+                    , Cmd.batch
+                        [ load model.customer
+
+                        -- Stop goes away with what it stopped, and "Make the orders" with the orders that were due
+                        , Klar.focus
+                            (if answer.standing.active then
+                                "standing-flash"
+
+                             else
+                                "standing-edit-" ++ String.fromInt answer.standing.id
+                            )
+                            Focused
+                        ]
                     , True
                     )
 
                 Err f ->
-                    quiet { answered | problem = Just f, rows = Remote.refresh model.rows } (load model.customer)
+                    quiet { answered | problem = Just f, rows = Remote.refresh model.rows } (Cmd.batch [ load model.customer, Klar.focus "standing-problem" Focused ])
+
+        Focused ->
+            quiet model Cmd.none
 
         DrawerMsg inner ->
             Drawer.update inner model.drawer |> (\( d, c ) -> quiet { model | drawer = d } (Cmd.map DrawerMsg c))
@@ -461,13 +478,13 @@ view ctx mayWrite allSites model =
                         [ Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id "standing-flash", Alert.settings ctx.settings ] (Words.made ctx.locale numbers) ]
 
                     Nothing ->
-                        []
+                        [ Html.text "" ]
                 , case model.problem of
                     Just f ->
                         [ Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.id "standing-problem", Alert.settings ctx.settings ] (Failure.text ctx.locale f) ]
 
                     Nothing ->
-                        []
+                        [ Html.text "" ]
                 , RemoteView.view [ RemoteView.id "standing-orders", RemoteView.onRetry Retry, RemoteView.settings ctx.settings ]
                     model.rows
                     (\rows ->
@@ -481,7 +498,7 @@ view ctx mayWrite allSites model =
                     [ Layout.row [] [ Button.view [ Button.secondary, Button.id "standing-new", Button.icon Icon.plus, Button.onClick OpenNew, Button.settings ctx.settings ] (word "new") ] ]
 
                   else
-                    []
+                    [ Html.text "" ]
                 ]
             )
         ]
@@ -530,7 +547,10 @@ rowView ctx canWrite model row =
                 ]
 
             else
-                [ Button.view [ id "edit", Button.small, Button.ghost, Button.onClick (Edit row), Button.settings ctx.settings ] (word "resume") ]
+                -- the same place as Change of an active one: the focus goes there when Stop is gone
+                [ Html.text ""
+                , Button.view [ id "edit", Button.small, Button.ghost, Button.onClick (Edit row), Button.settings ctx.settings ] (word "resume")
+                ]
     in
     Layout.stack [ Layout.gap 1, Layout.id ("standing-" ++ String.fromInt row.id) ]
         [ Layout.row [ Layout.gap 2, Layout.alignCenter, Layout.wrap ]

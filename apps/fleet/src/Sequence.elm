@@ -5,6 +5,7 @@ module Sequence exposing
     , crewRank
     , draftOf
     , fromOrder
+    , neighbour
     , orderIds
     , previewPath
     , weightG
@@ -83,6 +84,25 @@ fromOrder order =
     , weightG = order.weightG
     , recorded = False
     }
+
+
+{-| The item after the one with this order, or the one before it when it is the last.
+-}
+neighbour : Int -> List { a | orderId : Int } -> Maybe { a | orderId : Int }
+neighbour orderId items =
+    case items of
+        first :: second :: rest ->
+            if first.orderId == orderId then
+                Just second
+
+            else if second.orderId == orderId then
+                Just (List.head rest |> Maybe.withDefault first)
+
+            else
+                neighbour orderId (second :: rest)
+
+        _ ->
+            Nothing
 
 
 orderIds : Draft -> List Int

@@ -13,6 +13,7 @@ import Api.Drivers as Drivers
 import Api.Schedule as Schedule exposing (Shift)
 import Context exposing (Context)
 import Copy.Schedule as Words
+import Dict
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Button as Button
@@ -33,7 +34,7 @@ import Klar.TimeGrid as TimeGrid
 import Klar.Toast as Toast
 import Page.Schedule.Drawer as Drawer
 import Page.Schedule.Events as Events exposing (EventId(..), dayMarkers, eventIds)
-import Page.Schedule.State exposing (Mode(..), Model, Msg(..), dayOf, failText, iso, loadDepot, loadMarkers, loadMode, move, note, pageSize, put, reloadAll, shown, toast)
+import Page.Schedule.State exposing (Mode(..), Model, Msg(..), dayOf, failText, iso, loadDay, loadDepot, loadMarkers, loadMode, move, note, pageSize, put, reloadAll, shiftOf, shown, toast)
 import Page.Schedule.Vehicles as Vehicles
 import Page.Schedule.Week as Week
 import Time
@@ -77,7 +78,7 @@ failure msg =
         GotVehicles r ->
             expired r
 
-        GotShifts r ->
+        GotShifts _ r ->
             expired r
 
         GotAbsences r ->
@@ -121,6 +122,8 @@ enter ctx seed =
       , vehicles = []
       , page = 1
       , shifts = Remote.Loading
+      , known = Dict.empty
+      , refocus = Nothing
       , absences = []
       , markers = Remote.Loading
       , moving = Nothing
@@ -215,8 +218,15 @@ step ctx msg model =
         GotVehicles (Err _) ->
             ( model, Cmd.none )
 
-        GotShifts result ->
-            ( { model | shifts = Remote.settle model.shifts (Result.mapError Api.failureProblem result) }, Cmd.none )
+        GotShifts day result ->
+            if day /= dayOf model then
+                -- the answer for a day that was left meanwhile
+                ( model, Cmd.none )
+
+            else
+                ( { model | shifts = Remote.settle model.shifts (Result.mapError Api.failureProblem result), refocus = Nothing }
+                , Maybe.map (focusShift model) model.refocus |> Maybe.withDefault Cmd.none
+                )
 
         GotAbsences (Ok rows) ->
             ( { model | absences = rows }, Cmd.none )
@@ -284,7 +294,7 @@ step ctx msg model =
             shown model (move 1 model)
 
         Open (ShiftEvent id) ->
-            case Remote.toMaybe model.shifts |> Maybe.andThen (List.filter (\s -> s.id == id) >> List.head) of
+            case shiftOf id model of
                 Just shift ->
                     let
                         ( drawer, cmd ) =
@@ -349,16 +359,20 @@ step ctx msg model =
             toast ctx Theme.Danger (Words.word ctx.locale "notConfirmedTitle") (failText ctx f) { model | confirming = False }
 
         Moved (Ok shift) ->
-            ( { model
-                | moving = Nothing
-                , shifts = Remote.map (List.map (\s -> ifSame shift s)) model.shifts
-              }
-            , loadMarkers model
-            )
+            let
+                next =
+                    { model
+                        | moving = Nothing
+                        , shifts = Remote.map (\rows -> shift :: List.filter (\s -> s.id /= shift.id) rows) model.shifts
+                        , known = Dict.insert shift.id shift model.known
+                    }
+            in
+            ( next, Cmd.batch [ loadMarkers next, loadDay next ] )
 
         Moved (Err f) ->
-            -- the refusal drops the draft: the event springs back
-            toast ctx Theme.Danger (Words.word ctx.locale "refusedTitle") (failText ctx f) { model | moving = Nothing }
+            -- the refusal drops the draft: the event springs back, to its own day when it was dropped on another
+            toast ctx Theme.Danger (Words.word ctx.locale "refusedTitle") (failText ctx f) { model | moving = Nothing, grid = TimeGrid.withdraw model.grid }
+                |> springBack ctx model.moving
 
         DrawerMsg inner ->
             let
@@ -442,12 +456,22 @@ step ctx msg model =
             case Select.value model.depot of
                 Just depot ->
                     let
-                        ( page, cmd, stays ) =
+                        ( page, cmd, out ) =
                             Vehicles.update depot inner model.byVehicle
 
+                        base =
+                            { model | byVehicle = page }
+
                         ( next, more ) =
-                            Maybe.map (\reason -> explain ctx reason { model | byVehicle = page }) stays
-                                |> Maybe.withDefault ( { model | byVehicle = page }, Cmd.none )
+                            case out of
+                                Vehicles.Quiet ->
+                                    ( base, Cmd.none )
+
+                                Vehicles.Stays reason ->
+                                    explain ctx reason base
+
+                                Vehicles.ShowDay day ->
+                                    shown base (TimeGrid.showDate day base.grid)
                     in
                     ( next, Cmd.batch [ Cmd.map VehiclesMsg cmd, more ] )
 
@@ -455,9 +479,35 @@ step ctx msg model =
                     ( model, Cmd.none )
 
 
+focusShift : Model -> Int -> Cmd Msg
+focusShift model id =
+    Cmd.map GridMsg (TimeGrid.focusEvent eventIds (ShiftEvent id) model.grid)
+
+
+{-| The shift of a refused move is on its own day again, and has the focus there.
+-}
+springBack : Context -> Maybe Events.Moving -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+springBack ctx moving ( model, cmd ) =
+    case moving of
+        Just { shift } ->
+            let
+                day =
+                    Date.fromPosix (Settings.zone ctx.settings) (Time.millisToPosix shift.startsAt)
+            in
+            if model.mode /= ByDay || day == dayOf model then
+                ( model, Cmd.batch [ cmd, focusShift model shift.id ] )
+
+            else
+                shown { model | refocus = Just shift.id } (TimeGrid.showDate day model.grid)
+                    |> Tuple.mapSecond (\load -> Cmd.batch [ cmd, load ])
+
+        Nothing ->
+            ( model, cmd )
+
+
 {-| Why nothing came of a gesture among the vehicles.
 -}
-explain : Context -> Vehicles.Stays -> Model -> ( Model, Cmd Msg )
+explain : Context -> Vehicles.Reason -> Model -> ( Model, Cmd Msg )
 explain ctx reason =
     let
         word =
@@ -470,6 +520,12 @@ explain ctx reason =
         Vehicles.TimeStays ->
             note ctx (word "routeTimeTitle") (word "routeTimeText")
 
+        Vehicles.DayStays day ->
+            note ctx (word "routeDayTitle") (word "routeDayText")
+                >> (\( model, cmd ) ->
+                        shown model (TimeGrid.showDate day model.grid) |> Tuple.mapSecond (\load -> Cmd.batch [ cmd, load ])
+                   )
+
 
 choices : Model -> { drivers : List ( Int, String ), vehicles : List ( Int, String ) }
 choices model =
@@ -479,15 +535,6 @@ choices model =
 pairs : List Drivers.Row -> List ( Int, String )
 pairs =
     List.map (\r -> ( r.id, r.name ))
-
-
-ifSame : Shift -> Shift -> Shift
-ifSame fresh old =
-    if fresh.id == old.id then
-        fresh
-
-    else
-        old
 
 
 {-| A finished gesture: a move or a resize is saved at once, a new one opens the drawer.
@@ -500,7 +547,7 @@ gesture ctx change model gridCmd =
     in
     case ( TimeGrid.changeEvent change, TimeGrid.changeWhen change ) of
         ( Just (ShiftEvent id), TimeGrid.Timed t ) ->
-            case Remote.toMaybe model.shifts |> Maybe.andThen (List.filter (\s -> s.id == id) >> List.head) of
+            case shiftOf id model of
                 Just shift ->
                     let
                         moving =

@@ -1,6 +1,7 @@
 module Copy.Exceptions exposing
     ( ackAll
     , ackAllDone
+    , ackAllNone
     , clock
     , freeRoom
     , kind
@@ -186,11 +187,40 @@ ackAll locale =
     pick locale "Kvitter alle viste" "Acknowledge all shown"
 
 
-ackAllDone : Locale -> Int -> Int -> String
-ackAllDone locale done skipped =
-    pick locale
-        (String.fromInt done ++ " kvittert, " ++ String.fromInt skipped ++ " hoppet over (høy alvorlighet eller ikke åpne)")
-        (String.fromInt done ++ " acknowledged, " ++ String.fromInt skipped ++ " skipped (high severity or not open)")
+{-| What "Acknowledge all shown" did: `high` were left out because of their severity, `gone` were not open any more.
+-}
+ackAllDone : Locale -> { done : Int, high : Int, gone : Int } -> String
+ackAllDone locale { done, high, gone } =
+    let
+        skipped n norwegian english =
+            if n == 0 then
+                ""
+
+            else
+                pick locale
+                    (", " ++ String.fromInt n ++ " hoppet over (" ++ norwegian ++ ")")
+                    (", " ++ String.fromInt n ++ " skipped (" ++ english ++ ")")
+    in
+    String.fromInt done
+        ++ pick locale " kvittert" " acknowledged"
+        ++ skipped high "høy alvorlighet" "high severity"
+        ++ skipped gone "ikke lenger åpne" "no longer open"
+
+
+{-| Nothing in the list could be acknowledged together; `high` are open and of high severity.
+-}
+ackAllNone : Locale -> Int -> String
+ackAllNone locale high =
+    if high == 0 then
+        pick locale "Ingen åpne avvik å kvittere her." "There are no open exceptions to acknowledge here."
+
+    else if high == 1 then
+        pick locale "Ingen kvittert. Det åpne avviket har høy alvorlighet: åpne det for å kvittere." "None acknowledged. The open exception is of high severity: open it to acknowledge it."
+
+    else
+        pick locale
+            ("Ingen kvittert. De " ++ String.fromInt high ++ " åpne avvikene har høy alvorlighet: åpne dem ett og ett for å kvittere.")
+            ("None acknowledged. The " ++ String.fromInt high ++ " open exceptions are of high severity: open them one at a time to acknowledge them.")
 
 
 resolved : Locale -> String -> String

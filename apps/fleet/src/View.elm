@@ -225,6 +225,9 @@ orderOverlays model ctx =
         ( Route.WorkOrderShow _, _ ) ->
             List.map (Overlay.map WorkOrdersMsg) (WorkOrderScreens.overlays ctx model.route model.workOrders)
 
+        ( Route.MyStop _, _ ) ->
+            List.map (Overlay.map DriverMsg) (DriverPages.overlays ctx model.route model.driver)
+
         _ ->
             if Route.isImport model.route then
                 List.map (Overlay.map ImportMsg) (PageImport.overlays ctx model.imports)

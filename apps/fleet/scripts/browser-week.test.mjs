@@ -177,6 +177,13 @@ test('D4 by vehicle: a route with chilled goods moved to a vehicle without cooli
   await see(page, 'The route keeps its time');
   await gone(page, 'No route was made');
   await on(good.route, good.route.vehicleId);
+  // fleet-g1-3: past the last column is the next day, and a route keeps its day
+  await pickUp(good.route);
+  for (let i = 0; i < columns.length; i++) { await page.key('ArrowRight'); await new Promise(resolve => setTimeout(resolve, 100)); }
+  await page.key('Enter');
+  await see(page, 'The route keeps its day');
+  await on(good.route, good.route.vehicleId);
+  await page.wait(`document.activeElement.id === 'vehicle-grid-event-r${good.route.id}'`, 'the focus on the route');
   await move(cold);
   await see(page, 'The route was not moved');
   await see(page, 'chilled goods');

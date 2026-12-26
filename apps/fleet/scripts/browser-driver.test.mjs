@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, goto, signIn, checkPage, problems, press, switchTo } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, goto, signIn, checkPage, problems, press, switchTo, gone } from './server.mjs';
 
 let server;
 let page;
@@ -266,5 +266,66 @@ test('QA r-1 and r-2: a pickup says so and asks for the parcels collected, and t
   await goto(page, server.url + '/exceptions/' + missing.id);
   await see(page, counted);
   await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('fleet-g1-1 a proof photo on its way or failed is named before the stop is recorded, and is not lost', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ola);
+  const dana = await apiSignIn(server.url, people.dana);
+  const network = (offline, up = -1) => page.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: up });
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const stored = async stop => (await mySheet(cookie)).stops.find(s => s.id === stop.id);
+  const question = '!!document.querySelector("#stop-unstored-confirm")';
+  await page.send('Network.enable');
+  await switchTo(page, server.url, people.ola, '/my-route');
+  // opens the next stop, arrives, chooses a photo on the network given and fills in what the stop asks for
+  const ready = async (name, bytes, offline, up) => {
+    const stop = (await mySheet(cookie)).stops.find(s => s.status === 'pending');
+    assert.ok(stop, 'a stop that is not recorded');
+    await goto(page, server.url + '/my-route/stops/' + stop.id);
+    await page.click('#arrive');
+    await page.wait('!!document.querySelector("#record-stop")', 'the result form');
+    const file = path.join(work, name);
+    fs.writeFileSync(file, Buffer.concat([png, Buffer.alloc(bytes, name)]));
+    await network(offline, up);
+    await page.setFileInputFiles('input[type=file]', [file]);
+    await see(page, name);
+    if (stop.codMinor) await page.text('#stop-cash', String(stop.codMinor / 100));
+    if (stop.codeRequired) {
+      await page.click('#stop-code');
+      await page.send('Input.insertText', { text: (await api(server.url, dana, 'GET', '/api/orders/' + stop.orderId)).body.deliveryCode });
+    }
+    if (await page.evaluate('!!document.querySelector("#stop-parcels")')) await page.text('#stop-parcels', String(stop.parcels));
+    if (await page.evaluate('!!document.querySelector("#stop-recipient")')) await page.text('#stop-recipient', 'QA');
+    return stop;
+  };
+
+  // on its way: the question names the file, and the stop is recorded when it is stored
+  const slow = await ready('slow-photo.png', 1500000, false, 100000);
+  await page.click('#record-stop');
+  await page.wait(question, 'the question');
+  await see(page, 'slow-photo.png: still being sent');
+  assert.deepEqual(await checkPage(page), []);
+  assert.equal((await stored(slow)).status, 'arrived', 'nothing is recorded while the photo is on its way');
+  await network(false);
+  await page.wait('location.pathname === "/my-route"', 'the stop to be recorded by itself');
+  assert.equal((await stored(slow)).status, 'delivered');
+  assert.equal((await stored(slow)).files.length, 1, 'with the photo');
+
+  // failed: Go back keeps everything, and the stop can be recorded without the file
+  const failed = await ready('failed-photo.png', 1000, true);
+  await see(page, 'Failed:');
+  await network(false);
+  await page.click('#record-stop');
+  await page.wait(question, 'the question');
+  await see(page, 'failed-photo.png: ');
+  await page.click('#stop-unstored-cancel');
+  await gone(page, 'One file is not stored');
+  assert.equal((await stored(failed)).status, 'arrived', 'Go back records nothing');
+  await page.click('#record-stop');
+  await page.wait(question, 'the question again');
+  await page.click('#stop-unstored-confirm');
+  await page.wait('location.pathname === "/my-route"', 'the run sheet');
+  assert.equal((await stored(failed)).status, 'delivered');
   assert.deepEqual(problems(page, refusals), []);
 });

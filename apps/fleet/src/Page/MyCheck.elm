@@ -305,7 +305,7 @@ formCard ctx model form =
                         [ Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.id "check-problem", Alert.settings ctx.settings ] (Failure.text ctx.locale f) ]
 
                     Nothing ->
-                        []
+                        [ Html.text "" ]
                 , [ Button.view
                         [ Button.primary, Button.large, Button.block, Button.id "save-check", Button.loading model.busy, Button.onClick Submit, Button.settings ctx.settings ]
                         (word

@@ -1,4 +1,4 @@
-module DriverPages exposing (Model, Msg, dirty, enter, failure, init, reload, subscriptions, update, view)
+module DriverPages exposing (Model, Msg, dirty, enter, failure, init, overlays, reload, subscriptions, update, view)
 
 {-| The driver's screens as Main sees them (plan screen 27): the run sheet at `/my-route` and one
 stop at `/my-route/stops/:id`, with the vehicle check and the close-out before and after. All read the same answer of `GET /api/my/route`, so a stop that is
@@ -18,6 +18,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Layout as Layout
+import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -211,6 +212,13 @@ update seed ctx msg model =
     ( { next | leaving = next.leaving || go /= Nothing }, cmd, go )
 
 
+{-| The card of the run sheet that is there: the next stop, or what comes before and after the stops.
+-}
+sheetCards : List String
+sheetCards =
+    [ "next-stop", "before-route", "after-route" ]
+
+
 {-| Of several ids the page shows one at most; an id that is not there is ignored.
 -}
 focusOn : List String -> Cmd Msg
@@ -343,10 +351,11 @@ step seed ctx msg model =
                     ( next, Cmd.map OutboxMsg cmd, Nothing )
 
         SendNow ->
-            Outbox.flush model.outbox |> (\( outbox, cmd ) -> ( { model | outbox = outbox }, Cmd.map OutboxMsg cmd, Nothing ))
+            -- "Send now" goes away when all is sent and the run sheet is read again
+            Outbox.flush model.outbox |> (\( outbox, cmd ) -> ( { model | outbox = outbox, focusNext = sheetCards }, Cmd.map OutboxMsg cmd, Nothing ))
 
         DismissRefused ->
-            ( { model | outbox = Outbox.dismiss model.outbox }, Cmd.none, Nothing )
+            ( { model | outbox = Outbox.dismiss model.outbox }, focusOn sheetCards, Nothing )
 
         ReportMsg inner ->
             let
@@ -376,7 +385,7 @@ step seed ctx msg model =
                     ( model, Cmd.none, Nothing )
 
         SeenAnswer (Ok ()) ->
-            ( { model | seeing = False, sheet = Remote.refresh model.sheet, focusNext = [ "next-stop", "before-route", "after-route" ] }, load, Nothing )
+            ( { model | seeing = False, sheet = Remote.refresh model.sheet, focusNext = sheetCards }, load, Nothing )
 
         SeenAnswer (Err f) ->
             ( { model
@@ -531,6 +540,16 @@ closeOutView ctx route model =
                 (PageHeader.view [ PageHeader.title (CloseOutWords.word ctx.locale "closeOut"), PageHeader.backLink (backOf ctx route) ]
                     :: RemoteView.view [ RemoteView.id "close-out-route", RemoteView.onRetry Reload, RemoteView.settings ctx.settings ] model.sheet (\_ -> [])
                 )
+
+
+overlays : Context -> Route -> Model -> List (Overlay.Overlay Msg)
+overlays ctx route model =
+    case ( route, model.stop ) of
+        ( Route.MyStop _, Just stop ) ->
+            List.map (Overlay.map StopMsg) (MyStop.overlays ctx stop)
+
+        _ ->
+            []
 
 
 view : Context -> Route -> Model -> Html Msg

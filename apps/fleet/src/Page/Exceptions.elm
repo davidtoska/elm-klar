@@ -42,6 +42,7 @@ import Klar.WorkQueue as WorkQueue
 import Notes
 import Page.Exceptions.Facts as Facts exposing (minutesLeft, rowMeta, rowSummary, rowTitle, severityTone)
 import Page.Exceptions.Forms as Forms
+import Page.Exceptions.Rows as Rows
 import Page.Exceptions.Views as Views
 import Ui
 import Url.Builder
@@ -55,6 +56,7 @@ type Scope
 
 type Done
     = Acknowledged
+    | AcknowledgedByKey
     | Resolved
 
 
@@ -87,7 +89,7 @@ type Msg
     | QueueMsg WorkQueue.Msg
     | GotDetail Int (Result Failure Detail)
     | FormMsg Forms.Msg
-    | Acknowledge Int
+    | Acknowledge Done Int
     | AcknowledgeSelected
     | AcknowledgeAll
     | AcknowledgedMany (Result Failure ( Int, Int ))
@@ -393,17 +395,17 @@ update ctx msg model =
         AcknowledgeSelected ->
             case WorkQueue.selected ids model.queue of
                 Just id ->
-                    update ctx (Acknowledge id) model
+                    update ctx (Acknowledge AcknowledgedByKey id) model
 
                 Nothing ->
                     quiet model Cmd.none
 
-        Acknowledge id ->
+        Acknowledge done id ->
             case List.filter (\r -> r.id == id && r.status == "open" && Context.mayChange r.depotId ctx) (Remote.withDefault [] model.rows) of
                 row :: _ ->
                     let
                         ( m, cmd ) =
-                            send { model | selected = Just id } ("/api/exceptions/" ++ String.fromInt id ++ "/acknowledge") (E.object [ ( "version", E.int row.version ) ]) (Finished Acknowledged) Exceptions.detailDecoder
+                            send { model | selected = Just id } ("/api/exceptions/" ++ String.fromInt id ++ "/acknowledge") (E.object [ ( "version", E.int row.version ) ]) (Finished done) Exceptions.detailDecoder
                     in
                     quiet m cmd
 
@@ -412,16 +414,23 @@ update ctx msg model =
 
         AcknowledgeAll ->
             let
-                open =
-                    Remote.withDefault [] model.rows |> List.filter (\r -> r.status == "open" && r.severity /= "high" && Context.mayChange r.depotId ctx) |> List.map .id
+                { low } =
+                    Rows.open ctx (Remote.withDefault [] model.rows)
+
+                -- a second press takes the place of the first one's answer
+                ( toasts, toastCmd ) =
+                    Toast.push [ Toast.key "ack-all", Toast.tone Theme.Info, Toast.message (Words.ackAllNone ctx.locale (List.length (Rows.open ctx (Remote.withDefault [] model.rows)).high)), Toast.settings ctx.settings ] model.toasts
             in
-            if List.isEmpty open || model.busy then
+            if model.busy then
                 quiet model Cmd.none
+
+            else if List.isEmpty low then
+                quiet { model | toasts = toasts } (Cmd.map ToastMsg toastCmd)
 
             else
                 let
                     ( m, cmd ) =
-                        send model "/api/exceptions/acknowledge" (E.object [ ( "ids", E.list E.int open ) ]) AcknowledgedMany manyDecoder
+                        send model "/api/exceptions/acknowledge" (E.object [ ( "ids", E.list (.id >> E.int) low ) ]) AcknowledgedMany manyDecoder
                 in
                 quiet m cmd
 
@@ -430,7 +439,7 @@ update ctx msg model =
                 ( good, text ) =
                     case result of
                         Ok ( done, skipped ) ->
-                            ( True, Words.ackAllDone ctx.locale done skipped )
+                            ( True, Words.ackAllDone ctx.locale { done = done, high = List.length (Rows.open ctx (Remote.withDefault [] model.rows)).high, gone = skipped } )
 
                         Err f ->
                             ( False, Failure.text ctx.locale f )
@@ -444,13 +453,22 @@ update ctx msg model =
                              else
                                 Theme.Danger
                             )
+                        , Toast.key "ack-all"
                         , Toast.message text
                         , Toast.settings ctx.settings
                         ]
                         model.toasts
 
                 next =
-                    { model | busy = False, toasts = toasts, attempt = Ui.attemptAnswered (Result.toMaybe (swap result)) model.attempt, rows = Remote.refresh model.rows, generation = model.generation + 1, page = 1 }
+                    { model | busy = False, toasts = toasts, attempt = Ui.attemptAnswered (Result.toMaybe (swap result)) model.attempt, rows = Remote.refresh (whenGood model.rows), generation = model.generation + 1, page = 1 }
+
+                -- the list is read again; until then the rows say what is done, for a second press
+                whenGood =
+                    if good then
+                        Remote.map (Rows.acknowledged ctx)
+
+                    else
+                        identity
             in
             ( next, Cmd.batch [ Cmd.map ToastMsg toastCmd, loadRows next 1 ], { address = Nothing, countChanged = True } )
 
@@ -563,7 +581,7 @@ finished ctx done detail model =
 
         next =
             if leaving then
-                nextAfter detail.row.id rows
+                Rows.nextAfter detail.row.id rows
 
             else
                 Nothing
@@ -573,7 +591,7 @@ finished ctx done detail model =
                 Resolved ->
                     Words.resolved ctx.locale detail.row.number
 
-                Acknowledged ->
+                _ ->
                     Words.word ctx.locale "acknowledge" ++ ": " ++ detail.row.number
 
         ( toasts, toastCmd ) =
@@ -606,26 +624,18 @@ finished ctx done detail model =
                 )
 
             else
-                ( { base | detail = Remote.Loaded detail, form = Forms.reset ctx detail }, Cmd.map ToastMsg toastCmd, { address = Nothing, countChanged = True } )
+                ( { base | detail = Remote.Loaded detail, form = Forms.reset ctx detail }
+                , Cmd.batch
+                    [ Cmd.map ToastMsg toastCmd
+                    , if done == Acknowledged then
+                        -- the button is gone, and what is left to do is in the same pane
+                        Cmd.map QueueMsg (WorkQueue.focusDetail base.queue)
 
-
-{-| The item after the one that leaves, or the one before it when it was the last.
--}
-nextAfter : Int -> List Row -> Maybe Int
-nextAfter gone rows =
-    let
-        index =
-            List.indexedMap Tuple.pair rows |> List.filter (\( _, r ) -> r.id == gone) |> List.head |> Maybe.map Tuple.first |> Maybe.withDefault 0
-
-        others =
-            List.filter (\r -> r.id /= gone) rows
-    in
-    case List.drop index others of
-        r :: _ ->
-            Just r.id
-
-        [] ->
-            List.reverse others |> List.head |> Maybe.map .id
+                      else
+                        Cmd.none
+                    ]
+                , { address = Nothing, countChanged = True }
+                )
 
 
 
@@ -729,7 +739,7 @@ detailView config model row =
                             [ Ui.failureAlert ctx.settings f ]
 
                         Nothing ->
-                            []
+                            [ Html.text "" ]
                     , actions config model detail
                     , [ Notes.view ctx (config.canNote && Context.mayChange detail.row.depotId ctx) model.notes |> Html.map NotesMsg ]
                     ]
@@ -767,7 +777,7 @@ actions config model detail =
 
     else
         [ if detail.row.status == "open" then
-            Button.view [ Button.secondary, Button.id "exception-acknowledge", Button.loading model.busy, Button.onClick (Acknowledge detail.row.id), Button.settings settings ] (Words.word locale "acknowledge")
+            Button.view [ Button.secondary, Button.id "exception-acknowledge", Button.loading model.busy, Button.onClick (Acknowledge Acknowledged detail.row.id), Button.settings settings ] (Words.word locale "acknowledge")
 
           else
             Html.text ""
