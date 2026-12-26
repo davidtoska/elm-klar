@@ -1,4 +1,4 @@
-module Page.Goals exposing (Model, Msg, init, load, overlays, statusLabel, statusTone, summary, update, view)
+module Page.Goals exposing (Model, Msg, init, load, overlays, statusLabel, statusTone, summary, titleProblem, update, view)
 
 {-| The goals of one person: a table whose title is edited in place, a drawer that updates
 the progress with a note and shows the history, and "New goal". The Reviews page shows the
@@ -28,6 +28,7 @@ import Klar.Ids as Ids
 import Klar.InlineEdit as InlineEdit
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
@@ -174,7 +175,7 @@ update ctx msg model =
             in
             case result of
                 Ok goal ->
-                    ( { settled | titles = Dict.update id (Maybe.map InlineEdit.saved) model.titles } |> put goal, Cmd.none, False )
+                    ( { settled | titles = Dict.update id (Maybe.map InlineEdit.saved) settled.titles } |> put goal, Cmd.none, False )
 
                 Err failure ->
                     let
@@ -182,7 +183,7 @@ update ctx msg model =
                         fresh =
                             Api.current Goal.decoder failure |> Maybe.map (\goal -> put goal settled) |> Maybe.withDefault settled
                     in
-                    ( { fresh | titles = Dict.update id (Maybe.map (InlineEdit.failed (Api.toProblem { failure | message = Dict.get "title" failure.fields |> Maybe.withDefault (refusal ctx failure) }))) model.titles }
+                    ( { fresh | titles = Dict.update id (Maybe.map (InlineEdit.failed (titleProblem (Ui.lang ctx) failure))) fresh.titles }
                     , Cmd.none
                     , Ui.expired result
                     )
@@ -334,16 +335,42 @@ newer failure model =
             model
 
 
+{-| What a refused title says in the table. A conflict that brought the goal as it is now can be
+sent again, with the new version. `InlineEdit` offers "Try again" and sends the same text on Enter
+only for a problem that can go away, which a `Remote.conflict` never is; `unknown` is.
+-}
+titleProblem : Locale -> Failure -> Remote.Problem
+titleProblem locale failure =
+    case Api.current Goal.decoder failure of
+        Just goal ->
+            Remote.problem Remote.unknown
+                |> Remote.withTitle (changedFirst locale goal ++ Locale.pick locale { nb = " Prøv igjen for å lagre tittelen din.", en = " Try again to save your title." })
+                |> Remote.withDetail ""
+
+        Nothing ->
+            Api.toProblem { failure | message = Dict.get "title" failure.fields |> Maybe.withDefault failure.message }
+
+
 refusal : Context -> Failure -> String
 refusal ctx failure =
     case Api.current Goal.decoder failure of
         Just goal ->
-            Ui.pick ctx
-                ("Noen andre endret målet først: «" ++ goal.title ++ "», " ++ String.fromInt goal.progress ++ " %, " ++ statusLabel ctx goal.status ++ ". Det du har skrevet, er beholdt. Lagre på nytt for å lagre det.")
-                ("Someone else changed this goal first: “" ++ goal.title ++ "”, " ++ String.fromInt goal.progress ++ " %, " ++ statusLabel ctx goal.status ++ ". What you wrote is kept. Save again to store it.")
+            changedFirst (Ui.lang ctx) goal ++ Ui.pick ctx " Det du har skrevet, er beholdt. Lagre på nytt for å lagre det." " What you wrote is kept. Save again to store it."
 
         Nothing ->
             failure.message
+
+
+changedFirst : Locale -> Goal -> String
+changedFirst locale goal =
+    let
+        now =
+            String.fromInt goal.progress ++ " %, " ++ statusText locale goal.status ++ "."
+    in
+    Locale.pick locale
+        { nb = "Noen andre endret målet først: «" ++ goal.title ++ "», " ++ now
+        , en = "Someone else changed this goal first: “" ++ goal.title ++ "”, " ++ now
+        }
 
 
 failed : Result Failure a -> Failure -> Model -> ( Model, Cmd Msg, Bool )
@@ -380,10 +407,13 @@ opened model =
     Remote.toMaybe model.goals |> Maybe.withDefault [] |> List.filter (\g -> Just g.id == model.open) |> List.head
 
 
+{-| The goal as the server has it now, in the table and in its title editor.
+-}
 put : Goal -> Model -> Model
 put goal model =
     { model
-        | goals =
+        | titles = Dict.update goal.id (Maybe.map (withTitle goal)) model.titles
+        , goals =
             Remote.map
                 (List.map
                     (\g ->
@@ -398,22 +428,25 @@ put goal model =
     }
 
 
+{-| An open editor is left alone: `setValue` would replace a refused text that was opened again
+and not yet changed.
+-}
+withTitle : Goal -> InlineEdit.State -> InlineEdit.State
+withTitle goal state =
+    if InlineEdit.isEditing state then
+        state
+
+    else
+        InlineEdit.setValue goal.title state
+
+
 {-| A title editor for each goal; one that is being edited keeps its text.
 -}
 withTitles : Model -> Model
 withTitles model =
     let
         editor goal =
-            case Dict.get goal.id model.titles of
-                Just state ->
-                    if InlineEdit.isEditing state || InlineEdit.isSaving state then
-                        state
-
-                    else
-                        InlineEdit.setValue goal.title state
-
-                Nothing ->
-                    titleOf model goal
+            titleOf model goal |> withTitle goal
     in
     { model | titles = Remote.toMaybe model.goals |> Maybe.withDefault [] |> List.map (\g -> ( g.id, editor g )) |> Dict.fromList }
 
@@ -428,19 +461,24 @@ titleOf model goal =
 
 
 statusLabel : Context -> String -> String
-statusLabel ctx status =
+statusLabel ctx =
+    statusText (Ui.lang ctx)
+
+
+statusText : Locale -> String -> String
+statusText locale status =
     case status of
         "achieved" ->
-            Ui.pick ctx "Nådd" "Achieved"
+            Locale.pick locale { nb = "Nådd", en = "Achieved" }
 
         "missed" ->
-            Ui.pick ctx "Ikke nådd" "Missed"
+            Locale.pick locale { nb = "Ikke nådd", en = "Missed" }
 
         "dropped" ->
-            Ui.pick ctx "Droppet" "Dropped"
+            Locale.pick locale { nb = "Droppet", en = "Dropped" }
 
         _ ->
-            Ui.pick ctx "Pågår" "In progress"
+            Locale.pick locale { nb = "Pågår", en = "In progress" }
 
 
 statusTone : String -> Theme.Tone
@@ -477,6 +515,7 @@ view ctx model =
                     (t "Mål" "Goal")
                     .title
                     [ Table.minWidth 260
+                    , Table.wrap
                     , Table.cell
                         (\g ->
                             InlineEdit.view (TitleMsg g)

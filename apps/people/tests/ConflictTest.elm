@@ -175,6 +175,23 @@ suite =
                     , List.map (Conflict.line Locale.nb) found.changes
                     )
                         |> Expect.equal ( Just 7, Just 3, [ "Halve dager tillatt er nå nei." ] )
+            , test "a policy: numbers are written as in the field, with decimals only when they have some" <|
+                \_ ->
+                    let
+                        said locale =
+                            Conflict.merge (PolicyForm.policyConflict locale)
+                                { base = PolicyForm.policyState policy (Form.init PolicyForm.policyForm)
+                                , mine = PolicyForm.policyState { policy | carryCapC = 1100 } (Form.init PolicyForm.policyForm)
+                                , theirs = PolicyForm.policyState { policy | carryCapC = 700, annualC = 2650, extraFromAge = 60 } (Form.init PolicyForm.policyForm)
+                                }
+                                |> .changes
+                                |> List.map (Conflict.line locale)
+                    in
+                    [ said Locale.en, said Locale.nb ]
+                        |> Expect.equal
+                            [ [ "Days a year is now 26.5.", "Extra from age is now 60.", "Largest carry-over (days) is now 7. Saving changes it to 11." ]
+                            , [ "Dager i året er nå 26,5.", "Ekstra fra alder er nå 60.", "Største overføring (dager) er nå 7. Lagrer du, blir det 11." ]
+                            ]
             , test "a review form: a comment written here and a rating saved elsewhere in the same competency are both kept" <|
                 \_ ->
                     let

@@ -102,7 +102,7 @@ policyConflict locale =
             Conflict.field (words nb en locale) { get = Form.get control, set = Form.set control, text = text }
 
         number nb en control =
-            entry nb en control (Maybe.map (Format.decimal locale 2) >> Maybe.withDefault "")
+            entry nb en control (Maybe.map (Format.decimalUpTo locale 2) >> Maybe.withDefault "")
     in
     [ number "Dager i året" "Days a year" policyFields.annual
     , number "Ekstra fra alder" "Extra from age" policyFields.extraAge

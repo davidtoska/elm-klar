@@ -210,7 +210,8 @@ The files to copy from when an application needs the same kind of page:
   (`Api.current decoder failure`); `merge` keeps what was typed, takes the rest from the server and lists what is new, and the
   next save has the new version (`Page/Org.elm`, `LeavePolicies`, `Users`, `ReviewForm`, `ReviewCycleForm`).
   `src/Ui/SheetConflict.elm` does the same for a `DataGrid`: the cell both changed is marked, "Keep my values" or "Use the new
-  values" (`Page/Calibration.elm`, `PayBands`, `PayRound`). `ConflictResolver` stays for the two long forms.
+  values" (`Page/Calibration.elm`, `PayBands`, `PayRound`). A rule over several cells of a row is
+  `src/Page/PayBands/Order.elm`: checked on Save, and again after each change of the rows it marked. `ConflictResolver` stays for the two long forms.
 - `src/Ui/Discard.elm`: "Discard the changes?" before a dialog or a drawer with typed changes closes
   (X, Escape, the backdrop and Cancel). `LeaveGuard` asks only when the address changes.
 - `tests/FormsTest.elm` (`Form.Check.roundTrip`), `tests/AccessTest.elm` (what a decoder gives per access).
@@ -249,8 +250,8 @@ Measured 24 December 2026 on a shared machine at 70 to 90 % load.
 | Roles, permissions, demo users | 4, 12, 6 | 6, 32, 8 and a deactivated one |
 | Go tests | 60 functions, 70 % coverage | 238 functions, 81.0 % with `-short` |
 | `go test -short` | 60 s with other work running | 47 to 113 s depending on the load, see "Open" |
-| elm-test | 15 | 170 |
-| Browser cases | 22 | 155 tests in 26 files, 9 to 17 minutes in all depending on the load, see "Open" |
+| elm-test | 15 | 179 |
+| Browser cases | 22 | 157 tests in 26 files, 9 to 17 minutes in all depending on the load, see "Open" |
 | Languages | client and server | both; the audit trail too |
 | klar-lint | 0 errors, 0 warnings | 0, 0 |
 | Largest Elm module / Go file | 800 / 600 lines | 800 / 594 |

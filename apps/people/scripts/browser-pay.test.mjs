@@ -161,6 +161,55 @@ test('Bands: a minimum over the midpoint is refused in the grid before saving; a
   assert.deepEqual(problems(page, allowed), []);
 });
 
+// One slip in a band, then the number is corrected: the row is free again and nothing else typed is lost.
+test('Bands: correcting the number that was typed wrong takes the mark away and frees the save', { timeout: 300000 }, async () => {
+  await signOutAndIn('payroll');
+  await openBands();
+  const bands = async () => (await api(server.url, cookies.payroll, 'GET', '/api/pay/bands?currency=NOK')).body.rows;
+  const kroner = minor => Math.round(minor / 100);
+  const [, two, three, four] = await bands();
+  const put = async (row, column, value) => {
+    await clickCell(row, column);
+    for (const digit of String(value)) await typeKey(digit);
+    await page.key('Enter');
+    await frames();
+  };
+  const marks = () => page.evaluate(`[...document.querySelectorAll('#bands-grid [role=gridcell]')].map(c => /The (minimum|midpoint|maximum) cannot be (above|below) the \\w+\\./.exec(c.innerText)?.[0]).filter(Boolean)`);
+  const free = () => page.wait('!document.querySelector("#bands-save").disabled', 'save enabled');
+  await put(4, 2, kroner(four.minMinor) + 1000);
+  for (const [row, column, bad, good, said] of [
+    [2, 3, kroner(two.minMinor) - 1000, kroner(two.midMinor) + 1000, 'The midpoint cannot be below the minimum.'],
+    [3, 4, kroner(three.midMinor) - 1000, kroner(three.maxMinor) + 1000, 'The maximum cannot be below the midpoint.'],
+  ]) {
+    await put(row, column, bad);
+    await page.click('#bands-save');
+    await see(page, 'in the wrong order');
+    await page.wait(`document.activeElement?.closest('#bands-grid [role=gridcell]')?.innerText.includes(${JSON.stringify(said)})`, 'the focus in the cell that was typed');
+    assert.deepEqual(await marks(), [said]);
+    assert.match(await page.evaluate('document.querySelector("#bands-said").innerText'), new RegExp(`: ${said}$`), 'the message above the grid names the band');
+    await put(row, column, good);
+    await see(page, 'The bands are in order again.');
+    assert.deepEqual(await marks(), []);
+    await free();
+  }
+  // Both cells typed: the mark is on the minimum, and correcting the midpoint takes it away.
+  await put(2, 2, kroner(two.minMinor) + 2000);
+  await put(2, 3, kroner(two.minMinor) + 1000);
+  await page.click('#bands-save');
+  await see(page, 'in the wrong order');
+  assert.deepEqual(await marks(), ['The minimum cannot be above the midpoint.']);
+  await put(2, 3, kroner(two.midMinor) + 3000);
+  await see(page, 'The bands are in order again.');
+  assert.deepEqual(await marks(), []);
+  assert.deepEqual(await checkPage(page), []);
+  await free();
+  await page.click('#bands-save');
+  await see(page, '3 bands saved.');
+  const now = await bands();
+  assert.deepEqual([now[1].minMinor, now[1].midMinor, now[2].maxMinor, now[3].minMinor], [two.minMinor + 200000, two.midMinor + 300000, three.maxMinor + 100000, four.minMinor + 100000]);
+  assert.deepEqual(problems(page, allowed), []);
+});
+
 test('HR reads the bands and cannot change them', { timeout: 300000 }, async () => {
   await signOutAndIn('hr');
   await openBands();

@@ -103,7 +103,7 @@ test('Leave policy and account: the same, in the drawer and in the dialog', { ti
   await page.text('#policy-notice', '3');
   const { annualC, extraFromAge, extraC, carryExpiry, halfDays, minNoticeDays, maxDays, negativeLimitC, version } = policy;
   await put('hr', `/api/leave/policies/${policy.id}`, { annualC, extraFromAge, extraC, carryCapC: 700, carryExpiry, halfDays, minNoticeDays, maxDays, negativeLimitC, version });
-  await refusedOnce('#policy-save', 'policy-conflict', ['Largest carry-over (days) is now 7']);
+  await refusedOnce('#policy-save', 'policy-conflict', ['Largest carry-over (days) is now 7.\n']);
   await page.click('#policy-save');
   await page.wait('!document.querySelector("#policy-save")', 'the drawer to close');
   assert.deepEqual([(await policies()).carryCapC, (await policies()).minNoticeDays], [700, 3]);
@@ -162,6 +162,41 @@ test('Review form, cycle and goal: what was written stays and the next save goes
   await page.wait(`document.querySelector('#goal-history')?.innerText.includes('From the employee')`, 'the update in the history');
   const after = (await get('employee', '/api/goals')).items.find(g => g.id === goal.id);
   assert.equal(after.progress, 95, 'the slider nobody touched here follows the newer value');
+  await looks();
+});
+
+test('Goal title in the table: a refused title can be read, sent again as it is, and Cancel shows the current one', { timeout: 300000 }, async () => {
+  const goal = async () => (await get('employee', '/api/goals')).items[0];
+  const { id } = await goal();
+  const text = '#goal-title-' + id + '-display';
+  const button = name => `[...document.querySelectorAll('main td button')].find(b => b.textContent.trim() === '${name}')`;
+  const rename = async title => { const g = await goal(); await put('manager', `/api/goals/${id}`, { title, description: g.description, dueDate: g.dueDate, version: g.version }); };
+  const write = async (mine, theirs) => {
+    await page.click(text);
+    await page.wait(`document.activeElement?.id === 'goal-title-${id}'`, 'the editor');
+    await page.text('#goal-title-' + id, mine);
+    await rename(theirs);
+    await page.key('Enter');
+    await see(page, `“${theirs}”`);
+    await page.wait(button('Try again'), 'the button that sends it again');
+    // The whole message is inside its column, and the title after it.
+    assert.equal(await page.evaluate(`(() => { const cell = document.querySelector('${text}').closest('td'); const box = cell.getBoundingClientRect(); const said = [...cell.querySelectorAll('span')].find(e => !e.children.length && e.textContent.includes('Try again to save your title.') && e.getBoundingClientRect().width > 1); const r = said.getBoundingClientRect(); return r.right <= box.right && r.bottom <= box.bottom && said.closest('td').scrollWidth <= cell.clientWidth; })()`), true, 'the message is cut');
+    await looks();
+  };
+  const stored = async title => { await page.wait(`document.querySelector('${text}')?.innerText.trim() === ${JSON.stringify(title)} && !${button('Cancel')}`, 'the saved title'); assert.equal((await goal()).title, title); };
+  await open('employee', '/people/20/reviews', text);
+  await write('Mine one', 'Theirs one');
+  await page.evaluate(`${button('Try again')}.click()`);
+  await stored('Mine one');
+  // Enter on the refused text sends it as well.
+  await write('Mine two', 'Theirs two');
+  await page.click(text);
+  await page.wait(`document.activeElement?.id === 'goal-title-${id}'`, 'the editor again');
+  await page.key('Enter');
+  await stored('Mine two');
+  await write('Mine three', 'Theirs three');
+  await page.evaluate(`${button('Cancel')}.click()`);
+  await stored('Theirs three');
   await looks();
 });
 

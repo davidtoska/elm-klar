@@ -3,7 +3,7 @@ module Page.PayBands exposing (Model, Msg, init, isDirty, update, view)
 {-| Pay and bands, the Bands tab (screen 24): a `DataGrid` of minimum, midpoint and maximum of
 every job family and level in one currency, saved as one all-or-nothing request with its own
 Save bar. A row with the minimum over the midpoint (or the midpoint over the maximum) is
-marked in the grid before anything is sent, and the server refuses it as well. A band someone
+marked in the grid before anything is sent (`Page.PayBands.Order`), and the server refuses it as well. A band someone
 else changed in the meantime comes back marked with the other values. People with only
 `compensation.viewAll` see the grid read only.
 -}
@@ -27,6 +27,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.PayBands.Order as Order exposing (maxColumn, midColumn, minColumn)
 import Ui
 import Ui.Pay as Frame
 import Ui.SheetConflict as SheetConflict
@@ -38,6 +39,9 @@ type alias Model =
     , select : Select.State String
     , grid : Grid.State Int
     , clashes : List SheetConflict.Clash
+
+    -- the rows the last save found in the wrong order
+    , misordered : List Int
     , dirty : Bool
     , saving : Bool
     , notice : Maybe ( Theme.Tone, String )
@@ -76,6 +80,7 @@ init ctx query =
       , select = Select.init "bands-currency" |> Select.setValue (Just currency)
       , grid = Grid.init "bands-grid"
       , clashes = []
+      , misordered = []
       , dirty = False
       , saving = False
       , notice = Nothing
@@ -108,21 +113,6 @@ editable model =
 currencyOf : Model -> Money.Currency
 currencyOf model =
     Money.currency model.currency |> Maybe.withDefault Money.nok
-
-
-minColumn : Grid.ColumnId
-minColumn =
-    Grid.columnId "min"
-
-
-midColumn : Grid.ColumnId
-midColumn =
-    Grid.columnId "mid"
-
-
-maxColumn : Grid.ColumnId
-maxColumn =
-    Grid.columnId "max"
 
 
 gridAttributes : Context -> Model -> List (Grid.Attribute Int Band Msg)
@@ -194,37 +184,6 @@ markDirty ctx model =
     { model | dirty = not (List.isEmpty (Grid.changes (gridAttributes ctx model) model.grid)) }
 
 
-{-| The rows in the wrong order, as problems of their cells: the minimum over the midpoint is
-on the minimum, the midpoint over the maximum on the midpoint.
--}
-orderProblems : Context -> List Band -> List { row : Band, column : Grid.ColumnId, problem : String }
-orderProblems ctx sent =
-    let
-        over a b =
-            case ( a, b ) of
-                ( Just x, Just y ) ->
-                    Money.compare x y == GT
-
-                _ ->
-                    False
-
-        one r =
-            (if over r.min r.mid then
-                [ { row = r, column = minColumn, problem = Ui.pick ctx "Minimum kan ikke være over midtpunktet." "The minimum cannot be above the midpoint." } ]
-
-             else
-                []
-            )
-                ++ (if over r.mid r.max then
-                        [ { row = r, column = midColumn, problem = Ui.pick ctx "Midtpunktet kan ikke være over maksimum." "The midpoint cannot be above the maximum." } ]
-
-                    else
-                        []
-                   )
-    in
-    List.concatMap one sent
-
-
 
 -- Update
 
@@ -241,6 +200,7 @@ update ctx msg model =
                         , select = Select.setValue (Just data.currency) model.select
                         , grid = Grid.revertAll model.grid
                         , clashes = []
+                        , misordered = []
                         , dirty = False
                       }
                     , Cmd.none
@@ -258,7 +218,7 @@ update ctx msg model =
                 ( grid, cmd ) =
                     Grid.update inner model.grid
             in
-            ( markDirty ctx { model | grid = grid }, Cmd.map GridMsg cmd, [] )
+            ( markDirty ctx { model | grid = grid } |> recheck ctx, Cmd.map GridMsg cmd, [] )
 
         CurrencyMsg inner ->
             let
@@ -284,7 +244,7 @@ update ctx msg model =
 
         Discard ->
             -- the button is disabled now, so the focus goes to the grid
-            ( { model | grid = Grid.revertAll model.grid, clashes = [], dirty = False, notice = Nothing }, Cmd.map GridMsg (Grid.focus model.grid), [] )
+            ( { model | grid = Grid.revertAll model.grid, clashes = [], misordered = [], dirty = False, notice = Nothing }, Cmd.map GridMsg (Grid.focus model.grid), [] )
 
         KeepMine ->
             ( { model
@@ -312,8 +272,11 @@ update ctx msg model =
 
         Save ->
             let
+                changes =
+                    Grid.changes (gridAttributes ctx model) model.grid
+
                 sent =
-                    Grid.changes (gridAttributes ctx model) model.grid |> List.map .after
+                    List.map .after changes
 
                 versionOf id =
                     List.filter (\r -> r.id == id) (rows model) |> List.head |> Maybe.map .version |> Maybe.withDefault 0
@@ -325,7 +288,7 @@ update ctx msg model =
                     Api.keyFor ctx.keySeed "bands" payload model.writes
 
                 wrong =
-                    orderProblems ctx sent
+                    Order.problems (Ui.lang ctx) changes
             in
             if List.isEmpty sent || model.saving then
                 ( model, Cmd.none, [] )
@@ -333,13 +296,14 @@ update ctx msg model =
             else if not (List.isEmpty wrong) then
                 { model
                     | grid = Grid.rejected (gridAttributes ctx model) wrong model.grid
-                    , notice = Just ( Theme.Danger, Ui.pick ctx "Noen bånd er i feil rekkefølge og er markert. Ingenting ble lagret." "Some bands are in the wrong order and are marked. Nothing was saved." )
+                    , misordered = List.map (.row >> .id) wrong
+                    , notice = Just (misorderedText ctx wrong)
                 }
                     |> refused ctx wrong
                     |> (\( next, cmd ) -> ( next, cmd, [] ))
 
             else
-                ( { model | saving = True, writes = writes, notice = Nothing }
+                ( { model | saving = True, writes = writes, misordered = [], notice = Nothing }
                 , Api.send (Ui.lang ctx) "PUT" "/api/pay/bands" key payload (Pay.bandsSavedDecoder model.currency) (Saved sent)
                 , []
                 )
@@ -382,6 +346,51 @@ update ctx msg model =
                                     rejectedBy ctx sent failure base
                     in
                     ( markDirty ctx next, cmd, ended failure )
+
+
+{-| The message names the first bands too: a mark at the edge of the grid can be cut off.
+-}
+misorderedText : Context -> List Order.Problem -> ( Theme.Tone, String )
+misorderedText ctx wrong =
+    let
+        line found =
+            (sheetOf ctx).name found.row ++ ": " ++ found.problem
+    in
+    ( Theme.Danger
+    , String.join " "
+        (Ui.pick ctx "Noen bånd er i feil rekkefølge og er markert. Ingenting ble lagret." "Some bands are in the wrong order and are marked. Nothing was saved."
+            :: List.map line (List.take 3 wrong)
+        )
+    )
+
+
+{-| After a change in the grid: the marks and the message of the last save follow the rows.
+-}
+recheck : Context -> Model -> Model
+recheck ctx model =
+    if List.isEmpty model.misordered then
+        model
+
+    else
+        let
+            { grid, wrong } =
+                Order.recheck (Ui.lang ctx) (gridAttributes ctx model) model.misordered model.grid
+        in
+        { model
+            | grid = grid
+            , notice =
+                if Grid.editing Ids.int grid /= Nothing then
+                    model.notice
+
+                else if not (List.isEmpty wrong) then
+                    Just (misorderedText ctx wrong)
+
+                else if model.dirty then
+                    Just ( Theme.Info, Ui.pick ctx "Båndene er i riktig rekkefølge igjen. Lagre for å ta vare på dem." "The bands are in order again. Save to store them." )
+
+                else
+                    Nothing
+        }
 
 
 savedText : Context -> Int -> String
