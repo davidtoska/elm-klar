@@ -10,6 +10,7 @@ import Api exposing (Failure)
 import Api.Views as Views exposing (Record)
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Failure
 import Copy.Views as Text
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -24,6 +25,7 @@ import Klar.Icon as Icon
 import Klar.InlineEdit as InlineEdit
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
@@ -91,13 +93,13 @@ key ctx model tag =
     ( { model | seq = model.seq + 1 }, ctx.keySeed ++ "views-" ++ tag ++ String.fromInt model.seq )
 
 
-ended : Failure -> List Out
-ended failure =
+ended : Locale -> Failure -> List Out
+ended l failure =
     if failure.status == 401 then
         [ SessionEnded ]
 
     else
-        [ Refused failure.message ]
+        [ Refused (Copy.Failure.message l failure) ]
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -196,10 +198,10 @@ update ctx msg model =
             )
 
         Shared (Ok _) ->
-            ( model, load, [ RefreshViews ] )
+            ( model, load, [ RefreshViews, RefusalOver ] )
 
         Shared (Err failure) ->
-            ( model, load, ended failure )
+            ( model, load, ended l failure )
 
         Move record step ->
             let
@@ -246,10 +248,10 @@ update ctx msg model =
                 oldPlace =
                     records model |> List.filter (\r -> r.userId == ctx.me) |> List.indexedMap Tuple.pair |> List.filter (\( _, r ) -> r.id == record.id) |> List.head |> Maybe.map Tuple.first |> Maybe.withDefault place
             in
-            update ctx (Loaded (Ok list)) model |> (\( m, c, o ) -> ( m, Cmd.batch [ c, Klar.focus (button record.id) NoOp ], RefreshViews :: o ))
+            update ctx (Loaded (Ok list)) model |> (\( m, c, o ) -> ( m, Cmd.batch [ c, Klar.focus (button record.id) NoOp ], RefreshViews :: RefusalOver :: o ))
 
         Moved _ _ (Err failure) ->
-            ( model, load, ended failure )
+            ( model, load, ended l failure )
 
         Ask record ->
             let

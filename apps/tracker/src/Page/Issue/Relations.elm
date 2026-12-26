@@ -19,6 +19,7 @@ import Context exposing (Context, Out(..))
 import Copy
 import Copy.Bulk as Bulk
 import Copy.Discussion as D
+import Copy.Failure
 import Dict
 import Html exposing (Html)
 import Klar
@@ -133,7 +134,7 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | linkBusy = False, linkProblem = Just (Dict.get "target" failure.fields |> Maybe.withDefault failure.message) }
+                ( { model | linkBusy = False, linkProblem = Just (Dict.get "target" failure.fields |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) failure)) }
                 , Cmd.none
                 , endedBy failure
                 )
@@ -165,7 +166,7 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | linkBusy = False, linkProblem = Just failure.message }, Klar.focus (removeId id) NoFocus, endedBy failure )
+                ( { model | linkBusy = False, linkProblem = Just (Copy.Failure.message (Settings.locale ctx.settings) failure) }, Klar.focus (removeId id) NoFocus, endedBy failure )
 
         TriageAccept ->
             runTriage ctx "accept" "" { model | triaging = Just { action = "accept", text = "", busy = True, problem = Nothing } }
@@ -218,10 +219,10 @@ update ctx msg model =
                 -- The banner went away with its button.
                 loadActivity (syncControls detail { model | detail = Remote.settle model.detail (Ok detail) })
                     |> addCmd (Klar.focus "watch-issue" NoFocus)
-                    |> (\( m, c ) -> ( m, c, [] ))
+                    |> (\( m, c ) -> ( m, c, [ RefusalOver ] ))
 
         Restored _ (Err failure) ->
-            ( model, Cmd.none, endedBy failure ++ [ Context.Refused failure.message ] )
+            ( model, Cmd.none, endedBy failure ++ [ Context.Refused (Copy.Failure.message (Settings.locale ctx.settings) failure) ] )
 
         TriageDone generation (Ok detail) ->
             if generation /= model.generation then
@@ -247,7 +248,7 @@ update ctx msg model =
                         [ "of", "comment", "action" ]
                             |> List.filterMap (\field -> Dict.get field failure.fields)
                             |> List.head
-                            |> Maybe.withDefault failure.message
+                            |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) failure)
                 in
                 ( { model | triaging = Maybe.map (\t -> { t | busy = False, problem = Just message }) model.triaging }, Klar.focus "triage-text" NoFocus, endedBy failure )
 

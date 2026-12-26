@@ -3,6 +3,7 @@ module Page.ProjectNew exposing
     , Msg
     , init
     , isDirty
+    , typed
     , update
     , view
     )
@@ -21,6 +22,7 @@ import Copy.Project as CopyProject
 import Copy.Workflow as W
 import Dict
 import Html exposing (Html)
+import Json.Decode as D
 import Json.Encode as E
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
@@ -120,14 +122,15 @@ type Msg
     | Reload
 
 
-init : Context -> ( Model, Cmd Msg )
-init ctx =
+init : Context -> Maybe E.Value -> ( Model, Cmd Msg )
+init ctx draft =
     load ctx
         { form =
             Form.init form
                 |> Form.set fields.visibility (Just "workspace")
                 |> Form.set fields.template (Just "scrum")
                 |> Form.markClean
+                |> applyDraft draft
         , users = Remote.NotAsked
         , templates = Remote.NotAsked
         , status = FormLayout.Idle
@@ -140,6 +143,52 @@ init ctx =
 isDirty : Model -> Bool
 isDirty model =
     Form.isDirty model.form
+
+
+{-| The answers so far, kept across a lost session.
+-}
+typed : Model -> Maybe E.Value
+typed model =
+    let
+        choice encoder field =
+            Maybe.map encoder (Form.get field model.form) |> Maybe.withDefault E.null
+    in
+    if isDirty model then
+        Just
+            (E.object
+                [ ( "key", E.string (Form.get fields.key model.form) )
+                , ( "name", E.string (Form.get fields.name model.form) )
+                , ( "description", E.string (Form.get fields.description model.form) )
+                , ( "visibility", choice E.string fields.visibility )
+                , ( "template", choice E.string fields.template )
+                , ( "members", E.list E.int (Form.get fields.members model.form) )
+                , ( "lead", choice E.int fields.lead )
+                ]
+            )
+
+    else
+        Nothing
+
+
+applyDraft : Maybe E.Value -> Form.State Step -> Form.State Step
+applyDraft draft state =
+    let
+        put name decoder field s =
+            case Maybe.map (D.decodeValue (D.field name decoder)) draft of
+                Just (Ok value) ->
+                    Form.set field value s
+
+                _ ->
+                    s
+    in
+    state
+        |> put "key" D.string fields.key
+        |> put "name" D.string fields.name
+        |> put "description" D.string fields.description
+        |> put "visibility" (D.nullable D.string) fields.visibility
+        |> put "template" (D.nullable D.string) fields.template
+        |> put "members" (D.list D.int) fields.members
+        |> put "lead" (D.nullable D.int) fields.lead
 
 
 load : Context -> Model -> ( Model, Cmd Msg )
@@ -185,16 +234,16 @@ update ctx msg model =
                 ( state, cmd ) =
                     Form.update form inner model.form
 
-                typed =
+                text =
                     Form.get fields.key state
 
                 key =
-                    String.toUpper (String.trim typed)
+                    String.toUpper (String.trim text)
             in
             -- Every new text asks, also one that only differs in case: the last answer went with the old text.
-            if typed /= Form.get fields.key model.form && String.length key >= 2 then
+            if text /= Form.get fields.key model.form && String.length key >= 2 then
                 ( { model | form = Form.awaiting fields.key state }
-                , Cmd.batch [ Cmd.map FormMsg cmd, Api.get ("projects/key-free?key=" ++ Url.percentEncode key) Flow.keyFreeDecoder (KeyAnswered typed) ]
+                , Cmd.batch [ Cmd.map FormMsg cmd, Api.get ("projects/key-free?key=" ++ Url.percentEncode key) Flow.keyFreeDecoder (KeyAnswered text) ]
                 , Nothing
                 )
 
@@ -388,7 +437,7 @@ view ctx model =
                         [ reviewList ctx model ]
                 )
             , FormLayout.actions
-                [ FormLayout.status [ FormLayout.onRetry Next ] model.status
+                [ FormLayout.status [ FormLayout.onRetry Next, FormLayout.settings ctx.settings ] model.status
                 , if step == Just Basics then
                     Html.text ""
 

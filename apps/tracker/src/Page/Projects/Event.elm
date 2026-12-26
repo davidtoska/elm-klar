@@ -5,7 +5,6 @@ of the projects, show a toast, or the session ended.
 -}
 
 import Api exposing (ProjectDetail)
-import Json.Encode as E
 import Route exposing (ProjectsTarget)
 
 
@@ -14,4 +13,3 @@ type Event
     | GoTo ProjectsTarget
     | Told String
     | Expired
-    | ExpiredWith E.Value

@@ -469,3 +469,84 @@ test('a refused change from the row menu is an error in view, not a success (tra
   }
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+test('the workflow editor of an archived project is read-only, and says so when it is archived meanwhile (tracker-g1-1)', { timeout: 300000 }, async () => {
+  const ada = await apiSignIn(server.url, people.ada);
+  const state = () => page.evaluate(`(() => {
+    const off = id => { const e = document.getElementById(id); return e.disabled || e.getAttribute('aria-disabled') === 'true'; };
+    return { name: document.querySelector('#status-name').value, readOnly: document.querySelector('#status-name').readOnly,
+      off: ['workflow-save', 'workflow-add-status', 'workflow-remove-status'].filter(off).length,
+      moves: Array.from(document.querySelectorAll('[aria-label*="Move"]')).filter(e => e.getClientRects().length && !e.disabled && e.getAttribute('aria-disabled') !== 'true').length };
+  })()`);
+  await signedInAs(people.ivar);
+  await archiveApi(ada, true);
+  try {
+    await goto(page, server.url + '/projects/API/workflow');
+    await page.wait('!!document.querySelector("#status-name")?.readOnly', 'the locked editor');
+    const locked = await state();
+    assert.deepEqual([locked.readOnly, locked.off, locked.moves], [true, 3, 0]);
+    // The statuses can still be looked through.
+    await page.click('[id^="status-"]', 'In progress');
+    await page.wait('document.querySelector("#status-name").value === "In progress"', 'another status');
+    assert.deepEqual(problems(page, expectedRefusals), []);
+
+    // Archived by someone else while Ivar changes a name.
+    await archiveApi(ada, false);
+    await goto(page, server.url + '/projects/API/workflow');
+    await page.wait('!!document.querySelector("#status-name")', 'the editor');
+    await ready();
+    await page.text('#status-name', 'Waiting');
+    await archiveApi(ada, true);
+    await page.click('#workflow-save');
+    await page.wait('!!document.querySelector("#workflow-problem")', 'the refusal');
+    const said = await page.evaluate('document.querySelector("#workflow-problem").innerText');
+    assert.match(said, /The project is archived/);
+    assert.doesNotMatch(said, /Someone else/);
+    await page.wait('!!document.querySelector("#status-name")?.readOnly', 'the editor to lock');
+    assert.equal((await state()).name, 'Waiting', 'what was typed is still there to read');
+    await page.wait('document.activeElement.id === "workflow-problem"', 'the focus on the reason');
+  } finally {
+    await api(server.url, ada, 'PUT', '/api/projects/API', { archived: false });
+  }
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('Assign to me in a row: a success takes the refusal away, and a conflict keeps the keyboard on the row (tracker-g1-3, g1-5)', { timeout: 300000 }, async () => {
+  const ada = await apiSignIn(server.url, people.ada);
+  const ola = (await api(server.url, ada, 'GET', '/api/users')).body.items.find(u => u.name === 'Ola Haugen').id;
+  await signedInAs(people.mia);
+  await goto(page, server.url + '/issues');
+  await ready();
+  // The last row: an issue that someone changes goes to the top when the list is read again.
+  const id = await page.evaluate("Array.from(document.querySelectorAll('#issues-scroll tbody tr [id^=issues-rowmenu-][id$=-trigger]')).pop().id");
+  const issue = Number(id.match(/\d+/)[0]);
+  const assign = async () => {
+    await page.click(`[id="${id}"]`);
+    await page.wait('!!document.querySelector("[role=menuitem]")', 'the row menu');
+    await page.click('[role=menuitem]', 'Assign to me');
+  };
+  const refusal = '!!Array.from(document.querySelectorAll(".klar-toast--danger")).find(e => e.getClientRects().length)';
+  await page.setOffline(true);
+  try {
+    await assign();
+    await see(page, 'The connection was interrupted.');
+  } finally { await page.setOffline(false); }
+  await assign();
+  await see(page, 'is assigned to you');
+  await page.wait(`!(${refusal})`, 'the refusal to go');
+
+  await goto(page, server.url + '/issues');
+  await ready();
+  await page.wait(`!!document.getElementById(${JSON.stringify(id)})`, 'the row');
+  const now = (await api(server.url, ada, 'GET', `/api/issues/${issue}`)).body;
+  assert.equal((await api(server.url, ada, 'PATCH', `/api/issues/${issue}`, { version: now.version, set: { assigneeId: ola } })).status, 200);
+  await assign();
+  await see(page, 'Someone else changed this issue');
+  await page.evaluate('new Promise(r => setTimeout(r, 500))');
+  assert.equal(await page.evaluate('document.activeElement.id'), id, 'the menu button of the row');
+  assert.match(await page.evaluate(`document.getElementById(${JSON.stringify(id)}).closest('tr').innerText`), /Ola Haugen/, 'the row shows what the other person did');
+  await assign();
+  await see(page, 'is assigned to you');
+  await page.wait(`!(${refusal})`, 'the refusal to go');
+  assert.deepEqual(problems(page, /Failed to load resource|ERR_INTERNET_DISCONNECTED/), []);
+});

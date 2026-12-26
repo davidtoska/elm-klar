@@ -17,6 +17,7 @@ import Api exposing (Failure, Issue)
 import Api.Releases as Api exposing (Detail, Release)
 import Context exposing (Context)
 import Copy
+import Copy.Failure
 import Copy.Releases as T
 import Copy.SprintReport as Report
 import Discard
@@ -668,7 +669,7 @@ overlays ctx model =
                    )
                 ++ (case model.markFailure of
                         Just failure ->
-                            [ Alert.view [ Alert.tone Theme.Danger, Alert.id "release-mark-failed", Alert.settings settings ] failure.message ]
+                            [ Alert.view [ Alert.tone Theme.Danger, Alert.id "release-mark-failed", Alert.settings settings ] (Copy.Failure.message l failure) ]
 
                         Nothing ->
                             []
@@ -690,7 +691,7 @@ draftView settings l draft =
                 Alert.view [ Alert.tone Theme.Info, Alert.id "release-draft-empty", Alert.settings settings ] (T.draftEmpty l)
 
             DraftFailed failure ->
-                Alert.view [ Alert.tone Theme.Danger, Alert.id "release-draft-failed", Alert.settings settings ] failure.message
+                Alert.view [ Alert.tone Theme.Danger, Alert.id "release-draft-failed", Alert.settings settings ] (Copy.Failure.message l failure)
 
             _ ->
                 Html.text ""

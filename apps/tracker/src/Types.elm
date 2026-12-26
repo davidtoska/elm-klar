@@ -83,7 +83,7 @@ type alias Model =
     , notice : Maybe String
     , refusals : Toast.State Msg
     , guard : LeaveGuard.Guard () Route
-    , draft : Maybe ( String, E.Value )
+    , draft : Maybe { owner : Int, address : String, typed : E.Value }
     , quick : QuickCreate.Model
     , shortcuts : Shortcut.State
     , palette : Palette.Model
@@ -213,14 +213,14 @@ shortcutsOf model =
            )
 
 
-{-| The draft a lost session kept, when it belongs to the address now entered.
+{-| What was typed when the session ended, for the same person on the same address: nobody else sees it.
 -}
 draftFor : Model -> Maybe E.Value
 draftFor model =
     case model.draft of
-        Just ( address, saved ) ->
-            if address == Route.href model.route then
-                Just saved
+        Just { owner, address, typed } ->
+            if address == Route.href model.route && Maybe.map (.user >> .id) (sessionOf model) == Just owner then
+                Just typed
 
             else
                 Nothing

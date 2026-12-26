@@ -11,6 +11,7 @@ import Browser.Dom as Dom
 import Context exposing (Context, Out)
 import Copy
 import Copy.Discussion as D
+import Copy.Failure
 import Dict
 import Html exposing (Html)
 import Klar.Button as Button
@@ -184,7 +185,7 @@ update ctx msg model =
                 loadActivity appended |> (\( m, cmd ) -> ( m, Cmd.batch [ cmd, focusId composerId ], [] ))
 
         CommentPosted _ _ (Err failure) ->
-            ( { model | commentBusy = False, commentProblem = Just (Dict.get "body" failure.fields |> Maybe.withDefault failure.message) }
+            ( { model | commentBusy = False, commentProblem = Just (Dict.get "body" failure.fields |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) failure)) }
             , Cmd.none
             , endedBy failure
             )
@@ -231,7 +232,7 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | editing = Maybe.map (\e -> { e | busy = False, problem = Just (Dict.get "body" failure.fields |> Maybe.withDefault failure.message) }) model.editing }
+                ( { model | editing = Maybe.map (\e -> { e | busy = False, problem = Just (Dict.get "body" failure.fields |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) failure)) }) model.editing }
                 , Cmd.none
                 , endedBy failure
                 )

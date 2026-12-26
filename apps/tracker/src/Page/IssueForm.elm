@@ -6,6 +6,7 @@ module Page.IssueForm exposing
     , init
     , isDirty
     , isMissing
+    , typed
     , update
     , view
     )
@@ -53,12 +54,10 @@ type Target
     | Edit String
 
 
-{-| `Expired` carries the draft: Main keeps it across the sign-in.
--}
 type Event
     = Saved Target IssueDetail
     | SavedAnother IssueDetail
-    | Expired E.Value
+    | Expired
 
 
 type alias Model =
@@ -100,26 +99,16 @@ type Msg
     | TakeCurrent
 
 
-{-| What the form starts as: a new issue is a task of medium priority.
--}
-fresh : Form.State ()
-fresh =
-    Form.init form
-        |> Form.set fields.issueType (Just "task")
-        |> Form.set fields.priority (Just "medium")
-        |> Form.markClean
-
-
 init : Context -> Target -> Maybe E.Value -> ( Model, Cmd Msg )
 init ctx target draft =
     let
         base =
             case ( target, draft ) of
                 ( Create, Just saved ) ->
-                    Spec.decodeDraft saved fresh
+                    Spec.decodeDraft saved Spec.fresh
 
                 _ ->
-                    fresh
+                    Spec.fresh
 
         model =
             { target = target
@@ -169,6 +158,17 @@ init ctx target draft =
 isDirty : Model -> Bool
 isDirty model =
     Form.isDirty model.form
+
+
+{-| What is typed and not saved, kept across a lost session: also a draft that came back and waits for its record.
+-}
+typed : Model -> Maybe E.Value
+typed model =
+    if isDirty model then
+        Just (Spec.draftOf model.form)
+
+    else
+        model.draft
 
 
 {-| The issue to edit does not exist, or the person may not know of it.
@@ -321,7 +321,7 @@ update ctx msg model =
                         Form.get fields.project state
 
                     next =
-                        fresh |> Form.set fields.project project |> Form.markClean
+                        Spec.fresh |> Form.set fields.project project |> Form.markClean
                 in
                 ( { model | form = next, keys = Api.keyDone model.keys }
                 , Cmd.map FormMsg (Cmd.batch [ cmd, Form.focus fields.title ])
@@ -358,7 +358,7 @@ update ctx msg model =
               }
             , Cmd.map FormMsg cmd
             , if failure.status == 401 then
-                Just (Expired (Spec.draftOf state))
+                Just Expired
 
               else
                 Nothing
@@ -446,7 +446,7 @@ update ctx msg model =
                     Err failure ->
                         ( { model | record = Remote.settle model.record (Err (Api.failureProblem failure)) }
                         , Cmd.none
-                        , expiredEvent model failure
+                        , expiredEvent failure
                         )
 
         GotProjects result ->
@@ -493,7 +493,7 @@ update ctx msg model =
                     ( next, cmd, Nothing )
 
                 Err failure ->
-                    ( { model | projects = Remote.settle model.projects (Err (Api.failureProblem failure)) }, Cmd.none, expiredEvent model failure )
+                    ( { model | projects = Remote.settle model.projects (Err (Api.failureProblem failure)) }, Cmd.none, expiredEvent failure )
 
         GotUsers result ->
             ( { model | users = Remote.settle model.users (result |> Result.mapError Api.failureProblem) }
@@ -547,10 +547,10 @@ update ctx msg model =
                 )
 
 
-expiredEvent : Model -> Failure -> Maybe Event
-expiredEvent model failure =
+expiredEvent : Failure -> Maybe Event
+expiredEvent failure =
     if failure.status == 401 then
-        Just (Expired (Spec.draftOf model.form))
+        Just Expired
 
     else
         Nothing
@@ -755,7 +755,7 @@ editorView ctx model =
                     ]
                 ]
     in
-    FormLayout.view [ FormLayout.id "issue-form", FormLayout.stacked, FormLayout.onSubmit (Save False), FormLayout.saving saving ]
+    FormLayout.view [ FormLayout.id "issue-form", FormLayout.stacked, FormLayout.onSubmit (Save False), FormLayout.saving saving, FormLayout.settings settings ]
         [ if model.restored then
             Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.settings settings ] (CopyForm.draftBack l)
 
@@ -769,7 +769,7 @@ editorView ctx model =
             Layout.grid [ Layout.gap 6, Layout.columns 2, Layout.minColumn 400, Layout.alignStart ] [ main_, side ]
         , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (Form.isDirty model.form)
         , FormLayout.actions
-            [ Submission.view [ FormLayout.onRetry (Save False) ] (Form.submission model.form)
+            [ Submission.view [ FormLayout.onRetry (Save False), FormLayout.settings settings ] (Form.submission model.form)
             , Layout.spacer
             , Button.view
                 [ Button.id "issue-cancel"

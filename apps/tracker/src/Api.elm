@@ -27,6 +27,7 @@ module Api exposing
     , failureProblem
     , get
     , getIn
+    , isAnswered
     , isMissing
     , issueDecoder
     , issueDetailDecoder
@@ -34,7 +35,6 @@ module Api exposing
     , keyDone
     , keyFor
     , linkDecoder
-    , listUrl
     , momentDecoder
     , newKeyBook
     , pageDecoder
@@ -66,7 +66,6 @@ import Json.Encode as E
 import Klar.Form.Submission as Submission
 import Klar.Remote as Remote exposing (Remote)
 import Time
-import Url.Builder
 
 
 type alias User =
@@ -721,45 +720,17 @@ toSubmission failure =
         Submission.Failed (toProblem failure)
 
 
-{-| The path and query of a list request. The server says `pageSize`, the table says page
-size too; this is the one place that writes the parameters of the paging, sorting and search.
-`extra` carries the filters.
--}
-listUrl :
-    String
-    -> { sort : Maybe ( String, Bool ), page : Int, pageSize : Int, search : String }
-    -> List Url.Builder.QueryParameter
-    -> String
-listUrl path request extra =
-    Url.Builder.relative [ path ]
-        (List.filterMap identity
-            [ Maybe.map (\( column, _ ) -> Url.Builder.string "sort" column) request.sort
-            , Maybe.map
-                (\( _, ascending ) ->
-                    Url.Builder.string "dir"
-                        (if ascending then
-                            "asc"
-
-                         else
-                            "desc"
-                        )
-                )
-                request.sort
-            , Just (Url.Builder.int "page" request.page)
-            , Just (Url.Builder.int "pageSize" request.pageSize)
-            , if request.search == "" then
-                Nothing
-
-              else
-                Just (Url.Builder.string "q" request.search)
-            ]
-            ++ extra
-        )
-
-
 failureProblem : Failure -> Remote.Problem
 failureProblem =
     toProblem
+
+
+{-| Whether the server said why, in the reader's language. Without an answer that can be read the sentence of
+the failure is the client's own and in English: `Copy.Failure.message` says it in both languages.
+-}
+isAnswered : Failure -> Bool
+isAnswered failure =
+    failure.status /= 0 && failure.code /= "server"
 
 
 toProblem : Failure -> Remote.Problem
@@ -785,15 +756,25 @@ toProblem failure =
                 Remote.tooManyRequests
 
             0 ->
-                if failure.code == "timeout" then
-                    Remote.timeout
+                case failure.code of
+                    "timeout" ->
+                        Remote.timeout
 
-                else
-                    Remote.network
+                    "network" ->
+                        Remote.network
+
+                    _ ->
+                        Remote.unknown
 
             _ ->
                 Remote.server
         )
         |> Remote.withCode failure.code
-        |> Remote.withDetail failure.message
+        |> (if isAnswered failure then
+                Remote.withDetail failure.message
+
+            else
+                -- The component says it, in its own language.
+                identity
+           )
         |> Remote.withBody failure.body

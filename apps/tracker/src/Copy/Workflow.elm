@@ -24,6 +24,7 @@ module Copy.Workflow exposing
     , noStatusSelected
     , noTransitions
     , previous
+    , problemSentence
     , redo
     , remapLabel
     , removeStatus
@@ -55,9 +56,11 @@ module Copy.Workflow exposing
 {-| The texts of the new-project wizard (screen 10) and the workflow editor (screen 18).
 -}
 
+import Api.Workflow exposing (Flow)
 import Copy exposing (pick)
 import Copy.Count as Count
 import Klar.Locale exposing (Locale)
+import Workflow
 
 
 workflow : Locale -> String
@@ -296,6 +299,37 @@ diagram l =
 unsaved : Locale -> String
 unsaved l =
     pick l "Unsaved changes" "Ulagrede endringer"
+
+
+{-| What is wrong with a workflow that cannot be saved yet.
+-}
+problemSentence : Locale -> Flow -> Workflow.Problem -> String
+problemSentence l f problem =
+    let
+        nameOf key =
+            List.filter (\s -> s.key == key) f.statuses |> List.head |> Maybe.map .name |> Maybe.withDefault key
+    in
+    case problem of
+        Workflow.StatusCount ->
+            pick l "A workflow has 2 to 12 statuses." "En arbeidsflyt har 2 til 12 statuser."
+
+        Workflow.NeedsTodoAndDone ->
+            pick l "A workflow needs at least one to-do and one done status." "En arbeidsflyt trenger minst én status i kategorien Å gjøre og én i kategorien Ferdig."
+
+        Workflow.OneInitial ->
+            pick l "Mark exactly one status as the initial one." "Merk nøyaktig én status som startstatus."
+
+        Workflow.EmptyName _ ->
+            pick l "Every status needs a name." "Hver status trenger et navn."
+
+        Workflow.LimitOnDone key ->
+            pick l (nameOf key ++ " is done and has no WIP limit.") (nameOf key ++ " er ferdig og har ingen WIP-grense.")
+
+        Workflow.LimitRange key ->
+            pick l ("The WIP limit of " ++ nameOf key ++ " is 1 to 50.") ("WIP-grensen til " ++ nameOf key ++ " er 1 til 50.")
+
+        Workflow.Unreachable key ->
+            pick l (nameOf key ++ " cannot be reached from the initial status.") (nameOf key ++ " kan ikke nås fra startstatusen.")
 
 
 stale : Locale -> String

@@ -94,7 +94,7 @@ view settings { toMsg, save } extra state =
         saving =
             Submission.status (Form.submission state) == FormLayout.Submitting
     in
-    FormLayout.view [ FormLayout.id "release-form", FormLayout.onSubmit save, FormLayout.saving saving ]
+    FormLayout.view [ FormLayout.id "release-form", FormLayout.onSubmit save, FormLayout.saving saving, FormLayout.settings settings ]
         [ Form.summary v
         , FormLayout.section (T.release l)
             (T.sectionHint l)
@@ -108,7 +108,7 @@ view settings { toMsg, save } extra state =
             ]
         , FormLayout.unsavedFlag [ FormLayout.settings settings ] (Form.isDirty state)
         , FormLayout.actions
-            [ Submission.view [ FormLayout.onRetry save ] (Form.submission state)
+            [ Submission.view [ FormLayout.onRetry save, FormLayout.settings settings ] (Form.submission state)
             , Layout.spacer
             , Button.view [ Button.id "release-save", Button.primary, Button.submit, Button.loading saving, Button.settings settings ] (Copy.save l)
             ]

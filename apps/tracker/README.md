@@ -30,6 +30,7 @@ It was built in slices. See [SPEC.md](SPEC.md) for the target and
   create, edit), settings (language, light/dark/system, density, kept with
   `Settings.encodePreferences`), English and Norwegian.
 
+- **Closing test (26 Dec 2026)**: the workflow editor of an archived project can only be read, and a project archived while it is open says so and keeps the typed text in view. When the session ends, what the person has typed is kept in memory for the same person on the same address (`Types.Model.draft`, `Driver.endSession`): the comment, a changed comment and the description of an issue (`Page/Issue/Draft.elm`), the issue form, a new project, the project settings, the workflow and the account pages. The sprint and release forms, quick create, the reason fields of the triage, corrections in an import and the bulk dialog are not kept. A sign-out forgets it, and so does a page load. A success takes away the red toast of the refusal before it. The client's own sentences about a failed request are in both languages (`Copy/Failure.elm`). A version conflict in the issue list puts the newer issue in its row, so the keyboard stays there. The cases carry the ids `tracker-g1-1` to `g1-5`.
 - **Third final test (25 Dec 2026)**: nothing in an archived project changes. One rule (`requireWritable`, `requireIssueWritable` in `server/project_overview.go`) answers 409 `projectArchived` for every write to its issues, comments, files, relations, triage, sprints, releases, labels and members; `TestArchivedProjectIsReadOnly` calls them all. Rows of issues, sprints, releases and the trash have `archived`, and the client offers no Edit, no form and no row action for them. A refusal is a red toast in view (`Context.Refused`, and the list's own toasts), not the green line at the top of the page. The audit log is stored in English and read, searched and exported in the reader's language (`server/audit_text.go`; a test that leaves a sentence without Norwegian fails). New user, Profile, the import and the dialogs that ask for a reason move the keyboard to the first fault or to a summary. The cases carry the ids `tracker-f3-1` to `f3-4`.
 - **Second final test (25 Dec 2026)**: quick create, "Open the full form" and "Leave" open the next page at its top with the focus at its start, also when the page before has a control with the same id. The report of a sprint that has not started says "Planned" and not "Committed", on the page and on paper, and days left are shown for the running sprint only. The audit log names the issue of a restore and of an edited or deleted comment. The cases carry the ids `tracker-f2-1` to `f2-3`.
 - **Final test (25 Dec 2026)**: removing a relation names the issue it is removed from (`DELETE /api/issues/{id}/links/{link}`) and answers that issue, whichever end it was. The backlog has its own project field, and the choice becomes the current project. When a button goes away with what it did (a row, a label, a member, a view, an inbox item), the keyboard goes to the row beside it (`Ui.beside`) or to the list. Deleted issues are not selected any more. `a` and `l` in a narrow triage queue open the control and leave the focus in it (`WorkQueue.showDetail`). A change of rank and a bulk edit that changed nothing no longer leave `request.write` in the audit log: the Go tests fail when any request does (`server/harness_test.go`). The cases carry the ids `tracker-f1-1` to `f1-6`.
@@ -66,7 +67,7 @@ Slice S10 (15 Dec 2026) restructured the client with no change in what it does: 
 `Copy/Project.elm` and `Copy/Sprint.elm`; `Main.elm` is 598 lines (was 1 859). The page title
 is `<page> - Tracker`, the zone comes from the session, the preferences are kept in
 `localStorage` (`tracker.preferences`, port `savePreferences`) and on the server, and a 401
-shows sign-in on the same address so signing in returns there.
+shows sign-in on the same address so signing in returns there, with what was typed (see the closing test above).
 
 ### Against the bar (S28, 24 Dec 2026; counts of 25 Dec)
 
@@ -74,14 +75,14 @@ Every line of plan section 11, with the command that measured it.
 
 | | Bar | Measured | By |
 |---|---|---|---|
-| Elm lines (`src`) | 10 000+ | 38 300 | `wc -l` |
+| Elm lines (`src`) | 10 000+ | 39 500 | `wc -l` |
 | Go lines without tests; tests | 7 500+; 3 500+ | 15 300; 7 500 | `wc -l` |
-| Largest Elm module; Go file | 800; 600 | `Page/Board.elm` 793; `projects.go` 589 | `wc -l` |
+| Largest Elm module; Go file | 800; 600 | `Page/WorkflowEdit.elm` 800; `projects.go` 589 | `wc -l` |
 | Seed | 30 000 issues, 180 000 activity rows, 15 s, 80 MB | 30 060, 190 000, 11.5 s, 75 MB | `TestFullSeedSize`, `scripts/perf.mjs` |
 | Roles | 5 roles, 8 demo users | 5, 8; allowed and refused for every write | `TestEveryWriteNeedsItsPermission` |
 | Go tests | 125+ functions, 70 %, `-short` in 20 s idle | 181, 85.6 %, 34 s on a loaded machine (not measured idle); 191 functions after the second final test | `go test -cover`, `go test -short` |
-| elm-test | 25+ | 218 | `npm run test:elm` |
-| Browser | 16 common and J1-J17, under 6 minutes idle | 134 cases in 20 files; the time was not measured idle, and with 20 files it is longer | `npm run test:browser` |
+| elm-test | 25+ | 226 | `npm run test:elm` |
+| Browser | 16 common and J1-J17, under 6 minutes idle | 153 cases in 20 files; the time was not measured idle, and with 20 files it is longer | `npm run test:browser` |
 | Speed | COMMON 2.6 and section 6 | all within, see Speed below | `node scripts/perf.mjs` |
 | klar-lint | 0 errors, 0 unverified warnings | 0, 0 (one finding verified by hand) | `klar-lint` |
 | **`main.js`** (`--optimize`) | **3.5 MB** | **6.8 MB: not met.** 1.1 MB over the wire with gzip | `ls`, `gzip` |
@@ -180,7 +181,7 @@ machine where other builds were running. All within budget:
 ```sh
 npm test               # go test ./server, with the full seed (TestListBudgets, TestDefaultListsUseIndexes, TestFullSeedSize); -short leaves it out
 node scripts/perf.mjs  # speed against the budgets, see above; needs npm run build first
-npm run test:elm       # elm-test --offline: 222 cases (tests/RouteTest.elm, ApiTest.elm, RuleParamsTest.elm, WorkflowTest.elm, ListContextTest.elm, IssueFormTest.elm, UiTest.elm and others)
+npm run test:elm       # elm-test --offline: 226 cases (tests/RouteTest.elm, ApiTest.elm, RuleParamsTest.elm, WorkflowTest.elm, ListContextTest.elm, IssueFormTest.elm, UiTest.elm and others)
 npm run test:browser   # browser.test.mjs, browser-journeys.test.mjs and browser-board.test.mjs (J7); browser.test.mjs has 14 cases: C1, C2, C3, C4, C4b, C4c, C4d, C5, C6, C7, C9, C10, C12, C13 (scripts/browser.test.mjs)
 node --test --test-concurrency=1 scripts/browser-journeys.test.mjs   # 32 cases, among them J2, J3, J4, J10, J12 (guest), quick create, title states, sprint and label edits with the leave question, list context, C8, comment reply/edit/delete, the thread at scale (WEB-8, WEB-9)
 npm run verify         # elm make (optimized), go test, elm-test and the browser file

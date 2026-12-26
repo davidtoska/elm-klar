@@ -30,6 +30,7 @@ becomes the address of `GET /api/issues` here and nowhere else (`limit` is the s
 -}
 
 import Api exposing (Comment, Failure, IssueDetail)
+import Api.Paging
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Date as Date exposing (Date)
@@ -44,7 +45,7 @@ rows from `offset`; the server pages by `pageSize` and `page`.
 -}
 requestPath : List ( String, String ) -> ServerList.Request -> String
 requestPath ruleParts request =
-    Api.listUrl "issues"
+    Api.Paging.listUrl "issues"
         { sort =
             List.head request.query.sort
                 |> Maybe.map (\( column, direction ) -> ( Table.columnName column, direction == Table.Ascending ))
@@ -428,7 +429,7 @@ triage issueId action extra key toMsg =
 -}
 searchIssues : String -> (Result Failure (Api.Page Api.Issue) -> msg) -> Cmd msg
 searchIssues text toMsg =
-    Api.get (Api.listUrl "issues" { sort = Nothing, page = 1, pageSize = 8, search = text } []) Api.issuePageDecoder toMsg
+    Api.get (Api.Paging.listUrl "issues" { sort = Nothing, page = 1, pageSize = 8, search = text } []) Api.issuePageDecoder toMsg
 
 
 {-| What a PATCH answers: the whole current issue and the fields that were merged around.

@@ -58,8 +58,8 @@ issueFormOuts l event =
         Just (IssueForm.SavedAnother detail) ->
             [ Notify (CopyForm.created l detail.issue.key) ]
 
-        Just (IssueForm.Expired draft) ->
-            [ KeepDraft draft, SessionEnded ]
+        Just IssueForm.Expired ->
+            [ SessionEnded ]
 
         Nothing ->
             []
@@ -95,9 +95,6 @@ projectsOuts event =
 
         Just ProjectsEvent.Expired ->
             [ SessionEnded ]
-
-        Just (ProjectsEvent.ExpiredWith draft) ->
-            [ KeepDraft draft, SessionEnded ]
 
         Nothing ->
             []

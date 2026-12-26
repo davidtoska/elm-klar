@@ -22,6 +22,7 @@ import Api.Bulk as Bulk
 import Context exposing (Context)
 import Copy
 import Copy.Bulk as Text
+import Copy.Failure
 import Dict exposing (Dict)
 import Html
 import Json.Encode as E
@@ -278,8 +279,8 @@ chosen model =
             model
 
 
-update : Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
-update msg model =
+update : Locale -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
+update l msg model =
     case msg of
         DialogMsg inner ->
             let
@@ -380,7 +381,7 @@ update msg model =
             ( { model | stage = Review answer }, Cmd.none, Nothing )
 
         Previewed (Err failure) ->
-            failed failure { model | stage = Choose }
+            failed l failure { model | stage = Choose }
 
         Apply ->
             case model.stage of
@@ -412,12 +413,12 @@ update msg model =
             )
 
         Applied_ (Err failure) ->
-            failed failure { model | stage = Choose }
+            failed l failure { model | stage = Choose }
 
 
-failed : Failure -> Model -> ( Model, Cmd Msg, Maybe Event )
-failed failure model =
-    ( { model | problem = failure.message :: List.take 8 failure.details }
+failed : Locale -> Failure -> Model -> ( Model, Cmd Msg, Maybe Event )
+failed l failure model =
+    ( { model | problem = Copy.Failure.message l failure :: List.take 8 failure.details }
     , Cmd.none
     , if failure.status == 401 then
         Just Expired

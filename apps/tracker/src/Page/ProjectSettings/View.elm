@@ -71,7 +71,7 @@ generalTab settings model d =
             Remote.Loaded [ Select.option "workspace" (T.visibilityWorkspace l), Select.option "private" (T.visibilityPrivate l) ]
     in
     Layout.stack [ Layout.gap 6 ]
-        [ FormLayout.view [ FormLayout.id "project-form", FormLayout.onSubmit Save, FormLayout.saving saving ]
+        [ FormLayout.view [ FormLayout.id "project-form", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings settings ]
             [ Form.summary v
             , FormLayout.section (CopyProject.projectSection l)
                 (T.generalHint l)
@@ -84,7 +84,7 @@ generalTab settings model d =
                 ]
             , FormLayout.unsavedFlag [ FormLayout.settings settings ] (Form.isDirty model.form)
             , FormLayout.actions
-                [ Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+                [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings settings ] (Form.submission model.form)
                 , Layout.spacer
                 , Button.view [ Button.id "project-save", Button.primary, Button.submit, Button.loading saving, Button.disabled d.project.archived, Button.settings settings ] (Copy.save l)
                 ]

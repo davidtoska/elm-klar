@@ -5,6 +5,7 @@ module Page.Projects exposing
     , isDirty
     , isMissing
     , overlays
+    , typed
     , update
     , view
     )
@@ -95,7 +96,7 @@ init ctx target draft =
             load { projects = Remote.NotAsked, search = SearchInput.init "projects-search", view = Active }
 
         ProjectsCreate ->
-            wrap Creating NewMsg (ProjectNew.init ctx)
+            wrap Creating NewMsg (ProjectNew.init ctx draft)
 
         ProjectsOverview key ->
             wrap Overview OverviewMsg (Project.init ctx key)
@@ -104,7 +105,7 @@ init ctx target draft =
             wrap Settings SettingsMsg (ProjectSettings.init ctx key tab draft)
 
         ProjectsWorkflow key ->
-            wrap Workflow WorkflowMsg (WorkflowEdit.init ctx key)
+            wrap Workflow WorkflowMsg (WorkflowEdit.init ctx key draft)
 
         ProjectsRoadmap key ->
             wrap Roadmap RoadmapMsg (Roadmap.init ctx key)
@@ -271,6 +272,24 @@ isMissing model =
 
         ReleasePrint page ->
             Api.isMissing page.detail
+
+
+{-| What is typed and not saved, on the pages that take it back after a sign-in.
+-}
+typed : Model -> Maybe E.Value
+typed model =
+    case model of
+        Settings page ->
+            ProjectSettings.typed page
+
+        Workflow page ->
+            WorkflowEdit.typed page
+
+        Creating page ->
+            ProjectNew.typed page
+
+        _ ->
+            Nothing
 
 
 {-| Whether the page holds unsaved work (the workflow editor, the new project), for the leave guard.

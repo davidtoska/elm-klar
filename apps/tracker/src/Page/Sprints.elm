@@ -11,6 +11,7 @@ backlog to pick from, start and close) and the create and edit form.
 -}
 
 import Api exposing (Failure, Issue, Page, Sprint)
+import Api.Paging
 import Context exposing (Context)
 import Copy
 import Copy.Project as Copy
@@ -160,7 +161,7 @@ follow model step =
 
 listPath : ServerList.Request -> String
 listPath request =
-    Api.listUrl "sprints"
+    Api.Paging.listUrl "sprints"
         { sort =
             List.head request.query.sort
                 |> Maybe.map (\( column, direction ) -> ( Table.columnName column, direction == Table.Ascending ))
@@ -282,7 +283,7 @@ update ctx msg model =
         ReportMsg inner ->
             let
                 ( report, cmd, ended ) =
-                    Report.update inner model.report
+                    Report.update (Settings.locale ctx.settings) inner model.report
             in
             ( { model | report = report }
             , Cmd.map ReportMsg cmd
@@ -572,11 +573,6 @@ messages =
 withoutEvent : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, Maybe Event )
 withoutEvent ( model, cmd ) =
     ( model, cmd, Nothing )
-
-
-failureText : Failure -> String
-failureText failure =
-    String.join " " (failure.message :: failure.details)
 
 
 lifecycle : String -> Model -> ( Model, Cmd Msg, Maybe Event )

@@ -30,18 +30,21 @@ type alias Context =
 
 {-| What a page asks Main to do: say what was done (`Notify`) or why it was refused (`Refused`, a red
 toast that is in view wherever the page is scrolled), go to an address, write the query of the list into the
-address, keep a form's draft across a sign-in, or leave the session. `RefreshCounts` asks for the
-numbers of the navigation at once, `WorkIn` makes a project the current one, `OpenIssueForm` opens the full form with what was typed.
+address, or leave the session. `RefreshCounts` asks for the
+numbers of the navigation at once, `RefusalOver` takes the red toast away after a success that says nothing itself
+(`Notify` does it too), `NoticeOver` the success above the page when the page says a refusal in its own toast,
+`WorkIn` makes a project the current one, `OpenIssueForm` opens the full form with what was typed.
 -}
 type Out
     = Notify String
     | Refused String
+    | RefusalOver
+    | NoticeOver
     | Go Route
     | SessionEnded
     | ReplaceQuery String
     | ReplaceAddress String
     | PushAddress String
-    | KeepDraft E.Value
     | RefreshViews
     | RefreshCounts
     | WorkIn String

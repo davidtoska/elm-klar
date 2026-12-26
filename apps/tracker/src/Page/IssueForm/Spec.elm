@@ -7,6 +7,7 @@ module Page.IssueForm.Spec exposing
     , fields
     , fill
     , form
+    , fresh
     , fromValues
     , isQuick
     , quickDraft
@@ -105,6 +106,16 @@ form =
 fields : Fields
 fields =
     Form.fields form
+
+
+{-| What the form starts as: a new issue is a task of medium priority.
+-}
+fresh : Form.State ()
+fresh =
+    Form.init form
+        |> Form.set fields.issueType (Just "task")
+        |> Form.set fields.priority (Just "medium")
+        |> Form.markClean
 
 
 {-| Load a record into a form (edit).

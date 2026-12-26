@@ -193,3 +193,96 @@ test('a new sprint starts with the next number and the period after the last one
   assert.deepEqual([saved.startDate, saved.endDate, saved.capacity], [next.startDate, next.endDate, next.capacity]);
   assert.deepEqual(problems(page, expected), []);
 });
+
+// The cookie goes as when the twelve hours have passed; the page finds out by itself or by the next request.
+async function sessionEnds(act = async () => {}) {
+  await page.send('Network.clearBrowserCookies');
+  await act();
+  await page.wait('!!document.querySelector("#login-email")', 'the sign-in page');
+}
+async function signBackIn(person) {
+  await page.text('#login-email', person.email);
+  await page.click('input[type=password]');
+  await page.send('Input.insertText', { text: person.password });
+  await page.click('#sign-in');
+  await page.wait('!document.querySelector("#login-email")', 'the app after sign-in');
+}
+const holds = (selector, text) => page.wait(`document.querySelector(${JSON.stringify(selector)})?.value === ${JSON.stringify(text)}`, `${selector} with "${text}"`);
+
+test('a comment and a description survive the end of the session, for the same person only (tracker-g1-2)', { timeout: 300000 }, async () => {
+  await signedInAs(people.mia);
+  await goto(page, server.url + '/issues/WEB-14');
+  await page.wait('!!document.querySelector("#issue-thread-draft")', 'the comment box');
+  await page.text('#issue-thread-draft', 'Written before the end');
+  await sessionEnds(() => page.click('main button', 'Post comment'));
+  await signBackIn(people.mia);
+  await holds('#issue-thread-draft', 'Written before the end');
+  assert.equal(await page.evaluate('location.pathname'), '/issues/WEB-14');
+
+  // Nothing pressed: the live update finds out.
+  await page.click('#edit-description');
+  await page.wait('!!document.querySelector("#issue-description-editor")', 'the editor');
+  await page.text('#issue-description-editor', 'A better description');
+  await sessionEnds();
+  await signBackIn(people.mia);
+  await holds('#issue-thread-draft', 'Written before the end');
+  await holds('#issue-description-editor', 'A better description');
+
+  // Another person on the same address sees nothing of it.
+  await sessionEnds();
+  await signBackIn(people.ada);
+  await page.wait('!!document.querySelector("#issue-thread-draft")', 'the comment box');
+  assert.equal(await page.evaluate('document.querySelector("#issue-thread-draft").value'), '');
+  assert.equal(await page.evaluate('!!document.querySelector("#issue-description-editor")'), false);
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('the forms keep what was typed when the live update finds that the session is gone (tracker-g1-2)', { timeout: 400000 }, async () => {
+  await signedInAs(people.ada);
+  const forms = [
+    ['/issues/new', '#issue-title', 'A title that waits'],
+    ['/projects/WEB/settings', '#project-form input', 'Web, renamed'],
+    ['/projects/WEB/workflow', '#status-name', 'Waiting'],
+    ['/settings/profile', '#profile-name', 'Ada N.'],
+    ['/projects/new', 'main input', 'NEWP'],
+  ];
+  for (const [route, field, text] of forms) {
+    await goto(page, server.url + route);
+    await page.wait(`!!document.querySelector(${JSON.stringify(field)})`, field);
+    await ready();
+    await page.text(field, text);
+    await sessionEnds();
+    await signBackIn(people.ada);
+    await holds(field, text);
+  }
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('a lost connection is told in Norwegian to who reads Norwegian (tracker-g1-4)', { timeout: 300000 }, async () => {
+  await signedInAs(people.ivar);
+  await page.click('header button', 'Norsk');
+  await see(page, 'Logg ut');
+  try {
+    const english = '/The connection was|Can.t reach|could not be/.test(document.body.innerText)';
+    const steps = [
+      ['/issues', 'main tbody tr', 'Forbindelsen ble brutt.', async () => { await page.click('[id^=issues-rowmenu-][id$=-trigger]'); await page.wait('!!document.querySelector("[role=menuitem]")', 'the menu'); await page.click('[role=menuitem]', 'Tildel meg'); }],
+      ['/issues/WEB-14', '#issue-priority', 'Ikke lagret: Forbindelsen ble brutt.', async () => { await page.click('#issue-priority'); await page.click('[role=option]:not([aria-selected=true])'); }],
+      ['/issues/WEB-15', '#issue-thread-draft', 'Forbindelsen ble brutt.', async () => { await page.text('#issue-thread-draft', 'Uten nett'); await page.click('main button', 'Publiser kommentar'); }],
+      ['/projects/WEB/settings/labels', '#label-name', 'Forbindelsen ble brutt.', async () => { await page.text('#label-name', 'ny'); await page.click('#label-add'); }],
+      ['/projects/WEB/workflow', '#status-name', 'Forbindelsen ble brutt.', async () => { await page.text('#status-name', 'Venter'); await page.click('#workflow-save'); }],
+      ['/triage', '#triage-accept', 'Forbindelsen ble brutt.', () => page.click('#triage-accept')],
+      ['/issues/new', '#issue-title', 'Ingen kontakt med tjenesten', async () => { await page.text('#issue-title', 'Uten nett'); await page.click('#issue-save'); }],
+    ];
+    for (const [route, control, said, act] of steps) {
+      await goto(page, server.url + route);
+      await page.wait(`!!document.querySelector(${JSON.stringify(control)})`, control);
+      await ready();
+      await offline(async () => { await act(); await see(page, said); });
+      assert.equal(await page.evaluate(english), false, `no English on ${route}`);
+    }
+  } finally {
+    await page.click('header button', 'English');
+    await see(page, 'Sign out');
+  }
+  assert.deepEqual(problems(page, expected), []);
+});

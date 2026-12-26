@@ -12,6 +12,7 @@ module Page.Issues.Types exposing
     , presetOf
     , refreshMsg
     , scopeOf
+    , succeeded
     , toastWith
     , today
     , undoMsg
@@ -289,3 +290,27 @@ refreshMsg =
 undoMsg : Msg
 undoMsg =
     UndoNow
+
+
+{-| A change of the person's own that went through.
+-}
+succeeded : Msg -> Bool
+succeeded msg =
+    case msg of
+        Assigned (Ok _) ->
+            True
+
+        Deleted _ (Ok ()) ->
+            True
+
+        Restored (Ok _) ->
+            True
+
+        UndoneBulk (Ok _) ->
+            True
+
+        ViewSaved (Ok ()) ->
+            True
+
+        _ ->
+            False

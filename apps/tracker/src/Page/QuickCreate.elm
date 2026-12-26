@@ -16,6 +16,7 @@ medium priority. The full form is one link away.
 import Api exposing (Failure)
 import Context exposing (Context)
 import Copy
+import Copy.Failure
 import Copy.IssueForm as CopyForm
 import Dict
 import Discard
@@ -24,6 +25,7 @@ import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
@@ -243,7 +245,7 @@ update ctx msg model =
             )
 
         Reply (Err failure) ->
-            ( { model | busy = False, problem = Just (firstMessage failure) }
+            ( { model | busy = False, problem = Just (firstMessage (Settings.locale ctx.settings) failure) }
             , Cmd.none
             , if failure.status == 401 then
                 Just Expired
@@ -263,14 +265,14 @@ withoutEvent ( model, cmd ) =
     ( model, cmd, Nothing )
 
 
-firstMessage : Failure -> String
-firstMessage failure =
+firstMessage : Locale -> Failure -> String
+firstMessage l failure =
     case Dict.values failure.fields of
         message :: _ ->
             message
 
         [] ->
-            failure.message
+            Copy.Failure.message l failure
 
 
 overlays : Context -> Model -> List (Overlay Msg)

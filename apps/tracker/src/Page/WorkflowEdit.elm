@@ -4,6 +4,7 @@ module Page.WorkflowEdit exposing
     , init
     , isDirty
     , overlays
+    , typed
     , update
     , view
     )
@@ -12,18 +13,22 @@ module Page.WorkflowEdit exposing
 selected status (name, category, WIP limit, initial mark) and where it can go; right: the live
 diagram. Every edit is a labelled step of a `History`, so undo and redo restore the exact
 previous workflow. Save sends the whole workflow with the project's version; removing a status
-that holds issues opens the remap modal first, and a 409 loads the other lead's version.
+that holds issues opens the remap modal first, and a conflict loads the other lead's version. In an
+archived project the editor is read-only, also when the project is archived while the page is open.
 -}
 
 import Api exposing (Failure, ProjectDetail)
 import Api.Workflow as Flow exposing (Editor, Flow)
 import Context exposing (Context)
 import Copy
+import Copy.Failure
 import Copy.ProjectPages as T
 import Copy.Workflow as W
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -69,6 +74,7 @@ type alias Model =
     , saving : Bool
     , problem : Maybe String
     , keys : Api.KeyBook
+    , draft : Maybe E.Value
     }
 
 
@@ -100,10 +106,11 @@ type Msg
     | CancelRemap
     | Saved (Result Failure Editor)
     | Reload
+    | NoOp
 
 
-init : Context -> String -> ( Model, Cmd Msg )
-init ctx key =
+init : Context -> String -> Maybe E.Value -> ( Model, Cmd Msg )
+init ctx key draft =
     load
         { key = key
         , detail = Remote.NotAsked
@@ -119,6 +126,7 @@ init ctx key =
         , saving = False
         , problem = Nothing
         , keys = Api.newKeyBook ctx.keySeed
+        , draft = draft
         }
 
 
@@ -135,6 +143,42 @@ load model =
 isDirty : Model -> Bool
 isDirty model =
     not (History.isAtSavedPoint model.history)
+
+
+{-| The workflow with the edits that are not saved, kept across a lost session with the version it was made from.
+-}
+typed : Model -> Maybe E.Value
+typed model =
+    case ( isDirty model, Remote.toMaybe model.editor ) of
+        ( True, Just e ) ->
+            Just (E.object (( "version", E.int e.version ) :: Flow.encodeFlow (flow model)))
+
+        _ ->
+            model.draft
+
+
+{-| The kept edits, as one step over the workflow they were made from. When someone else has saved since, theirs
+stands and the page says so.
+-}
+restore : Locale -> Editor -> Model -> Model
+restore l e model =
+    case Maybe.map (D.decodeValue (D.map2 Tuple.pair (D.field "version" D.int) Flow.flowDecoder)) model.draft of
+        Just (Ok ( version, kept )) ->
+            if version == e.version then
+                keepSelection (record (W.workflow l) Nothing kept { model | draft = Nothing })
+
+            else
+                { model | draft = Nothing, problem = Just (W.stale l) }
+
+        _ ->
+            model
+
+
+{-| Nothing in an archived project changes.
+-}
+isLocked : Model -> Bool
+isLocked model =
+    Remote.toMaybe model.detail |> Maybe.map (.project >> .archived) |> Maybe.withDefault False
 
 
 flow : Model -> Flow
@@ -184,6 +228,9 @@ update ctx msg model =
             ( m, Cmd.none, Nothing )
     in
     case msg of
+        NoOp ->
+            plain model
+
         Reload ->
             let
                 ( next, cmd ) =
@@ -195,7 +242,7 @@ update ctx msg model =
             ( { model | detail = Remote.settle model.detail (Result.mapError Api.failureProblem result) }, Cmd.none, expired result )
 
         GotEditor (Ok e) ->
-            plain (fresh e model)
+            plain (restore l e (fresh e model))
 
         GotEditor (Err failure) ->
             ( { model | editor = Remote.settle model.editor (Err (Api.failureProblem failure)) }, Cmd.none, expired (Err failure) )
@@ -319,7 +366,7 @@ update ctx msg model =
                     plain model
 
         GotTemplates (Err failure) ->
-            ( { model | problem = Just failure.message }, Cmd.none, expired (Err failure) )
+            ( { model | problem = Just (Copy.Failure.message l failure) }, Cmd.none, expired (Err failure) )
 
         Save ->
             case model.editor of
@@ -380,19 +427,26 @@ update ctx msg model =
             ( fresh e { model | saving = False, problem = Nothing, keys = Api.keyDone model.keys }, Cmd.none, Just (Event.Told (W.saved l)) )
 
         Saved (Err failure) ->
-            if failure.status == 409 then
-                -- Another lead saved first: load theirs; this person's edits stay in the undo history.
+            if failure.code == "projectArchived" then
+                -- Archived while the page was open: the project is read again, which locks the editor and its buttons.
+                ( { model | saving = False, problem = Just (problemText l failure) }
+                , Cmd.batch [ Api.get ("projects/" ++ model.key) Api.projectDetailDecoder GotDetail, Klar.focus "workflow-problem" NoOp ]
+                , Nothing
+                )
+
+            else if failure.status == 409 then
+                -- Another lead saved first: load theirs.
                 ( { model | saving = False, problem = Just (W.stale l) }, Api.get ("projects/" ++ model.key ++ "/workflow") Flow.editorDecoder GotEditor, Nothing )
 
             else
-                ( { model | saving = False, problem = Just (problemText failure) }, Cmd.none, expired (Err failure) )
+                ( { model | saving = False, problem = Just (problemText l failure) }, Cmd.none, expired (Err failure) )
 
 
-problemText : Failure -> String
-problemText failure =
+problemText : Locale -> Failure -> String
+problemText l failure =
     case Dict.values failure.fields of
         [] ->
-            failure.message
+            Copy.Failure.message l failure
 
         list ->
             String.join " " list
@@ -491,37 +545,44 @@ editorView settings model _ =
         problems =
             Workflow.problems f
 
+        locked =
+            isLocked model
+
         menus =
             [ Menubar.menu (W.workflow l)
-                [ Menu.item (W.save l) Save
+                [ Menu.item (W.save l) Save |> disabledUnless (not locked)
                 , Menu.item (W.discard l) Discard
-                , Menu.item (W.resetTemplate l) ResetTemplate
+                , Menu.item (W.resetTemplate l) ResetTemplate |> disabledUnless (not locked)
                 ]
             , Menubar.menu (W.edit l)
-                [ Menu.item (labelled (W.undo l) (History.undoLabel model.history)) Undo |> disabledUnless (History.canUndo model.history)
-                , Menu.item (labelled (W.redo l) (History.redoLabel model.history)) Redo |> disabledUnless (History.canRedo model.history)
+                [ Menu.item (labelled (W.undo l) (History.undoLabel model.history)) Undo |> disabledUnless (not locked && History.canUndo model.history)
+                , Menu.item (labelled (W.redo l) (History.redoLabel model.history)) Redo |> disabledUnless (not locked && History.canRedo model.history)
                 , Menu.separator
-                , Menu.item (W.addStatus l) AddStatus
-                , Menu.item (W.removeStatus l) RemoveStatus
+                , Menu.item (W.addStatus l) AddStatus |> disabledUnless (not locked)
+                , Menu.item (W.removeStatus l) RemoveStatus |> disabledUnless (not locked)
                 ]
             , Menubar.menu (W.view l)
                 [ Menu.checkItem (W.showDiagram l) model.diagram ToggleDiagram
-                , Menu.checkItem (W.strict l) (f.mode == "strict") (SetMode "strict")
-                , Menu.checkItem (W.free l) (f.mode == "free") (SetMode "free")
+                , Menu.checkItem (W.strict l) (f.mode == "strict") (SetMode "strict") |> disabledUnless (not locked)
+                , Menu.checkItem (W.free l) (f.mode == "free") (SetMode "free") |> disabledUnless (not locked)
                 ]
             ]
     in
     Layout.stack [ Layout.gap 4 ]
         [ Layout.row [ Layout.gap 3, Layout.alignCenter, Layout.wrap ]
             [ Menubar.view BarMsg [ Menubar.ariaLabel (W.workflowMenu l), Menubar.menus menus, Menubar.settings settings ] model.bar
-            , History.controls [ History.settings settings ] { onUndo = Undo, onRedo = Redo } model.history
+            , if locked then
+                Html.text ""
+
+              else
+                History.controls [ History.settings settings ] { onUndo = Undo, onRedo = Redo } model.history
             , Layout.spacer
             , if isDirty model then
                 Html.text (W.unsaved l)
 
               else
                 Html.text ""
-            , Button.view [ Button.id "workflow-save", Button.primary, Button.onClick Save, Button.loading model.saving, Button.disabled (not (List.isEmpty problems)), Button.settings settings ] (W.save l)
+            , Button.view [ Button.id "workflow-save", Button.primary, Button.onClick Save, Button.loading model.saving, Button.disabled (locked || not (List.isEmpty problems)), Button.settings settings ] (W.save l)
             ]
         , case model.problem of
             Just text ->
@@ -533,14 +594,14 @@ editorView settings model _ =
             Html.text ""
 
           else
-            Alert.view [ Alert.tone Theme.Warning, Alert.id "workflow-problems", Alert.settings settings ] (String.join " " (List.map (problemSentence l f) problems))
+            Alert.view [ Alert.tone Theme.Warning, Alert.id "workflow-problems", Alert.settings settings ] (String.join " " (List.map (W.problemSentence l f) problems))
         , Layout.grid [ Layout.columns 3, Layout.minColumn 280, Layout.gap 4 ]
             [ Card.view [ Card.title (W.statuses l) ]
                 [ Sortable.view SortMsg
-                    [ Sortable.ariaLabel (W.statuses l), Sortable.moveButtons, Sortable.settings settings ]
+                    [ Sortable.ariaLabel (W.statuses l), Sortable.moveButtons, Sortable.disabled locked, Sortable.settings settings ]
                     model.sortable
                     (List.map (statusItem settings model) f.statuses)
-                , Button.view [ Button.id "workflow-add-status", Button.onClick AddStatus, Button.settings settings ] (W.addStatus l)
+                , Button.view [ Button.id "workflow-add-status", Button.onClick AddStatus, Button.disabled locked, Button.settings settings ] (W.addStatus l)
                 ]
             , selectedView settings model f
             , if model.diagram then
@@ -610,6 +671,9 @@ selectedView settings model f =
     let
         l =
             Settings.locale settings
+
+        locked =
+            isLocked model
     in
     case List.filter (\s -> Just s.key == model.selected) f.statuses |> List.head of
         Nothing ->
@@ -618,33 +682,34 @@ selectedView settings model f =
         Just s ->
             Card.view [ Card.title s.name ]
                 [ Layout.stack [ Layout.gap 3 ]
-                    [ TextInput.view [ TextInput.id "status-name", TextInput.label (W.statusName l), TextInput.value s.name, TextInput.onInput (Rename s.key), TextInput.settings settings ]
+                    [ TextInput.view [ TextInput.id "status-name", TextInput.label (W.statusName l), TextInput.value s.name, TextInput.onInput (Rename s.key), TextInput.readOnly locked, TextInput.settings settings ]
                     , SegmentedControl.view
                         [ SegmentedControl.options (List.map (\c -> SegmentedControl.option c (W.categoryName l c)) [ "todo", "doing", "done" ])
                         , SegmentedControl.selected s.category
                         , SegmentedControl.onChange (SetCategory s.key)
                         , SegmentedControl.label (W.category l)
                         , SegmentedControl.id "status-category"
+                        , SegmentedControl.readOnly locked
                         , SegmentedControl.settings settings
                         ]
                     , if s.category == "done" then
                         Html.text ""
 
                       else
-                        NumberInput.view LimitMsg [ NumberInput.label (W.wipLimit l), NumberInput.min 1, NumberInput.max 50, NumberInput.settings settings ] model.limit
-                    , Checkbox.view [ Checkbox.id "status-initial", Checkbox.label (W.initial l), Checkbox.checked s.initial, Checkbox.onCheck (\_ -> MakeInitial s.key) ]
+                        NumberInput.view LimitMsg [ NumberInput.label (W.wipLimit l), NumberInput.min 1, NumberInput.max 50, NumberInput.readOnly locked, NumberInput.settings settings ] model.limit
+                    , Checkbox.view [ Checkbox.id "status-initial", Checkbox.label (W.initial l), Checkbox.checked s.initial, Checkbox.onCheck (\_ -> MakeInitial s.key), Checkbox.readOnly locked ]
                     , if f.mode == "strict" then
-                        targetsView settings f s
+                        targetsView settings locked f s
 
                       else
                         Html.text ""
-                    , Button.view [ Button.id "workflow-remove-status", Button.onClick RemoveStatus, Button.danger, Button.settings settings ] (W.removeStatus l)
+                    , Button.view [ Button.id "workflow-remove-status", Button.onClick RemoveStatus, Button.disabled locked, Button.danger, Button.settings settings ] (W.removeStatus l)
                     ]
                 ]
 
 
-targetsView : Settings -> Flow -> Flow.Status -> Html Msg
-targetsView settings f s =
+targetsView : Settings -> Bool -> Flow -> Flow.Status -> Html Msg
+targetsView settings locked f s =
     let
         l =
             Settings.locale settings
@@ -660,6 +725,7 @@ targetsView settings f s =
                     , Checkbox.label other.name
                     , Checkbox.checked (existing /= Nothing)
                     , Checkbox.onCheck (Target s.key other.key)
+                    , Checkbox.readOnly locked
                     ]
                 , case existing of
                     Just t ->
@@ -668,6 +734,7 @@ targetsView settings f s =
                             , TextInput.label (W.transitionName l other.name)
                             , TextInput.value t.name
                             , TextInput.onInput (NameTarget s.key other.key)
+                            , TextInput.readOnly locked
                             , TextInput.settings settings
                             ]
 
@@ -679,35 +746,6 @@ targetsView settings f s =
         (Html.strong [] [ Html.text (W.transitionsOf l s.name) ]
             :: List.map row (List.filter (\o -> o.key /= s.key) f.statuses)
         )
-
-
-problemSentence : Locale -> Flow -> Workflow.Problem -> String
-problemSentence l f problem =
-    let
-        nameOf key =
-            List.filter (\s -> s.key == key) f.statuses |> List.head |> Maybe.map .name |> Maybe.withDefault key
-    in
-    case problem of
-        Workflow.StatusCount ->
-            Copy.pick l "A workflow has 2 to 12 statuses." "En arbeidsflyt har 2 til 12 statuser."
-
-        Workflow.NeedsTodoAndDone ->
-            Copy.pick l "A workflow needs at least one to-do and one done status." "En arbeidsflyt trenger minst én status i kategorien Å gjøre og én i kategorien Ferdig."
-
-        Workflow.OneInitial ->
-            Copy.pick l "Mark exactly one status as the initial one." "Merk nøyaktig én status som startstatus."
-
-        Workflow.EmptyName _ ->
-            Copy.pick l "Every status needs a name." "Hver status trenger et navn."
-
-        Workflow.LimitOnDone key ->
-            Copy.pick l (nameOf key ++ " is done and has no WIP limit.") (nameOf key ++ " er ferdig og har ingen WIP-grense.")
-
-        Workflow.LimitRange key ->
-            Copy.pick l ("The WIP limit of " ++ nameOf key ++ " is 1 to 50.") ("WIP-grensen til " ++ nameOf key ++ " er 1 til 50.")
-
-        Workflow.Unreachable key ->
-            Copy.pick l (nameOf key ++ " cannot be reached from the initial status.") (nameOf key ++ " kan ikke nås fra startstatusen.")
 
 
 overlays : Context -> Model -> List (Overlay Msg)

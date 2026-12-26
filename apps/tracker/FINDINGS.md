@@ -70,6 +70,20 @@ From the third final test of the same day, all four in the app and fixed there:
 - A form wired by hand instead of with `Klar.Form` leaves the focus on the button after a refused save, unless the page sends
   `FormLayout.focusSummary` or `Klar.focus` itself (tracker-f3-4).
 
+From the closing test (26 Dec):
+
+- A 409 has more than one reason. The workflow editor read every 409 as "someone else saved first" and dropped the change; it now
+  asks for the code (`projectArchived`) before it says why (tracker-g1-1).
+- "Keep the draft on a 401" was a line in each page, and the pages without the line lost the text; the live poll ended the session
+  past all of them. One place (`Driver.endSession`) now asks the open page what is typed (tracker-g1-2).
+- LIBRARY, trap: `Submission.view`, `FormLayout.status` and `FormLayout.view` without `FormLayout.settings` compile and speak English
+  on a Norwegian page ("Can't reach the service"), as `unsavedFlag` does. It stood so in five forms here, and `klar-lint` does not name it
+  (tracker-g1-4).
+- LIBRARY: when new data moves a row of a `Table`, the control that had the keyboard in that row loses it: the focus falls to the page.
+  Focus the menu button of the seventh row of `/issues`, let another person change that issue and wait for the live update: the row
+  goes to the top and `document.activeElement` is `BODY`. The app no longer asks for the list after a version conflict
+  (tracker-g1-5), but the live update still does this, also after one's own change.
+
 ## Open
 
 1. **Icon names cannot be searched from the module reference.** I guessed `Icon.listChecks`

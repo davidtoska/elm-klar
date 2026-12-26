@@ -24,6 +24,7 @@ import Api.Sprint as ApiSprint exposing (Item, Report)
 import Context exposing (Context)
 import Copy
 import Copy.Count as Count
+import Copy.Failure
 import Copy.Sprint as CopySprint
 import Copy.SprintReport as T
 import Html exposing (Html)
@@ -141,8 +142,8 @@ expired failure =
     failure.status == 401
 
 
-update : Msg -> Model -> Update
-update msg model =
+update : Locale -> Msg -> Model -> Update
+update l msg model =
     case msg of
         ReportReply generation result ->
             if generation /= model.generation then
@@ -264,7 +265,7 @@ update msg model =
                     Err failure ->
                         ( { model
                             | startDialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.startDialog
-                            , problem = Just (String.join " " (failure.message :: failure.details))
+                            , problem = Just (Copy.Failure.withDetails l failure)
                           }
                         , Cmd.none
                         , expired failure

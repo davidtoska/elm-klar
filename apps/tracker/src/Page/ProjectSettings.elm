@@ -3,6 +3,7 @@ module Page.ProjectSettings exposing
     , Msg
     , init
     , overlays
+    , typed
     , update
     , view
     )
@@ -15,6 +16,7 @@ projects only; anyone else gets the No access page.
 import Api exposing (Failure, Label, ProjectDetail)
 import Context exposing (Context)
 import Copy
+import Copy.Failure
 import Copy.ProjectPages as T
 import Dict
 import Html exposing (Html)
@@ -180,7 +182,7 @@ update ctx msg model =
                 ( state, cmd ) =
                     Form.finish ticket (Err error) form model.form
             in
-            ( { model | form = state }, Cmd.map FormMsg cmd, expiredWith (General.draftOf model.form) failure )
+            ( { model | form = state }, Cmd.map FormMsg cmd, expired failure )
 
         AskArchive ->
             let
@@ -288,7 +290,7 @@ update ctx msg model =
                 ( { model | unassignDialog = dialog }, Cmd.map UnassignDialogMsg cmd, Nothing )
 
             else
-                ( { model | problem = Just failure.message, unassignDialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.unassignDialog }
+                ( { model | problem = Just (Copy.Failure.message l failure), unassignDialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.unassignDialog }
                 , Cmd.none
                 , expired failure
                 )
@@ -402,10 +404,21 @@ update ctx msg model =
             ( model, Cmd.none, Nothing )
 
         LabelChanged _ (Err failure) ->
-            ( { model | problem = Just failure.message, deleteDialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.deleteDialog }
+            ( { model | problem = Just (Copy.Failure.message l failure), deleteDialog = ConfirmDialog.setFailed (Api.failureProblem failure) model.deleteDialog }
             , Cmd.none
             , expired failure
             )
+
+
+{-| What is typed in the general form and not saved, kept across a lost session.
+-}
+typed : Model -> Maybe E.Value
+typed model =
+    if Form.isDirty model.form then
+        Just (General.draftOf model.form)
+
+    else
+        model.draft
 
 
 {-| The keyboard goes to this element: the button that had it is gone or disabled.
@@ -474,15 +487,6 @@ put model path body toMsg =
     , Api.send { method = "PUT", path = path, body = Just body, key = Just key } Api.projectDetailDecoder toMsg
     , Nothing
     )
-
-
-expiredWith : E.Value -> Failure -> Maybe Event
-expiredWith draft failure =
-    if failure.status == 401 then
-        Just (Event.ExpiredWith draft)
-
-    else
-        Nothing
 
 
 expired : Failure -> Maybe Event

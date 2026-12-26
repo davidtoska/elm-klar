@@ -7,6 +7,7 @@ under the control, and a 409 that opens the conflict view (or marks the field).
 import Api exposing (Failure, IssueDetail)
 import Context exposing (Context, Out)
 import Copy
+import Copy.Failure
 import Copy.IssuePage as IP
 import Dict
 import Klar
@@ -100,12 +101,12 @@ failed ctx generation change failure model =
                 conflicted ctx generation change current model
 
             Nothing ->
-                ( { model | saves = Dict.insert change.field (Failed failure.message) model.saves }, Cmd.none, [] )
+                ( { model | saves = Dict.insert change.field (Failed (Copy.Failure.message (Settings.locale ctx.settings) failure)) model.saves }, Cmd.none, [] )
 
     else
         let
             message =
-                Dict.get change.field failure.fields |> Maybe.withDefault failure.message
+                Dict.get change.field failure.fields |> Maybe.withDefault (Copy.Failure.message (Settings.locale ctx.settings) failure)
 
             moved =
                 { model

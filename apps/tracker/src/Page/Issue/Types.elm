@@ -6,6 +6,7 @@ module Page.Issue.Types exposing
     , canEdit
     , canEditText
     , commentChanged
+    , descriptionChanged
     , isDirty
     , pageShortcuts
     , statusNameOf

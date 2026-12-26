@@ -16,6 +16,7 @@ import Api.Admin as Wire exposing (User)
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Admin as Text
+import Copy.Failure
 import Dict exposing (Dict)
 import Discard
 import Html exposing (Html)
@@ -28,6 +29,7 @@ import Klar.EmptyState as EmptyState
 import Klar.Form.Layout as FormLayout
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Modal as Modal
 import Klar.Overlay as Overlay exposing (Overlay)
@@ -351,7 +353,7 @@ update ctx msg model =
             )
 
         Saved _ (Err failure) ->
-            ( { model | busy = False, errors = problemFields failure }, FormLayout.focusSummary formId NoOp, expired (Err failure) )
+            ( { model | busy = False, errors = problemFields l failure }, FormLayout.focusSummary formId NoOp, expired (Err failure) )
 
         FocusField id ->
             ( model, Klar.focus id NoOp, [] )
@@ -427,7 +429,7 @@ update ctx msg model =
 
             else
                 -- Switched on again, which asks nothing: there is no dialog to say it in.
-                ( { model | keys = Api.keyDone model.keys }, Cmd.none, [ Refused failure.message ] )
+                ( { model | keys = Api.keyDone model.keys }, Cmd.none, [ Refused (Copy.Failure.message l failure) ] )
 
 
 formId : String
@@ -443,10 +445,10 @@ problems model =
         |> List.filterMap (\name -> Dict.get name model.errors |> Maybe.map (\message -> { field = "user-" ++ name, message = message }))
 
 
-problemFields : Failure -> Dict String String
-problemFields failure =
+problemFields : Locale -> Failure -> Dict String String
+problemFields l failure =
     if Dict.isEmpty failure.fields then
-        Dict.singleton "name" failure.message
+        Dict.singleton "name" (Copy.Failure.message l failure)
 
     else
         failure.fields

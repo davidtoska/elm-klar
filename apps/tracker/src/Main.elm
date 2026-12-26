@@ -9,6 +9,7 @@ import Api exposing (Session)
 import AppView
 import Browser
 import Browser.Navigation as Nav
+import Copy.Failure
 import Driver exposing (addressOfTarget, carryOut, clearPages, endSession, enterRoute, guardAccount, guardForm, guardIssue, guardProjects, guardWorkspace, listKeysAfter, listReturnAfter, loadViews, step, storeProject, trackProject, withNav)
 import Events
 import Json.Decode as D
@@ -224,7 +225,8 @@ update msg model =
             )
 
         SignedOutReply _ ->
-            ( endSession model, Cmd.none )
+            -- The person chose to leave: nothing waits for them.
+            endSession model |> (\out -> ( { out | draft = Nothing }, Cmd.none ))
 
         UserMenuMsg inner ->
             let
@@ -260,7 +262,7 @@ update msg model =
                 ( next, Cmd.batch [ cmd, Nav.replaceUrl model.key (Route.href (Navigation.home session)) ] )
 
         SwitchedUser (Err failure) ->
-            Driver.sayRefused failure.message model
+            Driver.sayRefused (Copy.Failure.message (localeOf model) failure) model
 
         IssuesMsg inner ->
             step .issues (\p s -> { s | issues = Just p }) IssuesMsg Issues.update inner model
@@ -572,6 +574,7 @@ signedIn session model0 =
                             , settings = Preferences.withSession session model.settings
                             , signIn = SignIn.clear model.signIn
                             , notice = Nothing
+                            , refusals = Toast.dismiss "refusal" model.refusals
                         }
                     )
                 )

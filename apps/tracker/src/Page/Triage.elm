@@ -19,6 +19,7 @@ import Api.Triage as Wire exposing (Item, Queue)
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Discussion as D
+import Copy.Failure
 import Copy.Triage as T
 import Dict
 import Html exposing (Html)
@@ -407,7 +408,7 @@ update ctx msg model =
                 )
 
         Patched _ (Err failure) ->
-            refused failure model
+            refused l failure model
 
         Accept id ->
             quiet (act id Accepted model)
@@ -506,13 +507,13 @@ update ctx msg model =
 
         Done _ Declined (Err failure) ->
             if failure.status == 422 then
-                ( { model | busy = False, keys = Api.keyDone model.keys, reasonProblem = Just (Dict.get "comment" failure.fields |> Maybe.withDefault failure.message) }, Klar.focus "triage-reason" Focused, [] )
+                ( { model | busy = False, keys = Api.keyDone model.keys, reasonProblem = Just (Dict.get "comment" failure.fields |> Maybe.withDefault (Copy.Failure.message l failure)) }, Klar.focus "triage-reason" Focused, [] )
 
             else
-                refused failure { model | reasonProblem = Just failure.message }
+                refused l failure { model | reasonProblem = Just (Copy.Failure.message l failure) }
 
         Done _ _ (Err failure) ->
-            refused failure model
+            refused l failure model
 
         DismissProblem ->
             quiet ( { model | problem = Nothing }, Cmd.none )
@@ -550,15 +551,15 @@ orElse second first =
 {-| A write the server refused: say why, put the controls back, and read the queue again when somebody
 else has changed or handled the issue. A lost connection keeps the write key for the next try.
 -}
-refused : Failure -> Model -> ( Model, Cmd Msg, List Out )
-refused failure model =
+refused : Locale -> Failure -> Model -> ( Model, Cmd Msg, List Out )
+refused l failure model =
     let
         back =
             current model |> Maybe.map (\item -> controls item.issue model) |> Maybe.withDefault model
     in
     ( { back
         | busy = False
-        , problem = Just failure.message
+        , problem = Just (Copy.Failure.message l failure)
         , keys =
             if failure.status == 0 then
                 model.keys

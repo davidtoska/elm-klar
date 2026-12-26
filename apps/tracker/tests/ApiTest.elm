@@ -1,12 +1,16 @@
 module ApiTest exposing (suite)
 
 import Api
+import Api.Paging
+import Copy.Failure
 import Dict
 import Expect
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Form.Submission as Submission
+import Klar.Locale as Locale
 import Klar.Remote as Remote
+import Set
 import Test exposing (Test, describe, test)
 import Time
 import Url.Builder
@@ -15,6 +19,22 @@ import Url.Builder
 failure : Int -> Dict.Dict String String -> Api.Failure
 failure status fields =
     { status = status, code = "x", message = "m", fields = fields, details = [], body = E.null }
+
+
+unanswered : String -> Api.Failure
+unanswered code =
+    { status =
+        if code == "server" then
+            502
+
+        else
+            0
+    , code = code
+    , message = "m"
+    , fields = Dict.empty
+    , details = []
+    , body = E.null
+    }
 
 
 request : { sort : Maybe ( String, Bool ), page : Int, pageSize : Int, search : String }
@@ -32,15 +52,15 @@ suite =
     describe "Api"
         [ describe "listUrl"
             [ test "sort, direction, page and page size" <|
-                \_ -> Expect.equal "issues?sort=updated&dir=desc&page=2&pageSize=25" (Api.listUrl "issues" request [])
+                \_ -> Expect.equal "issues?sort=updated&dir=desc&page=2&pageSize=25" (Api.Paging.listUrl "issues" request [])
             , test "ascending" <|
-                \_ -> Expect.equal "issues?sort=key&dir=asc&page=1&pageSize=50" (Api.listUrl "issues" { request | sort = Just ( "key", True ), page = 1, pageSize = 50 } [])
+                \_ -> Expect.equal "issues?sort=key&dir=asc&page=1&pageSize=50" (Api.Paging.listUrl "issues" { request | sort = Just ( "key", True ), page = 1, pageSize = 50 } [])
             , test "no sort leaves out both parameters" <|
-                \_ -> Expect.equal "issues?page=2&pageSize=25" (Api.listUrl "issues" { request | sort = Nothing } [])
+                \_ -> Expect.equal "issues?page=2&pageSize=25" (Api.Paging.listUrl "issues" { request | sort = Nothing } [])
             , test "a search is added and escaped" <|
-                \_ -> Expect.equal "issues?sort=updated&dir=desc&page=2&pageSize=25&q=a%20b" (Api.listUrl "issues" { request | search = "a b" } [])
+                \_ -> Expect.equal "issues?sort=updated&dir=desc&page=2&pageSize=25&q=a%20b" (Api.Paging.listUrl "issues" { request | search = "a b" } [])
             , test "filters follow the paging" <|
-                \_ -> Expect.equal "issues?page=2&pageSize=25&project=WEB" (Api.listUrl "issues" { request | sort = Nothing } [ Url.Builder.string "project" "WEB" ])
+                \_ -> Expect.equal "issues?page=2&pageSize=25&project=WEB" (Api.Paging.listUrl "issues" { request | sort = Nothing } [ Url.Builder.string "project" "WEB" ])
             ]
         , describe "toSubmission"
             [ test "a 422 with fields rejects them" <|
@@ -73,6 +93,22 @@ suite =
                 \_ -> Expect.equal (Remote.kind (Api.toProblem (failure 401 Dict.empty))) (Remote.kind (Remote.problem Remote.unauthorized))
             , test "a 404 is not the unauthorized problem" <|
                 \_ -> Expect.notEqual (Remote.kind (Api.toProblem (failure 404 Dict.empty))) (Remote.kind (Remote.problem Remote.unauthorized))
+            , test "the server's own words are the explanation, in the language it chose" <|
+                \_ -> Api.toProblem (failure 409 Dict.empty) |> Remote.detail Locale.nb |> Expect.equal (Just "m")
+            , test "without an answer the component explains it in the reader's language" <|
+                \_ -> Api.toProblem (unanswered "network") |> Remote.detail Locale.nb |> Expect.equal (Remote.detail Locale.nb (Remote.problem Remote.network))
+            ]
+        , describe "Copy.Failure (tracker-g1-4)"
+            [ test "a request without an answer has a sentence in both languages, never the client's own words" <|
+                \_ ->
+                    [ "network", "timeout", "url", "decode", "server" ]
+                        |> List.concatMap (\code -> [ Copy.Failure.message Locale.en (unanswered code), Copy.Failure.message Locale.nb (unanswered code) ])
+                        |> Expect.all
+                            [ Set.fromList >> Set.size >> Expect.equal 10
+                            , List.member "m" >> Expect.equal False
+                            ]
+            , test "what the server says is shown as it is" <|
+                \_ -> Copy.Failure.message Locale.nb (failure 409 Dict.empty) |> Expect.equal "m"
             ]
         , describe "sessionDecoder"
             [ test "the zone of the session has its summer time" <|

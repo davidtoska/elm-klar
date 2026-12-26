@@ -43,6 +43,7 @@ import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Home as Home
 import Page.Issue as Issue
+import Page.Issue.Draft as IssueDraft
 import Page.IssueForm as IssueForm
 import Page.Issues as Issues
 import Page.Logs as Logs
@@ -179,7 +180,7 @@ enterPage ctx model =
             into ViewsMsg (\p s -> { s | views = Just p }) model PageViews.init
 
         IssueRoute issueKey ->
-            into IssueMsg (\p s -> { s | issue = Just p }) model (Issue.init ctx issueKey)
+            into IssueMsg (\p s -> { s | issue = Just p }) (draftTaken model) (Issue.init ctx issueKey |> Tuple.mapFirst (IssueDraft.restore (draftFor model)))
 
         NewIssueRoute ->
             into IssueFormMsg (\p s -> { s | issueForm = Just p }) (draftTaken model) (IssueForm.init ctx IssueForm.Create (draftFor model))
@@ -302,10 +303,16 @@ carryOut requests model =
         (\request ( m, cmd ) ->
             case request of
                 Notify text ->
-                    ( { m | notice = Just text }, cmd )
+                    ( withoutRefusal { m | notice = Just text }, cmd )
 
                 Refused text ->
                     sayRefused text m |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
+
+                RefusalOver ->
+                    ( withoutRefusal m, cmd )
+
+                NoticeOver ->
+                    ( { m | notice = Nothing }, cmd )
 
                 Go route ->
                     ( m, Cmd.batch [ cmd, Nav.pushUrl m.key (Route.href route) ] )
@@ -318,9 +325,6 @@ carryOut requests model =
 
                 ReplaceAddress address ->
                     ( m, Cmd.batch [ cmd, Nav.replaceUrl m.key address ] )
-
-                KeepDraft saved ->
-                    ( { m | draft = Just ( Route.href m.route, saved ) }, cmd )
 
                 ReplaceQuery query ->
                     ( m
@@ -348,7 +352,7 @@ carryOut requests model =
                 OpenIssueForm typed ->
                     let
                         opened =
-                            { m | route = NewIssueRoute, draft = Just ( Route.href NewIssueRoute, typed ) }
+                            { m | route = NewIssueRoute, draft = sessionOf m |> Maybe.map (\s -> { owner = s.user.id, address = Route.href NewIssueRoute, typed = typed }) }
                     in
                     if m.route == NewIssueRoute then
                         -- The form is open already: it starts again with what was typed, at its top (the
@@ -374,11 +378,55 @@ sayRefused text model =
     ( { model | refusals = refusals, notice = Nothing }, Cmd.map RefusalMsg cmd )
 
 
-{-| The cookie is gone or was refused: show the sign-in page on the same address, so that
-signing in returns to it. The page models go, so no data of the last person stays.
+{-| A success answers the refusal before it, which would say the opposite.
+-}
+withoutRefusal : Model -> Model
+withoutRefusal model =
+    { model | refusals = Toast.dismiss "refusal" model.refusals }
+
+
+{-| The cookie is gone or was refused, as a page or the live poll finds out: show the sign-in page on the same
+address, so that signing in returns to it. The page models go, so no data of the last person stays; what was
+typed waits for the same person.
 -}
 endSession : Model -> Model
 endSession model =
+    case sessionOf model of
+        Just session ->
+            signedOut { model | draft = typedOn model |> Maybe.map (\typed -> { owner = session.user.id, address = Route.href model.route, typed = typed }) }
+
+        Nothing ->
+            signedOut model
+
+
+{-| What was typed on the page and not saved, for the pages that can take it back.
+-}
+typedOn : Model -> Maybe E.Value
+typedOn model =
+    case model.route of
+        IssueRoute _ ->
+            model.pages.issue |> Maybe.andThen IssueDraft.typed
+
+        NewIssueRoute ->
+            model.pages.issueForm |> Maybe.andThen IssueForm.typed
+
+        EditIssueRoute _ ->
+            model.pages.issueForm |> Maybe.andThen IssueForm.typed
+
+        ProjectsRoute _ ->
+            model.pages.projects |> Maybe.andThen Projects.typed
+
+        SettingsRoute _ ->
+            model.pages.account |> Maybe.andThen Account.typed
+
+        _ ->
+            Nothing
+
+
+{-| Sign-in, with nothing of the last person on the screen.
+-}
+signedOut : Model -> Model
+signedOut model =
     clearPages { model | live = Live.blank model.seed, session = SignedOut, signIn = SignIn.clear model.signIn, notice = Nothing, guard = LeaveGuard.setDirty () False model.guard }
 
 

@@ -322,7 +322,7 @@ formView ctx model =
         projectOptions =
             Remote.map (List.filter (\p -> not p.archived && (editing || manages ctx p.id)) >> List.map (\p -> Select.option p.id (p.key ++ " · " ++ p.name))) model.projects
     in
-    FormLayout.view [ FormLayout.id "sprint-form", FormLayout.onSubmit Save, FormLayout.saving saving ]
+    FormLayout.view [ FormLayout.id "sprint-form", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings settings ]
         [ Form.summary v
         , FormLayout.section (Copy.sprintSection l)
             (Copy.sprintSectionHint l)
@@ -337,7 +337,7 @@ formView ctx model =
             ]
         , FormLayout.unsavedFlag [ FormLayout.settings settings ] (Form.isDirty model.form)
         , FormLayout.actions
-            [ Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+            [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings settings ] (Form.submission model.form)
             , Layout.spacer
             , Button.view [ Button.id "sprint-save", Button.primary, Button.submit, Button.loading saving, Button.settings settings ] (Copy.save l)
             ]

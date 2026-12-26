@@ -15,6 +15,7 @@ the first is in flight.
 import Api exposing (DemoUser, Failure, Session)
 import Context exposing (Context)
 import Copy
+import Copy.Failure
 import Html exposing (Html)
 import Json.Encode as E
 import Klar
@@ -131,7 +132,7 @@ update ctx msg model =
                             Copy.attemptsFailed (Settings.locale ctx.settings)
 
                          else
-                            failure.message
+                            Copy.Failure.message (Settings.locale ctx.settings) failure
                         )
               }
             , Cmd.none

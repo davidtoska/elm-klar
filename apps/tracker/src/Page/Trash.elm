@@ -13,8 +13,10 @@ when. Restore brings one back; an administrator may delete one for good, after a
 
 import Api exposing (Failure, Page)
 import Api.Flow as Wire exposing (Trashed)
+import Api.Paging
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Failure
 import Copy.Flow as T
 import Html exposing (Html)
 import Json.Decode as D
@@ -89,7 +91,7 @@ follow model step =
 
 path : ServerList.Request -> String
 path request =
-    Api.listUrl "trash"
+    Api.Paging.listUrl "trash"
         { sort =
             List.head request.query.sort
                 |> Maybe.map (\( column, direction ) -> ( Table.columnName column, direction == Table.Ascending ))
@@ -161,7 +163,7 @@ update ctx msg model =
             ( next, Cmd.batch [ cmd, focusBeside row model ], [ Notify (T.restored l row.key) ] )
 
         Restored _ (Err failure) ->
-            ( { model | busy = Nothing, problem = Just failure.message, keys = answered failure model.keys }, Cmd.none, expired (Err failure) )
+            ( { model | busy = Nothing, problem = Just (Copy.Failure.message l failure), keys = answered failure model.keys }, Cmd.none, expired (Err failure) )
 
         AskPurge row ->
             let

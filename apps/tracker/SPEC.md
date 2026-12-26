@@ -72,7 +72,7 @@ Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed 
    toast; breadcrumbs; keys s a p e w m u [ ] and Ctrl+Z. S13 (16 Dec 2026): the comments are a
    `CommentThread` (replies one level deep, Edit and Delete on one's own comments, an admin may delete; a deleted
    comment keeps its place and replies; `@first.last` mentions; issue keys the reader may see are links that open
-   without a page load; paged by 100 with Load more; the draft survives a failure and a 401, one Idempotency-Key per
+   without a page load; paged by 100 with Load more; the draft survives a failure and a 401 (for the same person, until the page is loaded again), one Idempotency-Key per
    unchanged draft); a Relations card (blocks, blocked by, duplicates, relates; the other issue is picked with a
    server search; a cycle is refused on the field; an end the person cannot see is only counted); the triage banner
    of an untriaged issue (Accept, Close as duplicate, Decline with a reason) and the badge "Duplicate of ...";

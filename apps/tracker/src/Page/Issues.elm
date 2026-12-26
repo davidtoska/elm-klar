@@ -25,6 +25,7 @@ import Api.Views as Views
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Bulk as TextB
+import Copy.Failure
 import Copy.IssueForm as CopyForm
 import Copy.Issues as Text
 import Copy.Views as CopyViews
@@ -57,7 +58,7 @@ import Klar.Toast as Toast
 import Page.BulkEdit as BulkEdit
 import Page.IssueFields as Fields
 import Page.Issues.Grid as Grid
-import Page.Issues.Types as Types exposing (Kind(..), Model, Msg(..), Undo(..), fieldsFor, hiddenFields, listId, listParams, openingOf, pageShortcuts, presetOf, scopeOf, toastWith, today)
+import Page.Issues.Types as Types exposing (Kind(..), Model, Msg(..), Undo(..), fieldsFor, hiddenFields, listId, listParams, openingOf, pageShortcuts, presetOf, scopeOf, succeeded, toastWith, today)
 import Route exposing (MyTab(..), Route(..))
 import Ui
 import Url.Builder
@@ -252,7 +253,16 @@ refreshed ctx model =
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
-update ctx msg model =
+update ctx msg model0 =
+    let
+        model =
+            if succeeded msg then
+                -- The refusal of an earlier try is answered.
+                { model0 | toasts = Toast.dismiss "refusal" model0.toasts }
+
+            else
+                model0
+    in
     case msg of
         ListMsg inner ->
             follow ctx model (ServerList.update inner model.list)
@@ -331,7 +341,7 @@ update ctx msg model =
         BulkMsg inner ->
             let
                 ( bulk, cmd, event ) =
-                    BulkEdit.update inner model.bulk
+                    BulkEdit.update (Settings.locale ctx.settings) inner model.bulk
 
                 moved =
                     { model | bulk = bulk }
@@ -368,7 +378,7 @@ update ctx msg model =
                                         Nothing
                                     )
                                 )
-                                reloaded.toasts
+                                (Toast.dismiss "refusal" reloaded.toasts)
                     in
                     ( { reloaded
                         | toasts = toasts
@@ -484,18 +494,7 @@ update ctx msg model =
             )
 
         Assigned (Ok detail) ->
-            ( { model
-                | list =
-                    ServerList.mapRows
-                        (\row ->
-                            if row.id == detail.issue.id then
-                                detail.issue
-
-                            else
-                                row
-                        )
-                        model.list
-              }
+            ( putRow detail.issue model
             , Cmd.none
             , [ Notify (Text.assignedTo (Settings.locale ctx.settings) detail.issue.key) ]
             )
@@ -541,6 +540,24 @@ update ctx msg model =
 
         ReloadViews ->
             ( { model | views = Remote.refresh model.views }, Api.get (Views.listPath (scopeOf model.kind)) Views.listDecoder ViewsReply, [] )
+
+
+{-| The issue as the server has it now, in its place in the list.
+-}
+putRow : Issue -> Model -> Model
+putRow issue model =
+    { model
+        | list =
+            ServerList.mapRows
+                (\row ->
+                    if row.id == issue.id then
+                        issue
+
+                    else
+                        row
+                )
+                model.list
+    }
 
 
 {-| A deleted row goes away with its menu button: the keyboard goes to the row beside it, or to the empty table.
@@ -596,8 +613,9 @@ overlays ctx model =
     ]
 
 
-{-| A change the server refused: a red toast, in view wherever the list is scrolled. After a 409 the rows are old
-(someone changed the issue or archived its project), so the list asks again.
+{-| A change the server refused: a red toast, in view wherever the list is scrolled. A 409 about one issue carries it
+as it is now: its row changes in place, so it does not move away from the keyboard. After any other 409 (the
+project was archived) the list asks again.
 -}
 refuse : Context -> Failure -> Model -> ( Model, Cmd Msg, List Out )
 refuse ctx failure model =
@@ -608,15 +626,20 @@ refuse ctx failure model =
         let
             ( asked, request, outs ) =
                 if failure.status == 409 then
-                    refreshed ctx model
+                    case Remote.extension "current" Api.issueDetailDecoder (Api.toProblem failure) of
+                        Just current ->
+                            ( putRow current.issue model, Cmd.none, [] )
+
+                        Nothing ->
+                            refreshed ctx model
 
                 else
                     ( model, Cmd.none, [] )
 
             ( toasts, cmd ) =
-                Toast.push [ Toast.tone Theme.Danger, Toast.key "refusal", Toast.message failure.message, Toast.settings ctx.settings ] asked.toasts
+                Toast.push [ Toast.tone Theme.Danger, Toast.key "refusal", Toast.message (Copy.Failure.message (Settings.locale ctx.settings) failure), Toast.settings ctx.settings ] asked.toasts
         in
-        ( { asked | toasts = toasts }, Cmd.batch [ request, Cmd.map ToastMsg cmd ], outs )
+        ( { asked | toasts = toasts }, Cmd.batch [ request, Cmd.map ToastMsg cmd ], NoticeOver :: outs )
 
 
 {-| The keys of a selection (s, a, p, l open the bulk edit): they join the root's one list while the page is shown.

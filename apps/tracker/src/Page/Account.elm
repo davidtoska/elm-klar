@@ -3,6 +3,7 @@ module Page.Account exposing
     , Msg
     , init
     , isDirty
+    , typed
     , update
     , view
     )
@@ -15,6 +16,7 @@ import Api exposing (Failure)
 import Api.Live as Wire exposing (Profile)
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Failure
 import Copy.IssueForm as CopyForm
 import Copy.Live as Text
 import Dict exposing (Dict)
@@ -48,7 +50,7 @@ type alias Model =
     , busy : Bool
     , errors : Dict String String
     , conflict : Bool
-    , problem : Maybe ( String, String )
+    , problem : Maybe Failure
     , draft : Maybe E.Value
     , restored : Bool
     , kinds : Remote (Dict String Bool)
@@ -130,11 +132,15 @@ withProfile p model =
     { model | profile = Remote.Loaded p, name = p.name, title = p.title, color = p.color }
 
 
-{-| What the boxes hold, kept across a lost session (Main gives it back at the same address).
+{-| What the boxes hold and is not saved, kept across a lost session (Main gives it back at the same address).
 -}
-draftOf : Model -> E.Value
-draftOf model =
-    E.object [ ( "name", E.string model.name ), ( "title", E.string model.title ), ( "color", E.string model.color ) ]
+typed : Model -> Maybe E.Value
+typed model =
+    if isDirty model then
+        Just (E.object [ ( "name", E.string model.name ), ( "title", E.string model.title ), ( "color", E.string model.color ) ])
+
+    else
+        model.draft
 
 
 {-| The server's copy arrives: a draft that came back over a sign-in is laid over it, once.
@@ -153,18 +159,18 @@ arrived p model =
             withProfile p model
 
 
-{-| A save that did not go through: a lost session keeps the draft, anything else says why under the form.
+{-| A save that did not go through: a lost session ends the page, anything else says why under the form.
 -}
 failed : Failure -> Model -> ( Model, List Out )
 failed failure model =
     if failure.status == 401 then
-        ( { model | busy = False }, [ KeepDraft (draftOf model), SessionEnded ] )
+        ( { model | busy = False }, [ SessionEnded ] )
 
     else if failure.status == 422 && not (Dict.isEmpty failure.fields) then
         ( { model | busy = False, errors = failure.fields }, [] )
 
     else
-        ( { model | busy = False, problem = Just ( failure.code, failure.message ) }, [] )
+        ( { model | busy = False, problem = Just failure }, [] )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -307,8 +313,8 @@ profileView ctx model =
                       else
                         Html.text ""
                     , case model.problem of
-                        Just ( code, message ) ->
-                            Alert.view [ Alert.tone Theme.Danger, Alert.id "profile-problem", Alert.settings settings ] (Text.writeFailed l code message)
+                        Just failure ->
+                            Alert.view [ Alert.tone Theme.Danger, Alert.id "profile-problem", Alert.settings settings ] (Copy.Failure.inForm l failure)
 
                         Nothing ->
                             Html.text ""

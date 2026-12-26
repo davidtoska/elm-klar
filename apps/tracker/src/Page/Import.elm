@@ -16,6 +16,7 @@ import Api exposing (Failure)
 import Api.Import as Wire exposing (Done, Preview, Row)
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Failure
 import Copy.Import as T
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -169,7 +170,7 @@ update ctx msg model =
             )
 
         GotPreview (Err failure) ->
-            failed failure model
+            failed ctx failure model
 
         ChoiceMsg field inner ->
             case Dict.get field model.choices of
@@ -190,7 +191,7 @@ update ctx msg model =
             )
 
         Remapped (Err failure) ->
-            failed failure model
+            failed ctx failure model
 
         GoTo index ->
             if model.busy then
@@ -261,10 +262,10 @@ update ctx msg model =
                         )
 
                     Nothing ->
-                        failed failure model
+                        failed ctx failure model
 
             else
-                failed failure model
+                failed ctx failure model
 
         Again ->
             ( { model | step = ChooseFile, submitted = False, triage = False, problem = Nothing }, Klar.focus "import-file" NoOp, [] )
@@ -289,15 +290,15 @@ expired result =
 
 {-| A refusal is an answer, so the next try is a new write; a lost connection keeps the key.
 -}
-failed : Failure -> Model -> ( Model, Cmd Msg, List Out )
-failed failure model =
+failed : Context -> Failure -> Model -> ( Model, Cmd Msg, List Out )
+failed ctx failure model =
     ( { model
         | busy = False
         , problem =
             Just
                 (case Dict.values failure.fields of
                     [] ->
-                        failure.message
+                        Copy.Failure.message (Settings.locale ctx.settings) failure
 
                     texts ->
                         String.join " " texts

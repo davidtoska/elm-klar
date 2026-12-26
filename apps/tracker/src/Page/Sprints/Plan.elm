@@ -22,6 +22,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Backlog as T
 import Copy.Count as Count
+import Copy.Failure
 import Copy.Sprint as CopySprint
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -162,11 +163,6 @@ expiredOf result =
 
         Ok _ ->
             Nothing
-
-
-failureText : Failure -> String
-failureText failure =
-    String.join " " (failure.message :: failure.details)
 
 
 {-| The usual steps, and the estimate the issue has when that is another number.
@@ -347,7 +343,7 @@ update ctx msg model =
                         ( next, cmd ) =
                             reload generation model
                     in
-                    ( { next | problem = Just (failureText failure) }, cmd, expiredOf result )
+                    ( { next | problem = Just (Copy.Failure.withDetails l failure) }, cmd, expiredOf result )
 
         EstimateMsg id inner ->
             case Dict.get id model.estimates of
@@ -403,7 +399,7 @@ update ctx msg model =
                         ( next, cmd ) =
                             reload generation model
                     in
-                    ( { next | problem = Just (failureText failure) }, cmd, expiredOf result )
+                    ( { next | problem = Just (Copy.Failure.withDetails l failure) }, cmd, expiredOf result )
 
         CapacityMsg user inner ->
             case Dict.get user model.capacity of
@@ -448,7 +444,7 @@ update ctx msg model =
                     ( { saved | keys = Api.keyDone model.keys, notice = Just (T.capacitySaved l) }, Cmd.none, Just Changed )
 
                 Err failure ->
-                    ( { model | problem = Just (failureText failure) }, Cmd.none, expiredOf result )
+                    ( { model | problem = Just (Copy.Failure.withDetails l failure) }, Cmd.none, expiredOf result )
 
         AddSelected ->
             bulkMove ToTable True (Table.selectedIds Ids.int model.table) model
@@ -514,7 +510,7 @@ update ctx msg model =
                     )
 
                 Err failure ->
-                    ( { model | problem = Just (failureText failure) }, Cmd.none, expiredOf result )
+                    ( { model | problem = Just (Copy.Failure.withDetails l failure) }, Cmd.none, expiredOf result )
 
         NoOp ->
             ( model, Cmd.none, Nothing )
