@@ -350,7 +350,7 @@ update msg (State state) =
             )
 
         Choose key ->
-            ( State { state | selected = Just key, pane = DetailPane, recentKeys = KeyBindings.nothingRecent, toggled = Nothing }
+            ( State { state | selected = Just key, pane = DetailPane, focused = Nothing, recentKeys = KeyBindings.nothingRecent, toggled = Nothing }
             , focusShownDetail state.id (Dom.focus (partId state.id "item" key))
             )
 
@@ -358,7 +358,7 @@ update msg (State state) =
             ( State { state | pane = ListPane }, focusRow state.id state.selected )
 
         FocusSelected key ->
-            ( State { state | pane = ListPane }, focusRow state.id key )
+            ( State { state | pane = ListPane, focused = Nothing }, focusRow state.id key )
 
         RowNotDrawn key ->
             -- The answer comes a frame later: by then the application may have selected
@@ -375,7 +375,9 @@ update msg (State state) =
             )
 
         FocusDetail ->
-            ( State { state | pane = DetailPane }, focusShownDetail state.id (Dom.focus (detailId state.id)) )
+            -- The way to the detail takes some frames. The row that had the focus is
+            -- forgotten, so that it does not take it back when new data moved it.
+            ( State { state | pane = DetailPane, focused = Nothing }, focusShownDetail state.id (Dom.focus (detailId state.id)) )
 
         Check keys isChecked ->
             ( State
