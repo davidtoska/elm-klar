@@ -49,7 +49,8 @@
         "apps/calendar/scripts/browser-reports.test.mjs",
         "apps/calendar/scripts/browser-roomadmin.test.mjs",
         "apps/calendar/scripts/browser-settings.test.mjs",
-        "apps/calendar/scripts/browser-team.test.mjs"
+        "apps/calendar/scripts/browser-team.test.mjs",
+        "apps/calendar/scripts/browser-quick.test.mjs"
       ]
     },
     {
@@ -128,7 +129,8 @@
         "apps/harbor/scripts/browser-sourcing.test.mjs",
         "apps/harbor/scripts/browser-supplier.test.mjs",
         "apps/harbor/scripts/browser-tour.test.mjs",
-        "apps/harbor/scripts/browser-work.test.mjs"
+        "apps/harbor/scripts/browser-work.test.mjs",
+        "apps/harbor/scripts/browser-unsaved.test.mjs"
       ]
     },
     {
@@ -212,7 +214,8 @@
         "apps/people/scripts/browser-proposals.test.mjs",
         "apps/people/scripts/browser-round.test.mjs",
         "apps/people/scripts/browser-sick.test.mjs",
-        "apps/people/scripts/browser-tour.test.mjs"
+        "apps/people/scripts/browser-tour.test.mjs",
+        "apps/people/scripts/browser-conflict.test.mjs"
       ]
     },
     {
@@ -249,7 +252,8 @@
         "apps/tracker/scripts/browser-offline.test.mjs",
         "apps/tracker/scripts/browser-releases.test.mjs",
         "apps/tracker/scripts/browser-roadmap.test.mjs",
-        "apps/tracker/scripts/browser-triage.test.mjs"
+        "apps/tracker/scripts/browser-triage.test.mjs",
+        "apps/tracker/scripts/browser-closing.test.mjs"
       ]
     },
     {
@@ -292,7 +296,8 @@
         "apps/ledger/scripts/browser-reminders.test.mjs",
         "apps/ledger/scripts/browser-roles.test.mjs",
         "apps/ledger/scripts/browser-rules.test.mjs",
-        "apps/ledger/scripts/browser-setup.test.mjs"
+        "apps/ledger/scripts/browser-setup.test.mjs",
+        "apps/ledger/scripts/browser-filters.test.mjs"
       ]
     },
     {
@@ -417,7 +422,8 @@
         "apps/campus/scripts/browser-recheck.test.mjs",
         "apps/campus/scripts/browser-reissue.test.mjs",
         "apps/campus/scripts/browser-tour.test.mjs",
-        "apps/campus/scripts/browser-views.test.mjs"
+        "apps/campus/scripts/browser-views.test.mjs",
+        "apps/campus/scripts/browser-again.test.mjs"
       ]
     },
     {
