@@ -392,15 +392,15 @@ Four findings (`ledger-f2-1` to `ledger-f2-4`), all in the app and all fixed. Th
 
 ### The third final test (25 December 2026)
 
-Four findings (`ledger-f3-1` to `ledger-f3-4`): one belongs to the library and is open, three are in the app and fixed.
+Four findings (`ledger-f3-1` to `ledger-f3-4`): one belonged to the library, three were in the app. All are fixed.
 
-- **Open, library: `Klar.Budget` hides the focused cell under its sticky column** (`ledger-f3-1`). `/budget/2026` as Kari at 390 px,
+- **FIXED (26 Dec: the library has the scroll padding at both ends), library: `Klar.Budget` hides the focused cell under its sticky column** (`ledger-f3-1`). `/budget/2026` as Kari at 390 px,
   Q1 of line 1, Tab five times and Shift+Tab five times: Q3 and Q1 have the focus at x 17 to 137 while the account column ends at
   x 161, so nothing of them shows; Q4 and Q2 are partly covered, and Q3 also going forward. `css/Budget.css` makes the first cell sticky,
   but `.klar-budget__scroll` has no scroll padding, as `Table`, `Access` and `TimeGrid` have. Tried in the page:
   `scroll-padding-inline-start: 9rem` (the least width of that cell below 768 px; it is 12rem above) leaves every cell clear both ways.
   Above 768 px the result column is sticky at the other end, so it needs `scroll-padding-inline-end: 11rem` as well (read, not tried).
-  An application has no way to say it. The case in `browser-budget` runs as `todo` until the library has it.
+  The case in `browser-budget` is a normal test now.
 - **A list that asked the server without the address** (`ledger-f3-2`). `Page.Audit` had its own `follow` from before
   `ListKit` and dropped the address. It uses `ListKit.followRule` now, and `enter` puts the search, the kind and the days back; a kind the server does
   not know is left out. The same was lost in the two client tables with a search, the bills to pay and the aged balances (there also
