@@ -320,6 +320,10 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 		if f.Type == "lookup" && f.LookupKind != "" && len(f.Options) == 0 {
 			s.fillLookup(a, r, f)
 		}
+		if f.Key == "quantity" && r.Kind == "purchases" {
+			_, missing := purchaseSums(r)
+			f.Value = describeInt(missing)
+		}
 		if f.Key == "quantity" && r.Kind == "orders" {
 			f.Value = s.quantityToStart(r, action.ID)
 		}

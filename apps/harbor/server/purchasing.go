@@ -1,11 +1,21 @@
 package main
 
+// purchaseSums is what the lines of a purchase order, and what they still lack. The purchase itself has a
+// quantity only when it was made with one.
+func purchaseSums(r Record) (ordered, missing int64) {
+	for _, l := range purchaseLinesWithIDs(r) {
+		ordered += num(l, "quantity")
+		missing += max(0, num(l, "quantity")-num(l, "received"))
+	}
+	return ordered, missing
+}
+
 func (o Operation) purchase(r Record) (Record, error) {
 	f := o.command.Fields
 	switch o.command.Action {
 	case "cancel-remainder":
 		r.Status = "cancelled remainder"
-		r.Data["cancelledQuantity"] = num(r.Data, "quantity") - num(r.Data, "received")
+		_, r.Data["cancelledQuantity"] = purchaseSums(r)
 		if _, e := o.add("outbox", joined(say("Cancel remaining", "Avbestill resten"), r.Title), "queued", r.ID, "", r.Supplier, Object{"purchase": r.ID, "quantity": num(r.Data, "cancelledQuantity"), "reason": f["reason"], "operation": o.command.ID, "configuration": 1}); e != nil {
 			return r, e
 		}
@@ -55,7 +65,8 @@ func (o Operation) purchase(r Record) (Record, error) {
 		if e != nil {
 			return r, e
 		}
-		_, e = o.add("outbox", joined(say("Purchase placement", "Bestilling"), r.Title), "queued", r.ID, "", r.Supplier, Object{"purchase": r.ID, "operation": o.command.ID, "configuration": num(connector.Data, "configuration"), "quantity": num(r.Data, "quantity"), "total": num(r.Data, "total"), "currency": str(r.Data, "currency"), "attempts": 0})
+		ordered, _ := purchaseSums(r)
+		_, e = o.add("outbox", joined(say("Purchase placement", "Bestilling"), r.Title), "queued", r.ID, "", r.Supplier, Object{"purchase": r.ID, "operation": o.command.ID, "configuration": num(connector.Data, "configuration"), "quantity": ordered, "total": num(r.Data, "total"), "currency": str(r.Data, "currency"), "attempts": 0})
 		if e != nil {
 			return r, e
 		}
@@ -80,10 +91,12 @@ func (o Operation) purchase(r Record) (Record, error) {
 			return r, e
 		}
 	case "receive":
-		if len(objects(r.Data, "lines")) > 1 && f["line"] == "" {
-			return r, invalid("line", say("This purchase has several lines: choose the line to receive.", "Innkjøpet har flere linjer: velg linjen som skal mottas."))
+		lines := purchaseLinesWithIDs(r)
+		if len(lines) > 1 {
+			return r, invalid("line", say("This purchase has several lines: receive it at the receiving desk.", "Innkjøpet har flere linjer: ta det imot i varemottaket."))
 		}
-		q, e := positive(f, "quantity", num(r.Data, "quantity")-num(r.Data, "received"))
+		line := lines[0]
+		q, e := positive(f, "quantity", num(line, "quantity")-num(line, "received"))
 		if e != nil {
 			return r, e
 		}
@@ -106,7 +119,7 @@ func (o Operation) purchase(r Record) (Record, error) {
 			if part.q == 0 {
 				continue
 			}
-			batch, e := o.addNumbered("stock", o.nameOf(str(r.Data, "product")), part.status, receipt.ID, "", "", Object{"product": str(r.Data, "product"), "warehouse": warehouse.ID, "bin": "Receiving", "purchase": r.ID})
+			batch, e := o.addNumbered("stock", o.nameOf(str(line, "product")), part.status, receipt.ID, "", "", Object{"product": str(line, "product"), "warehouse": warehouse.ID, "bin": "Receiving", "purchase": r.ID})
 			if e != nil {
 				return r, e
 			}
@@ -114,9 +127,13 @@ func (o Operation) purchase(r Record) (Record, error) {
 				return r, e
 			}
 		}
-		r.Data["received"] = num(r.Data, "received") + q
+		line["received"] = num(line, "received") + q
+		if len(objects(r.Data, "lines")) > 0 {
+			r.Data["lines"] = []any{map[string]any(line)}
+		}
+		r.Data["received"] = num(line, "received")
 		r.Status = "partially received"
-		if num(r.Data, "received") == num(r.Data, "quantity") {
+		if num(line, "received") >= num(line, "quantity") {
 			r.Status = "received"
 		}
 	}

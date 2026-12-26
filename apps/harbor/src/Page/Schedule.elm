@@ -68,11 +68,11 @@ leave model =
     { model | modal = init.modal, form = Nothing, busy = False }
 
 
-{-| A dialog that is open holds what the person typed.
+{-| The dialog is open and something in it is changed.
 -}
 isDirty : Model -> Bool
 isDirty model =
-    model.form /= Nothing
+    model.form |> Maybe.map ScheduleForm.isDirty |> Maybe.withDefault False
 
 
 {-| A visit and the timer: the address is followed, and everything is asked for again.

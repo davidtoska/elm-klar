@@ -1,4 +1,4 @@
-module Page.ScheduleForm exposing (Model, Msg, Target(..), cancel, check, failed, focusWrong, init, jobId, update, view)
+module Page.ScheduleForm exposing (Model, Msg, Target(..), cancel, check, failed, focusWrong, init, isDirty, jobId, update, view)
 
 {-| The "Schedule work item" dialog (H29), the way to a booking without a gesture: the work, the team
 or van, the start on the wall clock, and how long. `check` gives the fields of the command, or the
@@ -26,6 +26,7 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
+import Klar.TimePicker as TimePicker
 import LocalMoment
 import Route
 import Time
@@ -47,6 +48,21 @@ type alias Model =
     , second : Bool
     , reason : String
     , errors : Dict String String
+    , opened : Filled
+    }
+
+
+{-| What the fields hold, or the text in them that is no value yet, to compare with what they held when the dialog was opened.
+-}
+type alias Filled =
+    { job : Maybe String
+    , resource : Maybe String
+    , day : Maybe Date.Date
+    , time : Maybe TimePicker.Time
+    , startText : { date : String, time : String }
+    , hours : String
+    , second : Bool
+    , reason : String
     }
 
 
@@ -62,15 +78,41 @@ type Msg
 
 init : Time.Zone -> Target -> { job : Maybe String, resource : Maybe String, start : Maybe Time.Posix, hours : Float } -> Model
 init zone target known =
-    { target = target
-    , job = Select.init "booking-job" |> Select.setValue known.job
-    , resource = Select.init "booking-resource" |> Select.setValue known.resource
-    , start = DateTimePicker.init "booking-start" |> DateTimePicker.setValue (Maybe.map (DateTimePicker.fromPosix zone) known.start)
-    , hours = NumberInput.init "booking-hours" |> NumberInput.setValue (Just known.hours)
-    , second = False
-    , reason = ""
-    , errors = Dict.empty
+    let
+        model =
+            { target = target
+            , job = Select.init "booking-job" |> Select.setValue known.job
+            , resource = Select.init "booking-resource" |> Select.setValue known.resource
+            , start = DateTimePicker.init "booking-start" |> DateTimePicker.setValue (Maybe.map (DateTimePicker.fromPosix zone) known.start)
+            , hours = NumberInput.init "booking-hours" |> NumberInput.setValue (Just known.hours)
+            , second = False
+            , reason = ""
+            , errors = Dict.empty
+            , opened = { job = Nothing, resource = Nothing, day = Nothing, time = Nothing, startText = { date = "", time = "" }, hours = "", second = False, reason = "" }
+            }
+    in
+    { model | opened = filled model }
+
+
+filled : Model -> Filled
+filled model =
+    { job = Select.value model.job
+    , resource = Select.value model.resource
+    , day = DateTimePicker.date model.start
+    , time = DateTimePicker.time model.start
+    , startText = DateTimePicker.text model.start
+    , hours = NumberInput.value model.hours |> Maybe.map String.fromFloat |> Maybe.withDefault (NumberInput.text model.hours)
+    , second = model.second
+    , reason = model.reason
     }
+
+
+{-| Something is changed since the dialog was opened. What it was opened with (the booking, or the hours that
+were marked in the grid) is not the person's typing.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    filled model /= model.opened
 
 
 jobId : Model -> Maybe String

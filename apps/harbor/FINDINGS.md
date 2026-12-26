@@ -43,6 +43,9 @@ independent first-time builder trial.
 - A new revision is not a conflict by itself. What was typed is compared with the lines, not with the number of the revision.
 - "Not offered" had been done for the receipt of a transfer only. The rule for goods in another warehouse is one rule for every kind now, except where the page itself says why an action is off (a batch).
 - A quantity that is filled in is read as advice. The form started with what the order was short of, which is the right number for a purchase and the wrong one for a delivery.
+- "Open" is not "changed". The booking dialog counted as unsaved from the moment it was open. That was wrong from the start, and it was seen only when the question came in front of the dialog. The tests asked with something typed and never without.
+- One action per task. A purchase with several lines had a form that could not name the line and a second one that asked a person for JSON. The page that does it well was not mentioned in either. An action whose fields are JSON is made for a page of its own, and the page of the record links there.
+- The seed's purchases keep the quantity on the lines, and the older commands read it on the purchase itself. The form refused every receipt of a seeded purchase, also with one line, and the message to the supplier about a cancelled rest said 0. The tests had made their own purchase, which has both. The new test goes through every open purchase of the seed.
 - A code that happens to be an English word ("hold") looks translated in English and is not in either language.
 
 ## Confirmed application findings

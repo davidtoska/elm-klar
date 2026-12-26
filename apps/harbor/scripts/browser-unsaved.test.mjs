@@ -287,3 +287,39 @@ for (const [name, who, from, open, field, text] of [
     assert.deepEqual(problems(page, /401/), []);
   }));
 }
+
+// harbor-g2-1. A question about nothing teaches people to press Leave.
+test('A booking dialog with nothing typed is left without a question, also when a letter was typed and removed', { timeout: 240000 }, () => withPage(async page => {
+  const session = await apiLogin(server.url, users.alex);
+  const day = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const booking = ok(await getApi(server.url, session, `schedule?from=${day(1)}&to=${day(30)}`)).items[0];
+  const schedule = `#/harbor/schedule?date=${new Date(booking.start).toISOString().slice(0, 10)}&span=week`;
+  const work = `#/harbor/work-items/${booking.workItem}`;
+  const grid = `[id="schedule-grid-event-${booking.id}"]`;
+  await harborSignIn(page, server.url, users.alex, '/#/harbor/home');
+  const back = () => page.evaluate('history.back()');
+  const link = () => page.click('[role=dialog] a');
+  const typeAndRemove = async () => {
+    await page.text('#booking-reason', 'x');
+    await page.key('Backspace');
+    await page.wait('document.querySelector("#booking-reason").value === ""', 'the letter is gone');
+  };
+  for (const [open, field, first, act, to] of [
+    [grid, '#booking-reason', null, link, work],
+    [grid, '#booking-reason', null, back, '#/harbor/home'],
+    [grid, '#booking-reason', typeAndRemove, link, work],
+    ['BACKLOG', '#booking-job', null, back, '#/harbor/home'],
+  ]) {
+    await page.evaluate('location.hash = "#/harbor/home"');
+    await at(page, '#/harbor/home');
+    await page.evaluate(`location.hash = "${schedule}"`);
+    if (open === 'BACKLOG') await page.click('[id^="schedule-harbor-"]');
+    else await page.click(open);
+    await page.wait(`!!document.querySelector("[role=dialog] ${field}")`, 'the dialog');
+    if (first) await first();
+    await act();
+    await at(page, to);
+    await page.wait('!document.querySelector("[role=dialog], [role=alertdialog]")', 'no dialog on the next page');
+  }
+  assert.deepEqual(problems(page, /401/), []);
+}));

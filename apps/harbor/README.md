@@ -54,12 +54,12 @@ Jamie decides on a return line by line; an order with something missing has a *R
 | | Measured | Bar |
 |---|---|---|
 | Screens with an address of their own | 55, all of the plan | 24+ |
-| Elm | 53 393 lines in 175 modules | 8 000+ |
-| Go | 24 988 lines and 10 842 lines of tests | 6 000+ / 2 000+ |
-| Go tests | 261; 83 % of the statements with `-short` (measured after H36); every route is asked for | 60+, 70 % |
+| Elm | 54 139 lines in 179 modules | 8 000+ |
+| Go | 25 188 lines and 11 208 lines of tests | 6 000+ / 2 000+ |
+| Go tests | 267; 83 % of the statements with `-short` (measured after H36); every route is asked for | 60+, 70 % |
 | `go test -short` | 26 to 51 s while other builds ran | 20 s on an idle machine |
-| elm-test | 95 | 15+ |
-| Browser cases | 146 in 32 files | 22+ |
+| elm-test | 108 | 15+ |
+| Browser cases | 160 in 33 files | 22+ |
 | Seed, full | about 198 000 rows, `movements` 63 079, 6.6 s, under 80 MB | 120 000+, largest 50 000+, 15 s |
 | Roles and demo users | 12 roles, 16 hand-written permissions and one per action, 13 demo users in Harbor Supply and one in Cove | 4+, 12+, 6+ |
 | Forms on `Klar.Form` | 13, four of them with rows, a new return in three steps, the price import in five | 4, one with rows, one with steps |
@@ -150,7 +150,10 @@ The closing check (harbor-g0, harbor-g1):
 - Sign out and Switch demo user are off while anything is unsaved, also what is counted at the receiving desk, which keeps it when the person looks at another page.
 - `server/offered.go`: goods in another warehouse than the person's own are not theirs to pick, pack or receive, so the action is not offered. A batch shows its actions off, with the reason. A delivery is offered while a line has something no delivery is planned for, and its form starts with that quantity when there is one such line.
 
-Tests: `server/offeredwork_test.go`, `tests/LineRowTest.elm`, `tests/StatusTest.elm`, `scripts/browser-unsaved.test.mjs`.
+- The page of a purchase has one way to receive (harbor-g2): the form `receive` when it has one line, else a link that opens it at the receiving desk, `#/harbor/receiving?chosen={id}`. The desk keeps the chosen delivery in its address, and `GET P/receiving?chosen=` lists it also when it comes later than the two weeks. `receive` is not offered for several lines, and `receive-lines` not for a purchase without a warehouse. The quantity a purchase orders and lacks is counted on its lines (`purchaseSums`).
+- The booking dialog is unsaved when something in it is changed, not when it is open (`ScheduleForm.isDirty`).
+
+Tests: `server/offeredwork_test.go`, `server/purchasereceive_test.go`, `tests/LineRowTest.elm`, `tests/StatusTest.elm`, `tests/ScheduleFormTest.elm`, `scripts/browser-unsaved.test.mjs`, `scripts/browser-receiving.test.mjs`.
 
 ## Speed and hardening (H35)
 
@@ -287,7 +290,7 @@ Client (B30, finishes the H19 slice but for the scan and the context menu): `#/h
 ## Status (H18, the receiving desk)
 
 `#/harbor/receiving` (screen 16): left, the purchases and transfers expected in the next two weeks for the person's warehouses, late ones first
-(`GET P/receiving?warehouse=&from=&to=`, `stock.read`, warehouse scope); right, the chosen purchase's open lines in a `DataGrid` (received now, damaged,
+(`GET P/receiving?warehouse=&from=&to=&chosen=`, `stock.read`, warehouse scope); right, the chosen purchase's open lines in a `DataGrid` (received now, damaged,
 bin; a row not received now leaves with `onRemove`), a scan field (`Scan.elm`: an EAN-13 or SKU adds 1 to a line; unknown codes and codes over the open
 quantity are reported and counted), a bin for the whole receipt, a note, evidence files (`UploadQueue`, staged on the purchase at once) and "Post receipt".
 One command, `receive-lines` (`lines = [{line, received, damaged, bin}]`, `evidence`, `reason`, `warehouse`): a usable batch per line and a quarantined
@@ -296,15 +299,15 @@ evidence (422 `evidence`); receiving more than the open quantity plus 2 % (at le
 `overReceipt` and invariant L9 allows it). `GET P/scan?code=` resolves an EAN-13 or SKU (Harbor products have no printed EAN: it is derived from the SKU,
 `eanOf`). After posting a toast says so, the list reloads and the next purchase is selected with focus on it. An incoming transfer is received from the same
 desk with the existing transfer `receive`. Seed: the placed open purchases are spread over Oslo, Drammen and Bergen so Sam and Ingrid have work.
-Tests: `-run 'TestReceive|TestOverReceipt|TestDamaged|TestScan'`, elm-test `ScanTest` (3), `scripts/browser-receiving.test.mjs` (J5, 390 px, J6 on the desk).
+Tests: `-run 'TestReceive|TestOverReceipt|TestDamaged|TestScan'`, elm-test `ScanTest` (3), `scripts/browser-receiving.test.mjs` (J5, 390 px, J6 on the desk, from the page of a purchase, the address).
 
 ## Status (H17, purchases with lines and replenishment)
 
 `#/harbor/replenishment` lists what is projected below its reorder point; selected rows become draft purchases (one per supplier,
 warehouse and currency) in one command, `POST P/replenishment/commands` (`create-purchases`, all or nothing, `purchases.create` = procurement).
 Purchases hold `lines`; a one-line purchase keeps `product`, `quantity`, `received`, `cost`. `set-lines` replaces the lines of a draft; `submit`
-and `approve` run the purchase policies (manager; finance over NOK 250 000) with seats, the preparer excluded. `receive` on a purchase with
-several lines needs a `line` (the receiving desk is H18). Tests: `-run 'TestReplenishment|TestCreatePurchases|TestPurchaseOver|TestOneLinePurchase'`,
+and `approve` run the purchase policies (manager; finance over NOK 250 000) with seats, the preparer excluded. `receive` is for a purchase with
+one line; several are received at the desk (H18). Tests: `-run 'TestReplenishment|TestCreatePurchases|TestPurchaseOver|TestOneLinePurchase'`,
 `scripts/browser-supply.test.mjs` (2 cases: J4, empty state).
 
 ## Status (H16, stock: levels, batches, ledger, warehouse scope)

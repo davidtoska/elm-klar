@@ -48,6 +48,7 @@ module Copy.Supply exposing
     , purchasesList
     , quantity
     , receiptsTab
+    , receiveGoods
     , receivedQty
     , reference
     , replenishmentIntro
@@ -292,6 +293,11 @@ linesTitle locale =
 orderedQty : Locale -> String
 orderedQty locale =
     pick locale "Ordered" "Bestilt"
+
+
+receiveGoods : Locale -> String
+receiveGoods locale =
+    pick locale "Receive goods" "Motta varer"
 
 
 receivedQty : Locale -> String

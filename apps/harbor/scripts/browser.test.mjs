@@ -478,10 +478,14 @@ test('J13 Harbor: real sign-in, keyboard validation, drafts, persistence and res
 test('J13b Typed dialog: receive goods has a quantity input and a labelled warehouse select; two bad fields show both messages', { timeout: 90000 }, () => withPage(async page => {
   const sam = { email: 'sam@harborsupply.example', password: 'harbor-warehouse-1', name: 'Sam' };
   const session = await apiLogin(server.url, sam);
-  const list = await getApi(server.url, session, 'purchases?status=placed,acknowledged,delayed&pageSize=5');
+  const list = await getApi(server.url, session, 'purchases?status=placed,acknowledged,delayed&pageSize=50');
   assert.equal(list.status, 200, JSON.stringify(list.body));
-  assert.ok(list.body.items.length > 0, 'a purchase to receive');
-  const id = list.body.items[0].id;
+  // Several lines are received at the desk; the form is for one line, in a warehouse Sam works in.
+  let id;
+  for (const { id: each } of list.body.items.filter(item => item.lines === 1)) {
+    if ((await getApi(server.url, session, 'purchases/' + each)).body.actions.some(a => a.id === 'receive')) id ??= each;
+  }
+  assert.ok(id, 'a purchase to receive');
   await harborSignIn(page, server.url, sam, '/#/harbor/purchases/' + id);
   await page.wait('document.querySelector("#action-receive")');
   await page.click('#action-receive');

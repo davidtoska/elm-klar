@@ -290,7 +290,12 @@ receivingDid model ( receiving, cmd, out ) =
     in
     case out of
         Page.Receiving.Stay ->
-            ( next, mapped )
+            -- An answer may come when another page is shown.
+            if Route.kind model.route == "receiving" then
+                listDid next mapped (Ok (Just (Page.Receiving.address receiving)))
+
+            else
+                ( next, mapped )
 
         Page.Receiving.SignedOut failure ->
             ( authenticationFailure failure next, mapped )
@@ -434,7 +439,7 @@ refreshPages screen base workspaceCmd =
             Page.Shipments.enter (scoped base) base.query (again pages.shipments) |> shipmentsDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
         Just ShowReceiving ->
-            Page.Receiving.enter (scoped base) pages.receiving |> (\( m, cmd ) -> ( { base | pages = { pages | receiving = m } }, Cmd.batch [ workspaceCmd, Cmd.map (ReceivingMsg >> PagesMsg) cmd ] ))
+            Page.Receiving.enter (scoped base) base.query pages.receiving |> (\( m, cmd ) -> receivingDid base ( m, cmd, Page.Receiving.Stay )) |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
 
         Just ShowPrint ->
             let
@@ -493,6 +498,9 @@ sameRoutePages screen model =
 
         Just ShowShipments ->
             Page.Shipments.enter (scoped model) model.query model.pages.shipments |> shipmentsDid model
+
+        Just ShowReceiving ->
+            Page.Receiving.queryChanged (scoped model) model.query model.pages.receiving |> (\( m, cmd ) -> receivingDid model ( m, cmd, Page.Receiving.Stay ))
 
         Just ShowDeliveryBoard ->
             Page.ShipmentBoard.follow (scoped model) model.query model.pages.deliveryBoard |> (\( board, cmd ) -> deliveryBoardDid model ( board, cmd, Page.ShipmentBoard.Stay ))

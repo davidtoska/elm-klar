@@ -1,4 +1,4 @@
-module Page.Receiving exposing (Model, Msg, Out(..), enter, init, isDirty, overlays, update, view)
+module Page.Receiving exposing (Model, Msg, Out(..), address, enter, init, isDirty, overlays, queryChanged, update, view)
 
 {-| Screen 16, the receiving desk (H18). Left: the purchases and transfers expected for my
 warehouses, late first (`P/receiving`). Right: the chosen purchase's open lines in a `DataGrid`
@@ -6,7 +6,8 @@ warehouses, late first (`P/receiving`). Right: the chosen purchase's open lines 
 codes and codes over the open quantity are reported and counted), a bin for the whole receipt, a
 note, evidence files (`UploadQueue`, staged on the purchase at once) and "Post receipt" (one
 `receive-lines` command). After posting a toast says so, the list reloads and the next purchase is
-selected with focus on it. A row that is not received now leaves the grid with `onRemove`.
+selected with focus on it. A row that is not received now leaves the grid with `onRemove`. The chosen
+delivery is in the address.
 -}
 
 import Api exposing (Failure)
@@ -39,13 +40,15 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Klar.UploadQueue as UploadQueue
-import Page.ReceivingParts exposing (Desk, Row, Up, UpState(..), nextAfter, postedRows, rowsOf, scanNote, successorOf, toUpload)
+import Page.ReceivingParts exposing (Desk, Row, Up, UpState(..), addressOf, attributes, chosenIn, current, errorAlert, nextAfter, postedRows, rowsOf, scanNote, successorOf, toUpload)
+import Route
 import Scan
 
 
 type alias Model =
     { items : Remote (List Item)
     , selected : Maybe String
+    , wanted : Maybe String
     , rows : List Row
     , grid : Grid.State String
     , scan : String
@@ -101,6 +104,7 @@ init : Model
 init =
     { items = Remote.NotAsked
     , selected = Nothing
+    , wanted = Nothing
     , rows = []
     , grid = Grid.init "receiving-grid"
     , scan = ""
@@ -123,14 +127,56 @@ init =
     }
 
 
-load : (String -> String) -> Cmd Msg
-load scope =
-    Api.get (scope "receiving") Receiving.itemsDecoder Loaded
+{-| The chosen delivery is asked for by name: it may come later than the days the list shows.
+-}
+load : (String -> String) -> Model -> Cmd Msg
+load scope model =
+    Api.get (scope ("receiving" ++ Route.withQuery (address model))) Receiving.itemsDecoder Loaded
 
 
-enter : (String -> String) -> Model -> ( Model, Cmd Msg )
-enter scope model =
-    ( { model | items = Remote.refresh model.items |> loading }, load scope )
+address : Model -> String
+address model =
+    addressOf
+        (if model.wanted == Nothing then
+            model.selected
+
+         else
+            model.wanted
+        )
+
+
+{-| A visit and the timer. The delivery the address names is chosen at once, or when the list has come.
+-}
+enter : (String -> String) -> String -> Model -> ( Model, Cmd Msg )
+enter scope query model =
+    let
+        next =
+            case chosenIn query of
+                Just id ->
+                    choose id { model | wanted = Nothing } |> (\m -> { m | wanted = missing id m })
+
+                Nothing ->
+                    model
+    in
+    ( { next | items = Remote.refresh next.items |> loading }, load scope next )
+
+
+missing : String -> Model -> Maybe String
+missing id model =
+    if model.selected == Just id then
+        Nothing
+
+    else
+        Just id
+
+
+queryChanged : (String -> String) -> String -> Model -> ( Model, Cmd Msg )
+queryChanged scope query model =
+    if query == address model then
+        ( model, Cmd.none )
+
+    else
+        enter scope query model
 
 
 loading : Remote a -> Remote a
@@ -141,48 +187,6 @@ loading remote =
 
         other ->
             other
-
-
-columnReceived : Grid.ColumnId
-columnReceived =
-    Grid.columnId "received"
-
-
-columnDamaged : Grid.ColumnId
-columnDamaged =
-    Grid.columnId "damaged"
-
-
-attributes : Context -> (String -> msg) -> Model -> List (Grid.Attribute String Row msg)
-attributes ctx remove model =
-    let
-        locale =
-            ctx.locale
-    in
-    [ Grid.ariaLabel (T.grid locale)
-    , Grid.settings ctx.settings
-    , Grid.rowId Ids.string .id
-    , Grid.remote (Remote.Loaded model.rows)
-    , Grid.onRemove remove
-    , Grid.columns
-        [ Grid.computed (Grid.columnId "product") { header = T.product locale, get = \r -> r.sku ++ " · " ++ r.title } |> Grid.pinned
-        , Grid.computed (Grid.columnId "expected") { header = T.expectedColumn locale, get = .expected >> String.fromInt }
-        , Grid.number columnReceived { header = T.received locale, get = .received, set = \v r -> { r | received = v } } |> Grid.whole |> Grid.range 0 1000000 |> Grid.footerSum
-        , Grid.number columnDamaged { header = T.damaged locale, get = .damaged, set = \v r -> { r | damaged = v } } |> Grid.whole |> Grid.range 0 1000000 |> Grid.footerSum
-        , Grid.text (Grid.columnId "bin") { header = T.bin locale, get = .bin, set = \v r -> { r | bin = v } }
-        ]
-    ]
-
-
-{-| The rows with the valid typed values written in.
--}
-current : Context -> Model -> List Row
-current ctx model =
-    let
-        changed =
-            Grid.changes (attributes ctx RemoveRow model) model.grid |> List.map (\c -> ( c.id, c.after )) |> Dict.fromList
-    in
-    List.map (\r -> Dict.get r.id changed |> Maybe.withDefault r) model.rows
 
 
 {-| Something is counted, written or uploaded for a purchase of the list and not posted, also for one that is put aside.
@@ -339,13 +343,18 @@ update ctx scope msg model =
                                 ( settled, listFocus, Stay )
 
                     else
-                        ( { settled | selected = model.selected |> Maybe.andThen among |> Maybe.map .id }, Cmd.none, Stay )
+                        case model.wanted of
+                            Just id ->
+                                ( choose id settled |> (\m -> { m | wanted = missing id m }), Cmd.none, Stay )
+
+                            Nothing ->
+                                ( { settled | selected = model.selected |> Maybe.andThen among |> Maybe.map .id }, Cmd.none, Stay )
 
         Retry ->
-            ( { model | items = Remote.Loading }, load scope, Stay )
+            ( { model | items = Remote.Loading }, load scope model, Stay )
 
         Choose id ->
-            ( choose id { model | successor = Nothing, posted = False }, Cmd.none, Stay )
+            ( choose id { model | successor = Nothing, posted = False, wanted = Nothing }, Cmd.none, Stay )
 
         GridMsg inner ->
             Grid.update inner model.grid |> (\( grid, cmd ) -> ( { model | grid = grid }, Cmd.map GridMsg cmd, Stay ))
@@ -480,7 +489,7 @@ landed ctx scope message model =
             Toast.push [ Toast.message message, Toast.tone Theme.Success, Toast.settings ctx.settings ] model.toast
     in
     ( { forgotten | busy = False, toast = toast, items = Remote.refresh model.items, successor = model.selected |> Maybe.andThen (\id -> successorOf id (itemsOf model)), posted = True, selected = Nothing, rows = [] }
-    , Cmd.batch [ Cmd.map ToastMsg toastCmd, load scope ]
+    , Cmd.batch [ Cmd.map ToastMsg toastCmd, load scope model ]
     , Stay
     )
 
@@ -667,7 +676,18 @@ workPane ctx config model =
     in
     case itemOf model of
         Nothing ->
-            EmptyState.view [ EmptyState.title (T.pickOne locale), EmptyState.compact, EmptyState.settings settings ]
+            EmptyState.view
+                [ EmptyState.title
+                    (case ( model.wanted, model.items ) of
+                        ( Just _, Remote.Loaded _ ) ->
+                            T.notExpected locale
+
+                        _ ->
+                            T.pickOne locale
+                    )
+                , EmptyState.compact
+                , EmptyState.settings settings
+                ]
 
         Just item ->
             if item.kind == "transfers" then
@@ -687,17 +707,6 @@ workPane ctx config model =
 
             else
                 purchasePane ctx config model item
-
-
-errorAlert : Settings -> Model -> Html msg
-errorAlert settings model =
-    case model.notice of
-        Just notice ->
-            Alert.view [ Alert.tone Theme.Danger, Alert.id "receiving-notice", Alert.settings settings ]
-                (String.join " " (notice :: model.problems))
-
-        Nothing ->
-            Html.text ""
 
 
 purchasePane : Context -> { toMsg : Msg -> msg } -> Model -> Item -> Html msg

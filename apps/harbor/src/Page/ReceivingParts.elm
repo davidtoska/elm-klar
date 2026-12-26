@@ -1,4 +1,4 @@
-module Page.ReceivingParts exposing (Desk, Row, Up, UpState(..), nextAfter, postedRows, rowsOf, scanNote, successorOf, toUpload)
+module Page.ReceivingParts exposing (Desk, Row, Up, UpState(..), addressOf, attributes, chosenIn, current, errorAlert, nextAfter, postedRows, rowsOf, scanNote, successorOf, toUpload)
 
 {-| What the receiving desk keeps of a purchase, and what is worked out from it: the typed rows, the
 files, and what is put aside for a purchase that is not on screen.
@@ -8,12 +8,20 @@ import Api exposing (Failure)
 import Api.Receiving exposing (Item, Posted)
 import Context exposing (Context)
 import Copy.Receiving as T
+import Dict
 import File exposing (File)
+import Html exposing (Html)
+import Klar.Alert as Alert
 import Klar.Autocomplete as Autocomplete
 import Klar.DataGrid as Grid
+import Klar.Ids as Ids
+import Klar.Remote as Remote
+import Klar.Settings exposing (Settings)
 import Klar.Theme as Theme
 import Klar.UploadQueue as UploadQueue
+import Narrowed
 import Scan
+import Url.Builder
 
 
 type alias Row =
@@ -50,6 +58,23 @@ type alias Desk =
     , note : String
     , uploads : List Up
     }
+
+
+{-| The end of the desk's address: the delivery that is chosen. The page of a purchase leads here with it.
+-}
+addressOf : Maybe String -> String
+addressOf chosen =
+    case chosen of
+        Just id ->
+            Url.Builder.toQuery [ Url.Builder.string "chosen" id ] |> String.dropLeft 1
+
+        Nothing ->
+            ""
+
+
+chosenIn : String -> Maybe String
+chosenIn query =
+    Narrowed.hidden query |> Dict.fromList |> Dict.get "chosen"
 
 
 rowsOf : Item -> List Row
@@ -131,3 +156,56 @@ toUpload up =
                 UpFailed failure ->
                     UploadQueue.failed (Api.failureProblem failure)
             )
+
+
+columnReceived : Grid.ColumnId
+columnReceived =
+    Grid.columnId "received"
+
+
+columnDamaged : Grid.ColumnId
+columnDamaged =
+    Grid.columnId "damaged"
+
+
+attributes : Context -> (String -> msg) -> { a | rows : List Row } -> List (Grid.Attribute String Row msg)
+attributes ctx remove model =
+    let
+        locale =
+            ctx.locale
+    in
+    [ Grid.ariaLabel (T.grid locale)
+    , Grid.settings ctx.settings
+    , Grid.rowId Ids.string .id
+    , Grid.remote (Remote.Loaded model.rows)
+    , Grid.onRemove remove
+    , Grid.columns
+        [ Grid.computed (Grid.columnId "product") { header = T.product locale, get = \r -> r.sku ++ " · " ++ r.title } |> Grid.pinned
+        , Grid.computed (Grid.columnId "expected") { header = T.expectedColumn locale, get = .expected >> String.fromInt }
+        , Grid.number columnReceived { header = T.received locale, get = .received, set = \v r -> { r | received = v } } |> Grid.whole |> Grid.range 0 1000000 |> Grid.footerSum
+        , Grid.number columnDamaged { header = T.damaged locale, get = .damaged, set = \v r -> { r | damaged = v } } |> Grid.whole |> Grid.range 0 1000000 |> Grid.footerSum
+        , Grid.text (Grid.columnId "bin") { header = T.bin locale, get = .bin, set = \v r -> { r | bin = v } }
+        ]
+    ]
+
+
+{-| The rows with the valid typed values written in.
+-}
+current : Context -> { a | rows : List Row, grid : Grid.State String } -> List Row
+current ctx model =
+    let
+        changed =
+            Grid.changes (attributes ctx identity model) model.grid |> List.map (\c -> ( c.id, c.after )) |> Dict.fromList
+    in
+    List.map (\r -> Dict.get r.id changed |> Maybe.withDefault r) model.rows
+
+
+errorAlert : Settings -> { a | notice : Maybe String, problems : List String } -> Html msg
+errorAlert settings model =
+    case model.notice of
+        Just notice ->
+            Alert.view [ Alert.tone Theme.Danger, Alert.id "receiving-notice", Alert.settings settings ]
+                (String.join " " (notice :: model.problems))
+
+        Nothing ->
+            Html.text ""

@@ -14,6 +14,7 @@ module Copy.Receiving exposing
     , lateCount
     , listTitle
     , noQuantity
+    , notExpected
     , note
     , noteHint
     , nothingExpected
@@ -93,6 +94,13 @@ nothingExpected locale =
 nothingExpectedHint : Locale -> String
 nothingExpectedHint locale =
     pick locale "No open purchase or transfer in transit arrives in your warehouses in the next two weeks." "Ingen åpne innkjøp eller overføringer er på vei til lagrene dine de neste to ukene."
+
+
+{-| The address names a delivery that is not in the list.
+-}
+notExpected : Locale -> String
+notExpected locale =
+    pick locale "This delivery is not waiting for your warehouses. It may have been received already. Pick another one." "Denne leveransen venter ikke på dine lagre. Den kan være mottatt alt. Velg en annen."
 
 
 pickOne : Locale -> String

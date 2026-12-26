@@ -227,9 +227,10 @@ type expectedItem struct {
 	Lines          []expectedLine `json:"lines"`
 }
 
-// receivingList answers GET P/receiving?warehouse=&from=&to=: purchases with open lines and
+// receivingList answers GET P/receiving?warehouse=&from=&to=&chosen=: purchases with open lines and
 // transfers in transit that arrive in the range, late ones first. A warehouse member sees their
 // warehouses only. The default range ends two weeks from today and has no start, so late ones show.
+// What `chosen` names is in the list also when it comes at another time: its page leads here.
 func (c *Ctx) receivingList() (any, error) {
 	q := c.r.URL.Query()
 	db, today := c.s.store.db, clock().UTC()
@@ -290,7 +291,7 @@ func (c *Ctx) receivingList() (any, error) {
 				item.Lines = append(item.Lines, expectedLine{ID: "line-1", Product: p.ID, Title: p.Title, SKU: str(p.Data, "sku"), EAN: productEAN(p.Data), Expected: item.Open})
 			}
 		}
-		if item.Open <= 0 || (item.Due != "" && item.Due > to) || (from != "" && item.Due != "" && item.Due < from) {
+		if item.Open <= 0 || r.ID != q.Get("chosen") && item.Due != "" && (item.Due > to || item.Due < from) {
 			continue
 		}
 		switch {

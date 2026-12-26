@@ -2,7 +2,7 @@ module ReceivingTest exposing (suite)
 
 import Api.Receiving exposing (Item)
 import Expect
-import Page.ReceivingParts exposing (nextAfter, successorOf)
+import Page.ReceivingParts exposing (addressOf, chosenIn, nextAfter, successorOf)
 import Test exposing (Test, describe, test)
 
 
@@ -27,4 +27,6 @@ suite =
             \_ -> next (Just "c") [ "a" ] |> Expect.equal (Just "a")
         , test "nothing when nothing is left" <|
             \_ -> next Nothing [] |> Expect.equal Nothing
+        , test "the address names the chosen delivery" <|
+            \_ -> [ Just "harbor-purchase-open-001", Just "a & b", Nothing ] |> List.map (addressOf >> chosenIn) |> Expect.equal [ Just "harbor-purchase-open-001", Just "a & b", Nothing ]
         ]

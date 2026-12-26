@@ -121,3 +121,51 @@ test('What is typed for one purchase is there again after another was chosen', {
   await page.wait('document.querySelector("#receiving-note")?.value === "Two boxes are open"', 'the note is back');
   assert.equal(await page.evaluate('document.querySelector("#receiving-bin").value'), 'Z-99');
 }));
+
+// harbor-g2-2.
+const taylor = { email: 'taylor@harborsupply.example', password: 'harbor-manager-1', name: 'Taylor' };
+for (const [who, user] of [['Sam', people.sam], ['Taylor', taylor]]) {
+  test(`${who} receives a purchase with several lines from its own page: one action, and it opens the purchase at the desk`, { timeout: 180000 }, () => withPage(async page => {
+    await page.setViewport(1280, 850);
+    const session = await apiLogin(server.url, user);
+    const purchase = (await getApi(server.url, session, 'receiving')).body.items.filter(i => i.kind === 'purchases' && i.lines.length > 1).at(-1);
+    assert.ok(purchase, 'a purchase with several open lines');
+    await harborSignIn(page, server.url, user, `/#/harbor/purchases/${purchase.id}`);
+    await page.wait('!!document.querySelector("#purchase-preview")', 'the purchase');
+    const named = await page.evaluate('[...document.querySelectorAll("main a, main button")].map(b => b.innerText.trim()).filter(t => /^Receive /.test(t))');
+    assert.deepEqual(named, ['Receive goods']);
+    await page.click('#purchase-receive');
+    await page.wait(`document.querySelector("#receiving-title")?.innerText.trim() === ${JSON.stringify(purchase.title)}`, 'the purchase is chosen at the desk');
+    assert.equal(await page.evaluate('location.hash'), `#/harbor/receiving?chosen=${purchase.id}`);
+    const lines = await page.evaluate('document.querySelector("#receiving-purchase [role=grid]").innerText');
+    for (const line of purchase.lines) assert.ok(lines.includes(line.sku), `${line.sku} can be received`);
+    await page.text('#receiving-purchase [role=gridcell][id$="_-_received"]', '1');
+    await page.key('Enter');
+    await page.click('#receiving-post');
+    await see(page, 'Receipt posted');
+    const after = (await getApi(server.url, session, `purchases/${purchase.id}`)).body;
+    assert.equal(after.view.received, 1);
+    assert.equal(after.record.status, 'partially received');
+    assert.deepEqual(problems(page, /status of 401/), []);
+  }));
+}
+
+test('The address of the desk follows the chosen purchase, and Back from a purchase comes to the one it left', { timeout: 120000 }, () => withPage(async page => {
+  const sam = await apiLogin(server.url, people.sam);
+  const [first, second] = (await getApi(server.url, sam, 'receiving')).body.items.filter(i => i.kind === 'purchases' && i.lines.length > 0);
+  const chosen = item => page.wait(`document.querySelector("#receiving-title")?.innerText.trim() === ${JSON.stringify(item.title)} && location.hash === "#/harbor/receiving?chosen=${item.id}"`, item.title);
+  await harborSignIn(page, server.url, people.sam, `/#/harbor/receiving?chosen=${second.id}`);
+  await chosen(second);
+  await page.click(`#receiving-item-${first.id}`);
+  await chosen(first);
+  await page.evaluate(`location.hash = "#/harbor/purchases/${second.id}"`);
+  await page.wait('!!document.querySelector("#purchase-preview")', 'the purchase');
+  await page.evaluate('history.back()');
+  await chosen(first);
+  // An old address: the desk says so, and the next choice is as usual.
+  await page.evaluate('location.hash = "#/harbor/receiving?chosen=gone"');
+  await see(page, 'This delivery is not waiting for your warehouses');
+  await page.click(`#receiving-item-${second.id}`);
+  await chosen(second);
+  assert.deepEqual(problems(page, /status of 401/), []);
+}));

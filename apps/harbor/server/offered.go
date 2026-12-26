@@ -15,6 +15,15 @@ func (s *Server) canStillDecide(a Actor, r Record, action string) bool {
 		}
 	}
 	switch r.Kind {
+	case "purchases":
+		// The form takes in one line and cannot say which. Several are taken in at the receiving desk, which
+		// puts them in the purchase's own warehouse.
+		switch action {
+		case "receive":
+			return len(objects(r.Data, "lines")) < 2
+		case "receive-lines":
+			return str(r.Data, "warehouse") != ""
+		}
 	case "orders":
 		// A delivery is planned for what no delivery is planned for yet.
 		if action != "shipment" {

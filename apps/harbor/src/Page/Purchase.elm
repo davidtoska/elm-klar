@@ -4,7 +4,8 @@ module Page.Purchase exposing (view)
 sums in its footer, the facts, and the approval panel (`ApprovalFlow`, the steps of the purchase
 policies with the people who can decide each). The decisions are the server's own `submit`,
 `approve`, `place` and `receive` actions, opened as typed forms from the header; Approve is
-disabled with the reason when the person cannot decide the current step.
+disabled with the reason when the person cannot decide the current step. There is one way to receive: the
+form when the purchase has one line, else a link that opens it at the receiving desk.
 -}
 
 import Api.Records exposing (Action)
@@ -34,6 +35,7 @@ import Klar.Theme as Theme
 import Klar.Tooltip as Tooltip
 import Page.Approval as Approval
 import Page.PurchaseTabs as PurchaseTabs
+import Page.ReceivingParts as ReceivingParts
 import Route
 import Ui
 
@@ -81,6 +83,20 @@ actionButton ctx config purchase action =
     in
     if action.id == "set-lines" then
         Nothing
+
+    else if action.id == "receive-lines" then
+        if List.any (\a -> a.id == "receive") purchase.actions then
+            Nothing
+
+        else
+            Just
+                (Button.view
+                    [ Button.id "purchase-receive"
+                    , Button.href (Link.internal (Route.href (Route.forKind ctx.user.actor.org "receiving") ++ Route.withQuery (ReceivingParts.addressOf (Just purchase.id))))
+                    , Button.settings ctx.settings
+                    ]
+                    (T.receiveGoods ctx.locale)
+                )
 
     else
         case ( action.id, Approval.blockReason ctx purchase.approval ) of
