@@ -4,7 +4,9 @@
 //   budget   a cell of a budget that gets the focus is not under a sticky column (1280 and 390 px)
 //   select   the open list of a Select lies over a toast
 //   queue    a toast lies neither on the decision of a WorkQueue nor in its way; a row that is
-//            sorted to another place keeps the focus, and one that leaves the list does not take it
+//            sorted to another place keeps the focus, and one that leaves the list does not take it;
+//            focus that the page sends in the same update stays where it was sent
+//   layout   Klar.focus reaches a layout that scrolls, by its id
 //   held     a toast whose view went away while the pointer was in it goes by itself again
 //   late     focus that the page moves after a dialog closed stays there
 //   grid     two reveals end at the last one, the label of now covers the hour it
@@ -43,6 +45,7 @@ import Klar.Overlay as Overlay
 import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Shortcut as Shortcut
 import Klar.Splitter as Splitter
 import Klar.Table as Table
 import Klar.Text as Text
@@ -81,6 +84,8 @@ type Msg
     | ModalMsg Modal.Msg
     | GridMsg TimeGrid.Msg
     | Sort (List String)
+    | Approve String
+    | FocusArea
     | PushToast
     | ShowToasts Bool
     | Ask
@@ -165,6 +170,26 @@ update msg model =
 
         Sort order ->
             ( { model | order = order }, Cmd.none )
+
+        Approve id ->
+            -- the handled record goes to the end of the list, and the page sends the focus on
+            let
+                queue =
+                    WorkQueue.setSelected Ids.string (List.head (List.filter ((/=) id) (List.drop 1 model.order))) model.queue
+            in
+            ( { model | queue = queue, order = List.filter ((/=) id) model.order ++ [ id ] }
+            , if String.contains "detail" model.page then
+                Cmd.map QueueMsg (WorkQueue.focusDetail queue)
+
+              else if String.contains "elsewhere" model.page then
+                Klar.focus "sort" NoOp
+
+              else
+                Cmd.map QueueMsg (WorkQueue.focusSelected queue)
+            )
+
+        FocusArea ->
+            ( model, Klar.focus "area" NoOp )
 
         PushToast ->
             Toast.push
@@ -282,7 +307,7 @@ page model =
         , Button.view [ Button.id "sort", Button.onClick (Sort [ "a", "c", "d", "b" ]) ] "Sort"
         , Button.view [ Button.id "drop", Button.onClick (Sort [ "a", "c", "d" ]) ] "Drop"
         , WorkQueue.view QueueMsg
-            []
+            [ WorkQueue.onKey [ { keys = Shortcut.char 'a', label = "Approve", onPress = Approve } ] ]
             { label = "Cases"
             , items = Remote.Loaded model.order
             , ids = Ids.string
@@ -294,14 +319,27 @@ page model =
                     Layout.stack []
                         [ Text.paragraph ("The whole of case " ++ id)
                         , Html.div [ Attr.style "height" (if String.contains "tall" model.page then "560px" else "260px") ] []
-                        , Layout.row []
-                            [ Layout.spacer
-                            , Button.view [ Button.id "reject", Button.onClick NoOp ] "Reject"
-                            , Button.view [ Button.id "approve", Button.primary, Button.onClick NoOp ] "Approve"
-                            ]
+                        , if String.contains "wrap" model.page then
+                            Layout.row [ Layout.wrap ]
+                                [ Button.view [ Button.id "approve", Button.primary, Button.onClick NoOp ] "Approve the application"
+                                , Button.view [ Button.id "reject", Button.onClick NoOp ] "Reject the application"
+                                , Button.view [ Button.id "more", Button.onClick NoOp ] "Ask for more information"
+                                ]
+
+                          else
+                            Layout.row []
+                                [ Layout.spacer
+                                , Button.view [ Button.id "reject", Button.onClick NoOp ] "Reject"
+                                , Button.view [ Button.id "approve", Button.primary, Button.onClick NoOp ] "Approve"
+                                ]
                         ]
             }
             model.queue
+        ]
+
+    else if starts "layout" then
+        [ Button.view [ Button.id "go", Button.onClick FocusArea ] "Go"
+        , Layout.stack [ Layout.id "area", Layout.maxHeight 120, Layout.ariaLabel "Log" ] (List.map (\n -> Text.paragraph (String.fromInt n)) (List.range 1 40))
         ]
 
     else if starts "held" then
@@ -498,16 +536,16 @@ test('what the last round found', { timeout: 400000 }, async t => {
 
   await t.test('a toast does not lie on the decision of a WorkQueue', async () => {
     const failed = [];
-    for (const [query, width, height] of [['queue', 1280, 720], ['queue-tall', 1280, 720], ['queue-tall', 1280, 800], ['queue', 1024, 500], ['queue', 390, 844], ['queue-tall', 390, 844]]) {
+    for (const [query, width, height] of [['queue', 1280, 720], ['queue-tall', 1280, 720], ['queue-tall', 1280, 800], ['queue', 1024, 500], ['queue', 390, 844], ['queue-tall', 390, 844], ['queue-wrap', 390, 844], ['queue-wrap', 390, 600], ['queue-wrap', 320, 640], ['queue-wrap-tall', 320, 640], ['queue-wrap-tall', 390, 600]]) {
       await go(query, width, height);
       if (width < 768) { await b.evaluate(`document.querySelector('.klar-work-queue__list [id*="b"]')?.focus()`); await b.key(' '); await wait(300); }
       await press('push');
       await b.wait(`!!document.querySelector('.klar-toast')`, 'the toast');
-      await b.evaluate(`document.getElementById('approve').scrollIntoView({ block: 'nearest' })`);
+      await b.evaluate(`document.getElementById('${query.includes('wrap') ? 'more' : 'approve'}').scrollIntoView({ block: 'nearest' })`);
       await wait(400);
       const toast = await box('.klar-toast'), name = `${query} at ${width}x${height}`;
       if (toast.top < 0 || toast.bottom > height || toast.right > width) failed.push(`${name}: the toast is out of the window ${JSON.stringify(toast)}`);
-      for (const id of ['approve', 'reject']) {
+      for (const id of query.includes('wrap') ? ['approve', 'reject', 'more'] : ['approve', 'reject']) {
         const button = await box('#' + id);
         if (!apart(toast, button)) failed.push(`${name}: ${id} ${JSON.stringify(button)} under ${JSON.stringify(toast)}`);
       }
@@ -539,6 +577,30 @@ test('what the last round found', { timeout: 400000 }, async t => {
     await press('sort');
     await wait(300);
     assert.equal(await focused(), 'approve');
+  });
+
+  await t.test('focus that the page sends when a decision moves the handled record stays there', async () => {
+    for (const [query, expected] of [['queue', 'cases-item-c'], ['queue-detail', 'cases-detail'], ['queue-elsewhere', 'sort']]) {
+      await go(query, 1280, 800);
+      await b.evaluate(`document.getElementById('cases-item-b').focus()`);
+      await b.key('a');
+      await wait(400);
+      assert.equal(await focused(), expected, query);
+      if (query === 'queue') {
+        const order = () => b.evaluate(`[...document.querySelectorAll('.klar-work-queue__item')].map(e => e.id.slice(-1)).join('')`);
+        assert.equal(await order(), 'acdb');
+        await b.key('a');
+        await wait(400);
+        assert.equal(await order(), 'adbc', 'the key works on the next record at once');
+      }
+    }
+  });
+
+  await t.test('Klar.focus reaches a layout that scrolls', async () => {
+    await go('layout', 1280, 800);
+    await press('go');
+    await wait(200);
+    assert.equal(await focused(), 'area');
   });
 
   await t.test('a toast that was drawn again after it was hovered goes by itself', async () => {

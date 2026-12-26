@@ -14,14 +14,15 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 The API in this list differs from the pre-release that the example applications and the
 gallery first used. If you built against a source checkout, change these before 1.0.0:
 
-- An open list, menu or calendar lies over the toasts, and the toasts keep clear of the buttons in
-  the detail of a `WorkQueue`. A toast whose view went away while the pointer was in it no longer
+- An open list, menu or calendar lies over the toasts, and the toasts keep clear of the last
+  row of buttons in the detail of a `WorkQueue`. A toast whose view went away while the pointer was in it no longer
   waits for ever.
 - Focus that the page moves a moment after a `Modal`, `ConfirmDialog`, `Drawer`, `LeaveGuard` or
   `Popover` closed stays there; the dialog no longer takes it back.
 - `TimeGrid.withdraw`, `Kanban.withdraw` and `Sortable.withdraw` take back what the live text said
   about a move that came to nothing.
-- `WorkQueue`: a focused row that is sorted to another place keeps the focus.
+- `WorkQueue`: a focused row that is sorted to another place keeps the focus, unless the
+  application sends the focus somewhere else in the same update.
 - Closing the row menu of a wide `Table` no longer scrolls it sideways, and a cell of a `Budget` that
   gets the focus is scrolled clear of the sticky columns.
 - `TimeGrid`: the label of now covers the label of an hour it would lie on, and of several `reveal`s

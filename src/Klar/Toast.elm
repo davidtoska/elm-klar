@@ -862,8 +862,10 @@ screen readers listen to. Of the attributes only `settings` has an effect here.
     that sends it stays free too, and so does the field with the focus when the window
     has room for the toasts elsewhere (in a browser with CSS anchor positioning). A press
     on a toast leaves the focus in that field, so the writing goes on after Undo. The
-    buttons of the detail of a [`WorkQueue`](Klar-WorkQueue) stay free the same way: the
-    stack stands below the last one, or above it when there is no room below. A list, a menu
+    last row of buttons ([`Layout.row`](Klar-Layout#row), `FormLayout.actions`) in the
+    detail of a [`WorkQueue`](Klar-WorkQueue) stays free the same way, also when it wraps to
+    several lines: the stack stands below the row, or above it when there is no room below.
+    Only where neither has room does it stand right above the last button. A list, a menu
     or a calendar that is open lies over the toasts. Any other
     button in that corner is under a toast while it shows: say "saved" on the page
     (`FormLayout.status`) when the next click is likely there.

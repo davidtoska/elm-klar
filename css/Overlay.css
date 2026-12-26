@@ -401,16 +401,21 @@ html:has(.klar-modal-lock):not(:has(.klar-app-shell:not(.klar-app-shell--framed)
   }
   :root:has(.klar-modal:not([inert])) .klar-toasts > :first-child { margin-top: auto; }
 }
-/* The detail of a WorkQueue ends with its decision (Approve, Reject): the toasts stand below its last button when there is room for them there, else above it, so that an Undo never comes where Approve was. */
+/* The detail of a WorkQueue ends with its decision (Approve, Reject): the toasts stand below the last row of buttons (which wraps to several lines on a phone) when there is room for them there, else above it, else above its last button, so that an Undo never comes where Approve was. */
 @supports (anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a) {
   .klar-work-queue__detail button { anchor-name: --klar-decision; }
+  .klar-work-queue__detail :is(.klar-row, .klar-form-actions):has(> button, > * > button) { anchor-name: --klar-decision-row; }
   :root:not(:has(.klar-modal:not([inert]), .klar-modal-lock)):has(.klar-work-queue__detail button) .klar-toasts {
     position-anchor: --klar-decision;
-    top: max(0px, calc(anchor(bottom, 0px) + var(--klar-space-2)));
+    top: max(0px, calc(anchor(bottom, 0px) + var(--klar-space-2)), calc(anchor(--klar-decision-row bottom, 0px) + var(--klar-space-2)));
     bottom: var(--klar-space-4);
     align-self: end;
-    position-try-fallbacks: --klar-toasts-on-field;
+    position-try-fallbacks: --klar-toasts-over-decision, --klar-toasts-on-field;
   }
+}
+@position-try --klar-toasts-over-decision {
+  top: 0;
+  bottom: max(var(--klar-space-4), calc(anchor(top, 0px) + var(--klar-space-2)), calc(anchor(--klar-decision-row top, 0px) + var(--klar-space-2)));
 }
 /* On a page, while the focus is in a comment, a chat message or a form without a row of form actions: the button that sends it stays free, and so does the field with the focus. The toasts stand in their corner when there is room for them below or beside both, else between the two, else above both. Only where none of these has room (a very low window, many toasts) do they lie on the field, above the button. A press on a toast leaves the focus where it is (Klar.Toast), so that these rules, and with them the place of the toast, hold until the release. */
 @supports (anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a) {
