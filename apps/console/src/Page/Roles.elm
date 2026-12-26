@@ -3,7 +3,7 @@ module Page.Roles exposing (Model, Msg, enter, init, isDirty, overlays, update, 
 {-| The roles of a tenant as a `PermissionMatrix`: system roles locked, custom roles editable.
 A change is a draft until Save; Save first asks the server what it would do (the impact) and
 the `ConfirmDialog` lists it. A refused save keeps the unsaved marks and shows the server's
-message in an `Alert` above the matrix. A change that would take Manage roles from the
+message in an `Alert` above the matrix; what someone else has saved already leaves the draft. A change that would take Manage roles from the
 signed-in person's own role is dropped here, with the same `Alert`.
 -}
 
@@ -33,6 +33,7 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.Roles.Draft as Draft exposing (Draft)
 import Route
 import Ui
 
@@ -48,9 +49,9 @@ type alias Row =
 type alias Model =
     { tenantId : Int
     , matrix : Remote Matrix
-    , draft : Dict ( Int, String ) String
+    , draft : Draft
     , access : PermissionMatrix.State
-    , alert : Maybe String
+    , alert : Maybe ( Theme.Tone, String )
     , lockedOut : Bool
     , asking : Bool
     , pending : Maybe ( List Row, Impact )
@@ -141,7 +142,18 @@ enter context tenantId model =
             else
                 { init | tenantId = tenantId, keys = Api.initKeys }
     in
-    ( { base | matrix = Remote.refresh base.matrix }, fetch context tenantId, [] )
+    ( { base
+        | matrix = Remote.refresh base.matrix
+        , alert =
+            if isDirty base then
+                base.alert
+
+            else
+                Nothing
+      }
+    , fetch context tenantId
+    , []
+    )
 
 
 failed : Api.Failure -> List Out
@@ -153,58 +165,37 @@ failed failure =
         []
 
 
+refused : Api.Failure -> Model -> Model
+refused failure model =
+    { model | alert = Just ( Theme.Danger, failure.message ) }
+
+
+{-| The matrix as it is on the server now, with the changes that are still changes on top. When none is left, or a role is gone, the page says so.
+-}
+received : Locale -> Matrix -> Model -> Model
+received locale matrix model =
+    let
+        ( draft, dropped ) =
+            Draft.rebase matrix model.draft
+    in
+    { model
+        | matrix = Remote.Loaded matrix
+        , draft = draft
+        , alert =
+            case dropped of
+                Draft.NothingDropped ->
+                    model.alert
+
+                Draft.AllSaved ->
+                    Just ( Theme.Info, Texts.alreadySaved locale )
+
+                Draft.RoleGone ->
+                    Just ( Theme.Warning, Texts.roleGone locale )
+    }
+
+
 
 -- THE MATRIX
-
-
-accessText : Bool -> String
-accessText granted =
-    if granted then
-        "granted"
-
-    else
-        "denied"
-
-
-savedString : Role -> String -> String
-savedString role permission =
-    if List.member permission role.granted then
-        "granted"
-
-    else if List.member permission role.denied then
-        "denied"
-
-    else
-        "inherit"
-
-
-ownOf : Dict ( Int, String ) String -> Role -> String -> Maybe PermissionMatrix.Access
-ownOf draft role permission =
-    case Maybe.withDefault (savedString role permission) (Dict.get ( role.id, permission ) draft) of
-        "granted" ->
-            Just PermissionMatrix.granted
-
-        "denied" ->
-            Just PermissionMatrix.denied
-
-        _ ->
-            Nothing
-
-
-cellOf : Locale -> Dict ( Int, String ) String -> Role -> String -> PermissionMatrix.Cell
-cellOf locale draft role permission =
-    if role.system then
-        PermissionMatrix.direct (PermissionMatrix.fromBool (List.member permission role.granted))
-
-    else
-        PermissionMatrix.cell
-            { own = ownOf draft role permission
-            , inherited =
-                Just
-                    { access = PermissionMatrix.fromBool (List.member permission role.inherited)
-                    , from = Just (Copy.tenantRoleName locale role.baseName)
-                    }
-            }
 
 
 toMatrix : Context -> Model -> Matrix -> PermissionMatrix.Matrix Role String
@@ -237,10 +228,10 @@ toMatrix context model matrix =
         , cell =
             \role permission ->
                 if model.lockedOut && isOwnManage context role permission then
-                    PermissionMatrix.refused (Texts.ownLockout locale) (cellOf locale model.draft role permission)
+                    PermissionMatrix.refused (Texts.ownLockout locale) (Draft.cellOf locale model.draft role permission)
 
                 else
-                    cellOf locale model.draft role permission
+                    Draft.cellOf locale model.draft role permission
         }
 
 
@@ -253,7 +244,7 @@ isOwnManage context role permission =
 
 unsaved : Context -> Model -> Matrix -> List Row
 unsaved context model matrix =
-    PermissionMatrix.unsavedChanges (cellOf (Settings.locale context.settings) Dict.empty) (toMatrix context model matrix)
+    PermissionMatrix.unsavedChanges (Draft.cellOf (Settings.locale context.settings) Dict.empty) (toMatrix context model matrix)
         |> List.map
             (\c ->
                 { roleId = (PermissionMatrix.changedRole c).id
@@ -261,7 +252,7 @@ unsaved context model matrix =
                 , access =
                     case PermissionMatrix.newAccess c of
                         Just a ->
-                            accessText (PermissionMatrix.isGranted a)
+                            Draft.accessText (PermissionMatrix.isGranted a)
 
                         Nothing ->
                             "inherit"
@@ -273,7 +264,7 @@ unsaved context model matrix =
 {-| One change of the matrix: a draft entry, unless it is what the server has, or it would take
 Manage roles from the person's own role (then the cell says that it was refused).
 -}
-applyChange : Context -> PermissionMatrix.Change Role String -> ( Dict ( Int, String ) String, Bool ) -> ( Dict ( Int, String ) String, Bool )
+applyChange : Context -> PermissionMatrix.Change Role String -> ( Draft, Bool ) -> ( Draft, Bool )
 applyChange context change ( draft, lockedOut ) =
     let
         role =
@@ -285,7 +276,7 @@ applyChange context change ( draft, lockedOut ) =
         value =
             case PermissionMatrix.newAccess change of
                 Just a ->
-                    accessText (PermissionMatrix.isGranted a)
+                    Draft.accessText (PermissionMatrix.isGranted a)
 
                 Nothing ->
                     "inherit"
@@ -304,7 +295,7 @@ applyChange context change ( draft, lockedOut ) =
     if isOwnManage context role permission && not stays then
         ( draft, True )
 
-    else if value == savedString role permission then
+    else if value == Draft.savedText role permission then
         ( Dict.remove ( role.id, permission ) draft, lockedOut )
 
     else
@@ -329,7 +320,7 @@ update context msg model =
             else
                 case result of
                     Ok matrix ->
-                        ( { model | matrix = Remote.Loaded matrix }, Cmd.none, [] )
+                        ( received locale matrix model, Cmd.none, [] )
 
                     Err failure ->
                         if failure.status == 401 then
@@ -398,7 +389,14 @@ update context msg model =
                     )
 
                 ( Err failure, _ ) ->
-                    ( { model | asking = False, alert = Just failure.message }, Cmd.none, failed failure )
+                    ( refused failure { model | asking = False }
+                    , if failure.status == 404 then
+                        fetch context model.tenantId
+
+                      else
+                        Cmd.none
+                    , failed failure
+                    )
 
                 _ ->
                     ( { model | asking = False }, Cmd.none, [] )
@@ -459,13 +457,16 @@ update context msg model =
 
                 Err failure ->
                     let
+                        latest =
+                            Api.changedMeanwhile Roles.matrixDecoder failure
+
                         ( closed, cmd, _ ) =
-                            closeDialog { settled | alert = Just failure.message }
+                            closeDialog (Maybe.map (received locale) latest |> Maybe.withDefault identity |> (\show -> show (refused failure settled)))
                     in
                     ( closed
                     , Cmd.batch
                         [ cmd
-                        , if failure.status == 409 then
+                        , if latest == Nothing && (failure.status == 409 || failure.status == 404) then
                             fetch context model.tenantId
 
                           else
@@ -677,7 +678,7 @@ view context model =
             Context.canInTenant context "role.manage"
 
         dirty =
-            not (Dict.isEmpty model.draft)
+            isDirty model
 
         actions =
             if canManage then
@@ -721,7 +722,7 @@ view context model =
 
         matrixAttributes =
             [ PermissionMatrix.ariaLabel (Texts.matrixLabel locale)
-            , PermissionMatrix.saved (cellOf locale Dict.empty)
+            , PermissionMatrix.saved (Draft.cellOf locale Dict.empty)
             , PermissionMatrix.onRetry Retry
             , PermissionMatrix.settings context.settings
             ]
@@ -736,8 +737,8 @@ view context model =
     , body =
         Layout.stack [ Layout.gap 3 ]
             ((case model.alert of
-                Just message ->
-                    [ Alert.view [ Alert.tone Theme.Danger, Alert.id "roles-alert", Alert.settings context.settings ] message ]
+                Just ( tone, message ) ->
+                    [ Alert.view [ Alert.tone tone, Alert.id "roles-alert", Alert.settings context.settings ] message ]
 
                 Nothing ->
                     []

@@ -80,12 +80,14 @@ func TestMailWrittenInSameTransaction(t *testing.T) {
 
 func TestTemplatesRender(t *testing.T) {
 	tpl := mailTemplate{Subject: "Hi {{tenant}}", Body: "Pay {{amount}} by {{dueDate}}: [x]({{link}}) {{other}}"}
-	s, b := tpl.render(map[string]string{"tenant": "Nordlys", "amount": "NOK 1 000,00", "dueDate": "2026-12-31", "link": "/x"})
-	if s != "Hi Nordlys" || b != "Pay NOK 1 000,00 by 2026-12-31: [x](/x) {{other}}" {
+	s, b := tpl.render(map[string]string{"tenant": "Nordlys", "amount": "NOK 1,000.00", "dueDate": "2026-12-31", "link": "/x"})
+	if s != "Hi Nordlys" || b != "Pay NOK 1,000.00 by 2026-12-31: [x](/x) {{other}}" {
 		t.Errorf("render: %q %q", s, b)
 	}
-	if got := moneyText("NOK", 123456789); got != "NOK 1 234 567,89" {
-		t.Errorf("money: %q", got)
+	for minor, want := range map[int64]string{123456789: "NOK 1,234,567.89", 291700: "NOK 2,917.00", 5: "NOK 0.05", -150000: "NOK -1,500.00"} {
+		if got := moneyText("NOK", minor); got != want {
+			t.Errorf("money: %q, want %q", got, want)
+		}
 	}
 	for _, k := range templateKinds {
 		d := defaultTemplates[k]

@@ -158,6 +158,39 @@ test('a refused save keeps the unsaved marks and the server message is in the al
   assert.doesNotMatch(await page.evaluate(cellLabel(id)), /unsaved/);
 });
 
+test('console-g2-1: the same change saved by someone else first empties the draft, and so does a deleted role', { timeout: 240000 }, async () => {
+  await signedInAs(KARI, 'Kari Nordmann');
+  const matrix = async () => (await api(app.url, cookie, 'GET', `/api/tenants/${tenantId}/roles/matrix`)).body.roles;
+  const off = (id) => page.evaluate(`document.getElementById('${id}').getAttribute('aria-disabled')`);
+  await matrixPage();
+  const id = cellId('apikey.revoke', INTEGRATIONS);
+  await toggleWithKeys(id);
+  assert.match(await page.evaluate(cellLabel(id)), /denied.*unsaved change/);
+  const role = (await matrix()).find((r) => r.name === 'Integrations');
+  assert.equal((await api(app.url, cookie, 'PUT', `/api/tenants/${tenantId}/roles/matrix`, { changes: [{ roleId: role.id, permission: 'apikey.revoke', access: 'denied', version: role.version }] })).status, 200);
+  await press('Save');
+  await press('Save the changes');
+  await see(page, 'Someone else has already saved the same changes.');
+  await go.noDialog();
+  assert.deepEqual([await off('roles-save'), await off('roles-discard')], ['true', 'true'], 'nothing is left to save');
+  await page.wait(`document.activeElement.id === 'roles-save'`, 'the focus still on Save');
+  assert.match(await page.evaluate(cellLabel(id)), /denied/);
+  // a role that is deleted meanwhile takes its changes with it
+  const made = await api(app.url, cookie, 'POST', `/api/tenants/${tenantId}/roles`, { name: 'Short lived', description: '', baseRoleId: (await matrix()).find((r) => r.name === 'Admin').id });
+  assert.equal(made.status, 201, made.text);
+  await matrixPage();
+  await toggleWithKeys(cellId('apikey.revoke', made.body.role.id));
+  assert.notEqual(await off('roles-save'), 'true');
+  assert.equal((await api(app.url, cookie, 'DELETE', `/api/tenants/${tenantId}/roles/${made.body.role.id}`)).status, 200);
+  await press('Save');
+  await see(page, 'Someone else has deleted a role you changed.');
+  assert.deepEqual([await off('roles-save'), await off('roles-discard')], ['true', 'true']);
+  // and the page may be left without a question
+  await go.press('Members');
+  await page.wait(`location.pathname.endsWith('/members')`, 'the members page');
+  await go.noDialog();
+});
+
 test('console-g1-2, console-g1-3: the focus stays on Role when a role is saved or refused, and on Save of a role', { timeout: 240000 }, async () => {
   await signedInAs(KARI, 'Kari Nordmann');
   const people = (await api(app.url, cookie, 'GET', `/api/tenants/${tenantId}/members?q=ola`)).body.items;

@@ -1,13 +1,15 @@
-module Page.RolloutParts exposing (cardContent, drawerBody)
+module Page.RolloutParts exposing (cardContent, drawerBody, focusAfter, inLocalTime, steps)
 
 {-| The parts of the rollouts board that need no messages: the card, and the body of the drawer with
-the health numbers of the tenants that have the rollout and those that do not.
+the health numbers of the tenants that have the rollout and those that do not, and which steps a rollout can take.
 -}
 
+import Api
 import Api.Rollouts exposing (Detail, Health, Rollout)
 import Context exposing (Context)
 import Copy.Rollouts as Texts
 import Html exposing (Html)
+import Json.Decode as Decode
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.DescriptionList as DescriptionList
@@ -19,6 +21,66 @@ import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Time
+
+
+{-| What can be done with a rollout as it stands: the buttons of the drawer, in their order.
+-}
+steps : Rollout -> List String
+steps rollout =
+    case rollout.status of
+        "draft" ->
+            [ "advance", "rollback" ]
+
+        "running" ->
+            [ "pause"
+            , if rollout.stage >= List.length rollout.stages - 1 then
+                "complete"
+
+              else
+                "advance"
+            , "rollback"
+            ]
+
+        "paused" ->
+            [ "resume", "rollback" ]
+
+        _ ->
+            []
+
+
+{-| Where the focus goes when the answer to a step has changed the buttons: the pressed one when it is still there, or
+the one that stands for the way on. Never Roll back, which would take the place of a button that is gone. Nothing when
+the rollout has ended: the drawer takes the focus itself.
+-}
+focusAfter : String -> Rollout -> Maybe String
+focusAfter pressed rollout =
+    pressed
+        :: (if pressed == "resume" then
+                [ "pause" ]
+
+            else
+                [ "resume", "complete", "advance" ]
+           )
+        |> List.filter (\step -> List.member step (steps rollout))
+        |> List.head
+        |> Maybe.map ((++) "rollout-")
+
+
+{-| The server's refusal of a move that comes too early carries the moment; the page says it in the
+reader's time zone, as everywhere else.
+-}
+inLocalTime : Context -> Result Api.Failure a -> Result Api.Failure a
+inLocalTime context =
+    Result.mapError
+        (\failure ->
+            case ( failure.code, Maybe.map (Decode.decodeValue (Decode.field "availableAt" Decode.int)) failure.current ) of
+                ( "soakNotElapsed", Just (Ok at) ) ->
+                    { failure | message = Texts.tooEarly (Settings.locale context.settings) (Settings.dateTime context.settings (Time.millisToPosix at)) }
+
+                _ ->
+                    failure
+        )
 
 
 cardContent : Context -> Rollout -> Html msg

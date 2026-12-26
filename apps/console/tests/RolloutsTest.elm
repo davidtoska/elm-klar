@@ -5,6 +5,7 @@ import Copy.Rollouts as Texts
 import Expect
 import Json.Decode as Decode
 import Klar.Locale as Locale
+import Page.RolloutParts as Parts
 import Test exposing (Test, describe, test)
 
 
@@ -24,6 +25,13 @@ columnOf status stage =
         |> Maybe.map Rollouts.column
 
 
+focusAfter : String -> String -> Int -> Maybe String
+focusAfter pressed status stage =
+    Decode.decodeString Rollouts.rolloutDecoder (json status stage)
+        |> Result.toMaybe
+        |> Maybe.andThen (Parts.focusAfter pressed)
+
+
 suite : Test
 suite =
     describe "Api.Rollouts"
@@ -41,6 +49,14 @@ suite =
         , test "a paused rollout keeps its column, an ended one is in the last" <|
             \_ ->
                 Expect.equal [ Just 2, Just 5, Just 5 ] [ columnOf "paused" 2, columnOf "completed" 4, columnOf "rolledBack" 1 ]
+        , test "the focus after a step stays on the button, or goes to the one for the way on (console-g2-2)" <|
+            \_ ->
+                [ focusAfter "advance" "paused" 1, focusAfter "complete" "paused" 4, focusAfter "pause" "paused" 1, focusAfter "resume" "running" 1, focusAfter "advance" "running" 0, focusAfter "advance" "running" 4 ]
+                    |> Expect.equal (List.map (\name -> Just ("rollout-" ++ name)) [ "resume", "resume", "resume", "pause", "advance", "complete" ])
+        , test "the focus after a step is left to the drawer when the rollout has ended" <|
+            \_ ->
+                [ focusAfter "advance" "rolledBack" 1, focusAfter "complete" "completed" 4, focusAfter "rollback" "rolledBack" 1 ]
+                    |> Expect.equal [ Nothing, Nothing, Nothing ]
         , test "the columns are named in both languages" <|
             \_ ->
                 Expect.equal

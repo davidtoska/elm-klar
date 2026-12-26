@@ -82,7 +82,7 @@ type Msg
     | DrawerMsg Drawer.Msg
     | CloseDrawer
     | Act String
-    | Acted (Result Api.Failure Rollout)
+    | Acted String (Result Api.Failure Rollout)
     | AskRollback
     | ConfirmMsg ConfirmDialog.Msg
     | ConfirmRollback
@@ -245,7 +245,29 @@ changedFirst latest model =
         items =
             replace latest model.items
     in
-    { model | items = items, columns = columnsOf items, open = Maybe.map (\_ -> latest) model.open, pending = Nothing, moveSave = Remote.NotAsked }
+    { model | items = items, columns = columnsOf items, open = Maybe.map (shownAs latest) model.open, pending = Nothing, moveSave = Remote.NotAsked }
+
+
+{-| The open rollout as the answer has it, when the answer is about that one.
+-}
+shownAs : Rollout -> Rollout -> Rollout
+shownAs latest open =
+    if open.id == latest.id then
+        latest
+
+    else
+        open
+
+
+{-| The buttons of the drawer change with the rollout, and the pressed one may be gone.
+-}
+focusOf : String -> Rollout -> Model -> List Out
+focusOf pressed latest model =
+    if Maybe.map .id model.open == Just latest.id then
+        Parts.focusAfter pressed latest |> Maybe.map (FocusOn >> List.singleton) |> Maybe.withDefault []
+
+    else
+        []
 
 
 {-| Send the step a move asks for: the next stage, or "complete" out of the last one.
@@ -333,7 +355,7 @@ update context msg model =
                     settled =
                         { model | keys = Api.settleKey answered model.keys }
                 in
-                case inLocalTime context answered of
+                case Parts.inLocalTime context answered of
                     Ok rollout ->
                         ( { settled
                             | columns = Kanban.replaceCard cardIds .id rollout model.columns
@@ -425,18 +447,18 @@ update context msg model =
                         ( model, Cmd.none, [] )
 
                     else
-                        write context { model | acting = True } (stepPath rollout action) (versionBody rollout) answer Acted
+                        write context { model | acting = True } (stepPath rollout action) (versionBody rollout) answer (Acted action)
                             |> (\( next, cmd ) -> ( next, cmd, [] ))
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        Acted answered ->
+        Acted action answered ->
             let
                 settled =
                     { model | keys = Api.settleKey answered model.keys, acting = False }
             in
-            case inLocalTime context answered of
+            case Parts.inLocalTime context answered of
                 Ok rollout ->
                     let
                         items =
@@ -445,9 +467,9 @@ update context msg model =
                         ( confirm, confirmCmd ) =
                             ConfirmDialog.close settled.confirm
                     in
-                    ( { settled | items = items, columns = columnsOf items, open = Just rollout, confirm = confirm, pending = Nothing, moveSave = Remote.NotAsked }
+                    ( { settled | items = items, columns = columnsOf items, open = Maybe.map (shownAs rollout) model.open, confirm = confirm, pending = Nothing, moveSave = Remote.NotAsked }
                     , Cmd.batch [ fetchDetail context rollout.id, Cmd.map ConfirmMsg confirmCmd ]
-                    , []
+                    , focusOf action rollout model
                     )
 
                 Err failure ->
@@ -457,7 +479,25 @@ update context msg model =
                     in
                     case Api.changedMeanwhile Rollouts.rolloutDecoder failure of
                         Just latest ->
-                            ( changedFirst latest asked, fetchDetail context latest.id, failed failure )
+                            let
+                                -- a rollout that has ended meanwhile cannot be rolled back: the question goes
+                                ( confirm, confirmCmd ) =
+                                    if List.member "rollback" (Parts.steps latest) then
+                                        ( asked.confirm, Cmd.none )
+
+                                    else
+                                        ConfirmDialog.close asked.confirm
+                            in
+                            ( changedFirst latest { asked | confirm = confirm }
+                            , Cmd.batch [ fetchDetail context latest.id, Cmd.map ConfirmMsg confirmCmd ]
+                            , failed failure
+                                ++ (if ConfirmDialog.isOpen confirm then
+                                        []
+
+                                    else
+                                        focusOf action latest model
+                                   )
+                            )
 
                         Nothing ->
                             ( asked
@@ -480,7 +520,7 @@ update context msg model =
         ConfirmRollback ->
             case model.open of
                 Just rollout ->
-                    write context { model | acting = True, confirm = ConfirmDialog.setBusy model.confirm } (stepPath rollout "rollback") (versionBody rollout) answer Acted
+                    write context { model | acting = True, confirm = ConfirmDialog.setBusy model.confirm } (stepPath rollout "rollback") (versionBody rollout) answer (Acted "rollback")
                         |> (\( next, cmd ) -> ( next, cmd, [] ))
 
                 Nothing ->
@@ -562,22 +602,6 @@ update context msg model =
                         ( settled, Cmd.none, failed failure )
 
 
-{-| The server's refusal of a move that comes too early carries the moment; the page says it in the
-reader's time zone, as everywhere else.
--}
-inLocalTime : Context -> Result Api.Failure a -> Result Api.Failure a
-inLocalTime context =
-    Result.mapError
-        (\failure ->
-            case ( failure.code, Maybe.map (Decode.decodeValue (Decode.field "availableAt" Decode.int)) failure.current ) of
-                ( "soakNotElapsed", Just (Ok at) ) ->
-                    { failure | message = Texts.tooEarly (Settings.locale context.settings) (Settings.dateTime context.settings (Time.millisToPosix at)) }
-
-                _ ->
-                    failure
-        )
-
-
 canWrite : Context -> Bool
 canWrite context =
     Context.can context "flag.write"
@@ -593,41 +617,31 @@ drawerButtons context model rollout =
         locale =
             Settings.locale context.settings
 
-        button id attrs label =
-            Button.view ([ Button.id id, Button.ariaDisabled model.acting, Button.settings context.settings ] ++ attrs) label
+        button name attrs label =
+            Button.view ([ Button.id ("rollout-" ++ name), Button.ariaDisabled model.acting, Button.settings context.settings ] ++ attrs) label
 
-        lastStage =
-            rollout.stage >= List.length rollout.stages - 1
+        step name =
+            case name of
+                "pause" ->
+                    button name [ Button.secondary, Button.onClick (Act name) ] (Texts.pauseButton locale)
+
+                "resume" ->
+                    button name [ Button.primary, Button.onClick (Act name) ] (Texts.resumeButton locale)
+
+                "complete" ->
+                    button name [ Button.primary, Button.onClick (Act name) ] (Texts.completeButton locale)
+
+                "rollback" ->
+                    button name [ Button.danger, Button.onClick AskRollback ] (Texts.rollbackButton locale)
+
+                _ ->
+                    button name [ Button.primary, Button.onClick (Act name) ] (Texts.advanceButton locale rollout.status)
     in
-    if not (canWrite context) then
-        []
+    if canWrite context then
+        List.map step (Parts.steps rollout)
 
     else
-        (case rollout.status of
-            "draft" ->
-                [ button "rollout-advance" [ Button.primary, Button.onClick (Act "advance") ] (Texts.advanceButton locale rollout.status) ]
-
-            "running" ->
-                [ button "rollout-pause" [ Button.secondary, Button.onClick (Act "pause") ] (Texts.pauseButton locale)
-                , if lastStage then
-                    button "rollout-complete" [ Button.primary, Button.onClick (Act "complete") ] (Texts.completeButton locale)
-
-                  else
-                    button "rollout-advance" [ Button.primary, Button.onClick (Act "advance") ] (Texts.advanceButton locale rollout.status)
-                ]
-
-            "paused" ->
-                [ button "rollout-resume" [ Button.primary, Button.onClick (Act "resume") ] (Texts.resumeButton locale) ]
-
-            _ ->
-                []
-        )
-            ++ (if rollout.status == "completed" || rollout.status == "rolledBack" then
-                    []
-
-                else
-                    [ button "rollout-rollback" [ Button.danger, Button.onClick AskRollback ] (Texts.rollbackButton locale) ]
-               )
+        []
 
 
 footerButtons : Context -> Model -> List (Html Msg)

@@ -364,3 +364,13 @@ Six findings (console-g1-1 to g1-6), all real and all the application's. They ar
 - **A plan's limits**, name and description show their own error, with the focus on the first. `PlanWrite.badLimits` names the limits; the server has one error for all of them.
 - **The search** answers `more`, the kinds that have more hits than it holds, and the heading then says "the first 8". The palette shows no number and is unchanged.
 - **A message in the outbox** is closed with Close.
+
+Three more (console-g2-1 to g2-3), found when the six were checked, all real and the application's. They are mended:
+
+- **A change that someone else has saved already** leaves the draft of the matrix, and so do the changes of a role that is deleted meanwhile (`Page.Roles.Draft.rebase`, run on every matrix
+  that is read). The page says that nothing is left to save, Save and Discard are off, and the page can be left without a question. The matrix comes with the 409, so it is not asked for again.
+- **The focus after a step of a rollout** goes to the button for the way on (`Page.RolloutParts.focusAfter`), never to Roll back, which took the place of the pressed button. The question about a
+  roll back closes when someone else has ended the rollout. Left as it is: Resume of a subscription and Cancel at period end take each other's place on Billing, as the two sides of one
+  switch, and the second asks first.
+- **The amounts in the outbox** are written as English writes them, "USD 2,917.00", like the messages. A message is stored as it was sent, so the demo database must be made again to
+  change the old ones. A template that is rewritten in Norwegian in the platform settings still gets the English amount: the product has one text per message, not one per language.

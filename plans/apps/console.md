@@ -2402,4 +2402,4 @@ too. The closing slice lists every `KLAR GAP` still in the app and why.
   administrator and the last Owner), and seeded moments end at the start of the seed day.
 - [ ] console-f1-1 (closing a row menu scrolls the table sideways) belongs to the library: `css/Table.css`, cause and a tried rule are in `apps/console/FINDINGS.md`.
 - [x] console-f3-1 to f3-9 mended in the app, with tests. This changes one rule of the plan: the search finds a word inside a name too, not only the start of it.
-- [x] console-g1-1 to g1-6 mended in the app, with tests. No rule of the plan changes.
+- [x] console-g1-1 to g1-6 and console-g2-1 to g2-3 mended in the app, with tests. No rule of the plan changes.

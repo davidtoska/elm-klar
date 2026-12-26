@@ -50,21 +50,13 @@ func templateOf(db DB, kind string) mailTemplate {
 	return defaultTemplates[kind]
 }
 
-// moneyText writes "NOK 1 234,56" for a mail.
+// moneyText writes "NOK 1,234.56" for a mail: the messages are in English, and so are their numbers.
 func moneyText(currency string, minor int64) string {
 	sign := ""
 	if minor < 0 {
 		sign, minor = "-", -minor
 	}
-	whole := fmt.Sprint(minor / 100)
-	grouped := ""
-	for i, r := range whole {
-		if i > 0 && (len(whole)-i)%3 == 0 {
-			grouped += " "
-		}
-		grouped += string(r)
-	}
-	return fmt.Sprintf("%s %s%s,%02d", currency, sign, grouped, minor%100)
+	return fmt.Sprintf("%s %s%s.%02d", currency, sign, groupInt("en", minor/100), minor%100)
 }
 
 // mailIn writes one outbox row on any DB: the request's transaction, or the ticker's.

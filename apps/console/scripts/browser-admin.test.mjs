@@ -118,6 +118,8 @@ test('Staff: the list, the locked role table, and adding a person', { timeout: 2
   const staff = (await api(app.url, astridCookie, 'GET', '/api/staff')).body.items;
   assert.ok(staff.some((s) => s.email === 'nina.test@fjordbase.example' && s.role === 'viewer'));
   const outbox = (await api(app.url, astridCookie, 'GET', '/api/outbox?kind=staffInvited')).body.items;
+  const invoiceMail = (await api(app.url, astridCookie, 'GET', '/api/outbox?kind=invoice')).body.items[0];
+  assert.match(invoiceMail.subject, /: [A-Z]{3} \d{1,3}(,\d{3})*\.\d{2}$/, 'an English message writes its amount in English (console-g2-3)');
   assert.ok(outbox.some((m) => m.to === 'nina.test@fjordbase.example' && !m.body.includes('a-long-password-1')));
   // Support reads the list but has no Add button.
   await signedInAs(INGRID, 'Ingrid Solberg');

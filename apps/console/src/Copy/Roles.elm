@@ -4,6 +4,7 @@ module Copy.Roles exposing
     , addMembersSave
     , addMembersTitle
     , affected
+    , alreadySaved
     , baseLabel
     , confirmSave
     , created
@@ -30,6 +31,7 @@ module Copy.Roles exposing
     , noPermission
     , ownLockout
     , permissionLabel
+    , roleGone
     , save
     , saveRole
     , saved
@@ -114,6 +116,22 @@ created locale name =
 saved : Locale -> String
 saved locale =
     Locale.pick locale { nb = "Tilgangene er lagret.", en = "The permissions were saved." }
+
+
+alreadySaved : Locale -> String
+alreadySaved locale =
+    Locale.pick locale
+        { nb = "Noen andre har allerede lagret de samme endringene. Det er ingenting igjen å lagre."
+        , en = "Someone else has already saved the same changes. There is nothing left to save."
+        }
+
+
+roleGone : Locale -> String
+roleGone locale =
+    Locale.pick locale
+        { nb = "En rolle du endret, er slettet av noen andre. Endringene av den er borte, og de andre endringene dine er beholdt."
+        , en = "Someone else has deleted a role you changed. The changes to it are gone, and your other changes are kept."
+        }
 
 
 saveRole : Locale -> String

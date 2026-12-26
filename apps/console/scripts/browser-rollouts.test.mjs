@@ -121,6 +121,34 @@ test('console-g1-3 on a rollout: someone else moved it first, the drawer and the
   assert.equal((await api(app.url, cookie, 'POST', `/api/rollouts/${running.id}/resume`, {})).status, 200);
 });
 
+test('console-g2-2: a refused step puts the focus on the button for the way on, never on Roll back', { timeout: 240000 }, async () => {
+  const running = (await api(app.url, cookie, 'GET', '/api/rollouts')).body.items.find((r) => r.status === 'running' && r.stage < r.stages.length - 1);
+  const enter = async (id) => {
+    await page.wait(`!!document.getElementById('${id}')`, id);
+    await page.evaluate(`document.getElementById('${id}').focus()`);
+    await page.key('Enter');
+  };
+  await open('/rollouts');
+  await settled('Rollouts');
+  await go.id(`rollouts-board-title-${running.id}`);
+  await see(page, 'Health, last 24 hours');
+  assert.equal((await api(app.url, cookie, 'POST', `/api/rollouts/${running.id}/pause`, {})).status, 200);
+  await enter('rollout-advance');
+  await page.wait(`document.activeElement.id === 'rollout-resume'`, 'the focus on Resume');
+  await page.key('Enter');
+  await page.wait(`document.activeElement.id === 'rollout-pause'`, 'the focus on Pause');
+  assert.equal((await card(running.id)).status, 'running', 'a second Enter goes on');
+  // the question about a roll back goes when someone else has rolled it back
+  await enter('rollout-rollback');
+  await page.wait(`document.activeElement.id === 'rollout-rollback-dialog-cancel'`, 'the question');
+  assert.equal((await api(app.url, cookie, 'POST', `/api/rollouts/${running.id}/rollback`, {})).status, 200);
+  await enter('rollout-rollback-dialog-confirm');
+  await see(page, 'Someone else changed this rollout.');
+  await page.wait(`!document.getElementById('rollout-rollback-dialog-confirm') && !document.getElementById('rollout-rollback')`, 'the question gone');
+  await go.id('rollout-close');
+  await go.noDialog();
+});
+
 test('console-1-8, 1-10: a role that may not move rollouts gets no active move button, and the drawer shows the stage', { timeout: 240000 }, async () => {
   const running = (await api(app.url, cookie, 'GET', '/api/rollouts')).body.items.find((r) => r.status === 'running' && r.percent >= 10);
   await go.as('ingrid');
