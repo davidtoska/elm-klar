@@ -124,8 +124,8 @@ loadSummary =
 address says. A changed filter asks again even when the list's own query is the same. The tiles
 are asked every time.
 -}
-enter : String -> String -> Model -> ( Model, Cmd Msg, Effect )
-enter seed query start =
+enter : Settings.Settings -> String -> String -> Model -> ( Model, Cmd Msg, Effect )
+enter settings seed query start =
     let
         model =
             if start.keys.seed == "" then
@@ -138,7 +138,7 @@ enter seed query start =
             filtersFromQuery query
 
         synced =
-            { model | filters = wanted, range = DateRangePicker.setValue (rangeOf wanted) model.range }
+            { model | filters = wanted, range = ListKit.showDays settings ( wanted.from, wanted.to ) model.range }
 
         step =
             ServerList.fromQueryString query model.list
@@ -293,22 +293,20 @@ update settings msg model =
             let
                 ( range, cmd ) =
                     DateRangePicker.update inner model.range
-
-                moved =
-                    setRange (DateRangePicker.from range |> Maybe.map Date.toIso |> Maybe.withDefault "") (DateRangePicker.to range |> Maybe.map Date.toIso |> Maybe.withDefault "") model.filters
             in
-            if moved /= model.filters then
-                let
-                    ( next, _, effect ) =
-                        toAddress { model | range = range, filters = moved }
-                in
-                ( next, Cmd.map RangeMsg cmd, effect )
+            case ListKit.newDays ( model.filters.from, model.filters.to ) range of
+                Just days ->
+                    let
+                        ( next, _, effect ) =
+                            toAddress { model | range = range, filters = setRange days model.filters }
+                    in
+                    ( next, Cmd.map RangeMsg cmd, effect )
 
-            else
-                ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )
+                Nothing ->
+                    ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )
 
         ClearFilters ->
-            toAddress { model | filters = noFilters }
+            toAddress { model | filters = noFilters, range = DateRangePicker.clear model.range }
 
 
 closeDialog : Model -> ( Model, Cmd Msg, Effect )
@@ -368,8 +366,8 @@ setOverdue overdue filters =
     { filters | overdue = overdue }
 
 
-setRange : String -> String -> Filters -> Filters
-setRange from to filters =
+setRange : ( String, String ) -> Filters -> Filters
+setRange ( from, to ) filters =
     { filters | from = from, to = to }
 
 
@@ -379,11 +377,6 @@ differs from what the list was asked with, so the address and the list cannot dr
 toAddress : Model -> ( Model, Cmd Msg, Effect )
 toAddress wanted =
     ( wanted, Cmd.none, GoTo (Route.href Route.Invoices ++ Url.Builder.toQuery (List.map (\( n, v ) -> Url.Builder.string n v) (params wanted.filters))) )
-
-
-rangeOf : Filters -> Maybe ( Date.Date, Date.Date )
-rangeOf filters =
-    Maybe.map2 Tuple.pair (Date.fromIso filters.from) (Date.fromIso filters.to)
 
 
 params : Filters -> List ( String, String )

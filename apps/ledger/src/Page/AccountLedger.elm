@@ -46,6 +46,7 @@ type alias Model =
     , list : ServerList.State Int Line
     , stats : Remote LinesAnswer
     , filters : Filters
+    , asked : Maybe Filters
     , range : DateRangePicker.State
     , customers : Remote (List (Select.Option Int))
     , customer : Select.State Int
@@ -68,7 +69,7 @@ noFilters =
 type Msg
     = GotAccount (Result Api.Failure Account)
     | GotCustomers (Result Api.Failure (List Api.Customers.Customer))
-    | GotStats (Result Api.Failure LinesAnswer)
+    | GotStats Filters (Result Api.Failure LinesAnswer)
     | ListMsg (ServerList.Msg Line)
     | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Line))
     | OrderChosen String
@@ -85,6 +86,7 @@ init id =
     , list = (ServerList.init "ledger" []).state
     , stats = Remote.NotAsked
     , filters = noFilters
+    , asked = Nothing
     , range = DateRangePicker.init "ledger-range"
     , customers = Remote.NotAsked
     , customer = Select.init "ledger-customer"
@@ -98,14 +100,14 @@ isFor id model =
 
 {-| The page is opened: load the account and the customers of the filter, then follow the address.
 -}
-open : String -> Model -> ( Model, Cmd Msg, Effect )
-open query model =
+open : Settings -> String -> Model -> ( Model, Cmd Msg, Effect )
+open settings query model =
     let
         start =
             { model | account = Remote.NotAsked |> Remote.refresh, customers = Remote.NotAsked |> Remote.refresh }
 
         ( next, cmd, effect ) =
-            enter query start
+            enter settings query start
     in
     ( next
     , Cmd.batch
@@ -117,21 +119,22 @@ open query model =
     )
 
 
-{-| The address says what the list shows. A changed filter asks again, also when the list's own
-query is the same.
+{-| The address says what the list shows. Filters other than those last asked with ask again, also when
+the list's own query is the same; `model.filters` cannot tell, since a control puts its value there
+before the address follows.
 -}
-enter : String -> Model -> ( Model, Cmd Msg, Effect )
-enter query model =
+enter : Settings -> String -> Model -> ( Model, Cmd Msg, Effect )
+enter settings query model =
     case model.account of
         Remote.NotAsked ->
-            open query model
+            open settings query model
 
         _ ->
-            enterAgain query model
+            enterAgain settings query model
 
 
-enterAgain : String -> Model -> ( Model, Cmd Msg, Effect )
-enterAgain query model =
+enterAgain : Settings -> String -> Model -> ( Model, Cmd Msg, Effect )
+enterAgain settings query model =
     let
         wanted =
             filtersFromQuery query
@@ -139,7 +142,7 @@ enterAgain query model =
         synced =
             { model
                 | filters = wanted
-                , range = DateRangePicker.setValue (rangeOf wanted) model.range
+                , range = ListKit.showDays settings ( wanted.from, wanted.to ) model.range
                 , customer = Select.setValue (String.toInt wanted.customer) model.customer
             }
 
@@ -147,17 +150,16 @@ enterAgain query model =
             ServerList.fromQueryString query model.list
 
         changed =
-            wanted /= model.filters || (Remote.toMaybe model.stats |> Maybe.map (\_ -> False) |> Maybe.withDefault True)
-    in
-    let
+            Just wanted /= model.asked
+
         ( next, cmd, effect ) =
-            if List.isEmpty step.requests && wanted /= model.filters then
+            if List.isEmpty step.requests && changed then
                 follow synced (ServerList.refresh model.list)
 
             else
                 follow synced step
     in
-    if changed then
+    if changed || Remote.isFailed model.stats then
         ( { next | stats = Remote.refresh next.stats }, Cmd.batch [ cmd, statsCmd next ], effect )
 
     else
@@ -169,7 +171,7 @@ statsCmd model =
     Ui.get
         ("/api/accounts/" ++ String.fromInt model.id ++ "/lines" ++ Url.Builder.toQuery (List.map (\( n, v ) -> Url.Builder.string n v) (( "pageSize", "1" ) :: params model.filters)))
         Api.Accounts.linesAnswerDecoder
-        GotStats
+        (GotStats model.filters)
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -190,12 +192,17 @@ update msg model =
             in
             ( { model | customers = customers }, Cmd.none, effect )
 
-        GotStats result ->
-            let
-                ( stats, effect ) =
-                    Ui.settle model.stats result
-            in
-            ( { model | stats = stats }, Cmd.none, effect )
+        GotStats filters result ->
+            if filters /= model.filters then
+                -- the totals of a filter that is left behind
+                ( model, Cmd.none, NoEffect )
+
+            else
+                let
+                    ( stats, effect ) =
+                        Ui.settle model.stats result
+                in
+                ( { model | stats = stats }, Cmd.none, effect )
 
         ListMsg inner ->
             follow model (ServerList.update inner model.list)
@@ -233,25 +240,20 @@ update msg model =
             let
                 ( range, cmd ) =
                     DateRangePicker.update inner model.range
-
-                day pick =
-                    pick range |> Maybe.map Date.toIso |> Maybe.withDefault ""
-
-                moved =
-                    setRange (day DateRangePicker.from) (day DateRangePicker.to) model.filters
             in
-            if moved /= model.filters then
-                let
-                    ( next, _, effect ) =
-                        toAddress { model | range = range, filters = moved }
-                in
-                ( next, Cmd.map RangeMsg cmd, effect )
+            case ListKit.newDays ( model.filters.from, model.filters.to ) range of
+                Just days ->
+                    let
+                        ( next, _, effect ) =
+                            toAddress { model | range = range, filters = setRange days model.filters }
+                    in
+                    ( next, Cmd.map RangeMsg cmd, effect )
 
-            else
-                ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )
+                Nothing ->
+                    ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )
 
         ClearFilters ->
-            toAddress { model | filters = noFilters }
+            toAddress { model | filters = noFilters, range = DateRangePicker.clear model.range }
 
         Reload ->
             ( { model | account = Remote.refresh model.account }
@@ -270,8 +272,8 @@ setCustomer customer filters =
     { filters | customer = customer }
 
 
-setRange : String -> String -> Filters -> Filters
-setRange from to filters =
+setRange : ( String, String ) -> Filters -> Filters
+setRange ( from, to ) filters =
     { filters | from = from, to = to }
 
 
@@ -283,11 +285,6 @@ toAddress wanted =
     , Cmd.none
     , GoTo (Route.href (Route.AccountDetail wanted.id) ++ Url.Builder.toQuery (List.map (\( n, v ) -> Url.Builder.string n v) (params wanted.filters)))
     )
-
-
-rangeOf : Filters -> Maybe ( Date.Date, Date.Date )
-rangeOf filters =
-    Maybe.map2 Tuple.pair (Date.fromIso filters.from) (Date.fromIso filters.to)
 
 
 params : Filters -> List ( String, String )
@@ -352,7 +349,18 @@ follow model step =
                 }
                 step
     in
-    ( { model | list = state }, cmd, effect )
+    ( { model
+        | list = state
+        , asked =
+            if List.isEmpty step.requests then
+                model.asked
+
+            else
+                Just model.filters
+      }
+    , cmd
+    , effect
+    )
 
 
 

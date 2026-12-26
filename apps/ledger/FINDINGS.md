@@ -414,3 +414,23 @@ Four findings (`ledger-f3-1` to `ledger-f3-4`): one belonged to the library, thr
 - **JSON in the log** (`ledger-f3-4`). The server writes "Language: Norwegian, Appearance: Dark, Density: Normal" and reads the older rows so too, in the
   list and in the CSV file; `Copy.Trail` says it with the words of the settings page. The mapping of a bank file was logged as a bare number and
   says "header row 3" now.
+
+### The closing test (26 December 2026)
+
+Three findings (`ledger-g1-1` to `ledger-g1-3`), all in the app and all fixed.
+
+- **A filter that reached the address and not the figures** (`ledger-g1-1`). A control of the account ledger puts its value in `model.filters`
+  before the address follows, and `enter` compared the address with those same filters, so nothing looked new. The page keeps what it last
+  asked with (`asked`), as the invoices and the reminders do, and an answer for a filter that is left behind is dropped. The earlier case opened
+  the page with the filter in the address, which always worked; the cases press the controls now and compare rows, totals and the CSV link
+  with the server.
+- **A period typed one day at a time** (the same finding). The address came back with one day, `setValue` takes both or none, and the field was
+  emptied. The invoices had it too. `ListKit.showDays` leaves a field alone that shows the days already and else fills it as text, and `ListKit.newDays`
+  filters with one day, but not with a period the field refuses. The trial balance and the profit and loss asked the server for a period turned
+  around while the last day was still to be typed; they wait for a valid one. The statement of a customer ignored one day on the screen and sent it to
+  the letter, and forgot its period on a reload.
+- **A view that was not in the address** (`ledger-g1-2`). "Show lines" of the reconciliation. The status of the periods and the currency of the rates
+  were the same.
+- **Print pages on a phone** (`ledger-g1-3`). `print.css` gives the document a margin on the screen only, and a wide table stands in a `Layout.scroll`
+  frame, which the library opens on paper: a trial balance of two pages was printed to PDF and is whole. The headings over the amounts of
+  the trial balance and the VAT return stand to the right now, as the amounts do.

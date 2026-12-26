@@ -35,8 +35,6 @@
   break-inside: avoid;
 }
 
-@media print {
-  .print-hide {
-    display: none;
-  }
-}
+@media print { .print-hide { display: none; } }
+
+@media screen { .print-doc { padding: 0 1rem 2rem; box-sizing: content-box; } }

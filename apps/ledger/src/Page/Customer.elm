@@ -21,7 +21,6 @@ import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Chart as Chart
-import Klar.Date as Date
 import Klar.DateRangePicker as DateRangePicker
 import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
@@ -40,9 +39,10 @@ import Klar.Tabs as Tabs
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Ledger.History as History
+import Page.ListKit as ListKit
+import Page.StatementKit as Kit
 import Route
 import Ui exposing (Effect(..))
-import Url.Builder
 
 
 type Tab
@@ -59,6 +59,7 @@ type alias Model =
     , invoices : Remote ( List Api.Invoices.InvoiceRow, Int )
     , statement : Remote Api.Customers.Statement
     , range : DateRangePicker.State
+    , days : ( String, String )
     , invoiceTable : Table.State Int
     , statementTable : Table.State Int
     , notes : InlineEdit.State
@@ -69,7 +70,7 @@ type alias Model =
 type Msg
     = GotDetail (Result Api.Failure Api.Customers.Detail)
     | GotInvoices (Result Api.Failure ( List Api.Invoices.InvoiceRow, Int ))
-    | GotStatement (Result Api.Failure Api.Customers.Statement)
+    | GotStatement ( String, String ) (Result Api.Failure Api.Customers.Statement)
     | Reload
     | ReloadInvoices
     | ReloadStatement
@@ -81,20 +82,25 @@ type Msg
     | NotesSaved (Result Api.Failure Api.Customers.Customer)
 
 
-init : String -> Int -> String -> ( Model, Cmd Msg )
-init seed id query =
+init : Settings -> String -> Int -> String -> ( Model, Cmd Msg )
+init settings seed id query =
+    let
+        days =
+            daysFromQuery query
+    in
     ( { id = id
       , tabs = Tabs.init "customer-tabs" (tabFromQuery query)
       , detail = Remote.NotAsked |> Remote.refresh
       , invoices = Remote.NotAsked |> Remote.refresh
       , statement = Remote.NotAsked |> Remote.refresh
-      , range = DateRangePicker.init "customer-statement-range"
+      , range = ListKit.showDays settings days (DateRangePicker.init "customer-statement-range")
+      , days = days
       , invoiceTable = Table.init "customer-invoice-table"
       , statementTable = Table.init "customer-statement-table"
       , notes = InlineEdit.init "customer-notes" ""
       , keys = Api.initKeys seed
       }
-    , Cmd.batch [ loadDetail id, loadInvoices id, loadStatement id (DateRangePicker.init "customer-statement-range") ]
+    , Cmd.batch [ loadDetail id, loadInvoices id, loadStatement id days ]
     )
 
 
@@ -105,11 +111,27 @@ isFor id model =
     model.id == id
 
 
-{-| The same page at another address: only the tab can have changed.
+{-| The same page at another address: another tab, or another period of the statement.
 -}
-sync : String -> Model -> Model
-sync query model =
-    { model | tabs = Tabs.setActive (tabFromQuery query) model.tabs }
+sync : Settings -> String -> Model -> ( Model, Cmd Msg )
+sync settings query model =
+    let
+        next =
+            { model | tabs = Tabs.setActive (tabFromQuery query) model.tabs }
+
+        days =
+            daysFromQuery query
+    in
+    if tabFromQuery query == Statement && days /= model.days then
+        ( { next | days = days, range = ListKit.showDays settings days model.range, statement = Remote.refresh model.statement }, loadStatement model.id days )
+
+    else
+        ( next, Cmd.none )
+
+
+daysFromQuery : String -> ( String, String )
+daysFromQuery =
+    Kit.fromQuery >> (\p -> ( p.from, p.to ))
 
 
 tabName : Tab -> String
@@ -153,14 +175,18 @@ tabFromQuery query =
         |> Maybe.withDefault Overview
 
 
-tabAddress : Int -> Tab -> String
-tabAddress id tab =
-    Route.href (Route.CustomerDetail id)
-        ++ (if tab == Overview then
-                ""
+tabAddress : Model -> Tab -> String
+tabAddress model tab =
+    Route.href (Route.CustomerDetail model.id)
+        ++ (case tab of
+                Overview ->
+                    ""
 
-            else
-                Url.Builder.toQuery [ Url.Builder.string "tab" (tabName tab) ]
+                Statement ->
+                    Kit.query (( "tab", tabName tab ) :: rangeQuery model.days)
+
+                _ ->
+                    Kit.query [ ( "tab", tabName tab ) ]
            )
 
 
@@ -174,23 +200,14 @@ loadInvoices id =
     Ui.get ("/api/invoices?pageSize=100&customerId=" ++ String.fromInt id) (Api.Json.itemsDecoder Api.Invoices.invoiceRowDecoder) GotInvoices
 
 
-rangeQuery : DateRangePicker.State -> List Url.Builder.QueryParameter
-rangeQuery range =
-    let
-        part name value =
-            value |> Maybe.map (\day -> [ Url.Builder.string name (Date.toIso day) ]) |> Maybe.withDefault []
-    in
-    part "from" (DateRangePicker.from range) ++ part "to" (DateRangePicker.to range)
+rangeQuery : ( String, String ) -> List ( String, String )
+rangeQuery ( from, to ) =
+    [ ( "from", from ), ( "to", to ) ]
 
 
-loadStatement : Int -> DateRangePicker.State -> Cmd Msg
-loadStatement id range =
-    Ui.get
-        (Url.Builder.absolute [ "api", "customers", String.fromInt id, "statement" ]
-            (rangeQuery range)
-        )
-        Api.Customers.statementDecoder
-        GotStatement
+loadStatement : Int -> ( String, String ) -> Cmd Msg
+loadStatement id days =
+    Ui.get ("/api/customers/" ++ String.fromInt id ++ "/statement" ++ Kit.query (rangeQuery days)) Api.Customers.statementDecoder (GotStatement days)
 
 
 update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -218,12 +235,13 @@ update _ msg model =
             in
             ( { model | invoices = invoices }, Cmd.none, effect )
 
-        GotStatement result ->
-            let
-                ( statement, effect ) =
-                    Ui.settle model.statement result
-            in
-            ( { model | statement = statement }, Cmd.none, effect )
+        GotStatement days result ->
+            if days /= model.days then
+                -- the statement of a period that is left behind
+                ( model, Cmd.none, NoEffect )
+
+            else
+                Ui.settle model.statement result |> (\( statement, effect ) -> ( { model | statement = statement }, Cmd.none, effect ))
 
         Reload ->
             ( { model | detail = Remote.refresh model.detail }, loadDetail model.id, NoEffect )
@@ -232,7 +250,7 @@ update _ msg model =
             ( { model | invoices = Remote.refresh model.invoices }, loadInvoices model.id, NoEffect )
 
         ReloadStatement ->
-            ( { model | statement = Remote.refresh model.statement }, loadStatement model.id model.range, NoEffect )
+            ( { model | statement = Remote.refresh model.statement }, loadStatement model.id model.days, NoEffect )
 
         TabsMsg inner ->
             let
@@ -242,7 +260,7 @@ update _ msg model =
             ( { model | tabs = tabs }
             , Cmd.map TabsMsg cmd
             , if Tabs.active tabs /= Tabs.active model.tabs then
-                GoTo (tabAddress model.id (Tabs.active tabs))
+                GoTo (tabAddress model (Tabs.active tabs))
 
               else
                 NoEffect
@@ -252,28 +270,12 @@ update _ msg model =
             let
                 ( range, cmd ) =
                     DateRangePicker.update inner model.range
-
-                changed =
-                    DateRangePicker.value range /= DateRangePicker.value model.range
             in
-            ( { model
-                | range = range
-                , statement =
-                    if changed then
-                        Remote.refresh model.statement
-
-                    else
-                        model.statement
-              }
-            , Cmd.batch
-                [ Cmd.map RangeMsg cmd
-                , if changed then
-                    loadStatement model.id range
-
-                  else
-                    Cmd.none
-                ]
-            , NoEffect
+            ( { model | range = range }
+            , Cmd.map RangeMsg cmd
+            , ListKit.newDays model.days range
+                |> Maybe.map (\days -> GoTo (tabAddress { model | days = days } Statement))
+                |> Maybe.withDefault NoEffect
             )
 
         InvoiceTableMsg inner ->
@@ -700,7 +702,7 @@ statementPanel settings model =
                 , Button.view
                     [ Button.icon Icon.receipt
                     , Button.id "customer-statement-print"
-                    , Button.href (Link.internal (Route.href (Route.PrintStatement model.id) ++ Url.Builder.toQuery (rangeQuery model.range)))
+                    , Button.href (Link.internal (Route.href (Route.PrintStatement model.id) ++ Kit.query (rangeQuery model.days)))
                     , Button.newTab
                     , Button.settings settings
                     ]

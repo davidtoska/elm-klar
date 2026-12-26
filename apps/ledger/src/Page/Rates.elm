@@ -1,7 +1,8 @@
 module Page.Rates exposing (Model, Msg, init, update, view)
 
 {-| The exchange rates (screen 44): the last 60 days of one currency as a line and as a table,
-read-only. The rates are synthetic and the page says so.
+read-only. The currency stands in the address (`/admin/rates?currency=USD`). The rates are synthetic and
+the page says so.
 -}
 
 import Api
@@ -23,6 +24,9 @@ import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Theme as Theme
+import Page.ListKit as ListKit
+import Page.StatementKit as Kit
+import Route
 import Ui exposing (Effect)
 
 
@@ -55,9 +59,13 @@ type Msg
     | TableMsg Table.Msg
 
 
-init : ( Model, Cmd Msg )
-init =
-    ( { currency = "EUR", rates = Remote.refresh Remote.NotAsked, table = Table.init "rates-table" }, load "EUR" )
+init : String -> ( Model, Cmd Msg )
+init query =
+    let
+        currency =
+            ListKit.choice "currency" "EUR" (List.filter ((/=) "NOK") Api.currencies) query
+    in
+    ( { currency = currency, rates = Remote.refresh Remote.NotAsked, table = Table.init "rates-table" }, load currency )
 
 
 load : String -> Cmd Msg
@@ -76,7 +84,7 @@ update : Msg -> Model -> ( Model, Cmd Msg, Effect )
 update msg model =
     case msg of
         Chosen currency ->
-            ( { model | currency = currency, rates = Remote.refresh Remote.NotAsked }, load currency, Ui.NoEffect )
+            ( model, Cmd.none, Ui.GoTo (Route.href Route.Rates ++ Kit.query [ ( "currency", currency ) ]) )
 
         Got currency result ->
             if currency /= model.currency then

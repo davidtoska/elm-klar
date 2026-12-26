@@ -1,4 +1,4 @@
-module Page.ListKit exposing (answered, follow, followRule, frame, link, newButton, queryOfView, searchFrom, searchTo)
+module Page.ListKit exposing (answered, choice, daysOf, follow, followRule, frame, link, newButton, newDays, queryOfView, searchFrom, searchTo, showDays)
 
 {-| What the four list screens share: asking the server for a page and writing the list's
 query into the address (`/journal?sort=-date&page=2`), and the page frame.
@@ -10,6 +10,8 @@ import Context exposing (Context)
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
 import Klar.Button as Button
+import Klar.Date as Date
+import Klar.DateRangePicker as DateRangePicker
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -137,6 +139,54 @@ searchTo address before after =
 
     else
         ReplaceUrl (address (Table.query after).search)
+
+
+{-| The value of a parameter in an address when it is one of these, else the first of them.
+-}
+choice : String -> String -> List String -> String -> String
+choice name first others query =
+    pairs query
+        |> List.filter (\( n, value ) -> n == name && List.member value (first :: others))
+        |> List.head
+        |> Maybe.map Tuple.second
+        |> Maybe.withDefault first
+
+
+{-| The two days of a period field as they stand in an address, "" for one that is not given.
+-}
+daysOf : DateRangePicker.State -> ( String, String )
+daysOf range =
+    let
+        day =
+            Maybe.map Date.toIso >> Maybe.withDefault ""
+    in
+    ( day (DateRangePicker.from range), day (DateRangePicker.to range) )
+
+
+{-| The days to filter by after a step of the period field, when they are others than `now`. One day
+may stand alone; a period the field refuses (its message says why) filters nothing.
+-}
+newDays : ( String, String ) -> DateRangePicker.State -> Maybe ( String, String )
+newDays now range =
+    if DateRangePicker.isValid range && daysOf range /= now then
+        Just (daysOf range)
+
+    else
+        Nothing
+
+
+{-| The field shows these days. One that does already is left as it is, since the address comes back
+while the person is typing the other day; and the days go in as text, since one may stand alone.
+-}
+showDays : Settings -> ( String, String ) -> DateRangePicker.State -> DateRangePicker.State
+showDays settings ( from, to ) range =
+    if daysOf range == ( from, to ) then
+        range
+
+    else
+        DateRangePicker.clear range
+            |> DateRangePicker.setText { from = from, to = to }
+            |> DateRangePicker.setLimits [ DateRangePicker.settings settings ]
 
 
 pairs : String -> List ( String, String )

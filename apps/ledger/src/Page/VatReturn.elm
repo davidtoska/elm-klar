@@ -34,6 +34,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.PrintKit as PrintKit
 import Page.StatementKit as Kit
 import Page.VatRevisions as Revisions
 import Route
@@ -511,29 +512,28 @@ printView settings model =
 
         num =
             [ Attributes.class "num" ]
-    in
-    Html.div [ Attributes.class "print-page" ]
-        [ Html.div [ Attributes.class "print-hide" ]
-            [ Button.view [ Button.settings settings, Button.id "print-now", Button.onClick PrintClicked ] (S.printNow locale) ]
-        , Html.main_ [ Attributes.class "print-doc" ]
-            [ Html.h1 [] [ Html.text (V.vatReturn locale ++ " " ++ model.term) ]
-            , case model.ret of
-                Remote.Loaded r ->
-                    Html.div []
-                        [ Html.p [] [ Html.text (Ui.date settings r.from ++ " - " ++ Ui.date settings r.to ++ ". " ++ V.dueLabel locale (Ui.date settings r.dueDate)) ]
-                        , Html.table [ Attributes.class "print-lines" ]
-                            [ Html.thead [] [ Html.tr [] (List.map (\h -> Html.th [] [ Html.text h ]) [ V.colCode locale, V.colName locale, V.colBasis locale, V.colTax locale ]) ]
-                            , Html.tbody []
-                                (List.map
-                                    (\row -> Html.tr [ Attributes.class "print-row" ] [ cell [] row.code, cell [] (Kit.nameOf locale row), cell num (Ui.amount settings row.basis), cell num (Ui.amount settings row.tax) ])
-                                    r.rows
-                                    ++ [ Html.tr [ Attributes.class "print-row" ] [ cell [] "", cell [] (V.payableLabel locale), cell [] "", cell num (Ui.amount settings r.payable) ] ]
-                                )
-                            ]
-                        , Html.p [] [ Html.text (V.notSent locale) ]
-                        ]
 
-                _ ->
-                    Html.text ""
-            ]
+        header attrs text =
+            Html.th (Attributes.scope "col" :: attrs) [ Html.text text ]
+    in
+    PrintKit.page { settings = settings, label = S.printNow locale, onPrint = PrintClicked }
+        [ Html.h1 [] [ Html.text (V.vatReturn locale ++ " " ++ model.term) ]
+        , case model.ret of
+            Remote.Loaded r ->
+                Html.div []
+                    [ Html.p [] [ Html.text (Ui.date settings r.from ++ " - " ++ Ui.date settings r.to ++ ". " ++ V.dueLabel locale (Ui.date settings r.dueDate)) ]
+                    , PrintKit.table (V.vatReturn locale)
+                        [ Html.thead [] [ Html.tr [] (List.map (header []) [ V.colCode locale, V.colName locale ] ++ List.map (header num) [ V.colBasis locale, V.colTax locale ]) ]
+                        , Html.tbody []
+                            (List.map
+                                (\row -> Html.tr [ Attributes.class "print-row" ] [ cell [] row.code, cell [] (Kit.nameOf locale row), cell num (Ui.amount settings row.basis), cell num (Ui.amount settings row.tax) ])
+                                r.rows
+                                ++ [ Html.tr [ Attributes.class "print-row" ] [ cell [] "", cell [] (V.payableLabel locale), cell [] "", cell num (Ui.amount settings r.payable) ] ]
+                            )
+                        ]
+                    , Html.p [] [ Html.text (V.notSent locale) ]
+                    ]
+
+            _ ->
+                Html.text ""
         ]

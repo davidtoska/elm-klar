@@ -13,10 +13,8 @@ import Copy.Invoice as C
 import Copy.Reminders as R
 import Html exposing (Html)
 import Html.Attributes as Attributes
-import Klar.Button as Button
 import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
-import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Locale as Locale
 import Klar.Money as Money exposing (Money)
@@ -25,6 +23,7 @@ import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.PrintKit as PrintKit
 import Page.StatementKit as Kit
 import Ui exposing (Effect(..))
 
@@ -112,19 +111,11 @@ view settings model =
                 |> Settings.withLocale (customer |> Maybe.andThen (.language >> Locale.fromCode) |> Maybe.withDefault (Settings.locale settings))
 
         frame doc remote draw =
-            Html.div [ Attributes.class "print-page" ]
-                [ Html.div [ Attributes.class "print-hide" ]
-                    [ Layout.row [ Layout.gap 3, Layout.padding 3 ]
-                        [ Button.view [ Button.primary, Button.icon Icon.receipt, Button.id "print-now", Button.onClick PrintClicked, Button.settings settings ]
-                            (C.printNow (Settings.locale settings))
-                        ]
-                    ]
-                , Html.main_ [ Attributes.class "print-doc" ]
-                    (RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (C.loading (Settings.locale doc)), RemoteView.settings doc ]
-                        remote
-                        (\value -> [ draw doc value ])
-                    )
-                ]
+            PrintKit.page { settings = settings, label = C.printNow (Settings.locale settings), onPrint = PrintClicked }
+                (RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (C.loading (Settings.locale doc)), RemoteView.settings doc ]
+                    remote
+                    (\value -> [ draw doc value ])
+                )
     in
     case model of
         Reminder _ letter ->
@@ -256,7 +247,7 @@ viewStatement settings ( customer, company, items ) =
                     Text.paragraph (R.noOpenItems locale)
 
                  else
-                    Html.table [ Attributes.class "print-lines" ]
+                    PrintKit.table (R.statement locale)
                         [ Html.caption [ Attributes.class "print-caption" ] [ Html.text (R.statement locale) ]
                         , Html.thead []
                             [ Html.tr []

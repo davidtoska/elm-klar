@@ -13,10 +13,8 @@ import Copy.Invoice as C
 import Html exposing (Html)
 import Html.Attributes as Attributes
 import Klar.Alert as Alert
-import Klar.Button as Button
 import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
-import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money
@@ -25,6 +23,7 @@ import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.PrintKit as PrintKit
 import Ui exposing (Effect(..))
 
 
@@ -124,29 +123,15 @@ view settings model =
                 model.customer
                 model.company
     in
-    Html.div [ Attributes.class "print-page" ]
-        [ Html.div [ Attributes.class "print-hide" ]
-            [ Layout.row [ Layout.gap 3, Layout.padding 3 ]
-                [ Button.view
-                    [ Button.primary
-                    , Button.icon Icon.receipt
-                    , Button.id "print-now"
-                    , Button.onClick PrintClicked
-                    , Button.settings settings
-                    ]
-                    (C.printNow (Settings.locale settings))
-                ]
+    PrintKit.page { settings = settings, label = C.printNow (Settings.locale settings), onPrint = PrintClicked }
+        (RemoteView.view
+            [ RemoteView.onRetry Reload
+            , RemoteView.loadingLabel (C.loading locale)
+            , RemoteView.settings doc
             ]
-        , Html.main_ [ Attributes.class "print-doc" ]
-            (RemoteView.view
-                [ RemoteView.onRetry Reload
-                , RemoteView.loadingLabel (C.loading locale)
-                , RemoteView.settings doc
-                ]
-                combined
-                (\( i, customer, company ) -> [ document doc i customer company ])
-            )
-        ]
+            combined
+            (\( i, customer, company ) -> [ document doc i customer company ])
+        )
 
 
 document : Settings -> Api.Invoices.Invoice -> Api.Customers.Customer -> Api.Invoices.Company -> Html Msg
@@ -212,7 +197,7 @@ document settings i customer company =
                 , DescriptionList.text (C.currency locale) row.currency
                 ]
             ]
-        , Html.table [ Attributes.class "print-lines" ]
+        , PrintKit.table (C.lines locale)
             [ Html.caption [ Attributes.class "print-caption" ] [ Html.text (C.lines locale) ]
             , Html.thead []
                 [ Html.tr []
@@ -239,7 +224,7 @@ document settings i customer company =
             ]
         , Layout.grid [ Layout.columns 2, Layout.gap 6 ]
             [ Layout.stack [ Layout.gap 1 ]
-                [ Html.table [ Attributes.class "print-lines" ]
+                [ PrintKit.table (C.vatSummary locale)
                     [ Html.caption [ Attributes.class "print-caption" ] [ Html.text (C.vatSummary locale) ]
                     , Html.thead []
                         [ Html.tr []

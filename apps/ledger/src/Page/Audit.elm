@@ -132,24 +132,22 @@ showFilters settings list model =
 
             else
                 model.entity
-        , range =
-            if differs "from" || differs "to" then
-                -- as text, since one of the two days may stand alone
-                DateRangePicker.clear model.range
-                    |> DateRangePicker.setText { from = wanted "from", to = wanted "to" }
-                    |> DateRangePicker.setLimits [ DateRangePicker.settings settings ]
-
-            else
-                model.range
+        , range = ListKit.showDays settings ( wanted "from", wanted "to" ) model.range
     }
 
 
+{-| What the controls ask for. A period the field refuses leaves the days as they were.
+-}
 filters : Model -> List ( String, String )
 filters model =
-    [ ( "entity", Select.value model.entity |> Maybe.withDefault "" )
-    , ( "from", DateRangePicker.from model.range |> Maybe.map Date.toIso |> Maybe.withDefault "" )
-    , ( "to", DateRangePicker.to model.range |> Maybe.map Date.toIso |> Maybe.withDefault "" )
-    ]
+    let
+        now name =
+            ServerList.params model.list |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
+
+        ( from, to ) =
+            ListKit.newDays ( now "from", now "to" ) model.range |> Maybe.withDefault ( now "from", now "to" )
+    in
+    [ ( "entity", Select.value model.entity |> Maybe.withDefault "" ), ( "from", from ), ( "to", to ) ]
 
 
 {-| `followRule`, since the list writes its own parameters into the address.

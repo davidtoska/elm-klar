@@ -1,4 +1,4 @@
-module Page.Reconcile exposing (Model, Msg, init, overlays, shortcuts, update, view)
+module Page.Reconcile exposing (Model, Msg, enter, overlays, shortcuts, update, view)
 
 {-| The reconciliation workbench (screen 17): the open lines of one bank account on the left,
 oldest first, and on the right the selected line with its scored suggestions. Keys: `j` `k` move,
@@ -46,6 +46,7 @@ import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Ledger.Suggest as Suggest
 import Page.ReconcileDialog as Dialog
+import Page.ReconcileLoad exposing (address, loadAccounts, loadExact, loadLines, statusOf)
 import Page.ReconcileTypes as Types exposing (Done(..), Kind(..), Msg(..), detailId, ids, lineOf, rowId)
 import Page.ReconcileView as View
 import Route
@@ -71,13 +72,33 @@ overlays =
     View.overlays
 
 
-pageSize : Int
-pageSize =
-    50
+{-| The page is opened, or its address names another view of the same account: then only the lines
+change, and what the last action can take back stays.
+-}
+enter : String -> String -> Int -> Maybe Model -> ( Model, Cmd Msg )
+enter seed query account before =
+    let
+        status =
+            statusOf query
+    in
+    case before of
+        Just model ->
+            if model.account == account && model.status /= status then
+                let
+                    moved =
+                        { model | status = status, lines = Remote.NotAsked |> Remote.refresh, selected = Nothing, suggestions = Remote.NotAsked, detail = Remote.NotAsked, failure = Nothing }
+                in
+                ( moved, loadLines moved 1 )
+
+            else
+                init seed status account
+
+        Nothing ->
+            init seed status account
 
 
-init : String -> Int -> ( Model, Cmd Msg )
-init seed account =
+init : String -> String -> Int -> ( Model, Cmd Msg )
+init seed status account =
     let
         model =
             { account = account
@@ -86,7 +107,7 @@ init seed account =
             , lines = Remote.NotAsked |> Remote.refresh
             , total = 0
             , page = 1
-            , status = "open"
+            , status = status
             , selected = Nothing
             , suggestions = Remote.NotAsked
             , detail = Remote.NotAsked
@@ -102,38 +123,6 @@ init seed account =
             }
     in
     ( model, Cmd.batch [ loadAccounts, loadExact account, loadLines model 1 ] )
-
-
-loadAccounts : Cmd Msg
-loadAccounts =
-    Ui.get "/api/bank/accounts" Api.Bank.accountsDecoder GotAccounts
-
-
-loadExact : Int -> Cmd Msg
-loadExact account =
-    Ui.get ("/api/bank/exact?account=" ++ String.fromInt account) R.exactDecoder GotExact
-
-
-loadLines : Model -> Int -> Cmd Msg
-loadLines model page =
-    Ui.get
-        ("/api/bank/transactions?account="
-            ++ String.fromInt model.account
-            ++ "&status="
-            ++ model.status
-            ++ "&sort=date&dir=asc&page="
-            ++ String.fromInt page
-            ++ "&pageSize="
-            ++ String.fromInt pageSize
-            ++ (if model.status == "open" then
-                    "&suggest=1"
-
-                else
-                    ""
-               )
-        )
-        R.linesDecoder
-        (GotLines page)
 
 
 {-| Select a line (or none) and ask for what the right pane shows.
@@ -186,9 +175,13 @@ update settings msg model =
             in
             ( { model | exact = exact }, Cmd.none, effect )
 
-        GotLines page result ->
-            case result of
-                Ok ( items, total ) ->
+        GotLines status page result ->
+            case ( status == model.status, result ) of
+                ( False, _ ) ->
+                    -- the lines of a view that is left behind
+                    ( model, Cmd.none, NoEffect )
+
+                ( True, Ok ( items, total ) ) ->
                     let
                         loaded =
                             if page == 1 then
@@ -217,7 +210,7 @@ update settings msg model =
                     else
                         ( next, Cmd.none, NoEffect )
 
-                Err failure ->
+                ( True, Err failure ) ->
                     ( { model | lines = Remote.settle model.lines (Err (Api.toProblem failure)) }, Cmd.none, Ui.unauthorized failure )
 
         GotSuggestions id result ->
@@ -243,11 +236,7 @@ update settings msg model =
                 ( model, Cmd.none, NoEffect )
 
         StatusChosen status ->
-            let
-                moved =
-                    { model | status = status, lines = Remote.NotAsked |> Remote.refresh, selected = Nothing, suggestions = Remote.NotAsked, detail = Remote.NotAsked, failure = Nothing }
-            in
-            ( moved, loadLines moved 1, NoEffect )
+            ( model, Cmd.none, GoTo (address model.account status) )
 
         Choose id ->
             let

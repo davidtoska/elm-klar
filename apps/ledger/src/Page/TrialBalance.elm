@@ -24,6 +24,7 @@ import Klar.Money as Money
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
+import Page.PrintKit as PrintKit
 import Page.StatementKit as Kit exposing (Params)
 import Route
 import Ui exposing (Effect(..))
@@ -75,7 +76,7 @@ update msg model =
                 , range =
                     case result of
                         Ok t ->
-                            DateRangePicker.setValue (Kit.rangeValue t.from t.to) model.range
+                            Kit.showRange t.from t.to model.range
 
                         Err _ ->
                             model.range
@@ -101,21 +102,21 @@ update msg model =
             let
                 ( range, cmd ) =
                     DateRangePicker.update inner model.range
-
-                day pick =
-                    pick range |> Maybe.map Date.toIso |> Maybe.withDefault ""
-
-                wanted =
-                    { from = day DateRangePicker.from, to = day DateRangePicker.to }
             in
-            if wanted.from /= "" && wanted.to /= "" && ( wanted.from, wanted.to ) /= ( model.params.from, model.params.to ) then
-                ( { model | range = range }
-                , Cmd.map RangeMsg cmd
-                , GoTo (Route.href Route.TrialBalance ++ Kit.query [ ( "from", wanted.from ), ( "to", wanted.to ) ])
-                )
+            case DateRangePicker.value range |> Maybe.map (Tuple.mapBoth Date.toIso Date.toIso) of
+                Just ( from, to ) ->
+                    if ( from, to ) == ( model.params.from, model.params.to ) then
+                        ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )
 
-            else
-                ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )
+                    else
+                        ( { model | range = range }
+                        , Cmd.map RangeMsg cmd
+                        , GoTo (Route.href Route.TrialBalance ++ Kit.query [ ( "from", from ), ( "to", to ) ])
+                        )
+
+                Nothing ->
+                    -- one day of the two, or a period the field refuses: the other day is still to come
+                    ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )
 
 
 
@@ -274,37 +275,33 @@ printView settings model =
         locale =
             Settings.locale settings
 
-        header cell =
-            Html.th [] [ Html.text cell ]
+        header attrs cell =
+            Html.th (Attributes.scope "col" :: attrs) [ Html.text cell ]
 
         money m =
             Html.td [ Attributes.class "num" ] [ Html.text (Ui.amount settings m) ]
     in
-    Html.div [ Attributes.class "print-page" ]
-        [ Html.div [ Attributes.class "print-hide" ]
-            [ Button.view [ Button.settings settings, Button.id "print-now", Button.onClick PrintClicked ] (S.printNow locale) ]
-        , Html.main_ [ Attributes.class "print-doc" ]
-            [ Html.h1 [] [ Html.text (S.trialBalance locale) ]
-            , case model.trial of
-                Remote.Loaded t ->
-                    Html.table [ Attributes.class "print-lines" ]
-                        [ Html.caption [ Attributes.class "print-caption" ]
-                            [ Html.text (Ui.date settings t.from ++ " - " ++ Ui.date settings t.to) ]
-                        , Html.thead [] [ Html.tr [] (List.map header [ S.colAccount locale, S.colName locale, S.colOpening locale, S.colDebit locale, S.colCredit locale, S.colClosing locale ]) ]
-                        , Html.tbody []
-                            (List.map
-                                (\r ->
-                                    Html.tr [ Attributes.class "print-row" ]
-                                        [ Html.td [] [ Html.text r.code ], Html.td [] [ Html.text (Kit.nameOf locale r) ], money r.opening, money r.debit, money r.credit, money r.closing ]
-                                )
-                                t.rows
-                                ++ [ Html.tr [ Attributes.class "print-row" ]
-                                        [ Html.td [] [], Html.td [] [ Html.text (S.balanced locale) ], Html.td [] [], money t.debit, money t.credit, Html.td [] [] ]
-                                   ]
+    PrintKit.page { settings = settings, label = S.printNow locale, onPrint = PrintClicked }
+        [ Html.h1 [] [ Html.text (S.trialBalance locale) ]
+        , case model.trial of
+            Remote.Loaded t ->
+                PrintKit.table (S.trialBalance locale)
+                    [ Html.caption [ Attributes.class "print-caption" ]
+                        [ Html.text (Ui.date settings t.from ++ " - " ++ Ui.date settings t.to) ]
+                    , Html.thead [] [ Html.tr [] (List.map (header []) [ S.colAccount locale, S.colName locale ] ++ List.map (header [ Attributes.class "num" ]) [ S.colOpening locale, S.colDebit locale, S.colCredit locale, S.colClosing locale ]) ]
+                    , Html.tbody []
+                        (List.map
+                            (\r ->
+                                Html.tr [ Attributes.class "print-row" ]
+                                    [ Html.td [] [ Html.text r.code ], Html.td [] [ Html.text (Kit.nameOf locale r) ], money r.opening, money r.debit, money r.credit, money r.closing ]
                             )
-                        ]
+                            t.rows
+                            ++ [ Html.tr [ Attributes.class "print-row" ]
+                                    [ Html.td [] [], Html.td [] [ Html.text (S.balanced locale) ], Html.td [] [], money t.debit, money t.credit, Html.td [] [] ]
+                               ]
+                        )
+                    ]
 
-                _ ->
-                    Html.text ""
-            ]
+            _ ->
+                Html.text ""
         ]

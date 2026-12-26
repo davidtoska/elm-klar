@@ -385,13 +385,13 @@ openRoute permissions seed settings query route model =
                 AccountLedgerPage page ->
                     if Page.AccountLedger.isFor id page then
                         -- the same account at another range: keep what is loaded
-                        Page.AccountLedger.enter query page |> embedIn AccountLedgerPage AccountLedgerMsg fresh
+                        Page.AccountLedger.enter settings query page |> embedIn AccountLedgerPage AccountLedgerMsg fresh
 
                     else
-                        Page.AccountLedger.enter query (Page.AccountLedger.init id) |> embedIn AccountLedgerPage AccountLedgerMsg fresh
+                        Page.AccountLedger.enter settings query (Page.AccountLedger.init id) |> embedIn AccountLedgerPage AccountLedgerMsg fresh
 
                 _ ->
-                    Page.AccountLedger.enter query (Page.AccountLedger.init id) |> embedIn AccountLedgerPage AccountLedgerMsg fresh
+                    Page.AccountLedger.enter settings query (Page.AccountLedger.init id) |> embedIn AccountLedgerPage AccountLedgerMsg fresh
 
         Route.AccountEdit id ->
             Page.AccountForm.init seed Page.AccountForm.Edit (Just id) query |> open AccountFormPage AccountFormMsg
@@ -404,13 +404,13 @@ openRoute permissions seed settings query route model =
                 CustomerPage page ->
                     if Page.Customer.isFor id page then
                         -- the same customer at another tab: keep what is loaded
-                        ( { fresh | page = CustomerPage (Page.Customer.sync query page) }, Cmd.none, NoEffect )
+                        Page.Customer.sync settings query page |> open CustomerPage CustomerMsg
 
                     else
-                        Page.Customer.init seed id query |> open CustomerPage CustomerMsg
+                        Page.Customer.init settings seed id query |> open CustomerPage CustomerMsg
 
                 _ ->
-                    Page.Customer.init seed id query |> open CustomerPage CustomerMsg
+                    Page.Customer.init settings seed id query |> open CustomerPage CustomerMsg
 
         Route.Suppliers ->
             Page.Suppliers.enter seed query model.suppliers |> listed (\next -> { fresh | suppliers = next }) SuppliersMsg
@@ -458,7 +458,16 @@ openRoute permissions seed settings query route model =
             Page.InvoicePrint.init id |> open InvoicePrintPage InvoicePrintMsg
 
         Route.Periods ->
-            Page.Periods.init seed |> open PeriodsPage PeriodsMsg
+            Page.Periods.enter seed
+                query
+                (case model.page of
+                    PeriodsPage page ->
+                        Just page
+
+                    _ ->
+                        Nothing
+                )
+                |> open PeriodsPage PeriodsMsg
 
         Route.PeriodDetail id ->
             Page.Period.init seed id |> open PeriodPage PeriodMsg
@@ -522,7 +531,17 @@ openRoute permissions seed settings query route model =
                 |> open SearchPage SearchMsg
 
         Route.Reconcile account ->
-            Page.Reconcile.init seed account |> open ReconcilePage ReconcileMsg
+            Page.Reconcile.enter seed
+                query
+                account
+                (case model.page of
+                    ReconcilePage page ->
+                        Just page
+
+                    _ ->
+                        Nothing
+                )
+                |> open ReconcilePage ReconcileMsg
 
         Route.Accounts ->
             Page.Accounts.enter query model.accounts |> listed (\next -> { fresh | accounts = next }) AccountsMsg
@@ -534,7 +553,7 @@ openRoute permissions seed settings query route model =
             Page.Customers.enter seed query model.customers |> listed (\next -> { fresh | customers = next }) CustomersMsg
 
         Route.Invoices ->
-            Page.Invoices.enter seed query model.invoices |> listed (\next -> { fresh | invoices = next }) InvoicesMsg
+            Page.Invoices.enter settings seed query model.invoices |> listed (\next -> { fresh | invoices = next }) InvoicesMsg
 
         Route.Settings ->
             ( fresh, Cmd.none, NoEffect )

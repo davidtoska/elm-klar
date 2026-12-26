@@ -1,4 +1,4 @@
-module Page.Periods exposing (Model, Msg, init, overlays, update, view)
+module Page.Periods exposing (Model, Msg, enter, overlays, update, view)
 
 {-| The periods and their close workflow: an accountant requests the close, a different
 controller approves or rejects it (the server enforces both rules and writes the audit row;
@@ -28,6 +28,8 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.ListKit as ListKit
+import Page.StatementKit as Kit
 import Route
 import Ui exposing (Effect(..))
 
@@ -51,7 +53,7 @@ type alias Model =
 
 
 type Msg
-    = GotPeriods (Result Api.Failure ( List Api.Reports.Period, Int ))
+    = GotPeriods String (Result Api.Failure ( List Api.Reports.Period, Int ))
     | Reload
     | StatusChosen String
     | TableMsg Table.Msg
@@ -64,18 +66,35 @@ type Msg
     | NoOp
 
 
-init : String -> ( Model, Cmd Msg )
-init seed =
+{-| The page is opened, or its address names another status (`/periods?status=closed`): then the
+periods on the screen stay until the others have come.
+-}
+enter : String -> String -> Maybe Model -> ( Model, Cmd Msg )
+enter seed query before =
+    let
+        status =
+            ListKit.choice "status" "" [ "open", "closing", "closed" ] query
+    in
+    case before of
+        Just model ->
+            ( { model | status = status, periods = Remote.refresh model.periods }, load status )
+
+        Nothing ->
+            init seed status
+
+
+init : String -> String -> ( Model, Cmd Msg )
+init seed status =
     ( { periods = Remote.NotAsked |> Remote.refresh
       , table = Table.init "periods"
-      , status = ""
+      , status = status
       , dialog = ConfirmDialog.init "period-dialog"
       , pending = Nothing
       , text = ""
       , fieldError = Nothing
       , keys = Api.initKeys seed
       }
-    , load ""
+    , load status
     )
 
 
@@ -91,7 +110,7 @@ load status =
                )
         )
         (Api.Json.itemsDecoder Api.Reports.periodDecoder)
-        GotPeriods
+        (GotPeriods status)
 
 
 actionPath : Action -> String
@@ -120,12 +139,13 @@ update settings msg model =
             in
             ( { model | table = table }, Cmd.map TableMsg cmd, NoEffect )
 
-        GotPeriods result ->
-            let
-                ( periods, effect ) =
-                    Ui.settle model.periods (Result.map Tuple.first result)
-            in
-            ( { model | periods = periods }, Cmd.none, effect )
+        GotPeriods status result ->
+            if status /= model.status then
+                -- the periods of a filter that is left behind
+                ( model, Cmd.none, NoEffect )
+
+            else
+                Ui.settle model.periods (Result.map Tuple.first result) |> (\( periods, effect ) -> ( { model | periods = periods }, Cmd.none, effect ))
 
         Reload ->
             ( { model | periods = Remote.refresh model.periods }
@@ -134,7 +154,7 @@ update settings msg model =
             )
 
         StatusChosen status ->
-            ( { model | status = status, periods = Remote.refresh model.periods }, load status, NoEffect )
+            ( model, Cmd.none, GoTo (Route.href Route.Periods ++ Kit.query [ ( "status", status ) ]) )
 
         Ask action period ->
             let

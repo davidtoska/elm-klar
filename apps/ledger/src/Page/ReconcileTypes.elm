@@ -87,7 +87,7 @@ type Kind
 type Msg
     = GotAccounts (Result Api.Failure (List Api.Bank.BankAccount))
     | GotExact (Result Api.Failure R.Exact)
-    | GotLines Int (Result Api.Failure ( List Line, Int ))
+    | GotLines String Int (Result Api.Failure ( List Line, Int ))
     | GotSuggestions Int (Result Api.Failure (List Suggestion))
     | GotDetail Int (Result Api.Failure R.Detail)
     | StatusChosen String

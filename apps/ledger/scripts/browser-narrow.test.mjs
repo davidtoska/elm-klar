@@ -100,6 +100,45 @@ test('ledger-1-19, 2-7: at 390 px a tapped bank line brings its suggestion into 
   }
 });
 
+test('ledger-g1-3: at 390 px a print page has a margin, and a table wider than the page scrolls in its own frame', { timeout: 60000 * 3 }, async () => {
+  await signedIn();
+  const get = async path => (await api(app.url, cookie, 'GET', path)).body;
+  const post = async (path, body) => { const answer = await api(app.url, cookie, 'POST', path, body); assert.ok(answer.status < 300, answer.text); return answer.body; };
+  const customer = (await get('/api/customers?active=true&currency=NOK&pageSize=1&sort=name')).items[0];
+  const invoice = await post('/api/invoices', { customerId: customer.id, issueDate: '2026-11-02', dueDate: '2026-11-16', currency: 'NOK', note: 'Late', lines: [{ description: 'Late vare', quantity: 1, unitPrice: 100000, vatBp: 2500 }] });
+  await post(`/api/invoices/${invoice.id}/issue`, {});
+  await post('/api/reminders/runs', { ids: [invoice.id], fee: 0 });
+  const reminder = (await get(`/api/invoices/${invoice.id}`)).reminders[0];
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  const bad = [];
+  try {
+    for (const path of [`/print/invoice/${invoice.id}`, `/print/statement/${customer.id}`, `/print/reminder/${reminder.id}`, '/print/vat/2026-T4', '/print/report/trial-balance']) {
+      await page.navigate(app.url + path);
+      await page.wait(`!!document.querySelector('.print-doc table, .print-doc dl') && !document.querySelector('[aria-busy="true"]')`, `the document at ${path}`);
+      await frames(page);
+      const over = await page.evaluate('document.documentElement.scrollWidth - innerWidth');
+      if (over > 0) bad.push(`${path}: the page is ${over}px wider than the screen`);
+      // What stands at the edge: everything outside a table's frame, and the frames themselves.
+      bad.push(...await page.evaluate(`[...document.querySelectorAll('.print-page *')].filter(e => !e.parentElement.closest('[role=region]') && !e.matches('.print-hide, .print-hide > *, .print-doc'))
+        .map(e => [e, e.getBoundingClientRect()]).filter(([, r]) => r.width > 1 && (r.left < 12 || r.right > innerWidth - 12))
+        .map(([e, r]) => ${JSON.stringify(path)} + ': <' + e.tagName.toLowerCase() + '> from ' + Math.round(r.left) + ' to ' + Math.round(r.right)).slice(0, 3)`));
+      // A frame shows all of its table when it is scrolled to the end, and is reached with the keyboard.
+      bad.push(...await page.evaluate(`[...document.querySelectorAll('.print-doc table')].filter(t => { const f = t.closest('[role=region]'); if (!f || f.tabIndex !== 0 || !f.getAttribute('aria-label')) return true;
+        f.scrollLeft = 9999; const right = t.getBoundingClientRect().right > f.getBoundingClientRect().right + 1; f.scrollLeft = 0; return right; }).map(() => ${JSON.stringify(path)} + ': a table outside a frame')`));
+      await page.send('Emulation.setEmulatedMedia', { media: 'print' });
+      bad.push(...await page.evaluate(`[...document.querySelectorAll('.print-doc [role=region]')].filter(f => getComputedStyle(f).overflowX !== 'visible').map(() => ${JSON.stringify(path)} + ': a frame on paper')`));
+      if (await page.evaluate(`parseFloat(getComputedStyle(document.querySelector('.print-doc')).paddingLeft)`) !== 0) bad.push(`${path}: a second margin on paper`);
+      await page.send('Emulation.setEmulatedMedia', { media: '' });
+      await shoot(page, `narrow-print${path.replace(/^.print/, '').replace(/\W/g, '-')}`);
+    }
+  } finally {
+    await page.send('Emulation.setEmulatedMedia', { media: '' });
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+    await new Promise(done => setTimeout(done, 500));
+  }
+  assert.deepEqual(bad, []);
+});
+
 test('C9 Norwegian sweep: the same routes in Norwegian have their own headings and are clean', { timeout: 60000 * 5 }, async () => {
   await signedIn();
   const list = await routes();

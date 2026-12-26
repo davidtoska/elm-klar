@@ -11,6 +11,7 @@ module Page.StatementKit exposing
     , rangeValue
     , sectionFooter
     , sectionTotal
+    , showRange
     , statusBadge
     )
 
@@ -21,6 +22,7 @@ from an amount to the account ledger of the same range, and the balanced badge.
 import Html exposing (Html)
 import Klar.Badge as Badge
 import Klar.Date as Date
+import Klar.DateRangePicker as DateRangePicker
 import Klar.Format as Format
 import Klar.Link as Link
 import Klar.Locale as Locale
@@ -122,6 +124,17 @@ rangeValue from to =
 
     else
         Maybe.map2 Tuple.pair (Date.fromIso from) (Date.fromIso to)
+
+
+{-| The period the server answered for, in the field, unless the person is typing in it.
+-}
+showRange : String -> String -> DateRangePicker.State -> DateRangePicker.State
+showRange from to range =
+    if DateRangePicker.isEditing range then
+        range
+
+    else
+        DateRangePicker.setValue (rangeValue from to) range
 
 
 statusBadge : Bool -> String -> Html msg

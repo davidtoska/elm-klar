@@ -66,7 +66,7 @@ enter settings seed query route before =
             Page.Company.init seed |> (\( page, cmd ) -> ( Company page, Cmd.map CompanyMsg cmd, NoEffect ))
 
         Route.Rates ->
-            Page.Rates.init |> (\( page, cmd ) -> ( Rates page, Cmd.map RatesMsg cmd, NoEffect ))
+            Page.Rates.init query |> (\( page, cmd ) -> ( Rates page, Cmd.map RatesMsg cmd, NoEffect ))
 
         Route.Users ->
             Page.Users.init seed |> (\( page, cmd ) -> ( Users page, Cmd.map UsersMsg cmd, NoEffect ))

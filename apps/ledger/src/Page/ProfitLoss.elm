@@ -109,7 +109,7 @@ update msg model =
                 , range =
                     case result of
                         Ok p ->
-                            DateRangePicker.setValue (Kit.rangeValue p.from p.to) model.range
+                            Kit.showRange p.from p.to model.range
 
                         Err _ ->
                             model.range
@@ -140,23 +140,20 @@ update msg model =
                 ( range, cmd ) =
                     DateRangePicker.update inner model.range
 
-                day pick =
-                    pick range |> Maybe.map Date.toIso |> Maybe.withDefault ""
-
-                from =
-                    day DateRangePicker.from
-
-                to =
-                    day DateRangePicker.to
-
                 params =
                     model.params
             in
-            if from /= "" && to /= "" && ( from, to ) /= ( shown model .from params.from, shown model .to params.to ) then
-                ( { model | range = range }, Cmd.map RangeMsg cmd, GoTo (address (comparable { params | from = from, to = to })) )
+            case DateRangePicker.value range |> Maybe.map (Tuple.mapBoth Date.toIso Date.toIso) of
+                Just ( from, to ) ->
+                    if ( from, to ) == ( shown model .from params.from, shown model .to params.to ) then
+                        ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )
 
-            else
-                ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )
+                    else
+                        ( { model | range = range }, Cmd.map RangeMsg cmd, GoTo (address (comparable { params | from = from, to = to })) )
+
+                Nothing ->
+                    -- one day of the two, or a period the field refuses: the other day is still to come
+                    ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )
 
 
 {-| The range the server answered for, else the address's.
