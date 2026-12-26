@@ -19,6 +19,7 @@ import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.DataGrid as Grid
 import Klar.Form.Layout as FormLayout
+import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Money as Money
@@ -28,6 +29,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Ui
 import Ui.Pay as Frame
+import Ui.SheetConflict as SheetConflict
 
 
 type alias Model =
@@ -35,7 +37,7 @@ type alias Model =
     , data : Remote Bands
     , select : Select.State String
     , grid : Grid.State Int
-    , versions : Dict Int Int
+    , clashes : List SheetConflict.Clash
     , dirty : Bool
     , saving : Bool
     , notice : Maybe ( Theme.Tone, String )
@@ -51,6 +53,8 @@ type Msg
     | Save
     | Saved (List Band) (Result Failure (List Band))
     | Discard
+    | KeepMine
+    | TakeTheirs
     | NoOp
 
 
@@ -71,7 +75,7 @@ init ctx query =
       , data = Remote.Loading
       , select = Select.init "bands-currency" |> Select.setValue (Just currency)
       , grid = Grid.init "bands-grid"
-      , versions = Dict.empty
+      , clashes = []
       , dirty = False
       , saving = False
       , notice = Nothing
@@ -236,7 +240,7 @@ update ctx msg model =
                         , currency = data.currency
                         , select = Select.setValue (Just data.currency) model.select
                         , grid = Grid.revertAll model.grid
-                        , versions = Dict.empty
+                        , clashes = []
                         , dirty = False
                       }
                     , Cmd.none
@@ -280,7 +284,28 @@ update ctx msg model =
 
         Discard ->
             -- the button is disabled now, so the focus goes to the grid
-            ( { model | grid = Grid.revertAll model.grid, versions = Dict.empty, dirty = False, notice = Nothing }, Cmd.map GridMsg (Grid.focus model.grid), [] )
+            ( { model | grid = Grid.revertAll model.grid, clashes = [], dirty = False, notice = Nothing }, Cmd.map GridMsg (Grid.focus model.grid), [] )
+
+        KeepMine ->
+            ( { model
+                | grid = SheetConflict.keepMine .id (rows model) (gridAttributes ctx model) model.clashes model.grid
+                , clashes = []
+                , notice = Just ( Theme.Warning, Ui.pick ctx "Verdiene dine er beholdt. Lagre for å erstatte de nye." "Your values are kept. Save to replace the new ones." )
+              }
+            , Klar.focus "bands-said" NoOp
+            , []
+            )
+
+        TakeTheirs ->
+            ( markDirty ctx
+                { model
+                    | grid = SheetConflict.takeTheirs (gridAttributes ctx model) (SheetConflict.open (gridAttributes ctx model) model.grid model.clashes) model.grid
+                    , clashes = []
+                    , notice = Just ( Theme.Info, Ui.pick ctx "De nye verdiene står i arket." "The new values are in the sheet." )
+                }
+            , Klar.focus "bands-said" NoOp
+            , []
+            )
 
         NoOp ->
             ( model, Cmd.none, [] )
@@ -291,12 +316,7 @@ update ctx msg model =
                     Grid.changes (gridAttributes ctx model) model.grid |> List.map .after
 
                 versionOf id =
-                    case Dict.get id model.versions of
-                        Just v ->
-                            v
-
-                        Nothing ->
-                            List.filter (\r -> r.id == id) (rows model) |> List.head |> Maybe.map .version |> Maybe.withDefault 0
+                    List.filter (\r -> r.id == id) (rows model) |> List.head |> Maybe.map .version |> Maybe.withDefault 0
 
                 payload =
                     Pay.bandsBody model.currency versionOf sent
@@ -341,7 +361,6 @@ update ctx msg model =
                         replaced =
                             { base
                                 | data = Remote.map (\d -> { d | rows = List.map (\r -> Dict.get r.id byId |> Maybe.withDefault r) d.rows }) base.data
-                                , versions = Dict.filter (\id _ -> not (Dict.member id byId)) base.versions
                             }
 
                         next =
@@ -355,7 +374,12 @@ update ctx msg model =
                 Err failure ->
                     let
                         ( next, cmd ) =
-                            rejectedBy ctx sent failure base
+                            case Api.current (Pay.bandsSavedDecoder model.currency) failure of
+                                Just current ->
+                                    conflicted ctx current base
+
+                                Nothing ->
+                                    rejectedBy ctx sent failure base
                     in
                     ( markDirty ctx next, cmd, ended failure )
 
@@ -381,40 +405,90 @@ refused ctx cells model =
             ( model, Klar.focus "bands-said" NoOp )
 
 
+{-| Rows somebody else saved first: their values come into the grid, what was typed stays, and
+the cells both changed are marked.
+-}
+conflicted : Context -> List Band -> Model -> ( Model, Cmd Msg )
+conflicted ctx current model =
+    let
+        fresh row =
+            current |> List.filter (\r -> r.id == row.id) |> List.head |> Maybe.withDefault row
+
+        next =
+            { model | data = Remote.map (\d -> { d | rows = List.map fresh d.rows }) model.data }
+
+        found =
+            SheetConflict.resolve (Ui.lang ctx)
+                (sheetOf ctx)
+                { before = gridAttributes ctx model, after = gridAttributes ctx next, current = current }
+                model.grid
+
+        marked =
+            { next | grid = found.grid, clashes = found.clashes, notice = Just ( Theme.Danger, found.notice ) }
+    in
+    case found.clashes of
+        first :: _ ->
+            let
+                ( grid, cmd ) =
+                    Grid.focusCell (gridAttributes ctx marked) first.id first.column marked.grid
+            in
+            ( { marked | grid = grid }, Cmd.map GridMsg cmd )
+
+        [] ->
+            ( marked, Klar.focus "bands-said" NoOp )
+
+
+sheetOf : Context -> SheetConflict.Sheet Band
+sheetOf ctx =
+    let
+        -- as the grid writes it: the narrow columns of a phone are whole numbers. The value of the
+        -- server typed in this way is no change
+        amount get =
+            get
+                >> Maybe.map
+                    (if ctx.phone then
+                        Money.toFloat >> Format.decimal (Ui.lang ctx) 0
+
+                     else
+                        Money.toAmountString (Ui.lang ctx)
+                    )
+                >> Maybe.withDefault ""
+    in
+    { id = .id
+    , name = \r -> Labels.jobFamily (Ui.lang ctx) r.jobFamily ++ " " ++ String.fromInt r.level
+    , columns =
+        [ { id = minColumn, label = Ui.pick ctx "Minimum" "The minimum", text = amount .min }
+        , { id = midColumn, label = Ui.pick ctx "Midtpunktet" "The midpoint", text = amount .mid }
+        , { id = maxColumn, label = Ui.pick ctx "Maksimum" "The maximum", text = amount .max }
+        ]
+    }
+
+
+answers : Context -> Model -> List (Html Msg)
+answers ctx model =
+    if List.isEmpty (SheetConflict.open (gridAttributes ctx model) model.grid model.clashes) then
+        []
+
+    else
+        [ SheetConflict.actions ctx { keep = KeepMine, take = TakeTheirs } ]
+
+
 rejectedBy : Context -> List Band -> Failure -> Model -> ( Model, Cmd Msg )
 rejectedBy ctx sent failure model =
     let
         at i =
             List.head (List.drop i sent)
 
-        stale =
-            Pay.conflictVersions failure
-
         cells =
-            if failure.status == 409 then
-                List.filterMap (\( i, message, _ ) -> at i |> Maybe.map (\row -> { row = row, column = minColumn, problem = message })) stale
-
-            else
-                Pay.problemsOf failure
-                    |> List.filterMap
-                        (\( i, field, message ) ->
-                            Maybe.map2 (\row column -> { row = row, column = column, problem = message }) (at i) (columnOf field)
-                        )
-
-        versions =
-            List.foldl (\( i, _, v ) acc -> at i |> Maybe.map (\r -> Dict.insert r.id v acc) |> Maybe.withDefault acc) model.versions stale
-
-        text =
-            if failure.status == 409 && failure.code == "conflict" then
-                Ui.pick ctx "Noen bånd er endret av andre og er markert. Ingenting ble lagret; de andre endringene er beholdt." "Some bands were changed by someone else and are marked. Nothing was saved; your other changes are kept."
-
-            else
-                failure.message
+            Pay.problemsOf failure
+                |> List.filterMap
+                    (\( i, field, message ) ->
+                        Maybe.map2 (\row column -> { row = row, column = column, problem = message }) (at i) (columnOf field)
+                    )
     in
     { model
         | grid = Grid.rejected (gridAttributes ctx model) cells model.grid
-        , versions = versions
-        , notice = Just ( Theme.Danger, text )
+        , notice = Just ( Theme.Danger, failure.message )
     }
         |> refused ctx cells
 
@@ -483,7 +557,7 @@ view ctx model =
             ]
         , case model.notice of
             Just ( tone, text ) ->
-                Ui.landing "bands-said" [ Alert.view [ Alert.tone tone, Alert.id "bands-notice", Alert.settings ctx.settings ] text ]
+                Ui.landing "bands-said" [ Alert.view [ Alert.tone tone, Alert.id "bands-notice", Alert.actions (answers ctx model), Alert.settings ctx.settings ] text ]
 
             Nothing ->
                 Html.text ""

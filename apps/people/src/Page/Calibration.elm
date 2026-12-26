@@ -3,8 +3,8 @@ module Page.Calibration exposing (Model, Msg, init, isDirty, update, view)
 {-| Calibration of one department (screen 21): a grid of the people with the manager's
 rating beside the final rating, the potential and a note; a bar chart of the rating
 distribution against the guide and a nine-box that follow the typed cells before anything
-is saved; one all-or-nothing save of every changed row. A row someone else changed in the
-meantime comes back marked in the grid with the other value; the other rows stay unsaved.
+is saved; one all-or-nothing save of every changed row. When someone else saved a row in the
+meantime, the new values come into the grid and the cells both changed are marked.
 -}
 
 import Api exposing (Failure)
@@ -29,6 +29,7 @@ import Klar.Theme as Theme
 import Route
 import Ui
 import Ui.Calibration as Numbers
+import Ui.SheetConflict as SheetConflict
 
 
 type alias Model =
@@ -37,7 +38,7 @@ type alias Model =
     , grid : Grid.State Int
     , department : Select.State String
     , manager : Select.State String
-    , versions : Dict Int Int
+    , clashes : List SheetConflict.Clash
     , dirty : Bool
     , saving : Bool
     , notice : Maybe ( Theme.Tone, String )
@@ -54,6 +55,8 @@ type Msg
     | Save
     | Saved (List Row) (Result Failure (List Row))
     | Discard
+    | KeepMine
+    | TakeTheirs
     | NoOp
 
 
@@ -64,7 +67,7 @@ init ctx id =
       , grid = Grid.init "calibration-grid"
       , department = Select.init "calibration-department"
       , manager = Select.init "calibration-manager" |> Select.setValue (Just "all")
-      , versions = Dict.empty
+      , clashes = []
       , dirty = False
       , saving = False
       , notice = Nothing
@@ -111,6 +114,14 @@ editable model =
     Remote.toMaybe model.data |> Maybe.map .editable |> Maybe.withDefault False
 
 
+levels : Context -> List (Select.Option String)
+levels ctx =
+    [ Select.option "low" (Ui.pick ctx "Lav" "Low")
+    , Select.option "medium" (Ui.pick ctx "Middels" "Medium")
+    , Select.option "high" (Ui.pick ctx "Høy" "High")
+    ]
+
+
 gridAttributes : Context -> Model -> List (Grid.Attribute Int Row Msg)
 gridAttributes ctx model =
     let
@@ -122,12 +133,6 @@ gridAttributes ctx model =
 
         ratings =
             List.map (\n -> Select.option n (String.fromInt n)) [ 1, 2, 3, 4, 5 ]
-
-        levels =
-            [ Select.option "low" (t "Lav" "Low")
-            , Select.option "medium" (t "Middels" "Medium")
-            , Select.option "high" (t "Høy" "High")
-            ]
 
         name =
             Grid.text (Grid.columnId "name") { header = t "Person" "Person", get = .name, set = \_ r -> r } |> Grid.readOnly |> Grid.pinned
@@ -162,7 +167,7 @@ gridAttributes ctx model =
             Grid.choice Ids.string
                 potential
                 { header = t "Potensial" "Potential"
-                , options = levels
+                , options = levels ctx
                 , get =
                     \r ->
                         if r.potential == "" then
@@ -245,7 +250,7 @@ update ctx msg model =
                         , department = model.department |> Select.setValue (Just ("d" ++ String.fromInt data.department))
                         , manager = Select.setValue (Just "all") model.manager
                         , grid = Grid.revertAll model.grid
-                        , versions = Dict.empty
+                        , clashes = []
                         , dirty = False
                       }
                     , Cmd.none
@@ -295,7 +300,28 @@ update ctx msg model =
 
         Discard ->
             -- the button is disabled now, so the focus goes to the grid
-            ( { model | grid = Grid.revertAll model.grid, versions = Dict.empty, dirty = False, notice = Nothing }, Cmd.map GridMsg (Grid.focus model.grid), [] )
+            ( { model | grid = Grid.revertAll model.grid, clashes = [], dirty = False, notice = Nothing }, Cmd.map GridMsg (Grid.focus model.grid), [] )
+
+        KeepMine ->
+            ( { model
+                | grid = SheetConflict.keepMine .employeeId (rows model) (gridAttributes ctx model) model.clashes model.grid
+                , clashes = []
+                , notice = Just ( Theme.Warning, Ui.pick ctx "Verdiene dine er beholdt. Lagre for å erstatte de nye." "Your values are kept. Save to replace the new ones." )
+              }
+            , Klar.focus "calibration-said" NoOp
+            , []
+            )
+
+        TakeTheirs ->
+            ( markDirty ctx
+                { model
+                    | grid = SheetConflict.takeTheirs (gridAttributes ctx model) (SheetConflict.open (gridAttributes ctx model) model.grid model.clashes) model.grid
+                    , clashes = []
+                    , notice = Just ( Theme.Info, Ui.pick ctx "De nye verdiene står i arket." "The new values are in the sheet." )
+                }
+            , Klar.focus "calibration-said" NoOp
+            , []
+            )
 
         NoOp ->
             ( model, Cmd.none, [] )
@@ -306,12 +332,7 @@ update ctx msg model =
                     Grid.changes (gridAttributes ctx model) model.grid |> List.map .after
 
                 versionOf id =
-                    case Dict.get id model.versions of
-                        Just v ->
-                            v
-
-                        Nothing ->
-                            List.filter (\r -> r.employeeId == id) (rows model) |> List.head |> Maybe.map .version |> Maybe.withDefault 0
+                    List.filter (\r -> r.employeeId == id) (rows model) |> List.head |> Maybe.map .version |> Maybe.withDefault 0
 
                 payload =
                     Calibration.bodyOf versionOf sent
@@ -345,7 +366,6 @@ update ctx msg model =
                         replaced =
                             { base
                                 | data = Remote.map (\d -> { d | rows = List.map (\r -> Dict.get r.employeeId byId |> Maybe.withDefault r) d.rows }) base.data
-                                , versions = Dict.filter (\id _ -> not (Dict.member id byId)) base.versions
                             }
 
                         next =
@@ -359,7 +379,12 @@ update ctx msg model =
                 Err failure ->
                     let
                         ( next, cmd ) =
-                            rejectedBy ctx sent failure base
+                            case Api.current Calibration.savedDecoder failure of
+                                Just current ->
+                                    conflicted ctx current base
+
+                                Nothing ->
+                                    rejectedBy ctx sent failure base
                     in
                     ( markDirty ctx next, cmd, ended failure )
 
@@ -395,8 +420,65 @@ refused ctx cells model =
             ( model, Klar.focus "calibration-said" NoOp )
 
 
-{-| A refused save: the stale rows (409) get the other value as the problem of their final
-cell and the version they have now; the cells the server found wrong (422) their message.
+{-| Rows somebody else saved first: their values come into the grid, what was typed stays, and
+the cells both changed are marked.
+-}
+conflicted : Context -> List Row -> Model -> ( Model, Cmd Msg )
+conflicted ctx current model =
+    let
+        fresh row =
+            current |> List.filter (\r -> r.employeeId == row.employeeId) |> List.head |> Maybe.withDefault row
+
+        next =
+            { model | data = Remote.map (\d -> { d | rows = List.map fresh d.rows }) model.data }
+
+        found =
+            SheetConflict.resolve (Ui.lang ctx)
+                (sheetOf ctx)
+                { before = gridAttributes ctx model, after = gridAttributes ctx next, current = current }
+                model.grid
+
+        marked =
+            { next | grid = found.grid, clashes = found.clashes, notice = Just ( Theme.Danger, found.notice ) }
+    in
+    case found.clashes of
+        first :: _ ->
+            let
+                ( grid, cmd ) =
+                    Grid.focusCell (gridAttributes ctx marked) first.id first.column marked.grid
+            in
+            ( { marked | grid = grid }, Cmd.map GridMsg cmd )
+
+        [] ->
+            ( marked, Klar.focus "calibration-said" NoOp )
+
+
+sheetOf : Context -> SheetConflict.Sheet Row
+sheetOf ctx =
+    let
+        level r =
+            levels ctx |> List.filter (\o -> Select.optionValue o == r.potential) |> List.head |> Maybe.map Select.optionLabel |> Maybe.withDefault ""
+    in
+    { id = .employeeId
+    , name = .name
+    , columns =
+        [ { id = final, label = Ui.pick ctx "Vurderingen" "The rating", text = .final >> String.fromInt }
+        , { id = potential, label = Ui.pick ctx "Potensialet" "The potential", text = level }
+        , { id = Grid.columnId "note", label = Ui.pick ctx "Notatet" "The note", text = .note }
+        ]
+    }
+
+
+answers : Context -> Model -> List (Html Msg)
+answers ctx model =
+    if List.isEmpty (SheetConflict.open (gridAttributes ctx model) model.grid model.clashes) then
+        []
+
+    else
+        [ SheetConflict.actions ctx { keep = KeepMine, take = TakeTheirs } ]
+
+
+{-| A refused save: the cells the server found wrong get its message.
 -}
 rejectedBy : Context -> List Row -> Failure -> Model -> ( Model, Cmd Msg )
 rejectedBy ctx sent failure model =
@@ -404,44 +486,26 @@ rejectedBy ctx sent failure model =
         at i =
             List.head (List.drop i sent)
 
-        stale =
-            Calibration.conflictVersions failure
-
         cells =
-            if failure.status == 409 then
-                List.filterMap (\( i, message, _ ) -> at i |> Maybe.map (\row -> { row = row, column = final, problem = message })) stale
+            Dict.toList failure.fields
+                |> List.filterMap
+                    (\( key, message ) ->
+                        case String.split "." key of
+                            [ "rows", n, field ] ->
+                                Maybe.map3 (\i row column -> ( i, { row = row, column = column, problem = message } ))
+                                    (String.toInt n)
+                                    (String.toInt n |> Maybe.andThen at)
+                                    (columnOf field)
 
-            else
-                Dict.toList failure.fields
-                    |> List.filterMap
-                        (\( key, message ) ->
-                            case String.split "." key of
-                                [ "rows", n, field ] ->
-                                    Maybe.map3 (\i row column -> ( i, { row = row, column = column, problem = message } ))
-                                        (String.toInt n)
-                                        (String.toInt n |> Maybe.andThen at)
-                                        (columnOf field)
-
-                                _ ->
-                                    Nothing
-                        )
-                    |> List.sortBy Tuple.first
-                    |> List.map Tuple.second
-
-        versions =
-            List.foldl (\( i, _, v ) acc -> at i |> Maybe.map (\r -> Dict.insert r.employeeId v acc) |> Maybe.withDefault acc) model.versions stale
-
-        text =
-            if failure.status == 409 && failure.code == "conflict" then
-                Ui.pick ctx "Noen rader er endret av andre og er markert. Ingenting ble lagret; de andre endringene er beholdt." "Some rows were changed by someone else and are marked. Nothing was saved; your other changes are kept."
-
-            else
-                failure.message
+                            _ ->
+                                Nothing
+                    )
+                |> List.sortBy Tuple.first
+                |> List.map Tuple.second
     in
     { model
         | grid = Grid.rejected (gridAttributes ctx model) cells model.grid
-        , versions = versions
-        , notice = Just ( Theme.Danger, text )
+        , notice = Just ( Theme.Danger, failure.message )
     }
         |> refused ctx cells
 
@@ -491,7 +555,7 @@ view ctx model =
             ]
          , case model.notice of
             Just ( tone, text ) ->
-                Ui.landing "calibration-said" [ Alert.view [ Alert.tone tone, Alert.id "calibration-notice", Alert.settings ctx.settings ] text ]
+                Ui.landing "calibration-said" [ Alert.view [ Alert.tone tone, Alert.id "calibration-notice", Alert.actions (answers ctx model), Alert.settings ctx.settings ] text ]
 
             Nothing ->
                 Html.text ""

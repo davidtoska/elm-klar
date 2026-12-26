@@ -206,10 +206,16 @@ The files to copy from when an application needs the same kind of page:
 - `src/Main.elm` and `src/Pages.elm`: `LeaveGuard` (dirty mark from `Pages.isDirty` after each page
   message, the page dropped on "Leave"), `AppShell.pageKey` from `Pages.key`, and a draft kept through
   a 401 (`Pages.init` keeps the same edit page after the new sign-in).
+- `src/Ui/Conflict.elm`: a form or dialog whose save met a newer record. The 409 carries the record as it is now
+  (`Api.current decoder failure`); `merge` keeps what was typed, takes the rest from the server and lists what is new, and the
+  next save has the new version (`Page/Org.elm`, `LeavePolicies`, `Users`, `ReviewForm`, `ReviewCycleForm`).
+  `src/Ui/SheetConflict.elm` does the same for a `DataGrid`: the cell both changed is marked, "Keep my values" or "Use the new
+  values" (`Page/Calibration.elm`, `PayBands`, `PayRound`). `ConflictResolver` stays for the two long forms.
 - `src/Ui/Discard.elm`: "Discard the changes?" before a dialog or a drawer with typed changes closes
   (X, Escape, the backdrop and Cancel). `LeaveGuard` asks only when the address changes.
 - `tests/FormsTest.elm` (`Form.Check.roundTrip`), `tests/AccessTest.elm` (what a decoder gives per access).
-- Browser: `C6 Conflict`, `C7 One write`, `S6 Contacts`, `S6 Record` in `scripts/browser.test.mjs`.
+- Browser: `C6 Conflict`, `C7 One write`, `S6 Contacts`, `S6 Record` in `scripts/browser.test.mjs`;
+  every other kind of conflict in `scripts/browser-conflict.test.mjs`.
 
 - `src/Page/EmployeeChange.elm`: a dated change with a preview. One `Form` whose fields depend on the kind
   (job or pay), a `Diff.fields` card "What will change" that is rebuilt from the form, and one scheduled
@@ -236,15 +242,15 @@ Measured 24 December 2026 on a shared machine at 70 to 90 % load.
 | | Bar | People |
 | --- | --- | --- |
 | Routes with their own content | 24 | 46, sign-in, and Not found and No access |
-| Code without tests | 18,000 | Elm 37,800 lines, Go 19,700 lines, Go tests 8,300 lines |
+| Code without tests | 18,000 | Elm 39,000 lines, Go 19,700 lines, Go tests 8,300 lines |
 | Rows, full seed | 120,000 in all, 50,000 in one table, three over 5,000 | 393,000, 109,367, eleven |
 | Full seed | 15 s, 80 MB | 57 MB; 5 to 17 s depending on the load, see "Open" |
 | Small seed | 600 rows, 1 s | at most 600; about 0.3 s |
 | Roles, permissions, demo users | 4, 12, 6 | 6, 32, 8 and a deactivated one |
-| Go tests | 60 functions, 70 % coverage | 237 functions, 81.0 % with `-short` |
+| Go tests | 60 functions, 70 % coverage | 238 functions, 81.0 % with `-short` |
 | `go test -short` | 60 s with other work running | 47 to 113 s depending on the load, see "Open" |
-| elm-test | 15 | 160 |
-| Browser cases | 22 | 146 tests in 25 files, 9 to 17 minutes in all depending on the load, see "Open" |
+| elm-test | 15 | 170 |
+| Browser cases | 22 | 155 tests in 26 files, 9 to 17 minutes in all depending on the load, see "Open" |
 | Languages | client and server | both; the audit trail too |
 | klar-lint | 0 errors, 0 warnings | 0, 0 |
 | Largest Elm module / Go file | 800 / 600 lines | 800 / 594 |

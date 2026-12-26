@@ -23,6 +23,7 @@ import Klar.Tree as Tree
 import Klar.TreeSelect as TreeSelect
 import Page.Org.Form exposing (FormMode, Which)
 import Page.Org.Nodes exposing (NodeId)
+import Ui.Conflict as Conflict
 import Ui.Discard as Discard
 
 
@@ -50,6 +51,7 @@ type alias Model =
     , formDiscard : Discard.State
     , formMode : FormMode
     , form : Form.State ()
+    , formConflict : Maybe (List Conflict.Change)
     , headOptions : Remote (List (Select.Option String))
     , partnerOptions : Remote (List (Select.Option String))
     , moveModal : Modal.State

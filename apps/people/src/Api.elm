@@ -7,6 +7,7 @@ module Api exposing
     , Writes
     , andMap
     , choiceParams
+    , current
     , departmentDecoder
     , departmentDetailDecoder
     , departmentsDecoder
@@ -71,8 +72,11 @@ type alias DepartmentDetail =
     { department : DepartmentInfo, children : List DepartmentInfo }
 
 
+{-| A refusal. `current` is the JSON of the record as the server has it now, which a 409 for an
+old version carries; it is text, so that a failure can be compared, and is read with `current`.
+-}
 type alias Failure =
-    { status : Int, code : String, message : String, fields : Dict String String }
+    { status : Int, code : String, message : String, fields : Dict String String, current : String }
 
 
 
@@ -177,23 +181,24 @@ request locale method path key body tracker decoder toMsg =
 
                         Http.BadStatus_ metadata raw ->
                             D.decodeString
-                                (D.map3 (Failure metadata.statusCode)
+                                (D.map4 (Failure metadata.statusCode)
                                     (D.field "code" D.string)
                                     (D.field "message" D.string |> D.map (Permission.inWords locale))
                                     (D.oneOf [ D.field "fields" (D.dict D.string), D.succeed Dict.empty ])
+                                    (D.oneOf [ D.field "current" D.value |> D.map (E.encode 0), D.succeed "" ])
                                 )
                                 raw
-                                |> Result.withDefault (Failure metadata.statusCode "server" "The server could not complete this request." Dict.empty)
+                                |> Result.withDefault (Failure metadata.statusCode "server" "The server could not complete this request." Dict.empty "")
                                 |> Err
 
                         Http.Timeout_ ->
-                            Err (Failure 0 "timeout" "The reply took too long." Dict.empty)
+                            Err (Failure 0 "timeout" "The reply took too long." Dict.empty "")
 
                         Http.NetworkError_ ->
-                            Err (Failure 0 "network" "The connection was interrupted." Dict.empty)
+                            Err (Failure 0 "network" "The connection was interrupted." Dict.empty "")
 
                         Http.BadUrl_ _ ->
-                            Err (Failure 0 "url" "The request address was invalid." Dict.empty)
+                            Err (Failure 0 "url" "The request address was invalid." Dict.empty "")
                 )
         , timeout =
             Just
@@ -209,7 +214,18 @@ request locale method path key body tracker decoder toMsg =
 
 unreadable : Failure
 unreadable =
-    Failure 0 "decode" "The server reply could not be read." Dict.empty
+    Failure 0 "decode" "The server reply could not be read." Dict.empty ""
+
+
+{-| The record as it is now, when the write was refused because somebody else saved it first.
+-}
+current : Decoder a -> Failure -> Maybe a
+current decoder failure =
+    if failure.status == 409 && failure.code == "conflict" then
+        D.decodeString decoder failure.current |> Result.toMaybe
+
+    else
+        Nothing
 
 
 {-| The failure as Klar shows it. The code is kept where somebody can use it: a session that

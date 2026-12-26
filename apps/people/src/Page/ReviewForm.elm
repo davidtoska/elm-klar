@@ -1,4 +1,4 @@
-module Page.ReviewForm exposing (Fields, Model, Msg, Values, fillForm, form, init, isDirty, update, view)
+module Page.ReviewForm exposing (Fields, Model, Msg, Values, conflictFields, fillForm, form, init, isDirty, update, view)
 
 {-| One review form (screen 20): a rating from 1 to 5 and a comment for each competency
 (`Spec.rows`), an overall rating, a Markdown summary and two text fields. Save keeps a
@@ -42,6 +42,7 @@ import Klar.Validate as Validate
 import Page.Goals as Goals
 import Route
 import Ui
+import Ui.Conflict as Conflict
 import Ui.Review as Texts
 
 
@@ -155,6 +156,72 @@ fromServer f =
     }
 
 
+{-| What stands in the form now, as `fromServer` writes it.
+-}
+typed : Form.State () -> Values
+typed state =
+    let
+        text control row_ =
+            case Form.get control row_ of
+                "" ->
+                    Nothing
+
+                written ->
+                    Just written
+    in
+    { overall = Form.get fields.overall state
+    , summary = text fields.summary state
+    , strengths = text fields.strengths state
+    , growth = text fields.growth state
+    , competencies =
+        Form.rowFields fields.competencies state
+            |> List.map (\r -> { competency = Form.get r.competency state, rating = Form.get r.rating state, comment = text r.comment state })
+    }
+
+
+{-| The fields of a save that met a newer version of the form: `now` names the competencies.
+-}
+conflictFields : Locale -> (String -> String) -> Values -> List (Conflict.Field Values)
+conflictFields locale competencyLabel now =
+    let
+        plain =
+            Maybe.withDefault ""
+
+        rated =
+            Maybe.map String.fromInt >> plain
+
+        of_ name get =
+            .competencies >> List.filter (\c -> c.competency == name) >> List.head >> Maybe.andThen get
+
+        put name change v =
+            { v
+                | competencies =
+                    List.map
+                        (\c ->
+                            if c.competency == name then
+                                change c
+
+                            else
+                                c
+                        )
+                        v.competencies
+            }
+
+        rowOf { competency } =
+            [ Conflict.field (competencyLabel competency ++ words ", vurdering" ", rating" locale)
+                { get = of_ competency .rating, set = \x -> put competency (\c -> { c | rating = x }), text = rated }
+            , Conflict.field (competencyLabel competency ++ words ", kommentar" ", comment" locale)
+                { get = of_ competency .comment, set = \x -> put competency (\c -> { c | comment = x }), text = plain }
+            ]
+    in
+    List.concatMap rowOf now.competencies
+        ++ [ Conflict.field (words "Totalvurdering" "Overall rating" locale) { get = .overall, set = \x v -> { v | overall = x }, text = rated }
+           , Conflict.field (words "Oppsummering" "Summary" locale) { get = .summary, set = \x v -> { v | summary = x }, text = plain }
+           , Conflict.field (words "Styrker" "Strengths" locale) { get = .strengths, set = \x v -> { v | strengths = x }, text = plain }
+           , Conflict.field (words "Utviklingsområder" "Areas to grow" locale) { get = .growth, set = \x v -> { v | growth = x }, text = plain }
+           ]
+
+
 body : Int -> Values -> E.Value
 body version v =
     let
@@ -191,6 +258,7 @@ type alias Model =
     , form : Form.State ()
     , writes : Api.Writes
     , notice : Maybe ( Theme.Tone, String )
+    , conflict : Maybe (List Conflict.Change)
     , busy : Bool
     , goals : Remote (List Goal)
     }
@@ -211,7 +279,7 @@ type Msg
 
 init : Context -> Int -> ( Model, Cmd Msg )
 init ctx id =
-    ( { id = id, source = Remote.Loading, form = Form.init form, writes = Api.noWrites, notice = Nothing, busy = False, goals = Remote.NotAsked }
+    ( { id = id, source = Remote.Loading, form = Form.init form, writes = Api.noWrites, notice = Nothing, conflict = Nothing, busy = False, goals = Remote.NotAsked }
     , load ctx id
     )
 
@@ -239,7 +307,7 @@ update ctx msg model =
         Got result ->
             case result of
                 Ok f ->
-                    ( { model | source = Remote.Loaded f, form = Form.markClean (fillForm (fromServer f) model.form) }, Api.get (Ui.lang ctx) (Goal.path f.employeeId) Goal.listDecoder GotGoals, [] )
+                    ( { model | source = Remote.Loaded f, conflict = Nothing, form = Form.markClean (fillForm (fromServer f) model.form) }, Api.get (Ui.lang ctx) (Goal.path f.employeeId) Goal.listDecoder GotGoals, [] )
 
                 Err failure ->
                     ( { model | source = Remote.Failed (Api.toProblem failure) }, Cmd.none, expired result )
@@ -273,6 +341,7 @@ update ctx msg model =
                         | source = Remote.Loaded f
                         , form = Form.markClean (fillForm (fromServer f) state)
                         , writes = writes
+                        , conflict = Nothing
                         , busy = False
                         , notice =
                             Just
@@ -294,7 +363,28 @@ update ctx msg model =
                     )
 
                 Err failure ->
-                    ( { model | form = state, writes = writes, busy = False, notice = Nothing }, Cmd.map FormMsg cmd, expired result )
+                    case ( Remote.toMaybe model.source, Api.current Review.formDecoder failure ) of
+                        ( Just old, Just f ) ->
+                            -- saved in another window first: go on from that version, with what was written here on top
+                            let
+                                found =
+                                    Conflict.merge (conflictFields (Ui.lang ctx) (Texts.competencyLabel ctx) (fromServer f))
+                                        { base = fromServer old, mine = typed state, theirs = fromServer f }
+                            in
+                            ( { model
+                                | source = Remote.Loaded f
+                                , form = state |> fillForm (fromServer f) |> Form.markClean |> fillForm found.merged
+                                , conflict = Just found.changes
+                                , writes = writes
+                                , busy = False
+                                , notice = Nothing
+                              }
+                            , Klar.focus "review-conflict" NoOp
+                            , []
+                            )
+
+                        _ ->
+                            ( { model | form = state, writes = writes, conflict = Nothing, busy = False, notice = Nothing }, Cmd.map FormMsg cmd, expired result )
 
         Acknowledge ->
             let
@@ -446,7 +536,8 @@ editor ctx model f =
             Submission.status (Form.submission model.form) == FormLayout.Submitting
     in
     FormLayout.view [ FormLayout.id "review", FormLayout.onSubmit SubmitForm, FormLayout.saving saving, FormLayout.settings ctx.settings ]
-        [ Form.summary v
+        [ Conflict.view ctx "review-conflict" model.conflict
+        , Form.summary v
         , FormLayout.section (t "Kompetanser" "Competencies")
             (t "Vurder hver kompetanse fra 1 til 5." "Rate each competency from 1 to 5.")
             (List.indexedMap

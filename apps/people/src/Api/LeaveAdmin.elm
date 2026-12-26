@@ -10,6 +10,7 @@ module Api.LeaveAdmin exposing
     , holidayAddedDecoder
     , policiesDecoder
     , policyAnswerDecoder
+    , policyDecoder
     , yearTotalsDecoder
     )
 

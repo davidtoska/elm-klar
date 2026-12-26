@@ -1,5 +1,6 @@
 module CalibrationTest exposing (suite)
 
+import Api
 import Api.Calibration as Calibration exposing (Row)
 import Dict
 import Expect
@@ -82,15 +83,17 @@ suite =
             \_ ->
                 List.map Numbers.bucket [ 0, 1, 2, 3, 4, 5 ]
                     |> Expect.equal [ Nothing, Just 0, Just 0, Just 1, Just 2, Just 2 ]
-        , test "a refused save names the stale row, the other value and its version" <|
+        , test "a refused save carries the stale row with the other value and its version" <|
             \_ ->
-                Calibration.conflictVersions
+                Api.current Calibration.savedDecoder
                     { status = 409
                     , code = "conflict"
                     , message = "x"
-                    , fields = Dict.fromList [ ( "rows.2.final", "Now 4" ), ( "rows.2.version", "7" ), ( "rows.0.final", "no version" ) ]
+                    , fields = Dict.empty
+                    , current = """{"rows":[{"employeeId":3,"name":"P","level":3,"tenureMonths":30,"managerId":10,"managerName":"M","proposed":5,"final":4,"potential":"high","note":"","version":7}]}"""
                     }
-                    |> Expect.equal [ ( 2, "Now 4", 7 ) ]
+                    |> Maybe.map (List.map (\r -> ( r.employeeId, r.final, r.version )))
+                    |> Expect.equal (Just [ ( 3, 4, 7 ) ])
         , test "a save is named after what it changed: ratings, notes or some of each" <|
             \_ ->
                 let

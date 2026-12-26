@@ -21,11 +21,13 @@ import Api exposing (Failure)
 import Api.Leave as Leave exposing (Detail, LeaveType, Preview)
 import Browser.Navigation as Nav
 import Context exposing (Context)
+import Copy.Employee
 import Copy.Leave as C
 import Dict
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -124,6 +126,7 @@ type Msg
     | ResolverMsg ConflictResolver.Msg
     | ApplyMerge (List ( String, Maybe String ))
     | CancelMerge
+    | NoOp
     | RetryTheirs
     | GotTypes (Result Failure (List LeaveType))
     | GotSource (Result Failure Detail)
@@ -335,7 +338,7 @@ update ctx msg model =
                     Api.settleWrite result model.writes
 
                 ( state, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> C.savedWord (Ui.lang ctx)) |> Result.mapError (fromServer >> Api.toSubmission)) form model.form
+                    Form.finish ticket (result |> Result.map (\_ -> C.savedWord (Ui.lang ctx)) |> Result.mapError (fromServer >> chooseAbove ctx >> Api.toSubmission)) form model.form
             in
             case result of
                 Ok id ->
@@ -345,8 +348,9 @@ update ctx msg model =
                     )
 
                 Err failure ->
-                    case ( failure.status == 409, model.editing, Remote.toMaybe model.source ) of
+                    case ( failure.code == "conflict", model.editing, Remote.toMaybe model.source ) of
                         ( True, Just id, Just _ ) ->
+                            -- the card stands above the form, and on a phone the button is far below it
                             ( { model
                                 | form = state
                                 , writes = writes
@@ -354,7 +358,7 @@ update ctx msg model =
                                 , resolver = ConflictResolver.reset model.resolver
                               }
                             , Cmd.batch
-                                [ Cmd.map FormMsg cmd
+                                [ Klar.focus "leave-conflict-said" NoOp
                                 , Api.get (Ui.lang ctx) ("/api/leave/requests/" ++ String.fromInt id) Leave.detailDecoder GotTheirs
                                 ]
                             , False
@@ -379,7 +383,11 @@ update ctx msg model =
             ( { model | resolver = resolver }, Cmd.map ResolverMsg cmd, False )
 
         CancelMerge ->
-            ( { model | conflict = Nothing }, Cmd.none, False )
+            -- the card goes away: back to the button that opened it
+            ( { model | conflict = Nothing }, Klar.focus "send-leave" NoOp, False )
+
+        NoOp ->
+            ( model, Cmd.none, False )
 
         RetryTheirs ->
             case ( model.conflict, model.editing ) of
@@ -410,7 +418,12 @@ update ctx msg model =
                                 |> Form.set fields.halfEnd (value "halfEnd" == yes)
                                 |> Form.set fields.reason (value "reason")
                     in
-                    save ctx { model | form = filled, source = Remote.Loaded theirs, conflict = Nothing }
+                    let
+                        ( next, cmd, ended ) =
+                            save ctx { model | form = filled, source = Remote.Loaded theirs, conflict = Nothing }
+                    in
+                    -- the answer stands by the button of the form
+                    ( next, Cmd.batch [ Klar.focus "send-leave" NoOp, cmd ], ended )
 
                 Nothing ->
                     ( model, Cmd.none, False )
@@ -454,6 +467,17 @@ conflictView ctx model base =
                 , yours = conflict.yours
                 , theirs = Remote.map (\d -> Conflict.fromRequest d.request) conflict.theirs
                 }
+
+
+{-| By the button of a refused save: where the choice between the two versions is.
+-}
+chooseAbove : Context -> Failure -> Failure
+chooseAbove ctx failure =
+    if failure.code == "conflict" then
+        { failure | message = Copy.Employee.conflictAbove (Ui.lang ctx) }
+
+    else
+        failure
 
 
 {-| Both date rules of the server land on the one period field.

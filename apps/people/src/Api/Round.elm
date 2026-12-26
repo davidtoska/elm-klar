@@ -1,4 +1,4 @@
-module Api.Round exposing (Applied, Line, Round, Rounds, Sheet, Sheets, Total, appliedDecoder, conflicts, decisionPath, decoder, linesBody, path, problems, roundsDecoder, sheetsDecoder)
+module Api.Round exposing (Applied, Line, Round, Rounds, Sheet, Sheets, Total, appliedDecoder, currentDecoder, decisionPath, decoder, linesBody, path, problems, roundsDecoder, sheetsDecoder)
 
 {-| The pay round (S22): the rounds, one round with one sheet, and the body of a save.
 An amount is `Money` in the currency of its line.
@@ -89,6 +89,13 @@ sheetsDecoder =
         (D.field "sheets" (D.list sheetDecoder))
         (D.field "department" D.int)
         (D.field "lines" (D.list lineDecoder))
+
+
+{-| The lines a 409 carries: those somebody else saved first, as they are now.
+-}
+currentDecoder : Decoder (List Line)
+currentDecoder =
+    D.field "rows" (D.list lineDecoder)
 
 
 sheetDecoder : Decoder Sheet
@@ -186,7 +193,7 @@ linesBody versionOf lines =
         ]
 
 
-{-| The cells a 422 or a 409 names: place in the request, field and message.
+{-| The cells a 422 names: place in the request, field and message.
 -}
 problems : Failure -> List ( Int, String, String )
 problems failure =
@@ -213,20 +220,4 @@ problems failure =
                   else
                     0
                 )
-            )
-
-
-{-| The newer versions a 409 names, by place in the request.
--}
-conflicts : Failure -> List ( Int, Int )
-conflicts failure =
-    Dict.toList failure.fields
-        |> List.filterMap
-            (\( key, message ) ->
-                case String.split "." key of
-                    [ "rows", n, "version" ] ->
-                        Maybe.map2 Tuple.pair (String.toInt n) (String.toInt message)
-
-                    _ ->
-                        Nothing
             )

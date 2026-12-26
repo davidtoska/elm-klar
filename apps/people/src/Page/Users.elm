@@ -14,6 +14,7 @@ import Copy.Admin as A
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -38,6 +39,7 @@ import Klar.Table as Table
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Ui
+import Ui.Conflict as Conflict
 import Ui.Discard as Discard
 import Url.Builder
 
@@ -91,6 +93,7 @@ type alias Model =
     , discard : Discard.State
     , mode : Mode
     , form : Form.State ()
+    , conflict : Maybe (List Conflict.Change)
     , options : Remote (List (Select.Option String))
     , writes : Api.Writes
     , created : Maybe String
@@ -117,6 +120,7 @@ type Msg
     | CloseReset
     | Reset
     | GotReset (Result Failure Admin.Created)
+    | NoOp
 
 
 roles : List String
@@ -134,6 +138,7 @@ init ctx =
         , discard = Discard.init "account-discard"
         , mode = Create
         , form = Form.init form
+        , conflict = Nothing
         , options = Remote.NotAsked
         , writes = Api.noWrites
         , created = Nothing
@@ -312,7 +317,7 @@ update ctx msg model =
                 ( modal, cmd ) =
                     Modal.open "create-user" model.modal
             in
-            ( { model | modal = modal, mode = Create, form = Form.init form, options = Remote.Loading, created = Nothing }
+            ( { model | modal = modal, mode = Create, form = Form.init form, conflict = Nothing, options = Remote.Loading, created = Nothing }
             , Cmd.batch [ Cmd.map ModalMsg cmd, searchOptions ctx "" ]
             , False
             )
@@ -321,14 +326,8 @@ update ctx msg model =
             let
                 ( modal, cmd ) =
                     Modal.open ("edit-user-" ++ String.fromInt account.id) model.modal
-
-                state =
-                    Form.init form
-                        |> Form.set fields.role (Just account.role)
-                        |> Form.set fields.active account.active
-                        |> Form.markClean
             in
-            ( { model | modal = modal, mode = Change account, form = state, created = Nothing }, Cmd.map ModalMsg cmd, False )
+            ( { model | modal = modal, mode = Change account, form = fill account (Form.init form), conflict = Nothing, created = Nothing }, Cmd.map ModalMsg cmd, False )
 
         ModalMsg inner ->
             let
@@ -436,8 +435,52 @@ update ctx msg model =
                     in
                     ( next, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg mcmd, reload ], False )
 
-                Err _ ->
-                    ( { model | form = state, writes = writes }, Cmd.map FormMsg cmd, Ui.expired result )
+                Err failure ->
+                    case ( model.mode, Api.current Admin.accountDecoder failure ) of
+                        ( Change old, Just account ) ->
+                            -- somebody else saved it first: go on from the account as it is now, with what was chosen on top
+                            let
+                                found =
+                                    Conflict.merge (conflictFields (Ui.lang ctx))
+                                        { base = fill old (Form.init form), mine = state, theirs = fill account state }
+
+                                ( next, reload ) =
+                                    fetch ctx { model | mode = Change account, form = found.merged, conflict = Just found.changes, writes = writes }
+                            in
+                            ( next, Cmd.batch [ reload, Klar.focus "account-conflict" NoOp ], False )
+
+                        _ ->
+                            ( { model | form = state, writes = writes, conflict = Nothing }, Cmd.map FormMsg cmd, Ui.expired result )
+
+        NoOp ->
+            ( model, Cmd.none, False )
+
+
+{-| The form as the account stands on the server: nothing changed.
+-}
+fill : Account -> Form.State () -> Form.State ()
+fill account state =
+    state
+        |> Form.set fields.role (Just account.role)
+        |> Form.set fields.active account.active
+        |> Form.markClean
+
+
+conflictFields : Locale -> List (Conflict.Field (Form.State ()))
+conflictFields locale =
+    [ Conflict.field (A.role locale) { get = Form.get fields.role, set = Form.set fields.role, text = Maybe.map (Ui.roleLabel locale) >> Maybe.withDefault "" }
+    , Conflict.field (A.status locale)
+        { get = Form.get fields.active
+        , set = Form.set fields.active
+        , text =
+            \on ->
+                if on then
+                    A.active locale
+
+                else
+                    A.inactive locale
+        }
+    ]
 
 
 resetId : Account -> String
@@ -614,7 +657,7 @@ overlays ctx model =
         model.modal
         title
         [ FormLayout.view [ FormLayout.id "account", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings ctx.settings ]
-            ([ Form.summary v ]
+            ([ Conflict.view ctx "account-conflict" model.conflict, Form.summary v ]
                 ++ (if creating then
                         [ Form.select v fields.employee model.options [ Select.serverSearch, Select.searchPlaceholder (t A.searchEmployee), Select.settings ctx.settings ]
                         , Form.textInput v fields.email [ TextInput.hint (t A.emailHint), TextInput.settings ctx.settings ]

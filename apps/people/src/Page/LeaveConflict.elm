@@ -106,8 +106,10 @@ view ctx wiring state { base, yours, theirs } =
     in
     Card.view [ Card.title title, Card.id "leave-conflict-card" ]
         [ Layout.stack [ Layout.gap 4 ]
-            [ Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.settings ctx.settings ]
-                (Ui.pick ctx "Velg verdien som skal gjelde der dere begge har endret noe, og lagre den sammenslåtte versjonen." "Choose the value to keep where you both changed something, then save the merged version.")
+            [ Ui.landing "leave-conflict-said"
+                [ Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.settings ctx.settings ]
+                    (Ui.pick ctx "Velg verdien som skal gjelde der dere begge har endret noe, og lagre den sammenslåtte versjonen." "Choose the value to keep where you both changed something, then save the merged version.")
+                ]
             , ConflictResolver.view wiring.resolver
                 [ ConflictResolver.onApply wiring.apply
                 , ConflictResolver.onRetry wiring.retry

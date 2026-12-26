@@ -122,6 +122,12 @@ func (s *Server) getForm(q *req, db DB) (any, error) {
 	if !formVisible(db, q.user, f) {
 		return nil, notFound("The review form")
 	}
+	return showForm(q, db, f), nil
+}
+
+// showForm adds what the reader may do and the other form of the pair: GET, and the current form a
+// 409 answers with.
+func showForm(q *req, db DB, f *reviewForm) *reviewForm {
 	f.CanEdit = canWrite(q.user, f)
 	other := "manager"
 	if f.Kind == "manager" {
@@ -143,7 +149,7 @@ func (s *Server) getForm(q *req, db DB) (any, error) {
 	}
 	f.AcknowledgeAt = Moment(acked)
 	f.CanAcknowledge = f.Shared && f.EmployeeID == q.user.EmployeeID && acked == ""
-	return f, nil
+	return f
 }
 
 type formInput struct {
@@ -174,7 +180,9 @@ func (s *Server) checkFormWrite(q *req, db DB, id int64, in *formInput) (*review
 		return nil, httpErr(409, "wrongPhase", q.say("This form is not open for writing in the cycle's phase.", "Skjemaet er ikke åpent i syklusens fase."))
 	}
 	if in.Version != 0 && in.Version != f.Version {
-		return nil, httpErr(409, "conflict", q.say("The form was changed elsewhere.", "Skjemaet er endret et annet sted."))
+		e := httpErr(409, "conflict", q.say("The form was changed elsewhere.", "Skjemaet er endret et annet sted."))
+		e.Current = showForm(q, db, f)
+		return nil, e
 	}
 	in.Summary, in.Strengths, in.Growth = strings.TrimSpace(in.Summary), strings.TrimSpace(in.Strengths), strings.TrimSpace(in.Growth)
 	fe := map[string]string{}

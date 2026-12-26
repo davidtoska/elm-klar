@@ -1,5 +1,6 @@
 module RoundTest exposing (suite)
 
+import Api
 import Api.Inbox as Inbox
 import Api.Round as Round
 import Dict
@@ -30,14 +31,14 @@ suite =
                 D.decodeString Round.sheetsDecoder sheets
                     |> Result.map (\s -> E.encode 0 (Round.linesBody (\_ -> 7) s.lines))
                     |> Expect.equal (Ok """{"rows":[{"employeeId":8,"proposedMinor":60000050,"note":"","version":7}]}""")
-        , test "a conflict names the cell and the newer version" <|
+        , test "a conflict names the cell and carries the newer line" <|
             \_ ->
                 let
                     failure =
-                        { status = 409, code = "conflict", message = "", fields = Dict.fromList [ ( "rows.2.proposedMinor", "Changed" ), ( "rows.2.version", "5" ) ] }
+                        { status = 409, code = "conflict", message = "", fields = Dict.fromList [ ( "rows.2.proposedMinor", "Changed" ), ( "rows.2.version", "5" ) ], current = """{"rows":[""" ++ line ++ "]}" }
                 in
-                ( Round.problems failure, Round.conflicts failure )
-                    |> Expect.equal ( [ ( 2, "proposedMinor", "Changed" ) ], [ ( 2, 5 ) ] )
+                ( Round.problems failure, Api.current Round.currentDecoder failure |> Maybe.map (List.map (\l -> ( l.id, l.version ))) )
+                    |> Expect.equal ( [ ( 2, "proposedMinor", "Changed" ) ], Just [ ( 8, 1 ) ] )
         , test "a round in the Inbox is decided at the round" <|
             \_ ->
                 D.decodeString Inbox.decoder ("""{"kind":"merit","id":1,"merit":""" ++ round ++ "}")
@@ -79,4 +80,9 @@ round =
 
 sheets : String
 sheets =
-    """{"round":""" ++ round ++ ""","sheets":[{"id":3,"name":"D","people":1,"changed":0}],"department":3,"lines":[{"employeeId":8,"name":"A","title":"T","currency":"NOK","currentMinor":60000000,"proposedMinor":60000050,"rating":3,"suggestedBp":350,"midMinor":60000000,"note":"","version":1,"canEdit":true}]}"""
+    """{"round":""" ++ round ++ ""","sheets":[{"id":3,"name":"D","people":1,"changed":0}],"department":3,"lines":[""" ++ line ++ "]}"
+
+
+line : String
+line =
+    """{"employeeId":8,"name":"A","title":"T","currency":"NOK","currentMinor":60000000,"proposedMinor":60000050,"rating":3,"suggestedBp":350,"midMinor":60000000,"note":"","version":1,"canEdit":true}"""

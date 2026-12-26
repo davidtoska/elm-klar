@@ -42,6 +42,7 @@ import Klar.Theme as Theme
 import Page.LeavePolicies.Forms as F
 import Page.LeavePolicies.Words exposing (countries, countryName, countryRank, methodLabel, nonEmpty, yesNo)
 import Ui
+import Ui.Conflict as Conflict
 import Ui.Discard as Discard
 import Ui.Leave
 
@@ -84,6 +85,7 @@ type alias Model =
     , policyDiscard : Discard.State
     , editing : Maybe Policy
     , policyForm : Form.State ()
+    , policyConflict : Maybe (List Conflict.Change)
     , holidays : Remote (List Holiday)
     , country : String
     , year : Maybe Int
@@ -140,6 +142,7 @@ init ctx =
       , policyDiscard = Discard.init "policy-discard"
       , editing = Nothing
       , policyForm = Form.init F.policyForm
+      , policyConflict = Nothing
       , holidays = Remote.Loading
       , country = "NO"
       , year = Nothing
@@ -196,7 +199,7 @@ update ctx msg model =
                 ( drawer, cmd ) =
                     Drawer.open ("edit-policy-" ++ policy.country) model.drawer
             in
-            ( { model | drawer = drawer, editing = Just policy, policyForm = F.policyState policy, notice = Nothing }, Cmd.map DrawerMsg cmd, False )
+            ( { model | drawer = drawer, editing = Just policy, policyForm = F.policyState policy (Form.init F.policyForm), policyConflict = Nothing, notice = Nothing }, Cmd.map DrawerMsg cmd, False )
 
         DrawerMsg inner ->
             let
@@ -283,8 +286,22 @@ update ctx msg model =
                     , False
                     )
 
-                Err _ ->
-                    ( { model | policyForm = state, writes = writes }, Cmd.map PolicyFormMsg cmd, Ui.expired result )
+                Err failure ->
+                    case ( model.editing, Api.current Admin.policyDecoder failure ) of
+                        ( Just old, Just policy ) ->
+                            -- somebody else saved it first: go on from the policy as it is now, with what was typed on top
+                            let
+                                found =
+                                    Conflict.merge (F.policyConflict (Ui.lang ctx))
+                                        { base = F.policyState old (Form.init F.policyForm), mine = state, theirs = F.policyState policy state }
+                            in
+                            ( { model | policyForm = found.merged, policyConflict = Just found.changes, editing = Just policy, writes = writes }
+                            , Cmd.batch [ fetchPolicies ctx, Klar.focus "policy-conflict" NoOp ]
+                            , False
+                            )
+
+                        _ ->
+                            ( { model | policyForm = state, writes = writes, policyConflict = Nothing }, Cmd.map PolicyFormMsg cmd, Ui.expired result )
 
         GotHolidays result ->
             case result of
@@ -678,7 +695,8 @@ overlays ctx model =
         model.drawer
         title
         [ FormLayout.view [ FormLayout.id "policy", FormLayout.onSubmit SavePolicy, FormLayout.saving savingPolicy, FormLayout.settings ctx.settings ]
-            [ Form.summary policyView
+            [ Conflict.view ctx "policy-conflict" model.policyConflict
+            , Form.summary policyView
             , number fields.annual
             , number fields.extraAge
             , number fields.extra

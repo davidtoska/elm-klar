@@ -333,7 +333,7 @@ func (s *Server) putLines(q *req, db DB) (any, error) {
 		return nil, fieldErrors(map[string]string{"rows": q.say("Send 1 to 500 lines.", "Send 1 til 500 linjer.")})
 	}
 	f, stale := map[string]string{}, map[string]string{}
-	names := []string{}
+	names, current := []string{}, []meritLine{}
 	for i, row := range in.Rows {
 		found, err := s.meritLines(q, db, r, `l.employee_id=?`, row.EmployeeID)
 		if err != nil {
@@ -359,6 +359,7 @@ func (s *Server) putLines(q *req, db DB) (any, error) {
 		if row.Version != l.Version {
 			stale[at("proposedMinor")] = q.say("Changed by someone else: now ", "Endret av andre: nå ") + q.amount(l.Proposed, l.Currency)
 			stale[at("version")] = fmt.Sprint(l.Version)
+			current = append(current, l)
 		}
 	}
 	if len(f) > 0 {
@@ -367,6 +368,7 @@ func (s *Server) putLines(q *req, db DB) (any, error) {
 	if len(stale) > 0 {
 		e := httpErr(409, "conflict", q.say("Some lines were changed by someone else.", "Noen linjer er endret av andre."))
 		e.Fields = stale
+		e.Current = map[string]any{"rows": current}
 		return nil, e
 	}
 	// The audit log is read by people who may not see pay: it names the lines, not the amounts.

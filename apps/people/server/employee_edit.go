@@ -167,7 +167,7 @@ func (s *Server) updateEmployee(q *req, db DB) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		e := httpErr(409, "conflict", "Someone else changed this employee. Review the current values and save again.")
+		e := httpErr(409, "conflict", q.say("Someone else changed this employee. Review the current values and save again.", "Noen andre har endret denne personen. Se gjennom gjeldende verdier og lagre igjen."))
 		e.Current = d
 		return nil, e
 	}

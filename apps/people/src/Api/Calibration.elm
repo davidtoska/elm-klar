@@ -3,7 +3,6 @@ module Api.Calibration exposing
     , Department
     , Row
     , bodyOf
-    , conflictVersions
     , decoder
     , savedDecoder
     )
@@ -12,8 +11,7 @@ module Api.Calibration exposing
 its all-or-nothing save.
 -}
 
-import Api exposing (Failure, andMap)
-import Dict
+import Api exposing (andMap)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 
@@ -107,24 +105,3 @@ bodyOf versionOf rows =
                 rows
           )
         ]
-
-
-{-| A 409 names the stale rows by their place in the request (`rows.N.final`, with the
-other value) and the version they have now (`rows.N.version`): the place, the message and
-the version.
--}
-conflictVersions : Failure -> List ( Int, String, Int )
-conflictVersions failure =
-    Dict.toList failure.fields
-        |> List.filterMap
-            (\( key, message ) ->
-                case String.split "." key of
-                    [ "rows", n, "final" ] ->
-                        Maybe.map2 (\i v -> ( i, message, v ))
-                            (String.toInt n)
-                            (Dict.get ("rows." ++ n ++ ".version") failure.fields |> Maybe.andThen String.toInt)
-
-                    _ ->
-                        Nothing
-            )
-        |> List.sortBy (\( i, _, _ ) -> i)

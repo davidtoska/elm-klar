@@ -12,7 +12,6 @@ import Api exposing (Failure)
 import Api.Round as Round exposing (Line, Sheets)
 import Context exposing (Context, Out(..))
 import Copy.Leave as L
-import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
@@ -41,6 +40,7 @@ import Route
 import Ui
 import Ui.Leave
 import Ui.Round
+import Ui.SheetConflict as SheetConflict
 
 
 type alias Model =
@@ -49,7 +49,7 @@ type alias Model =
     , wanted : Maybe Int
     , select : Select.State Int
     , grid : Grid.State Int
-    , versions : Dict Int Int
+    , clashes : List SheetConflict.Clash
     , dirty : Bool
     , saving : Bool
     , busy : Bool
@@ -68,6 +68,8 @@ type Msg
     | Save
     | Saved (List Line) (Result Failure ())
     | Discard
+    | KeepMine
+    | TakeTheirs
     | Submit
     | Submitted (Result Failure ())
     | ApplyMsg ConfirmDialog.Msg
@@ -94,7 +96,7 @@ init ctx id query =
             , wanted = wanted
             , select = Select.init "round-sheet"
             , grid = Grid.init "round-grid"
-            , versions = Dict.empty
+            , clashes = []
             , dirty = False
             , saving = False
             , busy = False
@@ -215,7 +217,7 @@ update ctx msg model =
                 , wanted = Just data.department
                 , select = Select.setValue (Just data.department) model.select
                 , grid = Grid.revertAll model.grid
-                , versions = Dict.empty
+                , clashes = []
                 , dirty = False
               }
             , Cmd.none
@@ -271,7 +273,7 @@ update ctx msg model =
 
         Discard ->
             -- the button is disabled now, so the focus goes to the grid
-            ( { model | grid = Grid.revertAll model.grid, versions = Dict.empty, dirty = False, notice = Nothing }, Cmd.map GridMsg (Grid.focus model.grid), [] )
+            ( { model | grid = Grid.revertAll model.grid, clashes = [], dirty = False, notice = Nothing }, Cmd.map GridMsg (Grid.focus model.grid), [] )
 
         Save ->
             let
@@ -279,12 +281,7 @@ update ctx msg model =
                     changed ctx model
 
                 versionOf id =
-                    case Dict.get id model.versions of
-                        Just v ->
-                            v
-
-                        Nothing ->
-                            Remote.toMaybe model.data |> Maybe.map .lines |> Maybe.withDefault [] |> List.filter (\l -> l.id == id) |> List.head |> Maybe.map .version |> Maybe.withDefault 0
+                    Remote.toMaybe model.data |> Maybe.map .lines |> Maybe.withDefault [] |> List.filter (\l -> l.id == id) |> List.head |> Maybe.map .version |> Maybe.withDefault 0
 
                 payload =
                     Round.linesBody versionOf sent
@@ -310,8 +307,16 @@ update ctx msg model =
 
         Saved sent (Err failure) ->
             let
+                base =
+                    { model | saving = False, writes = Api.settleWrite (Err failure) model.writes }
+
                 ( next, cmd ) =
-                    rejectedBy ctx sent failure { model | saving = False, writes = Api.settleWrite (Err failure) model.writes }
+                    case Api.current Round.currentDecoder failure of
+                        Just current ->
+                            conflicted ctx current base
+
+                        Nothing ->
+                            rejectedBy ctx sent failure base
             in
             ( markDirty ctx next, cmd, ended failure )
 
@@ -320,6 +325,27 @@ update ctx msg model =
 
         Submitted result ->
             answered ctx (Ui.pick ctx "Lønnsoppgjøret er sendt til godkjenning." "The pay round is sent for approval.") (Result.map (\_ -> ()) result) model
+
+        KeepMine ->
+            ( { model
+                | grid = SheetConflict.keepMine .id (Remote.toMaybe model.data |> Maybe.map .lines |> Maybe.withDefault []) (gridAttributes ctx model) model.clashes model.grid
+                , clashes = []
+                , notice = Just ( Theme.Warning, Ui.pick ctx "Verdiene dine er beholdt. Lagre for å erstatte de nye." "Your values are kept. Save to replace the new ones." )
+              }
+            , Klar.focus "round-said" NoOp
+            , []
+            )
+
+        TakeTheirs ->
+            ( markDirty ctx
+                { model
+                    | grid = SheetConflict.takeTheirs (gridAttributes ctx model) (SheetConflict.open (gridAttributes ctx model) model.grid model.clashes) model.grid
+                    , clashes = []
+                    , notice = Just ( Theme.Info, Ui.pick ctx "De nye verdiene står i arket." "The new values are in the sheet." )
+                }
+            , Klar.focus "round-said" NoOp
+            , []
+            )
 
         NoOp ->
             ( model, Cmd.none, [] )
@@ -440,6 +466,59 @@ refused ctx cells model =
             ( model, Klar.focus "round-said" NoOp )
 
 
+{-| Rows somebody else saved first: their values come into the grid, what was typed stays, and
+the cells both changed are marked.
+-}
+conflicted : Context -> List Line -> Model -> ( Model, Cmd Msg )
+conflicted ctx current model =
+    let
+        fresh row =
+            current |> List.filter (\r -> r.id == row.id) |> List.head |> Maybe.withDefault row
+
+        next =
+            { model | data = Remote.map (\d -> { d | lines = List.map fresh d.lines }) model.data }
+
+        found =
+            SheetConflict.resolve (Ui.lang ctx)
+                (sheetOf ctx)
+                { before = gridAttributes ctx model, after = gridAttributes ctx next, current = current }
+                model.grid
+
+        marked =
+            { next | grid = found.grid, clashes = found.clashes, notice = Just ( Theme.Danger, found.notice ) }
+    in
+    case found.clashes of
+        first :: _ ->
+            let
+                ( grid, cmd ) =
+                    Grid.focusCell (gridAttributes ctx marked) first.id first.column marked.grid
+            in
+            ( { marked | grid = grid }, Cmd.map GridMsg cmd )
+
+        [] ->
+            ( marked, Klar.focus "round-said" NoOp )
+
+
+sheetOf : Context -> SheetConflict.Sheet Line
+sheetOf ctx =
+    { id = .id
+    , name = .name
+    , columns =
+        [ { id = proposedColumn, label = Ui.pick ctx "Ny lønn" "The new salary", text = \l -> Money.toString (Ui.lang ctx) (Maybe.withDefault l.current l.proposed) }
+        , { id = noteColumn, label = Ui.pick ctx "Merknaden" "The note", text = .note }
+        ]
+    }
+
+
+answers : Context -> Model -> List (Html Msg)
+answers ctx model =
+    if List.isEmpty (SheetConflict.open (gridAttributes ctx model) model.grid model.clashes) then
+        []
+
+    else
+        [ SheetConflict.actions ctx { keep = KeepMine, take = TakeTheirs } ]
+
+
 rejectedBy : Context -> List Line -> Failure -> Model -> ( Model, Cmd Msg )
 rejectedBy ctx sent failure model =
     let
@@ -467,7 +546,6 @@ rejectedBy ctx sent failure model =
     in
     { model
         | grid = Grid.rejected (gridAttributes ctx model) cells model.grid
-        , versions = Round.conflicts failure |> List.foldl (\( i, v ) acc -> at i |> Maybe.map (\r -> Dict.insert r.id v acc) |> Maybe.withDefault acc) model.versions
         , notice = Just ( Theme.Danger, failure.message )
     }
         |> refused ctx cells
@@ -492,7 +570,7 @@ view ctx model =
         (header ctx model
             :: (case model.notice of
                     Just ( tone, text ) ->
-                        Ui.landing "round-said" [ Alert.view [ Alert.tone tone, Alert.id "round-notice", Alert.settings ctx.settings ] text ]
+                        Ui.landing "round-said" [ Alert.view [ Alert.tone tone, Alert.id "round-notice", Alert.actions (answers ctx model), Alert.settings ctx.settings ] text ]
 
                     Nothing ->
                         Html.text ""

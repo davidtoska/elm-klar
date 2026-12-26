@@ -1,4 +1,4 @@
-module Page.LeavePolicies.Forms exposing (HolidayFields, HolidayValues, PolicyFields, PolicyValues, holidayBody, holidayFields, holidayForm, policyBody, policyFields, policyForm, policyState)
+module Page.LeavePolicies.Forms exposing (HolidayFields, HolidayValues, PolicyFields, PolicyValues, holidayBody, holidayFields, holidayForm, policyBody, policyConflict, policyFields, policyForm, policyState)
 
 {-| The two forms of the leave policies page: a policy's numbers (in days; the server counts
 centidays) and a company day off.
@@ -9,9 +9,11 @@ import Json.Encode as E
 import Klar.Date as Date
 import Klar.Form as Form
 import Klar.Form.Spec as Spec
+import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.Validate as Validate
+import Ui.Conflict as Conflict
 
 
 type alias PolicyFields =
@@ -70,13 +72,15 @@ policyFields =
     Form.fields policyForm
 
 
-policyState : Policy -> Form.State ()
-policyState p =
+{-| The form as the policy stands on the server: nothing typed.
+-}
+policyState : Policy -> Form.State () -> Form.State ()
+policyState p state =
     let
         d c =
             Just (toFloat c / 100)
     in
-    Form.init policyForm
+    state
         |> Form.set policyFields.annual (d p.annualC)
         |> Form.set policyFields.extraAge (Just (toFloat p.extraFromAge))
         |> Form.set policyFields.extra (d p.extraC)
@@ -87,6 +91,38 @@ policyState p =
         |> Form.set policyFields.maxDays (Just (toFloat p.maxDays))
         |> Form.set policyFields.negative (d p.negativeLimitC)
         |> Form.markClean
+
+
+{-| The fields of a save that met a newer policy.
+-}
+policyConflict : Locale.Locale -> List (Conflict.Field (Form.State ()))
+policyConflict locale =
+    let
+        entry nb en control text =
+            Conflict.field (words nb en locale) { get = Form.get control, set = Form.set control, text = text }
+
+        number nb en control =
+            entry nb en control (Maybe.map (Format.decimal locale 2) >> Maybe.withDefault "")
+    in
+    [ number "Dager i året" "Days a year" policyFields.annual
+    , number "Ekstra fra alder" "Extra from age" policyFields.extraAge
+    , number "Ekstra dager" "Extra days" policyFields.extra
+    , number "Største overføring (dager)" "Largest carry-over (days)" policyFields.carryCap
+    , entry "Overførte dager utløper (MM-DD)" "Carried days expire (MM-DD)" policyFields.expiry identity
+    , entry "Halve dager tillatt" "Half days allowed" policyFields.half (yesNo locale)
+    , number "Varsel (dager)" "Notice (days)" policyFields.notice
+    , number "Lengste søknad (dager, 0 = ingen grense)" "Longest request (days, 0 = no limit)" policyFields.maxDays
+    , number "Tillatt minus (dager)" "Allowed overdraft (days)" policyFields.negative
+    ]
+
+
+yesNo : Locale.Locale -> Bool -> String
+yesNo locale on =
+    if on then
+        words "ja" "yes" locale
+
+    else
+        words "nei" "no" locale
 
 
 centi : Float -> E.Value

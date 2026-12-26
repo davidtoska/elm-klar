@@ -17,6 +17,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
@@ -39,6 +40,7 @@ import Page.Org.State exposing (Mode(..), Model, Msg(..))
 import Page.Org.View as View
 import Route
 import Ui
+import Ui.Conflict as Conflict
 import Ui.Discard as Discard
 import Url.Builder
 
@@ -73,6 +75,7 @@ init ctx wanted =
       , formDiscard = Discard.init "org-form-discard"
       , formMode = Create
       , form = Form.init form
+      , formConflict = Nothing
       , headOptions = Remote.NotAsked
       , partnerOptions = Remote.NotAsked
       , moveModal = Modal.init "org-move-dialog"
@@ -319,7 +322,7 @@ update ctx msg model =
                 state =
                     Form.init form |> Form.set fields.coverage (Just 50) |> Form.markClean
             in
-            ( { model | formModal = modal, formMode = Create, form = state, headOptions = Remote.Loaded [], partnerOptions = Remote.Loaded [], notice = Nothing }
+            ( { model | formModal = modal, formMode = Create, form = state, formConflict = Nothing, headOptions = Remote.Loaded [], partnerOptions = Remote.Loaded [], notice = Nothing }
             , Cmd.batch [ Cmd.map FormModalMsg cmd, searchOptions ctx Partner "" ]
             , False
             )
@@ -333,35 +336,14 @@ update ctx msg model =
 
                         ( modal, cmd ) =
                             Modal.open "org-edit" model.formModal
-
-                        option id name =
-                            if id == 0 then
-                                []
-
-                            else
-                                [ Select.option (String.fromInt id) name ]
-
-                        state =
-                            Form.init form
-                                |> Form.set fields.name d.name
-                                |> Form.set fields.costCenter d.costCenter
-                                |> Form.set fields.coverage (Just (toFloat d.minCoveragePercent))
-                                |> Form.set fields.partner (Just (String.fromInt d.hrPartnerId))
-                                |> Form.set fields.head
-                                    (if d.headId == 0 then
-                                        Nothing
-
-                                     else
-                                        Just (String.fromInt d.headId)
-                                    )
-                                |> Form.markClean
                     in
                     ( { model
                         | formModal = modal
                         , formMode = Edit d
-                        , form = state
-                        , headOptions = Remote.Loaded (option d.headId d.headName)
-                        , partnerOptions = Remote.Loaded (option d.hrPartnerId d.hrPartnerName)
+                        , form = OrgForm.fill d (Form.init form)
+                        , formConflict = Nothing
+                        , headOptions = Remote.Loaded (person d.headId d.headName)
+                        , partnerOptions = Remote.Loaded (person d.hrPartnerId d.hrPartnerName)
                         , notice = Nothing
                       }
                     , Cmd.map FormModalMsg cmd
@@ -487,8 +469,13 @@ update ctx msg model =
                     in
                     ( next, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map FormModalMsg mcmd, reloadCmd ], False )
 
-                Err _ ->
-                    ( { model | form = state, writes = writes }, Cmd.map FormMsg cmd, Ui.expired result )
+                Err failure ->
+                    case ( model.formMode, Api.current deptBody failure ) of
+                        ( Edit old, Just dept ) ->
+                            conflicted ctx old dept { model | form = state, writes = writes }
+
+                        _ ->
+                            ( { model | form = state, writes = writes, formConflict = Nothing }, Cmd.map FormMsg cmd, Ui.expired result )
 
         OpenMove ->
             case Remote.toMaybe model.detail of
@@ -651,6 +638,53 @@ update ctx msg model =
                     , Cmd.map ConfirmMsg cmd
                     , Ui.expired result
                     )
+
+
+{-| Somebody else saved the department first. The dialog goes on from the department as it is
+now, with what was typed on top, and the page behind it is fetched again.
+-}
+conflicted : Context -> Org.Dept -> Org.Dept -> Model -> ( Model, Cmd Msg, Bool )
+conflicted ctx old dept model =
+    let
+        heads =
+            person dept.headId dept.headName ++ person old.headId old.headName ++ chosen fields.head
+
+        partners =
+            person dept.hrPartnerId dept.hrPartnerName ++ person old.hrPartnerId old.hrPartnerName ++ chosen fields.partner
+
+        chosen field =
+            Form.chosenOption field model.form |> Maybe.map List.singleton |> Maybe.withDefault []
+
+        name id =
+            List.filter (\o -> Select.optionValue o == id) (heads ++ partners) |> List.head |> Maybe.map Select.optionLabel |> Maybe.withDefault ""
+
+        result =
+            Conflict.merge (OrgForm.conflictFields (Ui.lang ctx) name)
+                { base = OrgForm.fill old (Form.init form), mine = model.form, theirs = OrgForm.fill dept model.form }
+    in
+    reload ctx
+        { model
+            | formMode = Edit dept
+            , form = result.merged
+            , formConflict = Just result.changes
+            , headOptions = Remote.Loaded (unique heads)
+            , partnerOptions = Remote.Loaded (unique partners)
+        }
+        (Klar.focus "department-conflict" NoOp)
+
+
+unique : List (Select.Option String) -> List (Select.Option String)
+unique options =
+    List.map (\o -> ( Select.optionValue o, o )) options |> List.reverse |> Dict.fromList |> Dict.values
+
+
+person : Int -> String -> List (Select.Option String)
+person id name =
+    if id == 0 then
+        []
+
+    else
+        [ Select.option (String.fromInt id) name ]
 
 
 failureText : Failure -> String

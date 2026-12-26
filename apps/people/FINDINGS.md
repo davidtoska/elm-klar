@@ -46,6 +46,7 @@ The library was improved in three rounds after this app was built. What it answe
     without retry, but the server's `current` record is not available to the form. Workaround:
     an `Alert` with "Load current values" that fetches the record again and refills the form
     (`Form.set` for every field, then `Form.markClean`). `ConflictResolver` would be the full answer.
+    Since 26 December 2026 `Api.Failure.current` keeps the record of the 409, and `Ui.Conflict` goes on from it.
 11. **Server-searched `Form.select` needs hand wiring:** compare `Form.query field` before and
     after `Form.update`, tag the reply with a counter, and give the saved choice a label with
     `Form.setOption`. It works, but the three steps are only found by reading `Select` and `Form`.
@@ -126,7 +127,7 @@ S6 (employee record and edit form):
 34. **A `masked` field validates a value loaded from the server**: the seeded bank accounts had no valid check
     digit, so an unchanged record could not be saved. Fixed in the seed (version 4); worth a sentence in
     `Klar.Form.Spec` `masked`: a loaded value that fails the mask blocks the save.
-35. **ConflictResolver needs the current record, the 409 body is not kept by `Api.Failure`**: the page fetches
+35. **ConflictResolver needs the current record** (written when `Api.Failure` did not keep the 409 body; it does now, see `Api.current`): the page fetches
     `GET /api/employees/{id}` after a 409. Works; the decision is the app's.
 36. **The mask of a field is fixed in the declaration**: Norway (account number) and elsewhere (IBAN) are two
     fields, one drawn. A `Spec.masked` whose mask can follow another field would be one field.
@@ -239,7 +240,7 @@ S11b (absence calendar, deputy, CSV). Notes:
 
 - **B26, S19.** No library gap found. Notes: `Page.Review` is one `Pages` variant for four screens (list, cycle, cycle form, review form) so `Pages.elm` grew by 37 lines, not 150. `Spec.date` with `required` is still a `Form.Field (Maybe Date)`. `Spec.choice` + `Form.segmented` draws radio inputs `<form>-<field>-<n>-<field>-group` / `-1` ... `-4` for 1 to 5 (the first has no suffix); a case sets a rating by clicking the input. `ListItem.listId` does not become the element id. The audience filter is shared with the directory by `employeeFilterOf(filterSource)` so the stored query and the list cannot drift. The plan's "review forms in /inbox" was not done: `Page.Inbox` decodes leave items only; a kind per slice needs a union decoder there. The "second confirmation" of an advance is the one dialog, whose text names the count of unsubmitted forms (manager phase) before it sends `force`.
 
-- **B29, S20.** Calibration: `DataGrid` with `choice` columns, `Grid.changes` feeding the chart and the nine-box, `Grid.rejected` and `Grid.canSave` worked from the docs. Notes: (1) after a 409 the stale cell shows the other value as its problem only while the application row is not refreshed, so the page keeps the model rows and records the new version per row (`versions`) instead of reloading; retyping a stale cell to the value the row had before is "no change" for the grid, so the user must pick another value. (2) `DataGrid` has no hook that says "the typed cells changed", so `dirty` is recomputed from `Grid.changes` after each `GridMsg`. (3) Fill down (Ctrl+D) over a department is one `PUT`; the small seed has only 4 rows in its largest department, so the browser case fills 4 rows, not 10.
+- **B29, S20.** Calibration: `DataGrid` with `choice` columns, `Grid.changes` feeding the chart and the nine-box, `Grid.rejected` and `Grid.canSave` worked from the docs. Notes: (1) after a 409 the stale cell shows the other value as its problem only while the application row is not refreshed, so the page kept the model rows and the new version per row; since 26 December 2026 the rows of the 409 replace the old ones (`Ui.SheetConflict`), and the person keeps the typed values or takes the new ones. (2) `DataGrid` has no hook that says "the typed cells changed", so `dirty` is recomputed from `Grid.changes` after each `GridMsg`. (3) Fill down (Ctrl+D) over a department is one `PUT`; the small seed has only 4 rows in its largest department, so the browser case fills 4 rows, not 10.
 
 - **B30, S21.** Pay and bands: `Table.money` in a `ServerList`, `DataGrid.money`, `Tabs.links`, `Chart.scatter` and a `Chart.line` with `dates` and three `dashed` series all worked from the docs; the app compiled on the first try. Notes: (1) `salary_bands.version` already existed from migration 5 (the plan listed it; no migration was needed). (2) A cross-column rule (min <= mid <= max) has no place in `DataGrid`: the grid checks one cell at a time, so the page compares the changed rows on Save and marks the cells with `Grid.rejected` before sending. A wish: a rule that sees the whole row. (3) The totals of a `ServerList` over all matching rows are one text per key (`setTotals`); a total per currency is several amounts, so the page keeps the totals beside the list from the same answer and draws one `Stat.money` per currency. (4) A person paid in DKK, EUR or USD has no band of their own: the page and the seed measure them against the NOK band (stated in `pay.go`).
 
@@ -313,6 +314,17 @@ S11b (absence calendar, deputy, CSV). Notes:
   `Klar.Form` marked its fields and left the focus on the button (documents, goals, deputy, password; now `Ui.focusFirst`); a day or
   a count was written without `Ui.day` or `Ui.count` (probation, planned moves, the names of record rows for a screen reader; bands,
   ratings, days off, unsaved changes).
+- **A fourth fresh tester, on two people at once (26 Dec 2026).** 3 findings, all real, all fixed. A 409 answered with the
+  current record and the app threw it away, so a dialog kept the old version and was refused for ever (department, policy,
+  account; the same in the review form, the review cycle and the goals, whose 409 carried no record at all). `Api.current` reads
+  it and `Ui.Conflict` merges: what was typed stays, the rest follows the server, and the message names each field with its new
+  value. The three sheets marked the first money or rating column of a stale row whatever had been changed; `Ui.SheetConflict`
+  marks the cell both changed, and only that. The two pages with `ConflictResolver` open the card far above the button on a
+  phone; the focus goes to it now, and back to the button when it closes. On Klar, still open: (1) a mark set with
+  `DataGrid.rejected` blocks `canSave` until another text is typed, and there is no call that takes it away and keeps the text
+  ("my value stands"). `Ui.SheetConflict.keepMine` names the row with a column the grid does not have, which works because
+  `rejected` replaces the marks of a row and skips unknown columns. (2) The text of a marked cell is cut off at the right edge of
+  the grid in the last column, so the message above the sheet says the value too.
 - **The Process tab** drew a read-only `WorkflowBuilder` (with its disabled palette) above the stages, so the process stood there
   twice. The builder is gone, the tab is only for those who run checklists, and each stage names who works on it.
 

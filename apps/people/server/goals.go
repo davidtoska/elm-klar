@@ -172,11 +172,14 @@ func (q *req) checkGoal(in *goalInput) error {
 	return nil
 }
 
-func (q *req) goalConflict(version, now int) error {
-	if version == now {
+// goalConflict refuses a write made from an older version, and answers with the goal as it is now.
+func (q *req) goalConflict(version int, g *goal) error {
+	if version == g.Version {
 		return nil
 	}
-	return httpErr(409, "conflict", q.say("The goal was changed elsewhere. Reload and try again.", "Målet er endret et annet sted. Last inn på nytt og prøv igjen."))
+	e := httpErr(409, "conflict", q.say("The goal was changed elsewhere.", "Målet er endret et annet sted."))
+	e.Current = g
+	return e
 }
 
 func (s *Server) createGoal(q *req, db DB) (any, error) {
@@ -226,7 +229,7 @@ func (s *Server) updateGoal(q *req, db DB) (any, error) {
 	if err := q.checkGoal(&in); err != nil {
 		return nil, err
 	}
-	if err := q.goalConflict(in.Version, g.Version); err != nil {
+	if err := q.goalConflict(in.Version, g); err != nil {
 		return nil, err
 	}
 	if _, err := db.Exec(`UPDATE goals SET title=?,description=?,due_date=?,version=version+1 WHERE id=?`, in.Title, in.Description, in.DueDate, g.ID); err != nil {
@@ -262,7 +265,7 @@ func (s *Server) addGoalUpdate(q *req, db DB) (any, error) {
 	if len(fe) > 0 {
 		return nil, fieldErrors(fe)
 	}
-	if err := q.goalConflict(in.Version, g.Version); err != nil {
+	if err := q.goalConflict(in.Version, g); err != nil {
 		return nil, err
 	}
 	if in.Status == "achieved" {

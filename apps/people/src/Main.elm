@@ -232,7 +232,7 @@ enter route model =
 endSession : Bool -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
 endSession ended ( model, cmd ) =
     ( if ended then
-        { model | session = Remote.Failed (Api.toProblem { status = 401, code = "sessionExpired", message = "", fields = Dict.empty }) }
+        { model | session = Remote.Failed (Api.toProblem { status = 401, code = "sessionExpired", message = "", fields = Dict.empty, current = "" }) }
 
       else
         model

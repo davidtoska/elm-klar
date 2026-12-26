@@ -43,6 +43,7 @@ import Page.Org.Nodes exposing (NodeId(..), ancestors, departmentNodes, nodeIds,
 import Page.Org.State exposing (Mode(..), Model, Msg(..))
 import Route
 import Ui
+import Ui.Conflict as Conflict
 import Ui.Discard as Discard
 
 
@@ -387,7 +388,8 @@ overlays ctx model =
         model.formModal
         title
         [ FormLayout.view [ FormLayout.id "department", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings ctx.settings ]
-            [ Form.summary v
+            [ Conflict.view ctx "department-conflict" model.formConflict
+            , Form.summary v
             , Form.textInput v fields.name [ TextInput.settings ctx.settings ]
             , Form.textInput v fields.costCenter [ TextInput.settings ctx.settings ]
             , Form.numberInput v fields.coverage [ NumberInput.settings ctx.settings ]

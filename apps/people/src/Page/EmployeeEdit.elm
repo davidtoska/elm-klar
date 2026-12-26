@@ -27,6 +27,7 @@ import Copy.Employee as C
 import Copy.Labels as Labels
 import Html exposing (Html)
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -169,6 +170,7 @@ type Msg
     | ResolverMsg ConflictResolver.Msg
     | ApplyMerge (List ( String, Maybe String ))
     | CancelMerge
+    | NoOp
     | PendingMsg PendingChanges.Msg
 
 
@@ -432,7 +434,7 @@ update ctx msg model =
                     Api.settleWrite result model.writes
 
                 outcome =
-                    result |> Result.map (\_ -> Ui.t ctx C.savedDetails) |> Result.mapError Api.toSubmission
+                    result |> Result.map (\_ -> Ui.t ctx C.savedDetails) |> Result.mapError (chooseAbove ctx >> Api.toSubmission)
 
                 ( state, cmd ) =
                     Form.finish ticket outcome form model.form
@@ -454,7 +456,8 @@ update ctx msg model =
                                     , conflict = Just { yours = ofForm detail model.form, theirs = Remote.Loading }
                                     , resolver = ConflictResolver.reset model.resolver
                                   }
-                                , Cmd.batch [ Cmd.map FormMsg cmd, load ctx model.id GotTheirs ]
+                                  -- the card stands above the form, and on a phone the button is far below it
+                                , Cmd.batch [ Klar.focus "employee-conflict-said" NoOp, load ctx model.id GotTheirs ]
                                 , False
                                 )
 
@@ -487,7 +490,11 @@ update ctx msg model =
             ( { model | pending = pending }, Cmd.map PendingMsg cmd, ended )
 
         CancelMerge ->
-            ( { model | conflict = Nothing }, Cmd.none, False )
+            -- the card goes away: back to the button that opened it
+            ( { model | conflict = Nothing }, Klar.focus "save-employee" NoOp, False )
+
+        NoOp ->
+            ( model, Cmd.none, False )
 
         ApplyMerge merged ->
             case ( model.conflict |> Maybe.andThen (.theirs >> Remote.toMaybe), model.conflict, Remote.toMaybe model.source ) of
@@ -514,10 +521,26 @@ update ctx msg model =
                         filled =
                             { model | form = fillSnapshot mine snap model.form, conflict = Nothing }
                     in
-                    save ctx mine theirs.version filled
+                    let
+                        ( next, cmd, ended ) =
+                            save ctx mine theirs.version filled
+                    in
+                    -- the answer stands by the button of the form
+                    ( next, Cmd.batch [ Klar.focus "save-employee" NoOp, cmd ], ended )
 
                 _ ->
                     ( model, Cmd.none, False )
+
+
+{-| By the button of a refused save: where the choice between the two versions is.
+-}
+chooseAbove : Context -> Failure -> Failure
+chooseAbove ctx failure =
+    if failure.status == 409 then
+        { failure | message = Ui.t ctx C.conflictAbove }
+
+    else
+        failure
 
 
 {-| One write per press: nothing is sent while a save is on its way.
@@ -625,9 +648,9 @@ conflictView ctx model base =
                 theirSnap =
                     Remote.map ofDetail conflict.theirs
             in
-            Card.view [ Card.title (Ui.t ctx C.conflictTitle) ]
+            Card.view [ Card.title (Ui.t ctx C.conflictTitle), Card.id "employee-conflict-card" ]
                 [ Layout.stack [ Layout.gap 4 ]
-                    [ Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.settings ctx.settings ] (Ui.t ctx C.conflictLead)
+                    [ Ui.landing "employee-conflict-said" [ Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.settings ctx.settings ] (Ui.t ctx C.conflictLead) ]
                     , ConflictResolver.view ResolverMsg
                         [ ConflictResolver.onApply ApplyMerge
                         , ConflictResolver.onRetry Reload

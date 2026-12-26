@@ -297,7 +297,9 @@ func (s *Server) updateCycle(q *req, db DB) (any, error) {
 		return nil, httpErr(409, "wrongPhase", q.say("A cycle can be edited only before it starts.", "En syklus kan bare endres før den starter."))
 	}
 	if in.Version != 0 && in.Version != c.Version {
-		return nil, httpErr(409, "conflict", q.say("The cycle was changed by someone else.", "Syklusen er endret av en annen."))
+		e := httpErr(409, "conflict", q.say("The cycle was changed by someone else.", "Syklusen er endret av en annen."))
+		e.Current = c
+		return nil, e
 	}
 	if err := s.validateCycle(q, &in); err != nil {
 		return nil, err

@@ -7,7 +7,6 @@ module Api.Pay exposing
     , bandsDecoder
     , bandsSavedDecoder
     , compaText
-    , conflictVersions
     , peopleDecoder
     , problemsOf
     )
@@ -206,26 +205,6 @@ bandsBody currency versionOf rows =
                 rows
           )
         ]
-
-
-{-| A 409 names the stale rows by their place in the request (`rows.N.min`, with the other
-values) and the version they have now (`rows.N.version`).
--}
-conflictVersions : Failure -> List ( Int, String, Int )
-conflictVersions failure =
-    Dict.toList failure.fields
-        |> List.filterMap
-            (\( key, message ) ->
-                case String.split "." key of
-                    [ "rows", n, "min" ] ->
-                        Maybe.map2 (\i v -> ( i, message, v ))
-                            (String.toInt n)
-                            (Dict.get ("rows." ++ n ++ ".version") failure.fields |> Maybe.andThen String.toInt)
-
-                    _ ->
-                        Nothing
-            )
-        |> List.sortBy (\( i, _, _ ) -> i)
 
 
 {-| The cells a 422 names: place in the request, column name (`min`, `mid`, `max`), message.

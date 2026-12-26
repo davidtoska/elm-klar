@@ -21,7 +21,7 @@ person =
 
 failure : List ( String, String ) -> Failure
 failure fields =
-    { status = 409, code = "conflict", message = "m", fields = Dict.fromList fields }
+    { status = 409, code = "conflict", message = "m", fields = Dict.fromList fields, current = "" }
 
 
 suite : Test
@@ -60,10 +60,20 @@ suite =
 
                     Err e ->
                         Expect.fail (D.errorToString e)
-        , test "a 409 names the stale rows with the version they have now" <|
+        , test "a 409 carries the stale rows with the version they have now, a 422 none" <|
             \_ ->
-                Pay.conflictVersions (failure [ ( "rows.2.min", "other" ), ( "rows.2.version", "5" ), ( "rows.0.version", "7" ) ])
-                    |> Expect.equal [ ( 2, "other", 5 ) ]
+                let
+                    refused =
+                        failure []
+
+                    stale =
+                        { refused | current = """{"rows":[{"id":3,"jobFamily":"design","level":2,"minMinor":100,"midMinor":250,"maxMinor":300,"version":5}]}""" }
+
+                    read =
+                        Api.current (Pay.bandsSavedDecoder "NOK") >> Maybe.map (List.map (\r -> ( r.id, Maybe.map Money.toMinor r.mid, r.version )))
+                in
+                ( read stale, read { stale | status = 422, code = "validation" } )
+                    |> Expect.equal ( Just [ ( 3, Just 250, 5 ) ], Nothing )
         , test "a 422 names cells by place and column" <|
             \_ ->
                 Pay.problemsOf (failure [ ( "rows.1.mid", "too high" ), ( "currency", "x" ) ])

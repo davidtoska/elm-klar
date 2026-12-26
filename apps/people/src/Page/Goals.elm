@@ -177,7 +177,12 @@ update ctx msg model =
                     ( { settled | titles = Dict.update id (Maybe.map InlineEdit.saved) model.titles } |> put goal, Cmd.none, False )
 
                 Err failure ->
-                    ( { settled | titles = Dict.update id (Maybe.map (InlineEdit.failed (Api.toProblem { failure | message = Dict.get "title" failure.fields |> Maybe.withDefault failure.message }))) model.titles }
+                    let
+                        -- a newer version answers the next save of the title
+                        fresh =
+                            Api.current Goal.decoder failure |> Maybe.map (\goal -> put goal settled) |> Maybe.withDefault settled
+                    in
+                    ( { fresh | titles = Dict.update id (Maybe.map (InlineEdit.failed (Api.toProblem { failure | message = Dict.get "title" failure.fields |> Maybe.withDefault (refusal ctx failure) }))) model.titles }
                     , Cmd.none
                     , Ui.expired result
                     )
@@ -237,7 +242,7 @@ update ctx msg model =
                     ( { model | sending = False, note = "", progress = goal.progress, writes = Api.settleWrite result model.writes } |> put goal, Cmd.none, False )
 
                 Err failure ->
-                    failed result failure model
+                    failed result { failure | message = refusal ctx failure } (newer failure model)
 
         OpenNew ->
             let
@@ -300,6 +305,45 @@ update ctx msg model =
 
         NoOp ->
             ( model, Cmd.none, False )
+
+
+{-| The drawer after somebody else changed the goal: the goal as it is now, with the progress and
+the status that were chosen here on top, so the next save goes through.
+-}
+newer : Failure -> Model -> Model
+newer failure model =
+    case ( opened model, Api.current Goal.decoder failure ) of
+        ( Just old, Just goal ) ->
+            put goal
+                { model
+                    | progress =
+                        if model.progress == old.progress then
+                            goal.progress
+
+                        else
+                            model.progress
+                    , status =
+                        if model.status == old.status then
+                            goal.status
+
+                        else
+                            model.status
+                }
+
+        _ ->
+            model
+
+
+refusal : Context -> Failure -> String
+refusal ctx failure =
+    case Api.current Goal.decoder failure of
+        Just goal ->
+            Ui.pick ctx
+                ("Noen andre endret målet først: «" ++ goal.title ++ "», " ++ String.fromInt goal.progress ++ " %, " ++ statusLabel ctx goal.status ++ ". Det du har skrevet, er beholdt. Lagre på nytt for å lagre det.")
+                ("Someone else changed this goal first: “" ++ goal.title ++ "”, " ++ String.fromInt goal.progress ++ " %, " ++ statusLabel ctx goal.status ++ ". What you wrote is kept. Save again to store it.")
+
+        Nothing ->
+            failure.message
 
 
 failed : Result Failure a -> Failure -> Model -> ( Model, Cmd Msg, Bool )

@@ -187,7 +187,7 @@ func (s *Server) updateDepartment(q *req, db DB) (any, error) {
 		return nil, fieldErrors(f)
 	}
 	if in.Version != 0 && in.Version != old.Version {
-		e := httpErr(409, "conflict", "Someone else changed this department. Review the current values and save again.")
+		e := httpErr(409, "conflict", q.say("Someone else changed this department. Review the current values and save again.", "Noen andre har endret denne avdelingen. Se gjennom gjeldende verdier og lagre igjen."))
 		e.Current = old
 		return nil, e
 	}

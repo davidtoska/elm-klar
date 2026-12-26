@@ -11,6 +11,7 @@ import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Date as Date exposing (Date)
@@ -33,6 +34,7 @@ import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
 import Ui
+import Ui.Conflict as Conflict
 import Url.Builder
 
 
@@ -91,6 +93,7 @@ type alias Model =
     , count : Remote Int
     , asked : String
     , saved : String
+    , conflict : Maybe (List Conflict.Change)
     , writes : Api.Writes
     }
 
@@ -104,6 +107,7 @@ type Msg
     | Save
     | Replied Submission.Ticket (Result Failure Cycle)
     | RetryCount
+    | NoOp
 
 
 init : Context -> Maybe Int -> ( Model, Cmd Msg )
@@ -124,6 +128,7 @@ init ctx id =
             , count = Remote.Loading
             , asked = ""
             , saved = ""
+            , conflict = Nothing
             , writes = Api.noWrites
             }
     in
@@ -207,18 +212,7 @@ update ctx msg model =
         GotCycle result ->
             case result of
                 Ok c ->
-                    let
-                        filled =
-                            model.form
-                                |> Form.set fields.name c.name
-                                |> Form.set fields.periodFrom (Date.fromIso c.periodFrom)
-                                |> Form.set fields.periodTo (Date.fromIso c.periodTo)
-                                |> Form.set fields.selfDue (Date.fromIso c.selfDue)
-                                |> Form.set fields.managerDue (Date.fromIso c.managerDue)
-                                |> Form.set fields.calibrationDue (Date.fromIso c.calibrationDue)
-                                |> Form.markClean
-                    in
-                    ( { model | source = Remote.Loaded (Just c), form = filled, rules = RuleBuilder.setRule (Review.audienceRule c.audience) model.rules, asked = c.audience, saved = c.audience }
+                    ( { model | source = Remote.Loaded (Just c), form = fill c model.form, conflict = Nothing, rules = RuleBuilder.setRule (Review.audienceRule c.audience) model.rules, asked = c.audience, saved = c.audience }
                     , askCount ctx c.audience
                     , []
                     )
@@ -293,7 +287,74 @@ update ctx msg model =
                     ( { model | form = Form.markClean state, writes = writes, saved = model.asked }, Cmd.map FormMsg cmd, [ Go (Route.ReviewCycle c.id) ] )
 
                 Err failure ->
-                    ( { model | form = state, writes = writes }, Cmd.map FormMsg cmd, ended failure )
+                    case ( Remote.toMaybe model.source |> Maybe.andThen identity, Api.current Review.cycleDecoder failure ) of
+                        ( Just old, Just c ) ->
+                            conflicted ctx old c { model | form = state, writes = writes }
+
+                        _ ->
+                            ( { model | form = state, writes = writes, conflict = Nothing }, Cmd.map FormMsg cmd, ended failure )
+
+        NoOp ->
+            ( model, Cmd.none, [] )
+
+
+{-| The form as the cycle stands on the server: nothing typed.
+-}
+fill : Cycle -> Form.State () -> Form.State ()
+fill c state =
+    state
+        |> Form.set fields.name c.name
+        |> Form.set fields.periodFrom (Date.fromIso c.periodFrom)
+        |> Form.set fields.periodTo (Date.fromIso c.periodTo)
+        |> Form.set fields.selfDue (Date.fromIso c.selfDue)
+        |> Form.set fields.managerDue (Date.fromIso c.managerDue)
+        |> Form.set fields.calibrationDue (Date.fromIso c.calibrationDue)
+        |> Form.markClean
+
+
+{-| Somebody else saved the cycle first: go on from the cycle as it is now, with what was typed
+here on top.
+-}
+conflicted : Context -> Cycle -> Cycle -> Model -> ( Model, Cmd Msg, List Out )
+conflicted ctx old c model =
+    let
+        date nb en control =
+            Conflict.field (Ui.pick ctx nb en)
+                { get = .form >> Form.get control
+                , set = \x v -> { v | form = Form.set control x v.form }
+                , text = Maybe.map (Date.toIso >> Ui.day ctx) >> Maybe.withDefault ""
+                }
+
+        found =
+            Conflict.merge
+                [ Conflict.field (Ui.pick ctx "Navn" "Name") { get = .form >> Form.get fields.name, set = \x v -> { v | form = Form.set fields.name x v.form }, text = identity }
+                , date "Perioden starter" "Period from" fields.periodFrom
+                , date "Perioden slutter" "Period to" fields.periodTo
+                , date "Frist for egenvurdering" "Self reviews due" fields.selfDue
+                , date "Frist for ledervurdering" "Manager reviews due" fields.managerDue
+                , date "Frist for kalibrering" "Calibration due" fields.calibrationDue
+                , Conflict.field (Ui.pick ctx "Målgruppe" "Audience")
+                    { get = .audience, set = \x v -> { v | audience = x }, text = Review.audienceRule >> describe ctx (audienceFields ctx model) }
+                ]
+                { base = { form = fill old (Form.init form), audience = old.audience }
+                , mine = { form = model.form, audience = model.asked }
+                , theirs = { form = fill c model.form, audience = c.audience }
+                }
+
+        merged =
+            { model | source = Remote.Loaded (Just c), form = found.merged.form, saved = c.audience, conflict = Just found.changes }
+
+        said =
+            Klar.focus "review-cycle-conflict" NoOp
+    in
+    if found.merged.audience == model.asked then
+        ( merged, said, [] )
+
+    else
+        ( { merged | rules = RuleBuilder.setRule (Review.audienceRule found.merged.audience) model.rules, asked = found.merged.audience, count = Remote.refresh model.count }
+        , Cmd.batch [ said, askCount ctx found.merged.audience ]
+        , []
+        )
 
 
 ended : Failure -> List Out
@@ -367,7 +428,8 @@ formView ctx model source =
             Form.datePicker v field [ DatePicker.disabled locked, DatePicker.settings ctx.settings ]
     in
     FormLayout.view [ FormLayout.id "review-cycle", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings ctx.settings ]
-        [ Form.summary v
+        [ Conflict.view ctx "review-cycle-conflict" model.conflict
+        , Form.summary v
         , if locked then
             Alert.view [ Alert.tone Theme.Warning, Alert.id "cycle-locked", Alert.settings ctx.settings ] (t "Syklusen er startet og kan ikke endres." "The cycle has started and can no longer be edited.")
 

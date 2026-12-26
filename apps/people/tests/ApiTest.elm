@@ -11,7 +11,7 @@ import Test exposing (Test, describe, test)
 
 failure : Int -> String -> List ( String, String ) -> Failure
 failure status code fields =
-    { status = status, code = code, message = "Message", fields = Dict.fromList fields }
+    { status = status, code = code, message = "Message", fields = Dict.fromList fields, current = "" }
 
 
 body : String -> E.Value

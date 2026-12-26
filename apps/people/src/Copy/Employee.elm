@@ -11,6 +11,7 @@ module Copy.Employee exposing
     , chainLabel
     , changeJobPay
     , chooseKindToSee
+    , conflictAbove
     , conflictLead
     , conflictTitle
     , contactItem
@@ -283,6 +284,11 @@ privatePhone l =
 conflictTitle : Locale -> String
 conflictTitle l =
     pick l "Noen andre endret denne personen" "Someone else changed this employee"
+
+
+conflictAbove : Locale -> String
+conflictAbove l =
+    pick l "Noen andre lagret først. Velg verdiene som skal gjelde, øverst på siden." "Someone else saved this first. Choose the values to keep at the top of the page."
 
 
 conflictLead : Locale -> String

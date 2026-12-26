@@ -1,4 +1,4 @@
-module Page.Org.Form exposing (Fields, FormMode(..), Values, Which(..), body, fields, form, nullable)
+module Page.Org.Form exposing (Fields, FormMode(..), Values, Which(..), body, conflictFields, fields, fill, form, nullable)
 
 {-| The department form of the organisation page: its fields, the values it
 produces and the JSON body that goes to the server.
@@ -11,6 +11,7 @@ import Klar.Form.Spec as Spec
 import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.Validate as Validate
+import Ui.Conflict as Conflict
 
 
 type Which
@@ -60,6 +61,38 @@ form =
 fields : Fields
 fields =
     Form.fields form
+
+
+{-| The form as the department stands on the server: nothing typed.
+-}
+fill : Dept -> Form.State () -> Form.State ()
+fill d state =
+    state
+        |> Form.set fields.name d.name
+        |> Form.set fields.costCenter d.costCenter
+        |> Form.set fields.coverage (Just (toFloat d.minCoveragePercent))
+        |> Form.set fields.partner (nullable d.hrPartnerId |> Maybe.map String.fromInt)
+        |> Form.set fields.head (nullable d.headId |> Maybe.map String.fromInt)
+        |> Form.markClean
+
+
+{-| The fields of a save that met a newer department; `person` is the name of an id.
+-}
+conflictFields : Locale.Locale -> (String -> String) -> List (Conflict.Field (Form.State ()))
+conflictFields locale person =
+    let
+        entry nb en control text =
+            Conflict.field (words nb en locale) { get = Form.get control, set = Form.set control, text = text }
+
+        name =
+            Maybe.map person >> Maybe.withDefault ""
+    in
+    [ entry "Navn" "Name" fields.name identity
+    , entry "Kostnadssted" "Cost center" fields.costCenter identity
+    , entry "Minste dekning (%)" "Minimum coverage (%)" fields.coverage (Maybe.map String.fromFloat >> Maybe.withDefault "")
+    , entry "HR-partner" "HR partner" fields.partner name
+    , entry "Leder" "Head" fields.head name
+    ]
 
 
 nullable : Int -> Maybe Int
