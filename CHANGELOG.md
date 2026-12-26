@@ -14,6 +14,24 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 The API in this list differs from the pre-release that the example applications and the
 gallery first used. If you built against a source checkout, change these before 1.0.0:
 
+- An open list, menu or calendar lies over the toasts, and the toasts keep clear of the buttons in
+  the detail of a `WorkQueue`. A toast whose view went away while the pointer was in it no longer
+  waits for ever.
+- Focus that the page moves a moment after a `Modal`, `ConfirmDialog`, `Drawer`, `LeaveGuard` or
+  `Popover` closed stays there; the dialog no longer takes it back.
+- `TimeGrid.withdraw`, `Kanban.withdraw` and `Sortable.withdraw` take back what the live text said
+  about a move that came to nothing.
+- `WorkQueue`: a focused row that is sorted to another place keeps the focus.
+- Closing the row menu of a wide `Table` no longer scrolls it sideways, and a cell of a `Budget` that
+  gets the focus is scrolled clear of the sticky columns.
+- `TimeGrid`: the label of now covers the label of an hour it would lie on, and of several `reveal`s
+  the last one counts.
+- `Form.finish` with `Rejected []` moves no focus: the summary has nothing to show.
+- In Norwegian one line of a `RuleBuilder` is a "betingelse" ("Legg til betingelse", "Felt,
+  betingelse 2") and its operator is named "Operator", in `FilterBar` too; "regel" is the whole.
+- klar-lint: `missing-settings` also reads `Form.Layout.unsavedFlag`, `unsavedChanges`,
+  `errorSummary`, `status` and `requiredNote` and `Form.Submission.view`, and `text-run-together`
+  a list built with `::` and `List.map`.
 - A toast never lies on an open dialog or drawer: it stands beside it or in a band above it, and
   the dialog keeps its place until it closes. The button that sends a comment, a chat message
   or a `form` stays free while the focus is in it, and so does the field with the focus when

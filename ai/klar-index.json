@@ -2901,8 +2901,10 @@
       "related": [
         "Klar.Color",
         "Klar.Drawer",
+        "Klar.Kanban",
         "Klar.Menu",
-        "Klar.Modal"
+        "Klar.Modal",
+        "Klar.Sortable"
       ],
       "keywords": [
         "time grid",
@@ -3649,7 +3651,8 @@
         "Klar.Overlay",
         "Klar.Shortcut",
         "Klar.Form.Layout",
-        "Klar.Theme"
+        "Klar.Theme",
+        "Klar.WorkQueue"
       ],
       "keywords": [
         "toast",
@@ -4331,7 +4334,8 @@
         "init",
         "update",
         "lifted",
-        "reorder"
+        "reorder",
+        "withdraw"
       ],
       "related": [
         "Klar.Ids",

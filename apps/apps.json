@@ -110,9 +110,11 @@
         "apps/harbor/scripts/browser-catalogue.test.mjs",
         "apps/harbor/scripts/browser-counts.test.mjs",
         "apps/harbor/scripts/browser-finance.test.mjs",
+        "apps/harbor/scripts/browser-focus.test.mjs",
         "apps/harbor/scripts/browser-home.test.mjs",
         "apps/harbor/scripts/browser-import.test.mjs",
         "apps/harbor/scripts/browser-keyboard.test.mjs",
+        "apps/harbor/scripts/browser-lastround.test.mjs",
         "apps/harbor/scripts/browser-live.test.mjs",
         "apps/harbor/scripts/browser-norwegian.test.mjs",
         "apps/harbor/scripts/browser-orders.test.mjs",
@@ -326,17 +328,20 @@
         "apps/helpdesk/scripts/browser-kb.test.mjs",
         "apps/helpdesk/scripts/browser-macros.test.mjs",
         "apps/helpdesk/scripts/browser-desk.test.mjs",
+        "apps/helpdesk/scripts/browser-drafts.test.mjs",
         "apps/helpdesk/scripts/browser-files.test.mjs",
         "apps/helpdesk/scripts/browser-import.test.mjs",
         "apps/helpdesk/scripts/browser-kb-write.test.mjs",
         "apps/helpdesk/scripts/browser-language.test.mjs",
         "apps/helpdesk/scripts/browser-organisation.test.mjs",
         "apps/helpdesk/scripts/browser-pins.test.mjs",
+        "apps/helpdesk/scripts/browser-qa.test.mjs",
         "apps/helpdesk/scripts/browser-shifts.test.mjs",
         "apps/helpdesk/scripts/browser-sla.test.mjs",
         "apps/helpdesk/scripts/browser-survey.test.mjs",
         "apps/helpdesk/scripts/browser-topics.test.mjs",
-        "apps/helpdesk/scripts/browser-tour.test.mjs"
+        "apps/helpdesk/scripts/browser-tour.test.mjs",
+        "apps/helpdesk/scripts/browser-twice.test.mjs"
       ]
     },
     {
@@ -409,6 +414,7 @@
         "apps/campus/scripts/browser-calendar.test.mjs",
         "apps/campus/scripts/browser-fees.test.mjs",
         "apps/campus/scripts/browser-import.test.mjs",
+        "apps/campus/scripts/browser-recheck.test.mjs",
         "apps/campus/scripts/browser-reissue.test.mjs",
         "apps/campus/scripts/browser-tour.test.mjs",
         "apps/campus/scripts/browser-views.test.mjs"
