@@ -351,7 +351,7 @@ test('An action the server refuses without naming a field keeps the focus', { ti
   await page.text('#field-reason', 'Done');
   await refused('1 batch is still on hold for this incident. Release it first.');
   await page.evaluate('location.hash = "#/harbor/stock/harbor-batch-003"');
-  if (await page.evaluate('!!document.querySelector("#leave-harbor-stay")')) await page.click('button', 'Leave');
+  await page.click('button', 'Leave'); // what was typed is not saved, so the page asks first
   // harbor-f3-4.
   await page.wait('/^Available\\s+0$/.test(document.querySelector("#batch-available")?.innerText.trim() ?? "")', 'nothing of a held batch is available');
   assert.deepEqual(problems(page, /status of (401|409|422)/), []);

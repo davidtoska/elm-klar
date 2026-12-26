@@ -245,6 +245,8 @@ test('C14 Narrow: 390 x 844, no sideways scroll on five routes, the navigation o
     await page.wait(`!!document.getElementById('inbox-queue-item-${target.id}')`, 'the row of the ticket');
     await page.click(`#inbox-queue-item-${target.id}`);
     await page.wait('document.getElementById("reply-body")?.getClientRects().length > 0', 'the reply box at 390 px');
+    // The ticket that opens takes the focus; typing starts after that, as it does for a person.
+    await page.wait('document.activeElement?.id === "inbox-queue-detail"', 'the focus on the ticket');
     const text = `C14 narrow ${Date.now()}`;
     await fill(page, 'Message', text);
     await type('Enter', 2);
