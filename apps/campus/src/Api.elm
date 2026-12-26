@@ -1,6 +1,7 @@
 module Api exposing
     ( Failure
     , Keys
+    , current
     , exportUrl
     , fieldMessage
     , get
@@ -48,6 +49,17 @@ type alias Failure =
 fieldMessage : String -> Failure -> Maybe String
 fieldMessage name failure =
     Dict.get name failure.fields
+
+
+{-| The record as it is now, which the server sends with the refusal of a late save (409 `conflict`).
+-}
+current : Decoder a -> Failure -> Maybe a
+current decoder failure =
+    if failure.status == 409 && failure.code == "conflict" then
+        Decode.decodeValue (Decode.field "current" decoder) failure.body |> Result.toMaybe
+
+    else
+        Nothing
 
 
 {-| A 422 is the server's field messages (`guardians.1.email`); everything else a failed save.

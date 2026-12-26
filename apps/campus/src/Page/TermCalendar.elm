@@ -420,7 +420,15 @@ update context msg model =
                     ( next, Cmd.batch [ confirmCmd, closeCmd, cmd ], Notice (text locale "Hendelsen er slettet" "Event removed") (model.editing |> Maybe.map .title |> Maybe.withDefault "") )
 
                 Err failure ->
-                    ( { settled | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, unauthorized failure )
+                    let
+                        -- somebody else changed it first: the dialog shows it as it is now, and it can be removed from there
+                        theirs =
+                            Api.current Data.eventDecoder failure
+
+                        ( next, cmd ) =
+                            reload context { settled | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }
+                    in
+                    ( { next | editing = Maybe.map Just theirs |> Maybe.withDefault model.editing, form = Maybe.map Spec.fill theirs |> Maybe.withDefault model.form }, cmd, unauthorized failure )
 
         Saved ticket result ->
             let

@@ -301,7 +301,7 @@ beginAdd context opener change model =
                     , scope = ThisLesson
                     , from = DatePicker.setValue (Date.fromIso start.date) model.from
                     , sections = Select.clear model.sections
-                    , found = Remote.Loaded []
+                    , found = Remote.Loading
                     , error = Nothing
                     , refusal = Nothing
                     , notice = Nothing
@@ -374,7 +374,10 @@ update context rooms msg model =
                 quiet model
 
             else
-                quiet { model | found = Result.withDefault [] result |> Remote.Loaded }
+                quiet { model | found = Ui.settle model.found result |> Tuple.first }
+
+        RetrySections ->
+            Outcome { model | found = Remote.refresh model.found } (searchSections context (Select.query model.sections)) Nothing False Nothing
 
         Cancel ->
             settle { model | error = Nothing, refusal = Nothing, reason = "" } Cmd.none (model.draft |> Maybe.map (.lesson >> .id) |> Maybe.withDefault 0)
@@ -495,7 +498,8 @@ update context rooms msg model =
             quiet { model | error = Nothing, refusal = Nothing, notice = Nothing }
 
         GotPeriods result ->
-            quiet { model | periods = Result.withDefault [] result }
+            -- a failed read is asked again when the page is entered again
+            quiet { model | periods = Result.withDefault model.periods result, periodsAsked = Result.toMaybe result /= Nothing }
 
         GotLesson (Ok lesson) ->
             let
@@ -523,6 +527,25 @@ askedId model =
     model.asking |> Maybe.map .lessonId |> Maybe.withDefault 0
 
 
+{-| The lesson of the draft with what a refused save says it is now, or the next save would be refused too.
+-}
+rebased : Api.Failure -> Maybe Asked -> Draft -> Draft
+rebased failure asked draft =
+    let
+        lesson =
+            draft.lesson
+    in
+    if Maybe.map .series asked == Just True then
+        Api.current (Decode.field "version" Decode.int) failure
+            |> Maybe.map (\version -> { draft | lesson = { lesson | meetingVersion = version } })
+            |> Maybe.withDefault draft
+
+    else
+        Api.current Api.Timetable.lessonDecoder failure
+            |> Maybe.map (\now -> { draft | lesson = now })
+            |> Maybe.withDefault draft
+
+
 {-| The dialog stays open with the reason in it. When the answer is not a clash (somebody else changed the
 lesson, say) the lessons are read again too.
 -}
@@ -539,7 +562,8 @@ refused context model failure =
         _ ->
             Outcome
                 { settled
-                    | error =
+                    | draft = Maybe.map (rebased failure model.asking) model.draft
+                    , error =
                         Just
                             (if String.isEmpty failure.message then
                                 text (Settings.locale context.settings) "Kunne ikke lagre." "Could not save."

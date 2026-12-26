@@ -92,6 +92,7 @@ type Msg
     | GotPeriods (Result Api.Failure (List Period))
     | SectionMsg (Select.Msg Int)
     | GotFound String (Result Api.Failure (List (Select.Option Int)))
+    | RetrySections
 
 
 {-| How many periods a gesture covers: the lesson's own length when its duration is unchanged,

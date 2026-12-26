@@ -52,6 +52,9 @@ func (s *Server) notesList(c *Ctx) (any, error) {
 		at, _ := it["at"].(string)
 		it["at"] = millis(at)
 		it["restricted"] = it["restricted"] == int64(1)
+		if body, _ := it["body"].(string); it["category"] == "contact" {
+			it["body"] = c.stored("note", body)
+		}
 	}
 	return map[string]any{"items": items}, nil
 }

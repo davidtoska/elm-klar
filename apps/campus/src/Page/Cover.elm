@@ -566,7 +566,7 @@ overlays context model =
             , Form.select bound
                 f.teacher
                 (Remote.map (List.map (\t -> Select.option t.id t.name)) model.teachers)
-                [ Select.settings settings ]
+                [ Select.onRetry Retry, Select.settings settings ]
             , Form.dateRangePicker bound f.period [ DateRangePicker.maxRangeDays 120, DateRangePicker.settings settings ]
             , Form.select bound
                 f.reason

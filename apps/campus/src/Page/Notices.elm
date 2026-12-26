@@ -13,6 +13,7 @@ import Context exposing (Context)
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -48,6 +49,7 @@ type alias Model =
     , drawer : Drawer.State
     , form : Form.State ()
     , editing : Maybe Notice
+    , theirs : Maybe Notice
     , found : Remote (List (Select.Option Int))
     , searched : String
     , preview : Remote Int
@@ -68,7 +70,10 @@ type Msg
     | FormMsg Form.Msg
     | Save
     | Saved Submission.Ticket (Result Api.Failure Notices.Saved)
+    | LoadAgain
+    | Focused
     | GotFound String (Result Api.Failure (List (Select.Option Int)))
+    | RetryStudents
     | GotPreview String (Result Api.Failure Int)
     | Ask Notice
     | DialogMsg ConfirmDialog.Msg
@@ -90,7 +95,8 @@ init context nonce query opened =
             , drawer = Drawer.init "notice-drawer"
             , form = Form.init Spec.form |> Form.markClean
             , editing = Nothing
-            , found = Remote.Loaded []
+            , theirs = Nothing
+            , found = Remote.NotAsked
             , searched = ""
             , preview = Remote.NotAsked
             , previewed = ""
@@ -141,12 +147,27 @@ openNew context model =
         | drawer = drawer
         , form = Form.init Spec.form |> Form.markClean
         , editing = Nothing
-        , found = Remote.Loaded []
+        , theirs = Nothing
+        , found = Remote.Loading
+        , searched = ""
         , preview = Remote.NotAsked
         , previewed = ""
       }
     , Cmd.batch [ Cmd.map DrawerMsg cmd, searchStudents context "" ]
     )
+
+
+{-| The form on a notice as it is now.
+-}
+edit : Notice -> Model -> Model
+edit notice model =
+    { model
+        | form = Form.init Spec.form |> Spec.fill notice |> Form.markClean
+        , editing = Just notice
+        , theirs = Nothing
+        , preview = Remote.NotAsked
+        , previewed = ""
+    }
 
 
 saving : Model -> Bool
@@ -180,16 +201,15 @@ update context msg model =
                 ( drawer, cmd ) =
                     Drawer.open ("notice-edit-" ++ String.fromInt notice.id) (Drawer.setInitialFocus [ Form.domId Spec.fields.period ] model.drawer)
             in
-            ( { model
-                | drawer = drawer
-                , form = Form.init Spec.form |> Spec.fill notice |> Form.markClean
-                , editing = Just notice
-                , preview = Remote.NotAsked
-                , previewed = ""
-              }
-            , Cmd.map DrawerMsg cmd
-            , NoEffect
-            )
+            previewIfChanged context (edit notice { model | drawer = drawer })
+                |> (\( next, previewCmd ) -> ( next, Cmd.batch [ Cmd.map DrawerMsg cmd, previewCmd ], NoEffect ))
+
+        LoadAgain ->
+            previewIfChanged context (model.theirs |> Maybe.map (\notice -> edit notice model) |> Maybe.withDefault model)
+                |> (\( next, previewCmd ) -> ( next, Cmd.batch [ Klar.focus (Form.domId Spec.fields.text) Focused, previewCmd ], NoEffect ))
+
+        Focused ->
+            ( model, Cmd.none, NoEffect )
 
         CloseDrawer ->
             if saving model then
@@ -217,15 +237,15 @@ update context msg model =
                 typed =
                     Form.query Spec.fields.student form
 
-                asked =
+                ( found, asked ) =
                     if typed /= Form.query Spec.fields.student model.form then
-                        searchStudents context typed
+                        ( Remote.refresh model.found, searchStudents context typed )
 
                     else
-                        Cmd.none
+                        ( model.found, Cmd.none )
 
                 ( next, previewCmd ) =
-                    previewIfChanged context { model | form = form }
+                    previewIfChanged context { model | form = form, found = found }
             in
             ( { next | searched = typed }, Cmd.batch [ Cmd.map FormMsg cmd, asked, previewCmd ], NoEffect )
 
@@ -234,7 +254,10 @@ update context msg model =
                 ( model, Cmd.none, NoEffect )
 
             else
-                ( { model | found = Remote.Loaded (Result.withDefault [] result) }, Cmd.none, NoEffect )
+                Ui.settle model.found result |> (\( found, effect ) -> ( { model | found = found }, Cmd.none, effect ))
+
+        RetryStudents ->
+            ( { model | found = Remote.refresh model.found }, searchStudents context model.searched, NoEffect )
 
         GotPreview key result ->
             if key /= model.previewed then
@@ -306,8 +329,12 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( settled
-                    , Cmd.map FormMsg cmd
+                    let
+                        ( list, listCmd ) =
+                            readAgain context failure model.list
+                    in
+                    ( { settled | theirs = Api.current Notices.noticeDecoder failure, list = list }
+                    , Cmd.batch [ Cmd.map FormMsg cmd, listCmd ]
                     , if failure.status == 401 then
                         Unauthorized
 
@@ -383,14 +410,29 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog }
-                    , Cmd.none
+                    let
+                        ( list, listCmd ) =
+                            readAgain context failure model.list
+                    in
+                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog, list = list }
+                    , listCmd
                     , if failure.status == 401 then
                         Unauthorized
 
                       else
                         NoEffect
                     )
+
+
+{-| The list again when somebody else changed or deleted the notice first: it shows the old one too.
+-}
+readAgain : Context -> Api.Failure -> ServerList.State Int Notice -> ( ServerList.State Int Notice, Cmd Msg )
+readAgain context failure list =
+    if failure.status == 409 || failure.status == 404 then
+        send context (ServerList.refresh list) |> (\( next, cmd, _ ) -> ( next, cmd ))
+
+    else
+        ( list, Cmd.none )
 
 
 listStep : Context -> Model -> ServerList.Step Int Notice -> ( Model, Cmd Msg, Effect )
@@ -662,9 +704,14 @@ viewForm context model =
     in
     FormLayout.view
         [ FormLayout.id "notice-form", FormLayout.onSubmit Save, FormLayout.saving (saving model), FormLayout.settings settings ]
-        [ FormLayout.requiredNote [ FormLayout.settings settings ]
+        [ if model.theirs == Nothing then
+            Html.text ""
+
+          else
+            Ui.loadAgain settings { name = "notice", onLoad = LoadAgain }
+        , FormLayout.requiredNote [ FormLayout.settings settings ]
         , Form.summary bound
-        , Form.select bound f.student model.found [ Select.serverSearch, Select.readOnly (model.editing /= Nothing), Select.settings settings ]
+        , Form.select bound f.student model.found [ Select.serverSearch, Select.onRetry RetryStudents, Select.readOnly (model.editing /= Nothing), Select.settings settings ]
         , Form.dateRangePicker bound f.period [ DateRangePicker.maxRangeDays 30, DateRangePicker.settings settings ]
         , Form.select bound
             f.reason
@@ -674,7 +721,13 @@ viewForm context model =
         , Form.textInput bound f.reportedBy [ TextInput.settings settings ]
         , case model.preview of
             Remote.NotAsked ->
-                Html.text ""
+                -- the line has its place from the start: one that came when a field was left moved Save away from the press on it
+                Alert.view [ Alert.tone Theme.Info, Alert.id "notice-preview", Alert.polite, Alert.settings settings ]
+                    (text locale "Velg elev, dager og årsak for å se hvor mange førte lister som endres." "Choose a student, days and a reason to see how many registers already taken will change.")
+
+            Remote.Failed _ ->
+                Alert.view [ Alert.tone Theme.Warning, Alert.id "notice-preview", Alert.polite, Alert.settings settings ]
+                    (text locale "Kunne ikke telle førte lister. Du kan lagre likevel." "The registers already taken could not be counted. You can save all the same.")
 
             remote ->
                 Alert.view [ Alert.tone Theme.Info, Alert.id "notice-preview", Alert.polite, Alert.settings settings ]

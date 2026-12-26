@@ -394,3 +394,19 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
   older database are read in the new words.
 - What the server sends as a sentence uses `c.Say` and `c.day`; what it sends as a code (why a lesson of a series was kept) gets its word in the
   client. The conflict of a student showed the codes `active` and `mother`, the one of a guardian `nb`: words now.
+
+## After the second closing test (26 Dec, campus-g2-1 to g2-3)
+
+- A refused late save needs a way on. The answer has the record as it is (`current`): `Api.current` reads it, `Ui.loadAgain` is the notice with
+  "Load again", and the list behind the dialog is read again. A new form without a `ConflictResolver` uses the two. The same fault was in the
+  places of a year level, the reissue of a report card, a message draft, the roster, the removal of an event, a lesson changed by form or by a
+  gesture, the final grades and the invoice page; the queues of follow-ups and approvals kept the row somebody else had taken.
+- A list of choices is a `Remote` with `Select.onRetry`, never a `List` where a failed read is `[]`: that says "No options" or "Unknown value".
+  "Try again" of a page reads its lists too; the retry of a list reads only the lists, so what is typed stays. `FilterBar` has no retry for the
+  choices of a field: the audit log asks for its users again with the next page it reads.
+- A line that appears when a field is left moves the buttons under it between press and release, and the click is lost. The preview of an absence
+  notice did this to Save; it has its place from the start now.
+- The notes the app writes on a student are stored sentences (`note` in `server/sentences.go`), said in the reader's language.
+- Open: the setup of a gradebook is saved whole. An assessment without scores that somebody else added meanwhile is not in the save and is
+  deleted without a refusal; only changed rows have a version to compare.
+- The browser cases are in `scripts/browser-again.test.mjs`.

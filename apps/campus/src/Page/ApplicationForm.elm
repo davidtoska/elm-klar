@@ -56,6 +56,7 @@ type Msg
     | GotBase (Result Api.Failure Detail)
     | GotFound String (Result Api.Failure (List (Select.Option Int)))
     | Reload
+    | RetryLists
     | FormMsg Form.Msg
     | Save
     | Saved Submission.Ticket (Result Api.Failure Detail)
@@ -70,17 +71,31 @@ init context nonce id =
       , form = Form.init Spec.application |> Form.set Spec.applicationFields.source (Just "web") |> Form.markClean
       , base = Remote.Loading
       , intakes = Remote.Loading
-      , found = Remote.Loaded []
+      , found = Remote.Loading
       , searched = ""
       , latest = Remote.NotAsked
       , conflict = Conflict.init "application-conflict"
       , keys = Api.initKeys nonce
       }
     , Cmd.batch
-        [ Ui.get context.settings "/api/intakes" Data.intakesDecoder GotIntakes
+        [ loadIntakes context
         , id |> Maybe.map (\n -> load context n GotBase) |> Maybe.withDefault Cmd.none
         , search context ""
         ]
+    )
+
+
+loadIntakes : Context -> Cmd Msg
+loadIntakes context =
+    Ui.get context.settings "/api/intakes" Data.intakesDecoder GotIntakes
+
+
+{-| The lists of the form again; what is typed stays.
+-}
+readLists : Context -> Model -> ( Model, Cmd Msg )
+readLists context model =
+    ( { model | intakes = Remote.refresh model.intakes, found = Remote.refresh model.found }
+    , Cmd.batch [ loadIntakes context, search context model.searched ]
     )
 
 
@@ -179,10 +194,20 @@ update context msg model =
                 ( model, Cmd.none, NoEffect )
 
             else
-                ( { model | found = Remote.Loaded (Result.withDefault [] result) }, Cmd.none, NoEffect )
+                Ui.settle model.found result |> (\( found, effect ) -> ( { model | found = found }, Cmd.none, effect ))
 
         Reload ->
-            ( { model | base = Remote.refresh model.base }, model.id |> Maybe.map (\n -> load context n GotBase) |> Maybe.withDefault Cmd.none, NoEffect )
+            let
+                ( next, lists ) =
+                    readLists context model
+            in
+            ( { next | base = Remote.refresh model.base }
+            , Cmd.batch [ lists, model.id |> Maybe.map (\n -> load context n GotBase) |> Maybe.withDefault Cmd.none ]
+            , NoEffect
+            )
+
+        RetryLists ->
+            readLists context model |> (\( next, cmd ) -> ( next, cmd, NoEffect ))
 
         FormMsg inner ->
             let
@@ -192,7 +217,16 @@ update context msg model =
                 typed =
                     Form.query Spec.applicationFields.siblingOf form
             in
-            ( { model | form = form, searched = typed }
+            ( { model
+                | form = form
+                , searched = typed
+                , found =
+                    if typed /= model.searched then
+                        Remote.refresh model.found
+
+                    else
+                        model.found
+              }
             , Cmd.batch
                 [ Cmd.map FormMsg cmd
                 , if typed /= model.searched then
@@ -494,12 +528,12 @@ viewForm context model =
             [ FormLayout.grid 2
                 [ Form.textInput bound f.firstName [ TextInput.autofocus, TextInput.settings settings ]
                 , Form.textInput bound f.lastName [ TextInput.settings settings ]
-                , Form.select bound f.intake (Remote.map (.years >> List.map (\y -> Select.option y.id y.name)) model.intakes) [ Select.settings settings ]
-                , Form.select bound f.yearLevel (Remote.map levels model.intakes) [ Select.settings settings ]
+                , Form.select bound f.intake (Remote.map (.years >> List.map (\y -> Select.option y.id y.name)) model.intakes) [ Select.onRetry RetryLists, Select.settings settings ]
+                , Form.select bound f.yearLevel (Remote.map levels model.intakes) [ Select.onRetry RetryLists, Select.settings settings ]
                 , Form.datePicker bound f.dateOfBirth [ DatePicker.settings settings ]
                 , Form.textInput bound f.currentSchool [ TextInput.settings settings ]
                 , Form.select bound f.source (Remote.Loaded (List.map (\s -> Select.option s (Words.sourceName locale s)) Spec.sources)) [ Select.settings settings ]
-                , Form.select bound f.siblingOf model.found [ Select.serverSearch, Select.clearable, Select.settings settings ]
+                , Form.select bound f.siblingOf model.found [ Select.serverSearch, Select.onRetry RetryLists, Select.clearable, Select.settings settings ]
                 ]
             ]
         , FormLayout.section (text locale "Foresatt" "Guardian")

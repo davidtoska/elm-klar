@@ -189,7 +189,13 @@ update context msg model =
             case Remote.toMaybe model.card of
                 Just card ->
                     Reissue.update context card inner model.reissue
-                        |> (\( reissue, cmd, effect ) -> ( { model | reissue = reissue }, Cmd.map ReissueMsg cmd, effect ))
+                        |> (\( reissue, cmd, ( effect, changed ) ) ->
+                                if changed then
+                                    ( { model | reissue = reissue, card = Remote.refresh model.card }, Cmd.batch [ Cmd.map ReissueMsg cmd, load context model.id ], effect )
+
+                                else
+                                    ( { model | reissue = reissue }, Cmd.map ReissueMsg cmd, effect )
+                           )
 
                 Nothing ->
                     ( model, Cmd.none, NoEffect )

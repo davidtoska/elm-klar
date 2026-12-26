@@ -13,6 +13,7 @@ import Api.Gradebook as Data exposing (Gradebook)
 import Context exposing (Context)
 import Copy
 import Html exposing (Html)
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
@@ -45,6 +46,7 @@ type alias Model =
     , form : Form.State ()
     , keys : Api.Keys
     , needsConfirm : Bool
+    , stale : Bool
     }
 
 
@@ -55,6 +57,7 @@ type Msg
     | SaveConfirmed
     | Saved Submission.Ticket Bool (Result Api.Failure Gradebook)
     | Reload
+    | Focused
 
 
 init : Context -> String -> Int -> ( Model, Cmd Msg )
@@ -64,6 +67,7 @@ init context nonce id =
       , form = Form.init Spec.form |> Form.markClean
       , keys = Api.initKeys nonce
       , needsConfirm = False
+      , stale = False
       }
     , load context id
     )
@@ -93,19 +97,27 @@ update context msg model =
             let
                 ( data, effect ) =
                     Ui.settle model.data result
-
-                form =
-                    case result of
-                        Ok gb ->
-                            Form.init Spec.form |> Spec.fill gb |> Form.markClean
-
-                        Err _ ->
-                            model.form
             in
-            ( { model | data = data, form = form }, Cmd.none, effect )
+            case result of
+                Ok gb ->
+                    ( { model | data = data, form = Form.init Spec.form |> Spec.fill gb |> Form.markClean, needsConfirm = False, stale = False }
+                    , if model.stale then
+                        -- "Load again" is gone with its press
+                        Klar.focus "setup-save" Focused
+
+                      else
+                        Cmd.none
+                    , effect
+                    )
+
+                Err _ ->
+                    ( { model | data = data }, Cmd.none, effect )
 
         Reload ->
             ( { model | data = Remote.refresh model.data }, load context model.id, NoEffect )
+
+        Focused ->
+            ( model, Cmd.none, NoEffect )
 
         FormMsg inner ->
             let
@@ -130,13 +142,13 @@ update context msg model =
             in
             case result of
                 Ok gb ->
-                    ( { settled | data = Remote.Loaded gb, form = Form.init Spec.form |> Spec.fill gb |> Form.markClean, needsConfirm = False }
+                    ( { settled | data = Remote.Loaded gb, form = Form.init Spec.form |> Spec.fill gb |> Form.markClean, needsConfirm = False, stale = False }
                     , Cmd.map FormMsg cmd
                     , Notice (text (Settings.locale context.settings) "Oppsettet er lagret" "Setup saved") gb.name
                     )
 
                 Err failure ->
-                    ( { settled | needsConfirm = failure.code == "hasScores" && not confirmed }
+                    ( { settled | needsConfirm = failure.code == "hasScores" && not confirmed, stale = failure.status == 409 && failure.code /= "hasScores" }
                     , Cmd.map FormMsg cmd
                     , if failure.status == 401 then
                         Unauthorized
@@ -321,6 +333,11 @@ viewForm context model gb =
         , if model.needsConfirm then
             Alert.view [ Alert.tone Theme.Danger, Alert.title (text locale "Poeng slettes" "Scores will be deleted"), Alert.id "has-scores-alert", Alert.settings settings ]
                 (text locale "Vurderinger du fjernet har poeng. Lagre på nytt for å slette dem sammen med vurderingene." "Assessments you removed have scores. Save again to delete them with the assessments.")
+
+          else
+            Html.text ""
+        , if model.stale then
+            Ui.loadAgain settings { name = "setup", onLoad = Reload }
 
           else
             Html.text ""

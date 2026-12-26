@@ -157,6 +157,14 @@ update context msg model =
 
         at =
             "/api/invoices/" ++ String.fromInt model.id
+
+        -- somebody else was first: the invoice as it is now, or the next try would be refused too
+        again failure =
+            if failure.status == 409 then
+                load context model.id
+
+            else
+                Cmd.none
     in
     case msg of
         Got result ->
@@ -182,7 +190,7 @@ update context msg model =
                     ( { settled | data = Remote.Loaded detail }, Cmd.none, Notice (tx "Fakturaen er utstedt" "Invoice issued") detail.invoice.number )
 
                 Err failure ->
-                    ( { settled | problem = Just (Api.reason (Settings.locale context.settings) failure) }, Cmd.none, unauthorized failure )
+                    ( { settled | problem = Just (Api.reason (Settings.locale context.settings) failure) }, again failure, unauthorized failure )
 
         Remind ->
             if model.issuing then
@@ -212,7 +220,7 @@ update context msg model =
                     ( { settled | data = Remote.refresh model.data }, load context model.id, Notice (tx "Purringen er sendt" "Reminder sent") (tx "Betaleren har fått en melding." "The payer got a message.") )
 
                 Err failure ->
-                    ( { settled | problem = Just (Api.reason (Settings.locale context.settings) failure) }, Cmd.none, unauthorized failure )
+                    ( { settled | problem = Just (Api.reason (Settings.locale context.settings) failure) }, again failure, unauthorized failure )
 
         Open opener ask ->
             let

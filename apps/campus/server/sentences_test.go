@@ -19,6 +19,8 @@ func TestStoredSentencesAreSaidInTheLanguageOfTheReader(t *testing.T) {
 		{"export.csv", "Exported 12 absence log rows as CSV", "Eksporterte 12 rader i fraværsloggen som CSV"},
 		{"invoice.void", "F-2026-1 voided:", "F-2026-1 annullert"},
 		{"moved", "Moved from Physics 11-1.", "Flyttet fra Physics 11-1."},
+		{"note", "Absence follow-up resolved: Agreed a plan.", "Fraværsoppfølging løst: Agreed a plan."},
+		{"note", "Warning to guardians drafted (absence limit, Drama 9).", "Utkast til varsel til foresatte laget (fraværsgrensen, Drama 9)."},
 	} {
 		if got := sayStored("nb", x.action, x.en); got != x.nb {
 			t.Errorf("%s in Norwegian: %q, want %q", x.action, got, x.nb)

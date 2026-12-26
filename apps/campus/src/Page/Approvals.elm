@@ -140,7 +140,23 @@ update context msg model =
                 ( data, effect ) =
                     Ui.settle model.data result
             in
-            ( { model | data = data }, Cmd.none, effect )
+            ( { model
+                | data = data
+                , queue =
+                    case ( WorkQueue.selected ids model.queue, data ) of
+                        ( Just id, Remote.Loaded page ) ->
+                            if List.any (\a -> a.id == id) page.items then
+                                model.queue
+
+                            else
+                                WorkQueue.setSelected ids (List.head page.items |> Maybe.map .id) model.queue
+
+                        _ ->
+                            model.queue
+              }
+            , Cmd.none
+            , effect
+            )
 
         QueueMsg inner ->
             let
@@ -238,7 +254,12 @@ update context msg model =
                             Api.reason locale failure
                         )
               }
-            , Cmd.none
+            , if failure.status == 409 then
+                -- somebody else was first: the queue as it is now
+                load context
+
+              else
+                Cmd.none
             , if failure.status == 401 then
                 Unauthorized
 

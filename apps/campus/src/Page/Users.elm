@@ -12,6 +12,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Admin as Words
 import Html exposing (Html)
+import Klar
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Drawer as Drawer
@@ -44,6 +45,7 @@ type alias Model =
     , drawer : Drawer.State
     , form : Form.State ()
     , editing : Maybe User
+    , theirs : Maybe User
     , keys : Api.Keys
     }
 
@@ -58,6 +60,8 @@ type Msg
     | FormMsg Form.Msg
     | Save
     | Saved Submission.Ticket (Result Api.Failure User)
+    | LoadAgain
+    | Focused
 
 
 init : String -> Model
@@ -66,6 +70,7 @@ init nonce =
     , drawer = Drawer.init "user-drawer"
     , form = blank
     , editing = Nothing
+    , theirs = Nothing
     , keys = Api.initKeys nonce
     }
 
@@ -76,6 +81,13 @@ blank =
         |> Form.set Spec.fields.role (Just "teacher")
         |> Form.set Spec.fields.active True
         |> Form.markClean
+
+
+{-| The form on a user as it is now.
+-}
+edit : User -> Model -> Model
+edit user model =
+    { model | form = Form.init (Spec.form (Just user)) |> Spec.fill user |> Form.markClean, editing = Just user, theirs = Nothing }
 
 
 saving : Model -> Bool
@@ -107,17 +119,20 @@ update context msg model =
                 ( drawer, cmd ) =
                     Drawer.open "user-new" (Drawer.setInitialFocus [ "user-name" ] model.drawer)
             in
-            ( { model | drawer = drawer, form = blank, editing = Nothing }, Cmd.map DrawerMsg cmd, NoEffect )
+            ( { model | drawer = drawer, form = blank, editing = Nothing, theirs = Nothing }, Cmd.map DrawerMsg cmd, NoEffect )
 
         OpenEdit user ->
             let
                 ( drawer, cmd ) =
                     Drawer.open ("user-edit-" ++ String.fromInt user.id) (Drawer.setInitialFocus [ "user-name" ] model.drawer)
             in
-            ( { model | drawer = drawer, form = Form.init (Spec.form (Just user)) |> Spec.fill user |> Form.markClean, editing = Just user }
-            , Cmd.map DrawerMsg cmd
-            , NoEffect
-            )
+            ( edit user { model | drawer = drawer }, Cmd.map DrawerMsg cmd, NoEffect )
+
+        LoadAgain ->
+            ( model.theirs |> Maybe.map (\user -> edit user model) |> Maybe.withDefault model, Klar.focus "user-name" Focused, NoEffect )
+
+        Focused ->
+            ( model, Cmd.none, NoEffect )
 
         Close ->
             if saving model then
@@ -206,8 +221,20 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( settled
-                    , Cmd.map FormMsg cmd
+                    let
+                        refused =
+                            { settled | theirs = Api.current Api.Admin.userDecoder failure }
+
+                        -- somebody else was first: the list has the old record too
+                        ( next, listCmd, _ ) =
+                            if failure.status == 409 then
+                                follow context refused (ServerList.refresh model.list)
+
+                            else
+                                ( refused, Cmd.none, NoEffect )
+                    in
+                    ( next
+                    , Cmd.batch [ Cmd.map FormMsg cmd, listCmd ]
                     , if failure.status == 401 then
                         Unauthorized
 
@@ -361,7 +388,12 @@ viewForm context model =
     in
     FormLayout.view
         [ FormLayout.id "user-form", FormLayout.onSubmit Save, FormLayout.saving busy, FormLayout.settings settings ]
-        [ FormLayout.requiredNote [ FormLayout.settings settings ]
+        [ if model.theirs == Nothing then
+            Html.text ""
+
+          else
+            Ui.loadAgain settings { name = "user", onLoad = LoadAgain }
+        , FormLayout.requiredNote [ FormLayout.settings settings ]
         , Form.summary bound
         , FormLayout.grid 2
             [ Form.textInput bound f.name [ TextInput.autofocus, TextInput.id "user-name", TextInput.settings settings ]

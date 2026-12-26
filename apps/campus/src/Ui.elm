@@ -4,6 +4,7 @@ module Ui exposing
     , date
     , day
     , get
+    , loadAgain
     , pageHeader
     , readDate
     , settle
@@ -22,10 +23,13 @@ import Context
 import Copy.People as People
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
+import Klar.Alert as Alert
 import Klar.AuditLog as AuditLog
+import Klar.Button as Button
 import Klar.Date as Date
 import Klar.Diff as Diff
 import Klar.Format as Format
+import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
@@ -171,6 +175,25 @@ trailEntry settings trail =
                 )
             )
             base
+
+
+{-| The way on after a late save was refused, for a form without a `ConflictResolver`: what is typed stays until the
+person asks for the record as it is now. The button has the id `<name>-reload`; it goes away with its press, so the
+page moves the focus to a field.
+-}
+loadAgain : Settings -> { name : String, onLoad : msg } -> Html msg
+loadAgain settings { name, onLoad } =
+    let
+        text nb en =
+            Locale.pick (Settings.locale settings) { nb = nb, en = en }
+    in
+    Layout.stack [ Layout.gap 2 ]
+        [ Alert.view [ Alert.id (name ++ "-stale"), Alert.tone Theme.Warning, Alert.settings settings ]
+            (text "Noen andre endret dette mens du hadde det åpent. Hent det på nytt for å gå videre; endringene dine her går tapt."
+                "Someone else changed this while you had it open. Load it again to go on; your changes here are lost."
+            )
+        , Layout.row [] [ Button.view [ Button.secondary, Button.id (name ++ "-reload"), Button.onClick onLoad, Button.settings settings ] (text "Hent på nytt" "Load again") ]
+        ]
 
 
 statusTone : String -> Theme.Tone

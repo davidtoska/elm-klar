@@ -11,6 +11,7 @@ import Copy.Fees as Words
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar
 import Klar.Button as Button
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
@@ -48,6 +49,7 @@ type alias Model =
     , table : Table.State Int
     , modal : Modal.State
     , editing : Maybe FeeItem
+    , theirs : Maybe FeeItem
     , form : Form.State ()
     , keys : Api.Keys
     }
@@ -63,6 +65,8 @@ type Msg
     | FormMsg Form.Msg
     | Save
     | Saved Submission.Ticket (Result Api.Failure ())
+    | LoadAgain
+    | Focused
 
 
 {-| The currency is the item's, so the form is a function of it.
@@ -101,6 +105,7 @@ init context nonce =
       , table = Table.init "fee-items"
       , modal = Modal.init "fee-dialog"
       , editing = Nothing
+      , theirs = Nothing
       , form = Form.init (spec Money.nok)
       , keys = Api.initKeys nonce
       }
@@ -116,6 +121,22 @@ load context =
 saving : Model -> Bool
 saving model =
     Submission.status (Form.submission model.form) == FormLayout.Submitting
+
+
+{-| The form on an item as it is now.
+-}
+edit : FeeItem -> Model -> Model
+edit item model =
+    { model
+        | editing = Just item
+        , theirs = Nothing
+        , form =
+            Form.init (spec item.currency)
+                |> Form.set fields.name item.name
+                |> Form.set fields.amount (Just item.amount)
+                |> Form.set fields.active item.active
+                |> Form.markClean
+    }
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -135,19 +156,16 @@ update context msg model =
                 ( modal, cmd ) =
                     Modal.open ("fee-edit-" ++ String.fromInt item.id) (Modal.setInitialFocus [ Form.domId fields.amount ] model.modal)
             in
-            ( { model
-                | modal = modal
-                , editing = Just item
-                , form =
-                    Form.init (spec item.currency)
-                        |> Form.set fields.name item.name
-                        |> Form.set fields.amount (Just item.amount)
-                        |> Form.set fields.active item.active
-                        |> Form.markClean
-              }
-            , Cmd.map ModalMsg cmd
+            ( edit item { model | modal = modal }, Cmd.map ModalMsg cmd, NoEffect )
+
+        LoadAgain ->
+            ( model.theirs |> Maybe.map (\item -> edit item model) |> Maybe.withDefault model
+            , Klar.focus (Form.domId fields.amount) Focused
             , NoEffect
             )
+
+        Focused ->
+            ( model, Cmd.none, NoEffect )
 
         Close ->
             if saving model then
@@ -219,8 +237,27 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( settled
-                    , Cmd.map FormMsg cmd
+                    let
+                        late =
+                            failure.status == 409
+                    in
+                    ( { settled
+                        | theirs = model.editing |> Maybe.andThen (\item -> Api.current (Data.feeItemNow item) failure)
+                        , items =
+                            if late then
+                                Remote.refresh model.items
+
+                            else
+                                model.items
+                      }
+                    , Cmd.batch
+                        [ Cmd.map FormMsg cmd
+                        , if late then
+                            load context
+
+                          else
+                            Cmd.none
+                        ]
                     , if failure.status == 401 then
                         Unauthorized
 
@@ -321,7 +358,12 @@ overlays context model =
         model.modal
         (tx "Endre prisen" "Edit price")
         [ FormLayout.view [ FormLayout.id "fee-form", FormLayout.onSubmit Save, FormLayout.saving (saving model), FormLayout.settings settings ]
-            [ Form.summary bound
+            [ if model.theirs == Nothing then
+                Html.text ""
+
+              else
+                Ui.loadAgain settings { name = "fee", onLoad = LoadAgain }
+            , Form.summary bound
             , Form.textInput bound fields.name [ TextInput.settings settings ]
             , Form.moneyInput bound fields.amount [ MoneyInput.settings settings ]
             , Form.switch bound fields.active [ Switch.settings settings ]

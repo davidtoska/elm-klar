@@ -51,7 +51,7 @@ type alias Model =
     { list : ServerList.State Int LogRow
     , filters : Filters
     , range : DateRangePicker.State
-    , groups : List Group
+    , groups : Remote (List Group)
     , groupSelect : Select.State Int
     , sectionSelect : Select.State Int
     , sections : Remote (List (Select.Option Int))
@@ -82,7 +82,9 @@ type Target
 type Msg
     = ListMsg (ServerList.Msg LogRow)
     | Answered ServerList.Request (Result Api.Failure (ServerList.Answer LogRow))
+    | RetrySections
     | GotGroups (Result Api.Failure (List Group))
+    | RetryGroups
     | RangeMsg DateRangePicker.Msg
     | StatusChosen String
     | YearChosen String
@@ -111,7 +113,7 @@ init =
     { list = (ServerList.init "absence-log" []).state |> ServerList.setParamNames Filters.names
     , filters = Filters.defaults "" ""
     , range = DateRangePicker.init "log-range"
-    , groups = []
+    , groups = Remote.Loading
     , groupSelect = Select.init "log-group"
     , sectionSelect = Select.init "log-section"
     , sections = Remote.Loaded []
@@ -146,6 +148,11 @@ rangeLimits context =
         , Maybe.map DateRangePicker.max (Settings.today context.settings)
         , Just (DateRangePicker.maxRangeDays 92)
         ]
+
+
+loadGroups : Context -> Cmd Msg
+loadGroups context =
+    Ui.get context.settings "/api/groups" Api.People.groupsDecoder GotGroups
 
 
 {-| The route was entered, or its address changed.
@@ -195,7 +202,7 @@ enter context query model =
     ( { next | viewsAsked = True }
     , Cmd.batch
         [ cmd
-        , Ui.get context.settings "/api/groups" Api.People.groupsDecoder GotGroups
+        , loadGroups context
         , case wantedSection of
             Just id ->
                 if sectionKnown then
@@ -241,11 +248,11 @@ update context msg model =
                 Nothing ->
                     ( model, Cmd.none, Unauthorized )
 
-        GotGroups (Ok groups) ->
-            ( { model | groups = groups }, Cmd.none, NoEffect )
+        GotGroups result ->
+            Ui.settle model.groups result |> (\( groups, effect ) -> ( { model | groups = groups }, Cmd.none, effect ))
 
-        GotGroups (Err failure) ->
-            ( model, Cmd.none, unauthorizedOn failure )
+        RetryGroups ->
+            ( { model | groups = Remote.refresh model.groups }, loadGroups context, NoEffect )
 
         RangeMsg inner ->
             let
@@ -360,12 +367,10 @@ update context msg model =
                 ( model, Cmd.none, NoEffect )
 
             else
-                case result of
-                    Ok options ->
-                        ( { model | sections = Remote.Loaded options }, Cmd.none, NoEffect )
+                Ui.settle model.sections result |> (\( sections, effect ) -> ( { model | sections = sections }, Cmd.none, effect ))
 
-                    Err failure ->
-                        ( { model | sections = Remote.Loaded [] }, Cmd.none, unauthorizedOn failure )
+        RetrySections ->
+            ( { model | sections = Remote.refresh model.sections }, LogSections.search context model.sectionTyped (GotSections model.sectionTyped), NoEffect )
 
         GotSectionName id (Ok option) ->
             if String.fromInt id == model.filters.section then
@@ -405,7 +410,7 @@ update context msg model =
                         SavedViews.active views
                             |> Maybe.map .rule
                             |> Maybe.withDefault Rule.emptyGroup
-                            |> (\rule -> Filters.fromRule (Settings.locale context.settings) model.groups rule model.filters)
+                            |> (\rule -> Filters.fromRule (Settings.locale context.settings) (Remote.withDefault [] model.groups) rule model.filters)
 
                     ( next, _, effect ) =
                         toAddress { moved | filters = filters, groupSelect = Select.setValue (String.toInt filters.group) model.groupSelect }
@@ -471,7 +476,7 @@ update context msg model =
                     note =
                         case target of
                             Matching m ->
-                                text locale "Alt som treffer: " "Everything that matches: " ++ Filters.describe locale model.groups model.sectionName m.filters
+                                text locale "Alt som treffer: " "Everything that matches: " ++ Filters.describe locale (Remote.withDefault [] model.groups) model.sectionName m.filters
 
                             Picked _ ->
                                 ""
@@ -724,7 +729,8 @@ view context model =
                     ]
                 , Select.view GroupMsg
                     [ Select.label (tx "Klasse" "Group")
-                    , Select.options (List.map (\g -> Select.option g.id g.name) model.groups)
+                    , Select.remote (Remote.map (List.map (\g -> Select.option g.id g.name)) model.groups)
+                    , Select.onRetry RetryGroups
                     , Select.clearable
                     , Select.settings settings
                     ]
@@ -732,6 +738,7 @@ view context model =
                 , Select.view SectionMsg
                     [ Select.label (tx "Gruppe" "Section")
                     , Select.remote model.sections
+                    , Select.onRetry RetrySections
                     , Select.serverSearch
                     , Select.searchPlaceholder (tx "Søk etter gruppe" "Search sections")
                     , Select.clearable

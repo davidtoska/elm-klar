@@ -66,6 +66,8 @@ type Msg
     | ConflictMsg Conflict.Msg
     | Merged (List ( String, Maybe String ))
     | Reload
+    | RetryGroups
+    | RetryGuardians
 
 
 {-| The page for `Just id` (edit) or `Nothing` (create). `nonce` makes the page's keys its own.
@@ -78,7 +80,7 @@ init context nonce id =
       , latest = Remote.NotAsked
       , conflict = Conflict.init "student-conflict"
       , groups = Remote.Loading
-      , found = Remote.Loaded []
+      , found = Remote.NotAsked
       , searched = ""
       , keys = Api.initKeys nonce
       }
@@ -160,7 +162,13 @@ update context msg model =
                 ( model, Cmd.none, NoEffect )
 
             else
-                ( { model | found = Result.withDefault [] result |> Remote.Loaded }, Cmd.none, NoEffect )
+                Ui.settle model.found result |> (\( found, effect ) -> ( { model | found = found }, Cmd.none, effect ))
+
+        RetryGroups ->
+            ( { model | groups = Remote.refresh model.groups }, loadGroups context, NoEffect )
+
+        RetryGuardians ->
+            ( { model | found = Remote.refresh model.found }, searchGuardians context model.searched, NoEffect )
 
         Reload ->
             ( { model | base = Remote.refresh model.base, groups = Remote.refresh model.groups }
@@ -179,7 +187,11 @@ update context msg model =
                 searched =
                     changedQuery model.form state
             in
-            ( { model | form = state, searched = Maybe.withDefault model.searched searched }
+            ( { model
+                | form = state
+                , searched = Maybe.withDefault model.searched searched
+                , found = searched |> Maybe.map (\_ -> Remote.refresh model.found) |> Maybe.withDefault model.found
+              }
             , Cmd.batch
                 [ Cmd.map FormMsg cmd
                 , searched |> Maybe.map (searchGuardians context) |> Maybe.withDefault Cmd.none
@@ -636,7 +648,7 @@ viewForm context model back =
             ""
             [ grid
                 [ Form.select bound f.yearLevel (Remote.Loaded (List.map (\y -> Select.option y (People.yearShort locale y)) (List.range 8 13))) [ Select.settings settings ]
-                , Form.select bound f.group groups [ Select.settings settings ]
+                , Form.select bound f.group groups [ Select.onRetry RetryGroups, Select.settings settings ]
                 , Form.select bound f.status (Remote.Loaded (List.map (\s -> Select.option s (Copy.statusName locale s)) (Spec.statusesFor (Form.get f.status model.form)))) [ Select.settings settings ]
                 , Form.datePicker bound f.enrolledOn [ DatePicker.settings settings ]
                 , Form.datePicker bound f.leftOn [ DatePicker.settings settings ]
@@ -692,7 +704,7 @@ guardianRow context model bound i row =
     Card.view [ Card.title (text locale "Foresatt " "Guardian " ++ String.fromInt (i + 1)), Card.headingLevel 3 ]
         [ Layout.stack [ Layout.gap 3 ]
             [ FormLayout.grid 2
-                [ Form.select bound row.existing model.found [ Select.serverSearch, Select.settings settings ]
+                [ Form.select bound row.existing model.found [ Select.serverSearch, Select.onRetry RetryGuardians, Select.settings settings ]
                 , Form.select bound
                     row.relation
                     (Remote.Loaded

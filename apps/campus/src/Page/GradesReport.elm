@@ -60,14 +60,21 @@ init context =
       , table = Table.init "grades-sections"
       }
     , Cmd.batch
+        [ loadChoices context
+        , load context Nothing Nothing
+        ]
+    )
+
+
+loadChoices : Context -> Cmd Msg
+loadChoices context =
+    Cmd.batch
         [ Ui.get context.settings "/api/terms" Data.termsDecoder GotTerms
         , Ui.get context.settings
             "/api/departments"
             (Decode.list (Decode.map2 Tuple.pair (Decode.field "id" Decode.int) (Decode.field "name" Decode.string)))
             GotDepartments
-        , load context Nothing Nothing
         ]
-    )
 
 
 path : Maybe Int -> Maybe Int -> String
@@ -160,7 +167,10 @@ update context msg model =
             ( { model | table = table }, Cmd.map TableMsg cmd, NoEffect )
 
         Retry ->
-            ( { model | report = Remote.refresh model.report }, load context model.term model.department, NoEffect )
+            ( { model | report = Remote.refresh model.report, terms = Remote.refresh model.terms, departments = Remote.refresh model.departments }
+            , Cmd.batch [ loadChoices context, load context model.term model.department ]
+            , NoEffect
+            )
 
 
 markOrder : List String
@@ -248,12 +258,14 @@ view context model =
             [ Select.view TermMsg
                 [ Select.label (tx "Termin" "Term")
                 , Select.remote (Remote.map (List.map (\t -> Select.option t.id t.name)) model.terms)
+                , Select.onRetry Retry
                 , Select.settings settings
                 ]
                 model.termSelect
             , Select.view DeptMsg
                 [ Select.label (tx "Avdeling" "Department")
                 , Select.remote (Remote.map (List.map (\( id, name ) -> Select.option id name)) model.departments)
+                , Select.onRetry Retry
                 , Select.clearable
                 , Select.settings settings
                 ]

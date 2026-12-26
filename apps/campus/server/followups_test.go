@@ -111,6 +111,30 @@ func TestActionWritesContactNote(t *testing.T) {
 	}
 }
 
+// campus-g2-3: the note the app writes itself is said in the reader's language, what a person typed is not touched.
+func TestNoteOfTheAppIsInTheLanguageOfTheReader(t *testing.T) {
+	a := newApp(t, true)
+	reg := a.registrar()
+	id := a.followupOf("S-20006", "limitExceeded")
+	path := fmt.Sprintf("/api/followups/%d/action", id)
+	first := func(lang string) any {
+		r := a.do("GET", fmt.Sprintf("/api/students/%d/notes", a.studentID("S-20006")), nil, opts{cookie: reg, lang: lang})
+		return r.json()["items"].([]any)[0].(map[string]any)["body"]
+	}
+	for _, x := range []struct{ action, note, en, nb string }{
+		{"contacted", "", "Guardian contacted about absence.", "Foresatte kontaktet om fravær."},
+		{"resolved", "Agreed a plan.", "Absence follow-up resolved: Agreed a plan.", "Fraværsoppfølging løst: Agreed a plan."},
+	} {
+		version := a.one(`SELECT version FROM followups WHERE id=?`, id)
+		if r := a.do("POST", path, map[string]any{"version": version, "action": x.action, "note": x.note}, opts{cookie: reg}); r.status != 200 {
+			t.Fatalf("%s: %d %s", x.action, r.status, r.body)
+		}
+		if en, nb := first("en"), first("nb"); en != x.en || nb != x.nb {
+			t.Errorf("%s: %q and %q", x.action, en, nb)
+		}
+	}
+}
+
 func TestRestrictedNotesOfficeOnly(t *testing.T) {
 	a := newApp(t, true)
 	reg, ingrid := a.registrar(), a.ingrid()

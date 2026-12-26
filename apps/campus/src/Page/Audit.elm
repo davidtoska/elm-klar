@@ -40,6 +40,7 @@ type alias Model =
     { list : ServerList.State Int AuditRow
     , asked : Bool
     , users : List User
+    , usersFailed : Bool
     , drawer : Drawer.State
     , open : Maybe AuditRow
     , reverting : Bool
@@ -63,6 +64,7 @@ init =
     { list = (ServerList.init "audit" []).state
     , asked = False
     , users = []
+    , usersFailed = False
     , drawer = Drawer.init "audit-drawer"
     , open = Nothing
     , reverting = False
@@ -215,7 +217,16 @@ update context msg model =
         Answered request result ->
             case ListKit.answered request result model.list of
                 Just step ->
-                    follow context model step
+                    let
+                        ( next, cmd, effect ) =
+                            follow context model step
+                    in
+                    case ( model.usersFailed, result ) of
+                        ( True, Ok _ ) ->
+                            ( { next | usersFailed = False }, Cmd.batch [ cmd, loadUsers context ], effect )
+
+                        _ ->
+                            ( next, cmd, effect )
 
                 Nothing ->
                     ( model, Cmd.none, Unauthorized )
@@ -224,7 +235,7 @@ update context msg model =
             ( { model | users = answer.rows }, Cmd.none, NoEffect )
 
         GotUsers (Err _) ->
-            ( model, Cmd.none, NoEffect )
+            ( { model | usersFailed = True }, Cmd.none, NoEffect )
 
         OpenRow row ->
             let

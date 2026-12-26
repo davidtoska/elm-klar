@@ -57,6 +57,7 @@ type alias Model =
 type Msg
     = Got (Result Api.Failure Staff)
     | GotDepartments (Result Api.Failure (List Department))
+    | RetryDepartments
     | Reload
     | SectionsMsg Table.Msg
     | OpenEdit
@@ -92,9 +93,14 @@ init context nonce id =
     , Cmd.batch
         [ Cmd.map WeekMsg weekCmd
         , load context id
-        , Ui.get context.settings "/api/departments" Api.Catalogue.departmentsDecoder GotDepartments
+        , loadDepartments context
         ]
     )
+
+
+loadDepartments : Context -> Cmd Msg
+loadDepartments context =
+    Ui.get context.settings "/api/departments" Api.Catalogue.departmentsDecoder GotDepartments
 
 
 load : Context -> Int -> Cmd Msg
@@ -145,7 +151,13 @@ update context msg model =
             )
 
         Reload ->
-            ( { model | person = Remote.refresh model.person }, load context model.id, NoEffect )
+            ( { model | person = Remote.refresh model.person, departments = Remote.refresh model.departments }
+            , Cmd.batch [ load context model.id, loadDepartments context ]
+            , NoEffect
+            )
+
+        RetryDepartments ->
+            ( { model | departments = Remote.refresh model.departments }, loadDepartments context, NoEffect )
 
         SectionsMsg inner ->
             let
@@ -627,7 +639,7 @@ viewForm context model =
             , Form.textInput bound f.lastName [ TextInput.settings settings ]
             , Form.textInput bound f.number [ TextInput.settings settings ]
             , Form.select bound f.kind (Remote.Loaded [ Select.option "teacher" (kindName locale "teacher"), Select.option "office" (kindName locale "office") ]) [ Select.settings settings ]
-            , Form.select bound f.department (Remote.map (List.map (\d -> Select.option d.id d.name)) model.departments) [ Select.clearable, Select.settings settings ]
+            , Form.select bound f.department (Remote.map (List.map (\d -> Select.option d.id d.name)) model.departments) [ Select.onRetry RetryDepartments, Select.clearable, Select.settings settings ]
             , Form.select bound f.maxWeeklyLessons (Remote.Loaded (List.map (\n -> Select.option n (String.fromInt n)) (List.range 1 35))) [ Select.settings settings ]
             , Form.textInput bound f.email [ TextInput.email, TextInput.settings settings ]
             , Form.textInput bound f.phone [ TextInput.settings settings ]

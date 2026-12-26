@@ -644,12 +644,14 @@ view context model =
             [ Select.view YearMsg
                 [ Select.label (text locale "Opptak" "Intake")
                 , Select.remote (Remote.map (.years >> List.map (\y -> Select.option y.id y.name)) model.intakes)
+                , Select.onRetry Reload
                 , Select.settings settings
                 ]
                 model.year
             , Select.view LevelMsg
                 [ Select.label (text locale "Trinn" "Year level")
                 , Select.remote (Remote.map (levels locale (Select.value model.year)) model.intakes)
+                , Select.onRetry Reload
                 , Select.settings settings
                 ]
                 model.level

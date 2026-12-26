@@ -87,7 +87,7 @@ A form (copy these): the declaration `src/Page/StudentSpec.elm` (fields, labels 
     npm run build:server # go vet ./server and go build
     npm test             # go test ./server (the full seed included)
     npm run test:elm     # elm-test --offline: RouteTest, ApiTest, FormTest
-    npm run test:browser # scripts/browser.test.mjs (C1, C2, C3, C8-C11) and scripts/browser-office.test.mjs (C5, C6, C7, C13, guardian edit), browser-enrolment, browser-timetable and browser-teaching (J1, J13)
+    npm run test:browser # scripts/browser.test.mjs (C1, C2, C3, C8-C11) and scripts/browser-office.test.mjs (C5, C6, C7, C13, guardian edit), browser-enrolment, browser-timetable and browser-teaching (J1, J13); package.json lists every file, browser-again (a late save, a list that was not read) is the newest
     go test ./server -short -timeout 600s
 
 The tests run on the small seed with the clock fixed at Monday 14 December 2026 10:20
@@ -185,14 +185,14 @@ The full seed takes 23-28 s on that machine (budget 15 s on an idle one) and the
 | Item | Bar | Now |
 |---|---|---|
 | Routed screens | 39 + settings, search, not found, no access | all of them, see section "Screens" of SPEC.md |
-| Application code | Elm 21 000+, Go 13 000+, Go tests 5 500+ | Elm 52864 with tests, Go 20380, Go tests 8345 |
+| Application code | Elm 21 000+, Go 13 000+, Go tests 5 500+ | Elm 53488 with tests, Go 20389, Go tests 8371 |
 | Roles / permissions / demo users | 5 / 40 / 8 | 5 / 40 / 8 |
-| Go tests | 145+ functions | 267; coverage is not measured; `-short` takes 70-200 s, by how busy the machine is, **over** the 20 s of the plan: each test seeds its own database |
-| elm-test | 34+ | 172 |
-| Browser | 41 cases, a file under 600 lines and 4 minutes | 138 cases in 19 files, the longest 591 lines; all files together take more than the 6 minutes of the plan |
+| Go tests | 145+ functions | 268; coverage is not measured; `-short` takes 70-200 s, by how busy the machine is, **over** the 20 s of the plan: each test seeds its own database |
+| elm-test | 34+ | 174 |
+| Browser | 41 cases, a file under 600 lines and 4 minutes | 145 cases in 20 files, the longest 591 lines; all files together take more than the 6 minutes of the plan |
 | Speed | COMMON 2.6 | the table above: one row over |
 | Lint and format | clean | klar-lint, elm-format, gofmt and check-text clean |
-| Sizes | Elm module 800 lines, Go file 600, `main.js` 3.5 MB | 798 (`Page/Timetable.elm`), 535; `main.js` is 7.4 MB, **over**: `elm make --optimize` without a minifier, which the repository does not have |
+| Sizes | Elm module 800 lines, Go file 600, `main.js` 3.5 MB | 798 (`Page/Timetable.elm`), 536; `main.js` is 7.4 MB, **over**: `elm make --optimize` without a minifier, which the repository does not have |
 | Rules proven by a test | every invariant has a named Go test | yes; `TestNoUnbuiltExtension` checks that every permission guards something and every role has a user |
 
 Open: the seed's time, the approvals page and the size of `main.js`, as above. Nothing of the plan's slice board is unbuilt.

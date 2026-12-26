@@ -13,6 +13,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Progress as Progress
+import Klar.Remote as Remote exposing (Remote)
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
 import Klar.ServerList as ServerList
@@ -33,7 +34,7 @@ type alias Filters =
 type alias Model =
     { list : ServerList.State Int SectionRow
     , filters : Filters
-    , terms : List Term
+    , terms : Remote (List Term)
     , termSelect : Select.State Int
     }
 
@@ -42,6 +43,7 @@ type Msg
     = ListMsg (ServerList.Msg SectionRow)
     | Answered ServerList.Request (Result Api.Failure (ServerList.Answer SectionRow))
     | GotTerms (Result Api.Failure (List Term))
+    | RetryTerms
     | TermMsg (Select.Msg Int)
     | FullChosen String
 
@@ -50,7 +52,7 @@ init : Model
 init =
     { list = (ServerList.init "sections" []).state |> ServerList.setParamNames names
     , filters = { term = "", full = "" }
-    , terms = []
+    , terms = Remote.Loading
     , termSelect = Select.init "section-term"
     }
 
@@ -109,14 +111,19 @@ enter context query model =
     ( next
     , Cmd.batch
         [ cmd
-        , if List.isEmpty model.terms then
-            Ui.get context.settings "/api/terms" Api.Sections.termsDecoder GotTerms
+        , if Remote.toMaybe model.terms == Nothing then
+            loadTerms context
 
           else
             Cmd.none
         ]
     , effect
     )
+
+
+loadTerms : Context -> Cmd Msg
+loadTerms context =
+    Ui.get context.settings "/api/terms" Api.Sections.termsDecoder GotTerms
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -133,18 +140,11 @@ update context msg model =
                 Nothing ->
                     ( model, Cmd.none, Unauthorized )
 
-        GotTerms (Ok terms) ->
-            ( { model | terms = terms }, Cmd.none, NoEffect )
+        GotTerms result ->
+            Ui.settle model.terms result |> (\( terms, effect ) -> ( { model | terms = terms }, Cmd.none, effect ))
 
-        GotTerms (Err failure) ->
-            ( model
-            , Cmd.none
-            , if failure.status == 401 then
-                Unauthorized
-
-              else
-                NoEffect
-            )
+        RetryTerms ->
+            ( { model | terms = Remote.refresh model.terms }, loadTerms context, NoEffect )
 
         TermMsg inner ->
             let
@@ -273,7 +273,8 @@ view context model =
             [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
                 [ Select.view TermMsg
                     [ Select.label (text locale "Termin" "Term")
-                    , Select.options (List.map (\t -> Select.option t.id (termName locale t)) (List.reverse model.terms))
+                    , Select.remote (Remote.map (List.reverse >> List.map (\t -> Select.option t.id (termName locale t))) model.terms)
+                    , Select.onRetry RetryTerms
                     , Select.placeholder (text locale "Denne terminen" "This term")
                     , Select.clearable
                     , Select.settings settings

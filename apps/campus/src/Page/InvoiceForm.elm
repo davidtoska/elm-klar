@@ -12,7 +12,7 @@ import Context exposing (Context)
 import Copy.Fees as Words
 import Html exposing (Html)
 import Json.Decode as Decode
-import Klar.Alert as Alert
+import Klar
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Form as Form
@@ -31,7 +31,6 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
-import Klar.Theme as Theme
 import Page.InvoiceSpec as Spec
 import Route
 import Ui exposing (Effect(..))
@@ -44,10 +43,10 @@ type alias Model =
     , form : Form.State ()
     , base : Remote Detail
     , items : Remote (List FeeItem)
-    , terms : List Term
+    , terms : Remote (List Term)
     , found : Remote (List (Select.Option Int))
     , searched : String
-    , payers : List Payer
+    , payers : Remote (List Payer)
     , stale : Bool
     , keys : Api.Keys
     }
@@ -60,6 +59,9 @@ type Msg
     | GotFound String (Result Api.Failure (List (Select.Option Int)))
     | GotAccount Int (Result Api.Failure Data.Account)
     | Reload
+    | RetryLists
+    | RetryPayers
+    | Focused
     | FormMsg Form.Msg
     | Save
     | Saved Submission.Ticket (Result Api.Failure Detail)
@@ -72,19 +74,33 @@ init context nonce id =
       , form = blank Money.nok
       , base = Remote.Loading
       , items = Remote.Loading
-      , terms = []
-      , found = Remote.Loaded []
+      , terms = Remote.Loading
+      , found = Remote.Loading
       , searched = ""
-      , payers = []
+      , payers = Remote.Loaded []
       , stale = False
       , keys = Api.initKeys nonce
       }
     , Cmd.batch
         [ Ui.get context.settings "/api/fee-items" Data.feeItemsDecoder GotItems
-        , Ui.get context.settings "/api/terms" Api.Sections.termsDecoder GotTerms
+        , loadTerms context
         , id |> Maybe.map (load context) |> Maybe.withDefault Cmd.none
         , search context ""
         ]
+    )
+
+
+loadTerms : Context -> Cmd Msg
+loadTerms context =
+    Ui.get context.settings "/api/terms" Api.Sections.termsDecoder GotTerms
+
+
+{-| The lists of the form again; what is typed stays.
+-}
+readLists : Context -> Model -> ( Model, Cmd Msg )
+readLists context model =
+    ( { model | terms = Remote.refresh model.terms, found = Remote.refresh model.found }
+    , Cmd.batch [ loadTerms context, search context model.searched ]
     )
 
 
@@ -156,13 +172,22 @@ update context msg model =
                         | base = base
                         , currency = currency
                         , stale = False
+                        , payers = Remote.refresh model.payers
                         , form =
                             Form.init (Spec.form currency)
                                 |> Spec.fill detail
                                 |> Form.setOption (Spec.fields currency).student (Select.option detail.invoice.studentId detail.invoice.student)
                                 |> Form.markClean
                       }
-                    , account context detail.invoice.studentId
+                    , Cmd.batch
+                        [ account context detail.invoice.studentId
+                        , if model.stale then
+                            -- "Load again" is gone with its press
+                            Klar.focus "invoice-save" Focused
+
+                          else
+                            Cmd.none
+                        ]
                     , effect
                     )
 
@@ -177,31 +202,48 @@ update context msg model =
             ( { model | items = items }, Cmd.none, effect )
 
         GotTerms result ->
-            ( { model | terms = Result.withDefault [] result }, Cmd.none, NoEffect )
+            Ui.settle model.terms result |> (\( terms, effect ) -> ( { model | terms = terms }, Cmd.none, effect ))
 
         GotFound typed result ->
             if typed /= model.searched then
                 ( model, Cmd.none, NoEffect )
 
             else
-                ( { model | found = Remote.Loaded (Result.withDefault [] result) }, Cmd.none, NoEffect )
+                Ui.settle model.found result |> (\( found, effect ) -> ( { model | found = found }, Cmd.none, effect ))
 
         GotAccount student result ->
-            case result of
-                Ok found ->
-                    if Form.get (Spec.fields model.currency).student model.form == Just student then
+            if Form.get (Spec.fields model.currency).student model.form /= Just student then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                case result of
+                    Ok found ->
                         ( billTo student found model, Cmd.none, NoEffect )
 
-                    else
-                        ( model, Cmd.none, NoEffect )
+                    Err failure ->
+                        ( { model | payers = Remote.settle model.payers (Err (Api.toProblem failure)) }, Cmd.none, unauthorized failure )
 
-                Err failure ->
-                    ( model, Cmd.none, unauthorized failure )
+        RetryLists ->
+            readLists context model |> (\( next, cmd ) -> ( next, cmd, NoEffect ))
+
+        RetryPayers ->
+            ( { model | payers = Remote.refresh model.payers }
+            , Form.get (Spec.fields model.currency).student model.form |> Maybe.map (account context) |> Maybe.withDefault Cmd.none
+            , NoEffect
+            )
+
+        Focused ->
+            ( model, Cmd.none, NoEffect )
 
         Reload ->
-            ( { model | base = Remote.refresh model.base, items = Remote.refresh model.items }
+            let
+                ( next, lists ) =
+                    readLists context model
+            in
+            ( { next | base = Remote.refresh model.base, items = Remote.refresh model.items }
             , Cmd.batch
-                [ model.id |> Maybe.map (load context) |> Maybe.withDefault Cmd.none
+                [ lists
+                , model.id |> Maybe.map (load context) |> Maybe.withDefault Cmd.none
                 , Ui.get context.settings "/api/fee-items" Data.feeItemsDecoder GotItems
                 ]
             , NoEffect
@@ -224,7 +266,22 @@ update context msg model =
                 chosen =
                     Form.get f.student form
             in
-            ( { model | form = form, searched = typed }
+            ( { model
+                | form = form
+                , searched = typed
+                , found =
+                    if typed /= model.searched then
+                        Remote.refresh model.found
+
+                    else
+                        model.found
+                , payers =
+                    if chosen /= Form.get f.student model.form then
+                        Remote.Loading
+
+                    else
+                        model.payers
+              }
             , Cmd.batch
                 [ Cmd.map FormMsg cmd
                 , if typed /= model.searched then
@@ -357,7 +414,7 @@ billTo student found model =
     in
     { model
         | currency = currency
-        , payers = found.payers
+        , payers = Remote.Loaded found.payers
         , form =
             if clean then
                 Form.markClean form
@@ -461,21 +518,17 @@ viewForm context model back items =
     FormLayout.view
         [ FormLayout.id "invoice-form", FormLayout.onSubmit Save, FormLayout.saving (saving model), FormLayout.settings settings ]
         [ if model.stale then
-            Layout.stack [ Layout.gap 2 ]
-                [ Alert.view [ Alert.id "invoice-stale", Alert.tone Theme.Warning, Alert.settings settings ]
-                    (text locale "Noen andre har endret eller utstedt kladden. Hent den på nytt; endringene dine her går tapt." "Someone else changed or issued the draft. Load it again; your changes here are lost.")
-                , Layout.row [] [ Button.view [ Button.secondary, Button.id "invoice-reload", Button.onClick Reload, Button.settings settings ] (text locale "Hent på nytt" "Load again") ]
-                ]
+            Ui.loadAgain settings { name = "invoice", onLoad = Reload }
 
           else
             Html.text ""
         , FormLayout.requiredNote [ FormLayout.settings settings ]
         , Form.summary bound
         , FormLayout.grid 2
-            [ Form.select bound f.student model.found [ Select.serverSearch, Select.settings settings ]
-            , Form.select bound f.payer (Remote.Loaded (List.map payerOption model.payers)) [ Select.settings settings ]
+            [ Form.select bound f.student model.found [ Select.serverSearch, Select.onRetry RetryLists, Select.settings settings ]
+            , Form.select bound f.payer (Remote.map (List.map payerOption) model.payers) [ Select.onRetry RetryPayers, Select.settings settings ]
             , Form.select bound f.kind (Remote.Loaded (List.map (\k -> Select.option k (Words.kind locale k)) [ "tuition", "deposit", "other" ])) [ Select.settings settings ]
-            , Form.select bound f.term (Remote.Loaded (List.map (\t -> Select.option t.id t.name) (List.reverse model.terms))) [ Select.clearable, Select.settings settings ]
+            , Form.select bound f.term (Remote.map (List.reverse >> List.map (\t -> Select.option t.id t.name)) model.terms) [ Select.onRetry RetryLists, Select.clearable, Select.settings settings ]
             ]
         , Text.secondary (text locale "Valuta: " "Currency: " ++ Money.currencyCode model.currency ++ text locale ", fra elevens faktureringsvaluta." ", from the student's billing currency.")
         , Layout.stack [ Layout.gap 3 ]

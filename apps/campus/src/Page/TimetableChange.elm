@@ -17,7 +17,7 @@ import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
-import Klar.Remote as Remote
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.TextInput as TextInput
@@ -42,7 +42,7 @@ type alias Model =
     , period : Select.State Int
     , room : Select.State Int
     , sub : Select.State Int
-    , free : List Free
+    , free : Remote (List Free)
     , note : String
     , reason : String
     , verdict : Maybe Verdict
@@ -70,6 +70,7 @@ type Msg
     | GotCheck (Result Api.Failure Verdict)
     | GotSaved (Result Api.Failure Lesson)
     | GotFree (Result Api.Failure (List Free))
+    | RetryFree
 
 
 init : String -> Model
@@ -80,7 +81,7 @@ init seed =
     , period = Select.init "lesson-period"
     , room = Select.init "lesson-room"
     , sub = Select.init "lesson-substitute"
-    , free = []
+    , free = Remote.NotAsked
     , note = ""
     , reason = ""
     , verdict = Nothing
@@ -161,6 +162,14 @@ check context model lesson =
         }
 
 
+loadFree : Context -> Lesson -> Cmd Msg
+loadFree context l =
+    Ui.get context.settings
+        ("/api/timetable/free-teachers?date=" ++ l.date ++ "&period=" ++ String.fromInt l.period ++ "&length=" ++ String.fromInt l.length ++ "&lesson=" ++ String.fromInt l.id)
+        (Decode.list (Decode.map3 Free (Decode.field "id" Decode.int) (Decode.field "name" Decode.string) (Decode.field "full" Decode.bool)))
+        GotFree
+
+
 {-| Enough to go on: no clash, or only soft ones, a person who may override and a reason.
 -}
 allowed : Model -> Verdict -> Bool
@@ -189,13 +198,7 @@ update context msg model =
                     }
             in
             if action == Substitute then
-                ( opened
-                , Api.get (Context.language context.settings)
-                    ("/api/timetable/free-teachers?date=" ++ l.date ++ "&period=" ++ String.fromInt l.period ++ "&length=" ++ String.fromInt l.length ++ "&lesson=" ++ String.fromInt l.id)
-                    (Decode.list (Decode.map3 Free (Decode.field "id" Decode.int) (Decode.field "name" Decode.string) (Decode.field "full" Decode.bool)))
-                    GotFree
-                , Nothing
-                )
+                ( { opened | free = Remote.Loading }, loadFree context l, Nothing )
 
             else
                 ( opened, Cmd.none, Nothing )
@@ -231,7 +234,10 @@ update context msg model =
             ( { model | sub = state, verdict = Nothing }, Cmd.map SubMsg cmd, Nothing )
 
         ( GotFree result, _ ) ->
-            ( { model | free = Result.withDefault [] result }, Cmd.none, Nothing )
+            ( { model | free = Ui.settle model.free result |> Tuple.first }, Cmd.none, Nothing )
+
+        ( RetryFree, Just l ) ->
+            ( { model | free = Remote.refresh model.free }, loadFree context l, Nothing )
 
         ( Submit, Just l ) ->
             if model.busy then
@@ -292,7 +298,20 @@ update context msg model =
                     ( { model | busy = False, verdict = Just verdict, keys = Api.settleKey (Err failure) model.keys }, Cmd.none, Nothing )
 
                 Nothing ->
-                    ( { model | busy = False, error = Just (failureText (Settings.locale context.settings) failure), keys = Api.settleKey (Err failure) model.keys }, Cmd.none, Nothing )
+                    let
+                        -- somebody else changed the lesson first: the drawer shows it as it is now, and the next save is for that one
+                        theirs =
+                            Api.current Api.Timetable.lessonDecoder failure
+                    in
+                    ( { model
+                        | busy = False
+                        , error = Just (failureText (Settings.locale context.settings) failure)
+                        , lesson = Maybe.map Just theirs |> Maybe.withDefault model.lesson
+                        , keys = Api.settleKey (Err failure) model.keys
+                      }
+                    , Cmd.none
+                    , theirs
+                    )
 
 
 {-| The clashes and suggestions of a 409 `clash`, read from the member `current` of its body.
@@ -423,7 +442,8 @@ body context rooms model l =
                 Substitute ->
                     [ Select.view SubMsg
                         [ Select.label (tx "Ledig lærer" "Free teacher")
-                        , Select.options (List.map freeOption model.free)
+                        , Select.remote (Remote.map (List.map freeOption) model.free)
+                        , Select.onRetry RetryFree
                         , Select.clearable
                         , Select.settings settings
                         ]

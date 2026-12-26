@@ -6,8 +6,10 @@ module Page.AdmissionsPlaces exposing (Model, Msg, init, open, overlay, update)
 import Api
 import Api.Admissions exposing (Board)
 import Context exposing (Context)
+import Html
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar
 import Klar.Button as Button
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
@@ -40,7 +42,7 @@ spec =
 
 
 type alias Model =
-    { modal : Modal.State, form : Form.State (), board : Maybe Board, keys : Api.Keys }
+    { modal : Modal.State, form : Form.State (), board : Maybe Board, theirs : Maybe Board, keys : Api.Keys }
 
 
 type Msg
@@ -49,11 +51,13 @@ type Msg
     | Close
     | Save
     | Saved Submission.Ticket (Result Api.Failure ())
+    | LoadAgain
+    | Focused
 
 
 init : String -> Model
 init nonce =
-    { modal = Modal.init "places-dialog", form = Form.init spec, board = Nothing, keys = Api.initKeys (nonce ++ "-places") }
+    { modal = Modal.init "places-dialog", form = Form.init spec, board = Nothing, theirs = Nothing, keys = Api.initKeys (nonce ++ "-places") }
 
 
 open : Board -> Model -> ( Model, Cmd Msg )
@@ -62,7 +66,21 @@ open board model =
         ( modal, cmd ) =
             Modal.open "places-open" (Modal.setInitialFocus [ Form.domId (Form.fields spec).places ] model.modal)
     in
-    ( { model | modal = modal, board = Just board, form = Form.init spec |> Form.set (Form.fields spec).places (Just (toFloat board.places)) |> Form.markClean }, Cmd.map ModalMsg cmd )
+    ( edit board { model | modal = modal }, Cmd.map ModalMsg cmd )
+
+
+{-| The form on the places as they are now.
+-}
+edit : Board -> Model -> Model
+edit board model =
+    { model | board = Just board, theirs = Nothing, form = Form.init spec |> Form.set (Form.fields spec).places (Just (toFloat board.places)) |> Form.markClean }
+
+
+{-| The board with what a refused save says the places are now.
+-}
+now : Board -> Decode.Decoder Board
+now board =
+    Decode.map2 (\places version -> { board | places = places, intakeVersion = version }) (Decode.field "places" Decode.int) (Decode.field "version" Decode.int)
 
 
 saving : Model -> Bool
@@ -103,6 +121,13 @@ update context msg model =
                         Modal.close model.modal
                 in
                 quiet { model | modal = modal } (Cmd.map ModalMsg cmd)
+
+        LoadAgain ->
+            quiet (model.theirs |> Maybe.map (\board -> edit board model) |> Maybe.withDefault model)
+                (Klar.focus (Form.domId (Form.fields spec).places) Focused)
+
+        Focused ->
+            quiet model Cmd.none
 
         Save ->
             case ( saving model, model.board ) of
@@ -156,7 +181,7 @@ update context msg model =
                     ( { settled | modal = modal }, Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map ModalMsg closeCmd ], ( NoEffect, True ) )
 
                 Err failure ->
-                    ( settled
+                    ( { settled | theirs = model.board |> Maybe.andThen (\board -> Api.current (now board) failure) }
                     , Cmd.map FormMsg cmd
                     , ( if failure.status == 401 then
                             Unauthorized
@@ -193,7 +218,12 @@ overlay context model =
         model.modal
         (text locale (String.fromInt level ++ ". trinn: plasser") ("Year " ++ String.fromInt level ++ ": places"))
         [ FormLayout.view [ FormLayout.id "places-form", FormLayout.onSubmit Save, FormLayout.saving (saving model), FormLayout.settings settings ]
-            [ Text.paragraph (Plural.count locale taken { nb = ( "plass er allerede tilbudt eller tatt.", "plasser er allerede tilbudt eller tatt." ), en = ( "place is already offered or taken.", "places are already offered or taken." ) })
+            [ if model.theirs == Nothing then
+                Html.text ""
+
+              else
+                Ui.loadAgain settings { name = "places", onLoad = LoadAgain }
+            , Text.paragraph (Plural.count locale taken { nb = ( "plass er allerede tilbudt eller tatt.", "plasser er allerede tilbudt eller tatt." ), en = ( "place is already offered or taken.", "places are already offered or taken." ) })
             , Form.summary bound
             , Form.numberInput bound (Form.fields spec).places [ NumberInput.settings settings ]
             , FormLayout.actions

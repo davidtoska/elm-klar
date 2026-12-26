@@ -10,6 +10,7 @@ module Api.Fees exposing
     , accountDecoder
     , currencyCode
     , detailDecoder
+    , feeItemNow
     , feeItemsDecoder
     , invoiceDecoder
     , paymentDecoder
@@ -257,6 +258,17 @@ accountDecoder =
             ]
         )
         (Decode.oneOf [ currency, Decode.succeed Money.nok ])
+
+
+{-| An item with what the server holds now, which is all a refused save sends: the rest of an item never changes.
+-}
+feeItemNow : FeeItem -> Decoder FeeItem
+feeItemNow item =
+    Decode.map4 (\version name amount active -> { item | version = version, name = name, amount = amount, active = active })
+        (Decode.field "version" Decode.int)
+        (Decode.field "name" Decode.string)
+        (Decode.field "amountMinor" (Money.minorDecoder item.currency))
+        (Decode.field "active" Decode.bool)
 
 
 feeItemsDecoder : Decoder (List FeeItem)

@@ -408,7 +408,11 @@ update context msg model =
 
         Submitted (Err failure) ->
             ( { model | busy = False, keys = Api.settleKey (Err failure) model.keys, failure = Just (failed failure) }
-            , Cmd.none
+            , if failure.status == 409 then
+                load context model.id
+
+              else
+                Cmd.none
             , unauthorized failure
             )
 

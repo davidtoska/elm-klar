@@ -188,11 +188,16 @@ syncDetail context model =
         case wanted of
             Just id ->
                 ( { model | detailId = wanted, detail = Remote.Loading, noteError = Nothing }
-                , Ui.get context.settings ("/api/followups/" ++ String.fromInt id) Data.detailDecoder (GotDetail id)
+                , loadDetail context id
                 )
 
             Nothing ->
                 ( { model | detailId = Nothing, detail = Remote.NotAsked }, Cmd.none )
+
+
+loadDetail : Context -> Int -> Cmd Msg
+loadDetail context id =
+    Ui.get context.settings ("/api/followups/" ++ String.fromInt id) Data.detailDecoder (GotDetail id)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -235,7 +240,12 @@ update context msg model =
                             Api.reason locale failure
                         )
               }
-            , Cmd.none
+            , if failure.status == 409 then
+                -- somebody else was first: the queue and the follow-up as they are now
+                Cmd.batch [ load context model, model.detailId |> Maybe.map (loadDetail context) |> Maybe.withDefault Cmd.none ]
+
+              else
+                Cmd.none
             , if failure.status == 401 then
                 Unauthorized
 
@@ -394,8 +404,12 @@ got context result model =
 
         queue =
             case ( WorkQueue.selected ids model.queue, data ) of
-                ( Nothing, Remote.Loaded page ) ->
-                    WorkQueue.setSelected ids (List.head page.items |> Maybe.map .id) model.queue
+                ( selected, Remote.Loaded page ) ->
+                    if List.any (\f -> Just f.id == selected) page.items then
+                        model.queue
+
+                    else
+                        WorkQueue.setSelected ids (List.head page.items |> Maybe.map .id) model.queue
 
                 _ ->
                     model.queue

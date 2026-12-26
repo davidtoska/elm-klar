@@ -288,7 +288,7 @@ view context model =
                         [ FormLayout.id "portal-absence-form", FormLayout.onSubmit Save, FormLayout.saving (saving model), FormLayout.settings settings ]
                         [ FormLayout.requiredNote [ FormLayout.settings settings ]
                         , Form.summary bound
-                        , Form.select bound fields.child options [ Select.settings settings ]
+                        , Form.select bound fields.child options [ Select.onRetry Retry, Select.settings settings ]
                         , Form.dateRangePicker bound fields.period (DateRangePicker.maxRangeDays 5 :: DateRangePicker.settings settings :: limits)
                         , Form.select bound fields.reason (Remote.Loaded (List.map (\r -> Select.option r (reasonName locale r)) reasons)) [ Select.settings settings ]
                         , Form.textArea bound fields.text [ TextArea.settings settings ]

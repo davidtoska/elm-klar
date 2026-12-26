@@ -47,6 +47,7 @@ type Msg
     = ListMsg (ServerList.Msg StaffRow)
     | Answered ServerList.Request (Result Api.Failure (ServerList.Answer StaffRow))
     | GotDepartments (Result Api.Failure (List Department))
+    | RetryDepartments
     | OpenNew
     | CloseNew
     | DrawerMsg Drawer.Msg
@@ -84,6 +85,11 @@ enter context query model =
     follow context model (ServerList.fromQueryString query model.list)
 
 
+loadDepartments : Context -> Cmd Msg
+loadDepartments context =
+    Ui.get context.settings "/api/departments" Api.Catalogue.departmentsDecoder GotDepartments
+
+
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
 update context msg model =
     case msg of
@@ -105,6 +111,9 @@ update context msg model =
             in
             ( { model | departments = departments }, Cmd.none, effect )
 
+        RetryDepartments ->
+            ( { model | departments = Remote.refresh model.departments }, loadDepartments context, NoEffect )
+
         OpenNew ->
             let
                 ( drawer, cmd ) =
@@ -113,7 +122,7 @@ update context msg model =
             ( { model | drawer = drawer, form = blank, departments = Remote.refresh model.departments }
             , Cmd.batch
                 [ Cmd.map DrawerMsg cmd
-                , Ui.get context.settings "/api/departments" Api.Catalogue.departmentsDecoder GotDepartments
+                , loadDepartments context
                 ]
             , NoEffect
             )
@@ -340,7 +349,7 @@ viewForm context model =
             , Form.textInput bound f.lastName [ TextInput.settings settings ]
             , Form.textInput bound f.number [ TextInput.settings settings ]
             , Form.select bound f.kind (Remote.Loaded [ Select.option "teacher" (kindName locale "teacher"), Select.option "office" (kindName locale "office") ]) [ Select.settings settings ]
-            , Form.select bound f.department (Remote.map (List.map (\d -> Select.option d.id d.name)) model.departments) [ Select.clearable, Select.settings settings ]
+            , Form.select bound f.department (Remote.map (List.map (\d -> Select.option d.id d.name)) model.departments) [ Select.onRetry RetryDepartments, Select.clearable, Select.settings settings ]
             , Form.select bound f.maxWeeklyLessons (Remote.Loaded (List.map (\n -> Select.option n (String.fromInt n)) (List.range 1 35))) [ Select.settings settings ]
             , Form.textInput bound f.email [ TextInput.email, TextInput.settings settings ]
             , Form.textInput bound f.phone [ TextInput.settings settings ]

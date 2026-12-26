@@ -260,7 +260,7 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( model
+                    ( { model | latest = Remote.settle model.latest (Err (Api.toProblem failure)) }
                     , Cmd.none
                     , if failure.status == 401 then
                         Unauthorized

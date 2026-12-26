@@ -63,6 +63,7 @@ type Msg
     | ConflictMsg Conflict.Msg
     | Merged (List ( String, Maybe String ))
     | Reload
+    | RetryLists
 
 
 init : Context -> String -> Maybe Int -> ( Model, Cmd Msg )
@@ -73,7 +74,7 @@ init context nonce id =
       , latest = Remote.NotAsked
       , conflict = Conflict.init "course-conflict"
       , departments = Remote.Loading
-      , found = Remote.Loaded []
+      , found = Remote.Loading
       , searched = ""
       , keys = Api.initKeys nonce
       }
@@ -87,6 +88,15 @@ init context nonce id =
             Nothing ->
                 Cmd.none
         ]
+    )
+
+
+{-| The lists of the form again; what is typed stays.
+-}
+readLists : Context -> Model -> ( Model, Cmd Msg )
+readLists context model =
+    ( { model | departments = Remote.refresh model.departments, found = Remote.refresh model.found }
+    , Cmd.batch [ loadDepartments context, searchCourses context model.searched ]
     )
 
 
@@ -181,16 +191,23 @@ update context msg model =
                 ( model, Cmd.none, NoEffect )
 
             else
-                ( { model | found = Result.withDefault [] result |> Remote.Loaded }, Cmd.none, NoEffect )
+                Ui.settle model.found result |> (\( found, effect ) -> ( { model | found = found }, Cmd.none, effect ))
 
         Reload ->
-            ( { model | base = Remote.refresh model.base, departments = Remote.refresh model.departments }
+            let
+                ( next, lists ) =
+                    readLists context model
+            in
+            ( { next | base = Remote.refresh model.base }
             , Cmd.batch
-                [ loadDepartments context
+                [ lists
                 , model.id |> Maybe.map (loadCourse context) |> Maybe.withDefault Cmd.none
                 ]
             , NoEffect
             )
+
+        RetryLists ->
+            readLists context model |> (\( next, cmd ) -> ( next, cmd, NoEffect ))
 
         FormMsg inner ->
             let
@@ -200,7 +217,11 @@ update context msg model =
                 searched =
                     changedQuery model.form state
             in
-            ( { model | form = state, searched = Maybe.withDefault model.searched searched }
+            ( { model
+                | form = state
+                , searched = Maybe.withDefault model.searched searched
+                , found = searched |> Maybe.map (\_ -> Remote.refresh model.found) |> Maybe.withDefault model.found
+              }
             , Cmd.batch
                 [ Cmd.map FormMsg cmd
                 , searched |> Maybe.map (searchCourses context) |> Maybe.withDefault Cmd.none
@@ -626,7 +647,7 @@ viewForm context model back =
             [ FormLayout.grid 2
                 [ Form.textInput bound f.code [ TextInput.autofocus, TextInput.settings settings ]
                 , Form.textInput bound f.title [ TextInput.settings settings ]
-                , Form.select bound f.department departments [ Select.settings settings ]
+                , Form.select bound f.department departments [ Select.onRetry RetryLists, Select.settings settings ]
                 , Form.select bound f.yearLevel (Remote.Loaded (numbers 8 13)) [ Select.settings settings ]
                 , Form.select bound f.kind (Remote.Loaded [ Select.option "core" (text locale "Kjerne" "Core"), Select.option "elective" (text locale "Valgfag" "Elective") ]) [ Select.settings settings ]
                 , Form.select bound f.credits (Remote.Loaded (numbers 1 10)) [ Select.settings settings ]
@@ -667,7 +688,7 @@ prerequisiteRow context model bound i row =
     Card.view [ Card.title (text locale "Forkunnskap " "Prerequisite " ++ String.fromInt (i + 1)), Card.headingLevel 3 ]
         [ Layout.stack [ Layout.gap 3 ]
             [ FormLayout.grid 2
-                [ Form.select bound row.course model.found [ Select.serverSearch, Select.settings settings ]
+                [ Form.select bound row.course model.found [ Select.serverSearch, Select.onRetry RetryLists, Select.settings settings ]
                 , Form.select bound row.minMark (Remote.Loaded (List.map (\n -> Select.option n (String.fromInt n)) (List.range 1 6))) [ Select.settings settings ]
                 ]
             , Layout.row [ Layout.gap 4, Layout.wrap ]

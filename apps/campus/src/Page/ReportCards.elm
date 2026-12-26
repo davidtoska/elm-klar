@@ -78,10 +78,15 @@ init context nonce =
       , keys = Api.initKeys nonce
       }
     , Cmd.batch
-        [ Ui.get context.settings "/api/terms" Data.termsDecoder GotTerms
+        [ loadTerms context
         , load context Nothing Nothing
         ]
     )
+
+
+loadTerms : Context -> Cmd Msg
+loadTerms context =
+    Ui.get context.settings "/api/terms" Data.termsDecoder GotTerms
 
 
 load : Context -> Maybe Int -> Maybe Int -> Cmd Msg
@@ -260,7 +265,10 @@ update context msg model =
             ( { model | failure = Nothing }, Cmd.none, NoEffect )
 
         Retry ->
-            ( { model | data = Remote.refresh model.data }, load context model.term model.group, NoEffect )
+            ( { model | data = Remote.refresh model.data, terms = Remote.refresh model.terms }
+            , Cmd.batch [ loadTerms context, load context model.term model.group ]
+            , NoEffect
+            )
 
 
 overlays : Context -> Model -> List (Overlay Msg)
@@ -350,6 +358,7 @@ view context model =
         , Select.view TermMsg
             [ Select.label (tx "Termin" "Term")
             , Select.remote (Remote.map (List.map (\t -> Select.option t.id t.name)) model.terms)
+            , Select.onRetry Retry
             , Select.settings settings
             ]
             model.termSelect

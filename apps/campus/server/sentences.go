@@ -47,7 +47,13 @@ var sentences = map[string][][2]string{
 		{"Group set for several: {a}", "Klasse satt for flere: {a}"},
 		{"Status set for several: {a}", "Status satt for flere: {a}"},
 	},
-	"note.create":     {{"Note added ({A})", "Notat lagt til ({A})"}},
+	"note.create": {{"Note added ({A})", "Notat lagt til ({A})"}},
+	// the notes the app writes on a student by itself (category "contact")
+	"note": {
+		{"Guardian contacted about absence.", "Foresatte kontaktet om fravær."},
+		{"Absence follow-up resolved: {r}", "Fraværsoppfølging løst: {r}"},
+		{"Warning to guardians drafted (absence limit, {a}).", "Utkast til varsel til foresatte laget (fraværsgrensen, {a})."},
+	},
 	"guardian.create": {{"Guardian added: {a}", "Foresatt lagt til: {a}"}},
 	"guardian.update": {{"Guardian changed: {a}", "Foresatt endret: {a}"}},
 	"staff.create":    {{"Staff added: {a}", "Ansatt lagt til: {a}"}},

@@ -25,6 +25,7 @@ import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.SavedViews as SavedViews
 import Klar.SegmentedControl as SegmentedControl
@@ -45,7 +46,7 @@ import Url.Builder
 type alias Model =
     { list : ServerList.State Int StudentRow
     , filters : Filters
-    , groups : List Group
+    , groups : Remote (List Group)
     , groupSelect : Select.State Int
     , views : SavedViews.State
     , viewsAsked : Bool
@@ -81,6 +82,7 @@ type Msg
     = ListMsg (ServerList.Msg StudentRow)
     | Answered ServerList.Request (Result Api.Failure (ServerList.Answer StudentRow))
     | GotGroups (Result Api.Failure (List Group))
+    | RetryGroups
     | YearChosen String
     | StatusChosen String
     | ChronicChosen Bool
@@ -103,7 +105,7 @@ init : Model
 init =
     { list = (ServerList.init "students" []).state |> ServerList.setParamNames Filters.names
     , filters = noFilters
-    , groups = []
+    , groups = Remote.Loading
     , groupSelect = Select.init "student-group"
     , views = SavedViews.init "student-views"
     , viewsAsked = False
@@ -112,6 +114,11 @@ init =
     , confirm = ConfirmDialog.init "student-bulk-dialog"
     , counter = 0
     }
+
+
+loadGroups : Context -> Cmd Msg
+loadGroups context =
+    Ui.get context.settings "/api/groups" Api.People.groupsDecoder GotGroups
 
 
 {-| The route was entered, or its address changed: put the filters and the list where the
@@ -135,7 +142,7 @@ enter context query model =
     ( { next | viewsAsked = True }
     , Cmd.batch
         [ cmd
-        , Ui.get context.settings "/api/groups" Api.People.groupsDecoder GotGroups
+        , loadGroups context
         , if model.viewsAsked then
             Cmd.none
 
@@ -165,18 +172,11 @@ update context msg model =
                 Nothing ->
                     ( model, Cmd.none, Unauthorized )
 
-        GotGroups (Ok groups) ->
-            ( { model | groups = groups }, Cmd.none, NoEffect )
+        GotGroups result ->
+            Ui.settle model.groups result |> (\( groups, effect ) -> ( { model | groups = groups }, Cmd.none, effect ))
 
-        GotGroups (Err failure) ->
-            ( model
-            , Cmd.none
-            , if failure.status == 401 then
-                Unauthorized
-
-              else
-                NoEffect
-            )
+        RetryGroups ->
+            ( { model | groups = Remote.refresh model.groups }, loadGroups context, NoEffect )
 
         YearChosen year ->
             toAddress { model | filters = Filters.setYear year model.filters }
@@ -235,7 +235,7 @@ update context msg model =
                         SavedViews.active views
                             |> Maybe.map .rule
                             |> Maybe.withDefault Rule.emptyGroup
-                            |> Filters.fromRule locale model.groups
+                            |> Filters.fromRule locale (Remote.withDefault [] model.groups)
                             |> Filters.allowed (rights context)
 
                     ( next, _, effect ) =
@@ -260,7 +260,7 @@ update context msg model =
                 usable view_ =
                     let
                         asked =
-                            Filters.fromRule (Settings.locale context.settings) model.groups view_.rule
+                            Filters.fromRule (Settings.locale context.settings) (Remote.withDefault [] model.groups) view_.rule
                     in
                     Filters.allowed (rights context) asked == asked
             in
@@ -404,7 +404,7 @@ askConfirm context opener action target count model =
         label =
             case action of
                 MoveTo id ->
-                    People.actionText locale (model.groups |> List.filter (\g -> g.id == id) |> List.head |> Maybe.map .name |> Maybe.withDefault "")
+                    People.actionText locale (Remote.withDefault [] model.groups |> List.filter (\g -> g.id == id) |> List.head |> Maybe.map .name |> Maybe.withDefault "")
 
                 SetStatus status ->
                     People.actionText locale status
@@ -412,7 +412,7 @@ askConfirm context opener action target count model =
         note =
             case target of
                 Matching m ->
-                    People.matchingNote locale (Filters.describe locale model.groups m.filters)
+                    People.matchingNote locale (Filters.describe locale (Remote.withDefault [] model.groups) m.filters)
 
                 Picked _ ->
                     ""
@@ -566,7 +566,8 @@ bulkButtons context model =
     [ Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignEnd ]
         ([ Select.view BulkGroupMsg
             [ Select.label (People.bulkGroupLabel locale)
-            , Select.options (List.map (\g -> Select.option g.id g.name) model.groups)
+            , Select.remote (Remote.map (List.map (\g -> Select.option g.id g.name)) model.groups)
+            , Select.onRetry RetryGroups
             , Select.clearable
             , Select.size Theme.Small
             , Select.settings settings
@@ -697,7 +698,8 @@ view context model =
                     Html.text ""
                 , Select.view GroupMsg
                     [ Select.label (People.filterGroup locale)
-                    , Select.options (List.map (\g -> Select.option g.id g.name) model.groups)
+                    , Select.remote (Remote.map (List.map (\g -> Select.option g.id g.name)) model.groups)
+                    , Select.onRetry RetryGroups
                     , Select.clearable
                     , Select.settings settings
                     ]

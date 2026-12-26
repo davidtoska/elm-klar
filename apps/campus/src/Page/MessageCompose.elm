@@ -11,6 +11,7 @@ import Api.Messages as Messages exposing (Choices, Count, Message, Node)
 import Context exposing (Context)
 import Html exposing (Html)
 import Json.Encode as Encode
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -51,12 +52,17 @@ type alias Model =
     , sent : Maybe Message
     , busy : Bool
     , failure : Maybe Api.Failure
+    , theirs : Maybe Message
     , keys : Api.Keys
     }
 
 
 type Msg
     = GotChoices (Result Api.Failure Choices)
+    | RetryChoices
+    | RetryCount
+    | LoadAgain
+    | Focused
     | SubjectInput String
     | SubjectNbInput String
     | BodyMsg MarkdownEditor.Msg
@@ -99,10 +105,16 @@ init context nonce draft students =
       , sent = Nothing
       , busy = False
       , failure = Nothing
+      , theirs = Nothing
       , keys = Api.initKeys nonce
       }
-    , Ui.get context.settings "/api/messages/audiences" Messages.choicesDecoder GotChoices
+    , loadChoices context
     )
+
+
+loadChoices : Context -> Cmd Msg
+loadChoices context =
+    Ui.get context.settings "/api/messages/audiences" Messages.choicesDecoder GotChoices
 
 
 nodeKey : Node -> String
@@ -281,6 +293,27 @@ update context msg model =
                 _ ->
                     ( { model | choices = choices }, Cmd.none, effect )
 
+        RetryChoices ->
+            ( { model | choices = Remote.refresh model.choices }, loadChoices context, NoEffect )
+
+        RetryCount ->
+            askCount context model |> (\( next, cmd ) -> ( next, cmd, NoEffect ))
+
+        LoadAgain ->
+            case model.theirs of
+                Just draft ->
+                    let
+                        ( next, cmd ) =
+                            init context "" (Just draft) []
+                    in
+                    ( { next | keys = model.keys }, Cmd.batch [ cmd, Klar.focus "message-subject" Focused ], NoEffect )
+
+                Nothing ->
+                    ( model, Cmd.none, NoEffect )
+
+        Focused ->
+            ( model, Cmd.none, NoEffect )
+
         SubjectInput value ->
             ( { model | subject = value }, Cmd.none, NoEffect )
 
@@ -414,7 +447,7 @@ failed model failure =
         ( dialog, cmd ) =
             ConfirmDialog.close model.dialog
     in
-    ( { model | busy = False, failure = Just failure, dialog = dialog, keys = Api.settleKey (Err failure) model.keys }
+    ( { model | busy = False, failure = Just failure, theirs = Api.current Messages.messageDecoder failure, dialog = dialog, keys = Api.settleKey (Err failure) model.keys }
     , Cmd.map DialogMsg cmd
     , if failure.status == 401 then
         Unauthorized
@@ -517,6 +550,11 @@ view context model =
 
             Nothing ->
                 Html.text ""
+        , if model.theirs == Nothing then
+            Html.text ""
+
+          else
+            Ui.loadAgain settings { name = "message", onLoad = LoadAgain }
         , Layout.stack [ Layout.gap 3 ]
             [ TextInput.view
                 [ TextInput.id "message-subject"
@@ -543,7 +581,8 @@ view context model =
             , TreeSelect.view TreeMsg
                 [ TreeSelect.label (text locale "Mottakere" "Audience")
                 , TreeSelect.required
-                , TreeSelect.nodes (model.choices |> Remote.toMaybe |> Maybe.map (treeNodes locale) |> Maybe.withDefault [])
+                , TreeSelect.remote (Remote.map (treeNodes locale) model.choices)
+                , TreeSelect.onRetry RetryChoices
                 , TreeSelect.valueText (labelOf locale model.choices)
                 , TreeSelect.placeholder (text locale "Velg trinn, klasser eller grupper" "Choose years, groups or sections")
                 , TreeSelect.errorMaybe (field "audience")
@@ -551,6 +590,12 @@ view context model =
                 ]
                 model.audience
             , Alert.view [ Alert.tone Theme.Info, Alert.id "message-count", Alert.polite, Alert.settings settings ] (countSentence locale model.count)
+            , case model.count of
+                Remote.Failed _ ->
+                    Layout.row [] [ Button.view [ Button.secondary, Button.small, Button.id "message-count-retry", Button.onClick RetryCount, Button.settings settings ] (text locale "Tell på nytt" "Count again") ]
+
+                _ ->
+                    Html.text ""
             , Text.heading (text locale "Norsk versjon (valgfri)" "Norwegian version (optional)")
             , Text.secondary (text locale "Foresatte som har norsk som språk får denne versjonen når den er skrevet." "Guardians whose language is Norwegian get this version when it is written.")
             , TextInput.view

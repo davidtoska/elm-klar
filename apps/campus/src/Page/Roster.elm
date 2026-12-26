@@ -45,6 +45,7 @@ type alias Model =
     , table : Table.State Int
     , busy : Bool
     , failure : Maybe String
+    , stale : Bool
     , keys : Api.Keys
     }
 
@@ -80,6 +81,7 @@ init context nonce id =
       , table = Table.init "roster-verdicts"
       , busy = False
       , failure = Nothing
+      , stale = False
       , keys = Api.initKeys nonce
       }
     , load context id
@@ -208,6 +210,7 @@ update context msg model =
                 , ready = False
                 , verdicts = Nothing
                 , failure = Nothing
+                , stale = False
                 , fieldErrors = Dict.empty
               }
             , load context model.id
@@ -340,6 +343,7 @@ failed context failure model =
 
             else
                 Just (Api.reason (Settings.locale context.settings) failure)
+        , stale = failure.status == 409 && failure.code == "conflict"
         , fieldErrors = failure.fields
       }
     , Cmd.none
@@ -481,6 +485,11 @@ editor context model =
 
         Nothing ->
             Html.text ""
+    , if model.stale then
+        Ui.loadAgain settings { name = "roster", onLoad = Reload }
+
+      else
+        Html.text ""
     , Card.view [ Card.title (say "Elever" "Students" locale), Card.headingLevel 2 ]
         [ Layout.stack [ Layout.gap 3 ]
             [ Select.view GroupMsg

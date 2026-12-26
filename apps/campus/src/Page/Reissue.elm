@@ -63,15 +63,22 @@ saving model =
     Submission.status (Form.submission model.form) == FormLayout.Submitting
 
 
-update : Context -> Card -> Msg -> Model -> ( Model, Cmd Msg, Effect )
+{-| The Bool is true when somebody else changed the card first: the page reads it again, and the next save is for
+the card as it is then.
+-}
+update : Context -> Card -> Msg -> Model -> ( Model, Cmd Msg, ( Effect, Bool ) )
 update context card msg model =
+    let
+        quiet =
+            ( NoEffect, False )
+    in
     case msg of
         DrawerMsg inner ->
             let
                 ( drawer, cmd ) =
                     Drawer.update inner model.drawer
             in
-            ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, NoEffect )
+            ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, quiet )
 
         FormMsg inner ->
             let
@@ -94,19 +101,19 @@ update context card msg model =
                             form
               }
             , Cmd.map FormMsg cmd
-            , NoEffect
+            , quiet
             )
 
         Close ->
             if saving model then
-                ( model, Cmd.none, NoEffect )
+                ( model, Cmd.none, quiet )
 
             else
                 let
                     ( drawer, cmd ) =
                         Drawer.close model.drawer
                 in
-                ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, NoEffect )
+                ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, quiet )
 
         Save ->
             let
@@ -128,12 +135,12 @@ update context card msg model =
                         }
             in
             if saving model then
-                ( model, Cmd.none, NoEffect )
+                ( model, Cmd.none, quiet )
 
             else
                 ( { model | form = attempt.state, keys = keys }
                 , Cmd.batch [ Cmd.map FormMsg attempt.cmd, attempt.request |> Maybe.map send |> Maybe.withDefault Cmd.none ]
-                , NoEffect
+                , quiet
                 )
 
         Saved ticket result ->
@@ -151,17 +158,19 @@ update context card msg model =
                 Ok next ->
                     ( settled
                     , Cmd.map FormMsg cmd
-                    , GoToAnnounce (Route.href (Route.ReportCard next.id)) (tx "Vitnemålet er utstedt på nytt" "Report card reissued") (next.studentName ++ ", " ++ next.term)
+                    , ( GoToAnnounce (Route.href (Route.ReportCard next.id)) (tx "Vitnemålet er utstedt på nytt" "Report card reissued") (next.studentName ++ ", " ++ next.term), False )
                     )
 
                 Err failure ->
                     ( settled
                     , Cmd.map FormMsg cmd
-                    , if failure.status == 401 then
-                        Unauthorized
+                    , ( if failure.status == 401 then
+                            Unauthorized
 
-                      else
-                        NoEffect
+                        else
+                            NoEffect
+                      , failure.status == 409
+                      )
                     )
 
 

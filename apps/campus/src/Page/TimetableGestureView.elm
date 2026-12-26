@@ -158,6 +158,7 @@ modal context model =
                     [ Select.label (tx "Gruppe" "Section")
                     , Select.serverSearch
                     , Select.remote model.found
+                    , Select.onRetry RetrySections
                     , Select.settings settings
                     ]
                     model.sections
