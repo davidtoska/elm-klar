@@ -203,12 +203,49 @@ func (c *Ctx) checkUser(b *userBody, id int64) error {
 	return f.Err()
 }
 
-func (c *Ctx) writeUserTeams(id int64, rows []userTeamIn) error {
+// writeUserTeams replaces the teams of a person. The members of a team are edited from the team too, so a team that
+// gains or loses the person, or its lead, gets a new version: whoever has it open meets a conflict.
+func (c *Ctx) writeUserTeams(id int64, old []UserTeam, rows []userTeamIn) error {
+	was, is := map[int64]bool{}, map[int64]bool{}
+	for _, t := range old {
+		was[t.ID] = t.IsLead
+	}
+	for _, t := range rows {
+		is[t.TeamID] = t.IsLead
+	}
+	if err := c.newVersions("teams", changedKeys(was, is)); err != nil {
+		return err
+	}
 	if _, err := c.DB.Exec(`DELETE FROM team_members WHERE user_id=?`, id); err != nil {
 		return err
 	}
 	for _, t := range rows {
 		if _, err := c.DB.Exec(`INSERT INTO team_members(team_id,user_id,is_lead) VALUES(?,?,?)`, t.TeamID, id, t.IsLead); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// changedKeys is the keys that only one of the sides has, or that have another value there.
+func changedKeys(was, is map[int64]bool) []int64 {
+	out := []int64{}
+	for id, lead := range was {
+		if now, ok := is[id]; !ok || now != lead {
+			out = append(out, id)
+		}
+	}
+	for id := range is {
+		if _, ok := was[id]; !ok {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (c *Ctx) newVersions(table string, ids []int64) error {
+	for _, id := range ids {
+		if _, err := c.DB.Exec(`UPDATE `+table+` SET version=version+1 WHERE id=?`, id); err != nil {
 			return err
 		}
 	}
@@ -229,7 +266,7 @@ func (s *Server) createUser(c *Ctx) (any, error) {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	if err = c.writeUserTeams(id, b.Teams); err != nil {
+	if err = c.writeUserTeams(id, nil, b.Teams); err != nil {
 		return nil, err
 	}
 	if err = c.Audit("user.create", "user", id, "Created user "+b.Name, []klar.Change{
@@ -293,7 +330,7 @@ func (s *Server) updateUser(c *Ctx) (any, error) {
 	if _, err = c.DB.Exec(`UPDATE users SET name=?,email=?,role=?,title=?,time_zone=?,version=version+1 WHERE id=?`, b.Name, b.Email, b.Role, b.Title, b.TimeZone, id); err != nil {
 		return nil, err
 	}
-	if err = c.writeUserTeams(id, b.Teams); err != nil {
+	if err = c.writeUserTeams(id, old.Teams, b.Teams); err != nil {
 		return nil, err
 	}
 	changes := []klar.Change{}
@@ -340,7 +377,7 @@ func (s *Server) deactivateUser(c *Ctx) (any, error) {
 			return nil, c.Fail(409, "lastAdmin", "This is the last admin and cannot be deactivated.", "Dette er den siste administratoren og kan ikke deaktiveres.")
 		}
 	}
-	if _, err = c.DB.Exec(`UPDATE users SET active=0,version=version+1 WHERE id=?`, id); err != nil {
+	if err = c.setActive(id, false); err != nil {
 		return nil, err
 	}
 	if err = klar.EndSessions(c.DB, id); err != nil {
@@ -366,13 +403,22 @@ func (s *Server) activateUser(c *Ctx) (any, error) {
 	if u.Active {
 		return nil, c.Fail(409, "active", "This person is already active.", "Denne personen er allerede aktiv.")
 	}
-	if _, err = c.DB.Exec(`UPDATE users SET active=1,version=version+1 WHERE id=?`, id); err != nil {
+	if err = c.setActive(id, true); err != nil {
 		return nil, err
 	}
 	if err = c.Audit("user.activate", "user", id, "Activated user "+u.Name, []klar.Change{{Field: "active", From: false, To: true}}); err != nil {
 		return nil, err
 	}
 	return c.loadUserRow(id)
+}
+
+// setActive closes or opens an account. A team lists its active people only, so the person's teams have changed too.
+func (c *Ctx) setActive(id int64, active bool) error {
+	if _, err := c.DB.Exec(`UPDATE users SET active=?,version=version+1 WHERE id=?`, active, id); err != nil {
+		return err
+	}
+	_, err := c.DB.Exec(`UPDATE teams SET version=version+1 WHERE id IN (SELECT team_id FROM team_members WHERE user_id=?)`, id)
+	return err
 }
 
 type membersBody struct {
@@ -452,7 +498,18 @@ func (s *Server) putTeamMembers(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if _, err = c.DB.Exec(`UPDATE teams SET version=version+1 WHERE id=?`, id); err != nil {
+	was, is := map[int64]bool{}, map[int64]bool{}
+	for _, m := range old.Members {
+		was[m.UserID] = m.IsLead
+	}
+	for _, m := range b.Members {
+		is[m.UserID] = m.IsLead
+	}
+	// the teams of a person are edited from the person too
+	if err = c.newVersions("users", changedKeys(was, is)); err != nil {
+		return nil, err
+	}
+	if err = c.newVersions("teams", []int64{id}); err != nil {
 		return nil, err
 	}
 	after, err := allTeams(c.DB)

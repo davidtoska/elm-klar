@@ -206,3 +206,62 @@ func TestRolesMatrix(t *testing.T) {
 		t.Fatalf("admins: %d", len(users.Items))
 	}
 }
+
+// TestMembershipVersions (pulse-g2-1): who is in a team is written from the team and from the person. Each save has to
+// be a conflict for whoever has the other side open, or it is undone without a word.
+func TestMembershipVersions(t *testing.T) {
+	t.Parallel()
+	x := newTestServer(t)
+	teams := answerTeams(t, x)
+	team := func(i int) map[string]any { return answerTeams(t, x)[i] }
+	path := "/api/teams/" + itoa(int(teams[0]["id"].(float64))) + "/members"
+	membersOf := func(from map[string]any) []any {
+		out := []any{}
+		for _, m := range from["members"].([]any) {
+			out = append(out, map[string]any{"userId": m.(map[string]any)["userId"], "isLead": m.(map[string]any)["isLead"]})
+		}
+		return out
+	}
+	version := func(row map[string]any) float64 { return row["version"].(float64) }
+	stale := func(what string, before map[string]any) {
+		t.Helper()
+		if w := x.send("admin", "PUT", path, map[string]any{"members": membersOf(before), "version": before["version"]}); w.Code != 409 {
+			t.Fatalf("%s: a save of the team as it was is %d, want 409", what, w.Code)
+		}
+	}
+	w := x.send("admin", "POST", "/api/users", map[string]any{"name": "Membership Test", "email": "membership@brygga.example", "role": "engineer", "title": "", "timeZone": "Europe/Oslo", "teams": []any{}})
+	expect(t, w, 201)
+	id := int64(asMap(t, w)["id"].(float64))
+
+	before, other := team(0), team(1)
+	edit := x.userBodyOf(id)
+	edit["teams"] = []any{map[string]any{"teamId": teams[0]["id"], "isLead": false}}
+	expect(t, x.send("admin", "PUT", userPath(id), edit), 200)
+	stale("added from the person", before)
+	if version(team(1)) != version(other) {
+		t.Fatal("a team the person was not in has a new version")
+	}
+	before = team(0)
+	edit = x.userBodyOf(id)
+	edit["teams"], edit["title"] = []any{map[string]any{"teamId": teams[0]["id"], "isLead": false}}, "Another title"
+	expect(t, x.send("admin", "PUT", userPath(id), edit), 200)
+	if version(team(0)) != version(before) {
+		t.Fatal("a new title gave the team a new version")
+	}
+	expect(t, x.send("admin", "POST", userPath(id)+"/deactivate", nil), 200)
+	stale("deactivated", before)
+	before = team(0)
+	expect(t, x.send("admin", "POST", userPath(id)+"/activate", nil), 200)
+	stale("activated", before)
+
+	edit = x.userBodyOf(id)
+	left := []any{}
+	for _, m := range membersOf(team(0)) {
+		if int64(m.(map[string]any)["userId"].(float64)) != id {
+			left = append(left, m)
+		}
+	}
+	expect(t, x.send("admin", "PUT", path, map[string]any{"members": left, "version": team(0)["version"]}), 200)
+	edit["teams"] = []any{map[string]any{"teamId": teams[0]["id"], "isLead": false}}
+	expect(t, x.send("admin", "PUT", userPath(id), edit), 409)
+}

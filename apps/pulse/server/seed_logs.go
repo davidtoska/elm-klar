@@ -76,10 +76,31 @@ type logSource struct {
 	hostName map[string]int64
 }
 
+// loadLogSource is what new lines are written for: the live services that have a host.
 func loadLogSource(db DB) (*logSource, error) {
+	src, err := logSourceOf(db, `WHERE archived_at IS NULL`)
+	if err != nil {
+		return nil, err
+	}
+	kept := src.services[:0]
+	for _, s := range src.services {
+		if len(s.hosts) > 0 {
+			kept = append(kept, s)
+			src.total += s.weight
+		}
+	}
+	src.services = kept
+	return src, nil
+}
+
+// loggedSource is what a search may ask for: every service, since the lines of an archived one are still there and a
+// new one without a host has none yet.
+func loggedSource(db DB) (*logSource, error) { return logSourceOf(db, "") }
+
+func logSourceOf(db DB, which string) (*logSource, error) {
 	src := &logSource{hostName: map[string]int64{}}
 	byID := map[int64]int{}
-	rows, err := db.Query(`SELECT id,key,tier FROM services WHERE archived_at IS NULL ORDER BY id`)
+	rows, err := db.Query(`SELECT id,key,tier FROM services ` + which + ` ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -112,14 +133,6 @@ func loadLogSource(db DB) (*logSource, error) {
 			src.hostName[name] = id
 		}
 	}
-	kept := src.services[:0]
-	for _, s := range src.services {
-		if len(s.hosts) > 0 {
-			kept = append(kept, s)
-			src.total += s.weight
-		}
-	}
-	src.services = kept
 	return src, hosts.Err()
 }
 

@@ -176,3 +176,20 @@ test('J2 narrow: at 390 px the pane stacks, the table shows three columns and no
     await page.send('Emulation.clearDeviceMetricsOverride');
   }
 });
+
+test('pulse-g2-2: Only on a line of an archived service shows its lines', { timeout: 90000 }, async () => {
+  await signInAs('ingrid.solberg@brygga.example', 'pulse-admin-1');
+  assert.equal(await page.evaluate("fetch('/api/services/event-bus', { method: 'DELETE', headers: { 'Idempotency-Key': 'g2-2' } }).then(r => r.status)"), 204);
+  await signInAs('aisha.rahman@brygga.example', 'pulse-engineer-1');
+  page.errors.length = 0;
+  await open('/logs');
+  await mark('Array.from(document.querySelectorAll("main tbody tr")).find(r => r.getClientRects().length && /(^|\\s)event-bus(\\s|$)/.test(r.innerText))');
+  await page.click('[data-t="1"]');
+  await mark('Array.from(document.querySelectorAll("[role=tab]")).find(e => e.textContent.trim() === "Fields")');
+  await page.click('[data-t="1"]');
+  await page.click('#only-service');
+  await page.wait('location.search.includes("event-bus")', 'the filter in the address');
+  await page.wait('(rows => rows.length > 0 && rows.every(r => /(^|\\s)event-bus(\\s|$)/.test(r.innerText)))(Array.from(document.querySelectorAll("main .klar-table__scroll tbody tr")).filter(r => r.getClientRects().length && r.innerText.trim() !== ""))', 'only lines of the archived service');
+  assert.ok(!(await page.evaluate('document.body.innerText')).includes('was not understood'));
+  assert.deepEqual(page.errors.filter((e) => /422/.test(JSON.stringify(e))), []);
+});

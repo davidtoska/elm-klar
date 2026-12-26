@@ -102,7 +102,7 @@ func (c *Ctx) millisParam(l *filter, name string, fallback int64) int64 {
 
 // readLogRequest reads the range and the filters; a problem is a 422 with the parameter names.
 func (c *Ctx) readLogRequest(l *filter) (*logRequest, error) {
-	src, err := loadLogSource(c.DB)
+	src, err := loggedSource(c.DB)
 	if err != nil {
 		return nil, err
 	}
@@ -461,7 +461,7 @@ func (s *Server) traceLines(c *Ctx) (any, error) {
 func (s *Server) tailLogs(c *Ctx) (any, error) {
 	l := &filter{}
 	after := c.millisParam(l, "after", -1)
-	src, err := loadLogSource(c.DB)
+	src, err := loggedSource(c.DB)
 	if err != nil {
 		return nil, err
 	}

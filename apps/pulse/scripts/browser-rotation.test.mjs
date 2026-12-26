@@ -213,3 +213,157 @@ test('X15 who may: a lead cannot change another team\'s schedule, and the other 
   await page.wait('!!document.getElementById("schedule-form")', 'the form for the administrator');
   s.clean();
 });
+
+// Two people save the same thing, and nobody's change is lost without a word (pulse-g2-1): the members of a team, seen
+// from the team and from the person; an incident's title; a panel's query. The notice has to be seen where the person
+// stands, and a second press must not undo what the other person did.
+const wordsOf = (id) => page.evaluate(`document.getElementById(${JSON.stringify(id)}).innerText.replace(/\\s+/g, ' ')`);
+// The two lists of the chooser: the people, and those in the team.
+const list = (n) => `document.querySelectorAll('#team-members-group [role=listbox]')[${n}]`;
+const inTeam = () => page.evaluate(`${list(1)}.innerText`);
+
+async function move(name, from) {
+  await page.click(await s.mark(`Array.from(${list(from)}?.querySelectorAll('[role=option]') ?? []).find(o => o.innerText.includes(${JSON.stringify(name)}))`, `${name} in the list`));
+  await s.press('button', from === 1 ? 'Move selected to “People”' : 'Move selected to “In the team”');
+  await page.wait(`${list(1 - from)}.innerText.includes(${JSON.stringify(name)})`, `${name} moved`);
+}
+
+const teamOf = async (as, key) => (await as('GET', '/teams')).body.items.find((t) => t.key === key);
+const names = async (as, key) => (await teamOf(as, key)).members.map((m) => m.name).sort();
+async function putMembers(as, key, change) {
+  const team = await teamOf(as, key);
+  const saved = await as('PUT', `/teams/${team.id}/members`, { version: team.version, members: change(team.members).map((m) => ({ userId: m.userId ?? m.id, isLead: m.isLead ?? false })) });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+}
+
+test('pulse-g2-1: a team somebody else changed: the notice is seen and says what they did, and the next Save keeps it', { timeout: 200000 }, async () => {
+  await s.signIn('admin');
+  const other = await s.other('admin');
+  try {
+    for (const [key, name, width, height] of [['payments', 'Payments', 390, 844], ['platform', 'Platform', 1280, 700]]) {
+      await page.setViewport(width, height, { mobile: width === 390 });
+      await s.open('/admin/teams');
+      await page.click(`#team-${key}`);
+      await s.see(`Members of ${name}`);
+      const before = await names(other, key);
+      const outside = (await other('GET', '/users?active=1&pageSize=200')).body.items.filter((u) => !before.includes(u.name));
+      const [theyAdd, iAdd] = outside;
+      const members = (await teamOf(other, key)).members;
+      const [iRemove, theyRemove] = [members.at(-1).name, members.at(-2).name];
+      await move(iRemove, 1);
+      await move(iAdd.name, 0);
+      await putMembers(other, key, (all) => [...all.filter((m) => m.name !== theyRemove).map((m, i) => ({ ...m, isLead: m.isLead || i === 0 })), { ...theyAdd, isLead: true }]);
+      const theirs = await names(other, key);
+      await page.click('#team-save');
+      await inView('team-problem');
+      const words = await wordsOf('team-problem');
+      assert.match(words, /Someone else changed this team first/);
+      assert.ok(words.includes(`Added: ${theyAdd.name} (lead)`) && words.includes(`Removed: ${theyRemove}`), words);
+      assert.deepEqual(await names(other, key), theirs, 'nothing is saved yet');
+      const shown = await inTeam();
+      assert.ok(shown.includes(theyAdd.name) && shown.includes(iAdd.name) && !shown.includes(theyRemove) && !shown.includes(iRemove), shown);
+      await page.click('#team-save');
+      await s.see(`Saved the members of ${name}.`);
+      assert.deepEqual(await names(other, key), [...theirs.filter((n) => n !== iRemove), iAdd.name].sort(), 'both people\'s changes');
+      assert.equal((await teamOf(other, key)).members.find((m) => m.name === theyAdd.name).isLead, true, 'the lead they set');
+      assert.equal(await page.evaluate('!!document.getElementById("team-problem")'), false, 'the notice is over');
+    }
+  } finally {
+    await page.setViewport(1280, 900, {});
+  }
+  s.clean(/status of 409/);
+});
+
+test('pulse-g2-1: a team changed from a person\'s page meanwhile, and a person changed from the team\'s', { timeout: 150000 }, async () => {
+  await s.signIn('admin');
+  const other = await s.other('admin');
+  // the person is added to the team on the person's own page
+  await s.open('/admin/teams');
+  await page.click('#team-checkout');
+  await s.see('Members of Checkout');
+  const team = await teamOf(other, 'checkout');
+  await move(team.members.at(-1).name, 1);
+  const { id } = (await other('GET', '/users?active=1&pageSize=200')).body.items.find((u) => !team.members.some((m) => m.userId === u.id));
+  const outside = (await other('GET', `/users/${id}`)).body;
+  const teamsOf = (u) => u.teams.map((t) => ({ teamId: t.id, isLead: t.isLead }));
+  const put = (u, teams) => other('PUT', `/users/${u.id}`, { name: u.name, email: u.email, role: u.role, title: u.title, timeZone: u.timeZone, teams, version: u.version });
+  const added = await put(outside, [...teamsOf(outside), { teamId: team.id, isLead: false }]);
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  await page.click('#team-save');
+  await inView('team-problem');
+  assert.ok((await wordsOf('team-problem')).includes(`Added: ${outside.name}`));
+  await page.click('#team-save');
+  await s.see('Saved the members of Checkout.');
+  assert.ok((await names(other, 'checkout')).includes(outside.name), 'still in the team');
+  // the person is taken out of the team on the team's page while their own page is open
+  await s.open(`/admin/users/${outside.id}/edit`);
+  await page.wait('!!document.getElementById("user-save")', 'the form');
+  await putMembers(other, 'checkout', (all) => all.filter((m) => m.name !== outside.name));
+  await s.fill('Job title', 'Conflict tester');
+  await page.click('#user-save');
+  await inView('user-conflict');
+  await s.press('button', 'Apply resolved values');
+  await s.see(`Saved ${outside.name}`);
+  assert.equal((await names(other, 'checkout')).includes(outside.name), false, 'still out of the team');
+  s.clean(/status of 409/);
+});
+
+test('pulse-g2-1: an incident somebody else renamed while the title was edited is not renamed back without a word', { timeout: 150000 }, async () => {
+  await s.signIn('engineer');
+  const other = await s.other('lead');
+  const made = (await s.call('POST', '/incidents', { title: 'Slow checkout', severity: 'sev3', serviceKey: 'checkout' })).body;
+  const title = async () => (await other('GET', `/incidents/${made.number}`)).body.title;
+  const rename = async (to) => assert.equal((await other('PATCH', `/incidents/${made.number}`, { title: to, version: (await other('GET', `/incidents/${made.number}`)).body.version })).status, 200);
+  await s.open(`/incidents/${made.number}`);
+  await page.click('#incident-title-display');
+  await page.text('#incident-title', 'Checkout is slow in Norway');
+  await rename('Checkout times out');
+  await page.key('Enter');
+  await s.see('Someone else renamed it first: It is now “Checkout times out”.');
+  assert.equal(await title(), 'Checkout times out');
+  // knowing it, the person may still choose their own
+  await s.press('button', 'Try again');
+  await page.wait('document.querySelector("h1").innerText.includes("Checkout is slow in Norway")', 'the title in the header');
+  assert.equal(await title(), 'Checkout is slow in Norway');
+  // and cancel keeps theirs
+  await page.click('#incident-title-display');
+  await page.text('#incident-title', 'Checkout fails');
+  await rename('Payments are declined');
+  await page.key('Enter');
+  await s.see('Someone else renamed it first: It is now “Payments are declined”.');
+  await s.press('button', 'Cancel');
+  await page.wait('document.getElementById("incident-title-display").innerText.includes("Payments are declined")', 'their title in the field');
+  assert.equal(await title(), 'Payments are declined');
+  // a change of something else is no reason to lose the title
+  await page.click('#incident-title-display');
+  await page.text('#incident-title', 'Checkout fails');
+  const { version } = (await other('GET', `/incidents/${made.number}`)).body;
+  assert.equal((await other('PATCH', `/incidents/${made.number}`, { severity: 'sev2', version })).status, 200);
+  await page.key('Enter');
+  await s.see('The title is as it was. Try again to save yours.');
+  await s.press('button', 'Try again');
+  await page.wait('document.querySelector("h1").innerText.includes("Checkout fails")', 'the own title in the header');
+  assert.equal((await other('GET', `/incidents/${made.number}`)).body.severity, 'sev2', 'and their severity');
+  s.clean(/status of 409/);
+});
+
+test('pulse-g2-1: a panel somebody else gave another query is not overwritten without a word', { timeout: 150000 }, async () => {
+  await s.signIn('admin');
+  const other = await s.other('admin');
+  const row = (await other('GET', '/dashboards')).body.items[0];
+  const read = async () => (await other('GET', `/dashboards/${row.id}`)).body;
+  const before = await read();
+  await s.open(`/dashboards/${row.id}/edit`);
+  await page.click(await s.mark(`Array.from(document.querySelectorAll('main a[href*="/explore?"]')).find(a => a.getClientRects().length)`, 'the way to the query of a panel'));
+  await page.wait('!!document.getElementById("update-panel")', 'the explorer for the panel');
+  const id = Number(await page.evaluate('new URLSearchParams(location.search).get("panel")'));
+  const panel = before.panels.find((p) => p.id === id);
+  const metric = panel.metric === 'latency_p95' ? 'request_rate' : 'latency_p95';
+  const body = { title: before.title, description: before.description, version: before.version, panels: before.panels.map((p) => (p.id === id ? { ...p, metric } : p)) };
+  const saved = await other('PUT', `/dashboards/${row.id}`, body);
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  await page.click('#update-panel');
+  await s.see('Someone else changed the query of this panel first.');
+  assert.equal((await read()).panels.find((p) => p.id === id).metric, metric, 'their query stands');
+  s.clean(/status of 409/);
+});

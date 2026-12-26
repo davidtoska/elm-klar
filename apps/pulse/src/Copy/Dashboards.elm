@@ -1,4 +1,4 @@
-module Copy.Dashboards exposing (added, aggregation, aggregationName, back, backToView, cancel, columns, conflict, create, created, dashboard, delete, deleteBody, deleteTitle, deleted, description, didDescription, didRemove, didRename, didReorder, didSpan, didTitle, edit, editQuery, editQueryOf, editing, empty, emptyBody, explore, exploreLead, filterService, groupLabel, groupName, keepMine, kindLabel, kindName, latestValue, lead, lengthPanel, lengthTitle, loadCritical, loadHigh, loadNormal, meanOver, metricLabel, metricName, newDashboard, noDashboards, noDashboardsBody, noServices, noneOfYours, oneNumber, openExplorer, openPanel, owner, panelGone, panelTitle, panelTitleOf, panels, panelsAria, preview, rateNote, remove, save, saveTo, saved, scopeAria, shownOf, star, starShort, starred, team, title, titleBy, updatePanel, updated, updating, useTheirs, width)
+module Copy.Dashboards exposing (added, aggregation, aggregationName, back, backToView, cancel, columns, conflict, create, created, dashboard, delete, deleteBody, deleteTitle, deleted, description, didDescription, didRemove, didRename, didReorder, didSpan, didTitle, edit, editQuery, editQueryOf, editing, empty, emptyBody, explore, exploreLead, filterService, groupLabel, groupName, keepMine, kindLabel, kindName, latestValue, lead, lengthPanel, lengthTitle, loadCritical, loadHigh, loadNormal, meanOver, metricLabel, metricName, newDashboard, noDashboards, noDashboardsBody, noServices, noneOfYours, oneNumber, openExplorer, openPanel, owner, panelChanged, panelGone, panelTitle, panelTitleOf, panels, panelsAria, preview, rateNote, remove, save, saveTo, saved, scopeAria, shownOf, star, starShort, starred, team, title, titleBy, updatePanel, updated, updating, useTheirs, width)
 
 {-| The words of the metricLabel explorer and the dashboards (screen 27).
 -}
@@ -70,6 +70,13 @@ updating l s t =
 panelGone : Locale -> String
 panelGone l =
     pick l "The panel is no longer on the dashboard. Save the query as a new panel instead." "Panelet finnes ikke lenger på dashbordet. Lagre spørringen som et nytt panel i stedet."
+
+
+{-| Met at `updatePanel`.
+-}
+panelChanged : Locale -> String
+panelChanged l =
+    pick l "Someone else changed the query of this panel first. Press Update panel again to put yours in its place, or open the dashboard to see theirs." "Noen andre endret spørringen i dette panelet først. Trykk Oppdater panelet igjen for å sette inn din, eller åpne dashbordet for å se deres."
 
 
 updated : Locale -> String -> String

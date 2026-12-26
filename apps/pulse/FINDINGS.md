@@ -378,3 +378,16 @@ The closing tester found four things (pulse-g1-1 to pulse-g1-4). All were real, 
 - g1-4 the arrow of a group on the status page follows the group. At the end of the list it is off and keeps the focus.
 
 Why the tests missed it: they typed the key, and the conflict tests waited for the notice to exist, not to be seen.
+
+## Second closing test of 26 Dec 2026
+
+A second closing tester found two things (pulse-g2-1 and pulse-g2-2). Both were real, and both are fixed:
+
+- g2-1 after a conflict the Teams page read the team's new version and kept the person's list, so the next Save removed whoever the other administrator had just added. The notice stood outside the window on a phone. The person's moves are done again on the members the team has now (`Membership.merge`; a person is in the team or not, so there is nothing to choose between), the notice says who was added, removed or made lead, and it gets the focus. A second Save keeps both.
+  - The same loss had a second way in, without any notice: members are saved from the team and from the person, and neither save gave the other side a new version. A person added on their own page was removed by the next save of the team, and the other way round. Both sides get a new version now (rule V in the plan), also when an account is closed or opened.
+  - The title of an incident: a conflict said that "someone else changed this incident", not that it was renamed, and the only way on was to type the title anew. It says what the title is now, with Try again and Cancel (`Page/Incident/Title.elm`).
+  - Update panel in the explorer: the second press wrote over the query somebody else gave the same panel. The first refusal says so now.
+  - Looked at and right: the service, rule and user forms compare every field they send; schedule, policy, postmortem, override, dashboard and status page ask which version to keep; silences and SLOs refuse until the dialog is opened again; the switches and bulk actions send only what was pressed.
+- g2-2 the log explorer knew only the services that new lines are written for, so `service is event-bus` was refused once it was archived, and so was a service that has no host yet. Searching knows every service and host (`loggedSource`), as the lines are still there; the same holds for the typed query, the tail and the export.
+
+Why the tests missed it: the conflict tests ended at the notice, and no test saved the same thing from two pages.

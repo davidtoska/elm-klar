@@ -357,7 +357,9 @@ last_seen, regressed)` written by the tick (rule V). `status` is `unresolved`,
 ### 3.2 State machines and rules
 
 - Rule V (who bumps `version`): only a write made by a person through a route that takes
-  a `version` bumps it. The tick, the evaluator, escalation and simulated responders
+  a `version` bumps it. Who is in a team is written from the team and from the person, so
+  such a save bumps both sides, but only the teams or people whose membership or lead changed;
+  closing or opening an account bumps the person's teams. The tick, the evaluator, escalation and simulated responders
   never do; what they write lives in side tables (`service_status`,
   `error_group_counters`, `alert_states`) or in columns no form edits
   (`incidents.escalation_level`, `next_escalation_at`, the four timestamps). On an
@@ -1109,7 +1111,9 @@ COMMON 1.10, 1.11. Field keys are JSON names; rows are `layers.1.members`,
 `alreadyAcknowledged`, `alertStillFiring`, `hasOpenIncident`, `alreadyRolledBack`,
 `notDraft`, `openComments`, `overlap` (as a 422 field), `wouldCycle` (422 field),
 `notYourTeam` (403). `ConflictResolver` is wired for the service form and the alert rule
-form; other editors show the conflict message with "Load latest" and keep the draft.
+form; other editors show the conflict message with "Load latest" and keep the draft. The members
+of a team are merged (`Membership.elm`): the notice says what the other person did, and the next
+Save keeps both.
 Because of rule V a `conflict` always means another person saved.
 
 ### 6.4 The tick (`ticker.go`, `simulate.go`)

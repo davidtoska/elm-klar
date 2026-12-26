@@ -295,6 +295,42 @@ func TestLogQueryAndRule(t *testing.T) {
 	}
 }
 
+// TestLogsOfArchivedService (pulse-g2-2): the lines of an archived service stay, so every way to ask for them does.
+func TestLogsOfArchivedService(t *testing.T) {
+	t.Parallel()
+	x := newTestServer(t)
+	host := ""
+	if err := x.store.db.QueryRow(`SELECT h.name FROM hosts h JOIN services s ON s.id=h.service_id JOIN logs l ON l.host_id=h.id WHERE s.key='event-bus' LIMIT 1`).Scan(&host); err != nil {
+		t.Fatal(err)
+	}
+	want := x.scalar(`SELECT COUNT(*) FROM logs l JOIN services s ON s.id=l.service_id WHERE s.key='event-bus'`)
+	expect(t, x.send("admin", "DELETE", "/api/services/event-bus", nil), 204)
+	for _, ask := range []string{
+		"rule=" + url.QueryEscape(ruleJSON("all", condJSON("service", "is", "event-bus"))),
+		"rule=" + url.QueryEscape(ruleJSON("all", condJSON("host", "is", host))),
+		"q=" + url.QueryEscape("service:event-bus"),
+		"q=" + url.QueryEscape("host:"+host),
+	} {
+		a, w := x.logs(logRange() + "&limit=20&" + ask)
+		expect(t, w, 200)
+		if len(a.Items) == 0 || a.Items[0].Service.Key != "event-bus" || (strings.Contains(ask, "service") && (a.Total == nil || *a.Total != want)) {
+			t.Fatalf("%s: %d lines, total %v, want %d", ask, len(a.Items), a.Total, want)
+		}
+		expect(t, x.get("engineer", "/api/logs/histogram?"+logRange()+"&"+ask), 200)
+		expect(t, x.get("engineer", "/api/logs/tail?"+ask), 200)
+	}
+	// nothing new is written for it
+	src, err := loadLogSource(x.store.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range src.services {
+		if s.key == "event-bus" {
+			t.Fatal("new lines are written for an archived service")
+		}
+	}
+}
+
 func TestLogContext(t *testing.T) {
 	t.Parallel()
 	x := newTestServer(t)

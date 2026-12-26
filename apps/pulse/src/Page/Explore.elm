@@ -407,7 +407,27 @@ update ctx msg model =
             )
 
         Updated (Err failure) ->
-            -- after a conflict the newest version is fetched, so pressing again changes only this panel of it
+            -- after a conflict the newest version is fetched, so pressing again changes only this panel of it; when it is
+            -- this panel's query that somebody else changed, they are told before they write over it
+            let
+                queryOf dashboard =
+                    model.target |> Maybe.andThen (\t -> List.filter (.id >> (==) t.panel) dashboard.panels |> List.head |> Maybe.map .query)
+
+                current =
+                    Maybe.andThen (D.decodeValue Dashboards.decoder >> Result.toMaybe) failure.current
+
+                sentence =
+                    case Maybe.map2 Tuple.pair current (targetPanel model) of
+                        Just ( now, ( _, seen ) ) ->
+                            if queryOf now /= Nothing && queryOf now /= Just seen.query then
+                                Copy.panelChanged l
+
+                            else
+                                failure.message
+
+                        Nothing ->
+                            failure.message
+            in
             ( { model | updating = False }
             , case model.target of
                 Just t ->
@@ -415,7 +435,7 @@ update ctx msg model =
 
                 Nothing ->
                     Cmd.none
-            , Teams.ended failure ++ [ Notify Theme.Danger failure.message ]
+            , Teams.ended failure ++ [ Notify Theme.Danger sentence ]
             )
 
 

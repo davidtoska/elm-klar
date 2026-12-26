@@ -356,10 +356,10 @@ Measured on 24 December 2026 on the code of slice Z2, on a machine with other bu
 | Incidents and audit in the full seed | 620; 30 000 | 545; 13 462 | **no**: 545 is what the episodes give; the audit rows of the history were cut (X2) |
 | Small seed | 600 log lines, under 1 s | 600 | yes |
 | Roles, permissions, demo users | 5, 36, 6 | 5, 36, 6; the per-record rule is `ownsTeam` | yes |
-| Go test functions; coverage | 140; 70 % | 225 (26 Dec); 80.4 % (25 Dec) | yes |
+| Go test functions; coverage | 140; 70 % | 227 (26 Dec); 80.4 % (25 Dec) | yes |
 | `go test ./server -short` | 20 s | 18.9 s once, 27 to 32 s with other builds running | on a quiet machine; see Speed |
-| elm-test | 40 | 197 (26 Dec) | yes |
-| Browser cases | 35, each file under 4 min | 151 in 24 files (26 Dec); the longest 2 min 44 s (roles) | yes |
+| elm-test | 40 | 200 (26 Dec) | yes |
+| Browser cases | 35, each file under 4 min | 156 in 24 files (26 Dec); the longest 2 min 44 s (roles) | yes |
 | All browser files together | 6 min | about 15 min | **no**: three times the planned cases, one at a time |
 | Speed | plan 6.7, COMMON 2.6 | see Speed at the full seed | all but `main.js` |
 | `main.js` | 3.5 MB | 7.0 MB, 1.15 MB with gzip | **no**: `elm make --optimize` without a minifier |

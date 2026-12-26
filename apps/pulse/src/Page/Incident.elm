@@ -42,6 +42,7 @@ import Page.Incident.Cards as Cards
 import Page.Incident.Events as Events
 import Page.Incident.Side as Side
 import Page.Incident.Status as Status exposing (Action(..))
+import Page.Incident.Title as Title
 import Page.Incident.Update as PublicUpdate
 import Route
 import Task
@@ -280,7 +281,7 @@ update ctx msg model =
                         ( { model
                             | detail = Remote.settle model.detail (Ok detail)
                             , metric = Remote.refresh model.metric |> loadingIfNew
-                            , title = syncTitle detail model.title
+                            , title = Title.sync detail model.title
                           }
                         , loadMetric ctx detail
                         , []
@@ -307,17 +308,19 @@ update ctx msg model =
 
         TitleMsg inner ->
             let
-                ( title, cmd ) =
+                ( edited, cmd ) =
                     InlineEdit.update inner model.title
 
-                starts =
-                    InlineEdit.isSaving title && not (InlineEdit.isSaving model.title)
+                ( title, toSend ) =
+                    Remote.toMaybe model.detail
+                        |> Maybe.map (\d -> Title.confirmed l d { before = model.title, after = edited })
+                        |> Maybe.withDefault ( edited, Nothing )
             in
             ( { model | title = title, counter = model.counter + 1 }
             , Cmd.batch
                 [ Cmd.map TitleMsg cmd
-                , case ( starts, InlineEdit.pending title, Remote.toMaybe model.detail ) of
-                    ( True, Just text, Just d ) ->
+                , case ( toSend, Remote.toMaybe model.detail ) of
+                    ( Just text, Just d ) ->
                         Api.send l "PATCH" ("/incidents/" ++ String.fromInt model.number) (keyed "title-") (Just (E.object [ ( "title", E.string text ), ( "version", E.int d.row.version ) ])) Incidents.detailDecoder TitleSaved
 
                     _ ->
@@ -338,7 +341,7 @@ update ctx msg model =
                     failure.current |> Maybe.andThen (\value -> D.decodeValue Incidents.detailDecoder value |> Result.toMaybe)
             in
             ( { model
-                | title = InlineEdit.failed (Api.toProblem failure) model.title
+                | title = Title.refused l current failure model.title
                 , detail = Maybe.map Remote.Loaded current |> Maybe.withDefault model.detail
               }
             , Cmd.none
@@ -503,15 +506,6 @@ update ctx msg model =
                 , Cmd.batch [ Cmd.map ConfirmMsg cmd, loadEvents ctx model.number, focusState False model ]
                 , [ Notify Theme.Danger failure.message ]
                 )
-
-
-syncTitle : Detail -> InlineEdit.State -> InlineEdit.State
-syncTitle detail state =
-    if InlineEdit.isEditing state || InlineEdit.isSaving state then
-        state
-
-    else
-        InlineEdit.setValue detail.row.title state
 
 
 loadingIfNew : Remote a -> Remote a
