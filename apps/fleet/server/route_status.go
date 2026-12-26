@@ -95,6 +95,9 @@ func (s *Server) routeStatus(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
+	if err := c.followRoute(id); err != nil { // the shift is shown with another route after some of these
+		return nil, err
+	}
 	if err := recomputeStats(c.db, r.PlannedOn, r.DepotID); err != nil {
 		return nil, err
 	}

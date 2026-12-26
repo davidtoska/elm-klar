@@ -556,6 +556,13 @@ What they found, by cause. The ids are theirs.
 - **A shift taken away from its route (g1-2).** Delete and cancel asked for the routes of a shift, a change did not. The server
   refuses a change that leaves an open route without its driver or outside the hours, and names the route. A change that brings
   a shift nearer to its route is let through, so a rule that is broken already can be put right.
+- **Two vehicles for one shift (g2-1).** The vehicle was left out of g1-2: a route moved to another vehicle left the old plate on
+  the shift, and the vehicle of a shift could be changed under its route and then be given to somebody else. The route decides
+  now (`server/shift_vehicle.go`): whatever writes a route brings its shift in line, and a planned shift without that route
+  gives the vehicle up when the route needs it at the same hours; each is a line in the audit log. The shift alone cannot
+  change it, and a vehicle on an open route is not free for another driver. Day read its shifts once and showed the old plate after
+  By vehicle; it reads them again. A shift that is made after its driver's route is still not tied to that route until the
+  driver is chosen on the route again; that was so before.
 - **A move that went to another day (g1-3).** The view looked the shift up among those of the day shown, and found nothing after
   the keys had turned the page. It remembers what it has seen, so the move is saved. By vehicle a route keeps its day, and the
   view says so and goes back. A refused move also takes back the "Moved to" that was announced.

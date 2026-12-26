@@ -796,8 +796,9 @@ Server rules on create and change (`shifts.go`, one function `checkShift`), each
 `max_shift_min`; no overlap with another shift of the driver that is not cancelled; at least
 `min_rest_min` between two shifts of the driver (`restTooShort`); not inside an absence; planned
 minutes of the ISO week at most `max_week_work_min` (`weekTooLong`); the vehicle is not on
-another overlapping shift, not in the workshop that day and fits the driver's licence; a `worked`
-shift cannot change. The grid never decides: it only reports the gesture.
+another overlapping shift or another driver's open route, not in the workshop that day and fits the driver's licence; a `worked`
+shift cannot change. A shift with an open route has the route's vehicle: it follows the route
+(`shift_vehicle.go`), and a change of the shift alone is refused. The grid never decides: it only reports the gesture.
 
 Absences (F23): "Register absence" on the driver page opens a `Modal` with `Calendar.initRange`,
 kind and note. Before saving, `GET /api/absences/impact` lists what is hit, and the

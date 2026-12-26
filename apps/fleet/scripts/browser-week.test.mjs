@@ -199,6 +199,99 @@ test('D4 by vehicle: a route with chilled goods moved to a vehicle without cooli
   assert.deepEqual(problems(page, refusals), []);
 });
 
+test('fleet-g2-1 the shift follows its route to another vehicle, and neither shift can take or leave the vehicle of a route', { timeout: 300000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  const plan = async day => (await api(server.url, cookie, 'GET', `/api/plan/${day}?depot=1`)).body;
+  const put = (r, vehicleId, version) => api(server.url, cookie, 'PUT', `/api/routes/${r.id}`, { version, vehicleId, strict: true });
+  const on = async day => (await shifts(cookie, day, day)).items.filter(s => s.status !== 'cancelled');
+  // a published route on a shift, a free vehicle that can take it, and another shift at the same hours
+  let found;
+  for (const day of ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']) {
+    const data = await plan(day);
+    const listed = await on(day);
+    const columns = data.vehicles.filter(v => v.reason !== 'retired').slice(0, 8);
+    for (const route of data.routes.filter(r => r.status === 'published' && columns.some(v => v.id === r.vehicleId))) {
+      const mine = listed.find(s => s.routeCode === route.code);
+      const other = listed.find(s => s.id !== mine?.id && !s.routeCode && s.startsAt < route.plannedEndAt && s.endsAt > route.departsAt);
+      for (const to of mine && other ? columns.filter(v => v.free) : []) {
+        const tried = await put(route, to.id, (await plan(day)).routes.find(r => r.id === route.id).version);
+        if (tried.status !== 200) continue;
+        assert.equal((await put(route, route.vehicleId, tried.body.version)).status, 200);
+        found = { day, route, mine, other, to, from: columns.find(v => v.id === route.vehicleId), steps: columns.indexOf(to) - columns.findIndex(v => v.id === route.vehicleId) };
+        break;
+      }
+      if (found) break;
+    }
+    if (found) break;
+  }
+  assert.ok(found, 'a day with a route that can change its vehicle, and two shifts');
+  const { day, route, mine, other, to, from, steps } = found;
+  const plate = async id => (await on(day)).find(s => s.id === id).plate;
+  assert.equal(await plate(mine.id), from.name, 'the shift follows through the API too');
+
+  await size(1280, 900);
+  await signIn(page, server.url, people.dana, '/schedule');
+  await page.wait('!!document.querySelector("#schedule-view")', 'the views');
+  for (let d = Date.parse('2026-12-13'); d < Date.parse(day); d += 86400000) await page.click('#schedule-next');
+  // the driver may be on a later page of the grid
+  const event = id => `#schedule-grid-event-s${id}`;
+  const label = id => page.evaluate(`document.querySelector('${event(id)}')?.getAttribute('aria-label') ?? ''`);
+  const bring = async id => {
+    await page.wait('document.querySelectorAll(\'[id^="schedule-grid-event-s"]\').length > 0', 'the shifts');
+    for (let i = 0; i < 4 && !(await label(id)); i++) { await press(page, 'main button, main a', /^(Next page|2|3)$/); await new Promise(resolve => setTimeout(resolve, 400)); }
+    await page.wait(`!!document.querySelector('${event(id)}')`, 'the shift');
+  };
+  await bring(mine.id);
+  assert.ok((await label(mine.id)).includes(from.name), await label(mine.id));
+  await view('By vehicle');
+  const moved = `#vehicle-grid-event-r${route.id}`;
+  await page.wait(`!!document.querySelector('${moved}')`, 'the route');
+  await new Promise(resolve => setTimeout(resolve, 800));
+  await page.evaluate(`document.querySelector('${moved}').focus()`);
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', text: ' ', unmodifiedText: ' ', windowsVirtualKeyCode: 32 });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', windowsVirtualKeyCode: 32 });
+  await page.wait('/--grabbed/.test(document.activeElement.className)', 'the route picked up');
+  for (let i = 0; i < Math.abs(steps); i++) await page.key(steps > 0 ? 'ArrowRight' : 'ArrowLeft');
+  await page.key('Enter');
+  for (let i = 0; i < 40 && (await plate(mine.id)) !== to.name; i++) await new Promise(resolve => setTimeout(resolve, 250));
+  assert.equal(await plate(mine.id), to.name, 'the shift has the vehicle of its route');
+  await view('Day');
+  await bring(mine.id);
+  await page.wait(`document.querySelector('${event(mine.id)}').getAttribute('aria-label').includes(${JSON.stringify(to.name)})`, 'the new plate on the shift');
+  await shot('g2-day-1280');
+
+  // the drawer: its own shift cannot leave the vehicle, another shift cannot take it
+  const choose = async name => {
+    await page.click('#shift-vehicle');
+    await page.wait(`Array.from(document.querySelectorAll('[role=option]')).some(o => o.textContent.includes(${JSON.stringify(name)}))`, `the option ${name}`);
+    await press(page, '[role=option]', new RegExp('^' + name));
+  };
+  const leave = async () => {
+    await page.click('#shift-cancel');
+    await press(page, 'button', /^Discard$/);
+    await page.wait('!document.querySelector("#shift-cancel")', 'the drawer to close');
+  };
+  await page.click(event(mine.id));
+  await page.wait('!!document.querySelector("#shift-vehicle")', 'the drawer');
+  await choose(from.name);
+  await page.click('#shift-save');
+  await see(page, `Route ${route.code} runs with ${to.name} on this shift.`);
+  await shot('g2-refused-1280');
+  assert.equal(await plate(mine.id), to.name, 'nothing is saved');
+  await leave();
+  await bring(other.id);
+  await page.click(event(other.id));
+  await page.wait('!!document.querySelector("#shift-vehicle")', 'the drawer');
+  await choose(to.name);
+  await page.click('#shift-save');
+  await see(page, `${to.name} drives route ${route.code}`);
+  assert.equal(await plate(other.id), other.plate, 'nothing is saved');
+  assert.deepEqual(await checkPage(page), []);
+  await leave();
+  await signOut(page);
+  assert.deepEqual(problems(page, refusals), []);
+});
+
 test('D4 a viewer reads the week without "Copy last week", a mechanic has no routes by vehicle', { timeout: 120000 }, async () => {
   await signIn(page, server.url, people.vera, '/schedule');
   await page.wait('!!document.querySelector("#schedule-view")', 'the views');

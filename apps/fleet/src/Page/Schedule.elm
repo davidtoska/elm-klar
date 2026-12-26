@@ -162,7 +162,11 @@ update ctx msg model =
             else
                 next
     in
-    if depotChanged || next.mode /= model.mode || dayOf next /= dayOf model || msg == Reload || msg == Retry then
+    if next.mode == ByDay && model.mode /= ByDay && dayOf next == dayOf model && not depotChanged then
+        -- a route that got another vehicle, or a copied week, has changed the shifts of the day
+        ( { clean | shifts = Remote.refresh clean.shifts }, Cmd.batch [ cmd, loadDay clean ] )
+
+    else if depotChanged || next.mode /= model.mode || dayOf next /= dayOf model || msg == Reload || msg == Retry then
         loadMode clean |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
 
     else

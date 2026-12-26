@@ -39,7 +39,7 @@ type shiftRow struct {
 }
 
 const shiftSelect = `SELECT s.id,s.driver_id,d.name,s.depot_id,s.vehicle_id,COALESCE(v.plate,''),s.starts_at,s.ends_at,s.kind,s.status,s.break_min,s.note,
-	COALESCE((SELECT r.code FROM routes r WHERE r.shift_id=s.id AND r.status<>'cancelled' ORDER BY r.id LIMIT 1),''),s.version
+	COALESCE((SELECT r.code FROM routes r WHERE r.shift_id=s.id AND r.status<>'cancelled'` + shiftRouteOrder + `),''),s.version
 	FROM shifts s JOIN drivers d ON d.id=s.driver_id LEFT JOIN vehicles v ON v.id=s.vehicle_id`
 
 // shiftsOf reads shift rows by a where clause on the alias s.
@@ -207,33 +207,8 @@ func (c *Ctx) checkShift(in shiftIn, id int64) (int64, error) {
 	if week+length-in.BreakMin > maxWeek {
 		p.add("endsAt", fmt.Sprintf("The week would have more than %d hours of work.", maxWeek/60), fmt.Sprintf("Uken ville få mer enn %d timer arbeid.", maxWeek/60))
 	}
-	if in.VehicleID != nil {
-		var plate, status, minLicence string
-		switch err := c.db.QueryRow("SELECT plate,status,min_licence FROM vehicles WHERE id=?", *in.VehicleID).Scan(&plate, &status, &minLicence); {
-		case err != nil && strings.Contains(err.Error(), "no rows"):
-			p.add("vehicleId", "There is no such vehicle.", "Det finnes ingen slik bil.")
-		case err != nil:
-			return 0, err
-		default:
-			if status != "in_service" {
-				p.add("vehicleId", plate+" is not in service.", plate+" er ikke i drift.")
-			}
-			if licenceRank(licence) < licenceRank(minLicence) {
-				p.add("vehicleId", "The driver's licence does not cover "+plate+".", "Sjåførens førerkort dekker ikke "+plate+".")
-			}
-			if err := c.db.QueryRow("SELECT COUNT(*) FROM shifts WHERE vehicle_id=? AND id<>? AND status<>'cancelled' AND starts_at<? AND ends_at>?", *in.VehicleID, id, endText, startText).Scan(&n); err != nil {
-				return 0, err
-			}
-			if n > 0 {
-				p.add("vehicleId", plate+" is on another shift at this time.", plate+" er på en annen vakt på dette tidspunktet.")
-			}
-			if err := c.db.QueryRow("SELECT COUNT(*) FROM work_orders WHERE vehicle_id=? AND status<>'cancelled' AND from_on<=? AND to_on>=?", *in.VehicleID, localDay(end.Add(-time.Minute)), localDay(start)).Scan(&n); err != nil {
-				return 0, err
-			}
-			if n > 0 {
-				p.add("vehicleId", plate+" is in the workshop that day.", plate+" er på verksted den dagen.")
-			}
-		}
+	if err := c.checkShiftVehicle(in, id, licence, start, end, &p); err != nil {
+		return 0, err
 	}
 	if len(p) > 0 {
 		return 0, validation(p...)
@@ -333,8 +308,9 @@ func (s *Server) shiftUpdate(c *Ctx) (any, error) {
 	return row, nil
 }
 
-// keepsRoutes refuses a change that takes a shift away from an open route on it: another driver, or
-// hours the route no longer fits in (the quarter of an hour of the rule `shiftLength` is allowed).
+// keepsRoutes refuses a change that takes a shift away from an open route on it: another driver,
+// another vehicle, or hours the route no longer fits in (the quarter of an hour of the rule
+// `shiftLength` is allowed).
 // A change that brings a shift nearer to its route is never stopped, also when it is not enough.
 func (c *Ctx) keepsRoutes(cur *shiftRow, in shiftIn) error {
 	rows, err := c.db.Query("SELECT code,COALESCE(driver_id,0),departs_at,planned_end_at FROM routes WHERE shift_id=? AND status NOT IN ('cancelled','completed') ORDER BY departs_at,id", cur.ID)
@@ -356,16 +332,19 @@ func (c *Ctx) keepsRoutes(cur *shiftRow, in shiftIn) error {
 		if departs == "" || ends == "" {
 			continue
 		}
-		clock := func(ms int64) string { return time.UnixMilli(ms).In(osloZone()).Format("15:04") }
 		from, to := millis(departs), millis(ends)
 		if from < in.StartsAt-slack && in.StartsAt > cur.StartsAt {
-			p.add("startsAt", "Route "+code+" leaves at "+clock(from)+" on this shift. Move the route first.", "Rute "+code+" kjører ut "+clock(from)+" på denne vakten. Flytt ruten først.")
+			p.add("startsAt", "Route "+code+" leaves at "+clockOf(from)+" on this shift. Move the route first.", "Rute "+code+" kjører ut "+clockOf(from)+" på denne vakten. Flytt ruten først.")
 		}
 		if to > in.EndsAt+slack && in.EndsAt < cur.EndsAt {
-			p.add("endsAt", "Route "+code+" is back at "+clock(to)+" on this shift. Move the route first.", "Rute "+code+" er tilbake "+clock(to)+" på denne vakten. Flytt ruten først.")
+			p.add("endsAt", "Route "+code+" is back at "+clockOf(to)+" on this shift. Move the route first.", "Rute "+code+" er tilbake "+clockOf(to)+" på denne vakten. Flytt ruten først.")
 		}
 	}
 	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	if err := c.vehicleOfRoute(cur, in, &p); err != nil {
 		return err
 	}
 	if len(p) > 0 {

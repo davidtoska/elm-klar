@@ -185,6 +185,9 @@ func TestResolveReassign(t *testing.T) {
 	if r.status == 200 && app.one("SELECT vehicle_id FROM routes WHERE id=?", route) != free {
 		t.Fatal("vehicle not changed")
 	}
+	if app.one("SELECT COUNT(*) FROM routes r JOIN shifts s ON s.id=r.shift_id WHERE r.id=? AND s.vehicle_id IS NOT r.vehicle_id", route) != 0 {
+		t.Fatal("the shift of the route has another vehicle")
+	}
 }
 
 func TestInformRecipientWritesMessage(t *testing.T) {

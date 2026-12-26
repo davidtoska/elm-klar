@@ -330,7 +330,8 @@ func recomputeRoute(db querier, routeID int64, now time.Time) (Plan, error) {
 }
 
 // saveRoute ends a write: bump the version, recompute, refuse hard violations beyond draft
-// (the invariant of plan section 3), and refresh the day's statistics.
+// (the invariant of plan section 3), bring the shift's vehicle in line, and refresh the day's
+// statistics.
 func (c *Ctx) saveRoute(r routeRow) (Plan, error) {
 	if _, err := c.db.Exec("UPDATE routes SET version=version+1 WHERE id=?", r.ID); err != nil {
 		return Plan{}, err
@@ -341,6 +342,9 @@ func (c *Ctx) saveRoute(r routeRow) (Plan, error) {
 	}
 	if r.Status != "draft" && p.Hard > 0 {
 		return p, notFeasible(r.Code, p)
+	}
+	if err := c.followRoute(r.ID); err != nil {
+		return p, err
 	}
 	return p, recomputeStats(c.db, r.PlannedOn, r.DepotID)
 }

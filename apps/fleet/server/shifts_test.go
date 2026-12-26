@@ -178,9 +178,10 @@ func TestShiftKeepsItsRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	driver := app.one("SELECT driver_id FROM shifts WHERE id=?", shift)
+	vehicle := app.one("SELECT vehicle_id FROM shifts WHERE id=?", shift)
 	put := func(driver, from, to int64) reply {
 		return c.write("PUT", fmt.Sprintf("/api/shifts/%d", shift), map[string]any{"version": app.one("SELECT version FROM shifts WHERE id=?", shift),
-			"driverId": driver, "startsAt": from, "endsAt": to, "kind": "regular", "breakMin": 30})
+			"driverId": driver, "vehicleId": vehicle, "startsAt": from, "endsAt": to, "kind": "regular", "breakMin": 30})
 	}
 	refused := func(r reply, field string) {
 		t.Helper()
@@ -207,4 +208,109 @@ func TestShiftKeepsItsRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, put(driver, millis(departs)+2*hour, to), 200)
+}
+
+// A shift and the open route on it have the same vehicle (fleet-g2-1): the shift follows the route,
+// a change of the shift alone is refused, and the route's vehicle is not free for anybody else.
+func TestShiftFollowsTheVehicleOfItsRoute(t *testing.T) {
+	app := newServer(t)
+	c := app.dispatcher()
+	day := addDays(todayDay, 30)
+	van := func() int64 {
+		n := app.count("vehicles") + 1
+		id, err := app.store.db.Exec(`INSERT INTO vehicles(plate,depot_id,kind,min_licence,capacity_g,capacity_l,status,created_at,updated_at)
+			SELECT 'ZZ '||?,1,kind,'B',capacity_g,capacity_l,'in_service',created_at,updated_at FROM vehicles WHERE min_licence='B' LIMIT 1`, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, _ := id.LastInsertId()
+		return v
+	}
+	v1, v2, v3 := van(), van(), van()
+	kari, ola := newDriverID(t, app, "B"), newDriverID(t, app, "B")
+	shift := func(driver int64, vehicle any) int64 {
+		body := shiftBody(driver, day, 360, 840)
+		body["vehicleId"] = vehicle
+		r := c.write("POST", "/api/shifts", body)
+		expect(t, r, 201)
+		return num(r.body["id"])
+	}
+	first, second := shift(kari, v1), shift(ola, v2)
+	vehicleOf := func(id int64) int64 { return app.one("SELECT COALESCE(vehicle_id,0) FROM shifts WHERE id=?", id) }
+	same := func(what string, id, want int64) {
+		t.Helper()
+		if got := vehicleOf(id); got != want {
+			t.Fatalf("%s: vehicle %d, want %d", what, got, want)
+		}
+	}
+	made := c.write("POST", "/api/routes", map[string]any{"depotId": 1, "plannedOn": day, "driverId": kari, "vehicleId": v3, "departsAt": localInstant(day, 420).UnixMilli()})
+	expect(t, made, 201)
+	route, code := app.one("SELECT MAX(id) FROM routes"), ""
+	if err := app.store.db.QueryRow("SELECT code FROM routes WHERE id=?", route).Scan(&code); err != nil {
+		t.Fatal(err)
+	}
+	same("a new route", first, v3)
+	move := func(body map[string]any) reply {
+		body["version"] = app.one("SELECT version FROM routes WHERE id=?", route)
+		return c.write("PUT", fmt.Sprintf("/api/routes/%d", route), body)
+	}
+	version := app.one("SELECT version FROM shifts WHERE id=?", first)
+	expect(t, move(map[string]any{"vehicleId": v1}), 200)
+	same("the route moved", first, v1)
+	if got := app.one("SELECT version FROM shifts WHERE id=?", first); got != version+1 {
+		t.Fatalf("the version of the shift: %d", got)
+	}
+	if app.one("SELECT COUNT(*) FROM klar_audit WHERE entity='shift' AND entity_id=? AND summary LIKE '%'||?", first, code) == 0 {
+		t.Fatal("the change of the shift is not in the audit log")
+	}
+	expect(t, move(map[string]any{"note": "a"}), 200)
+	if got := app.one("SELECT version FROM shifts WHERE id=?", first); got != version+1 {
+		t.Fatalf("the shift was written without a change: version %d", got)
+	}
+
+	put := func(id, driver int64, vehicle any, to int) reply {
+		body := shiftBody(driver, day, 360, to)
+		body["vehicleId"], body["version"] = vehicle, app.one("SELECT version FROM shifts WHERE id=?", id)
+		return c.write("PUT", fmt.Sprintf("/api/shifts/%d", id), body)
+	}
+	refused := func(r reply) {
+		t.Helper()
+		expect(t, r, 422)
+		if msg := fieldsOf(r)["vehicleId"]; !strings.Contains(msg, code) {
+			t.Fatalf("vehicleId does not name %s: %s", code, r.raw)
+		}
+	}
+	refused(put(first, kari, v3, 840))
+	refused(put(first, kari, nil, 840))
+	refused(put(second, ola, v1, 840))
+	expect(t, put(first, kari, v1, 870), 200) // the rest of the shift can change
+
+	// a shift from before the rule: the two differ, and only the route's vehicle is let through
+	app.exec("UPDATE shifts SET vehicle_id=? WHERE id=?", v3, first)
+	refused(put(second, ola, v1, 840)) // no shift has it, the route does
+	refused(put(first, kari, nil, 870))
+	expect(t, put(first, kari, v1, 870), 200)
+
+	// the route takes the vehicle another shift was planned with
+	expect(t, move(map[string]any{"vehicleId": v2}), 200)
+	same("the route took it", first, v2)
+	same("the shift it was taken from", second, 0)
+	// with another driver it follows to that shift, and the shift it left does not hold it
+	expect(t, move(map[string]any{"driverId": ola}), 200)
+	same("the new driver", second, v2)
+	same("the driver before", first, 0)
+	expect(t, move(map[string]any{"vehicleId": nil}), 200)
+	same("no vehicle", second, 0)
+	expect(t, move(map[string]any{"vehicleId": v2}), 200)
+	expect(t, c.write("POST", fmt.Sprintf("/api/routes/%d/status", route), map[string]any{"to": "cancelled", "version": app.one("SELECT version FROM routes WHERE id=?", route)}), 200)
+	expect(t, put(second, ola, v3, 840), 200) // the route is gone, the shift is free
+	expect(t, put(first, kari, v2, 870), 200)
+}
+
+// In the demo data every shift is planned with the vehicle of the open route on it.
+func TestSeedShiftsHaveTheVehicleOfTheirRoute(t *testing.T) {
+	app := newServer(t)
+	if n := app.one(`SELECT COUNT(*) FROM routes r JOIN shifts s ON s.id=r.shift_id WHERE r.status NOT IN ('cancelled','completed') AND r.vehicle_id IS NOT s.vehicle_id`); n != 0 {
+		t.Fatalf("%d open routes have another vehicle than their shift", n)
+	}
 }

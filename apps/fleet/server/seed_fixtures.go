@@ -262,6 +262,7 @@ func (sd *seeder) buildFixtureDay(offset, di int, specs []fixSpec) {
 			sd.restage(id, day, sp.status, sp.plan)
 		}
 		if stripV {
+			sd.exec("UPDATE shifts SET vehicle_id=NULL WHERE id=(SELECT shift_id FROM routes WHERE id=?)", id)
 			sd.exec("UPDATE routes SET vehicle_id=NULL WHERE id=?", id)
 		}
 		if stripD {

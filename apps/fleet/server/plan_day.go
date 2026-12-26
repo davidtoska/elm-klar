@@ -293,6 +293,9 @@ func (s *Server) planPublish(c *Ctx) (any, error) {
 		if _, err := c.db.Exec("UPDATE routes SET status='published',version=version+1,updated_at=? WHERE id=?", stamp(c.now()), id); err != nil {
 			return nil, err
 		}
+		if err := c.followRoute(id); err != nil {
+			return nil, err
+		}
 		c.audit("route.status", "route", id, "Route "+r.Code+": draft to published",
 			map[string]any{"changes": []map[string]any{{"field": "status", "from": "draft", "to": "published"}}})
 		published = append(published, r.Code)

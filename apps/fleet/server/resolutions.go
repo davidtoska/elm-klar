@@ -286,6 +286,10 @@ func (c *Ctx) resolveReassign(e excRecord, in resolveIn) error {
 			return fieldProblem(p.field, "That is not of this depot.", "Den hører ikke til dette depotet.")
 		}
 	}
+	left, err := c.shiftOfRoute(r.ID)
+	if err != nil {
+		return err
+	}
 	if in.DriverID != nil { // a new driver has nothing to be told: the run sheet is new
 		if _, err := c.db.Exec("UPDATE routes SET driver_seen='' WHERE id=?", r.ID); err != nil {
 			return err
@@ -320,6 +324,12 @@ func (c *Ctx) resolveReassign(e excRecord, in resolveIn) error {
 	if p.Hard > hardBefore {
 		return notFeasible(r.Code, p)
 	}
+	if err := c.followRoute(r.ID); err != nil {
+		return err
+	}
+	if err := c.shiftFollows(left); err != nil {
+		return err
+	}
 	if err := recomputeStats(c.db, r.PlannedOn, r.DepotID); err != nil {
 		return err
 	}
@@ -343,6 +353,9 @@ func (c *Ctx) resolveCancelRoute(e excRecord) error {
 	}
 	if _, err := c.db.Exec("UPDATE routes SET status='cancelled',version=version+1,updated_at=?,stops_total=(SELECT COUNT(*) FROM stops WHERE route_id=routes.id),hard_violations=0,late_stops=0 WHERE id=?",
 		stamp(c.now()), r.ID); err != nil {
+		return err
+	}
+	if err := c.followRoute(r.ID); err != nil {
 		return err
 	}
 	if err := recomputeStats(c.db, r.PlannedOn, r.DepotID); err != nil {

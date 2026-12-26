@@ -189,24 +189,6 @@ func (s *Server) registerTable() {
 
 func routeTag(day string) string { return day[2:4] + day[5:7] + day[8:10] }
 
-// linkShift links the route to the driver's shift that starts on its day (none when the driver
-// has no shift or the route has no driver).
-func linkShift(db querier, routeID int64, driver *int64, day string) error {
-	var shift any
-	if driver != nil {
-		var id int64
-		err := db.QueryRow(`SELECT id FROM shifts WHERE driver_id=? AND status<>'cancelled' AND starts_at>=? AND starts_at<? ORDER BY starts_at LIMIT 1`,
-			*driver, stamp(localInstant(day, 0)), stamp(localInstant(nextDay(day), 0))).Scan(&id)
-		if err == nil {
-			shift = id
-		} else if err != sql.ErrNoRows {
-			return err
-		}
-	}
-	_, err := db.Exec("UPDATE routes SET shift_id=? WHERE id=?", shift, routeID)
-	return err
-}
-
 // checkCrew validates a driver and a vehicle id; unknown or inactive is 422 on the field. A
 // vehicle in the workshop is allowed on a draft: the planning engine reports it.
 func (c *Ctx) checkCrew(driver, vehicle *int64) error {
@@ -314,7 +296,7 @@ func (c *Ctx) newDraft(depotID int64, depotCode, day string, driver, vehicle *in
 	if _, err := recomputeRoute(c.db, id, c.now()); err != nil {
 		return 0, "", err
 	}
-	return id, routeCode, nil
+	return id, routeCode, c.followRoute(id)
 }
 
 // routeUpdate is PUT /api/routes/{id}: driver, vehicle, departure, note. Beyond published the
@@ -350,6 +332,10 @@ func (s *Server) routeUpdate(c *Ctx) (any, error) {
 		return nil, err
 	}
 	now := stamp(c.now())
+	left, err := c.shiftOfRoute(id)
+	if err != nil {
+		return nil, err
+	}
 	if in.DriverID.Set {
 		if _, err := c.db.Exec("UPDATE routes SET driver_id=? WHERE id=?", in.DriverID.ID, id); err != nil {
 			return nil, err
@@ -369,6 +355,11 @@ func (s *Server) routeUpdate(c *Ctx) (any, error) {
 	if in.VehicleID.Set {
 		if _, err := c.db.Exec("UPDATE routes SET vehicle_id=? WHERE id=?", in.VehicleID.ID, id); err != nil {
 			return nil, err
+		}
+		if in.VehicleID.ID == nil && r.VehicleID != nil { // the shift does not keep what the route gave up
+			if err := c.dropVehicle(id, *r.VehicleID, r.Code); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if in.DepartsAt.Set {
@@ -394,6 +385,9 @@ func (s *Server) routeUpdate(c *Ctx) (any, error) {
 	if in.Strict && p.Hard > r.HardViol {
 		return nil, notFeasible(r.Code, p)
 	}
+	if err := c.shiftFollows(left); err != nil { // another route may be left on the shift it had
+		return nil, err
+	}
 	c.audit("route.update", "route", id, "Changed route "+r.Code, nil)
 	return c.routeDetailOf(id)
 }
@@ -415,10 +409,17 @@ func (s *Server) routeDelete(c *Ctx) (any, error) {
 	if r.Status != "draft" || stops > 0 {
 		return nil, wrongState("Only an empty draft can be deleted. Cancel the route instead.", "Bare et tomt utkast kan slettes. Avlys ruten i stedet.")
 	}
+	left, err := c.shiftOfRoute(id)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := c.db.Exec("UPDATE exceptions SET route_id=NULL WHERE route_id=?", id); err != nil {
 		return nil, err
 	}
 	if _, err := c.db.Exec("DELETE FROM routes WHERE id=?", id); err != nil {
+		return nil, err
+	}
+	if err := c.shiftFollows(left); err != nil {
 		return nil, err
 	}
 	if err := recomputeStats(c.db, r.PlannedOn, r.DepotID); err != nil {
