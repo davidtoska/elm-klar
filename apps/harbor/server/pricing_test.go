@@ -14,7 +14,7 @@ const standardList = "harbor-pricelist-standard"
 
 func priceDraft(t *testing.T, s *Store, who, list string, days int) Record {
 	t.Helper()
-	out, e := s.execute(actor(who), "price-changes", "", Command{ID: newID("test-price"), Action: "create", Fields: fields("list", list, "validFrom", clock().AddDate(0, 0, days).Format("2006-01-02"))})
+	out, e := s.execute(actor(who), "price-changes", "", Command{ID: newID("test-price"), Action: "create", Fields: fields("list", list, "validFrom", clock().UTC().AddDate(0, 0, days).Format("2006-01-02"))})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -65,7 +65,7 @@ func TestSetPricesBelowCostRefused(t *testing.T) {
 	mustError(t, tryCommand(s, "lin", draft, "set-prices", fields("lines", pricesJSON(a.Product, 0))), "validation")
 	mustError(t, tryCommand(s, "lin", draft, "set-prices", fields("lines", pricesJSON("harbor-supplier-north", 100))), "validation")
 	for _, who := range []string{"morgan", "sam", "ellis", "drew", "riley", "priya"} {
-		_, e := s.execute(actor(who), "price-changes", "", Command{ID: newID("test-price"), Action: "create", Fields: fields("list", standardList, "validFrom", clock().AddDate(0, 0, 3).Format("2006-01-02"))})
+		_, e := s.execute(actor(who), "price-changes", "", Command{ID: newID("test-price"), Action: "create", Fields: fields("list", standardList, "validFrom", clock().UTC().AddDate(0, 0, 3).Format("2006-01-02"))})
 		mustError(t, e, "forbidden")
 	}
 	_, e = s.execute(actor("lin"), "price-changes", "", Command{ID: newID("test-price"), Action: "create", Fields: fields("list", standardList, "validFrom", todayString())})
@@ -188,7 +188,7 @@ func TestPublishOnDate(t *testing.T) {
 	if p, ok, e := resolvePrice(s.db, "harbor", "", line.Product, todayString()); !ok || e != nil || p.Price != price {
 		t.Fatal(p, ok, e)
 	}
-	if p, _, _ := resolvePrice(s.db, "harbor", "", line.Product, real().Format("2006-01-02")); p.Price != line.Price {
+	if p, _, _ := resolvePrice(s.db, "harbor", "", line.Product, real().UTC().Format("2006-01-02")); p.Price != line.Price {
 		t.Fatal("the price of three days ago changed")
 	}
 	if p := record(t, s, line.Product); num(p.Data, "price") != price {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -341,6 +342,8 @@ func portalEvents(order Record, created string, shipments []Record) []Object {
 		add(str(sh.Data, "dispatchedAt"), "dispatched", sh)
 		add(str(sh.Data, "deliveredAt"), "delivered", sh)
 	}
+	// They were added in the order they can happen, so of two in the same second the later comes first.
+	slices.Reverse(events)
 	sort.SliceStable(events, func(i, j int) bool { return str(events[i], "at") > str(events[j], "at") })
 	return events
 }

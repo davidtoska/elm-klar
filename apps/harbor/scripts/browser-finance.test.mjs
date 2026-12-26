@@ -134,8 +134,9 @@ test('A supplier invoice is registered with the lines of its purchase; a custome
   await page.click('#field-purchase');
   await page.wait('document.activeElement?.id === "field-purchase-search"');
   await page.send('Input.insertText', { text: 'PO-20047' });
-  await page.wait('[...document.querySelectorAll("[role=option]")].some(o => /PO-20047/.test(o.textContent))', 'the purchase');
-  await page.wait('!!document.activeElement?.getAttribute("aria-activedescendant")', 'the answer to the search');
+  // The unfiltered list may hold it too: Enter chooses only once the answer to the search is there.
+  await page.wait('(all => all.length > 0 && all.every(o => /PO-20047/.test(o.textContent)))([...document.querySelectorAll("[role=option]")])', 'the answer to the search');
+  await page.wait('/PO-20047/.test(document.getElementById(document.activeElement?.getAttribute("aria-activedescendant"))?.textContent)', 'the purchase is highlighted');
   await page.key('Enter');
   await page.wait(`!!document.getElementById('field-lines.1.quantity') && !!document.getElementById('field-lines.1.price')`, 'a quantity and a price per line');
   assert.doesNotMatch(await page.evaluate('document.querySelector("#command-form").innerText'), /JSON|purchaseLine/);
@@ -147,13 +148,21 @@ test('A supplier invoice is registered with the lines of its purchase; a custome
   const lines = (await getApi(server.url, session, `invoices/${made.id}`)).body.record.data.lines;
   assert.deepEqual(lines.map(l => l.quantity), [3], 'the line with 0 is left out');
 
-  const open = (await getApi(server.url, session, 'invoices?q=INV-30106')).body.items[0];
+  // Any customer invoice that waits for its whole amount: which ones do depends on the day of the seed.
+  const issued = (await getApi(server.url, session, 'invoices?status=issued&pageSize=100')).body.items;
+  let open;
+  let due = 0;
+  for (const row of issued) {
+    const data = (await getApi(server.url, session, `invoices/${row.id}`)).body.record.data;
+    if (data.direction === 'customer' && data.gross > 0 && !data.paid) { open = row; due = data.gross / 100; break; }
+  }
+  assert.ok(open, 'a customer invoice is issued and not paid');
   await page.evaluate(`location.hash = '#/harbor/invoices/${open.id}'`);
   await page.wait('!!document.querySelector("#action-pay")', 'Record settlement on an issued invoice');
   assert.equal(await page.evaluate('!!document.querySelector("#action-match, #action-void")'), false, 'a customer invoice is not matched');
   await page.click('#action-pay');
-  await page.text('#field-amount', '99999');
+  await page.text('#field-amount', String(Math.ceil(due) + 1));
   await page.text('#field-reason', 'Paid');
   await page.click('button', 'Review and submit');
-  await see(page, 'At most NOK 18,853.75');
+  await see(page, `At most ${open.currency || 'NOK'} ${due.toLocaleString('en-US', { minimumFractionDigits: 2 })}`);
 }));

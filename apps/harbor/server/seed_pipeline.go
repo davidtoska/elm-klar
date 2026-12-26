@@ -190,7 +190,7 @@ func (g *gen) openOrders() {
 	total := g.scaled(180)
 	shortage, late, quality, credit := g.scaled(25), g.scaled(9), g.scaled(6), g.scaled(4)
 	reserved := map[string]int64{}
-	made, planned, weekTarget := 0, 0, 5*g.scaled(35)
+	made, planned, weekTarget, desk := 0, 0, 5*g.scaled(35), 0
 	for i := 0; made < total && i < total*3 && g.err == nil; i++ {
 		kind := "normal"
 		switch {
@@ -204,6 +204,11 @@ func (g *gen) openOrders() {
 			kind = "credit"
 		}
 		wh := g.intn(len(g.whs))
+		if delivers := kind == "late" || kind == "normal"; delivers && desk < 6 {
+			// The first six with deliveries leave from Oslo, Drammen (Sam's) and Bergen (Ingrid's): on some
+			// days the few orders of the small seed all came from others, and their boards were empty.
+			wh = []int{0, 3, 1}[desk%3]
+		}
 		pool := g.pool(wh)
 		c := g.customers[g.customerIndex()]
 		if len(pool) == 0 {
@@ -220,7 +225,11 @@ func (g *gen) openOrders() {
 			price          int64
 		}
 		var claims []claim
-		for _, p := range g.pickDistinct(pool, g.between(1, 3)) {
+		products := g.between(1, 3)
+		if kind == "shortage" && made < 2 {
+			products = 1 // what is missing can be bought for an order of one product; two of them on any day
+		}
+		for _, p := range g.pickDistinct(pool, products) {
 			free := g.freeOf(reserved, p.id)
 			quantity := int64(g.between(2, 12))
 			give := min(quantity, free)
@@ -269,6 +278,7 @@ func (g *gen) openOrders() {
 		g.fail(projectOrderLines(g.tx, Record{ID: g.id(local), Org: g.org, Kind: "orders", Status: status, Data: data}))
 		g.event(g.wd(-1-g.intn(5)), 10, c.manager, "confirm", g.id(local), "orders", number, "Confirmed "+number, "draft", "confirmed")
 		if status == "confirmed" && kind != "shortage" {
+			desk++
 			// Planned deliveries, one or two parts per line, spread evenly over the working days of
 			// this week: 35 a day in the full seed.
 			for k, cl := range claims {

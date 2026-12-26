@@ -8,7 +8,7 @@ import "strings"
 // openingDays is how long a new quotation is valid when nobody says otherwise.
 const openingDays = 30
 
-func defaultValidity() string { return clock().AddDate(0, 0, openingDays).Format("2006-01-02") }
+func defaultValidity() string { return clock().UTC().AddDate(0, 0, openingDays).Format("2006-01-02") }
 
 // comingDate is a date that has not passed.
 func comingDate(f map[string]string, key string) (string, error) {

@@ -195,12 +195,12 @@ func TestCopyOrderUsesCurrentPrices(t *testing.T) {
 	order := approvedOrder(t, s)
 	copied := command(t, s, "morgan", order, "copy", nil)
 	from, to := objects(order.Data, "lines"), objects(copied.Data, "lines")
-	if copied.ID == order.ID || copied.Status != "draft" || copied.Parent != "" || len(to) != len(from) || str(copied.Data, "due") <= clock().Format("2006-01-02") {
+	if copied.ID == order.ID || copied.Status != "draft" || copied.Parent != "" || len(to) != len(from) || str(copied.Data, "due") <= todayString() {
 		t.Fatalf("%s %v", copied.Status, copied.Data)
 	}
 	customer := record(t, s, "harbor-customer-beacon")
 	for i, l := range to {
-		now, ok, e := resolvePrice(s.db, "harbor", str(customer.Data, "priceList"), str(l, "product"), clock().Format("2006-01-02"))
+		now, ok, e := resolvePrice(s.db, "harbor", str(customer.Data, "priceList"), str(l, "product"), todayString())
 		if e != nil || ok && num(l, "price") != now.Price || num(l, "discount") != 0 || num(l, "delivered") != 0 || str(l, "id") == str(from[i], "id") || num(l, "quantity") != num(from[i], "quantity") {
 			t.Fatalf("line %d: %v, the price now is %v %v", i, l, now, e)
 		}

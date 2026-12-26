@@ -39,7 +39,7 @@ func (o Operation) createOrder() (Record, error) {
 	if e != nil {
 		return Record{}, e
 	}
-	if due < clock().Format("2006-01-02") {
+	if due < todayString() {
 		return Record{}, invalid("due", say("The delivery date is in the past.", "Leveringsdatoen har passert."))
 	}
 	return o.newOrder(c, firstNonEmpty(strings.TrimSpace(f["title"]), c.Title), due, []Object{})
@@ -61,7 +61,7 @@ func (o Operation) copyOrder(r Record) (Record, error) {
 	if e != nil {
 		return r, e
 	}
-	today := clock().Format("2006-01-02")
+	today := todayString()
 	lines := []Object{}
 	for i, l := range objects(r.Data, "lines") {
 		p, e := o.sameKind(str(l, "product"), "products")
@@ -104,7 +104,7 @@ func (o Operation) confirmOrder(r Record) (Record, error) {
 		}
 		return r, e
 	}
-	if str(r.Data, "due") < clock().Format("2006-01-02") {
+	if str(r.Data, "due") < todayString() {
 		return r, fail(422, "due", say("The delivery date has passed. Copy the order to get a new date.", "Leveringsdatoen har passert. Kopier ordren for å få en ny dato."))
 	}
 	r.Data["placedAt"] = now()
@@ -216,7 +216,7 @@ func (o Operation) amendLines(r Record) (Record, error) {
 		return r, e
 	}
 	seen := map[string]bool{}
-	today := clock().Format("2006-01-02")
+	today := todayString()
 	for i, in := range input {
 		n := i + 1
 		seen[in.ID] = true

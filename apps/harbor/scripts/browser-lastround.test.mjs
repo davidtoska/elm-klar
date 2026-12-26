@@ -87,7 +87,16 @@ test('Finance has an inspected return in My work and credits it there', { timeou
 // harbor-f1-4 and harbor-f1-5.
 test('The first drawer opened with the mouse gives the focus back to its row, and an entry without a record offers none', { timeout: 200000 }, () => withPage(async page => {
   const buyer = await apiLogin(server.url, lin), manager = await apiLogin(server.url, taylor);
-  const purchase = ok(await getApi(server.url, manager, 'work')).items.find(i => i.why === 'approve' && i.kind === 'purchases' && i.currency === 'NOK' && i.amount < 5000000);
+  // A small purchase for an order that is short: the amounts of the seeded ones depend on the day.
+  let made;
+  const due = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+  for (const row of ok(await getApi(server.url, buyer, 'orders?status=confirmed&pageSize=100')).items) {
+    const { status, body } = await command(server.url, buyer, 'orders', row.id, 'purchase', { supplier: 'harbor-supplier-north', quantity: '3', cost: '10000', due });
+    if (status === 200) { made = body.record; break; }
+  }
+  assert.ok(made, 'an order that can be bought for');
+  ok(await command(server.url, buyer, 'purchases', made, 'submit'));
+  const purchase = ok(await getApi(server.url, manager, 'work')).items.find(i => i.why === 'approve' && i.kind === 'purchases' && i.id === made);
   assert.ok(purchase, 'a purchase the manager decides alone');
   ok(await command(server.url, manager, 'purchases', purchase.id, 'approve', { reason: 'Checked.' }));
   ok(await command(server.url, buyer, 'purchases', purchase.id, 'place'));
@@ -390,7 +399,9 @@ test('A form with errors gives the focus to the first one, and a message that is
   await page.click('#limits-save');
   await see(page, 'saved');
   await signOut(page);
-  await harborSignIn(page, server.url, jamie, '/#/harbor/stock/harbor-batch-005');
+  const goods = ok(await getApi(server.url, await apiLogin(server.url, jamie), 'stock?status=available&pageSize=100')).items;
+  assert.ok(goods.length > 0, 'an available batch');
+  await harborSignIn(page, server.url, jamie, '/#/harbor/stock/' + goods[0].id);
   await english(page);
   await page.click('#action-hold');
   await page.text('#field-reason', 'Wet');

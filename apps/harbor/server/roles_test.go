@@ -370,7 +370,7 @@ func TestNothingToAllocateAndPastBookings(t *testing.T) {
 	if now := record(t, s, order.ID); now.Revision != order.Revision || !strings.Contains(out.Message, "No free stock") {
 		t.Fatalf("revision %d became %d: %s", order.Revision, now.Revision, out.Message)
 	}
-	yesterday := clock().AddDate(0, 0, -1).Format("2006-01-02")
+	yesterday := clock().UTC().AddDate(0, 0, -1).Format("2006-01-02")
 	e = tryCommand(s, "alex", record(t, s, "harbor-work-000"), "book", bookFields("installation-a", yesterday, "10:00", "12:00"))
 	fieldProblem(t, e, "start")
 }

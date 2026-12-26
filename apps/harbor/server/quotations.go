@@ -133,7 +133,7 @@ func (o Operation) resolveLines(customer Record, old map[string]Object, input []
 		sites[str(s, "id")] = true
 	}
 	exempt := str(customer.Data, "vat") == "exempt"
-	today := clock().Format("2006-01-02")
+	today := todayString()
 	problems := map[string]string{}
 	lines := []Object{}
 	under := []Object{}
