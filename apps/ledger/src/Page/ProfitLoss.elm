@@ -13,7 +13,6 @@ import Copy.Budget as BC
 import Copy.Statements as S
 import Html exposing (Html)
 import Klar.Button as Button
-import Klar.Date as Date
 import Klar.DateRangePicker as DateRangePicker
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
@@ -28,6 +27,7 @@ import Klar.Stat as Stat
 import Klar.Table as Table
 import Klar.Text as Text
 import Ledger.Budget as Sheet
+import Page.ListKit as ListKit
 import Page.StatementKit as Kit exposing (Params)
 import Route
 import Ui exposing (Effect(..))
@@ -42,7 +42,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure ProfitLoss)
+    = Got Params (Result Api.Failure ProfitLoss)
     | RangeMsg DateRangePicker.Msg
     | CompareChosen String
     | TableMsg Table.Msg
@@ -88,7 +88,7 @@ load params =
     Ui.get
         ("/api/reports/profit-loss" ++ Kit.query [ ( "from", params.from ), ( "to", params.to ), ( "compare", compareOf params ) ])
         Api.Statements.profitLossDecoder
-        Got
+        (Got params)
 
 
 address : Params -> String
@@ -99,24 +99,13 @@ address params =
 update : Msg -> Model -> ( Model, Cmd Msg, Effect )
 update msg model =
     case msg of
-        Got result ->
-            let
-                ( data, effect ) =
-                    Ui.settle model.data result
-            in
-            ( { model
-                | data = data
-                , range =
-                    case result of
-                        Ok p ->
-                            Kit.showRange p.from p.to model.range
+        Got asked result ->
+            if asked /= model.params then
+                -- the report of a period that is left behind
+                ( model, Cmd.none, NoEffect )
 
-                        Err _ ->
-                            model.range
-              }
-            , Cmd.none
-            , effect
-            )
+            else
+                answered result model
 
         Reload ->
             ( { model | data = Remote.refresh model.data }, load model.params, NoEffect )
@@ -143,17 +132,36 @@ update msg model =
                 params =
                     model.params
             in
-            case DateRangePicker.value range |> Maybe.map (Tuple.mapBoth Date.toIso Date.toIso) of
+            ( { model | range = range }
+            , Cmd.map RangeMsg cmd
+            , case ListKit.newPeriod ( shown model .from params.from, shown model .to params.to ) range of
                 Just ( from, to ) ->
-                    if ( from, to ) == ( shown model .from params.from, shown model .to params.to ) then
-                        ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )
-
-                    else
-                        ( { model | range = range }, Cmd.map RangeMsg cmd, GoTo (address (comparable { params | from = from, to = to })) )
+                    GoTo (address (comparable { params | from = from, to = to }))
 
                 Nothing ->
-                    -- one day of the two, or a period the field refuses: the other day is still to come
-                    ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )
+                    NoEffect
+            )
+
+
+answered : Result Api.Failure ProfitLoss -> Model -> ( Model, Cmd Msg, Effect )
+answered result model =
+    let
+        ( data, effect ) =
+            Ui.settle model.data result
+    in
+    ( { model
+        | data = data
+        , range =
+            case result of
+                Ok p ->
+                    Kit.showRange p.from p.to model.range
+
+                Err _ ->
+                    model.range
+      }
+    , Cmd.none
+    , effect
+    )
 
 
 {-| The range the server answered for, else the address's.

@@ -434,3 +434,18 @@ Three findings (`ledger-g1-1` to `ledger-g1-3`), all in the app and all fixed.
 - **Print pages on a phone** (`ledger-g1-3`). `print.css` gives the document a margin on the screen only, and a wide table stands in a `Layout.scroll`
   frame, which the library opens on paper: a trial balance of two pages was printed to PDF and is whole. The headings over the amounts of
   the trial balance and the VAT return stand to the right now, as the amounts do.
+
+### After the closing test (26 December 2026)
+
+Two findings (`ledger-g2-1`, `ledger-g2-2`), both in the app and both fixed. The browser case of `ledger-g1-1` put each day in as one piece, so it
+never met what a page does at the first key; `browser-filters` types key by key now.
+
+- **A trial balance that started again at the first key or click** (`ledger-g2-1`). The page compared the field with the address, which names no
+  period when the page is opened from the menu, and went to the dates it already showed. It compares with the period the server answered for.
+- **A period asked for turned around** (`ledger-g2-2`). `DateRangePicker` takes its refusal back at the first key in either field, while the old day
+  still stands behind it: `isValid` is `True` and `value` gives a period that ends before it starts. The two reports lost the field to it. The account
+  ledger, the invoices, the audit log and the customer's statement kept the field, but asked the server for that period and all but the audit log left
+  it in the history, so Back came to it. `ListKit.newDays` looks at the order of the days itself, and the reports use it through `newPeriod`.
+- **A day typed before the first answer** (found on the way). The balance sheet and the aged balances put the server's day over the text, and an answer
+  for an address that was left behind could replace the report of the new one. `Kit.showDay` leaves a typed text alone, and the four reports drop such
+  an answer.

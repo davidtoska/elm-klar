@@ -39,7 +39,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure BalanceSheet)
+    = Got Params (Result Api.Failure BalanceSheet)
     | DateMsg DatePicker.Msg
     | CompareChosen String
     | TableMsg Table.Msg
@@ -68,7 +68,7 @@ init queryText =
 
 load : Params -> Cmd Msg
 load params =
-    Ui.get ("/api/reports/balance-sheet" ++ Kit.query [ ( "at", params.at ), ( "compare", compareOf params ) ]) Api.Statements.balanceSheetDecoder Got
+    Ui.get ("/api/reports/balance-sheet" ++ Kit.query [ ( "at", params.at ), ( "compare", compareOf params ) ]) Api.Statements.balanceSheetDecoder (Got params)
 
 
 address : Params -> String
@@ -84,24 +84,13 @@ shownAt model =
 update : Msg -> Model -> ( Model, Cmd Msg, Effect )
 update msg model =
     case msg of
-        Got result ->
-            let
-                ( data, effect ) =
-                    Ui.settle model.data result
-            in
-            ( { model
-                | data = data
-                , date =
-                    case result of
-                        Ok b ->
-                            DatePicker.setValue (Date.fromIso b.at) model.date
+        Got asked result ->
+            if asked /= model.params then
+                -- the report of a day that is left behind
+                ( model, Cmd.none, NoEffect )
 
-                        Err _ ->
-                            model.date
-              }
-            , Cmd.none
-            , effect
-            )
+            else
+                answered result model
 
         Reload ->
             ( { model | data = Remote.refresh model.data }, load model.params, NoEffect )
@@ -136,6 +125,27 @@ update msg model =
 
             else
                 ( { model | date = date }, Cmd.map DateMsg cmd, NoEffect )
+
+
+answered : Result Api.Failure BalanceSheet -> Model -> ( Model, Cmd Msg, Effect )
+answered result model =
+    let
+        ( data, effect ) =
+            Ui.settle model.data result
+    in
+    ( { model
+        | data = data
+        , date =
+            case result of
+                Ok b ->
+                    Kit.showDay b.at model.date
+
+                Err _ ->
+                    model.date
+      }
+    , Cmd.none
+    , effect
+    )
 
 
 

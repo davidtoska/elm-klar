@@ -1,4 +1,4 @@
-module Page.ListKit exposing (answered, choice, daysOf, follow, followRule, frame, link, newButton, newDays, queryOfView, searchFrom, searchTo, showDays)
+module Page.ListKit exposing (answered, choice, daysOf, follow, followRule, frame, link, newButton, newDays, newPeriod, queryOfView, searchFrom, searchTo, showDays)
 
 {-| What the four list screens share: asking the server for a page and writing the list's
 query into the address (`/journal?sort=-date&page=2`), and the page frame.
@@ -164,15 +164,39 @@ daysOf range =
 
 
 {-| The days to filter by after a step of the period field, when they are others than `now`. One day
-may stand alone; a period the field refuses (its message says why) filters nothing.
+may stand alone; a period the field refuses (its message says why) filters nothing. The field takes
+its refusal back at the first key in either day, so the order of the days is asked for here as well.
 -}
 newDays : ( String, String ) -> DateRangePicker.State -> Maybe ( String, String )
 newDays now range =
-    if DateRangePicker.isValid range && daysOf range /= now then
-        Just (daysOf range)
+    let
+        ( from, to ) =
+            daysOf range
+
+        turned =
+            from /= "" && to /= "" && from > to
+    in
+    if DateRangePicker.isValid range && not turned && ( from, to ) /= now then
+        Just ( from, to )
 
     else
         Nothing
+
+
+{-| `newDays` for a report, which always has both days: one alone waits for the other. `now` is the
+period on the screen, which the address need not name.
+-}
+newPeriod : ( String, String ) -> DateRangePicker.State -> Maybe ( String, String )
+newPeriod now range =
+    case newDays now range of
+        Just ( "", _ ) ->
+            Nothing
+
+        Just ( _, "" ) ->
+            Nothing
+
+        days ->
+            days
 
 
 {-| The field shows these days. One that does already is left as it is, since the address comes back

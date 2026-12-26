@@ -13,7 +13,6 @@ import Copy.Statements as S
 import Html exposing (Html)
 import Html.Attributes as Attributes
 import Klar.Button as Button
-import Klar.Date as Date
 import Klar.DateRangePicker as DateRangePicker
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
@@ -24,6 +23,7 @@ import Klar.Money as Money
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
+import Page.ListKit as ListKit
 import Page.PrintKit as PrintKit
 import Page.StatementKit as Kit exposing (Params)
 import Route
@@ -40,7 +40,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure Trial)
+    = Got Params (Result Api.Failure Trial)
     | RangeMsg DateRangePicker.Msg
     | TableMsg Table.Msg
     | Reload
@@ -60,30 +60,26 @@ init print queryText =
 
 load : Params -> Cmd Msg
 load params =
-    Ui.get ("/api/reports/trial-balance" ++ Kit.query [ ( "from", params.from ), ( "to", params.to ) ]) Api.Statements.trialDecoder Got
+    Ui.get ("/api/reports/trial-balance" ++ Kit.query [ ( "from", params.from ), ( "to", params.to ) ]) Api.Statements.trialDecoder (Got params)
+
+
+{-| The period on the screen: the one the server answered for, since the address may name none.
+-}
+shown : Model -> ( String, String )
+shown model =
+    Remote.toMaybe model.trial |> Maybe.map (\t -> ( t.from, t.to )) |> Maybe.withDefault ( model.params.from, model.params.to )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, Effect )
 update msg model =
     case msg of
-        Got result ->
-            let
-                ( trial, effect ) =
-                    Ui.settle model.trial result
-            in
-            ( { model
-                | trial = trial
-                , range =
-                    case result of
-                        Ok t ->
-                            Kit.showRange t.from t.to model.range
+        Got asked result ->
+            if asked /= model.params then
+                -- the report of a period that is left behind
+                ( model, Cmd.none, NoEffect )
 
-                        Err _ ->
-                            model.range
-              }
-            , Cmd.none
-            , effect
-            )
+            else
+                answered result model
 
         Reload ->
             ( { model | trial = Remote.refresh model.trial }, load model.params, NoEffect )
@@ -103,20 +99,36 @@ update msg model =
                 ( range, cmd ) =
                     DateRangePicker.update inner model.range
             in
-            case DateRangePicker.value range |> Maybe.map (Tuple.mapBoth Date.toIso Date.toIso) of
+            ( { model | range = range }
+            , Cmd.map RangeMsg cmd
+            , case ListKit.newPeriod (shown model) range of
                 Just ( from, to ) ->
-                    if ( from, to ) == ( model.params.from, model.params.to ) then
-                        ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )
-
-                    else
-                        ( { model | range = range }
-                        , Cmd.map RangeMsg cmd
-                        , GoTo (Route.href Route.TrialBalance ++ Kit.query [ ( "from", from ), ( "to", to ) ])
-                        )
+                    GoTo (Route.href Route.TrialBalance ++ Kit.query [ ( "from", from ), ( "to", to ) ])
 
                 Nothing ->
-                    -- one day of the two, or a period the field refuses: the other day is still to come
-                    ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )
+                    NoEffect
+            )
+
+
+answered : Result Api.Failure Trial -> Model -> ( Model, Cmd Msg, Effect )
+answered result model =
+    let
+        ( trial, effect ) =
+            Ui.settle model.trial result
+    in
+    ( { model
+        | trial = trial
+        , range =
+            case result of
+                Ok t ->
+                    Kit.showRange t.from t.to model.range
+
+                Err _ ->
+                    model.range
+      }
+    , Cmd.none
+    , effect
+    )
 
 
 

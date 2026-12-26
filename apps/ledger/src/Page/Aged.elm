@@ -65,7 +65,7 @@ type alias Model =
 
 
 type Msg
-    = Got (Result Api.Failure Aged)
+    = Got ( String, String ) (Result Api.Failure Aged)
     | Reload
     | SideChosen String
     | DateMsg DatePicker.Msg
@@ -114,7 +114,7 @@ enter query before =
               , at = at
               , report = Remote.refresh Remote.NotAsked
               , table = ListKit.searchFrom query (Table.init "aged")
-              , date = DatePicker.init "aged-date"
+              , date = DatePicker.setValue (Date.fromIso at) (DatePicker.init "aged-date")
               , drawer = Drawer.init "aged-drawer"
               , cell = Nothing
               , docs = Table.init "aged-docs"
@@ -125,7 +125,7 @@ enter query before =
 
 load : String -> String -> Cmd Msg
 load side at =
-    Ui.get ("/api/reports/aged" ++ Kit.query [ ( "side", side ), ( "at", at ) ]) Api.Reminders.agedDecoder Got
+    Ui.get ("/api/reports/aged" ++ Kit.query [ ( "side", side ), ( "at", at ) ]) Api.Reminders.agedDecoder (Got ( side, at ))
 
 
 address : String -> String -> String -> String
@@ -148,18 +148,13 @@ shownAt model =
 update : Msg -> Model -> ( Model, Cmd Msg, Effect )
 update msg model =
     case msg of
-        Got result ->
-            let
-                ( report, effect ) =
-                    Ui.settle model.report result
-            in
-            ( { model
-                | report = report
-                , date = DatePicker.setValue (result |> Result.toMaybe |> Maybe.map .at |> Maybe.withDefault model.at |> Date.fromIso) model.date
-              }
-            , Cmd.none
-            , effect
-            )
+        Got asked result ->
+            if asked /= ( model.side, model.at ) then
+                -- the report of a side or a day that is left behind
+                ( model, Cmd.none, NoEffect )
+
+            else
+                answered result model
 
         Reload ->
             ( { model | report = Remote.refresh model.report }, load model.side model.at, NoEffect )
@@ -201,6 +196,27 @@ update msg model =
 
         DocsMsg inner ->
             Table.update inner model.docs |> (\( table, cmd ) -> ( { model | docs = table }, Cmd.map DocsMsg cmd, NoEffect ))
+
+
+answered : Result Api.Failure Aged -> Model -> ( Model, Cmd Msg, Effect )
+answered result model =
+    let
+        ( report, effect ) =
+            Ui.settle model.report result
+    in
+    ( { model
+        | report = report
+        , date =
+            case result of
+                Ok aged ->
+                    Kit.showDay aged.at model.date
+
+                Err _ ->
+                    model.date
+      }
+    , Cmd.none
+    , effect
+    )
 
 
 

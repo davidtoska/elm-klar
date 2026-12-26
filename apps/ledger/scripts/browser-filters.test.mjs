@@ -48,11 +48,36 @@ const query = () => page.evaluate('location.search');
 const has = part => page.wait(`location.search.includes(${JSON.stringify(part)})`, `${part} in the address`);
 const lacks = part => page.wait(`!location.search.includes(${JSON.stringify(part)})`, `${part} out of the address`);
 
-// One of the two days, typed as a person does: into the field, then Tab.
+// A day typed as a person does: the old one marked, then key by key, since a page may answer the first
+// key (ledger-g2-1); `page.text` puts the text in as one piece.
+const keys = async (field, day) => {
+  await page.click(field);
+  await page.key('a', 2);
+  for (const key of day) {
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key });
+    await new Promise(done => setTimeout(done, 25));
+  }
+};
+// One of the two days, then Tab.
 const type = async (id, side, day) => {
-  await page.text(`#${id}-${side}`, day);
+  await keys(`#${id}-${side}`, day);
   await page.key('Tab');
 };
+// The periods every address written from now on asks for, in order and each once.
+const watchPeriods = () => page.evaluate(`(() => {
+  window.__periods = [];
+  for (const method of ['pushState', 'replaceState']) {
+    const own = History.prototype[method];
+    history[method] = function (...args) {
+      const query = new URL(args[2], location.href).searchParams;
+      const period = [query.get('from'), query.get('to')].join(' ');
+      if (window.__periods.at(-1) !== period) window.__periods.push(period);
+      return own.apply(this, args);
+    };
+  }
+})()`);
+const periods = () => page.evaluate('window.__periods');
 const days = id => page.evaluate(`['from', 'to'].map(side => document.getElementById('${id}-' + side).value)`);
 // The days stay: read when the answers have come, not only at once.
 const daysAre = async (id, wanted, what) => {
@@ -194,6 +219,88 @@ test('ledger-g1-1 the other lists and reports keep a period typed one day at a t
     await has('from=2026-10-01');
     await has('to=2026-11-30');
     await daysAre(id, ['2026-10-01', '2026-11-30'], `${path}: both days`);
+  }
+  assert.deepEqual(problems(page, /Failed to load resource/), []);
+});
+
+test('ledger-g2-1 a report without a period in the address: the first key and the first click count', { timeout: 300000 }, async () => {
+  for (const [path, id] of [['/reports/trial-balance', 'trial-range'], ['/reports/profit-loss', 'pl-range']]) {
+    await visit(path);
+    const whole = await days(id);
+    assert.equal(whole.every(Boolean), true, `${path}: the server's period`);
+    await type(id, 'from', '2026-10-01');
+    await has('from=2026-10-01');
+    await daysAre(id, ['2026-10-01', whole[1]], `${path}: From typed first`);
+    await type(id, 'to', '2026-10-31');
+    await has('to=2026-10-31');
+    await daysAre(id, ['2026-10-01', '2026-10-31'], `${path}: then To`);
+
+    await visit(path);
+    await type(id, 'to', '2026-06-30');
+    await has('to=2026-06-30');
+    await daysAre(id, [whole[0], '2026-06-30'], `${path}: To typed first`);
+
+    await visit(path);
+    await page.click(`#${id}-button`);
+    await settled();
+    await new Promise(done => setTimeout(done, 400));
+    assert.equal(await page.evaluate(`[...document.querySelectorAll('[role=dialog]')].some(e => e.getClientRects().length > 0)`), true, `${path}: the calendar after one click`);
+    assert.equal(await query(), '', `${path}: opening it asks for nothing`);
+  }
+  assert.deepEqual(problems(page, /Failed to load resource/), []);
+});
+
+test('ledger-g2-2 a period moved to a later and to an earlier one is never asked for turned around', { timeout: 300000 }, async () => {
+  const { account, customer } = await receivables();
+  const february = 'from=2026-02-01&to=2026-02-28';
+  const refused = page.errors.length;
+  for (const [path, id] of [
+    [`/reports/trial-balance?${february}`, 'trial-range'], [`/reports/profit-loss?${february}`, 'pl-range'],
+    [`/accounts/${account}?${february}`, 'ledger-range'], [`/invoices?${february}`, 'invoice-range'],
+    [`/audit?${february}`, 'audit-range'], [`/customers/${customer.id}?tab=statement&${february}`, 'customer-statement-range'],
+  ]) {
+    await visit(path);
+    await watchPeriods();
+    await type(id, 'from', '2026-10-01');
+    await daysAre(id, ['2026-10-01', '2026-02-28'], `${path}: a first day after the last`);
+    await type(id, 'to', '2026-10-31');
+    await has('to=2026-10-31');
+    await daysAre(id, ['2026-10-01', '2026-10-31'], `${path}: the later period`);
+    await type(id, 'to', '2025-03-31');
+    await daysAre(id, ['2026-10-01', '2025-03-31'], `${path}: a last day before the first`);
+    await type(id, 'from', '2025-03-01');
+    await has('from=2025-03-01');
+    await daysAre(id, ['2025-03-01', '2025-03-31'], `${path}: the earlier period`);
+    assert.deepEqual(await periods(), ['2026-10-01 2026-10-31', '2025-03-01 2025-03-31'], `${path}: what the address asked for`);
+  }
+  assert.deepEqual(page.errors.slice(refused), [], 'the server refused nothing');
+});
+
+// The answer for the address that is left behind comes last: it changes neither the figures nor the field.
+test('ledger-g2-1 a day typed before the first answer is kept, and so is its report', { timeout: 240000 }, async () => {
+  for (const [name, field, day, part] of [
+    ['balance-sheet', '#bs-date', '2026-06-30', 'at=2026-06-30'], ['aged', '#aged-date', '2026-06-30', 'at=2026-06-30'],
+  ]) {
+    await visit('/');
+    // In this document the first question of the report leaves two seconds late.
+    await page.evaluate(`(() => {
+      const { open, send } = XMLHttpRequest.prototype;
+      let held = false;
+      XMLHttpRequest.prototype.open = function (method, url, ...rest) { this.__url = url; return open.call(this, method, url, ...rest); };
+      XMLHttpRequest.prototype.send = function (body) {
+        if (held || !this.__url.includes('/api/reports/${name}')) return send.call(this, body);
+        held = true;
+        setTimeout(() => { send.call(this, body); this.addEventListener('loadend', () => { window.__late = true; }); }, 2000);
+      };
+    })()`);
+    await page.click(`nav a[href="/reports/${name}"]`);
+    await page.wait(`!!document.querySelector('${field}')`, `the field of ${name}`);
+    await keys(field, day);
+    await has(part);
+    await page.wait('window.__late === true', 'the late answer');
+    await settled();
+    assert.equal(await page.evaluate(`document.querySelector('${field}').value`), day, `${name}: the typed day`);
+    assert.match(await query(), new RegExp(part));
   }
   assert.deepEqual(problems(page, /Failed to load resource/), []);
 });
