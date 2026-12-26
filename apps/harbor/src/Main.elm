@@ -39,6 +39,7 @@ import Route
 import Screen exposing (Screen(..), isNoAccess, screenOf)
 import Task
 import Time
+import Unsaved
 import Url exposing (Url)
 import View
 
@@ -268,15 +269,16 @@ update msg model =
                         case change of
                             LeaveGuard.Enter route ->
                                 let
+                                    left =
+                                        Unsaved.giveUp next
+
                                     ( loaded, loadCmd ) =
                                         refresh
-                                            { next
+                                            { left
                                                 | route = route
                                                 , query = Route.query url
-                                                , command = Command.closeEditor next.command
                                                 , page = Remote.NotAsked
                                                 , detail = Remote.NotAsked
-                                                , customerForm = Nothing
                                                 , notice =
                                                     -- A message is about the page it came on, or the one its command opened.
                                                     if next.noticeFor == Just route then
@@ -285,10 +287,6 @@ update msg model =
                                                     else
                                                         Nothing
                                                 , noticeFor = Nothing
-                                                , guard = LeaveGuard.setDirty "customer-form" False next.guard
-                                                , order = App.onSameRoute route model .order Page.Order.init
-                                                , quotation = App.onSameRoute route model .quotation Page.Quotation.init
-                                                , customer = App.onSameRoute route model .customer Page.Customer.init
                                                 , table =
                                                     if Route.kind route == Route.kind model.route then
                                                         model.table
@@ -326,7 +324,7 @@ update msg model =
             in
             case decision of
                 Just answer ->
-                    ( { model | guard = guard, command = Command.closeEditor model.command }, Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ] )
+                    ( Unsaved.giveUp { model | guard = guard }, Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ] )
 
                 Nothing ->
                     ( { model | guard = guard }, Cmd.map GuardMsg cmd )
@@ -732,7 +730,7 @@ signedIn user model =
 
                  else
                     -- Another person: nothing the last one read, chose or searched for stays.
-                    { next | nonce = next.nonce ++ "x", customers = Customers.init, orders = Orders.init, quotations = Quotations.init, pages = Pages.initPages, palette = Palette.init, wanted = Nothing }
+                    Unsaved.giveUp { next | nonce = next.nonce ++ "x", customers = Customers.init, orders = Orders.init, quotations = Quotations.init, pages = Pages.initPages, palette = Palette.init, wanted = Nothing }
                 )
                 |> (\( entered, enterCmd ) -> App.visit entered |> Tuple.mapSecond (\visitCmd -> Cmd.batch [ enterCmd, visitCmd ]))
 

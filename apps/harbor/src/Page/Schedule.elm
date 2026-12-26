@@ -1,4 +1,4 @@
-module Page.Schedule exposing (Model, Msg, Out(..), enter, init, isDirty, overlays, queryChanged, update, view)
+module Page.Schedule exposing (Model, Msg, Out(..), enter, init, isDirty, leave, overlays, queryChanged, update, view)
 
 {-| Screen 43, the schedule (H29): the work that waits for a time and a small calendar at the left,
 the teams and vans by the hour at the right. A gesture in the grid is drawn as a pending draft while
@@ -61,6 +61,11 @@ overlays =
 view : Context -> Model -> Html Msg
 view =
     Page.ScheduleView.view
+
+
+leave : Model -> Model
+leave model =
+    { model | modal = init.modal, form = Nothing, busy = False }
 
 
 {-| A dialog that is open holds what the person typed.

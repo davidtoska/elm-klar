@@ -272,8 +272,12 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 			}
 		case "line":
 			for _, line := range objects(r.Data, "lines") {
-				if r.Kind != "orders" || num(line, "quantity") > num(line, "delivered") {
-					f.Options = append(f.Options, s.lineOption(r, line))
+				if r.Kind == "orders" && action.ID == "shipment" {
+					if left := s.leftToShip(r, line); left > 0 {
+						f.Options = append(f.Options, s.lineOption(r, line, left))
+					}
+				} else if left := num(line, "quantity") - num(line, "delivered"); r.Kind != "orders" || left > 0 {
+					f.Options = append(f.Options, s.lineOption(r, line, left))
 				}
 			}
 		case "offer":
@@ -317,9 +321,7 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 			s.fillLookup(a, r, f)
 		}
 		if f.Key == "quantity" && r.Kind == "orders" {
-			var reserved int64
-			_ = s.store.db.QueryRow(`SELECT COALESCE(sum(quantity),0) FROM reservations WHERE org=? AND order_id=?`, r.Org, r.ID).Scan(&reserved)
-			f.Value = describeInt(max(0, orderedQuantity(r)-deliveredQuantity(r)-reserved))
+			f.Value = s.quantityToStart(r, action.ID)
 		}
 		if f.Key == "amount" {
 			f.Value = describeInt(num(r.Data, "total") - num(r.Data, "paid"))

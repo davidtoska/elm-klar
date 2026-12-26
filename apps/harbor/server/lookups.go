@@ -125,7 +125,42 @@ func (s *Server) fillLookup(a Actor, r Record, f *Field) {
 }
 
 // lineOption is a line of an order or a quotation as a choice: where it goes and what is left of it.
-func (s *Server) lineOption(r Record, l Object) Option {
+func (s *Server) lineOption(r Record, l Object, left int64) Option {
 	product := titleOf(s.store.db, r.Org, str(l, "product"), "")
-	return Option{str(l, "id"), joined(siteName(s.store.db, r.Org, r.Customer, str(l, "site")), product, describeInt(num(l, "quantity")-num(l, "delivered"))+say(" units", " enheter"))}
+	return Option{str(l, "id"), joined(siteName(s.store.db, r.Org, r.Customer, str(l, "site")), product, unitsOf(left))}
+}
+
+// leftToShip is what no shipment is planned for yet on a line, the most the server takes for a new one.
+func (s *Server) leftToShip(r Record, l Object) int64 {
+	planned, e := plannedShipments(s.store.db, r.Org, r.ID, str(l, "id"), "", "")
+	if e != nil {
+		return 0
+	}
+	return num(l, "quantity") - planned
+}
+
+// quantityToStart is what the quantity of an order's action starts with: a purchase or a request for
+// offers covers what the order is short of, and a shipment follows its line, so it is filled in only
+// when there is one line to choose. Nothing is filled in that would be refused.
+func (s *Server) quantityToStart(r Record, action string) string {
+	var start int64
+	if action == "shipment" {
+		open := 0
+		for _, l := range objects(r.Data, "lines") {
+			if left := s.leftToShip(r, l); left > 0 {
+				open, start = open+1, left
+			}
+		}
+		if open != 1 {
+			return ""
+		}
+	} else {
+		var reserved int64
+		_ = s.store.db.QueryRow(`SELECT COALESCE(sum(quantity),0) FROM reservations WHERE org=? AND order_id=?`, r.Org, r.ID).Scan(&reserved)
+		start = orderedQuantity(r) - deliveredQuantity(r) - reserved
+	}
+	if start <= 0 {
+		return ""
+	}
+	return describeInt(start)
 }

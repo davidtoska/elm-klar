@@ -5,6 +5,7 @@ module Copy.Quotation exposing
     , conflictText
     , conflictTitle
     , declinedBy
+    , discardChanges
     , discardMine
     , discount
     , keptTheirs
@@ -27,9 +28,11 @@ module Copy.Quotation exposing
     , quotationsIntro
     , readOnly
     , reapply
+    , replaced
     , returnsToDraft
     , returnsToDraftTitle
     , save
+    , saveAgain
     , saveAndRequestReview
     , saveAndReturn
     , searchProducts
@@ -38,6 +41,8 @@ module Copy.Quotation exposing
     , theyChangedIt
     , theyRemoved
     , unitPrice
+    , unsaved
+    , unsavedReason
     , validUntil
     , validUntilColumn
     , vatAt
@@ -122,9 +127,15 @@ returnsToDraftTitle locale =
     pick locale "Saving returns this quotation to draft" "Lagring setter tilbudet tilbake til utkast"
 
 
-returnsToDraft : Locale -> String
-returnsToDraft locale =
-    pick locale "It has been reviewed. A change to the lines or the header drops the approval, and it must be reviewed again before it is sent." "Det er kontrollert. En endring i linjene eller hodet fjerner godkjenningen, og det må kontrolleres på nytt før det sendes."
+{-| What a saved change costs a quotation that waits for its review, and one that is approved.
+-}
+returnsToDraft : Locale -> String -> String
+returnsToDraft locale status =
+    if status == "in review" then
+        pick locale "It waits for its review. A change to the lines or the header takes it out of the queue, and you must request the review again." "Det venter på kontroll. En endring i linjene eller hodet tar det ut av køen, og du må be om kontroll på nytt."
+
+    else
+        pick locale "It has been reviewed. A change to the lines or the header drops the approval, and it must be reviewed again before it is sent." "Det er kontrollert. En endring i linjene eller hodet fjerner godkjenningen, og det må kontrolleres på nytt før det sendes."
 
 
 readOnly : Locale -> String -> String
@@ -263,6 +274,35 @@ conflictTitle locale =
 conflictText : Locale -> String
 conflictText locale =
     pick locale "What you typed is still here. Their changes are listed below." "Det du skrev, er her fortsatt. Endringene deres står under."
+
+
+{-| The save was refused because the document had moved on, but nobody touched the lines.
+-}
+saveAgain : Locale -> String
+saveAgain locale =
+    pick locale "The document changed while you were typing, but not its lines. What you typed is still here. Save again." "Dokumentet ble endret mens du skrev, men ikke linjene. Det du skrev, er her fortsatt. Lagre på nytt."
+
+
+unsaved : Locale -> String
+unsaved locale =
+    pick locale "Save or discard your changes before you go on." "Lagre eller forkast endringene dine før du går videre."
+
+
+unsavedReason : Locale -> String
+unsavedReason locale =
+    pick locale "The lines have unsaved changes" "Linjene har endringer som ikke er lagret"
+
+
+discardChanges : Locale -> String
+discardChanges locale =
+    pick locale "Discard changes" "Forkast endringer"
+
+
+{-| The lines of a draft were changed by somebody else, and what was typed does not fit them any more.
+-}
+replaced : Locale -> String
+replaced locale =
+    pick locale "Somebody else changed these lines. Theirs are shown, and what you had typed was not saved." "Noen andre endret disse linjene. Deres vises, og det du hadde skrevet, ble ikke lagret."
 
 
 reapply : Locale -> String

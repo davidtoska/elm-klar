@@ -1,4 +1,4 @@
-module Page.StockLevels exposing (Model, Msg, Out, enter, init, isDirty, overlays, update, view)
+module Page.StockLevels exposing (Model, Msg, Out, enter, init, isDirty, leave, overlays, update, view)
 
 {-| Screen 10, Stock levels (H16): a `ServerList` over `P/stock-levels` (on hand, held, reserved,
 available, incoming per product and warehouse) with search, sort, pages, the "below reorder
@@ -67,6 +67,11 @@ init =
     , asked = False
     , transfer = TransferForm.init "levels-transfer"
     }
+
+
+leave : Model -> Model
+leave model =
+    { model | transfer = TransferForm.reset model.transfer }
 
 
 isDirty : Model -> Bool

@@ -124,13 +124,14 @@ shellView model user =
         , AppShell.brand (AppShell.brandLink { name = Shell.appName, href = Route.href (Route.home actor.org), logo = Just (Icon.sized Icon.Large Icon.layers) })
         , AppShell.userName (actor.name ++ " · " ++ Copy.Admin.roleName ctx.locale actor.role)
         , AppShell.userRole organisation
-        , AppShell.userMenu (Ui.userMenu ctx UserMenuMsg model.userMenu { switchTo = SwitchDemoUser, users = SignIn.demoUsersOf model.signIn, logout = Logout, canLogout = not (LeaveGuard.isDirty model.guard || Command.isBusy model.command) })
+        , AppShell.userMenu (Ui.userMenu ctx UserMenuMsg model.userMenu { switchTo = SwitchDemoUser, users = SignIn.demoUsersOf model.signIn, logout = Logout, canLogout = canSignOut model ctx })
         , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model), SideNav.settings model.settings ] model.shell)
         , AppShell.pageTitle (pageTitle model user)
         , AppShell.banner (Text.caption (Shell.signedInAs ctx.locale organisation actor.name (Copy.Admin.roleName ctx.locale actor.role)))
         , AppShell.contentMaxWidth 1600
         , AppShell.actions (Html.map PaletteMsg (Palette.button ctx) :: Live.view ctx LiveMsg model.live ++ Ui.shellActions model.settings ToggleLocale)
-        , AppShell.overlays (LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard :: orderOverlays model ctx ++ paletteOverlays model ctx)
+        , -- The question comes last: an overlay lies over the ones before it, and it may be asked while a dialog is open.
+          AppShell.overlays (orderOverlays model ctx ++ paletteOverlays model ctx ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ])
         , AppShell.onStrayDrop NoOp
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcuts model) model.shortcuts)
         ]
@@ -141,6 +142,14 @@ shellView model user =
         ]
 
 
+{-| Not while something is typed and not saved. The receiving desk keeps what is counted while the person looks
+at another page, so leaving it asks nothing, but another person would not find it.
+-}
+canSignOut : Model -> Context -> Bool
+canSignOut model ctx =
+    not (LeaveGuard.isDirty model.guard || Command.isBusy model.command || Page.Receiving.isDirty ctx model.pages.receiving)
+
+
 {-| The palette and the help list every shortcut that works on this page.
 -}
 paletteOverlays : Model -> Context -> List (Overlay.Overlay Msg)
@@ -149,7 +158,7 @@ paletteOverlays model ctx =
         { ctx = ctx
         , scope = scoped model
         , href = Desk.recordHref ctx
-        , canLeave = not (LeaveGuard.isDirty model.guard || Command.isBusy model.command)
+        , canLeave = canSignOut model ctx
         }
         (shortcuts model)
         model.palette
@@ -196,14 +205,15 @@ editor model =
         |> Maybe.withDefault (Html.text "")
 
 
-{-| The lines of a draft purchase are edited in place when the server offers `set-lines`.
+{-| The lines of a draft purchase are edited in place when the server offers `set-lines`, and not while a form
+is open: its action works on the saved lines.
 -}
 purchaseEditor : Context -> Model -> Maybe (Html.Html Msg)
 purchaseEditor ctx model =
     Remote.toMaybe model.pages.purchase
         |> Maybe.andThen
             (\purchase ->
-                if List.any (\a -> a.id == "set-lines") purchase.actions then
+                if List.any (\a -> a.id == "set-lines") purchase.actions && not (Command.isOpen model.command) then
                     Money.currency purchase.currency
                         |> Maybe.map (\currency -> Page.PurchaseLines.view ctx { toMsg = PurchaseLinesMsg >> PagesMsg, currency = currency } model.pages.purchaseLines)
 
@@ -436,7 +446,7 @@ screenView model ctx =
                 { command = CommandMsg
                 , refresh = Refresh
                 , editor = editor model
-                , blocked = Command.isOpen model.command || Command.isBusy model.command
+                , blocked = Command.isOpen model.command || Command.isBusy model.command || LeaveGuard.isDirty model.guard
                 , noOp = NoOp
                 , tabs = model.pages.purchaseTabs
                 , onTabs = PurchaseTabsMsg >> PagesMsg

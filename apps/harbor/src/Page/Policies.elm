@@ -1,4 +1,4 @@
-module Page.Policies exposing (Model, Msg, Out(..), enter, init, isDirty, overlays, update, view)
+module Page.Policies exposing (Model, Msg, Out(..), enter, init, isDirty, leavePage, overlays, update, view)
 
 {-| Screen 50, the approval policies (H32): one card for each kind of document with its policies in
 the order of the steps. The administrator turns them on and off, moves them and edits the rule; the
@@ -73,6 +73,11 @@ init =
     , sequence = 0
     , toast = Toast.init "policies-toast"
     }
+
+
+leavePage : Model -> Model
+leavePage model =
+    { model | modal = init.modal, form = Nothing, busy = False }
 
 
 isDirty : Model -> Bool

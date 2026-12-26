@@ -1,4 +1,4 @@
-module Page.Quotation exposing (Config, Model, Msg, Out(..), init, load, save, update, view)
+module Page.Quotation exposing (Config, Model, Msg, Out(..), init, isDirty, load, save, update, view)
 
 {-| Screen 7, Quotation workspace (H13, signature A): the header with the role's actions, the
 line part (`Page.Lines`: grid, error summary, totals), the availability summary of the saved
@@ -34,6 +34,7 @@ import Klar.Tabs as Tabs
 import Klar.Theme as Theme
 import Klar.Tooltip as Tooltip
 import Page.Approval as Approval exposing (Approval)
+import Page.LineRow as LineRow
 import Page.Lines as Lines
 import Page.Portal exposing (andMap)
 import Page.Revisions as Revisions
@@ -110,7 +111,12 @@ update ctx scope msg model =
             -- The workspace timer asks again: what is typed in the grid stays (Lines.received).
             ( { model
                 | quote = Remote.settle model.quote (Ok answer)
-                , lines = Lines.received ctx quote.sites (currencyOf quote) sameRevision quote.lines model.lines
+                , lines =
+                    if quote.editable then
+                        Lines.received ctx quote.sites (currencyOf quote) sameRevision quote.lines model.lines
+
+                    else
+                        Lines.setRows quote.lines model.lines
                 , review = False
               }
             , Cmd.none
@@ -174,6 +180,18 @@ update ctx scope msg model =
                     ( model, Cmd.none, Stay )
 
 
+{-| Something is typed in the lines and not saved.
+-}
+isDirty : Context -> Model -> Bool
+isDirty ctx model =
+    case Remote.toMaybe model.quote of
+        Just ( _, quote ) ->
+            quote.editable && Lines.isDirty ctx quote.sites (currencyOf quote) model.lines
+
+        Nothing ->
+            False
+
+
 {-| The `Mod+S` of the workspace: Save of the line part.
 -}
 save : Msg
@@ -184,7 +202,7 @@ save =
 viewDecoder : Decoder QuoteView
 viewDecoder =
     D.succeed QuoteView
-        |> andMap (D.field "lines" (D.list Lines.rowDecoder))
+        |> andMap (D.field "lines" (D.list LineRow.rowDecoder))
         |> andMap (D.field "sites" (D.list (D.map2 (\i n -> { id = i, name = n }) (D.field "id" D.string) (D.field "name" D.string))))
         |> andMap (D.field "status" D.string)
         |> andMap (D.field "editable" D.bool)
@@ -215,13 +233,17 @@ view ctx config model =
 
         title =
             Remote.toMaybe model.quote |> Maybe.map (Tuple.first >> .record >> .title) |> Maybe.withDefault (Copy.kind ctx.locale "quotations")
+
+        -- An action works on the saved lines, so it waits for the ones that are typed.
+        locked =
+            config.blocked || isDirty ctx model
     in
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
             [ PageHeader.title title
             , PageHeader.backLink { href = Route.href (Route.forKind org "quotations"), label = Copy.kind ctx.locale "quotations" }
             , PageHeader.actions
-                ((Remote.toMaybe model.quote |> Maybe.map (\( d, q ) -> d.actions |> List.filter (\a -> a.id /= "set-lines") |> List.map (actionButton ctx config q)) |> Maybe.withDefault [])
+                ((Remote.toMaybe model.quote |> Maybe.map (\( d, q ) -> d.actions |> List.filter (\a -> a.id /= "set-lines") |> List.map (actionButton ctx config locked q)) |> Maybe.withDefault [])
                     ++ [ Button.view [ Button.secondary, Button.id "quotation-print", Button.newTab, Button.href (Link.internal (Route.href { org = org, page = Route.Print "quotation" (Remote.toMaybe model.quote |> Maybe.map (\( d, _ ) -> d.record.id) |> Maybe.withDefault "") })), Button.settings ctx.settings ] (Q.printQuotation ctx.locale) ]
                 )
             ]
@@ -232,8 +254,8 @@ view ctx config model =
 
 {-| "Approve" is blocked, with the reason as a tooltip, for the preparer and for anyone who is no seat of the current step.
 -}
-actionButton : Context -> Config msg -> QuoteView -> Action -> Html msg
-actionButton ctx config quote action =
+actionButton : Context -> Config msg -> Bool -> QuoteView -> Action -> Html msg
+actionButton ctx config locked quote action =
     let
         button extra =
             Button.view ([ Button.secondary, Button.id ("action-" ++ action.id), Button.onClick (config.command (Command.OpenAction action)), Button.settings ctx.settings ] ++ extra) action.label
@@ -245,7 +267,7 @@ actionButton ctx config quote action =
                 (\tip -> Button.view [ Button.secondary, Button.id "action-approve", Button.ariaDisabled True, Button.htmlAttrs tip, Button.settings ctx.settings ] action.label)
 
         _ ->
-            button [ Button.disabled config.blocked ]
+            button [ Button.disabled locked ]
 
 
 body : Context -> Config msg -> Model -> ( Detail, QuoteView ) -> List (Html msg)
@@ -272,7 +294,7 @@ body ctx config model ( detail, quote ) =
         Nothing ->
             Html.text ""
     , if quote.editable && List.member quote.status [ "in review", "approved" ] then
-        Alert.view [ Alert.tone Theme.Warning, Alert.id "quotation-returns-to-draft", Alert.title (Q.returnsToDraftTitle locale), Alert.settings ctx.settings ] (Q.returnsToDraft locale)
+        Alert.view [ Alert.tone Theme.Warning, Alert.id "quotation-returns-to-draft", Alert.title (Q.returnsToDraftTitle locale), Alert.settings ctx.settings ] (Q.returnsToDraft locale quote.status)
 
       else if not quote.editable && List.any (\a -> a.id == "new-revision") detail.actions then
         Alert.view [ Alert.tone Theme.Info, Alert.id "quotation-read-only", Alert.settings ctx.settings ] (Q.readOnly locale (Status.name locale quote.status))

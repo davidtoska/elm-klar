@@ -1,4 +1,4 @@
-module Page.Receiving exposing (Model, Msg, Out(..), enter, init, overlays, update, view)
+module Page.Receiving exposing (Model, Msg, Out(..), enter, init, isDirty, overlays, update, view)
 
 {-| Screen 16, the receiving desk (H18). Left: the purchases and transfers expected for my
 warehouses, late first (`P/receiving`). Right: the chosen purchase's open lines in a `DataGrid`
@@ -183,6 +183,32 @@ current ctx model =
             Grid.changes (attributes ctx RemoveRow model) model.grid |> List.map (\c -> ( c.id, c.after )) |> Dict.fromList
     in
     List.map (\r -> Dict.get r.id changed |> Maybe.withDefault r) model.rows
+
+
+{-| Something is counted, written or uploaded for a purchase of the list and not posted, also for one that is put aside.
+-}
+isDirty : Context -> Model -> Bool
+isDirty ctx model =
+    let
+        typed desk =
+            (desk.note /= "")
+                || (Autocomplete.text desk.bin /= "")
+                || not (List.isEmpty desk.uploads)
+                || List.any (\r -> Maybe.withDefault 0 r.received /= 0 || Maybe.withDefault 0 r.damaged /= 0 || r.bin /= "") (current ctx { model | rows = desk.rows, grid = desk.grid })
+
+        waiting item =
+            if model.selected == Just item.id then
+                typed { note = model.note, bin = model.bin, uploads = model.uploads, rows = model.rows, grid = model.grid }
+
+            else
+                case Dict.get item.id model.desks of
+                    Just desk ->
+                        desk.revision == item.revision && typed { note = desk.note, bin = desk.bin, uploads = desk.uploads, rows = desk.rows, grid = desk.grid }
+
+                    Nothing ->
+                        False
+    in
+    List.any waiting (itemsOf model)
 
 
 itemOf : Model -> Maybe Item

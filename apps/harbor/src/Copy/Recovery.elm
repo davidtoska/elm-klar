@@ -79,6 +79,15 @@ exceptionName locale code =
         "shortage" ->
             pick locale "Shortage" "Mangel"
 
+        "hold" ->
+            pick locale "Quality hold" "Kvalitetssperre"
+
+        "credit" ->
+            pick locale "Credit hold" "Kredittstopp"
+
+        "delivery failed" ->
+            pick locale "Failed delivery" "Mislykket levering"
+
         "customer-approved schedule change" ->
             pick locale "The customer accepted a later day" "Kunden har godtatt en senere dag"
 

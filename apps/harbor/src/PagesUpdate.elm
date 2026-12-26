@@ -15,6 +15,7 @@ import Browser.Navigation as Nav
 import Command
 import Context exposing (Context)
 import Desk
+import DeskForms
 import Dict
 import File exposing (File)
 import Json.Decode as D
@@ -115,7 +116,13 @@ pagesMsg inner model =
                                         pages =
                                             next.pages
                                     in
-                                    { next | pages = { pages | purchaseLines = Page.PurchaseLines.setRows purchase.lines pages.purchaseLines } }
+                                    case currentUser next of
+                                        Just user ->
+                                            { next | pages = { pages | purchaseLines = Page.PurchaseLines.received (context next user) (currencyOf purchase) (Maybe.map Tuple.first before == Just purchase.id) purchase.lines pages.purchaseLines } }
+                                                |> purchaseMarked
+
+                                        Nothing ->
+                                            next
 
                             Nothing ->
                                 next
@@ -135,20 +142,17 @@ pagesMsg inner model =
             case ( currentUser model, Remote.toMaybe model.pages.purchase ) of
                 ( Just user, Just purchase ) ->
                     let
-                        currency =
-                            Money.currency purchase.currency |> Maybe.withDefault Money.nok
-
                         env =
                             { scope = scoped model, keySeed = (context model user).keySeed, path = "purchases/" ++ purchase.id ++ "/commands", revision = purchase.revision }
 
                         ( lines, cmd, out ) =
-                            Page.PurchaseLines.update (context model user) currency env linesMsg model.pages.purchaseLines
+                            Page.PurchaseLines.update (context model user) (currencyOf purchase) env linesMsg model.pages.purchaseLines
 
                         pages =
                             model.pages
 
                         next =
-                            { model | pages = { pages | purchaseLines = lines } }
+                            purchaseMarked { model | pages = { pages | purchaseLines = lines } }
 
                         mapped =
                             Cmd.map (PurchaseLinesMsg >> PagesMsg) cmd
@@ -234,6 +238,21 @@ pagesMsg inner model =
                     ( model, Cmd.none )
 
 
+currencyOf : Api.Supply.Purchase -> Money.Currency
+currencyOf purchase =
+    Money.currency purchase.currency |> Maybe.withDefault Money.nok
+
+
+purchaseMarked : Model -> Model
+purchaseMarked =
+    App.marked
+        (\ctx model ->
+            Remote.toMaybe model.pages.purchase
+                |> Maybe.map (\purchase -> Page.PurchaseLines.isDirty ctx (currencyOf purchase) model.pages.purchaseLines)
+                |> Maybe.withDefault False
+        )
+
+
 deliveryBoardDid : Model -> ( Page.ShipmentBoard.Model, Cmd Page.ShipmentBoard.Msg, Page.ShipmentBoard.Out ) -> ( Model, Cmd Msg )
 deliveryBoardDid model ( board, cmd, out ) =
     let
@@ -289,7 +308,7 @@ shipmentDid model ( shipment, cmd, out ) =
             model.pages
 
         next =
-            { model | pages = { pages | shipment = shipment } }
+            { model | pages = { pages | shipment = shipment }, guard = LeaveGuard.setDirty "pick" (Page.Shipment.isDirty shipment) model.guard }
 
         mapped =
             Cmd.map (ShipmentMsg >> PagesMsg) cmd
@@ -507,7 +526,7 @@ deskDid model ( desk, cmd, out ) =
             model.pages
 
         next =
-            { model | pages = { pages | desk = desk }, guard = LeaveGuard.setDirty "discussion" (Desk.isDirty desk) model.guard }
+            { model | pages = { pages | desk = desk }, guard = LeaveGuard.setDirty "discussion" (DeskForms.isDirty desk) model.guard }
 
         mapped =
             Cmd.map (DeskMsg >> PagesMsg) cmd
@@ -533,14 +552,15 @@ deskDid model ( desk, cmd, out ) =
             ( authenticationFailure failure next, mapped )
 
 
-{-| The discussion follows the page: every load of an order or an offer asks for its comments too.
+{-| The discussion follows the page: every load of an order or an offer asks for its comments too. A form
+that was left is dropped here too.
 -}
 discuss : ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
 discuss ( model, cmd ) =
     case currentUser model of
         Just user ->
             Desk.discuss (deskEnv model user) (screenOf user model.route) model.pages.desk
-                |> (\( desk, more ) -> deskDid model ( desk, more, Desk.Stay ))
+                |> (\( desk, more ) -> deskDid model ( DeskForms.leave (Just (screenOf user model.route)) desk, more, Desk.Stay ))
                 |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
 
         Nothing ->

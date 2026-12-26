@@ -1,4 +1,4 @@
-module Page.Shipment exposing (Model, Msg, Out(..), init, load, update, view)
+module Page.Shipment exposing (Model, Msg, Out(..), init, isDirty, leave, load, update, view)
 
 {-| Screen 19, Shipment (H19): one shipment of a delivery with its state, its pick lines (oldest
 batch first, a held batch marked and not pickable), the quantity picked from each batch, and the
@@ -91,6 +91,37 @@ init =
     { detail = Remote.NotAsked, typed = Dict.empty, scan = "", counting = False, scanNote = Nothing, reason = "", backorder = False, busy = False, problem = Nothing, sequence = 0, filled = "", moved = False }
 
 
+{-| Another page is entered. The count goes on, so no command id is used twice.
+-}
+leave : Model -> Model
+leave model =
+    { init | sequence = model.sequence }
+
+
+{-| Something is counted or written, and the pick is not confirmed.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    case Remote.toMaybe model.detail of
+        Just detail ->
+            detail.record.status == "picking" && not model.moved && (model.counting || model.reason /= "" || model.typed /= filledIn detail)
+
+        Nothing ->
+            False
+
+
+{-| The quantities the page starts with: what is to be picked, or what was.
+-}
+filledIn : Detail -> Dict String String
+filledIn detail =
+    lines detail |> List.map (\l -> ( l.batch, String.fromInt (Dict.get l.batch (confirmed detail) |> Maybe.withDefault l.toPick) )) |> Dict.fromList
+
+
+offers : String -> Detail -> Bool
+offers id detail =
+    List.any (\a -> a.id == id) detail.actions
+
+
 load : (String -> String) -> String -> Model -> ( Model, Cmd Msg )
 load scope id model =
     ( { model | detail = Remote.refresh model.detail |> loading }
@@ -166,7 +197,7 @@ update ctx scope msg model =
                 | detail = Remote.Loaded detail
                 , typed =
                     if fresh then
-                        lines detail |> List.map (\l -> ( l.batch, String.fromInt (Dict.get l.batch (confirmed detail) |> Maybe.withDefault l.toPick) )) |> Dict.fromList
+                        filledIn detail
 
                     else
                         model.typed
@@ -403,14 +434,14 @@ content ctx config model detail =
         sum =
             picked model rows |> List.map Tuple.second |> List.sum
     in
-    case detail.record.status of
-        "planned" ->
+    case ( detail.record.status, offers "start-pick" detail, offers "pack" detail ) of
+        ( "planned", True, _ ) ->
             Layout.stack [ Layout.gap 3 ]
                 [ Button.view [ Button.primary, Button.id "shipment-start", Button.loading model.busy, Button.onClick (config.toMsg Start), Button.settings ctx.settings ] (T.startPicking locale)
                 , problemView ctx model
                 ]
 
-        "picking" ->
+        ( "picking", _, True ) ->
             Layout.stack [ Layout.gap 3 ]
                 [ Layout.stack [ Layout.maxWidth 480 ]
                     [ TextInput.view
@@ -524,7 +555,7 @@ pickTable ctx config model rows =
             ctx.locale
 
         editable =
-            Remote.toMaybe model.detail |> Maybe.map (\d -> d.record.status == "picking") |> Maybe.withDefault False
+            Remote.toMaybe model.detail |> Maybe.map (\d -> d.record.status == "picking" && offers "pack" d) |> Maybe.withDefault False
     in
     Table.view (\_ -> config.toMsg NoOp)
         [ Table.ariaLabel (T.pickListLabel locale)

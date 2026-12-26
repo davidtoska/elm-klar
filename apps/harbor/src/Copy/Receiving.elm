@@ -172,7 +172,7 @@ overQuantity locale =
 
 tally : Locale -> Int -> Int -> String
 tally locale unknown over =
-    pick locale (String.fromInt unknown ++ " unknown, " ++ String.fromInt over ++ " over the open quantity") (String.fromInt unknown ++ " ukjente, " ++ String.fromInt over ++ " over åpen mengde")
+    pick locale (String.fromInt unknown ++ " unknown, " ++ String.fromInt over ++ " over the open quantity") (counted unknown "ukjent" "ukjente" ++ ", " ++ String.fromInt over ++ " over åpen mengde")
 
 
 note : Locale -> String

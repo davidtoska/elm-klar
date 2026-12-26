@@ -1,4 +1,4 @@
-module Page.Order exposing (Config, Model, Msg, OrderView, Out(..), init, load, overlays, save, update, view)
+module Page.Order exposing (Config, Model, Msg, OrderView, Out(..), init, isDirty, load, overlays, save, update, view)
 
 {-| Screen 9, Order workspace (H12), copied from `Page.Customer`. The header carries three
 state badges (fulfilment, financial, exception; never one merged state) and the actions of
@@ -47,14 +47,15 @@ import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Stat as Stat
-import Klar.StateMachine as Machine
 import Klar.Stepper as Stepper
 import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.Customer
+import Page.LineRow as LineRow
 import Page.Lines as Lines
+import Page.OrderLifecycle
 import Route
 import Ui
 
@@ -261,6 +262,25 @@ update ctx scope msg model =
                     ( model, Cmd.none, Stay )
 
 
+{-| The line editor is open: always for a draft, and while a confirmed order is amended.
+-}
+isEditing : Model -> Detail -> Bool
+isEditing model detail =
+    List.any (\a -> a.id == "amend-lines") detail.actions && (detail.record.status == "draft" || model.amending)
+
+
+{-| Something is typed in the lines and not saved.
+-}
+isDirty : Context -> Model -> Bool
+isDirty ctx model =
+    case Remote.toMaybe model.order |> Maybe.andThen (\( detail, order ) -> Maybe.map (Tuple.pair detail) order.edit) of
+        Just ( detail, edit ) ->
+            isEditing model detail && Lines.isDirty ctx edit.sites (currencyOf edit) model.editor
+
+        Nothing ->
+            False
+
+
 {-| The editor of a confirmed order closes when it is saved; the focus goes to the button that opened it.
 -}
 onAmend : Model -> ( Model, Cmd Msg, Out ) -> ( Model, Cmd Msg, Out )
@@ -300,7 +320,7 @@ viewDecoder =
         |> field "gross" D.int
         |> orZero "quotedCost"
         |> orZero "currentCost"
-        |> field "edit" (D.nullable (D.map3 Edit (D.field "lines" (D.list Lines.rowDecoder)) (D.field "sites" (D.list (D.map2 (\i n -> { id = i, name = n }) (D.field "id" D.string) (D.field "name" D.string)))) (D.field "currency" D.string)))
+        |> field "edit" (D.nullable (D.map3 Edit (D.field "lines" (D.list LineRow.rowDecoder)) (D.field "sites" (D.list (D.map2 (\i n -> { id = i, name = n }) (D.field "id" D.string) (D.field "name" D.string)))) (D.field "currency" D.string)))
 
 
 lineDecoder : Decoder Line
@@ -354,15 +374,19 @@ view ctx config model =
 
         title =
             Remote.toMaybe model.order |> Maybe.map (Tuple.first >> .record >> .title) |> Maybe.withDefault (Copy.kind ctx.locale "orders")
+
+        -- An action works on the saved lines, so it waits for the ones that are typed.
+        locked =
+            config.blocked || isDirty ctx model
     in
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
             [ PageHeader.title title
             , PageHeader.backLink { href = Route.href (Route.forKind org "orders"), label = Copy.kind ctx.locale "orders" }
-            , PageHeader.actions (Remote.toMaybe model.order |> Maybe.map (\( detail, order ) -> recoveryLink ctx detail order ++ requestOffers ctx detail order ++ List.map (actionButton ctx config) (List.filter (\a -> not (List.member a.id [ "amend-lines", "rfq", "release-reservation", "move-reservation", "review-recovery" ])) detail.actions)) |> Maybe.withDefault [])
+            , PageHeader.actions (Remote.toMaybe model.order |> Maybe.map (\( detail, order ) -> recoveryLink ctx detail order ++ requestOffers ctx detail order ++ List.map (actionButton ctx config locked) (List.filter (\a -> not (List.member a.id [ "amend-lines", "rfq", "release-reservation", "move-reservation", "review-recovery" ])) detail.actions)) |> Maybe.withDefault [])
             ]
         , config.editor
-        , Layout.stack [] (RemoteView.view [ RemoteView.id "order-detail", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] model.order (body ctx config model))
+        , Layout.stack [] (RemoteView.view [ RemoteView.id "order-detail", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] model.order (body ctx config locked model))
         ]
 
 
@@ -403,13 +427,13 @@ requestOffers ctx detail order =
             []
 
 
-actionButton : Context -> Config msg -> Action -> Html msg
-actionButton ctx config action =
-    Button.view [ Button.secondary, Button.id ("action-" ++ action.id), Button.disabled config.blocked, Button.onClick (config.command (Command.OpenAction action)), Button.settings ctx.settings ] action.label
+actionButton : Context -> Config msg -> Bool -> Action -> Html msg
+actionButton ctx config locked action =
+    Button.view [ Button.secondary, Button.id ("action-" ++ action.id), Button.disabled locked, Button.onClick (config.command (Command.OpenAction action)), Button.settings ctx.settings ] action.label
 
 
-body : Context -> Config msg -> Model -> ( Detail, OrderView ) -> List (Html msg)
-body ctx config model ( detail, order ) =
+body : Context -> Config msg -> Bool -> Model -> ( Detail, OrderView ) -> List (Html msg)
+body ctx config locked model ( detail, order ) =
     let
         locale =
             ctx.locale
@@ -466,7 +490,7 @@ body ctx config model ( detail, order ) =
         , Stepper.step (Copy.kind locale "invoices") |> Stepper.withCount order.chain.invoices
         ]
     , tabsView ctx config model detail order
-    , lifecyclePanel ctx config detail order
+    , Page.OrderLifecycle.view ctx config locked detail order.fulfilment
     , Html.text (T.revision locale detail.record.revision)
     ]
 
@@ -501,7 +525,7 @@ linesPart ctx config model detail order =
     in
     case ( order.edit, List.any (\a -> a.id == "amend-lines") detail.actions ) of
         ( Just edit, True ) ->
-            if detail.record.status == "draft" || model.amending then
+            if isEditing model detail then
                 Layout.stack [ Layout.gap 3 ]
                     [ if model.amending then
                         Layout.row [ Layout.gap 3, Layout.wrap ] [ toggle False "order-amend-cancel" (O.stopAmending locale), Text.caption (O.amendHint locale) ]
@@ -685,54 +709,6 @@ moneyPanel ctx order =
 
           else
             Html.text ""
-        ]
-
-
-{-| The side panel: the fulfilment states of an order and the events that move it. An event is
-the id of the order action that does it; pressing one opens that action, and an event the role
-or the state does not offer is shown blocked with the reason.
--}
-lifecyclePanel : Context -> Config msg -> Detail -> OrderView -> Html msg
-lifecyclePanel ctx config detail order =
-    let
-        locale =
-            ctx.locale
-
-        state id =
-            { id = id, label = Status.name locale id, terminal = List.member id [ "closed", "cancelled" ] }
-
-        event from to id label =
-            { from = from, to = to, event = id, label = label }
-
-        offered id =
-            List.any (\a -> a.id == id) detail.actions
-
-        transitions =
-            [ event "draft" "confirmed" "confirm" (O.event locale "confirm")
-            , event "on hold" "confirmed" "release-credit" (O.event locale "release-credit")
-            , event "confirmed" "fulfilling" "shipment" (O.event locale "shipment")
-            , event "confirmed" "cancelled" "cancel-remainder" (O.event locale "cancel-remainder")
-            , event "fulfilling" "cancelled" "cancel-remainder" (O.event locale "cancel-remainder")
-            ]
-
-        blocked =
-            transitions |> List.map .event |> List.filter (offered >> not) |> List.map (\id -> Machine.notAllowed id (O.unavailable locale))
-
-        press id =
-            case List.filter (\a -> a.id == id) detail.actions of
-                action :: _ ->
-                    config.command (Command.OpenAction action)
-
-                [] ->
-                    config.refresh
-    in
-    Card.view [ Card.title (O.lifecycle locale), Card.id "order-lifecycle" ]
-        [ Text.caption (O.lifecycleHint locale)
-        , Machine.view (Machine.id "order-machine" :: Machine.settings ctx.settings :: Machine.onTransition press :: blocked)
-            { states = List.map state [ "draft", "confirmed", "on hold", "fulfilling", "fulfilled", "closed", "cancelled" ]
-            , transitions = transitions
-            , current = order.fulfilment
-            }
         ]
 
 

@@ -1,4 +1,4 @@
-module Page.Lines exposing (Config, Env, Model, Msg, Out(..), Row, init, received, rowDecoder, save, update, view)
+module Page.Lines exposing (Config, Env, Model, Msg, Out(..), Row, init, isDirty, received, save, setRows, update, view)
 
 {-| The line part of a sales document (signature A), used by the quotation and by the order (H27):
 "Add product" (a server search over `P/lookup/products`), the `DataGrid` of lines, the error summary of the server's problems (each entry
@@ -6,7 +6,8 @@ focuses its cell), the totals computed by `Lines` from the rows with the typed c
 and Save as ONE `set-lines` or `amend-lines` command (two fast presses send one).
 
 When somebody else saved the document first, nothing typed is lost: the grid stays, an alert says what
-they changed, and "Reapply my changes" puts mine on their version (`Lines.replay`).
+they changed, and "Reapply my changes" puts mine on their version (`Lines.replay`). A new revision
+with the same lines (somebody decided on the document) is no conflict.
 
 DataGrid marks its own checks (`required`, `whole`, `range`); a 422 from the server comes back
 as `lines.<n>.<field>` and is put on the cell with `Grid.rejected` and listed above the grid.
@@ -42,27 +43,16 @@ import Klar.Select as Select
 import Klar.Shortcut as Shortcut
 import Klar.SplitButton as SplitButton
 import Klar.Stat as Stat
+import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Tooltip as Tooltip
 import Lines
+import Page.LineRow exposing (amounts, cells, encodeRow, sameLines)
 import Url.Builder
 
 
 type alias Row =
-    { id : String
-    , product : String
-    , productTitle : String
-    , site : Maybe String
-    , quantity : Maybe Float
-    , price : Maybe Int
-    , discount : Maybe Float
-    , due : Maybe Date.Date
-    , priceList : String
-    , priceFrom : String
-    , cost : Int
-    , vatBp : Int
-    , availability : Maybe Availability.Line
-    }
+    Page.LineRow.Row
 
 
 type alias Model =
@@ -150,46 +140,25 @@ received ctx sites currency same rows model =
             setRows rows model
 
         Refused ->
-            { model | theirs = Just rows, answer = NoAnswer }
+            if sameLines rows model.base then
+                { model | answer = NoAnswer, notice = Just (Q.saveAgain ctx.locale) }
+
+            else
+                { model | theirs = Just rows, answer = NoAnswer }
 
         NoAnswer ->
             if model.saving || same then
                 model
 
-            else if isDirty (attributes ctx sites currency model) model then
-                { model | theirs = Just rows }
+            else if isDirty ctx sites currency model then
+                if sameLines rows model.base then
+                    model
+
+                else
+                    { model | theirs = Just rows }
 
             else
                 setRows rows model
-
-
-rowDecoder : Decoder Row
-rowDecoder =
-    D.succeed Row
-        |> field "id" D.string
-        |> field "product" D.string
-        |> field "productTitle" D.string
-        |> field "site" (D.map Just D.string)
-        |> field "quantity" (D.map (toFloat >> Just) D.int)
-        |> field "price" (D.map Just D.int)
-        |> field "discount" (D.map (\bp -> Just (Lines.basisPointsToPercent bp)) D.int)
-        |> optional "due" (D.map Date.fromIso D.string) Nothing
-        |> optional "priceList" D.string ""
-        |> optional "priceFrom" D.string ""
-        -- A role without margin.read is told no cost.
-        |> optional "cost" D.int 0
-        |> field "vatBp" D.int
-        |> optional "availability" (D.map Just Availability.decoder) Nothing
-
-
-field : String -> Decoder a -> Decoder (a -> b) -> Decoder b
-field name decoder =
-    D.map2 (|>) (D.field name decoder)
-
-
-optional : String -> Decoder a -> a -> Decoder (a -> b) -> Decoder b
-optional name decoder fallback =
-    D.map2 (|>) (D.oneOf [ D.field name decoder, D.succeed fallback ])
 
 
 siteColumn : Grid.ColumnId
@@ -243,13 +212,6 @@ attributes ctx sites currency model =
     ]
 
 
-amounts : Row -> Maybe Lines.Amounts
-amounts row =
-    Maybe.map2 (\q p -> { quantity = round q, price = p, discountBp = Lines.percentToBasisPoints (Maybe.withDefault 0 row.discount), vatBp = row.vatBp, cost = row.cost })
-        row.quantity
-        row.price
-
-
 {-| The rows with the valid typed values written in.
 -}
 current : List (Grid.Attribute String Row msg) -> Model -> List Row
@@ -263,21 +225,14 @@ current attrs model =
 
 {-| Something to save: a changed, added or removed row, or text that is not a value yet.
 -}
-isDirty : List (Grid.Attribute String Row msg) -> Model -> Bool
-isDirty attrs model =
+isDirty : Context -> List { id : String, name : String } -> Money.Currency -> Model -> Bool
+isDirty ctx sites currency model =
+    changedIn (attributes ctx sites currency model) model
+
+
+changedIn : List (Grid.Attribute String Row msg) -> Model -> Bool
+changedIn attrs model =
     current attrs model /= model.base || not (List.isEmpty (Grid.problems attrs model.grid))
-
-
-{-| The values of a row that a person can change, for `Lines.replay` and the list of their changes.
--}
-cells : List (Lines.Cell Row)
-cells =
-    [ { name = "site", text = .site >> Maybe.withDefault "", copy = \from to -> { to | site = from.site } }
-    , { name = "quantity", text = .quantity >> Maybe.map String.fromFloat >> Maybe.withDefault "", copy = \from to -> { to | quantity = from.quantity } }
-    , { name = "price", text = .price >> Maybe.map String.fromInt >> Maybe.withDefault "", copy = \from to -> { to | price = from.price } }
-    , { name = "discount", text = .discount >> Maybe.map String.fromFloat >> Maybe.withDefault "", copy = \from to -> { to | discount = from.discount } }
-    , { name = "due", text = .due >> Maybe.map Date.toIso >> Maybe.withDefault "", copy = \from to -> { to | due = from.due } }
-    ]
 
 
 {-| The text of a cell as the grid shows it.
@@ -333,19 +288,6 @@ theirChanges ctx sites currency base rows =
     List.concatMap changed rows ++ gone
 
 
-encodeRow : Row -> E.Value
-encodeRow row =
-    E.object
-        [ ( "id", E.string row.id )
-        , ( "product", E.string row.product )
-        , ( "site", E.string (Maybe.withDefault "" row.site) )
-        , ( "quantity", E.int (Maybe.map round row.quantity |> Maybe.withDefault 0) )
-        , ( "price", E.int (Maybe.withDefault 0 row.price) )
-        , ( "discount", E.int (Lines.percentToBasisPoints (Maybe.withDefault 0 row.discount)) )
-        , ( "due", E.string (Maybe.map Date.toIso row.due |> Maybe.withDefault "") )
-        ]
-
-
 update : Context -> List { id : String, name : String } -> Money.Currency -> Env -> Msg -> Model -> ( Model, Cmd Msg, Out )
 update ctx sites currency env msg model =
     let
@@ -366,7 +308,7 @@ update ctx sites currency env msg model =
             )
 
         DiscardMine ->
-            ( setRows (Maybe.withDefault model.rows model.theirs) model, Klar.focus model.id NoOp, Idle )
+            ( setRows (Maybe.withDefault model.base model.theirs) model, Klar.focus model.id NoOp, Idle )
 
         Reapply ->
             case model.theirs of
@@ -475,7 +417,7 @@ update ctx sites currency env msg model =
             update ctx sites currency env Save { model | review = True } |> (\( m, c, o ) -> ( { m | review = m.saving }, c, o ))
 
         Save ->
-            if model.saving || model.theirs /= Nothing || not (Grid.canSave attrs model.grid) || not (isDirty attrs model) then
+            if model.saving || model.theirs /= Nothing || not (Grid.canSave attrs model.grid) || not (changedIn attrs model) then
                 ( model, Cmd.none, Idle )
 
             else
@@ -500,7 +442,7 @@ update ctx sites currency env msg model =
                 )
 
         SaveReply (Ok _) ->
-            ( { model | saving = False, answer = MySave, problems = [], review = False }
+            ( { model | saving = False, answer = MySave, base = model.rows, problems = [], review = False }
             , Cmd.none
             , if model.review then
                 SavedForReview
@@ -636,6 +578,9 @@ view ctx config model =
         rows =
             current attrs model
 
+        dirty =
+            changedIn attrs model
+
         totals =
             Lines.totals (List.filterMap amounts rows)
 
@@ -665,7 +610,7 @@ view ctx config model =
                 , SplitButton.view (SplitMsg >> config.toMsg)
                     [ SplitButton.primary
                     , SplitButton.loading model.saving
-                    , SplitButton.disabled (model.theirs /= Nothing || not (Grid.canSave attrs model.grid) || not (isDirty attrs model))
+                    , SplitButton.disabled (model.theirs /= Nothing || not (Grid.canSave attrs model.grid) || not dirty)
                     , SplitButton.htmlAttrs (Tooltip.attrs [ Tooltip.shortcut (Shortcut.mod (Shortcut.char 's')), Tooltip.settings ctx.settings ] config.saveLabel)
                     , SplitButton.settings ctx.settings
                     ]
@@ -679,6 +624,11 @@ view ctx config model =
                             []
                     }
                     model.split
+                , if dirty && model.theirs == Nothing then
+                    unsaved ctx config.toMsg model
+
+                  else
+                    Html.text ""
                 ]
 
           else
@@ -703,6 +653,16 @@ view ctx config model =
                         []
                    )
             )
+        ]
+
+
+{-| Said beside Save while something is typed: the actions of the document wait for it.
+-}
+unsaved : Context -> (Msg -> msg) -> Model -> Html msg
+unsaved ctx toMsg model =
+    Layout.row [ Layout.gap 3, Layout.wrap ]
+        [ Button.view [ Button.secondary, Button.id "lines-undo", Button.disabled model.saving, Button.onClick (toMsg DiscardMine), Button.settings ctx.settings ] (Q.discardChanges ctx.locale)
+        , Text.caption (Q.unsaved ctx.locale)
         ]
 
 

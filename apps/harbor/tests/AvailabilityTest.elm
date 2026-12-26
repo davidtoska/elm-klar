@@ -31,6 +31,11 @@ suite =
             \_ ->
                 Availability.summary Locale.en [ inStock ]
                     |> Expect.equal "1 line in stock"
+        , test "one line and one unit are singular in Norwegian too" <|
+            \_ ->
+                [ [ inStock ], [ { short | short = 1, earliest = "" } ], [ inStock, inStock, { short | earliest = "" }, { short | earliest = "" } ] ]
+                    |> List.map (Availability.summary Locale.nb)
+                    |> Expect.equal [ "1 linje på lager", "0 linjer på lager, 1 linje mangler (1 enhet)", "2 linjer på lager, 2 linjer mangler (20 enheter)" ]
         , test "quoted margin of the flagship: 22 800 000 net over 15 960 000 cost is 30,0 %" <|
             \_ ->
                 Availability.marginBasisPoints { net = 22800000, cost = 15960000 }

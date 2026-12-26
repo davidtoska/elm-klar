@@ -12,11 +12,16 @@ const documentNumber = `([A-Z]{2,5}-\S+)`
 var summaryTexts = func() []summaryPattern {
 	out := []summaryPattern{
 		{regexp.MustCompile(`^Created (.+)$`), "Created $1", "Opprettet $1"},
+		{regexp.MustCompile(`^1 prices$`), "1 price", "1 pris"},
+		{regexp.MustCompile(`^1 prices adjusted$`), "1 price adjusted", "1 pris justert"},
+		{regexp.MustCompile(`^1 lines$`), "1 line", "1 linje"},
 		{regexp.MustCompile(`^(\d+) prices$`), "$1 prices", "$1 priser"},
 		{regexp.MustCompile(`^(\d+) prices adjusted$`), "$1 prices adjusted", "$1 priser justert"},
 		{regexp.MustCompile(`^(\d+) lines$`), "$1 lines", "$1 linjer"},
 		{regexp.MustCompile(`^Reorder points$`), "Reorder points", "Bestillingspunkter"},
 		{regexp.MustCompile(`^Matching tolerances$`), "Matching tolerances", "Avviksgrenser"},
+		{regexp.MustCompile(`^Receivables report, 1 customers$`), "Receivables report, 1 customer", "Rapport over kundefordringer, 1 kunde"},
+		{regexp.MustCompile(`^Receivables report, (\d+) customers$`), "Receivables report, $1 customers", "Rapport over kundefordringer, $1 kunder"},
 		{regexp.MustCompile(`^(\S+): internal comment$`), "$1: internal comment", "$1: intern kommentar"},
 		{regexp.MustCompile(`^(\S+): shared comment$`), "$1: shared comment", "$1: delt kommentar"},
 		{regexp.MustCompile(`(?s)^(\d+ × .+) released: (.*)$`), "$1 released: $2", "$1 frigitt: $2"},
@@ -41,9 +46,17 @@ type summaryPattern struct {
 
 var stagedFile = regexp.MustCompile(`^Staged (.+)$`)
 
+// switchedUser is "Sam switched to Ellis (auditor)", with the role as its code.
+var switchedUser = regexp.MustCompile(`^(.+) switched to (.+) \((\S+)\)$`)
+
 func summaryText(action, stored string) string {
 	if action == "stage-upload" {
 		return say(stagedFile.ReplaceAllString(stored, "Uploaded $1"), stagedFile.ReplaceAllString(stored, "Lastet opp $1"))
+	}
+	if action == "auth.switch" {
+		if who := switchedUser.FindStringSubmatch(stored); who != nil {
+			return sayf("%s switched to %s (%s)", "%s byttet til %s (%s)", who[1], who[2], codeName(who[3]))
+		}
 	}
 	for _, p := range summaryTexts {
 		if p.is.MatchString(stored) {

@@ -98,6 +98,12 @@ nextStep locale =
 nextStepOf : Locale -> String -> String
 nextStepOf locale state =
     case state of
+        "planned" ->
+            pick locale "The delivery is planned. The warehouse the goods are in starts picking." "Leveringen er planlagt. Lageret varene ligger i, starter plukkingen."
+
+        "picking" ->
+            pick locale "The warehouse the goods are in is picking them." "Lageret varene ligger i, plukker dem."
+
         "packed" ->
             pick locale "The goods are packed. The warehouse dispatches them when they leave." "Varene er pakket. Lageret sender dem når de drar."
 

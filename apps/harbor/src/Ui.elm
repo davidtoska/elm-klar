@@ -218,13 +218,21 @@ shellActions settings toggleLocale =
 
 
 {-| The account menu: the settings page, and with `--demo` "Switch demo user" listing the
-demo users of the organisation (the person's own entry is checked).
+demo users of the organisation (the person's own entry is checked). Without `canLogout` nobody can sign out or
+switch: what is typed would be lost.
 -}
 userMenu : Context -> (Menu.Msg -> msg) -> Menu.State -> { switchTo : DemoUser -> msg, users : List DemoUser, logout : msg, canLogout : Bool } -> Html msg
 userMenu ctx toMsg state config =
     let
         org =
             ctx.user.actor.org
+
+        whenAllowed item =
+            if config.canLogout then
+                item
+
+            else
+                Menu.disabledItem item
 
         demoItems =
             if ctx.user.demo && not (List.isEmpty config.users) then
@@ -233,6 +241,7 @@ userMenu ctx toMsg state config =
                         |> List.filter (\user -> user.organisation == org)
                         |> List.map (\user -> Menu.checkItem (user.name ++ " · " ++ Copy.Admin.roleName ctx.locale user.role) (user.email == ctx.user.email) (config.switchTo user))
                     )
+                    |> whenAllowed
                 ]
 
             else
@@ -246,11 +255,7 @@ userMenu ctx toMsg state config =
             (Menu.link (Copy.settings ctx.locale) (Link.internal (Route.href (Route org Route.Settings)))
                 :: demoItems
                 ++ [ Menu.separator
-                   , if config.canLogout then
-                        Menu.item (Copy.signOut ctx.locale) config.logout
-
-                     else
-                        Menu.item (Copy.signOut ctx.locale) config.logout |> Menu.disabledItem
+                   , Menu.item (Copy.signOut ctx.locale) config.logout |> whenAllowed
                    ]
             )
         ]

@@ -170,6 +170,7 @@ var codeNames = map[string]string{
 	"prepare only":     say("Only prepares, a person decides", "Forbereder bare, et menneske avgjør"),
 	"deterministic-v1": say("Local demo service", "Lokal demotjeneste"), "rules-v1": say("The rules of the application", "Reglene i appen"),
 
+	"hold":     say("Quality hold", "Kvalitetssperre"),
 	"shortage": say("Shortage", "Mangler varer"), "delivery failed": say("Delivery failed", "Levering mislyktes"), "none": say("None", "Ingen"),
 }
 

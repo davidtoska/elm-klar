@@ -1,7 +1,7 @@
 module Copy.Status exposing (name)
 
-{-| The words of a record's status. The English word is the code itself; the server sends codes only
-and never translates them. Pages with their own wording for a few states (invoices, counts, returns,
+{-| The words of a record's status. The English word is the code itself, except for the two holds of an
+order, whose codes say nothing alone; the server sends codes only and never translates them. Pages with their own wording for a few states (invoices, counts, returns,
 requests for offers) keep it in their own module.
 -}
 
@@ -10,7 +10,20 @@ import Klar.Locale as Locale exposing (Locale)
 
 name : Locale -> String -> String
 name locale code =
-    Locale.pick locale { en = code, nb = norwegian code }
+    Locale.pick locale { en = english code, nb = norwegian code }
+
+
+english : String -> String
+english code =
+    case code of
+        "hold" ->
+            "quality hold"
+
+        "credit" ->
+            "credit hold"
+
+        _ ->
+            code
 
 
 norwegian : String -> String
@@ -301,8 +314,11 @@ norwegian code =
         "supplier delay" ->
             "leverandøren er forsinket"
 
+        "hold" ->
+            "kvalitetssperre"
+
         "credit" ->
-            "kreditt"
+            "kredittstopp"
 
         "customer-approved schedule change" ->
             "ny dato avtalt med kunden"

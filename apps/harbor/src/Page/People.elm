@@ -1,4 +1,4 @@
-module Page.People exposing (Model, Msg, Out(..), enter, init, overlays, update, view)
+module Page.People exposing (Model, Msg, Out(..), enter, init, isDirty, leave, overlays, update, view)
 
 {-| Screen 34, People and roles (H25): the list of `P/memberships` with search, role and state, one
 dialog for every change (`Page.PersonForm`), and the read-only matrix of what each role may do,
@@ -120,6 +120,19 @@ init =
     , pending = Nothing
     , sequence = 0
     }
+
+
+leave : Model -> Model
+leave model =
+    { model | modal = init.modal, confirm = init.confirm, pending = Nothing }
+
+
+{-| The open dialog has something that is not saved.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    Modal.isOpen model.modal
+        && (Form.isDirty model.form || List.sort (Transfer.values model.warehouses) /= List.sort (model.who |> Maybe.map (.warehouses >> List.map .id) |> Maybe.withDefault []))
 
 
 enter : (String -> String) -> String -> Model -> ( Model, Cmd Msg, Out )

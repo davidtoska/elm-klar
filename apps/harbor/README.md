@@ -142,6 +142,16 @@ The third look (harbor-f3):
 - A sentence with a count is made with `Copy.counted` in the client and `oneOrMany` or `unitsOf` on the server.
 - Steps, actions and fields of a process or a suggestion have words in `server/language.go`. They are put in when the page is read, not in the stored nodes: those travel as JSON inside JSON, where the marks of `say` would be escaped twice.
 
+The closing check (harbor-g0, harbor-g1):
+
+- `src/Unsaved.elm` (`giveUp`) is the one place where typed work is dropped: after "Leave", when another page is entered and when another person signs in. A page that can hold unsaved input tells the guard with `LeaveGuard.setDirty` in the branch of its own messages (`App.marked` for the lines of an order, a quotation and a draft purchase, `"pick"` for a pick, `DeskForms.isDirty` for the screens of `Desk`) and is given up in `giveUp` or `DeskForms.leave`.
+- The question is the last of `AppShell.overlays`, so it lies over a dialog that is open.
+- The actions of an order, a quotation and a draft purchase wait while its lines are unsaved: the buttons are off, and "Discard changes" stands beside Save. A new revision with the same lines (somebody approved or returned the document) is no conflict with what is typed (`Page.LineRow.sameLines`).
+- Sign out and Switch demo user are off while anything is unsaved, also what is counted at the receiving desk, which keeps it when the person looks at another page.
+- `server/offered.go`: goods in another warehouse than the person's own are not theirs to pick, pack or receive, so the action is not offered. A batch shows its actions off, with the reason. A delivery is offered while a line has something no delivery is planned for, and its form starts with that quantity when there is one such line.
+
+Tests: `server/offeredwork_test.go`, `tests/LineRowTest.elm`, `tests/StatusTest.elm`, `scripts/browser-unsaved.test.mjs`.
+
 ## Speed and hardening (H35)
 
 `node scripts/perf.mjs` starts Harbor on a full-seed database of its own, asks for every list, tile, chart and report over HTTP and measures pages in a headless browser (`--small` only shows that the script works, `--no-fail` prints and exits 0). Measured 24 Dec 2026, full seed, median of seven, on a developer machine that also ran other builds:
@@ -549,8 +559,8 @@ This is not production identity integration.
 Sessions are checked on every read and write. Browser requests carry the expected
 organization and actor, so a cookie changed in another tab cannot silently switch
 an existing workspace. External views exclude draft offers/orders, supplier
-competition, internal notes and internal navigation. Sign out is disabled until
-dirty input is saved as a draft or explicitly discarded.
+competition, internal notes and internal navigation. Sign out and the
+switch of demo user are disabled until unsaved input is saved or discarded.
 
 SQLite lives at `data/harbor-v2.sqlite` (migrations table `migrations(version, name, applied_at)`). Normal startup seeds only an empty database
 and never resets an existing one. To start a separate disposable learning dataset,

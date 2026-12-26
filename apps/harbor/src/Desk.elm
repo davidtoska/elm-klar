@@ -1,4 +1,4 @@
-module Desk exposing (Env, Model, Msg, Out(..), created, decided, discuss, discussion, enter, init, isDirty, overlays, queryChanged, recordHref, target, update, view)
+module Desk exposing (Env, Model, Msg, Out(..), created, decided, discuss, discussion, enter, init, overlays, queryChanged, recordHref, target, update, view)
 
 {-| The screens of the back office from H20 on, as one nested model: each has its own `Remote`s and
 its own replies, and tells Main only what Main owns (`Out`: the address, the session, the open form). A new screen of this group is wired here and in `Route` and `Screen`, not in Main.
@@ -105,7 +105,7 @@ init =
 
 {-| The discussion belongs to four pages that are not of this group (the workspaces of an order and an
 offer, and their portal pages): it follows the address and is drawn by them. It is called after every
-load, so a form that was left is dropped here too.
+load.
 -}
 discuss : Env -> Screen -> Model -> ( Model, Cmd Msg )
 discuss env screen model =
@@ -123,20 +123,7 @@ discuss env screen model =
     Discussion.enter env.scope path model.discussion
         |> Tuple.mapBoth
             (\d ->
-                { model
-                    | discussion = d
-                    , sourcing = Sourcing.leave screen model.sourcing
-                    , vendor = Page.Vendor.leave screen model.vendor
-                    , recovery =
-                        if screen == ShowRecovery then
-                            model.recovery
-
-                        else
-                            Page.Recovery.leave model.recovery
-                    , quality = Quality.leave screen model.quality
-                    , pricing = Pricing.leave screen model.pricing
-                    , catalogue = Catalogue.leave screen model.catalogue
-                }
+                { model | discussion = d }
             )
             (Cmd.map DiscussionMsg)
 
@@ -158,11 +145,6 @@ created screen model =
 
     else
         Sourcing.created screen model.sourcing
-
-
-isDirty : Model -> Bool
-isDirty model =
-    Discussion.isDirty model.discussion || Sourcing.isDirty model.sourcing || Quality.isDirty model.quality || Pricing.isDirty model.pricing || Page.Schedule.isDirty model.schedule || Page.Policies.isDirty model.policies || Page.Integrations.isDirty model.integrations || Catalogue.isDirty model.catalogue || Page.Vendor.isDirty model.vendor || Page.Recovery.isDirty model.recovery
 
 
 {-| What a visit and the timer load; `Nothing` for a screen that is not one of these.

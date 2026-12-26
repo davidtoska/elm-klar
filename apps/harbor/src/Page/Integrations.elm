@@ -1,4 +1,4 @@
-module Page.Integrations exposing (Model, Msg, Out(..), enter, init, isDirty, overlays, update, view)
+module Page.Integrations exposing (Model, Msg, Out(..), enter, init, isDirty, leavePage, overlays, update, view)
 
 {-| Screen 51 (H32): the outbox as a server list whose rows open the message, and the limits of the
 invoice matching. Both belong to the administrator. The list's own page in the address is
@@ -131,6 +131,11 @@ typed model =
         (NumberInput.value model.form.percent)
         (MoneyInput.value model.form.amount)
         (MoneyInput.value model.form.freight)
+
+
+leavePage : Model -> Model
+leavePage model =
+    { model | form = Remote.toMaybe model.limits |> Maybe.map fill |> Maybe.withDefault emptyForm }
 
 
 isDirty : Model -> Bool

@@ -6,7 +6,26 @@ import "time"
 
 // canStillDecide tells whether an action can succeed for the person on this record.
 func (s *Server) canStillDecide(a Actor, r Record, action string) bool {
+	// Goods are handled by the people of the warehouse they are in, or go to. A return is taken in where
+	// the person says, so the warehouse is asked for in its form. The page of a batch shows its actions
+	// off, with the reason (J6).
+	if own := memberWarehouses(s.store.db, a); len(own) > 0 && r.Kind != "returns" && r.Kind != "stock" {
+		if w := commandWarehouse(s.store.db, r, nil); w != "" && !contains(own, w) {
+			return false
+		}
+	}
 	switch r.Kind {
+	case "orders":
+		// A delivery is planned for what no delivery is planned for yet.
+		if action != "shipment" {
+			return true
+		}
+		for _, l := range objects(r.Data, "lines") {
+			if s.leftToShip(r, l) > 0 {
+				return true
+			}
+		}
+		return false
 	case "order-changes":
 		// The one who proposed a change does not review it.
 		return r.CreatedBy != a.ID || action != "commercial-review" && action != "planning-review"
@@ -16,10 +35,6 @@ func (s *Server) canStillDecide(a Actor, r Record, action string) bool {
 		}
 		view, e := approvalView(s.store.db, r, clock())
 		return e == nil && hasSeat(view, a.ID)
-	case "transfers":
-		// Goods are received by the people of the warehouse they go to.
-		own := memberWarehouses(s.store.db, a)
-		return action != "receive" || len(own) == 0 || contains(own, str(r.Data, "warehouse"))
 	case "work-items":
 		_, booked := bookingOf(s.store.db, r)
 		switch action {

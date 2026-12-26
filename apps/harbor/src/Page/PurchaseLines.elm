@@ -1,4 +1,4 @@
-module Page.PurchaseLines exposing (Config, Env, Model, Msg(..), Out(..), Row, init, rowsOf, setRows, update, view)
+module Page.PurchaseLines exposing (Config, Env, Model, Msg(..), Out(..), Row, discard, init, isDirty, received, rowsOf, update, view)
 
 {-| The lines of a draft purchase, edited in the page (H17): "Add product" (a server search over
 `P/lookup/products`), a `DataGrid` with the quantity, the unit cost and the wanted date, a button
@@ -10,6 +10,7 @@ import Api exposing (Failure)
 import Api.Records
 import Api.Supply exposing (Line)
 import Context exposing (Context)
+import Copy.Quotation as Q
 import Copy.Supply as T
 import Dict
 import Html exposing (Html)
@@ -26,6 +27,7 @@ import Klar.Layout as Layout
 import Klar.Money as Money
 import Klar.Remote as Remote
 import Klar.Select as Select
+import Klar.Text as Text
 import Klar.Theme as Theme
 import Url.Builder
 
@@ -43,6 +45,7 @@ type alias Row =
 type alias Model =
     { grid : Grid.State String
     , rows : List Row
+    , base : List Row
     , next : Int
     , saving : Bool
     , sequence : Int
@@ -51,7 +54,6 @@ type alias Model =
     , notice : Maybe String
     , product : Select.State String
     , found : Remote.Remote (List (Select.Option String))
-    , edited : Bool
     }
 
 
@@ -62,6 +64,7 @@ type Msg
     | Save
     | SaveReply (Result Failure Api.Records.Outcome)
     | Remove String
+    | Discard
     | FocusCell String
     | NoOp
 
@@ -88,7 +91,7 @@ type alias Config msg =
 
 init : String -> Model
 init id =
-    { grid = Grid.init id, rows = [], next = 1, saving = False, sequence = 0, problems = [], cells = [], notice = Nothing, product = Select.init (id ++ "-product"), found = Remote.NotAsked, edited = False }
+    { grid = Grid.init id, rows = [], base = [], next = 1, saving = False, sequence = 0, problems = [], cells = [], notice = Nothing, product = Select.init (id ++ "-product"), found = Remote.NotAsked }
 
 
 rowsOf : List Line -> List Row
@@ -98,9 +101,35 @@ rowsOf =
 
 {-| The saved lines (after a load): forget the typed text and the server's problems.
 -}
-setRows : List Line -> Model -> Model
-setRows lines model =
-    { model | rows = rowsOf lines, grid = Grid.revertAll model.grid, problems = [], cells = [], notice = Nothing, saving = False, edited = False }
+setRows : List Row -> Model -> Model
+setRows rows model =
+    { model | rows = rows, base = rows, grid = Grid.revertAll model.grid, problems = [], cells = [], notice = Nothing, saving = False }
+
+
+{-| What is typed and not saved is given up.
+-}
+discard : Model -> Model
+discard model =
+    setRows model.base model
+
+
+{-| The purchase came: another one, or a new revision of the one on screen (`same`). What is typed stays
+when the lines are the ones it was typed on; when somebody changed them, theirs are shown and it is said.
+-}
+received : Context -> Money.Currency -> Bool -> List Line -> Model -> Model
+received ctx currency same lines model =
+    let
+        rows =
+            rowsOf lines
+    in
+    if not (same && isDirty ctx currency model) then
+        setRows rows model
+
+    else if rows == model.base then
+        model
+
+    else
+        setRows rows model |> (\next -> { next | notice = Just (Q.replaced ctx.locale) })
 
 
 quantityColumn : Grid.ColumnId
@@ -149,9 +178,16 @@ current attrs model =
     List.map (\r -> Dict.get r.id changed |> Maybe.withDefault r) model.rows
 
 
-isDirty : List (Grid.Attribute String Row msg) -> Model -> Bool
-isDirty attrs model =
-    model.edited || not (List.isEmpty (Grid.changes attrs model.grid))
+{-| Something is typed and not saved, also text that is not a value yet.
+-}
+isDirty : Context -> Money.Currency -> Model -> Bool
+isDirty ctx currency model =
+    changedIn (attributes ctx currency Remove model) model
+
+
+changedIn : List (Grid.Attribute String Row msg) -> Model -> Bool
+changedIn attrs model =
+    current attrs model /= model.base || not (List.isEmpty (Grid.problems attrs model.grid))
 
 
 encodeRow : Row -> E.Value
@@ -201,7 +237,7 @@ update ctx currency env msg model =
                             }
 
                         next =
-                            { model | rows = current attrs model ++ [ row ], next = model.next + 1, product = Select.clear product, edited = True, grid = Grid.accept attrs model.grid }
+                            { model | rows = current attrs model ++ [ row ], next = model.next + 1, product = Select.clear product, grid = Grid.accept attrs model.grid }
 
                         ( grid, focus ) =
                             Grid.focusCell (attributes ctx currency Remove next) row.id quantityColumn next.grid
@@ -235,13 +271,16 @@ update ctx currency env msg model =
                 before =
                     current attrs model
             in
-            ( { model | rows = List.filter (\r -> r.id /= id) before, edited = True, grid = Grid.accept attrs model.grid, problems = [], cells = [] }
+            ( { model | rows = List.filter (\r -> r.id /= id) before, grid = Grid.accept attrs model.grid, problems = [], cells = [] }
             , Cmd.map GridMsg (Grid.focusAfterRemoval Ids.string model.grid (List.map .id before) id)
             , Idle
             )
 
+        Discard ->
+            ( discard model, Klar.focus "purchase-lines-grid" NoOp, Idle )
+
         Save ->
-            if model.saving || not (Grid.canSave attrs model.grid) || not (isDirty attrs model) then
+            if model.saving || not (Grid.canSave attrs model.grid) || not (changedIn attrs model) then
                 ( model, Cmd.none, Idle )
 
             else
@@ -266,7 +305,7 @@ update ctx currency env msg model =
                 )
 
         SaveReply (Ok _) ->
-            ( { model | saving = False, problems = [], cells = [], edited = False }, Cmd.none, Saved )
+            ( { model | saving = False, base = model.rows, problems = [], cells = [] }, Cmd.none, Saved )
 
         SaveReply (Err failure) ->
             if failure.status == 401 then
@@ -367,6 +406,9 @@ view ctx config model =
 
         attrs =
             attributes ctx config.currency (Remove >> config.toMsg) model
+
+        dirty =
+            changedIn attrs model
     in
     Layout.stack [ Layout.gap 4, Layout.id "purchase-lines-editor" ]
         [ FormLayout.errorSummary [ FormLayout.id "purchase-lines-problems", FormLayout.onFocusField (FocusCell >> config.toMsg), FormLayout.settings ctx.settings ] model.problems
@@ -391,11 +433,19 @@ view ctx config model =
                 , Button.primary
                 , Button.loading model.saving
                 , -- Not `disabled`: a save that went well switches the button off, and it keeps the focus.
-                  Button.ariaDisabled (not (Grid.canSave attrs model.grid) || not (isDirty attrs model))
+                  Button.ariaDisabled (not (Grid.canSave attrs model.grid) || not dirty)
                 , Button.onClick (config.toMsg Save)
                 , Button.settings ctx.settings
                 ]
                 (T.saveLines locale)
+            , if dirty then
+                Layout.row [ Layout.gap 3, Layout.wrap ]
+                    [ Button.view [ Button.secondary, Button.id "purchase-lines-undo", Button.disabled model.saving, Button.onClick (config.toMsg Discard), Button.settings ctx.settings ] (Q.discardChanges locale)
+                    , Text.caption (Q.unsaved locale)
+                    ]
+
+              else
+                Html.text ""
             ]
         , Grid.view (GridMsg >> config.toMsg) attrs model.grid
         ]

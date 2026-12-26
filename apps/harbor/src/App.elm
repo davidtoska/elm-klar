@@ -1,4 +1,4 @@
-module App exposing (Model, Msg(..), authenticationFailure, commandEnv, context, createAction, currentActor, currentUser, customersDid, get, listDid, onSameRoute, orderMsg, ordersDid, ordersMsg, persistPreferences, quotationMsg, quotationsDid, recordRoute, scoped, screen, searchBox, settleReply, shortcuts, viewsEnv, visit)
+module App exposing (Model, Msg(..), authenticationFailure, commandEnv, context, createAction, currentActor, currentUser, customersDid, get, listDid, marked, orderMsg, ordersDid, ordersMsg, persistPreferences, quotationMsg, quotationsDid, recordRoute, scoped, screen, searchBox, settleReply, shortcuts, viewsEnv, visit)
 
 {-| Main's model, its messages and the small helpers every part of Main uses. `Pages` holds the screens' state.
 -}
@@ -174,15 +174,17 @@ get model path decoder toMsg =
     Api.get (scoped model path) decoder toMsg
 
 
-{-| A page's state is kept while the route stays the same, and fresh on another route.
+{-| Tells the guard whether the lines of the document on this page have something that is not saved: of an
+order, a quotation or a draft purchase, one page at a time. Without a person the mark stays as it was.
 -}
-onSameRoute : Route -> Model -> (Model -> a) -> a -> a
-onSameRoute route model read fresh =
-    if route == model.route then
-        read model
+marked : (Context -> Model -> Bool) -> Model -> Model
+marked isDirty model =
+    case currentUser model of
+        Just user ->
+            { model | guard = LeaveGuard.setDirty "lines" (isDirty (context model user) model) model.guard }
 
-    else
-        fresh
+        Nothing ->
+            model
 
 
 {-| A step of the customer list: its commands, and the address it says the list is at now.
@@ -240,28 +242,36 @@ listDid next cmd out =
 -}
 orderDid : Model -> ( Page.Order.Model, Cmd Page.Order.Msg, Page.Order.Out ) -> ( Model, Cmd Msg )
 orderDid model ( order, cmd, out ) =
+    let
+        next =
+            marked (\ctx -> .order >> Page.Order.isDirty ctx) { model | order = order }
+    in
     case out of
         Page.Order.SignedOut failure ->
-            ( authenticationFailure failure { model | order = order }, Cmd.map OrderMsg cmd )
+            ( authenticationFailure failure next, Cmd.map OrderMsg cmd )
 
         Page.Order.Stay ->
-            ( { model | order = order }, Cmd.map OrderMsg cmd )
+            ( next, Cmd.map OrderMsg cmd )
 
 
 {-| A step of the quotation workspace: a 401 ends the session.
 -}
 quotationDid : Model -> ( Page.Quotation.Model, Cmd Page.Quotation.Msg, Page.Quotation.Out ) -> ( Model, Cmd Msg )
 quotationDid model ( quotation, cmd, out ) =
+    let
+        next =
+            marked (\ctx -> .quotation >> Page.Quotation.isDirty ctx) { model | quotation = quotation }
+    in
     case out of
         Page.Quotation.SignedOut failure ->
-            ( authenticationFailure failure { model | quotation = quotation }, Cmd.map QuotationMsg cmd )
+            ( authenticationFailure failure next, Cmd.map QuotationMsg cmd )
 
         Page.Quotation.Stay ->
-            ( { model | quotation = quotation }, Cmd.map QuotationMsg cmd )
+            ( next, Cmd.map QuotationMsg cmd )
 
         Page.Quotation.Review submit ->
             -- "Save and request review": the saved revision's own `submit` form opens.
-            ( { model | quotation = quotation }, Cmd.batch [ Cmd.map QuotationMsg cmd, Task.perform (\_ -> CommandMsg (Command.OpenAction submit)) (Task.succeed ()) ] )
+            ( next, Cmd.batch [ Cmd.map QuotationMsg cmd, Task.perform (\_ -> CommandMsg (Command.OpenAction submit)) (Task.succeed ()) ] )
 
 
 {-| The root list of keyboard shortcuts (Klar.Shortcut: one list at the root, built from the

@@ -35,6 +35,16 @@ independent first-time builder trial.
 - The same act by two roles had two rules. The supplier's own report of a delay was checked, the buyer's was not, and the simulation used the unchecked one.
 - A hint is a promise too: "a batch, a SKU or an EAN" was tested with an EAN only.
 
+## The closing check (26 Dec 2026)
+
+- A guard against lost work covers the pages somebody remembered. The editor, the count and the price change told it, the three line editors and the pick did not, and nothing in the types says so. The ways out are one place now (`Unsaved.giveUp`); that a page tells the guard is still only checked by `browser-unsaved`.
+- The order of `AppShell.overlays` is the order on the screen. The question "Leave without saving?" stood first, so every dialog lay over it. It was in the page, and a test that only looked for it in the page passed. The test asks what a press on the button hits.
+- An action that works on the saved record and an editor of the same record cannot both be ready. Confirm sent the old quantity while the page showed the new one, and the review of a quotation blamed "somebody else" for the person's own action.
+- A new revision is not a conflict by itself. What was typed is compared with the lines, not with the number of the revision.
+- "Not offered" had been done for the receipt of a transfer only. The rule for goods in another warehouse is one rule for every kind now, except where the page itself says why an action is off (a batch).
+- A quantity that is filled in is read as advice. The form started with what the order was short of, which is the right number for a purchase and the wrong one for a delivery.
+- A code that happens to be an English word ("hold") looks translated in English and is not in either language.
+
 ## Confirmed application findings
 
 | Requirement | Observation and classification | Resolution and verification |

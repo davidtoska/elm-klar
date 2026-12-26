@@ -88,7 +88,7 @@ summary locale lines =
             shortLines |> List.map .earliest |> List.maximum |> Maybe.withDefault ""
 
         coveredText =
-            pick locale (count covered "line" "lines" ++ " in stock") (String.fromInt covered ++ " linjer på lager")
+            pick locale (count covered "line" "lines" ++ " in stock") (count covered "linje" "linjer" ++ " på lager")
     in
     if List.isEmpty shortLines then
         coveredText
@@ -96,7 +96,7 @@ summary locale lines =
     else
         coveredText
             ++ ", "
-            ++ pick locale (count (List.length shortLines) "line" "lines" ++ " short (" ++ count units "unit" "units" ++ ")") (String.fromInt (List.length shortLines) ++ " linjer mangler (" ++ String.fromInt units ++ " enheter)")
+            ++ pick locale (count (List.length shortLines) "line" "lines" ++ " short (" ++ count units "unit" "units" ++ ")") (count (List.length shortLines) "linje" "linjer" ++ " mangler (" ++ count units "enhet" "enheter" ++ ")")
             ++ earliest locale latest
 
 
