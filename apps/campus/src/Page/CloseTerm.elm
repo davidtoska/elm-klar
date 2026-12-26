@@ -209,7 +209,7 @@ update context msg model =
                                 text locale "Kunne ikke avslutte terminen." "Could not close the term."
 
                              else
-                                failure.message
+                                Api.reason locale failure
                             )
                   }
                 , Cmd.none

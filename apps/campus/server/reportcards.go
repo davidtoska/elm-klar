@@ -240,7 +240,7 @@ func (s *Server) reportCardPut(c *Ctx) (any, error) {
 		return nil, c.Invalid("homeroomComment", "Up to 600 characters.", "Opptil 600 tegn.")
 	}
 	if in.Version != h.version {
-		return nil, conflictOf(c, "reportCard", map[string]any{"id": id, "homeroomComment": h.comment, "version": h.version, "status": h.status})
+		return nil, changedFirst(c, "report card", map[string]any{"id": id, "homeroomComment": h.comment, "version": h.version, "status": h.status})
 	}
 	if h.status != "draft" {
 		return nil, c.Fail(409, "cardPublished", "A published report card does not change.", "Et utstedt vitnemål endres ikke.")

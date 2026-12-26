@@ -297,7 +297,7 @@ update context msg model =
                     ( { model | busy = False, verdicts = Just verdicts, keys = Api.settleKey result model.keys }, Cmd.none, NoEffect )
 
                 Err failure ->
-                    failed failure { model | busy = False, keys = Api.settleKey result model.keys }
+                    failed context failure { model | busy = False, keys = Api.settleKey result model.keys }
 
         Apply ->
             case ( model.busy || model.verdicts == Nothing || not (isDirty model), model.roster ) of
@@ -323,7 +323,7 @@ update context msg model =
                     )
 
                 Err failure ->
-                    failed failure { model | busy = False, keys = Api.settleKey result model.keys }
+                    failed context failure { model | busy = False, keys = Api.settleKey result model.keys }
 
 
 blockedFor : Context -> Candidate -> Bool
@@ -331,15 +331,15 @@ blockedFor context c =
     c.outcome == "blocked" && not (c.overridable && Context.can context "enrolment.override")
 
 
-failed : Api.Failure -> Model -> ( Model, Cmd Msg, Effect )
-failed failure model =
+failed : Context -> Api.Failure -> Model -> ( Model, Cmd Msg, Effect )
+failed context failure model =
     ( { model
         | failure =
             if failure.status == 422 && not (Dict.isEmpty failure.fields) then
                 Nothing
 
             else
-                Just failure.message
+                Just (Api.reason (Settings.locale context.settings) failure)
         , fieldErrors = failure.fields
       }
     , Cmd.none

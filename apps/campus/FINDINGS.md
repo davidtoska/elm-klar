@@ -380,3 +380,17 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - A conflict shows a day in the reader's format, and `Ui.readDate` puts the chosen one back in the form.
 - A tile's name is one line. `browser-fees.test.mjs` measures the tiles at three widths in Norwegian.
 - `Klar.MoneyInput` and `Spec.money` write a limit as "28,400.00 NOK" in English, where `Money.toString` writes "NOK 28,400.00". Reported.
+
+## After the closing test (26 Dec, campus-g1-1 to g1-7)
+
+- "Some fields need attention" is only an answer where the fields are on the screen. `Api.toProblem` and `Api.reason` say the messages of the
+  fields instead, so a dialog, a toast or an alert has the reason; `Api.reason` is never empty, also when the connection is lost. Use it
+  wherever a refusal is shown as text.
+- A record a page waits for is a `Remote`, not a `Maybe`: with `Nothing` drawn as loading, a failed read was a skeleton for ever (the edit forms
+  of a student and a course).
+- "Compare and choose" (`conflictOf`) is for a page with a `ConflictResolver`. Every other late write answers `changedFirst`: somebody was first,
+  and the change was not saved. A new write chooses one of the two.
+- A stored sentence has no code word in English either. An English text that changes moves the old one to `olderSentences`, so rows of an
+  older database are read in the new words.
+- What the server sends as a sentence uses `c.Say` and `c.day`; what it sends as a code (why a lesson of a series was kept) gets its word in the
+  client. The conflict of a student showed the codes `active` and `mother`, the one of a guardian `nb`: words now.

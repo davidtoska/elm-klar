@@ -185,11 +185,11 @@ The full seed takes 23-28 s on that machine (budget 15 s on an idle one) and the
 | Item | Bar | Now |
 |---|---|---|
 | Routed screens | 39 + settings, search, not found, no access | all of them, see section "Screens" of SPEC.md |
-| Application code | Elm 21 000+, Go 13 000+, Go tests 5 500+ | Elm 52765 with tests, Go 20334, Go tests 8226 |
+| Application code | Elm 21 000+, Go 13 000+, Go tests 5 500+ | Elm 52864 with tests, Go 20380, Go tests 8345 |
 | Roles / permissions / demo users | 5 / 40 / 8 | 5 / 40 / 8 |
-| Go tests | 145+ functions | 262; coverage is not measured; `-short` takes 70-200 s, by how busy the machine is, **over** the 20 s of the plan: each test seeds its own database |
-| elm-test | 34+ | 170 |
-| Browser | 41 cases, a file under 600 lines and 4 minutes | 137 cases in 19 files, the longest 591 lines; all files together take more than the 6 minutes of the plan |
+| Go tests | 145+ functions | 267; coverage is not measured; `-short` takes 70-200 s, by how busy the machine is, **over** the 20 s of the plan: each test seeds its own database |
+| elm-test | 34+ | 172 |
+| Browser | 41 cases, a file under 600 lines and 4 minutes | 138 cases in 19 files, the longest 591 lines; all files together take more than the 6 minutes of the plan |
 | Speed | COMMON 2.6 | the table above: one row over |
 | Lint and format | clean | klar-lint, elm-format, gofmt and check-text clean |
 | Sizes | Elm module 800 lines, Go file 600, `main.js` 3.5 MB | 798 (`Page/Timetable.elm`), 535; `main.js` is 7.4 MB, **over**: `elm make --optimize` without a minifier, which the repository does not have |

@@ -354,7 +354,7 @@ func (s *Server) noticeUpdate(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, conflictOf(c, "notice", before)
+		return nil, changedFirst(c, "notice", before)
 	}
 	changed, err := c.reconcileNotices(in.StudentID)
 	if err != nil {

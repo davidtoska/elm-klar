@@ -331,7 +331,7 @@ update context msg model =
                     update context
                         Save
                         { model
-                            | form = List.foldl merge model.form choices
+                            | form = List.foldl (merge (Settings.locale context.settings)) model.form choices
                             , base = Just theirs
                             , latest = Remote.NotAsked
                             , conflict = Conflict.reset model.conflict
@@ -363,7 +363,7 @@ compared locale =
     , ( "address", People.fieldName locale "address", plain .address )
     , ( "postalCode", People.fieldName locale "postalCode", plain .postalCode )
     , ( "city", People.fieldName locale "city", plain .city )
-    , ( "language", People.fieldName locale "language", .language )
+    , ( "language", People.fieldName locale "language", .language >> languageName locale )
     ]
 
 
@@ -386,8 +386,8 @@ conflictFields locale model theirs =
             []
 
 
-merge : ( String, Maybe String ) -> Form.State () -> Form.State ()
-merge ( id, value ) state =
+merge : Locale -> ( String, Maybe String ) -> Form.State () -> Form.State ()
+merge locale ( id, value ) state =
     let
         v =
             Maybe.withDefault "" value
@@ -418,7 +418,16 @@ merge ( id, value ) state =
             Form.set f.city v state
 
         "language" ->
-            Form.set f.language (Just v) state
+            Form.set f.language
+                (Just
+                    (if v == languageName locale "nb" then
+                        "nb"
+
+                     else
+                        "en"
+                    )
+                )
+                state
 
         _ ->
             state

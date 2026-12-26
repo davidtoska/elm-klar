@@ -45,7 +45,7 @@ import Url.Builder
 type alias Model =
     { id : Maybe Int
     , form : Form.State ()
-    , base : Maybe Student
+    , base : Remote Student
     , latest : Remote Student
     , conflict : Conflict.State
     , groups : Remote (List Group)
@@ -74,7 +74,7 @@ init : Context -> String -> Maybe Int -> ( Model, Cmd Msg )
 init context nonce id =
     ( { id = id
       , form = blank context
-      , base = Nothing
+      , base = Remote.Loading
       , latest = Remote.NotAsked
       , conflict = Conflict.init "student-conflict"
       , groups = Remote.Loading
@@ -83,7 +83,7 @@ init context nonce id =
       , keys = Api.initKeys nonce
       }
     , Cmd.batch
-        [ Ui.get context.settings "/api/groups" Api.People.groupsDecoder GotGroups
+        [ loadGroups context
         , case id of
             Just n ->
                 loadStudent context n GotStudent
@@ -97,6 +97,11 @@ init context nonce id =
 loadStudent : Context -> Int -> (Result Api.Failure Student -> Msg) -> Cmd Msg
 loadStudent context id toMsg =
     Ui.get context.settings ("/api/students/" ++ String.fromInt id) Api.People.studentDecoder toMsg
+
+
+loadGroups : Context -> Cmd Msg
+loadGroups context =
+    Ui.get context.settings "/api/groups" Api.People.groupsDecoder GotGroups
 
 
 blank : Context -> Form.State ()
@@ -132,12 +137,16 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
 update context msg model =
     case msg of
         GotStudent result ->
+            let
+                ( base, effect ) =
+                    Ui.settle model.base result
+            in
             case result of
                 Ok student ->
-                    ( { model | base = Just student, form = loaded student }, Cmd.none, NoEffect )
+                    ( { model | base = base, form = loaded student }, Cmd.none, effect )
 
-                Err failure ->
-                    ( model, Cmd.none, unauthorized failure )
+                Err _ ->
+                    ( { model | base = base }, Cmd.none, effect )
 
         GotGroups result ->
             let
@@ -154,7 +163,13 @@ update context msg model =
                 ( { model | found = Result.withDefault [] result |> Remote.Loaded }, Cmd.none, NoEffect )
 
         Reload ->
-            ( model, model.id |> Maybe.map (\n -> loadStudent context n GotStudent) |> Maybe.withDefault Cmd.none, NoEffect )
+            ( { model | base = Remote.refresh model.base, groups = Remote.refresh model.groups }
+            , Cmd.batch
+                [ loadGroups context
+                , model.id |> Maybe.map (\n -> loadStudent context n GotStudent) |> Maybe.withDefault Cmd.none
+                ]
+            , NoEffect
+            )
 
         FormMsg inner ->
             let
@@ -194,7 +209,7 @@ update context msg model =
                                 "PUT"
                         , path = model.id |> Maybe.map (\n -> "/api/students/" ++ String.fromInt n) |> Maybe.withDefault "/api/students"
                         , key = key
-                        , body = Just (Spec.encode (model.base |> Maybe.map .version |> Maybe.withDefault 0) (currency model) r.values)
+                        , body = Just (Spec.encode (Remote.toMaybe model.base |> Maybe.map .version |> Maybe.withDefault 0) (currency model) r.values)
                         , decoder = Api.People.studentDecoder
                         , toMsg = Saved r.ticket
                         }
@@ -222,7 +237,7 @@ update context msg model =
             in
             case result of
                 Ok student ->
-                    ( { settled | form = Form.markClean state, base = Just student }
+                    ( { settled | form = Form.markClean state, base = Remote.Loaded student }
                     , Cmd.map FormMsg cmd
                     , GoToAnnounce (Route.href (Route.StudentDetail student.id)) (Locale.pick (Settings.locale context.settings) { nb = "Eleven er lagret", en = "Student saved" }) (student.firstName ++ " " ++ student.lastName)
                     )
@@ -258,8 +273,8 @@ update context msg model =
                     update context
                         Save
                         { model
-                            | form = mergeGuardians (Settings.locale context.settings) theirs choices (List.foldl merge model.form choices)
-                            , base = Just theirs
+                            | form = mergeGuardians (Settings.locale context.settings) theirs choices (List.foldl (merge (Settings.locale context.settings)) model.form choices)
+                            , base = Remote.Loaded theirs
                             , latest = Remote.NotAsked
                             , conflict = Conflict.reset model.conflict
                         }
@@ -279,7 +294,7 @@ unauthorized failure =
 
 currency : Model -> String
 currency model =
-    model.base |> Maybe.andThen .detail |> Maybe.map .billingCurrency |> Maybe.withDefault "NOK"
+    Remote.toMaybe model.base |> Maybe.andThen .detail |> Maybe.map .billingCurrency |> Maybe.withDefault "NOK"
 
 
 loaded : Student -> Form.State ()
@@ -351,7 +366,7 @@ compared locale =
     , ( "lastName", say "Etternavn" "Last name", .lastName )
     , ( "dateOfBirth", say "Fødselsdato" "Date of birth", .dateOfBirth >> Format.date locale )
     , ( "yearLevel", say "Årstrinn" "Year", .yearLevel >> String.fromInt )
-    , ( "status", say "Status" "Status", .status )
+    , ( "status", say "Status" "Status", .status >> Copy.statusName locale )
     , ( "enrolledOn", say "Innskrevet" "Enrolled on", .enrolledOn >> Format.date locale )
     , ( "email", say "E-post" "Email", plain .email )
     , ( "phone", say "Telefon" "Phone", plain .phone )
@@ -363,8 +378,8 @@ compared locale =
     ]
 
 
-merge : ( String, Maybe String ) -> Form.State () -> Form.State ()
-merge ( id, value ) state =
+merge : Locale -> ( String, Maybe String ) -> Form.State () -> Form.State ()
+merge locale ( id, value ) state =
     let
         v =
             Maybe.withDefault "" value
@@ -389,7 +404,7 @@ merge ( id, value ) state =
             Form.set f.yearLevel (String.toInt v) state
 
         "status" ->
-            Form.set f.status (Just v) state
+            Form.set f.status (Spec.statusesFor (Just "admitted") |> List.filter (\code -> Copy.statusName locale code == v) |> List.head) state
 
         "enrolledOn" ->
             Form.set f.enrolledOn (Ui.readDate v) state
@@ -436,7 +451,7 @@ guardianLine locale name relation primary billing messages portal =
                 , ifTrue portal (say "portal" "portal")
                 ]
     in
-    name ++ " (" ++ String.join ", " (relation :: marks) ++ ")"
+    name ++ " (" ++ String.join ", " (People.relationName locale relation :: marks) ++ ")"
 
 
 ifTrue : Bool -> a -> Maybe a
@@ -507,11 +522,11 @@ nonEmpty value =
 
 conflictFields : Locale -> Model -> Student -> List (Conflict.Field String)
 conflictFields locale model theirs =
-    case ( Maybe.andThen Spec.fromStudent model.base, Result.toMaybe (Form.toValues locale Spec.form model.form), Spec.fromStudent theirs ) of
+    case ( Remote.toMaybe model.base |> Maybe.andThen Spec.fromStudent, Result.toMaybe (Form.toValues locale Spec.form model.form), Spec.fromStudent theirs ) of
         ( Just base, Just yours, Just latest ) ->
             let
                 known =
-                    guardiansOf theirs ++ (model.base |> Maybe.map guardiansOf |> Maybe.withDefault [])
+                    guardiansOf theirs ++ (Remote.toMaybe model.base |> Maybe.map guardiansOf |> Maybe.withDefault [])
 
                 guardianLabel =
                     Locale.pick locale { nb = "Foresatte", en = "Guardians" }
@@ -521,7 +536,7 @@ conflictFields locale model theirs =
                 (compared locale)
                 ++ [ Conflict.field "guardians"
                         guardianLabel
-                        { base = model.base |> Maybe.map (guardiansOf >> guardianSummary locale)
+                        { base = Remote.toMaybe model.base |> Maybe.map (guardiansOf >> guardianSummary locale)
                         , yours = Just (draftGuardianSummary locale known yours.guardians)
                         , theirs = Just (guardianSummary locale (guardiansOf theirs))
                         }
@@ -565,13 +580,7 @@ view context model =
           else
             Layout.stack [ Layout.gap 4 ]
                 (RemoteView.view [ RemoteView.onRetry Reload, RemoteView.id "student-form-load", RemoteView.settings settings ]
-                    (case model.base of
-                        Just student ->
-                            Remote.Loaded student
-
-                        Nothing ->
-                            Remote.Loading
-                    )
+                    model.base
                     (\_ -> [ frame ])
                 )
         , viewConflict context model

@@ -383,7 +383,7 @@ failed context failure =
         Unauthorized
 
     else
-        Caution (People.bulkFailed (Settings.locale context.settings)) failure.message
+        Caution (People.bulkFailed (Settings.locale context.settings)) (Api.reason (Settings.locale context.settings) failure)
 
 
 saveViews : Context -> Model -> Cmd Msg

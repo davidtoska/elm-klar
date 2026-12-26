@@ -152,7 +152,7 @@ update context msg model =
                             text locale "Kunne ikke lagre." "Could not save."
 
                          else
-                            failure.message
+                            Api.reason locale failure
                         )
               }
             , Cmd.none

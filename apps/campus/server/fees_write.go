@@ -173,7 +173,7 @@ func (c *Ctx) invoiceAt(version int64) (invoice, error) {
 		return v, err
 	}
 	if version != v.Version {
-		return v, conflictOf(c, "invoice", v)
+		return v, changedFirst(c, "invoice", v)
 	}
 	return v, nil
 }
@@ -454,7 +454,7 @@ func (s *Server) feeItemUpdate(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if in.Version != version {
-		return nil, conflictOf(c, "fee item", map[string]any{"id": id, "version": version, "name": name, "amountMinor": amount, "active": active})
+		return nil, changedFirst(c, "fee item", map[string]any{"id": id, "version": version, "name": name, "amountMinor": amount, "active": active})
 	}
 	f := c.Fields()
 	if in.Name = strings.TrimSpace(in.Name); in.Name == "" || len([]rune(in.Name)) > 120 {

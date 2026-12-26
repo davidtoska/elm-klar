@@ -249,7 +249,7 @@ func (c *Ctx) runSeries(p *seriesPlan, newMeeting bool) (map[string]any, error) 
 			}
 			seen[x.Kind+x.Message] = true
 			x.Date, x.Period = day, p.period
-			x.Message = day + ": " + x.Message
+			x.Message = c.day(day) + ": " + x.Message
 			found = append(found, x)
 		}
 	}
@@ -349,7 +349,7 @@ func (s *Server) meetingPatch(c *Ctx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return nil, conflictOf(c, "meeting", now)
+		return nil, changedFirst(c, "meeting", now)
 	}
 	p, err := c.planSeries(&in, &old)
 	if err != nil {
@@ -404,7 +404,7 @@ func (s *Server) meetingEnd(c *Ctx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return nil, conflictOf(c, "meeting", now)
+		return nil, changedFirst(c, "meeting", now)
 	}
 	if from < old.from {
 		return nil, c.Invalid("from", "That is before the meeting starts.", "Det er før møtet starter.")

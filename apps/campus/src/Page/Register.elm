@@ -440,7 +440,7 @@ failureText locale failure =
         text locale "Kunne ikke lagre." "Could not save."
 
     else
-        failure.message
+        Api.reason locale failure
 
 
 unauthorized : Api.Failure -> Effect

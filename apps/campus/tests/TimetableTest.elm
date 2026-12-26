@@ -3,7 +3,9 @@ module TimetableTest exposing (suite)
 import Api.Timetable exposing (Lesson, Period)
 import Expect
 import Json.Decode as Decode
+import Klar.Locale as Locale
 import Page.TimetableGestureState as Gesture
+import Page.TimetableGestureView as GestureView
 import Test exposing (Test, describe, test)
 import Time
 import Timetable
@@ -132,6 +134,11 @@ suite =
                 ]
                     |> List.map (Gesture.slotOf periods)
                     |> Expect.equal [ Gesture.Fits 600 645, Gesture.Fits 600 645, Gesture.NotAPeriod, Gesture.NotWholePeriods, Gesture.NotWholePeriods ]
+        , test "every reason a lesson of a series is kept has its word in Norwegian (campus-g1-6)" <|
+            \_ ->
+                [ "cancelled", "substituted", "moved", "register taken" ]
+                    |> List.map (GestureView.keptReason Locale.nb)
+                    |> Expect.equal [ "avlyst", "har vikar", "flyttet", "fraværslisten er ført" ]
         , test "the clash report decodes clashes whose room, teacher and count may be missing" <|
             \_ ->
                 Decode.decodeString Api.Timetable.clashReportDecoder

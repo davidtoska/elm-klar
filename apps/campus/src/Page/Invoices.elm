@@ -276,7 +276,7 @@ written context title describe result model =
                 ( settled, Cmd.none, Unauthorized )
 
             else
-                ( { settled | problem = Just failure.message }, Cmd.none, NoEffect )
+                ( { settled | problem = Just (Api.reason (Settings.locale context.settings) failure) }, Cmd.none, NoEffect )
 
 
 follow : Context -> Model -> ServerList.Step Int Invoice -> ( Model, Cmd Msg, Effect )

@@ -1,4 +1,4 @@
-module Page.TimetableGestureView exposing (alerts, modal)
+module Page.TimetableGestureView exposing (alerts, keptReason, modal)
 
 {-| The modal and the alert of the gesture path (S11): what is asked and what was refused in the modal,
 and the answer of a series change above the grid.
@@ -12,6 +12,7 @@ import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.DatePicker as DatePicker
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.Radio as Radio
@@ -209,12 +210,33 @@ alerts context model =
 
                         else
                             tx " Beholdt uendret: " " Kept as they were: "
-                                ++ String.join ", " (List.map (\k -> Ui.date settings k.date ++ " (" ++ k.reason ++ ")") answer.kept)
+                                ++ String.join ", " (List.map (\k -> Ui.date settings k.date ++ " (" ++ keptReason (Settings.locale settings) k.reason ++ ")") answer.kept)
                        )
                 )
 
         Nothing ->
             Html.text ""
+
+
+{-| Why a lesson of the series was left alone: the server answers with its status.
+-}
+keptReason : Locale -> String -> String
+keptReason locale reason =
+    case reason of
+        "cancelled" ->
+            text locale "avlyst" "cancelled"
+
+        "substituted" ->
+            text locale "har vikar" "has a cover teacher"
+
+        "moved" ->
+            text locale "flyttet" "moved"
+
+        "register taken" ->
+            text locale "fraværslisten er ført" "register taken"
+
+        other ->
+            other
 
 
 refusalView : Settings.Settings -> Model -> Verdict -> Html Msg

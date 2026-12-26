@@ -48,7 +48,7 @@ func (s *Server) termStatus(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if in.Version != t.version {
-		return nil, conflictOf(c, "term", map[string]any{"id": t.id, "status": t.status, "version": t.version})
+		return nil, changedFirst(c, "term", map[string]any{"id": t.id, "status": t.status, "version": t.version})
 	}
 	if t.status == "closed" {
 		return nil, c.Fail(409, "termClosed", "A closed term never changes.", "Et avsluttet termin endres aldri.")

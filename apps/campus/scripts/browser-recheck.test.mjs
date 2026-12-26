@@ -175,3 +175,63 @@ test('grading waits for the term to start, and asks before it begins', { timeout
     assert.equal(await status(), 'grading');
   });
 });
+
+test('a refusal says why: a bulk change, an edit form that cannot be read, a waiting list somebody else changed', { timeout: 280000 }, () =>
+  withApp([], async (page, url) => {
+    const marte = await apiSignIn(url, people.marte);
+    const dialog = (text) => page.wait(`document.querySelector('[role=alertdialog]')?.innerText.includes(${JSON.stringify(text)})`, `the dialog to say "${text}"`);
+    const pick = async (names) => {
+      for (const name of names) {
+        await page.wait(`[...document.querySelectorAll('main tbody tr')].some((r) => r.innerText.includes(${JSON.stringify(name)}))`, name);
+        await page.evaluate(`document.querySelectorAll('[data-row]').forEach((e) => e.removeAttribute('data-row')), [...document.querySelectorAll('main tbody tr')].find((r) => r.innerText.includes(${JSON.stringify(name)})).querySelector('[type=checkbox]').setAttribute('data-row', '')`);
+        await page.click('[data-row]');
+      }
+    };
+
+    // campus-g1-1
+    await signIn(page, url, people.marte, '/students');
+    await pick(['Aas, Selma', 'Ali, Chloe']);
+    await page.click('#student-bulk-group');
+    await page.click('[role=option]', '9A');
+    await page.click('#bulk-move');
+    await page.click('[role=alertdialog] button', 'Apply');
+    await dialog('1 selected student is in another year than the group.');
+    await page.click('[role=alertdialog] button', 'Cancel');
+
+    const leaver = (await api(url, marte, 'GET', '/api/students?q=S-20006')).body.items[0];
+    assert.equal((await api(url, marte, 'POST', `/api/students/${leaver.id}/withdraw`, { date: '2026-12-14', reason: 'Moved' })).status, 200);
+    await goto(page, `${url}/students?status=withdrawn`);
+    await settled(page);
+    await page.evaluate("document.querySelector('main tbody [type=checkbox]').setAttribute('data-first', '')");
+    await page.click('[data-first]');
+    await page.click('#bulk-active');
+    await page.click('[role=alertdialog] button', 'Apply');
+    await dialog('1 selected student has graduated, withdrawn or not started.');
+
+    // campus-g1-2
+    for (const [record, form] of [['/students/6', '#student-form'], ['/courses/14', '#course-form']]) {
+      await goto(page, url + record);
+      await settled(page);
+      await page.setOffline(true);
+      await page.click(`main a[href="${record}/edit"]`);
+      await see(page, "Can't reach the service");
+      await page.setOffline(false);
+      await page.click('main button', 'Try again');
+      await page.wait(`!!document.querySelector('${form}')`, 'the form after "Try again"');
+      await goto(page, `${url}${record.replace(/\d+$/, '9999')}/edit`);
+      await see(page, "We couldn't find that");
+    }
+
+    // campus-g1-7
+    await goto(page, `${url}/sections/117?tab=waiting`);
+    const order = () => page.evaluate("[...document.querySelectorAll('[id^=section-waiting-order-down]')].map((e) => e.id)");
+    await page.wait("document.querySelectorAll('[id^=section-waiting-order-down]').length > 1", 'the waiting list');
+    const roster = (await api(url, marte, 'GET', '/api/sections/117/roster')).body;
+    const theirs = roster.waiting.map((r) => r.id).reverse();
+    assert.equal((await api(url, marte, 'PUT', '/api/sections/117/waitlist', { version: roster.version, order: theirs })).status, 200);
+    const before = await order();
+    await page.click(`#${before[0]}`);
+    await see(page, 'Your move was not saved; the list shows the order as it is now.');
+    assert.ok(!(await page.evaluate("document.body.innerText.includes('Compare and choose')")));
+    await page.wait(`[...document.querySelectorAll('[id^=section-waiting-order-down]')].map((e) => e.id).join() === ${JSON.stringify([...before].reverse().join())}`, "the other person's order");
+  }));

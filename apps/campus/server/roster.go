@@ -66,7 +66,7 @@ func (s *Server) sectionUpdate(c *Ctx) (any, error) {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		current, _ := s.sectionGet(c)
-		return nil, conflictOf(c, "section", current)
+		return nil, changedFirst(c, "section", current)
 	}
 	promotions := []promoted{}
 	if in.Status != f.status && sectionEnded(in.Status) {
@@ -302,7 +302,7 @@ func (s *Server) rosterApply(c *Ctx) (any, error) {
 	}
 	if in.Version != f.version {
 		current, _ := s.sectionRoster(c)
-		return nil, conflictOf(c, "section", current)
+		return nil, changedFirst(c, "section", current)
 	}
 	verdicts, err := s.rosterVerdicts(c, f, in)
 	if err != nil {
@@ -393,7 +393,8 @@ func (s *Server) waitlistOrder(c *Ctx) (any, error) {
 	}
 	if in.Version != f.version {
 		current, _ := s.sectionRoster(c)
-		return nil, conflictOf(c, "section", current)
+		return nil, c.conflict("Someone else changed this section first. Your move was not saved; the list shows the order as it is now.",
+			"Noen andre endret gruppen først. Flyttingen din er ikke lagret; listen viser rekkefølgen slik den er nå.", current)
 	}
 	var n int
 	_ = c.DB.QueryRow(`SELECT count(*) FROM enrollments WHERE section_id=? AND status='waitlisted'`, id).Scan(&n)
@@ -478,7 +479,7 @@ func (s *Server) enrolmentDrop(c *Ctx) (any, error) {
 		return nil, termClosed(c)
 	}
 	if in.Version != version {
-		return nil, conflictOf(c, "enrolment", map[string]any{"id": eid, "version": version, "status": status})
+		return nil, changedFirst(c, "enrolment", map[string]any{"id": eid, "version": version, "status": status})
 	}
 	if status != "enrolled" && status != "waitlisted" {
 		return nil, c.Fail(409, "invalidTransition", "Only an enrolled or waiting student can be dropped.", "Bare en påmeldt eller ventende elev kan meldes av.")

@@ -226,7 +226,7 @@ update context msg model =
                 ( settled, Cmd.none, Unauthorized )
 
             else
-                ( { settled | problem = Just (Dict.get "csv" failure.fields |> Maybe.withDefault failure.message) }, Cmd.none, NoEffect )
+                ( { settled | problem = Just (Dict.get "csv" failure.fields |> Maybe.withDefault (Api.reason locale failure)) }, Cmd.none, NoEffect )
     in
     case msg of
         GotIntakes result ->

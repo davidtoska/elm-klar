@@ -186,3 +186,122 @@ func TestForeignLessonSaysItIsNotYours(t *testing.T) {
 		t.Fatalf("a lesson of another teacher: %d %s", r.status, r.body)
 	}
 }
+
+// ---- the closing test (campus-g1-1 to g1-7): what the server says when it refuses
+
+func TestBulkRefusalNamesTheReason(t *testing.T) {
+	a := newApp(t, true)
+	c := a.registrar()
+	send := func(lang string, body map[string]any) map[string]any {
+		r := a.do("POST", "/api/students/bulk", body, opts{cookie: c, lang: lang})
+		if r.status != 422 {
+			t.Fatalf("%v: %d %s", body, r.status, r.body)
+		}
+		return r.json()["fields"].(map[string]any)
+	}
+	group := bulkBody("setGroup", map[string]any{"groupId": a.one(`SELECT id FROM groups WHERE name='9A'`), "ids": []int64{a.aStudentOfYear(10), a.aStudentOfYear(9)}})
+	if got := send("en", group)["groupId"]; got != "1 selected student is in another year than the group." {
+		t.Error(got)
+	}
+	if got := send("nb", group)["groupId"]; got != "1 valgt elev går på et annet trinn enn klassen." {
+		t.Error(got)
+	}
+	a.store.db.Exec(`UPDATE students SET status='admitted' WHERE id=?`, a.aStudentOfYear(10))
+	status := bulkBody("setStatus", map[string]any{"status": "active", "ids": []int64{a.one(`SELECT id FROM students WHERE status='admitted'`)}})
+	if got := send("nb", status)["status"]; got != "1 valgt elev er ferdig, utmeldt eller ikke begynt." {
+		t.Error(got)
+	}
+}
+
+func TestSentencesHaveNoCodeWords(t *testing.T) {
+	a := newApp(t, true)
+	c := a.registrar()
+	id := a.aStudentOfYear(10)
+	for _, body := range []map[string]any{
+		bulkBody("setStatus", map[string]any{"status": "leave", "ids": []int64{id}}),
+		bulkBody("setGroup", map[string]any{"groupId": a.one(`SELECT id FROM groups WHERE name='10B'`), "ids": []int64{id}}),
+	} {
+		if r := a.do("POST", "/api/students/bulk", body, opts{cookie: c}); r.status != 200 {
+			t.Fatalf("%d %s", r.status, r.body)
+		}
+	}
+	for lang, want := range map[string][]string{"en": {"Group set for several: ", "Status set for several: "}, "nb": {"Klasse satt for flere: ", "Status satt for flere: "}} {
+		log := string(a.do("GET", "/api/audit?action=student.bulk", nil, opts{cookie: a.admin(), lang: lang}).body)
+		for _, w := range want {
+			if !strings.Contains(log, w) {
+				t.Errorf("%s: %q is not in %s", lang, w, log)
+			}
+		}
+	}
+	// rows written before are said in the same words
+	for _, x := range []struct{ action, stored, en, nb string }{
+		{"student.bulk", "Bulk setGroup: Chloe Ali", "Group set for several: Chloe Ali", "Klasse satt for flere: Chloe Ali"},
+		{"student.bulk", "Bulk setStatus: Selma Aas", "Status set for several: Selma Aas", "Status satt for flere: Selma Aas"},
+		{"gradebook.approve", "Grades of English 9-2: approve", "Grades of English 9-2 approved", "Karakterene i English 9-2 godkjent"},
+		{"gradebook.return", "Grades of English 9-2: return", "Grades of English 9-2 returned", "Karakterene i English 9-2 sendt tilbake"},
+	} {
+		if en, nb := sayStored("en", x.action, x.stored), sayStored("nb", x.action, x.stored); en != x.en || nb != x.nb {
+			t.Errorf("%q became %q and %q", x.stored, en, nb)
+		}
+	}
+}
+
+func TestSeriesRefusalHasTheDayOfTheReader(t *testing.T) {
+	a := newApp(t, true)
+	lesson := a.one(`SELECT l.id FROM lessons l JOIN sections s ON s.id=l.section_id WHERE s.name='Norwegian 11-2' AND l.date='2026-12-16' AND l.status='scheduled' LIMIT 1`)
+	meeting, version := a.meetingOf(lesson)
+	small := a.one(`SELECT id FROM rooms WHERE code='B206'`)
+	for lang, want := range map[string]string{"en": "2026-12-16: ", "nb": "16.12.2026: "} {
+		r := a.do("PATCH", fmt.Sprintf("/api/meetings/%d", meeting), map[string]any{"version": version, "effectiveFrom": "2026-12-16", "roomId": small}, opts{cookie: a.registrar(), lang: lang})
+		if r.status != 409 || r.json()["code"] != "clash" {
+			t.Fatalf("%d %s", r.status, r.body)
+		}
+		first := r.json()["current"].(map[string]any)["clashes"].([]any)[0].(map[string]any)["message"].(string)
+		if !strings.HasPrefix(first, want) {
+			t.Errorf("%s: %q", lang, first)
+		}
+	}
+}
+
+func TestClosedRegisterSaysWhyInTheReadersLanguage(t *testing.T) {
+	a := newApp(t, true)
+	c := a.ingrid()
+	mine := `SELECT l.id FROM lessons l JOIN section_teachers t ON t.section_id=l.section_id JOIN staff f ON f.id=t.staff_id WHERE f.last_name='Solberg' AND `
+	locked, later := a.one(mine+`l.date<='2026-12-05' ORDER BY l.date DESC LIMIT 1`), a.one(mine+`l.date>'2026-12-15' AND l.status='scheduled' ORDER BY l.id LIMIT 1`)
+	cancelled := a.one(mine + `l.date>'2026-12-15' AND l.status='scheduled' ORDER BY l.id DESC LIMIT 1`)
+	a.store.db.Exec(`UPDATE lessons SET status='cancelled' WHERE id=?`, cancelled)
+	for _, x := range []struct {
+		id     int64
+		en, nb string
+	}{
+		{locked, "The register is locked after 7 days. The office can change it.", "Fraværslisten er låst etter 7 dager. Kontoret kan endre den."},
+		{later, "The lesson has not started.", "Timen har ikke begynt."},
+		{cancelled, "The lesson is cancelled.", "Timen er avlyst."},
+	} {
+		for lang, want := range map[string]string{"en": x.en, "nb": x.nb} {
+			if got := a.do("GET", fmt.Sprintf("/api/lessons/%d/register", x.id), nil, opts{cookie: c, lang: lang}).json()["lockReason"]; got != want {
+				t.Errorf("lesson %d in %s: %v", x.id, lang, got)
+			}
+		}
+	}
+}
+
+// "Compare and choose" is for the pages that compare; the others say that the change was not made.
+func TestLateChangeSaysItWasNotSaved(t *testing.T) {
+	a := newApp(t, true)
+	c := a.registrar()
+	section := a.one(`SELECT s.id FROM sections s JOIN terms t ON t.id=s.term_id WHERE t.status IN ('open','grading') AND s.status='open' AND s.waitlist_count>1 LIMIT 1`)
+	r := a.do("PUT", fmt.Sprintf("/api/sections/%d/waitlist", section), map[string]any{"version": 999, "order": []int64{}}, opts{cookie: c, lang: "nb"})
+	if r.status != 409 || r.json()["message"] != "Noen andre endret gruppen først. Flyttingen din er ikke lagret; listen viser rekkefølgen slik den er nå." {
+		t.Errorf("the waiting list: %d %s", r.status, r.body)
+	}
+	application := a.one(`SELECT id FROM applications WHERE stage='applied' LIMIT 1`)
+	r = a.do("POST", fmt.Sprintf("/api/applications/%d/move", application), map[string]any{"version": 999, "stage": "reviewing"}, opts{cookie: c})
+	if r.status != 409 || r.json()["message"] != "Someone else changed this application first. Your change was not saved. Look at it as it is now and try again." {
+		t.Errorf("a move on the board: %d %s", r.status, r.body)
+	}
+	r = a.do("PUT", fmt.Sprintf("/api/applications/%d", application), map[string]any{"version": 999}, opts{cookie: c})
+	if r.status != 409 || !strings.Contains(string(r.body), "Compare and choose") {
+		t.Errorf("the form of an application: %d %s", r.status, r.body)
+	}
+}

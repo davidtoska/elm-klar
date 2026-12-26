@@ -511,7 +511,7 @@ update context msg model =
                         )
 
                 Err failure ->
-                    ( { settled | offer = ConfirmDialog.setFailed (problemOf failure) model.offer }
+                    ( { settled | offer = ConfirmDialog.setFailed (Api.toProblem failure) model.offer }
                     , Cmd.none
                     , if failure.status == 401 then
                         Unauthorized
@@ -519,18 +519,6 @@ update context msg model =
                       else
                         NoEffect
                     )
-
-
-{-| A 422 names its reason under the field; the dialog has one line for it.
--}
-problemOf : Api.Failure -> Remote.Problem
-problemOf failure =
-    case Dict.values failure.fields of
-        reason :: _ ->
-            Api.toProblem { failure | message = reason }
-
-        [] ->
-            Api.toProblem failure
 
 
 andReload : Context -> Bool -> ( Model, Cmd Msg, Effect ) -> ( Model, Cmd Msg, Effect )

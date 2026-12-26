@@ -148,7 +148,7 @@ func (c *Ctx) gradeStateChange(from, to, action string, note string) (map[string
 	if _, err = c.DB.Exec(`UPDATE sections SET grade_status=?,grade_note=?,version=version+1 WHERE id=?`, to, note, id); err != nil {
 		return nil, err
 	}
-	if err = c.Audit("gradebook."+action, "section", id, fmt.Sprintf("Grades of %s: %s", g.name, action), map[string]any{"note": note}); err != nil {
+	if err = c.Audit("gradebook."+action, "section", id, fmt.Sprintf("Grades of %s %s", g.name, map[string]string{"approve": "approved", "return": "returned"}[action]), map[string]any{"note": note}); err != nil {
 		return nil, err
 	}
 	if to == "returned" {

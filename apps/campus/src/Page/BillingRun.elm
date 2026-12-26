@@ -123,7 +123,7 @@ update context msg model =
                 ( settled, Cmd.none, Unauthorized )
 
             else
-                ( { settled | problem = Just failure.message }, Cmd.none, NoEffect )
+                ( { settled | problem = Just (Api.reason (Settings.locale context.settings) failure) }, Cmd.none, NoEffect )
     in
     case msg of
         GotTerms result ->

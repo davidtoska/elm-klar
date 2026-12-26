@@ -42,7 +42,7 @@ import Url.Builder
 type alias Model =
     { id : Maybe Int
     , form : Form.State ()
-    , base : Maybe Course
+    , base : Remote Course
     , latest : Remote Course
     , conflict : Conflict.State
     , departments : Remote (List Department)
@@ -69,7 +69,7 @@ init : Context -> String -> Maybe Int -> ( Model, Cmd Msg )
 init context nonce id =
     ( { id = id
       , form = blank
-      , base = Nothing
+      , base = Remote.Loading
       , latest = Remote.NotAsked
       , conflict = Conflict.init "course-conflict"
       , departments = Remote.Loading
@@ -78,7 +78,7 @@ init context nonce id =
       , keys = Api.initKeys nonce
       }
     , Cmd.batch
-        [ Ui.get context.settings "/api/departments" Api.Catalogue.departmentsDecoder GotDepartments
+        [ loadDepartments context
         , searchCourses context ""
         , case id of
             Just n ->
@@ -88,6 +88,11 @@ init context nonce id =
                 Cmd.none
         ]
     )
+
+
+loadDepartments : Context -> Cmd Msg
+loadDepartments context =
+    Ui.get context.settings "/api/departments" Api.Catalogue.departmentsDecoder GotDepartments
 
 
 loadCourse : Context -> Int -> Cmd Msg
@@ -153,12 +158,16 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
 update context msg model =
     case msg of
         GotCourse result ->
+            let
+                ( base, effect ) =
+                    Ui.settle model.base result
+            in
             case result of
                 Ok course ->
-                    ( { model | base = Just course, form = loaded course }, Cmd.none, NoEffect )
+                    ( { model | base = base, form = loaded course }, Cmd.none, effect )
 
-                Err failure ->
-                    ( model, Cmd.none, unauthorized failure )
+                Err _ ->
+                    ( { model | base = base }, Cmd.none, effect )
 
         GotDepartments result ->
             let
@@ -175,7 +184,13 @@ update context msg model =
                 ( { model | found = Result.withDefault [] result |> Remote.Loaded }, Cmd.none, NoEffect )
 
         Reload ->
-            ( model, model.id |> Maybe.map (loadCourse context) |> Maybe.withDefault Cmd.none, NoEffect )
+            ( { model | base = Remote.refresh model.base, departments = Remote.refresh model.departments }
+            , Cmd.batch
+                [ loadDepartments context
+                , model.id |> Maybe.map (loadCourse context) |> Maybe.withDefault Cmd.none
+                ]
+            , NoEffect
+            )
 
         FormMsg inner ->
             let
@@ -215,7 +230,7 @@ update context msg model =
                                 "PUT"
                         , path = model.id |> Maybe.map (\n -> "/api/courses/" ++ String.fromInt n) |> Maybe.withDefault "/api/courses"
                         , key = key
-                        , body = Just (Spec.encode (model.base |> Maybe.map .version |> Maybe.withDefault 0) r.values)
+                        , body = Just (Spec.encode (Remote.toMaybe model.base |> Maybe.map .version |> Maybe.withDefault 0) r.values)
                         , decoder = Api.Catalogue.courseDecoder
                         , toMsg = Saved r.ticket
                         }
@@ -239,7 +254,7 @@ update context msg model =
             in
             case result of
                 Ok course ->
-                    ( { settled | form = Form.markClean state, base = Just course }
+                    ( { settled | form = Form.markClean state, base = Remote.Loaded course }
                     , Cmd.map FormMsg cmd
                     , GoToAnnounce (Route.href (Route.CourseDetail course.id)) (text (Settings.locale context.settings) "Fag lagret" "Course saved") (course.code ++ " " ++ course.title)
                     )
@@ -276,7 +291,7 @@ update context msg model =
                         Save
                         { model
                             | form = mergePrerequisites (Settings.locale context.settings) theirs choices (List.foldl (merge (Settings.locale context.settings) (Remote.withDefault [] model.departments)) model.form choices)
-                            , base = Just theirs
+                            , base = Remote.Loaded theirs
                             , latest = Remote.NotAsked
                             , conflict = Conflict.reset model.conflict
                         }
@@ -440,7 +455,7 @@ mergePrerequisites locale theirs choices state =
 
 conflictFields : Locale -> Model -> Course -> List (Conflict.Field String)
 conflictFields locale model theirs =
-    case ( model.base, Result.toMaybe (Form.toValues locale Spec.form model.form) ) of
+    case ( Remote.toMaybe model.base, Result.toMaybe (Form.toValues locale Spec.form model.form) ) of
         ( Just base, Just yours ) ->
             let
                 departments =
@@ -541,13 +556,7 @@ view context model =
           else
             Layout.stack [ Layout.gap 4 ]
                 (RemoteView.view [ RemoteView.onRetry Reload, RemoteView.id "course-form-load", RemoteView.settings settings ]
-                    (case model.base of
-                        Just course ->
-                            Remote.Loaded course
-
-                        Nothing ->
-                            Remote.Loading
-                    )
+                    model.base
                     (\_ -> [ frame ])
                 )
         , viewConflict context model

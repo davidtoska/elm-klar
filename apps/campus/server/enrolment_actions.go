@@ -47,7 +47,7 @@ func (s *Server) enrolmentMove(c *Ctx) (any, error) {
 		return nil, termClosed(c)
 	}
 	if in.Version != version {
-		return nil, conflictOf(c, "enrolment", map[string]any{"id": eid, "version": version, "status": status})
+		return nil, changedFirst(c, "enrolment", map[string]any{"id": eid, "version": version, "status": status})
 	}
 	if status != "enrolled" && status != "waitlisted" {
 		return nil, c.Fail(409, "invalidTransition", "Only an enrolled or waiting student can change section.", "Bare en påmeldt eller ventende elev kan bytte gruppe.")

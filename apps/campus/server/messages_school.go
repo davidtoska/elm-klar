@@ -212,7 +212,7 @@ func (s *Server) messageUpdate(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, conflictOf(c, "message", before.json(c, true))
+		return nil, changedFirst(c, "message", before.json(c, true))
 	}
 	if err = c.Audit("message.update", "message", id, "Message draft changed: "+in.Subject, nil); err != nil {
 		return nil, err

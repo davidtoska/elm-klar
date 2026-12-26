@@ -231,12 +231,18 @@ func (s *Server) bulkApply(c *Ctx) (any, error) {
 	}
 	if bad > 0 {
 		field := "groupId"
-		en, nb := fmt.Sprintf("%d selected students are in another year than the group.", bad), fmt.Sprintf("%d valgte elever går på et annet trinn enn klassen.", bad)
+		en := plural(bad, "selected student is", "selected students are") + " in another year than the group."
+		nb := plural(bad, "valgt elev", "valgte elever") + " går på et annet trinn enn klassen."
 		if in.Action == "setStatus" {
 			field = "status"
-			en, nb = fmt.Sprintf("%d selected students have graduated, withdrawn or not started.", bad), fmt.Sprintf("%d valgte elever er ferdige, utmeldt eller ikke begynt.", bad)
+			en = plural(bad, "selected student has", "selected students have") + " graduated, withdrawn or not started."
+			nb = plural(bad, "valgt elev er ferdig, utmeldt eller ikke begynt.", "valgte elever er ferdige, utmeldt eller ikke begynt.")
 		}
 		return nil, c.Invalid(field, en, nb)
+	}
+	what := "Group"
+	if in.Action == "setStatus" {
+		what = "Status"
 	}
 	for _, p := range todo {
 		if in.Action == "setGroup" {
@@ -251,7 +257,7 @@ func (s *Server) bulkApply(c *Ctx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err = c.Audit("student.bulk", "student", p.id, fmt.Sprintf("Bulk %s: %v %v", in.Action, p.before["firstName"], p.before["lastName"]), diff(p.before, after)); err != nil {
+		if err = c.Audit("student.bulk", "student", p.id, fmt.Sprintf("%s set for several: %v %v", what, p.before["firstName"], p.before["lastName"]), diff(p.before, after)); err != nil {
 			return nil, err
 		}
 	}

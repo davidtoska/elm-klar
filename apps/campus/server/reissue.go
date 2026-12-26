@@ -54,7 +54,7 @@ func (s *Server) reportCardReissue(c *Ctx) (any, error) {
 		return nil, c.Fail(409, "cardNotPublished", "Only a published card is reissued. A draft can still be changed.", "Bare et utstedt vitnemål utstedes på nytt. En kladd kan fortsatt endres.")
 	}
 	if in.Version != h.version {
-		return nil, conflictOf(c, "reportCard", map[string]any{"id": id, "version": h.version, "status": h.status})
+		return nil, changedFirst(c, "report card", map[string]any{"id": id, "version": h.version, "status": h.status})
 	}
 	old, err := c.cardLines(id)
 	if err != nil {

@@ -545,7 +545,7 @@ refused context model failure =
                                 text (Settings.locale context.settings) "Kunne ikke lagre." "Could not save."
 
                              else
-                                failure.message
+                                Api.reason (Settings.locale context.settings) failure
                             )
                 }
                 Cmd.none

@@ -182,7 +182,7 @@ update context msg model =
                     ( { settled | data = Remote.Loaded detail }, Cmd.none, Notice (tx "Fakturaen er utstedt" "Invoice issued") detail.invoice.number )
 
                 Err failure ->
-                    ( { settled | problem = Just failure.message }, Cmd.none, unauthorized failure )
+                    ( { settled | problem = Just (Api.reason (Settings.locale context.settings) failure) }, Cmd.none, unauthorized failure )
 
         Remind ->
             if model.issuing then
@@ -212,7 +212,7 @@ update context msg model =
                     ( { settled | data = Remote.refresh model.data }, load context model.id, Notice (tx "Purringen er sendt" "Reminder sent") (tx "Betaleren har fått en melding." "The payer got a message.") )
 
                 Err failure ->
-                    ( { settled | problem = Just failure.message }, Cmd.none, unauthorized failure )
+                    ( { settled | problem = Just (Api.reason (Settings.locale context.settings) failure) }, Cmd.none, unauthorized failure )
 
         Open opener ask ->
             let

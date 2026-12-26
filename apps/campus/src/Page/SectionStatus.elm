@@ -176,7 +176,7 @@ update context msg section model =
                             { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog }
 
                         else
-                            { settled | failure = Just failure.message }
+                            { settled | failure = Just (Api.reason (Settings.locale context.settings) failure) }
                     , cmd = Cmd.none
                     , effect =
                         if failure.status == 401 then

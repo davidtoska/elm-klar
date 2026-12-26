@@ -241,7 +241,7 @@ func (s *Server) calendarDelete(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if in.Version != e.Version {
-		return nil, conflictOf(c, "event", e)
+		return nil, changedFirst(c, "event", e)
 	}
 	gone := e
 	gone.NoSchool = false

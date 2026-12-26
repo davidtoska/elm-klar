@@ -7,6 +7,7 @@ import Expect
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Form.Submission as Submission
+import Klar.Locale as Locale
 import Klar.Remote as Remote
 import Page.TimetableChange as Change
 import Test exposing (Test, describe, test)
@@ -81,6 +82,21 @@ suite =
                         Api.takeKey (Api.settleKey (Err (failure 422)) keys)
                 in
                 Expect.equal ( first, first == next ) ( again, False )
+        , test "the reason of a refusal is what the server says of each field, once; a lost connection has one too (campus-g1-1)" <|
+            \_ ->
+                let
+                    refused =
+                        failure 422
+
+                    twice =
+                        { refused | message = "Some fields need attention.", fields = Dict.fromList [ ( "a", "Too many." ), ( "b", "Too many." ), ( "c", "Unknown group." ) ] }
+                in
+                Expect.equal
+                    ( "Too many. Unknown group.", Just "Too many. Unknown group.", True )
+                    ( Api.reason Locale.en twice
+                    , Remote.detail Locale.en (Api.toProblem twice)
+                    , Api.reason Locale.nb { refused | status = 0, fields = Dict.empty } /= ""
+                    )
         , test "a field message is found by its server key" <|
             \_ -> Expect.equal ( Just "Another guardian has this email.", Nothing ) ( Api.fieldMessage "guardians.1.email" (failure 422), Api.fieldMessage "email" (failure 422) )
         , test "a student with a group, a currency and linked guardians decodes" <|

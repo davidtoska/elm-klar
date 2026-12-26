@@ -312,7 +312,7 @@ failureText locale failure =
         text locale "Kunne ikke lagre." "Could not save."
 
     else
-        failure.message
+        Api.reason locale failure
 
 
 view : Context -> List Room -> Model -> Html Msg

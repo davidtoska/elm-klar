@@ -610,7 +610,7 @@ failed context failure =
         Unauthorized
 
     else
-        Caution (text (Settings.locale context.settings) "Kunne ikke telle" "Could not count") failure.message
+        Caution (text (Settings.locale context.settings) "Kunne ikke telle" "Could not count") (Api.reason (Settings.locale context.settings) failure)
 
 
 saveViews : Context -> Model -> Cmd Msg

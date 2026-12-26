@@ -18,9 +18,20 @@ func oneOfStrings(v string, allowed []string) bool {
 	return false
 }
 
-// conflictOf answers 409 with the current record, the shape every write of the app uses.
+// conflictOf answers 409 with the current record for a write whose page compares the two versions (a
+// ConflictResolver). Every other write answers changedFirst.
 func conflictOf(c *Ctx, what string, current any) error {
-	p := c.Fail(409, "conflict", "Someone else changed this "+what+". Compare and choose.", "Noen andre har endret dette. Sammenlign og velg.")
+	return c.conflict("Someone else changed this "+what+". Compare and choose.", "Noen andre har endret dette. Sammenlign og velg.", current)
+}
+
+// changedFirst is the same 409 where there is nothing to compare: it says that the change was not made.
+func changedFirst(c *Ctx, what string, current any) error {
+	return c.conflict("Someone else changed this "+what+" first. Your change was not saved. Look at it as it is now and try again.",
+		"Noen andre endret dette først. Endringen din er ikke lagret. Se hvordan det er nå, og prøv igjen.", current)
+}
+
+func (c *Ctx) conflict(en, nb string, current any) error {
+	p := c.Fail(409, "conflict", en, nb)
 	p.Current = current
 	return p
 }

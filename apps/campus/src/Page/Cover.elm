@@ -234,7 +234,7 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( { settled | refused = Just ( id, refusal failure ) }, load context model.date, unauthorized failure )
+                    ( { settled | refused = Just ( id, refusal locale failure ) }, load context model.date, unauthorized failure )
 
         Retry ->
             ( { model | data = Remote.refresh model.data, teachers = Remote.refresh model.teachers }
@@ -336,14 +336,14 @@ update context msg model =
 
 {-| Why the teacher could not take the lesson: a clash says each reason, any other refusal its message.
 -}
-refusal : Api.Failure -> String
-refusal failure =
+refusal : Locale -> Api.Failure -> String
+refusal locale failure =
     case TimetableChange.clashOf failure |> Maybe.map .clashes of
         Just (first :: rest) ->
             List.map .message (first :: rest) |> String.join " "
 
         _ ->
-            failure.message
+            Api.reason locale failure
 
 
 pickOf : Int -> Model -> Select.State Int

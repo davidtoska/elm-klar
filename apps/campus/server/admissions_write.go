@@ -144,7 +144,7 @@ func (c *Ctx) editable(id, version int64) (application, error) {
 		return p, c.Invalid("version", "Send the version you read.", "Send versjonen du leste.")
 	}
 	if version != p.Version {
-		return p, conflictOf(c, "application", p)
+		return p, changedFirst(c, "application", p)
 	}
 	if p.Stage == stageEnrolled {
 		return p, c.Fail(409, "invalidTransition", "The applicant is enrolled. Change the student instead.", "Søkeren er tatt opp. Endre eleven i stedet.")
@@ -163,6 +163,10 @@ func (s *Server) applicationUpdate(c *Ctx) (any, error) {
 	}
 	before, err := c.editable(id, in.Version)
 	if err != nil {
+		if in.Version > 0 && before.Version > 0 && in.Version != before.Version {
+			// the form shows both versions
+			err = conflictOf(c, "application", before)
+		}
 		return nil, err
 	}
 	if err = c.admissionFields(&in, before.Stage != "inquiry" && before.Stage != "declined" && before.Stage != "withdrawn"); err != nil {

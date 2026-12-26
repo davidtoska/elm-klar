@@ -309,7 +309,7 @@ func (s *Server) absenceUpdate(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, conflictOf(c, "absence", before)
+		return nil, changedFirst(c, "absence", before)
 	}
 	a, err := c.loadAbsence(id)
 	if err != nil {

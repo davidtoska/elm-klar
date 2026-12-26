@@ -174,7 +174,7 @@ func (s *Server) intakePut(c *Ctx) (any, error) {
 		return nil, c.Invalid("places", fmt.Sprintf("From %d (already promised) to 400.", taken), fmt.Sprintf("Fra %d (allerede lovet bort) til 400.", taken))
 	}
 	if in.Version != version {
-		return nil, conflictOf(c, "intake", map[string]any{"places": places, "version": version})
+		return nil, changedFirst(c, "intake", map[string]any{"places": places, "version": version})
 	}
 	if _, err = c.DB.Exec(`UPDATE intakes SET places=?,version=version+1 WHERE academic_year_id=? AND year_level=?`, in.Places, in.YearID, in.YearLevel); err != nil {
 		return nil, err

@@ -272,8 +272,11 @@ update context msg model =
                         (if isConflict failure then
                             Copy.changedByOther locale
 
-                         else
+                         else if failure.status == 422 then
                             failure.message
+
+                         else
+                            Api.reason locale failure
                         )
                 , fields = fields
                 , accordion = List.foldl (Tuple.first >> Accordion.expand) model.accordion places

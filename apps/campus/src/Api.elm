@@ -7,6 +7,7 @@ module Api exposing
     , initKeys
     , listUrlWith
     , putPreferences
+    , reason
     , request
     , settleKey
     , signOut
@@ -25,6 +26,7 @@ import Http
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Form.Submission as Submission
+import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Table as Table
@@ -269,6 +271,40 @@ failureFrom status body =
         |> Result.withDefault { status = status, code = "http", message = "", fields = Dict.empty, body = Encode.null }
 
 
+{-| What the server says is wrong. The message of a 422 only says that some fields need attention, so where the
+fields are not on the screen (a dialog, a toast, an alert) their messages are the reason.
+-}
+words : Failure -> String
+words failure =
+    if failure.status == 422 && not (Dict.isEmpty failure.fields) then
+        Dict.values failure.fields
+            |> List.foldl
+                (\message seen ->
+                    if List.member message seen then
+                        seen
+
+                    else
+                        seen ++ [ message ]
+                )
+                []
+            |> List.take 3
+            |> String.join " "
+
+    else
+        failure.message
+
+
+{-| The reason of a refusal as one text, for an alert or a toast. It is never empty: a lost connection says so.
+-}
+reason : Locale -> Failure -> String
+reason locale failure =
+    let
+        problem =
+            toProblem failure
+    in
+    Remote.detail locale problem |> Maybe.withDefault (Remote.title locale problem)
+
+
 {-| The Klar problem for a failure, once, at the boundary.
 -}
 toProblem : Failure -> Remote.Problem
@@ -308,9 +344,9 @@ toProblem failure =
         problem =
             Remote.problem kind |> Remote.withBody failure.body
     in
-    if String.isEmpty failure.message then
+    if String.isEmpty (words failure) then
         Remote.withCode failure.code problem
 
     else
         -- the server says it in words, so the page does not show the code as well
-        Remote.withDetail failure.message problem
+        Remote.withDetail (words failure) problem

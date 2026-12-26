@@ -313,16 +313,17 @@ func (c *Ctx) registerRules(l lessonRow) (ok bool, code, reason string) {
 	today := schoolDate(c.Now())
 	switch {
 	case l.Status == "cancelled":
-		return false, "lessonCancelled", "The lesson is cancelled."
+		return false, "lessonCancelled", c.Say("The lesson is cancelled.", "Timen er avlyst.")
 	case l.Date > today:
-		return false, "lessonNotStarted", "The lesson has not started."
+		return false, "lessonNotStarted", c.Say("The lesson has not started.", "Timen har ikke begynt.")
 	}
 	a, _ := time.Parse("2006-01-02", l.Date)
 	b, _ := time.Parse("2006-01-02", today)
 	var lock int
 	_ = c.DB.QueryRow(`SELECT register_lock_days FROM school_settings WHERE id=1`).Scan(&lock)
 	if int(b.Sub(a).Hours()/24) > lock && !c.User.Can("attendance.amend") {
-		return false, "registerLocked", fmt.Sprintf("The register is locked after %d days. The office can change it.", lock)
+		return false, "registerLocked", c.Say(fmt.Sprintf("The register is locked after %d days. The office can change it.", lock),
+			fmt.Sprintf("Fraværslisten er låst etter %d dager. Kontoret kan endre den.", lock))
 	}
 	return true, "", ""
 }

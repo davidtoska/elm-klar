@@ -272,7 +272,7 @@ func (s *Server) lessonPatch(c *Ctx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return nil, conflictOf(c, "lesson", now)
+		return nil, changedFirst(c, "lesson", now)
 	}
 	after, err := c.loadLesson(id)
 	if err != nil {

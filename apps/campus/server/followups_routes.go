@@ -204,7 +204,7 @@ func (s *Server) followupAct(c *Ctx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return nil, conflictOf(c, "follow-up", now)
+		return nil, changedFirst(c, "follow-up", now)
 	}
 	text := in.Note
 	if text == "" {

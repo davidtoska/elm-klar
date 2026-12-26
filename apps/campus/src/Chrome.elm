@@ -507,7 +507,7 @@ update env msg state =
                                 [ Toast.tone Theme.Success, Toast.message (Copy.undone locale count) ]
 
                             Err failure ->
-                                [ Toast.tone Theme.Danger, Toast.message failure.message ]
+                                [ Toast.tone Theme.Danger, Toast.message (Api.reason locale failure) ]
                         )
                         state.toasts
             in

@@ -513,7 +513,7 @@ view context model =
                     Html.text ""
 
                 else
-                    Alert.view [ Alert.tone Theme.Danger, Alert.id "message-failure", Alert.settings settings ] failure.message
+                    Alert.view [ Alert.tone Theme.Danger, Alert.id "message-failure", Alert.settings settings ] (Api.reason locale failure)
 
             Nothing ->
                 Html.text ""

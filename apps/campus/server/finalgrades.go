@@ -242,7 +242,7 @@ func (s *Server) finalGradesPut(c *Ctx) (any, error) {
 		}
 	}
 	if len(conflicts) > 0 {
-		return nil, conflictOf(c, "final grades", map[string]any{"rows": conflicts})
+		return nil, changedFirst(c, "final grades", map[string]any{"rows": conflicts})
 	}
 	written := 0
 	for _, row := range in.Rows {

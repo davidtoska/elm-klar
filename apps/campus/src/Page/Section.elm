@@ -454,7 +454,7 @@ update context msg model =
                     ( { model | roster = Remote.Loaded roster, keys = Api.settleKey result model.keys }, Cmd.none, NoEffect )
 
                 Err failure ->
-                    ( { model | orderFailure = Just failure.message, sortable = Sortable.init "section-waiting-order", keys = Api.settleKey result model.keys }
+                    ( { model | orderFailure = Just (Api.reason (Settings.locale context.settings) failure), sortable = Sortable.init "section-waiting-order", keys = Api.settleKey result model.keys }
                     , loadRoster context model.id
                     , if failure.status == 401 then
                         Unauthorized

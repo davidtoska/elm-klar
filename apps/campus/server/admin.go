@@ -189,7 +189,7 @@ func (s *Server) userUpdate(c *Ctx) (any, error) {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		current, _ := c.userState(id)
-		return nil, conflictOf(c, "user", current)
+		return nil, changedFirst(c, "user", current)
 	}
 	if in.Password != "" {
 		if _, err = c.DB.Exec(`UPDATE users SET password_hash=? WHERE id=?`, hashPassword(in.Password), id); err != nil {
@@ -397,7 +397,7 @@ func (s *Server) schoolPut(c *Ctx) (any, error) {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		current, _ := s.schoolGet(c)
-		return nil, conflictOf(c, "setting", current)
+		return nil, changedFirst(c, "setting", current)
 	}
 	for _, b := range in.Bands {
 		if _, err = c.DB.Exec(`UPDATE grade_bands SET min_bp=? WHERE scale_id=? AND mark=?`, b.MinBp, scale, b.Mark); err != nil {
@@ -464,7 +464,7 @@ func (s *Server) termDates(c *Ctx) (any, error) {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		current, _ := loadTerm(c.DB, id)
-		return nil, conflictOf(c, "term", map[string]any{"id": id, "version": current.version, "startsOn": current.startsOn, "endsOn": current.endsOn})
+		return nil, changedFirst(c, "term", map[string]any{"id": id, "version": current.version, "startsOn": current.startsOn, "endsOn": current.endsOn})
 	}
 	if err = c.Audit("term.dates", "term", id, "Term dates changed: "+t.name,
 		[]change{{Field: "startsOn", From: t.startsOn, To: in.StartsOn}, {Field: "endsOn", From: t.endsOn, To: in.EndsOn}}); err != nil {

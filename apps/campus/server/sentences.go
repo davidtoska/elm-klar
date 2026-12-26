@@ -44,8 +44,8 @@ var sentences = map[string][][2]string{
 	},
 	"student.withdraw": {{"Withdrawn: {a}", "Meldt ut: {a}"}},
 	"student.bulk": {
-		{"Bulk setGroup: {a}", "Klasse satt for flere: {a}"},
-		{"Bulk setStatus: {a}", "Status satt for flere: {a}"},
+		{"Group set for several: {a}", "Klasse satt for flere: {a}"},
+		{"Status set for several: {a}", "Status satt for flere: {a}"},
 	},
 	"note.create":     {{"Note added ({A})", "Notat lagt til ({A})"}},
 	"guardian.create": {{"Guardian added: {a}", "Foresatt lagt til: {a}"}},
@@ -96,8 +96,8 @@ var sentences = map[string][][2]string{
 	"gradebook.scores":   {{"Scores of {a}: {B} saved", "Poeng i {a}: {B} lagret"}},
 	"gradebook.finals":   {{"Final grades of {a}: {B} saved", "Standpunkt i {a}: {B} lagret"}},
 	"gradebook.submit":   {{"Grades of {a} submitted to the office", "Karakterene i {a} sendt til kontoret"}},
-	"gradebook.approve":  {{"Grades of {a}: approve", "Karakterene i {a} godkjent"}},
-	"gradebook.return":   {{"Grades of {a}: return", "Karakterene i {a} sendt tilbake"}},
+	"gradebook.approve":  {{"Grades of {a} approved", "Karakterene i {a} godkjent"}},
+	"gradebook.return":   {{"Grades of {a} returned", "Karakterene i {a} sendt tilbake"}},
 	"reportcard.comment": {{"Changed the homeroom comment", "Endret kontaktlærerens kommentar"}},
 	"reportcard.publish": {{"Published {A}", "Publiserte {A}"}},
 	"reportcard.reissue": {{"Reissued a report card: {r}", "Utstedte et vitnemål på nytt: {r}"}},
@@ -158,6 +158,16 @@ var sentences = map[string][][2]string{
 	},
 }
 
+// olderSentences are sentences as they were written before, with a code word in them, and what they say now.
+var olderSentences = map[string][][3]string{
+	"student.bulk": {
+		{"Bulk setGroup: {a}", "Group set for several: {a}", "Klasse satt for flere: {a}"},
+		{"Bulk setStatus: {a}", "Status set for several: {a}", "Status satt for flere: {a}"},
+	},
+	"gradebook.approve": {{"Grades of {a}: approve", "Grades of {a} approved", "Karakterene i {a} godkjent"}},
+	"gradebook.return":  {{"Grades of {a}: return", "Grades of {a} returned", "Karakterene i {a} sendt tilbake"}},
+}
+
 // sentenceWords are the words of {A} to {Z}: alone, or after a number.
 var sentenceWords = [][2]string{
 	{"administrator", "administrator"}, {"registrar", "registrar"}, {"teacher", "lærer"}, {"bursar", "økonomiansvarlig"}, {"guardian", "foresatt"},
@@ -185,24 +195,34 @@ var (
 	wordsInto     [2]map[string]string // English and Norwegian: the word of the other language into this one
 )
 
+// readerOf is the pattern that reads a sentence of the table, with a group per part.
+func readerOf(text string) *regexp.Regexp {
+	pattern, end := "", 0
+	for _, at := range sentencePart.FindAllStringSubmatchIndex(text, -1) {
+		kind := ""
+		if at[2] >= 0 {
+			kind = text[at[2]:at[3]]
+		}
+		pattern += regexp.QuoteMeta(text[end:at[0]]) + `(?P<` + text[at[4]:at[5]] + `>` + partPattern[kind] + `)`
+		end = at[1]
+	}
+	return regexp.MustCompile(`(?s)^` + pattern + regexp.QuoteMeta(text[end:]) + `$`)
+}
+
 func init() {
 	for action, list := range sentences {
 		for _, texts := range list {
 			ready := sentence{text: texts}
 			for lang, text := range texts {
-				pattern, end := "", 0
-				for _, at := range sentencePart.FindAllStringSubmatchIndex(text, -1) {
-					kind := ""
-					if at[2] >= 0 {
-						kind = text[at[2]:at[3]]
-					}
-					pattern += regexp.QuoteMeta(text[end:at[0]]) + `(?P<` + text[at[4]:at[5]] + `>` + partPattern[kind] + `)`
-					end = at[1]
-				}
-				pattern += regexp.QuoteMeta(text[end:])
-				ready.read[lang] = regexp.MustCompile(`(?s)^` + pattern + `$`)
+				ready.read[lang] = readerOf(text)
 			}
 			readySentence[action] = append(readySentence[action], ready)
+		}
+	}
+	for action, list := range olderSentences {
+		for _, texts := range list {
+			old := readerOf(texts[0])
+			readySentence[action] = append(readySentence[action], sentence{read: [2]*regexp.Regexp{old, old}, text: [2]string{texts[1], texts[2]}})
 		}
 	}
 	words := append([][2]string{}, sentenceWords...)
@@ -301,6 +321,9 @@ func sumText(into int, sum string) string {
 	}
 	return sign + currency + "\u00a0" + whole + point + cents
 }
+
+// day is a stored day in the format of the request's language.
+func (c *Ctx) day(iso string) string { return c.Say(iso, dayText(1, iso)) }
 
 // stored is a stored sentence in the language of the request.
 func (c *Ctx) stored(action, text string) string { return sayStored(c.Say("en", "nb"), action, text) }
