@@ -687,6 +687,10 @@ function modulesWithSettings() {
         settingsModules.push({ module, names: ['viewRemote'] });
       }
     }
+    // The parts of a form's frame that have words of their own; all take the attributes of Klar.Form.Layout.
+    const frame = { from: 'Klar.Form.Layout' };
+    settingsModules.push({ module: 'Klar.Form.Layout', names: ['requiredNote', 'errorSummary', 'status', 'unsavedChanges', 'unsavedFlag'], ...frame });
+    settingsModules.push({ module: 'Klar.Form.Submission', names: ['view'], ...frame });
   }
   return settingsModules;
 }
@@ -718,18 +722,18 @@ function missingSettings(files) {
   // (Ui.notice around Alert.view) that never imports Klar.Settings still has to pass it on.
   if (!files.some((f) => f.imports.some((i) => i.module === 'Klar.Settings'))) return out;
   for (const src of files) {
-    for (const { module, names } of modulesWithSettings()) {
-      const quals = qualifiers(src, module);
-      if (quals.length === 0) continue;
-      const has = new RegExp(`(?<![\\w.])(?:${quals.map(esc).join('|')})\\.settings(?![\\w'])`);
+    for (const { module, names, from = module } of modulesWithSettings()) {
+      const quals = qualifiers(src, from);
+      if (qualifiers(src, module).length === 0) continue;
+      const has = new RegExp(`(?<![\\w.])(?:${quals.map(esc).join('|') || '(?!)'})\\.settings(?![\\w'])`);
       for (const call of literalViewCalls(src, module, names)) {
         if (has.test(call.list)) continue;
         out.push({
           src,
           index: call.index,
           rule: 'missing-settings',
-          message: `${module.replace('Klar.', '')}.${call.fn} has no ${module.replace('Klar.', '')}.settings, so its built-in text stays English and unformatted`,
-          fix: `AI.md "Locale and settings": add ${module.replace('Klar.', '')}.settings settings to the attribute list`,
+          message: `${module.replace('Klar.', '')}.${call.fn} has no ${from.replace('Klar.', '')}.settings, so its built-in text stays English and unformatted`,
+          fix: `AI.md "Locale and settings": add ${from.replace('Klar.', '')}.settings settings to the attribute list`,
         });
       }
     }
@@ -831,6 +835,14 @@ function layoutStepNotPixels(files) {
   return out;
 }
 
+const runTogether = (src, index, name, layout) => ({
+  src,
+  index,
+  rule: 'text-run-together',
+  message: `two ${name} side by side in ${layout} are drawn as one word, whatever the gap: they are bare text nodes`,
+  fix: 'Klar.Text "text": use an element for each, such as Text.paragraph, Text.secondary or Text.strong',
+});
+
 function textRunTogether(files) {
   const out = [];
   for (const src of files) {
@@ -841,6 +853,19 @@ function textRunTogether(files) {
       const first = attributes && balanced(src.code, site.end + attributes[0].length - 1);
       const children = first && src.code.slice(first.end).match(/^\s*\[/);
       const list = children && balanced(src.code, first.end + children[0].length - 1);
+      // `(Text.text a :: List.map line rows)`, where line draws a Text.text itself (a lambda, or a function of this file)
+      const cons = first && src.code.slice(first.end).match(/^\s*\(\s*(?=[\w.]+\s[^\n]*(?:\n[^\n]*)?::)/);
+      if (cons) {
+        const at = first.end + cons[0].length;
+        const group = balanced(src.code, first.end + cons[0].indexOf('('));
+        const text = texts.find((t) => t.index === at);
+        const rest = group && text && src.code.slice(text.end, group.end - 1).match(/^[^:\[]*::\s*(?:\(\s*)?List\.map\s+(?:\(\s*\\[^>]*->\s*([\w.]+)|([a-z]\w*))/);
+        const own = rest && rest[2] && src.code.match(new RegExp(`^${rest[2]}(?: [^=\\n]*)?=\\s*([\\w.]+)`, 'm'));
+        const drawn = rest && (rest[1] || (own && own[1]));
+        const name = text && src.text.slice(text.index, text.end);
+        if (drawn && texts.some((t) => src.text.slice(t.index, t.end) === drawn)) out.push(runTogether(src, at, name, src.text.slice(site.index, site.end)));
+        continue;
+      }
       if (!list) continue;
       // where each child starts
       const starts = [];
@@ -859,13 +884,7 @@ function textRunTogether(files) {
       if (second < 0) continue;
       const name = src.text.slice(bare(starts[second]).index, bare(starts[second]).end);
       const layout = src.text.slice(site.index, site.end);
-      out.push({
-        src,
-        index: starts[second],
-        rule: 'text-run-together',
-        message: `two ${name} side by side in ${layout} are drawn as one word, whatever the gap: they are bare text nodes`,
-        fix: 'Klar.Text "text": use an element for each, such as Text.paragraph, Text.secondary or Text.strong',
-      });
+      out.push(runTogether(src, starts[second], name, layout));
     }
   }
   return out;
