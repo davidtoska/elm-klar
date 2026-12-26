@@ -166,8 +166,8 @@ and the condition's place among its group's children (conditions and groups
 counted together, the same number as in "Condition 2 of 3"): "Field, condition
 2", "Operator, condition 2", "Value, condition 2" ("From, ..." and "To, ..."
 for "between", "Values, ..." for "is any of"). In Norwegian Bokmål the words
-are "Felt", "Betingelse", "Verdi" ("Fra", "Til", "Verdier") and "regel":
-"Felt, regel 2".
+are "Felt", "Operator", "Verdi" ("Fra", "Til", "Verdier") and "betingelse":
+"Felt, betingelse 2".
 
 The names are unique only within one group: every nested group has its own
 "Field, condition 1". A test therefore finds the group first, by its name

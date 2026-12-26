@@ -170,7 +170,7 @@ In the editor, `<node>` is the edited chip's condition id, or the next free id
 (`Rule.nextId`) for a new filter, so a test does better to find the controls
 by role and accessible name inside the dialog: "Field", "Operator", "Value"
 ("From" and "To" for "between", "Values" for "is any of"); in Norwegian Bokmål
-"Felt", "Betingelse", "Verdi" ("Fra", "Til", "Verdier"). Only one editor is
+"Felt", "Operator", "Verdi" ("Fra", "Til", "Verdier"). Only one editor is
 open at a time, so the names carry no number (unlike `Klar.RuleBuilder`); with
 several filter bars on a page, find the dialog first, by its name or by
 `id-popup`, and the control inside it.

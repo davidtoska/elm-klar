@@ -72,17 +72,17 @@ texts lang =
             , all = "Alle"
             , any = "Minst én"
             , ofTheFollowing = "av følgende"
-            , combine = "Hvilke regler må stemme"
+            , combine = "Hvilke betingelser må stemme"
             , not = "Ikke"
             , and = "og"
             , or = "eller"
             , conditions =
                 \n ->
                     if n == 1 then
-                        "1 regel"
+                        "1 betingelse"
 
                     else
-                        String.fromInt n ++ " regler"
+                        String.fromInt n ++ " betingelser"
             , issues =
                 \n ->
                     if n == 1 then
@@ -90,8 +90,10 @@ texts lang =
 
                     else
                         String.fromInt n ++ " feil"
-            , addRule = "Regel"
-            , addRuleLong = "Legg til regel"
+
+            -- One line is a "betingelse", as it is a "condition" in English; "regel" is the whole
+            , addRule = "Betingelse"
+            , addRuleLong = "Legg til betingelse"
             , addGroup = "Gruppe"
             , addGroupLong = "Legg til gruppe"
             , moveUp = "Flytt opp"
@@ -105,13 +107,13 @@ texts lang =
             , groupActions = "Handlinger for gruppen"
             , collapse = "Skjul gruppen"
             , expand = "Vis gruppen"
-            , rootEmpty = "Ingen regler ennå. Alle rader tas med."
+            , rootEmpty = "Ingen betingelser ennå. Alle rader tas med."
             , groupEmpty = "Gruppen er tom."
-            , noComplete = "Ingen fullstendige regler"
-            , ruleOf = \n count -> "Regel " ++ String.fromInt n ++ " av " ++ String.fromInt count
+            , noComplete = "Ingen fullstendige betingelser"
+            , ruleOf = \n count -> "Betingelse " ++ String.fromInt n ++ " av " ++ String.fromInt count
 
-            -- the same word as ruleOf, after the name of a control ("Felt, regel 2")
-            , ruleN = \n -> "regel " ++ String.fromInt n
+            -- the same word as ruleOf, after the name of a control ("Felt, betingelse 2")
+            , ruleN = \n -> "betingelse " ++ String.fromInt n
             , groupN = \n -> "Gruppe " ++ String.fromInt n
             , negateRule = "Ikke: snu hele regelen"
             , negateGroup = "Ikke: snu gruppen"
@@ -137,9 +139,9 @@ texts lang =
                         ++ " er tillatt. Forenkle regelen og prøv igjen."
             , negated = "Regelen snur en gruppe (\"not\": true), og det kan ikke brukes her. Fjern det og prøv igjen."
             , undo = "Angre"
-            , removedRule = "Regelen ble fjernet."
+            , removedRule = "Betingelsen ble fjernet."
             , removedGroup = "Gruppen ble fjernet."
-            , cleared = "Alle regler ble fjernet."
+            , cleared = "Alle betingelser ble fjernet."
             , imported = "Regelen ble importert."
             }
         , en =

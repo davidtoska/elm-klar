@@ -113,10 +113,10 @@ suite =
                 \_ ->
                     builder Locale.nb
                         |> Expect.all
-                            [ labelled "pr-n2-field" "Felt, regel 2"
-                            , labelled "pr-n2-op" "Betingelse, regel 2"
-                            , labelled "pr-n2-v0" "Verdi, regel 2"
-                            , labelled "pr-n1-v1" "Til, regel 1"
+                            [ labelled "pr-n2-field" "Felt, betingelse 2"
+                            , labelled "pr-n2-op" "Operator, betingelse 2"
+                            , labelled "pr-n2-v0" "Verdi, betingelse 2"
+                            , labelled "pr-n1-v1" "Til, betingelse 1"
                             ]
             , test "the condition group keeps its name" <|
                 \_ ->
@@ -170,7 +170,7 @@ suite =
                             bar Locale.nb state
                                 |> Expect.all
                                     [ labelled "bar-draft-n1-field" "Felt"
-                                    , labelled "bar-draft-n1-op" "Betingelse"
+                                    , labelled "bar-draft-n1-op" "Operator"
                                     , labelled "bar-draft-n1-v0" "Verdi"
                                     ]
 

@@ -1332,7 +1332,7 @@ texts locale =
     Locale.pick locale
         { nb =
             { field = "Felt"
-            , operator = "Betingelse"
+            , operator = "Operator"
             , value = "Verdi"
             , values = "Verdier"
             , from = "Fra"
