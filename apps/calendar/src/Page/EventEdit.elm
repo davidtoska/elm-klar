@@ -49,6 +49,7 @@ import Klar.Settings as Settings
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Page.EventEdit.Availability as Availability
+import Page.EventEdit.Choices as Choices
 import Page.EventEdit.Fields as Fields exposing (Values, fields, fill, follow, form, newForm, prefill, startWall)
 import Page.EventEdit.FindTime as FindTime
 import Page.EventEdit.FindTimeView as FindTimeView
@@ -56,7 +57,7 @@ import Page.EventEdit.Guests as Guests
 import Page.EventEdit.Merge as Merge
 import Page.EventEdit.Rooms as Rooms
 import Page.EventEdit.Scope as Scope
-import Page.EventEdit.Wall exposing (dateOf, repeatFor, ruleOf, timeOf, windowOf)
+import Page.EventEdit.Wall exposing (dateOf, queryPairs, repeatFor, repeatOn, ruleOf, timeOf, windowOf)
 import Page.People.Hours as Hours
 import Page.Status as Status
 import Route
@@ -212,8 +213,14 @@ enter ctx query target model =
     case target of
         Nothing ->
             let
+                filled =
+                    prefill query (newForm ctx)
+
+                rrule =
+                    queryPairs query |> List.filter (\( key, _ ) -> key == "rrule") |> List.map Tuple.second |> String.concat
+
                 next =
-                    synced (Settings.locale ctx.settings) { fresh | form = prefill query (newForm ctx), base = Remote.NotAsked }
+                    synced (Settings.locale ctx.settings) { fresh | form = filled, repeat = repeatOn (Form.get fields.startDate filled) rrule, repeatEdited = rrule /= "" }
             in
             -- The guests of the address are addresses.
             ( next, Cmd.batch (zonesCmd :: List.map (\guest -> EventEdit.colleagues guest GotNames) (Form.get fields.guests next.form)) )
@@ -300,7 +307,7 @@ millisOf ctx =
 
 {-| The body of a save (`Page.EventEdit.Fields`).
 -}
-toBody : Maybe Editor -> String -> Values -> EventEdit.Body
+toBody : Maybe Editor -> Values -> EventEdit.Body
 toBody =
     Fields.toBody
 
@@ -367,7 +374,7 @@ askOf ctx model =
             List.filter (\g -> String.contains "@" g || String.contains ":" g) (Form.get fields.guests model.form)
 
         own =
-            Maybe.map .calendarId model.target |> Maybe.withDefault ctx.user.email
+            Form.get fields.calendar model.form |> Maybe.withDefault ctx.user.email
     in
     { people =
         if List.isEmpty guests then
@@ -479,7 +486,7 @@ step ctx msg model =
                     Just r ->
                         let
                             body =
-                                EventEdit.encodeWith (scopeFields model) (toBody (Remote.toMaybe model.base) ctx.user.email r.values |> withOwn model)
+                                EventEdit.encodeWith (scopeFields model) (toBody (Remote.toMaybe model.base) r.values |> withOwn model)
 
                             ( keys, key ) =
                                 WriteKey.for (targetPath model.target) body model.keys
@@ -738,10 +745,6 @@ editor ctx locale model =
 
         zoneOptions =
             Remote.map (List.map (\name -> Select.option name name)) model.zones
-
-        visibilities =
-            Remote.Loaded
-                (List.map (\key -> Select.option key (Copy.visibilityName locale key)) [ "default", "public", "private" ])
     in
     Layout.stack [ Layout.gap 4 ]
         [ if List.isEmpty model.warnings then
@@ -761,6 +764,7 @@ editor ctx locale model =
                 , Form.timePicker bound fields.endTime []
                 ]
             , Form.select bound fields.zone zoneOptions []
+            , Choices.calendarAndColor ctx (model.target == Nothing) bound
             , Form.multiSelect bound fields.guests model.found [ MultiSelect.serverSearch, MultiSelect.onRetry RetryGuests, MultiSelect.creatable identity, MultiSelect.hint (Copy.guestHint locale) ]
 
             -- Above the availability: that list grows when its answer comes, and would push the button away.
@@ -783,7 +787,7 @@ editor ctx locale model =
               else
                 Html.text ""
             , RecurrencePicker.view RepeatMsg [ RecurrencePicker.label (Locale.pick locale { en = "Repeats", nb = "Gjentas" }), RecurrencePicker.settings ctx.settings ] model.repeat
-            , Form.select bound fields.visibility visibilities []
+            , Choices.visibility ctx bound
             , Form.textArea bound fields.description [ TextArea.rows 4 ]
             , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (Form.isDirty model.form)
             , FormLayout.actions

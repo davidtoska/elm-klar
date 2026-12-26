@@ -48,7 +48,6 @@ module Copy.Calendar exposing
     , following
     , goToDate
     , going
-    , guestAccounts
     , guestHint
     , guestInvalid
     , guests
@@ -83,7 +82,6 @@ module Copy.Calendar exposing
     , organizer
     , otherCalendars
     , pages
-    , peopleHere
     , remove
     , removeCalendar
     , removeCalendarHelp
@@ -196,11 +194,6 @@ wasSaved l name =
         quoted name
     )
         ++ t " was saved." " ble lagret." l
-
-
-peopleHere : Locale -> List String -> String
-peopleHere l emails =
-    t "People here: " "Personer her: " l ++ String.join ", " emails ++ "."
 
 
 answered : Locale -> String -> String -> String
@@ -573,22 +566,17 @@ location =
 
 guestHint : Locale -> String
 guestHint =
-    t "Email address, then Enter" "E-postadresse, og så Enter"
+    t "Search a person by name or address; an outside address is added as typed." "Søk etter en person på navn eller adresse; en ekstern adresse legges til som den er skrevet."
 
 
-guestInvalid : Locale -> String
-guestInvalid =
-    t "Write an email address." "Skriv en e-postadresse."
+guestInvalid : Locale -> String -> String
+guestInvalid l guest =
+    t ("“" ++ guest ++ "” is not an email address. Choose a person from the list of guests, or write a whole address.") ("«" ++ guest ++ "» er ikke en e-postadresse. Velg en person i listen over gjester, eller skriv en hel adresse.") l
 
 
 description : Locale -> String
 description =
     t "Description" "Beskrivelse"
-
-
-guestAccounts : Locale -> String
-guestAccounts =
-    t "Guests who have an account here see the invitation in their calendar." "Gjester med konto her ser invitasjonen i kalenderen sin."
 
 
 endsBefore : Locale -> String

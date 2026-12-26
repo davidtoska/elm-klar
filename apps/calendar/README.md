@@ -298,6 +298,8 @@ The page of an own calendar has "Subscribe from other programs": an address for 
 
 `#/event/new` and `#/event/<calendar>/<event>/edit` are the first form page; copy it for rooms, sites, people and booking pages. `Page/EventEdit.elm` holds one `Form.State ()`, the stored record as `base` (the common ancestor of a merge), `latest` (the server's version after a 409), a `ConflictResolver.State` and a `WriteKey.State`. The functions to copy: `form` (the `Spec` with a `serverKey` per server field name), `fill` (a stored record into a clean form), `toBody` (the form's values and the version it was loaded at), `update`'s `Save` (ignored while a save is in flight; the key comes from `WriteKey.for`, so a repeated request replays) and `Saved` (`Form.finish` with `Api.toSubmission`, so a 422 lands on its fields; a 409 fetches the stored version through `GET .../edit`, an alert above the form says so once and takes the focus, and `ConflictResolver` shows both; `Page/EventEdit/Merge.elm` has one list with every value a save sends, `Merged` takes theirs where it was chosen and makes the stored version the new base), and `editor` (the `h1` in `PageHeader` outside `RemoteView`, `Form.summary`, the fields, `Submission.view` with retry). `Api/EventEdit.elm` is the one place that knows the editor's JSON. `tests/EventEditTest.elm` runs `Check.roundTrip` over the form.
 
+"More options" in the quick dialog opens this page with everything the dialog holds: `Event/Carried.elm` writes the query of `#/event/new` (`title`, `allDay`, `start`, `end`, `rrule`, `calendar`, `color`, one `guest` for each, `location`, `description`), and `Fields.prefill` and `enter` read it. A field added to the dialog is added in both; `tests/CarriedTest.elm` compares what the editor would save. What cannot be carried over (an end before its start, a guest who is no address) is told in the dialog, which stays open. `scripts/browser-quick.test.mjs` holds the same in a browser.
+
 The editor also copies these: `LeaveGuard` in `Main` (`LinkClicked`, `GuardMsg`, `withEditor` sets the dirty flag after every editor message, the Back button goes through `LeaveGuard.onUrlChange` in the `ShellMsg` branch), a lost session (`Out.SessionLost`, the draft stays and the sign-in returns to the same address), the guest picker (`Form.multiSelect` with `MultiSelect.serverSearch`, `searchGuests`) and `RecurrencePicker` with `Form.outside` (`synced`).
 
 ### The event editor's API (N9)
@@ -368,9 +370,9 @@ Numbers of COMMON 2.2, counted 24 December 2026 (N23):
 | Seed | 50 000+ in the largest table | 214 165 dates of events, 70 778 attendees, 19 064 events, 30 000 tasks, 5 006 people, 80 rooms at the full size (16 Dec) | `KLAR_SEED_FULL=1 go test ./server -run TestSeedFullOnce -v` |
 | Roles / permissions | 4+ / 12+ | 5 organisation roles, 17 permissions, each checked for allowed and refused roles | `server/permissions.go` |
 | Demo users | 6+ | 7 (Gro is `demoMore` in `config.json`) | `config.json` |
-| Go tests | 60+, coverage 70 % | 232 (26 Dec); coverage 84.6 % (24 Dec, all of them, without `-short`, 194 s) | `go test ./server -cover` |
-| elm-test cases | 15+ | 175 | `npm run test:elm` |
-| Browser cases | 22+ | 149 in 23 files, DEMO at the full size among them | `grep -h '^test(' scripts/browser*.test.mjs` |
+| Go tests | 60+, coverage 70 % | 233 (26 Dec); coverage 84.6 % (24 Dec, all of them, without `-short`, 194 s) | `go test ./server -cover` |
+| elm-test cases | 15+ | 181 | `npm run test:elm` |
+| Browser cases | 22+ | 155 in 24 files, DEMO at the full size among them | `grep -h '^test(' scripts/browser*.test.mjs` |
 | Performance | the budgets of the plan | all within budget in the table above, on a calm machine | `node scripts/perf.mjs` |
 | Largest Elm module / Go file | 800 / 600 | `Page/Rooms/Board.elm` 794 / `events_scope.go` 597 | `wc -l` |
 | klar-lint | 0 and 0 | 0 and 0, three markers verified by hand | `node scripts/klar-lint.mjs apps/calendar/src` |

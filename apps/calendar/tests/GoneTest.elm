@@ -62,6 +62,7 @@ served =
     , unsupported = False
     , rule = ""
     , holiday = ""
+    , color = ""
     }
 
 

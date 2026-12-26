@@ -16,7 +16,7 @@ import Klar.Select as Select
 import Klar.TimePicker as TimePicker
 import Klar.Validate as Validate
 import Page.EventEdit.Guests as Guests
-import Page.EventEdit.Wall exposing (dateOf, endOf, orHour, queryPairs, startOf, timeOf, timedText)
+import Page.EventEdit.Wall exposing (dateOf, endOf, orHour, orTime, queryPairs, startOf, timeOf, timedText)
 
 
 type alias Fields =
@@ -27,6 +27,8 @@ type alias Fields =
     , endDate : Form.Field (Maybe Date)
     , endTime : Form.Field (Maybe TimePicker.Time)
     , zone : Form.Field (Maybe String)
+    , calendar : Form.Field (Maybe String)
+    , color : Form.Field (Maybe String)
     , guests : Form.Field (List String)
     , location : Form.Field String
     , visibility : Form.Field (Maybe String)
@@ -42,6 +44,8 @@ type alias Values =
     , endDate : Date
     , endTime : Maybe TimePicker.Time
     , zone : String
+    , calendar : String
+    , color : Maybe String
     , guests : List String
     , location : Maybe String
     , visibility : String
@@ -59,6 +63,8 @@ form =
         |> Spec.with (Spec.date "Ends on" |> named "Ends on" "Slutter" |> Spec.required |> Spec.serverKey "to")
         |> Spec.with (Spec.time "End time" |> named "End time" "Sluttid" |> Spec.serverKey "end")
         |> Spec.with (Spec.choice Ids.string "Time zone" |> named "Time zone" "Tidssone" |> Spec.required |> Spec.serverKey "zone")
+        |> Spec.with (Spec.choice Ids.string "Calendar" |> named "Calendar" "Kalender" |> Spec.required |> Spec.serverKey "calendarId")
+        |> Spec.with (Spec.choice Ids.string "Color" |> named "Color" "Farge" |> Spec.serverKey "colorId")
         |> Spec.with (Spec.choices Ids.string "Guests" |> named "Guests" "Gjester" |> Spec.serverKey "guests")
         |> Spec.with (Spec.text "Location" |> named "Location" "Sted" |> Spec.serverKey "location")
         |> Spec.with (Spec.choice Ids.string "Visibility" |> named "Visibility" "Synlighet" |> Spec.required |> Spec.serverKey "visibility" |> Spec.initial (Just "default"))
@@ -87,8 +93,9 @@ fields =
     Form.fields form
 
 
-{-| The values the quick dialog had (`More options`): `title`, `start` and `end` as a wall clock,
-`location` and `description`, in the query of `#/event/new`. The form stays dirty with them.
+{-| The values the quick dialog had (`More options`, `Event.Carried`), in the query of `#/event/new`:
+`title`, `allDay`, `start` and `end` as a wall clock or a date, `calendar`, `color`, `guest` for each,
+`location` and `description`; the page reads `rrule` itself. The form stays dirty with them.
 -}
 prefill : String -> Form.State () -> Form.State ()
 prefill query state =
@@ -101,11 +108,20 @@ prefill query state =
                 "title" ->
                     Form.set fields.title value s
 
+                "allDay" ->
+                    Form.set fields.allDay True s
+
                 "start" ->
-                    s |> Form.set fields.startDate (dateOf value) |> Form.set fields.startTime (timeOf value)
+                    s |> Form.set fields.startDate (dateOf value) |> Form.set fields.startTime (orTime (timeOf value) (Form.get fields.startTime s))
 
                 "end" ->
-                    s |> Form.set fields.endDate (dateOf value) |> Form.set fields.endTime (timeOf value)
+                    s |> Form.set fields.endDate (dateOf value) |> Form.set fields.endTime (orTime (timeOf value) (Form.get fields.endTime s))
+
+                "calendar" ->
+                    Form.set fields.calendar (Just value) s
+
+                "color" ->
+                    Form.set fields.color (Just value) s
 
                 "location" ->
                     Form.set fields.location value s
@@ -133,12 +149,12 @@ withNames names state =
     Form.setOptions fields.guests (List.map (Guests.option names) (Form.get fields.guests state)) state
 
 
-{-| The body of a save: the stored rule and calendar are kept, the version is the one the
+{-| The body of a save: the stored rule is kept, the version is the one the
 form was loaded at.
 -}
-toBody : Maybe Editor -> String -> Values -> EventEdit.Body
-toBody base ownCalendar v =
-    { calendarId = base |> Maybe.map .calendarId |> Maybe.withDefault ownCalendar
+toBody : Maybe Editor -> Values -> EventEdit.Body
+toBody base v =
+    { calendarId = v.calendar
     , title = v.title
     , allDay = v.allDay
     , start = timedText v.allDay v.startDate v.startTime
@@ -152,6 +168,7 @@ toBody base ownCalendar v =
     , skipRoomOn = []
     , location = Maybe.withDefault "" v.location
     , visibility = v.visibility
+    , color = Maybe.withDefault "" v.color
     , description = Maybe.withDefault "" v.description
     , version = base |> Maybe.map .version
     }
@@ -216,6 +233,8 @@ newForm ctx =
         |> Form.set fields.endDate (Just ctx.today)
         |> Form.set fields.endTime (Just { hour = end // 60, minute = modBy 60 end })
         |> Form.set fields.zone (Just ctx.zoneName)
+        |> Form.set fields.calendar (Just ctx.user.email)
+        |> Form.set fields.color (Just "")
         |> Form.set fields.visibility (Just "default")
         |> Form.markClean
 
@@ -233,6 +252,8 @@ fill e state =
         |> Form.set fields.endDate (dateOf (endOf e))
         |> Form.set fields.endTime (orHour 10 (timeOf e.end))
         |> Form.set fields.zone (Just e.zone)
+        |> Form.set fields.calendar (Just e.calendarId)
+        |> Form.set fields.color (Just e.color)
         |> Form.setOptions fields.guests e.named
         |> Form.set fields.location e.location
         |> Form.set fields.visibility (Just e.visibility)

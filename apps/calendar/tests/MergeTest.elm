@@ -37,6 +37,7 @@ stored =
     , location = ""
     , visibility = "default"
     , description = ""
+    , color = ""
     , guests = [ "bob@example.com" ]
     , named = [ Select.option "bob@example.com" "bob@example.com" ]
     , rooms = []
@@ -59,6 +60,7 @@ theirs =
         , location = "Bergen"
         , visibility = "private"
         , description = "Agenda"
+        , color = "11"
         , guests = [ "bob@example.com", "cleo@example.com" ]
         , rooms = [ "r1" ]
     }
@@ -99,6 +101,7 @@ sent model =
         , location = get Fields.fields.location
         , visibility = get Fields.fields.visibility |> Maybe.withDefault ""
         , description = get Fields.fields.description
+        , color = get Fields.fields.color |> Maybe.withDefault ""
         , guests = get Fields.fields.guests
         , rooms = Rooms.chosen model.rooms
     }

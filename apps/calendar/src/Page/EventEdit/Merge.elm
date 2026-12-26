@@ -10,6 +10,7 @@ import Context exposing (Context)
 import Copy.Calendar as Copy
 import Copy.Event
 import Copy.Schedule
+import Event.Options as Options
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.ConflictResolver as ConflictResolver
@@ -63,6 +64,7 @@ parts =
     , inForm "start" Copy.starts (\l e -> stamp l e.allDay (startOf e)) (typedAt f.startDate f.startTime) (startOf >> setAt f.startDate f.startTime)
     , inForm "end" Copy.ends (\l e -> stamp l e.allDay (endOf e)) (typedAt f.endDate f.endTime) (endOf >> setAt f.endDate f.endTime)
     , inForm "zone" Copy.zone (\_ -> .zone) (\_ -> Form.get f.zone) (.zone >> Just >> Form.set f.zone)
+    , inForm "color" Copy.color (\l -> .color >> Options.colorName l) (\l -> Form.get f.color >> Maybe.withDefault "" >> Options.colorName l >> Just) (.color >> Just >> Form.set f.color)
     , { key = "guests"
       , label = Copy.guests
       , stored = \_ draft e -> Guests.text draft.names e.guests

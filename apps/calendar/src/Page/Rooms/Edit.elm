@@ -382,7 +382,8 @@ viewForm ctx model =
 
             ( Nothing, _ ) ->
                 Html.text ""
-        , if Remote.toMaybe model.sites == Just [] then
+        , if model.sites == Remote.Loaded [] then
+            -- Not while it is read again: the first site may just have been made.
             NoSites.alert ctx
 
           else

@@ -1,19 +1,20 @@
-module Editor exposing (Editor, Written, buildEvent, editorFor, exdateLine, fromWall, newEditor, toWall, written)
+module Editor exposing (Editor, Written, buildEvent, editorFor, exdateLine, fromWall, guestsOf, isAddress, newEditor, toWall, written)
 
 {-| The event editor's form: the fields of the dialog, how an event or the click of
 an empty slot fills them, and how they become an event to save.
 -}
 
+import Api.EventEdit as EventEdit
 import Copy.Calendar as Copy
 import Gcal exposing (Event, EventTime(..), ResponseStatus(..))
 import Klar.Date as Date exposing (Date)
 import Klar.DatePicker as DatePicker
 import Klar.DateTimePicker as DateTimePicker
 import Klar.Locale exposing (Locale)
+import Klar.MultiSelect as MultiSelect
 import Klar.Recurrence as Recurrence
 import Klar.RecurrencePicker as RecurrencePicker
 import Klar.Select as Select
-import Klar.TagInput as TagInput
 import Occurrence exposing (Occurrence)
 
 
@@ -30,7 +31,7 @@ type alias Editor =
     , color : Select.State String
     , location : String
     , description : String
-    , guests : TagInput.State
+    , guests : MultiSelect.State String
     , problem : Maybe String
     , busy : Bool
     }
@@ -53,7 +54,7 @@ type alias Written =
 written : Editor -> Written
 written editor =
     { texts = [ editor.summary, editor.location, editor.description ]
-    , guests = TagInput.values editor.guests
+    , guests = MultiSelect.values editor.guests
     , allDay = editor.allDay
     , times = [ DateTimePicker.value editor.start, DateTimePicker.value editor.end ]
     , days = [ DatePicker.value editor.startDay, DatePicker.value editor.endDay ]
@@ -85,7 +86,7 @@ newEditor length date minute calendarId =
     , color = Select.init "event-color" |> Select.setValue (Just "")
     , location = ""
     , description = ""
-    , guests = TagInput.init "event-guests"
+    , guests = MultiSelect.init "event-guests"
     , problem = Nothing
     , busy = False
     }
@@ -126,7 +127,7 @@ editorFor occ =
         , location = event.location
         , description = event.description
         , color = Select.init "event-color" |> Select.setValue (Just event.colorId)
-        , guests = TagInput.init "event-guests" |> TagInput.setValues (List.filter (not << kept) event.attendees |> List.map .email)
+        , guests = MultiSelect.init "event-guests" |> MultiSelect.setOptions (guestsOf event)
     }
         |> (\e ->
                 case ( event.start, event.end ) of
@@ -225,7 +226,7 @@ buildEvent env editor =
                 |> List.head
 
         attendees =
-            TagInput.values editor.guests
+            MultiSelect.values editor.guests
                 |> List.map String.toLower
                 |> List.map
                     (\email ->
@@ -240,8 +241,14 @@ buildEvent env editor =
                             Nothing ->
                                 guests
                    )
+
+        notAnAddress =
+            MultiSelect.values editor.guests
+                |> List.filter (\guest -> not (isAddress guest) && previousAnswer (String.toLower guest) == Nothing)
+                |> List.head
+                |> Maybe.map (Copy.guestInvalid env.locale >> Err)
     in
-    times
+    Maybe.withDefault times notAnAddress
         |> Result.andThen
             (\( start, end ) ->
                 recurrence start
@@ -272,6 +279,23 @@ buildEvent env editor =
                             )
                         )
             )
+
+
+isAddress : String -> Bool
+isAddress text =
+    case String.split "@" text of
+        [ name, host ] ->
+            name /= "" && String.contains "." host && not (String.endsWith "." host)
+
+        _ ->
+            False
+
+
+{-| The guests the form shows, by name.
+-}
+guestsOf : Event -> List (Select.Option String)
+guestsOf event =
+    List.filter (not << kept) event.attendees |> List.map (\a -> EventEdit.person a.email a.displayName)
 
 
 {-| An attendee the form does not show and a save keeps: the organiser, and a room (it is booked in

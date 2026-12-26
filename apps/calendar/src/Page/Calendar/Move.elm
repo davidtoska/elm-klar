@@ -218,6 +218,7 @@ update l msg model =
                         , skipRoomOn = []
                         , location = editor.location
                         , visibility = editor.visibility
+                        , color = editor.color
                         , description = editor.description
                         , version = Just editor.version
                         }

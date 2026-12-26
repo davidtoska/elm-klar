@@ -142,3 +142,28 @@ func TestExternalGuest(t *testing.T) {
 	guests := objects(ev["guests"])
 	check(t, len(guests) == 1 && guests[0]["optional"] == true, "the editor reads it back")
 }
+
+// The colour of an event: chosen in the editor, kept by a body that does not name it, taken away by an
+// empty one, and told to those who read the calendar, not to a guest.
+func TestEventColor(t *testing.T) {
+	p := viewHost(t)
+	bad := p.write("POST", "/api/events", p.olga, meeting("Odd", object{"colorId": "12"}), 422)
+	check(t, obj(bad["fields"])["colorId"] != nil, "a colour that does not exist")
+	ev := obj(p.write("POST", "/api/events", p.olga, meeting("Red", object{"colorId": "11", "guests": []object{{"email": "gus@example.org"}}}), 201)["event"])
+	path := "/api/events/olga@example.org/" + str(ev["id"])
+	shown := func(cookie string) any {
+		answer, _ := p.h.call("GET", "/api/occurrences?from=2027-03-10&to=2027-03-10&zone=Europe/Oslo", cookie, nil, 200)
+		for _, item := range objects(answer["items"]) {
+			if item["eventId"] == ev["id"] {
+				return item["colorId"]
+			}
+		}
+		return "not there"
+	}
+	check(t, ev["colorId"] == "11" && shown(p.olga) == "11", "the colour is on the grid")
+	check(t, shown(p.gus) == nil, "a guest sees the colour of the own calendar")
+	kept := obj(p.write("PATCH", path, p.olga, meeting("Red", object{"version": 0}), 200)["event"])
+	check(t, kept["colorId"] == "11", "a body without a colour keeps it")
+	plain := obj(p.write("PATCH", path, p.olga, meeting("Red", object{"version": 1, "colorId": ""}), 200)["event"])
+	check(t, plain["colorId"] == "" && shown(p.olga) == "", "and an empty one takes it away")
+}

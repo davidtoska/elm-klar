@@ -48,7 +48,7 @@ type alias Model =
     , queue : WorkQueue.State
     , panel : Panel
     , from : From
-    , refocus : Bool
+    , refocus : Refocus
     , reason : String
     , missing : Bool
     , other : Select.State String
@@ -75,6 +75,16 @@ next request, a button in the detail from its detail (which is what a phone show
 type From
     = Row
     | Detail
+
+
+{-| What the next list does with the focus after a decision: nothing, or move it on when the open request
+is gone from it, or move it on in any case. The last is for an approval that declined others: the request
+that opens may be one of them, and a focus sent to a row that leaves at once ends on the queue.
+-}
+type Refocus
+    = Stay
+    | WhenGone
+    | WhenRead
 
 
 type alias Page =
@@ -112,7 +122,7 @@ init =
     , queue = WorkQueue.init "room-queue"
     , panel = Buttons
     , from = Row
-    , refocus = False
+    , refocus = Stay
     , reason = ""
     , missing = False
     , other = Select.init "request-other-room"
@@ -207,10 +217,10 @@ update ctx msg model =
                             |> List.map keyOf
                             |> List.filter (\key -> List.member key still)
                 in
-                openRequest ctx { counted | queue = WorkQueue.setSelected Ids.string (List.head (after ++ still)) counted.queue, refocus = False }
+                openRequest ctx { counted | queue = WorkQueue.setSelected Ids.string (List.head (after ++ still)) counted.queue, refocus = Stay }
                     |> (\( next, cmd, outs ) ->
                             ( next
-                            , if model.refocus then
+                            , if model.refocus /= Stay then
                                 -- An approval declined the request that had the focus.
                                 Cmd.batch [ cmd, goOn next ]
 
@@ -221,7 +231,17 @@ update ctx msg model =
                        )
 
             else
-                openDay ctx { counted | refocus = False }
+                openDay ctx { counted | refocus = Stay }
+                    |> (\( next, cmd, outs ) ->
+                            ( next
+                            , if model.refocus == WhenRead then
+                                Cmd.batch [ cmd, goOn next ]
+
+                              else
+                                cmd
+                            , outs
+                            )
+                       )
 
         GotMore (Ok page) ->
             { model
@@ -423,7 +443,11 @@ decided ctx decision request others model =
         ( loading, loadCmd ) =
             load opened
     in
-    ( { loading | refocus = True }, Cmd.batch [ cmd, loadCmd, goOn loading ], [ Notify Theme.Success text ] )
+    if others > 0 then
+        ( { loading | refocus = WhenRead }, Cmd.batch [ cmd, loadCmd ], [ Notify Theme.Success text ] )
+
+    else
+        ( { loading | refocus = WhenGone }, Cmd.batch [ cmd, loadCmd, goOn loading ], [ Notify Theme.Success text ] )
 
 
 {-| The button or the row that had the focus went with the request: the next one takes it.

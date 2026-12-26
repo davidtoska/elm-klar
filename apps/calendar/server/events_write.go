@@ -61,6 +61,7 @@ type eventInput struct {
 	SkipRoomOn      []string     `json:"skipRoomOn"`
 	Location        string       `json:"location"`
 	Visibility      string       `json:"visibility"`
+	ColorID         *string      `json:"colorId"`
 	ReminderMinutes *int         `json:"reminderMinutes"`
 	Description     string       `json:"description"`
 	Version         *int         `json:"version"`
@@ -110,6 +111,9 @@ func shapeInput(c *Ctx, in *eventInput, fallbackZone string) (start, end object,
 	in.Visibility = first(in.Visibility, "default")
 	if in.Visibility != "default" && in.Visibility != "public" && in.Visibility != "private" {
 		fields["visibility"] = c.say("fieldInvalid")
+	}
+	if in.ColorID != nil && !knownColor(*in.ColorID) {
+		fields["colorId"] = c.say("fieldInvalid")
 	}
 	if in.ReminderMinutes != nil && (*in.ReminderMinutes < 0 || *in.ReminderMinutes > 40320) {
 		fields["reminderMinutes"] = c.say("fieldRange", 0, 40320)
@@ -343,6 +347,7 @@ func createEventRoute(c *Ctx) (any, error) {
 func applyInput(ev object, in *eventInput, start, end object, people []object, organizer, organizerName string) {
 	ev["summary"], ev["start"], ev["end"] = in.Title, start, end
 	ev["eventType"], ev["visibility"], ev["location"], ev["description"] = in.EventType, in.Visibility, strings.TrimSpace(in.Location), in.Description
+	applyColor(ev, in.ColorID)
 	if in.Rrule != "" {
 		ev["recurrence"] = []string{"RRULE:" + in.Rrule}
 	} else {
@@ -366,7 +371,7 @@ func editorView(c *Ctx, cal *calendar, ev object) object {
 	col := columnsOf(cal, ev)
 	view := object{"calendarId": cal.ID, "id": str(ev["id"]), "version": col.version, "title": col.summary, "eventType": col.eventType,
 		"allDay": col.allDay, "start": "", "end": "", "from": "", "to": "", "zone": col.zone, "rrule": col.rrule, "location": col.location,
-		"visibility": col.visibility, "description": str(ev["description"]), "status": col.status, "reminderMinutes": nil}
+		"visibility": col.visibility, "description": str(ev["description"]), "colorId": str(ev["colorId"]), "status": col.status, "reminderMinutes": nil}
 	if col.allDay {
 		view["from"], view["to"] = isoOfDay(int(col.start/86400)), isoOfDay(int(col.end/86400)-1)
 	} else {

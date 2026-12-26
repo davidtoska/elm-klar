@@ -461,7 +461,7 @@ encodeEvent event =
               ]
             , ifSet "status" event.status
             , ifSet "iCalUID" event.iCalUID
-            , ifSet "colorId" event.colorId
+            , text "colorId" event.colorId
             , ifSet "transparency" event.transparency
             , case event.organizer of
                 Just person ->

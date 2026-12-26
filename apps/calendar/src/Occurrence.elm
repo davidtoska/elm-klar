@@ -326,6 +326,7 @@ fromServed zone entries item =
             , status = item.status
             , summary = item.title
             , location = item.location
+            , colorId = item.color
             , transparency =
                 if item.transparent then
                     "transparent"

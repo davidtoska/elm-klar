@@ -1,4 +1,4 @@
-module Page.EventEdit.Wall exposing (dateOf, endOf, orHour, orTime, queryPairs, repeatFor, ruleOf, startOf, timeOf, timedText, wallOf, windowOf)
+module Page.EventEdit.Wall exposing (dateOf, endOf, orHour, orTime, queryPairs, repeatFor, repeatOn, ruleOf, startOf, timeOf, timedText, wallOf, windowOf)
 
 {-| The editor's times as text: a stored event gives a wall clock (`2027-03-10T10:00`) in its
 zone, or inclusive dates when it is all-day; the form keeps a date and a time apart.
@@ -16,17 +16,22 @@ import Url
 -}
 repeatFor : Editor -> RecurrencePicker.State
 repeatFor stored =
+    repeatOn (dateOf (startOf stored)) stored.rrule
+
+
+repeatOn : Maybe Date -> String -> RecurrencePicker.State
+repeatOn first rrule =
     let
         start =
-            dateOf (startOf stored) |> Maybe.withDefault (Date.fromEpochDay 0)
+            Maybe.withDefault (Date.fromEpochDay 0) first
     in
     RecurrencePicker.init "event-repeat" start
         |> RecurrencePicker.setValue
-            (Recurrence.fromRRule { start = start } stored.rrule
+            (Recurrence.fromRRule { start = start } rrule
                 |> Result.toMaybe
                 |> Maybe.andThen
                     (\r ->
-                        if stored.rrule == "" then
+                        if rrule == "" then
                             Nothing
 
                         else

@@ -32,6 +32,8 @@ sample =
     , endDate = day 11
     , endTime = Just { hour = 10, minute = 15 }
     , zone = "America/New_York"
+    , calendar = "ada@example.com"
+    , color = Just "11"
     , guests = [ "bob@example.com", "team:Platform" ]
     , location = Just "Galdhøpiggen"
     , visibility = "private"
@@ -58,6 +60,8 @@ fill v state =
         |> Form.set f.endDate (Just v.endDate)
         |> Form.set f.endTime v.endTime
         |> Form.set f.zone (Just v.zone)
+        |> Form.set f.calendar (Just v.calendar)
+        |> Form.set f.color v.color
         |> Form.set f.guests v.guests
         |> Form.set f.location (Maybe.withDefault "" v.location)
         |> Form.set f.visibility (Just v.visibility)
@@ -78,18 +82,18 @@ suite =
             \_ -> Check.roundTrip Fields.form fill sample |> Expect.equal (Ok sample)
         , test "the body is the wall clock in its zone, with groups apart from addresses" <|
             \_ ->
-                EventEdit.toBody Nothing "ada@example.com" sample
+                EventEdit.toBody Nothing sample
                     |> EventEdit.encode
                     |> Encode.encode 0
                     |> Expect.equal
                         ("{\"calendarId\":\"ada@example.com\",\"title\":\"Planning\",\"allDay\":false,\"start\":\"2027-03-10T09:30\",\"end\":\"2027-03-11T10:15\",\"zone\":\"America/New_York\",\"rrule\":\"\""
-                            ++ ",\"guests\":[{\"email\":\"bob@example.com\"},{\"group\":\"team:Platform\"}],\"rooms\":[],\"skipRoomOn\":[],\"location\":\"Galdhøpiggen\",\"visibility\":\"private\",\"description\":\"The **agenda**\"}"
+                            ++ ",\"guests\":[{\"email\":\"bob@example.com\"},{\"group\":\"team:Platform\"}],\"rooms\":[],\"skipRoomOn\":[],\"location\":\"Galdhøpiggen\",\"visibility\":\"private\",\"colorId\":\"11\",\"description\":\"The **agenda**\"}"
                         )
         , test "an all-day event survives the form without times" <|
             \_ -> Check.roundTrip Fields.form fill allDay |> Expect.equal (Ok allDay)
         , test "an all-day event sends its inclusive dates and no wall clock" <|
             \_ ->
-                EventEdit.toBody Nothing "ada@example.com" allDay
+                EventEdit.toBody Nothing allDay
                     |> EventEdit.encode
                     |> Encode.encode 0
                     |> String.left 120

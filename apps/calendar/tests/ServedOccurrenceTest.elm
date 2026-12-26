@@ -64,6 +64,7 @@ served =
     , unsupported = False
     , rule = ""
     , holiday = ""
+    , color = ""
     }
 
 
@@ -115,4 +116,8 @@ suite =
                         Occurrence.fromServed oslo entries { served | calendarId = "olga@example.org", invited = True, role = "attendee" }
                 in
                 Expect.equal occ.calendar.id "ada@example.com"
+        , test "an event with a colour of its own has it on the grid, any other the colour of its calendar" <|
+            \_ ->
+                List.map (Occurrence.fromServed oslo entries >> Occurrence.colorOf) [ { served | color = "11" }, served ]
+                    |> Expect.equal [ "#dc2127", "#336699" ]
         ]

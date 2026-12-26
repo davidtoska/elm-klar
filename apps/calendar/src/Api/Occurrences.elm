@@ -68,6 +68,7 @@ type alias Occurrence =
     , unsupported : Bool
     , rule : String
     , holiday : String
+    , color : String
     }
 
 
@@ -158,6 +159,7 @@ occurrenceDecoder =
         |> andMap (optional "unsupported" False Decode.bool)
         |> andMap (optional "rule" "" Decode.string)
         |> andMap (optional "holiday" "" Decode.string)
+        |> andMap (optional "colorId" "" Decode.string)
 
 
 staleDecoder : Decoder Stale

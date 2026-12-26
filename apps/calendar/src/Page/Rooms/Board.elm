@@ -566,6 +566,7 @@ book ctx draft model =
                 , skipRoomOn = []
                 , location = ""
                 , visibility = "default"
+                , color = ""
                 , description = ""
                 , version = Nothing
                 }

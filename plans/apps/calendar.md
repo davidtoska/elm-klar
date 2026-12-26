@@ -1576,6 +1576,9 @@ fixtures; the browser file growing with every slice; the final measured README (
 
 (Lanes add proposed slices and gaps here.)
 
+- 26 Dec 2026, second closing test: "More options" carries everything of the quick dialog (`Event/Carried.elm`), the event editor has
+  calendar and colour, an event's own colour is drawn on the grid, and the guests of the dialog are found and shown by name.
+
 
 ## 13. Library shortfalls (owner, 14 Dec)
 

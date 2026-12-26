@@ -10,6 +10,7 @@ module Api.EventEdit exposing
     , encodeWith
     , get
     , people
+    , person
     , save
     , siteChoices
     , sites
@@ -46,6 +47,7 @@ type alias Editor =
     , location : String
     , visibility : String
     , description : String
+    , color : String
     , guests : List String
     , named : List (Select.Option String)
     , rooms : List String
@@ -69,6 +71,7 @@ type alias Body =
     , skipRoomOn : List String
     , location : String
     , visibility : String
+    , color : String
     , description : String
     , version : Maybe Int
     }
@@ -97,6 +100,7 @@ decoder =
         |> field "location" Decode.string
         |> field "visibility" Decode.string
         |> field "description" Decode.string
+        |> field "colorId" Decode.string
         |> field "guests" (Decode.list (Decode.field "email" Decode.string))
         |> field "guests" (Decode.list personDecoder)
         |> field "rooms" (Decode.list (Decode.field "id" Decode.string))
@@ -152,6 +156,7 @@ encodeWith extra body =
                , ( "skipRoomOn", Encode.list Encode.string body.skipRoomOn )
                , ( "location", Encode.string body.location )
                , ( "visibility", Encode.string body.visibility )
+               , ( "colorId", Encode.string body.color )
                , ( "description", Encode.string body.description )
                ]
             ++ (case body.version of
@@ -272,18 +277,22 @@ colleagues text =
 
 personDecoder : Decoder (Select.Option String)
 personDecoder =
-    Decode.map2
-        (\email name ->
-            Select.option email
-                (if name == "" || name == email then
-                    email
-
-                 else
-                    name ++ " (" ++ email ++ ")"
-                )
-        )
+    Decode.map2 person
         (Decode.field "email" Decode.string)
         (Decode.field "name" Decode.string)
+
+
+{-| A person in a guest field, by address and name.
+-}
+person : String -> String -> Select.Option String
+person email name =
+    Select.option email
+        (if name == "" || name == email then
+            email
+
+         else
+            name ++ " (" ++ email ++ ")"
+        )
 
 
 groupDecoder : Decoder (Select.Option String)

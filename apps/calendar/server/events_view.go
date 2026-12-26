@@ -6,7 +6,10 @@ package main
 // own shape for the Google-compatible routes (DEVIATION: the plan names the new function
 // viewEvent too; the name was taken).
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // Masking levels of an occurrence.
 const (
@@ -72,6 +75,9 @@ func viewOccurrence(c *calendar, ev object, f occurrenceFacts, role string, say 
 		item["holiday"] = code // the client writes the name in the reader's language
 	}
 	item["location"] = col.location
+	if !f.invited {
+		item["colorId"] = str(ev["colorId"]) // a guest sees it in the colour of the own calendar
+	}
 	item["organizer"] = col.organizer
 	item["status"] = col.status
 	item["tentative"] = col.status == "tentative"
@@ -100,4 +106,21 @@ func viewOccurrence(c *calendar, ev object, f occurrenceFacts, role string, say 
 	}
 	item["attendeeCount"] = people
 	return item
+}
+
+// applyColor gives an event its own colour, one of Google's eleven, or with an empty id the colour
+// of its calendar again. A body without the field leaves it as it is.
+func applyColor(ev object, id *string) {
+	switch {
+	case id == nil:
+	case *id == "":
+		delete(ev, "colorId")
+	default:
+		ev["colorId"] = *id
+	}
+}
+
+func knownColor(id string) bool {
+	n, err := strconv.Atoi(id)
+	return id == "" || err == nil && n >= 1 && n <= 11 && strconv.Itoa(n) == id
 }

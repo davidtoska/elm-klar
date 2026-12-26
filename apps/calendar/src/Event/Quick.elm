@@ -6,34 +6,36 @@ grid) is asked of the shell as an `Out`.
 -}
 
 import Api
+import Api.EventEdit as EventEdit
 import Context exposing (Context, Out(..))
 import Copy.Calendar as Copy
 import Discard
 import Editor exposing (Editor, fromWall, newEditor, toWall)
+import Event.Carried as Carried
+import Event.Options as Options
 import Gcal
 import Html
 import Html.Attributes as Attr
 import Klar.Alert as Alert
 import Klar.Button as Button
-import Klar.Color as Color
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.DateTimePicker as DateTimePicker
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Modal as Modal
+import Klar.MultiSelect as MultiSelect
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.RecurrencePicker as RecurrencePicker
-import Klar.Remote exposing (Problem)
+import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Select as Select
 import Klar.Switch as Switch
-import Klar.TagInput as TagInput
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.EventEdit.Guests as Guests
 import Time
 import Ui exposing (onSubmit)
-import Url
 import WriteKey
 
 
@@ -43,6 +45,8 @@ type alias Model =
     , opened : Editor
     , discard : Discard.Model
     , writeKey : WriteKey.State
+    , found : Remote (List (Select.Option String))
+    , names : Guests.Names
     }
 
 
@@ -61,7 +65,9 @@ type Msg
     | ColorMsg (Select.Msg String)
     | Location String
     | Description String
-    | GuestsMsg TagInput.Msg
+    | GuestsMsg (MultiSelect.Msg String)
+    | GotGuests String (Result Api.Failure (List (Select.Option String)))
+    | RetryGuests
     | Save
     | MoreOptions
     | Saved (Result Problem Gcal.Event)
@@ -74,6 +80,8 @@ init =
     , opened = newEditor 60 (Date.fromEpochDay 0) 540 ""
     , discard = Discard.init "event-discard"
     , writeKey = WriteKey.init "calendar"
+    , found = Remote.NotAsked
+    , names = Guests.none
     }
 
 
@@ -91,8 +99,11 @@ open editor opener model =
     let
         ( modal, cmd ) =
             Modal.open opener (Modal.setInitialFocus [ "event-title" ] model.modal)
+
+        known =
+            editor.original |> Maybe.map (.event >> Editor.guestsOf) |> Maybe.withDefault []
     in
-    ( { model | editor = editor, opened = editor, modal = modal }, Cmd.map ModalMsg cmd )
+    ( Guests.learn (Ok known) { model | editor = editor, opened = editor, modal = modal, found = Remote.NotAsked }, Cmd.map ModalMsg cmd )
 
 
 {-| Has the form other values than it opened with?
@@ -262,9 +273,26 @@ update ctx msg model =
         GuestsMsg m ->
             let
                 ( guests, cmd ) =
-                    TagInput.update m editor.guests
+                    MultiSelect.update m editor.guests
+
+                next =
+                    { model | editor = { editor | guests = settled model.names editor.guests guests } }
             in
-            ( { model | editor = { editor | guests = guests } }, Cmd.map GuestsMsg cmd, [] )
+            if MultiSelect.query guests == MultiSelect.query editor.guests then
+                ( next, Cmd.map GuestsMsg cmd, [] )
+
+            else
+                searchGuests next |> (\( searching, search ) -> ( searching, Cmd.batch [ Cmd.map GuestsMsg cmd, search ], [] ))
+
+        GotGuests text result ->
+            if text == MultiSelect.query editor.guests then
+                ( Guests.learn result { model | found = Remote.settle model.found (Result.mapError Api.toProblem result) }, Cmd.none, [] )
+
+            else
+                ( model, Cmd.none, [] )
+
+        RetryGuests ->
+            searchGuests model |> (\( next, cmd ) -> ( next, cmd, [] ))
 
         Save ->
             case Editor.buildEvent { locale = l, zoneName = ctx.zoneName, primaryId = primaryId ctx } editor of
@@ -288,43 +316,17 @@ update ctx msg model =
                             ( { next | writeKey = writeKey }, Api.insertEvent key calendarId ctx.zoneName event Saved, [] )
 
         MoreOptions ->
-            let
-                ( modal, cmd ) =
-                    Modal.close model.modal
+            -- What cannot be carried over is said here, as Save says it: the editor would show something else.
+            case Editor.buildEvent { locale = l, zoneName = ctx.zoneName, primaryId = primaryId ctx } editor of
+                Err problem ->
+                    ( { model | editor = { editor | problem = Just problem } }, Cmd.none, [] )
 
-                wall time =
-                    case time of
-                        Gcal.Timed t ->
-                            Just (Date.toIso t.date ++ "T" ++ String.padLeft 2 (Char.fromCode 48) (String.fromInt (t.minute // 60)) ++ ":" ++ String.padLeft 2 (Char.fromCode 48) (String.fromInt (modBy 60 t.minute)))
-
-                        Gcal.AllDay _ ->
-                            Nothing
-
-                times =
-                    case Editor.buildEvent { locale = l, zoneName = ctx.zoneName, primaryId = primaryId ctx } editor of
-                        Ok ( _, event ) ->
-                            [ ( "start", wall event.start ), ( "end", wall event.end ) ]
-
-                        Err _ ->
-                            []
-
-                query =
-                    (( "title", Just editor.summary ) :: times ++ [ ( "location", Just editor.location ), ( "description", Just editor.description ) ])
-                        |> List.filterMap
-                            (\( k, v ) ->
-                                v
-                                    |> Maybe.andThen
-                                        (\x ->
-                                            if String.isEmpty x then
-                                                Nothing
-
-                                            else
-                                                Just (k ++ "=" ++ Url.percentEncode x)
-                                        )
-                            )
-                        |> String.join "&"
-            in
-            ( { model | modal = modal }, Cmd.map ModalMsg cmd, [ Go ("#/event/new?" ++ query) ] )
+                Ok _ ->
+                    let
+                        ( modal, cmd ) =
+                            Modal.close model.modal
+                    in
+                    ( { model | modal = modal }, Cmd.map ModalMsg cmd, [ Go ("#/event/new?" ++ Carried.query editor) ] )
 
         Saved (Ok event) ->
             let
@@ -425,20 +427,7 @@ viewEditor ctx model =
                     [ Select.view CalendarMsg
                         [ Select.settings ctx.settings
                         , Select.label (Copy.calendar l)
-                        , Select.options
-                            (List.map
-                                (\c ->
-                                    Select.option c.id c.summary
-                                        |> (case Color.hex c.backgroundColor of
-                                                Just color ->
-                                                    Select.withColor color
-
-                                                Nothing ->
-                                                    identity
-                                           )
-                                )
-                                writable
-                            )
+                        , Select.options (Options.calendars writable)
                         , Select.disabled editing
                         , Select.hint
                             (if editing then
@@ -452,39 +441,19 @@ viewEditor ctx model =
                     , Select.view ColorMsg
                         [ Select.settings ctx.settings
                         , Select.label (Copy.color l)
-                        , Select.options
-                            (Select.option "" (Copy.calendarColor l)
-                                :: List.map
-                                    (\c ->
-                                        Select.option c.id (Copy.colorName l c.id c.name)
-                                            |> (case Color.hex c.hex of
-                                                    Just color ->
-                                                        Select.withColor color
-
-                                                    Nothing ->
-                                                        identity
-                                               )
-                                    )
-                                    Gcal.eventColors
-                            )
+                        , Select.options (Options.colors l)
                         ]
                         editor.color
                     ]
                 , TextInput.view [ TextInput.settings ctx.settings, TextInput.label (Copy.location l), TextInput.id "event-location", TextInput.value editor.location, TextInput.onInput Location, TextInput.prefixIcon Icon.mapPin ]
-                , TagInput.view GuestsMsg
-                    [ TagInput.settings ctx.settings
-                    , TagInput.label (Copy.guests l)
-                    , TagInput.placeholder (Copy.guestHint l)
-                    , TagInput.hint (guestHint ctx)
-                    , TagInput.delimiters [ ',', ';', ' ' ]
-                    , TagInput.validate
-                        (\text ->
-                            if String.contains "@" text && String.contains "." text then
-                                Nothing
-
-                            else
-                                Just (Copy.guestInvalid l)
-                        )
+                , MultiSelect.view GuestsMsg
+                    [ MultiSelect.settings ctx.settings
+                    , MultiSelect.label (Copy.guests l)
+                    , MultiSelect.hint (Copy.guestHint l)
+                    , MultiSelect.remote model.found
+                    , MultiSelect.serverSearch
+                    , MultiSelect.onRetry RetryGuests
+                    , MultiSelect.creatable identity
                     ]
                     editor.guests
                 , TextArea.view [ TextArea.settings ctx.settings, TextArea.label (Copy.description l), TextArea.id "event-description", TextArea.value editor.description, TextArea.onInput Description, TextArea.rows 3 ]
@@ -506,17 +475,54 @@ pair =
     [ Layout.columns 2, Layout.minColumn 260, Layout.gap 3 ]
 
 
-guestHint : Context -> String
-guestHint ctx =
+{-| The person's name or address is looked up; the answer for an older text is dropped.
+-}
+searchGuests : Model -> ( Model, Cmd Msg )
+searchGuests model =
     let
-        l =
-            Context.locale ctx
-
-        others =
-            List.filter (\p -> p.email /= ctx.user.email) ctx.people
+        text =
+            MultiSelect.query model.editor.guests
     in
-    if List.isEmpty others then
-        Copy.guestAccounts l
+    if String.length text < 2 then
+        ( { model | found = Remote.NotAsked }, Cmd.none )
 
     else
-        Copy.peopleHere l (List.map .email (List.take 6 others))
+        ( { model | found = Remote.refresh model.found }, EventEdit.colleagues text (GotGuests text) )
+
+
+{-| The guests after a message. Several addresses written at once are several guests, and an address that
+was typed and not chosen is a guest when the list closes: a press on Save right after it must not leave
+the guest out.
+-}
+settled : Guests.Names -> MultiSelect.State String -> MultiSelect.State String -> MultiSelect.State String
+settled names before after =
+    let
+        pieces text =
+            String.split "," text |> List.concatMap (String.split ";") |> List.concatMap String.words
+
+        split value =
+            if String.contains "@" value then
+                pieces value
+
+            else
+                [ value ]
+
+        chosen =
+            MultiSelect.values after
+
+        typed =
+            if MultiSelect.isOpen before && not (MultiSelect.isOpen after) then
+                pieces (MultiSelect.query before)
+                    |> List.filter (\text -> Editor.isAddress text && not (List.member (String.toLower text) (List.map String.toLower chosen)))
+
+            else
+                []
+
+        guests =
+            List.concatMap split chosen ++ typed
+    in
+    if guests == chosen then
+        after
+
+    else
+        MultiSelect.setOptions (List.map (Guests.option names) guests) after

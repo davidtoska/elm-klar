@@ -590,3 +590,29 @@ Seven findings, all real, all faults of the application, and one that the browse
 - After a delete in the agenda the focus was lost, or stood on the wrong row, when the nearest event came after the deleted one: the rows
   had no keys, so every row below took over the element of the one above. The rows are a `ListItem.keyedList` now, and the event leaves
   the screen in the update that asks for the focus.
+
+## The second closing test (26 Dec 2026)
+
+Two findings, both real, both faults of the application:
+
+- Two forms for one thing drift apart. "More options" carried the fields the quick dialog had when the event editor was made; calendar,
+  colour, all day, repetition and guests came to the dialog without coming along, and were dropped without a word. The editor had no
+  calendar and no colour either. `Event/Carried.elm` now writes all of it, `CarriedTest` compares what the editor would save, and
+  what cannot be carried over is told in the dialog.
+- The guests of the dialog were a `TagInput`, which shows its values as they are, so addresses. They are a `MultiSelect` with the search of the
+  event editor now. Two things of `TagInput` had to be kept by hand (`settled` in `Event/Quick.elm`): several addresses pasted at once, and an
+  address that is typed and left without Enter.
+
+Found on the way: the colour of an event was stored and never drawn, because `api/occurrences` did not have it, and it could not be
+taken away again. Both work now, and the event editor has the field.
+
+Room requests lost the focus now and then after an approval that declined another request (3 of 12 runs of J15, before these changes too).
+The next request got the focus, was gone from the list that came a moment later, and the focus ended on the queue instead of
+on the row that opened. The page now waits for that list. The fault behind it is in Klar: `WorkQueue.focusSelected` for a row that is
+gone goes to the queue one frame later, also when a newer `focusSelected` has given the focus to another row meanwhile.
+
+The form of a room said "There are no sites yet" for a moment right after the first site was made (5 of 16 runs of that case): it showed the old,
+empty list while the new one was being read. An old empty list is no answer; the notice now waits for one.
+
+Gap in Klar that was met: `MultiSelect.creatable` drops the text that was typed when the list closes, and has no attribute to keep it as
+`TagInput` does. The event editor still drops an address that is typed and left without Enter; its field is empty then, so it shows.
