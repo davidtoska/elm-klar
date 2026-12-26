@@ -1,4 +1,4 @@
-module Copy.Names exposing (action, actions, actor, articleStatus, availabilities, availability, entities, entity, eventName, events, field, fields, permission, permissionGroup, permissionGroups, permissions, systemView, systemViews, ticketType, types)
+module Copy.Names exposing (about, action, actions, actor, articleStatus, availabilities, availability, entities, entity, eventName, events, field, fields, permission, permissionGroup, permissionGroups, permissions, systemView, systemViews, tagColor, ticketType, types)
 
 {-| Codes the server sends, in the person's words: every list holds the codes in use and the
 function beside it answers the code itself for one it does not know (`CopyTest` holds
@@ -13,19 +13,55 @@ type alias Names =
     Dict String { nb : String, en : String }
 
 
-{-| Who did it: the server signs its own work "System".
+{-| Who did it: the server signs its own work "System". A row without a name was written with
+nobody signed in: a sign-in that failed, or a customer who rated a ticket.
 -}
-actor : Locale -> String -> String
-actor l who =
-    if who == "System" then
+actor : Locale -> { row | action : String, actor : String } -> String
+actor l row =
+    if row.actor == "System" then
         Locale.pick l { nb = "Systemet", en = "System" }
 
-    else if who == "" then
-        -- a customer who rated a ticket: nobody was signed in
-        Locale.pick l { nb = "Kunden", en = "Customer" }
+    else if row.actor /= "" then
+        row.actor
+
+    else if String.startsWith "auth." row.action then
+        Locale.pick l { nb = "Ikke innlogget", en = "Not signed in" }
 
     else
-        who
+        Locale.pick l { nb = "Kunden", en = "Customer" }
+
+
+{-| What an audit row is about, with its number. A row about no single record (a failed sign-in,
+a bulk change) has the number 0, which is not shown.
+-}
+about : Locale -> { row | entity : String, entityId : Int } -> String
+about l row =
+    if row.entityId == 0 then
+        entity l row.entity
+
+    else
+        entity l row.entity ++ " #" ++ String.fromInt row.entityId
+
+
+{-| The colour of a tag, as the list of colours names it.
+-}
+tagColor : Locale -> String -> String
+tagColor l color =
+    case color of
+        "info" ->
+            Locale.pick l { nb = "Blå", en = "Blue" }
+
+        "success" ->
+            Locale.pick l { nb = "Grønn", en = "Green" }
+
+        "warning" ->
+            Locale.pick l { nb = "Gul", en = "Amber" }
+
+        "danger" ->
+            Locale.pick l { nb = "Rød", en = "Red" }
+
+        _ ->
+            Locale.pick l { nb = "Grå", en = "Grey" }
 
 
 name : Names -> Locale -> String -> String
@@ -232,10 +268,12 @@ actionNames =
         , ( "ticket.takeNext", { nb = "Neste sak tatt", en = "Next ticket taken" } )
         , ( "ticket.update", { nb = "Sak endret", en = "Ticket changed" } )
         , ( "user.create", { nb = "Bruker opprettet", en = "User created" } )
+        , ( "user.deactivate", { nb = "Bruker deaktivert", en = "User deactivated" } )
         , ( "user.password", { nb = "Passord endret", en = "Password changed" } )
         , ( "user.passwordReset", { nb = "Nytt passord fra administrator", en = "Password set by an administrator" } )
         , ( "user.preferences", { nb = "Utseende endret", en = "Appearance changed" } )
         , ( "user.profile", { nb = "Profil endret", en = "Profile changed" } )
+        , ( "user.reactivate", { nb = "Bruker aktivert igjen", en = "User reactivated" } )
         , ( "user.update", { nb = "Bruker endret", en = "User changed" } )
         , ( "view.create", { nb = "Visning opprettet", en = "View created" } )
         , ( "view.delete", { nb = "Visning slettet", en = "View deleted" } )
@@ -262,27 +300,41 @@ fieldNames =
         , ( "active", { nb = "Aktiv", en = "Active" } )
         , ( "assignee", { nb = "Ansvarlig", en = "Assignee" } )
         , ( "assigneeId", { nb = "Ansvarlig", en = "Assignee" } )
+        , ( "availability", { nb = "Tilgjengelighet", en = "Availability" } )
         , ( "blocked", { nb = "Blokkert", en = "Blocked" } )
         , ( "calendar", { nb = "Åpningstider", en = "Business hours" } )
+        , ( "capacity", { nb = "Kapasitet", en = "Capacity" } )
         , ( "channel", { nb = "Kanal", en = "Channel" } )
+        , ( "color", { nb = "Farge", en = "Colour" } )
+        , ( "description", { nb = "Beskrivelse", en = "Description" } )
         , ( "domain", { nb = "Domene", en = "Domain" } )
         , ( "email", { nb = "E-post", en = "Email" } )
         , ( "follower", { nb = "Følger", en = "Follower" } )
         , ( "holidays", { nb = "Fridager", en = "Holidays" } )
         , ( "hours", { nb = "Åpningstider", en = "Hours" } )
+        , ( "internal", { nb = "Intern", en = "Internal" } )
         , ( "matchPlan", { nb = "Gjelder abonnement", en = "Applies to plan" } )
         , ( "matchQueue", { nb = "Gjelder kø", en = "Applies to queue" } )
+        , ( "membersAdded", { nb = "Lagt til", en = "Added" } )
+        , ( "membersRemoved", { nb = "Fjernet", en = "Removed" } )
         , ( "mrrMinor", { nb = "MRR (øre)", en = "MRR (minor units)" } )
         , ( "name", { nb = "Navn", en = "Name" } )
+        , ( "nameNb", { nb = "Norsk navn", en = "Norwegian name" } )
         , ( "note", { nb = "Internt notat", en = "Internal note" } )
         , ( "notify", { nb = "Varslet", en = "Notified" } )
         , ( "order", { nb = "Rekkefølge", en = "Order" } )
+        , ( "parentId", { nb = "Produktområde", en = "Product area" } )
         , ( "plan", { nb = "Abonnement", en = "Plan" } )
         , ( "priority", { nb = "Prioritet", en = "Priority" } )
         , ( "queue", { nb = "Kø", en = "Queue" } )
         , ( "queueId", { nb = "Kø", en = "Queue" } )
+        , ( "queues", { nb = "Køer", en = "Queues" } )
         , ( "reply", { nb = "Svar", en = "Reply" } )
+        , ( "restricted", { nb = "Skjermet", en = "Restricted" } )
+        , ( "role", { nb = "Rolle", en = "Role" } )
         , ( "rule", { nb = "Regel", en = "Rule" } )
+        , ( "shared", { nb = "Delt", en = "Shared" } )
+        , ( "shift", { nb = "Vakt", en = "Shift" } )
         , ( "snoozedUntil", { nb = "Utsatt til", en = "Snoozed until" } )
         , ( "status", { nb = "Status", en = "Status" } )
         , ( "subject", { nb = "Emne", en = "Subject" } )
@@ -293,6 +345,7 @@ fieldNames =
         , ( "topicId", { nb = "Kontaktårsak", en = "Contact reason" } )
         , ( "type", { nb = "Type", en = "Type" } )
         , ( "waitingOn", { nb = "Venter på", en = "Waiting on" } )
+        , ( "words", { nb = "Ord", en = "Words" } )
         ]
 
 

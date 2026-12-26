@@ -313,11 +313,12 @@ func saveMacro(c *Ctx) (any, error) {
 	if err := c.writeMacroParts(id, in); err != nil {
 		return nil, err
 	}
-	action := "macro.update"
+	action, changes := "macro.update", changesOf([][3]string{{"name", old.Name, in.Name}, {"queueId", idText(old.QueueID), idText(in.QueueID)},
+		{"active", boolText(old.Active), boolText(active == 1)}, {"internal", boolText(old.Internal), boolText(in.Internal)}})
 	if creating {
-		action = "macro.create"
+		action, changes = "macro.create", nil
 	}
-	if err := c.Audit(action, "macro", id, in.Name, nil); err != nil {
+	if err := c.Audit(action, "macro", id, in.Name, changes); err != nil {
 		return nil, err
 	}
 	m, err := c.macro(id)

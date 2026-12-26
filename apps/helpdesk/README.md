@@ -97,9 +97,9 @@ Section 11 of the plan, measured 24 December 2026. The machine was running other
 | Seed | 30 000 tickets, 102 000 messages, 80 MB, 15 s (25 s accepted) | 30 000, 118 520, 67 MB; **11.3 s with other builds running** (24 December; it was 28 to 42 s before the seeding connection got a page cache) |
 | Wire format | milliseconds in `...At` fields | `TestMomentsAreMillis` walks every GET route |
 | Roles | 5 roles, 35 permissions, 7 demo users | the same; `TestEveryWriteNeedsItsPermission`, `TestRestrictedQueueNeverLeaks` |
-| Go tests | 95 functions, 70 % coverage, `-short` under 20 s idle | 243 functions, 80.6 % (measured after X5); `-short` takes 22 to 34 s with other builds running and **was not measured alone** |
-| elm-test | 35 | 147 |
-| Browser | 43 cases | 176 cases in 32 files; the time of all files together was not measured |
+| Go tests | 95 functions, 70 % coverage, `-short` under 20 s idle | 247 functions, 80.6 % (measured after X5); `-short` takes 22 to 34 s with other builds running and **was not measured alone** |
+| elm-test | 35 | 151 |
+| Browser | 43 cases | 179 cases in 32 files; the time of all files together was not measured |
 | Demo script | all 8 steps | all 8, in one sitting: `browser-tour.test.mjs` |
 | Speed | COMMON 2.6 | every budget holds but the seed time and the size of `main.js`; see "Speed" |
 | Lint and format | clean | klar-lint, elm-format, gofmt, go vet and check-text say nothing |
@@ -153,7 +153,7 @@ S38 (reports): `GET /api/reports/csat` and `/api/reports/agents` (`report.read`;
 
 S34 (articles): `POST /api/kb/articles`, `PUT /api/kb/articles/{id}`, `POST /api/kb/articles/{id}/status` (`kb.write`; deciding needs `kb.publish`), `GET /api/kb/articles/{id}/revisions` (`kb.read`), `POST /api/kb/articles/{id}/restore`, `POST /api/kb/categories`, `PUT /api/kb/categories/{id}` (`kb.publish`); `POST /api/tickets/{id}/messages` takes `articleIds`; `GET /api/reports/volume` has `gaps`.
 
-S22 (automations): `GET /api/automations`, `GET /api/automations/{id}` (`automation.read`), `POST /api/automations` (validated; `automation.write`), `PUT /api/automations/{id}` with `{active, version}` (the switch; 409 `conflict` on a stale version), `GET /api/automation-runs` (paged, newest first; filters `automation`, `ticket`, `outcome`, `q`, `from`, `to`; each run has `changes: [{field, from, to}]`); `POST /api/tickets/bulk` takes action `roundRobin`. The engine, its hooks and the eleven seeded rules are described in SPEC.md. Browser: `scripts/browser-automations.test.mjs` (J11, J12, order). S29: `PUT /api/automations/{id}` with a full rule, `DELETE /api/automations/{id}`, `PUT /api/automations/order {ids}`, `POST /api/automations/match-count`, `POST /api/automations/dry-run`; screens `/automations` (list, `Sortable`), `/automations/new` and `/automations/:id` (wizard), the run log at `/automations/runs`.
+S22 (automations): `GET /api/automations`, `GET /api/automations/{id}` (`automation.read`), `POST /api/automations` (validated; `automation.write`), `PUT /api/automations/{id}` with `{active, version}` (the switch; 409 `conflict` on a stale version), `GET /api/automation-runs` (paged, newest first; filters `automation`, `ticket`, `outcome`, `q`, `from`, `to`; each run has `changes: [{field, from, to}]`); `POST /api/tickets/bulk` takes action `roundRobin`. The engine, its hooks and the eleven seeded rules are described in SPEC.md. Browser: `scripts/browser-automations.test.mjs` (J11, J12, order). S29: `PUT /api/automations/{id}` with a full rule, `DELETE /api/automations/{id}`, `PUT /api/automations/order {ids}`, `POST /api/automations/match-count`, `POST /api/automations/dry-run` (both only over the tickets the person may see, as `runCount` is); screens `/automations` (list, `Sortable`), `/automations/new` and `/automations/:id` (wizard), the run log at `/automations/runs`.
 
 S15 (properties): `GET /api/tickets/{id}` also carries `followers` (`id`, `name`) and `orgRelated` (the newest five tickets of the organisation from other customers, as far as I may see them); `POST /api/tickets/{id}/followers` `{userIds, from?}`: with `from` (the list the person saw) only the difference is written, so a follower somebody else added stays (`ticket.update`, queue membership; active colleagues only, else 422 on `userIds`) replaces the followers and writes one audit row. Each property is saved on change through `PUT /api/tickets/{id}` with `version`; a stale save is 409 `conflict` with `current`. The agent-entered rating route (`POST /api/tickets/{id}/csat`) is gone: the rating is read-only on the ticket.
 
@@ -184,7 +184,7 @@ Oslo `zone`. A scheduler goroutine sweeps the clocks every minute (also without 
     npm run verify        # Elm build, the Go tests, then browser.test.mjs
     node scripts/perf.mjs # the budgets, at the full seed
 
-`scripts/browser-qa.test.mjs` holds what two testers found on 25 December in all roles, by their ids (`helpdesk-1-*`, `helpdesk-2-*`), the recheck after it (`helpdesk-r-*`), and what two fresh testers found then (`helpdesk-f1-*`, `helpdesk-f2-*`), and a third (`helpdesk-f3-*`).
+`scripts/browser-qa.test.mjs` holds what two testers found on 25 December in all roles, by their ids (`helpdesk-1-*`, `helpdesk-2-*`), the recheck after it (`helpdesk-r-*`), and what two fresh testers found then (`helpdesk-f1-*`, `helpdesk-f2-*`), a third (`helpdesk-f3-*`), and the closing test (`helpdesk-g1-*`).
 
 The Go tests cover sign-in and roles, paging, sorting and filtering, validation per field, idempotent writes, version conflicts,
 the SLA clocks, the rules of automation, the audit row of every write, migrations, and the size and determinism of the seed.

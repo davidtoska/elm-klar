@@ -2,6 +2,7 @@ package main
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -54,8 +55,8 @@ func TestMatchCountEqualsDryRun(t *testing.T) {
 	}
 }
 
-// The words of the page ("Every ticket", "The count leaves out closed tickets, unless the status
-// must be Closed") are what the server counts.
+// The words of the page ("Every ticket", "The count leaves out closed tickets, unless a condition
+// asks for the status Closed") are what the server counts, of the tickets the lead may see (not queue 6).
 func TestMatchCountWithoutConditions(t *testing.T) {
 	e := newAutoEnv(t)
 	lead := e.lead()
@@ -73,11 +74,120 @@ func TestMatchCountWithoutConditions(t *testing.T) {
 		decodeInto(t, out, &mc)
 		return mc.Count
 	}
-	if got, want := matches(), count(t, e, `SELECT COUNT(*) FROM tickets WHERE status IN ('new','open','pending','solved')`); got != want {
+	if got, want := matches(), count(t, e, `SELECT COUNT(*) FROM tickets WHERE status IN ('new','open','pending','solved') AND queue_id<>6`); got != want {
 		t.Errorf("without conditions %d, want every ticket that is not closed: %d", got, want)
 	}
-	if got, want := matches(map[string]any{"field": "status", "op": "is", "values": []string{"closed"}}), count(t, e, `SELECT COUNT(*) FROM tickets WHERE status='closed'`); got != want || want == 0 {
+	if got, want := matches(map[string]any{"field": "status", "op": "is", "values": []string{"closed"}}), count(t, e, `SELECT COUNT(*) FROM tickets WHERE status='closed' AND queue_id<>6`); got != want || want == 0 {
 		t.Errorf("with the status Closed %d, want %d", got, want)
+	}
+}
+
+// One condition holds for the same tickets with All and with Any, and a time rule acts on the
+// tickets that the count promised.
+func TestAnyCountsClosedWhenAsked(t *testing.T) {
+	e := newAutoEnv(t)
+	admin := e.admin() // sees every ticket, as a rule does
+	matches := func(combinator string, conditions ...map[string]any) int {
+		t.Helper()
+		status, out := admin.do("POST", "/api/automations/match-count", map[string]any{"name": "Any", "kind": "trigger", "event": "ticket.created", "combinator": combinator, "conditions": conditions}, "")
+		if status != 200 {
+			t.Fatalf("match-count: %d %s", status, out)
+		}
+		var mc struct{ Count int }
+		decodeInto(t, out, &mc)
+		return mc.Count
+	}
+	closed := map[string]any{"field": "status", "op": "is", "values": []string{"closed"}}
+	urgent := map[string]any{"field": "priority", "op": "is", "values": []string{"urgent"}}
+	if all, some := matches("all", closed), matches("any", closed); all != some || all == 0 {
+		t.Errorf("status is Closed: %d with All, %d with Any", all, some)
+	}
+	if got, want := matches("any", closed, urgent), count(t, e, `SELECT COUNT(*) FROM tickets WHERE status='closed' OR priority='urgent'`); got != want {
+		t.Errorf("Closed or urgent: %d, want %d", got, want)
+	}
+	if got, want := matches("any", urgent), count(t, e, `SELECT COUNT(*) FROM tickets WHERE status<>'closed' AND priority='urgent'`); got != want {
+		t.Errorf("urgent alone leaves closed tickets out: %d, want %d", got, want)
+	}
+	rule := Automation{Name: "Any time", Kind: "time", Combinator: "any", Active: true, Actions: []autoAction{{"addNote", "Seen"}},
+		Conditions: []autoCondition{{"status", "is", autoStrings{"closed"}}, {"hoursInStatus", "greaterThan", autoStrings{"1000000"}}}}
+	if _, err := insertAutomation(e.store.db, rule); err != nil {
+		t.Fatal(err)
+	}
+	if err := runTimeRules(e.store.db, testNow); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := count(t, e, `SELECT COUNT(*) FROM automation_runs WHERE automation_id=(SELECT id FROM automations WHERE name='Any time')`), matches("any", closed); got != want {
+		t.Errorf("the time rule ran on %d tickets, the count said %d", got, want)
+	}
+}
+
+// What a rule matches is read by its author, so the previews and the number of its runs know
+// only the tickets that the author may see (helpdesk-g1-1).
+func TestRulePreviewLeavesOutHiddenTickets(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.restrictedTicket()
+	rule := func(action map[string]any, conditions ...map[string]any) map[string]any {
+		return map[string]any{"name": "Fishing", "kind": "trigger", "event": "ticket.updated", "combinator": "all", "active": true,
+			"conditions": append([]map[string]any{}, conditions...), "actions": []map[string]any{action}}
+	}
+	fishing := rule(map[string]any{"kind": "setPriority", "value": "high"}, map[string]any{"field": "subject", "op": "contains", "values": []string{"ZZ-RESTRICTED"}})
+	preview := func(c *client, body map[string]any) (int, dryRunBody, string) {
+		t.Helper()
+		status, out := c.do("POST", "/api/automations/match-count", body, "")
+		if status != 200 {
+			t.Fatalf("match-count: %d %s", status, out)
+		}
+		var mc struct{ Count int }
+		decodeInto(t, out, &mc)
+		if status, out = c.write("POST", "/api/automations/dry-run", body); status != 200 {
+			t.Fatalf("dry-run: %d %s", status, out)
+		}
+		var dr dryRunBody
+		decodeInto(t, out, &dr)
+		return mc.Count, dr, string(out)
+	}
+	lead, admin := e.lead(), e.admin()
+	if n, dr, raw := preview(lead, fishing); n != 0 || dr.Total != 0 || strings.Contains(raw, "7731") {
+		t.Errorf("the lead is told of a ticket he may not see: count %d, dry run %s", n, raw)
+	}
+	if n, dr, raw := preview(admin, fishing); n != 1 || dr.Total != 1 || !strings.Contains(raw, "ZZ-RESTRICTED-7731") {
+		t.Errorf("the administrator sees it: count %d, dry run %s", n, raw)
+	}
+	if n, _, _ := preview(lead, rule(map[string]any{"kind": "setPriority", "value": "high"})); n != count(t, e, `SELECT COUNT(*) FROM tickets WHERE status<>'closed' AND queue_id<>6`) {
+		t.Errorf("a rule without conditions counts %d tickets for the lead", n)
+	}
+	var name string
+	if err := e.store.db.QueryRow(`SELECT name FROM queues WHERE id=6`).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	if _, dr, raw := preview(lead, rule(map[string]any{"kind": "setQueue", "value": "6"})); len(dr.Items) == 0 || strings.Contains(raw, name) {
+		t.Errorf("the dry run names the restricted queue: %.300s", raw)
+	}
+
+	status, out := lead.write("POST", "/api/automations", fishing)
+	if status != 201 {
+		t.Fatalf("create: %d %s", status, out)
+	}
+	var made Automation
+	decodeInto(t, out, &made)
+	if status, out = putTicket(t, admin, 7731, map[string]any{"subject": "ZZ-RESTRICTED-7731 again"}); status != 200 {
+		t.Fatalf("change the ticket: %d %s", status, out)
+	}
+	path := "/api/automations/" + strconv.FormatInt(made.ID, 10)
+	for who, want := range map[*client]int{lead: 0, admin: 1} {
+		var one Automation
+		var list Page[Automation]
+		who.get(path, &one)
+		who.get("/api/automations", &list)
+		if one.RunCount != want || (one.LastRunAt != nil) != (want == 1) {
+			t.Errorf("the rule says %d runs, want %d", one.RunCount, want)
+		}
+		for _, a := range list.Items {
+			if a.ID == made.ID && a.RunCount != want {
+				t.Errorf("the list says %d runs, want %d", a.RunCount, want)
+			}
+		}
 	}
 }
 

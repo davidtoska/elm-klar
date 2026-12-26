@@ -436,11 +436,12 @@ everyTicket l =
     Copy.p l "Alle saker" "Every ticket"
 
 
-{-| What the count and the dry run leave out (`matchingTickets` on the server).
+{-| What the count and the dry run leave out (`candidateWhere` on the server). Tickets in a queue the
+person may not see are left out too; saying so here would tell them that there is one.
 -}
 closedNote : Locale -> String
 closedNote l =
-    Copy.p l "Tallet tar ikke med lukkede saker, med mindre statusen må være Lukket." "The count leaves out closed tickets, unless the status must be Closed."
+    Copy.p l "Tallet tar ikke med lukkede saker, med mindre en betingelse ber om statusen Lukket." "The count leaves out closed tickets, unless a condition asks for the status Closed."
 
 
 

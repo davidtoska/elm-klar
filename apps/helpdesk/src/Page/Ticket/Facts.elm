@@ -98,7 +98,7 @@ history settings detail =
             Settings.locale settings
 
         entry index h =
-            AuditLog.entry { id = index, actor = Names.actor l h.actor, action = Names.action l h.action, at = h.at }
+            AuditLog.entry { id = index, actor = Names.actor l h, action = Names.action l h.action, at = h.at }
                 |> (case Trail.sentence settings h of
                         "" ->
                             identity

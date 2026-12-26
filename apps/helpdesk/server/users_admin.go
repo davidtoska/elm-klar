@@ -50,6 +50,25 @@ func scanUserRow(rows interface{ Scan(...any) error }) (UserRow, error) {
 	return u, nil
 }
 
+// userChanges are the changes of a user for the audit row.
+func userChanges(before, after UserRow) []klar.Change {
+	queues := func(u UserRow) string {
+		ids := []int64{}
+		for _, q := range u.Queues {
+			ids = append(ids, q.ID)
+		}
+		return idsText(ids)
+	}
+	return changesOf([][3]string{
+		{"name", before.Name, after.Name},
+		{"role", before.Role, after.Role},
+		{"active", boolText(before.Active), boolText(after.Active)},
+		{"availability", before.Availability, after.Availability},
+		{"capacity", strconv.Itoa(before.Capacity), strconv.Itoa(after.Capacity)},
+		{"queues", queues(before), queues(after)},
+	})
+}
+
 // pagedUsers is GET /users with a page parameter, for user.manage.
 func pagedUsers(c *Ctx) (any, error) {
 	l := &klar.List{Columns: userColumns, From: `users u`, Sorts: userSorts, Sort: "name", Key: "u.id"}

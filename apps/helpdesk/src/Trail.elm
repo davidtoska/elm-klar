@@ -8,6 +8,7 @@ import Api.Changes exposing (Change)
 import Copy
 import Copy.Names as Names
 import Copy.NewTicket
+import Copy.Session
 import Copy.Sla
 import Dict exposing (Dict)
 import Fmt
@@ -59,6 +60,13 @@ change settings c =
         ( Nothing, Just _ ) ->
             Names.field l c.field ++ ": " ++ shown c.to
 
+        ( Just _, Nothing ) ->
+            if c.field == "membersRemoved" then
+                Names.field l c.field ++ ": " ++ shown c.from
+
+            else
+                Names.field l c.field ++ ": " ++ shown c.from ++ " → " ++ shown c.to
+
         _ ->
             Names.field l c.field ++ ": " ++ shown c.from ++ " → " ++ shown c.to
 
@@ -90,15 +98,32 @@ value settings field code =
         "snoozedUntil" ->
             String.toInt code |> Maybe.map (Time.millisToPosix >> Fmt.dateTime settings) |> Maybe.withDefault code
 
+        "role" ->
+            Copy.Session.roleName l code
+
+        "availability" ->
+            Names.availability l code
+
+        "color" ->
+            Names.tagColor l code
+
         _ ->
-            if code == "true" then
+            if code == "true" || (code == "yes" && List.member field switches) then
                 Copy.p l "ja" "yes"
 
-            else if code == "false" then
+            else if code == "false" || (code == "no" && List.member field switches) then
                 Copy.p l "nei" "no"
 
             else
                 code
+
+
+{-| The fields that are on or off. The server writes them as yes and no, which in another field
+may be a word that somebody typed.
+-}
+switches : List String
+switches =
+    [ "active", "blocked", "internal", "restricted", "shared" ]
 
 
 unless : String -> String -> String -> String
@@ -124,13 +149,42 @@ summary l action text =
             |> List.map (\code -> Dict.get code preferences |> Maybe.map (\( nb, en ) -> Copy.p l nb en) |> Maybe.withDefault code)
             |> String.join ", "
 
+    else if action == "user.create" then
+        -- an address and a role
+        String.replace " admin, from the command line" (" admin " ++ Copy.p l "fra kommandolinjen" "from the command line") text
+            |> String.split " "
+            |> List.map (Copy.Session.roleName l)
+            |> String.join " "
+
+    else if action == "user.update" then
+        -- the name; a row of an older version has the role
+        Copy.Session.roleName l text
+
+    else if action == "customer.import" || action == "customer.importCheck" then
+        -- the name of the file is the person's own
+        case List.reverse (String.split ": " text) of
+            counts :: file ->
+                String.join ": " (List.reverse (translated l imported counts :: file))
+
+            [] ->
+                text
+
+    else if action == "ticket.bulk" then
+        List.foldl (\( code, nb, en ) shown -> String.replace ("Bulk " ++ code ++ ": ") (Copy.p l nb en ++ ": ") shown) text bulkActions
+            |> String.replace " tickets" (Copy.p l " saker" " tickets")
+
     else
-        Copy.p l
-            (Dict.get action serverWords
-                |> Maybe.withDefault []
-                |> List.foldl (\( en, nb ) shown -> String.replace en nb shown) text
-            )
-            text
+        translated l (Dict.get action serverWords |> Maybe.withDefault []) text
+
+
+translated : Locale -> List ( String, String ) -> String -> String
+translated l words text =
+    Copy.p l (List.foldl (\( en, nb ) shown -> String.replace en nb shown) text words) text
+
+
+imported : List ( String, String )
+imported =
+    [ ( " of ", " av " ), ( " rows ready", " rader klare" ), ( " customers", " kunder" ) ]
 
 
 {-| The language, appearance and density that a person chose: the codes and their words.
@@ -147,6 +201,20 @@ preferences =
         , ( "normal", ( "normal tetthet", "normal density" ) )
         , ( "comfortable", ( "romslig", "comfortable" ) )
         ]
+
+
+{-| What a bulk change did: its code and its words.
+-}
+bulkActions : List ( String, String, String )
+bulkActions =
+    [ ( "assign", "Tildelt", "Assigned" )
+    , ( "roundRobin", "Fordelt på tur", "Assigned in turn" )
+    , ( "status", "Status satt", "Status set" )
+    , ( "priority", "Prioritet satt", "Priority set" )
+    , ( "addTag", "Merke lagt til", "Tag added" )
+    , ( "removeTag", "Merke fjernet", "Tag removed" )
+    , ( "macro", "Makro brukt", "Macro applied" )
+    ]
 
 
 {-| The actions whose summary says no more than the action, or than the changes beside it.
@@ -171,7 +239,9 @@ serverWords =
             [ ( "Created: ", "Opprettet: " ), ( "Edited: ", "Endret: " ), ( "Deleted: ", "Slettet: " ), ( "Switched on: ", "Slått på: " ), ( "Switched off: ", "Slått av: " ) ]
     in
     Dict.fromList
-        [ ( "ticket.reply", written )
+        [ ( "auth.failed", [ ( "Failed sign-in for ", "Mislykket innlogging for " ) ] )
+        , ( "auth.switch", [ ( " to ", " til " ) ] )
+        , ( "ticket.reply", written )
         , ( "ticket.note", written )
         , ( "ticket.followers", [ ( "Followers", "Følgere" ) ] )
         , ( "ticket.rated", rated )
@@ -179,7 +249,9 @@ serverWords =
         , ( "ticket.merge", [ ( "Merged", "Slått sammen" ), ( " into ", " inn i " ) ] )
         , ( "ticket.assist", [ ( " approved", " godkjent" ), ( " rejected", " avvist" ) ] )
         , ( "ticket.solveIncidents", [ ( " incidents solved", " hendelser løst" ) ] )
-        , ( "ticket.bulk", [ ( " tickets", " saker" ), ( "Bulk", "Masseendring" ) ] )
+        , ( "ticket.slaAtRisk", [ ( "A clock is about to run out", "En frist går snart ut" ) ] )
+        , ( "sla.recalculate", [ ( "Recalculated ", "Regnet på nytt " ), ( " active tickets, ", " aktive saker, " ), ( " got new due times", " fikk nye frister" ) ] )
+        , ( "attachment.upload", [ ( " bytes", " byte" ) ] )
         , ( "ticket.slaBreached", [ ( "First response is overdue", "Første svar er over fristen" ), ( "Resolution is overdue", "Løsningen er over fristen" ) ] )
         , ( "automation.create", rule )
         , ( "automation.update", rule )

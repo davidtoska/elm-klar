@@ -536,7 +536,7 @@ Six findings, `helpdesk-f2-1` to `f2-6`, all real; five fixed here and `f2-3` re
 
 Library:
 
-- KLAR GAP: a toast lies on the open list of a `Select`. At 1280 x 800 the toast of a save covers the last options and the foot of the list of Tags and Followers on the ticket page, which stays open so that several can be chosen; each choice brings the toast back for 15 s. `css/Overlay.css` keeps the stack off dialogs, off the button that sends and off the field in a form, not off an open popup, and `Klar.Toast` has no place to choose. Not worked around.
+- Answered (`52881cf7`), was a gap: a toast lay on the open list of a `Select`. The list lies above the toasts now, seen at 1280 and 390 px in both languages with every option free. What it was: at 1280 x 800 the toast of a save covered the last options and the foot of the list of Tags and Followers on the ticket page, which stays open so that several can be chosen; each choice brought the toast back for 15 s.
 
 ## A third fresh tester (25 Dec 2026)
 
@@ -547,5 +547,16 @@ Three new findings, `helpdesk-f3-1` to `f3-3`, and `f2-3` once more. `f3-1` and 
 
 Library:
 
-- KLAR GAP: `f2-3` was seen again and is unchanged; see the section above.
-- KLAR GAP (minor): in Norwegian `RuleBuilder` calls a condition "regel" ("0 regler", "+ Regel", "Felt, regel 1"), in English "condition". In a page where the whole is a rule and the step is called "Betingelser", one word means two things. The words are in `Klar/RuleBuilder/Texts.elm`, and there is no attribute to change them. Not worked around.
+- `f2-3` was seen again then; it is answered since, see the section above.
+- Answered (`0ffd002b`), was a minor gap: the Norwegian `RuleBuilder` says "betingelse" now ("Betingelse", "Felt, betingelse 1"). What it was: in Norwegian `RuleBuilder` called a condition "regel" ("0 regler", "+ Regel", "Felt, regel 1"), in English "condition". In a page where the whole is a rule and the step is called "Betingelser", one word means two things. The words are in `Klar/RuleBuilder/Texts.elm`, and there is no attribute to change them.
+
+## The closing test (26 Dec 2026)
+
+Five findings, `helpdesk-g1-1` to `g1-5`, all real and all fixed. Browser cases at the end of `browser-qa.test.mjs`; server cases `TestRulePreviewLeavesOutHiddenTickets`, `TestAnyCountsClosedWhenAsked`, `TestAuditSaysWhatChanged` and `TestAuditHasBulkChanges`; `TrailTest.elm`. `TestRestrictedQueueNeverLeaks` asks the two previews too.
+
+- A preview is a read, also when it is sent as a POST. The match count and the dry run of a rule go through `visibleTickets` now. A saved rule still works for the whole desk, so it can act on more tickets than its author counted; the page does not say so, since that would tell that there is a queue the reader does not know of.
+- The same leak stood in four smaller places: the number of runs and the last run of a rule counted tickets the reader may not see (a rule on a word in the subject was a way to ask), the dry run and the run log named a restricted queue that a rule moves tickets to or from, and the audit log had the rows, with the name, of a queue that is hidden from the reader.
+- The audit row of a person says what was changed: "User deactivated" and "User reactivated" are actions of their own, and name, role, availability, capacity and queues are changes with both sides. The same was missing for a queue (restricted, members added and removed), a tag, a contact reason, a macro, a shared view, a shift and a profile. The text and the actions of a macro, the filter of a view and the signature of a profile are not in the changes. The CSV file has a column `changes`.
+- A bulk change was never in the audit log: its row is about ticket 0, and the condition that hides restricted tickets hid it from everybody.
+- A row that nobody signed in for is a customer's only when it is a rating. A row about no single record shows no number.
+- "Any" and "All" count the same for one condition. The time rules of the engine choose their tickets with the same SQL (`candidateWhere`), so a time rule with "Any" that asks for the status Closed now also acts on closed tickets, as one with "All" did before.

@@ -44,14 +44,58 @@ func toAutomation(r autoRule) Automation {
 	return a
 }
 
+// readAutomations are the rules as this person reads them: their runs are counted as the run log
+// lists them, so the number does not tell of tickets the person may not see.
+func (c *Ctx) readAutomations(rules []autoRule) ([]Automation, error) {
+	if len(c.hiddenQueues()) > 0 || c.hiddenFailed {
+		for i := range rules {
+			rules[i].RunCount, rules[i].LastRunAt = 0, ""
+		}
+		rows, err := c.DB.Query(`SELECT automation_id,COUNT(*),MAX(at) FROM automation_runs WHERE ticket_id NOT IN (SELECT t.id FROM tickets t WHERE NOT (` + c.visibleTickets() + `)) GROUP BY automation_id`)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			var runs int
+			var last string
+			if err = rows.Scan(&id, &runs, &last); err != nil {
+				return nil, err
+			}
+			for i := range rules {
+				if rules[i].ID == id {
+					rules[i].RunCount, rules[i].LastRunAt = runs, last
+				}
+			}
+		}
+		if err = rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	items := []Automation{}
+	for _, r := range rules {
+		items = append(items, toAutomation(r))
+	}
+	return items, nil
+}
+
+func (c *Ctx) automation(r autoRule) (Automation, error) {
+	items, err := c.readAutomations([]autoRule{r})
+	if err != nil {
+		return Automation{}, err
+	}
+	return items[0], nil
+}
+
 func listAutomations(c *Ctx) (any, error) {
 	rules, err := loadRules(c.DB, ``)
 	if err != nil {
 		return nil, err
 	}
-	items := []Automation{}
-	for _, r := range rules {
-		items = append(items, toAutomation(r))
+	items, err := c.readAutomations(rules)
+	if err != nil {
+		return nil, err
 	}
 	return map[string]any{"items": items, "total": len(items), "page": 1, "pageSize": len(items)}, nil
 }
@@ -68,7 +112,7 @@ func showAutomation(c *Ctx) (any, error) {
 	if len(rules) == 0 {
 		return nil, c.Fail(404, "notFound", "That automation does not exist.", "Automatiseringen finnes ikke.")
 	}
-	return toAutomation(rules[0]), nil
+	return c.automation(rules[0])
 }
 
 // saveAutomation is PUT /automations/{id}: for now only the active switch (S29 adds the rest).
@@ -94,7 +138,7 @@ func saveAutomation(c *Ctx) (any, error) {
 	}
 	r := rules[0]
 	if r.Version != in.Version {
-		return nil, &klar.Problem{Status: 409, Code: "conflict", Message: c.Say("Someone else changed this automation. Review the current version.", "Noen andre har endret automatiseringen. Se gjennom den nåværende versjonen."), Fields: map[string]string{}, Current: toAutomation(r)}
+		return nil, automationConflict(c, r)
 	}
 	if in.Name != "" {
 		full := in.Automation
@@ -122,7 +166,7 @@ func saveAutomation(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return toAutomation(rules[0]), nil
+	return c.automation(rules[0])
 }
 
 type AutomationRun struct {
@@ -200,7 +244,7 @@ func createAutomation(c *Ctx) (any, error) {
 		return nil, err
 	}
 	c.Status = 201
-	return toAutomation(rules[0]), nil
+	return c.automation(rules[0])
 }
 
 // insertAutomation writes a rule and its actions in the caller's transaction.

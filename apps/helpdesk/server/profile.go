@@ -31,6 +31,7 @@ func saveProfile(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	before := in
 	var body struct {
 		Name               *string   `json:"name"`
 		Signature          *string   `json:"signature"`
@@ -89,7 +90,7 @@ func saveProfile(c *Ctx) (any, error) {
 		in.Name, in.Signature, in.Availability, single, string(off), c.User.ID); err != nil {
 		return nil, err
 	}
-	if err = c.Audit("user.profile", "user", c.User.ID, "Profile changed", nil); err != nil {
+	if err = c.Audit("user.profile", "user", c.User.ID, "Profile changed", changesOf([][3]string{{"name", before.Name, in.Name}, {"availability", before.Availability, in.Availability}})); err != nil {
 		return nil, err
 	}
 	return in, nil

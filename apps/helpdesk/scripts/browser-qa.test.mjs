@@ -901,3 +901,107 @@ test('helpdesk-f3-2: a tag has the colour that the list of colours shows and nam
     for (const name of Object.keys(shown)) assert.equal(await dot(option(name)), shown[name], `${mode}: ${name}`);
   }
 });
+
+// The first two steps of the wizard, up to an empty list of conditions.
+async function ruleConditions(locale, name) {
+  const w = locale === 'en' ? { name: 'Name', kind: ['Kind of rule', 'Trigger'], event: ['Event', 'Ticket created'] } : { name: 'Navn', kind: ['Type regel', 'Utløser'], event: ['Hendelse', 'Ny sak'] };
+  await fill(page, w.name, name);
+  await choose(...w.kind);
+  await choose(...w.event);
+  await page.click('#automation-next');
+  await page.wait('!!document.querySelector("#automation-form-body [role=radio], #automation-form-body [role=radiogroup] *")', 'the conditions');
+}
+
+const pressIn = (scope, words) => page.wait(`(b => !!b && (b.click(), true))(Array.from(document.querySelectorAll(${JSON.stringify(scope + ' button, ' + scope + ' [role=radio], ' + scope + ' label')})).find(b => b.textContent.trim() === ${JSON.stringify(words)}))`, words);
+const labelled = words => `document.querySelector('[aria-label=' + CSS.escape(${JSON.stringify(words)}) + ']')`;
+
+async function chooseLabelled(label, words) {
+  await page.wait(`(c => !!c && (c.focus(), c.click(), true))(${control(label)} || ${labelled(label)})`, label);
+  await page.wait(`(o => !!o && (o.click(), true))(${option(words)})`, words);
+  await page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+}
+
+test('helpdesk-g1-1: the wizard tells a team lead nothing of a ticket in a queue he is not in', { timeout: 150000 }, async () => {
+  const admin = await openAs('admin', '/');
+  const id = await makeTicket(admin, 'SECRET breach at a named customer', { queueId: 6, priority: 'high' });
+  for (const [locale, w] of [
+    ['en', { gone: 'does not exist', condition: 'Condition', field: ['Field, condition 1', 'Subject'], op: ['Operator, condition 1', 'contains'], value: 'Value, condition 1', none: /\b0 match/, action: ['Action 1, Action', 'Set priority'], to: ['Action 1, Value', 'Normal'] }],
+    ['nb', { gone: 'finnes ikke', condition: 'Betingelse', field: ['Felt, betingelse 1', 'Emne'], op: ['Operator, betingelse 1', 'inneholder'], value: 'Verdi, betingelse 1', none: /\b0 treff/, action: ['Handling 1, Handling', 'Sett prioritet'], to: ['Handling 1, Verdi', 'Normal'] }],
+  ]) {
+    await openAs('lead', `/tickets/${id}`, locale);
+    await has(w.gone);
+    for (const who of ['lead', 'admin']) {
+      await openAs(who, '/automations/new', locale);
+      await ruleConditions(locale, `Fishing ${who} ${locale}`);
+      await pressIn('#automation-form-body', w.condition);
+      await chooseLabelled(...w.field);
+      await chooseLabelled(...w.op);
+      await page.wait(`(c => !!c && (c.focus(), true))(${control(w.value)} || ${labelled(w.value)})`, 'the value');
+      await page.send('Input.insertText', { text: 'breach' });
+      if (who === 'lead') await page.wait(`${w.none}.test(document.querySelector("#automation-form-body").innerText)`, 'no match');
+      else await page.wait('/\\b1 (match|treff)/.test(document.querySelector("#automation-form-body").innerText)', 'one match for the administrator');
+      await page.click('#automation-next');
+      await choose(...w.action);
+      await choose(...w.to);
+      await page.click('#automation-next');
+      await page.wait(`/\\b${who === 'lead' ? 0 : 1} (ticket|sak)/.test(document.querySelector("#automation-dry-run")?.innerText || "")`, 'the dry run');
+      assert.equal((await text('body')).includes('SECRET'), who === 'admin', `${who} ${locale}`);
+    }
+  }
+});
+
+test('helpdesk-g1-2 and g1-3: the audit log says what happened to a person, and that nobody was signed in', { timeout: 150000 }, async () => {
+  const rows = () => page.evaluate('Array.from(document.querySelectorAll("tbody tr")).slice(0, 4).map(r => Array.from(r.cells).slice(1).map(c => c.innerText.trim()))');
+  for (const [locale, person, w] of [
+    ['en', 'Ada Lindqvist', { off: 'Deactivate', role: ['Role', 'Editor'], rows: [['User changed', 'Role: agent → editor'], ['User reactivated', 'Active: no → yes'], ['User deactivated', 'Active: yes → no']], nobody: ['Not signed in', 'Failed sign-in', 'User', 'Failed sign-in for agent@helpdesk.test'], drawer: ['Role', 'agent', 'editor'] }],
+    ['nb', 'Jonas', { off: 'Deaktiver', role: ['Rolle', 'Redaktør'], rows: [['Bruker endret', 'Rolle: agent → redaktør'], ['Bruker aktivert igjen', 'Aktiv: nei → ja'], ['Bruker deaktivert', 'Aktiv: ja → nei']], nobody: ['Ikke innlogget', 'Mislykket innlogging', 'Bruker', 'Mislykket innlogging for agent@helpdesk.test'], drawer: ['Rolle', 'agent', 'redaktør'] }],
+  ]) {
+    const refused = await fetch(server.url + '/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'agent@helpdesk.test', password: 'not-the-password' }) });
+    assert.equal(refused.status, 401);
+    const cookie = await openAs('admin', '/audit', locale);
+    await page.rows('table', { atLeast: 4 });
+    const failed = (await rows()).find(r => r[1] === w.nobody[1]);
+    assert.deepEqual(failed, w.nobody);
+    const { id, name } = (await api(server.url, cookie, 'GET', '/api/users')).body.items.find(u => u.name.startsWith(person));
+    await open(`/admin/users/${id}`);
+    await page.click('#user-deactivate');
+    await pressIn('[aria-modal=true]', w.off);
+    await page.wait('!!document.querySelector("#user-reactivate")', 'deactivated');
+    await page.click('#user-reactivate');
+    await page.wait('!!document.querySelector("#user-deactivate")', 'reactivated');
+    await choose(...w.role);
+    await page.click('#user-save');
+    await page.wait(`fetch("/api/users").then(r => r.json()).then(b => b.items.find(u => u.id === ${id}).role === "editor")`, 'the role is saved');
+    await open('/audit');
+    await page.rows('table', { atLeast: 4 });
+    const newest = await rows();
+    w.rows.forEach(([action, change], i) => {
+      assert.equal(newest[i][1], action);
+      assert.equal(newest[i][3], `${name} · ${change}`);
+    });
+    await page.click('tbody tr');
+    await page.wait('!!document.querySelector("[role=dialog]")', 'the drawer');
+    for (const words of w.drawer) await has(words, '[role=dialog]');
+  }
+});
+
+test('helpdesk-g1-4: Status is Closed counts the same tickets with Any as with All', { timeout: 120000 }, async () => {
+  for (const [locale, w] of [
+    ['en', { all: 'All', any: 'Any', condition: 'Condition', value: ['Value, condition 1', 'Closed'], note: 'unless a condition asks for the status Closed' }],
+    ['nb', { all: 'Alle', any: 'Minst én', condition: 'Betingelse', value: ['Verdi, betingelse 1', 'Lukket'], note: 'med mindre en betingelse ber om statusen Lukket' }],
+  ]) {
+    const cookie = await openAs('lead', '/automations/new', locale);
+    const closed = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=1&status=closed')).body.total;
+    assert.ok(closed > 0);
+    await ruleConditions(locale, 'Closed ' + locale);
+    await pressIn('#automation-form-body', w.condition);
+    await chooseLabelled(...w.value);
+    await page.key('Escape');
+    const counted = `new RegExp("(^|\\\\s)${closed}\\\\s+(match|treff)").test(document.querySelector("#automation-form-body").innerText)`;
+    await page.wait(counted, 'the count with All');
+    await pressIn('#automation-form-body', w.any);
+    await page.evaluate('new Promise(done => setTimeout(() => done(true), 900))');
+    await page.wait(counted, 'the count with Any');
+    await has(w.note, '#automation-form-body');
+  }
+});

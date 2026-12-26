@@ -184,7 +184,7 @@ Per-record rules, checked in the handler:
   keyed by a ticket id, goes through one helper `visibleTickets(c)`** (a SQL condition on
   `tickets.queue_id`): lists, counts, inbox, search, exports, dashboard tiles, reports,
   notifications, the audit list, the automation run log, customer and organisation ticket
-  counts, `/changes`, merge target search, the assistant's "similar tickets", print data,
+  counts, the match count, dry run and run count of an automation, `/changes`, merge target search, the assistant's "similar tickets", print data,
   attachment download, presence and message paging. A direct address answers 404.
   `TestRestrictedQueueNeverLeaks` (S10) seeds one restricted ticket with the subject
   `ZZ-RESTRICTED-7731`, walks every GET route of the route table as a non-member agent and
@@ -881,7 +881,7 @@ finishes the route). Read routes need a session. No read route writes to the dat
 | `GET /dashboard/{tile}?scope=&days=` (tiles: `counts`, `compliance`, `csat`, `flow`, `byQueue`, `slaStates`, `backlogAge`, `dueNext`, `badRatings`, `agentLoad`, `mrrAtRisk`) | `ticket.read` (`mrrAtRisk`: `organisation.write`) | | scope `me`/`queues`/`all`; `days` 7/30/90 | S23 |
 | `GET /reports/sla`, `/reports/volume` | `report.read` | | `from`, `to` (at most 731 days; monthly buckets above 120), `queue` | S25 |
 | `GET /reports/csat`, `/reports/agents` | `report.read` | | same | S38 |
-| `GET /audit`, `GET /audit/export.csv` | `audit.read` | | COMMON 1.9; rows about a ticket through `visibleTickets` | S24 |
+| `GET /audit`, `GET /audit/export.csv` | `audit.read` | | COMMON 1.9; rows about a ticket through `visibleTickets`, about a queue through `visibleQueues` | S24 |
 | `GET /print/ticket/{id}` | `ticket.read` | | the print page's data | S24 |
 | `GET /users` | `ticket.read` (id, name, role, availability only) / `user.manage` (paged list with email, queues) | | | exists, S26 |
 | `GET /users/{id}`, `POST /users`, `PUT /users/{id}` | `user.manage` | yes | email unique, role, self-demotion refused; deactivation unassigns in the same transaction and answers `unassigned: n`; `GET /users/{id}` carries `activeTickets` | S26 |

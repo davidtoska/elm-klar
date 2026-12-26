@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
@@ -122,7 +121,11 @@ func validateActions(c *Ctx, actions []autoAction) error {
 }
 
 func automationConflict(c *Ctx, r autoRule) error {
-	return &klar.Problem{Status: 409, Code: "conflict", Message: c.Say("Someone else changed this automation. Review the current version.", "Noen andre har endret automatiseringen. Se gjennom den nåværende versjonen."), Fields: map[string]string{}, Current: toAutomation(r)}
+	cur, err := c.automation(r)
+	if err != nil {
+		return err
+	}
+	return &klar.Problem{Status: 409, Code: "conflict", Message: c.Say("Someone else changed this automation. Review the current version.", "Noen andre har endret automatiseringen. Se gjennom den nåværende versjonen."), Fields: map[string]string{}, Current: cur}
 }
 
 // updateAutomationFull replaces the rule and its actions (the version was checked).
@@ -151,7 +154,7 @@ func updateAutomationFull(c *Ctx, old autoRule, in Automation) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return toAutomation(rules[0]), nil
+	return c.automation(rules[0])
 }
 
 // deleteAutomation is DELETE /automations/{id}; its runs go with it.
@@ -220,38 +223,14 @@ func orderAutomations(c *Ctx) (any, error) {
 }
 
 // matchingTickets are the tickets a rule's conditions hold for, solved ones too but closed ones
-// only when an "all" rule names that status (Automations.closedNote says so), by id,
+// only when a condition asks for that status (Automations.closedNote says so), by id, of those
+// the user may see: a rule works for the whole desk, but its author reads no more here than in the list,
 // and whether the candidate list hit the cap. The SQL pre-selects by the statuses and the
 // hours in status an "all" rule names; the evaluator of the engine decides the rest.
 func matchingTickets(c *Ctx, in Automation) ([]int64, *slaEnv, bool, error) {
-	where, args := `status<>'closed'`, []any{}
-	var statuses []string
-	hours := -1.0
-	for _, cd := range in.Conditions {
-		if in.Combinator == "any" {
-			break
-		}
-		if cd.Field == "status" && (cd.Op == "is" || cd.Op == "isAnyOf") {
-			statuses = append(statuses, cd.Values...)
-		}
-		if cd.Field == "hoursInStatus" && cd.Op == "greaterThan" && len(cd.Values) > 0 {
-			if h, err := strconv.ParseFloat(cd.Values[0], 64); err == nil {
-				hours = h
-			}
-		}
-	}
 	now := c.Now()
-	if len(statuses) > 0 {
-		where = `status IN (` + placeholders(len(statuses)) + `)`
-		for _, s := range statuses {
-			args = append(args, s)
-		}
-	}
-	if hours >= 0 {
-		where += ` AND status_since<=?`
-		args = append(args, stamp(now.Add(-time.Duration(hours*float64(time.Hour)))))
-	}
-	rows, err := c.DB.Query(`SELECT id FROM tickets WHERE `+where+` ORDER BY id LIMIT ?`, append(args, matchCap)...)
+	where, args := candidateWhere(in.Combinator, in.Conditions, now)
+	rows, err := c.DB.Query(`SELECT t.id FROM tickets t WHERE `+where+` AND `+c.visibleTickets()+` ORDER BY t.id LIMIT ?`, append(args, matchCap)...)
 	if err != nil {
 		return nil, nil, false, err
 	}

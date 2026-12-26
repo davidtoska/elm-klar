@@ -298,7 +298,7 @@ func updateShift(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return after, c.Audit("shift.update", "shift", before.ID, shiftSummary(after), map[string]any{"before": shiftSummary(before)})
+	return after, c.Audit("shift.update", "shift", before.ID, shiftSummary(after), changesOf([][3]string{{"shift", shiftSummary(before), shiftSummary(after)}}))
 }
 
 func (c *Ctx) shiftOfPath() (Shift, shiftInput, error) {

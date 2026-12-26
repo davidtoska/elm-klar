@@ -256,7 +256,7 @@ view settings user state =
             , ServerList.viewTable ListMsg
                 [ Table.columns (columns settings)
                 , Table.rowId Ids.int .id
-                , Table.rowLabel (\e -> Names.action l e.action ++ ", " ++ Names.entity l e.entity ++ " " ++ String.fromInt e.entityId)
+                , Table.rowLabel (\e -> Names.action l e.action ++ ", " ++ Names.about l e)
                 , Table.searchable
                 , Table.onRowClick OpenEntry
                 , Table.searchPlaceholder (Copy.p l "Søk i loggen" "Search the log")
@@ -279,9 +279,9 @@ columns settings =
             Table.columnId name
     in
     [ Table.text (id "at") (Copy.p l "Tid" "Time") (.at >> Fmt.dateTime settings) [ Table.width 170 ]
-    , Table.text (id "actor") (Copy.p l "Hvem" "Actor") (.actor >> Names.actor l) [ Table.width 170 ]
+    , Table.text (id "actor") (Copy.p l "Hvem" "Actor") (Names.actor l) [ Table.width 170 ]
     , Table.text (id "action") (Copy.p l "Handling" "Action") (.action >> Names.action l) [ Table.width 200 ]
-    , Table.text (id "entity") (Copy.p l "Objekt" "Entity") (\e -> Names.entity l e.entity ++ " #" ++ String.fromInt e.entityId) [ Table.width 150 ]
+    , Table.text (id "entity") (Copy.p l "Objekt" "Entity") (Names.about l) [ Table.width 150 ]
     , Table.text (id "detail") (Copy.p l "Detaljer" "Detail") (Trail.sentence settings) [ Table.minWidth 240, Table.unsortable ]
     ]
 
@@ -320,8 +320,8 @@ details settings e =
             Settings.locale settings
     in
     [ DescriptionList.view [ DescriptionList.settings settings ]
-        ([ DescriptionList.text (Copy.p l "Hvem" "Actor") (Names.actor l e.actor)
-         , DescriptionList.text (Copy.p l "Objekt" "Entity") (Names.entity l e.entity ++ " #" ++ String.fromInt e.entityId)
+        ([ DescriptionList.text (Copy.p l "Hvem" "Actor") (Names.actor l e)
+         , DescriptionList.text (Copy.p l "Objekt" "Entity") (Names.about l e)
          ]
             ++ (case Trail.summary l e.action e.summary of
                     "" ->

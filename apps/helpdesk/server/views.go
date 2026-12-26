@@ -173,7 +173,7 @@ func updateView(c *Ctx) (any, error) {
 		in.Name, in.JSON, in.Params, boolInt(in.Shared), boolInt(in.Pinned), cur.ID); err != nil {
 		return nil, err
 	}
-	if err = c.Audit("view.update", "view", cur.ID, in.Name, nil); err != nil {
+	if err = c.Audit("view.update", "view", cur.ID, in.Name, changesOf([][3]string{{"name", cur.Name, in.Name}, {"shared", boolText(cur.Shared), boolText(in.Shared)}})); err != nil {
 		return nil, err
 	}
 	return scanView(c.DB.QueryRow(viewColumns+`WHERE id=?`, cur.ID), c.User.ID)

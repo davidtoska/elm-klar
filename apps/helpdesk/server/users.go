@@ -157,8 +157,6 @@ func updateUser(c *Ctx) (any, error) {
 	if id == c.User.ID && (!want || in.Role != cur.Role) {
 		f.Add("role", "You cannot change your own role or deactivate yourself.", "Du kan ikke endre din egen rolle eller deaktivere deg selv.")
 	}
-	var availability string
-	var capacity int
 	if in.Availability != nil && !contains([]string{"online", "away", "offline"}, *in.Availability) {
 		f.Add("availability", "Choose online, away or offline.", "Velg online, away eller offline.")
 	}
@@ -168,18 +166,20 @@ func updateUser(c *Ctx) (any, error) {
 	if err := f.Err(); err != nil {
 		return nil, err
 	}
+	before, err := scanUserRow(c.DB.QueryRow(`SELECT `+userColumns+` FROM users u WHERE u.id=?`, id))
+	if err != nil {
+		return nil, err
+	}
 	if _, err = c.DB.Exec(`UPDATE users SET name=?,role_name=?,active=?,version=version+1 WHERE id=?`, in.Name, in.Role, boolInt(want), id); err != nil {
 		return nil, err
 	}
 	if in.Availability != nil {
-		availability = *in.Availability
-		if _, err = c.DB.Exec(`UPDATE users SET availability=? WHERE id=?`, availability, id); err != nil {
+		if _, err = c.DB.Exec(`UPDATE users SET availability=? WHERE id=?`, *in.Availability, id); err != nil {
 			return nil, err
 		}
 	}
 	if in.Capacity != nil {
-		capacity = *in.Capacity
-		if _, err = c.DB.Exec(`UPDATE users SET capacity=? WHERE id=?`, capacity, id); err != nil {
+		if _, err = c.DB.Exec(`UPDATE users SET capacity=? WHERE id=?`, *in.Capacity, id); err != nil {
 			return nil, err
 		}
 	}
@@ -203,12 +203,18 @@ func updateUser(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if err = c.Audit("user.update", "user", id, in.Role, nil); err != nil {
-		return nil, err
-	}
-	cur.Name, cur.Role, cur.Active, cur.Version = in.Name, in.Role, want, cur.Version+1
 	row, err := scanUserRow(c.DB.QueryRow(`SELECT `+userColumns+` FROM users u WHERE u.id=?`, id))
 	if err != nil {
+		return nil, err
+	}
+	action := "user.update"
+	switch {
+	case before.Active && !row.Active:
+		action = "user.deactivate"
+	case !before.Active && row.Active:
+		action = "user.reactivate"
+	}
+	if err = c.Audit(action, "user", id, row.Name, userChanges(before, row)); err != nil {
 		return nil, err
 	}
 	return struct {

@@ -119,6 +119,14 @@ func TestRestrictedQueueNeverLeaks(t *testing.T) {
 				t.Fatalf("%s sees the restricted ticket in %s: %.300s", who, search, body)
 			}
 		}
+		// A question sent as a POST: the previews of the automation wizard.
+		for _, path := range []string{"/api/automations/match-count", "/api/automations/dry-run"} {
+			status, body := c.write("POST", path, map[string]any{"name": "Fishing", "kind": "trigger", "event": "ticket.created", "combinator": "all",
+				"conditions": []map[string]any{{"field": "subject", "op": "contains", "values": []string{"ZZ-RESTRICTED"}}}, "actions": []map[string]any{{"kind": "setPriority", "value": "high"}}})
+			if leak.Match(body) || (status == 200 && !regexp.MustCompile(`"(count|total)":0\b`).Match(body)) || (who == "lead") != (status == 200) {
+				t.Fatalf("%s asks POST %s about the restricted ticket: %d %.300s", who, path, status, body)
+			}
+		}
 		// A direct address, and every write on it, answers 404.
 		for _, w := range []struct {
 			method, path string

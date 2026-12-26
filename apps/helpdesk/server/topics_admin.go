@@ -202,7 +202,9 @@ func updateTopic(c *Ctx) (any, error) {
 	case !in.Archived && cur.Archived:
 		action = "topic.restore"
 	}
-	if err = c.Audit(action, "topic", id, in.Name, nil); err != nil {
+	if err = c.Audit(action, "topic", id, in.Name, changesOf([][3]string{{"name", cur.Name, in.Name}, {"nameNb", cur.NameNb, in.NameNb},
+		{"parentId", idText(cur.ParentID), idText(in.ParentID)}, {"queueId", idText(cur.QueueID), idText(in.QueueID)},
+		{"words", strings.Join(cur.Words, ", "), strings.Join(in.Words, ", ")}})); err != nil {
 		return nil, err
 	}
 	return c.topicWithUses(id)

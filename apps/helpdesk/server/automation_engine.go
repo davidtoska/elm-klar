@@ -400,6 +400,39 @@ func runRule(db DB, env *slaEnv, now time.Time, r autoRule, ticket int64, key st
 	return err
 }
 
+// candidateWhere is what SQL can say, over the alias t, of the tickets that conditions may hold
+// for now; the evaluator decides the rest. The time rules and the previews of the wizard share
+// it. Closed tickets are left out unless a condition asks for that status.
+func candidateWhere(combinator string, conds []autoCondition, now time.Time) (string, []any) {
+	where, args := `t.status<>'closed'`, []any{}
+	hours := -1.0
+	for _, c := range conds {
+		if c.Field == "status" && (c.Op == "is" || c.Op == "isAnyOf") {
+			for _, s := range c.Values {
+				args = append(args, s)
+			}
+		}
+		if c.Field == "hoursInStatus" && c.Op == "greaterThan" && len(c.Values) > 0 && combinator != "any" {
+			if h, err := strconv.ParseFloat(c.Values[0], 64); err == nil {
+				hours = h
+			}
+		}
+	}
+	if len(args) > 0 {
+		named := `t.status IN (` + placeholders(len(args)) + `)`
+		if combinator == "any" {
+			where = `(` + where + ` OR ` + named + `)`
+		} else {
+			where = named
+		}
+	}
+	if hours >= 0 {
+		where += ` AND t.status_since<=?`
+		args = append(args, stamp(now.Add(-time.Duration(hours*float64(time.Hour)))))
+	}
+	return where, args
+}
+
 // runTimeRules is the hourly pass: for every active time rule, the tickets that match it
 // now and have not had a run for their current status period.
 func runTimeRules(db DB, now time.Time) error {
@@ -412,32 +445,8 @@ func runTimeRules(db DB, now time.Time) error {
 		return err
 	}
 	for _, r := range rules {
-		// Pre-select in SQL: the statuses the rule names and, for an "all" rule, the oldest
-		// status period it accepts; the evaluator decides the rest.
-		where, args := `status<>'closed'`, []any{}
-		var statuses []string
-		hours := -1.0
-		for _, c := range r.Conditions {
-			if c.Field == "status" && (c.Op == "is" || c.Op == "isAnyOf") && r.Combinator != "any" {
-				statuses = append(statuses, c.Values...)
-			}
-			if c.Field == "hoursInStatus" && c.Op == "greaterThan" && len(c.Values) > 0 && r.Combinator != "any" {
-				if h, err := strconv.ParseFloat(c.Values[0], 64); err == nil {
-					hours = h
-				}
-			}
-		}
-		if len(statuses) > 0 {
-			where = `status IN (` + placeholders(len(statuses)) + `)`
-			for _, s := range statuses {
-				args = append(args, s)
-			}
-		}
-		if hours >= 0 {
-			where += ` AND status_since<=?`
-			args = append(args, stamp(now.Add(-time.Duration(hours*float64(time.Hour)))))
-		}
-		rows, err := db.Query(`SELECT id,status||':'||status_since FROM tickets WHERE `+where+` ORDER BY id`, args...)
+		where, args := candidateWhere(r.Combinator, r.Conditions, now)
+		rows, err := db.Query(`SELECT t.id,t.status||':'||t.status_since FROM tickets t WHERE `+where+` ORDER BY t.id`, args...)
 		if err != nil {
 			return err
 		}

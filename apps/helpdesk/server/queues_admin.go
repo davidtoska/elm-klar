@@ -171,11 +171,8 @@ func updateQueue(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	summary := in.Name
-	if in.Restricted != cur.Restricted {
-		summary = in.Name + ": restricted " + map[bool]string{true: "on", false: "off"}[in.Restricted]
-	}
-	if err = c.Audit("queue.update", "queue", id, summary, nil); err != nil {
+	if err = c.Audit("queue.update", "queue", id, in.Name, changesOf([][3]string{{"name", cur.Name, in.Name}, {"description", cur.Description, in.Description},
+		{"restricted", boolText(cur.Restricted), boolText(in.Restricted)}})); err != nil {
 		return nil, err
 	}
 	return c.loadQueue(id)
@@ -231,10 +228,15 @@ func setQueueMembers(c *Ctx) (any, error) {
 	if _, err = c.DB.Exec(`UPDATE queues SET version=version+1 WHERE id=?`, id); err != nil {
 		return nil, err
 	}
-	if err = c.Audit("queue.members", "queue", id, cur.Name, nil); err != nil {
+	next, err := c.loadQueue(id)
+	if err != nil {
 		return nil, err
 	}
-	return c.loadQueue(id)
+	if err = c.Audit("queue.members", "queue", id, cur.Name, changesOf([][3]string{{"membersAdded", "", idsText(without(next.Members, cur.Members))},
+		{"membersRemoved", idsText(without(cur.Members, next.Members)), ""}})); err != nil {
+		return nil, err
+	}
+	return next, nil
 }
 
 // ---- tags ----
@@ -363,7 +365,7 @@ func updateTag(c *Ctx) (any, error) {
 	case !in.Archived && cur.Archived:
 		action = "tag.restore"
 	}
-	if err = c.Audit(action, "tag", id, in.Name, nil); err != nil {
+	if err = c.Audit(action, "tag", id, in.Name, changesOf([][3]string{{"name", cur.Name, in.Name}, {"color", cur.Color, in.Color}})); err != nil {
 		return nil, err
 	}
 	return scanTag(c.DB.QueryRow(`SELECT `+tagColumns+` FROM tags g WHERE g.id=?`, id))

@@ -8,6 +8,7 @@ agents choose from; the tickets that carry it keep it, and "Restore" offers it a
 import Api
 import Api.Admin as Admin
 import Copy
+import Copy.Names as Names
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
@@ -107,25 +108,6 @@ open l state =
     )
 
 
-colorName : Locale -> String -> String
-colorName l color =
-    case color of
-        "info" ->
-            Copy.p l "Blå" "Blue"
-
-        "success" ->
-            Copy.p l "Grønn" "Green"
-
-        "warning" ->
-            Copy.p l "Gul" "Amber"
-
-        "danger" ->
-            Copy.p l "Rød" "Red"
-
-        _ ->
-            Copy.p l "Grå" "Grey"
-
-
 {-| The colour as a dot, the same in the list of tags and in the list of colours. A tone of the
 theme will not do: `Theme.Info` follows the brand, which is purple here.
 -}
@@ -155,7 +137,7 @@ colorHex color =
 
 colorOption : Locale -> String -> Select.Option String
 colorOption l color =
-    Select.option color (colorName l color)
+    Select.option color (Names.tagColor l color)
         |> (\option -> dot color |> Maybe.map (\c -> Select.withColor c option) |> Maybe.withDefault option)
 
 
@@ -392,7 +374,7 @@ columns settings =
             Table.columnId name
     in
     [ Table.text (id "name") (Copy.p l "Merke" "Tag") .name [ Table.cell (\t -> Tag.view [ Tag.settings settings, dot t.color |> Maybe.map Tag.color |> Maybe.withDefault (Tag.tone Theme.Neutral) ] t.name), Table.minWidth 180 ]
-    , Table.text (id "color") (Copy.p l "Farge" "Colour") (.color >> colorName l) []
+    , Table.text (id "color") (Copy.p l "Farge" "Colour") (.color >> Names.tagColor l) []
     , Table.int (id "uses") (Copy.p l "Brukt på saker" "Used on tickets") .uses []
     , Table.badge (id "status")
         (Copy.p l "Status" "Status")

@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -53,6 +55,13 @@ func (n *changeNames) value(field, raw string) string {
 	if field == "snoozedUntil" { // a stored stamp goes out as every moment does, in milliseconds
 		return strconv.FormatInt(millis(raw), 10)
 	}
+	if one, list := listFields[field]; list { // ids with commas between, each by its name
+		names := strings.Split(raw, ",")
+		for i, id := range names {
+			names[i] = n.value(one, id)
+		}
+		return strings.Join(names, ", ")
+	}
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil {
 		return raw
@@ -65,13 +74,13 @@ func (n *changeNames) value(field, raw string) string {
 	switch field {
 	case "assigneeId":
 		_ = n.c.DB.QueryRow(`SELECT name FROM users WHERE id=?`, id).Scan(&name)
-	case "queueId":
+	case "queueId", "matchQueue":
 		if n.c.queueVisible(id) {
 			name = n.c.queueName(id)
 		} else {
-			name = n.c.Say("a restricted queue", "en skjermet kø")
+			name = hiddenQueueName(n.c)
 		}
-	case "topicId":
+	case "topicId", "parentId":
 		var en, nb string
 		if n.c.DB.QueryRow(`SELECT name,name_nb FROM topics WHERE id=?`, id).Scan(&en, &nb) == nil {
 			name = n.c.Say(en, nb)
@@ -80,6 +89,36 @@ func (n *changeNames) value(field, raw string) string {
 	n.seen[key] = name
 	return name
 }
+
+// listFields are the fields that store several ids, and the field whose names those ids have.
+var listFields = map[string]string{"queues": "queueId", "membersAdded": "assigneeId", "membersRemoved": "assigneeId"}
+
+// idsText is a list of ids as an audit row stores it, in one order whatever way it was read.
+func idsText(ids []int64) string {
+	sorted := append([]int64{}, ids...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	parts := make([]string, len(sorted))
+	for i, id := range sorted {
+		parts[i] = strconv.FormatInt(id, 10)
+	}
+	return strings.Join(parts, ",")
+}
+
+// without are the ids that the other list does not have.
+func without(ids, others []int64) []int64 {
+	known, out := map[int64]bool{}, []int64{}
+	for _, id := range others {
+		known[id] = true
+	}
+	for _, id := range ids {
+		if !known[id] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func hiddenQueueName(c *Ctx) string { return c.Say("a restricted queue", "en skjermet kø") }
 
 // detail is the stored detail of a row with its ids answered as names.
 func (n *changeNames) detail(raw string) string {
@@ -103,6 +142,21 @@ func (n *changeNames) detail(raw string) string {
 		return raw
 	}
 	return string(out)
+}
+
+// text is the changes of a row in one cell of a file: "role: agent -> editor; active: yes -> no".
+func (n *changeNames) text(raw string) string {
+	var d struct {
+		Changes []klar.Change `json:"changes"`
+	}
+	if json.Unmarshal([]byte(n.detail(raw)), &d) != nil {
+		return ""
+	}
+	parts := make([]string, len(d.Changes))
+	for i, ch := range d.Changes {
+		parts[i] = fmt.Sprintf("%s: %v -> %v", ch.Field, ch.From, ch.To)
+	}
+	return strings.Join(parts, "; ")
 }
 
 // ticketTrail is the history of one ticket, newest first, at most 100 rows: its audit rows,
@@ -146,12 +200,16 @@ func (c *Ctx) ticketTrail(id int64) ([]HistoryEntry, error) {
 }
 
 // runWords puts what a run of an automation wrote in the reader's language: a contact reason in
-// the changes by its name in that language, nothing as "", and the answered detail.
+// the changes by its name in that language, a queue the reader may not know of without its name,
+// nothing as "", and the answered detail.
 func (c *Ctx) runWords(changes []autoChange, detail string) string {
 	for i := range changes {
 		for _, side := range []*string{&changes[i].From, &changes[i].To} {
 			if *side == "none" {
 				*side = ""
+			}
+			if changes[i].Field == "queue" && c.hiddenByName(*side) {
+				*side = hiddenQueueName(c)
 			}
 			if changes[i].Field == "topic" && *side != "" {
 				var nb string
@@ -173,6 +231,12 @@ func (c *Ctx) runWords(changes []autoChange, detail string) string {
 		}
 	}
 	return detail
+}
+
+// hiddenByName says whether a queue's name is one the person may not know.
+func (c *Ctx) hiddenByName(name string) bool {
+	return name != "" && !exists(c.DB, `SELECT COUNT(*) FROM queues q WHERE q.name=? AND `+c.visibleQueues(), name) &&
+		exists(c.DB, `SELECT COUNT(*) FROM queues WHERE name=?`, name)
 }
 
 // tagText is the tags of a ticket in one text, for the change of an audit row.
