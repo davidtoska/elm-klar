@@ -230,6 +230,27 @@ test('AppShell sends focus to the content after a route change', { timeout: 2400
     await assertFocus(b, 'focus-test-field', 'after the page focused its own field');
   });
 
+  // Where focus goes when a dialog closes and its opener is gone, right after a new page came for
+  // example. The page is higher than the content area, so the browser would scroll its edge into
+  // view, past the padding above it, and a button would move away from the press on its way to it.
+  await t.test('focus on the start of the page leaves the page where it is', async () => {
+    const scroller = `document.getElementById(${JSON.stringify(content)})`;
+    for (const [width, height] of [[1024, 400], [390, 400]]) {
+      await b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      try {
+        await start();
+        assert.ok(await b.evaluate(`${scroller}.scrollHeight > ${scroller}.clientHeight + 100`), `${width} px: the page scrolls`);
+        for (const from of [0, 60]) {
+          const top = await b.evaluate(`(() => { document.activeElement.blur(); ${scroller}.scrollTop = ${from}; document.getElementById('klar-page-start').focus(); return ${scroller}.scrollTop; })()`);
+          await assertFocus(b, 'klar-page-start', `${width} px`);
+          assert.equal(top, from, `${width} px, scrolled ${from} px: the page moved`);
+        }
+      } finally {
+        await b.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+      }
+    }
+  });
+
   await t.test('narrow viewport: a link in the open drawer closes it and focuses the content', async () => {
     await b.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 800, deviceScaleFactor: 1, mobile: false });
     try {

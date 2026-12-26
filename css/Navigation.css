@@ -254,6 +254,7 @@
 .klar-app-shell__page {
   width: 100%;
   margin-inline: auto;
+  scroll-margin-top: var(--klar-content-pad);/* focus on the page (its dialog closed, the opener is gone) does not scroll the padding above it away */
 }/* A page with a Layout.fillRest child has the height of the content area, so the child can hand the rest of it on to a table (the child is a flex item). */
 .klar-app-shell__page:has(> .klar-fill-rest) {
   display: flex;

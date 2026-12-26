@@ -19,6 +19,8 @@ gallery first used. If you built against a source checkout, change these before 
   waits for ever.
 - Focus that the page moves a moment after a `Modal`, `ConfirmDialog`, `Drawer`, `LeaveGuard` or
   `Popover` closed stays there; the dialog no longer takes it back.
+- `AppShell`: focus that goes to the start of the page, because the opener of a closed dialog is gone,
+  no longer scrolls the page by its top padding.
 - `TimeGrid.withdraw`, `Kanban.withdraw` and `Sortable.withdraw` take back what the live text said
   about a move that came to nothing.
 - `WorkQueue`: a focused row that is sorted to another place keeps the focus, unless the
